@@ -1,0 +1,1 @@
+- Studio's groom brush gains `add`, which grows new strands on the skin under the brush, and `slide`, which moves strand roots along the skin keeping their shape, and a hair system now keeps up to 256 groom strokes instead of 32 (#3881)

@@ -4,7 +4,7 @@ import { registerStudioStyle } from './studio-registry.js';
 
 // The Collections panel (#3895): the recipe's collections as a tree with their member parts, in the Scene dock.
 // A collection is { id, label?, visible? } and a part joins up to four of them through its own `collections` list, so the
-// tree has one level of collections and a part that joins several shows under each. Collections carry no parent and no lock.
+// tree has one level of collections and a part that joins several shows under each. Collections show as a flat list (their own flags only) and carry no lock.
 // Every edit is an ordinary scene operation with no agent actor, so one history step each and no lock ever blocks the person.
 // Ids may hold any characters, so a row is found through its own model (a Map), never by reading an id back out of a string.
 
@@ -89,13 +89,20 @@ export function toggleCollectionEdit(recipe, collectionId) {
   return { label: `${showing ? 'Show' : 'Hide'} collection ${nameOfCollection(record)}`, operations: [setCollections(records)] };
 }
 
+/** A collection whose parent was deleted moves up to the deleted one's own parent, or to the top when that had none. */
+function withParentReplaced(candidate, deletedId, grandparentId) {
+  if (candidate.parent !== deletedId) return candidate;
+  const { parent, ...others } = candidate;
+  return grandparentId === undefined ? others : { ...others, parent: grandparentId };
+}
+
 /** Deletes a collection; with `release` its parts leave it first, in the same step. Without it a collection that still has parts is refused. */
 export function deleteCollectionEdit(recipe, collectionId, { release = false } = {}) {
   const record = findCollection(recipe, collectionId);
   const members = recipe.nodes.filter(node => (node.collections ?? []).includes(collectionId));
   if (members.length > 0 && !release) throw new Error(`${nameOfCollection(record)} still holds ${members.length} parts. Delete it with its parts released, or move them out first.`);
   const operations = members.map(node => setMembership(node, node.collections.filter(id => id !== collectionId)));
-  operations.push(setCollections(recipe.collections.filter(candidate => candidate.id !== collectionId)));
+  operations.push(setCollections(recipe.collections.filter(candidate => candidate.id !== collectionId).map(candidate => withParentReplaced(candidate, collectionId, record.parent))));
   const suffix = members.length > 0 ? ` and release ${partsText(members.length)}` : '';
   return { label: `Delete collection ${nameOfCollection(record)}${suffix}`, operations };
 }
@@ -632,7 +639,7 @@ registerStudioStyle(`
   padding-block-end: var(--studio-space-8);
 }
 /* The scrollbar is always drawn, so a cut-off row list says there is more below. */
-.crucible-studio-outliner > .crucible-studio-collections::-webkit-scrollbar { inline-size: 8px; }
+.crucible-studio-outliner > .crucible-studio-collections::-webkit-scrollbar { inline-size: var(--studio-scrollbar-size); }
 .crucible-studio-outliner > .crucible-studio-collections::-webkit-scrollbar-thumb {
   border-radius: 4px;
   background: color-mix(in srgb, var(--studio-text) 40%, transparent);
@@ -672,13 +679,15 @@ registerStudioStyle(`
 }
 .crucible-studio button.crucible-studio-collections-head:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; border-radius: 8px; }
 .crucible-studio-collections[data-open="true"] .crucible-studio-collections-head .crucible-studio-chevron { transform: rotate(90deg); }
+.crucible-studio-collections {
+  --studio-collection-column: 26px;
+  --studio-collection-fold-column: 24px;
+}
 .crucible-studio-collections-body { display: grid; gap: var(--studio-space-4); }
 .crucible-studio-collection-tree {
   display: grid;
   gap: var(--studio-space-4);
   /* The Scene list's row and icon sizes. */
-  --studio-collection-column: 26px;
-  --studio-collection-fold-column: 24px;
   --studio-collection-icon: 15px;
   --studio-collection-label-offset: calc(var(--studio-space-4) + var(--studio-collection-icon) + var(--studio-space-4));
   /* Where a collection's label starts in its row: the row inset, the fold column, the name button's border and its icon with its gap. */

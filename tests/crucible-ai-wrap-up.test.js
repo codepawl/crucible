@@ -43,6 +43,23 @@ function openAiAnswer(turnNumber, finishAtTurn) {
   });
 }
 
+function openAiResponsesAnswer(turnNumber, finishAtTurn) {
+  if (turnNumber >= finishAtTurn) {
+    return jsonResponse({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'All done.' }] }], usage: {} });
+  }
+  return jsonResponse({
+    status: 'completed',
+    output: [{ type: 'function_call', call_id: `t${turnNumber}`, name: 'scene_apply', arguments: JSON.stringify({ operations: [{ n: turnNumber }] }) }],
+    usage: {},
+  });
+}
+
+const FAKE_ROUTES = {
+  anthropic: { arguments: ['--provider', 'anthropic'], answer: anthropicAnswer },
+  openai: { arguments: ['--provider', 'openai', '--api-format', 'openai'], answer: openAiAnswer },
+  'openai-responses': { arguments: ['--provider', 'openai'], answer: openAiResponsesAnswer },
+};
+
 async function runFakeAgent({ maxTurns, finishAtTurn, route = 'anthropic' }) {
   const directory = await mkdtemp(join(tmpdir(), 'crucible-wrap-up-'));
   const requestBodies = [];
@@ -50,11 +67,9 @@ async function runFakeAgent({ maxTurns, finishAtTurn, route = 'anthropic' }) {
   try {
     const outPath = join(directory, 'scene.json');
     const sessionPath = join(directory, 'session.json');
-    const routeArguments = route === 'anthropic'
-      ? ['--provider', 'anthropic']
-      : ['--provider', 'openai'];
+    const fakeRoute = FAKE_ROUTES[route];
     const exitCode = await runAgentCommand(
-      ['edit', '--max-turns', String(maxTurns), '--out', outPath, '--session', sessionPath, '--tools', 'scene_apply', '--no-stream', ...routeArguments],
+      ['edit', '--max-turns', String(maxTurns), '--out', outPath, '--session', sessionPath, '--tools', 'scene_apply', '--no-stream', ...fakeRoute.arguments],
       {
         environment: { CRUCIBLE_CONFIG_DIR: directory, ANTHROPIC_API_KEY: 'test-key', OPENAI_API_KEY: 'test-key' },
         installSignalHandlers: false,
@@ -64,7 +79,7 @@ async function runFakeAgent({ maxTurns, finishAtTurn, route = 'anthropic' }) {
         fetchImplementation: async (url, init) => {
           requestBodies.push(init.body);
           const turnNumber = requestBodies.length;
-          return route === 'anthropic' ? anthropicAnswer(turnNumber, finishAtTurn) : openAiAnswer(turnNumber, finishAtTurn);
+          return fakeRoute.answer(turnNumber, finishAtTurn);
         },
         createMcpClient: async () => ({
           tools: [{ name: 'scene_apply', description: '', input_schema: { type: 'object' } }],
@@ -121,6 +136,17 @@ test('the OpenAI route carries the notice as a user message after the tool resul
   assert.equal(messages.at(-2).role, 'tool');
   assert.equal(messages.at(-1).role, 'user');
   assert.match(messages.at(-1).content, /^Notice: this run has 2 turns left/);
+});
+
+test('the OpenAI Responses route carries the notice as a user input item after the tool output', async () => {
+  const { requestBodies } = await runFakeAgent({ maxTurns: 10, finishAtTurn: 99, route: 'openai-responses' });
+  assert.equal(requestBodies.length, 10);
+  assert.equal(requestBodies[8].split(NOTICE_MARKER).length - 1, 1);
+  assert.equal(requestBodies[7].includes(NOTICE_MARKER), false);
+  const input = JSON.parse(requestBodies[8]).input;
+  assert.equal(input.at(-2).type, 'function_call_output');
+  assert.equal(input.at(-1).role, 'user');
+  assert.match(input.at(-1).content, /^Notice: this run has 2 turns left/);
 });
 
 test('a run that ends at turn 2 of 10 sends the same request bodies as one with a limit that is never near', async () => {

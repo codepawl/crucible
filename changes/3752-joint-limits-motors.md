@@ -1,0 +1,1 @@
+- A generic physics joint takes `axisControls`: limits, a velocity or position motor, or a spring on each free axis, so hinges with stops, springy sliders and pistons bake with Rapier; the Jolt adapter refuses them and says to use Rapier (#3752)

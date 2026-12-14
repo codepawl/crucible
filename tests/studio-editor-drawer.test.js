@@ -21,7 +21,7 @@ function makeRecipe() {
 test('wide 2D/graph/timeline editors register in drawer placement while Properties keeps focused scene/object tabs (#3833)', testContext => {
   const tabs = registeredStudioTabs();
   const drawerIds = tabs.filter(tab => tab.placement === 'drawer').map(tab => tab.id).sort();
-  assert.deepEqual(drawerIds, ['animPro', 'greasePencil', 'nodes', 'paint', 'sequencer', 'uv']);
+  assert.deepEqual(drawerIds, ['animPro', 'assets', 'greasePencil', 'maps', 'nodes', 'paint', 'sequencer', 'uv']);
 
   const dom = installStudioDom();
   const studio = createStudio(dom.container, { recipe: makeRecipe(), renderer: createFakeRenderer() });
@@ -83,4 +83,16 @@ test('bottom editor drawer uses solid Studio panel token and crisp 13px island r
   const styles = registeredStudioStyles();
   assert.match(styles, /\.crucible-studio-editor-drawer\s*\{[^}]*border-radius:\s*13px;[^}]*background:\s*var\(--studio-panel\);/);
   assert.doesNotMatch(styles, /\.crucible-studio-editor-drawer\s*\{[^}]*(--studio-panel-blur|--studio-radius-island)/);
+});
+
+test('a press on the bottom drawer grip never reaches the viewport camera drag (#4017)', async () => {
+  const { createViewportTargetFilter } = await import('../src/studio-mouse-input.js');
+  const makeNode = (tagName, className, parentNode) => ({ tagName, className, parentNode, getAttribute: () => null });
+  const viewport = makeNode('DIV', 'crucible-studio-viewport', null);
+  const drawer = makeNode('DIV', 'crucible-studio-editor-drawer', viewport);
+  const grip = makeNode('DIV', 'crucible-studio-drawer-grip', drawer);
+  const canvas = makeNode('CANVAS', '', viewport);
+  const passesThrough = createViewportTargetFilter(viewport, {});
+  assert.equal(passesThrough(grip), false, 'the grip belongs to the drawer');
+  assert.equal(passesThrough(canvas), true, 'the canvas still belongs to the viewport');
 });

@@ -4,6 +4,8 @@ import { invalidField, withFieldPrefix } from './field-error.js';
 import { createCameraPath } from './camera-path.js';
 import { CAMERA_LENS_FIELDS } from './camera.js';
 import { createSkeletonPose } from './skeleton-pose.js';
+import { checkOnePathSource } from './curve-id-check.js';
+import { resolveMotionCurves } from './curve-by-id.js';
 import { createNodeConstraintEvaluator, normalizeConstraints, normalizeDrivers } from './node-constraints.js';
 import { normalizeProperties, propertyKinds } from './motion-properties.js';
 import { IK_SOLVER_TYPE_NAMES } from './motion-ik-solver-types.js';
@@ -450,12 +452,13 @@ function normalizeIkSolver(input, position, nodes, visibleNodes, duration) {
     return solver;
   }
   if (input?.type === 'spline' || input?.type === 'spline_ik') {
-    knownKeys(input, ['type', 'chain', 'root', 'end', 'curve', 'stretch', 'weight'], label);
+    knownKeys(input, ['type', 'chain', 'root', 'end', 'curve', 'curveId', 'stretch', 'weight'], label);
     const spec = normalizeIkChainSpec(input, nodes, label);
+    checkOnePathSource({ curveId: input.curveId, inline: input.curve, inlineName: 'curve', label });
     const solver = {
       type: 'spline',
       ...spec,
-      curve: normalizeIkCurve(input.curve, visibleNodes, `${label}.curve`),
+      ...(input.curveId === undefined ? { curve: normalizeIkCurve(input.curve, visibleNodes, `${label}.curve`) } : { curveId: input.curveId }),
       weight: ikWeight(input.weight, duration, `${label}.weight`),
     };
     if (input.stretch !== undefined) {
@@ -592,7 +595,10 @@ export function normalizeAgentMotion(input, recipe) {
       const hint = TRACK_PATH_HINTS[track.target] ? `; for ${track.target} use ${TRACK_PATH_HINTS[track.target]}, which moves the sun under any sky, an HDRI included` : `; kinds: ${Object.keys(PROPERTIES).join(', ')}`;
       throw invalidField(`motion.tracks[${index}].target`, track.target, `a field left out: a track names a "kind" and a "property", not a path, and its keys are "keyframes"${hint}`, TypeError);
     }
-    knownKeys(track, ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers'], 'motion track');
+    knownKeys(track, ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers', 'muted'], 'motion track');
+    if (track.muted !== undefined && typeof track.muted !== 'boolean') {
+      throw invalidField(`motion.tracks[${index}].muted`, track.muted, 'true or false, or the field left out', TypeError);
+    }
     if (!Object.hasOwn(PROPERTIES, track.kind) || !Object.hasOwn(PROPERTIES[track.kind], track.property)) {
       const known = Object.hasOwn(PROPERTIES, track.kind) ? ` ${track.kind} properties: ${Object.keys(PROPERTIES[track.kind]).join(', ')}.` : ` Kinds: ${Object.keys(PROPERTIES).join(', ')}.`;
       const sunProperty = track.kind === 'environment' ? KEY_LIGHT_SUN_PROPERTIES[track.property] : undefined;
@@ -651,6 +657,7 @@ export function normalizeAgentMotion(input, recipe) {
     if (!SINGLETON_KINDS.has(track.kind)) {
       result.id = track.id;
     }
+    if (track.muted === true) result.muted = true;
     return result;
   });
   const result = { duration, loop, tracks };
@@ -679,11 +686,11 @@ export function normalizeAgentMotion(input, recipe) {
     result.properties = normalizeProperties(input.properties, duration, visibleIds);
   }
   if (input.constraints !== undefined) {
-    result.constraints = normalizeConstraints(input.constraints, nodes, visibleIds, propertyKinds(result.properties));
+    result.constraints = normalizeConstraints(input.constraints, nodes, visibleIds, propertyKinds(result.properties), recipe.armatures ?? []);
   }
   if (input.drivers !== undefined) {
     const lights = new Set(recipe.environment ? lightIds(recipe.environment) : []);
-    result.drivers = normalizeDrivers(input.drivers, { nodes, materials, lights, morphs: morphTargets, visible: visibleIds, properties: propertyKinds(result.properties) });
+    result.drivers = normalizeDrivers(input.drivers, { nodes, materials, lights, morphs: morphTargets, armatures: recipe.armatures ?? [], visible: visibleIds, properties: propertyKinds(result.properties) });
     for (const { target } of result.drivers) {
       if (identities.has(JSON.stringify([target.kind, target.id ?? null, target.property]))) {
         const targetName = target.id === undefined ? target.kind : `${target.kind} ${target.id}`;
@@ -954,11 +961,13 @@ function sweepTrackValues(sampler, bindings, cameraPath, stagedCamera, duration)
 }
 
 export function compileAgentMotion(input, recipe, { normalized = false, geometries = null } = {}) {
-  const motion = normalized ? input : normalizeAgentMotion(input, recipe);
+  const motion = resolveMotionCurves(normalized ? input : normalizeAgentMotion(input, recipe), recipe);
   if (motion === null) {
     return null;
   }
-  const ordinaryTracks = motion.tracks.filter(track => track.kind !== 'camera');
+  // A muted track keeps its keys and its share of the clip length, but is never sampled.
+  const playingTracks = motion.tracks.filter(track => !track.muted);
+  const ordinaryTracks = playingTracks.filter(track => track.kind !== 'camera');
   // Light, sun, environment and effects patches are allocated once here; the scene reads them through lookAt functions below.
   const clip = createAnimationClip({
     duration: motion.duration,
@@ -1047,7 +1056,7 @@ export function compileAgentMotion(input, recipe, { normalized = false, geometri
     for (const { material } of motion.drive.lights?.tailLights ?? []) output.materials.set(material, { emission: 0 });
   }
   const baselines = new Map((recipe.materials ?? []).map(material => [material.id, structuredClone(material)]));
-  const cameraTracks = motion.tracks.filter(track => track.kind === 'camera');
+  const cameraTracks = playingTracks.filter(track => track.kind === 'camera');
   const cameraInput = {
     ...structuredClone(CAMERA_DEFAULTS),
     ...structuredClone(recipe.camera ?? {}),

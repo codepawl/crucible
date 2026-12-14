@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the colour filter and the enhance pass load on demand with the other sculpt filters; the core `scene:agent-scene` bundle does not grow.

@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the stairs builder loads on demand with the floorPlan recipe and adds about 1 KB gzip, and the core scene bundle is unchanged

@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const RELEASED_FIELDS_PATH = join(REPOSITORY_ROOT, 'bench', 'guide-fields', 'released.json');
-export const GUIDE_PATHS = Object.freeze(['docs/game.md', 'docs/mcp.md']);
+export const GUIDE_PATHS = Object.freeze(['docs/game.md', 'docs/mcp.md', 'docs/mcp-reference.md']);
 export const SINCE_MARK = /\{since (\d+\.\d+\.\d+)\}/;
 
 const MAXIMUM_SCHEMA_DEPTH = 8;

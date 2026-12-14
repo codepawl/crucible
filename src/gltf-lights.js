@@ -1,5 +1,8 @@
-import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
+import { MAX_AREA_LIGHTS, MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
 
+// The size an area light accepts (lighting.js).
+const MIN_AREA_SIZE = 0.001;
+const MAX_AREA_SIZE = 1e4;
 const MAX_LIGHT_INTENSITY = 1e5;
 const MAX_KEY_COLOR = 1000;
 const MIN_SPOT_ANGLE = 0.01;
@@ -44,6 +47,23 @@ function readSunAngularRadius(definition, label, warnings) {
 }
 
 /**
+ * A spot that Crucible's exporter wrote for an area light (extras.areaLight: { width, height, up }) as the area light again.
+ * The exporter gives the spot intensity * pi / (2 * pi * (1 - cos(outer))) candela, so the same total power comes back as
+ * spot * 2 * (1 - cos(outer)) (export-area-lights.js). Returns null for a plain spot or a record that is not valid.
+ */
+function readAreaLight(definition, light, cone, towardLight) {
+  const record = definition.extras?.areaLight;
+  if (!record || record.shape !== 'rect') return null;
+  const sizeInRange = value => Number.isFinite(value) && value >= MIN_AREA_SIZE && value <= MAX_AREA_SIZE;
+  if (!sizeInRange(record.width) || !sizeInRange(record.height)) return null;
+  const outer = definition.spot?.outerConeAngle ?? DEFAULT_OUTER_CONE_ANGLE;
+  const area = { position: light.position, direction: towardLight.map(value => -value), color: light.color, intensity: Math.min(light.intensity * 2 * (1 - Math.cos(outer)), MAX_LIGHT_INTENSITY), width: record.width, height: record.height };
+  const up = record.up;
+  if (Array.isArray(up) && up.length === 3 && up.every(Number.isFinite) && Math.hypot(...up) > 0) area.up = up;
+  return area;
+}
+
+/**
  * Maps KHR_lights_punctual onto the renderer's existing light options. Point lights and spot lights go to
  * pointLights and spotLights up to the renderer's limits. glTF intensity is candela for both, as in the renderer.
  * The renderer has one directional key light, so the first directional light sets keyColor and lightDirection, and
@@ -59,6 +79,7 @@ export function readPunctualLights(document, lightNodes) {
   const warnings = [];
   const pointLights = [];
   const spotLights = [];
+  const areaLights = [];
   let key = null;
   for (const { nodeIndex, matrix } of lightNodes) {
     const lightIndex = document.nodes[nodeIndex].extensions.KHR_lights_punctual.light;
@@ -115,6 +136,12 @@ export function readPunctualLights(document, lightNodes) {
       warnings.push(`Skipped spot ${label}: its cone angles are invalid.`);
       continue;
     }
+    const area = readAreaLight(definition, light, cone, towardLight);
+    if (area) {
+      if (areaLights.length >= MAX_AREA_LIGHTS) warnings.push(`Skipped area ${label}: the renderer draws at most ${MAX_AREA_LIGHTS} area lights.`);
+      else areaLights.push(area);
+      continue;
+    }
     if (spotLights.length >= MAX_SPOT_LIGHTS) {
       warnings.push(`Skipped spot ${label}: the renderer draws at most ${MAX_SPOT_LIGHTS} spot lights.`);
       continue;
@@ -124,12 +151,13 @@ export function readPunctualLights(document, lightNodes) {
   const lights = {};
   if (pointLights.length) lights.pointLights = pointLights;
   if (spotLights.length) lights.spotLights = spotLights;
+  if (areaLights.length) lights.areaLights = areaLights;
   if (key) {
     lights.keyColor = key.keyColor;
     lights.lightDirection = key.lightDirection;
     lights.keyIntensity = key.keyIntensity;
     if (key.sunAngularRadius !== undefined) lights.sunAngularRadius = key.sunAngularRadius;
-  } else if (pointLights.length || spotLights.length) {
+  } else if (pointLights.length || spotLights.length || areaLights.length) {
     lights.keyIntensity = 0;
   }
   // A file that lights itself brings no studio light: the renderer's own key and fill lights are lamps the file does not

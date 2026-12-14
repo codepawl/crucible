@@ -1,0 +1,1 @@
+- Pick faces in Studio and get a selection rule that finds them again after a rebuild, ready to attach to the next message to the agent (#3875)

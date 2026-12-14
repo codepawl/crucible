@@ -1,0 +1,1 @@
+- `shear` can lean about a `pivot` point and `randomize` can move vertices along their normals only (library and recipes; the `mesh_edit` tool schema is unchanged) (#3752)

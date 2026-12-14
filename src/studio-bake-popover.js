@@ -21,6 +21,10 @@ const MINIMUM_TEXELS_PER_UNIT = 0.5;
 const MAXIMUM_TEXELS_PER_UNIT = 64;
 const MINIMUM_MESH_RAYS = 1;
 const MAXIMUM_MESH_RAYS = 64;
+const MINIMUM_RAY_DISTANCE = 1e-9;
+const MAXIMUM_RAY_DISTANCE = 1e9;
+const MINIMUM_EDGE_PADDING = 0;
+const MAXIMUM_EDGE_PADDING = 64;
 
 export const STUDIO_BAKE_POPOVER_CSS = `
 .crucible-studio-bake-popover {
@@ -110,6 +114,10 @@ export const STUDIO_BAKE_POPOVER_CSS = `
   color: var(--studio-text);
   font: 500 11.5px/1.3 var(--studio-font-mono);
   font-variant-numeric: tabular-nums;
+}
+.crucible-studio-bake-field input::placeholder {
+  color: var(--studio-muted);
+  opacity: 1;
 }
 .crucible-studio-bake-actions {
   display: grid;
@@ -222,6 +230,13 @@ function clampNumber(value, minimum, maximum, fallback, integer = false) {
   }
   const clamped = Math.min(maximum, Math.max(minimum, numeric));
   return integer ? Math.round(clamped) : clamped;
+}
+
+function optionalClampedNumber(value, minimum, maximum, integer) {
+  if (String(value).trim() === '') return null;
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return null;
+  return clampNumber(numeric, minimum, maximum, minimum, integer);
 }
 
 function throwIfCanceled(signal, label) {
@@ -349,6 +364,8 @@ export function createBakePopover({
     texelsPerUnit: 6,
     meshResolution: 512,
     meshRays: 16,
+    normalRayDistance: null,
+    normalEdgePadding: null,
   };
 
   let activeJob = null;
@@ -381,13 +398,15 @@ export function createBakePopover({
     closeButton,
   );
 
-  function numberField(labelText, { min, max, step, value, datasetKey, onChange }) {
+  function numberField(labelText, { min, max, step, value, datasetKey, onChange, placeholder, title }) {
     const input = createElement(documentReference, 'input', {
       type: 'number',
-      value: String(value),
+      value: value === null ? '' : String(value),
       dataset: { [datasetKey]: 'true' },
       attributes: { min: String(min), max: String(max), step: String(step), 'aria-label': labelText },
     });
+    if (placeholder) input.setAttribute('placeholder', placeholder);
+    if (title) input.setAttribute('title', title);
     input.addEventListener('change', () => onChange(input.value));
     input.addEventListener('input', () => onChange(input.value));
     return {
@@ -483,6 +502,32 @@ export function createBakePopover({
     },
   });
 
+  const rayDistanceField = numberField('Ray distance (m)', {
+    min: MINIMUM_RAY_DISTANCE,
+    max: MAXIMUM_RAY_DISTANCE,
+    step: 0.01,
+    value: settings.normalRayDistance,
+    datasetKey: 'bakeRayDistance',
+    placeholder: 'Default',
+    title: 'Normal bake: how far below the low surface a ray may reach. Empty uses the cage.',
+    onChange: rawValue => {
+      settings.normalRayDistance = optionalClampedNumber(rawValue, MINIMUM_RAY_DISTANCE, MAXIMUM_RAY_DISTANCE, false);
+    },
+  });
+
+  const edgePaddingField = numberField('Edge padding (px)', {
+    min: MINIMUM_EDGE_PADDING,
+    max: MAXIMUM_EDGE_PADDING,
+    step: 1,
+    value: settings.normalEdgePadding,
+    datasetKey: 'bakeEdgePadding',
+    placeholder: 'Default',
+    title: 'Normal bake: texels past each UV island edge that take the island colour. Empty uses 0.',
+    onChange: rawValue => {
+      settings.normalEdgePadding = optionalClampedNumber(rawValue, MINIMUM_EDGE_PADDING, MAXIMUM_EDGE_PADDING, true);
+    },
+  });
+
   const meshButtons = BAKE_JOB_KINDS.filter(kind => kind.group === 'mesh').map(kind =>
     createElement(documentReference, 'button', {
       type: 'button',
@@ -498,7 +543,9 @@ export function createBakePopover({
     { className: 'crucible-studio-bake-section', attributes: { 'aria-label': 'Mesh map bake' } },
     createElement(documentReference, 'div', { className: 'crucible-studio-bake-section-title', textContent: 'Mesh maps' }),
     createElement(documentReference, 'div', { className: 'crucible-studio-bake-fields', dataset: { columns: '2' } }, resolutionField, raysField.field),
-    createElement(documentReference, 'div', { className: 'crucible-studio-bake-actions' }, ...meshButtons),
+    createElement(documentReference, 'div', { className: 'crucible-studio-bake-actions' }, ...meshButtons.filter(button => button.dataset.bakeKind !== 'normal')),
+    createElement(documentReference, 'div', { className: 'crucible-studio-bake-fields', dataset: { columns: '2' } }, rayDistanceField.field, edgePaddingField.field),
+    createElement(documentReference, 'div', { className: 'crucible-studio-bake-actions' }, ...meshButtons.filter(button => button.dataset.bakeKind === 'normal')),
   );
 
   const progressStage = createElement(documentReference, 'span', { className: 'crucible-studio-bake-stage' });
@@ -582,10 +629,14 @@ export function createBakePopover({
         texelsPerUnit: settings.texelsPerUnit,
       };
     }
-    return {
+    const meshOptions = {
       resolution: settings.meshResolution,
       rays: settings.meshRays,
     };
+    if (kind !== 'normal') return meshOptions;
+    if (settings.normalRayDistance !== null) meshOptions.rayDistance = settings.normalRayDistance;
+    if (settings.normalEdgePadding !== null) meshOptions.bleed = settings.normalEdgePadding;
+    return meshOptions;
   }
 
   async function startBake(kind) {

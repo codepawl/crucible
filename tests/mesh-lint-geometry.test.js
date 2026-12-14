@@ -116,3 +116,49 @@ test('part pairs stay distinct in the sample once a mesh has more than 1000 part
   assert.equal(crossing.count, 2);
   assert.equal(new Set(crossing.sample).size, 2);
 });
+
+const WELDED_CUBE_CORNERS = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+const WELDED_CUBE_TRIANGLES = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 6, 2, 3, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5];
+
+function foldedThroughItself() {
+  const corners = WELDED_CUBE_CORNERS.map(corner => [...corner]);
+  corners[6] = [0.5, 0.5, -1];
+  return meshFromGeometry({ positions: Float32Array.from(corners.flat()), indices: Uint32Array.from(WELDED_CUBE_TRIANGLES) });
+}
+
+const WARNING_MESHES = {
+  'thin-wall': () => meshFromGeometry(placedBox({ scale: [1, 0.002, 1] })),
+  'self-intersection': foldedThroughItself,
+  'floating-part': () => meshFromGeometry(joined(placedBox({}), placedBox({ translation: [3, 0, 0] }))),
+};
+
+test('without failOn the result is the one lintMesh always returned, with ok true on warnings', () => {
+  for (const [rule, build] of Object.entries(WARNING_MESHES)) {
+    const mesh = build();
+    const plain = lintMesh(mesh, { geometry: true });
+    assert.ok(plain.problems.some(problem => problem.kind === rule), `${rule} is found`);
+    assert.equal(plain.ok, true);
+    assert.equal('failedOn' in plain, false);
+    assert.equal(JSON.stringify(lintMesh(mesh, { geometry: true, failOn: undefined })), JSON.stringify(plain));
+    assert.equal(JSON.stringify(lintMesh(mesh, { geometry: true, failOn: [] })), JSON.stringify(plain));
+  }
+});
+
+test('failOn turns each named warning into a failure and lists it', () => {
+  for (const [rule, build] of Object.entries(WARNING_MESHES)) {
+    const strict = lintMesh(build(), { geometry: true, failOn: ['thin-wall', 'self-intersection', 'floating-part'] });
+    assert.equal(strict.ok, false, rule);
+    assert.ok(strict.failedOn.includes(rule), rule);
+  }
+  const onlyFloating = lintMesh(WARNING_MESHES['floating-part'](), { geometry: true, failOn: ['floating-part', 'thin-wall'] });
+  assert.deepEqual(onlyFloating.failedOn, ['floating-part']);
+  assert.equal(lintMesh(WARNING_MESHES['floating-part'](), { geometry: true, failOn: ['thin-wall'] }).ok, true);
+});
+
+test('failOn rejects unknown names, a long list, and a spatial rule without geometry', () => {
+  const cube = meshFromGeometry(box(0, 1));
+  assert.throws(() => lintMesh(cube, { geometry: true, failOn: ['bumpy'] }), /unknown rule "bumpy"\. Valid names: .*thin-wall.*floating-part/);
+  assert.throws(() => lintMesh(cube, { geometry: true, failOn: 'thin-wall' }), /array of at most \d+ warning names/);
+  assert.throws(() => lintMesh(cube, { geometry: true, failOn: Array(40).fill('thin-wall') }), /at most \d+ warning names/);
+  assert.throws(() => lintMesh(cube, { failOn: ['thin-wall'] }), /only runs with geometry: true/);
+});

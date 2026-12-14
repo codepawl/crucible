@@ -7,6 +7,8 @@ import { faceNormals } from './mesh-normals.js';
 import { edgeCornerTable, UnionFind } from './mesh-topology.js';
 import { planOwnMesh } from './studio-own-mesh.js';
 import { registerStudioStyle } from './studio-registry.js';
+import { DEFAULT_TEXTURE_SIZE, texelDensityOfFaces } from './mesh-uv-density.js';
+import { parsePinnedFaces, pinnedIslandIndices, propertiesWithPins } from './studio-uv-pins.js';
 
 const UV_STYLE_ID = 'crucible-studio-uv-styles';
 const SAME_UV_EPSILON = 1e-5;
@@ -28,6 +30,11 @@ export const UV_ISLAND_ACTIONS = Object.freeze([
   Object.freeze({ id: 'flip_u', label: 'Flip U', title: 'Mirror UVs horizontally' }),
   Object.freeze({ id: 'flip_v', label: 'Flip V', title: 'Mirror UVs vertically' }),
   Object.freeze({ id: 'rotate_90', label: 'Rotate 90', title: 'Rotate UVs 90 degrees counter-clockwise' }),
+]);
+
+export const UV_PIN_ACTIONS = Object.freeze([
+  Object.freeze({ id: 'pin', label: 'Pin', title: 'Pin selected islands: flip, rotate and pack leave them alone' }),
+  Object.freeze({ id: 'unpin', label: 'Unpin', title: 'Let selected islands move again' }),
 ]);
 
 export const UV_AI_PRESETS = Object.freeze([
@@ -526,7 +533,7 @@ export function pickUvIslandAtPoint(analysis, u, v) {
   return -1;
 }
 
-function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles) {
+function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles, pinnedIslands = new Set()) {
   const ctx = canvas.getContext?.('2d');
   if (!ctx) return;
   const { width, height } = canvas;
@@ -589,7 +596,9 @@ function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles) {
 
     ctx.strokeStyle = selected ? `hsla(${hue}, 85%, 72%, 0.95)` : 'rgba(241, 240, 236, 0.55)';
     ctx.lineWidth = selected ? 1.4 : 0.85;
+    ctx.setLineDash?.(pinnedIslands.has(triangle.island) ? [3, 2] : []);
     ctx.stroke();
+    ctx.setLineDash?.([]);
   }
 
   if (toggles.seams && analysis.seams.length > 0) {
@@ -607,7 +616,7 @@ function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles) {
 }
 
 /** Builds the mesh edits array for a UV action (`smart_box`, `angle_unwrap`, `planar`, `cylindrical`, `spherical`, `pack`, `normalize_density`, `flip_u`, `flip_v`, `rotate_90`). */
-export function buildUvActionEdits(actionId, analysis, selectedIslands = new Set()) {
+export function buildUvActionEdits(actionId, analysis, selectedIslands = new Set(), pinnedIslands = new Set()) {
   if (actionId === 'smart_box') {
     return [{ op: 'uv_project', mode: 'smart', angleLimit: 66, pack: true, margin: 0.02 }];
   }
@@ -662,6 +671,9 @@ export function buildUvActionEdits(actionId, analysis, selectedIslands = new Set
       { op: 'uv_warp', ...warpParams, center, group: 'uv_island_sel' },
     ];
   }
+  if (pinnedIslands.size > 0) {
+    throw new RangeError(`Pinned islands stay put, and a selection of more than ${MAX_ISLAND_FACE_GROUP} faces warps the whole mesh. Unpin them or select fewer islands.`);
+  }
   return [{ op: 'uv_warp', ...warpParams, center: [0.5, 0.5] }];
 }
 
@@ -679,6 +691,10 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
   const viewState = { zoom: 1, panU: 0, panV: 0 };
   const toggles = { checker: true, seams: true, overlaps: true };
   const selectedIslands = new Set();
+  let activeIsland = -1;
+  let pinnedIslands = new Set();
+  let currentMesh = null;
+  let currentNodeProperties = null;
   let currentAnalysis = analyzeUvLayout(null);
   let currentTarget = null;
   let dragState = null;
@@ -755,7 +771,8 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
   const islandsStat = statValue('Islands', '0');
   const coverageStat = statValue('Coverage', '0%');
   const stretchStat = statValue('Stretch', '0');
-  const statsRow = createElement(documentReference, 'div', { className: 'crucible-studio-uv-stats' }, islandsStat.box, coverageStat.box, stretchStat.box);
+  const densityStat = statValue(`px/unit @${DEFAULT_TEXTURE_SIZE}`, '0');
+  const statsRow = createElement(documentReference, 'div', { className: 'crucible-studio-uv-stats' }, islandsStat.box, coverageStat.box, stretchStat.box, densityStat.box);
 
   const seamBadge = createElement(documentReference, 'span', { className: 'crucible-studio-uv-badge', textContent: 'Seams: 0' });
   const overlapBadge = createElement(documentReference, 'span', { className: 'crucible-studio-uv-badge', textContent: 'Overlaps: 0' });
@@ -763,13 +780,21 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
   const badgesRow = createElement(documentReference, 'div', { className: 'crucible-studio-uv-badges' }, seamBadge, overlapBadge, selectionBadge);
 
   function redraw() {
-    renderUvCanvas(canvas, currentAnalysis, viewState, selectedIslands, toggles);
+    renderUvCanvas(canvas, currentAnalysis, viewState, selectedIslands, toggles, pinnedIslands);
+  }
+
+  function selectionDensity() {
+    if (!currentMesh || !currentAnalysis.hasUvs) return 0;
+    const indices = selectedIslands.size > 0 ? [...selectedIslands] : currentAnalysis.islands.map(island => island.id);
+    const faces = indices.flatMap(index => currentAnalysis.islands[index]?.faces ?? []);
+    return texelDensityOfFaces(currentMesh, faces, DEFAULT_TEXTURE_SIZE);
   }
 
   function updateBadges() {
     islandsStat.valueEl.textContent = String(currentAnalysis.islandCount);
     coverageStat.valueEl.textContent = `${currentAnalysis.coveragePercent}%`;
     stretchStat.valueEl.textContent = String(currentAnalysis.stretchScore);
+    densityStat.valueEl.textContent = String(Math.round(selectionDensity()));
     seamBadge.textContent = `Seams: ${currentAnalysis.seamCount}`;
     overlapBadge.textContent = `Overlaps: ${currentAnalysis.overlapCount}`;
     overlapBadge.dataset.alert = currentAnalysis.overlapCount > 0 ? 'true' : 'false';
@@ -826,6 +851,8 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
       selectedIslands.clear();
       if (hit >= 0) selectedIslands.add(hit);
     }
+    if (hit >= 0 && selectedIslands.has(hit)) activeIsland = hit;
+    else if (!selectedIslands.has(activeIsland)) activeIsland = [...selectedIslands].pop() ?? -1;
     updateBadges();
     redraw();
   });
@@ -843,6 +870,33 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
   canvas.addEventListener('pointerup', () => { dragState = null; });
   canvas.addEventListener('pointerleave', () => { dragState = null; });
 
+  function movableSelection() {
+    const source = selectedIslands.size > 0 ? [...selectedIslands] : currentAnalysis.islands.map(island => island.id);
+    return new Set(source.filter(index => !pinnedIslands.has(index)));
+  }
+
+  function runPinAction(actionId, label) {
+    if (!currentTarget || !currentAnalysis.hasUvs) {
+      announce('Select a mesh with UVs first.');
+      return;
+    }
+    if (selectedIslands.size === 0) {
+      announce('Select one or more islands first.');
+      return;
+    }
+    try {
+      const properties = propertiesWithPins(currentNodeProperties, currentAnalysis.islands, selectedIslands, actionId === 'pin');
+      controller.applyImportOperations(
+        [{ type: 'set-node', id: currentTarget.nodeId, properties }],
+        { detail: { kind: 'look' } },
+      );
+      announce(`Applied ${label}`);
+      sync();
+    } catch (error) {
+      announce(error.message);
+    }
+  }
+
   function runUvAction(actionId, label) {
     if (!currentTarget) {
       announce('Select a mesh or shape first.');
@@ -853,10 +907,20 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
       announce('Mesh has no UVs yet. Run Smart Box or Angle Unwrap first.');
       return;
     }
+    const movesWholeMesh = ['pack', 'normalize_density'].includes(actionId) || UV_UNWRAP_ACTIONS.some(action => action.id === actionId);
+    if (pinnedIslands.size > 0 && movesWholeMesh) {
+      announce('Pinned islands stay put, and this action lays out every island again. Unpin them first.');
+      return;
+    }
+    const movable = movableSelection();
+    if (UV_ISLAND_ACTIONS.some(action => action.id === actionId) && pinnedIslands.size > 0 && movable.size === 0) {
+      announce('Every island in the selection is pinned. Unpin one first.');
+      return;
+    }
     try {
       const recipe = controller.exportRecipe();
       const own = planOwnMesh(recipe, currentTarget.nodeId);
-      const edits = buildUvActionEdits(actionId, currentAnalysis, selectedIslands);
+      const edits = buildUvActionEdits(actionId, currentAnalysis, movable, pinnedIslands);
       controller.applyImportOperations(
         [...own.operations, { type: 'edit-mesh', geometry: own.geometryId, edits }],
         { detail: { kind: 'topology', nodeId: currentTarget.nodeId } },
@@ -909,6 +973,29 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
           dataset: { uvAction: action.id },
         });
         button.addEventListener('click', () => runUvAction(action.id, action.label));
+        return button;
+      }),
+    ),
+  );
+
+  const pinSection = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-uv-card' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-uv-title' }, createIcon(documentReference, 'grid'), createElement(documentReference, 'span', { textContent: 'Pins' })),
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-uv-actions' },
+      ...UV_PIN_ACTIONS.map(action => {
+        const button = createElement(documentReference, 'button', {
+          type: 'button',
+          className: 'crucible-studio-uv-action',
+          textContent: action.label,
+          title: action.title,
+          dataset: { uvAction: action.id },
+        });
+        button.addEventListener('click', () => runPinAction(action.id, action.label));
         return button;
       }),
     ),
@@ -974,7 +1061,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
   );
 
   body.append(canvasHead, canvasWrap, statsRow, badgesRow);
-  const container = createElement(documentReference, 'div', { className: 'crucible-studio-uv-sections' }, body, unwrapSection, islandSection, aiSection);
+  const container = createElement(documentReference, 'div', { className: 'crucible-studio-uv-sections' }, body, unwrapSection, islandSection, pinSection, aiSection);
   element.append(emptyMessage, container);
 
   function sync() {
@@ -986,17 +1073,28 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
       currentTarget = null;
       currentAnalysis = analyzeUvLayout(null);
       selectedIslands.clear();
+      activeIsland = -1;
+      pinnedIslands = new Set();
+      currentMesh = null;
+      currentNodeProperties = null;
       emptyMessage.hidden = false;
       container.hidden = true;
       return;
     }
     const previousNode = currentTarget?.nodeId;
     currentTarget = { nodeId: node.id, label: node.label || node.id, geometryId: spec.id };
-    if (previousNode !== currentTarget.nodeId) selectedIslands.clear();
+    if (previousNode !== currentTarget.nodeId) {
+      selectedIslands.clear();
+      activeIsland = -1;
+    }
+    currentNodeProperties = node.properties ?? null;
 
     const part = controller.scene?.parts?.find(candidate => candidate.name === nodeId) ?? null;
     const mesh = part?.geometry ? polygonMeshOf(part.geometry) : null;
+    currentMesh = mesh;
     currentAnalysis = analyzeUvLayout(mesh);
+    pinnedIslands = pinnedIslandIndices(currentAnalysis.islands, parsePinnedFaces(currentNodeProperties));
+    if (activeIsland >= currentAnalysis.islandCount) activeIsland = -1;
     for (const islandIndex of [...selectedIslands]) {
       if (islandIndex >= currentAnalysis.islandCount) selectedIslands.delete(islandIndex);
     }
@@ -1013,6 +1111,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     sync,
     getAnalysis: () => currentAnalysis,
     getSelectedIslands: () => new Set(selectedIslands),
+    getPinnedIslands: () => new Set(pinnedIslands),
     dispose: () => {},
   };
 }

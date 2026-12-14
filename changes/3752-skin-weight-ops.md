@@ -1,0 +1,1 @@
+- `loadSkinWeightOps()` gives `limitSkinInfluences` (at most 1 to 4 joints per vertex, scaled to sum 1) and `transferSkinWeights` (copy skin weights onto another mesh by nearest surface point or vertex, joints matched by name) (#3752)

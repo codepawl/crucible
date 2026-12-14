@@ -129,7 +129,7 @@ test('the timeline shows a row per animated property, selects a key, and the edi
   controller.insertNodeKeyframe('hero');
   controller.setMotionTime(2);
   controller.togglePropertyKeyframe('hero', 'translation');
-  const rows = () => root.querySelectorAll('.crucible-studio-keyrow');
+  const rows = () => root.querySelectorAll('.crucible-studio-keyrow').filter(row => row.dataset.property);
   assert.deepEqual(rows().map(row => row.dataset.property), ['translation', 'rotation', 'scale']);
   const positionKeys = () => rows()[0].querySelectorAll('.crucible-studio-lane-key');
   assert.equal(positionKeys().length, 2);

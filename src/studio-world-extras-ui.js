@@ -34,7 +34,7 @@ registerStudioStyle(`
 }
 `);
 
-function createCollapsibleSection({ documentReference, createElement, createIcon, id, title, iconName }) {
+export function createCollapsibleSection({ documentReference, createElement, createIcon, id, title, iconName }) {
   let open = false;
   const body = createElement(documentReference, 'div', { className: 'crucible-studio-extras-body', hidden: true });
   const chevron = createIcon(documentReference, 'chevron');

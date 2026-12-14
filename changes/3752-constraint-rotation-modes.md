@@ -1,0 +1,1 @@
+- `copy_rotation` takes an `order` for its Euler axes and the mixes `before` and `after`, and constraints that aim at a target bone take `headTail` (#3752)

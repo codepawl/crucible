@@ -246,3 +246,125 @@ test('a palette of many joints equals the four-matrix Float32 product with and w
     }
   }
 });
+
+// Skin weight operations (#3752).
+const { limitSkinInfluences, transferSkinWeights } = await import('../src/skin-weight-ops.js');
+
+function jointWeights(geometry, vertex) {
+  const found = {};
+  for (let slot = 0; slot < 4; slot++) {
+    const weight = geometry.skinWeights[vertex * 4 + slot];
+    if (weight > 0) found[geometry.skinIndices[vertex * 4 + slot]] = weight;
+  }
+  return found;
+}
+
+function fiveJointVertex() {
+  return {
+    positions: new Float32Array([0, 0, 0, 1, 0, 0]),
+    skinIndices: new Uint16Array([7, 3, 5, 1, 2, 2, 2, 2]),
+    skinWeights: new Float32Array([0.1, 0.4, 0.3, 0.2, 1, 0, 0, 0]),
+  };
+}
+
+test('limit keeps the N heaviest joints and scales them to sum 1', () => {
+  const input = fiveJointVertex();
+  const { geometry, summary } = limitSkinInfluences(input, { maxInfluences: 2 });
+  const kept = jointWeights(geometry, 0);
+  assert.deepEqual(Object.keys(kept), ['3', '5']);
+  assert.ok(Math.abs(kept[3] - 0.4 / 0.7) < 1e-7);
+  assert.ok(Math.abs(kept[5] - 0.3 / 0.7) < 1e-7);
+  assert.ok(Math.abs(kept[3] + kept[5] - 1) < 1e-6);
+  assert.equal(summary.limitedVertices, 1);
+  assert.deepEqual(Array.from(geometry.skinIndices.subarray(4)), [2, 2, 2, 2], 'a vertex within the limit is untouched');
+  assert.deepEqual(Array.from(input.skinWeights.subarray(0, 4)), Array.from(new Float32Array([0.1, 0.4, 0.3, 0.2])), 'input is not changed');
+  assert.equal(limitSkinInfluences(input, { maxInfluences: 1 }).geometry.skinWeights[0], 1);
+  assert.equal(limitSkinInfluences(input, { maxInfluences: 3 }).geometry.skinWeights[3], 0, 'a dropped slot ends at zero weight');
+});
+
+test('limit breaks equal weights by the lower joint index and gives the same bytes twice', () => {
+  const tied = { positions: new Float32Array(3), skinIndices: new Uint16Array([9, 4, 6, 2]), skinWeights: new Float32Array([0.25, 0.25, 0.25, 0.25]) };
+  const first = limitSkinInfluences(tied, { maxInfluences: 2 }).geometry;
+  assert.deepEqual(Array.from(first.skinIndices.subarray(0, 2)), [2, 4]);
+  assert.deepEqual(Array.from(first.skinWeights.subarray(0, 2)), [0.5, 0.5]);
+  const again = limitSkinInfluences(tied, { maxInfluences: 2 }).geometry;
+  assert.deepEqual(Buffer.from(again.skinWeights.buffer), Buffer.from(first.skinWeights.buffer));
+});
+
+test('limit rejects a bad count, a missing skin and a vertex with no weight', () => {
+  assert.throws(() => limitSkinInfluences(fiveJointVertex(), { maxInfluences: 5 }), /maxInfluences must be a whole number from 1 to 4/);
+  assert.throws(() => limitSkinInfluences(fiveJointVertex(), { maxInfluences: 0 }), /from 1 to 4/);
+  assert.throws(() => limitSkinInfluences({ positions: new Float32Array(3) }), /needs skinIndices and skinWeights/);
+  const empty = { positions: new Float32Array(3), skinIndices: new Uint16Array(4), skinWeights: new Float32Array(4) };
+  assert.throws(() => limitSkinInfluences(empty), /vertex 0 has no weight/);
+});
+
+function skinnedStrip(columns) {
+  const positions = [];
+  const skinIndices = [];
+  const skinWeights = [];
+  for (let row = 0; row < 2; row++) {
+    for (let column = 0; column <= columns; column++) {
+      const along = column / columns;
+      positions.push(along * 2, row, 0);
+      skinIndices.push(0, 1, 0, 0);
+      skinWeights.push(1 - along, along, 0, 0);
+    }
+  }
+  const indices = [];
+  for (let column = 0; column < columns; column++) {
+    const lowerLeft = column;
+    const lowerRight = column + 1;
+    const upperLeft = column + columns + 1;
+    const upperRight = column + columns + 2;
+    indices.push(lowerLeft, lowerRight, upperLeft, lowerRight, upperRight, upperLeft);
+  }
+  return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices), skinIndices: Uint16Array.from(skinIndices), skinWeights: Float32Array.from(skinWeights) };
+}
+
+test('transfer onto a coincident copy reproduces the source weights, with joints matched by name', () => {
+  const source = skinnedStrip(2);
+  const target = { positions: Float32Array.from(source.positions), indices: source.indices };
+  const { geometry, summary } = transferSkinWeights(source, target, { sourceJoints: ['hip', 'knee'], targetJoints: ['knee', 'hip'] });
+  assert.equal(summary.farthest, 0);
+  for (let vertex = 0; vertex < 6; vertex++) {
+    const expected = jointWeights(source, vertex);
+    const found = jointWeights(geometry, vertex);
+    assert.equal(found[1], expected[0], 'hip is joint 1 on the target');
+    if (expected[1] !== undefined) assert.equal(found[0], expected[1], 'knee is joint 0 on the target');
+  }
+});
+
+test('transfer onto a denser copy blends the nearest triangle and sums to 1 at every vertex', () => {
+  const source = skinnedStrip(2);
+  const dense = skinnedStrip(8);
+  const names = { sourceJoints: ['hip', 'knee'], targetJoints: ['hip', 'knee'] };
+  const surface = transferSkinWeights(source, { positions: dense.positions }, names).geometry;
+  for (let vertex = 0; vertex < 18; vertex++) {
+    const found = jointWeights(surface, vertex);
+    const total = Object.values(found).reduce((sum, weight) => sum + weight, 0);
+    assert.ok(Math.abs(total - 1) < 1e-6, `vertex ${vertex} sums to ${total}`);
+    const along = dense.positions[vertex * 3] / 2;
+    assert.ok(Math.abs((found[1] ?? 0) - along) < 1e-6, 'knee share follows the position along the strip');
+  }
+  const snapped = transferSkinWeights(source, { positions: dense.positions }, { ...names, mode: 'vertex' }).geometry;
+  const quarter = jointWeights(snapped, 1);
+  assert.deepEqual(Object.values(quarter), [1], 'vertex mode copies one source vertex as it is');
+  assert.equal(Object.keys(quarter)[0], '0', 'the nearest source vertex of x=0.25 is the hip end');
+});
+
+test('transfer names a joint the target armature lacks and bounds the vertex count', () => {
+  const source = skinnedStrip(2);
+  const target = { positions: Float32Array.from(source.positions) };
+  assert.throws(() => transferSkinWeights(source, target, { sourceJoints: ['hip', 'knee'], targetJoints: ['hip', 'ankle'] }), /no joint named "knee"/);
+  const hipOnly = skinnedStrip(2);
+  hipOnly.skinWeights.forEach((_, slot) => { hipOnly.skinWeights[slot] = slot % 4 === 0 ? 1 : 0; });
+  assert.doesNotThrow(() => transferSkinWeights(hipOnly, target, { sourceJoints: ['hip', 'knee'], targetJoints: ['hip'] }), 'a joint with no weight needs no match');
+  assert.throws(() => transferSkinWeights(source, target, { sourceJoints: ['hip', 'knee'], targetJoints: ['hip', 'knee'], maxVertices: 3 }), /over maxVertices 3/);
+  assert.throws(() => transferSkinWeights(source, target, { sourceJoints: ['hip'], targetJoints: ['hip', 'knee'] }), /sourceJoints has 1 names/);
+  const unweighted = skinnedStrip(2);
+  unweighted.skinWeights.fill(0);
+  const between = { positions: Float32Array.from([0.4, 0.3, 0]) };
+  assert.throws(() => transferSkinWeights(unweighted, between, { sourceJoints: ['hip', 'knee'], targetJoints: ['hip', 'knee'] }), /target vertex 0 lands on a source triangle with no weight/);
+  assert.throws(() => transferSkinWeights(source, target, { sourceJoints: ['hip', 'knee'], targetJoints: ['hip', 'knee'], mode: 'near' }), /mode must be/);
+});

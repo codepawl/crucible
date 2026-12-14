@@ -1,0 +1,131 @@
+name: Feedback survey
+description: Tell us how Crucible worked for you. Mostly choices, about two minutes.
+title: "Feedback: "
+labels: [feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This takes about two minutes. Most answers are choices. Issues are public, so do not paste private files or keys.
+  - type: dropdown
+    id: usage
+    attributes:
+      label: How do you use Crucible?
+      description: Pick all that apply.
+      multiple: true
+      options:
+        - MCP server with a coding agent
+        - The npm library in my own code
+        - Crucible Studio
+        - The site examples only
+        - Other (type it below)
+    validations:
+      required: true
+  - type: input
+    id: usage-other
+    attributes:
+      label: Other way you use it (optional)
+  - type: dropdown
+    id: made
+    attributes:
+      label: What did you make or try to make?
+      description: Pick all that apply.
+      multiple: true
+      options:
+        - Product or object render
+        - Character or creature
+        - Room, building or environment
+        - Animation or short film
+        - Game asset
+        - Data or technical visual
+        - Just exploring
+        - Other (type it below)
+    validations:
+      required: true
+  - type: input
+    id: made-other
+    attributes:
+      label: Other thing you made (optional)
+  - type: dropdown
+    id: progress
+    attributes:
+      label: How far did you get? (optional)
+      options:
+        - Finished what I wanted
+        - Got a result, but not what I wanted
+        - Got stuck part way
+        - Could not start
+  - type: dropdown
+    id: stuck
+    attributes:
+      label: Where did you get stuck or lose the most time? (optional)
+      description: Pick all that apply.
+      multiple: true
+      options:
+        - Install and setup
+        - Understanding which tool or function to use
+        - Modelling
+        - Materials and look
+        - Lighting and render
+        - Animation and rigging
+        - Import and export
+        - Speed or crashes
+        - Docs
+        - Nothing
+        - Other (type it below)
+  - type: input
+    id: stuck-other
+    attributes:
+      label: Other place you got stuck (optional)
+  - type: dropdown
+    id: missing
+    attributes:
+      label: What is missing that you need most? (optional)
+      description: Pick the few that matter most.
+      multiple: true
+      options:
+        - Sculpting and painting tools
+        - Mesh editing and modifiers
+        - UV unwrapping and texture baking
+        - Hair, fur and particles
+        - Cloth and physics
+        - Curves and text
+        - Rigging and animation tools
+        - Materials and shaders
+        - Render quality and speed
+        - More file formats to import and export
+        - Studio editor features
+        - Other (type it below)
+  - type: input
+    id: missing-other
+    attributes:
+      label: Other missing part (optional)
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Which agent or editor do you use with it? (optional)
+      description: Pick all that apply.
+      multiple: true
+      options:
+        - A coding agent in the terminal
+        - An agent in an editor
+        - A chat app with MCP
+        - None, I write the code myself
+        - Other (type it below)
+  - type: input
+    id: agent-other
+    attributes:
+      label: Other agent or editor (optional)
+  - type: dropdown
+    id: again
+    attributes:
+      label: Would you use it again? (optional)
+      options:
+        - Yes, I already do
+        - Yes, when the missing parts land
+        - Not sure
+        - "No"
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else? (optional)

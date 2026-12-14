@@ -5,6 +5,10 @@ Available from version `0.4.0`.
 `createCameraPath` samples camera position, target, vertical field of view and roll at an absolute time.
 The trailer uses this API for every shot. Its atom and gadget shots use curved camera moves.
 
+![Blue beads mark the camera positions of a six second path, an arc from the front to the right side of a yellow sphere](https://crucible.codepawl.com/docs-media/camera-path-beads.webp)
+
+The beads mark `path.sample(t).eye` every quarter second for the path in the example. The camera swings from the front to the right side of the gold sphere at the `target`.
+
 ```js
 import { createCameraPath, fovFromFocalLength } from 'crucible';
 
@@ -32,7 +36,7 @@ renderer.render(path.sample(3));
 `eye` and `target` accept a three-component vector or a keyframe channel.
 `fov` and `roll` accept a number or a keyframe channel.
 Channels support `LINEAR`, `STEP`, `SMOOTH` and `CUBICSPLINE`, using the existing animation sampler.
-A keyframe on a `LINEAR` or `SMOOTH` channel can add `easing`, such as `easeInOutCubic` or `cubic-bezier(0.2, 0, 0, 1)`; see [animation curves](animation-curves.md#easing).
+A keyframe on a `LINEAR` or `SMOOTH` channel can add `easing`, such as `easeInOutCubic` or `cubic-bezier(0.2, 0, 0, 1)`. See [animation curves](animation-curves.md#easing).
 
 Cubic tangents use units per second. `fov` uses degrees, and `roll` uses radians around the viewing direction.
 `up` is a constant vector. `near` and `far` are constant positive clipping distances.
@@ -45,7 +49,7 @@ The path copies input vectors and keyframes. The returned `clip` is immutable. `
 ## Tracking and retained frames
 
 The optional `targetMatrix` transforms the sampled target from local coordinates into world coordinates.
-The optional `overrides` (`{ eye, target, fov, roll }`, where `eye` and `target` hold a number or `undefined` per axis) replace sampled values before the up vector is built; motion drivers use it, see [agent motion](agent-motion.md#drivers).
+The optional `overrides` (`{ eye, target, fov, roll }`, where `eye` and `target` hold a number or `undefined` per axis) replace sampled values before the up vector is built. Motion drivers use it, see [agent motion](agent-motion.md#drivers).
 The eye remains in world coordinates. The caller supplies the current matrix explicitly, so seeking has no hidden playback state.
 
 ```js
@@ -66,6 +70,42 @@ Output vectors accept plain arrays, `Float32Array` or `Float64Array`. They must 
 Invalid poses and cubic lens overshoot throw before the frame changes.
 Float32 outputs also reject positions that collapse into an identical eye and target after rounding.
 A parallel up vector fails explicitly. This API does not choose a replacement orientation at camera poles.
+
+## Import a tracked camera made elsewhere
+
+A camera that was tracked in another program, one pose per frame, plays as a camera path. `cameraPathKeysFromTrack` turns the frames into the keys `createCameraPath` takes, and `parseCameraTrackText` reads a simple table of frames into the input record. Crucible does not track a camera itself.
+
+This is library code only. No MCP tool, recipe field or Studio control reaches it yet, and `scene_capabilities` does not list it. The glTF importer does not read camera nodes, so a file with an animated camera brings nothing in.
+
+```js
+import { createCameraPath } from 'crucible';
+import { loadCameraTrackImport } from 'crucible/addons/mesh';
+
+const { cameraPathKeysFromTrack, parseCameraTrackText } = await loadCameraTrackImport();
+
+const table = `
+# frame x y z qx qy qz qw focalLength
+1  0 0 0  0 0 0 1                  50
+2  1 0 0  0 0.38268 0 0.92388      50
+3  2 0 0  0 0.70711 0 0.70711      50
+`;
+const record = parseCameraTrackText(table, { framesPerSecond: 24, sensorHeight: 24 });
+const { keys } = cameraPathKeysFromTrack(record, { scale: 1, startFrame: 1 });
+const path = createCameraPath(keys);
+
+renderer.render(path.sample(2 / 24));
+```
+
+The record is `{ framesPerSecond, frames, sensorHeight?, upAxis? }`. Each frame has `position: [x, y, z]`, `rotation` as a quaternion `[x, y, z, w]` or `matrix` as a camera to world matrix (3 rows of 3, or 4 rows of 4 that also gives the position), an optional `frame` number (default its index), and `focalLength` in millimetres or `fieldOfView` in radians. The camera looks down its own `-z` with `+y` up. The text form is one frame per line: frame, x, y, z, qx, qy, qz, qw and an optional focal length. Blank lines and lines starting with `#` are skipped. Numbers split on spaces, commas or semicolons. The caller reads the file and passes the text.
+
+- `upAxis: 'z'` turns a Z-up track into the Y-up world: `(x, y, z)` becomes `(x, z, -y)` and the rotation turns the same way.
+- `scale` multiplies every position. `startFrame` is the frame number that lands at time 0 and defaults to the first frame.
+- A focal length becomes a vertical field of view of `2 atan(sensorHeight / (2 focalLength))` (`sensorHeight` defaults to 24 mm). The lens animates on the `fov` channel. Give a lens on every frame or on none.
+- Quaternions are normalised and flipped to stay on one side of each neighbour. `rotations` in the result lists them.
+- The path stores the view as an `eye` and a `target` placed `targetDistance` (default 1) ahead of it, plus a `roll`. Between two frames the path blends them linearly, so the key frames are exact and a fast turn is only approximate in between.
+- It refuses non-finite numbers, frame numbers that do not increase, a zero quaternion, a matrix with scale, shear or a mirror, more than 20,000 frames, a lens outside 0 to 180 degrees, and a view straight up or down (roll has no meaning there).
+
+Key reduction is not part of this yet.
 
 ## Framing a perspective camera
 

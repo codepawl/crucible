@@ -65,8 +65,8 @@ function mount(testContext, options = {}) {
   };
 }
 
-const BUILD_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil'];
-const LOOK_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'sequencer'];
+const BUILD_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'assets', 'print', 'mesh-problems', 'sim-rig', 'uv', 'face-rule', 'maps', 'paint', 'nodes', 'animPro', 'greasePencil'];
+const LOOK_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'maps', 'paint', 'nodes', 'sequencer'];
 const ANIMATE_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'animPro', 'greasePencil', 'sequencer'];
 
 test('workspace tabs stay ordered Build, Look, Animate, Export with distinct icons and fixed panels', () => {
@@ -77,8 +77,8 @@ test('workspace tabs stay ordered Build, Look, Animate, Export with distinct ico
   assert.equal(new Set(icons).size, 4, 'all four workspace tabs use distinct icons');
   assert.deepEqual(icons, ['node', 'material', 'play', 'export']);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.tabs]), [
-    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']],
-    ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'sequencer']],
+    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'assets', 'print', 'mesh-problems', 'sim-rig', 'uv', 'face-rule', 'maps', 'paint', 'nodes', 'animPro', 'greasePencil']],
+    ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'maps', 'paint', 'nodes', 'sequencer']],
     ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material', 'sim-rig', 'animPro', 'greasePencil', 'sequencer']],
     ['export', ['export']],
   ]);
@@ -267,4 +267,11 @@ test('active workspace and inspector tab persist and restore per scene and with 
   const legacyStorage = memoryStorage();
   assert.equal(saveStudioDraft(legacyStorage, makeRecipe(), 'legacy.scene.json'), 'saved');
   assert.deepEqual(loadStudioDraft(legacyStorage), { fileName: 'legacy.scene.json', recipe: makeRecipe() });
+});
+
+test('the docked workspace bar has no border, so the selected tab reaches the content edge without a seam', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/studio-workspace-bar.js', import.meta.url), 'utf8');
+  const dockedRule = source.match(/data-compact="true"\]\) \.crucible-studio-workspace-bar \{[^}]*\}/)?.[0] ?? '';
+  assert.match(dockedRule, /border-width: 0;/, 'the island border lifts the tab row 1px off the bar bottom and leaves a seam; set border-width: 0 on the docked workspace bar');
 });

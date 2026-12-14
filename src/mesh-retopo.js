@@ -63,7 +63,7 @@ function searchResolution(mesh, targetFaces, mode) {
   throw new RangeError(`retopo could not land within ${RETOPO_FACE_TOLERANCE * 100}% of ${targetFaces} faces (tried ${tried.join('; ')}). Pass a targetFaces the remesh grid can reach, up to ${MAX_REMESH_RESOLUTION} cells along the longest side.`);
 }
 
-function vertexNeighbours(mesh) {
+export function vertexNeighbours(mesh) {
   const neighbours = Array.from({ length: mesh.vertexCount }, () => new Set());
   for (let face = 0; face < mesh.faceCount; face++) {
     const start = mesh.faceOffsets[face];
@@ -79,7 +79,7 @@ function vertexNeighbours(mesh) {
 }
 
 /** One relax pass: each vertex steps toward the mean of its neighbours, with the step along the normal removed. */
-function relaxTangentially(mesh, positions, neighbours) {
+export function relaxTangentially(mesh, positions, neighbours) {
   const normals = vertexNormals(createMeshData({ positions, faceOffsets: mesh.faceOffsets, cornerVertices: mesh.cornerVertices }));
   const relaxed = Float32Array.from(positions);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {

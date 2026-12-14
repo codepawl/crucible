@@ -6,9 +6,10 @@ import { mat4 } from 'gl-matrix';
 import { PAINT_LIMITS } from './paint-map.js';
 import { PAINT_SYMMETRY_AXES } from './paint-stroke-modes.js';
 import { linearToSrgbByte } from './material-texture-kit.js';
-import { ownsPart } from './studio-controller.js';
+import { ownsPart } from './studio-selection-box.js';
 import { rayTriangleDistance, transformPoint } from './studio-sculpt-mode.js';
 import { planVertexPaintStroke } from './studio-vertex-paint-strokes.js';
+import { planUnwrapForStroke } from './studio-paint-auto-unwrap.js';
 
 export const PAINT_PATTERN_RESOLUTION = 512;
 const POINT_PRECISION = 10000;
@@ -141,6 +142,13 @@ export function planPaintStroke(recipe, nodeId, stroke, { hasUvs }) {
   };
 }
 
+// An object with no UVs is unwrapped in the same change as its first stroke, so it paints at once and one undo undoes both.
+function planTextureStroke(recipe, drag, stroke) {
+  const withUvs = planPaintStroke(recipe, drag.nodeId, stroke, { hasUvs: true });
+  if (drag.hasUvs) return withUvs;
+  return planUnwrapForStroke(recipe, drag.nodeId, withUvs, { triangleCount: drag.triangleCount });
+}
+
 /** Thins a drag to at most `maxPoints` points by dropping every other one and widening the spacing, so a long drag still fits. */
 export function addDragPoint(drag, point, radius) {
   const last = drag.points.at(-1);
@@ -199,7 +207,9 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce,
     }
     const hit = hitOf(pixelX, pixelY);
     if (!hit) return false;
-    drag = { nodeId: hit.nodeId, hasUvs: Boolean(hit.part.geometry.uvs), target: getTarget(), points: [], spacing: 1 };
+    const { positions, indices } = hit.part.geometry;
+    const triangleCount = Math.floor((indices ? indices.length : positions.length / 3) / 3);
+    drag = { nodeId: hit.nodeId, hasUvs: Boolean(hit.part.geometry.uvs), triangleCount, target: getTarget(), points: [], spacing: 1 };
     addDragPoint(drag, hit.point, getBrush().radius);
     return true;
   }
@@ -217,9 +227,10 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce,
     if (!isEnabled()) return null;
     const stroke = strokeFromBrush(finished.points, getBrush());
     const vertexTarget = finished.target === 'vertex';
+    const recipe = controller.exportRecipe();
     const plan = vertexTarget
-      ? planVertexPaintStroke(controller.exportRecipe(), finished.nodeId, stroke)
-      : planPaintStroke(controller.exportRecipe(), finished.nodeId, stroke, { hasUvs: finished.hasUvs });
+      ? planVertexPaintStroke(recipe, finished.nodeId, stroke)
+      : planTextureStroke(recipe, finished, stroke);
     if (!plan.ok) {
       announce(plan.message);
       return plan;
@@ -231,7 +242,8 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce,
       announce(`This stroke was not added: ${error.message}`);
       return { ok: false, message: error.message };
     }
-    announce(vertexTarget ? `Painted vertex color stroke ${plan.strokeCount}` : `Painted stroke ${plan.strokeCount} of ${PAINT_LIMITS.maxStrokes}`, finished.nodeId);
+    const painted = vertexTarget ? `Painted vertex color stroke ${plan.strokeCount}` : `Painted stroke ${plan.strokeCount} of ${PAINT_LIMITS.maxStrokes}`;
+    announce(plan.unwrapped ? `Unwrapped ${plan.unwrapped} so it can be painted. ${painted}` : painted, finished.nodeId);
     return plan;
   }
 

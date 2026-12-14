@@ -2,7 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPhysicsScene } from '../src/physics.js';
+import { createPhysicsScene, createRapierWorld, prepareLivePhysics, requireRapier } from '../src/physics.js';
 import { createAgentScene, loadPhysicsEngine } from '../src/agent-scene.js';
 import { createPhysicsSystem } from '../src/physics-runtime.js';
 import { joltAdapter } from '../src/physics-jolt.js';
@@ -220,4 +220,142 @@ test('a stiff, damped position motor is accepted and settles at its target', asy
   const settled = poseOf(scene, 3, 'bar')[0];
   assert.ok(Number.isFinite(settled) && Math.abs(settled - 0.5) < 0.02, `settles near the target, got ${settled}`);
   scene.dispose();
+});
+
+// Recorded on origin/main before gravityScale, canSleep, margin and substeps existed.
+const RECORDED_STACK_DIGEST = 'edf484914195d4c1fbbf6598faad4df420b4f4c0b7c84f595217538437e8cb5f';
+
+function largestGap(first, second) {
+  return Math.max(...Array.from(first, (value, index) => Math.abs(value - second[index])));
+}
+
+function fallingBody(extra = {}) {
+  return { gravity: [0, -9.81, 0], bodies: [{ name: 'body', translation: [0, 100, 0], ...extra }], colliders: [{ name: 'ball', body: 'body', shape: 'ball', radius: 0.5, mass: 1 }] };
+}
+
+async function fallDistance(extra, frameCount = 61) {
+  const scene = await bake(fallingBody(extra), frameCount);
+  const distance = 100 - poseOf(scene, (frameCount - 1) * STEP, 'body')[1];
+  scene.dispose();
+  return distance;
+}
+
+const stackDefinition = {
+  gravity: [0, -9.81, 0],
+  bodies: [
+    { name: 'floor', type: 'fixed', translation: [0, -0.5, 0] },
+    { name: 'a', translation: [0, 0.5, 0] },
+    { name: 'b', translation: [0, 1.55, 0] },
+    { name: 'c', translation: [0.05, 2.6, 0] },
+  ],
+  colliders: [
+    { name: 'floor', body: 'floor', shape: 'cuboid', halfExtents: [5, 0.5, 5] },
+    { name: 'a', body: 'a', shape: 'cuboid', halfExtents: [0.5, 0.5, 0.5], mass: 1 },
+    { name: 'b', body: 'b', shape: 'cuboid', halfExtents: [0.5, 0.5, 0.5], mass: 50 },
+    { name: 'c', body: 'c', shape: 'cuboid', halfExtents: [0.5, 0.5, 0.5], mass: 1 },
+  ],
+};
+
+test('without the new fields a stack bakes the bytes origin/main baked, and explicit defaults match', async () => {
+  const plain = await bake(stackDefinition, 121);
+  const explicit = await bake({
+    ...stackDefinition,
+    substeps: 1,
+    bodies: stackDefinition.bodies.map(body => (body.type === 'fixed' ? body : { ...body, gravityScale: 1, canSleep: true })),
+    colliders: stackDefinition.colliders.map(collider => ({ ...collider, margin: 0 })),
+  }, 121);
+  assert.equal(digest(plain), RECORDED_STACK_DIGEST);
+  assert.equal(digest(explicit), RECORDED_STACK_DIGEST);
+  plain.dispose();
+  explicit.dispose();
+});
+
+test('gravityScale 0 floats, 2 falls twice as far as 1, and a negative scale rises', async () => {
+  assert.equal(await fallDistance({ gravityScale: 0 }), 0);
+  const normal = await fallDistance({});
+  const double = await fallDistance({ gravityScale: 2 });
+  assert.ok(normal > 4.5 && normal < 5.5, `a body in free fall for one second drops about 4.9 m, got ${normal}`);
+  assert.ok(Math.abs(double / normal - 2) < 1e-4, `twice the pull drops twice as far, got ${double} against ${normal}`);
+  assert.ok(Math.abs(await fallDistance({ gravityScale: -1 }) + normal) < 1e-4, 'a negative scale pulls up by the same amount');
+});
+
+test('gravityScale, canSleep, substeps and margin refuse bad input and non-dynamic bodies', async () => {
+  const refusals = [
+    [fallingBody({ gravityScale: 50 }), /gravityScale must be a number from -10 to 10, got 50; pass gravityScale: 0/],
+    [fallingBody({ gravityScale: 'light' }), /gravityScale must be a number/],
+    [fallingBody({ canSleep: 'no' }), /canSleep must be boolean, got no; pass canSleep: false/],
+    [{ ...fallingBody(), bodies: [{ name: 'body', type: 'fixed', gravityScale: 0 }] }, /only supports velocity, damping, axis locks, CCD, gravityScale and canSleep/],
+    [{ ...fallingBody(), substeps: 0 }, /substeps must be an integer in \[1, 16\]/],
+    [{ ...fallingBody(), substeps: 2.5 }, /substeps must be an integer/],
+    [{ ...fallingBody(), substeps: 17 }, /substeps must be an integer in \[1, 16\]/],
+    [{ ...fallingBody(), colliders: [{ name: 'ball', body: 'body', shape: 'ball', radius: 0.5, margin: -0.1 }] }, /margin must be a number of meters from 0 to 1, got -0.1; pass margin: 0.01/],
+  ];
+  for (const [definition, message] of refusals) {
+    await assert.rejects(createPhysicsScene(definition, { frameCount: 5 }), message);
+  }
+});
+
+test('canSleep false keeps a resting body awake where the default lets it sleep', async () => {
+  function sleepingAfterRest(extra) {
+    const definition = {
+      gravity: [0, -9.81, 0],
+      bodies: [{ name: 'floor', type: 'fixed', translation: [0, -0.5, 0] }, { name: 'ball', translation: [0, 0.5, 0], ...extra }],
+      colliders: [{ name: 'floor', body: 'floor', shape: 'cuboid', halfExtents: [5, 0.5, 5] }, { name: 'ball', body: 'ball', shape: 'ball', radius: 0.5, mass: 1 }],
+    };
+    const { world, bodies } = createRapierWorld(requireRapier(), prepareLivePhysics(definition));
+    for (let step = 0; step < 300; step++) world.step();
+    const sleeping = bodies[1].isSleeping();
+    world.free();
+    return sleeping;
+  }
+  assert.equal(sleepingAfterRest({}), true);
+  assert.equal(sleepingAfterRest({ canSleep: true }), true);
+  assert.equal(sleepingAfterRest({ canSleep: false }), false);
+});
+
+test('substeps 2 steps the world twice per frame at half the time, as a bake at twice the frame rate does', async () => {
+  const substepped = await createPhysicsScene({ ...stackDefinition, substeps: 2 }, { frameCount: 61 });
+  const finer = await createPhysicsScene(stackDefinition, { frameCount: 121, timestep: STEP / 2 });
+  for (const frame of [10, 30, 60]) {
+    const gap = largestGap(substepped.sample(frame * STEP), finer.sample(frame * STEP));
+    assert.ok(gap < 1e-5, `frame ${frame} matches a bake at twice the frame rate, largest gap ${gap}`);
+  }
+  const single = await createPhysicsScene(stackDefinition, { frameCount: 61 });
+  const difference = largestGap(single.sample(60 * STEP), substepped.sample(60 * STEP));
+  assert.ok(difference > 1e-4, `one substep gives another result than two, largest gap ${difference}`);
+  for (const scene of [substepped, finer, single]) scene.dispose();
+});
+
+test('a collider margin holds a resting body that far above the floor', async () => {
+  async function restHeight(margin) {
+    const definition = {
+      gravity: [0, -9.81, 0],
+      bodies: [{ name: 'floor', type: 'fixed', translation: [0, -0.5, 0] }, { name: 'ball', translation: [0, 0.6, 0] }],
+      colliders: [{ name: 'floor', body: 'floor', shape: 'cuboid', halfExtents: [5, 0.5, 5], margin }, { name: 'ball', body: 'ball', shape: 'ball', radius: 0.5, mass: 1 }],
+    };
+    const scene = await bake(definition, 121);
+    const height = poseOf(scene, 2, 'ball')[1];
+    scene.dispose();
+    return height;
+  }
+  const bare = await restHeight(0);
+  const skinned = await restHeight(0.05);
+  assert.ok(Math.abs(skinned - bare - 0.05) < 0.005, `a 0.05 margin lifts the rest height by about 0.05, got ${skinned - bare}`);
+});
+
+test('the Jolt adapter takes gravityScale and canSleep but refuses substeps and margin', async () => {
+  await assert.rejects(createPhysicsSystem({ ...freeBody(), substeps: 2 }, { adapter: joltAdapter }), /Jolt adapter steps once per tick/);
+  await assert.rejects(createPhysicsSystem(freeBody({}, { margin: 0.1 }), { adapter: joltAdapter }), /Jolt adapter has no contact skin/);
+  async function heightAfterOneSecond(extra) {
+    const system = await createPhysicsSystem(fallingBody(extra), { adapter: joltAdapter });
+    for (let step = 0; step < 60; step++) system.fixedUpdate(STEP, { mode: 'fixed' });
+    const height = system.getPose('body').translation[1];
+    system.dispose();
+    return height;
+  }
+  assert.equal(await heightAfterOneSecond({ gravityScale: 0 }), 100);
+  const drop = 100 - await heightAfterOneSecond({});
+  const doubleDrop = 100 - await heightAfterOneSecond({ gravityScale: 2 });
+  assert.ok(Math.abs(doubleDrop / drop - 2) < 1e-3, `Jolt drops twice as far with scale 2, got ${doubleDrop} against ${drop}`);
+  assert.ok(Number.isFinite(await heightAfterOneSecond({ canSleep: false })));
 });

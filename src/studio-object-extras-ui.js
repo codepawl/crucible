@@ -2,12 +2,14 @@
 // UI constants stay lightweight here so entry:studio keeps lazy relations/billboard solvers out of the initial bundle.
 import { createPropertyLine, createSwitchLine } from './studio-property-panel.js';
 import { registerStudioStyle } from './studio-registry.js';
+import { syncSelectMixedOption } from './studio-multi-edit.js';
 
 const LEVEL_FACES = Object.freeze(['bottom', 'center', 'top']);
 const RELATION_KINDS = Object.freeze(['attach', 'flush', 'align', 'centered', 'gap', 'level', 'connect']);
 const RELATION_SIDES = Object.freeze(['+x', '-x', '+y', '-y', '+z', '-z']);
 const MAXIMUM_RELATIONS_PER_NODE = 8;
 const MAXIMUM_DEPTH_LAYER = 4;
+const DISPLAY_CHOICES = Object.freeze([['solid', 'Textured'], ['wire', 'Wire'], ['bounds', 'Bounds']]);
 const BILLBOARD_HEIGHT_MIN = 0.002;
 const BILLBOARD_HEIGHT_MAX = 1;
 
@@ -166,6 +168,15 @@ export function mountObjectExtrasPanel({
     iconName: 'link',
   });
 
+  const displaySelect = createElement(
+    documentReference,
+    'select',
+    { className: 'crucible-studio-select', dataset: { nodeDisplay: 'true' }, attributes: { 'aria-label': 'Display' } },
+    ...DISPLAY_CHOICES.map(([value, label]) => createElement(documentReference, 'option', { value, textContent: label })),
+  );
+  const displayLine = createPropertyLine(documentReference, createElement, 'Display', displaySelect);
+  const selectableSwitch = createSwitchLine(documentReference, createElement, 'Selectable');
+  const showInRendersSwitch = createSwitchLine(documentReference, createElement, 'Show in renders');
   const holdoutSwitch = createSwitchLine(documentReference, createElement, 'Holdout');
   const shadowCatcherSwitch = createSwitchLine(documentReference, createElement, 'Shadow catcher');
   const shadowOnlySwitch = createSwitchLine(documentReference, createElement, 'Shadow only');
@@ -194,6 +205,9 @@ export function mountObjectExtrasPanel({
   const billboardFields = createElement(documentReference, 'div', { hidden: true }, billboardHeightLine, billboardTopSwitch.line);
 
   renderSection.body.append(
+    displayLine,
+    selectableSwitch.line,
+    showInRendersSwitch.line,
     holdoutSwitch.line,
     shadowCatcherSwitch.line,
     shadowOnlySwitch.line,
@@ -356,6 +370,42 @@ export function mountObjectExtrasPanel({
     }
   }
 
+  // One undo step through the set-display operator, so an agent's checks and bytes apply to a person's change too.
+  function applyDisplayFields(fields) {
+    const { nodes } = activeSelection();
+    if (nodes.length === 0) return;
+    try {
+      const operation = { type: 'operator', name: 'set-display', parts: nodes.map(node => node.id), ...fields };
+      controller.applyImportOperations([operation], { detail: { kind: 'topology' } });
+    } catch (error) {
+      announceError(error?.message || 'Could not update display.');
+    }
+    sync();
+  }
+
+  displaySelect.addEventListener('change', () => applyDisplayFields({ display: displaySelect.value }));
+  selectableSwitch.button.addEventListener('click', () => applyDisplayFields({ selectable: selectableSwitch.button.getAttribute('aria-checked') !== 'true' }));
+  showInRendersSwitch.button.addEventListener('click', () => applyDisplayFields({ render: showInRendersSwitch.button.getAttribute('aria-checked') !== 'true' }));
+
+  function syncSwitchFromNodes(line, nodes, read) {
+    const values = new Set(nodes.map(read));
+    const mixed = values.size > 1;
+    line.button.dataset.mixed = String(mixed);
+    line.button.setAttribute('aria-checked', mixed ? 'mixed' : String(values.has(true)));
+  }
+
+  function syncDisplayControls(nodes) {
+    const none = nodes.length === 0;
+    displaySelect.disabled = none;
+    selectableSwitch.button.disabled = none;
+    showInRendersSwitch.button.disabled = none;
+    const modes = new Set(nodes.map(node => (['wire', 'bounds'].includes(node.properties?.display) ? node.properties.display : 'solid')));
+    syncSelectMixedOption(displaySelect, documentReference, createElement, modes.size > 1);
+    if (modes.size <= 1) displaySelect.value = [...modes][0] ?? 'solid';
+    syncSwitchFromNodes(selectableSwitch, nodes, node => node.properties?.selectable !== false);
+    syncSwitchFromNodes(showInRendersSwitch, nodes, node => node.properties?.render !== false);
+  }
+
   const switchChecked = button => button.getAttribute('aria-checked') === 'true';
   const setSwitchChecked = (button, checked) => button.setAttribute('aria-checked', String(Boolean(checked)));
 
@@ -470,6 +520,7 @@ export function mountObjectExtrasPanel({
 
   function sync() {
     const { recipe, nodes, primary } = activeSelection();
+    syncDisplayControls(nodes);
     const hasMesh = nodes.some(node => node.geometry !== undefined);
     const hasMeshOrAsset = nodes.some(node => node.geometry !== undefined || node.asset !== undefined);
     holdoutSwitch.button.disabled = !hasMeshOrAsset;

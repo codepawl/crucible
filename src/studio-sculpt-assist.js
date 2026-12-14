@@ -1,6 +1,5 @@
 import { expandSymmetryStrokes } from './sculpt-strokes.js';
 import { roundAmount } from './studio-mesh-tool.js';
-import { registerStudioStyle } from './studio-registry.js';
 
 export const SCULPT_AI_PRESETS = Object.freeze([
   'Add organic micro-detail',
@@ -8,6 +7,13 @@ export const SCULPT_AI_PRESETS = Object.freeze([
   'Sculpt stylized folds',
   'Fix surface pinching',
 ]);
+
+const SCULPT_AI_PRESET_LABELS = Object.freeze({
+  'Add organic micro-detail': 'Micro-detail',
+  'Clean & retopo mesh': 'Clean retopo',
+  'Sculpt stylized folds': 'Stylized folds',
+  'Fix surface pinching': 'Fix pinching',
+});
 
 const MAX_ASSIST_PROMPT_LENGTH = 4000;
 const MAX_DYNTOPO_EDGES_PER_STROKE = 256;
@@ -86,7 +92,7 @@ export function dyntopoRefineEdges(mesh, strokes, symmetryAxes, maxEdgeLength) {
 
 export function recipeSafeStrokes(strokes) {
   return strokes.map(stroke => {
-    if (stroke.delta === undefined || stroke.type === 'grab') return stroke;
+    if (stroke.delta === undefined || stroke.type === 'grab' || stroke.type === 'clayThumb') return stroke;
     if (DELTA_RECIPE_CONVERT_BRUSHES.has(stroke.type)) {
       return {
         type: 'grab',
@@ -103,35 +109,6 @@ export function recipeSafeStrokes(strokes) {
 }
 
 export const SCULPT_ASSIST_CSS = `
-.crucible-studio-sculpt-brushes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--studio-space-8);
-}
-.crucible-studio-sculpt-brush-group {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 6px;
-  border-radius: var(--studio-radius-control);
-  background: color-mix(in srgb, var(--studio-text) 4%, transparent);
-}
-.crucible-studio-sculpt-group-title {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--studio-muted);
-  padding-inline-end: 4px;
-}
-.crucible-studio-sculpt-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--studio-space-8);
-}
 .crucible-studio-sculpt-assist {
   display: flex;
   flex-wrap: wrap;
@@ -177,7 +154,6 @@ export const SCULPT_ASSIST_CSS = `
 }
 `;
 
-registerStudioStyle(SCULPT_ASSIST_CSS);
 
 function createElement(documentReference, tag, properties = {}, ...children) {
   const element = documentReference.createElement(tag);
@@ -253,9 +229,9 @@ export function createSculptAssistSection({ documentReference, sculptMode, onUpd
   const presetButtons = SCULPT_AI_PRESETS.map(preset => {
     const button = createElement(documentReference, 'button', {
       className: 'crucible-studio-sculpt-assist-chip',
-      textContent: preset,
+      textContent: SCULPT_AI_PRESET_LABELS[preset] ?? preset,
       dataset: { sculptAssistPreset: preset },
-      attributes: { type: 'button' },
+      attributes: { type: 'button', title: preset, 'aria-label': preset },
     });
     button.addEventListener('click', () => {
       sculptMode.askSculptAssist(preset);

@@ -82,11 +82,12 @@ export function buildDragCompanions({
   descendantIdsOf,
   selectionRootsIn,
   worldBasisOf,
+  pivotSource = null,
 }) {
   const recipeNodes = recipe.nodes;
   const carriedByActive = descendantIdsOf(recipeNodes, activeId);
   return selectionRootsIn(recipeNodes)
-    .filter(nodeId => !carriedByActive.has(nodeId))
+    .filter(nodeId => !carriedByActive.has(nodeId) || (nodeId === activeId && Boolean(pivotSource?.worldPivot())))
     .map(nodeId => {
       const node = recipeNodes.find(candidate => candidate.id === nodeId);
       const nodeWorld = worldMatrices.get(nodeId) ?? mat4.create();
@@ -101,6 +102,7 @@ export function buildDragCompanions({
         baseScale: startPose.scale,
         baseWorldPosition: [nodeWorld[12], nodeWorld[13], nodeWorld[14]],
         baseWorldBasis: worldBasisOf(nodeWorld),
+        pivot: pivotSource?.ownOrigins() ? [nodeWorld[12], nodeWorld[13], nodeWorld[14]] : null,
         parentInverse: parentWorld ? mat4.invert(mat4.create(), parentWorld) : null,
         parentWorldQuat: rotationQuatFromMatrix(parentWorld, worldBasisOf),
       };
@@ -128,8 +130,9 @@ export function companionRotateOperations(dragState, radians, { normalizeQuatern
   }
   const worldAxis = dragState.axisWorld ?? dragState.basis?.z ?? [0, 0, 1];
   const worldDeltaQuat = quat.setAxisAngle(quat.create(), worldAxis, radians);
-  const pivot = dragState.basePivot;
+  const basePivot = dragState.basePivot;
   return dragState.companions.map(companion => {
+    const pivot = companion.pivot ?? basePivot;
     const offset = [
       companion.baseWorldPosition[0] - pivot[0],
       companion.baseWorldPosition[1] - pivot[1],
@@ -177,8 +180,9 @@ export function companionScaleOperations(dragState, factor, affectsAxis, { minim
   const gizmoFactors = [0, 1, 2].map(axisIndex => (affectsAxis(axisIndex) ? factor : 1));
   const uniform = gizmoFactors[0] === gizmoFactors[1] && gizmoFactors[1] === gizmoFactors[2];
   const basisAxes = [dragState.basis.x, dragState.basis.y, dragState.basis.z];
-  const pivot = dragState.basePivot;
+  const basePivot = dragState.basePivot;
   return dragState.companions.map(companion => {
+    const pivot = companion.pivot ?? basePivot;
     const offset = [
       companion.baseWorldPosition[0] - pivot[0],
       companion.baseWorldPosition[1] - pivot[1],

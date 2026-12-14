@@ -64,15 +64,7 @@ function anchorArc(align, total) {
 function layoutOnce(line, glyphContext, options) {
   const align = options.align === 'justify' ? 'left' : options.align;
   const layoutOptions = checkedLayoutOptions({ ...options, align, letterSpacing: options.letterSpacing ?? 0 });
-  const arranged = layoutWithOptions([line], glyphContext, layoutOptions);
-  // The flat layout widens its rows by the word spacing but leaves the glyphs where they were, so the spaces are spread here.
-  const extraPerSpace = layoutOptions.wordSpacing * glyphContext.size;
-  let spacesBefore = 0;
-  for (const placement of arranged.placements) {
-    placement.x += extraPerSpace * spacesBefore;
-    if (placement.character === ' ') spacesBefore += 1;
-  }
-  return arranged;
+  return layoutWithOptions([line], glyphContext, layoutOptions);
 }
 
 function fits(arranged, curve) {

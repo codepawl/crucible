@@ -1,0 +1,1 @@
+- A video render job writes a WebM (VP9) or GIF clip when `format` is `webm` or `gif`; MP4 stays the default (#3752)

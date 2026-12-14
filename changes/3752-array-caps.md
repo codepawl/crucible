@@ -1,0 +1,1 @@
+- `array` takes `shape: "transform"` (each copy is the previous one moved, turned and scaled by one step), `startCap` and `endCap` (meshes one step before the first copy and after the last, welded by `merge`); the plain array is unchanged (#3752).

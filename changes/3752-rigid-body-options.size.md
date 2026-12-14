@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the body options, contact margin and substeps sit in the physics module that loads only with a physics scene, so the core rows stay level

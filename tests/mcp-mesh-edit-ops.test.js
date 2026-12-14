@@ -68,6 +68,14 @@ const OP_CASES = {
   rip: { prelude: [], edit: { op: 'rip', edges: { boundaryOf: { tag: 'top' } }, offset: [0, 0.1, 0], fill: true } },
   spin: { prelude: [], edit: { op: 'spin', select: { tag: 'top' }, center: [2, 0, 0], axis: [0, 0, 1], angle: 90, steps: 4 } },
   connect_verts: { prelude: [], edit: { op: 'connect_verts', vertices: [0, 2] } },
+  to_sphere: { prelude: [], edit: { op: 'to_sphere', verts: { all: true }, factor: 0.5 } },
+  shear: { prelude: [], edit: { op: 'shear', verts: { all: true }, axis: 'x', along: 'y', factor: 0.5 } },
+  shrink_fatten: { prelude: [], edit: { op: 'shrink_fatten', verts: { all: true }, distance: 0.1, even: true } },
+  randomize: { prelude: [], edit: { op: 'randomize', verts: { all: true }, amount: 0.05, seed: 2 } },
+  shade_flat: { prelude: [], edit: { op: 'shade_flat', select: { tag: 'top' } } },
+  shade_smooth: { prelude: [], edit: { op: 'shade_smooth' } },
+  duplicate_elements: { prelude: [], edit: { op: 'duplicate_elements', select: { tag: 'top' }, offset: [0, 1, 0] } },
+  repair: { prelude: [], edit: { op: 'repair' } },
 };
 
 function recipeMeshReport(edits) {
@@ -155,6 +163,21 @@ test('mesh_edit passes Bevel v2 options through to the engine and rejects unknow
   });
   assert.equal(rejected.isError, true);
   assert.match(rejected.content[0].text, /remove "bogusField"/);
+});
+
+test('mesh_edit takes a list as the bevel profile and refuses a bad curve with the value in the message', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([]) } });
+  const bevel = (profile, expectedRevision) => ({
+    name: 'mesh_edit',
+    arguments: { sessionId: SESSION_ID, expectedRevision, geometry: 'm', edits: [{ op: 'bevel', edges: { all: true }, width: 0.1, segments: 3, profile }] },
+  });
+  const accepted = await client.callTool(bevel([[0, 1], [0.5, 0.8], [1, 0]], 0));
+  assert.equal(accepted.isError, undefined, accepted.content?.[0]?.text);
+  assert.ok(accepted.structuredContent.mesh.counts.faces > 6);
+  const refused = await client.callTool(bevel([[0, 1], [0.6, 0.2], [0.4, 0.5], [1, 0]], 1));
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /profile: got \[\[0,1\],\[0\.6,0\.2\],\[0\.4,0\.5\],\[1,0\]\].*goes back/);
 });
 
 test('mesh_edit passes decimate planar/unsubdivide and remesh modes through cleanly', async context => {

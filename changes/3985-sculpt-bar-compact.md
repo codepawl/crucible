@@ -1,0 +1,1 @@
+- Studio's Sculpt options are one row of about 46 px (brush picker, size, strength, falloff, symmetry, Done) with the remaining controls in sections of the Object tab, and no two controls share a name (#3985)

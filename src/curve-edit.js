@@ -43,6 +43,52 @@ export function subdivideSegment(points, segment, { parts = 2, closed = false } 
   return copy;
 }
 
+/** Inserts `parts - 1` evenly spaced points into every segment, so the shape stays the same and the point count grows. */
+export function subdivideCurve(points, { parts = 2, closed = false } = {}) {
+  const copy = pointsOf('subdivideCurve', points);
+  requireFiniteInRange('subdivideCurve', 'parts', parts, 2, 64, true);
+  const segments = closed ? copy.length : copy.length - 1;
+  const total = copy.length + segments * (parts - 1);
+  if (total > MAX_CURVE_POINTS) {
+    throw new RangeError(`subdivideCurve: the result would hold ${total} points; at most ${MAX_CURVE_POINTS}. Use fewer parts or fewer points.`);
+  }
+  const result = [];
+  for (let segment = 0; segment < segments; segment++) {
+    result.push(copy[segment]);
+    for (let part = 1; part < parts; part++) result.push(mix(copy[segment], copy[(segment + 1) % copy.length], part / parts));
+  }
+  if (!closed) result.push(copy.at(-1));
+  return result.map(point => [...point]);
+}
+
+function segmentEnds(points, index) {
+  return [points[index], points[(index + 1) % points.length]];
+}
+
+// A zero-length segment has no direction, so it takes the nearest real segment after it, then the nearest one before it.
+function tangentOfSegment(points, closed, segment) {
+  const count = closed ? points.length : points.length - 1;
+  const isReal = index => distance(...segmentEnds(points, index)) >= SAME_POINT;
+  const forward = Array.from({ length: count - segment }, (_, offset) => segment + offset).find(isReal);
+  const real = forward ?? Array.from({ length: segment }, (_, offset) => segment - 1 - offset).find(isReal);
+  const [from, to] = segmentEnds(points, real);
+  const length = distance(from, to);
+  return to.map((value, axis) => (value - from[axis]) / length);
+}
+
+/**
+ * The point and unit tangent at `fraction` (0 to 1) of the curve's length: { point, tangent }. At a corner the tangent
+ * is the one of the segment that ends there; at the start it is the first segment's.
+ */
+export function sampleCurve(points, fraction, { closed = false } = {}) {
+  const copy = pointsOf('sampleCurve', points);
+  requireFiniteInRange('sampleCurve', 'fraction', fraction, 0, 1);
+  const total = curveLength(copy, closed);
+  if (!(total > SAME_POINT)) throw new RangeError('sampleCurve: the curve has no length. Move its points apart.');
+  const found = pointAtDistance(copy, closed, fraction * total);
+  return { point: found.point, tangent: tangentOfSegment(copy, closed, found.segment) };
+}
+
 function pointAtDistance(points, closed, target) {
   const last = closed ? points.length : points.length - 1;
   let travelled = 0;

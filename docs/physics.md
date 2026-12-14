@@ -80,6 +80,25 @@ Locks work in the recorded bake and the live Rapier runtime.
 The live Jolt adapter does not build them yet and refuses them with a message; use a prismatic or revolute joint to a fixed body there.
 A lock of any other length, or with anything but booleans, fails with the value and an example.
 
+## Gravity scale, sleep, margin and substeps
+
+A body can feel more or less gravity, be kept awake, and the solver can step finer.
+These options are in code only (the `physics` definition passed to `createPhysicsScene`, `prepareLivePhysics` and `createPhysicsSystem`).
+A recipe `physics` section sent over MCP does not take them, because its tool schema lists the body fields and `scene_capabilities` does not name them.
+Leave them out and a scene bakes the same bytes as before.
+
+| Field | Meaning |
+| --- | --- |
+| `gravityScale` (body) | A number from -10 to 10, default 1, dynamic bodies only. The body feels the world `gravity` times this number: 0 floats, 2 falls twice as fast, a negative number rises. |
+| `canSleep` (body) | Boolean, default `true`, dynamic bodies only. A body at rest goes to sleep and stops costing solver time; `false` keeps it awake. A sleeping body wakes when something touches it. |
+| `margin` (collider) | Meters from 0 to 1, default 0. A contact skin: the collider stops that far from what it touches, so a ball with a 0.05 margin on the floor rests 0.05 above it. Rapier only. |
+| `substeps` (definition) | Integer from 1 to 16, default 1. Each frame is solved as that many steps of `1 / substeps` of the time, which keeps a stiff stack or a fast body steadier. A bake with `substeps: 2` matches a bake at twice the frame rate. |
+
+Gravity scale and sleep work in the recorded bake, the live Rapier runtime and the live Jolt adapter.
+The Jolt adapter refuses `margin` and a `substeps` above 1 with a message that says to use Rapier or leave them out.
+With substeps, a kinematic pose event reaches its target within the first sub-step of the frame, so a kinematic body pushes harder on that sub-step than at one step.
+A value out of range fails with the value and an example.
+
 ```js
 { name: 'cart', lockTranslation: [false, true, true], lockRotation: [true, true, true], linearDamping: 0.5 }
 ```
@@ -116,7 +135,8 @@ Connected bodies do not collide unless `contactsEnabled` is `true`.
 | `revolute` | Required unit `axis` expressed in both bodies' local frames. Optional `limits` and `motor`. |
 | `prismatic` | Required unit `axis` expressed in both bodies' local frames. Optional `limits` and `motor`. |
 | `fixed` | Optional unit `frameA` and `frameB` quaternions, both default to identity, and optional `breakImpulse` (see Fracture and breakable glue). |
-| `generic` | Required unit `axis`, the joint X axis in both bodies' local frames, and `free`: up to 6 different names from `linX`, `linY`, `linZ`, `angX`, `angY`, `angZ`. Every axis not listed is locked. The joint Y axis follows the shortest turn from X onto `axis`. No per-axis limits, motors or springs. |
+| `generic` | Required unit `axis`, the joint X axis in both bodies' local frames, and `free`: up to 6 different names from `linX`, `linY`, `linZ`, `angX`, `angY`, `angZ`. Every axis not listed is locked. The joint Y axis follows the shortest turn from X onto `axis`. Optional `axisControls` sets limits, motors and springs per free axis (see Per-axis controls on a generic joint). |
+| `piston` | Required unit `axis`. Body B slides along the axis and turns about it; the other two translations and two rotations are locked. Optional `linearLimits` and `angularLimits` as `[lower, upper]`, and `linearMotor` and `angularMotor` as the motor of a generic axis (see below). Library only (see Piston joint). |
 | `spring` | `restLength` (default `0`), positive `stiffness` and nonnegative `damping` (default `0`). |
 
 An articulated ragdoll is a graph of dynamic bodies, colliders, and joints.
@@ -186,8 +206,89 @@ Motor response depends on mass, inertia, contacts and the force cap. Targets are
 It retains momentum and joint constraints instead of holding the current pose.
 Disabling an already disabled motor is a valid no-op.
 
-Fixed and generic joints reject limits and motor fields, including `motor: null`. Spherical joints reject `limits`; their `motor` drives the rotation about `axis` only, with `target` in radians or radians per second and `maxForce` capping torque, and it needs that `axis`.
+Fixed and generic joints reject `limits` and `motor`, including `motor: null`; a generic joint takes `axisControls` instead. Spherical joints reject `limits`; their `motor` drives the rotation about `axis` only, with `target` in radians or radians per second and `maxForce` capping torque, and it needs that `axis`.
 A spherical motor has no initial-coordinate check: its other two rotations stay free.
+
+### Piston joint
+
+A `piston` joint lets a rod slide along its axis and turn about the same axis, and nothing else. The bake stays on the axis (it drifted under 1e-3 m sideways in the tests), keeps a spin about the axis and stops at the limits you set.
+
+```js
+import { createPhysicsScene } from 'crucible/addons/physics';
+
+definition.joints = [{
+  name: 'piston', type: 'piston', bodyA: 'cylinder', bodyB: 'rod', axis: [0, 1, 0],
+  linearLimits: [-0.2, 0.4],
+  angularLimits: [-0.5, 1],
+  linearMotor: { mode: 'velocity', target: 0.5, damping: 50, maxForce: 100 },
+}];
+```
+
+`piston` is a generic joint with `free: ['linX', 'angX']` and the controls below, so a piston bakes the same bytes as that generic joint. It takes `linearLimits` (meters) and `angularLimits` (radians) as `[lower, upper]` with lower below upper, and `linearMotor` and `angularMotor` with the same fields as an axis `motor` below. It takes no `breakImpulse`, because only a fixed joint breaks. The axis must be a unit vector. Reach it by passing `type: 'piston'` to `createPhysicsScene`; the Jolt adapter refuses controls on it as it does for a generic joint. The MCP `physics.joints` schema is strict and lists no `piston`, so an MCP call with it is refused, and `scene_capabilities` does not list it.
+
+### Per-axis controls on a generic joint
+
+A generic joint can stop, drive or spring each axis it leaves free, so one joint can be a hinge with a stop, a slider with a spring or a piston: `free: ['linX', 'angX']` slides and turns about the same axis. Put the controls in `axisControls`, keyed by an axis from `free`:
+
+```js
+definition.joints = [{
+  name: 'piston', type: 'generic', bodyA: 'cylinder', bodyB: 'rod', axis: [1, 0, 0], free: ['linX', 'angX'],
+  axisControls: {
+    linX: { limits: [-0.2, 0.4] },
+    angX: { spring: { rest: 0, stiffness: 40, damping: 5 } },
+  },
+}];
+```
+
+| Field (per axis) | Range | Default |
+| --- | --- | --- |
+| `limits` `[min, max]` | min below max; radians within -pi to pi on `ang*`, meters within 1e6 on `lin*` | none |
+| `motor` `{ mode, target, stiffness, damping, maxForce }` | `mode` is `"velocity"` or `"position"`; target speed within 1e4, or a position inside the axis range; `stiffness` above 0 up to 1e6 (position only); `damping` up to 1e6 (above 0 for velocity); `maxForce` above 0 up to 1e8 | none |
+| `spring` `{ rest, stiffness, damping }` | `rest` inside the axis range; `stiffness` above 0 up to 1e6; `damping` 0 to 1e6 | `rest` 0, `damping` 0 |
+
+An axis takes a motor or a spring, not both: a spring is a position motor whose force is capped only at the engine ceiling of 1e8. A motor or spring on an axis needs at least one dynamic body on the joint, like any active motor. The check that refuses a `motor` too strong for the bodies it drives does not add up the forces of `axisControls`, so size these forces yourself. A control on an axis the joint locks is refused. Without `axisControls` a bake is byte for byte the same as before.
+Limits are not checked against the starting pose: a body that starts outside its limit is pushed back to it.
+The Jolt adapter refuses `axisControls` and says to use Rapier. `jointMotor` events do not retarget these motors.
+Rapier has no piston joint of its own, so a piston is this generic joint; the `piston` type above is a shorter way to write it.
+These fields are code only: the MCP `physics.joints` schema is strict and does not list `axisControls`, and `scene_capabilities` does not list them yet.
+
+### Motor force preflight
+
+`preflightPhysicsMotors(definition, options)` tells you, before a bake, whether each joint motor is strong enough to hold its load against gravity. It runs no simulation and gives the same report for the same definition. A motor whose limit is below the load will stall, so you learn that from a list instead of from a bake that goes nowhere.
+
+```js
+import { preflightPhysicsMotors } from 'crucible/addons/physics';
+
+const { motors } = await preflightPhysicsMotors(definition);
+for (const motor of motors) {
+  if (motor.verdict === 'stalls') console.log(`${motor.joint} ${motor.axis}: needs ${motor.load} ${motor.unit}, has ${motor.maxForce}`);
+}
+```
+
+It covers the motors of revolute, prismatic and spherical joints, the `motor` and `spring` of each `axisControls` axis on a generic joint, and the `linearMotor` and `angularMotor` of a piston. Each entry holds `joint`, `type`, `axis` (`"axis"` or `linX` to `angZ`), `kind` (`linear` or `angular`), `drive` (`motor` or `spring`), `unit` (`N` or `N m`), `mode`, `maxForce` (the motor's own `maxForce`, null for a spring), `load`, `ratio` (`maxForce / load`, null when the load is 0), `verdict`, `zeroTarget`, `movingBodies`, `closedLoop` and `approximateMass`.
+
+| Verdict | Meaning |
+| --- | --- |
+| `ok` | The ratio is at least the marginal factor, or the load is 0 |
+| `marginal` | The ratio is from 1 up to the factor (default 1.5; pass `marginalFactor`, above 1 up to 100) |
+| `stalls` | The ratio is below 1 |
+| `unlimited` | A spring: its force is capped only at the engine ceiling of 1e8, so there is no limit to compare |
+| `immovable` | Body B is fixed, kinematic or disabled, so the motor has nothing to move |
+
+`zeroTarget` is true for a velocity motor aimed at 0: it only brakes, so check whether you meant it to drive.
+
+How the load is worked out, at the starting pose and at rest:
+
+- Body B of the joint is the moving side. Its load is body B plus every dynamic body reachable from it through other joints. Fixed, kinematic and disabled bodies end the chain.
+- A linear motor must overcome the gravity force of those bodies projected on the axis, `|g . axis| * mass` summed with each body's `gravityScale`. An angular motor must overcome the gravity torque about the axis through the joint anchor, `|axis . sum(r x m g)|`, with `r` from the anchor to each body's mass centre. The axis is turned by body A's starting rotation.
+- Only gravity counts. Inertia, damping, contacts, force fields and buoyancy are ignored, so a `stalls` is a firm answer and an `ok` is a floor, not a promise.
+- The `Y` and `Z` axes of a generic joint use the frame the solver builds around the joint axis: the shortest turn from X to the axis.
+- A closed loop of joints is cut at body A: body A is never counted or crossed, each body counts once, and the entry carries `closedLoop: true`. Other joints in the loop may carry part of the weight, so treat that load as an upper bound.
+- A cone weighs from a quarter of its height above its base, as the solver does. A convex hull weighs from the middle of its bounding box, which is exact for a symmetric hull and a close estimate otherwise, so every entry that moves a hull carries `approximateMass: true`; with density instead of mass the hull mass also comes from its bounding box.
+- `jointMotor` and `spawn` events are ignored: the check reads the starting pose and the motors the definition starts with.
+- An axis within three Float32 steps of -X gets the same half turn frame the solver builds, so its Y and Z loads match the solver there.
+
+The definition is checked like a bake, with the same caps (`maxBodies`, `maxJoints`) as options, so a bad definition fails with the scene's own error, and a bad `marginalFactor` names what to pass. A motor between two fixed bodies is refused by those checks. The code loads on first use, so a scene that never asks costs nothing, and it is a library call only: no MCP tool or `scene_capabilities` entry exposes it.
 
 ## Tick events
 
@@ -734,6 +835,58 @@ const cloth = createCloth(positions, triangles, {
 - Pressure: this already exists as `softBody: { pressure }` (see the recipe section). A closed sheet holds that multiple of its rest volume, so 1.5 inflates a cube cloth to about half again its volume; it needs a closed mesh and fails naming the open edge otherwise.
 - Pin weights: `pinWeights` gives each particle a number from 0 to 1. A pinned particle of weight 1 is the hard pin it always was. A lower weight keeps the particle simulated and blends its position toward the pin target by that weight every substep, so 0.5 hangs between a free particle and a pinned one and 0 is free. `pinForce` measures hard pins only.
 
+### Shrink, pressure and presets
+
+A sheet can pull tight or hang loose, inflate like a balloon, and start from the values of a named material. These are library options of `createCloth` and `bakeCloth`. The recipe `cloth` section does not take them and `scene_capabilities` does not list them yet: the MCP tool schemas are unchanged, so an agent cannot pass them. A sheet that sets none of them bakes the same bytes as before (`tests/cloth-shrink-pressure-preset.test.js` pins two hashes taken on the earlier code).
+
+```js
+import { createCloth } from '@codepawlhq/crucible/addons/cloth';
+
+const towel = createCloth(positions, triangles, { preset: 'cotton', pinned, shrink: 0.05 });
+const balloon = createCloth(spherePositions, sphereTriangles, { preset: 'rubber', stiffness: 0.5, pressure: 60 });
+```
+
+- `shrink` (-0.5 to 0.5, default 0) makes every rest length `1 - shrink` times what the mesh measures, stretch and bend links alike. 0.1 pulls the sheet tight: a strip hanging from a pinned row settles at 0.897 of its unshrunk length in the test. A negative value lets it hang loose. Rest angles of the dihedral bend model, sewing lengths and the rest volume of `softBody.pressure` keep their measured values.
+- `pressure` (pascals, -100 to 100, default 0) pushes every triangle along its normal with that pressure times its area, shared by its three corners. A closed mesh wound outward (counterclockwise seen from outside) inflates under a positive pressure and is squeezed by a negative one. The stretch links push back, so the sheet settles: a 12 by 8 sphere of radius 0.5 with `stiffness: 0.5` grows its mean radius by 3.5 percent at 100 and shrinks it by 5.9 percent at -100; a lower `stiffness` inflates further. This is a force, not a volume rule. A sheet that must hold a multiple of its rest volume uses `softBody.pressure` above (the constant-volume term, closed mesh only); the two can be combined.
+- `preset` fills `stiffness`, `bend`, `damping` and `density` (kg/m2, the cloth mass) for every one you leave out, and an option you pass wins. An unknown name fails and lists the names.
+
+| preset | stiffness | bend | damping (1/s) | density (kg/m2) |
+| --- | --- | --- | --- | --- |
+| silk | 0.6 | 0.02 | 0.2 | 0.06 |
+| cotton | 0.8 | 0.1 | 0.3 | 0.15 |
+| denim | 0.95 | 0.3 | 0.5 | 0.4 |
+| leather | 0.98 | 0.5 | 0.8 | 0.9 |
+| rubber | 0.99 | 0.35 | 1.5 | 1.2 |
+
+`CLOTH_PRESETS` from the same import holds these numbers.
+
+Two limits of `pressure`: an open sheet is not refused, it is simply pushed along its normals like a sail in a steady wind. And a soft closed mesh under a strong negative pressure crumples instead of shrinking evenly (the sphere above at `stiffness: 0.2` and -100 does), so keep `stiffness` near 0.5 or above when you squeeze.
+
+## Spring mesh soft body
+
+A mesh can also be a net of springs: every edge pulls its two ends toward their rest distance, so the body stretches under load, springs back, and can keep a stretch for good. This is a library function, not a recipe field: `createCloth`'s `softBody` (shape matching and pressure, above) is unchanged, and the MCP `cloth` section does not take any of these options, so `scene_capabilities` does not list them.
+
+```js
+import { loadSpringSoftBody } from '@codepawlhq/crucible/addons/cloth';
+
+const { createSpringSoftBody } = await loadSpringSoftBody();
+// A 4 link chain hanging from vertex 0, one degenerate triangle per link (a triangle (a, b, b) is only the edge a-b).
+const chain = createSpringSoftBody(positions, [0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4], { stiffness: 500, damping: 20, pinned: [0] });
+for (let frame = 0; frame < 600; frame++) chain.step(1 / 60);
+// chain.positions[13] is the last vertex's y: -2.1962 m, the 2 m rest length plus 9.81 * 10 / 500 (ten masses of 1 kg load the links).
+```
+
+`createSpringSoftBody(positions, triangles, options)` copies its inputs and returns `{ positions, step(deltaSeconds, { colliders, goalTargets }), pin(vertex, position), unpin(vertex), restLengths(), energy(), vertexCount, springCount, bendSpringCount }`. `positions` is a `Float32Array` that every `step` updates.
+
+- Springs: one per mesh edge (`stiffness` in N/m, default 1000, `damping` in N s/m, default 10). `bendStiffness` above 0 adds a spring between the two vertices opposite every edge that two triangles share, which resists folding.
+- Mass: `mass` kilograms per vertex (default 1) or `masses`, one per vertex. `pinned` lists vertices that never move; `pin(vertex, position)` and `unpin(vertex)` do it while it runs.
+- Goal: `goal` (0 to 1, default 0) pulls every vertex toward its target with `goalStiffness` N/m (default 2000) times `goal` times the vertex's entry in `goalWeights` (one 0 to 1 per vertex, such as a vertex group read into an array), damped by `goalDamping`. The target is the rest position, or the `goalTargets` array (3 numbers per vertex) you pass to `step`, so an animated skin can drag the body. The goal is a spring toward the target, not a lock: `goal: 1` at `goalStiffness` 1e4 still sits about 0.002 m off under gravity, and a higher `goalStiffness` gets closer. To hold a vertex exactly, list it in `pinned` or call `pin(vertex, position)`. `goal: 0` is free fall (`g * t * t / 2`).
+- Plasticity: `plasticity` (0 to 1, default 0) lets a spring keep part of its stretch. A spring longer or shorter than its rest length by more than `yield` (a fraction of the rest length, default 0.1) moves its rest length by `plasticity` times the excess each step. The rest length stays between 0.05 and `maxStretch` (default 3, 1 to 100) times the first length, so a body that sags under load stops creeping at that ceiling. How far a spring drifts before that depends on `yield` and the load: with `yield` 0 and `plasticity` 1 a loaded chain keeps lengthening until it hits the ceiling, and a higher `yield` stops sooner. With 0 it springs back to the exact rest length; with 1 it keeps the stretch down to the yield band. A 1 m spring held at 1.5 m and let go springs back to 1.000 m at plasticity 0 and stays near 1.4 m at plasticity 1 (`tests/soft-body-springs.test.js`).
+- Collisions: `colliders` take the kinds `createCloth` takes (`ball`, `capsule`, `box`, `mesh`), with `friction` (default 0.3) and `thickness` (default 0.01 m), by the same code. Pass `colliders` to `step` to move them.
+- Stiffness: extended position based dynamics with `substeps` (1 to 64, default 16) small steps of 1 iteration each (`iterations`, 1 to 32, default 1) per call of `step`. A hanging chain settles at the extension mass times gravity over stiffness gives, to within 1 percent at 1 / 60 s for 20 links at `stiffness` 5000, and halving the step changes that by under 1 percent. Stiffer or longer chains need more `substeps`: 20 links at `stiffness` 100000 read 1.39 times that extension at 1 / 30 s, 1.10 at 1 / 60 s and 1.03 at 1 / 120 s with the defaults, and 1.03 at 1 / 30 s with `substeps: 64`. So at 1 / 30 s a stiff chain hangs about a third too long unless you raise `substeps`. Small steps converge better than more iterations at the same cost.
+- Stability: the solver is implicit, so a stiff body does not blow up at 1 / 60 s; energy does not grow with no input (`energy()` returns the kinetic, gravity, spring and goal energy). It has no random numbers, so the same input gives the same bytes.
+- Bounds: at most 5000 vertices, 60000 springs and 100000 steps, a step of 0 to 1 s, `goal` and `goalWeights` 0 to 1; anything else throws an error that says the limit and what to pass. 2000 vertices for 120 steps take about 1.5 s on a laptop. A collider is checked field by field (a box needs `center`, `axes` and `halfExtents`), and the error names its index in `colliders`.
+
 ## Deforming a drawn part in place
 
 `updatePartVertices(renderer, part, positions, normals)` writes new vertex positions, and normals when given, into the buffers a rigid part already uses, with `bufferSubData`. It needs no `replaceParts`, no new geometry object and no new draw batch. It comes from `@codepawlhq/crucible/addons/update-part-vertices`, takes the renderer as its first argument and imports nothing from the renderer, so a scene that never deforms a mesh does not carry it.
@@ -813,14 +966,15 @@ One list of up to 8 fields, `fields` on the `particles` section and on the `clot
 
 Every field also takes `strength` (default 1, -1000 to 1000), `position` (default the origin), `falloff` (exponent of 1 / (1 + distance from `position`), 0 means none) and `radius` (cutoff distance, 0 means none). Unknown keys are rejected with the list of known ones.
 
-### Spring, charge, curve and pattern fields
+### Spring, charge, repel-and-attract, curve and pattern fields
 
-Four more types shape motion without hand animation: a spring that settles things toward a point, charged points that attract or repel, a curve that carries things along it, and a noise pattern that pushes things around. They sit in the same `fields` list and take the same `strength`, `position`, `falloff` and `radius`, so particles, hair, cloth and bodies all read them. A new type name in a recipe needs no other change.
+Five more types shape motion without hand animation: a spring that settles things toward a point, charged points that attract or repel, a point that pushes away up close and pulls in from further out, a curve that carries things along it, and a noise pattern that pushes things around. They sit in the same `fields` list and take the same `strength`, `position`, `falloff` and `radius`, so particles, hair, cloth and bodies all read them. A new type name in a recipe needs no other change.
 
 | type | acceleration | keys |
 | --- | --- | --- |
 | `harmonic` | `strength` times `-stiffness * (p - position) - damping * velocity`: a damped spring. With `restLength` above 0 it springs to a shell of that radius around `position`, pushing out from inside it | `stiffness` (1), `damping` (0), `restLength` (0 to 100 m); `strength` must be 0 or more |
 | `charge` | `strength` m3/s2 times `offset / (distance2 + softening2)^1.5`: inverse square, toward `position` when positive, away when negative | `softening` (metres, 0.1; 0.001 to 100) |
+| `lennardJones` | `strength` times `2 x^13 - x^7` with `x = size / distance`, along the line from `position`: pushes away inside `size * 1.12`, is zero there, and pulls in beyond it (weakly, fading with distance). A negative `strength` flips both | `size` (metres, 0.5; 0.001 to 100) |
 | `guide` | pulls toward the nearest point of a curve with `strength`, pushes along its tangent with `along` and swirls around it with `swirl` (all m/s2; `along` and `swirl` start at 0); `radius` and `falloff` count the distance to the curve, not to `position` | `curve` (2 to 128 points `[x,y,z]`), `closed` (false), `softening` (0.05) |
 | `texture` | `mode: "gradient"` flows downhill of seeded value noise, `"curl"` swirls along its curl and never piles things up; `strength` m/s2 per noise cell | `mode` (`gradient`), `scale` (cycles per metre, 1), `rate` (scroll in cycles per second, 0), `seed` |
 
@@ -837,6 +991,8 @@ Sparks within 1.5 m of that curve settle onto it and slide along it; farther one
 - `charge` is the pull of one source on each particle. Charge between particles is not modelled. The softening length keeps the pull finite at the source (the strongest pull is near `0.38 * strength / softening2`).
 - `guide` finds the nearest point on the polyline through your points (at most 128 segments; `closed` adds the last one back to the first), so give it enough points for the bend you want. The pull and swirl fade to zero within `softening` of the curve so a particle settles instead of jittering.
 - `texture` reads the same seeded value noise as `turbulence`, so the same seed gives the same frames. Image textures are not read; only this procedural noise.
+- `lennardJones` keeps particles about `size * 1.12` from `position`. The distance is held at `0.8 * size` for the push, so the strongest push is about 31.6 times `strength` and a particle at the centre gets no push. It acts on each particle against the field's own centre; particles do not repel each other. `scene_capabilities` does not list it yet, but `fields` is an open record, so `{ "type": "lennardJones", "size": 0.6, "strength": 0.02 }` is accepted.
+- Not built: image `texture` fields (only procedural noise), flock (`boid`) fields and fluid flow fields. They need an image, a flock state and a fluid solve, which a function of position and velocity cannot give.
 - Hair rebuilds each frame only for `turbulence` and a `texture` with `rate` above 0. The Studio field panel still lists the five older types.
 - `tests/force-fields-shaped.test.js` checks each against its closed form, the spring period and decay, the stability limit, the charge ratio and softening, the guide pull and carry, curl divergence, every error message and a repeat run.
 
@@ -879,7 +1035,18 @@ A recipe `particles` section holds up to 4 systems (`src/particles.js`, `src/hai
 ```
 
   `scripts/cycles-volume-reference.py` takes an optional `sparks` block (written by `scripts/make-spark-spec.mjs` from the same launch values) that draws the same streaks in Cycles, camera-visible only, for a side-by-side with the rasterizer. See the pull request for the early, peak and late stills of the #1735 explosion and the frame cost at 1080p.
-- Hair shaping (#3723, `src/hair-groom.js`), all optional and in the surface node's space: `guides` (up to 64 polylines of 2 to 9 points, root first; a strand takes the blended root-relative shape of its 3 nearest guides by root distance, so a strand rooted on a guide copies it), `clump` `{ count, amount, taper, seed }` (each strand is pulled toward the strand of its nearest of `count` seeded centres, more toward the tip as `taper` rises, root fixed) and `groom` (up to 32 strokes applied in order: `{ type, center, radius, strength, falloff, direction }` with `comb` toward `direction`, `puff` along the root normal, `smooth` toward the straight root-to-tip line, `pinch` toward `center`, `cut` and `length` scaling strands whose tip is inside the sphere). Strokes turn segments and keep their lengths. Three more strokes work on every strand and have no `center`; each moves a strand's points by an amount that is zero at the root and full at the tip, so the root stays on the surface (lengths are in the surface node's space, `seed` 0 to 4294967295, default 1, same seed same hair): `curl` `{ radius, turns, phase }` winds each strand in a helix around its own line (radius 0.0001 to 100, default 0.01; turns 0.25 to 16, default 3; phase 0 to 1, default 0, how far each strand's start angle is randomised), `frizz` `{ amount, fraction }` gives each point a random push up to `amount` (0.0001 to 100, default 0.02) on a `fraction` of the strands (0 to 1, default 1), and `noise` `{ amount, scale }` pushes points up to `amount` along a smooth field with features about `scale` long (0.001 to 100, default 0.1), so neighbouring strands wave together. Without these fields the bytes are unchanged.
+- Hair shaping (#3723, `src/hair-groom.js`), all optional and in the surface node's space: `guides` (up to 64 polylines of 2 to 9 points, root first; a strand takes the blended root-relative shape of its 3 nearest guides by root distance, so a strand rooted on a guide copies it), `clump` `{ count, amount, taper, seed }` (each strand is pulled toward the strand of its nearest of `count` seeded centres, more toward the tip as `taper` rises, root fixed) and `groom` (up to 256 strokes applied in order, which bounds the work of reshaping every strand per stroke: `{ type, center, radius, strength, falloff, direction }` with `comb` toward `direction`, `puff` along the root normal, `smooth` toward the straight root-to-tip line, `pinch` toward `center`, `cut` and `length` scaling strands whose tip is inside the sphere, `add` `{ count 1-64 (8), seed }` growing `count` new strands at random spots of the skin under the brush, thinned by the falloff, at most 4096 added strands in all, and shaped only by the strokes after it, and `slide` toward `direction` moving each root up to half the radius along the skin per stroke (so a drag across the brush moves roots about one radius) and carrying the whole strand with it, refused while `skinned` is true; each slide stroke tests every strand, so slide strokes times strands, added strands included, may not pass 1000000, and a recipe over that is refused with the numbers). Add and slide read the surface through one bounding box tree built per hair build, so their cost follows the strands they touch, not the triangle count. An add stroke draws its spots by walking down the tree by area (a brush that covers a whole region costs one step, not one per triangle), so the strands are spread evenly over the brushed skin; the limits are 4096 added strands in all, 1000000 slide strand moves, and 250000 tree boxes looked at by all add strokes together, and a recipe over either is refused with the numbers and what to reduce. Inside the inner half of a slide brush a root follows the drag one to one, and only the rim fades, so a drag of two radii moves the roots under it about one radius. Strokes turn segments and keep their lengths. Three more strokes work on every strand and have no `center`; each moves a strand's points by an amount that is zero at the root and full at the tip, so the root stays on the surface (lengths are in the surface node's space, `seed` 0 to 4294967295, default 1, same seed same hair): `curl` `{ radius, turns, phase }` winds each strand in a helix around its own line (radius 0.0001 to 100, default 0.01; turns 0.25 to 16, default 3; phase 0 to 1, default 0, how far each strand's start angle is randomised), `frizz` `{ amount, fraction }` gives each point a random push up to `amount` (0.0001 to 100, default 0.02) on a `fraction` of the strands (0 to 1, default 1), and `noise` `{ amount, scale }` pushes points up to `amount` along a smooth field with features about `scale` long (0.001 to 100, default 0.1), so neighbouring strands wave together. Four more strokes (#3752, `src/hair-groom-shape.js`) reshape every strand along its own length, the root fixed and the number of points kept (set by `segments`), in this table:
+
+  | Stroke | Fields | What it does |
+  | --- | --- | --- |
+  | `trim` | exactly one of `length` (metres in the surface node's space, 0.0001 to 10000) or `fraction` (0.01 to 1 of each strand) | Cuts the strand to that length and spreads its points evenly along what is left. A strand already shorter is untouched. |
+  | `resample` | none | Spreads the points evenly by distance along the strand, the root and the tip kept, so uneven spacing from earlier strokes is evened out. |
+  | `straighten` | `amount` (0 to 1, default 1) | Moves each point toward the straight line from root to tip, keeping its share of the length. 1 gives collinear points, 0 changes nothing. The tip stays, so a curved strand ends up shorter. |
+  | `roll` | `axis` (needed, not zero), `angle` (radians, -100 to 100, needed), `fraction` (0.01 to 1, default 0.3) | Winds the last `fraction` of the strand about `axis`: segments turn by more of `angle` the nearer the tip, none at the start of the roll. Segment lengths stay and the part before the roll is not moved. |
+
+  `scene_capabilities` does not list these four strokes yet. An unknown stroke `type` error names every type, and a wrong field error names the fields of that stroke.
+
+  `resample` cannot change how many points a strand has: set `segments` for that. Braid and shrinkwrap are not here. Without these strokes the bytes are unchanged.
 - Children, density and skin (#3881, `src/hair-children.js`, `src/hair-skin.js`), all optional; a scene without them builds the same bytes as before. In the words below a guide is a strand of the system (`count` of them), and the shaping above runs on guides first.
   - `children` `{ count, radius, clump, roughness, lengthVariation, seed }` grows `count` children (1 to 32, default 4) from each guide. A child is the guide shifted sideways in the tangent plane at the guide's root by a seeded distance up to `radius` (metres in the world, 0.0001 to 100, default 0.01), so every child root is within `radius` of its guide root. The shift is flat, so on a curved surface a child root sits a little off it: on a sphere of radius 0.1 m, a child 0.05 m from its guide starts about 12 mm off the surface. Keep `radius` small against the surface curvature. Children are placed around their guide and are not tested against `density` again, so they can extend up to `radius` into an area where the map is 0. `clump` (0 to 1, default 0.5) pulls the shift back toward the guide along the length: 1 puts the tip on the guide's tip. `roughness` (metres, default 0) adds a seeded push that is zero at the root and full at the tip. `lengthVariation` (0 to 1, default 0) shortens a child by a seeded share up to that much, about its root. Output order is guide 0, its children, guide 1, its children and so on, and each child draws from the `seed` (default 1), its guide's index and its own number, so raising `count` only appends strands and never changes an earlier one. Guides plus children may not pass 8192 strands: the error gives the total and the largest `count` that fits. The vertex limit for the whole section counts children too.
   - `density` `{ attribute }` names a vertex group of the surface mesh (made with a `vertex_group` mesh edit). Each of the `count` roots is drawn as before, then kept with a probability equal to the group's weight there, blended across the triangle: 0 grows nothing, 1 keeps every root, so a map of all ones builds the same bytes as no map, and the strand count is about `count` times the area-weighted mean weight. The draw is seeded per root, so the same seed keeps the same roots, and a strand's own shape does not change when the map does. A name the mesh lacks fails and lists the groups it has; a map that keeps no root fails too.
@@ -891,7 +1058,134 @@ A recipe `particles` section holds up to 4 systems (`src/particles.js`, `src/hai
   - The strips are single-sided surfaces: set `doubleSided` on the material, or the back of a strip is culled. Alpha texture generation is not part of this.
   - Cards count against the same budget as tubes: 100,000 vertices for the whole `particles` section, so at most 5,555 strands of 8 segments (18 vertices each), and the 8,192-strand cap still applies. The check runs before any strand is built and names the numbers.
   - Without `cards` the bytes are the same as before. Reach: the library recipe and the MCP `particles` section (it is an open record, `scene_capabilities` topic `particles` lists the fields); no tool schema field changed.
-- Not included: collision between particles, collision with a moving node, particles that follow a moving node, hair collision, an interactive brush, adding or sliding strands, an image texture as a density map, children that borrow their neighbours' shapes, UVs on tube hair, alpha texture generation and fur shading.
+- Strand dynamics (#3881, `src/hair-dynamics.js`), library only, loaded with `loadStrandDynamics()` from `src/mesh.js`; no recipe field or tool schema changed. Limp hair drapes over a head and hangs off it, stiff hair keeps its groom, and a head that moves leaves the hair swinging behind it before it settles:
+
+```js
+const { simulateStrands, stepStrands, readStrands } = await loadStrandDynamics();
+const hair = simulateStrands(groomedStrands, {            // polylines, root first, each point [x, y, z]
+  colliders: [{ kind: 'ball', center: [0, 0, 0], radius: 0.5 }],
+  stiffness: 0.1,                                          // 0 is a rope, 1 keeps the groomed shape
+  rootMotion: time => ({ position: [Math.sin(time * 4) * 0.1, 0, 0] }),
+  fields: [{ type: 'wind', direction: [1, 0, 0], strength: 4 }],
+});
+stepStrands(hair, 1 / 60);
+const strands = readStrands(hair);                         // the same polylines, moved
+```
+
+  - Each strand is a chain of points with the root pinned to its root transform. Segments keep their groomed length (a test checks every step of a hard swing stays within 1 percent). `stiffness` pulls the points toward the groomed shape carried by the root, and `damping` (1/s, 2), `gravity` ([0, -9.81, 0]) and any force field in `fields` (wind included) move the rest. `rootMotion(time)` returns `{ position, rotation }` (a quaternion about `rootPivot`, optional) and moves every root and the shape.
+  - Colliders take the cloth forms: `ball` (`sphere` is the same), `capsule` and a mesh from `createMeshCollider`; a box is not accepted. Points are pushed out along the surface normal to `strandRadius` (0.002 m) from it, and `friction` (0 to 1, one scalar) removes that share of the sideways travel of a touching point. The roots are pinned and never collided.
+  - Colliders are fixed. Hair on a turning or moving head passes through it unless you pass the collider at the head's new pose with every step: `stepStrands(hair, dt, { colliders })` replaces the state's colliders first, and later calls without the argument keep them.
+
+    ```js
+    for (const pose of headPoses) {
+      stepStrands(hair, 1 / 60, { colliders: [{ kind: 'ball', center: pose.center, radius: 0.5 }] });
+    }
+    ```
+  - Fewer than 2 `substeps` or 2 `iterations` can let a strand pass through a thin mesh, since a point then travels further than the mesh is thick between pushes; keep the defaults (4 and 6) for thin walls.
+  - `substeps` (4) of `iterations` (6) constraint passes, fixed point order and no random numbers: the same inputs give the same bytes, and a bake equals the same steps taken by hand. `stepStrands(state, dt)` takes `dt` above 0 and up to 0.1 s.
+  - `bakeStrands(strands, options, { frameCount, framesPerSecond })` returns one Float64Array of points per frame, frame 0 the input shape (a `seconds` option is ignored, so a bake never pre-rolls). Up to 16,384 strands of 2 to 64 points, and strands times points times frames may not pass 2,000,000; the error names the `frameCount` that fits.
+  - Measured on the dev machine: 10,000 strands of 8 points take about 46 to 58 ms for one 1/60 s step (range over runs) (4 substeps, 6 iterations, one ball, one wind field).
+  - Not included: strand to strand collision, moving colliders, a recipe field that turns it on in `particles`, and a bake into the scene's frames.
+- Child strands that follow simulated guides (#3881, `src/strand-children.js`), library only, loaded with `loadStrandChildren()` from `src/mesh.js`; no recipe field or tool schema changed. Simulating every hair is slow, so simulate a few guides and let many children follow them without solving the children:
+
+```js
+const { growChildStrands, followGuideStrands, bakeStrandGroom, readBakedFrame } = await loadStrandChildren();
+const grown = growChildStrands(guides, { count: 5000, radius: 0.03, clump: 0.6, roughness: 0.004, lengthVariation: 0.2, seed: 4 });
+const hair = simulateStrands(guides, { stiffness: 0.15 });
+stepStrands(hair, 1 / 60);
+const childPoints = followGuideStrands(grown.binding, hair);  // Float32Array, no solving
+const bake = bakeStrandGroom(guides, { count: 5000, radius: 0.03 }, { stiffness: 0.15 }, { frameCount: 90, framesPerSecond: 30 });
+const frame = readBakedFrame(bake, 12.5);                        // guides then children, frame 12 and 13 blended
+```
+
+  - `growChildStrands(guides, options)` takes guide polylines (root first, 1 to 1,024 guides, all with the same 2 to 64 points) and `count` children (1 to 50,000) scattered by `seed` within `radius` metres of guide roots in the plane across the guide, or explicit `roots`. Each child blends its nearest `k` guides (1 to 8, default 3) by inverse square distance, so a child rooted on a guide is that guide. `clump` (0 to 1, default 0.5) pulls the child onto its nearest guide, nothing at the root and `clump` at the tip, shaped by `clumpPower` (0.1 to 8, default 1); `roughness` adds seeded jitter in metres that is zero at the root; `lengthVariation` (0 to 1) shortens a child about its root. Every draw comes from the seed and the child number, so the same input gives the same bytes and a larger `count` only appends children.
+  - `followGuideStrands(binding, guideState, out)` moves the children to a new guide state with one weighted sum per point plus the offset each child was grown with: no solving. `guideState` is a `simulateStrands` state, its `positions`, a flat array or the polylines `readStrands` returns. The offsets are fixed in world space, so a child does not turn if the guides rotate, and its length can change a little as guides move apart; it stays within its grown distance plus the spread of its guides. Measured on the dev machine: 100 guides of 8 points and 10,000 children take about 1 ms a follow (median of 20, range 0.8 to 2.2 ms); growing the 10,000 children takes about 130 ms once.
+  - `bakeStrandGroom(guides, childOptions, dynamicsOptions, { frameCount, framesPerSecond })` simulates the guides, follows the children at every frame and returns one Float32Array of frames x strands x points x 3 (guides first, then children; frame 0 is the input shape). The total may not pass 8,000,000 numbers (32 MB) and the error names the largest `frameCount` that fits. `readBakedFrame(bake, frame)` returns a view for a whole frame and a linear blend of the two frames around a fractional one. A bake equals the live simulation at its stored frames (to float32) and replays the same bytes.
+  - Groom brush in Studio (#3881, `src/studio-groom-brush.js`): select an object that grows hair, open the Physics & Rig tab, press "Groom hair with a brush" on its Particles card, pick `comb`, `cut`, `length`, `puff`, `smooth`, `pinch`, `add` (grows strands on the skin; the preview swaps the hair part while you drag) or `slide` (moves roots along the skin), set the radius and strength, and drag on the hair. The strands change while you drag, and letting go adds the drag as ordered `groom` strokes in one edit, so one undo takes the whole drag. A dab lands every half radius, on the strand point nearest the eye within the radius or else on the scalp; `comb` turns the strands toward the way you drag. A hair system keeps at most 256 strokes in all, so a long drag is thinned evenly to the room left, and a full list says so and adds nothing.
+  - Not included: a recipe field for snake hook and density (library only, see below), children that collide, and a bake into the scene frames.
+- Boids and keyed particles (#3752, `src/particle-boids.js`), library only, loaded with `loadParticleBoids()`; no recipe field, no scene tool field and no schema changed, so an agent cannot reach them yet and `scene_capabilities` does not list them. A flock keeps together, lines up and steers round things, and a cloud of points morphs from one shape to the next:
+
+```js
+import { loadParticleBoids } from 'crucible/addons/mesh';
+
+const { createBoids, stepBoids, boidsToInstances, keyedParticlePath } = await loadParticleBoids();
+const bounds = { min: [-8, 0, -8], max: [8, 6, 8] };
+let flock = createBoids({ count: 400, seed: 5, bounds, speed: 1 });
+for (let frame = 0; frame < 120; frame++) {
+  flock = stepBoids(flock, 1 / 30, { goal: [0, 3, 0], avoid: [{ point: [2, 3, 0], radius: 1.5 }], bounds, maxSpeed: 3 });
+}
+const matrices = boidsToInstances(flock, { forward: 'z' });          // Float32Array, 16 numbers a boid, facing the velocity
+
+const keys = [{ time: 0, points: sphereCloud }, { time: 2, points: cubeCloud }, { time: 4, points: ringCloud }];
+const morphed = keyedParticlePath(keys, 1.3);                        // Float64Array, x y z for every particle
+```
+
+  - `createBoids({ count, seed, bounds, speed })` scatters 1 to 20,000 boids by `seed` in the box `bounds` with random headings up to `speed` (default 1). It returns `{ count, positions, velocities, time }` (Float64Arrays of count x 3). `stepBoids(state, dt, rules)` returns a new state and leaves the old one alone; `dt` is above 0 and up to 0.5 s.
+  - Rules, all optional: `separation`, `alignment` and `cohesion` as `{ weight, radius }` (defaults 1.5 and 1, 1 and 2, 1 and 2; weight 0 turns one off), `maxSpeed` (4), `maxForce` (8), `maxNeighbors` (32), `goal` as a point or `{ point, weight }`, `avoid` as up to 64 points or `{ point, radius }` spheres (radius 1 by default), and `bounds` with `containment: { margin, weight }`. The box is soft: a boid within `margin` of a wall is pushed back in, in proportion to how deep it is, and a fast flock can still overshoot it. Speed is clamped to `maxSpeed` after every step, and the steering sum to `maxForce`.
+  - Separation and avoid push away from 0 at the radius to `maxForce` at the point, alignment steers the velocity towards the neighbours' mean, cohesion steers the position towards their centre, and a goal steers towards the desired speed `maxSpeed`.
+  - Neighbours come from a uniform grid with cells as wide as the largest radius in use. Each boid reacts to at most `maxNeighbors` others (a whole number from 1 to 256, default 32): the lowest-numbered boids within that largest radius. In a dense crowd a boid therefore reacts to the lowest-numbered neighbours in range, not the nearest ones. The grid reads its cell lists in index order and stops at `maxNeighbors`, so a step stays near linear even when every boid sits in one spot. Measured on the dev machine (one run each, second step): 20,000 boids spread over a 100 box take 25 ms a step, 20,000 in a 10 box take 210 ms, and 20,000 boids at one point take 46 ms (the same step took 10 s before the cap). Every sum runs in ascending boid order, so the grid gives exactly the bytes of the brute force search (`search: 'brute'`, kept for tests). The same seed and steps give the same bytes. Two boids at one point are pushed apart in exactly opposite directions, and a state with a NaN or infinite position or velocity is refused with the index.
+  - `boidsToInstances(state, { orient, forward, scale })` returns column major 4 x 4 matrices (count x 16, Float32Array) with `forward` ('x', 'y' or 'z', default 'z') of the instance along the velocity and +Y as up; `orient: 'none'` keeps instances upright. A boid at rest keeps the `forward` axis along its own axis.
+  - `keyedParticlePath(keys, time, { loop, interpolation, target })` takes 2 to 16 keys `{ time, points }` with rising times and the same count (1 to 20,000) of x y z points in each. Particle i travels from its point in one key to its point in the next. `interpolation` is `'spline'` (default, Catmull-Rom through every key, straight at both ends, so two keys are a straight line) or `'linear'`. Spline ignores the spacing of key times inside a segment, so unequal gaps change speed but not the route. Before the first key and after the last it holds; with `loop: true` the path goes on from the last key to the first over the average gap between keys. `target` is a Float64Array to fill instead of a new one; it may not be one of the keys' own `points` arrays (that is refused, because it would overwrite the key).
+  - Not included: a recipe field or Studio panel for either, boids that collide with meshes, boids in 2 groups that react to each other, a bake to frames, and a texture that steers the flock.
+- Whole-strand groom ops (#3752, `src/hair-groom-ops.js`), library only, loaded with `loadHairGroomOps()` from `src/mesh.js`. Use the recipe strokes (`trim`, `resample`, `straighten`, `roll`) inside a scene, and these library functions when you need to change the point count, coil, braid or wrap hair around a mesh. `straighten` stays the recipe stroke and the stroke `roll` bends the tip by an angle, so neither has a copy here; `resampleStrands` is here because it changes the number of points, which the stroke never does. These ops take plain polylines (root first, 2 to 256 points, at most 16,384 strands and 1,000,000 points), return new arrays and never change the input. No recipe field or tool schema changed, so an agent cannot pass them today and `scene_capabilities` does not list them; the recipe still has only `trim`, `resample`, `straighten` and `roll` strokes (no braid, no shrinkwrap, no coil).
+
+```js
+import { loadHairGroomOps } from 'crucible/addons/mesh';
+
+const { resampleStrands, coilStrands, braidStrands, shrinkwrapStrands } = await loadHairGroomOps();
+const even = resampleStrands(strands, { count: 24 });                     // or { segmentLength: 0.01 }
+const plaited = braidStrands(even, { width: 0.012, frequency: 4, taper: 0.5 });
+const curled = coilStrands(even, { radius: 0.02, turns: 1.5, start: 0.6, onShort: 'clamp' });
+const clear = shrinkwrapStrands(even, { positions: headPositions, triangles: headTriangles }, { distance: 0.004 });
+```
+
+  - `resampleStrands(strands, { count | segmentLength })` puts every strand on `count` points or on points `segmentLength` metres apart, evenly along its length. The root and the tip are copied exactly; with `segmentLength` the last segment is the remainder.
+  - `coilStrands(strands, { radius, turns, start, axis, onShort })` leaves the strand at `start` (0 to 0.99, default 0.7) of its length and winds the rest `turns` times (-64 to 64) round a circle of `radius` metres, a circle of the size you name where the stroke `roll` turns the tip by an angle. The circle lies in the plane of the strand's direction there, perpendicular to `axis` (default [0, 0, 1], its part along the strand dropped); the length the coil does not use becomes drift along `axis`. A strand with less length than the turns need follows `onShort`: `'clamp'` (default) winds as many turns as it has length for, `'skip'` leaves it as it was and `'error'` refuses the whole set with the numbers. The points sit on the coil, so resample to about 12 points a turn first.
+  - `braidStrands(strands, { width, frequency, taper })` weaves groups of three. Grouping is fixed by the input: the first unused strand takes the two unused strands with the nearest roots, ties to the lower index, and one or two left over stay as they were. All strands need the same point count. Each group winds round the mean of its three strands over `frequency` weaves (0 to 64, default 3), never further than `width` metres from it; the roots do not move, the strands settle into the weave over the first 15 percent of the length, and `taper` (0 to 1) narrows it toward the tip. The three change order every 60 degrees of the weave. A plait is longer than its input. Only the sample points are kept apart, not the lines between them: once the weave has settled two strands are at least 0.87 x `width` apart at a point, and a segment between two points can pass nearer, so pick `width` and the point count for the thickness you draw. Grouping uses a grid on the roots; 16,384 strands group in about 0.1 s on the dev machine.
+  - `shrinkwrapStrands(strands, mesh, { distance })` pushes points out of a triangle mesh (`{ positions, triangles }` in world space, up to 20,000 triangles, or a collider from `createMeshCollider`) until none is nearer than `distance` (0 to 1 metres, default 0.002). Roots never move. Walking from the root, a point that crossed the surface is put back on the side the strand came from. Pushed points are not rescaled, so a pushed segment changes length. A root inside the mesh stays where it is and so do the points after it that are also inside, because nothing crosses the surface; hair that starts inside a mesh is not pulled out. A mesh over 20,000 triangles is refused with its count and the limit.
+- Frizz, noise and plane trim (#3752, `src/hair-groom-texture-ops.js`), library only, loaded with `loadHairTextureOps()` from `src/mesh.js`. `frizzStrands` roughens each strand on its own, `noiseStrands` moves strands that lie close together by almost the same amount, and `trimStrandsToPlane` cuts hair where it reaches a plane. They take plain polylines like the ops above (root first, 2 to 256 points, at most 16,384 strands), return `{ strands, report }` with new arrays and never change the input. The recipe `curl`, `frizz` and `noise` strokes are not changed and no tool schema changed, so an agent cannot pass these today and `scene_capabilities` does not list them. `noiseStrands` reads the same smooth noise as the recipe `noise` stroke.
+
+```js
+import { loadHairTextureOps } from 'crucible/addons/mesh';
+
+const { frizzStrands, noiseStrands, trimStrandsToPlane } = await loadHairTextureOps();
+const rough = frizzStrands(strands, { amplitude: 0.01, profile: 2, frequency: 10, seed: 3, preserveLength: true }).strands;
+const waved = noiseStrands(rough, { amplitude: 0.02, scale: 0.15, seed: 3 }).strands;
+const { strands: cut, report } = trimStrandsToPlane(waved, { point: [0, 1.2, 0], normal: [0, 1, 0] });  // report.removed counts strands rooted above the plane
+```
+
+  - `frizzStrands(strands, { amplitude, profile, frequency, seed, factor, preserveLength })` adds a random sideways offset (perpendicular to the strand's direction at that point) that is zero at the root and reaches at most `amplitude` metres (0 to 100) at the tip. `profile` (0.1 to 8, default 1) is the power of the length share that sets the growth, so 2 keeps the roots calm; `frequency` (0.25 to 64, default 8) is how many times the random offset changes from root to tip; `seed` is 0 to 4294967295 (default 1) and each strand has its own stream; `factor` is one number from 0 to 1 per strand. An `amplitude` of 0 returns the same bytes. Each segment changes by at most `2 x amplitude` and the strand by at most `2 x amplitude x (points - 1)`; `report.maxLengthChange` is the measured change. `preserveLength` rebuilds each segment at its original length from the root, so the total length is kept to float precision and points may end further than `amplitude` from where they were.
+  - `noiseStrands(strands, { amplitude, scale, seed, profile, mask })` moves every point by a vector read from one 3D noise field at the point's own position, at most `amplitude` metres at the tip and zero at the root. `scale` (metres, default 0.1) is about the size of a feature, so two strands 0.0001 m apart move by almost the same vector and two strands several scales apart do not. `profile` and `seed` mean the same as for frizz; `mask` is one number from 0 to 1 per strand.
+  - `trimStrandsToPlane(strands, { point, normal, rootBeyond, resample })` cuts every strand at its first crossing to the side `normal` points to, keeping the root side, and ends it with a new point on the plane. A strand that never crosses is copied unchanged. A strand whose root is on that far side, or on the plane and leaving it, has nothing left: `rootBeyond: 'remove'` (default) leaves it out and counts it in `report.rootBeyond` and `report.removed`, `'keep'` returns it as it was. Cut strands end with fewer points; `resample: true` puts each back on its original count, evenly along what is left, for ops such as `braidStrands` that need equal counts. `report.keptIndexes` names the input strand behind every output strand.
+- Snake hook and density brushes (#3752, `src/hair-groom-brushes.js`), library only, loaded with `loadHairGroomBrushes()` from `src/mesh.js`. `snakeHookStrands` drags the tips of strands along a stroke and `adjustStrandDensity` thins the strands under a brush or fills the gaps between them. They take plain polylines like the ops above (root first, 2 to 256 points, at most 16,384 strands), return new arrays and never change the input. The recipe `groom` list does not take them (its stroke names are fixed), no tool schema changed and `scene_capabilities` does not list them, so an agent cannot pass them today.
+
+```js
+import { loadHairGroomBrushes } from 'crucible/addons/mesh';
+
+const { snakeHookStrands, adjustStrandDensity } = await loadHairGroomBrushes();
+const hooked = snakeHookStrands(strands, { center: [0, 1.6, 0.1], radius: 0.08, drag: [0.05, 0, 0], falloff: 'smooth' });
+const { strands: evened } = adjustStrandDensity(hooked, { center: [0, 1.6, 0.1], radius: 0.1, spacing: 0.01, seed: 7, surface: { positions: headPositions, triangles: headTriangles } });
+```
+
+  - `snakeHookStrands(strands, { center, radius, drag, strength, falloff })`: a strand whose tip is inside the brush sphere is hooked. Each hooked point is asked to move by `drag` (metres, [x, y, z]) times the brush weight there times its share of the strand length from the root, so the tip moves most and the root never moves. Segments do not stretch: every point swings about the point before it toward its target, so each segment keeps its length (to 1e-6 relative or better) and a long drag turns the tip round its parent instead of carrying it the whole way. Example: a strand of two points, root at the origin and tip at [0, 1, 0], with the brush centred on the tip, strength 1, a constant falloff and a drag of [1, 0, 0], ends with its tip at [0.7071, 0.7071, 0]. Points that are outside the radius, or before the run of points near the tip, stay exactly where they were; a strand with its tip outside the brush is copied unchanged. `strength` defaults to 1 and `falloff` to `'smooth'`.
+  - `adjustStrandDensity(strands, { center, radius, spacing, mode, seed, maxAdded, surface })` aims at roots about `spacing` metres apart inside the brush. `mode` is `'both'` (default), `'remove'` or `'add'`. Remove visits the strands under the brush in an order the `seed` sets and drops one when a kept root is closer than `spacing`, so afterwards no two roots inside the brush are closer than `spacing` and strands outside the brush are never dropped. Add tries up to `maxAdded` strands (0 to 4096, default 256; 8 seeded spots for each) and keeps a spot when its root, the blend of the 3 nearest roots, is inside the brush and at least `spacing` from every other root. A new strand has the point count of its nearest neighbour and its points are that blend of the neighbours' shapes, so it looks like the hair around it; give `surface` ({ positions, triangles }) and each new root moves to the nearest point of that surface. Add does not reach a perfect packing: on a test square of four strands a full try added 10 to 15 strands where the spacing would allow about 29, so run it again with another seed to fill more. The same seed gives the same bytes. It returns `{ strands, keptIndexes, addedCount, removedCount }` with the kept strands in input order, then the added ones. An add that would pass 16,384 strands, or that needs more than 20,000,000 candidate checks (`maxAdded` x 8 x the strands near the brush), is refused before any work with the largest `maxAdded` that fits.
+- Point particle children and field influence (#3752, `src/particle-children.js`), library only, loaded with `loadParticleChildren()` from `src/mesh.js` (package path `addons/mesh`). A recipe emitter system takes no `children` or `influence` field (checked through the MCP client: both are refused as "expected no such field"), and `scene_capabilities` does not list them, so an agent cannot reach them today; only code can. Both work on a plain particle set `{ count, position, velocity?, size?, color?, age?, path? }` (flat arrays, 3 numbers per particle; `path` is `{ points, positions }` for strands, root first), never change their input and give the same bytes for the same seed:
+
+```js
+import { loadParticleChildren } from '@codepawlhq/crucible/addons/mesh';
+
+const { particleChildren, applyParticleInfluence } = await loadParticleChildren();
+const parents = { count: 2, position: new Float64Array([0, 0, 0, 10, 0, 0]), size: new Float64Array([1, 3]) };
+const near = particleChildren(parents, { count: 6, mode: 'simple', radius: 0.5, seed: 4 });         // 12 children within 0.5 m of their parent
+const between = particleChildren(parents, { count: 6, mode: 'interpolated', seed: 4 });             // 12 children on the segment, size 1 to 3
+const thinned = applyParticleInfluence(near, { density: { texture: { type: 'fractal', scale: 2 } }, seed: 4 });
+const shrunk = applyParticleInfluence(near, { size: position => (position[0] > 5 ? 0.5 : 1) });
+```
+
+  - `particleChildren(parents, { count, mode, radius, roundness, seed, neighbors, clump, clumpShape, roughness })`: `count` children per parent (1 to 64); the total may not pass 4000 points (the particle limit) or 8192 strands (the hair limit), checked before anything is built, and the error gives the numbers and the `count` that fits. `simple` scatters children inside a ball of `radius` (default 0.1 m) around the parent, flattened in height by `roundness` (1 a ball, 0 a flat disc). `interpolated` needs 2 or more parents and puts each child between its parent and the nearest `neighbors` minus 1 others (2 to 4, default 3) with random barycentric weights, so two parents give children on the segment between them. Children inherit `velocity`, `size`, `color` and `age` as the weighted mean of those parents. The result lists each child's `parent`, and in interpolated mode its `sources` and `weights`. A child is keyed by seed, parent and its own number, so raising `count` keeps the earlier children. In interpolated mode the nearest parents of each parent are found once per parent with a uniform grid (4000 parents with 1 child each take about 6 ms; ties in distance go to the lower parent number), not once per child.
+  - Strand parents (a `path`): each child follows the weights-blended parent path and keeps its root offset times `1 - clump x t^clumpShape` along the length `t` (0 root, 1 tip), so `clump` 1 ends exactly on the tip and 0 keeps the offset the whole way; `roughness` adds a seeded offset that grows from the root. `clump` and `roughness` mean the same as in the hair `children` options (the pull toward the parent tip and the shake that grows along the strand), with different defaults and ranges: here `clump` defaults to 0 and `radius` to 0.1 m (0 to 1000), while hair `children` defaults `clump` to 0.5 and `radius` to 0.01 m (0.0001 to 100); `clump` is 0 to 1 and `roughness` 0 to 100 (default 0) in both, and only this function has `clumpShape` (0.1 to 10, default 1, where hair always pulls in a straight line). Strands with guides, density maps and baked frames already exist in `loadStrandChildren` and the hair `children` field; this one is for particles you hold in code.
+  - `applyParticleInfluence(particles, { density, size, velocity, length, seed })`: each is a field expression (any expression of the field evaluator, so `texture` works, read at the particle position) or a function `(position, index) => number`. `density` keeps a particle when a seeded hash of its key is below the value (0 to 1), so 0 keeps none, 1 keeps all and a higher value keeps a superset; `size` and `velocity` multiply by the value, `length` scales a strand from its root, none below 0. The key is the particle's `id` when the set carries an `id` array (one whole number from 0 to 4294967295 per particle, kept in the result), otherwise its number in the set you give, so without ids the keep rule is by position in the input: `source` of the result maps each kept particle back to that number, and applying density again to the result keys by the new numbers and thins a second time. Give the set `id`s to thin by identity. Every value a field expression or function returns must be finite: one that is not (NaN or infinity) fails naming the influence, the particle number and what to pass (the field evaluator already turns a division by zero into 0 and refuses `log` of 0, so this only fires for a function).
+- Not included: collision between particles, collision with a moving node, particles that follow a moving node, hair collision in a recipe, an interactive brush, adding or sliding strands, an image texture as a density map, children that borrow their neighbours' shapes, UVs on tube hair, alpha texture generation and fur shading.
 - Measured on the dev machine: creating a scene with 4000 box particles (96000 vertices) takes about 57 ms, and each seek takes 8 to 15 ms; the test bounds a seek at 150 ms.
 
 No Blender parity is claimed for either kind: Blender's particle physics, force fields, children and hair dynamics are not reproduced, and no comparison against a Blender render was run.

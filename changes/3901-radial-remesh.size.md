@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the remesh finishing options (relax passes, merge flat faces, keep volume) are one new module of about 90 lines that reuses the retopo relax and the decimate planar merge already in the bundle (#3901)

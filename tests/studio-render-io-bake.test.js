@@ -1162,6 +1162,8 @@ test('createBakePopover and createBakeMark handle interactive triggers, settings
     texelsPerUnit: 12.5,
     meshResolution: 256,
     meshRays: 32,
+    normalRayDistance: null,
+    normalEdgePadding: null,
   });
 
   // Interactive bake mark + popover lifecycle, progress & cancel

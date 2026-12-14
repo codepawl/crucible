@@ -1,0 +1,1 @@
+- Studio's Assets tab keeps focus while you type and move with the arrow keys, shows the active row clearly in the light theme, places a copy of a part whose name matches its shape, and the Properties name field takes its own full-width line with the four action buttons in one even row beneath it (a long name ends in an ellipsis and shows in full in the tooltip) (#3895)

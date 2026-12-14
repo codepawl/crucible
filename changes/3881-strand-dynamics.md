@@ -1,0 +1,1 @@
+- Hair strands can swing, settle and collide with spheres, capsules and meshes in a new library module, with gravity, wind, bending stiffness and a bake to frames (#3881)

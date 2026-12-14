@@ -32,6 +32,24 @@ export const GEOMETRY_PROBLEMS = Object.freeze({
   'skewed-quad': { severity: 'warning', fix: 'These quads (sample is face indices) have a corner over 60 degrees from a right angle. Dissolve or slide edges so corners stay near 90 degrees.' },
 });
 
+const WARNING_RULES = Object.freeze(Object.entries({ ...MESH_PROBLEMS, ...GEOMETRY_PROBLEMS }).filter(([, rule]) => rule.severity === 'warning').map(([kind]) => kind));
+const MAX_FAIL_ON = WARNING_RULES.length;
+
+// A spatial rule cannot be named without geometry: true, or it would pass only because it never ran.
+function validateFailOn(failOn, geometry) {
+  if (!Array.isArray(failOn) || failOn.length > MAX_FAIL_ON) {
+    throw new Error(`lintMesh failOn must be an array of at most ${MAX_FAIL_ON} warning names, such as ["thin-wall"]. Valid names: ${WARNING_RULES.join(', ')}.`);
+  }
+  for (const name of failOn) {
+    if (!WARNING_RULES.includes(name)) {
+      throw new Error(`lintMesh failOn has unknown rule ${JSON.stringify(name)}. Valid names: ${WARNING_RULES.join(', ')}.`);
+    }
+    if (!geometry && name in GEOMETRY_PROBLEMS) {
+      throw new Error(`lintMesh failOn names "${name}", a spatial check that only runs with geometry: true. Pass geometry: true.`);
+    }
+  }
+}
+
 const NON_PLANAR_QUAD_DEGREES = 45;
 const SKEWED_QUAD_DEGREES = 60;
 
@@ -304,9 +322,11 @@ function facesWoundAgainstNeighbours(mesh, table, facesOfCorners, facePart, part
  * Returns { ok, warnings, counts, parts, tags, bounds, problems }, where warnings counts the findings of severity warning, which never turn ok off, and where each problem has kind, severity, count, a sample of
  * element indices (faces, edges or vertices by kind; for inconsistent-winding the faces to flip) and a suggested fix. ok is false when any error is present.
  * `topology: false` leaves out valence, quadQuality and topologyScore, for callers that read only the problems.
+ * `failOn: [names]` makes those warnings count as failures: ok turns false and `failedOn` lists the names that were found. Without it the result is unchanged.
  * `collect: true` adds every element of a problem as `elements` (and all faces to flip as `flipFaces`), for selecting by problem.
  */
-export function lintMesh(mesh, { geometry = false, topology: withTopology = true, collect = false } = {}) {
+export function lintMesh(mesh, { geometry = false, topology: withTopology = true, collect = false, failOn } = {}) {
+  if (failOn !== undefined) validateFailOn(failOn, geometry);
   const problems = new Map();
   problems.collect = collect;
   const table = edgeCornerTable(mesh);
@@ -372,13 +392,16 @@ export function lintMesh(mesh, { geometry = false, topology: withTopology = true
     for (const found of spatial.problems) problemList.push({ ...found, ...GEOMETRY_PROBLEMS[found.kind] });
     if (spatial.skipped.length) skippedChecks = spatial.skipped;
   }
-  const ok = !problemList.some(problem => problem.severity === 'error');
+  const noErrors = !problemList.some(problem => problem.severity === 'error');
+  const failedOn = failOn ? WARNING_RULES.filter(name => failOn.includes(name) && problemList.some(problem => problem.kind === name)) : [];
+  const ok = noErrors && failedOn.length === 0;
   return {
     ok,
+    ...(failedOn.length ? { failedOn } : {}),
     warnings: problemList.filter(problem => problem.severity === 'warning').length,
     counts: { vertices: mesh.vertexCount, edges: mesh.edgeCount, faces: mesh.faceCount, corners: mesh.cornerCount },
     parts: { count: partCount, closed: closedParts, cavities },
-    ...(topology ? { valence: topology.valence, quadQuality: topology.quadQuality, topologyScore: computeTopologyScore(mesh, ok, topology) } : {}),
+    ...(topology ? { valence: topology.valence, quadQuality: topology.quadQuality, topologyScore: computeTopologyScore(mesh, noErrors, topology) } : {}),
     tags: tagCounts(mesh),
     bounds,
     problems: problemList,

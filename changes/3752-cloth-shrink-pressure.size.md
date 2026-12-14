@@ -1,0 +1,2 @@
+- entry:cloth: the three cloth options (a rest length shrink, an inflation force and five material presets) are one small module that loads with the cloth solver.
+- scene:agent-scene+lazy: the same module loads on demand with the cloth solver, so the core scene bundle does not grow.

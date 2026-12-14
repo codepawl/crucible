@@ -152,3 +152,106 @@ test('the operator list the language reports includes the new operators', () => 
   for (const name of added) assert.ok(FIELD_OPERATOR_NAMES.includes(name), name);
   assert.throws(() => evaluateScalar({ nope: [1] }), error => added.every(name => error.message.includes(name)) && /unknown operator "nope"/.test(error.message));
 });
+
+function evaluateVector(expression) {
+  const context = pointSetContext(new Float64Array(3), new Float64Array(3));
+  return ['x', 'y', 'z'].map(part => evaluateField({ [part]: expression }, context, { kind: 'scalar' }).values[0]);
+}
+
+function assertVector(actual, expected, label, tolerance = 1e-9) {
+  expected.forEach((value, slot) => assert.ok(Math.abs(actual[slot] - value) <= tolerance, `${label}[${slot}]: ${actual[slot]} vs ${value}`));
+}
+
+test('polar gives the radius and the angle from +X toward +Y, and fromPolar undoes it', () => {
+  assertVector(evaluateVector({ polar: [0, 2] }), [2, Math.PI / 2, 0], 'polar(0, 2)');
+  assertVector(evaluateVector({ polar: [3, 4] }), [5, Math.atan2(4, 3), 0], 'polar(3, 4)');
+  assertVector(evaluateVector({ polar: [-1, 0] }), [1, Math.PI, 0], 'polar(-1, 0)');
+  assertVector(evaluateVector({ polar: [0, 0] }), [0, 0, 0], 'polar origin');
+  assertVector(evaluateVector({ fromPolar: [2, Math.PI / 2] }), [0, 2, 0], 'fromPolar');
+  const polarOfPoint = { polar: [-3, 4] };
+  assertVector(evaluateVector({ fromPolar: [{ x: polarOfPoint }, { y: polarOfPoint }] }), [-3, 4, 0], 'round trip');
+  assert.throws(() => evaluateScalar({ x: { polar: [[1, 2, 3], 1] } }), /polar needs a number/);
+});
+
+test('cylindrical keeps z and spherical measures the polar angle from +Z', () => {
+  assertVector(evaluateVector({ cylindrical: [[0, 2, 5]] }), [2, Math.PI / 2, 5], 'cylindrical');
+  assertVector(evaluateVector({ fromCylindrical: [[2, Math.PI / 2, 5]] }), [0, 2, 5], 'fromCylindrical');
+  assertVector(evaluateVector({ spherical: [[0, 0, 3]] }), [3, 0, 0], 'spherical on +Z');
+  assertVector(evaluateVector({ spherical: [[0, 0, -3]] }), [3, 0, Math.PI], 'spherical on -Z');
+  assertVector(evaluateVector({ spherical: [[0, 2, 0]] }), [2, Math.PI / 2, Math.PI / 2], 'spherical on +Y');
+  assertVector(evaluateVector({ spherical: [[0, 0, 0]] }), [0, 0, 0], 'spherical origin');
+  assertVector(evaluateVector({ fromSpherical: [[2, Math.PI / 2, Math.PI / 2]] }), [0, 2, 0], 'fromSpherical');
+  assert.throws(() => evaluateScalar({ x: { spherical: [1] } }), /spherical needs a vector/);
+});
+
+test('cartesian to spherical and cylindrical and back returns the point within 1e-6', () => {
+  const points = [[1, 2, 3], [-4, 0.5, -2], [0, -3, 1], [-1, -1, -1], [2.5, 0, 0]];
+  for (const point of points) {
+    assertVector(evaluateVector({ fromSpherical: [{ spherical: [point] }] }), point, `spherical ${point}`, 1e-6);
+    assertVector(evaluateVector({ fromCylindrical: [{ cylindrical: [point] }] }), point, `cylindrical ${point}`, 1e-6);
+  }
+});
+
+test('radial tiling is polar, wrap and fromPolar', () => {
+  const angle = { y: { polar: [0, 2] } };
+  const folded = { wrap: [angle, 0, Math.PI / 2] };
+  const radius = { x: { polar: [0, 2] } };
+  assertVector(evaluateVector({ fromPolar: [radius, folded] }), [2, 0, 0], 'a quarter turn folds onto +X');
+});
+
+const RAMP = [[0, 0], [1, 10], [3, 14]];
+
+function curveAt(input, settings = {}) {
+  return evaluateScalar({ curve: { value: input, points: RAMP, ...settings } });
+}
+
+test('curve hits its points, interpolates linearly between them and clamps outside', () => {
+  assertMatches(curveAt(0), 0, 'first point');
+  assertMatches(curveAt(1), 10, 'middle point');
+  assertMatches(curveAt(3), 14, 'last point');
+  assertMatches(curveAt(0.25), 2.5, 'first segment');
+  assertMatches(curveAt(2), 12, 'second segment');
+  assertMatches(curveAt(-5), 0, 'below the range');
+  assertMatches(curveAt(9), 14, 'above the range');
+});
+
+test('smooth curve passes through the points, differs from linear between them and does not overshoot', () => {
+  const smoothAt = input => curveAt(input, { interpolation: 'smooth' });
+  for (const [input, expected] of [[0, 0], [1, 10], [3, 14], [-2, 0], [8, 14]]) assertMatches(smoothAt(input), expected, `smooth(${input})`);
+  assert.ok(Math.abs(smoothAt(0.25) - 2.5) > 0.1, `smooth ${smoothAt(0.25)} must differ from linear 2.5`);
+  for (let input = 0; input <= 3; input += 0.05) {
+    assert.ok(smoothAt(input) >= 0 && smoothAt(input) <= 14, `smooth(${input}) = ${smoothAt(input)} stays inside the points`);
+  }
+});
+
+test('curve reads a field expression and refuses bad input with what to pass', () => {
+  const angle = { y: { polar: [0, 0.5] } };
+  assertMatches(evaluateScalar({ curve: { value: angle, points: [[0, 1], [2, 5]] } }), 1 + Math.PI, 'value is an expression');
+  assert.throws(() => curveAt(0, { points: [[0, 0]] }), /2 to 32 \[x, y\] pairs/);
+  assert.throws(() => curveAt(0, { points: Array.from({ length: 33 }, (_, index) => [index, index]) }), /2 to 32 \[x, y\] pairs/);
+  assert.throws(() => curveAt(0, { points: [[0, 0], [0, 1]] }), /curve point 1 has x 0, which must be above the previous x 0/);
+  assert.throws(() => curveAt(0, { points: [[0, 0], [2, 1], [1, 5]] }), /curve point 2 has x 1/);
+  assert.throws(() => curveAt(0, { points: [[0, 0], [1, 'a']] }), /point 1 is not two finite numbers/);
+  assert.throws(() => curveAt(0, { points: 'ramp' }), /2 to 32 \[x, y\] pairs/);
+  assert.throws(() => curveAt(0, { interpolation: 'cubic' }), /interpolation must be one of linear, smooth/);
+  assert.throws(() => curveAt(0, { speed: 1 }), /curve does not take "speed"; fields: value, points, interpolation/);
+  assert.throws(() => evaluateScalar({ curve: { points: RAMP } }), /curve needs a "value"/);
+  assert.throws(() => evaluateScalar({ curve: { value: [1, 2, 3], points: RAMP } }), /curve needs a number/);
+});
+
+test('a smooth curve is the monotone cubic: exact between points, flat on a flat span and never past its points', () => {
+  assertMatches(curveAt(0.5, { interpolation: 'smooth' }), 35 / 6, 'ramp at 0.5');
+  assertMatches(curveAt(2, { interpolation: 'smooth' }), 37 / 3, 'ramp at 2');
+  const step = [[0, 0], [1, 0], [2, 5]];
+  const stepAt = input => evaluateScalar({ curve: { value: input, points: step, interpolation: 'smooth' } });
+  for (const input of [0.25, 0.5, 0.99]) assert.equal(stepAt(input), 0, `flat span at ${input}`);
+  assertMatches(stepAt(1.25), 0.546875, 'rise at 1.25');
+  assertMatches(stepAt(1.5), 1.875, 'rise at 1.5');
+  let previous = 0;
+  for (let input = 1; input <= 2; input += 0.05) {
+    const value = stepAt(input);
+    assert.ok(value >= previous - 1e-12 && value <= 5 + 1e-12, `monotone and bounded at ${input}`);
+    previous = value;
+  }
+  assertVector(evaluateVector({ fromPolar: [-2, 0] }), [-2, 0, 0], 'a negative radius mirrors through the origin');
+});

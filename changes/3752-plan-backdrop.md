@@ -1,0 +1,1 @@
+- Studio lays a floor plan picture flat on the ground at a width you give, so you can trace walls and rooms over it (#3752)

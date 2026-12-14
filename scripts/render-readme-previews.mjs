@@ -1,6 +1,6 @@
 // Rebuilds the pictures at the top of README.md (public/previews/*.webp) from the current code, so they show today's look.
 //   node scripts/render-readme-previews.mjs [name ...] [--preview <dir>] [--pairs <dir>] [--skip-cook]   (--help lists the options)
-// The table of the eight pictures is scripts/readme-previews-plan.mjs. Rendering reuses scripts/render-media.mjs (site pages and
+// The table of the pictures is scripts/readme-previews-plan.mjs. Rendering reuses scripts/render-media.mjs (site pages and
 // showcase scenes), scripts/render-file-native.mjs (Cook, for the Blender demo scenes) and the MCP render job tools (clips built from
 // the recipes in scripts/readme-previews/). Needs Google Chrome and FFmpeg; Cook previews also need Blender (BLENDER, or `blender` on
 // the PATH) and the Cook native addon. The Blender demo files are downloaded into the cache folder, never into the repository.

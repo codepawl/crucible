@@ -4,13 +4,13 @@ import { SCRUB_THUMB_WIDTH } from './studio-timeline-keys.js';
 import { registerStudioStyle } from './studio-registry.js';
 
 const STUDIO_TIMELINE_ROWS_CSS = `
-/* The rows sit above the scrub row, so the bar wraps: controls, drawer, rows and editor take a full line, the scrub row and bookmarks share the last. */
-.crucible-studio-bottombar { flex-wrap: wrap; }
+.crucible-studio-timeline-dock :is(button, input, select):focus-visible {
+  outline-offset: -2px;
+}
 .crucible-studio-timeline-controls,
 .crucible-studio-motion-drawer,
 .crucible-studio-keyrows,
 .crucible-studio-keyeditor {
-  flex: 0 0 100%;
   min-inline-size: 0;
 }
 .crucible-studio-timeline-controls[hidden],
@@ -22,7 +22,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   flex-wrap: wrap;
   align-items: center;
   gap: var(--studio-space-8);
-  padding-block-end: var(--studio-space-4);
+  padding: 0;
 }
 .crucible-studio-timeline-group {
   display: inline-flex;
@@ -33,86 +33,81 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   font-size: 11.5px;
   color: var(--studio-muted);
 }
-.crucible-studio-timeline-controls input[type="number"] {
+.crucible-studio-timeline-controls input[type="number"],
+.crucible-studio-motion-add input[type="number"] {
   inline-size: 56px;
   min-block-size: 28px;
+  padding: var(--studio-space-4) var(--studio-space-8);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-surface);
+  color: var(--studio-text);
   font-family: var(--studio-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
 }
-.crucible-studio-timeline-controls select {
+.crucible-studio-timeline-controls select,
+.crucible-studio-motion-add select {
   min-block-size: 28px;
+  padding: var(--studio-space-4) var(--studio-space-8);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-surface);
+  color: var(--studio-text);
   font-size: 11.5px;
 }
 .crucible-studio button.crucible-studio-timeline-toggle {
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
   font-size: 11.5px;
+}
+.crucible-studio button.crucible-studio-timeline-drawer-toggle {
+  margin-inline-start: auto;
 }
 .crucible-studio button.crucible-studio-timeline-toggle[aria-pressed="true"],
 .crucible-studio button.crucible-studio-timeline-toggle[aria-expanded="true"] {
   color: var(--studio-accent);
+  border-color: color-mix(in srgb, var(--studio-accent) 45%, transparent);
   background: color-mix(in srgb, var(--studio-accent) 14%, transparent);
 }
 .crucible-studio-motion-drawer {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: stretch;
+  align-content: start;
   gap: var(--studio-space-8);
   padding: var(--studio-space-8);
-  margin-block-end: var(--studio-space-4);
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
-  max-block-size: min(176px, calc(100dvh - 380px));
+  max-block-size: min(220px, calc(100dvh - 300px));
   overflow-y: auto;
-}
-.crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
-  transform: none;
-  inset-inline-start: max(244px, calc((100% - var(--studio-side-width, 284px) - 24px - 620px) / 2));
-  inline-size: min(620px, calc(100% - var(--studio-side-width, 284px) - 280px));
-  max-block-size: min(260px, calc(100dvh - 200px));
-  overflow-y: auto;
-}
-.crucible-studio[data-workspace="animate"][data-floating="false"]:not([data-compact="true"]):has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
-  transform: none;
-  inset-inline-start: auto;
-  inset-inline-end: calc(var(--studio-edge, 12px) + var(--studio-dock-side, 0px));
-  inline-size: min(620px, calc(100% - var(--studio-viewport-start, 8px) - var(--studio-dock-side, 0px) - 208px));
-  max-block-size: min(260px, calc(100dvh - 200px));
-  overflow-y: auto;
-}
-.crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
-  inset-block-end: var(--studio-edge);
-  inset-inline-start: var(--studio-edge);
-}
-@media (max-width: 1000px) {
-  .crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
-    inset-block-end: calc(var(--studio-edge, 12px) + 280px);
-    inset-inline-start: calc(var(--studio-edge, 12px) * 2 + 52px);
-  }
 }
 .crucible-studio .crucible-studio-motion-add > button,
 .crucible-studio .crucible-studio-motion-item > button {
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
-  border: 1px solid color-mix(in srgb, var(--studio-text) 16%, transparent);
+  border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
-  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+  background: var(--studio-surface);
   color: var(--studio-text);
   font-size: 11.5px;
   font-weight: 600;
 }
 .crucible-studio .crucible-studio-motion-add > button:hover,
 .crucible-studio .crucible-studio-motion-item > button:hover {
-  background: color-mix(in srgb, var(--studio-text) 14%, transparent);
-}
-.crucible-studio .crucible-studio-motion-add input[type="number"] {
-  inline-size: 56px;
+  background: color-mix(in srgb, var(--studio-text) 10%, transparent);
 }
 .crucible-studio-motion-section {
   display: grid;
-  gap: var(--studio-space-4);
+  align-content: start;
+  gap: var(--studio-space-8);
   padding: var(--studio-space-8);
+  border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
   background: var(--studio-panel);
+  min-inline-size: 0;
 }
 .crucible-studio-motion-section-head {
   display: flex;
@@ -131,7 +126,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--studio-space-8);
+  gap: var(--studio-space-4);
   padding: var(--studio-space-4) var(--studio-space-8);
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
@@ -145,8 +140,8 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 }
 .crucible-studio-motion-add select,
 .crucible-studio-motion-add input {
-  min-block-size: 28px;
-  font-size: 11.5px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
 }
 .crucible-studio-motion-empty {
   margin: 0;
@@ -160,20 +155,25 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   display: flex;
   flex-direction: column;
   gap: 0;
-  max-block-size: 120px;
+  max-block-size: 132px;
   overflow-y: auto;
 }
-/* The title column is as wide as the buttons of the scrub row, so a lane lies over the scrub track and keys line up. */
+/* The name column and the lane are as wide as the ruler's, so a key at a time lies under that time's tick. */
 .crucible-studio-keyrow {
   display: grid;
-  grid-template-columns: var(--studio-scrub-lead, 114px) minmax(0, 1fr) var(--studio-scrub-tail, 94px);
+  grid-template-columns: var(--studio-timeline-name-width, 220px) var(--studio-timeline-canvas-width, 1fr);
   align-items: center;
   min-block-size: 28px;
 }
 .crucible-studio-keyrow-title {
-  padding-inline-start: var(--studio-space-8);
-  font-size: 11.5px;
-  color: var(--studio-muted);
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 7;
+  padding-inline: var(--studio-space-8);
+  background: var(--studio-panel);
+  font-size: 12px;
+  line-height: 28px;
+  color: var(--studio-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -182,26 +182,28 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   position: relative;
   block-size: 28px;
 }
-.crucible-studio-keylane::before {
+/* The tint and the centre line span first tick to last tick, the same box as the ruler's. */
+.crucible-studio-keylane::before,
+.crucible-studio-keylane::after {
   content: "";
   position: absolute;
-  inset-inline: ${SCRUB_THUMB_WIDTH / 2}px;
+  inset-inline: var(--studio-timeline-lane-inset, 7px);
+}
+.crucible-studio-keylane::after {
+  inset-block: 0;
+  background: color-mix(in srgb, var(--studio-text) 4%, var(--studio-panel));
+}
+.crucible-studio-keylane::before {
+  z-index: 1;
   inset-block-start: 50%;
   block-size: 1px;
   background: color-mix(in srgb, var(--studio-text) 14%, transparent);
 }
-.crucible-studio-keyplayhead {
-  position: absolute;
-  inset-block: 4px;
-  inline-size: 2px;
-  margin-inline-start: -1px;
-  border-radius: 1px;
-  background: var(--studio-accent);
-  opacity: 0.7;
-  pointer-events: none;
-}
+/* The dock draws one playhead through the ruler and every lane. */
+.crucible-studio-keyplayhead { display: none; }
 .crucible-studio .crucible-studio-lane-key {
   position: absolute;
+  z-index: 2;
   inset-block-start: 50%;
   transform: translate(-50%, -50%);
   min-inline-size: 0;
@@ -209,24 +211,89 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   inline-size: 20px;
   block-size: 24px;
   padding: 0;
-  color: var(--studio-muted);
+  border: 0;
+  background: transparent;
+  color: var(--studio-text);
   touch-action: none;
 }
-.crucible-studio button.crucible-studio-lane-key[aria-pressed="true"] {
-  background: transparent;
-  color: var(--studio-accent);
+/* Every key is an 11 px diamond; the selected key turns accent; a key on the playhead gets an accent ring. */
+.crucible-studio-lane-key::before,
+.crucible-studio-lane-key::after,
+.crucible-studio-lane-key-merged {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
-.crucible-studio-lane-key .crucible-studio-icon {
-  inline-size: 12px;
-  block-size: 12px;
-  fill: currentColor;
+.crucible-studio-lane-key::before,
+.crucible-studio-lane-key-merged {
+  inline-size: 11px;
+  block-size: 11px;
+  background: var(--studio-text);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
-.crucible-studio-keyeditor {
+.crucible-studio button.crucible-studio-lane-key[aria-pressed="true"]::before { background: var(--studio-accent); }
+.crucible-studio button.crucible-studio-lane-key[data-on-playhead="true"]::after {
+  inline-size: 17px;
+  block-size: 17px;
+  background: var(--studio-accent);
+  clip-path: polygon(evenodd, 50% 0, 100% 50%, 50% 100%, 0 50%, 50% 11.8%, 88.2% 50%, 50% 88.2%, 11.8% 50%);
+}
+.crucible-studio button.crucible-studio-lane-key:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; border-radius: 4px; }
+.crucible-studio-lane-key .crucible-studio-icon { display: none; }
+.crucible-studio-lane-key-merged { z-index: 2; opacity: 0.45; }
+.crucible-studio-keygroup .crucible-studio-keylane::after { background: color-mix(in srgb, var(--studio-text) 8%, var(--studio-panel)); }
+.crucible-studio-keygroup .crucible-studio-keyrow-title {
   display: flex;
   align-items: center;
   gap: var(--studio-space-4);
-  padding-block-end: var(--studio-space-4);
+  font-weight: 600;
+  cursor: pointer;
 }
+.crucible-studio .crucible-studio-keygroup-name { flex: 1 1 auto; min-inline-size: 0; min-block-size: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; display: block; justify-content: flex-start; text-align: start; white-space: nowrap; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.crucible-studio .crucible-studio-keygroup-name:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
+.crucible-studio-keygroup-count { flex: none; font-family: var(--studio-font-mono); font-size: 12px; font-weight: 500; color: var(--studio-muted); }
+.crucible-studio .crucible-studio-keygroup-arrow {
+  flex: none;
+  inline-size: 24px;
+  min-inline-size: 0;
+  block-size: 24px;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--studio-muted);
+  cursor: pointer;
+}
+.crucible-studio-keygroup-arrow::before {
+  content: "";
+  display: block;
+  inline-size: 6px;
+  block-size: 6px;
+  margin: auto;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
+}
+.crucible-studio-keygroup-arrow[aria-expanded="false"]::before { transform: rotate(-45deg); }
+.crucible-studio-keyrow[data-selected="true"] .crucible-studio-keyrow-title,
+.crucible-studio-keyrow[data-selected="true"] .crucible-studio-keylane::after {
+  background: color-mix(in srgb, var(--studio-accent) 12%, var(--studio-panel));
+}
+.crucible-studio-keyrow:not(.crucible-studio-keygroup) .crucible-studio-keyrow-title { padding-inline-start: calc(var(--studio-space-8) + 24px + var(--studio-space-4) + var(--studio-space-12)); }
+.crucible-studio-keyeditor {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-space-12);
+  padding: 0;
+}
+.crucible-studio-keyfield { display: flex; align-items: center; gap: var(--studio-space-4); }
+.crucible-studio-keyfield { flex: 1 1 0; min-inline-size: 0; }
+.crucible-studio-keyfield-easing { flex: 2 1 0; }
+.crucible-studio-keyfield[hidden] { display: none; }
+.crucible-studio-keyfield .crucible-studio-timeline-label { flex: none; }
 .crucible-studio-keyeditor input[type="number"] {
   flex: 1 1 0;
   min-inline-size: 0;
@@ -238,7 +305,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 }
 .crucible-studio-keyeditor input[hidden] { display: none; }
 .crucible-studio-keyeditor select {
-  flex: 2 1 0;
+  flex: 1 1 0;
   min-inline-size: 0;
   min-block-size: 28px;
   font-size: 11.5px;

@@ -6,6 +6,7 @@ import {
   formatPropertyNumber,
   hdriChoiceLabel,
   motionPropertyOf,
+  outputAspectOf,
   parsePropertyInput,
   propertyDisplayRange,
   propertyDisplayValue,
@@ -87,7 +88,7 @@ export function createPropertyPanel({ documentReference, controller, announce, b
   let lastShownNumbers = new Map();
 
   function currentContext() {
-    return { aspect: controller.viewportWidth / controller.viewportHeight, lastValueOf: id => lastShownNumbers.get(id) };
+    return { aspect: outputAspectOf(controller.scene?.output), lastValueOf: id => lastShownNumbers.get(id) };
   }
 
   // Where the patch of each kind goes; every other kind is a light.

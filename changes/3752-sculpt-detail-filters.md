@@ -1,0 +1,1 @@
+- `sculptFilterMesh` gains an `enhance` filter that brings out detail and a `colour` filter (fill, hue, saturation, value, brightness, contrast, smooth) for sculpt colours (#3752)

@@ -26,6 +26,7 @@ import { VIEW_TRANSFORM_NAMES, LOOK_NAMES } from '../src/view-transform-names.js
 import { BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES, CATALOG_FILE_ID } from '../src/look-catalog.js';
 import { describeReceived } from '../src/field-error.js';
 import { LOOK_VIEW_NAMES } from '../src/look-views.js';
+import { CLIP_FORMAT_NAMES } from './render-clip-formats.mjs';
 import { MATERIAL_PATTERN_TYPES, MATERIAL_MAPPINGS, LIGHTING_SETUP_NAMES, RENDER_PASS_NAMES, RENDER_OUTPUT_FORMATS, MAXIMUM_JOB_FPS, VIDEO_ENCODERS, MAXIMUM_JOB_SIDE, maximumMemoryMiB, memoryRangeError, MAXIMUM_STILLS_FRAMES, RECIPE_ALPHA_MODES, PHYSICS_BODY_SHAPES } from '../src/agent-scene-capabilities.js';
 import { MATERIAL_LAYER_SCALAR_RANGES, MATERIAL_LAYER_COLOR_RANGES, TOON_COLOR_MAXIMUM } from '../src/material-layers.js';
 import { MATERIAL_PRESET_NAMES } from '../src/material-presets.js';
@@ -610,6 +611,14 @@ const meshEdit = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('flatten'), verts: vertexRule, normal: vector3.optional().describe('Plane normal.'), factor: unit.optional().describe('0 to 1, default 1.') }),
   z.strictObject({ op: z.literal('unsubdivide') }),
   z.strictObject({ op: z.literal('circularize'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.'), regular: z.boolean().optional().describe('Default true.') }),
+  z.strictObject({ op: z.literal('to_sphere'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.') }),
+  z.strictObject({ op: z.literal('shear'), verts: vertexRule, axis: z.enum(['x', 'y', 'z']), along: z.enum(['x', 'y', 'z']).describe('Other axis it leans with.'), factor: bounded(-100, 100) }),
+  z.strictObject({ op: z.literal('shrink_fatten'), verts: vertexRule, distance: finite.describe('Along vertex normals.'), even: z.boolean().optional() }),
+  z.strictObject({ op: z.literal('randomize'), verts: vertexRule, amount: bounded(0, 1000), seed: z.number().int().min(0).max(4294967295).optional() }),
+  z.strictObject({ op: z.literal('shade_flat'), select: selectRule.optional() }),
+  z.strictObject({ op: z.literal('shade_smooth'), select: selectRule.optional() }),
+  z.strictObject({ op: z.literal('duplicate_elements'), select: selectRule.optional(), name: editName, offset: vector3.optional() }),
+  z.strictObject({ op: z.literal('repair') }),
   z.strictObject({ op: z.literal('tag'), select: selectRule, name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/).describe('Tag to add to the selected faces.') }),
   z.strictObject({ op: z.literal('material_slot'), select: selectRule, slot: z.number().int().min(0).max(15).describe('Material slot the selected faces point at: an index into the geometry slots list.') }),
   z.strictObject({
@@ -640,7 +649,7 @@ const stackNodes = [
     direction: z.enum(['normal', 'x', 'y', 'z']).optional().describe('Defaults to normal.'),
     group: z.string().max(48).optional(),
   }).describe('Each vertex moves by (field - midlevel) * strength.'),
-  z.strictObject({ op: z.literal('mirror'), name: editName, axis: z.enum(['x', 'y', 'z']).optional().describe('Mirror across the plane through the local origin perpendicular to this axis. Defaults to x.'), merge: bounded(0, 1000).optional().describe('Vertices this close to the plane are shared by both halves. Defaults to 0.001. Faces lying in the plane are removed, so a closed half becomes a closed whole.') }),
+  z.strictObject({ op: z.literal('mirror'), name: editName, axis: z.enum(['x', 'y', 'z']).optional().describe('Mirror across the plane through the local origin perpendicular to this axis. Defaults to x.'), axes: z.array(z.enum(['x', 'y', 'z'])).min(1).max(3).optional().describe('One to three axes, not with axis.'), bisect: z.boolean().optional().describe('Cut off the far side of each plane first.'), flip: z.boolean().optional().describe('With bisect, keep the negative side.'), merge: bounded(0, 1000).optional().describe('Vertices this close to the plane are shared by both halves. Defaults to 0.001. Faces lying in the plane are removed, so a closed half becomes a closed whole.') }),
   z.strictObject({ op: z.literal('array'), name: editName, count: z.number().int().min(1).max(256).optional(), offset: vector3.optional().describe('Constant step between copies.'), relativeOffset: vector3.optional().describe('Step in bounding-box sizes. Defaults to [1, 0, 0] unless offset is given.'), merge: bounded(0, 1000).optional().describe('Weld touching copies and remove the faces between them.') }),
   z.strictObject({ op: z.literal('solidify'), name: editName, thickness: finite.describe('Wall thickness, positive.'), offset: bounded(-1, 1).optional().describe('-1 grows inward (default), 1 outward, 0 centred.'), evenThickness: z.boolean().optional() }),
   z.strictObject({
@@ -733,6 +742,7 @@ const geometry = z.discriminatedUnion('type', [
 const easingField = z.string().max(80).optional();
 // Fields every motion track takes; the backend (src/animation-modifiers.js) checks the extrapolation rule and each modifier.
 const trackEffectFields = {
+  muted: z.boolean().optional(),
   extrapolation: z.enum(['constant', 'linear']).optional().describe('Past the first and last keyframe: constant holds, linear continues the end slope (not for rotation). scene_capabilities motionModifiers.'),
   modifiers: z.array(openRecord).max(8).optional().describe('Up to 8 [{type: cycles|stepped|noise|generator|limits|envelope, ...}]; scene_capabilities motionModifiers.'),
 };
@@ -864,7 +874,7 @@ const motionTrackProperties = {
 };
 // The backend's list, so scene_create and set-motion accept the same kinds.
 const motionTrackKinds = MOTION_TRACK_KIND_NAMES;
-const motionTrackFields = ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers'];
+const motionTrackFields = ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers', 'muted'];
 // A union reports only "Invalid input"; name the field and the allowed ones the way set-motion does.
 function motionTrackUnionMessage(issue) {
   const track = issue.input;
@@ -1154,7 +1164,7 @@ const renderSettings = z.strictObject({
   mattes: z.array(z.strictObject({ object: z.string().max(120).optional(), material: z.string().max(120).optional() })).max(8).optional().describe('One ID matte PNG per part or material; see jobs.'),
   stillCount: z.number().int().min(2).max(MAXIMUM_STILLS_FRAMES).optional(),
   transparent: z.boolean().optional().describe('image and stills: lit image with alpha; no sky, ground or volume fog.'),
-  format: z.enum(RENDER_OUTPUT_FORMATS).optional().describe('image and stills: png (default), png16, exr (depth in metres), jpeg or webp (lit image only).'),
+  format: z.enum([...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES]).optional().describe('image and stills: png (default), png16, exr (depth in metres), jpeg or webp (lit image only). video: mp4 (default), webm or gif.'),
   imageQuality: z.number().int().min(1).max(100).optional().describe('jpeg, webp; default 90.'),
   multilayer: z.boolean().optional().describe('format exr and passes: one EXR per frame holds every pass.'),
   region: z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().min(16), height: z.number().int().min(16) }).optional().describe('Pixels kept from the top left. Not with renderer.'),
@@ -1532,7 +1542,7 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   register('scene_restore', 'Restore a checkpoint atomically using the current revision. The checkpoint remains available and revision increments. Pass exactly one of checkpointId, revision or branch. With revision (last 4 kept), undo with no checkpoint. With branch, keep that branch (one revision) and drop all branches.', z.strictObject({ ...sessionFields, checkpointId: restoreCheckpointId, revision: z.number().int().min(0).optional(), ...restoreBranchField, expectedRevision }), edit, async argumentsValue => jsonResult(await runtime.restore(argumentsValue)));
   register('scene_release_checkpoint', 'Release one checkpoint slot. Released or foreign checkpoints fail.', z.strictObject(checkpointFields), destroy, async argumentsValue => jsonResult(await runtime.releaseCheckpoint(argumentsValue)));
   register('scene_export_recipe', 'Read a detached canonical JSON recipe for reproduction.', z.strictObject(sessionFields), readOnly, async argumentsValue => jsonResult(await runtime.exportRecipe(argumentsValue)));
-  register('scene_export_glb', 'Write the active scene as a GLB file in the configured jobs folder, under a server-chosen name (the result has the path, byte count and SHA-256). Needs --jobs. Exports the current pose with pattern and imported textures, skins, morph weights and IK as posed, plus camera, lights and node tracks (one 30 fps clip); omitted lists what it left out (topic export); motionTime: one pose, no clip. For an imported asset, clip adds that source clip (translation, rotation, scale and morph weight tracks) on the source skeleton, which needs no animation, node overrides or motion in the scene. format obj, stl or ply writes triangles only (unit m, up y by default); 3mf is always mm, Z up, no unit or up (nodes limits it to those and their children). At most eight files are kept, oldest removed first; each is at most 32 MiB.', z.strictObject({ ...sessionFields, format: z.enum(['glb', 'obj', 'stl', 'ply', '3mf']).optional(), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), nodes: z.array(z.string().min(1).max(128)).min(1).max(MAXIMUM_EXPORT_NODES).optional(), clip: z.union([z.number().int().min(0).max(255), z.string().min(1).max(256)]).optional().describe('Imported assets only: source clip index or name, as scene_asset_catalog lists.'), motionTime: z.number().min(0).max(3600).optional().describe('Seek motion (and IK) to this time, export that pose with no clip. Leaves the preview there, like scene_look.'), maxTextureSize: z.number().int().min(1).max(4096).optional().describe('Largest texture side in pixels. Defaults to 2048.') }), edit, async argumentsValue => jsonResult(await runtime.exportGlb(argumentsValue)));
+  register('scene_export_glb', 'Write the active scene as a GLB file in the configured jobs folder, under a server-chosen name or fileName (the result has the path, byte count and SHA-256). Needs --jobs. Exports the current pose with pattern and imported textures, skins, morph weights and IK as posed, plus camera, lights and node tracks (one 30 fps clip); omitted lists what it left out (topic export); motionTime: one pose, no clip. For an imported asset, clip adds that source clip (translation, rotation, scale and morph weight tracks) on the source skeleton, which needs no animation, node overrides or motion in the scene. format obj, stl or ply writes triangles only (unit m, up y by default); 3mf is always mm, Z up, no unit or up (nodes limits it to those and their children). At most eight files are kept, oldest removed first; each is at most 32 MiB.', z.strictObject({ ...sessionFields, format: z.enum(['glb', 'obj', 'stl', 'ply', '3mf']).optional(), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), nodes: z.array(z.string().min(1).max(128)).min(1).max(MAXIMUM_EXPORT_NODES).optional(), clip: z.union([z.number().int().min(0).max(255), z.string().min(1).max(256)]).optional().describe('Imported assets only: source clip index or name, as scene_asset_catalog lists.'), motionTime: z.number().min(0).max(3600).optional().describe('Seek motion (and IK) to this time, export that pose with no clip. Leaves the preview there, like scene_look.'), maxTextureSize: z.number().int().min(1).max(4096).optional().describe('Largest texture side in pixels. Defaults to 2048.'), fileName: z.string().max(64).optional().describe('Bare name, extension added; same name overwrites.') }), edit, async argumentsValue => jsonResult(await runtime.exportGlb(argumentsValue)));
   register('scene_export_web', 'Write the scene with its game as a static web build in the jobs folder: index.html, game.json and engine/, which any static host serves with no server code. Needs --jobs and a game set with set-game. Procedural scenes only; the newest four builds are kept. review: true writes a page of the current view for a person to pin on a phone instead (no game); read its saved file with scene_ask_user reviewFile.', z.strictObject({ ...sessionFields, title: z.string().max(64).optional().describe('Page title.'), review: z.boolean().optional() }), edit, async argumentsValue => jsonResult(await runtime.exportWeb(argumentsValue)));
   register('scene_dispose', 'Dispose the active scene and its checkpoints, releasing renderer resources.', z.strictObject(sessionFields), destroy, async argumentsValue => jsonResult(await runtime.dispose(argumentsValue)));
   register('scene_render_submit', 'Start one asynchronous snapshot job in the configured private job store. Requires the current revision. Temporarily leases the preview renderer; does not change source revision or checkpoints.', z.strictObject({ ...sessionFields, expectedRevision, settings: renderSettings }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.submitJob(argumentsValue)));

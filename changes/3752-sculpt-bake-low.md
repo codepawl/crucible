@@ -1,0 +1,1 @@
+- `bakeSculptToLowMesh` bakes a sculpt to a low mesh with normal, occlusion and curvature maps in one library call (#3752)

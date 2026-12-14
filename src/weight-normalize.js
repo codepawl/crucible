@@ -11,7 +11,7 @@ import {
 const NORMALIZE_KEYS = ['groups', 'bones', 'lockedGroups', 'maxInfluences', 'epsilon', 'selection'];
 const AUTO_NORMALIZE_KEYS = ['groups', 'bones', 'lockedGroups', 'maxInfluences', 'epsilon'];
 
-function readLocked(tool, mesh, names, lockedGroups) {
+export function readLocked(tool, mesh, names, lockedGroups) {
   const locked = lockedGroups ?? [];
   if (!Array.isArray(locked) || locked.some(name => typeof name !== 'string')) {
     throw toolError(tool, `lockedGroups must be a list of group names such as ["root"]; got ${describeValue(locked)}.`);
@@ -151,4 +151,17 @@ export function finishWithNormalize(tool, mesh, before, after, extra, flags, set
   const known = new Set(vertexGroupNames(mesh));
   const original = groupColumns(mesh, [...merged.keys()].filter(name => known.has(name)));
   return finishEdit(tool, mesh, original, merged, { ...extra, normalize: normalized.summary.problems });
+}
+
+/**
+ * The lock of an edit tool (`lockedGroups`): the names an edit may write, without the locked ones, and the locked ones that
+ * exist on the mesh. A locked group keeps every value; with autoNormalize the other groups scale around it.
+ */
+export function withoutLocked(tool, mesh, lockedGroups, names) {
+  const locked = readLocked(tool, mesh, vertexGroupNames(mesh), lockedGroups);
+  const editable = names.filter(name => !locked.includes(name));
+  if (names.length > 0 && editable.length === 0) {
+    throw toolError(tool, `every group named is in lockedGroups (${locked.join(', ')}), so nothing could change. Name a group that is not locked, or unlock one.`);
+  }
+  return { names: editable, locked };
 }

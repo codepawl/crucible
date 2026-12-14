@@ -30,7 +30,7 @@ test('llms.txt and the README say the quality render setting ships', () => {
   assert.doesNotMatch(llmsText, /Planned, not shipped: a `quality`/);
   assert.doesNotMatch(llmsText, /Do not call either one/);
   assert.match(llmsText, /settings\.quality/);
-  assert.match(llmsText, /mcp\.md#render-quality/);
+  assert.match(llmsText, /mcp-reference\.md#render-quality/);
   assert.doesNotMatch(readme, /`quality` setting that picks a tier is planned/);
-  assert.match(readme, /docs\/mcp\.md#render-quality/);
+  assert.match(readme, /docs\/mcp-reference\.md#render-quality/);
 });

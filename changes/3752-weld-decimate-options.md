@@ -1,0 +1,1 @@
+- `weld` takes `connected` to merge only vertices that share an edge, and `decimate` takes `symmetry`, `group` and `invertGroup` to stay mirror-symmetric and to spare weighted regions (#3752)

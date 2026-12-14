@@ -27,7 +27,8 @@ export const PART_ENTRY_COLLECTIONS = Object.freeze(['geometries', 'materials'])
 const LOCK_PROPERTIES = Object.freeze(['locked', AXIS_LOCK_KEY]);
 const PART_KEYS = Object.freeze(['id', 'name', 'version', 'size', 'counts', 'nodes', 'geometries', 'materials']);
 const CONTENT_KEYS = Object.freeze(['version', 'nodes', 'geometries', 'materials']);
-const NOT_REFERENCES = new Set(['label', 'name', 'description', 'notes', 'text', 'properties']);
+// `type`, `op`, `tag` and `kind` hold a name from a fixed list, so a node called "cone" must not turn a cone geometry's type into "cone-2".
+const NOT_REFERENCES = new Set(['label', 'name', 'description', 'notes', 'text', 'properties', 'type', 'op', 'tag', 'kind']);
 const SCENE_WIDE_SECTIONS = new Set(['format', 'schemaVersion', 'nodes', 'geometries', 'materials', 'collections', 'camera', 'environment', 'effects', 'shadow', 'output', 'pixelGrid', 'postPasses', 'postPassesAntialias']);
 const MAXIMUM_ID_LENGTH = 128;
 const MAXIMUM_LABEL_LENGTH = 256;

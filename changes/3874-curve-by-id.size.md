@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the curve reader, its sampling and thinning, and the id checks (2110 B gzip) are what let the curve modifier, follow path and spline IK follow a drawn curve as drawn, handles included; they reuse the curve geometry sampler and arc-length resampler already in the bundle (#3874)

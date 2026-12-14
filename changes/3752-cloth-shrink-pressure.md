@@ -1,0 +1,1 @@
+- Cloth takes `shrink`, `pressure` and `preset` options in `createCloth` and `bakeCloth`, so a sheet can pull tight, inflate like a balloon, or start from silk, cotton, denim, leather or rubber values (#3752)

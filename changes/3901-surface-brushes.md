@@ -1,0 +1,1 @@
+- The `sculpt` mesh edit takes `clayThumb`, `boundary` and `color` strokes that drag and flatten clay, curl or stretch an open rim, and paint vertex colors (#3901)

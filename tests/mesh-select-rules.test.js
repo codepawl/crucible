@@ -219,3 +219,139 @@ test('a scene_apply edit with a new rule works when only the lazy mesh module is
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /ok/);
 });
+
+// Side of the active face and linked parts up to a border (#3752).
+
+const CUBE_FACES = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+
+// Faces: 0 is z=0, 1 is z=1, 2 is y=0, 3 is y=1, 4 is x=0, 5 is x=1. Vertex index is x + 2y + 4z.
+function unitCube() {
+  const positions = [];
+  for (let index = 0; index < 8; index += 1) positions.push([index & 1, (index >> 1) & 1, (index >> 2) & 1]);
+  return meshOf(positions, CUBE_FACES);
+}
+
+function markEdges(mesh, mark, pairs) {
+  return applyMeshEdits(mesh, [{ op: 'mark_edge', edges: { edges: pairs }, ...mark }]).mesh;
+}
+
+// Four by two quads, faces 0 to 3 in the bottom row and 4 to 7 above; the left two columns take material slot 0, the right two slot 1.
+function twoMaterialGrid({ withUvIslands = false } = {}) {
+  const { positions, faces } = gridParts(4, 2);
+  const cornerUv = [];
+  faces.forEach((face, index) => {
+    const shift = withUvIslands && index % 4 >= 2 ? 10 : 0;
+    for (const vertex of face) cornerUv.push(positions[vertex][0] + shift, positions[vertex][1]);
+  });
+  const attributes = { face: { material_slot: { data: Uint8Array.from([0, 0, 1, 1, 0, 0, 1, 1]), size: 1 } } };
+  if (withUvIslands) attributes.corner = { uv: { data: Float32Array.from(cornerUv), size: 2 } };
+  const faceOffsets = new Uint32Array(faces.length + 1);
+  faces.forEach((face, index) => { faceOffsets[index + 1] = faceOffsets[index] + face.length; });
+  return createMeshData({ positions: new Float32Array(positions.flat()), faceOffsets, cornerVertices: new Uint32Array(faces.flat()), attributes });
+}
+
+const GRID_MIDDLE_SEAM = [[2, 7], [7, 12]];
+const side = (axis, mode, active, extra = {}) => ({ side: { faces: [active] }, axis, mode, ...extra });
+
+test('side selects the faces past, before or level with the active face along an axis', () => {
+  const cube = unitCube();
+  assert.deepEqual(faceRule(side('x', 'greater', 4))(cube), [0, 1, 2, 3, 5]);
+  assert.deepEqual(faceRule(side('x', 'less', 5))(cube), [0, 1, 2, 3, 4]);
+  assert.deepEqual(faceRule(side('x', 'aligned', 0))(cube), [0, 1, 2, 3]);
+  assert.deepEqual(faceRule(side('z', 'aligned', 0))(cube), [0]);
+  assert.deepEqual(faceRule(side('y', 'greater', 2))(cube), [0, 1, 3, 4, 5]);
+  assert.deepEqual(faceRule(side('z', 'less', 1))(cube), [0, 2, 3, 4, 5]);
+});
+
+test('side threshold is the slack: past by more than it, or level within it', () => {
+  const cube = unitCube();
+  assert.deepEqual(faceRule(side('x', 'greater', 4, { threshold: 0.5 }))(cube), [5]);
+  assert.deepEqual(faceRule(side('z', 'aligned', 0, { threshold: 0.6 }))(cube), [0, 2, 3, 4, 5]);
+  assert.deepEqual(faceRule({ side: { faces: [4] } })(cube), [0, 1, 2, 3, 5]);
+});
+
+test('side refuses a bad axis, mode, threshold, field or active face and names the valid values', () => {
+  const cube = unitCube();
+  const bad = (rule, pattern) => assert.throws(() => selectFaces(cube, rule), pattern);
+  bad(side('w', 'greater', 0), /side: axis must be one of x, y, z; got "w"/);
+  bad(side('x', 'beyond', 0), /side: mode must be one of greater, less, aligned; got "beyond"/);
+  bad(side('x', 'greater', 0, { threshold: -1 }), /side: threshold must be a number from 0 to 1000000; got -1/);
+  bad(side('x', 'greater', 0, { threshold: 1e7 }), /side: threshold must be a number from 0 to 1000000/);
+  bad({ side: { faces: [0] }, depth: 1 }, /side: unknown fields depth; this rule takes side, axis, mode, threshold/);
+  bad({ side: { all: true } }, /side: the active face is the one face the inner rule selects, but it selects 6/);
+  bad({ side: { faces: [] } }, /but it selects 0.*for example \{"faces":\[3\]\}/);
+});
+
+test('linked up to a material border stops where the slot changes', () => {
+  const mesh = twoMaterialGrid();
+  assert.deepEqual(faceRule({ linked: { faces: [0] } })(mesh), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: 'material' })(mesh), [0, 1, 4, 5]);
+  assert.deepEqual(faceRule({ linked: { faces: [7] }, delimit: ['material'] })(mesh), [2, 3, 6, 7]);
+  assert.deepEqual(faceRule({ linked: { faces: [0, 7] }, delimit: 'material' })(mesh), [0, 1, 2, 3, 4, 5, 6, 7]);
+});
+
+test('linked up to a seam or a sharp edge stops at the marked edges only', () => {
+  const plain = twoMaterialGrid();
+  const seamed = markEdges(plain, { seam: true }, GRID_MIDDLE_SEAM);
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: 'seam' })(seamed), [0, 1, 4, 5]);
+  assert.deepEqual(faceRule({ linked: { faces: [6] }, delimit: 'seam' })(seamed), [2, 3, 6, 7]);
+  const sharpened = markEdges(plain, { sharp: true }, GRID_MIDDLE_SEAM);
+  assert.deepEqual(faceRule({ linked: { faces: [3] }, delimit: 'sharp' })(sharpened), [2, 3, 6, 7]);
+  assert.deepEqual(faceRule({ linked: { faces: [3] }, delimit: 'seam' })(markEdges(sharpened, { seam: true }, [[0, 1]])), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: ['seam', 'material'] })(seamed), [0, 1, 4, 5]);
+});
+
+test('linked with a seam on a cube cuts the top face off the sides', () => {
+  const cube = markEdges(unitCube(), { seam: true }, [[2, 6], [6, 7], [7, 3], [3, 2]]);
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: 'seam' })(cube), [0, 1, 2, 4, 5]);
+  assert.deepEqual(faceRule({ linked: { faces: [3] }, delimit: 'seam' })(cube), [3]);
+  assert.deepEqual(faceRule({ linked: { faces: [0] } })(cube), [0, 1, 2, 3, 4, 5]);
+});
+
+test('linked up to a UV island border stops where the coordinates jump', () => {
+  const mesh = twoMaterialGrid({ withUvIslands: true });
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: 'uv' })(mesh), [0, 1, 4, 5]);
+  assert.deepEqual(faceRule({ linked: { faces: [2] }, delimit: 'uv' })(mesh), [2, 3, 6, 7]);
+});
+
+test('linked up to a normal angle splits a cube at its folds and joins a flat grid', () => {
+  const cube = unitCube();
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: 'angle' })(cube), [0]);
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: 'angle', angle: 80 })(cube), [0]);
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: 'angle', angle: 100 })(cube), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(faceRule({ linked: { faces: [1] }, delimit: 'angle' })(grid(3, 1)), [0, 1, 2]);
+});
+
+test('linked with a delimiter refuses unknown names, stray fields and missing marks with the valid values', () => {
+  const mesh = twoMaterialGrid();
+  const bad = (rule, pattern) => assert.throws(() => selectFaces(mesh, rule), pattern);
+  bad({ linked: { all: true }, delimit: 'crease' }, /linked: delimit must be one of seam, sharp, material, uv, angle; got "crease"/);
+  bad({ linked: { all: true }, delimit: [] }, /linked: delimit takes one name or a list of at most 5 from seam, sharp, material, uv, angle/);
+  bad({ linked: { all: true }, delimit: ['seam', 'sharp', 'material', 'uv', 'angle', 'seam'] }, /at most 5/);
+  bad({ linked: { all: true }, delimit: 'material', angle: 10 }, /linked: angle only goes with delimit "angle"/);
+  bad({ linked: { all: true }, angle: 10 }, /linked: angle only goes with delimit "angle"/);
+  bad({ linked: { all: true }, delimit: 'angle', angle: 181 }, /linked: angle is degrees from 0 to 180; got 181/);
+  bad({ linked: { all: true }, delimit: 'material', steps: 2 }, /linked: unknown fields steps; this rule takes linked, delimit, angle/);
+  bad({ linked: { all: true }, delimit: 'seam' }, /linked: delimit "seam" needs seam marks on the mesh edges and this mesh has none/);
+  bad({ linked: { all: true }, delimit: 'sharp' }, /delimit "sharp" needs sharp marks/);
+  bad({ linked: { all: true }, delimit: 'uv' }, /delimit "uv" needs UV coordinates and this mesh has none/);
+});
+
+test('a delimited linked rule selects nothing from an empty seed', () => {
+  const mesh = twoMaterialGrid();
+  assert.deepEqual(faceRule({ linked: { faces: [] }, delimit: 'material' })(mesh), []);
+});
+
+test('linked up to a material border compares every pair of faces on an edge that three faces share', () => {
+  const positions = [[0, 0, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1]];
+  const faces = [[0, 1, 2], [0, 1, 3], [0, 1, 4]];
+  const mesh = createMeshData({
+    positions: new Float32Array(positions.flat()),
+    faceOffsets: Uint32Array.from([0, 3, 6, 9]),
+    cornerVertices: new Uint32Array(faces.flat()),
+    attributes: { face: { material_slot: { data: Uint8Array.from([0, 1, 1]), size: 1 } } },
+  });
+  assert.deepEqual(faceRule({ linked: { faces: [1] }, delimit: 'material' })(mesh), [1, 2]);
+  assert.deepEqual(faceRule({ linked: { faces: [2] }, delimit: 'material' })(mesh), [1, 2]);
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: 'material' })(mesh), [0]);
+});

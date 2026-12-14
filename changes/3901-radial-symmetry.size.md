@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: radial symmetry for sculpt strokes (validation, rotation and de-duplication of the repeated dabs) is a new module that the sculpt edit loads, 920 bytes gzip; without it a vase, wheel or flower stroke cannot be repeated around an axis (#3901)

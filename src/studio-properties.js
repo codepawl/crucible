@@ -29,7 +29,7 @@ import { formatLengthInputValue, lengthFromUnit, lengthToUnit, parseLengthInput,
 //   visibleWhen    (source) => false hides the row while it has no meaning (a focal length of an orthographic camera)
 //   enabledWhen    (source) => false dims the row and locks it while it stays on screen (the f-stop while depth of field is off)
 //   offValue       the number a clearable row shows while it is cleared and has shown none yet
-//   context        { aspect, lastValueOf(id) }: the shape of the viewport and the last number the panel showed for a row
+//   context        { aspect, lastValueOf(id) }: the shape of the output frame, never of the window, and the last number the panel showed for a row
 
 const POSITION_LIMIT = 1e6;
 const DEFAULT_SENSOR_WIDTH = 36;
@@ -274,14 +274,26 @@ function distanceBetween(from, to) {
   return Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2]);
 }
 
+/** Width over height of a scene's output frame, so a lens reads the same in every editor layout; the default output's shape when `output` names no usable size. */
+export function outputAspectOf(output) {
+  const size = sceneOutputOf({ output });
+  const aspect = size.width / size.height;
+  return Number.isFinite(aspect) && aspect > 0 ? aspect : DEFAULT_SCENE_OUTPUT.width / DEFAULT_SCENE_OUTPUT.height;
+}
+
+function lensAspectOf(context) {
+  return Number.isFinite(context.aspect) && context.aspect > 0 ? context.aspect : outputAspectOf(null);
+}
+
 /** The focal length in millimetres of a camera, read from its focal length or worked out from its field of view. */
 function focalLengthOf(camera, context) {
   if (camera.focalLength !== undefined) {
     return camera.focalLength;
   }
   const sensorWidth = camera.sensorWidth ?? DEFAULT_SENSOR_WIDTH;
-  const verticalFieldOfView = cameraFieldOfView(camera, context.aspect);
-  return sensorWidth / context.aspect / (2 * Math.tan((verticalFieldOfView * Math.PI) / 360));
+  const aspect = lensAspectOf(context);
+  const verticalFieldOfView = cameraFieldOfView(camera, aspect);
+  return sensorWidth / aspect / (2 * Math.tan((verticalFieldOfView * Math.PI) / 360));
 }
 
 /** The focal length in millimetres a camera shows, whether the recipe names it or names a field of view. */
@@ -432,7 +444,7 @@ const CAMERA_ROWS = [
   {
     id: 'fov', label: 'Field of view', control: 'slider', section: 'lens', appliesTo: ['camera'],
     unit: '°', min: 15, max: 110, step: 1, visibleWhen: isPerspective,
-    read: (camera, context) => Math.round(cameraFieldOfView(camera, context.aspect)),
+    read: (camera, context) => Math.round(cameraFieldOfView(camera, lensAspectOf(context))),
     write: value => ({ fov: value }),
   },
   {

@@ -1,0 +1,1 @@
+- tool:scene_export_glb: the one optional fileName argument (122 bytes) gives a round trip a stable file name to overwrite; the rules and the overwrote field live in docs/export-glb.md.

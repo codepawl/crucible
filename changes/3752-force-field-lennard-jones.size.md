@@ -1,0 +1,2 @@
+- scene:agent-scene+lazy: the `lennardJones` force field adds 144 bytes gzip to the force field module that loads on demand; the core bundle is unchanged
+- entry:agent-scene+lazy: the same 144 bytes of the `lennardJones` force field, in the on-demand force field module

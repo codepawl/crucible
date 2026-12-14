@@ -76,17 +76,17 @@ test('studio-object-extras-ui controls holdout, shadowCatcher, shadowOnly, decal
   controller.selectNode('box-1');
   panel.sync();
   const switches = allByAttribute(panel.renderSection.body, 'role', 'switch');
-  // switches order: holdout, shadowCatcher, shadowOnly, decal, billboard, billboard alwaysOnTop
+  // switches order: selectable, show in renders, holdout, shadowCatcher, shadowOnly, decal, billboard, billboard alwaysOnTop
   const boxNode = () => controller.exportRecipe().nodes.find(node => node.id === 'box-1');
-  switches[0].click();
+  switches[2].click();
   assert.equal(boxNode().holdout, true);
-  switches[1].click();
+  switches[3].click();
   assert.equal(boxNode().holdout, false);
   assert.equal(boxNode().shadowCatcher, true);
-  switches[2].click();
+  switches[4].click();
   assert.equal(boxNode().shadowCatcher, false);
   assert.equal(boxNode().shadowOnly, true);
-  switches[3].click();
+  switches[5].click();
 
   const depthSelect = byDataset(panel.element, 'nodeDepthLayer', 'true');
   depthSelect.value = '2';
@@ -116,12 +116,12 @@ test('studio-object-extras-ui controls holdout, shadowCatcher, shadowOnly, decal
 
   controller.selectNode('card');
   panel.sync();
-  switches[4].click();
+  switches[6].click();
   await dom.settleUntil(() => Boolean(controller.exportRecipe().nodes.find(node => node.id === 'card')?.billboard));
   const cardBillboard = controller.exportRecipe().nodes.find(node => node.id === 'card').billboard;
   assert.equal(cardBillboard.screenHeight, 0.08);
 
-  switches[4].click();
+  switches[6].click();
   await dom.settleUntil(() => controller.exportRecipe().nodes.find(node => node.id === 'card')?.billboard === undefined);
   assert.equal(errors.length, 0);
 });

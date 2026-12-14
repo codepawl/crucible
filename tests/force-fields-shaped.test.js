@@ -286,6 +286,57 @@ test('falloff and radius shape the new fields like the older ones', () => {
   assert.deepEqual(plain(accelerationAt({ type: 'texture', mode: 'gradient', scale: 0.5, radius: 1 }, [3, 0, 0])), [0, 0, 0]);
 });
 
+// Radial push of the 12-6 potential, 2 x^13 - x^7 with x = size / distance, distance held at 0.8 * size (#3752).
+const LENNARD_JONES_AT_CLAMP = 31.61141648888588;
+
+test('lennardJones is zero at its equilibrium, repels inside it and attracts outside it', () => {
+  const field = { type: 'lennardJones', size: 1 };
+  near(accelerationAt(field, [2 ** (1 / 6), 0, 0])[0], 0, 1e-12, 'equilibrium at size * 2^(1/6)');
+  assert.deepEqual(plain(accelerationAt(field, [1, 0, 0])), [1, 0, 0], 'at distance size the push is strength, outward');
+  near(accelerationAt(field, [1.5, 0, 0])[0], -0.0482512012935898, 1e-12, 'attracts toward the origin');
+  near(accelerationAt(field, [0, -3, 0])[1], 0.0004559929198788449, 1e-12, 'pulls up toward the origin from below');
+  const diagonal = accelerationAt(field, [0.6, 0.8, 0]);
+  near(diagonal[0] / diagonal[1], 0.75, 1e-12, 'acts along the line to the origin');
+});
+
+test('lennardJones stays finite and bounded at and near distance zero', () => {
+  const field = { type: 'lennardJones', size: 1, strength: 1000 };
+  assert.deepEqual(plain(accelerationAt(field, [0, 0, 0])), [0, 0, 0]);
+  assert.deepEqual(plain(accelerationAt(field, [1e-15, 0, 0])), [0, 0, 0], 'no direction below a trillionth of a metre');
+  for (const distance of [1e-9, 1e-3, 0.1, 0.8]) {
+    near(accelerationAt(field, [distance, 0, 0])[0], 1000 * LENNARD_JONES_AT_CLAMP, 1e-6, `distance ${distance}`);
+  }
+  assert.ok(accelerationAt(field, [1e-200, 1e-200, 0]).every(Number.isFinite));
+});
+
+test('lennardJones reads size, strength sign, position, falloff and radius', () => {
+  near(accelerationAt({ type: 'lennardJones', size: 2 }, [2, 0, 0])[0], 1, 1e-12, 'size scales the distances');
+  near(accelerationAt({ type: 'lennardJones', size: 1, strength: -2 }, [1, 0, 0])[0], -2, 1e-12, 'a negative strength flips it');
+  near(accelerationAt({ type: 'lennardJones', size: 1, position: [1, 1, 1] }, [2, 1, 1])[0], 1, 1e-12, 'position moves the centre');
+  near(accelerationAt({ type: 'lennardJones', size: 1, falloff: 1 }, [1, 0, 0])[0], 0.5, 1e-12, 'falloff 1 halves it at one metre');
+  const cut = { type: 'lennardJones', size: 1, radius: 2 };
+  near(accelerationAt(cut, [2, 0, 0])[0], 2 * (1 / 2) ** 13 - (1 / 2) ** 7, 1e-12);
+  assert.deepEqual(plain(accelerationAt(cut, [2.5, 0, 0])), [0, 0, 0], 'nothing beyond the radius');
+  assert.deepEqual(plain(accelerationAt({ type: 'lennardJones', size: 1 }, [0.5, 0, 0]).map(Math.sign)), [1, 0, 0]);
+});
+
+test('lennardJones with some drag settles a particle on its equilibrium shell', () => {
+  const limit = 2 ** (1 / 6);
+  const fields = normalizeForceFields([{ type: 'lennardJones', size: 1, strength: 4 }, { type: 'drag', strength: 3 }], 'Force fields', { stepSeconds: 1 / 120 });
+  const position = [1.05, 0, 0];
+  const velocity = [0, 0, 0];
+  const acceleration = [0, 0, 0];
+  let closest = Infinity;
+  for (let step = 0; step < 4800; step++) {
+    evaluateForceFields(fields, position, velocity, 0, acceleration);
+    velocity[0] += acceleration[0] / 120;
+    position[0] += velocity[0] / 120;
+    closest = Math.min(closest, position[0]);
+  }
+  assert.ok(closest > 0.8, `never crosses the clamp: ${closest}`);
+  near(position[0], limit, 1e-3, 'settles on the equilibrium shell');
+});
+
 test('every new error says what to pass', () => {
   const bad = (field, pattern) => assert.throws(() => normalizeForceFields([field]), pattern);
   bad({ type: 'harmonic', restLength: -1 }, /restLength \(metres\) must be a number from 0 to 100/);
@@ -302,7 +353,10 @@ test('every new error says what to pass', () => {
   bad({ type: 'texture', mode: 'noise' }, /mode must be one of gradient, curl/);
   bad({ type: 'texture', scale: 0 }, /scale must be a number from 0.001 to 1000/);
   bad({ type: 'texture', rate: 101 }, /rate must be a number from 0 to 100/);
-  bad({ type: 'gravity' }, /type must be one of wind, turbulence, vortex, drag, magnet, harmonic, charge, guide, texture/);
+  bad({ type: 'lennardJones', size: 0 }, /size \(metres\) must be a number from 0.001 to 100/);
+  bad({ type: 'lennardJones', size: 101 }, /size \(metres\) must be a number from 0.001 to 100/);
+  bad({ type: 'lennardJones', strength: 1001 }, /strength must be a number from -1000 to 1000/);
+  bad({ type: 'gravity' }, /type must be one of wind, turbulence, vortex, drag, magnet, harmonic, charge, lennardJones, guide, texture/);
   assert.equal(isTimeVarying(normalizeForceFields([{ type: 'texture', rate: 0 }])[0]), false);
   assert.equal(isTimeVarying(normalizeForceFields([{ type: 'texture', rate: 1 }])[0]), true);
 });

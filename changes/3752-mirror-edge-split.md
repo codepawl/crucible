@@ -1,0 +1,1 @@
+- `mirror` takes `axes`, `bisect` and `flip` to mirror over up to three planes without overlapping, and `edge_split` takes `sharp` to split marked edges (#3752)

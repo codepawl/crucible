@@ -116,7 +116,7 @@ test('snapping state is a validated setting of the controller, off and Increment
   assert.deepEqual([controller.interactionSettings.snapEnabled, controller.interactionSettings.snapTarget], [true, 'edge']);
   controller.setInteractionSettings({ snapEnabled: true, snapTarget: 'face' });
   assert.deepEqual([controller.interactionSettings.snapEnabled, controller.interactionSettings.snapTarget], [true, 'face']);
-  assert.throws(() => controller.setInteractionSettings({ snapTarget: 'midpoint' }), /snapTarget must be one of increment, vertex, edge, face/);
+  assert.throws(() => controller.setInteractionSettings({ snapTarget: 'midpoint' }), /snapTarget must be one of increment, vertex, edge, edge-center, face, face-center/);
   assert.throws(() => controller.setInteractionSettings({ snapEnabled: 'yes' }), /snapEnabled must be true or false/);
 });
 
@@ -126,7 +126,7 @@ test('the snapping state is a stored preference: kept when valid, dropped when n
   assert.deepEqual([kept.snapEnabled, kept.snapTarget], [true, 'edge']);
   const damaged = normalizeStudioPreferences({ snapEnabled: 'on', snapTarget: 'midpoint' });
   assert.deepEqual([damaged.snapEnabled, damaged.snapTarget], [false, 'increment']);
-  assert.deepEqual(SNAP_TARGET_IDS, ['increment', 'vertex', 'edge', 'face']);
+  assert.deepEqual(SNAP_TARGET_IDS, ['increment', 'vertex', 'edge', 'edge-center', 'face', 'face-center']);
 });
 
 test('Increment: a move along an axis lands on the step, free when off, flipped by Ctrl in both directions', () => {

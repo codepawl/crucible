@@ -1,0 +1,1 @@
+- Motion drivers can pose a named bone of an armature, and the guide lists every driver target (#3752)

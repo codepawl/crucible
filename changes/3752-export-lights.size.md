@@ -1,0 +1,1 @@
+- scene:gltf-box+lazy: the area light reader (+229 bytes gzip) loads with the lazy punctual lights reader only when a file has lights, so a GLB that Crucible wrote for an area light comes back as that area light while the core rows stay level.

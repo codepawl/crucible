@@ -119,7 +119,9 @@ function allocate(type, count) {
 
 function storeValue(type, value, label) {
   if (typeof value === 'boolean') return value ? 1 : 0;
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new RangeError(`${label} must be a finite number, got ${JSON.stringify(value)}.`);
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new RangeError(`${label} must be a finite number, got ${typeof value === 'number' ? String(value) : JSON.stringify(value)}; pass a finite number such as 0 instead.`);
+  }
   if (type === 'bool') {
     if (value !== 0 && value !== 1) throw new RangeError(`${label}: a bool takes true, false, 0 or 1, got ${value}.`);
     return value;
@@ -164,6 +166,18 @@ export function setAttribute(mesh, { name, domain, type, values, value }) {
   requireRoom(mesh, domain, name);
   const data = fillData(type, domainCount(mesh, domain), { values, value }, name);
   return withAttribute(mesh, domain, name, { data, size: SIZE_OF_TYPE[type] });
+}
+
+/**
+ * A copy where attribute `name` leaves domain `from` for domain `to` holding `values`, one number per channel of every target element.
+ * The stored name stays as it is, so a name that a field edit wrote (such as attr:heat) survives the move; setAttribute would refuse it.
+ */
+export function moveAttributeValues(mesh, name, from, to, values) {
+  const source = getAttribute(mesh, name, from);
+  const data = allocate(source.type, domainCount(mesh, to));
+  if (values.length !== data.length) throw new RangeError(`moveAttributeValues ${name} needs ${data.length} values for the ${to} domain, got ${values.length}.`);
+  data.set(values);
+  return withAttribute(withAttribute(mesh, from, name, null), to, name, { data, size: source.size });
 }
 
 /** A copy without the attribute. Built-in attributes are refused: their own edit owns them. */

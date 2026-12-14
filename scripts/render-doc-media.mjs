@@ -33,8 +33,19 @@ async function examplesOf(page) {
   return parseExamples(page, text, outputFolder);
 }
 
+// The iframe holds only the canvas, so the picture has no frame border or rounded corners. The iframe is rarely on a whole
+// pixel (its height follows the column width), and a screenshot of its box would include the half covered pixel rows at
+// the edges, which show the page behind as a dark line. The clip shrinks to whole device pixels inside the iframe instead.
 async function stagePicture(stage) {
-  return stage.screenshot({ type: 'png' });
+  const box = await stage.locator('iframe').evaluate(frame => {
+    const { left, top, width, height } = frame.getBoundingClientRect();
+    return { left, top, width, height, scale: window.devicePixelRatio };
+  });
+  const inside = (from, to) => ({ start: Math.ceil(from * box.scale) / box.scale, end: Math.floor(to * box.scale) / box.scale });
+  const horizontal = inside(box.left, box.left + box.width);
+  const vertical = inside(box.top, box.top + box.height);
+  const clip = { x: horizontal.start, y: vertical.start, width: horizontal.end - horizontal.start, height: vertical.end - vertical.start };
+  return stage.page().screenshot({ type: 'png', clip });
 }
 
 async function writeStill(stage, name) {
@@ -67,6 +78,8 @@ async function renderPage(browserPage, origin, page) {
   if (!examples.length) return [];
   await browserPage.goto(`${origin}/docs.html?capture#${page}`);
   await browserPage.waitForSelector('.live-example');
+  // The rounded corners of the example frame would clip the picture's corners.
+  await browserPage.addStyleTag({ content: '.live-example, .live-stage { border-radius: 0 !important; }' });
   const written = [];
   for (const example of examples) {
     const root = browserPage.locator(`.live-example[data-media="${example.poster}"]`);

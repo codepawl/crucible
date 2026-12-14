@@ -1,0 +1,1 @@
+- Studio's Animate timeline now box-selects keys across rows, drags all selected keys together by whole frames in one undo step with a frame readout, deletes them in one step, and gives each row an eye and a lock (#3963)

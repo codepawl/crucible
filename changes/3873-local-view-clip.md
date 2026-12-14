@@ -1,0 +1,1 @@
+- Studio has a Local view (`/`) that shows and frames only the selected parts, with a bar to exit it, and changes nothing in the scene (#3873)

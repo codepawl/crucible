@@ -1,0 +1,1 @@
+- entry:curve-shape: `subdivideCurve` and `sampleCurve` add 248 bytes gzip to the add-on that already holds the curve edits, and nothing loads it unless a page imports it

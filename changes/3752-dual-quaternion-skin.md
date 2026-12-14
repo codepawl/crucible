@@ -1,0 +1,1 @@
+- Baking a pose into a mesh can keep volume: `applyPoseAsRest` takes `preserveVolume: true` and `loadDualQuaternionSkinning()` skins positions and normals with dual quaternions on the CPU (#3752)

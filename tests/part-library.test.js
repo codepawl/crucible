@@ -507,3 +507,18 @@ test('a part over the cap reached through scene.apply names its size and points 
   const part = extractPart(scene.exportRecipe(), 'wheel');
   assert.equal(part.nodes.length, 133);
 });
+
+test('an id equal to a fixed-list word (a geometry called "cone") does not rewrite the geometry type on insert', () => {
+  const recipe = {
+    ...EMPTY_SCENE(),
+    geometries: [{ id: 'cone', type: 'cone', radiusTop: 0, radiusBottom: 1, segments: 8 }],
+    materials: [{ id: 'surface', tag: 'surface', color: [1, 1, 1], roughness: 0.5, metallic: 0 }],
+    nodes: [{ id: 'cone', geometry: 'cone', material: 'surface' }],
+  };
+  const part = extractPart(recipe, 'cone');
+  const added = insertPart(recipe, part, { at: [1, 0, 0] });
+  const copy = recipe.geometries.find(entry => entry.id === added.geometries[0]);
+  assert.equal(copy.type, 'cone');
+  assert.notEqual(copy.id, 'cone');
+  assert.equal(recipe.materials.find(entry => entry.id === added.materials[0])?.tag ?? 'surface', 'surface');
+});

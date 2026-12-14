@@ -1,0 +1,1 @@
+- Store a simulated cloth, soft body or particle run as plain keyframes with `bakePointsToKeys` and `bakeInstancesToKeys` (library, `loadSimKeyBake`), dropping frames within a stated tolerance (#3752)

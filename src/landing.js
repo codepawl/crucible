@@ -5,6 +5,12 @@ import './landing.css';
 import { highlightElement } from './code-highlight.js';
 import { observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
+import { legacyInstallRedirectUrl } from './site-desktop-install.js';
+
+const legacyInstallTarget = legacyInstallRedirectUrl(window.location);
+if (legacyInstallTarget) {
+  window.location.replace(legacyInstallTarget);
+}
 
 const PACKAGE_COMMANDS = { npm: 'npm install', pnpm: 'pnpm add', yarn: 'yarn add', bun: 'bun add' };
 const BAYER_MATRIX = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -40,7 +46,7 @@ function showRelease() {
     element.textContent = ready ? `v${release.data.version}` : release.status === 'error' ? 'Release unavailable' : 'Loading release';
   }
   const installCommand = document.getElementById('package-command');
-  if (ready) {
+  if (ready && installCommand) {
     installCommand.textContent = installCommandText();
     highlightElement(installCommand, 'shell');
   }
@@ -196,10 +202,28 @@ if (cue) {
   });
 }
 
+let lastHeroOpacity = '';
+let lastHeroVisibility = '';
+let lastLeaderPoints = '';
+let lastLeaderEndX = '';
+let lastLeaderEndY = '';
+let lastLeaderVisibility = '';
+let lastCalloutProgress = NaN;
+let lastCalloutPlain = null;
+let calloutDirty = true;
+
 function fadeHero(progress) {
   const shown = plainView ? 0 : 1 - easeUnit((progress - 0.008) / 0.027);
-  heroBeat.style.opacity = String(shown);
-  heroBeat.style.visibility = shown > 0.02 ? 'visible' : 'hidden';
+  const opacity = String(shown);
+  const visibility = shown > 0.02 ? 'visible' : 'hidden';
+  if (opacity !== lastHeroOpacity) {
+    heroBeat.style.opacity = opacity;
+    lastHeroOpacity = opacity;
+  }
+  if (visibility !== lastHeroVisibility) {
+    heroBeat.style.visibility = visibility;
+    lastHeroVisibility = visibility;
+  }
   return plainView ? 0 : 1 - easeUnit((progress - 0.03) / 0.06);
 }
 
@@ -209,7 +233,9 @@ function pickCallout(progress) {
   for (const note of calloutNotes) {
     if (!plainView && progress >= Number(note.dataset.from) && progress <= Number(note.dataset.to)) shown = note;
   }
-  for (const note of calloutNotes) note.classList.remove('aside');
+  for (const note of calloutNotes) {
+    if (note.classList.contains('aside')) note.classList.remove('aside');
+  }
   if (!shown) return null;
   if (!isCoveredBySubject(shown)) return shown;
   // On a phone the rising mould reaches the bottom edge before the beat ends: the note moves to the free column beside the stream.
@@ -227,20 +253,41 @@ function isCoveredBySubject(note) {
 }
 
 function drawLeader(points, endX, endY) {
-  leader.firstElementChild.setAttribute('points', points);
-  leader.lastElementChild.setAttribute('x', String(endX - 3));
-  leader.lastElementChild.setAttribute('y', String(endY - 3));
-  leader.style.visibility = 'visible';
+  const x = String(endX - 3);
+  const y = String(endY - 3);
+  if (points !== lastLeaderPoints) {
+    leader.firstElementChild.setAttribute('points', points);
+    lastLeaderPoints = points;
+  }
+  if (x !== lastLeaderEndX) {
+    leader.lastElementChild.setAttribute('x', x);
+    lastLeaderEndX = x;
+  }
+  if (y !== lastLeaderEndY) {
+    leader.lastElementChild.setAttribute('y', y);
+    lastLeaderEndY = y;
+  }
+  if (lastLeaderVisibility !== 'visible') {
+    leader.style.visibility = 'visible';
+    lastLeaderVisibility = 'visible';
+  }
 }
 
 // Draws the pointer from the note to the thing it names.
 function placeCallout(progress) {
+  if (!calloutDirty && progress === lastCalloutProgress && plainView === lastCalloutPlain && progress < 0.82) return;
+  calloutDirty = false;
+  lastCalloutProgress = progress;
+  lastCalloutPlain = plainView;
   const shown = pickCallout(progress);
   for (const note of calloutNotes) note.classList.toggle('on', note === shown);
   const fromBelow = compactScreen.matches;
   const anchor = shown ? foundry.anchor(shown.dataset.anchor, fromBelow) : null;
   if (!anchor) {
-    leader.style.visibility = 'hidden';
+    if (lastLeaderVisibility !== 'hidden') {
+      leader.style.visibility = 'hidden';
+      lastLeaderVisibility = 'hidden';
+    }
     return;
   }
   const endX = Math.round(anchor[0]);
@@ -316,6 +363,7 @@ async function startScene() {
 
 window.addEventListener('scroll', readScroll, { passive: true });
 window.addEventListener('resize', () => {
+  calloutDirty = true;
   readScroll();
   if (!foundry) return;
   foundry.resize();

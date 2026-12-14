@@ -249,6 +249,16 @@ export function printPlacementOf(nodes, graph, geometryId) {
   return { matrix: graph.getNode(drawing[0].id).worldMatrix, node: drawing[0].id, sharedBy: drawing.length };
 }
 
+const MAX_WARNING_CODES = 8;
+
+/** `ok` ignores warnings, so a report with any carries `warningCount` and the sorted unique `warningCodes` (at most 8) beside it; a clean one carries neither. */
+export function warningSummary(problems) {
+  const warnings = problems.filter(problem => problem.severity === 'warning');
+  if (warnings.length === 0) return {};
+  const codes = [...new Set(warnings.map(problem => problem.kind))].sort();
+  return { warningCount: warnings.length, warningCodes: codes.slice(0, MAX_WARNING_CODES) };
+}
+
 function cachedMeshReport(geometry) {
   let report = reports.get(geometry);
   if (report) return report;
@@ -257,6 +267,7 @@ function cachedMeshReport(geometry) {
   const lint = lintMesh(mesh, { geometry: true });
   report = Object.freeze({
     ok: lint.ok,
+    ...warningSummary(lint.problems),
     counts: { ...lint.counts, triangles: geometry.indices.length / 3, renderVertices: geometry.positions.length / 3 },
     faces: faceSizeHistogram(mesh),
     valence: lint.valence,
