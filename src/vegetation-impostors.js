@@ -156,7 +156,8 @@ function drawFrame(parts, view, extent, size, buffers) {
           const facing = normalX * toEye[0] + normalY * toEye[1] + normalZ * toEye[2];
           const flip = facing < 0 ? -1 : 1;
           const tangentX = (normalX * right[0] + normalY * right[1] + normalZ * right[2]) * flip;
-          const tangentY = (normalX * up[0] + normalY * up[1] + normalZ * up[2]) * flip;
+          // Card UVs run v = 0 at top (+cardUp) to v = 1 at bottom (-cardUp), so mappedNormal derives bitangent = -cardUp (#3933).
+          const tangentY = -(normalX * up[0] + normalY * up[1] + normalZ * up[2]) * flip;
           const tangentZ = Math.abs(facing);
           depthBuffer[bufferIndex] = pixelDepth;
           const colorIndex = offset + pixelY * rowStride + pixelX * 4;

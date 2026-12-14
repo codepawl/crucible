@@ -5,6 +5,7 @@
 // the light, so the card shows the tree as the sun sees it.
 
 import { materialTags, shaderTransforms } from './shader-registry.js';
+import { addLeafTransmission } from './leaf-transmission.js';
 
 /** Frames per side of the hemi-octahedral atlas (the atlas holds this many squared views). */
 export const IMPOSTOR_FRAMES = 8;
@@ -90,30 +91,66 @@ function insertBefore(source, anchor, code) {
   return source.includes(anchor) ? source.replace(anchor, () => code + anchor) : source;
 }
 
-// The colour fragment shader samples the atlas through cardUV: the view picked for this pixel among the four around the
-// viewing direction, by their bilinear weights against a screen pattern like the fade's (a stochastic blend, so one sample
-// a pixel). Gradients still come from textureUV, so mip levels and the normal basis stay smooth across the picks.
-const VIEW_BLEND_FRAGMENT = `in vec4 cardViewBlend;
-vec2 cardUV;
-vec2 pickCardUV() {
+// The colour fragment shader blends the four atlas views around the viewing direction with coverage-weighted bilinear weights
+// instead of stochastically picking one cell per pixel, eliminating silhouette stippling (#3933). Derivatives of textureUV are
+// taken once in uniform control flow at the start of main() so mip levels stay clean across cells.
+const VIEW_BLEND_VARYING = 'in vec4 cardViewBlend;\n';
+const VIEW_BLEND_FUNCTIONS = `vec2 cardDux;
+vec2 cardDuy;
+vec4 cardBaseSample;
+vec4 cardCellWeights;
+void prepareCardSample() {
+  cardDux = dFdx(textureUV);
+  cardDuy = dFdy(textureUV);
+  if (surface.w != ${IMPOSTOR_TAG}.0) return;
   vec2 fraction = cardViewBlend.xy;
-  float threshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 17.0, vec2(0.06711056, 0.00583715))));
-  float afterFirst = (1.0 - fraction.x) * (1.0 - fraction.y);
-  float afterSecond = afterFirst + fraction.x * (1.0 - fraction.y);
-  float afterThird = afterSecond + (1.0 - fraction.x) * fraction.y;
-  vec2 pick = threshold < afterFirst ? vec2(0.0) : threshold < afterSecond ? vec2(1.0, 0.0) : threshold < afterThird ? vec2(0.0, 1.0) : vec2(1.0);
-  return textureUV + pick * cardViewBlend.zw;
+  vec2 stepUv = cardViewBlend.zw;
+  vec4 c00 = textureGrad(baseMap, textureUV, cardDux, cardDuy);
+  vec4 c10 = textureGrad(baseMap, textureUV + vec2(stepUv.x, 0.0), cardDux, cardDuy);
+  vec4 c01 = textureGrad(baseMap, textureUV + vec2(0.0, stepUv.y), cardDux, cardDuy);
+  vec4 c11 = textureGrad(baseMap, textureUV + stepUv, cardDux, cardDuy);
+  vec4 weights = vec4((1.0 - fraction.x) * (1.0 - fraction.y), fraction.x * (1.0 - fraction.y), (1.0 - fraction.x) * fraction.y, fraction.x * fraction.y);
+  vec4 alphas = vec4(c00.a, c10.a, c01.a, c11.a);
+  vec4 coverage = weights * alphas;
+  cardCellWeights = coverage;
+  float total = coverage.x + coverage.y + coverage.z + coverage.w;
+  vec3 rgb = total > 1e-4 ? (c00.rgb * coverage.x + c10.rgb * coverage.y + c01.rgb * coverage.z + c11.rgb * coverage.w) / total : vec3(0.0);
+  cardBaseSample = vec4(rgb, dot(weights, alphas));
+}
+vec4 sampleCardNormal(vec2 uv) {
+  if (surface.w != ${IMPOSTOR_TAG}.0) return texture(normalMap, uv);
+  vec4 coverage = cardCellWeights;
+  float total = coverage.x + coverage.y + coverage.z + coverage.w;
+  if (total <= 1e-4) return textureGrad(normalMap, textureUV, cardDux, cardDuy);
+  vec2 stepUv = cardViewBlend.zw;
+  vec3 n00 = textureGrad(normalMap, textureUV, cardDux, cardDuy).xyz * 2.0 - 1.0;
+  vec3 n10 = textureGrad(normalMap, textureUV + vec2(stepUv.x, 0.0), cardDux, cardDuy).xyz * 2.0 - 1.0;
+  vec3 n01 = textureGrad(normalMap, textureUV + vec2(0.0, stepUv.y), cardDux, cardDuy).xyz * 2.0 - 1.0;
+  vec3 n11 = textureGrad(normalMap, textureUV + stepUv, cardDux, cardDuy).xyz * 2.0 - 1.0;
+  vec3 blended = n00 * coverage.x + n10 * coverage.y + n01 * coverage.z + n11 * coverage.w;
+  vec3 unit = dot(blended, blended) > 1e-8 ? normalize(blended) : vec3(0.0, 0.0, 1.0);
+  return vec4(unit * 0.5 + 0.5, 1.0);
 }
 `;
 
+function enableImpostorCanopy(source) {
+  if (!source.includes('#define USES_ALPHA_MODE (')) return source;
+  // Including IMPOSTOR_TAG in TAG_FOLIAGE also includes it in CANOPY_TAG (skyReflection = 0.3) and leaf-transmission.js (#3933).
+  const withTag = source
+    .replace('#define TAG_FOLIAGE (surface.w == 4.0)', () => `#define TAG_FOLIAGE (surface.w == 4.0 || surface.w == ${IMPOSTOR_TAG}.0)`)
+    .replace('#define TAG_FOLIAGE false', () => `#define TAG_FOLIAGE (surface.w == ${IMPOSTOR_TAG}.0)`);
+  return addLeafTransmission(withTag);
+}
+
 function addViewBlend(source) {
   if (!source.includes('in vec2 textureUV, lightmapUV;') || !source.includes('void main() {')) return source;
-  const gradients = 'dFdx(textureUV), dFdy(textureUV)';
-  return source
-    .replace('texture(baseMap, mapUV(hasBaseMap))', () => `textureGrad(baseMap, cardUV, ${gradients})`)
-    .replace(/texture\(normalMap, normalCoordinates([^)]*)\)/, (match, transform) => `textureGrad(normalMap, cardUV${transform}, ${gradients})`)
-    .replace('in vec2 textureUV, lightmapUV;', () => `in vec2 textureUV, lightmapUV;\n${VIEW_BLEND_FRAGMENT}`)
-    .replace('void main() {', () => 'void main() {\n  cardUV = pickCardUV();');
+  const blended = source
+    .replace('texture(baseMap, mapUV(hasBaseMap))', () => `(surface.w == ${IMPOSTOR_TAG}.0 ? cardBaseSample : texture(baseMap, mapUV(hasBaseMap)))`)
+    .replace(/texture\(normalMap, normalCoordinates([^)]*)\)/g, (match, transform) => `sampleCardNormal(normalCoordinates${transform})`)
+    .replace('in vec2 textureUV, lightmapUV;', () => `in vec2 textureUV, lightmapUV;\n${VIEW_BLEND_VARYING}`)
+    .replace('uniform sampler2D normalMap;', () => `uniform sampler2D normalMap;\n${VIEW_BLEND_FUNCTIONS}`)
+    .replace('void main() {', () => 'void main() {\n  prepareCardSample();');
+  return enableImpostorCanopy(blended);
 }
 
 /** Adds the card and dither code to a shader source that has the lines it hooks into; other sources pass through. */
