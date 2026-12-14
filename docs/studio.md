@@ -963,7 +963,7 @@ The tab holds colour, roughness, metallic, clearcoat, clearcoat roughness, opaci
 
 ![The Looks tab: a gallery of the scene under ACES, AgX, Neutral, Standard, Filmic, Warm, Cool, Contrast and Faded](https://crucible.codepawl.com/docs-media/studio-look.webp)
 
-The Look workspace opens on the **Looks** tab, a gallery of small pictures of the open scene under each look. The built-in looks are ACES, AgX, Neutral and Standard, then Filmic, Warm, Cool, Contrast and Faded on the ACES transform.
+The Look workspace opens on the **Looks** tab, a gallery of small pictures of the open scene under each look. The built-in looks are ACES, AgX, Neutral, Standard and Filmic, then Warm, Cool, Contrast and Faded on the ACES transform, plus **Clay**, which overrides opaque surfaces with warm matte sculptor's clay (`environment.clay: true`) under AgX with soft ambient occlusion while keeping shadows, lighting and exports intact (GLB and mesh exports still keep the scene's authored materials).
 
 - Click a picture to apply that look as one undo step. The look in use has a ring.
 - A **Cube LUT** select loads a `.cube` look.

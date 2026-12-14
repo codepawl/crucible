@@ -2,6 +2,7 @@
 // picks one. The pictures come from a second, small renderer and are made one at a time between frames, never inside an edit, and
 // are kept until the scene changes. Picking one is one undo step through the same controller call as the Color look menu.
 import { agentEnvironmentMap, fitAgentShadow, resolveAgentShadow } from './agent-look.js';
+import { CLAY_LOOK_EFFECTS, CLAY_LOOK_VIEW_TRANSFORM, clayEffectsFor, clayPartsFor } from './clay-look.js';
 import { loadAgentSceneModules } from './agent-scene.js';
 import { studioFloorHeight } from './renderer.js';
 import { createPartSyncTracker } from './studio-live-parts.js';
@@ -25,22 +26,25 @@ const PREVIEW_SAMPLES = 4;
 const LOOKS_TAB_ID = 'looks';
 const CUSTOM_CUBE_LUT_OPTION = '__custom__';
 
-/** The looks the gallery offers: each display transform plain, and each built-in look over the default transform. */
+/** The looks the gallery offers: each display transform plain, each built-in look over the default transform, and the Clay render preset. */
 export const STUDIO_LOOK_PRESETS = Object.freeze([
-  ...VIEW_TRANSFORM_NAMES.map(name => Object.freeze({ id: name, label: choiceDisplayLabel(name), viewTransform: name, look: null })),
-  ...LOOK_NAMES.map(name => Object.freeze({ id: name, label: choiceDisplayLabel(name), viewTransform: 'aces', look: name })),
+  ...VIEW_TRANSFORM_NAMES.map(name => Object.freeze({ id: name, label: choiceDisplayLabel(name), viewTransform: name, look: null, clay: false })),
+  ...LOOK_NAMES.map(name => Object.freeze({ id: name, label: choiceDisplayLabel(name), viewTransform: 'aces', look: name, clay: false })),
+  Object.freeze({ id: 'clay', label: 'Clay', viewTransform: CLAY_LOOK_VIEW_TRANSFORM, look: null, clay: true, effects: CLAY_LOOK_EFFECTS }),
 ]);
 
 /** The preset the environment shows right now, or null when it is a mix the gallery does not list. */
 export function activeLookPresetId(environment = {}) {
   const viewTransform = environment.viewTransform ?? 'aces';
   const look = environment.look ?? null;
-  return STUDIO_LOOK_PRESETS.find(preset => preset.viewTransform === viewTransform && preset.look === look)?.id ?? null;
+  const clay = Boolean(environment.clay);
+  if (clay) return look === null ? 'clay' : null;
+  return STUDIO_LOOK_PRESETS.find(preset => !preset.clay && preset.viewTransform === viewTransform && preset.look === look)?.id ?? null;
 }
 
-/** The frame environment of one look: the scene's own environment with only the transform and the look replaced. */
+/** The frame environment of one look: the scene's own environment with only the transform, the look and clay replaced. */
 export function environmentUnderLook(environment, preset) {
-  const withLook = { ...environment, viewTransform: preset.viewTransform, look: preset.look ?? undefined };
+  const withLook = { ...environment, viewTransform: preset.viewTransform, look: preset.look ?? undefined, clay: preset.clay ? true : undefined };
   return { ...withLook, map: agentEnvironmentMap(withLook) };
 }
 
@@ -196,12 +200,18 @@ export function createLookGallery({
 
   async function applyPreset(preset) {
     try {
-      await prepareLook({ environment: { viewTransform: preset.viewTransform, look: preset.look } });
+      const environmentPatch = preset.clay
+        ? { viewTransform: preset.viewTransform, look: null, clay: true }
+        : { viewTransform: preset.viewTransform, look: preset.look, ...(controller.scene.environment.clay ? { clay: null } : {}) };
+      const patch = preset.clay
+        ? { environment: environmentPatch, effects: clayEffectsFor(controller.scene.effects) }
+        : { environment: environmentPatch };
+      await prepareLook(patch);
       // The other pictures hold their own look in every frame, so picking one does not change them; only an edit to the scene does.
       const wasCurrent = picturesAreCurrent();
       applyingOwnLook = true;
       try {
-        controller.updateLook({ environment: { viewTransform: preset.viewTransform, look: preset.look } });
+        controller.updateLook(patch);
       } finally {
         applyingOwnLook = false;
       }
@@ -223,14 +233,14 @@ export function createLookGallery({
   }
 
   // The renderer takes its floor and depth at construction, so a scene that wants a different one gets a new renderer.
-  function ensurePreviewRenderer(scene) {
+  function ensurePreviewRenderer(scene, initialParts = scene.parts, initialTopology = String(scene.topologyRevision)) {
     const ground = `${studioDrawsFloor(scene.parts, scene.environment)}|${studioFloorHeight(scene.parts)}|${sceneNeedsDepth(scene.environment)}`;
     if (previewRenderer && rendererGround !== ground) dropPreviewRenderer();
     if (previewRenderer) return previewRenderer;
     const environment = scene.environment;
-    previewRenderer = createPreviewRenderer(previewCanvas, scene.parts, {
+    previewRenderer = createPreviewRenderer(previewCanvas, initialParts, {
       hdr: true,
-      depth: sceneNeedsDepth(environment),
+      depth: true,
       world: environment.world,
       environment: { ...environment, map: agentEnvironmentMap(environment) },
       shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, scene.parts), environment.lightDirection),
@@ -239,21 +249,33 @@ export function createLookGallery({
       ground: studioDrawsFloor(scene.parts, environment) && viewportFloorPart(studioFloorHeight(scene.parts)),
     });
     rendererGround = ground;
-    partSync.reset(scene, String(scene.topologyRevision));
+    partSync.reset(scene, initialTopology);
     return previewRenderer;
   }
 
-  function syncPreviewParts(scene) {
-    const topology = String(scene.topologyRevision);
-    const revisionKey = `${controller.motionTime}|${scene.motionTime}`;
-    if (partSync.needsReplace(scene, topology)) partSync.replace(previewRenderer, scene, topology, revisionKey, scene.parts);
-    else partSync.update(previewRenderer, revisionKey, scene.parts);
+  function syncPreviewParts(scene, clay) {
+    const topology = `${scene.topologyRevision}|${clay ? 'clay' : 'scene'}`;
+    const revisionKey = `${controller.motionTime}|${scene.motionTime}|${clay ? 'clay' : 'scene'}`;
+    const parts = clayPartsFor(scene.parts, clay);
+    if (!partSync.needsReplace(scene, topology)) {
+      partSync.update(previewRenderer, revisionKey, parts);
+      return previewRenderer;
+    }
+    try {
+      partSync.replace(previewRenderer, scene, topology, revisionKey, parts);
+      return previewRenderer;
+    } catch {
+      // Textured, skinned or morphed scenes cannot swap to clay via replaceParts; rebuild the small preview renderer.
+      dropPreviewRenderer();
+      return ensurePreviewRenderer(scene, parts, topology);
+    }
   }
 
   function drawPicture(preset) {
     const scene = controller.scene;
-    const activeRenderer = ensurePreviewRenderer(scene);
-    syncPreviewParts(scene);
+    const clay = Boolean(preset.clay);
+    ensurePreviewRenderer(scene);
+    const activeRenderer = syncPreviewParts(scene, clay);
     if (!batchCamera) {
       // One framing for the whole round, so the looks compare on the same picture.
       batchCamera = { ...controller.viewCamera };
@@ -261,14 +283,15 @@ export function createLookGallery({
       activeRenderer.shadowsDirty = true;
     }
     const frameEnvironment = environmentUnderLook(scene.environment, preset);
+    const frameEffects = clay ? { ...scene.effects, ...clayEffectsFor(scene.effects) } : scene.effects;
     activeRenderer.world = scene.environment.world;
     activeRenderer.environment = frameEnvironment;
     activeRenderer.resize();
     activeRenderer.render({
       ...batchCamera,
       environment: frameEnvironment,
-      effects: scene.effects,
-      exposure: scene.effects.exposure,
+      effects: frameEffects,
+      exposure: frameEffects.exposure,
       time: controller.motionTime,
       lines: scene.environment.lines,
     });

@@ -21,6 +21,7 @@ import { applyProjection } from '../src/camera.js';
 import { mat4 } from 'gl-matrix';
 import { listAddedControllerKinds, listAddedCameraRigKinds, listControllerKinds, listCameraRigKinds, unregisterControllerKind, unregisterCameraRigKind } from '../src/player.js';
 import { fitAgentShadow, resolveAgentShadow, agentEnvironmentMap } from '../src/agent-look.js';
+import { clayPartsFor } from '../src/clay-look.js';
 import { pathTraceEnvironment } from '../src/path-trace-terms.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
 import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
@@ -111,6 +112,7 @@ function requireSession(sessionId) {
   releaseOtherRenderers(record);
   record.renderer = initializeRenderer(record.scene, record.options);
   record.rendererTopology = record.scene.topologyRevision;
+  record.rendererClay = Boolean(record.scene.environment.clay);
   record.rendererTextured = sceneIsTextured(record.scene);
   record.shadowKey = null;
   return record;
@@ -367,9 +369,14 @@ async function loadStreamedFrames(scene, motionTime, sequenceData) {
   return retainStreamedWindow(sequences, motionTime, TEXTURE_SEQUENCE_LIMITS.maxDecodedBytes);
 }
 
+function drawnSceneParts(scene) {
+  return clayPartsFor(scene.parts, Boolean(scene.environment.clay));
+}
+
 function sceneIsTextured(scene) {
   // A material snippet adds code to the colour and shadow programs, which only a new renderer compiles.
-  return hasPatternTextures(scene.parts) || (scene.sequenceTextures?.().length ?? 0) > 0 || scene.parts.some(part => part.material.snippet);
+  const parts = drawnSceneParts(scene);
+  return hasPatternTextures(parts) || (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) || parts.some(part => part.material.snippet);
 }
 
 // replaceParts streams only untextured parts, so a topology change around pattern textures takes a new renderer.
@@ -384,7 +391,7 @@ function probeSnippets(scene) {
 function replacedBesideTextures(record) {
   if (record.asset || record.scene.parts.some(part => part.material.snippet) || (record.scene.sequenceTextures?.().length ?? 0) > 0) return false;
   try {
-    record.renderer.replaceParts(record.scene.parts);
+    record.renderer.replaceParts(drawnSceneParts(record.scene));
     return true;
   } catch {
     return false;
@@ -432,7 +439,7 @@ function syncAutomaticGround(record) {
   }
   if (placement) {
     placeAgentGround(record.renderer.groundPart, placement);
-    record.renderer.updateParts([...record.scene.parts, record.renderer.groundPart]);
+    record.renderer.updateParts([...drawnSceneParts(record.scene), record.renderer.groundPart]);
   }
 }
 
@@ -484,6 +491,7 @@ function syncReferenceImages(record, shown) {
   }
   record.renderer.resize();
   record.rendererTopology = record.scene.topologyRevision;
+  record.rendererClay = Boolean(record.scene.environment.clay);
   record.rendererTextured = sceneIsTextured(record.scene);
 }
 
@@ -497,20 +505,23 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
   // Shrink the existing target first so a smaller look can recover a staging-budget failure.
   record.renderer.resize();
   if (frameOptions.referenceImages !== undefined) syncReferenceImages(record, frameOptions.referenceImages);
-  if (record.rendererTopology !== record.scene.topologyRevision) {
+  const clayActive = Boolean(record.scene.environment.clay);
+  const renderParts = drawnSceneParts(record.scene);
+  if (record.rendererTopology !== record.scene.topologyRevision || record.rendererClay !== clayActive) {
     const textured = sceneIsTextured(record.scene);
     // replaceParts refuses skinned and morphed parts, so an edited imported part takes a new renderer as well.
     const replacedInPlace = textured && record.rendererTextured && replacedBesideTextures(record);
     if (!replacedInPlace && (textured || record.rendererTextured || record.asset || record.options.referenceParts?.length)) {
       rebuildRenderer(record);
     } else if (!replacedInPlace) {
-      record.renderer.replaceParts(record.scene.parts);
+      record.renderer.replaceParts(renderParts);
     }
     record.rendererTextured = textured;
     record.rendererTopology = record.scene.topologyRevision;
+    record.rendererClay = clayActive;
     record.renderer.resize();
   } else {
-    record.renderer.updateParts(record.scene.parts);
+    record.renderer.updateParts(renderParts);
   }
   // Cloth and a sea driven by an ocean time track rewrite their geometry in place, so a seek only uploads the new values.
   for (const part of record.scene.parts) {
@@ -539,7 +550,7 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
   record.renderer.pixelGrid?.set(record.scene.pixelGrid);
   applyRecipeWindHeading(record.renderer, environment);
   const { objectMotion, referenceImages: _referenceImages, ...renderOptions } = frameOptions;
-  const frame = { ...camera, environment: litEnvironment(record.scene.parts, environment, Boolean(record.renderer.groundPart)), effects, exposure: effects.exposure, time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(renderOptions.effects ?? effects, camera) };
+  const frame = { ...camera, environment: litEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: effects.exposure, time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(renderOptions.effects ?? effects, camera) };
   // Object motion blur, a mask by parts and a user pass with `objects` all read the object ID pass.
   let needsObjectIds = Boolean(objectMotion) || postPasses.some(pass => pass.objects);
   if (effects.colorBalance || effects.colorCorrection || effects.sunRays || effects.glare || effects.lensDistortion || effects.stylize || effects.composite || effects.localToneMapping) {
@@ -703,14 +714,15 @@ function coplanarCarryFor(scene) {
 function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = false, tier = 'realtime', referenceParts = [] }) {
   probeSnippets(scene);
   const placement = automaticGroundPlacement(scene);
-  const hasBlendedWater = scene.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
-  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...scene.parts, ...referenceParts], {
+  const renderParts = drawnSceneParts(scene);
+  const hasBlendedWater = renderParts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
+  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...renderParts, ...referenceParts], {
     ground: placement ? createAgentGround(placement) : false,
     hdr: true,
     compactColor: !hasBlendedWater,
     depth: true,
     world: scene.environment.world,
-    environment: litEnvironment(scene.parts, scene.environment, Boolean(placement)),
+    environment: litEnvironment(renderParts, scene.environment, Boolean(placement)),
     shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, scene.parts), scene.environment.lightDirection),
     shadowCascades: cascadesFor(scene),
     skyOpenness,
@@ -781,7 +793,7 @@ function createPreview(scene, { sessionId, memoryBudgetMiB, backend, transparent
     releaseOtherRenderers(null);
     renderer = initializeRenderer(scene, { memoryBudgetMiB, backend, transparent, tier });
     const record = { scene, renderer, asset, placedAssets, sessionId, options: { memoryBudgetMiB, backend, transparent, tier },
-      checkpoints: new Map(), evictedCheckpointIds: [], branches: createBranchStore(), rendererTopology: scene.topologyRevision, rendererTextured: sceneIsTextured(scene), sequenceFrames };
+      checkpoints: new Map(), evictedCheckpointIds: [], branches: createBranchStore(), rendererTopology: scene.topologyRevision, rendererClay: Boolean(scene.environment.clay), rendererTextured: sceneIsTextured(scene), sequenceFrames };
     draw(record);
     const result = status(record);
     if (backend === 'gpu' && /swiftshader|llvmpipe|software/i.test(result.render.graphics)) {
@@ -1305,7 +1317,7 @@ window.__agentPreview = {
     tracedExposure = record.scene.effects.exposure;
     tracedLocalToneMapping = record.scene.effects.localToneMapping ?? null;
     const result = await renderPathTracedImage({
-      parts: record.scene.parts,
+      parts: drawnSceneParts(record.scene),
       // The scene's motion blur shutter also blurs a grid volume that carries velocity (#1759), in the trace as in the rasterizer.
       environment: { ...pathTraceEnvironment(environment), ...(record.scene.effects.motionBlur.shutter > 0 ? { volumeShutter: record.scene.effects.motionBlur.shutter } : {}) },
       camera: record.scene.camera,
@@ -1345,7 +1357,7 @@ window.__agentPreview = {
     heldNativeExportRanges = null;
     const baseline = nativeExportBaseline;
     nativeExportBaseline = null;
-    const packed = exportNativeSceneTables({ parts: record.scene.parts, environment, camera, options: packOptions, kernel, instancing: instancing === true,
+    const packed = exportNativeSceneTables({ parts: drawnSceneParts(record.scene), environment, camera, options: packOptions, kernel, instancing: instancing === true,
       transport: chunked ? 'chunks' : 'message', maximumTriangles,
       modules: { buildTraceScene, resolveTexture, buildNativeInput, buildJobNativeInput, buildFlattenedJobNativeInput, pack, gridVolumeInput } });
     let exported = packed;
