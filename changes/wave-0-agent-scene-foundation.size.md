@@ -1,0 +1,3 @@
+- scene:agent-scene: revision-keyed bvhCache invalidation hook and lazy group-bounds dispatch add 126 bytes gzip to the agent-scene entry while entry:core stays at +0 bytes.
+- scene:agent-scene+lazy: recursive group bounds in agent-relations, agent-align, and shared node-bounds add 1.47 KB gzip to the lazy agent modules.
+- goal:agent-scene: the 126-byte gzip hook in createAgentScene wires revision invalidation for SceneBvhCache and delegates group bounds to the lazy relations module without pulling BVH or diagnostic-bag code into the core bundle.

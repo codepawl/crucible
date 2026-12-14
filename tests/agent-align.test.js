@@ -209,10 +209,39 @@ test('refusals name the node and leave the recipe byte-identical', () => {
   refused(plain, { name: 'distribute', nodes: ['a', 'b', 'c'], axis: 'x', mode: 'gaps', spacing: -1 }, /0 or more/);
 });
 
-test('a group has no bounds and a parent listed with its child is refused by name', () => {
-  const grouped = recipeWith([{ id: 'crate' }, { id: 'rig', group: true, translation: [4, 0, 0] },{ id: 'tip', parent: 'rig', translation: [0, 1, 0] }]);
-  refused(grouped, { name: 'align', nodes: ['crate', 'rig'], axis: 'x', mode: 'min' }, /"rig" is a group/);
+test('an empty group has no bounds and a parent listed with its child is refused by name', () => {
+  const grouped = recipeWith([
+    { id: 'crate' },
+    { id: 'empty-rig', group: true, translation: [4, 0, 0] },
+    { id: 'rig', group: true, translation: [4, 0, 0] },
+    { id: 'tip', parent: 'rig', translation: [0, 1, 0] },
+  ]);
+  refused(grouped, { name: 'align', nodes: ['crate', 'empty-rig'], axis: 'x', mode: 'min' }, /"empty-rig" is a group/);
   refused(grouped, { name: 'align', nodes: ['rig', 'tip'], axis: 'x', mode: 'min' }, /"tip" is under "rig"/);
+});
+
+test('non-empty groups align and distribute using their recursive subtree bounds', () => {
+  const grouped = recipeWith([
+    { id: 'anchor', translation: [0, 0, 0] },
+    { id: 'rig', group: true, translation: [5, 2, 0] },
+    { id: 'sub', group: true, parent: 'rig', translation: [1, 0, 0] },
+    { id: 'arm-a', parent: 'sub', translation: [-1, 0, 0] },
+    { id: 'arm-b', parent: 'sub', translation: [1, 0, 0] },
+    { id: 'far', translation: [12, 0, 0] },
+  ]);
+  const scene = createAgentScene(grouped);
+  apply(scene, { name: 'align', nodes: ['anchor', 'rig'], axis: ['x', 'y'], mode: 'min', to: 'first' });
+  const anchorBounds = scene.inspect({ ids: ['anchor'], includeBounds: true }).nodes[0].bounds;
+  const rigBounds = scene.inspect({ ids: ['rig'], includeBounds: true }).nodes[0].bounds;
+  assert.ok(Math.abs(rigBounds.min[0] - anchorBounds.min[0]) < TOLERANCE, 'group min x aligns to anchor min x');
+  assert.ok(Math.abs(rigBounds.min[1] - anchorBounds.min[1]) < TOLERANCE, 'group min y aligns to anchor min y');
+  assert.ok(Math.abs((rigBounds.max[0] - rigBounds.min[0]) - 3) < TOLERANCE, 'group preserves full nested width of 3 m');
+
+  apply(scene, { name: 'distribute', nodes: ['anchor', 'rig', 'far'], axis: 'x', mode: 'gaps' });
+  const [aAfter, rigAfter, farAfter] = scene.inspect({ ids: ['anchor', 'rig', 'far'], includeBounds: true }).nodes.map(node => node.bounds);
+  const leftGap = rigAfter.min[0] - aAfter.max[0];
+  const rightGap = farAfter.min[0] - rigAfter.max[0];
+  assert.ok(Math.abs(leftGap - rightGap) < TOLERANCE, `equal gaps around distributed group (${leftGap} vs ${rightGap})`);
 });
 
 test('parts too wide for the span are refused with the way out', () => {

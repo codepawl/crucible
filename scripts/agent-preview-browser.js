@@ -1081,7 +1081,7 @@ function collectLabels(record, camera, width, height) {
   const { scene } = record;
   // Mesh reports of an imported asset are keyed by part ID (mesh-0); a recipe's are keyed by geometry ID.
   const meshKeyOf = node => record.asset ? node.id : node.geometry;
-  const nodes = scene.inspect({ includeBounds: true }).nodes.filter(node => node.bounds);
+  const nodes = scene.inspect({ includeBounds: true }).nodes.filter(node => node.bounds && (record.asset || node.geometry !== null));
   // An imported asset's recipe has no materials list: its parts carry no tags.
   const materialTags = new Map((scene.exportRecipe().materials ?? []).map(material => [material.id, material.tag]));
   const view = mat4.lookAt(mat4.create(), camera.eye, camera.target, camera.up);
