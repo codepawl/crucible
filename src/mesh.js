@@ -103,6 +103,10 @@ export function loadShrinkwrapAux() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads readMaterialVariants, applyMaterialVariant and restoreDefaultMaterials (list and swap the materials of an imported glTF by KHR_materials_variants name) on first use. */
+export function loadGltfMaterialVariants() {
+  return import('./gltf-material-variants.js');
+}
 /** Loads mirrorMeshAboutNode and nodeMirrorPlanes (the mirror about the plane of another node, from two world matrices) on first use. */
 export function loadMirrorAboutNode() {
   return import('./mesh-mirror-node.js');

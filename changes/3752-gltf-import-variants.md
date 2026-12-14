@@ -1,0 +1,1 @@
+- `readMaterialVariants` lists `KHR_materials_variants` of a glTF import on demand and `applyMaterialVariant` swaps a variant by name, with no growth of the static importer (#3752)

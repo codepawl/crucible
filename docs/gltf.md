@@ -227,7 +227,8 @@ Maps may read `TEXCOORD_0` or `TEXCOORD_1`. A map on `TEXCOORD_1` needs `geometr
 | `KHR_lights_punctual` | Becomes `asset.lights`, see below. |
 | Node `extras` | `parseGltf` returns the raw `extras` on `asset.nodes`. See below. |
 | `KHR_materials_clearcoat`, `_transmission`, `_ior`, `_dispersion`, `_specular`, `_sheen`, `_volume`, `_anisotropy`, `_iridescence` | Read as factors and rendered as material layers, see [material maps](material-maps.md). Export writes them back. |
-| `KHR_materials_variants`, `KHR_materials_diffuse_roughness`, `EXT_materials_bump`, `EXT_texture_avif` and any other optional extension | Ignored and named in `warnings`. |
+| `KHR_materials_variants` | Named in `warnings` by the import as accepted but not rendered: the default import draws each part's own material. `readMaterialVariants` lists the variants on demand, see Material variants below. |
+| `KHR_materials_diffuse_roughness`, `EXT_materials_bump`, `EXT_texture_avif` and any other optional extension | Ignored and named in `warnings`. |
 | `KHR_draco_mesh_compression` | Needs `options.decoders.draco`. |
 | `EXT_meshopt_compression` | Decoded by Crucible, no option needed. See below. |
 | `KHR_texture_basisu` | Needs `options.decoders.ktx2`. MCP catalog assets are transcoded to PNG on the server first. |
@@ -355,6 +356,33 @@ node scripts/encode-glb-ktx2.mjs scan.glb scan-ktx2.glb [--max-texture 2048] [--
 - PNG, JPEG and WebP images are read. Images that are already KTX2 stay. Meshopt geometry is copied byte for byte.
 - `toktx` comes from `--toktx`, then `CRUCIBLE_TOKTX`, then `~/.local/bin/ktx-software`, then `PATH`. Without it the script stops and says where to get it.
 - The file needs a KTX2 decoder to load. The MCP server keeps KTX2 textures compressed on the preview and realtime render path. It falls back to RGBA8 or PNG when the context lacks compression or a texture transform needs resampling. It does the same for path tracers, light bakes and web export ([mcp.md](mcp.md)). `exportGlb` keeps unchanged KTX2 textures compressed.
+
+## Material variants
+
+A file can carry named looks, such as "day" and "night", that swap the material of chosen primitives. The import draws each part's own material. Ask for the variants only when you need them: `readMaterialVariants` loads on demand, so a plain import pays nothing. Only the library reaches this: no MCP tool passes or lists variants yet, and `scene_capabilities` does not mention them.
+
+`readMaterialVariants(imported, source, options)` returns `[{ name, materials: { <part name>: <material record> } }]`, the shape of the `variants` option of the GLB export, and also sets it as `imported.variants`. A part a variant does not map is left out, and it keeps its own material in that look. Pass the same source and options you gave the importer: the ArrayBuffer or glTF JSON string (or the File or Blob given to `loadGltf`) with the same `resources`. A file without the extension gives an empty list.
+
+```js
+import { loadGltf } from 'crucible/addons/gltf';
+import { loadGltfMaterialVariants } from 'crucible/addons/mesh';
+
+const file = await (await fetch('shoe.glb')).blob();
+const imported = await loadGltf(file);
+const { readMaterialVariants, applyMaterialVariant, restoreDefaultMaterials } = await loadGltfMaterialVariants();
+const variants = await readMaterialVariants(imported, file);
+console.log(variants.map(variant => variant.name));
+applyMaterialVariant(imported, 'night');
+restoreDefaultMaterials(imported);
+```
+
+`applyMaterialVariant` changes `material` on the mapped parts in place and applying one variant after another starts from the defaults each time. It throws and names the valid choices for a name the file does not have, and for a result you did not pass through `readMaterialVariants`. A material that only a variant uses is read from the file with its textures, by importing the file again with that material on the mapped primitives.
+
+`readMaterialVariants` refuses a bad block before it decodes anything. The error names the mesh, the primitive and the index: a variant index outside the declared list, a material index outside the file's materials, `mappings` that is not an array, a variant mapped twice on one primitive, or a variant list with a duplicate or empty name. The importer reads at most 256 variants, but the GLB export takes at most 16, so a file with more must drop some before it is exported. Glass thickness is not derived for a variant-only material.
+
+A source that is not the file the import came from is refused: the first re-import must match `imported` on part names in order, each part's vertex and index counts, and its default material name and base colour, and the error names the first part that differs.
+
+The cost is one more import of the file per distinct variant material on the busiest primitive, with its geometry and textures decoded again. Measured: a 50,000-triangle mesh with 2 distinct variant materials takes about 76 ms, against about 30 ms for a plain import; 20 distinct materials take about 570 ms.
 
 ## Very large files
 
