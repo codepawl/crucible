@@ -41,6 +41,7 @@ body.install-page::before {
   z-index: 1;
   width: min(720px, 100%);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -108,6 +109,7 @@ body.install-page::before {
   position: relative;
   overflow: hidden;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   padding: clamp(28px, 4.5vw, 48px);
   border: 1px solid var(--edge);
@@ -155,11 +157,14 @@ body.install-page::before {
 
 .wizard-viewport {
   position: relative;
+  min-width: 0;
   view-transition-name: wizard-step;
 }
 
 .wizard-step {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 20px;
 }
 
@@ -598,6 +603,9 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 
 .wizard-footnote a,
 .wizard-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--fg);
   font-weight: 500;
   text-underline-offset: 4px;
@@ -609,22 +617,16 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   text-decoration: underline;
 }
 
-/* Status icon for pending / done / downloads. */
-.wizard-status-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--install-card);
-  border: 1px solid var(--edge);
-  color: var(--install-success);
+.wizard-text-link .icon {
+  width: 14px;
+  height: 14px;
 }
 
 /* Downloads view (approved). */
 .desktop-downloads {
   display: grid;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
 
 .desktop-download-controls {
@@ -634,26 +636,28 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   gap: 10px;
 }
 
-.desktop-picker {
-  position: relative;
+.desktop-chevron {
+  width: 15px;
+  height: 15px;
+  transition: transform 160ms var(--install-ease);
 }
 
-.desktop-picker > summary {
-  list-style: none;
-}
-
-.desktop-picker > summary::-webkit-details-marker {
-  display: none;
+.desktop-picker-toggle[aria-expanded="true"] .desktop-chevron,
+.desktop-checksums[open] .desktop-chevron {
+  transform: rotate(180deg);
 }
 
 .desktop-picker-list {
   display: grid;
   gap: 4px;
-  margin-top: 10px;
   padding: 8px;
   border: 1px solid var(--edge);
   border-radius: var(--card-round);
-  background: var(--install-card);
+  background: var(--site-bg);
+}
+
+.desktop-picker-list[hidden] {
+  display: none;
 }
 
 .desktop-picker-item {
@@ -661,15 +665,51 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: var(--round);
+  color: var(--fg);
   font-size: 14px;
   text-decoration: none;
+  transition: background-color 140ms var(--install-ease);
+}
+
+.desktop-picker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.desktop-picker-meta {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  white-space: nowrap;
+  gap: 8px;
+  color: var(--soft);
+}
+
+.desktop-platform-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--soft);
+}
+
+.desktop-item-download {
+  width: 15px;
+  height: 15px;
+  color: var(--soft);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .desktop-picker-item:hover {
     background: var(--card);
+  }
+  .desktop-picker-item:hover .desktop-platform-icon,
+  .desktop-picker-item:hover .desktop-item-download {
+    color: var(--fg);
   }
 }
 
@@ -680,30 +720,65 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   margin: 0;
 }
 
-.desktop-checksums summary {
+.desktop-file-size {
+  white-space: nowrap;
+}
+
+.desktop-checksums-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  list-style: none;
   cursor: pointer;
   font-size: 13.5px;
+  font-weight: 500;
   color: var(--soft);
+  transition: color 140ms var(--install-ease);
+}
+
+.desktop-checksums-summary::-webkit-details-marker {
+  display: none;
+}
+
+.desktop-checksums-summary .icon {
+  width: 15px;
+  height: 15px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-checksums-summary:hover {
+    color: var(--fg);
+  }
 }
 
 .desktop-checksum-list {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   margin: 10px 0 0;
-  padding: 12px;
+  padding: 14px;
   border: 1px solid var(--edge);
   border-radius: var(--round);
-  background: var(--install-card);
+  background: var(--site-bg);
   font-size: 12px;
 }
 
 .desktop-checksum-row {
   display: grid;
-  gap: 2px;
+  gap: 3px;
 }
 
-.desktop-checksum-row dt {
+.desktop-checksum-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-weight: 600;
+  color: var(--fg);
+}
+
+.desktop-checksum-label .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .desktop-checksum-row dd {
@@ -743,17 +818,29 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 
 .wizard-code-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
 }
 
 .wizard-code-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font: 500 12.5px/1.2 var(--mono);
   color: var(--soft);
+}
+
+.wizard-code-label .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .wizard-command {
   display: flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   gap: 8px;
   padding: 10px 10px 10px 14px;
   border: 1px solid var(--code-border);
@@ -828,6 +915,13 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 @media (max-width: 520px) {
   .wizard-choices-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .desktop-download-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .desktop-download-controls .button {
+    width: 100%;
   }
   .wizard-actions {
     flex-direction: column-reverse;
