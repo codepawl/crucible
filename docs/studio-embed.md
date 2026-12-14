@@ -9,6 +9,7 @@ This page is for developers who mount Studio in a host app or drive it from an a
 - [Agent chat](#agent-chat)
 - [Connecting a Node host to `crucible agent --events`](#connecting-a-node-host-to-crucible-agent---events)
 - [Mount the Studio in an app](#mount-the-studio-in-an-app)
+- [Panels arrive one by one after loading](#panels-arrive-one-by-one-after-loading)
 - [Open scenes that use catalog scans and HDRIs](#open-scenes-that-use-catalog-scans-and-hdris)
 - [Scenes with a large scan](#scenes-with-a-large-scan)
 - [See the agent at work](#see-the-agent-at-work)
@@ -158,6 +159,28 @@ const studio = createStudio(document.querySelector('#studio-root'), {
 const updatedRecipe = studio.exportRecipe();
 ```
 
+## Panels arrive one by one after loading
+
+When the loading screen leaves, the top bar, the left panel, the tool strip, the viewport and the properties panel arrive one after another. Each fades in and slides 6 px, 60 ms after the one before, and the last one settles 600 ms after the first starts. It plays once per page load. With reduced motion, from the system or from the Motion preference, every region is there at once.
+
+`revealStudio` in `src/studio-boot.js` starts it, so a page that calls it gets the sequence. The sequence hides the regions while the loading screen still covers them. It plays after the screen is gone. Then it removes its own stylesheet and the `data-studio-load-in` attribute on the root element. It writes no inline style on any region, moves no region in the document, and never blocks a click or a key.
+
+A host that draws its own panel outside the Studio container joins a slot with an attribute. Put it on the panel's element:
+
+```html
+<aside data-studio-load-in-slot="left-panel">...</aside>
+```
+
+| Slot | Arrives | Start delay |
+| --- | --- | --- |
+| `top-bar` | first | 0 ms |
+| `left-panel` | second. This is the slot of the outliner, and of an agent chat panel on the left | 60 ms |
+| `tools` | third | 120 ms |
+| `viewport` | fourth | 180 ms |
+| `properties` | fifth | 240 ms |
+
+Each arrival lasts `--studio-motion-travel` (360 ms) and eases with `--studio-ease-out`. Outside the Studio container those tokens are not set, so the sequence falls back to the same values.
+
 ## Open scenes that use catalog scans and HDRIs
 
 A scene an agent builds through MCP often places scanned models and lights them with an HDRI. The recipe names those files by id (`node.asset.id`, `environment.hdri`, a `.cube` look in `environment.look`). Studio runs in the browser, so your app hands it the files through the `catalog` option:
@@ -254,6 +277,8 @@ When an agent edits the scene, Studio shows a pointer with the agent's name. The
 - `studio.loadExternalTextFile(text, { agent })` takes `agent: { name }`, `agent: true` or `agent: false`.
 - `{ name }` names the agent for one edit. `true` marks any load as an agent edit. `false` loads without the pointer.
 - `studio.showAgentEdit({ name, nodeIds })` points at objects directly, for a host that hears about each agent step as it happens.
+- `studio.setAgentThought({ text, state, name })` shows what the agent is thinking beside its cursor. See [Drive the agent cursor](#drive-the-agent-cursor).
+- `studio.setAgentKind(kind)` names the agent that drives the cursor, so the cursor wears its picture.
 
 Each agent gets its own colour from its name. The pointer visits at most eight objects for one edit. With reduced motion it steps without gliding.
 
@@ -373,3 +398,33 @@ The silhouette and the hull return `null` when nothing is selected or part of th
 3. Material and look controls update the active material, `environment` and `effects` sections.
 4. Saved camera bookmarks read and write named shots in `recipe.timeline.shots`.
 5. Every change exports cleanly with `exportRecipe()`, so AI agents can continue from the same scene revision.
+
+## Drive the agent cursor
+
+A desktop shell or host page shows what the agent thinks by calling the Studio handle. Each call takes effect at once, and none needs a scene edit.
+
+```js
+studio.setAgentKind('claude-code');
+studio.setAgentThought({ text: 'Checking the lights, then moving the orb', state: 'thinking' });
+studio.setAgentThought({ text: 'Moved the orb', state: 'done' });
+```
+
+- `text` is the running thought. Each call replaces the last one, so pass the whole text so far while it streams. Studio shows it as plain text, keeps only the newest 4000 characters and removes control characters.
+- `state` is `thinking`, `working`, `done` or `idle`. `idle` takes the thought away at once. `name` is optional and sets the name in the label.
+- `nodeId` is optional. When it is the id of an object in the scene, the cursor flies there and rests while the thought shows. Any other value is ignored. The cursor flies at most once in about 600 ms, a later `nodeId` replaces one that is still waiting, and under reduced motion the cursor does not fly.
+- The thought is drawn as one small translucent rounded box right under the small "mascot, name" label. Partial holds one line (up to 180 px, cut with an ellipsis), Verbose up to two lines (up to 200 px), and a thinking state with no words yet shows three dots. The label and the box move to the side of the pointer that has room as one group. The mascot bobs while idle, tilts while thinking, wiggles while working and hops when done. Under reduced motion none of this loops and the box appears and goes at once.
+- The person can get it out of the way. A press anywhere in the viewport hides the box at once (the label stays) and it returns after 2 s without pointer activity. Hovering the label shows a small x, which hides the pointer, label and thought until the next run starts (the next `thinking` after `done` or `idle`).
+- The x fires `crucible-studio-agent-cursor-dismissed` (a bubbling `CustomEvent`, no detail) on the Studio root, so a host with its own cursor toggle can mirror it: `studioRoot.addEventListener('crucible-studio-agent-cursor-dismissed', () => { /* update your toggle */ })`. The **Agent cursor** setting, next to **Agent thoughts** in Settings, is the permanent switch. Set it with `studio.setPreference('agentCursorVisible', false)`; with it off no cursor shows during runs. A host that already shows the edit in its own chat can turn the "Claude edited ..." notice off with `studio.setPreference('agentEditAnnounce', false)` (default `true`). It is a host option with no Settings row. The cursor, the outline and the screen-reader announcement stay; only the visible notice goes.
+- The call returns `true` when a thought shows. It returns `false` when the **Agent cursor** setting is off, **Agent thoughts** is Off, or the person dismissed the cursor for this run.
+- `kind` is a short lowercase id such as `crucible`, `claude-code`, `codex`, `opencode`, `gemini` or `cursor`. The call returns `true` when that agent has a picture of its own. Without a kind, or with an id that has no picture of its own, the label wears one shared default mascot (a soft blob with two round eyes), so every label carries a mark.
+
+A picture comes from `registerAgentMascot`, which `@codepawlhq/crucible/addons/studio` exports together with `unregisterAgentMascot` and `hasOwnAgentMascot` (one registry, the one the cursor reads). It takes one of an image path of your own assets, an inline `<svg>` string or a function that builds an SVG element, and optional frames for `idle`, `thinking`, `working` and `done`:
+
+```js
+registerAgentMascot('my-agent', {
+  art: { url: './assets/my-agent.svg' },
+  frames: { thinking: { url: './assets/my-agent-thinking.svg' } },
+});
+```
+
+Draw the picture square. Studio shows it at 16 px in front of the name in the label. A remote address is refused. Studio ships no picture of another company's agent. To change the shared default, call `registerAgentMascot('default', ...)`; `unregisterAgentMascot('default')` brings the built-in one back. `hasOwnAgentMascot(kind)` tells an agent's own picture from the default.

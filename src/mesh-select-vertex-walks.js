@@ -36,7 +36,8 @@ export function vertexLoopMask(mesh, inner, node) {
   const wanted = new Set(seedEdges(mesh, inner, 'loop'));
   const walked = [];
   for (const loop of allEdgeLoops(mesh)) {
-    if (loop.some(edge => wanted.has(edge))) walked.push(...loop);
+    if (!loop.some(edge => wanted.has(edge))) continue;
+    for (const edge of loop) walked.push(edge);
   }
   return verticesOfEdges(mesh, walked);
 }

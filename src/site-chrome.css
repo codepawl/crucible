@@ -42,7 +42,7 @@
 .themed a { color: inherit; }
 .themed button { font: inherit; color: inherit; }
 .themed :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.themed [hidden] { display: none !important; }
+.themed [hidden]:not([hidden="until-found"]) { display: none !important; }
 .themed .skip-link { position: fixed; left: 16px; top: 12px; z-index: 40; padding: 12px; border-radius: var(--round); background: var(--button-bg); color: var(--button-fg); transform: translateY(-160%); }
 .themed .skip-link:focus { transform: none; }
 .themed .icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }

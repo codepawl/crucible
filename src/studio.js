@@ -30,6 +30,7 @@ import { createShortcutSheet } from './studio-shortcut-sheet.js';
 import { SCENE_OBJECT_ICONS, dragSceneObject, handleSceneObjectPointerDown, renderSceneObjectMarks, sceneObjectMarkPosition } from './studio-scene-marks.js';
 import { CAMERA_FLIGHT, createCameraFlight } from './studio-camera-flight.js';
 import { createSvgElement } from './studio-svg.js';
+import { appendHullOutline, appendSelectionBox } from './studio-selection-box.js';
 import { createStudioCatalog, NO_STORE_MESSAGE } from './studio-catalog.js';
 import { createStudioSetup } from './studio-setup.js';
 import { createStudioSettings } from './studio-settings.js';
@@ -68,7 +69,8 @@ import { createBakeMark } from './studio-bake-mark.js';
 import { watchScrollFade } from './studio-scroll-cue.js';
 import { createToolbarTooltip, writeViewChipTitles } from './studio-toolbar-tips.js';
 import { extensionOf, openNameEditor, splitFileName, validateFileStem, validateNodeLabel, validateShotName } from './studio-name-editor.js';
-import { isModifierKey, longestTransitionMilliseconds, popoverOpeningStyle } from './studio-popover-motion.js';
+import { isModifierKey, isPopoverOpen, longestTransitionMilliseconds, popoverOpeningStyle, wireMenubarHoverSwitch } from './studio-popover-motion.js';
+import { placePopoverVertically } from './studio-popover-placement.js';
 import { SNAP_TARGETS } from './studio-snapping.js';
 import { createOutlinerParentDrag } from './studio-parenting.js';
 import { createNodeRowButtons, lockKeyOf, lockOwnersOf } from './studio-lock-toggle.js';
@@ -82,7 +84,7 @@ import { applyViewportLook } from './studio-workspace-viewport.js';
 import { createSelectedPartsReader, createThroughPicker, partsDrawingEdges, selectedIdsInView, selectionClippedAway, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { holdAgentEditToLocks } from './studio-agent-locks.js';
-import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
+import { AGENT_CURSOR_DISMISSED_EVENT, assertAgentName, createAgentCursorHandle, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
 import { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, primitiveGeometrySpec, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe } from './studio-templates.js';
 import { createStudioController, hasAnimatedData, linearRgbToHex, quaternionToEulerDegrees, roundValue } from './studio-controller.js';
 import { createPartSyncTracker } from './studio-live-parts.js';
@@ -104,7 +106,7 @@ import { SCENE_TAB_IDS, registerCorePropertyTabs } from './studio-property-tabs.
 
 registerCorePropertyTabs();
 const STUDIO_TABS = registeredStudioTabIds();
-
+export { hasOwnAgentMascot, registerAgentMascot, unregisterAgentMascot } from './studio-agent-mascot.js';
 export { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, STUDIO_TABS, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe, createStudioController };
 
 const AXIS_NAMES = Object.freeze(['x', 'y', 'z']);
@@ -801,14 +803,6 @@ function appendGizmoHitAreas(documentReference, gizmoSvg, handles, tool, clearRa
   }
 }
 
-function appendHullOutline(documentReference, gizmoSvg, points, active) {
-  const attributes = {
-    'data-layer': active ? 'active' : 'others',
-    points: points.map(point => `${point[0].toFixed(1)},${point[1].toFixed(1)}`).join(' '),
-  };
-  gizmoSvg.append(createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }));
-}
-
 // Over a mask that outlines the whole selection: the active object at its own width, from its shape when it fits the
 // triangle budget alone, from a second mask of its own when it is over the budget, else (no second mask) from its hull.
 function appendActiveOverMask(documentReference, gizmoSvg, controller, activeOutlineMask, width, height) {
@@ -941,6 +935,7 @@ function renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask,
     if (layers.activeExists) appendSelectionSilhouette(documentReference, gizmoSvg, layers.active, 'active');
   }
   for (const outline of outlines.sort((first, second) => Number(first.active) - Number(second.active))) appendHullOutline(documentReference, gizmoSvg, outline.points, outline.active);
+  if (!hideSelectionOutline && !clippedAway) appendSelectionBox(documentReference, gizmoSvg, controller);
   appendDragTrace(documentReference, gizmoSvg, controller.dragTrace());
   const handles = controller.gizmoHandles();
   if (clippedAway || !handles || !handles.origin.visible) {
@@ -1628,6 +1623,7 @@ export function createStudio(container, {
       await loadAgentSceneModules({ geometries: [primitiveGeometrySpec(primitiveType).geometry] });
       const created = controller.addPrimitive(primitiveType);
       announceSuccess(`Added ${created.label}`);
+      outlinerRows.get(`node:${created.id}`)?.element.scrollIntoView?.({ block: 'nearest' });
     } catch (error) {
       announceError(error.message);
     }
@@ -1813,20 +1809,8 @@ export function createStudio(container, {
     flushStyle(incomingPopover);
     delete menubarElement.dataset.switching;
   };
-  // With one menu open, moving over the next one opens it, as a desktop menu bar does.
   const menuPairs = [[fileMenuButton, newPopover], [editMenuButton, editPopover], [viewMenuButton, viewPopover], [aiSyncMenuButton, aiSyncPopover], [helpMenuButton, helpPopover]];
-  for (const [menuButton, menuPopover] of menuPairs) {
-    menuButton.addEventListener('pointerenter', () => {
-      const openPair = menuPairs.find(([, otherPopover]) => otherPopover !== menuPopover && otherPopover.matches?.(':popover-open'));
-      if (openPair) {
-        switchMenubarMenu(openPair[1], menuPopover, () => menuPopover.showPopover?.());
-      }
-    });
-  }
-  // A menu button stays marked while its menu is open, as it is under the pointer.
-  for (const [menuButton, menuPopover] of menuPairs) {
-    menuPopover.addEventListener('toggle', event => menuButton.setAttribute('aria-expanded', event.newState === 'open' ? 'true' : 'false'));
-  }
+  wireMenubarHoverSwitch(menuPairs, switchMenubarMenu);
 
   // `beside` may be a function, for a popover that opens beside one trigger and below another.
   function bindPopoverAnchor(triggerButton, popoverElement, { beside: besideOption = false, topOffset = 8 } = {}) {
@@ -1837,18 +1821,17 @@ export function createStudio(container, {
       const viewportWidth = documentReference.defaultView?.innerWidth ?? 1280;
       const viewportHeight = documentReference.defaultView?.innerHeight ?? 800;
       const wantedLeft = beside ? rectangle.right + 16 : rectangle.left - 5;
-      const wantedTop = beside ? rectangle.top - topOffset : rectangle.bottom + 14;
       const clampedLeft = Math.max(8, Math.min(wantedLeft, Math.max(8, viewportWidth - 256)));
-      const clampedTop = Math.max(8, Math.min(wantedTop, Math.max(8, viewportHeight - 300)));
       // A trigger in the right half opens towards the left, so the menu never leaves the window.
       const opensLeftward = !beside && rectangle.left > viewportWidth / 2;
       popoverElement.style.left = opensLeftward ? 'auto' : `${Math.round(clampedLeft)}px`;
       popoverElement.style.right = opensLeftward ? `${Math.round(Math.max(8, viewportWidth - rectangle.right - 5))}px` : 'auto';
-      // A menu beside a trigger in the lower half hangs from its foot and grows upward, so a tall menu stays on screen
-      // without its height being known before it opens.
-      const opensUpward = beside && rectangle.top > viewportHeight / 2;
-      popoverElement.style.top = opensUpward ? 'auto' : `${Math.round(clampedTop)}px`;
-      popoverElement.style.bottom = opensUpward ? `${Math.round(Math.max(8, viewportHeight - rectangle.bottom - 8))}px` : 'auto';
+      // The menu stays inside the window; one taller than the room left scrolls inside.
+      const vertical = placePopoverVertically({ anchorRect: rectangle, beside, topOffset, viewportHeight });
+      const opensUpward = vertical.opensUpward;
+      popoverElement.style.top = vertical.top === null ? 'auto' : `${Math.round(vertical.top)}px`;
+      popoverElement.style.bottom = vertical.bottom === null ? 'auto' : `${Math.round(vertical.bottom)}px`;
+      popoverElement.style.maxHeight = `${Math.floor(vertical.maxHeight)}px`;
       const opening = popoverOpeningStyle({ beside, opensLeftward, opensUpward });
       popoverElement.style.setProperty('--studio-popover-origin', opening.origin);
       popoverElement.style.setProperty('--studio-popover-shift', opening.shift);
@@ -2184,7 +2167,7 @@ export function createStudio(container, {
   const readoutCamera = createElement(documentReference, 'span');
   const readoutSelection = createElement(documentReference, 'span', { className: 'crucible-studio-readout-selection' });
   const readout = createElement(documentReference, 'div', { className: 'crucible-studio-readout', attributes: { 'aria-hidden': 'true' } }, readoutCamera, readoutSelection);
-  const agentPresence = createAgentPresence(documentReference, { controller, requestDraw: () => requestFrame(), isReducedMotion: () => motionIsReduced() });
+  const agentPresence = createAgentPresence(documentReference, { controller, requestDraw: () => requestFrame(), isReducedMotion: () => motionIsReduced(), onDismiss: () => root.dispatchEvent(new CustomEvent(AGENT_CURSOR_DISMISSED_EVENT, { bubbles: true })) });
   const pausedNotice = createPausedPictureNotice({
     documentReference,
     createIcon: iconName => createIcon(documentReference, iconName),
@@ -2569,6 +2552,8 @@ export function createStudio(container, {
     drawerTabIds: drawerTabs.map(tab => tab.id),
     onSyncDrawerWorkspace: (kind, tabIds, preferredDrawerTab) => editorDrawer.syncWorkspace(kind, tabIds, preferredDrawerTab),
     onOpenDrawerTab: tabId => editorDrawer.openTab(tabId),
+    getSculptMode: () => sculptMode,
+    leaveSculptMode: () => leaveSculptMode(),
     onEnterSculptMode: () => enterSculptMode(),
   });
   const visibleTabs = createVisibleTabsMenu({
@@ -2784,6 +2769,10 @@ export function createStudio(container, {
   // Bottom Timeline & Telemetry Bar
   const playTooltip = isPlaying => `${isPlaying ? 'Pause' : 'Play'} (${keyLabel(keymap, 'animate.play')})`;
   const playButton = createIconButton(documentReference, 'play', playTooltip(false), { attributes: { 'aria-pressed': 'false' } });
+  tooltip.describe(playButton, () => ({
+    name: playButton.getAttribute('aria-label'),
+    hint: playButton.getAttribute('aria-disabled') === 'true' ? `Add a keyframe first (${lastKeyLabel(keymap, 'animate.keyframe')}).` : '',
+  }));
   const keyframeButton = createKeyedIconButton('keyframe', () => `Add a keyframe here (${lastKeyLabel(keymap, 'animate.keyframe')})`);
   const autoKeyButton = createIconButton(documentReference, 'autoKey', 'Auto-key', { attributes: { 'aria-pressed': controller.autoKey ? 'true' : 'false' } });
   const scrubInput = createElement(documentReference, 'input', { type: 'range', min: '0', max: '4', step: '0.02', value: '0', attributes: { 'aria-label': 'Timeline scrub' } });
@@ -2979,9 +2968,8 @@ export function createStudio(container, {
     // Floating panels lie over a scene that fills the window. Docked ones take the window's edges and the viewport
     // is the room they leave, measured again on the next frame, so the scene keeps its proportions.
     root.dataset.floating = preferences.panelsFloating ? 'true' : 'false';
-    if (!preferences.agentCursorVisible) {
-      agentPresence.hide();
-    }
+    agentPresence.setThoughtMode(preferences.agentThoughtBubble);
+    if (!preferences.agentCursorVisible) agentPresence.hide();
     setGridVisible(preferences.gridVisible);
     frameGuideButton.setAttribute('aria-pressed', preferences.frameGuideVisible ? 'true' : 'false');
     controller.setFrameGuide(root.dataset.variantLook !== 'true' && (preferences.frameGuideVisible || root.dataset.workspace === 'export'));
@@ -3939,7 +3927,7 @@ export function createStudio(container, {
     if (preferences.agentCursorVisible) {
       agentPresence.show({ name: label, nodeIds });
     }
-    announce(describeAgentEdit(label, { nodeIds, removedNodeIds, otherChange }));
+    announce(describeAgentEdit(label, { nodeIds, removedNodeIds, otherChange }), undefined, undefined, { quiet: !preferences.agentEditAnnounce });
   }
 
   // The saved shot has no handles, outlines, marks or agent pointer, so none of them is built while Export is open.
@@ -5034,8 +5022,9 @@ export function createStudio(container, {
 
   const targetPassesThroughViewport = createViewportTargetFilter(viewportElement, documentReference);
 
+  const anyPopoverIsOpen = () => [...root.querySelectorAll('[popover]')].some(isPopoverOpen);
   viewportElement.addEventListener('pointerdown', event => {
-    if (viewingShot()) return;
+    if (viewingShot() || anyPopoverIsOpen()) return;
     if (event.button !== 0 && event.button !== 1 && event.button !== 2) return;
     if (!targetPassesThroughViewport(event.target)) return;
     const keymapMode = findMouseNavigation(keymap, event);
@@ -5123,7 +5112,6 @@ export function createStudio(container, {
       }
     }
   }
-  const anyPopoverIsOpen = () => [...root.querySelectorAll('[popover]')].some(popover => popover.popoverOpen || popover.matches?.(':popover-open'));
   const viewportHover = createViewportHover({
     controller, viewportElement, localCoordinates, onChange: () => requestFrame(),
     canHover: event => !pointerState && !modalTransform && !meshEditor?.active && !sculptMode?.active && !viewingShot() && !anyDialogIsOpen() && !anyPopoverIsOpen() && targetPassesThroughViewport(event.target),
@@ -5429,10 +5417,14 @@ export function createStudio(container, {
   }
 
   function leaveMeshEdit() {
-    faceToolInput?.cancel();
-    if (controller.dragging) pointerState = null;
-    stopWatchingCircleFocus();
-    meshEditor?.leave();
+    meshEnterPending = false;
+    if (meshEditor?.active) {
+      faceToolInput?.cancel();
+      if (controller.dragging) pointerState = null;
+      stopWatchingCircleFocus();
+      meshEditor.leave();
+    }
+    if (statusRegion.textContent.startsWith('Edit mode:')) clearStatus();
     updateMeshSelectionView();
   }
 
@@ -6136,6 +6128,7 @@ export function createStudio(container, {
     },
     loadExternalTextFile,
     showAgentEdit,
+    ...createAgentCursorHandle({ presence: agentPresence, isCursorVisible: () => preferences.agentCursorVisible }),
     setGridVisible,
     get gridVisible() { return gridVisible; },
     setSeeThrough,

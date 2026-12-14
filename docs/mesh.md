@@ -331,11 +331,23 @@ These four (and `bevel`, below) work as edits and as stack nodes:
   `back` for z), so tags keep matching where the faces are.
 - `mirror` with `axes` such as `["x", "z"]` mirrors over each plane in turn, so one, two or three axes give 2, 4 or 8 copies. Every copy keeps its faces pointing outward and the seams between copies are welded by `merge`. Pass `axis` or `axes`, not both.
 - `mirror` with `bisect: true` cuts away the far side of each plane first (the negative side, or the positive side with `flip: true`), so a mesh that crosses a plane does not overlap its own mirror image. It fails when nothing is left on the kept side. `flip` needs `bisect` or `clipping`.
-- `mirror` takes the plane from `center` ([x, y, z], a point on the plane: `center: [2, 0, 0]` mirrors a vertex at x = 1 to x = 3), or from a frame: `translation` and `rotation` (an XYZW quaternion) put the plane's origin and axes where another object sits, so the mesh mirrors about that object's frame. Give `center` or `translation`, not both. The numbers are copied in; the edit does not follow another node when it moves. Without them the plane passes through the origin as before.
+- `mirror` takes the plane from `center` ([x, y, z], a point on the plane: `center: [2, 0, 0]` mirrors a vertex at x = 1 to x = 3), or from a frame: `translation` and `rotation` (an XYZW quaternion) put the plane's origin and axes where another object sits, so the mesh mirrors about that object's frame. Give `center` or `translation`, not both. The numbers are copied in and do not follow another node; to follow one, use `planeNode` below. Without them the plane passes through the origin as before.
 - `clipping: true` holds the vertices on the far side of the plane onto it before mirroring: the positive side is the source, so a vertex at x = -0.3 moves to x = 0 and the mesh does not overlap its own image (`flip: true` makes the negative side the source). Edits made later in the stack that move those vertices across the plane are not clamped. It cannot be combined with `bisect`, and it fails when the whole mesh lies on the far side.
 - `mirrorU` and `mirrorV` turn u or v into 1 - u or 1 - v on the mirrored half only, the half that carries the `<name>.mirrored` tag, so the two halves do not share one texture patch. They need a `uv` corner attribute (from `uv_unwrap` or `uv_project`) and do nothing without one.
 - `mirrorGroups: true` keeps the vertex groups on the mirrored half, which a plain mirror drops. For the x plane a group named with a side suffix (`.L` and `.R`, `.l` and `.r`, `_L` and `_R`, `_l` and `_r`) gives its weights to the opposite name on the mirrored half, so `arm.L` weights appear under `arm.R` there and `arm.L` is 0 there; a missing partner group is made. Other groups, and groups on the y and z planes, copy as they are. It cannot be combined with `bisect`. It carries every other point attribute to the mirrored half unchanged too, so a vector stored per point is copied, not reflected.
 - `mirrorU` and `mirrorV` flip the corner attribute named `uv` only; a second UV set stays as it is. With several `axes` each pass flips again, so the copy mirrored twice ends with its original U or V.
+- `planeNode` takes the plane from another node of the scene, so the mirror follows it when it moves: the plane passes through that node's world origin, perpendicular to the node's own `axis` (or to each of `axes`), the way a mirror object works. `{ "op": "mirror", "planeNode": "plane" }` in a mesh's `stack` or `edits`, with an empty node `plane` at x = 2, mirrors a box standing at x = 1 to 2 into x = 2 to 3, and moving `plane` to x = 4 rebuilds the mesh with the copy at x = 6 to 7. The plane is read from the placement of the node and of its parents in the recipe, not from motion at a time. The placement of the mesh's own node counts too, so the plane lands where it stands in the world even when that node is moved, turned or scaled. With an uneven scale on the mesh node the copy is the true reflection in the world, which is a slanted reflection in the mesh's own space. `merge` is read in the mesh's own units. `planeNode` cannot be combined with `center`, `translation` or `rotation`, and it must name a node that exists other than the one that draws the mesh. The geometry must be drawn by exactly one node, once: a mesh is built once, so a geometry drawn by two nodes, by a node with `instances`, or by no node is refused; give each node its own geometry (a copy of the mesh) or pass the plane with `center`, `translation` and `rotation`. A geometry with a `planeNode` mirror is also refused when another geometry uses it (a `join`, a `boolean` cutter or any other edit that names it by `geometry`, a fragment or dented `source`) or a node scatters instances on it, since it is built once for the node that draws it; put the mirror with `planeNode` on the geometry the node draws, after the join or cut. An agent can pass `planeNode` in a recipe (`edits` and `stack` are open lists); `mesh_edit` has no scene to look the node up in and says so, and `scene_capabilities` does not list the field yet, so read this page.
+- The library function takes the matrices directly: `mirrorMeshAboutNode(mesh, { meshWorld, referenceWorld, axis, ...mirrorOptions })` returns the mirrored mesh, and `nodeMirrorPlanes({ meshWorld, referenceWorld, axes })` returns each plane as `{ axis, point, normal, direction }` in the mesh's own space (`point` is the origin of the reference, `normal` the unit normal, and `direction` the way a vertex moves when reflected, which differs from `normal` only when the mesh node is scaled unevenly). Both matrices are 16 numbers, column-major. A reference whose scale along the chosen axis is 0, a flattened mesh matrix and anything that is not 16 finite numbers are refused with what to pass. It reads the matrices once, so call it again when the reference moves; a recipe does that on every build.
+
+```js
+import { loadMirrorAboutNode } from 'crucible/addons/mesh';
+
+const { mirrorMeshAboutNode } = await loadMirrorAboutNode();
+const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const referenceAtX2 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1];
+const whole = mirrorMeshAboutNode(halfBody, { meshWorld: identity, referenceWorld: referenceAtX2 });
+```
+
 - The new fields leave a mirror without them byte for byte as it was. An agent can pass them in a `scene_create` recipe (`edits` and `stack` are open lists), `mesh_edit` and `mesh_stack` (checked in the in-memory MCP probe of this change); `scene_capabilities` does not list them yet, so read this page. Every value is checked where it enters: `center` and `translation` are three finite numbers within 1,000,000, `rotation` is four finite numbers that are not all 0, the flags are `true` or `false`, and each error names the field and what to pass.
 - `array` with `merge` welds touching copies and removes the faces between them, giving one solid.
 - `array` with `shape: "circle"` turns the copies about an axis through a centre, so each copy also faces along the circle. Fields: `axis` (`x`, `y` default or `z`), `center` [x, y, z] (default the origin) and `angle`, the total turn in degrees from -360 to 360 (default 360). A full turn spreads `count` copies evenly and does not repeat the first; a smaller angle puts the first copy at 0 and the last at `angle`. About +y, the first turn carries +x toward -z. `offset` and `relativeOffset` are refused with this shape.
@@ -380,14 +392,15 @@ const { mesh: wall, report } = solidifyMeshComplex(sheet, { thickness: 0.05, off
 console.log(report.nonManifoldEdges, report.clampedVertices, report.degenerateFaces);
 ```
 
-It returns `{ mesh, report }`. The options are `thickness` (above 0), `offset` (-1 inward, the default, 0 centred, 1 outward), `thicknessMode`, `maxReach`, `group` with `groupFactor`, `rim` (default true), `materialOffset`, `rimMaterialOffset`, `name`, and the size caps `maxVertices` and `maxFaces` (both 250000, as for a recipe). Inner faces get `<name>.inner`, rim faces and the faces that close the end of a shared edge get `<name>.rim`; material slots, uvs and tags follow the faces as in simple mode.
+It returns `{ mesh, report }`. The options are `thickness` (above 0), `offset` (-1 inward, the default, 0 centred, 1 outward), `thicknessMode`, `maxReach`, `group` with `groupFactor`, `rim` (`true`, the default, or `false`; anything else is refused), `materialOffset`, `rimMaterialOffset`, `name`, and the size caps `maxVertices` and `maxFaces` (both 250000, as for a recipe; the faces that close a wall end count too). Inner faces get `<name>.inner`, rim faces and the faces that close the end of a shared edge get `<name>.rim`; material slots, uvs and tags follow the faces as in simple mode.
 
 - `thicknessMode: "constraints"` (default) places each shell vertex where the offset planes of its faces meet. One, two or three distinct planes are solved directly (faces with the same normal count once), more by least squares. Every wall keeps the thickness you asked for, also on a lopsided corner. A cube corner moves exactly `thickness` along each axis.
 - `"even"` moves along the vertex normal and stretches by the angle between the faces, so a fold between two equal faces keeps its wall. It is cheaper than `constraints` and wrong on a lopsided corner. `"fixed"` moves by `thickness` along the vertex normal, so walls get thinner at a corner (0.71 of the thickness at a right angle). Use it when you want the shell to follow the vertex normal exactly.
 - `maxReach` (1 to 100, default 3) cuts the offset of a vertex to that many times the wall distance, so a very sharp corner does not shoot away. Three is where a fold of about 39 degrees between two faces starts to be cut; a fold of 30 degrees gets a wall of 0.77 of the thickness. The report counts the cut vertices as `clampedVertices`. Raise it to keep thin folds exact, at the price of long spikes.
 - An edge shared by more than two faces: the faces are sorted by angle around the edge and each face meets the next one in a wall of its own, so the result is the outline of the union of the face slabs. The end of such an edge is closed by one extra face (`capFaces`). A wall may end at a vertex inside the surface, not only on its border: that end gets its own faces and closes. Faces wound against each other are fine, but with `offset` -1 each slab grows to the side its own normal points away from, so two faces that stand on one edge with opposite winding grow to different sides; `offset: 0` grows every slab equally to both sides. Neither choice fixes a wrong winding, so recalculate the normals first when you want the thickness on a known side.
-- Faces on top of each other, whatever their winding, are refused before anything is built: two faces on the same points have no volume between them. The error names both faces; delete one of them, or weld the mesh and remove doubles.
-- Thickness larger than the space a fold or a channel leaves makes the shell overlap itself. Complex solidify does not resolve intersections. It casts a ray from each source vertex along its offset and, when that ray meets another face of the source mesh before the offset ends, it adds `thicknessExceedsGap: true`, `overlappingVertices` (how many shell vertices) and `smallestGap` (the shortest distance to the face in the way) to the report. These three fields are absent when nothing is hit. Above 150000 shell vertices only every nth one is tested and `overlapSampled: true` says so. A 0.2 wide channel solidified 0.5 thick reports `smallestGap` 0.2; lower `thickness` or use a wider channel.
+- Faces on top of each other, whatever their winding, are refused before anything is built: two faces on the same points, or within a millionth of the mesh size of each other, have no volume between them. The error names both faces; delete one of them, or weld the mesh and remove doubles. The faces match when every corner of each has a corner of the other within that distance, whatever corner they start at, and the check takes time linear in the corners and faces (a 60000 sided pair or 20000 concentric squares take well under a second). A mesh whose two shells alone are over `maxFaces` is refused before this check runs.
+- Thickness larger than the space a fold or a channel leaves makes the shell overlap itself. Complex solidify does not resolve intersections. It casts a ray from each source vertex along its offset and, when that ray meets another face of the source mesh before the offset ends, it adds `thicknessExceedsGap: true`, `overlappingVertices` (how many shell vertices) and `smallestGap` (the shortest distance to the face in the way) to the report. These three fields are absent when nothing is hit. Only shell vertices that move are tested. Above 150000 of them only every nth one is tested and `overlapSampled: true` says so, also when nothing is hit. A 0.2 wide channel solidified 0.5 thick reports `smallestGap` 0.2; lower `thickness` or use a wider channel.
+- With `groupFactor` 0, any face whose corners all have weight 0 (not only a group that is 0 everywhere) leaves no wall there: its two shells land on each other and the call is refused, with `rim` true or false, on an open face or a closed solid. Raise `groupFactor` or give those corners a weight above 0. An edge or a corner where the weight reaches 0 is fine; the wall tapers to nothing there.
 - `report` also counts `degenerateFaces` (no area; they are copied but take no part in the solve), `boundaryEdges` (these get a rim) and `unclosedRimEdges` (rim edges that could not be closed; 0 for the inputs above).
 - It refuses a thickness of 0 or below, a value that is not finite, a mesh with non-finite positions, an unknown option name (the error lists the valid ones), an unknown `thicknessMode`, faces on top of each other and a result over the size caps, each with the value and what to pass. A wall end it cannot close is refused with the edge and the vertex named; none of the inputs tried (walls on a flat grid, a fan of triangles) needs it. Shell vertices of one source vertex that land on the same point (two walls that meet at one vertex) are merged. After building, the solid is checked: every edge must have exactly two faces in opposite directions and no face may repeat a vertex or have no area. A solid that fails is never returned: the error names the first source edge or vertex and says to set offset to 0, lower thickness or separate the walls. This happens when two walls stand on one edge at an angle too narrow for the thickness (7 of 780 runs on random flat grids with two standing triangles); the check adds about 15 percent to the build time.
 - It costs about 4 times the time of simple mode (2560 faces: 33 ms against 123 ms), all linear in the face count: a sort of the faces around every edge, a union of the face sides and a 3 by 3 solve per shell vertex. The output has 2 vertices per vertex on a manifold surface and one more per wall at a shared edge.
@@ -417,6 +430,24 @@ refused with the vertex counts. `value` (0 to 1) is the weight without motion.
 Animate a key with the existing morph track: `{ "kind": "morph", "id": "blink", "property": "weight", "keyframes": [...] }`. Weights
 from 0 to 1 add up, so two keys blend. A GLB export writes the targets, their names as `mesh.extras.targetNames` and the weights.
 Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
+
+### Edit shape keys from code
+
+`blendFromShape` pulls chosen vertices toward a shape key, and `propagateToShapes` makes the shapes agree with an edit you made on the base. Both are library functions on render geometry (`positions`, `morphTargets`, `morphTargetNames`), where a shape key is one offset per vertex from the base, never an absolute position. They return a new geometry and leave the input alone. There is no recipe edit and no MCP field for them yet, and `scene_capabilities` does not list them.
+
+- `blendFromShape(geometry, { shape, factor, add, selection, target })` moves the selected vertices of the base: position = base + factor * offset. `factor` may be from -4 to 4, so it can overshoot or go the other way. With `target` it rewrites the offsets of that shape key instead and leaves the base: plain blend gives target + factor * (shape - target), and `add: true` gives target + factor * shape offset. On the base the two give the same numbers, because an offset already is the shape minus the base. It returns `{ geometry, changedVertices }`.
+- `propagateToShapes(geometry, { selection, shapes, propagateDelta })` sets the offsets of the selected vertices to 0 in every listed shape (default all), so each shape sits where the base now is. With `propagateDelta: true` each shape keeps its own offset from the base, which is what an offset does anyway, so nothing changes and it reports 0. There is no `previousBase`, because an offset needs no old base; passing one is refused with that explanation. It returns `{ geometry, changedVertices, changedShapes }`.
+- `selection` is `{ vertices: [0, 1] }` or `{ all: true }`. A shape name that does not exist is refused with the names that do.
+
+```js
+import { loadShapeBlend } from 'crucible/addons/mesh';
+
+const { blendFromShape, propagateToShapes } = await loadShapeBlend();
+const halfSmile = blendFromShape(geometry, { shape: 'smile', factor: 0.5, selection: { vertices: [0, 2] } }).geometry;
+const flattened = propagateToShapes(halfSmile, { selection: { vertices: [0, 2] } }).geometry;
+```
+
+Test: `tests/mesh-shape-blend.test.js`.
 
 ### Whole-mesh modifiers
 
@@ -668,7 +699,7 @@ that `vertex_color` writes is a `float3`. Indexing is the one the mesh already h
   and the prefixes `tag:`, `group:` and `vector:`; everything else, including `store_attribute` data, is yours.
 - `getAttribute(mesh, name, domain?)` returns the data; a name on two domains needs `domain`.
 - `setAttribute(mesh, { name, domain, type, values | value })` sets all values or one constant and replaces a same-named attribute
-  on that domain. A name is 1 to 48 letters, digits, dots, dashes or underscores. A mesh holds up to 32 of your attributes.
+  on that domain. A name is 1 to 48 letters, digits, dots, dashes or underscores. A mesh holds up to 32 of your attributes (the `store_attribute` edit keeps its own limit of 16 named point attributes; the two counts are separate, and raising either is not part of this guide).
 - `removeAttribute(mesh, name, domain?)` and `renameAttribute(mesh, from, to, domain?)` refuse built-in names and a new name that is taken.
 - `convertAttribute(mesh, name, { domain, type, from?, threshold? })` moves the attribute to another domain and type; the old
   one is gone. It works on up to 1,000,000 elements.
@@ -692,6 +723,28 @@ The mode is the value seen most often, the smaller one on a tie. A `bool` is tru
 Between types: to `float`, `float2` and `float3` give their length and `color` its luminance (0.2126 r + 0.7152 g + 0.0722 b);
 to `int`, the float rounds to the nearest whole number; to `bool`, true above `threshold` (default 0.5); a `float` becomes a
 vector or a grey colour by repeating, `float2` to `float3` pads 0, and a vector becomes a colour with alpha 1.
+
+#### Move by face area
+
+`convertAttributeDomain` is the one-call move between domains. `mode: 'mean'` (the default) is the table above. `mode: 'area'`
+moves face values to points and weighs each face around a point by its area, so a large face pulls a shared corner harder than a
+small one. It loads on first use and changes nothing for a mesh that never calls it.
+
+```js
+import { loadAttributeWeights } from 'crucible/addons/mesh';
+const { convertAttributeDomain } = await loadAttributeWeights();
+// mesh has a float attribute "heat" on its faces
+const smooth = convertAttributeDomain(mesh, { name: 'heat', from: 'face', to: 'point', mode: 'area' });
+```
+
+Area mode takes `float`, `float2`, `float3` and `color` attributes only and refuses every other pair of domains, `int`, `bool`,
+rotations, built-in names and a name already on the point domain, each with what to pass instead. A point whose faces all have an
+area under one trillionth of the largest face falls back to the plain mean, so a flat or tiny mesh never divides by a near-zero sum;
+the test is on each face around the point, not on their sum. Area mode works on up to 1,000,000 elements like the mean move and
+refuses a larger mesh and says to split it first. A stored name such as `attr:heat` keeps its name through the move.
+A value that is not a finite number is refused when it is written (`got NaN; pass a finite number such as 0 instead`).
+Faces are measured by the size of their summed edge cross products, which holds for a concave face. The input mesh is not changed.
+The mean rules sit in `convertAttribute`; this function adds the `mode` and the same built-in-name guard.
 
 A field reads any of it with `{ "attr": "attribute", "name": "slot", "type": "number" }`, on the domain it runs on. When the name
 is on that domain it reads there; otherwise it takes the first domain that has it (point, edge, face, corner) and moves it by the
@@ -1088,6 +1141,42 @@ Custom normals reach the exported GLB `NORMAL` accessor when the mesh geometry i
 | `uvSmooth` | `linear` (default, linear UV interpolation), `keep_corners` (Catmull-Clark UV smooth keeping UV island corners pinned) or `all` |
 
 Open boundary edges stay sharp unless `boundarySmooth` is `all`. Faces keep their tags, and non-UV corner attributes blend linearly. Edge attributes follow each half of a split edge. Point attributes carry over: an edge point averages its two ends and a face point the face's corners, while integer and boolean values take the first source instead. The size is checked before anything is built, so `levels: 4` on a mesh that would pass the face limit fails with the counts instead of running. Put `subdivide` before `uv_unwrap`.
+
+#### Vertex crease
+
+A mesh may carry a point attribute `crease` that keeps a vertex sharp while it subdivides. `setVertexCrease(mesh, { selection, value })` writes it (0 to 10, the same scale as the edge crease; 0 clears it). A vertex with a crease of 1 or more stays in place for that level, like a corner; a fraction blends the smooth position and the corner position. The value drops by one per level, so a crease of 3 holds a corner for 3 levels; the vertices a level adds start at 0. On a cube with corners at plus or minus 1, one level moves an uncreased corner to 5/9 of the way out, and a crease of 0.5 puts it halfway between that and the corner, at 7/9. A mesh without the attribute subdivides to the same bytes as before. A vertex crease sends `subdivide` through the JavaScript path, not the Rust/WASM accelerator. Library only: no recipe field or MCP field sets it yet, and nothing exports it (the edge crease is not exported either), but ops that keep point attributes carry it.
+
+```js
+import { loadShapeBlend } from 'crucible/addons/mesh';
+
+const { setVertexCrease } = await loadShapeBlend();
+const { mesh: creased } = setVertexCrease(cube, { selection: { vertices: [0] }, value: 3 });
+```
+
+#### Limit surface and the `keep_boundaries` UV mode
+
+`loadSubdivisionLimit()` gives `subdivideSmooth(mesh, options)`, which takes every `subdivide` option and two more. It is library only: the `subdivide` edit, the stack node and the MCP tools do not take these two, and `scene_capabilities` does not list them.
+
+- `limitSurface: true` moves every vertex of the last level onto the Catmull-Clark limit surface, so the 26 vertices of a cube at level 1 land within 0.005 of where level 4 puts them (a side-2 cube corner goes to 1/2 of each coordinate). Use it when the last level is the one you keep (a bake target, a collision shell, a low level that must match a deep one) and skip it when you will subdivide again, because a limit mesh is no longer a control mesh. The default is `false` and the output is then the same bytes as `subdivideMesh`.
+- `uvSmooth` takes one more value, `keep_boundaries`.
+
+| `uvSmooth` | Inside an island | Island border (mesh boundary or seam) |
+| --- | --- | --- |
+| `linear` (default) | linear | linear |
+| `keep_corners` | smoothed | smoothed along the border, but a corner that has one face stays |
+| `keep_boundaries` | smoothed | every border point stays put and the new points between them are midpoints, so the border keeps its exact shape |
+| `all` | smoothed | smoothed along the border, corners included |
+
+Islands are found from corner UV values: an edge joins two faces into one island only when both faces give its two ends the same UV (within 1e-6). `keep_boundaries` runs a second pass over the UVs only, so it costs several times the plain cost (measured once: 480 ms against 82 ms for the default `linear` mode at 4 levels on 1024 quads), and it leaves a mesh without a two-value `uv` corner attribute as it is.
+
+The limit uses the standard masks on the last level, where every face is a quad. An interior vertex of valence n (2 or more, where every face around it is a quad) with edge neighbours e and face-diagonal neighbours f goes to (n² v + 4 Σe + Σf) / (n (n + 5)). A vertex on two sharp edges, such as an open boundary or a crease, goes to (4 v + a + b) / 6 along them. A vertex on three or more sharp edges stays, and so does a one-face boundary corner unless `boundarySmooth` is `all`. Simplifications: an edge counts as sharp at the limit while its crease value minus `levels` is at least 1, and any smaller semi-sharp crease takes the smooth mask, without the blend a full crease evaluation would give. The result therefore jumps once as `levels` grows past the crease value: a crease of 1.5 on a cube of side 1 puts a corner at 0.375 per coordinate at level 1 and at 0.40625 from level 2 on, a step of about 0.03 per coordinate. A vertex on exactly one sharp edge (a dart) also takes the smooth mask, which is close but not exact: on a 3 x 3 grid with one raised centre and one creased edge the centre lands 0.009 from the true limit at level 1 and 0.0003 at level 4 (the height is 1). Normals are not computed from tangent masks; they come from the same place as for any mesh. The limit needs `catmull_clark`; `mode: 'simple'` with `limitSurface: true` is refused.
+
+```js
+import { loadSubdivisionLimit } from 'crucible/addons/mesh';
+
+const { subdivideSmooth } = await loadSubdivisionLimit();
+const smooth = subdivideSmooth(mesh, { levels: 2, limitSurface: true, uvSmooth: 'keep_boundaries' });
+```
 
 Blender comparison (`tests/fixtures/blender`): vertex, edge and face counts, face sizes, area and every vertex match a
 Subdivision Surface modifier (limit surface off, Keep Corners) at levels 1 to 3 on a cube, an open grid and a cylinder
@@ -1651,6 +1740,42 @@ smallest stretch of the face's triangles, so 1 means angles are kept and a layou
 The energy is measured at a layout scale fixed at the start of the call, so the layout cannot lower it by shrinking.
 `uv_pack` and the Studio UV tab find islands from the uv alone and do not read `uv_rip`, so they treat a ripped face that
 still shares its uv with a neighbour as part of that neighbour's island until you move it.
+
+### Check a UV layout before a bake in code
+
+`findUvOverlaps(mesh, options)` tells you where a layout would make a bake write two surface points to the same texel,
+so you can fix it before the maps are made. It lists pairs of faces whose UV triangles overlap with a positive area
+(sharing an edge or a corner is not an overlap), triangles with no area, triangles wound against the rest of the layout,
+and triangles outside the 0 to 1 square. `loadUvOverlaps()` from `crucible/addons/mesh` loads it on first use. It never
+changes the mesh. No recipe edit, stack node or MCP tool reaches it today, and `scene_capabilities` does not list it, so
+an agent cannot call it over MCP; run it from code before a bake.
+
+```js
+import { loadUvOverlaps } from 'crucible/addons/mesh';
+
+const { findUvOverlaps } = await loadUvOverlaps();
+const report = findUvOverlaps(mesh, { limit: 50, udim: false });
+if (!report.ok) {
+  const { overlappingPairs, stackedPairs, degenerate, flipped, outOfBounds } = report.counts;
+  const worst = report.pairs[0]; // { faceA, faceB, area, stacked }, the largest overlap first
+}
+```
+
+| Option | What it does |
+| --- | --- |
+| `limit` | How many face pairs and face numbers to list, 0 to 100000, default 200. `counts` always cover everything and `truncated` says a list was cut. |
+| `tolerance` | A share of the UV bounding box, 1e-9 to 0.01, default 1e-5. A sliver shallower than this, a triangle thinner than this and two corners closer than this count as touching, so rounding noise on a shared edge is not an overlap. |
+| `udim` | `true` allows tiles: u from 0 to 10 and v from 0 up, and a triangle may not cross a tile line. Default `false`: everything must lie in the 0 to 1 square. |
+| `maxTriangles`, `maxPairs` | Caps, default 2000000 triangles and 5000000 candidate pairs. A mesh or a heavily stacked layout over a cap fails with the value to raise. Each overlapping face pair is kept as one record of about 100 bytes, so the default can hold about half a gigabyte and the largest `maxPairs` (50000000) several gigabytes; raise it only when the machine has the room. Many small triangles packed into a small part of a much larger layout are refused before the scan with a message to spread the islands or check a smaller part. |
+
+The result carries `ok` (true when there is no overlap, no degenerate, no flipped and no out-of-bounds triangle),
+`overlapArea` in UV units (the sum over triangle pairs, so a point under three layers counts three times),
+`overlapFraction` (that sum over `usedArea`, the area of the triangles that have one) and the lists `pairs`,
+`degenerateFaces`, `flippedFaces` and `outOfBoundsFaces`. A pair is `stacked` when two triangles coincide within the
+tolerance: an exact duplicate. A mirrored island on top of another shows as an overlap and as `flipped`. Faces are
+triangulated the way the renderer does (the shorter diagonal of a quad, ear clipping above four corners). Two triangles of
+one face are compared too, so a face whose own UV folds over itself shows as a pair with `faceA` equal to `faceB`. A mesh whose
+`uv` holds fewer than two numbers for every corner is refused with the count it needs. A layout of 100000 triangles with no overlap takes about half a second.
 
 ### Game-ready packaging in code
 

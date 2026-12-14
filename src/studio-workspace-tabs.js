@@ -192,6 +192,8 @@ export function createWorkspaceTabController({
   drawerTabIds = [],
   onSyncDrawerWorkspace = () => {},
   onOpenDrawerTab = () => false,
+  getSculptMode = () => null,
+  leaveSculptMode = () => {},
   onEnterSculptMode = () => {},
 }) {
   let persistenceReady = false;
@@ -263,8 +265,11 @@ export function createWorkspaceTabController({
     root.dataset.workspace = workspace.id;
     workspaceStore.setActive(userWorkspace.id);
     const inExport = workspace.id === 'export';
-    if (!workspace.allowsMeshEdit && getMeshEditor()?.active) {
+    if (!firstWorkspace && !workspace.allowsMeshEdit) {
       leaveMeshEdit();
+    }
+    if (!sameWorkspace && !userWorkspace.sculptMode && getSculptMode()?.active) {
+      leaveSculptMode();
     }
     if (!inExport) {
       getExportPanel()?.clearResults();

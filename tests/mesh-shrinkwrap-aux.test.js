@@ -179,3 +179,39 @@ test('the recipe edit still refuses auxTarget: it is a library call', () => {
     /auxTarget/,
   );
 });
+
+function oneVertexMesh(height) {
+  return buildMesh([0.1, 0.2, height, 0.6, 0.2, height, 0.1, 0.7, height], [[0, 1, 2]]);
+}
+
+test('a tied auxiliary hit that the cull allows is used when the target hit at the same distance is culled', () => {
+  const facingDown = buildMesh([-2, -2, 0, -2, 2, 0, 2, 2, 0, 2, -2, 0], [[0, 1, 2, 3]]);
+  const result = shrinkwrapWithAuxTarget(oneVertexMesh(1), facingDown, GROUND, { ...DOWN, cull: 'back' });
+  assert.deepEqual(result.report, { onTarget: 0, onAuxTarget: 3, missed: 0 });
+  assert.deepEqual(heights(result.mesh), [0, 0, 0]);
+});
+
+test('across the two ray directions the target wins a tie against the auxiliary target', () => {
+  const result = shrinkwrapWithAuxTarget(oneVertexMesh(1), GROUND, sheet(-2, 2, -2.5, 2, 2), { mode: 'project', axis: 'z', negative: true });
+  assert.deepEqual(result.report, { onTarget: 3, onAuxTarget: 0, missed: 0 });
+  assert.deepEqual(heights(result.mesh), [0, 0, 0]);
+});
+
+test('a query that leaves no tests for the auxiliary target is refused, not answered from the target alone', () => {
+  const count = 80000;
+  const stack = (height, triangles) => {
+    const positions = [];
+    const faces = [];
+    for (let triangle = 0; triangle < triangles; triangle++) {
+      positions.push(-2, -2, height, 2, -2, height, 0, 2, height);
+      faces.push([triangle * 3, triangle * 3 + 1, triangle * 3 + 2]);
+    }
+    return buildMesh(positions, faces);
+  };
+  // 167 vertices in 54 triangles and one pentagon, all inside the stacked triangles: the last one finds exactly the tests that are left.
+  const sourcePositions = Array.from({ length: 167 }, (_, vertex) => [vertex * 1e-3 - 0.08, 0, 1]).flat();
+  const sourceFaces = Array.from({ length: 54 }, (_, triangle) => [triangle * 3, triangle * 3 + 1, triangle * 3 + 2]);
+  sourceFaces.push([162, 163, 164, 165, 166]);
+  const source = buildMesh(sourcePositions, sourceFaces);
+  assert.throws(() => shrinkwrapWithAuxTarget(source, stack(0, count), stack(0.5, count / 2), DOWN), /fewer faces or simpler targets/);
+});

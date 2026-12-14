@@ -122,3 +122,18 @@ test('the older vertex rules give the same vertices as before', () => {
   assert.deepEqual(pick(mesh, { mirror: { vertices: [1] }, axis: 'x', at: 2 }), [3]);
   assert.deepEqual(pick(mesh, { linked: { vertices: [0] } }), Array.from({ length: 25 }, (_, index) => index));
 });
+
+test('loop through a very long row does not overflow the call stack', () => {
+  const columns = 130000;
+  const width = columns + 1;
+  const positions = [];
+  for (let row = 0; row <= 2; row += 1) for (let column = 0; column <= columns; column += 1) positions.push([column, row, 0]);
+  const faces = [];
+  for (let row = 0; row < 2; row += 1) {
+    for (let column = 0; column < columns; column += 1) faces.push([row * width + column, row * width + column + 1, (row + 1) * width + column + 1, (row + 1) * width + column]);
+  }
+  const picked = pick(meshOf(positions, faces), { loop: { vertices: [width + 2, width + 3] } });
+  assert.equal(picked.length, width);
+  assert.equal(picked[0], width);
+  assert.equal(picked.at(-1), width + columns);
+});

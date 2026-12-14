@@ -282,3 +282,129 @@ test('paste into a spline track recomputes automatic handles and gives pasted ke
   assert.deepEqual(result.keyframes.map(key => [key.time, key.handleType]), [[0, 'auto'], [1, 'auto'], [2, 'auto'], [3, 'auto']]);
   assert.equal(result.keyframes[2].outTangent, 2);
 });
+
+// Review fixes for #4079 (#3752).
+
+function linearScalar(times, values, extra = {}) {
+  return { kind: 'node', id: 'n', property: 'value', interpolation: 'LINEAR', keyframes: times.map((time, index) => ({ time, value: values[index] })), ...extra };
+}
+
+function assertSameCurve(actual, expected) {
+  assert.equal(actual.length, expected.length);
+  actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < 1e-12, `sample ${index}: ${value} is not ${expected[index]}`));
+}
+
+test('a track without an id works for the camera, sun, environment and effects channels', () => {
+  const camera = { kind: 'camera', property: 'eye', interpolation: 'LINEAR', keyframes: [{ time: 0, value: [0, 1, 5] }, { time: 2, value: [4, 1, 5] }] };
+  const sun = { kind: 'sun', property: 'intensity', keyframes: [{ time: 0, value: 1 }, { time: 1, value: 3 }] };
+  const node = { kind: 'node', id: 'arm.L', property: 'translation', interpolation: 'LINEAR', keyframes: [{ time: 0, value: [1, 0, 0] }, { time: 1, value: [2, 0, 0] }] };
+  const tracks = [camera, sun, node];
+  assert.equal(stripKeyHandleTypes(tracks).length, 3);
+  const record = copyKeys(tracks, { channels: [{ kind: 'camera', property: 'eye' }, { id: 'arm.L', property: 'translation' }] });
+  assert.deepEqual(record.channels.map(channel => [channel.kind, channel.id, channel.property]), [['camera', undefined, 'eye'], ['node', 'arm.L', 'translation']]);
+  assert.equal('id' in record.channels[0], false);
+  const pasted = pasteKeys(tracks, record, { offset: 5, flip: true });
+  assert.deepEqual(pasted[0].keyframes.map(key => key.time), [0, 2, 5, 7]);
+  assert.equal(pasted.find(track => track.id === 'arm.R').keyframes.length, 2);
+  const created = pasteKeys([], copyKeys(tracks, { channels: [{ kind: 'sun', property: 'intensity' }] }), { offset: 1 });
+  assert.deepEqual(created, [{ kind: 'sun', property: 'intensity', interpolation: 'LINEAR', keyframes: [{ time: 1, value: 1 }, { time: 2, value: 3 }] }]);
+  const smoothed = setKeyHandleTypes(camera, { type: 'auto' });
+  assert.equal(smoothed.interpolation, 'CUBICSPLINE');
+  assert.throws(() => copyKeys([{ ...camera, id: 'cam' }]), /must be a motion track.*camera, sun, environment or effects track has no id/);
+  assert.throws(() => copyKeys(tracks, { channels: [{ kind: 'camera', id: 'cam', property: 'eye' }] }), /channels must be a non-empty list/);
+});
+
+test('converting a linear track to a spline keeps the curve of the keys the edit does not touch', () => {
+  const track = linearScalar([0, 1, 2, 3], [0, 2, 1, 5]);
+  const before = scalarValues(track, 1, 3, 40);
+  const smoothed = setKeyHandleTypes(track, { type: 'auto', times: [0] });
+  assert.ok(smoothed.keyframes.every(key => key.inTangent !== undefined && key.outTangent !== undefined));
+  assertSameCurve(scalarValues(smoothed, 1, 3, 40), before);
+  const pulled = moveKeyHandle(track, { time: 0, side: 'out', slope: 3 });
+  assert.ok(pulled.keyframes.every(key => key.inTangent !== undefined && key.outTangent !== undefined));
+  assertSameCurve(scalarValues(pulled, 1, 3, 40), before);
+  const partial = scalarTrack([0, 1, 2], [0, 1, 4]);
+  delete partial.keyframes[2].inTangent;
+  const kept = setKeyHandleTypes(partial, { type: 'free', times: [0] });
+  assert.equal(kept.keyframes[1].outTangent, 0);
+  assert.equal(kept.keyframes[2].inTangent, 3);
+});
+
+test('moveKeyHandle refuses an easing and a one-key track before it makes a spline', () => {
+  const eased = linearScalar([0, 1], [0, 1]);
+  eased.keyframes[0].easing = 'easeInSine';
+  assert.throws(() => moveKeyHandle(eased, { time: 0, side: 'out', slope: 1 }), /easing/);
+  assert.throws(() => moveKeyHandle(linearScalar([0], [0]), { time: 0, side: 'out', slope: 1 }), /at least two keyframes/);
+});
+
+test('pasting one spline key into an empty or one-key spline track is refused', () => {
+  const record = copyKeys([scalarTrack([0, 1], [0, 1])], { fromTime: 0, toTime: 0 });
+  assert.throws(() => pasteKeys([], record), /spline track with 1 key.*at least two/);
+  assert.equal(pasteKeys([scalarTrack([5, 6], [0, 1])], record)[0].keyframes.length, 3);
+});
+
+test('a visibility track without interpolation is recorded and pasted as STEP', () => {
+  const visible = { kind: 'node', id: 'lamp', property: 'visible', keyframes: [{ time: 0, value: 1 }, { time: 1, value: 0 }] };
+  const record = copyKeys([visible]);
+  assert.equal(record.channels[0].interpolation, 'STEP');
+  assert.equal(pasteKeys([], record)[0].interpolation, 'STEP');
+});
+
+test('an offset that lands a key within rounding of 0 s gives exactly 0', () => {
+  const record = copyKeys([linearScalar([0.3, 1], [0, 1])]);
+  const pasted = pasteKeys([], record, { offset: -0.1 - 0.2 })[0];
+  assert.equal(pasted.keyframes[0].time, 0);
+  assert.throws(() => pasteKeys([], record, { offset: -0.31 }), /before 0 s/);
+});
+
+test('an offset that clamps two pasted keys onto one time is refused, distinct sub-tolerance times stay', () => {
+  const track = { kind: 'node', id: 'n', property: 'translation', interpolation: 'LINEAR', keyframes: [{ time: 0, value: [0, 0, 0] }, { time: 1e-10, value: [1, 0, 0] }] };
+  const record = copyKeys([track]);
+  assert.throws(() => pasteKeys([], record, { offset: -5e-10 }), /land on the same time \(0 s\)/);
+  assert.equal(pasteKeys([], record, { offset: 1 })[0].keyframes.length, 2);
+});
+
+test('a visibility track cannot get handle types', () => {
+  const visible = { kind: 'node', id: 'lamp', property: 'visible', interpolation: 'STEP', keyframes: [{ time: 0, value: 1 }, { time: 1, value: 0 }] };
+  assert.throws(() => setKeyHandleTypes(visible, { type: 'auto' }), /visibility track.*cannot be a spline/);
+});
+
+test('a LINEAR rotation track with opposite quaternion signs samples as a hold after becoming a spline', () => {
+  const identity = [0, 0, 0, 1];
+  const track = { kind: 'node', id: 'n', property: 'rotation', interpolation: 'LINEAR', keyframes: [
+    { time: 0, value: identity }, { time: 1, value: identity }, { time: 2, value: [0, 0, 0, -1] },
+  ] };
+  for (const edit of [
+    () => setKeyHandleTypes(track, { type: 'auto', times: [0] }),
+    () => moveKeyHandle(setKeyHandleTypes(track, { type: 'free', times: [0] }), { time: 0, side: 'out', slope: [0, 0, 0, 0] }),
+  ]) {
+    const spline = edit();
+    assert.deepEqual(spline.keyframes[2].value, identity);
+    const clip = createAnimationClip({ duration: 100, tracks: [{ target: 'n', property: 'rotation', interpolation: spline.interpolation, keyframes: spline.keyframes }] });
+    assert.deepEqual(Array.from(sampleAnimationClip(clip, 1.5)[0].value, value => value + 0), identity);
+  }
+});
+
+test('a track without interpolation keeps its easing through copy and paste', () => {
+  const track = { kind: 'node', id: 'n', property: 'translation', keyframes: [{ time: 0, value: [0, 0, 0], easing: 'easeInSine' }, { time: 1, value: [1, 0, 0] }] };
+  const pasted = pasteKeys([track], copyKeys([track]))[0];
+  assert.equal(pasted.keyframes[0].easing, 'easeInSine');
+  const stepped = { ...track, interpolation: 'STEP' };
+  assert.equal(pasteKeys([stepped], copyKeys([stepped]))[0].keyframes[0].easing, undefined);
+});
+
+test('a new track is checked against the value size of its property and keeps the channel kind', () => {
+  const translation = { kind: 'node', id: 'a', property: 'translation', interpolation: 'LINEAR', keyframes: [{ time: 0, value: [0, 0, 0] }, { time: 1, value: [1, 1, 1] }] };
+  const record = copyKeys([translation]);
+  assert.throws(() => pasteKeys([], record, { into: [{ id: 'b', property: 'rotation' }] }), /3 values per key.*4 values per key/);
+  assert.throws(() => pasteKeys([], copyKeys([linearScalar([0], [1])]), { into: [{ id: 'b', property: 'scale' }] }), /1 values per key.*3 values per key/);
+  const made = pasteKeys([], record, { into: [{ id: 'b', property: 'scale' }] });
+  assert.equal(made[0].kind, 'node');
+  assert.equal(made[0].keyframes.length, 2);
+});
+
+test('a record whose keys sit closer than the tolerance still pastes, and a bad interpolation is refused', () => {
+  const track = linearScalar([1, 1 + 1e-10], [0, 1]);
+  assert.equal(pasteKeys([], copyKeys([track]))[0].keyframes.length, 2);
+  assert.throws(() => pasteKeys([], { channels: [{ ...copyKeys([track]).channels[0], interpolation: 'WOBBLE' }] }), /interpolation "WOBBLE"/);
+});

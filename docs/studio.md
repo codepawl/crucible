@@ -112,9 +112,11 @@ The Paint tab holds Texture Paint and Vertex colors. The **Paint onto** row at t
 
 To paint a texture, use the Base Color channel and the Brush tool:
 
-1. Select an object that has UVs.
+1. Select an object.
 2. Drag across it in the viewport. A click paints one dab.
 3. Press Esc during a drag to cancel it.
+
+An object with no UVs, such as a new box, cylinder or cone, is unwrapped by its first stroke and the notice says so ("Unwrapped Cube so it can be painted."). The unwrap is the UV Editor's Angle Unwrap, and the same object always gets the same UVs. The shape keeps its surface but becomes an editable mesh, so its shape settings go. Undo takes back the stroke and the unwrap together. An object with more than 25,000 triangles is not unwrapped: the notice says to add UVs in the UV tab. An object that already has UVs is never unwrapped again. The default Solid shading hides paint, so switch the viewport to Material shading to see it.
 
 A stroke is one undo step named Paint stroke. A reload keeps it, and a GLB export holds the painted texture. The panel says why it cannot paint. Causes are a skinned object, shape keys, several parts or material slots, or a material a stroke cannot enter (an image, text, layered pattern or a tint over a pattern).
 
@@ -172,6 +174,23 @@ The card sits at the foot of the right column. It shows only when the host page 
 - Drag the top edge to resize it. Studio remembers the height, the minimized state and whether it shows.
 
 The column holds Scene (at least 192 px), Properties (at least 240 px) and the card (at least 252 px). The card stacks under them only in a window at least 856 px tall. In a shorter window the card and Properties take turns. Under the compact width, the card lies over the scene.
+
+### Agent cursor and thought label
+
+While an agent works, its cursor flies to each object it changes. The cursor is always the plain pointer arrow in the agent's colour. One label hangs from it and reads like `[mascot] Claude`: the agent's picture at 16 px, then its name. An agent without a picture shows the name alone. When the agent thinks, the same label grows to hold the thought under the name, so the wait between edits has something to watch. It shrinks back to the name when the thought fades.
+
+- **Partial** (the default) adds one short line: the latest sentence or clause, cut with an ellipsis at about 32 characters. It updates as words stream in and fades about four seconds after the last new text.
+- **Verbose** adds up to three lines, at most 160 characters, of the running thought.
+- **Off** keeps the label to the mascot and the name. Switching the **Agent cursor** setting off hides the cursor and the label together.
+- Before any words arrive, three small dots pulse where the text goes while the agent is thinking or working.
+- The label is one surface with the panel colour and one corner radius, with no border, tail or shadow. Name and thought use the normal text colour. Its width is fixed for each mode and each line has a fixed height, so nothing jumps while text streams. The size change eases with the Studio motion timing.
+- The label sits to the right of and below the tip. It flips as one piece to the left near the right edge and above near the bottom, stays inside the viewport and clear of the notice area at the top, and prefers the side that does not cover the object's selection outline. It never takes a click from the scene.
+- With **Motion** set to Reduced, or a system that asks for reduced motion, the label changes size at once, the cursor does not fly, and the text swaps at once.
+- The label is hidden from screen readers. The Agent card carries the same words.
+
+While a thought shows, the cursor rests in one place. After an edit in the same run it stays at the last object the agent edited, and it flies out when the thought fades. Before any edit it waits beside the selected object, or beside the scene content when nothing is selected, or near the lower right corner when none of it is on screen. A host can also name an object to rest at with `nodeId` (see [Drive the agent cursor](studio-embed.md#drive-the-agent-cursor)).
+
+Each agent can wear its own picture on the cursor. The Crucible pot is the one picture Studio carries. An agent without a picture shows its name alone. See [Drive the agent cursor](studio-embed.md#drive-the-agent-cursor) to give an agent its picture.
 
 ## Workspace tabs
 
@@ -389,7 +408,7 @@ Pick an island and press **Pin** to freeze it. **Unpin** frees it again.
 
 ## Move, rotate and scale
 
-Each tool has its own handle shape: arrows move, rings turn and squares scale. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it. The handles follow the object's own X, Y and Z, and the one under the pointer grows brighter.
+Each tool has its own handle shape: arrows move, rings turn and squares scale. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it. The handles follow the object's own X, Y and Z, and the one under the pointer grows brighter. A group or empty has no shape of its own, so its handles stand in the middle of what it holds.
 
 | Tool | What a drag does | Snap step |
 | --- | --- | --- |
@@ -416,12 +435,12 @@ Scale keeps to the object's own axes in both.
 
 | Choice | Point |
 | --- | --- |
-| **Active part** (default) | The last part you picked |
-| **Selection centre** | The middle of the box around everything selected |
+| **Active part** | The last part you picked |
+| **Selection centre** (default) | The middle of the box around everything selected |
 | **Average of origins** | The mean of the parts' origins |
 | **Each part's origin** | Every part turns in place |
 
-One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
+With two or more objects selected, or one group that draws nothing itself, a 3D box in the selection colour surrounds everything the handles act on, and the handles stand at the middle of that box on all three axes. The box is the 12 edges of the combined bounds in world axes, a little outside the objects (4 percent of the longest edge, at least 2 cm). Edges that face the camera are solid; the edges of the faces turned away are thinner, fainter and dashed, and those faces carry a faint fill, so depth reads at a glance. Looking straight down an axis in an orthographic view the box is one plain rectangle. It follows the objects during a drag and is left out while a corner is behind the camera. One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
 
 ### Snapping
 
@@ -1313,7 +1332,7 @@ Studio keeps the changes in the browser with the other Settings, per preset.
 | Section | Rows |
 | --- | --- |
 | Interface | Theme (System, Light or Dark), Interface size (80, 90, 100, 110 or 125%, in the desktop app), Open in (the workspace Studio opens in), Floating panels, Motion, Chat text (Small, Medium, Large or Larger) |
-| Viewport | Performance tier, Grid, Camera and size readout, Axis widget, Agent cursor, Handle size, Zoom direction |
+| Viewport | Performance tier, Grid, Camera and size readout, Axis widget, Agent cursor, Agent thoughts (Partial, Verbose or Off), Handle size, Zoom direction |
 | Editing | Move snap step, Rotate snap angle and Units (metres, centimetres, millimetres, feet or inches) |
 | Keyboard | The key preset, Number pad switch, a field to find an action, and every shortcut of the preset ([Change a shortcut](#change-a-shortcut)) |
 | Account | Only when the host page offers an account, see below |
@@ -1375,9 +1394,13 @@ Studio spaces everything on one scale: 0, 4, 8, 12, 16 and 24 px, as `--studio-s
 
 Nothing in Studio is selectable by click or drag. Text fields and copy blocks are the exception, such as the `<pre>` of a JSON or a prompt (class `crucible-studio-selectable`). Select all is blocked only when the key event comes from Studio, so a page that embeds Studio keeps it for its own text.
 
+## Opening Studio
+
+When loading finishes, the panels arrive one by one: the top bar, the left panel, the tool strip, the viewport, then the properties panel. The whole sequence takes about 0.6 seconds and plays once per page load. With reduced motion everything appears at once. A host app can add its own panel to it ([embedding guide](studio-embed.md#panels-arrive-one-by-one-after-loading)).
+
 ## New scene and recent scenes
 
-**File > New scene…** opens a dialog with one card for each starting scene: **Blank** first, then Blockout, Gyro showcase, Product studio and Block courtyard. One click, or Enter on the focused card, starts the scene. Arrow keys, Home and End move between cards. Esc cancels.
+**File > New scene…** opens a dialog with one card for each starting scene: **Blank** first, then Blockout, Gyro showcase, Product studio, Block courtyard and Single cube (one cube resting on the ground under the same key light as Blank). One click, or Enter on the focused card, starts the scene. Arrow keys, Home and End move between cards. Esc cancels.
 
 **Blank** is one ground plane and one key light. New scene has no key of its own, because browsers keep Ctrl+N for a new window. A host that owns its keys calls `studio.openNewScene()`.
 

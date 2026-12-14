@@ -7,6 +7,7 @@ import { normalizeMouseOverrides } from './studio-mouse-map.js';
 import { ALL_MOUSE_MAPS } from './studio-mouse-presets.js';
 import { SNAP_TARGET_IDS } from './studio-snapping.js';
 import { STUDIO_LENGTH_UNITS } from './studio-units.js';
+import { DEFAULT_THOUGHT_BUBBLE_MODE, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
 
 export const STUDIO_PREFERENCES_KEY = 'crucible-studio-preferences';
 
@@ -42,6 +43,8 @@ export const STUDIO_PREFERENCE_CHOICES = Object.freeze({
   zoomDirection: Object.freeze(['normal', 'inverted']),
   // How viewport scrolling behaves: auto detects two-finger trackpad orbit vs notched mouse wheel zoom.
   trackpadNavigation: Object.freeze(['auto', 'trackpad', 'mouse']),
+  // How much the bubble beside the agent cursor says: the latest line, a few lines, or nothing.
+  agentThoughtBubble: THOUGHT_BUBBLE_MODES,
 });
 
 // The snap steps are the presets above or any number in these bounds (0.0001 m is a tenth of a millimetre), so a step can be typed.
@@ -131,7 +134,7 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   snapEnabled: false,
   snapTarget: 'increment',
   transformOrientation: 'local',
-  transformPivot: 'active',
+  transformPivot: 'bounds-center',
   gizmoSize: 'medium',
   chatTextSize: 'medium',
   interfaceScale: 100,
@@ -154,6 +157,8 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   readoutVisible: true,
   viewWidgetVisible: true,
   agentCursorVisible: true,
+  agentEditAnnounce: true,
+  agentThoughtBubble: DEFAULT_THOUGHT_BUBBLE_MODE,
   aiAutoAttachSelection: true,
   aiPanelCollapsedOnStart: false,
 });
@@ -214,10 +219,20 @@ export function normalizeStudioPreferences(value) {
 }
 
 /** Reads the saved preferences. A browser that blocks storage, or a damaged entry, gives the defaults. */
+// A profile that saved before version 2 holds the old default pivot "active" as if it were a choice. It moves to the new default
+// once; a profile stamped with the version keeps whatever it holds, so picking Active part afterwards sticks.
+export const STUDIO_PREFERENCES_VERSION = 2;
+
+function migrateStoredPreferences(stored) {
+  if (!stored || typeof stored !== 'object' || (stored.preferencesVersion ?? 0) >= STUDIO_PREFERENCES_VERSION) return stored;
+  return stored.transformPivot === 'active' ? { ...stored, transformPivot: STUDIO_PREFERENCE_DEFAULTS.transformPivot } : stored;
+}
+
+/** Loads the saved preferences, with the old default pivot of a profile from before version 2 moved to the new default once. */
 export function loadStudioPreferences(storage) {
   try {
     const saved = storage?.getItem(STUDIO_PREFERENCES_KEY);
-    return normalizeStudioPreferences(saved ? JSON.parse(saved) : null);
+    return normalizeStudioPreferences(saved ? migrateStoredPreferences(JSON.parse(saved)) : null);
   } catch {
     return normalizeStudioPreferences(null);
   }
@@ -226,7 +241,7 @@ export function loadStudioPreferences(storage) {
 /** Saves the preferences and reports whether the browser kept them. */
 export function saveStudioPreferences(storage, preferences) {
   try {
-    storage.setItem(STUDIO_PREFERENCES_KEY, JSON.stringify(normalizeStudioPreferences(preferences)));
+    storage.setItem(STUDIO_PREFERENCES_KEY, JSON.stringify({ ...normalizeStudioPreferences(preferences), preferencesVersion: STUDIO_PREFERENCES_VERSION }));
     return true;
   } catch {
     return false;

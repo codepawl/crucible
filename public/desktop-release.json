@@ -1,0 +1,45 @@
+{
+  "version": "0.2.0",
+  "downloads": [
+    {
+      "platform": "windows",
+      "architecture": "x64",
+      "format": "exe",
+      "file": "crucible-studio-0.2.0-win-x64.exe",
+      "sha256": "e9949ca1b40c28f194c10b052e9b2ee7df29ac5d6ec4bd36aa917aec7ef9c1dd",
+      "bytes": 210766528
+    },
+    {
+      "platform": "macos",
+      "architecture": "arm64",
+      "format": "dmg",
+      "file": "crucible-studio-0.2.0-mac-arm64.dmg",
+      "sha256": "39ac21e045220d73e33e50a7fe21e81007cc8752f8a92e05d8a26e6c31031229",
+      "bytes": 217626444
+    },
+    {
+      "platform": "macos",
+      "architecture": "x64",
+      "format": "dmg",
+      "file": "crucible-studio-0.2.0-mac-x64.dmg",
+      "sha256": "42e3a66c22ba6a1e57f9734e7c7791bd6cbc2e0bdbbb6ad3a146f59e84aa4b7a",
+      "bytes": 224914233
+    },
+    {
+      "platform": "linux",
+      "architecture": "x64",
+      "format": "AppImage",
+      "file": "crucible-studio-0.2.0-linux-x86_64.AppImage",
+      "sha256": "2d7af254f9e6a3f7269a967b9f61a32f0736863d7cba2acf81a3a98261c53096",
+      "bytes": 223987402
+    },
+    {
+      "platform": "linux",
+      "architecture": "x64",
+      "format": "deb",
+      "file": "crucible-studio-0.2.0-linux-amd64.deb",
+      "sha256": "706ed9f047a90666d8468074044068f4462bc35eab03995a8254b96cb40e371d",
+      "bytes": 191427628
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+- `loadHeatSkinWeights()` gives `computeHeatSkinWeights`: skin weights by heat diffusion on the mesh surface, so a bone no longer pulls a nearby limb, returned in the layout of the automatic binding; library only and opt-in (#3752)

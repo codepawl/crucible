@@ -1,6 +1,7 @@
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { evaluateForceFields, normalizeForceFields } from './force-fields.js';
 import { GENERIC_JOINT_AXES, applyAxisControls, normalizeAxisControls, principalAxisIndex } from './physics-joint-axes.js';
+import { expandPistonJoint } from './physics-piston.js';
 
 let rapierPromise;
 let rapierEngine;
@@ -356,7 +357,7 @@ function prepare(definition, options) {
     throw new RangeError('bodies must not be empty');
   }
   const rawColliders = namedList(definition.colliders ?? [], 'colliders', limits.maxColliders);
-  const rawJoints = namedList(definition.joints ?? [], 'joints', limits.maxJoints);
+  const rawJoints = namedList(definition.joints ?? [], 'joints', limits.maxJoints).map(expandPistonJoint);
   const rawEvents = definition.events ?? [];
   if (!Array.isArray(rawEvents) || rawEvents.length > limits.maxEvents) {
     throw new RangeError('events exceed maxEvents');
@@ -736,6 +737,10 @@ function validateMotorBounds(bodies, joints, events, timestep, duration, massTot
     peakForces[jointIndex] = Math.max(peakForces[jointIndex], motor.maxForce);
   }
   for (let index = 0; index < joints.length; index++) motorBound(index, joints[index].motor);
+  for (const joint of joints) {
+    const drivesAnAxis = joint.axisControls?.some(control => control.motor || control.spring);
+    if (drivesAnAxis && bodies[joint.bodyA].type !== 'dynamic' && bodies[joint.bodyB].type !== 'dynamic') throw new TypeError('active motors need at least one directly attached dynamic body');
+  }
   for (const event of events) {
     if (event.type === 'jointMotor') motorBound(event.joint, event.motor);
   }
@@ -1367,6 +1372,16 @@ function recordedScene(preparedScene, timeline, recording) {
       return timeline === null;
     },
   });
+}
+
+/**
+ * Ask, before a bake, whether each joint motor can plausibly hold its load against gravity at the starting pose.
+ * Loads its code on demand and runs no simulation; see docs/physics.md.
+ */
+export async function preflightPhysicsMotors(definition, options = {}) {
+  const { splitPreflightOptions, preflightPreparedMotors } = await import('./physics-motor-preflight.js');
+  const { marginalFactor, sceneOptions } = splitPreflightOptions(options);
+  return preflightPreparedMotors(prepare({ ...definition, events: [] }, { ...sceneOptions, frameCount: 1 }), marginalFactor);
 }
 
 /** Validate a definition for the live runtime. There is no timeline, so the frame count is 1 and tick events are not accepted. */

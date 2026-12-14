@@ -23,8 +23,9 @@ test('every site page carries the shared top bar and footer, written by scripts/
 });
 
 test('the top bar has the same links in the same order on every page', () => {
-  const linkLists = CHROME_PAGES.map((pageName) => [...region(readPage(pageName), 'header').matchAll(/href="([^"]+)"/g)].map((match) => match[1].replace(/^\/#install$/, '#install')));
+  const linkLists = CHROME_PAGES.map((pageName) => [...region(readPage(pageName), 'header').matchAll(/href="([^"]+)"/g)].map((match) => match[1]));
   for (const links of linkLists) assert.deepEqual(links, linkLists[0]);
+  assert.ok(linkLists[0].includes('/install'), 'the shared Install button should navigate to /install');
 });
 
 test('the footer lists every page, since the phone top bar keeps only Docs, GitHub and Install', () => {
@@ -90,21 +91,29 @@ function textOutsideTags(markup) {
   return pieces.join('').trim();
 }
 
-test('every site page shows Docs, Recipes, Showcase, Marketplace and Changelog in that order, with no Studio', () => {
+test('every site page shows Docs, Recipes, Showcase, Marketplace and Changelog in that order, with no separate Studio link', () => {
   for (const pageName of CHROME_PAGES) {
     const entries = navEntries(readPage(pageName));
     const publicEntries = entries.filter((entry) => SITE_NAV_ENTRIES.some((expected) => expected.href === entry.href));
     assert.deepEqual(publicEntries, SITE_NAV_ENTRIES, `site/${pageName}.html nav entries or their order differ from the shared nav`);
-    for (const entry of entries) assert.ok(!/studio/i.test(entry.href + entry.label), `site/${pageName}.html links Studio, which is not on the public web`);
+    for (const entry of entries) {
+      assert.ok(!/^\/?studio\.html/i.test(entry.href), `site/${pageName}.html links a local studio.html`);
+      assert.notEqual(new URL(entry.href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com', `site/${pageName}.html still links separate studio host`);
+    }
   }
+  const footer = renderFooter();
+  for (const [, href] of footer.matchAll(/href="([^"]+)"/g)) {
+    assert.notEqual(new URL(href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com', 'footer must not split Crucible onto separate studio host');
+  }
+  assert.ok(footer.includes('href="https://github.com/codepawl/crucible/discussions"'), 'footer links GitHub Discussions');
 });
 
-test('every real site page is covered by the shared chrome; only redirects and the render canvas are left out', () => {
-  const redirectsAndCanvas = new Set(['downloads', 'getting-started', 'modeling', 'file']);
+test('every real site page is covered by the shared chrome; only redirects, standalone onboarding and the render canvas are left out', () => {
+  const standalonePages = new Set(['downloads', 'getting-started', 'install', 'modeling', 'file']);
   const fileNames = readdirSync(new URL('../site/', import.meta.url)).filter((fileName) => fileName.endsWith('.html'));
   for (const fileName of fileNames) {
     const pageName = fileName.replace(/\.html$/, '');
-    if (redirectsAndCanvas.has(pageName)) continue;
+    if (standalonePages.has(pageName)) continue;
     assert.ok(CHROME_PAGES.includes(pageName), `site/${fileName} is not in CHROME_PAGES in scripts/site-chrome.mjs, so its nav can drift`);
   }
 });

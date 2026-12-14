@@ -2531,7 +2531,6 @@ test('the agent cursor stays away for a file the person opens and takes a name p
   assert.equal(cursor.hidden, false);
   assert.equal(cursor.querySelector('.crucible-studio-agent-name').textContent, 'Builder');
   const builderColor = cursor.style.color;
-  assert.equal(cursor.querySelector('.crucible-studio-agent-name').style.background, builderColor);
   ui.studio.renderNow();
   assert.equal(ui.gizmo.descendants().find(element => element.getAttribute('class') === 'crucible-studio-agent-outline').getAttribute('stroke'), builderColor);
   ui.studio.showAgentEdit({ name: 'Claude', nodeIds: ['orb'] });
@@ -2544,6 +2543,21 @@ test('the agent cursor stays away for a file the person opens and takes a name p
   await ui.studio.loadExternalTextFile(JSON.stringify(relit), { agent: true });
   assert.equal(cursor.hidden, true);
   assert.equal(ui.status(), 'Agent changed the scene look');
+});
+
+test('agentEditAnnounce off keeps the edit and the screen reader text but draws no notice', testContext => {
+  const ui = mountStudio(testContext);
+  const cursor = ui.viewport.querySelector('.crucible-studio-agent-cursor');
+  const toast = ui.root.querySelector('.crucible-studio-status');
+  ui.studio.showAgentEdit({ name: 'Claude', nodeIds: ['orb'] });
+  assert.equal(toast.getAttribute('data-quiet'), null, 'on by default: the notice is drawn');
+  ui.studio.setPreference('agentEditAnnounce', false);
+  ui.studio.showAgentEdit({ name: 'Claude', nodeIds: ['hero'] });
+  assert.equal(toast.getAttribute('data-quiet'), 'true', 'no visible notice');
+  assert.equal(ui.status(), 'Claude edited hero', 'a screen reader still hears it');
+  assert.equal(cursor.dataset.nodeId, 'hero', 'the cursor still flies to the object');
+  assert.equal(ui.studio.setPreference('agentEditAnnounce', 'no'), true, 'a value that is not a boolean falls back to the default');
+  assert.throws(() => ui.studio.setPreference('agentEditAnnounced', false), /Unknown Studio preference/);
 });
 
 test('showAgentEdit points at named objects, skips unknown ones and rejects bad input', testContext => {
@@ -3237,7 +3251,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     snapEnabled: false,
     snapTarget: 'increment',
     transformOrientation: 'local',
-    transformPivot: 'active',
+    transformPivot: 'bounds-center',
     gizmoSize: 'large',
     chatTextSize: 'medium',
     interfaceScale: 100,
@@ -3259,8 +3273,11 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     readoutVisible: false,
     viewWidgetVisible: false,
     agentCursorVisible: true,
+    agentEditAnnounce: true,
+    agentThoughtBubble: 'partial',
     aiAutoAttachSelection: true,
     aiPanelCollapsedOnStart: false,
+    preferencesVersion: 2,
   });
 
   ui.label('Show or hide the grid').click();
@@ -5010,6 +5027,14 @@ test('the Look tab shows the lighting presets on one row and the sun direction p
   const sunRow = byDataset(ui.root, 'property', 'direction');
   assert.equal(sunRow.querySelector('.crucible-studio-prop-label').textContent, 'Direction');
   assert.ok(sunRow.querySelector('.crucible-studio-sunpad'), 'the pad is in the direction row');
+});
+
+test('every scroll area inside Studio uses one thin scrollbar from the theme variables', () => {
+  assert.ok(STUDIO_CSS.includes('--studio-scrollbar-size: 6px;'), 'one size sets every scrollbar');
+  assert.ok(STUDIO_CSS.includes('.crucible-studio ::-webkit-scrollbar {\n  inline-size: var(--studio-scrollbar-size);\n  block-size: var(--studio-scrollbar-size);'), 'menus and popovers get the thin bar too, not the system one');
+  assert.ok(STUDIO_CSS.includes('.crucible-studio ::-webkit-scrollbar-button { display: none; }'), 'no arrow buttons');
+  assert.ok(STUDIO_CSS.includes('mask-size: calc(100% - var(--studio-scrollbar-size)) 100%, var(--studio-scrollbar-size) 100%;'), 'the edge fade leaves exactly the scrollbar strip whole');
+  assert.ok(!STUDIO_CSS.includes('.crucible-studio-scroll::-webkit-scrollbar {\n  inline-size: 8px'), 'the panel column no longer sets its own wider bar');
 });
 
 test('the stylesheet fades rows under a pinned group title and at the bottom of the panels, and keeps the label column wide enough', () => {

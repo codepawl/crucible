@@ -1,0 +1,1 @@
+- Library: blendFromShape and propagateToShapes edit shape key offsets, and a per-vertex crease (setVertexCrease) holds a vertex sharp in Catmull-Clark subdivision (#3752)

@@ -79,9 +79,17 @@ export function loadWeightTools() {
 export function loadSkinWeightOps() {
   return import('./skin-weight-ops.js');
 }
+/** Loads computeHeatSkinWeights (skin weights by heat diffusion on the mesh surface, so a bone does not pull a nearby limb or the far side of a gap) on first use. */
+export function loadHeatSkinWeights() {
+  return import('./skin-heat-weights.js');
+}
 /** Loads setKeyHandleTypes, refreshKeyHandles, moveKeyHandle, stripKeyHandleTypes, copyKeys and pasteKeys (handle types, copy and paste of motion keys) on first use. */
 export function loadKeyHandles() {
   return import('./animation-key-handles.js');
+}
+/** Loads breakdownKeys, pushKeys, relaxKeys and blendToNeighbourKeys (in-between tools for motion keys) on first use. */
+export function loadKeyInbetweens() {
+  return import('./animation-key-inbetweens.js');
 }
 /** Loads arrayMeshShaped (the array modifier with circle, curve and transform layouts, offsets and start and end caps) on first use. */
 export function loadArrayShapes() {
@@ -98,6 +106,14 @@ export function loadUvEdits() {
 /** Loads readMaterialVariants, applyMaterialVariant and restoreDefaultMaterials (list and swap the materials of an imported glTF by KHR_materials_variants name) on first use. */
 export function loadGltfMaterialVariants() {
   return import('./gltf-material-variants.js');
+}
+/** Loads mirrorMeshAboutNode and nodeMirrorPlanes (the mirror about the plane of another node, from two world matrices) on first use. */
+export function loadMirrorAboutNode() {
+  return import('./mesh-mirror-node.js');
+}
+/** Loads findUvOverlaps (where a uv layout would make a bake write two surface points to one texel) on first use. */
+export function loadUvOverlaps() {
+  return import('./mesh-uv-overlap.js');
 }
 /** Loads cameraPathKeysFromTrack and parseCameraTrackText (a tracked camera made elsewhere, as keys for createCameraPath) on first use. */
 export function loadCameraTrackImport() {
@@ -118,6 +134,10 @@ export function loadUvMaps() {
 /** Loads bakeHighMeshMaps and bakeHighMeshMap (object-space normal, height, position, ID and material channel maps from high meshes) on first use. */
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');
+}
+/** Loads subdivideSmooth (subdivideMesh with a `limitSurface` option and the `keep_boundaries` uv mode) on first use. */
+export function loadSubdivisionLimit() {
+  return import('./mesh-subdivision-limit.js');
 }
 /** Loads resetNormals, averageNormals, setNormalsFromFaces, copyNormal, pasteNormal, pointNormalsAt, smoothNormals and flipNormals (edits of the stored corner normals) on first use. */
 export function loadCustomNormals() {
@@ -151,9 +171,17 @@ export function loadDualQuaternionSkinning() {
 export function loadAttributeSampling() {
   return import('./mesh-attribute-sampling.js');
 }
+/** Loads convertAttributeDomain (move an attribute between domains, face to point by plain mean or by face area) on first use. */
+export function loadAttributeWeights() {
+  return import('./mesh-attribute-weights.js');
+}
 /** Loads the instance set functions (read, re-transform, filter, per-instance attributes, realize) on first use. */
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
+}
+/** Loads blendFromShape and propagateToShapes (shape keys of render geometry as offsets from the base) and setVertexCrease (a point `crease` attribute) on first use. */
+export function loadShapeBlend() {
+  return import('./mesh-shape-blend.js');
 }
 /** Loads bakePointsToKeys and bakeInstancesToKeys (a simulated result as morph targets with keyed weights, or per-instance transform tracks, with key reduction) on first use. */
 export function loadSimKeyBake() {

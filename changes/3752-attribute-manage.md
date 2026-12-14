@@ -1,0 +1,1 @@
+- `convertAttributeDomain` moves an attribute between domains and can weigh the faces around a point by area when moving face values to points (#3752)

@@ -136,6 +136,7 @@ Connected bodies do not collide unless `contactsEnabled` is `true`.
 | `prismatic` | Required unit `axis` expressed in both bodies' local frames. Optional `limits` and `motor`. |
 | `fixed` | Optional unit `frameA` and `frameB` quaternions, both default to identity, and optional `breakImpulse` (see Fracture and breakable glue). |
 | `generic` | Required unit `axis`, the joint X axis in both bodies' local frames, and `free`: up to 6 different names from `linX`, `linY`, `linZ`, `angX`, `angY`, `angZ`. Every axis not listed is locked. The joint Y axis follows the shortest turn from X onto `axis`. Optional `axisControls` sets limits, motors and springs per free axis (see Per-axis controls on a generic joint). |
+| `piston` | Required unit `axis`. Body B slides along the axis and turns about it; the other two translations and two rotations are locked. Optional `linearLimits` and `angularLimits` as `[lower, upper]`, and `linearMotor` and `angularMotor` as the motor of a generic axis (see below). Library only (see Piston joint). |
 | `spring` | `restLength` (default `0`), positive `stiffness` and nonnegative `damping` (default `0`). |
 
 An articulated ragdoll is a graph of dynamic bodies, colliders, and joints.
@@ -208,6 +209,23 @@ Disabling an already disabled motor is a valid no-op.
 Fixed and generic joints reject `limits` and `motor`, including `motor: null`; a generic joint takes `axisControls` instead. Spherical joints reject `limits`; their `motor` drives the rotation about `axis` only, with `target` in radians or radians per second and `maxForce` capping torque, and it needs that `axis`.
 A spherical motor has no initial-coordinate check: its other two rotations stay free.
 
+### Piston joint
+
+A `piston` joint lets a rod slide along its axis and turn about the same axis, and nothing else. The bake stays on the axis (it drifted under 1e-3 m sideways in the tests), keeps a spin about the axis and stops at the limits you set.
+
+```js
+import { createPhysicsScene } from 'crucible/addons/physics';
+
+definition.joints = [{
+  name: 'piston', type: 'piston', bodyA: 'cylinder', bodyB: 'rod', axis: [0, 1, 0],
+  linearLimits: [-0.2, 0.4],
+  angularLimits: [-0.5, 1],
+  linearMotor: { mode: 'velocity', target: 0.5, damping: 50, maxForce: 100 },
+}];
+```
+
+`piston` is a generic joint with `free: ['linX', 'angX']` and the controls below, so a piston bakes the same bytes as that generic joint. It takes `linearLimits` (meters) and `angularLimits` (radians) as `[lower, upper]` with lower below upper, and `linearMotor` and `angularMotor` with the same fields as an axis `motor` below. It takes no `breakImpulse`, because only a fixed joint breaks. The axis must be a unit vector. Reach it by passing `type: 'piston'` to `createPhysicsScene`; the Jolt adapter refuses controls on it as it does for a generic joint. The MCP `physics.joints` schema is strict and lists no `piston`, so an MCP call with it is refused, and `scene_capabilities` does not list it.
+
 ### Per-axis controls on a generic joint
 
 A generic joint can stop, drive or spring each axis it leaves free, so one joint can be a hinge with a stop, a slider with a spring or a piston: `free: ['linX', 'angX']` slides and turns about the same axis. Put the controls in `axisControls`, keyed by an axis from `free`:
@@ -228,11 +246,49 @@ definition.joints = [{
 | `motor` `{ mode, target, stiffness, damping, maxForce }` | `mode` is `"velocity"` or `"position"`; target speed within 1e4, or a position inside the axis range; `stiffness` above 0 up to 1e6 (position only); `damping` up to 1e6 (above 0 for velocity); `maxForce` above 0 up to 1e8 | none |
 | `spring` `{ rest, stiffness, damping }` | `rest` inside the axis range; `stiffness` above 0 up to 1e6; `damping` 0 to 1e6 | `rest` 0, `damping` 0 |
 
-An axis takes a motor or a spring, not both: a spring is a position motor whose force is capped only at the engine ceiling of 1e8. The check that refuses a `motor` too strong for the bodies it drives does not look at `axisControls`, so size these forces yourself. A control on an axis the joint locks is refused. Without `axisControls` a bake is byte for byte the same as before.
+An axis takes a motor or a spring, not both: a spring is a position motor whose force is capped only at the engine ceiling of 1e8. A motor or spring on an axis needs at least one dynamic body on the joint, like any active motor. The check that refuses a `motor` too strong for the bodies it drives does not add up the forces of `axisControls`, so size these forces yourself. A control on an axis the joint locks is refused. Without `axisControls` a bake is byte for byte the same as before.
 Limits are not checked against the starting pose: a body that starts outside its limit is pushed back to it.
 The Jolt adapter refuses `axisControls` and says to use Rapier. `jointMotor` events do not retarget these motors.
-Rapier has no piston joint of its own, so a piston is this generic joint.
+Rapier has no piston joint of its own, so a piston is this generic joint; the `piston` type above is a shorter way to write it.
 These fields are code only: the MCP `physics.joints` schema is strict and does not list `axisControls`, and `scene_capabilities` does not list them yet.
+
+### Motor force preflight
+
+`preflightPhysicsMotors(definition, options)` tells you, before a bake, whether each joint motor is strong enough to hold its load against gravity. It runs no simulation and gives the same report for the same definition. A motor whose limit is below the load will stall, so you learn that from a list instead of from a bake that goes nowhere.
+
+```js
+import { preflightPhysicsMotors } from 'crucible/addons/physics';
+
+const { motors } = await preflightPhysicsMotors(definition);
+for (const motor of motors) {
+  if (motor.verdict === 'stalls') console.log(`${motor.joint} ${motor.axis}: needs ${motor.load} ${motor.unit}, has ${motor.maxForce}`);
+}
+```
+
+It covers the motors of revolute, prismatic and spherical joints, the `motor` and `spring` of each `axisControls` axis on a generic joint, and the `linearMotor` and `angularMotor` of a piston. Each entry holds `joint`, `type`, `axis` (`"axis"` or `linX` to `angZ`), `kind` (`linear` or `angular`), `drive` (`motor` or `spring`), `unit` (`N` or `N m`), `mode`, `maxForce` (the motor's own `maxForce`, null for a spring), `load`, `ratio` (`maxForce / load`, null when the load is 0), `verdict`, `zeroTarget`, `movingBodies`, `closedLoop` and `approximateMass`.
+
+| Verdict | Meaning |
+| --- | --- |
+| `ok` | The ratio is at least the marginal factor, or the load is 0 |
+| `marginal` | The ratio is from 1 up to the factor (default 1.5; pass `marginalFactor`, above 1 up to 100) |
+| `stalls` | The ratio is below 1 |
+| `unlimited` | A spring: its force is capped only at the engine ceiling of 1e8, so there is no limit to compare |
+| `immovable` | Body B is fixed, kinematic or disabled, so the motor has nothing to move |
+
+`zeroTarget` is true for a velocity motor aimed at 0: it only brakes, so check whether you meant it to drive.
+
+How the load is worked out, at the starting pose and at rest:
+
+- Body B of the joint is the moving side. Its load is body B plus every dynamic body reachable from it through other joints. Fixed, kinematic and disabled bodies end the chain.
+- A linear motor must overcome the gravity force of those bodies projected on the axis, `|g . axis| * mass` summed with each body's `gravityScale`. An angular motor must overcome the gravity torque about the axis through the joint anchor, `|axis . sum(r x m g)|`, with `r` from the anchor to each body's mass centre. The axis is turned by body A's starting rotation.
+- Only gravity counts. Inertia, damping, contacts, force fields and buoyancy are ignored, so a `stalls` is a firm answer and an `ok` is a floor, not a promise.
+- The `Y` and `Z` axes of a generic joint use the frame the solver builds around the joint axis: the shortest turn from X to the axis.
+- A closed loop of joints is cut at body A: body A is never counted or crossed, each body counts once, and the entry carries `closedLoop: true`. Other joints in the loop may carry part of the weight, so treat that load as an upper bound.
+- A cone weighs from a quarter of its height above its base, as the solver does. A convex hull weighs from the middle of its bounding box, which is exact for a symmetric hull and a close estimate otherwise, so every entry that moves a hull carries `approximateMass: true`; with density instead of mass the hull mass also comes from its bounding box.
+- `jointMotor` and `spawn` events are ignored: the check reads the starting pose and the motors the definition starts with.
+- An axis within three Float32 steps of -X gets the same half turn frame the solver builds, so its Y and Z loads match the solver there.
+
+The definition is checked like a bake, with the same caps (`maxBodies`, `maxJoints`) as options, so a bad definition fails with the scene's own error, and a bad `marginalFactor` names what to pass. A motor between two fixed bodies is refused by those checks. The code loads on first use, so a scene that never asks costs nothing, and it is a library call only: no MCP tool or `scene_capabilities` entry exposes it.
 
 ## Tick events
 

@@ -235,3 +235,40 @@ test('the default smooth angle matches the recipe default', async () => {
   const { MESH_SMOOTH_ANGLE_DEFAULT } = await import('../src/agent-scene-capabilities.js');
   assert.equal(normals.MESH_SMOOTH_ANGLE_DEFAULT, MESH_SMOOTH_ANGLE_DEFAULT);
 });
+
+function quadWithStoredNormals(normalData) {
+  return createMeshData({
+    positions: Float32Array.from([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]),
+    faceOffsets: Uint32Array.from([0, 4]),
+    cornerVertices: Uint32Array.from([0, 1, 2, 3]),
+    attributes: { corner: { normal: { data: Float32Array.from(normalData), size: 3 } } },
+  });
+}
+
+test('flipNormals leaves the stored normals outside the selection exactly as they were', () => {
+  const mesh = quadWithStoredNormals([0, 0, 2, 0, 0, 2, 0, 0, 2, 0, 0, 2]);
+  const { mesh: flipped } = normals.flipNormals(mesh, { vertices: [0] });
+  assertClose(cornerNormal(flipped, 0), [0, 0, -1], "flipped");
+  assert.deepEqual(cornerNormal(flipped, 1), [0, 0, 2]);
+});
+
+test('pasteNormal keeps the direction of a tiny or huge vector', () => {
+  const mesh = quadWithStoredNormals([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+  for (const size of [Number.MIN_VALUE, Number.MAX_VALUE]) {
+    const { mesh: pasted, report } = normals.pasteNormal(mesh, { vertices: [0] }, [size, size, 0]);
+    assertClose(cornerNormal(pasted, 0), [Math.SQRT1_2, Math.SQRT1_2, 0], `size ${size}`);
+    assert.equal(report.fallbackCorners, 0);
+  }
+});
+
+test('averageNormals by angle counts the reflex corner of an L shaped face as 270 degrees', () => {
+  // L face in z = 0 seen counter clockwise from +z, reflex corner at vertex 3 = (1, 1, 0); a +y triangle meets it at 90 degrees.
+  const mesh = createMeshData({
+    positions: Float32Array.from([0, 0, 0, 2, 0, 0, 2, 1, 0, 1, 1, 0, 1, 2, 0, 0, 2, 0, 1, 1, 1, 2, 1, 0]),
+    faceOffsets: Uint32Array.from([0, 6, 9]),
+    cornerVertices: Uint32Array.from([0, 1, 2, 3, 4, 5, 3, 6, 2]),
+  });
+  const { mesh: averaged } = normals.averageNormals(mesh, { vertices: [3] }, { weight: 'angle' });
+  const root = Math.sqrt(10);
+  assertClose(cornerNormal(averaged, cornersOfVertex(averaged, 3)[0]), [0, 1 / root, 3 / root], 'reflex');
+});

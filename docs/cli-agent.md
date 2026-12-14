@@ -41,7 +41,7 @@ npx crucible agent "Add warm rim lighting" --scene mug.json --out mug-lit.json
 
 ## Pluggable AI routing & custom providers
 
-By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). Turns can go through 14 built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `together`, `fireworks`, `deepseek`, `mistral`, `ollama`, `lmstudio`, `vllm`) or any OpenAI Chat Completions / Anthropic Messages endpoint with ordered fallback hops and capability metadata (`vision`, `tools`, `streaming`):
+By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). Turns can go through 14 built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `together`, `fireworks`, `deepseek`, `mistral`, `ollama`, `lmstudio`, `vllm`) or any OpenAI Chat Completions, OpenAI Responses or Anthropic Messages endpoint with ordered fallback hops and capability metadata (`vision`, `tools`, `streaming`):
 
 ```sh
 # Inspect built-in/custom providers, capabilities, and credential readiness
@@ -68,6 +68,8 @@ npx crucible agent "Create a faceted crystal pedestal" --provider openrouter --f
 
 Custom providers store only configuration metadata (endpoint URL, API format, default model, and environment variable name for credentials, never raw API key secrets) in `providers.json` inside the Crucible config directory. Routes with `--attribution` (or `openrouter` by default) include `HTTP-Referer: https://crucible.codepawl.com`, `X-Title: Crucible`, and `X-Crucible-Client` attribution headers. When an OpenAI-compatible model rejects vision images with HTTP `400`, the transport retries once with text tool outputs so text-only models keep working.
 
+The built-in `openai` provider speaks OpenAI's Responses API (`--api-format openai-responses`), because OpenAI's reasoning models such as `gpt-6.2-astra` and `gpt-6.3-astra` call tools only there. Each request carries the whole conversation with `store: false`, so OpenAI keeps nothing between turns, and rendered views go back inside the tool result. The model's reasoning comes back encrypted and goes out again on the next turn to the same model, and each message keeps its `phase`, so the model does not take its own progress note for the final answer. A session file holds that encrypted reasoning; a run or a resumed session that moves to Claude or another model leaves it out. Every other provider keeps Chat Completions (`openai`), the format OpenAI-compatible gateways speak, and so does `--provider openai --base-url <url>` when the URL leaves `api.openai.com`. A provider you add yourself for `api.openai.com` needs `--format openai-responses` to call tools on these models. On a Chat Completions route to `api.openai.com` the output cap is sent as `max_completion_tokens`, which OpenAI's reasoning models require; other endpoints still get `max_tokens`.
+
 - `crucible providers models` surfaces `[free]` tags and per-1M-token USD input/output pricing (`pricingPerMillion` in `--json`) when a gateway returns `/models` `pricing`.
 - `crucible providers test --all` probes every configured provider in parallel, reports `freeModelsCount`, and includes `recommendations.fastestReady` and `recommendations.cheapestFree` sorted by latency.
 - `crucible agent --json` sums gateway-reported turn cost (`usage.cost` / `usage.total_cost`) into `costUsd` when provided by compatible gateways.
@@ -76,6 +78,7 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 
 | Provider / runtime | API key variable | Example command |
 | --- | --- | --- |
+| `openai` | `OPENAI_API_KEY` | `npx crucible agent "Build a lantern" --provider openai --model gpt-6.2-astra --effort high` |
 | `openrouter` | `OPENROUTER_API_KEY` | `npx crucible agent "Build a lantern" --provider openrouter --model anthropic/claude-sonnet-5-5` |
 | `together` | `TOGETHER_API_KEY` | `npx crucible agent "Build a crate" --provider together --model Qwen/Qwen2.5-72B-Instruct-Turbo` |
 | `fireworks` | `FIREWORKS_API_KEY` | `npx crucible agent "Build a pedestal" --provider fireworks` |
@@ -94,7 +97,7 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--provider <name>` | Select a built-in or custom provider (`crucible` by default). |
 | `--model <name>` | Use `haiku`, `sonnet`, `opus`, or an explicit model ID (`haiku` by default on `crucible`). |
 | `--base-url <url>` | Override or set an `https://` (or loopback `http://`) AI API base URL. |
-| `--api-format <name>` | Select `anthropic` or `openai` wire protocol. |
+| `--api-format <name>` | Select the wire protocol: `anthropic`, `openai` (Chat Completions) or `openai-responses` (OpenAI Responses API). |
 | `--api-key-env <VAR>` | Name the environment variable supplying the route API key. |
 | `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
 | `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
@@ -135,7 +138,7 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 
 An older model needs `--max-tokens` above 1024 to think. With less, the agent stops before sending and says so. A model id it does not recognise is treated as a current model.
 
-The agent keeps the model's thinking blocks, streamed or not, and sends them back unchanged on the next tool-use turn, as the Claude API requires. It sends no sampling settings, so thinking has no sampling conflict. Other providers keep `reasoning_effort`.
+The agent keeps the model's thinking blocks, streamed or not, and sends them back unchanged on the next tool-use turn, as the Claude API requires. It sends no sampling settings, so thinking has no sampling conflict. Chat Completions routes send `reasoning_effort`, and the Responses API route sends `reasoning.effort`.
 
 ## Environment variables
 
@@ -144,7 +147,7 @@ The agent keeps the model's thinking blocks, streamed or not, and sends them bac
 | `CRUCIBLE_AGENT_TOKEN` | Bearer token for headless CI runs on the managed `crucible` provider. |
 | `CRUCIBLE_AI_PROVIDER` | Default provider override when `--provider` is omitted. |
 | `CRUCIBLE_AI_BASE_URL` | Custom `https://` (or loopback `http://`) AI API base URL override. |
-| `CRUCIBLE_AI_FORMAT` | Override AI protocol format (`anthropic` or `openai`). |
+| `CRUCIBLE_AI_FORMAT` | Override AI protocol format (`anthropic`, `openai` or `openai-responses`). |
 | `CRUCIBLE_AI_API_KEY` | API key for ad-hoc `--base-url` / `CRUCIBLE_AI_BASE_URL` endpoints. |
 | `CRUCIBLE_AI_MODEL` | Model override when `--model` is omitted. |
 | `CRUCIBLE_AI_FALLBACKS` | Comma-separated fallback targets when `--fallback` is omitted. |
@@ -178,7 +181,7 @@ If the run still reaches `--max-turns`, it exits with code 1. It prints that it 
 
 ## Streaming & Studio event bridge (`--events`)
 
-Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE) on both Anthropic Messages and OpenAI Chat Completions routes. If an endpoint replies with plain JSON, the agent falls back cleanly. Pass `--no-stream` to opt out.
+Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE) on Anthropic Messages, OpenAI Chat Completions and OpenAI Responses routes. If an endpoint replies with plain JSON, the agent falls back cleanly. Pass `--no-stream` to opt out.
 
 `--events` prints one JSON line per event, matching Studio's `crucibleShell.agentChat` contract:
 

@@ -316,7 +316,7 @@ never checked for the wrong bend, so give legs and arms one.
 node, or an editable asset node), a `type`, a `target` node where the type needs one, and an `influence`: 0 to 1 (default 1)
 or an expression. Influence blends the node's matrix before and after the constraint, location, rotation and scale
 separately, as Blender does. Euler angles are XYZ in degrees. `space` is `world` (default) or `local`, local being the node's
-own transform under its parent.
+own transform under its parent. Two more spaces, `local_with_parent` and `custom`, work in code, see [Constraint spaces](#constraint-spaces).
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
@@ -375,8 +375,31 @@ reads the target in world space and is refused with `space: "local"`. `stretch_t
 { type: 'copy_location', node: 'hand', target: 'forearm', headTail: 0.5, boneLength: 2 }
 ```
 
-Not covered: `localWithParent` and custom target spaces. Local space here is each node's own transform under its parent, and
-local-with-parent needs the rest pose of every target cancelled against its parent chain, which is more than a space switch.
+### Constraint spaces
+
+A constraint can read and write its node, and read its target, in four spaces. `space` sets both; `ownerSpace` and `targetSpace` set
+them apart (`targetSpace` only on types with a `target`). The two new spaces work on every type that takes a `space`.
+
+| Space | The matrix the constraint sees |
+| --- | --- |
+| `world` | The world matrix. The default. |
+| `local` | The node's own transform under its parent, rest included. |
+| `local_with_parent` | The pose channels measured along the parent's axes: `Rrot * P * inverse(Rrot)`, where `R` is the node's rest local matrix, `Rrot` its rotation part and `P = inverse(R) * local` the pose. It is the identity at rest, and equals `local` for a node whose rest is the identity. |
+| `custom` | The node in the frame of another node or bone: `inverse(world of the space object) * world of the node`. Written `{ type: 'custom', node: 'id' }` or `{ type: 'custom', id: 'armature', bone: 'name' }`. |
+
+The constraint edits that matrix and the result is converted back to world, so converting in and out is the identity. A
+`custom` space object cannot be the constrained node or sit under it, because its world matrix would follow the constraint; it
+is an error that asks for another node. `headTail` needs the target in `world` space. In `local_with_parent` a node whose rest is
+rotated 90 degrees about z and copies a target's x rotation turns about the parent's x; in `local` it turns about its own x.
+
+```js
+// The lamp slides along the rail's own x axis, wherever the rail points: limit its x in the rail's frame.
+{ type: 'limit_location', node: 'lamp', x: [0, 2], space: { type: 'custom', node: 'rail' } }
+```
+
+A constraint reads a custom space object's world matrix where its own entry sits in the constraint list: constraints listed earlier have already run, later ones have not. Two constraints that use each other's owner as the space object are not refused; they run in list order.
+
+Over MCP, `scene_create` refuses `ownerSpace`, `targetSpace` and the two new `space` values on `copy_location`, `copy_rotation`, `copy_scale`, `limit_location` and `limit_rotation`, whose schemas list only `local` and `world`. The other constraint types in `scene_create` (for example `limit_scale`, `maintain_volume` and `transformation`) and `scene_apply` `set-motion` pass these fields through to the backend, which runs them, but they are undeclared: neither the tool schema nor `scene_capabilities` lists them. A constraint with no target (for example `limit_scale`, `maintain_volume`, `limit_location` or `limit_rotation`) refuses `targetSpace` on every path.
 
 Over MCP, `copy_location`, `copy_rotation` and `track_to` have strict schemas that list their fields, so `order`, the mixes
 `before` and `after`, and `headTail` on those three are refused over MCP today and work in code only. `damped_track`,
@@ -387,7 +410,7 @@ Over MCP, `scene_create` and `scene_apply` take the fifteen newest types (`copy_
 `node` and `type`, or inside `args`, an object holding every other field above (`target`, `influence` and the type's own); the
 validator names the allowed fields when one is wrong. Giving the same key both ways is an error.
 
-Not covered yet: `use_*` switches on `child_of` and `damped_track`, `localWithParent` and custom spaces, and on `geometry_attribute` the corner and instance domains, scalar attributes, and rotation or scale read from a named attribute.
+Not covered yet: `use_*` switches on `child_of` and `damped_track`, and on `geometry_attribute` the corner and instance domains, scalar attributes, and rotation or scale read from a named attribute.
 
 ## Drivers
 
@@ -495,7 +518,7 @@ negative to positive and a shin folds with positive values.
 
 A mesh node binds with `skin: { armature, maxInfluences, maxDistance }`. Weights are the distance from each vertex to each bone
 segment, `((nearest + softness) / (distance + softness))^4`, with the nearest four kept and normalised. Bone heat diffusion
-or a geodesic falloff would be smoother where two limbs pass close, but needs a sparse solve per bone; this method depends only on
+is smoother where two limbs pass close but needs a sparse solve per bone; it exists as the opt-in library function `computeHeatSkinWeights` (docs/skinning.md), not wired to `skin`. This method depends only on
 position, so vertices split at a hard edge get identical weights and seams never open. A vertex farther than `maxDistance`
 (default a quarter of the rig's size) from every bone still binds to its nearest bones and is reported as unweighted.
 
@@ -638,6 +661,7 @@ import { loadKeyHandles } from 'crucible/addons/mesh';
 const { setKeyHandleTypes, moveKeyHandle, copyKeys, pasteKeys } = await loadKeyHandles();
 
 const track = {
+  kind: 'node',
   id: 'lamp',
   property: 'translation',
   interpolation: 'LINEAR',
@@ -654,6 +678,7 @@ const pulled = moveKeyHandle(smooth, { time: 1, side: 'out', slope: [0, 4, 0] })
 
 // Copy 0 to 2 s of the left arm and paste it 3 s later onto the right arm, mirrored.
 const tracks = [{
+  kind: 'node',
   id: 'arm.L',
   property: 'rotation',
   interpolation: 'LINEAR',
@@ -679,9 +704,55 @@ Things to know:
 - Pasting linear or step keys into a spline track turns them into `auto` keys. Pasting spline keys into a linear or step track drops the handles.
 - A `vector` key straightens a segment only when the key at the other end is `vector` too.
 - `auto` uses the slope between the two neighbour keys and flat handles at the first and last key.
+- A `camera`, `sun`, `environment` or `effects` track has no `id`, as in a motion recipe: name its channel as `{ kind: 'camera', property: 'eye' }`. The other kinds need an `id`.
+- `setKeyHandleTypes` refuses a `visible` track, which steps between shown and hidden and cannot be a spline. Converting a `LINEAR` rotation track flips a quaternion to the sign of the key before it when the two point away from each other, which is the same rotation, so the spline does not pass through the zero quaternion. Pasted keys that land on one time after the offset and the clamp at 0 are refused.
+- Converting a `LINEAR` track to a spline gives every key both handles. A key you did not pick gets the slopes toward its neighbours, so a segment between two such keys keeps the shape it had. A spline also needs two keys, and `moveKeyHandle` refuses a track whose key carries an `easing`, as `setKeyHandleTypes` does.
+- Pasting into a spline track that would end with one key is refused. A new track takes the kind of the copied channel unless `into` names one, and its keys must have the value size of the property (3 for `translation`, 4 for `rotation`). A visibility track without `interpolation` is copied as `STEP`.
 - `pasteKeys` refuses a record whose `size` is not a whole number matching each key value, whose key times do not rise strictly, or whose values or tangents hold a number that is not finite. The error names the channel and key index.
 
 Limits are the existing ones: at most 128 tracks and 256 keys per track.
+
+### In-between functions for keys
+
+Four library functions make the keys between two poses. Load them with `const inbetweens = await loadKeyInbetweens()` from `crucible/addons/mesh`. Like the handle functions above they take plain motion tracks, return new data and never change their input, and no MCP tool or `scene_capabilities` entry reaches them yet. Each returns `{ tracks, report }`.
+
+| Function | What it does | `factor` |
+| --- | --- | --- |
+| `breakdownKeys(tracks, { time, factor, selection })` | Adds a key at `time` (or replaces the value of the key already there) between the previous and the next key. | -0.5 to 1.5, default 0.5: 0 is the previous value, 1 the next, a little past either end overshoots |
+| `pushKeys(tracks, { selection, factor })` | Moves each key away from the straight line between its two neighbours: line + (value - line) * (1 + factor). | 0 to 4 |
+| `relaxKeys(tracks, { selection, factor })` | Moves each key toward that line: line + (value - line) * (1 - factor). | 0 to 1, where 1 lands on the line |
+| `blendToNeighbourKeys(tracks, { selection, factor })` | Moves each key toward a neighbour: -1 gives the previous key's value, 1 the next key's, 0 changes nothing. | -1 to 1 |
+
+```js
+import { loadKeyInbetweens } from 'crucible/addons/mesh';
+
+const { breakdownKeys, pushKeys, relaxKeys } = await loadKeyInbetweens();
+
+const track = {
+  id: 'ball',
+  property: 'translation',
+  interpolation: 'LINEAR',
+  keyframes: [
+    { time: 0, value: [0, 0, 0] },
+    { time: 1, value: [0, 10, 0] },
+    { time: 2, value: [0, 0, 0] },
+  ],
+};
+
+// Keys (0, 0), (1, 10), (2, 0) on the height: breakdown at 1.5 gives 5, push by 1 gives 20, relax by 0.5 gives 5.
+const { tracks, report } = breakdownKeys([track], { time: 1.5 });
+const higher = pushKeys([track], { factor: 1 });
+const softer = relaxKeys([track], { factor: 0.5, selection: [{ id: 'ball', property: 'translation', times: [1] }] });
+console.log(tracks[0].keyframes[2].value, report.insertedKeys, higher.report.skippedEndKeys, softer.tracks.length);
+```
+
+- `selection` is a list of `{ id, property, kind?, times? }`. `times` lists key times; left out it means every key of that channel. With no `selection` every key of every track is chosen. `breakdownKeys` takes whole channels, so `times` there is refused.
+- The line in push and relax is the straight line between the two neighbours as it stands at the key's time, so uneven spacing counts: neighbours (0, 0) and (3, 12) put the line at 4 for a key at 1. A key at (1, 10) there goes to 16 with push 1, to 7 with relax 0.5 and to 4 with relax 1.
+- Neighbours are the keys of the input track, so a run of chosen keys does not feed into itself. The first and last key of a track have no two neighbours: push and relax leave them alone and count them in `report.skippedEndKeys` (blend skips only the end that lacks the neighbour it needs). `report.changedKeys` counts keys whose value changed.
+- A rotation track (property `rotation`, four values) works on quaternions. Breakdown and blend use the shortest-arc slerp, so a breakdown at 0.5 between identity and a quarter turn about y is an eighth of a turn about y. Push and relax take the slerp of the neighbours as the line, write the key's rotation relative to that line, multiply its angle by 1 + factor (push) or 1 - factor (relax) and apply it on the line again; results are unit length.
+- On a spline track a breakdown inserts the straight-line value between the two neighbouring keys, not the value on the curve. An option the tool does not know, such as `foo`, is refused with the list of valid ones.
+- A changed track has its keys sorted and the handles of its `auto`, `auto_clamped` and `vector` keys recomputed with `refreshKeyHandles`; `free` and `aligned` handles are left as they are. A new breakdown key on a spline track gets an `auto` handle (remove `handleType` with `stripKeyHandleTypes` before `set-motion`). Key times never change except the one inserted by `breakdownKeys`; tracks that are not chosen come back as copies with identical bytes.
+- A `time` at or before the first key, or at or after the last key, of a chosen track is refused with the span to pass. A factor outside its range, a `times` value that is not a key time and a track at 256 keys are refused with what to pass.
 
 ## Internal sampling helpers
 
