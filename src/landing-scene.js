@@ -801,162 +801,342 @@ export async function createFoundry(canvas) {
     for (let index = 0; index < SPLAT_CAPACITY; index++) splatStore.rotations[index * 4] = 1;
   }
   const lightDirection = normalize(look.environment.lightDirection);
-  const bandOf = (normal) => {
-    const lit = dot(normal, lightDirection);
+  const lightX = lightDirection[0];
+  const lightY = lightDirection[1];
+  const lightZ = lightDirection[2];
+  const bandOfScalars = (normalX, normalY, normalZ) => {
+    const lit = normalX * lightX + normalY * lightY + normalZ * lightZ;
     if (lit > 0.45) return 0;
     return lit > -0.15 ? 1 : 2;
   };
   const rampColour = (ramp, band) => PIXEL_PALETTE[ramp[band]];
-  const putSplat = (position, colour, size) => {
+  const putSplat = (x, y, z, colour, size) => {
     if (splatStore.count >= SPLAT_CAPACITY) return;
     const slot = splatStore.count;
-    splatStore.positions.set(position, slot * 3);
-    splatStore.colors.set([colour[0], colour[1], colour[2], 255], slot * 4);
-    splatStore.scales.set([size, size, size], slot * 3);
-    splatStore.count += 1;
+    const positionOffset = slot * 3;
+    const colorOffset = slot * 4;
+    splatStore.positions[positionOffset] = x;
+    splatStore.positions[positionOffset + 1] = y;
+    splatStore.positions[positionOffset + 2] = z;
+    splatStore.colors[colorOffset] = colour[0];
+    splatStore.colors[colorOffset + 1] = colour[1];
+    splatStore.colors[colorOffset + 2] = colour[2];
+    splatStore.colors[colorOffset + 3] = 255;
+    splatStore.scales[positionOffset] = size;
+    splatStore.scales[positionOffset + 1] = size;
+    splatStore.scales[positionOffset + 2] = size;
+    splatStore.count = slot + 1;
   };
   const partShown = (part) => part.matrix !== HIDDEN_MATRIX;
-  const partCentre = (part) => [part.matrix[12], part.matrix[13], part.matrix[14]];
   const pointsAlong = (part, spacing, visit) => {
-    const centre = partCentre(part);
-    const along = [part.matrix[4], part.matrix[5], part.matrix[6]];
-    const steps = Math.max(1, Math.ceil(Math.hypot(...along) / spacing));
-    for (let step = 0; step <= steps; step++) visit([0, 1, 2].map((axis) => centre[axis] + along[axis] * (step / steps - 0.5)), step / steps);
+    const matrix = part.matrix;
+    const centreX = matrix[12];
+    const centreY = matrix[13];
+    const centreZ = matrix[14];
+    const alongX = matrix[4];
+    const alongY = matrix[5];
+    const alongZ = matrix[6];
+    const steps = Math.max(1, Math.ceil(Math.hypot(alongX, alongY, alongZ) / spacing));
+    for (let step = 0; step <= steps; step++) {
+      const amount = step / steps;
+      const offset = amount - 0.5;
+      visit(centreX + alongX * offset, centreY + alongY * offset, centreZ + alongZ * offset, amount);
+    }
   };
   const heatSwatch = (heat, band) => (heat < 0.1 ? rampColour(SPLAT_RAMPS.cold, band) : HEAT_SWATCHES[Math.min(5, Math.floor((1 - heat) * 5.2) + band)]);
+  const shadedBoxCache = new Map();
+  const shadedBoxPoints = (sizeX, sizeY, sizeZ) => {
+    const key = `${sizeX.toFixed(3)},${sizeY.toFixed(3)},${sizeZ.toFixed(3)}`;
+    if (shadedBoxCache.has(key)) return shadedBoxCache.get(key);
+    const points = boxSurfacePoints([sizeX, sizeY, sizeZ], cellSize).map((point) => ({
+      x: point.offset[0],
+      y: point.offset[1],
+      z: point.offset[2],
+      band: bandOfScalars(point.normal[0], point.normal[1], point.normal[2]),
+    }));
+    shadedBoxCache.set(key, points);
+    return points;
+  };
+  const boxSplats = (part, ramp, splatSize) => {
+    if (!partShown(part)) return;
+    const matrix = part.matrix;
+    const centreX = matrix[12];
+    const centreY = matrix[13];
+    const centreZ = matrix[14];
+    const points = shadedBoxPoints(matrix[0], matrix[5], matrix[10]);
+    for (let index = 0; index < points.length; index++) {
+      const point = points[index];
+      putSplat(centreX + point.x, centreY + point.y, centreZ + point.z, rampColour(ramp, point.band), splatSize);
+    }
+  };
+
+  // Static and rarely-moving splats sit at the front of the buffer (mould, then pot) so steady scroll frames only pack and upload the dynamic tail.
+  let lastMouldKey = null;
+  let mouldEnd = 0;
+  let lastPotTilt = NaN;
+  let potEnd = 0;
+
+  function writeMouldSplats(splatSize) {
+    boxSplats(groups.plinth[0], SPLAT_RAMPS.plinth, splatSize);
+    for (let index = 0; index < groups.flask.length; index++) {
+      const ramp = index % 11 === 8 || index % 11 === 10 ? SPLAT_RAMPS.panel : SPLAT_RAMPS.flask;
+      boxSplats(groups.flask[index], ramp, splatSize);
+    }
+    const cageSize = splatSize * 0.7;
+    const cageBright = rampColour(SPLAT_RAMPS.cage, 0);
+    const cageMid = rampColour(SPLAT_RAMPS.cage, 1);
+    for (let index = 0; index < groups.cage.length; index++) {
+      const part = groups.cage[index];
+      if (!partShown(part)) continue;
+      pointsAlong(part, cellSize * 0.7, (x, y, z, amount) => putSplat(x, y, z, amount > 0.5 ? cageBright : cageMid, cageSize));
+    }
+  }
+
+  function writePotSplats(potMatrix, splatSize) {
+    const m0 = potMatrix[0];
+    const m1 = potMatrix[1];
+    const m2 = potMatrix[2];
+    const m4 = potMatrix[4];
+    const m5 = potMatrix[5];
+    const m6 = potMatrix[6];
+    const m8 = potMatrix[8];
+    const m9 = potMatrix[9];
+    const m10 = potMatrix[10];
+    const m12 = potMatrix[12];
+    const m13 = potMatrix[13];
+    const m14 = potMatrix[14];
+    for (let index = 0; index < potPoints.length; index++) {
+      const point = potPoints[index];
+      const position = point.position;
+      const normal = point.normal;
+      const px = position[0];
+      const py = position[1];
+      const pz = position[2];
+      const band = bandOfScalars(m0 * normal[0] + m4 * normal[1], m1 * normal[0] + m5 * normal[1], normal[2]);
+      putSplat(
+        m0 * px + m4 * py + m8 * pz + m12,
+        m1 * px + m5 * py + m9 * pz + m13,
+        m2 * px + m6 * py + m10 * pz + m14,
+        rampColour(SPLAT_RAMPS.pot, band),
+        splatSize,
+      );
+    }
+  }
 
   function writeSplats(scene) {
     const story = scene.story;
     const splatSize = cellSize * 0.62;
-    splatStore.count = 0;
     const potMatrix = scene.potMatrix;
-    for (const point of potPoints) {
-      const turned = [potMatrix[0] * point.normal[0] + potMatrix[4] * point.normal[1], potMatrix[1] * point.normal[0] + potMatrix[5] * point.normal[1], point.normal[2]];
-      putSplat(transformPoint(potMatrix, point.position), rampColour(SPLAT_RAMPS.pot, bandOf(turned)), splatSize);
+    const mouldKey = partShown(groups.plinth[0]) ? story.open : -1;
+    const mouldDirty = mouldKey !== lastMouldKey;
+    const potDirty = mouldDirty || story.tilt !== lastPotTilt;
+    let dirtyStart = potEnd;
+    if (mouldDirty) {
+      splatStore.count = 0;
+      writeMouldSplats(splatSize);
+      mouldEnd = splatStore.count;
+      lastMouldKey = mouldKey;
+      dirtyStart = 0;
     }
+    if (potDirty) {
+      splatStore.count = mouldEnd;
+      writePotSplats(potMatrix, splatSize);
+      potEnd = splatStore.count;
+      lastPotTilt = story.tilt;
+      if (mouldEnd < dirtyStart) dirtyStart = mouldEnd;
+    }
+    splatStore.count = potEnd;
+
     const meltStep = cellSize * 0.8;
     const bowl = transformPoint(potMatrix, POT_BOWL_CENTRE);
     const offsetY = scene.meltTop - potMatrix[13];
+    const local = [0, 0, 0];
+    const meltTime = state.time * 3;
     for (let worldX = bowl[0] - 1.3; worldX <= bowl[0] + 1.3; worldX += meltStep) {
       const offsetX = worldX - potMatrix[12];
-      const local = [potMatrix[0] * offsetX + potMatrix[1] * offsetY, potMatrix[4] * offsetX + potMatrix[5] * offsetY, 0];
+      local[0] = potMatrix[0] * offsetX + potMatrix[1] * offsetY;
+      local[1] = potMatrix[4] * offsetX + potMatrix[5] * offsetY;
       for (let worldZ = -0.62; worldZ <= 0.62; worldZ += meltStep) {
         local[2] = worldZ;
         const margin = potMargin(local);
         if (margin <= 0) continue;
-        const shimmer = Math.sin(state.time * 3 + worldX * 9 + worldZ * 7) > 0.6;
+        const shimmer = Math.sin(meltTime + worldX * 9 + worldZ * 7) > 0.6;
         let ring = 2;
         if (margin > 0.1) ring = 1;
         if (margin > 0.24) ring = shimmer ? 1 : 0;
-        putSplat([worldX, scene.meltTop, worldZ], HEAT_SWATCHES[ring], splatSize);
+        putSplat(worldX, scene.meltTop, worldZ, HEAT_SWATCHES[ring], splatSize);
       }
     }
-    groups.stream.forEach((part, segment) => {
-      if (!partShown(part)) return;
+    const streamTime = state.time * 11;
+    for (let segment = 0; segment < groups.stream.length; segment++) {
+      const part = groups.stream[segment];
+      if (!partShown(part)) continue;
       const width = Math.hypot(part.matrix[0], part.matrix[1], part.matrix[2]);
-      pointsAlong(part, Math.min(cellSize * 0.5, width * 0.9), (position, amount) => {
-        const flicker = Math.sin(state.time * 11 - (segment + amount) * 2.1);
+      const flankSize = width * 0.55;
+      const coreSize = width * 0.7;
+      pointsAlong(part, Math.min(cellSize * 0.5, width * 0.9), (x, y, z, amount) => {
+        const flicker = Math.sin(streamTime - (segment + amount) * 2.1);
         // The bright core sits on the centreline that starts at the spout tip; one darker flank behind it gives it a round body.
-        putSplat([position[0] - width * 0.55, position[1], position[2] - width * 0.3], HEAT_SWATCHES[flicker > 0.3 ? 2 : 3], width * 0.55);
-        putSplat(position, HEAT_SWATCHES[flicker > 0 ? 0 : 1], width * 0.7);
+        putSplat(x - flankSize, y, z - width * 0.3, HEAT_SWATCHES[flicker > 0.3 ? 2 : 3], flankSize);
+        putSplat(x, y, z, HEAT_SWATCHES[flicker > 0 ? 0 : 1], coreSize);
       });
-    });
-    const boxSplats = (part, ramp) => {
-      if (!partShown(part)) return;
-      const centre = partCentre(part);
-      for (const point of boxSurfacePoints([part.matrix[0], part.matrix[5], part.matrix[10]], cellSize)) {
-        putSplat([centre[0] + point.offset[0], centre[1] + point.offset[1], centre[2] + point.offset[2]], rampColour(ramp, bandOf(point.normal)), splatSize);
-      }
-    };
-    boxSplats(groups.plinth[0], SPLAT_RAMPS.plinth);
-    groups.flask.forEach((part, index) => boxSplats(part, index % 11 === 8 || index % 11 === 10 ? SPLAT_RAMPS.panel : SPLAT_RAMPS.flask));
-    for (const part of groups.cage.filter(partShown)) pointsAlong(part, cellSize * 0.7, (position, amount) => putSplat(position, rampColour(SPLAT_RAMPS.cage, amount > 0.5 ? 0 : 1), splatSize * 0.7));
+    }
     if (story.fill > 0 && !scene.castShown) {
       // A cheap liquid: the surface tilts back and forth, rings run out from where the stream lands, and drops jump up.
       const base = scene.fillHeight - MOULD_CENTRE[1];
       const swell = scene.agitation * 0.08 * (1 - 0.6 * story.fill);
-      const ringPhase = (fromCentre) => Math.cos(fromCentre * 16 - state.time * 9);
-      const surfaceAt = (across, deep) => {
+      const sloshX = (swell * Math.sin(state.time * 5.5)) / CAST_RADIUS;
+      const sloshZ = (swell * 0.6 * Math.sin(state.time * 4.1 + 1)) / CAST_RADIUS;
+      const ringTime = state.time * 9;
+      const rippleScale = scene.agitation * 0.03;
+      const landed = scene.landed;
+      const fillThreshold = cellSize * 1.5;
+      const ringStep = cellSize * 5;
+      const mouldX = MOULD_CENTRE[0];
+      const mouldY = MOULD_CENTRE[1];
+      for (let index = 0; index < fillPoints.length; index++) {
+        const point = fillPoints[index];
+        const across = point.position[0];
+        const deep = point.position[2];
         const fromCentre = Math.hypot(across, deep);
-        const slosh = (swell * (Math.sin(state.time * 5.5) * across + 0.6 * Math.sin(state.time * 4.1 + 1) * deep)) / CAST_RADIUS;
-        const ripple = scene.agitation * 0.03 * ringPhase(fromCentre) * Math.exp(-fromCentre * 2.5);
-        const mound = scene.landed ? 0.06 * Math.exp(-((fromCentre / 0.12) ** 2)) : 0;
-        return base + slosh + ripple + mound;
-      };
-      for (const point of fillPoints) {
-        const depth = surfaceAt(point.position[0], point.position[2]) - point.position[1];
+        const phase = Math.cos(fromCentre * 16 - ringTime);
+        const slosh = sloshX * across + sloshZ * deep;
+        const ripple = rippleScale * phase * Math.exp(-fromCentre * 2.5);
+        const mound = landed ? 0.06 * Math.exp(-((fromCentre / 0.12) ** 2)) : 0;
+        const depth = base + slosh + ripple + mound - point.position[1];
         if (depth < 0) continue;
-        if (!point.outer && depth > cellSize * 1.5) continue;
-        let ring = Math.min(3, 1 + Math.floor(depth / (cellSize * 5)));
-        if (depth < cellSize * 1.5) ring = scene.agitation > 0.2 && ringPhase(Math.hypot(point.position[0], point.position[2])) < -0.2 ? 1 : 0;
-        putSplat([MOULD_CENTRE[0] + point.position[0], MOULD_CENTRE[1] + point.position[1], point.position[2]], HEAT_SWATCHES[ring], splatSize);
+        if (!point.outer && depth > fillThreshold) continue;
+        let ring = Math.min(3, 1 + Math.floor(depth / ringStep));
+        if (depth < fillThreshold) ring = scene.agitation > 0.2 && phase < -0.2 ? 1 : 0;
+        putSplat(mouldX + across, mouldY + point.position[1], deep, HEAT_SWATCHES[ring], splatSize);
       }
-      for (let index = 0; scene.landed && index < splashCount; index++) {
+      for (let index = 0; landed && index < splashCount; index++) {
         const life = (state.time * 1.1 + index * 0.618) % 1;
         const direction = index * 2.399;
         const reach = (0.12 + (index % 3) * 0.09) * life;
-        const local = [Math.cos(direction) * reach, base + (1.5 * life - 2.2 * life * life) * (0.35 + (index % 4) * 0.08), Math.sin(direction) * reach];
-        if (!castPlanes.every((plane) => dot(plane.normal, local) <= plane.reach)) continue;
-        putSplat([MOULD_CENTRE[0] + local[0], MOULD_CENTRE[1] + local[1], local[2]], HEAT_SWATCHES[index % 2], cellSize * 0.5 * (1 - 0.5 * life));
+        const localX = Math.cos(direction) * reach;
+        const localY = base + (1.5 * life - 2.2 * life * life) * (0.35 + (index % 4) * 0.08);
+        const localZ = Math.sin(direction) * reach;
+        let inside = true;
+        for (let planeIndex = 0; planeIndex < castPlanes.length; planeIndex++) {
+          const plane = castPlanes[planeIndex];
+          if (plane.normal[0] * localX + plane.normal[1] * localY + plane.normal[2] * localZ > plane.reach) {
+            inside = false;
+            break;
+          }
+        }
+        if (!inside) continue;
+        putSplat(mouldX + localX, mouldY + localY, localZ, HEAT_SWATCHES[index % 2], cellSize * 0.5 * (1 - 0.5 * life));
       }
     }
     if (scene.castShown) {
       const castMatrix = groups.cast[0].matrix;
       const castScale = Math.hypot(castMatrix[0], castMatrix[1], castMatrix[2]);
-      castPoints.forEach((point, index) => {
-        const turned = [0, 1, 2].map((axis) => (castMatrix[axis] * point.normal[0] + castMatrix[4 + axis] * point.normal[1] + castMatrix[8 + axis] * point.normal[2]) / castScale);
+      const inverseCastScale = 1 / castScale;
+      const c0 = castMatrix[0];
+      const c1 = castMatrix[1];
+      const c2 = castMatrix[2];
+      const c4 = castMatrix[4];
+      const c5 = castMatrix[5];
+      const c6 = castMatrix[6];
+      const c8 = castMatrix[8];
+      const c9 = castMatrix[9];
+      const c10 = castMatrix[10];
+      const c12 = castMatrix[12];
+      const c13 = castMatrix[13];
+      const c14 = castMatrix[14];
+      const castSplatSize = splatSize * castScale;
+      for (let index = 0; index < castPoints.length; index++) {
+        const point = castPoints[index];
+        const position = point.position;
+        const normal = point.normal;
+        const px = position[0];
+        const py = position[1];
+        const pz = position[2];
+        const nx = normal[0];
+        const ny = normal[1];
+        const nz = normal[2];
+        const band = bandOfScalars(
+          (c0 * nx + c4 * ny + c8 * nz) * inverseCastScale,
+          (c1 * nx + c5 * ny + c9 * nz) * inverseCastScale,
+          (c2 * nx + c6 * ny + c10 * nz) * inverseCastScale,
+        );
         // The cast cools through every heat swatch to charcoal and then to bare metal. Corners go first, cells change
         // one by one so the steps blend, and a few cracks stay hotter than the crust around them.
-        const corner = clampUnit((Math.hypot(...point.position) / CAST_RADIUS - 0.79) / 0.21);
+        const corner = clampUnit((Math.hypot(px, py, pz) / CAST_RADIUS - 0.79) / 0.21);
         const cooled = clampUnit(story.cool * 1.35 - 0.35 * (1 - corner));
         const scatter = (index * 0.618) % 1;
         const crack = (index * 0.381) % 1 < 0.05;
-        const band = bandOf(turned);
         const step = Math.floor(cooled * 7.6 + (scatter - 0.5) * 0.9) - (crack && cooled < 0.95 ? 2 : 0);
         let swatch = rampColour(SPLAT_RAMPS.cold, band);
         if (step < 6) swatch = HEAT_SWATCHES[Math.max(0, Math.min(5, step + (band === 2 ? 1 : 0)))];
         if (step === 6) swatch = rampColour(SPLAT_RAMPS.char, band);
-        putSplat(transformPoint(castMatrix, point.position), swatch, splatSize * castScale);
-      });
-      if (partShown(groups.riser[0])) pointsAlong(groups.riser[0], cellSize * 0.6, (position) => putSplat(position, heatSwatch(scene.heat, 1), splatSize * 1.6));
+        putSplat(
+          c0 * px + c4 * py + c8 * pz + c12,
+          c1 * px + c5 * py + c9 * pz + c13,
+          c2 * px + c6 * py + c10 * pz + c14,
+          swatch,
+          castSplatSize,
+        );
+      }
+      if (partShown(groups.riser[0])) {
+        const riserColour = heatSwatch(scene.heat, 1);
+        const riserSize = splatSize * 1.6;
+        pointsAlong(groups.riser[0], cellSize * 0.6, (x, y, z) => putSplat(x, y, z, riserColour, riserSize));
+      }
     }
-    const sprue = [MOULD_CENTRE[0], SPRUE_TOP, 0];
-    groups.spark.forEach((part, index) => {
-      if (!partShown(part)) return;
-      const position = partCentre(part);
-      putSplat(position, HEAT_SWATCHES[index % 2], cellSize * 0.6);
-      putSplat(mixVector(position, sprue, 0.08), HEAT_SWATCHES[1], cellSize * 0.48);
-      putSplat(mixVector(position, sprue, 0.16), HEAT_SWATCHES[2], cellSize * 0.4);
-      putSplat(mixVector(position, sprue, 0.25), HEAT_SWATCHES[3], cellSize * 0.32);
-      putSplat(mixVector(position, sprue, 0.34), HEAT_SWATCHES[4], cellSize * 0.26);
-    });
+    const sprueX = MOULD_CENTRE[0];
+    const sprueY = SPRUE_TOP;
+    for (let index = 0; index < groups.spark.length; index++) {
+      const part = groups.spark[index];
+      if (!partShown(part)) continue;
+      const px = part.matrix[12];
+      const py = part.matrix[13];
+      const pz = part.matrix[14];
+      const dx = sprueX - px;
+      const dy = sprueY - py;
+      const dz = -pz;
+      putSplat(px, py, pz, HEAT_SWATCHES[index % 2], cellSize * 0.6);
+      putSplat(px + dx * 0.08, py + dy * 0.08, pz + dz * 0.08, HEAT_SWATCHES[1], cellSize * 0.48);
+      putSplat(px + dx * 0.16, py + dy * 0.16, pz + dz * 0.16, HEAT_SWATCHES[2], cellSize * 0.4);
+      putSplat(px + dx * 0.25, py + dy * 0.25, pz + dz * 0.25, HEAT_SWATCHES[3], cellSize * 0.32);
+      putSplat(px + dx * 0.34, py + dy * 0.34, pz + dz * 0.34, HEAT_SWATCHES[4], cellSize * 0.26);
+    }
+    return dirtyStart;
   }
 
-  // The splats attach once; every later frame rewrites them in place with the update path (#2756).
+  // The splats attach once; every later frame rewrites only the changed tail in place with the update path (#2756).
   let splatHandle = null;
   function updateSplats(scene) {
-    writeSplats(scene);
+    const dirtyStart = writeSplats(scene);
     const count = splatStore.count;
-    const frameData = {
+    if (splatHandle) {
+      splatHandle.update({
+        start: dirtyStart,
+        length: count - dirtyStart,
+        count,
+        positions: splatStore.positions.subarray(dirtyStart * 3, count * 3),
+        colors: splatStore.colors.subarray(dirtyStart * 4, count * 4),
+        scales: splatStore.scales.subarray(dirtyStart * 3, count * 3),
+        bounds: SPLAT_BOUNDS,
+      });
+      return;
+    }
+    const splats = splatEngine.createGaussianSplats({
       count,
       positions: splatStore.positions.subarray(0, count * 3),
       colors: splatStore.colors.subarray(0, count * 4),
       scales: splatStore.scales.subarray(0, count * 3),
       rotations: splatStore.rotations.subarray(0, count * 4),
       bounds: SPLAT_BOUNDS,
-    };
-    if (splatHandle) {
-      splatHandle.update(frameData);
-      return;
-    }
-    const splats = splatEngine.createGaussianSplats(frameData, { maximumCount: SPLAT_CAPACITY, capacity: SPLAT_CAPACITY });
+    }, { maximumCount: SPLAT_CAPACITY, capacity: SPLAT_CAPACITY });
     splatHandle = splatEngine.attachGaussianSplats(renderer, splats);
   }
 
   function draw() {
     const scene = layout();
     const view = viewOf(scene);
-    renderer.updateParts(drawnParts);
+    if (!look.splats) renderer.updateParts(drawnParts);
     renderer.userPasses.set(passesFor(scene, view));
     const glow = look.glowLight;
     const meltPoint = transformPoint(scene.potMatrix, [0.1, 1.2, 0]);

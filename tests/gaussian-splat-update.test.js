@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mat4 } from 'gl-matrix';
 import { attachGaussianSplats, createGaussianSplats } from '../src/gaussian-splats.js';
+import { writeSplatUpdate } from '../src/gaussian-splat-update.js';
 
 const ROW_WORDS = 2048 * 4;
 
@@ -180,4 +181,43 @@ test('updated centres move the sort bounds so splats outside the old box still d
   sample.draw();
   assert.equal(sample.state.draws.at(-1), 50);
   assert.equal(sample.state.orderUploads.at(-1).length, 50);
+});
+
+test('unrotated, identity, zero-quaternion, and rotated updates pack exact covariances and zero-length updates upload no rows (#4141)', () => {
+  const sample = attachSample(4, 4);
+  const scales = new Float32Array([
+    1.5, 2.0, 2.5,
+    1.5, 2.0, 2.5,
+    1.5, 2.0, 2.5,
+    1.0, 2.0, 3.0,
+  ]);
+  const rotations = new Float32Array([
+    1, 0, 0, 0,
+    0, 0, 0, 0,
+    -3, 0, 0, 0,
+    0.5, 0.5, 0.5, 0.5,
+  ]);
+  sample.detach.update({ scales, rotations });
+  const words = floatsOf(dataTexture(sample));
+  for (let index = 0; index < 3; index++) {
+    const base = index * 12 + 4;
+    assert.deepEqual(Array.from(words.subarray(base, base + 6)), [2.25, 0, 0, 4, 0, 6.25]);
+  }
+  // 120-degree rotation around (1, 1, 1) permutes axes (x->y->z->x), so diagonal scales (1, 2, 3) map to variances (9, 1, 4).
+  const rotatedBase = 3 * 12 + 4;
+  assert.ok(Math.abs(words[rotatedBase] - 9) < 1e-5);
+  assert.ok(Math.abs(words[rotatedBase + 1]) < 1e-5);
+  assert.ok(Math.abs(words[rotatedBase + 2]) < 1e-5);
+  assert.ok(Math.abs(words[rotatedBase + 3] - 1) < 1e-5);
+  assert.ok(Math.abs(words[rotatedBase + 4]) < 1e-5);
+  assert.ok(Math.abs(words[rotatedBase + 5] - 4) < 1e-5);
+
+  const uploadsBefore = sample.state.rowUploads.length;
+  sample.detach.update({ start: 2, length: 0, positions: new Float32Array(0) });
+  assert.equal(sample.state.rowUploads.length, uploadsBefore, 'zero-length update uploads no texture rows');
+
+  assert.throws(
+    () => writeSplatUpdate(new Uint32Array(ROW_WORDS), { positions: null, colors: null, scales: new Float32Array([1e20, 1, 1]), rotations: null, start: 0, length: 1 }),
+    /covariance that overflows 32-bit floats/,
+  );
 });
