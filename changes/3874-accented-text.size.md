@@ -1,0 +1,2 @@
+- scene:agent-scene+lazy: the lazy text chunk now holds the Latin-1, Latin Extended-A and Vietnamese outlines (about 10 KB gzip) so 3D text can set "Tiếng Việt"; the core entry does not grow.
+- entry:kinetic-text: kinetic text shares the 3D text glyph table, so it can now set accented and Vietnamese letters (about 10 KB gzip).

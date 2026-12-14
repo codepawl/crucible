@@ -45,7 +45,9 @@ export const STUDIO_CSS = `
   --studio-space-12: 12px; --studio-space-16: 16px; --studio-space-24: 24px;
   --studio-rail-gap: var(--studio-space-8); --studio-rail-btn: 28px;
   --studio-tab-hover: color-mix(in srgb, var(--studio-text) 8%, transparent); --studio-tab-active: color-mix(in srgb, var(--studio-text) 12%, transparent);
-  --studio-scroll-thumb: color-mix(in srgb, var(--studio-text) 40%, transparent);
+  --studio-scroll-thumb: color-mix(in srgb, var(--studio-text) 28%, transparent);
+  --studio-scroll-thumb-hover: color-mix(in srgb, var(--studio-text) 48%, transparent);
+  --studio-scrollbar-size: 6px;
   --studio-scroll-fade: 16px;
   --studio-top: 68px;
   --studio-rail: 44px;
@@ -479,14 +481,6 @@ export const STUDIO_CSS = `
   paint-order: stroke fill;
   filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.28));
 }
-.crucible-studio-agent-name {
-  margin: 15px 0 0 -3px; padding: 2px 8px;
-  border-radius: 3px 8px 8px 8px;
-  color: #17161a;
-  font: 600 11px/1.35 var(--studio-font);
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.22);
-  white-space: nowrap;
-}
 .crucible-studio-drop-overlay {
   position: absolute;
   inset: var(--studio-edge);
@@ -608,8 +602,8 @@ export const STUDIO_CSS = `
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar input {
   -webkit-app-region: no-drag;
 }
-/* A window drag region swallows clicks, so while a menu or popover is open the bar stops dragging and a click on it closes the menu. */
-.crucible-studio[data-desktop="true"]:has(:popover-open) .crucible-studio-menubar {
+/* A window drag region swallows clicks, so while a menu, a popover or a name field is open the bar stops dragging and a click on it closes that. */
+.crucible-studio[data-desktop="true"]:has(:popover-open, .crucible-studio-name-input) .crucible-studio-menubar {
   -webkit-app-region: no-drag;
 }
 .crucible-studio-brand {
@@ -881,6 +875,9 @@ export const STUDIO_CSS = `
   -webkit-app-region: no-drag;
   /* On the closed rule too, so a menu keeps its layout while it fades out. */
   gap: 2px;
+  /* The placement code sets a max height from the room in the window; a taller menu scrolls inside. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .crucible-studio-popover:popover-open { display: grid; }
 /* A menu grows from the corner nearest its trigger (the script writes the origin and the shift when it opens). */
@@ -1121,7 +1118,7 @@ export const STUDIO_CSS = `
 .crucible-studio-cascade > [hidden] { display: none; }
 .crucible-studio-menu-search { position: relative; display: flex; align-items: center; margin-block-end: 4px; }
 .crucible-studio-menu-search > .crucible-studio-icon { position: absolute; inset-inline-start: 8px; inline-size: 13px; block-size: 13px; color: var(--studio-muted); pointer-events: none; }
-.crucible-studio .crucible-studio-menu-search input { min-block-size: 24px; padding: 4px 8px 4px 28px; font-size: 12px; }
+.crucible-studio .crucible-studio-menu-search input[type="search"] { min-block-size: 24px; padding: var(--studio-space-4) var(--studio-space-8) var(--studio-space-4) var(--studio-space-24); font-size: 12px; }
 .crucible-studio-menu-results { display: grid; }
 .crucible-studio-menu-no-match { margin: 0; padding: 4px 8px; color: var(--studio-muted); }
 .crucible-studio-menu-gap {
@@ -1352,7 +1349,7 @@ export const STUDIO_CSS = `
 /* The split grip lies in the gap between the two cards without adding to it. */
 .crucible-studio-grip-split {
   block-size: 16px;
-  margin-block: -11px;
+  margin-block: -12px;
   cursor: ns-resize;
   z-index: 5;
 }
@@ -1481,9 +1478,9 @@ export const STUDIO_CSS = `
   color: var(--studio-muted);
   pointer-events: none;
 }
-.crucible-studio .crucible-studio-filter input {
+.crucible-studio .crucible-studio-filter input[type="search"] {
   inline-size: 100%;
-  padding-inline-start: 27px;
+  padding-inline-start: var(--studio-space-24);
 }
 .crucible-studio-dock-head input {
   flex: 1 1 auto;
@@ -1628,65 +1625,6 @@ export const STUDIO_CSS = `
   background: var(--studio-text);
   color: var(--studio-panel);
 }
-.crucible-studio-sculpt-bar {
-  position: absolute;
-  inset-inline-start: 50%;
-  inset-block-end: var(--studio-space-16);
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--studio-space-8);
-  max-inline-size: calc(100% - 48px);
-  padding: var(--studio-space-8) var(--studio-space-12);
-  z-index: 6;
-}
-.crucible-studio-sculpt-bar[hidden] { display: none; }
-.crucible-studio-sculpt-group,
-.crucible-studio-sculpt-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--studio-space-4);
-}
-.crucible-studio-sculpt-controls {
-  gap: var(--studio-space-12);
-}
-.crucible-studio-sculpt-chip {
-  border: 1px solid transparent;
-  border-radius: var(--studio-radius-control);
-  background: transparent;
-  color: var(--studio-text);
-  font-family: var(--studio-font);
-  font-size: 12px;
-  line-height: 1.2;
-  padding: var(--studio-space-4) var(--studio-space-8);
-  cursor: pointer;
-}
-.crucible-studio-sculpt-chip:hover,
-.crucible-studio-sculpt-chip:focus-visible {
-  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
-}
-.crucible-studio-sculpt-chip[data-sculpt-done="true"] {
-  background: color-mix(in srgb, var(--studio-text) 10%, transparent);
-}
-.crucible-studio-sculpt-chip[aria-pressed="true"] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--studio-accent) 24%, transparent);
-  color: var(--studio-accent);
-}
-.crucible-studio-sculpt-field {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--studio-space-4);
-  font-size: 12px;
-  color: var(--studio-muted);
-}
-.crucible-studio-sculpt-slider {
-  inline-size: 72px;
-  accent-color: var(--studio-accent);
-}
 .crucible-studio-sculpt-cursor {
   fill: none;
   stroke: var(--studio-trace);
@@ -1774,25 +1712,27 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   mask-image:
     linear-gradient(to bottom, transparent 0, #000 var(--studio-fade-top), #000 calc(100% - var(--studio-fade-bottom)), transparent 100%),
     linear-gradient(#000, #000);
-  mask-size: calc(100% - 8px) 100%, 8px 100%;
+  mask-size: calc(100% - var(--studio-scrollbar-size)) 100%, var(--studio-scrollbar-size) 100%;
   mask-position: 0 0, 100% 0;
   mask-repeat: no-repeat;
 }
 .crucible-studio-scroll[data-fade-top="true"] { --studio-fade-top: var(--studio-scroll-fade); }
 .crucible-studio-scroll[data-fade-bottom="true"] { --studio-fade-bottom: var(--studio-scroll-fade); }
-.crucible-studio-scroll::-webkit-scrollbar {
-  inline-size: 8px;
-  block-size: 8px;
+/* Every scroll area inside Studio, menus and popovers included, uses the same thin bar instead of the system one. */
+.crucible-studio ::-webkit-scrollbar {
+  inline-size: var(--studio-scrollbar-size);
+  block-size: var(--studio-scrollbar-size);
 }
-.crucible-studio-scroll::-webkit-scrollbar-button { display: none; }
-.crucible-studio-scroll::-webkit-scrollbar-track,
-.crucible-studio-scroll::-webkit-scrollbar-corner { background: transparent; }
-.crucible-studio-scroll::-webkit-scrollbar-thumb {
+.crucible-studio ::-webkit-scrollbar-button { display: none; }
+.crucible-studio ::-webkit-scrollbar-track,
+.crucible-studio ::-webkit-scrollbar-corner { background: transparent; }
+.crucible-studio ::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: var(--studio-scroll-thumb);
 }
+.crucible-studio ::-webkit-scrollbar-thumb:hover { background: var(--studio-scroll-thumb-hover); }
 @supports not selector(::-webkit-scrollbar) {
-  .crucible-studio-scroll {
+  .crucible-studio * {
     scrollbar-width: thin;
     scrollbar-color: var(--studio-scroll-thumb) transparent;
   }
@@ -1953,26 +1893,10 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   justify-content: flex-start;
 }
 
-.crucible-studio-bottombar {
-  position: absolute;
-  inset-inline-start: 50%;
-  inset-block-end: var(--studio-edge);
-  transform: translateX(-50%);
-  inline-size: min(620px, calc(100% - var(--studio-edge) * 2));
-  gap: 8px;
-  z-index: 5;
-}
-.crucible-studio:not([data-workspace="animate"]) .crucible-studio-bottombar {
-  display: none;
-}
-/* The timeline bar is centred along the bottom, so the readout steps above it and, floating, so does the panel column. */
+/* The timeline dock runs along the bottom, so the readout steps above it and, floating, so does the panel column. */
 .crucible-studio[data-workspace="animate"] .crucible-studio-readout,
 .crucible-studio[data-workspace="animate"] .crucible-studio-side {
-  inset-block-end: calc(var(--studio-edge) + var(--studio-bar-clear));
-}
-/* Raised above the timeline, the readout would meet the tool rail in a short window, so there it stands beside it. */
-.crucible-studio[data-workspace="animate"] .crucible-studio-readout {
-  inset-inline-start: calc(var(--studio-edge) * 2 + var(--studio-rail));
+  inset-block-end: calc(var(--studio-edge) + var(--studio-timeline-dock-clear));
 }
 .crucible-studio-scrub {
   display: flex;
@@ -3174,7 +3098,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) {
   --studio-dock-gutter: 8px;
   --studio-viewport-start: max(var(--studio-dock-left, 0px), var(--studio-dock-gutter));
-  background: var(--studio-bg);
+  background: var(--studio-panel);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-viewport {
   inset: calc(var(--studio-dock-bar) + var(--studio-dock-gutter)) max(var(--studio-dock-side), var(--studio-dock-gutter)) var(--studio-dock-gutter) var(--studio-viewport-start);
@@ -3184,7 +3108,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   inset: 0 0 auto;
   box-sizing: border-box;
   block-size: var(--studio-dock-bar);
-  padding-inline: 4px;
+  padding: 0;
   background: var(--studio-bg);
   pointer-events: auto;
 }
@@ -3213,7 +3137,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   padding: 8px;
   gap: 8px;
   align-items: stretch;
-  background: var(--studio-bg);
+  background: var(--studio-panel);
   pointer-events: auto;
 }
 /* One column width and one split: the cards fill the column whatever the floating cards were sized to. */
@@ -3239,10 +3163,6 @@ ${STUDIO_PROPERTY_PANELS_CSS}
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-status {
   inset-block-start: calc(var(--studio-edge) + 54px); max-inline-size: min(460px, calc(100% - 2 * var(--studio-edge)));
-}
-.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-bottombar {
-  inset-inline-start: calc(var(--studio-rail) + (100% - var(--studio-rail) - var(--studio-dock-side)) / 2);
-  inline-size: min(620px, calc(100% - var(--studio-rail) - var(--studio-dock-side) - var(--studio-edge) * 2));
 }
 @media (forced-colors: active) {
   .crucible-studio button[aria-pressed="true"] {

@@ -1,0 +1,1 @@
+- A person can lock parts of a scene so no agent call can edit, move or remove them, and `scene_inspect` shows which parts are locked (#3887)

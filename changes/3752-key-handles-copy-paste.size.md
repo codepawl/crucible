@@ -1,0 +1,1 @@
+- entry:mesh: `loadKeyHandles` is one dynamic import line; the handle and paste module loads on demand and adds to `entry:mesh+lazy`. `scene:agent-scene` stays level

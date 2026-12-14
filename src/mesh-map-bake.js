@@ -1,6 +1,7 @@
 import { invalidField } from './field-error.js';
 import { MESH_MAP_NAMES } from './material-name-lists.js';
 import { createMeshQueryIndex, withoutDegenerateTriangles } from './mesh-query.js';
+import { bleedIslandEdges } from './mesh-map-bleed.js';
 import { dilateTexels } from './material-vertex-group-map.js';
 import { CURVATURE_GRID_CELLS_PER_AXIS, surfaceCurvature } from './mesh-map-curvature.js';
 
@@ -25,6 +26,7 @@ export const MESH_MAP_LIMITS = Object.freeze({
   rays: Object.freeze([1, 64]),
   gain: Object.freeze([0.1, 16]),
   maxRayCasts: 16_000_000,
+  bleed: Object.freeze([0, 64]),
 });
 export const MESH_MAP_DEFAULTS = Object.freeze({ rays: 16, gain: 1, seed: 0 });
 // The curvature reach when none is passed: a share of the bounding box diagonal.
@@ -35,19 +37,19 @@ const RAY_START_OFFSET = 1e-4;
 const GOLDEN_RATIO_CONJUGATE = 0.6180339887498949;
 const INSIDE_TOLERANCE = 1e-6;
 
-function numberInRange(value, [low, high], label) {
+export function numberInRange(value, [low, high], label) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < low || value > high) {
     throw invalidField(label, value, `a number from ${low} to ${high}`);
   }
   return value;
 }
 
-function integerInRange(value, range, label) {
+export function integerInRange(value, range, label) {
   if (!Number.isInteger(value)) throw invalidField(label, value, `a whole number from ${range[0]} to ${range[1]}`);
   return numberInRange(value, range, label);
 }
 
-function triangleCorners(geometry) {
+export function triangleCorners(geometry) {
   if (!geometry?.positions || geometry.positions.length < 9) {
     throw invalidField('geometry', geometry, 'a mesh with positions (Float32Array of x, y, z) and at least one triangle');
   }
@@ -81,7 +83,7 @@ function meshBox(positions) {
   return { low, diagonal: Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) };
 }
 
-function meshExtent(positions) {
+export function meshExtent(positions) {
   return meshBox(positions).diagonal;
 }
 
@@ -143,7 +145,7 @@ function rasterizeSurface(geometry, corners, resolution) {
   return { triangleOf, points };
 }
 
-function triangleNormals(positions, corners) {
+export function triangleNormals(positions, corners) {
   const count = Math.floor(corners.length / 3);
   const normals = new Float32Array(count * 3);
   for (let triangle = 0; triangle < count; triangle++) normals.set(faceNormal(positions, corners, triangle), triangle * 3);
@@ -197,7 +199,7 @@ function texelTurn(texel, seed) {
   return ((state ^ (state >>> 15)) >>> 0) / 4294967296;
 }
 
-function createSurfaceIndex(geometry, corners) {
+export function createSurfaceIndex(geometry, corners) {
   const surface = withoutDegenerateTriangles({ positions: geometry.positions, indices: corners });
   if (surface.indices.length === 0) {
     throw invalidField('geometry', 'a mesh of zero-area triangles', 'a mesh with at least one triangle that has area');
@@ -208,7 +210,7 @@ function createSurfaceIndex(geometry, corners) {
   };
 }
 
-function checkRayWork(coveredTexels, rays) {
+export function checkRayWork(coveredTexels, rays) {
   if (coveredTexels * rays > MESH_MAP_LIMITS.maxRayCasts) {
     throw new RangeError(`Mesh map would cast ${coveredTexels * rays} rays (${coveredTexels} covered texels times ${rays} rays); the limit is ${MESH_MAP_LIMITS.maxRayCasts}. Pass a smaller resolution or fewer rays.`);
   }
@@ -289,7 +291,7 @@ function checkUvs(geometry, corners, name) {
   }
 }
 
-function prepareSurface(geometry, name, settings) {
+export function prepareSurface(geometry, name, settings) {
   const corners = triangleCorners(geometry);
   checkUvs(geometry, corners, name);
   const { triangleOf, points } = rasterizeSurface(geometry, corners, settings.resolution);
@@ -398,48 +400,22 @@ function highShadingNormal(highMesh, highCorners, triangle, point, faceNormalOfT
   return length > 1e-12 ? blended.map(value => value / length) : faceNormalOfTriangle;
 }
 
-const PADDING_TEXELS = 4;
-
-// Bilinear sampling at the edge of a UV face blends in the texels beside it, and the ones no face covers hold flat blue, which would
-// draw a grid of flat lines over the relief. Copying the nearest written texel outward a few texels hides the borders.
-function padWrittenTexels(data, writtenOf, resolution) {
-  let written = Uint8Array.from(writtenOf, triangle => (triangle >= 0 ? 1 : 0));
-  for (let pass = 0; pass < PADDING_TEXELS; pass++) {
-    const next = Uint8Array.from(written);
-    for (let texel = 0; texel < written.length; texel++) {
-      if (written[texel]) continue;
-      const column = texel % resolution;
-      const row = Math.floor(texel / resolution);
-      const source = nearestWrittenNeighbour(written, column, row, resolution);
-      if (source < 0) continue;
-      data.copyWithin(texel * 4, source * 4, source * 4 + 3);
-      next[texel] = 1;
-    }
-    written = next;
-  }
-}
-
-function nearestWrittenNeighbour(written, column, row, resolution) {
-  for (const [stepColumn, stepRow] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const neighbourColumn = column + stepColumn;
-    const neighbourRow = row + stepRow;
-    if (neighbourColumn < 0 || neighbourRow < 0 || neighbourColumn >= resolution || neighbourRow >= resolution) continue;
-    if (written[neighbourRow * resolution + neighbourColumn]) return neighbourRow * resolution + neighbourColumn;
-  }
-  return -1;
-}
+const DEFAULT_BAKE_BLEED = 4;
 
 // Casts one ray per covered texel of `geometry` at `highMesh`. Returns the tangent-space normal map as RGBA bytes (flat blue
 // where nothing is in reach) and, for the texels that hit, where they hit and the high face normal turned toward the low surface.
 function traceHighToLow(geometry, highMesh, options) {
   const resolution = integerInRange(options.resolution ?? 512, MESH_MAP_LIMITS.resolution, 'resolution');
   if (options.cage !== undefined) numberInRange(options.cage, [1e-9, 1e9], 'cage');
+  if (options.rayDistance !== undefined) numberInRange(options.rayDistance, [1e-9, 1e9], 'rayDistance');
+  const bleed = integerInRange(options.bleed ?? 0, MESH_MAP_LIMITS.bleed, 'bleed');
   const highCorners = triangleCorners(highMesh);
   const { surface: highSurface, index } = createSurfaceIndex(highMesh, highCorners);
   const surface = prepareSurface(geometry, 'normal', { resolution });
   const normals = triangleNormals(geometry.positions, surface.corners);
   const highNormals = triangleNormals(new Float32Array(highSurface.positions), highSurface.indices);
   const cage = options.cage ?? meshExtent(geometry.positions) * 0.1;
+  const reach = options.rayDistance === undefined ? cage * 2 : cage + options.rayDistance;
   const texelCount = resolution * resolution;
   checkRayWork(surface.triangleOf.reduce((count, triangle) => count + (triangle >= 0 ? 1 : 0), 0), 1);
   const data = new Uint8ClampedArray(texelCount * 4);
@@ -457,7 +433,7 @@ function traceHighToLow(geometry, highMesh, options) {
       if (frame) {
         const origin = [0, 1, 2].map(axis => surface.points[texel * 3 + axis] + normal[axis] * cage);
         const direction = normal.map(value => -value);
-        const found = index.firstHit(origin, direction, cage * 2);
+        const found = index.firstHit(origin, direction, reach);
         if (found) {
           const point = [0, 1, 2].map(axis => origin[axis] + direction[axis] * found.distance);
           const faceHigh = [highNormals[found.triangle * 3], highNormals[found.triangle * 3 + 1], highNormals[found.triangle * 3 + 2]];
@@ -484,7 +460,7 @@ function traceHighToLow(geometry, highMesh, options) {
   } finally {
     index.dispose();
   }
-  padWrittenTexels(data, surface.triangleOf, resolution);
+  bleedIslandEdges(data, surface.triangleOf, resolution, bleed);
   const coveredTexels = surface.triangleOf.reduce((count, triangle) => count + (triangle >= 0 ? 1 : 0), 0);
   return { resolution, coveredTexels, highCorners, lowTriangleOf: surface.triangleOf, hitOf, hitPoints, hitNormals, normal: Object.freeze({ width: resolution, height: resolution, data }) };
 }
@@ -493,7 +469,9 @@ function traceHighToLow(geometry, highMesh, options) {
  * The normals of `highMesh` as seen from `geometry`, in tangent space and encoded 0 to 255 as 0.5 + 0.5 * n, as an RGBA
  * `{ width, height, data }` map (flat blue where nothing of the high mesh is in reach). Each texel casts a ray from `cage`
  * metres above the low surface, against its face normal, and takes the face normal of the first high triangle it meets.
- * Options: resolution (1 to 2048, 512), cage (metres, default a tenth of the bounding box diagonal of the low mesh).
+ * Options: resolution (1 to 2048, 512), cage (metres, default a tenth of the bounding box diagonal of the low mesh),
+ * rayDistance (metres a ray may reach below the low surface; a high hit farther away counts as a miss; default the cage)
+ * and bleed (0 to 64 texels, 0: texels outside the UV islands within that many texels of one take the nearest island colour).
  */
 export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
   return traceHighToLow(geometry, highMesh, options).normal;
@@ -501,10 +479,12 @@ export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
 
 /**
  * The maps of `highMesh` written into the UV space of `geometry`: `{ normal, ao, curvature, hitTexels }`, each map present when
- * its name is in `options.maps` (default `['normal']`). The normal map is bakeHighToLowNormalMap. Ambient occlusion and curvature
- * are measured on the high mesh at the point each texel's ray meets it, so they carry its detail; they take the rays, radius, gain,
- * distance and seed options of bakeMeshMap. Texels that meet nothing are filled from their nearest hit. Without a `rays` option the rays per texel drop below 16 only when the covered texels would pass the ray limit. `hitTexels` counts the texels
- * that met the high mesh (0 when it is out of reach, and then only the flat normal map is returned).
+ * its name is in `options.maps` (default `['normal']`). The normal map is bakeHighToLowNormalMap (default bleed 4 to hide UV
+ * borders under bilinear sampling). Ambient occlusion and curvature are measured on the high mesh at the point each texel's ray
+ * meets it, so they carry its detail; they take the rays, radius, gain, distance and seed options of bakeMeshMap. Texels that
+ * meet nothing are filled from their nearest hit. Without a `rays` option the rays per texel drop below 16 only when the covered
+ * texels would pass the ray limit. `hitTexels` counts the texels that met the high mesh (0 when it is out of reach, and then
+ * only the flat normal map is returned).
  */
 export function bakeHighToLowMaps(geometry, highMesh, options = {}) {
   const requested = options.maps ?? ['normal'];
@@ -512,7 +492,7 @@ export function bakeHighToLowMaps(geometry, highMesh, options = {}) {
     if (name !== 'normal' && !MESH_MAP_NAMES.includes(name)) throw invalidField('maps', name, 'names from normal, curvature, ao');
   }
   const settings = checkedSettings({ ...options, resolution: options.resolution ?? 512 });
-  const trace = traceHighToLow(geometry, highMesh, options);
+  const trace = traceHighToLow(geometry, highMesh, { bleed: DEFAULT_BAKE_BLEED, ...options });
   const hitTexels = trace.hitOf.reduce((count, texel) => count + (texel >= 0 ? 1 : 0), 0);
   const result = { hitTexels, coveredTexels: trace.coveredTexels };
   if (requested.includes('normal')) result.normal = trace.normal;

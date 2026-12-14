@@ -1,0 +1,3 @@
+- scene:agent-scene: the checks for environment.referenceImages must run when a scene is built so a bad entry fails with a message that says what to pass; it is about 1.2 KB gzip.
+- scene:agent-scene+lazy: the same checks.
+- goal:agent-scene: the same checks; the plane builder lives in a file that only the preview host imports.

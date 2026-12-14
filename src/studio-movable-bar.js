@@ -53,7 +53,7 @@ function writeStoredOffset(storage, storageKey, offset) {
  * Makes `bar` movable inside `bounds` and puts the grip in it as its first child. `key` names the remembered position,
  * `label` names the bar for the grip's accessible name, `axis` is 'column' for a bar that runs vertically.
  */
-export function makeBarMovable({ bar, bounds, key, label, documentReference, storage = null, axis = 'row' }) {
+export function makeBarMovable({ bar, bounds, key, label, documentReference, storage = null, axis = 'row', onReclamp = null }) {
   const storageKey = `${STORAGE_PREFIX}${key}`;
   let offset = readStoredOffset(storage, storageKey);
   let drag = null;
@@ -142,6 +142,7 @@ export function makeBarMovable({ bar, bounds, key, label, documentReference, sto
 
   function reclamp() {
     moveTo(offset, { remember: false });
+    onReclamp?.();
   }
 
   // The Studio's own size observer calls reclampBars(bounds), so a bar adds no observer of its own.
@@ -188,7 +189,7 @@ export const STUDIO_MOVABLE_BAR_CSS = `
   block-size: 20px;
 }
 /* A vertical bar spaces its groups apart; the grip belongs to the first group, 4px above it like the buttons inside one. */
-.crucible-studio-toolbar > .crucible-studio-bar-grip { margin-block-end: -8px; }
+.crucible-studio-toolbar > .crucible-studio-bar-grip { margin-block-end: -4px; }
 .crucible-studio-bar-grip-dot {
   inline-size: 3px;
   block-size: 3px;

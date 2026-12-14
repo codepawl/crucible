@@ -1,0 +1,1 @@
+- Flat text now honours `wordSpacing` (the glyphs move, not just the reported width), and the Studio tool rail goes under an open editor drawer instead of covering its first tab and left controls (#3874)

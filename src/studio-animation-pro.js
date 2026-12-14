@@ -16,11 +16,12 @@ import {
 import { registerStudioStyle } from './studio-registry.js';
 import { buildDefaultConstraint, buildNlaClipLayer } from './studio-timeline-panel.js';
 import { keyValueForEditor, keyValueFromEditor } from './studio-timeline-rows.js';
+import { mirrorBoneName } from './mirror-names.js';
 
 const STYLE_MARKER = 'crucible-studio-anim-pro-styles';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-const GRAPH_WIDTH = 300;
-const GRAPH_HEIGHT = 156;
+const GRAPH_WIDTH = 640;
+const GRAPH_HEIGHT = 128;
 const GRAPH_PADDING_X = 16;
 const GRAPH_PADDING_Y = 14;
 const AXIS_LABELS = Object.freeze(['X', 'Y', 'Z']);
@@ -53,18 +54,40 @@ const AI_MOTION_PRESETS = Object.freeze([
 
 export const STUDIO_ANIMATION_PRO_CSS = `
 /* ${STYLE_MARKER} */
-.crucible-studio .crucible-studio-anim-pro-body { min-inline-size: 0; padding: var(--studio-space-12); }
-.crucible-studio-anim-pro { display: grid; min-inline-size: 0; gap: var(--studio-space-12); align-content: start; }
+.crucible-studio .crucible-studio-anim-pro-body { min-inline-size: 0; padding: var(--studio-space-8); }
+.crucible-studio-anim-pro { display: grid; min-inline-size: 0; gap: var(--studio-space-8); align-content: start; }
 .crucible-studio-anim-pro [hidden] { display: none; }
-.crucible-studio-anim-subtabs { display: flex; flex-wrap: wrap; gap: var(--studio-space-4); padding: var(--studio-space-4); border-radius: var(--studio-radius-control); background: var(--studio-surface); }
-.crucible-studio .crucible-studio-anim-subtabs > button { flex: 1 1 auto; min-inline-size: 0; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); font-size: 11px; font-weight: 600; color: var(--studio-muted); border-radius: var(--studio-radius-control); white-space: nowrap; }
-.crucible-studio .crucible-studio-anim-subtabs > button[aria-selected="true"] { background: color-mix(in srgb, var(--studio-accent) 18%, var(--studio-panel)); color: var(--studio-text); border-color: color-mix(in srgb, var(--studio-accent) 45%, transparent); }
-.crucible-studio-anim-card { display: grid; gap: var(--studio-space-8); padding: var(--studio-space-8); border-radius: var(--studio-radius-control); background: var(--studio-surface); }
-.crucible-studio-anim-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--studio-space-4); }
-.crucible-studio-anim-row > select, .crucible-studio-anim-row > input { min-inline-size: 0; flex: 1; padding: var(--studio-space-4) var(--studio-space-8); border: 1px solid var(--studio-border); border-radius: var(--studio-radius-control); background: var(--studio-panel); color: var(--studio-text); font-size: 11.5px; }
+.crucible-studio-anim-pro :is(button, select, input):focus-visible { outline-offset: -2px; }
+.crucible-studio-anim-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--studio-space-8); padding: 0; border-block-end: 1px solid var(--studio-border); background: transparent; border-radius: 0; }
+.crucible-studio .crucible-studio-anim-subtabs > button { flex: 0 0 auto; min-inline-size: 0; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); border: 0; font-size: 12px; font-weight: 600; color: var(--studio-muted); background: transparent; border-radius: 6px; white-space: nowrap; }
+.crucible-studio .crucible-studio-anim-subtabs > button[aria-selected="true"] { background: transparent; color: var(--studio-text); border-radius: 6px 6px 0 0; box-shadow: inset 0 -2px 0 var(--studio-accent); }
+@media (hover: hover) {
+  .crucible-studio .crucible-studio-anim-subtabs > button:not([aria-selected="true"]):hover { background: transparent; color: var(--studio-text); }
+}
+.crucible-studio-anim-card { display: grid; gap: var(--studio-space-8); padding: 0; background: transparent; align-content: start; }
+.crucible-studio-anim-pane { display: grid; gap: var(--studio-space-4); padding: var(--studio-space-4) var(--studio-space-8); border: 1px solid var(--studio-border); border-radius: var(--studio-radius-control); background: var(--studio-surface); align-content: start; min-inline-size: 0; }
+.crucible-studio .crucible-studio-anim-card :is(button, select, input):not(.crucible-studio-anim-bone-btn) { min-inline-size: 0; min-block-size: 24px; padding: 0 var(--studio-space-8); }
+.crucible-studio-anim-card .crucible-studio-panel-empty { margin: 0; padding: var(--studio-space-4) var(--studio-space-8); font-size: 11px; }
+.crucible-studio-anim-graph-layout { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(240px, 1fr); gap: var(--studio-space-8); align-items: start; }
+.crucible-studio-anim-graph-main { display: grid; gap: var(--studio-space-4); min-inline-size: 0; align-content: start; }
+.crucible-studio-anim-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--studio-space-8); align-items: start; }
+.crucible-studio-anim-fields-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--studio-space-4); min-inline-size: 0; }
+.crucible-studio-anim-pose-layout { display: grid; grid-template-columns: minmax(160px, 0.85fr) minmax(280px, 1.3fr) minmax(220px, 1fr); gap: var(--studio-space-8); align-items: start; }
+.crucible-studio-anim-pose-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--studio-space-4); min-inline-size: 0; }
+.crucible-studio .crucible-studio-anim-pose-actions > button { min-inline-size: 0; min-block-size: 24px; padding: 0 var(--studio-space-8); font-size: 11px; white-space: nowrap; }
+.crucible-studio-anim-transform-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--studio-space-4); align-items: start; }
+.crucible-studio-anim-transform-col { display: grid; gap: var(--studio-space-4); min-inline-size: 0; align-content: start; }
+@media (max-width: 820px) {
+  .crucible-studio-anim-pose-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .crucible-studio-anim-graph-layout { grid-template-columns: 1fr; }
+}
+.crucible-studio-anim-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--studio-space-4); min-inline-size: 0; }
+.crucible-studio-anim-row > select, .crucible-studio-anim-row > input { min-inline-size: 0; flex: 1 1 110px; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); border: 1px solid var(--studio-border); border-radius: var(--studio-radius-control); background: var(--studio-panel); color: var(--studio-text); font-size: 11.5px; }
 .crucible-studio-anim-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--studio-space-4); }
 .crucible-studio-anim-graph-wrap { position: relative; border: 1px solid var(--studio-border); border-radius: var(--studio-radius-control); background: var(--studio-bg); overflow: hidden; }
-.crucible-studio-anim-graph { display: block; inline-size: 100%; block-size: auto; touch-action: none; }
+.crucible-studio-anim-graph { display: block; inline-size: 100%; block-size: auto; max-block-size: 122px; aspect-ratio: 5 / 1; touch-action: none; }
 .crucible-studio-anim-gridline { stroke: var(--studio-border); stroke-width: 1; }
 .crucible-studio-anim-playhead { stroke: var(--studio-accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .crucible-studio-anim-curve-x { stroke: var(--studio-warning); fill: none; stroke-width: 2; }
@@ -75,15 +98,18 @@ export const STUDIO_ANIMATION_PRO_CSS = `
 .crucible-studio-anim-key-dot { fill: var(--studio-accent); stroke: var(--studio-text); stroke-width: 1.5; cursor: grab; }
 .crucible-studio-anim-key-dot[data-selected="true"] { fill: var(--studio-text); stroke: var(--studio-accent); }
 .crucible-studio-anim-axis-btn[aria-pressed="true"] { border-color: var(--studio-accent); background: color-mix(in srgb, var(--studio-accent) 16%, transparent); }
-.crucible-studio-anim-list { display: grid; gap: var(--studio-space-4); }
+.crucible-studio-anim-list { display: grid; gap: var(--studio-space-4); align-content: start; min-inline-size: 0; }
 .crucible-studio-anim-item { display: grid; gap: var(--studio-space-4); padding: var(--studio-space-8); border-radius: var(--studio-radius-control); background: var(--studio-panel); border: 1px solid var(--studio-border); }
 .crucible-studio-anim-item-head { display: flex; align-items: center; justify-content: space-between; gap: var(--studio-space-4); font-size: 11.5px; font-weight: 600; }
-.crucible-studio-anim-field { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: var(--studio-space-8); font-size: 11.5px; color: var(--studio-muted); }
-.crucible-studio-anim-field input, .crucible-studio-anim-field select { inline-size: 100%; min-inline-size: 0; padding: var(--studio-space-4) var(--studio-space-8); border: 1px solid var(--studio-border); border-radius: var(--studio-radius-control); background: var(--studio-panel); color: var(--studio-text); font-size: 11.5px; }
-.crucible-studio-anim-ai { display: grid; gap: var(--studio-space-8); padding: var(--studio-space-8); border-radius: var(--studio-radius-control); background: color-mix(in srgb, var(--studio-accent) 8%, var(--studio-surface)); border: 1px solid color-mix(in srgb, var(--studio-accent) 28%, transparent); }
-.crucible-studio-anim-ai-presets { display: grid; grid-template-columns: 1fr; gap: var(--studio-space-4); }
-.crucible-studio .crucible-studio-anim-ai-presets > button { min-inline-size: 0; inline-size: 100%; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); justify-content: flex-start; text-align: start; font-size: 11px; white-space: normal; background: var(--studio-panel); border-color: var(--studio-border); }
-.crucible-studio-anim-bone-tree { display: grid; gap: 2px; max-block-size: 132px; overflow-y: auto; }
+.crucible-studio-anim-field { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: var(--studio-space-4); font-size: 11.5px; color: var(--studio-muted); min-inline-size: 0; }
+.crucible-studio-anim-transform-col .crucible-studio-anim-field { grid-template-columns: 52px minmax(0, 1fr); white-space: nowrap; }
+.crucible-studio-anim-field input, .crucible-studio-anim-field select { inline-size: 100%; min-inline-size: 0; min-block-size: 24px; padding: var(--studio-space-4) var(--studio-space-8); border: 1px solid var(--studio-border); border-radius: var(--studio-radius-control); background: var(--studio-panel); color: var(--studio-text); font-size: 11.5px; }
+.crucible-studio-anim-ai { display: flex; flex-wrap: wrap; align-items: center; gap: var(--studio-space-8); padding: var(--studio-space-8); border-radius: var(--studio-radius-control); background: var(--studio-surface); border: 1px solid var(--studio-border); }
+.crucible-studio-anim-ai-prompt { display: flex; align-items: center; gap: var(--studio-space-4); flex: 1 1 240px; min-inline-size: 0; }
+.crucible-studio-anim-ai-prompt > input { flex: 1 1 auto; min-inline-size: 0; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); border: 1px solid var(--studio-border); border-radius: var(--studio-radius-control); background: var(--studio-panel); color: var(--studio-text); font-size: 11.5px; }
+.crucible-studio-anim-ai-presets { display: flex; flex-wrap: wrap; align-items: center; gap: var(--studio-space-4); flex: 1 1 auto; }
+.crucible-studio .crucible-studio-anim-ai-presets > button { min-inline-size: 0; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); font-size: 11px; white-space: nowrap; background: var(--studio-panel); border-color: var(--studio-border); }
+.crucible-studio-anim-bone-tree { display: grid; gap: 2px; max-block-size: 120px; overflow-y: auto; }
 .crucible-studio .crucible-studio-anim-bone-btn { justify-content: flex-start; min-block-size: 26px; padding: var(--studio-space-4) var(--studio-space-8); font-size: 11.5px; border-radius: var(--studio-radius-control); }
 .crucible-studio .crucible-studio-anim-bone-btn[aria-selected="true"] { background: color-mix(in srgb, var(--studio-accent) 18%, var(--studio-panel)); border-color: var(--studio-accent); }
 `;
@@ -124,6 +150,7 @@ function isMotionEmpty(motion) {
 }
 
 function commitMotion(controller, nextMotion) {
+  controller.assertKeyTracksUnlocked?.(controller.exportRecipe().motion?.tracks, nextMotion?.tracks);
   controller.applyImportOperations(
     [{ type: 'set-motion', motion: isMotionEmpty(nextMotion) ? null : nextMotion }],
     { detail: { kind: 'motion' } },
@@ -273,18 +300,7 @@ export function mirrorTransformX({ translation = [0, 0, 0], rotation = [0, 0, 0,
   };
 }
 
-/** Finds the opposite left/right bone name if the naming follows a left/right or .L/.R convention. */
-export function mirrorBoneName(name) {
-  if (name.startsWith('left')) return `right${name.slice(4)}`;
-  if (name.startsWith('right')) return `left${name.slice(5)}`;
-  if (name.startsWith('Left')) return `Right${name.slice(4)}`;
-  if (name.startsWith('Right')) return `Left${name.slice(5)}`;
-  if (name.endsWith('.L')) return `${name.slice(0, -2)}.R`;
-  if (name.endsWith('.R')) return `${name.slice(0, -2)}.L`;
-  if (name.endsWith('_L')) return `${name.slice(0, -2)}_R`;
-  if (name.endsWith('_R')) return `${name.slice(0, -2)}_L`;
-  return null;
-}
+export { mirrorBoneName };
 
 /** Builds a clean default humanoid armature when no rig exists yet in the recipe. */
 export function buildDefaultHumanoidArmature(existingArmatures = []) {
@@ -398,8 +414,8 @@ export function createAnimationProPanel({ documentReference, controller, announc
     documentReference,
     'div',
     { className: 'crucible-studio-anim-ai', attributes: { role: 'region', 'aria-label': 'AI Motion Assist' } },
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'AI Motion & Pose Assist' })),
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-row' }, aiPromptInput, aiAskButton),
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'AI Motion Assist' })),
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-ai-prompt' }, aiPromptInput, aiAskButton),
     createElement(documentReference, 'div', { className: 'crucible-studio-anim-ai-presets' }, ...aiPresetButtons),
   );
 
@@ -487,18 +503,28 @@ export function createAnimationProPanel({ documentReference, controller, announc
   const addModifierButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Add Modifier' });
   const modifierList = createElement(documentReference, 'div', { className: 'crucible-studio-anim-list' });
 
-  const graphSection = createElement(
+  const graphMain = createElement(
     documentReference,
     'div',
-    { className: 'crucible-studio-anim-card' },
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-row' }, trackSelect, keySelectedButton),
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-row' }, ...axisButtons, frameFitButton),
+    { className: 'crucible-studio-anim-graph-main' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-row' }, trackSelect, keySelectedButton, ...axisButtons, frameFitButton),
     graphWrap,
+  );
+  const graphInspector = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-anim-pane' },
     createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'Interpolation & Easing' })),
     presetBar,
     createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'Cycle & Noise Modifiers' })),
     createElement(documentReference, 'div', { className: 'crucible-studio-anim-row' }, modifierTypeSelect, addModifierButton),
     modifierList,
+  );
+  const graphSection = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-anim-card' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-graph-layout' }, graphMain, graphInspector),
   );
   subTabPanels.set('graph', graphSection);
 
@@ -846,14 +872,25 @@ export function createAnimationProPanel({ documentReference, controller, announc
   const nlaList = createElement(documentReference, 'div', { className: 'crucible-studio-anim-list' });
   const dopeSheetList = createElement(documentReference, 'div', { className: 'crucible-studio-anim-list' });
 
+  const dopePane = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-anim-pane' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'Dope Sheet Channels' })),
+    dopeSheetList,
+  );
+  const nlaPane = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-anim-pane' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'NLA Track Strips' }), addStripButton),
+    nlaList,
+  );
   const nlaSection = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-anim-card' },
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'NLA Track Strips' }), addStripButton),
-    nlaList,
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'Dope Sheet Channels' })),
-    dopeSheetList,
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-split' }, dopePane, nlaPane),
   );
   subTabPanels.set('nla', nlaSection);
 
@@ -1014,11 +1051,16 @@ export function createAnimationProPanel({ documentReference, controller, announc
             createElement(documentReference, 'span', { textContent: `Clip ${layer.clip} (${span.toFixed(2)}s, end ${compiled.end.toFixed(2)}s)` }),
             createElement(documentReference, 'div', { className: 'crucible-studio-anim-row' }, muteButton, soloButton, removeButton),
           ),
-          createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Offset (s)' }), startInput),
-          createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Scale' }), scaleInput),
-          createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Repeat' }), repeatInput),
-          createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Trim In' }), trimInput),
-          createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Blend' }), blendSelect),
+          createElement(
+            documentReference,
+            'div',
+            { className: 'crucible-studio-anim-fields-grid' },
+            createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Offset (s)' }), startInput),
+            createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Scale' }), scaleInput),
+            createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Repeat' }), repeatInput),
+            createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Trim In' }), trimInput),
+            createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: 'Blend' }), blendSelect),
+          ),
         );
       }));
     }
@@ -1092,18 +1134,49 @@ export function createAnimationProPanel({ documentReference, controller, announc
   const addConstraintButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Add Constraint' });
   const constraintStackList = createElement(documentReference, 'div', { className: 'crucible-studio-anim-list' });
 
+  const bonePane = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-anim-pane' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'Bone Hierarchy & Pose' }), addRigButton),
+    boneTreeElement,
+  );
+  const transformPane = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-anim-pane' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-pose-actions' }, resetPoseButton, mirrorPoseButton, copyPoseButton, pastePoseButton),
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-anim-transform-grid' },
+      createElement(
+        documentReference,
+        'div',
+        { className: 'crucible-studio-anim-transform-col' },
+        ...AXIS_LABELS.map((axis, index) => createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: `Rot ${axis}°` }), rotInputs[index])),
+      ),
+      createElement(
+        documentReference,
+        'div',
+        { className: 'crucible-studio-anim-transform-col' },
+        ...AXIS_LABELS.map((axis, index) => createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: `Move ${axis}` }), transInputs[index])),
+      ),
+    ),
+  );
+  const constraintsPane = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-anim-pane' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'Bone & Node Constraints' })),
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-row' }, constraintTypeSelect, constraintTargetSelect, addConstraintButton),
+    constraintStackList,
+  );
   const poseSection = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-anim-card' },
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'Bone Hierarchy & Pose' }), addRigButton),
-    boneTreeElement,
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-row' }, resetPoseButton, mirrorPoseButton, copyPoseButton, pastePoseButton),
-    ...AXIS_LABELS.map((axis, index) => createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: `Rot ${axis} (deg)` }), rotInputs[index])),
-    ...AXIS_LABELS.map((axis, index) => createElement(documentReference, 'label', { className: 'crucible-studio-anim-field' }, createElement(documentReference, 'span', { textContent: `Move ${axis}` }), transInputs[index])),
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-item-head' }, createElement(documentReference, 'span', { textContent: 'Bone & Node Constraints' })),
-    createElement(documentReference, 'div', { className: 'crucible-studio-anim-row' }, constraintTypeSelect, constraintTargetSelect, addConstraintButton),
-    constraintStackList,
+    createElement(documentReference, 'div', { className: 'crucible-studio-anim-pose-layout' }, bonePane, transformPane, constraintsPane),
   );
   subTabPanels.set('pose', poseSection);
 
@@ -1346,7 +1419,7 @@ export function createAnimationProPanel({ documentReference, controller, announc
     constraintStackList.replaceChildren(...constraintRows, ...ikRows);
   }
 
-  element.append(aiBar, subTabsBar, graphSection, nlaSection, poseSection);
+  element.append(subTabsBar, graphSection, nlaSection, poseSection, aiBar);
 
   function sync() {
     for (const [id, button] of subTabButtons.entries()) {

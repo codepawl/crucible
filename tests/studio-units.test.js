@@ -85,6 +85,11 @@ test('shared length formatter and parser support m, cm, mm, ft and in (#3319)', 
   assert.equal(parseLengthInput('', 'm'), null);
   assert.equal(parseLengthInput('not a unit', 'm'), null);
   assert.equal(parseLengthInput('5 bananas', 'm'), null);
+  closeDelta(parseLengthInput('12,5', 'mm'), 0.0125);
+  closeDelta(parseLengthInput('12,5 cm', 'm'), 0.125);
+  assert.equal(parseLengthInput('1.2.3', 'm'), null);
+  assert.equal(parseLengthInput('1,2,3', 'm'), null);
+  assert.equal(parseLengthInput('1.2,3', 'm'), null);
 });
 
 test('Settings Units changes readout, drag labels and length number fields, and converts each unit into metres (#3319)', testContext => {

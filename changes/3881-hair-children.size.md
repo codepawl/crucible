@@ -1,0 +1,3 @@
+- scene:agent-scene: 84 bytes gzip (208160 to 208244), the capabilities line for children, density and skinned plus three one-line hooks in the scene (the bake key includes the hair surface, a skinned system follows its node pose, and the bake gets the skin binding lookup); the hair code itself is in the lazy particles chunk.
+- scene:agent-scene+lazy: 2306 bytes gzip (1027061 to 1029367), the child, density and skin maths in the lazy particles chunk, which this bundle counts.
+- goal:agent-scene: the 84 bytes are the capabilities line and the three hooks that make children, density and skinned surfaces work; nothing else of the hair path is in the core.

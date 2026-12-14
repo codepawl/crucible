@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the six Euler orders, the quaternion rotation mixes and the bone head or tail point are code that loads on demand with the constraints; the core scene bundle does not grow.

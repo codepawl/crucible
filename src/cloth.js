@@ -2,9 +2,19 @@
 // Constraints are solved in a fixed order with no random numbers, so the same input always gives the same frames,
 // and playback is an interpolation between two recorded frames: a seek never runs the solver.
 
+import { applyInflation, checkRange, CLOTH_PRESSURE_RANGE, CLOTH_SHRINK_RANGE, withClothPreset } from './cloth-presets.js';
 import { assertClosedMesh, createShapeMatching, signedVolume, solveShapeMatching, solveVolume, SOFT_BODY_LIMITS } from './soft-body.js';
 import { BEND_MODELS, buildDihedrals, setDihedralCreases, solveDihedrals } from './cloth-bending.js';
+import { blendSoftPins, checkPinWeights, createSewing, isSoftPin, pushOutOfMesh } from './cloth-options.js';
 import { connectedPairs, createSelfCollision, maxSelfCollisionRadius, SELF_COLLISION_LIMITS } from './cloth-self-collision.js';
+
+export { createMeshCollider } from './cloth-options.js';
+export { CLOTH_PRESETS } from './cloth-presets.js';
+
+/** Loads the spring mesh soft body (`createSpringSoftBody`) on first use, so the cloth entry stays small. */
+export function loadSpringSoftBody() {
+  return import('./soft-body-springs.js');
+}
 
 export const CLOTH_LIMITS = Object.freeze({
   maxParticles: 5000,
@@ -109,6 +119,15 @@ function buildConstraints(positions, triangles, particleCount, bendStiffness, st
     restLengths[constraint] = Math.hypot(positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2]);
   }
   return { dihedrals, count: firsts.length, stretchCount, bendOfEdge, firsts: Uint32Array.from(firsts), seconds: Uint32Array.from(seconds), stiffnesses: Float64Array.from(stiffnesses), restLengths };
+}
+
+// A shrink of 0.1 makes every rest length 0.9 of what it was, so the sheet pulls tight; a negative one lets it hang loose.
+function applyShrink(constraints, shrink = 0) {
+  checkRange(shrink, 'shrink', CLOTH_SHRINK_RANGE);
+  if (shrink === 0) return;
+  for (let constraint = 0; constraint < constraints.count; constraint++) {
+    constraints.restLengths[constraint] *= 1 - shrink;
+  }
 }
 
 // Rest area each particle represents (a third of its triangles), used to turn wind pressure into acceleration.
@@ -298,17 +317,22 @@ function pushOutOfBox(point, box, thickness, normal) {
   return true;
 }
 
-const PUSH_OUT = { ball: pushOutOfBall, capsule: pushOutOfCapsule, box: pushOutOfBox };
+const PUSH_OUT = { ball: pushOutOfBall, capsule: pushOutOfCapsule, box: pushOutOfBox, mesh: pushOutOfMesh };
+export const CLOTH_COLLIDER_KINDS = Object.freeze(Object.keys(PUSH_OUT));
 
 // `contactNormals` (3 numbers per particle, or null) keeps the normal of the last collider each particle touched this
 // substep, so a bounce can send it back off the surface; it is zero where nothing was touched.
-function collide(state, previous, colliders, thickness, friction, contactNormals, staticFriction = 0) {
+export function collide(state, previous, colliders, thickness, friction, contactNormals, staticFriction = 0) {
   const { positions, inverseMasses, particleCount } = state;
   const point = [0, 0, 0];
   const normal = [0, 0, 0];
+  const origin = [0, 0, 0];
   for (let particle = 0; particle < particleCount; particle++) {
     if (inverseMasses[particle] === 0) continue;
     const offset = particle * 3;
+    origin[0] = previous[offset];
+    origin[1] = previous[offset + 1];
+    origin[2] = previous[offset + 2];
     point[0] = positions[offset];
     point[1] = positions[offset + 1];
     point[2] = positions[offset + 2];
@@ -316,7 +340,7 @@ function collide(state, previous, colliders, thickness, friction, contactNormals
       const beforeX = point[0];
       const beforeY = point[1];
       const beforeZ = point[2];
-      const touched = PUSH_OUT[collider.kind](point, collider, thickness, normal);
+      const touched = PUSH_OUT[collider.kind](point, collider, thickness, normal, origin);
       if (!touched) continue;
       if (contactNormals) {
         contactNormals[offset] = normal[0];
@@ -532,7 +556,8 @@ function prepareExtras(options, positions, triangles, particleCount, constraints
 
 function setParticleInverseMass(cloth, particle) {
   const { inverseMasses, pinned, trackFixed, extraMasses, baseMass } = cloth;
-  inverseMasses[particle] = pinned[particle] || trackFixed[particle] ? 0 : baseMass / (baseMass + extraMasses[particle]);
+  const heldByPin = pinned[particle] && !isSoftPin(cloth.pinWeights, particle);
+  inverseMasses[particle] = heldByPin || trackFixed[particle] ? 0 : baseMass / (baseMass + extraMasses[particle]);
 }
 
 // Breaks a stretch constraint and the bend constraint across the same edge; both stop pulling at once.
@@ -571,16 +596,23 @@ function tearOverstretched(cloth, substepSeconds) {
  * A sheet that steps one frame at a time, so pins, wind and colliders can change while it runs. It is the solver
  * `bakeCloth` records from: the same positions and options step to the same frames. Arguments and options are those of
  * `bakeCloth`, plus:
+ * - preset ('silk', 'cotton', 'denim', 'leather' or 'rubber'): fills stiffness, bend, damping and density from CLOTH_PRESETS for every one you leave out.
+ * - shrink (-0.5 to 0.5, default 0): every rest length becomes (1 - shrink) times its length, so the sheet pulls tight (positive) or hangs loose (negative).
+ * - pressure (pascals, -100 to 100, default 0): a force along each triangle's normal times its area; positive inflates a closed mesh wound outward. softBody.pressure is the volume-holding kind.
  * - bendYield (radians, needs bendModel 'dihedral') and bendSet (0 to 1, default 0.1): past that bend angle a fold keeps bendSet of the excess as its new rest angle each substep, so creases stay (default off: the sheet pulls its folds flat).
  * - staticFriction (0 to 1, default 0): sideways travel up to this multiple of the contact depth is held completely on a collider, so cloth rests on a slope below its friction angle.
  * - moving.releaseSubstep (default never): the substep from which the anchors are let go.
+ * - colliders also take { kind: 'mesh' } from createMeshCollider (cloth-options.js): a static triangle mesh the particles stay outside.
+ * - sewing ({ pairs: [[particle, particle], ...], steps, stiffness 0 to 1 }): springs pull each pair together; their rest length shrinks to 0 over `steps` calls of step.
+ * - pinWeights (one 0 to 1 per particle): a pinned particle holds with that strength; 1 is the hard pin, 0 leaves it free, between blends its simulated position toward the pin target each substep.
  * - tearStretch: a stretch constraint breaks when its length passes this multiple of its rest length (default never).
  * - tearForce: a stretch constraint breaks when the tension it carries passes this many newtons (default never).
  * Returns { positions, step(deltaSeconds, { wind, colliders }), pin(index, position), unpin(index), isPinned(index),
  * pinForce(index, out), setExtraMass(index, kilograms), breakConstraint(edge), broken, constraintCount, particleCount,
  * particleMass }. `positions` is a Float32Array of 3 numbers per particle, updated in place by every step.
  */
-export function createCloth(positions, triangles, options = {}) {
+export function createCloth(positions, triangles, callerOptions = {}) {
+  const options = withClothPreset(callerOptions);
   const particleCount = positions.length / 3;
   const colliders = options.colliders ?? [];
   const moving = options.moving ?? null;
@@ -597,13 +629,17 @@ export function createCloth(positions, triangles, options = {}) {
     throw new RangeError(`Cloth bendModel must be one of ${BEND_MODELS.join(', ')}; found ${bendModel}.`);
   }
   const constraints = buildConstraints(positions, triangles, particleCount, checkUnit(options.bend ?? 0.1, 'bend', 1), checkUnit(options.stiffness ?? 0.9, 'stiffness', 1), stiffnessWeights, bendModel);
+  applyShrink(constraints, options.shrink);
+  const pressure = checkRange(options.pressure ?? 0, 'pressure', CLOTH_PRESSURE_RANGE);
   const bendYield = options.bendYield === undefined ? null : checkUnit(options.bendYield, 'bendYield', Math.PI);
   const bendSet = checkUnit(options.bendSet ?? DEFAULT_BEND_SET, 'bendSet', 1);
   if (bendYield !== null && !constraints.dihedrals) {
     throw new RangeError(`Cloth bendYield needs bendModel 'dihedral' and a bend above 0; found bendModel ${bendModel} and bend ${options.bend ?? 0.1}. Set both or drop bendYield.`);
   }
+  const pinWeights = checkPinWeights(options.pinWeights, particleCount);
+  const sewing = createSewing(options.sewing, positions, particleCount, CLOTH_LIMITS.substeps);
   const extras = prepareExtras(options, positions, triangles, particleCount, constraints);
-  checkWork(particleCount, constraints.count, triangles.length / 3, colliders.length + (moving?.colliderCount ?? 0), options.frameCount ?? 1, extras.workPerIteration + (constraints.dihedrals?.count ?? 0) * DIHEDRAL_WORK);
+  checkWork(particleCount, constraints.count, triangles.length / 3, colliders.length + (moving?.colliderCount ?? 0), options.frameCount ?? 1, extras.workPerIteration + (sewing?.pairCount ?? 0) + (constraints.dihedrals?.count ?? 0) * DIHEDRAL_WORK);
   const density = checkUnit(options.density ?? 0.2, 'density', 1000);
   const areas = particleAreas(positions, triangles, particleCount);
   const totalArea = areas.reduce((sum, area) => sum + area, 0);
@@ -614,6 +650,7 @@ export function createCloth(positions, triangles, options = {}) {
     pinTargets: Float64Array.from(positions), pinForces: new Float64Array(positions.length),
     impulses: new Float64Array(constraints.count), broken: [],
     positions: Float64Array.from(positions),
+    pinWeights,
     tearStretch: options.tearStretch ?? Infinity, tearForce: options.tearForce ?? Infinity,
   };
   for (const particle of options.pinned ?? []) {
@@ -661,6 +698,7 @@ export function createCloth(positions, triangles, options = {}) {
     pinImpulses.fill(0);
     for (let substep = 0; substep < substeps; substep++) {
       if (hasWind) applyWind(state, wind, areas, triangles, substepSeconds, density);
+      if (pressure !== 0) applyInflation(state, pressure, areas, triangles, substepSeconds, density, triangleNormal);
       options.applyFields?.(state.positions, state.velocities, substepsDone * substepSeconds, substepSeconds);
       previous.set(state.positions);
       let activeColliders = stepColliders;
@@ -677,7 +715,7 @@ export function createCloth(positions, triangles, options = {}) {
       // A pin travels to its target in even strides, so a fast gripper drags the cloth instead of teleporting.
       const progress = (substep + 1) / substeps;
       for (let particle = 0; particle < particleCount; particle++) {
-        if (pinned[particle]) {
+        if (pinned[particle] && inverseMasses[particle] === 0) {
           for (let axis = 0; axis < 3; axis++) {
             const index = particle * 3 + axis;
             state.positions[index] = stepStart[index] + (pinTargets[index] - stepStart[index]) * progress;
@@ -695,13 +733,16 @@ export function createCloth(positions, triangles, options = {}) {
         approachVelocities.set(state.velocities);
       }
       extras.beforeIterations(state.positions, inverseMasses);
+      const sewingRemaining = sewing ? sewing.remaining(substepsDone) : 1;
       for (let iteration = 0; iteration < CLOTH_LIMITS.iterations; iteration++) {
         solveDistances(state.positions, inverseMasses, constraints, cloth.impulses, pinImpulses);
         if (constraints.dihedrals && iteration % DIHEDRAL_EVERY === 0) solveDihedrals(state.positions, inverseMasses, constraints.dihedrals);
         extras.duringIteration(state.positions, inverseMasses);
+        if (sewing) sewing.solve(state.positions, inverseMasses, sewingRemaining);
         if (moving && !anchorsReleased) followAnchors(state.positions, moving, anchorTargets, true);
         collide(state, previous, activeColliders, thickness, friction, contactNormals, staticFriction);
       }
+      if (pinWeights) blendSoftPins(state.positions, pinned, pinWeights, pinTargets, stepStart, progress);
       if (bendYield !== null) setDihedralCreases(state.positions, constraints.dihedrals, bendYield, bendSet);
       if (tears) tearOverstretched(cloth, substepSeconds);
       cloth.impulses.fill(0);

@@ -5,6 +5,7 @@ import * as z from 'zod/v4';
 import { compactType, outlineSchema, unionBranches } from './schema-outline.mjs';
 import { AGENT_TOOL_EXAMPLES } from './tool-examples.mjs';
 import { MODIFIER_OPERATIONS } from '../src/mesh-operations.js';
+import { PATTERN_SELECTION_NOTES } from '../src/mesh-select-rules.js';
 
 const RUNTIME_SECTIONS = ['sceneLimits', 'preview', 'review', 'wedge', 'assets', 'packs', 'jobs', 'export', 'addons', 'setupHealth', 'unsupported'];
 const SUMMARY_LENGTH = 110;
@@ -25,7 +26,7 @@ function sceneTopics(scene) {
   const flags = {};
   for (const [name, value] of Object.entries(scene)) {
     if (isScalar(value)) flags[name] = value;
-    else topics.set(name, value);
+    else topics.set(name, name === 'meshEdits' ? { ...value, selections: `${value.selections.replace(/ Wrapping rules:.*$/, '')} ${PATTERN_SELECTION_NOTES}` } : value);
   }
   topics.set('examples', AGENT_TOOL_EXAMPLES);
   topics.set(FLAGS_TOPIC, flags);

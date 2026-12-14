@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEntryScript } from './crucible-entry-check.mjs';
 import { OIDN_VERSION } from '../src/denoise-oidn.js';
 
 const RELEASE_ASSETS = {
@@ -50,6 +51,6 @@ export async function fetchOidn({ vendorDirectory = DEFAULT_VENDOR_DIRECTORY } =
   return installDirectory;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryScript(import.meta.url)) {
   console.log(`Open Image Denoise ${OIDN_VERSION} is in ${await fetchOidn()}`);
 }

@@ -1,0 +1,1 @@
+- 3D text can be built from a person's own TrueType-outline font file in the asset folder with `font: { file }`, read by a new on-demand parser that refuses CFF, variable and colour fonts (#3874)

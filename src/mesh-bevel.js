@@ -2,9 +2,11 @@ import { createMeshData, TAG_PREFIX } from './mesh-data.js';
 import { editMesh } from './mesh-edit.js';
 import { edgePairProblem } from './mesh-edit-field.js';
 import { faceNormals } from './mesh-normals.js';
-import { selectFaces } from './mesh-select.js';
+import { selectFaces, selectByProblem } from './mesh-select.js';
+import { EDGE_PATTERN_KEYS, VERTEX_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
 import { MeshBuilder } from './mesh-stack.js';
 import { requireFiniteInRange } from './modeling-limits.js';
+import { curveChords, curveProfileValue } from './mesh-bevel-profile.js';
 
 export const MAX_BEVEL_SEGMENTS = 16;
 export const MAX_BEVEL_WIDTH = 1e6;
@@ -24,23 +26,22 @@ export function setBevelAccelerator(accelerator) {
 }
 
 /**
- * Edge selection rules:
+ * Edge selection rules (loop, ring, checker and random wrap another edge rule: mesh-select-rules.js):
  *   { "between": [faceRule, faceRule] }  edges shared by a face matching the first rule and one matching the second
  *   { "angle": 30 }                      edges whose two faces bend by at least this many degrees
  *   { "boundaryOf": faceRule }           edges between a matching face and a non-matching one
  *   { "along": [x, y, z], "maxAngle": 10 } edges parallel to a direction (either way) within maxAngle degrees
- *   { "all": true }                      every edge with two faces
- *   { "open": true }                     every boundary edge (one face); { "open": { "inside": { min, max } } } limits it to a box
+ *   { "all": true } every edge with two faces; { "open": true } every boundary edge, or { "open": { "inside": { min, max } } } those in a box
  *   { "edges": [[a, b], ...] }           the edges between these vertex pairs (MeshData vertex indices, either order), boundary edges too
- * Returns a Uint8Array over MeshData edges.
  */
-export function selectEdges(mesh, rule, table) {
+export function selectEdges(mesh, rule, table, depth = 0) {
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) throw new TypeError('Edge rule must be an object.');
   const keys = Object.keys(rule);
   const mask = new Uint8Array(mesh.edgeCount);
   const facesOf = edge => table.faces[edge];
-  if (rule.edges !== undefined && keys.length > 1) throw new TypeError(`Edge rule edges does not take ${keys.filter(key => key !== 'edges').join(', ')}; pass { "edges": [[a, b], ...] } alone or another edge rule without it.`);
-  if (rule.open !== undefined && keys.length > 1) throw new TypeError(`Edge rule open does not take ${keys.filter(key => key !== 'open').join(', ')}.`);
+  for (const alone of ['edges', 'open']) if (rule[alone] !== undefined && keys.length > 1) throw new TypeError(`Edge rule ${alone} does not take ${keys.filter(key => key !== alone).join(', ')}; pass it alone or another edge rule without it.`);
+  if (rule.problem !== undefined) return selectByProblem(mesh, rule, 'edges');
+  if (EDGE_PATTERN_KEYS.some(key => rule[key] !== undefined)) return requirePatternRules(rule, EDGE_PATTERN_KEYS).edge(mesh, rule, inner => selectEdges(mesh, inner, table, depth + 1), depth);
   if (keys.length !== 1 && rule.along === undefined) throw new TypeError('Edge rule takes exactly one of between, angle, boundaryOf, along, open, all, edges.');
   if (rule.open !== undefined) return selectOpenEdges(mesh, rule, table);
   if (rule.edges !== undefined) return selectEdgesByVertexPairs(mesh, rule.edges);
@@ -146,9 +147,12 @@ function selectOpenEdges(mesh, rule, table) {
   return mask;
 }
 
-function selectVerticesForBevel(mesh, rule, table) {
+function selectVerticesForBevel(mesh, rule, table, depth = 0) {
+  if (rule && typeof rule === 'object' && VERTEX_PATTERN_KEYS.some(key => rule[key] !== undefined)) {
+    return requirePatternRules(rule, VERTEX_PATTERN_KEYS).vertex(mesh, rule, inner => selectVerticesForBevel(mesh, inner, table, depth + 1), depth);
+  }
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
-    throw new TypeError('Vertex rule takes one of all, vertices, valence, inside.');
+    throw new TypeError(`Vertex rule takes one of all, vertices, valence, inside, ${VERTEX_PATTERN_KEYS.join(', ')}.`);
   }
   const keys = Object.keys(rule);
   if (rule.edges !== undefined || rule.along !== undefined || rule.angle !== undefined || rule.between !== undefined || rule.boundaryOf !== undefined || rule.open !== undefined) {
@@ -161,9 +165,7 @@ function selectVerticesForBevel(mesh, rule, table) {
     }
     return vertexMask;
   }
-  if (keys.length !== 1) {
-    throw new TypeError('Vertex rule takes exactly one of all, vertices, valence, inside.');
-  }
+  if (keys.length !== 1) throw new TypeError(`Vertex rule takes exactly one of all, vertices, valence, inside, ${VERTEX_PATTERN_KEYS.join(', ')}.`);
   const mask = new Uint8Array(mesh.vertexCount);
   if (rule.all === true) return mask.fill(1);
   if (Array.isArray(rule.vertices)) {
@@ -1275,7 +1277,9 @@ export function bevelEdges(mesh, edgeRule, {
   requireFiniteInRange('bevelEdges', 'width', width, 0, MAX_BEVEL_WIDTH);
   if (width === 0) throw new RangeError('bevelEdges: width was 0; pass a number above 0, because a zero width only leaves degenerate faces.');
   requireFiniteInRange('bevelEdges', 'segments', segments, 1, MAX_BEVEL_SEGMENTS, true);
-  requireFiniteInRange('bevelEdges', 'profile', requestedProfile, 0, 1);
+  const profileCurve = Array.isArray(requestedProfile) ? requestedProfile : undefined;
+  if (profileCurve) requestedProfile = curveProfileValue(profileCurve, 'bevelEdges profile');
+  else requireFiniteInRange('bevelEdges', 'profile', requestedProfile, 0, 1);
   if (!BEVEL_AFFECT_TYPES.includes(affect)) throw new TypeError(`bevelEdges: affect must be one of ${BEVEL_AFFECT_TYPES.join(', ')}.`);
   if (!BEVEL_OFFSET_TYPES.includes(offsetType)) throw new TypeError(`bevelEdges: offsetType must be one of ${BEVEL_OFFSET_TYPES.join(', ')}.`);
   if (!BEVEL_VMESH_METHODS.includes(vmeshMethod)) throw new TypeError(`bevelEdges: vmeshMethod must be one of ${BEVEL_VMESH_METHODS.join(', ')}.`);
@@ -1292,7 +1296,7 @@ export function bevelEdges(mesh, edgeRule, {
     ? selectVerticesForBevel(mesh, selectionRule, table)
     : selectEdges(mesh, selectionRule, table);
 
-  if (bevelAccelerator) {
+  if (bevelAccelerator && !profileCurve) {
     const accelerated = bevelAccelerator(mesh, selectionMask, {
       width,
       segments,
@@ -1315,12 +1319,8 @@ export function bevelEdges(mesh, edgeRule, {
 
   const spacingBySegments = new Map();
   const spacingCache = count => {
-    let cached = spacingBySegments.get(count);
-    if (!cached) {
-      cached = findEvenSuperellipseChords(count, exponent);
-      spacingBySegments.set(count, cached);
-    }
-    return cached;
+    if (!spacingBySegments.has(count)) spacingBySegments.set(count, profileCurve ? curveChords(profileCurve, count) : findEvenSuperellipseChords(count, exponent));
+    return spacingBySegments.get(count);
   };
 
   const edit = editMesh(mesh);

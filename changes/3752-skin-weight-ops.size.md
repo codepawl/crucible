@@ -1,0 +1,1 @@
+- entry:mesh: `loadSkinWeightOps` is one dynamic import line, but its module reuses the nearest-surface sampler of the imported mesh edit code, which now sits in the shared mesh chunk (+1616 bytes gzip, +4078 with lazy); `scene:agent-scene` and its lazy row stay level

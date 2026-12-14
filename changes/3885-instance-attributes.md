@@ -1,0 +1,1 @@
+- Read the position, rotation and scale of each instance, move, turn, face and filter them, give each one named values (float, vector, colour, or seeded random) and merge them into one mesh that carries those values on its points, loaded on demand from `src/instance-attributes.js` ([mesh guide](../docs/mesh.md#read-move-and-tag-instances)) (#3885)

@@ -1,0 +1,1 @@
+- A `sculpt` edit takes `grow_mask`, `shrink_mask` and `sharpen_mask` entries and `hide` and `show_all` entries, so recipes, `scene_create` and `mesh_edit` can reshape a mask and keep faces out of the strokes that follow (#3901)

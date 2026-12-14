@@ -223,6 +223,7 @@ export function createTimelinePanel({
       nextMotion.face ||
       nextMotion.drive
     );
+    controller.assertKeyTracksUnlocked?.(controller.exportRecipe().motion?.tracks, nextMotion.tracks);
     controller.applyImportOperations([{ type: 'set-motion', motion: empty ? null : nextMotion }], { detail: { kind: 'motion' } });
   }
 
@@ -256,12 +257,7 @@ export function createTimelinePanel({
     value: String(DEFAULT_SCENE_OUTPUT.fps),
     attributes: { 'aria-label': 'Frames per second' },
   });
-  const loopButton = createElement(documentReference, 'button', {
-    type: 'button',
-    className: 'crucible-studio-timeline-toggle',
-    textContent: 'Loop',
-    attributes: { 'aria-label': 'Loop playback', 'aria-pressed': 'true' },
-  });
+  const loopButton = createIconButton('loop', 'Loop playback', { attributes: { 'aria-pressed': 'true' } });
   const interpolationSelect = createElement(
     documentReference,
     'select',
@@ -286,9 +282,23 @@ export function createTimelinePanel({
     textContent: 'Key channel',
     attributes: { 'aria-label': 'Key selected channel' },
   });
-  const drawerToggleButton = createElement(documentReference, 'button', {
+  const inBetweenPercentInput = createElement(documentReference, 'input', {
+    type: 'number',
+    min: '0',
+    max: '100',
+    step: '1',
+    value: '50',
+    attributes: { 'aria-label': 'In-between key percent from the previous key to the next' },
+  });
+  const inBetweenKeyButton = createElement(documentReference, 'button', {
     type: 'button',
     className: 'crucible-studio-timeline-toggle',
+    textContent: 'Add in-between',
+    attributes: { 'aria-label': 'Add an in-between key at the playhead' },
+  });
+  const drawerToggleButton = createElement(documentReference, 'button', {
+    type: 'button',
+    className: 'crucible-studio-timeline-toggle crucible-studio-timeline-drawer-toggle',
     textContent: 'Motion & Constraints',
     attributes: { 'aria-expanded': 'false' },
   });
@@ -305,13 +315,17 @@ export function createTimelinePanel({
       createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'FPS' }),
       fpsInput,
     ),
-    loopButton,
     createElement(documentReference, 'label', { className: 'crucible-studio-timeline-group' },
       createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'Interp' }),
       interpolationSelect,
     ),
     scopeButton,
     createElement(documentReference, 'div', { className: 'crucible-studio-timeline-group' }, channelSelect, keyChannelButton),
+    createElement(documentReference, 'label', { className: 'crucible-studio-timeline-group' },
+      createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'In-between %' }),
+      inBetweenPercentInput,
+    ),
+    inBetweenKeyButton,
     drawerToggleButton,
   );
 
@@ -463,6 +477,23 @@ export function createTimelinePanel({
     run(() => {
       const added = controller.toggleChannelKeyframe(target);
       announce(`${added ? 'Keyed' : 'Removed key for'} ${target.kind}.${target.property} at ${controller.motionTime.toFixed(2)} s`);
+    });
+  });
+
+  inBetweenKeyButton.addEventListener('click', () => {
+    const nodeId = controller.selectedNodeId;
+    if (!nodeId) {
+      announce('Select a part to add an in-between key.');
+      return;
+    }
+    run(() => {
+      const percentText = inBetweenPercentInput.value.trim();
+      const percent = Number(percentText);
+      if (percentText === '' || !Number.isFinite(percent)) {
+        throw new RangeError('Type a percent from 0 to 100 for the in-between key.');
+      }
+      controller.insertNodeInBetweenKey(nodeId, controller.motionTime, percent / 100);
+      announce(`Added an in-between key at ${controller.motionTime.toFixed(2)} s, ${percent} % of the way`);
     });
   });
 
@@ -654,6 +685,7 @@ export function createTimelinePanel({
     fpsInput.value = String(recipe.output?.fps ?? DEFAULT_SCENE_OUTPUT.fps);
     loopButton.setAttribute('aria-pressed', effectiveLoop ? 'true' : 'false');
     scopeButton.setAttribute('aria-pressed', rows.getScope() === 'all' ? 'true' : 'false');
+    scopeButton.textContent = rows.getScope() === 'all' ? 'All animated' : 'Selected';
     const target = activeTrackTarget(recipe);
     const activeTrack = target
       ? (recipe.motion?.tracks ?? []).find(candidate => candidate.kind === target.kind && (candidate.id ?? null) === target.id && candidate.property === target.property)
@@ -677,6 +709,9 @@ export function createTimelinePanel({
 
   return {
     controlsElement,
+    loopButton,
+    fpsInput,
+    drawerToggleButton,
     drawerElement,
     rowsElement: rows.rowsElement,
     editorElement: rows.editorElement,

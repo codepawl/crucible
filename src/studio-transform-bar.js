@@ -220,10 +220,17 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
   gap: 2px;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-transform-bar { inset-block-start: var(--studio-edge); }
-@media (max-width: 1120px) {
+@media (max-width: 1320px) {
   .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-transform-bar {
     inset-inline: calc(var(--studio-edge) * 2 + 44px) auto;
     margin-inline: 0;
+  }
+}
+/* Where the bar and the shading switcher no longer fit side by side the switcher drops below the bar, one gap under it. */
+@media (max-width: 1120px) {
+  .crucible-studio.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-shading {
+    inset-block-start: calc(var(--studio-edge) + var(--studio-transform-bar-height, 42px) + var(--studio-space-8));
+    inset-inline: calc(var(--studio-edge) * 2 + 44px) auto;
   }
 }
 .crucible-studio[data-workspace="export"] .crucible-studio-transform-bar { display: none; }
@@ -238,14 +245,16 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
   padding-inline: 4px 2px;
 }
 .crucible-studio-transform-bar button[data-transform-bar="snap-options"]:hover .crucible-studio-transform-readout { color: var(--studio-text); }
-.crucible-studio .crucible-studio-transform-bar button[data-transform-bar="orientation"] {
+.crucible-studio .crucible-studio-transform-bar button[data-transform-bar="orientation"],
+.crucible-studio .crucible-studio-transform-bar button[data-transform-bar="pivot"] {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   inline-size: auto;
   padding-inline: 4px 2px;
 }
-.crucible-studio-transform-bar button[data-transform-bar="orientation"]:hover .crucible-studio-transform-readout { color: var(--studio-text); }
+.crucible-studio-transform-bar button[data-transform-bar="orientation"]:hover .crucible-studio-transform-readout,
+.crucible-studio-transform-bar button[data-transform-bar="pivot"]:hover .crucible-studio-transform-readout { color: var(--studio-text); }
 .crucible-studio-bar-popover-note { margin: 6px 8px 2px; color: var(--studio-muted); font-size: 11.5px; }
 .crucible-studio-transform-readout {
   padding-inline: 0;

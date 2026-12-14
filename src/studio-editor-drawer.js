@@ -18,10 +18,9 @@ registerStudioStyle(`
   display: flex;
   flex-direction: column;
   padding: var(--studio-space-4);
-  border-radius: var(--studio-radius-island);
+  border-radius: 13px;
   border: 1px solid var(--studio-border);
-  background: var(--studio-panel-blur);
-  backdrop-filter: blur(18px);
+  background: var(--studio-panel);
   box-shadow: var(--studio-shadow);
   box-sizing: border-box;
   pointer-events: auto;
@@ -42,6 +41,10 @@ registerStudioStyle(`
 .crucible-studio-editor-drawer[data-open="true"][data-maximized="true"] {
   inset-block-start: var(--studio-edge);
   block-size: auto;
+}
+/* Like the properties column, the tool rail goes under an open drawer instead of cutting into its tabs and left controls. */
+.crucible-studio[data-drawer-open="true"] .crucible-studio-toolbar {
+  z-index: 4;
 }
 .crucible-studio-drawer-grip {
   flex: none;
@@ -107,7 +110,7 @@ registerStudioStyle(`
 .crucible-studio-drawer-actions {
   display: flex;
   align-items: center;
-  gap: var(--studio-space-2);
+  gap: var(--studio-space-4);
   margin-inline-start: auto;
 }
 .crucible-studio-drawer-actions[hidden] {
@@ -122,17 +125,14 @@ registerStudioStyle(`
 .crucible-studio-drawer-body[hidden] {
   display: none;
 }
-.crucible-studio[data-workspace="animate"]:not([data-drawer-open="true"]) .crucible-studio-bottombar {
-  inset-block-end: calc(var(--studio-edge) + var(--studio-drawer-clear, 44px));
-}
 .crucible-studio[data-workspace="animate"]:not([data-drawer-open="true"]) .crucible-studio-readout {
-  inset-block-end: calc(var(--studio-edge) + var(--studio-bar-clear) + var(--studio-drawer-clear, 44px));
+  inset-block-end: calc(var(--studio-edge) + var(--studio-timeline-dock-clear) + var(--studio-drawer-clear, 44px));
 }
 .crucible-studio[data-drawer-open="true"] .crucible-studio-readout {
-  inset-block-end: calc(var(--studio-edge) + var(--studio-drawer-clear, 272px));
+  inset-block-end: calc(var(--studio-edge) + var(--studio-timeline-dock-clear, 0px) + var(--studio-drawer-clear, 272px));
 }
-.crucible-studio[data-workspace="animate"][data-drawer-open="true"] .crucible-studio-bottombar {
-  display: none;
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-drawer-open="true"] .crucible-studio-readout {
+  inset-inline-start: calc(var(--studio-edge) * 2 + 48px);
 }
 `);
 
@@ -283,6 +283,9 @@ export function createEditorDrawer({
         panel.removeAttribute('tabindex');
       }
     }
+    // A maximised drawer covers the whole tool rail, so its buttons must not take focus from under it.
+    const toolRail = root.querySelector?.('.crucible-studio-toolbar');
+    if (toolRail) toolRail.inert = open && maximized;
     syncLayoutVars();
     onStateChange();
   }

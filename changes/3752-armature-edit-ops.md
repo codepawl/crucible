@@ -1,0 +1,1 @@
+- `loadArmatureEdits()` gives `extrudeBone`, `duplicateBones`, `subdivideBone`, `fillBones`, `symmetrizeBones` and `renameBoneSides`: library functions that return an edited copy of an armature, ready to pass to `set-armatures` (#3752)

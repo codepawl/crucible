@@ -38,7 +38,7 @@
       #studio-loading {
         position: fixed;
         inset: 0;
-        z-index: 10;
+        z-index: 100001;
         display: grid;
         place-content: center;
         justify-items: center;
@@ -48,8 +48,15 @@
         content: "";
         position: fixed;
         inset: 0;
-        z-index: 9;
+        z-index: 100000;
         background: var(--site-bg);
+      }
+      body:has(#studio-loading) :is([popover], dialog, .crucible-studio-draft, .crucible-studio-status, .crucible-studio-paused, .crucible-studio-pass-notice, .crucible-studio-numpad-notice, .crucible-agent-panel) {
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+      body:has(#studio-loading:not([data-state="done"])) #studio-root {
+        pointer-events: none;
       }
       #studio-loading .pour {
         position: relative;

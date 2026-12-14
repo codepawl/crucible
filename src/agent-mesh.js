@@ -8,6 +8,7 @@ import { normalizeShapeKeys, shapeKeyTargets } from './mesh-shape-keys.js';
 import { realizedGeometry } from './mesh-instances.js';
 import { createHeightSourceResolver } from './mesh-displace-source.js';
 import { checkFaceSlots, faceSlotsOf, groupGeometryBySlot } from './mesh-material-slots.js';
+import { checkPrintability } from './mesh-print-check.js';
 import { MESH_SMOOTH_ANGLE_DEFAULT } from './agent-scene-capabilities.js';
 
 export { MESH_SMOOTH_ANGLE_DEFAULT };
@@ -230,8 +231,35 @@ export function polygonMeshOf(geometry) {
 /**
  * Polygon view and lint of renderer geometry: counts, face sizes, connected parts, face tags, bounds and problems
  * with suggested fixes. The geometry is welded and joined into quads first, as meshFromGeometry does.
+ * With `print` ({} or the fields of checkPrintability) the report gains a `print` block, judged as posed by `placement` (a world matrix, the node and how many nodes draw it); that block is never cached.
  */
-export function meshReport(geometry) {
+export function meshReport(geometry, { print, placement } = {}) {
+  const cached = cachedMeshReport(geometry);
+  return print === undefined ? cached : { ...cached, print: printBlock(geometry, print, placement) };
+}
+
+function printBlock(geometry, print, { matrix, node, sharedBy } = {}) {
+  return { ...checkPrintability(geometry, print, matrix), ...(node === undefined ? {} : { node }), ...(sharedBy > 1 ? { sharedBy } : {}) };
+}
+
+/** Where the print check sees a geometry: the world matrix of the first node that draws it, which node that is, and how many draw it. */
+export function printPlacementOf(nodes, graph, geometryId) {
+  const drawing = nodes.filter(candidate => candidate.geometry === geometryId);
+  if (drawing.length === 0) return {};
+  return { matrix: graph.getNode(drawing[0].id).worldMatrix, node: drawing[0].id, sharedBy: drawing.length };
+}
+
+const MAX_WARNING_CODES = 8;
+
+/** `ok` ignores warnings, so a report with any carries `warningCount` and the sorted unique `warningCodes` (at most 8) beside it; a clean one carries neither. */
+export function warningSummary(problems) {
+  const warnings = problems.filter(problem => problem.severity === 'warning');
+  if (warnings.length === 0) return {};
+  const codes = [...new Set(warnings.map(problem => problem.kind))].sort();
+  return { warningCount: warnings.length, warningCodes: codes.slice(0, MAX_WARNING_CODES) };
+}
+
+function cachedMeshReport(geometry) {
   let report = reports.get(geometry);
   if (report) return report;
   const polygon = polygonMeshes.get(geometry);
@@ -239,6 +267,7 @@ export function meshReport(geometry) {
   const lint = lintMesh(mesh, { geometry: true });
   report = Object.freeze({
     ok: lint.ok,
+    ...warningSummary(lint.problems),
     counts: { ...lint.counts, triangles: geometry.indices.length / 3, renderVertices: geometry.positions.length / 3 },
     faces: faceSizeHistogram(mesh),
     valence: lint.valence,

@@ -1,0 +1,1 @@
+- Whole-mesh sculpt filters `smooth`, `inflate`, `relax` and `sharpen` run in order with sculpt strokes, held back by the mask, from `sculptFilterMesh` or a `{ filter }` entry of a `sculpt` recipe edit (#3901)

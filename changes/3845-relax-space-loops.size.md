@@ -1,0 +1,3 @@
+- scene:agent-scene: the two edits are normalised and registered in the mesh recipe, 157 bytes gzip (#3845)
+- scene:agent-scene+lazy: the relax, loop spacing and loop listing code in the lazy mesh code, 1939 bytes gzip (#3845)
+- goal:agent-scene: the same code; without it an agent cannot even out bunched quads after a retopo or a hand edit in one step (#3845)

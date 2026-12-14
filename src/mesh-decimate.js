@@ -6,6 +6,7 @@ import { edgeCornerTable } from './mesh-topology.js';
 import { unsubdivideMesh } from './mesh-unsubdivide.js';
 import { MATERIAL_SLOT_ATTRIBUTE } from './mesh-operations.js';
 import { requireFiniteInRange } from './modeling-limits.js';
+import { checkCollapseOptions, collapseWeights, mirrorVertices } from './mesh-decimate-options.js';
 
 // Quadric edge collapse (Garland and Heckbert), planar dissolve (flat faces within an angle limit plus optional
 // delimiters), and unsubdivide (iterative Catmull-Clark reversal and checkerboard quad step).
@@ -128,8 +129,11 @@ function faceSignatures(mesh) {
 }
 
 class Decimator {
-  constructor(mesh) {
+  constructor(mesh, { group, invertGroup, symmetry } = {}) {
     this.mesh = mesh;
+    this.vertexWeights = group === undefined ? null : collapseWeights(mesh, { group, invertGroup });
+    this.mirror = symmetry === undefined ? null : mirrorVertices(mesh, symmetry);
+    this.symmetryAxis = symmetry === undefined ? -1 : 'xyz'.indexOf(symmetry);
     this.vertexCount = mesh.vertexCount;
     this.positions = Float64Array.from(mesh.positions);
     this.cornerBuffer = new Float64Array(9);
@@ -224,7 +228,7 @@ class Decimator {
   }
 
   /** The collapse of `second` into `first`: its target point and cost, or null when it would break the surface. */
-  evaluate(first, second) {
+  evaluate(first, second, forcedPoint = null) {
     const shared = this.vertexTriangles[first].filter(triangle => this.vertexTriangles[second].includes(triangle));
     if (!shared.length) return null;
     const firstConstrained = this.constrainedVertex[first] === 1;
@@ -233,9 +237,55 @@ class Decimator {
     const secondNeighbors = this.neighbors(second);
     const common = [...this.neighbors(first)].filter(vertex => secondNeighbors.has(vertex));
     if (common.length !== shared.length) return null;
-    const target = this.chooseTarget(first, second, firstConstrained, secondConstrained);
+    const target = forcedPoint ? { point: forcedPoint, cost: 0 } : this.chooseTarget(first, second, firstConstrained, secondConstrained);
     if (!this.keepsOrientation(first, second, shared, target.point)) return null;
     return target;
+  }
+
+  /** The collapse cost scaled by the vertex group: a vertex with weight 0 is never collapsed. */
+  weightedCost(first, second, cost) {
+    if (!this.vertexWeights) return cost;
+    const weight = Math.min(this.vertexWeights[first], this.vertexWeights[second]);
+    return weight > 0 ? cost / weight : Infinity;
+  }
+
+  collapseOrPair(first, second, point) {
+    if (this.mirror) return this.collapseSymmetric(first, second, point);
+    this.collapse(first, second, point);
+    return [first];
+  }
+
+  /**
+   * Collapse an edge and, when it is not on the symmetry plane, its mirror edge with the mirrored point, so a
+   * symmetric mesh stays symmetric. Returns the kept vertices, or null when the pair cannot collapse together.
+   */
+  collapseSymmetric(first, second, point) {
+    const mirrorFirst = this.mirror[first];
+    const mirrorSecond = this.mirror[second];
+    if (mirrorFirst < 0 || mirrorSecond < 0) {
+      this.collapse(first, second, point);
+      return [first];
+    }
+    const touchesPlane = mirrorFirst === first || mirrorFirst === second;
+    const landing = point.slice();
+    if (touchesPlane) landing[this.symmetryAxis] = 0;
+    if (!this.evaluate(first, second, landing)) return null;
+    const crossesPlane = mirrorFirst === second;
+    if (crossesPlane || (mirrorFirst === first && mirrorSecond === second)) {
+      this.collapse(first, second, landing);
+      this.mirror[first] = first;
+      return [first];
+    }
+    const partnerPoint = landing.slice();
+    if (!touchesPlane) partnerPoint[this.symmetryAxis] = -partnerPoint[this.symmetryAxis];
+    if (mirrorSecond === second || mirrorSecond === first) return null;
+    const near = new Set([...this.neighbors(first), ...this.neighbors(second)]);
+    if (near.has(mirrorSecond) || (mirrorFirst !== first && near.has(mirrorFirst))) return null;
+    if (this.weightedCost(mirrorFirst, mirrorSecond, 1) === Infinity) return null;
+    if (!this.evaluate(mirrorFirst, mirrorSecond, partnerPoint)) return null;
+    this.collapse(first, second, landing);
+    this.collapse(mirrorFirst, mirrorSecond, partnerPoint);
+    return [first, mirrorFirst];
   }
 
   chooseTarget(first, second, firstConstrained, secondConstrained) {
@@ -295,6 +345,7 @@ class Decimator {
     this.positions.set(point, first * 3);
     for (let slot = 0; slot < 10; slot++) this.quadrics[first * 10 + slot] += this.quadrics[second * 10 + slot];
     this.constrainedVertex[first] ||= this.constrainedVertex[second];
+    if (this.vertexWeights) this.vertexWeights[first] = Math.min(this.vertexWeights[first], this.vertexWeights[second]);
     this.vertexAlive[second] = 0;
     this.vertexTriangles[second] = [];
   }
@@ -325,7 +376,8 @@ class Decimator {
       const firstConstrained = this.constrainedVertex[first] === 1;
       const secondConstrained = this.constrainedVertex[second] === 1;
       if (firstConstrained && secondConstrained && !this.constraintEdges.has(edgeKey(first, second, this.vertexCount))) return;
-      heap.push({ cost: this.chooseTarget(first, second, firstConstrained, secondConstrained).cost, first, second });
+      const cost = this.weightedCost(first, second, this.chooseTarget(first, second, firstConstrained, secondConstrained).cost);
+      if (cost !== Infinity) heap.push({ cost, first, second });
     };
     for (let triangle = 0; triangle < this.triangleCount; triangle++) {
       for (let corner = 0; corner < 3; corner++) {
@@ -335,16 +387,22 @@ class Decimator {
       }
     }
     while (this.aliveCount > targetTriangles && heap.size) {
-      const { cost, first, second } = heap.pop();
+      const entry = heap.pop();
+      const { cost } = entry;
+      let { first, second } = entry;
       if (!this.vertexAlive[first] || !this.vertexAlive[second]) continue;
+      // The vertex on the symmetry plane must be the one that stays.
+      if (this.mirror && this.mirror[second] === second && this.mirror[first] !== first) [first, second] = [second, first];
       const target = this.evaluate(first, second);
       if (!target) continue;
-      if (target.cost > cost * 1.0001 + 1e-18) {
-        heap.push({ cost: target.cost, first, second });
+      const weightedCost = this.weightedCost(first, second, target.cost);
+      if (weightedCost > cost * 1.0001 + 1e-18) {
+        if (weightedCost !== Infinity) heap.push({ cost: weightedCost, first, second });
         continue;
       }
-      this.collapse(first, second, target.point);
-      for (const neighbor of this.neighbors(first)) queue(first, neighbor);
+      const kept = this.collapseOrPair(first, second, target.point);
+      if (!kept) continue;
+      for (const vertex of kept) for (const neighbor of this.neighbors(vertex)) queue(vertex, neighbor);
     }
   }
 
@@ -714,15 +772,20 @@ export function decimateMesh(mesh, options = {}) {
   if (!DECIMATE_MODES.includes(mode)) {
     throw new RangeError(`decimateMesh: mode was "${mode}"; pass one of ${DECIMATE_MODES.join(', ')}.`);
   }
+  if (mode !== 'collapse' && (options.symmetry !== undefined || options.group !== undefined || options.invertGroup !== undefined)) {
+    throw new RangeError(`decimateMesh: symmetry, group and invertGroup work in collapse mode only, and mode was "${mode}"; drop them or pass mode: 'collapse'.`);
+  }
   if (mode === 'planar') return decimatePlanar(mesh, options);
   if (mode === 'unsubdivide') return decimateUnsubdivide(mesh, options);
 
   const { ratio } = options;
   if (typeof ratio !== 'number' || !(ratio > 0) || ratio > 1) throw new RangeError('ratio must be above 0 and at most 1.');
-  const accelerated = decimateAccelerator?.(mesh, ratio);
+  checkCollapseOptions(options);
+  const needsSymmetryOrGroup = options.symmetry !== undefined || options.group !== undefined;
+  const accelerated = needsSymmetryOrGroup ? null : decimateAccelerator?.(mesh, ratio);
   if (accelerated) return accelerated;
 
-  const decimator = new Decimator(mesh);
+  const decimator = new Decimator(mesh, options);
   const before = decimator.aliveCount;
   const target = Math.max(MIN_DECIMATED_TRIANGLES, Math.ceil(before * ratio));
   decimator.run(target);

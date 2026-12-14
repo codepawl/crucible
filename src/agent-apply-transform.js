@@ -1,6 +1,7 @@
-import { quat, vec3 } from 'gl-matrix';
+import { mat4, quat, vec3 } from 'gl-matrix';
 import { invalidField } from './field-error.js';
 import { knownKeys } from './motion-validation.js';
+import { MEASURE_UNITS, orientedSize } from './oriented-size.js';
 
 // The apply-transform and set-origin operations. Both rewrite the geometry of one node and the node's own transform together,
 // so the world position of every vertex stays where it was: apply-transform folds location, rotation and scale into the
@@ -257,4 +258,107 @@ export function setNodeOrigin(candidate, operation, generatePositions) {
     child.translation = [0, 1, 2].map(axis => (child.translation?.[axis] ?? 0) - point[axis]);
   }
   return { changed: true };
+}
+
+const DIMENSION_AXES = Object.freeze(['width', 'height', 'depth']);
+
+function worldMatrixOfNode(candidate, node) {
+  const local = mat4.fromRotationTranslationScale(mat4.create(), readTransform(node).rotation, node.translation ?? [0, 0, 0], node.scale ?? [1, 1, 1]);
+  const parent = candidate.nodes.find(candidateNode => candidateNode.id === node.parent);
+  return parent ? mat4.multiply(local, worldMatrixOfNode(candidate, parent), local) : local;
+}
+
+// A relation (connect, attach) turns or moves its node when the scene is built, after the size here is measured from the authored pose.
+function requireNoRelations(candidate, node) {
+  for (let owner = node; owner; owner = candidate.nodes.find(candidateNode => candidateNode.id === owner.parent)) {
+    if (owner.relations?.length > 0) {
+      throw invalidField('node', node.id, `a node whose own and parents' relations are removed first, because "${owner.id}" has relations that move the part when the scene is built; remove them with set-node relations: [], size the part, then add the relations back`);
+    }
+  }
+}
+
+function lengthInMetres(field, value, unitsPerMetre) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw invalidField(field, value, `a positive, finite length, such as ${field === 'size' ? '[0.12, 0.08, 0.04]' : '0.12'}`, TypeError);
+  }
+  return value / unitsPerMetre;
+}
+
+// Wanted lengths in metres per axis, undefined where the axis is left alone.
+function wantedDimensions(operation) {
+  const unit = operation.unit ?? 'm';
+  if (!Object.hasOwn(MEASURE_UNITS, unit)) {
+    throw invalidField('unit', operation.unit, `one of ${Object.keys(MEASURE_UNITS).join(', ')}, such as "mm"; leave it out for metres`);
+  }
+  const unitsPerMetre = MEASURE_UNITS[unit];
+  const single = DIMENSION_AXES.map(axis => operation[axis]);
+  if (operation.size !== undefined) {
+    const { size } = operation;
+    if (!Array.isArray(size) || size.length !== 3) {
+      throw invalidField('size', size, 'three lengths [width, height, depth], such as [0.12, 0.08, 0.04]; to size one axis use width, height or depth', TypeError);
+    }
+    if (single.some(value => value !== undefined)) {
+      throw invalidField('size', size, 'either size or width, height and depth, not both');
+    }
+    return size.map(value => lengthInMetres('size', value, unitsPerMetre));
+  }
+  if (single.every(value => value === undefined)) {
+    throw invalidField('size', undefined, 'size: [width, height, depth], or at least one of width, height and depth, such as { "width": 0.12 }', TypeError);
+  }
+  return single.map((value, axis) => (value === undefined ? undefined : lengthInMetres(DIMENSION_AXES[axis], value, unitsPerMetre)));
+}
+
+function wantsKeepProportions(operation, wanted) {
+  if (operation.keepProportions === undefined) return false;
+  if (typeof operation.keepProportions !== 'boolean') {
+    throw invalidField('keepProportions', operation.keepProportions, 'true or false', TypeError);
+  }
+  if (operation.keepProportions && wanted.filter(value => value !== undefined).length !== 1) {
+    throw invalidField('keepProportions', true, 'used with exactly one of width, height or depth (the other axes follow it); for two or three axes leave it out');
+  }
+  return operation.keepProportions;
+}
+
+function growthPerAxis(wanted, current, keepProportions, node) {
+  const factors = wanted.map((length, axis) => {
+    if (length === undefined) return 1;
+    if (!(current[axis] > 0)) {
+      throw invalidField(DIMENSION_AXES[axis], length, `an axis the node extends along, but the ${DIMENSION_AXES[axis]} of "${node.id}" measures 0 (its geometry is flat there or its scale on that axis is 0)`);
+    }
+    return length / current[axis];
+  });
+  const given = factors.find((_, axis) => wanted[axis] !== undefined);
+  return keepProportions ? factors.map(() => given) : factors;
+}
+
+/**
+ * Apply one `set-dimensions` operation: `{ type, node, size?: [width, height, depth], width?, height?, depth?, keepProportions?, unit? }`.
+ * The node's own scale is solved from the size its geometry measures along its own axes in the world (the size scene_inspect
+ * measure reports), so a part under a scaled, turned parent still comes out the asked size. Lengths are metres unless `unit`
+ * is given. Axes left out keep their size, unless keepProportions (with one axis given) scales them by the same factor.
+ * A group is refused: only a node with a geometry of the recipe has a size to solve.
+ */
+export function setNodeDimensions(candidate, operation, generatePositions) {
+  knownKeys(operation, ['type', 'node', 'size', ...DIMENSION_AXES, 'keepProportions', 'unit'], 'operation');
+  const node = nodeToChange(candidate, operation);
+  requireNoRelations(candidate, node);
+  const wanted = wantedDimensions(operation);
+  const keepProportions = wantsKeepProportions(operation, wanted);
+  const current = orientedSize(generatePositions(candidate, node.geometry), worldMatrixOfNode(candidate, node));
+  const factors = growthPerAxis(wanted, current, keepProportions, node);
+  if (factors.every(factor => Math.abs(factor - 1) < 1e-12)) {
+    return { changed: false };
+  }
+  node.scale = (node.scale ?? [1, 1, 1]).map((value, axis) => value * factors[axis]);
+  return { changed: true };
+}
+
+export const APPLY_TRANSFORM_OPERATIONS = Object.freeze(['apply-transform', 'set-origin', 'set-dimensions']);
+
+/** The one entry the scene calls for these operations; `sourceGeometry(geometryId)` returns the generated geometry of the candidate. */
+export function applyTransformOperation(candidate, operation, sourceGeometry) {
+  const positionsOf = (recipe, geometryId) => sourceGeometry(geometryId).positions;
+  if (operation.type === 'apply-transform') return applyNodeTransform(candidate, operation);
+  if (operation.type === 'set-origin') return setNodeOrigin(candidate, operation, positionsOf);
+  return setNodeDimensions(candidate, operation, positionsOf);
 }

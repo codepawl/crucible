@@ -34,6 +34,8 @@ import {
   resolveAgentToolSelection,
   writeJsonAtomically,
 } from './crucible-mcp-client.mjs';
+import { buildTurnLimitMessage, buildWrapUpNotice, shouldSendWrapUpNotice } from './crucible-agent-wrap-up.mjs';
+import { BRANCHES_FILE_ENVIRONMENT_VARIABLE, branchesFilePathFor } from '../src/agent-branches-file.js';
 import packageMetadata from '../package.json' with { type: 'json' };
 
 export const DEFAULT_MODEL_ALIAS = DEFAULT_MANAGED_MODEL_ALIAS;
@@ -57,7 +59,7 @@ export const NOTICE_TEXT_MAX_LENGTH = 300;
 export const OMITTED_IMAGE_PLACEHOLDER = '[Previous preview image omitted to save context tokens]';
 export const MODEL_ALIASES = MANAGED_MODEL_ALIASES;
 
-export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet] [--debug]`;
+export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet] [--debug]`;
 
 const AGENT_VALUE_FLAGS = new Set([
   '--scene',
@@ -854,7 +856,7 @@ export async function runAgentSession(options, {
       memoryMiB: options.memory ?? undefined,
       gpuQueue: options.gpuQueue ?? undefined,
       // The scene server and the browser it starts render scenes; model keys and the session token stay in this process.
-      environment: withoutCredentialVariables(environment, [...routePlan.routes, ...storedProviderProfiles]),
+      environment: { ...withoutCredentialVariables(environment, [...routePlan.routes, ...storedProviderProfiles]), [BRANCHES_FILE_ENVIRONMENT_VARIABLE]: branchesFilePathFor(options.outPath) },
       ...mcpClientOptions,
     });
 
@@ -1057,13 +1059,22 @@ export async function runAgentSession(options, {
         });
       }
 
+      // Appended to the message about to be sent, so earlier messages and the cached prefix stay as they were.
+      if (shouldSendWrapUpNotice({ turnIndex: turn + 1, maxTurns: options.maxTurns })) {
+        toolResultBlocks.push({ type: 'text', text: buildWrapUpNotice({ turnIndex: turn + 1, maxTurns: options.maxTurns }) });
+      }
       messages.push({ role: 'user', content: toolResultBlocks });
 
       if (turn === options.maxTurns - 1) {
         // The scene file already holds this run's edits; keep the conversation too, so --session can continue it.
         await saveSession();
-        const resumeHint = options.sessionPath ? ` with --session ${options.sessionPath}` : '';
-        throw new Error(`Stopped after reaching --max-turns (${options.maxTurns}). Pass a higher --max-turns up to ${MAX_ALLOWED_TURNS} to continue${resumeHint}.`);
+        throw new Error(buildTurnLimitMessage({
+          maxTurns: options.maxTurns,
+          maxAllowedTurns: MAX_ALLOWED_TURNS,
+          recipeUpdated,
+          outPath: options.outPath,
+          sessionPath: options.sessionPath,
+        }));
       }
     }
 

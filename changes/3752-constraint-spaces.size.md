@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the two new constraint spaces and their conversions load with the motion code that evaluates constraints, and the core bundle does not grow.

@@ -1,8 +1,14 @@
-// 3D text: glyph outlines from a font table, flattened to polygons and extruded. The default font is DejaVu Sans
-// (printable ASCII only). This module loads on demand because its font data is the heaviest part of the engine.
+// 3D text: glyph outlines from a font table, flattened to polygons and extruded. The default font is DejaVu Sans:
+// printable ASCII, Latin-1, Latin Extended-A, every Vietnamese letter and the dong sign. This module loads on demand because its font data is the heaviest part of the engine.
 import { extrude } from './modeling.js';
 import { DEFAULT_FONT_DATA } from './font-default.js';
+import { EXTENDED_FONT_DATA } from './font-latin-extended.js';
+import { expandExtendedGlyphs } from './font-compose.js';
 import { CURVE_TEXT_LIMITS } from './curve-text-limits.js';
+import { HORIZONTAL_ALIGNMENTS, checkedLayoutOptions, layoutWithOptions } from './text-layout.js';
+import { bevelledExtrusion, checkedBevel, validBevelDepth } from './text-bevel.js';
+import { checkedTextCurve, layoutOnCurve, placedOnFrame } from './text-on-curve.js';
+import { checkedSlant, shearedGlyph } from './text-shear.js';
 
 export const DEFAULT_FONT_NAME = 'default';
 const MAX_TEXT_CHARACTERS = CURVE_TEXT_LIMITS.maxTextCharacters;
@@ -14,6 +20,17 @@ const LINE_HEIGHT_EMS = 1.2;
 const ALIGNMENTS = ['left', 'center', 'right'];
 
 const fonts = new Map();
+let fontFileResolver = null;
+
+function resolvedFontFile(option, content) {
+  if (!fontFileResolver) throw new Error('font.file needs src/font-file.js: import it, then call registerFontFile.');
+  return fontFileResolver.fontTable(option, content, validateGlyph);
+}
+
+/** font-file.js installs `{ fontTable(option, content, checkGlyph) }` here when it loads, so a bundle without font files does not carry the parser. */
+export function registerFontFileResolver(api) {
+  fontFileResolver = api;
+}
 
 function checkNumber(value, name) {
   if (!Number.isFinite(value)) throw new TypeError(`${name} must be a finite number.`);
@@ -60,7 +77,10 @@ export function registerFont(name, data) {
   fonts.set(name, { unitsPerEm: data.unitsPerEm, ascender: data.ascender, descender: data.descender, glyphs });
 }
 
-registerFont(DEFAULT_FONT_NAME, DEFAULT_FONT_DATA);
+const EXTENDED_GLYPHS = expandExtendedGlyphs(DEFAULT_FONT_DATA.glyphs, EXTENDED_FONT_DATA);
+registerFont(DEFAULT_FONT_NAME, { ...DEFAULT_FONT_DATA, glyphs: { ...DEFAULT_FONT_DATA.glyphs, ...EXTENDED_GLYPHS.glyphs } });
+
+export const SUPPORTED_CHARACTER_RANGES = 'printable ASCII (space to ~), Latin-1 (U+00A0 to U+00FF), Latin Extended-A (U+0100 to U+017F), Vietnamese (U+01A0, U+01A1, U+01AF, U+01B0, U+1EA0 to U+1EF9) and the dong sign (U+20AB)';
 
 function midpoint(first, second) {
   return [(first[0] + second[0]) / 2, (first[1] + second[1]) / 2, 1];
@@ -146,10 +166,39 @@ export function groupRings(rings) {
   return [...outlines, ...orphans];
 }
 
-function glyphMesh(record, unitsPerEm, { size, depth, curveSegments, maxVertices }) {
+function splitByCounts(rings, counts) {
+  const groups = [];
+  let start = 0;
+  for (const count of counts) {
+    groups.push(rings.slice(start, start + count));
+    start += count;
+  }
+  return groups;
+}
+
+function glyphGroups(record, unitsPerEm, { size, curveSegments }, partContourCounts) {
   const factor = size / unitsPerEm;
   const rings = record.slice(1).map(contour => withoutRepeats(flattenContour(contour, curveSegments).map(([x, y]) => [x * factor, y * factor])));
-  return groupRings(rings).map(({ contour, holes }) => extrude(contour, { holes, depth, maxVertices }));
+  const groups = partContourCounts ? splitByCounts(rings, partContourCounts) : [rings];
+  return groups.flatMap(group => groupRings(group));
+}
+
+function glyphMesh(record, unitsPerEm, { depth, maxVertices, bevel, ...shape }, partContourCounts) {
+  const outlines = glyphGroups(record, unitsPerEm, shape, partContourCounts);
+  return outlines.map(({ contour, holes }) => (bevel ? bevelledExtrusion(contour, holes, { depth, bevel, maxVertices }) : extrude(contour, { holes, depth, maxVertices })));
+}
+
+// One rim width for the whole text: the largest requested/2^k that every distinct glyph can take.
+function commonBevelDepth(placements, bevel, context, fontName, unitsPerEm) {
+  let smallest = bevel.depth;
+  const seen = new Set();
+  for (const { character, record } of placements) {
+    if (seen.has(character)) continue;
+    seen.add(character);
+    const partContourCounts = fontName === DEFAULT_FONT_NAME ? EXTENDED_GLYPHS.partContourCounts[character] : undefined;
+    smallest = Math.min(smallest, validBevelDepth(glyphGroups(record, unitsPerEm, context, partContourCounts), bevel.depth, character));
+  }
+  return smallest;
 }
 
 function translated(mesh, offsetX, offsetY, offsetZ) {
@@ -186,7 +235,7 @@ function merged(meshes) {
 
 function glyphRecord(font, fontName, character) {
   const record = Object.hasOwn(font.glyphs, character) ? font.glyphs[character] : undefined;
-  if (!record) throw new RangeError(`Font ${JSON.stringify(fontName)} has no glyph for ${JSON.stringify(character)}. The bundled font covers printable ASCII only (space to ~), so use those characters.`);
+  if (!record) throw new RangeError(`Font ${JSON.stringify(fontName)} has no glyph for ${JSON.stringify(character)}. The bundled font covers ${SUPPORTED_CHARACTER_RANGES}; use those characters.`);
   return record;
 }
 
@@ -197,16 +246,17 @@ function lineWidth(line, font, fontName, factor) {
 }
 
 /** Checks the options every text builder shares and returns the font, its lines and the scale from font units to scene units. */
-export function checkedTextInput(content, { size, depth, fontName, align, curveSegments }) {
+export function checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify = false, fontTable }) {
   if (typeof content !== 'string' || content.length === 0 || [...content].length > MAX_TEXT_CHARACTERS) throw new RangeError(`text needs 1 to ${MAX_TEXT_CHARACTERS} characters.`);
   checkNumber(size, 'size');
   checkNumber(depth, 'depth');
   if (size <= 0 || depth <= 0) throw new RangeError('size and depth must be positive.');
   if (!Number.isInteger(curveSegments) || curveSegments < 1 || curveSegments > 16) throw new RangeError('curveSegments must be an integer from 1 to 16.');
-  if (!ALIGNMENTS.includes(align)) throw new RangeError(`align must be one of ${ALIGNMENTS.join(', ')}.`);
-  const font = fonts.get(fontName);
+  const alignments = allowJustify ? HORIZONTAL_ALIGNMENTS : ALIGNMENTS;
+  if (!alignments.includes(align)) throw new RangeError(`align must be one of ${alignments.join(', ')}, got ${JSON.stringify(align)}.`);
+  const font = fontTable ?? fonts.get(fontName);
   if (!font) throw new RangeError(`Unknown font ${JSON.stringify(fontName)}. Known fonts: ${[...fonts.keys()].join(', ')}.`);
-  const lines = content.split('\n');
+  const lines = content.normalize('NFC').split('\n');
   if (lines.length > MAX_TEXT_LINES) throw new RangeError(`text has at most ${MAX_TEXT_LINES} lines.`);
   return { font, lines, factor: size / font.unitsPerEm };
 }
@@ -229,21 +279,46 @@ export function layoutGlyphs(lines, font, fontName, factor, align, size) {
 
 /**
  * Text in the XY plane, its first baseline on y = 0, reading along +X and facing +Z, centred through its depth.
- * Lines split at "\n". Every printable character must exist in the font.
+ * Lines split at "\n". Every printable character must exist in the font. The optional layout options (`letterSpacing`,
+ * `wordSpacing`, `lineSpacing`, `align: 'justify' | 'flush'`, `verticalAlign`, `boxWidth`, `kerning`) are in src/text-layout.js, and `slant`
+ * (italic-like shear, src/text-shear.js) changes only the glyph shapes; the result carries a
+ * non-enumerable `layout` with `rows` and `overlongWords` when any of them is given.
  */
-export function text(content, { size = 1, depth = 0.2, font: fontName = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000 } = {}) {
-  const { font, lines, factor } = checkedTextInput(content, { size, depth, fontName, align, curveSegments });
+export function text(content, { size = 1, depth = 0.2, font: fontOption = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000, bevel: bevelOption, curve: curveOption, curveOverflow, slant: slantOption, ...layoutOptions } = {}) {
+  const fromFile = fontOption !== null && typeof fontOption === 'object' ? resolvedFontFile(fontOption, content) : null;
+  const fontName = fromFile ? fromFile.label : fontOption;
+  const { font, lines, factor } = checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify: true, fontTable: fromFile?.table });
+  const bevel = checkedBevel(bevelOption, depth);
+  if (curveOption === undefined && curveOverflow !== undefined) throw new RangeError('curveOverflow needs a curve: pass curve: { points: [[x, y], ...] } or drop curveOverflow.');
+  const glyphContext = { glyphOf: character => glyphRecord(font, fontName, character), factor, size, font };
+  const slant = checkedSlant(slantOption);
+  const curve = curveOption === undefined ? null : checkedTextCurve(curveOption);
+  if (curve && (slant !== 0 || align === 'flush')) throw new RangeError('slant and align "flush" cannot be combined with curve. Drop them, or use align "justify" to fill the curve.');
+  const layout = curve ? {} : checkedLayoutOptions({ ...layoutOptions, align });
+  let arranged;
+  if (curve) arranged = layoutOnCurve(lines.join('\n'), glyphContext, { ...layoutOptions, align, curve, overflow: curveOverflow, depth });
+  else arranged = layout ? layoutWithOptions(lines, glyphContext, layout) : { placements: layoutGlyphs(lines, font, fontName, factor, align, size) };
   const cache = new Map();
+  const appliedDepth = bevel ? commonBevelDepth(arranged.placements, bevel, { size, curveSegments }, fontName, font.unitsPerEm) : 0;
+  const applied = bevel && { depth: appliedDepth, segments: bevel.segments };
   const meshes = [];
   let vertexCount = 0;
-  for (const { character, record, x, y } of layoutGlyphs(lines, font, fontName, factor, align, size)) {
-    if (!cache.has(character)) cache.set(character, glyphMesh(record, font.unitsPerEm, { size, depth, curveSegments, maxVertices }));
+  for (const { character, record, x, y, frame } of arranged.placements) {
+    const partContourCounts = fontName === DEFAULT_FONT_NAME ? EXTENDED_GLYPHS.partContourCounts[character] : undefined;
+    if (!cache.has(character)) cache.set(character, glyphMesh(record, font.unitsPerEm, { size, depth, curveSegments, maxVertices, bevel: applied }, partContourCounts));
     for (const mesh of cache.get(character)) {
       vertexCount += mesh.positions.length / 3;
       if (vertexCount > maxVertices) throw new RangeError(`Text requires more than maxVertices ${maxVertices}. Shorten it or lower curveSegments.`);
-      meshes.push(translated(mesh, x, y, -depth / 2));
+      meshes.push(frame ? placedOnFrame(mesh, frame) : translated(slant === 0 ? mesh : shearedGlyph(mesh, slant), x, y, -depth / 2));
     }
   }
   if (meshes.length === 0) throw new RangeError('text has no visible characters.');
-  return merged(meshes);
+  const result = merged(meshes);
+  if (layout) {
+    const value = { rows: arranged.rows, overlongWords: arranged.overlongWords };
+    if (curve) Object.assign(value, { glyphs: arranged.glyphs, truncated: arranged.truncated, curveLength: curve.total });
+    Object.defineProperty(result, 'layout', { value, enumerable: false });
+  }
+  if (bevel) Object.defineProperty(result, 'bevel', { value: { depth: bevel.depth, segments: bevel.segments, appliedDepth, clamped: appliedDepth < bevel.depth }, enumerable: false });
+  return result;
 }

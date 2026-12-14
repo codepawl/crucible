@@ -1,0 +1,1 @@
+- The Studio Scene list has a lock toggle on every row, so a person can lock a part against agent changes and unlock it again, as one undo step (#3887)

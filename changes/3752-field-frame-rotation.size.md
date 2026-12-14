@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the `frame` operator and the `align` axis are about 550 bytes of lazily loaded field code.

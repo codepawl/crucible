@@ -1,0 +1,1 @@
+- 3D `text` sets Latin-1, Latin Extended-A and every Vietnamese letter, such as "Tiếng Việt, Đà Nẵng, Phở", from the bundled font (#3874)

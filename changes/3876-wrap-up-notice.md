@@ -1,0 +1,1 @@
+- `crucible agent` tells the model to finish and summarize when about 20 percent of `--max-turns` is left, and a run that hits the limit says what was saved and how to continue (#3876)

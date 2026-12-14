@@ -9,6 +9,7 @@ import { WEAR_DEFAULTS, WEAR_DIRT_DEFAULTS, WEAR_METAL_DEFAULTS } from './materi
 import { hexToLinearRgb, linearRgbToHex } from './studio-controller.js';
 import { choiceDisplayLabel, formatPropertyNumber } from './studio-properties.js';
 import { registerStudioStyle } from './studio-registry.js';
+import { createTextureSetControl } from './studio-texture-set-setup.js';
 import { SUBSURFACE_DEFAULTS } from './subsurface-limits.js';
 import { DETAIL_NORMAL_FIELDS, HEIGHT_PARALLAX_FIELDS, NORMAL_CONVENTIONS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_FIELDS } from './texture-set-fields.js';
 
@@ -371,6 +372,7 @@ export function createMaterialPbrPanel({
   groups = null,
   announce = () => {},
   announceError = announce,
+  onAddTextureSet = null,
   getActiveMaterialIds = () => {
     const recipe = controller.exportRecipe();
     const node = recipe.nodes.find(candidate => candidate.id === controller.selectedNodeId);
@@ -781,6 +783,7 @@ export function createMaterialPbrPanel({
   })), { axisNames: ['x', 'y'], accessibleTitle: 'UV offset' });
   const uvRotationSlider = makeSlider('UV rotation', { min: -360, max: 360, step: 1, unit: '°' }, value => commitMaterialChange(material => ({ ...material, uvRotation: value })));
 
+  const textureSetControl = onAddTextureSet ? createTextureSetControl({ documentReference, createElement, onFiles: onAddTextureSet }) : null;
   const textureMapsGroup = buildCollapsibleGroup('textureMaps', 'Texture maps', 'globe', [
     ...mapInputs.map(entry => entry.container),
     normalConventionSelect.container,
@@ -788,6 +791,7 @@ export function createMaterialPbrPanel({
     uvScaleRow.container,
     uvOffsetRow.container,
     uvRotationSlider.container,
+    ...(textureSetControl ? [textureSetControl.container] : []),
   ]);
 
   // 4. Procedural & Layers (11 patterns + wear + height-blended layer stack)

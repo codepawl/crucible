@@ -1,0 +1,1 @@
+- Group faces into named sets from loose parts, materials, seams, normals or a selection, grow and shrink them, and limit a sculpt filter or the view to one set (#3901)

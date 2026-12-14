@@ -14,6 +14,7 @@ import { STUDIO_LENGTH_UNIT_LABELS } from './studio-units.js';
 // Rows a host has to offer: the interface size zooms the page, which only the desktop app can do.
 const HOST_ROWS = Object.freeze({ interfaceScale: shell => typeof shell?.setInterfaceZoom === 'function' });
 const capitalised = value => value[0].toUpperCase() + value.slice(1);
+const WORKSPACE_LABELS = Object.freeze({ build: 'Layout', look: 'Shading', animate: 'Animation', export: 'Rendering' });
 const MOTION_LABELS = Object.freeze({ system: 'Follow system', reduced: 'Reduced' });
 const ZOOM_LABELS = Object.freeze({ normal: 'Normal', inverted: 'Inverted' });
 const TRACKPAD_LABELS = Object.freeze({ auto: 'Auto-detect', trackpad: 'Trackpad (two-finger orbit)', mouse: 'Mouse wheel (scroll to zoom)' });
@@ -27,7 +28,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
     rows: [
       ['theme', 'Theme', capitalised],
       ['interfaceScale', 'Interface size', value => `${value}%`],
-      ['startWorkspace', 'Open in', capitalised],
+      ['startWorkspace', 'Open in', value => WORKSPACE_LABELS[value] ?? capitalised(value)],
       ['panelsFloating', 'Floating panels'],
       ['motion', 'Motion', value => MOTION_LABELS[value]],
       ['chatTextSize', 'Chat text', capitalised],
@@ -44,6 +45,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
       ['readoutVisible', 'Camera and size readout'],
       ['viewWidgetVisible', 'Axis widget'],
       ['agentCursorVisible', 'Agent cursor'],
+      ['agentThoughtBubble', 'Agent thoughts', capitalised],
       ['gizmoSize', 'Handle size', capitalised],
       ['zoomDirection', 'Zoom direction', value => ZOOM_LABELS[value]],
       ['trackpadNavigation', 'Trackpad navigation', value => TRACKPAD_LABELS[value]],

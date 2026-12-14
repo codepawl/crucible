@@ -3,7 +3,9 @@ import { vertexGroupWeights } from './mesh-data.js';
 import { MeshBuilder } from './mesh-stack.js';
 import { invalidField } from './field-error.js';
 import { mergeByDistance } from './mesh-ops.js';
+import { mergeConnectedByDistance } from './mesh-weld-connected.js';
 import { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
+import { QUAD_METHODS, NGON_METHODS } from './mesh-triangulate-methods.js';
 import { MODIFIER_OPERATIONS } from './mesh-operations.js';
 import { editField, editInteger, editAxis, editBoolean, editDefault, editGroupName, editVector3 } from './mesh-edit-field.js';
 import { normalizeGeneratorEdit, GENERATOR_RUNNERS } from './mesh-generator-modifiers.js';
@@ -99,12 +101,19 @@ export function normalizeModifierEdit(edit, normalized, index, { finiteNumber, c
   switch (edit.op) {
     case 'weld':
       normalized.distance = edit.distance === undefined ? 0.001 : finiteNumber(edit.distance, index, 'distance', { minimum: 0, maximum: 1e3, exclusiveMinimum: true });
+      if (editBoolean(edit.connected, index, 'connected')) normalized.connected = true;
       break;
     case 'triangulate':
       normalized.minVertices = edit.minVertices === undefined ? 4 : editInteger(edit.minVertices, index, 'minVertices', 4, 4096);
+      for (const [field, choices] of [['quadMethod', QUAD_METHODS], ['ngonMethod', NGON_METHODS]]) {
+        if (edit[field] === undefined) continue;
+        if (!choices.includes(edit[field])) throw editField(index, field, edit[field], `one of ${choices.join(', ')}`);
+        normalized[field] = edit[field];
+      }
       break;
     case 'edge_split':
-      normalized.angle = edit.angle === undefined ? 30 : finiteNumber(edit.angle, index, 'angle', { minimum: 0, maximum: 180 });
+      if (editBoolean(edit.sharp, index, 'sharp')) normalized.sharp = true;
+      if (edit.angle !== undefined || !normalized.sharp) normalized.angle = edit.angle === undefined ? 30 : finiteNumber(edit.angle, index, 'angle', { minimum: 0, maximum: 180 });
       break;
     case 'smooth':
       normalized.factor = edit.factor === undefined ? 0.5 : finiteNumber(edit.factor, index, 'factor', { minimum: -2, maximum: 2 });
@@ -356,15 +365,15 @@ export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoin
   if (isDeformModifier(edit.op)) return runDeformEdit(mesh, edit);
   switch (edit.op) {
     case 'weld': {
-      const merged = mergeByDistance(mesh, edit.distance);
+      const merged = edit.connected ? mergeConnectedByDistance(mesh, edit.distance) : mergeByDistance(mesh, edit.distance);
       return { mesh: merged.mesh, result: { removedVertices: merged.removedVertices, removedFaces: merged.removedFaces } };
     }
     case 'triangulate': {
-      const outcome = triangulateFaces(mesh, { minVertices: edit.minVertices, maxFaces });
+      const outcome = triangulateFaces(mesh, { minVertices: edit.minVertices, maxFaces, quadMethod: edit.quadMethod, ngonMethod: edit.ngonMethod });
       return { mesh: outcome.mesh, result: { triangulated: outcome.triangulated } };
     }
     case 'edge_split': {
-      const outcome = splitSharpEdges(mesh, { angle: edit.angle, maxVertices });
+      const outcome = splitSharpEdges(mesh, { angle: edit.angle ?? null, sharp: edit.sharp, maxVertices });
       return { mesh: outcome.mesh, result: { addedVertices: outcome.addedVertices } };
     }
     case 'smooth':

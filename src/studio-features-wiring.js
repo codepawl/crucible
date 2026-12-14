@@ -2,8 +2,14 @@
 // multi-format import/export, path-traced stills, interactive bake jobs, and desktop shell commands.
 import { mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
-import { formatFileSize } from './studio-export.js';
+import { mountCollectionsPanel } from './studio-collections-panel.js';
+import { formatFileSize, MESH_EXPORT_FORMAT_IDS } from './studio-export.js';
+import { mountMaterialExtrasPanel } from './studio-material-extras-ui.js';
+import { createMeasureTool } from './studio-measure-tool.js';
+import { createNoteTool } from './studio-note-tool.js';
+import { createPenTool } from './studio-pen-tool.js';
 import { createMaterialPbrPanel } from './studio-material-slots.js';
+import { mountObjectExtrasPanel } from './studio-object-extras-ui.js';
 import {
   captureFloatOutput,
   capturePathTracedOutput,
@@ -13,9 +19,31 @@ import {
 } from './studio-output-capture.js';
 import './studio-sim-rig-panel.js';
 import { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations } from './studio-templates.js';
+import { mountWorldExtrasPanel } from './studio-world-extras-ui.js';
+import { mountPlanBackdropPanel } from './studio-plan-backdrop-ui.js';
 
-export const STUDIO_IMPORT_ACCEPT = '.glb,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
+export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.bvh,.png,.jpg,.jpeg,.webp';
 export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
+export { createMeshOverlays } from './studio-mesh-overlays.js';
+
+/**
+ * The viewport tools that own the left click: Note (when a host can take it), Measure (both only mark the view) and Pen. Turning one
+ * on turns the others off. `options` are the Note tool's, which Measure shares.
+ */
+export function createViewportMarkTools(options) {
+  const { onActiveChange = () => {} } = options;
+  let noteTool = null;
+  let measureTool = null;
+  let penTool = null;
+  const showOnly = active => {
+    if (active.isActive()) [noteTool, measureTool, penTool].filter(other => other !== active).forEach(other => other?.setActive(false));
+    onActiveChange();
+  };
+  noteTool = createNoteTool({ ...options, onActiveChange: () => showOnly(noteTool) });
+  measureTool = createMeasureTool({ ...options, onActiveChange: () => showOnly(measureTool) });
+  penTool = createPenTool({ ...options, onActiveChange: () => showOnly(penTool) });
+  return { noteTool, measureTool, penTool };
+}
 
 /** Builds categorized procedural generators under a grouped Generators submenu for Studio's Add menu. */
 export function buildGeneratorAddMenuGroups({
@@ -38,8 +66,9 @@ export function buildGeneratorAddMenuGroups({
         try {
           const { label, operations } = buildGeneratorAddOperations(controller.exportRecipe(), generatorId);
           const geometries = operations.filter(operation => operation.type === 'add-geometry').map(operation => operation.geometry);
+          const materials = operations.filter(operation => operation.type === 'add-material').map(operation => operation.material);
           const nodes = operations.filter(operation => operation.type === 'add-node').map(operation => operation.node);
-          await loadAgentSceneModules({ geometries, nodes });
+          await loadAgentSceneModules({ geometries, materials, nodes, operations });
           controller.applyImportOperations(operations);
           selectInspectorTab?.('node');
           announceSuccess(`Added ${label}`);
@@ -63,8 +92,22 @@ export function mountMaterialPbrPanel({
   announceError,
   activeMaterialIds,
   materialControls,
+  catalog,
+  prepareRecipe,
+  canImport,
+  createRenderer,
 }) {
+  const onAddTextureSet = canImport ? async files => {
+    try {
+      const { addTextureSet } = await import('./studio-texture-set-setup.js');
+      const { assigned, message } = await addTextureSet(files, { catalog, controller, prepareRecipe });
+      (assigned.length > 0 ? announce : announceError)(message);
+    } catch (error) {
+      announceError(error.message);
+    }
+  } : null;
   const panel = createMaterialPbrPanel({
+    onAddTextureSet,
     documentReference,
     createElement,
     createIcon,
@@ -76,13 +119,66 @@ export function mountMaterialPbrPanel({
     getActiveMaterialIds: activeMaterialIds,
   });
   materialControls.append(panel.element);
-  return panel;
+  return withMaterialPreview({ panel, documentReference, createElement, controller, activeMaterialIds, materialControls, createRenderer });
+}
+
+// The sphere preview at the top of the Material tab loads with the first selected material, so a scene without one never fetches it.
+function withMaterialPreview({ panel, documentReference, createElement, controller, activeMaterialIds, materialControls, createRenderer }) {
+  if (typeof createRenderer !== 'function') return panel;
+  let preview = null;
+  let loading = false;
+  let disposed = false;
+  const selectedMaterial = () => {
+    const [materialId] = activeMaterialIds();
+    return controller.exportRecipe().materials.find(material => material.id === materialId) ?? null;
+  };
+  async function loadPreview() {
+    loading = true;
+    try {
+      const { createMaterialPreview } = await import('./studio-material-preview.js');
+      if (disposed) return;
+      preview = createMaterialPreview({
+        documentReference,
+        createElement,
+        controller,
+        getMaterial: selectedMaterial,
+        createPreviewRenderer: createRenderer,
+        isVisible: () => controller.activeTab === 'material' && documentReference.visibilityState !== 'hidden',
+      });
+      materialControls.prepend(preview.element);
+      preview.sync();
+    } catch {
+      // Without the preview module the panel keeps working.
+    }
+  }
+  return {
+    ...panel,
+    sync() {
+      panel.sync();
+      if (preview) preview.sync();
+      else if (!loading && !disposed && controller.activeTab === 'material' && selectedMaterial()) loadPreview();
+    },
+    dispose() {
+      disposed = true;
+      preview?.dispose();
+    },
+  };
 }
 
 async function defaultAttachGaussianSplats(renderer, data) {
   const { attachGaussianSplats, createGaussianSplats } = await import('./gaussian-splats.js');
   const splats = data?.packed ? data : createGaussianSplats(data);
   attachGaussianSplats(renderer, splats);
+}
+
+// The unit and up axis question for mesh files: one dialog for each Studio root, built when the first mesh file arrives.
+const meshImportDialogs = new WeakMap();
+async function meshImportDialogFor(host) {
+  if (!meshImportDialogs.has(host)) {
+    const { createMeshImportDialog } = await import('./studio-mesh-import-dialog.js');
+    meshImportDialogs.set(host, createMeshImportDialog({ documentReference: host.ownerDocument, host }));
+  }
+  return meshImportDialogs.get(host);
 }
 
 /** Imports one or more picked or dropped files via `studio-import.js`, attaching Gaussian splats to the renderer. */
@@ -99,6 +195,7 @@ export async function importStudioFiles({
   announceWarning,
   announceError,
   statusDurationMs,
+  dialogHost,
 }) {
   if (!canImport) {
     announceWarning(noStoreMessage);
@@ -108,6 +205,7 @@ export async function importStudioFiles({
   if (fileList.length === 0) return;
 
   const { importFiles, importMessageDuration } = await import('./studio-import.js');
+  const chooseMeshOptions = dialogHost ? async request => (await meshImportDialogFor(dialogHost)).ask(request) : undefined;
   const onSplatImported = async ({ data }) => {
     const renderer = getRenderer?.();
     if (!renderer || (!data?.packed && !data?.positions)) return;
@@ -118,6 +216,7 @@ export async function importStudioFiles({
     controller,
     prepareRecipe,
     onSplatImported,
+    chooseMeshOptions,
   });
   if (errors.length === 0 && messages.length > 0) {
     const summary = messages.length === 1 ? messages[0] : `Imported ${messages.length} files`;
@@ -281,6 +380,7 @@ export async function exportStudioImage({
           output,
           samples: options.samples,
           oidnDenoise: options.oidnDenoise,
+          backend: options.pathTracerBackend,
           viewTransform: controller.scene.environment?.viewTransform ?? 'aces',
           exposure: controller.scene.effects?.exposure ?? 1,
         }),
@@ -304,10 +404,25 @@ export async function exportStudioImage({
     }
 
     if (options.imageFormat === 'png16' || options.imageFormat === 'exr') {
+      const exrPasses = options.imageFormat === 'exr' && Array.isArray(options.exrPasses) ? options.exrPasses : [];
+      let renderPass = typeof options.renderExrPass === 'function' ? options.renderExrPass : undefined;
+      if (exrPasses.length > 0 && !renderPass && typeof renderer?.draw === 'function') {
+        const { installRenderPasses } = await import('./render-passes.js');
+        installRenderPasses(renderer);
+        renderPass = passName => renderer.draw({
+          camera: controller.viewCamera ?? controller.scene.camera,
+          parts: controller.scene.parts,
+          environment: controller.scene.environment,
+          pass: passName,
+          passFloat: true,
+        });
+      }
       const floatResult = await captureFloatOutput({
         record: { renderer, scene: controller.scene },
         canvas,
         format: options.imageFormat,
+        passes: exrPasses,
+        renderPass,
       });
       const ext = options.imageFormat === 'exr' ? 'exr' : 'png';
       const fileName = `${baseName}.${ext}`;
@@ -390,10 +505,13 @@ export async function exportStudioModel({
 }) {
   try {
     const baseName = activeFileName.replace(/(\.(scene\.)?json|\.cru)$/i, '') || 'crucible-scene';
-    if (options.modelFormat === 'obj' || options.modelFormat === 'stl') {
+    if (MESH_EXPORT_FORMAT_IDS.includes(options.modelFormat)) {
+      const unit = options.modelUnit ?? controller.interactionSettings?.lengthUnit;
       const meshResult = await exportMeshOutput({
         parts: controller.scene.parts,
         format: options.modelFormat,
+        unit,
+        up: options.modelUp,
         mtlFilename: `${baseName}.mtl`,
       });
       const fileName = `${baseName}.${options.modelFormat}`;
@@ -401,7 +519,7 @@ export async function exportStudioModel({
       if (meshResult.mtlBytes) {
         triggerBlobDownload(meshResult.mtlBytes, `${baseName}.mtl`, 'text/plain');
       }
-      const detail = [formatFileSize(meshResult.bytes.byteLength)];
+      const detail = [formatFileSize(meshResult.bytes.byteLength), `${unit ?? 'm'}, ${(options.modelUp ?? 'y').toUpperCase()} up`];
       announce(`Exported ${fileName}`, undefined, 'success', { quiet: true });
       reportExport('model', { fileName, detail });
       return;
@@ -423,6 +541,86 @@ export async function exportStudioModel({
   } catch (error) {
     reportExportFailure('model', error);
   }
+}
+
+/** Instantiates and mounts Collections, Object Render & Display/Relations, World Skybox/Local Volumes, and Material Stylized/Water UI. */
+export function mountStudioCoreExtras({
+  documentReference,
+  createElement,
+  createIcon,
+  outlinerDock,
+  nodeControls,
+  lookPanelBody,
+  materialControls,
+  controller,
+  loadAgentSceneModules,
+  catalogNames,
+  selectedNodeIds,
+  selectedLightKey,
+  activeMaterialIds,
+  requestFrame,
+  announce,
+  announceError,
+}) {
+  const collections = mountCollectionsPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    container: outlinerDock,
+    controller,
+    loadAgentSceneModules,
+    selectedNodeIds,
+    announce,
+    announceError,
+  });
+  const objectExtras = mountObjectExtrasPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    container: nodeControls,
+    controller,
+    loadAgentSceneModules,
+    selectedNodeIds,
+    announce,
+    announceError,
+  });
+  const worldExtras = mountWorldExtrasPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    container: lookPanelBody,
+    controller,
+    loadAgentSceneModules,
+    catalogNames,
+    selectedLightKey,
+    announce,
+    announceError,
+  });
+  const planBackdrop = mountPlanBackdropPanel({ documentReference, createElement, createIcon, container: lookPanelBody, requestFrame, announce, announceError }).backdrop;
+  const materialExtras = mountMaterialExtrasPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    container: materialControls,
+    controller,
+    loadAgentSceneModules,
+    activeMaterialIds,
+    announce,
+    announceError,
+  });
+  return {
+    collections,
+    objectExtras,
+    worldExtras,
+    materialExtras,
+    planBackdrop,
+    sync() {
+      collections.sync();
+      objectExtras.sync();
+      worldExtras.sync();
+      materialExtras.sync();
+    },
+  };
 }
 
 /** Attaches the `crucible-shell:command` listener for desktop OS menu actions and returns `{ dispose }`. */

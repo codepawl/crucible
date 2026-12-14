@@ -1,0 +1,1 @@
+- `loadKeyInbetweens()` gives library functions to add a breakdown key between two keys, push or relax keys against the line through their neighbours, and blend keys toward the previous or next key, with rotations on the shortest arc; no recipe field or tool reaches them yet (#3752)

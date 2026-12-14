@@ -187,7 +187,7 @@ export function normalizeAgentCloth(input, recipe) {
   }
   if (input.gravity !== undefined) result.gravity = vectorOfThree(input.gravity, 'cloth.gravity', 1000);
   if (input.wind !== undefined) result.wind = vectorOfThree(input.wind, 'cloth.wind', 100);
-  if (input.fields !== undefined) result.fields = normalizeForceFields(input.fields, 'Cloth force field');
+  if (input.fields !== undefined) result.fields = normalizeForceFields(input.fields, 'Cloth force field', { stepSeconds: 1 / (FRAMES_PER_SECOND * CLOTH_LIMITS.substeps) });
   if (input.colliders !== undefined) {
     const entries = boundedArray(input.colliders, MAX_COLLIDERS + MAX_MOVING_COLLIDERS, 'cloth.colliders');
     boundedArray(entries.filter(entry => !Object.hasOwn(entry ?? {}, 'attach') && !Object.hasOwn(entry ?? {}, 'armature')), MAX_COLLIDERS, 'cloth.colliders');

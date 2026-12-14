@@ -2,7 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
-import { measureQuery } from '../src/agent-measure.js';
+import { measureQuery, meshGap } from '../src/agent-measure.js';
 
 const QUARTER_TURN_ABOUT_Z = [0, 0, Math.sin(Math.PI / 4), Math.cos(Math.PI / 4)];
 
@@ -55,7 +55,7 @@ test('angle is read at the middle point in degrees', () => {
 test('a bad query says what failed and what to pass', () => {
   const scene = sceneWithBoxes();
   const fails = (measure, pattern) => assert.throws(() => scene.inspect({ measure }), pattern);
-  fails({ kind: 'volume' }, /measure\.kind: got "volume"; expected one of distance, angle, size/);
+  fails({ kind: 'mass' }, /measure\.kind: got "mass"; expected one of distance, angle, size, edge, area, volume/);
   fails({ kind: 'size', node: 'ghost' }, /measure\.node: got "ghost"; expected the ID of a node with a drawn geometry/);
   fails({ kind: 'size', node: 'rig' }, /measure\.node: got "rig"/);
   fails({ kind: 'size', node: 'left', unit: 'yard' }, /measure\.unit: got "yard"; expected one of m, cm, mm, in, ft/);
@@ -115,18 +115,31 @@ test('bevelled crossed beams and default boxes get an exact gap', () => {
   assert.equal(boxes.gapExact, true);
 });
 
-test('two dense spheres are measured exactly in bounded time', () => {
+// No wall-clock limit here: under coverage on a shared runner the same work took 13 s. The triangle pair budget bounds the work.
+test('two dense spheres are measured exactly within the triangle pair budget', () => {
   const scene = createAgentScene({
     format: 'crucible.scene', schemaVersion: 1,
     geometries: [{ id: 'ball', type: 'sphere', segments: 300, rings: 300 }],
     materials: [{ id: 'plain', color: [0.5, 0.5, 0.5] }],
     nodes: [{ id: 'near', geometry: 'ball', material: 'plain' }, { id: 'far', geometry: 'ball', material: 'plain', translation: [3.5, 0, 0] }],
   });
-  const started = performance.now();
   const answer = scene.inspect({ measure: { kind: 'distance', from: 'near', to: 'far' } }).measure;
   assert.equal(answer.gapExact, true);
   assert.ok(Math.abs(answer.surfaceGap - 1.5) < 1e-3, `${answer.surfaceGap}`);
-  assert.ok(performance.now() - started < 5000, 'the gap took over 5 s');
+});
+
+test('the bounding box hierarchy tests few triangle pairs for two dense spheres', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'ball', type: 'sphere', segments: 300, rings: 300 }],
+    materials: [{ id: 'plain', color: [0.5, 0.5, 0.5] }],
+    nodes: [{ id: 'near', geometry: 'ball', material: 'plain' }],
+  });
+  const { positions, indices } = scene.parts[0].geometry;
+  const shifted = positions.map((value, index) => (index % 3 === 0 ? value + 3.5 : value));
+  const result = meshGap({ positions: Float64Array.from(positions), indices }, { positions: Float64Array.from(shifted), indices });
+  assert.equal(result.exact, true);
+  assert.ok(result.pairsTested < 10_000, `${result.pairsTested} pairs tested of 180000 x 180000`);
 });
 
 test('size says a group has no size and does not offer a point', () => {

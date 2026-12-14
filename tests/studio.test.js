@@ -76,7 +76,7 @@ test('createStudioController validates inputs and enforces tool, tab and node bo
 
   const controller = createStudioController({ scene, viewportWidth: 800, viewportHeight: 600 });
   assert.deepEqual(STUDIO_TOOLS, ['select', 'translate', 'rotate', 'scale']);
-  assert.deepEqual(STUDIO_TABS, ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil', 'sequencer', 'export']);
+  assert.deepEqual(STUDIO_TABS, ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'assets', 'print', 'mesh-problems', 'sim-rig', 'uv', 'face-rule', 'maps', 'paint', 'nodes', 'animPro', 'greasePencil', 'sequencer', 'export']);
   assert.throws(() => controller.selectNode('missing-node'), /Unknown node/);
   assert.throws(() => controller.setTool('sculpt'), /Unknown Studio tool/);
   assert.throws(() => controller.setActiveTab('physics'), /Unknown Studio tab/);
@@ -504,7 +504,7 @@ test('every Studio template builds a scene the agent recipe accepts, and unknown
     assert.deepEqual(controller.exportRecipe().nodes.map(node => node.id), recipe.nodes.map(node => node.id));
   }
   assert.deepEqual(buildTemplateRecipe(), buildTemplateRecipe('blockout'));
-  assert.throws(() => buildTemplateRecipe('castle'), /Unknown Studio template "castle"\. Use one of blockout, showcase, pedestal, courtyard, empty\./);
+  assert.throws(() => buildTemplateRecipe('castle'), /Unknown Studio template "castle"\. Use one of blockout, showcase, pedestal, courtyard, empty, cube\./);
 });
 
 test('every Studio primitive has a starting shape that sits on the ground and builds', () => {
@@ -605,7 +605,8 @@ test('the Studio controller says what to pass when a scene, a callback or a poin
   assert.throws(() => controller.addSceneLight('laser'), /Unsupported light type "laser"\. Use point, spot or area/);
   assert.throws(() => controller.addPrimitive('torus-knot'), /torus-knot/);
   assert.throws(() => controller.insertNodeKeyframe('ghost'), /Unknown node "ghost"/);
-  assert.throws(() => controller.setMotionTime(2), /Add a keyframe or motion track/);
+  assert.equal(controller.setMotionTime(2), 2, 'the playhead moves before anything is keyed');
+  assert.throws(() => controller.setMotionTime(-1), /Motion time must be between 0 and 3600 seconds/);
   assert.equal(controller.setMotionTime(0), 0);
   controller.selectNode(null);
   assert.throws(() => controller.insertNodeKeyframe(), /Select a node before inserting a keyframe/);

@@ -1,0 +1,1 @@
+- Studio has a Measure tool on the left rail for the distance between two points or objects, the angle of three points and the thickness of a wall, shown in the scene's working unit and never saved in the scene (#3846)

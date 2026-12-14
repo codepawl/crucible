@@ -74,3 +74,25 @@ export function uncoveredManualPaths(manualPaths, rows) {
     return !hasRow && !hasAncestorRow && !hasDescendantRow;
   });
 }
+
+const COMMAND_IN_REACH = /`npx (crucible(?:-[a-z-]+)?)(?: ([a-z][a-z-]*))?/;
+
+// The name a ledger row must carry for a FEATURES.md block: an MCP tool by its ID, a `crucible` command by its words.
+// Site pages, benchmark pages and npm scripts are not Crucible capabilities a person compares with another program,
+// so they need no row. A command with only options (`npx crucible-mcp`) is named by its binary.
+export function ledgerNamesForFeatures(features) {
+  const names = [];
+  for (const feature of features) {
+    if (feature.surface === 'MCP') names.push({ id: feature.id, name: feature.id, kind: 'MCP tool' });
+    if (!feature.surface.startsWith('CLI')) continue;
+    const command = feature.reach.match(COMMAND_IN_REACH);
+    if (!command) continue;
+    const name = command[1] === 'crucible' && command[2] ? `crucible ${command[2]}` : command[1];
+    names.push({ id: feature.id, name, kind: 'command' });
+  }
+  return names;
+}
+
+export function ledgerTableText(markdown) {
+  return markdown.split(/\r?\n/).filter(line => line.startsWith('|')).join('\n');
+}

@@ -1,0 +1,3 @@
+- scene:agent-scene: the one operator branch of scene_apply, its lazy-load marker and the report hook ship in the core (about 200 bytes gzip); every later one-shot operator lands in the lazy operators module and adds nothing here.
+- scene:agent-scene+lazy: the operators registry and purge-unused (about 1.1 KB gzip) load only when a scene_apply operation names an operator.
+- goal:agent-scene: the registry replaces one new schema branch per future operator, and the core part is the fixed cost of the entry point.

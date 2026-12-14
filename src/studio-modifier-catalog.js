@@ -1,4 +1,6 @@
 import { MAX_ARRAY_COUNT, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS, MAX_STACK_NODES, MIN_RETOPO_FACES, RETOPO_MODES } from './mesh-operations.js';
+// Mirrors MAX_REMESH_RELAX_ITERATIONS of src/mesh-remesh-finish.js, which the Studio entry must not import.
+const MAX_REMESH_RELAX_ITERATIONS = 8;
 
 // The modifiers of the Modifiers tab: what each writes when added, the fields it shows and the menu group it sits in.
 // One entry is one row of the Add Modifier menu. Most entries are one recipe operation; simple_deform is four rows
@@ -35,6 +37,7 @@ export const MODIFIER_TARGET_PRIMITIVES = Object.freeze({
 });
 
 const AXIS_CHOICES = choicesOf(['x', 'y', 'z'], axis => axis.toUpperCase());
+const MIRROR_PLANE_CHOICES = choicesOf(['x', 'y', 'z', 'xy', 'xz', 'yz', 'xyz'], planes => planes.toUpperCase().split('').join(' + '));
 const FALLOFF_CHOICES = choicesOf(['smooth', 'linear', 'constant']);
 const DISPLACE_DIRECTION_CHOICES = Object.freeze([{ value: 'normal', label: 'Normal' }, ...AXIS_CHOICES]);
 const BUILD_ORDER_CHOICES = choicesOf(['index', 'random', 'axis'], order => ({ index: 'Face order', random: 'Random', axis: 'Along an axis' })[order]);
@@ -185,7 +188,24 @@ const ENTRIES = {
     icon: 'duplicate',
     group: 'generate',
     template: { op: 'mirror', axis: 'x', merge: 0.001 },
-    fields: [choice('axis', 'Axis', AXIS_CHOICES, 'x'), number('merge', 'Merge distance', 0, MODIFIER_LIMITS.distance, 0.001, 0.001)],
+    fields: [
+      {
+        ...choice('axis', 'Mirror over', MIRROR_PLANE_CHOICES, 'x'),
+        get: node => node.axes?.toSorted().join('') ?? node.axis ?? 'x',
+        set: (node, value) => {
+          const { axis: unusedAxis, axes: unusedAxes, ...rest } = node;
+          return value.length === 1 ? { ...rest, axis: value } : { ...rest, axes: value.split('') };
+        },
+      },
+      number('merge', 'Merge distance', 0, MODIFIER_LIMITS.distance, 0.001, 0.001),
+      toggle('bisect', 'Cut at the plane', false),
+      whenProp(toggle('flip', 'Keep negative side', false), 'bisect', true, false),
+    ],
+    tidy: node => {
+      if (node.bisect) return node;
+      const { bisect: unusedBisect, flip: unusedFlip, ...rest } = node;
+      return rest;
+    },
   },
   array: {
     title: 'Array',
@@ -325,6 +345,9 @@ const ENTRIES = {
       { ...positive('voxelSize', 'Voxel size', MODIFIER_LIMITS.distance, 0.01, 0.1), visible: node => node.voxelSize !== undefined },
       whenProp(integer('smoothIterations', 'Smooth passes', 0, 8, 2), 'mode', 'smooth'),
       whenProp(number('sharpness', 'Sharpness', 0, 2, 0.1, 1), 'mode', 'sharp'),
+      integer('relaxIterations', 'Relax passes', 0, MAX_REMESH_RELAX_ITERATIONS, 0),
+      number('adaptivity', 'Merge flat faces', 0, 1, 0.1, 0),
+      whenProp(toggle('preserveVolume', 'Keep volume', false), 'mode', ['voxel', 'blocks', 'smooth', 'sharp'], 'voxel'),
     ],
   },
   retopo: {
@@ -499,6 +522,13 @@ const ENTRIES = {
       toggle('pinBoundary', 'Pin open edges', true),
     ],
   },
+  relax: {
+    title: 'Relax',
+    icon: 'modifierSmooth',
+    group: 'deform',
+    template: { op: 'relax', iterations: 10, strength: 0.5, keepBoundary: true, sharpAngle: 30 },
+    fields: [integer('iterations', 'Repeat', 1, 100, 10), number('strength', 'Strength', 0, 1, 0.05, 0.5), toggle('keepBoundary', 'Pin open edges', true), number('sharpAngle', 'Sharp angle', 0, 180, 5, 30)],
+  },
   corrective_smooth: {
     title: 'Corrective smooth',
     icon: 'modifierSmooth',
@@ -601,7 +631,7 @@ const ENTRIES = {
     icon: 'modifierEdgeSplit',
     group: 'normals',
     template: { op: 'edge_split', angle: 30 },
-    fields: [angle('angle', 'Angle', 30)],
+    fields: [angle('angle', 'Angle', 30), toggle('sharp', 'Marked edges too', false)],
   },
   normal_edit: {
     title: 'Normal edit',
@@ -768,6 +798,7 @@ export const AGENT_ONLY_OPERATIONS = Object.freeze({
   repeat: 'named state and field expression steps',
   simulate: 'named state and field expression steps run frame by frame',
   points: 'a point source with field expressions for radius and selection',
+  space_loops: 'a mesh of quads, since it refuses a mesh with no quad edge loop',
 });
 
 export const MODIFIER_NAMES = Object.freeze(Object.keys(MODIFIERS));

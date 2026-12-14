@@ -1,6 +1,7 @@
 import { MeshBuilder } from './mesh-stack.js';
 import { triangulateMesh } from './mesh-render.js';
 import { faceNormals } from './mesh-normals.js';
+import { readTriangulateMethods, triangulateWithMethods } from './mesh-triangulate-methods.js';
 import { edgeCornerTable, cornerFaces, UnionFind } from './mesh-topology.js';
 
 // Modifiers that change how a mesh is cut into faces and vertices without moving its surface: triangulate and edge_split.
@@ -51,10 +52,11 @@ function addTriangle(builder, mesh, face, triangleCorners) {
 
 /**
  * Cut every face with at least `minVertices` corners into triangles (quads along the shorter diagonal, larger faces by
- * ear clipping), keeping winding, tags and corner attributes. Throws before allocating when the result would pass `maxFaces`.
+ * ear clipping; `quadMethod` and `ngonMethod` choose another cut, see mesh-triangulate-methods.js), keeping winding, tags and corner attributes. Throws before allocating when the result would pass `maxFaces`.
  */
-export function triangulateFaces(mesh, { minVertices = 4, maxFaces = Infinity } = {}) {
+export function triangulateFaces(mesh, { minVertices = 4, maxFaces = Infinity, quadMethod, ngonMethod } = {}) {
   requireNumberInRange('minVertices', minVertices, 3, Infinity);
+  const methods = readTriangulateMethods({ quadMethod, ngonMethod });
   let triangleTotal = 0;
   for (let face = 0; face < mesh.faceCount; face++) {
     const size = mesh.faceOffsets[face + 1] - mesh.faceOffsets[face];
@@ -63,7 +65,8 @@ export function triangulateFaces(mesh, { minVertices = 4, maxFaces = Infinity } 
   if (triangleTotal > maxFaces) {
     throw new RangeError(`triangulate would make ${triangleTotal} faces, over the limit of ${maxFaces}.`);
   }
-  const { triangleCorners, triangleFaces } = triangulateMesh(mesh, faceNormals(mesh).normals);
+  const normals = faceNormals(mesh).normals;
+  const { triangleCorners, triangleFaces } = methods ? triangulateWithMethods(mesh, normals, methods) : triangulateMesh(mesh, normals);
   const builder = new MeshBuilder(mesh);
   copyPositions(mesh, builder);
   let triangle = 0;
@@ -87,16 +90,17 @@ function sharedCorner(mesh, faces, corner, vertex) {
   return mesh.cornerVertices[corner] === vertex ? corner : nextCornerInFace(mesh, corner, faces[corner]);
 }
 
-/** Groups the corners around each vertex that stay joined: neighbours across an edge that is not sharp. */
-function smoothCornerGroups(mesh, angleDegrees) {
+/** Groups the corners around each vertex that stay joined: neighbours across an edge that is not sharp (`angleDegrees` null: no edge is sharp by angle; `marked`: edges flagged sharp come apart). */
+function smoothCornerGroups(mesh, angleDegrees, marked) {
   const normals = faceNormals(mesh).normals;
   const table = edgeCornerTable(mesh);
   const faces = cornerFaces(mesh);
-  const limit = Math.cos(angleDegrees * Math.PI / 180) - SHARP_TOLERANCE;
+  const limit = angleDegrees === null ? -Infinity : Math.cos(angleDegrees * Math.PI / 180) - SHARP_TOLERANCE;
+  const markedSharp = marked ? mesh.attributes.edge.sharp?.data : undefined;
   const groups = new UnionFind(mesh.cornerCount);
   for (let edge = 0; edge < mesh.edgeCount; edge++) {
     const start = table.edgeOffsets[edge];
-    if (table.edgeOffsets[edge + 1] - start !== 2) continue;
+    if (table.edgeOffsets[edge + 1] - start !== 2 || markedSharp?.[edge]) continue;
     const first = table.edgeCorners[start];
     const second = table.edgeCorners[start + 1];
     const firstNormal = faces[first] * 3;
@@ -114,12 +118,12 @@ function smoothCornerGroups(mesh, angleDegrees) {
 
 /**
  * Give each smooth fan of faces around a vertex its own copy of the vertex, so edges bending more than `angle` degrees
- * (and edges shared by three or more faces) come apart. Open boundary edges join nothing and stay as they are.
+ * (and edges shared by three or more faces) come apart. With `sharp`, edges marked sharp come apart too, and `angle: null` splits only those. Open boundary edges join nothing and stay as they are.
  * Throws before allocating when the vertex count would pass `maxVertices`.
  */
-export function splitSharpEdges(mesh, { angle = 30, maxVertices = Infinity } = {}) {
-  requireNumberInRange('angle', angle, 0, 180);
-  const groups = smoothCornerGroups(mesh, angle);
+export function splitSharpEdges(mesh, { angle = 30, sharp = false, maxVertices = Infinity } = {}) {
+  if (angle !== null) requireNumberInRange('angle', angle, 0, 180);
+  const groups = smoothCornerGroups(mesh, angle, sharp);
   const vertexOfGroup = new Map();
   const firstGroupOfVertex = new Uint8Array(mesh.vertexCount);
   let vertexTotal = mesh.vertexCount;

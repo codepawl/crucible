@@ -426,7 +426,7 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `scene_export_glb`
-- Name: Write the active scene as a GLB file in the configured jobs folder, under a server-chosen name (the result has the path, byte count and SHA-256)
+- Name: Write the active scene as a GLB file in the configured jobs folder, under a server-chosen name, or fileName (the result has the path, byte count and SHA-256)
 - Surface: MCP
 - Reach: MCP tool `scene_export_glb`
 - Source: `scripts/mcp-server.mjs:1003`
@@ -530,6 +530,27 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Surface: CLI
 - Reach: command `npx crucible packs add <name>`, `npx crucible packs list`, `npx crucible packs remove <name>`
 - Source: `bin/crucible-packs.mjs`, `bin/crucible-zip-reader.mjs`, `bin/crucible-pack-folder.mjs`, `bin/pack-pins.json`
+- Drive: none: not a page
+
+### `crucible-convert`
+- Name: Converts one OBJ, STL or PLY mesh file to OBJ, STL, PLY, 3MF or GLB in the unit and up axis you choose (docs/cli-agent.md)
+- Surface: CLI
+- Reach: command `npx crucible convert <input> --to obj|stl|ply|3mf|glb [--out <file>] [--unit <unit>] [--up y|z]`
+- Source: `bin/crucible-convert.mjs`, `src/import-mesh.js`, `src/export-mesh.js`, `src/export-3mf.js`, `src/export.js`
+- Drive: none: not a page
+
+### `crucible-check-print`
+- Name: Says whether one OBJ, STL or PLY mesh file is ready to print: closed surface, wall thickness, overhang, bed fit and volume (docs/cli-agent.md)
+- Surface: CLI
+- Reach: command `npx crucible check-print <file> [--unit <unit>] [--up y|z] [--min-wall <length>] [--max-overhang <deg>] [--bed <x>x<y>x<z>] [--json]`
+- Source: `bin/crucible-check-print.mjs`, `src/mesh-print-check.js`, `src/import-mesh.js`
+- Drive: none: not a page
+
+### `crucible-inspect`
+- Name: Says whether one OBJ, STL, PLY, GLB or glTF mesh file is sound, with the numbers behind the verdict and what to fix; exit code 1 on a problem (docs/cli-agent.md)
+- Surface: CLI
+- Reach: command `npx crucible inspect <file> [--json] [--strict] [--max-problems <n>]`
+- Source: `bin/crucible-inspect.mjs`, `src/mesh-lint-values.js`, `src/mesh-lint.js`, `src/import-mesh.js`
 - Drive: none: not a page
 
 ### `crucible-addon-check`

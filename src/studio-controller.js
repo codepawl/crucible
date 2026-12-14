@@ -1,12 +1,15 @@
-import { sceneOutputOf } from './scene-output.js';
+import { mergeSceneOutput, sceneOutputOf } from './scene-output.js';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bounds.js';
 import { cameraFieldOfView } from './camera.js';
 import { createAgentScene } from './agent-scene.js';
 import { createSceneQuery } from './scene-query.js';
+import { createViewState, isUnpickablePart, nodeIsOutsideClipRegion, nodeIsOutsideLocalView, partIsOutsideLocalView, raycastInRegion } from './studio-local-view-state.js';
 import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
 import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
-import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
+import { createKeyLockGate } from './studio-key-lock.js';
+import { createNodeKeyActions } from './studio-node-key-actions.js';
+import { authoredNodePose, motionWithPoseKeys as unlockedPoseKeys, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
 import { roundValue, roundVector } from './studio-rounding.js';
 import { operationsBetweenRecipes, sameRecipeValue } from './studio-history-diff.js';
 import { EDIT_LABEL_FALLBACK, GIZMO_EDIT_LABELS, nameEditOperations, nameEditTarget, nodeLabelIn } from './studio-edit-names.js';
@@ -20,7 +23,7 @@ import {
   resolvePointerSnapDelta,
   sampleVertices,
   snapDegrees,
-  snapIsActive,
+  snapIsActive, usesOwnPoints,
   snapScaleFactor,
   snapToStep,
 } from './studio-snapping.js';
@@ -44,11 +47,11 @@ import {
 } from './studio-multi-edit.js';
 import { formatLength, STUDIO_LENGTH_UNITS } from './studio-units.js';
 import { motionIsEmpty } from './studio-motion-content.js';
-import { KEYFRAME_TIME_TOLERANCE, POSE_PROPERTIES, createPropertyKeyActions, upsertNodeKeyframeTrack } from './studio-property-keys.js';
+import { POSE_PROPERTIES, createPropertyKeyActions, upsertPoseKeys } from './studio-property-keys.js';
 import { createOrbitPivot } from './studio-orbit-pivot.js';
 import { axisViewCamera, axisViewHolds, axisViewLabel, enterAxisView } from './studio-axis-view.js';
 import { frameFitFor, frameGuideRect } from './studio-frame-guide.js';
-
+import { ownsPart, partsWorldBox, projectSelectionBox, visibleCentreOf } from './studio-selection-box.js';
 const AXIS_NAMES = Object.freeze(['x', 'y', 'z']);
 // The furthest a typed move may go in metres: the coordinate limit the recipe keeps for positions.
 const MAX_TYPED_TRAVEL = 1e6;
@@ -97,9 +100,7 @@ const FRAME_MARGIN = 1.15;
 const FRAME_MINIMUM_RADIUS = 0.25;
 const MAXIMUM_ELEVATION = 1.53;
 const DEGREE_PRECISION = 100;
-
 const SCENE_LIGHT_FIELDS = Object.freeze({ point: 'pointLights', spot: 'spotLights', area: 'areaLights' });
-
 function assertPositiveFinite(value, label) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     throw new RangeError(`${label} must be a positive finite number, got ${JSON.stringify(value)}.`);
@@ -219,14 +220,6 @@ export function sunAnglesToDirection(azimuthDegrees, elevationDegrees) {
 
 function descendantIdsOf(nodes, rootId) {
   return descendantIdsOfMany(nodes, [rootId]);
-}
-
-// A placed catalog scan draws as parts named `<node id>/<index>`, one per mesh of the file; they belong to that node.
-const SCAN_PART_SUFFIX = /\/\d+$/;
-
-// Grown vegetation and placed assets name their parts "<node>/0/bark" and carry the node id in `group`.
-export function ownsPart(nodeIds, part) {
-  return nodeIds.has(part.name) || nodeIds.has(part.name.replace(SCAN_PART_SUFFIX, '')) || nodeIds.has(part.group);
 }
 
 function partClearanceAlongNormal(parts, excludedIds, worldNormal, nodes, worldMatrices) {
@@ -362,6 +355,8 @@ export function createStudioController({
     throw new RangeError(`bakeWhileSettling must be 'previous', 'none' or 'wait', got ${JSON.stringify(bakeWhileSettling)}.`);
   }
   let currentScene = validateSceneHandle(initialScene);
+  const keyLockGate = createKeyLockGate();
+  const motionWithPoseKeys = keyLockGate.guardPoseKeys(unlockedPoseKeys);
   showEditsBeforeTheirBake(currentScene);
   let moveSnapStep = TRANSLATION_SNAP_STEP;
   let rotateSnapDegrees = ROTATION_SNAP_DEGREES;
@@ -387,6 +382,7 @@ export function createStudioController({
   // active id, so everything that acts on one object acts on the active one. Every write goes through commitNodeSelection.
   let selectedNodeId = null;
   let selectedNodeIds = [];
+  const viewState = createViewState();
   let selectionVersion = 0;
   const firstNodeId = currentScene.exportRecipe().nodes.find(node => node.geometry !== undefined)?.id
     ?? currentScene.exportRecipe().nodes[0]?.id
@@ -859,6 +855,7 @@ export function createStudioController({
   // moves that selection instead of the node. The session gets begin() (it may refuse by throwing), move(worldDelta), finish(changed)
   // and cancel(); the plane, axis, snap and reach limits of a move are the ones a node move uses.
   let elementSession = null;
+  const pivotHook = { source: null };
 
   function setElementSession(session) {
     elementSession = session;
@@ -873,12 +870,17 @@ export function createStudioController({
     if (!matrix) {
       return null;
     }
-    const node = currentScene.exportRecipe().nodes.find(candidate => candidate.id === selectedNodeId);
-    if (node?.pivot) {
-      const worldPivot = vec3.transformMat4(vec3.create(), node.pivot, matrix);
-      return [worldPivot[0], worldPivot[1], worldPivot[2]];
+    const recipeNodes = currentScene.exportRecipe().nodes;
+    const node = recipeNodes.find(candidate => candidate.id === selectedNodeId);
+    // A group or empty draws nothing at its origin, which can lie far from what it holds: the handles stand in the middle of
+    // its contents, where the person sees the object. A turn or a size change keeps the point it began on.
+    if (!node?.pivot && !pivotHook.source?.worldPivot() && !currentScene.parts.some(part => ownsPart(new Set([selectedNodeId]), part))) {
+      if (dragState && dragState.nodeId === selectedNodeId && dragState.tool !== 'translate' && !dragState.elementDrag) return Array.from(dragState.basePivot);
+      const centre = visibleCentreOf(currentScene.parts, descendantIdsOf(recipeNodes, selectedNodeId));
+      if (centre) return centre;
     }
-    return [matrix[12], matrix[13], matrix[14]];
+    const origin = node?.pivot ? vec3.transformMat4(vec3.create(), node.pivot, matrix) : matrix.slice(12, 15);
+    return pivotHook.source?.worldPivot() ?? [origin[0], origin[1], origin[2]];
   }
 
   function worldLengthPerPixel(pivot) {
@@ -944,7 +946,7 @@ export function createStudioController({
 
   // Ids a person can select with a click or a key: hidden nodes stay out of Select all and Invert.
   function selectableNodeIds(recipe) {
-    return recipe.nodes.filter(node => node.visible !== false).map(node => node.id);
+    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false && !nodeIsOutsideLocalView(viewState.localView, node.id) && !nodeIsOutsideClipRegion(viewState.clipRegion, nodeBounds(node.id))).map(node => node.id);
   }
 
   /**
@@ -1068,9 +1070,9 @@ export function createStudioController({
         throw new RangeError(`${name} must be a positive number, got ${JSON.stringify(value)}.`);
       }
     }
+    const unitChanged = next.lengthUnit !== lengthUnit;
     const changed = next.moveSnapStep !== moveSnapStep || next.rotateSnapDegrees !== rotateSnapDegrees || next.gizmoPixels !== gizmoPixels
-      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.lengthUnit !== lengthUnit
-      || next.transformOrientation !== transformOrientation;
+      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.transformOrientation !== transformOrientation;
     moveSnapStep = next.moveSnapStep;
     rotateSnapDegrees = next.rotateSnapDegrees;
     gizmoPixels = next.gizmoPixels;
@@ -1078,9 +1080,8 @@ export function createStudioController({
     snapTarget = next.snapTarget;
     lengthUnit = next.lengthUnit;
     transformOrientation = next.transformOrientation;
-    if (changed) {
-      notify({ kind: 'tool' });
-    }
+    // A unit change alone is not a tool change: it must not switch the active tool (Measure) off.
+    if (changed || unitChanged) notify({ kind: changed ? 'tool' : 'units' });
     return next;
   }
 
@@ -1111,7 +1112,7 @@ export function createStudioController({
       throw new RangeError(`Unknown selection mode "${String(mode)}". Use one of ${SELECTION_MODES.join(', ')}.`);
     }
     const ray = screenRay(pixelX, pixelY);
-    const hit = (through ?? ((query, pixelRay) => query.raycast(pixelRay)))(ensureQuery(), ray, pixelX, pixelY);
+    const hit = (through ?? ((query, pixelRay) => raycastInRegion(query, { ...pixelRay, ignorePart: part => isUnpickablePart(part, viewState) }, viewState.clipRegion)))(ensureQuery(), ray, pixelX, pixelY);
     if (!hit) {
       if (mode === 'replace') {
         commitNodeSelection([], null);
@@ -1140,11 +1141,11 @@ export function createStudioController({
   }
 
   // The object surfaces under viewport pixels, without touching the selection: { id, partId, point, normal } or null for each.
-  function surfaceHitsAt(pixels) {
+  function surfaceHitsAt(pixels, { pickable = false } = {}) {
     const query = ensureQuery();
     const recipe = currentScene.exportRecipe();
     return pixels.map(([pixelX, pixelY]) => {
-      const hit = query.raycast(screenRay(pixelX, pixelY));
+      const hit = raycastInRegion(query, { ...screenRay(pixelX, pixelY), ...(pickable ? { ignorePart: part => isUnpickablePart(part, viewState) } : {}) }, viewState.clipRegion);
       if (!hit) return null;
       return { id: resolveRecipeNodeId(hit.id, recipe) ?? hit.id, partId: hit.id, point: Array.from(hit.point), normal: Array.from(hit.normal) };
     });
@@ -1237,6 +1238,18 @@ export function createStudioController({
     };
   }
 
+  // The box the handles act on, for two or more selected objects or one group that draws nothing itself: its eight corners
+  // on the screen (grown a little, bit mask order x, y, z), or null when there is no such selection or a corner is behind the camera.
+  function selectionBoundsBox() {
+    if (selectedNodeIds.length === 0) return null;
+    const recipeNodes = currentScene.exportRecipe().nodes;
+    const roots = selectionRootsIn(recipeNodes);
+    if (roots.length < 2 && currentScene.parts.some(part => ownsPart(new Set(roots), part))) return null;
+    const members = descendantIdsOfMany(recipeNodes, roots);
+    const box = partsWorldBox(currentScene.parts, part => ownsPart(members, part));
+    return box ? projectSelectionBox(box, projectWorldPoint) : null;
+  }
+
   function selectionOutline() { return selectedNodeId ? nodeOutline(selectedNodeId) : null; }
   function selectionOutlineLayers() {
     if (selectedNodeIds.length === 0) return [];
@@ -1248,22 +1261,8 @@ export function createStudioController({
   function nodeBounds(nodeId) {
     if (typeof nodeId !== 'string' || nodeId === '') throw new TypeError('nodeBounds requires a node id string.');
     const memberIds = descendantIdsOf(currentScene.exportRecipe().nodes, nodeId);
-    const minimum = [Infinity, Infinity, Infinity];
-    const maximum = [-Infinity, -Infinity, -Infinity];
-    const point = vec3.create();
-    for (const part of currentScene.parts) {
-      if (!ownsPart(memberIds, part) || !part.matrix || !part.geometry?.positions) continue;
-      const positions = part.geometry.positions;
-      for (let offset = 0; offset < positions.length; offset += 3) {
-        vec3.set(point, positions[offset], positions[offset + 1], positions[offset + 2]);
-        vec3.transformMat4(point, point, part.matrix);
-        for (let axis = 0; axis < 3; axis += 1) {
-          minimum[axis] = Math.min(minimum[axis], point[axis]);
-          maximum[axis] = Math.max(maximum[axis], point[axis]);
-        }
-      }
-    }
-    return minimum[0] === Infinity ? null : { min: minimum, max: maximum, size: maximum.map((value, axis) => value - minimum[axis]) };
+    const box = partsWorldBox(currentScene.parts, part => ownsPart(memberIds, part), { visibleOnly: false, sampleLimit: Infinity });
+    return box && { min: box.minimum, max: box.maximum, size: box.maximum.map((value, axis) => value - box.minimum[axis]) };
   }
   function nodeOutline(nodeId) {
     if (typeof nodeId !== 'string' || nodeId === '') throw new TypeError('nodeOutline requires a node id string.');
@@ -1462,7 +1461,7 @@ export function createStudioController({
     const snapQuery = createSceneQuery(supportParts);
     let hit = null;
     try {
-      hit = snapQuery.raycast(ray);
+      hit = raycastInRegion(snapQuery, { ...ray, ignorePart: part => partIsOutsideLocalView(viewState.localView, part) }, viewState.clipRegion);
     } finally {
       snapQuery.dispose();
     }
@@ -1557,7 +1556,7 @@ export function createStudioController({
     const toolMode = dragTool;
     const selectionIds = descendantIdsOfMany(recipe.nodes, selectedNodeIds);
     const ownParts = currentScene.parts.filter(part => ownsPart(descendantIdsOf(recipe.nodes, selectedNodeId), part));
-    const sampledOwnPoints = !elementSession && (snapTarget === 'vertex' || snapTarget === 'edge') && toolMode === 'translate' ? sampleVertices(ownParts, OWN_VERTEX_LIMIT) : [];
+    const sampledOwnPoints = !elementSession && usesOwnPoints(snapTarget) && toolMode === 'translate' ? sampleVertices(ownParts, OWN_VERTEX_LIMIT) : [];
     // An animated node shows its sampled pose, not its authored one, so with auto-key on the drag starts from what is shown.
     const authoredPose = authoredNodePose(node);
     const startPose = autoKey ? sampledNodePose(recipe, node, motionTime) : authoredPose;
@@ -1592,6 +1591,7 @@ export function createStudioController({
             descendantIdsOf,
             selectionRootsIn,
             worldBasisOf,
+            pivotSource: pivotHook.source,
           }),
       activeCarried: !elementSession && !selectionRootsIn(recipe.nodes).includes(node.id),
       selectionIds,
@@ -1668,7 +1668,7 @@ export function createStudioController({
     const operations = dragState.activeCarried ? [] : [{ type: 'set-node', id: dragState.nodeId, ...pose }];
     operations.push(...companionOperations);
     if (autoKey) {
-      const motion = liveMotionForDragOperations({ baseMotion: dragState.baseMotion, operations, motionTime, motionWithPoseKeys });
+      const motion = liveMotionForDragOperations({ baseMotion: dragState.baseMotion, operations, motionTime, motionWithPoseKeys: (motion, nodeId, pose, time) => motionWithPoseKeys(motion, nodeId, pose, time, dragState) });
       if (motion) {
         operations.push({ type: 'set-motion', motion });
         dragState.keyedLive = true;
@@ -1691,12 +1691,12 @@ export function createStudioController({
   // The world move that snapping a free move onto a vertex or a surface makes of it, or null when nothing is in reach: the
   // move is then left free. `freeWorldDelta` is the free move from where the drag began.
   function snappedWorldDelta(target, pixelX, pixelY, freeWorldDelta) {
-    if (dragState.elementDrag || target === 'vertex' || target === 'edge') {
+    if (dragState.elementDrag || usesOwnPoints(target)) {
       const editSources = dragState.elementDrag ? (elementSession?.snapSources?.() ?? null) : null;
       const excludedIds = dragState.elementDrag ? new Set([dragState.nodeId]) : dragState.selectionIds;
       const otherParts = currentScene.parts.filter(part => !ownsPart(excludedIds, part));
       const ownPart = editSources
-        ? (target === 'vertex' ? editSources.unmovedVertexPart : (target === 'edge' ? editSources.unmovedEdgePart : editSources.unmovedFacePart))
+        ? (target === 'vertex' ? editSources.unmovedVertexPart : (target.startsWith('edge') ? editSources.unmovedEdgePart : editSources.unmovedFacePart))
         : null;
       const candidateParts = ownPart ? [...otherParts, ownPart] : otherParts;
       const resolved = resolvePointerSnapDelta({
@@ -1935,7 +1935,7 @@ export function createStudioController({
 
   // Keys the properties a finished drag moved away from the authored pose it began with. The live moves wrote none: the
   // key lands once, and the caller's undo snapshot of the pre-drag recipe takes the node and the key back together.
-  function autoKeyDraggedProperties(nodeId, authoredPose) {
+  function autoKeyDraggedProperties(nodeId, authoredPose, dragSession) {
     if (!autoKey) {
       return false;
     }
@@ -1951,7 +1951,7 @@ export function createStudioController({
         movedPose[property] = currentPose[property];
       }
     }
-    const motion = motionWithPoseKeys(recipe.motion, nodeId, movedPose, motionTime);
+    const motion = motionWithPoseKeys(recipe.motion, nodeId, movedPose, motionTime, dragSession);
     if (!motion) {
       return false;
     }
@@ -1964,6 +1964,7 @@ export function createStudioController({
     if (!dragState) {
       return false;
     }
+    const endedDrag = dragState;
     const { baseRecipe, changed, nodeId, authoredPose, elementDrag, companions, snapQuery } = dragState;
     snapQuery?.dispose();
     dragState = null;
@@ -1972,9 +1973,9 @@ export function createStudioController({
       return changed;
     }
     if (changed) {
-      let keyed = autoKeyDraggedProperties(nodeId, authoredPose);
+      let keyed = autoKeyDraggedProperties(nodeId, authoredPose, endedDrag);
       for (const companion of companions) {
-        keyed = autoKeyDraggedProperties(companion.nodeId, companion.authoredPose) || keyed;
+        keyed = autoKeyDraggedProperties(companion.nodeId, companion.authoredPose, endedDrag) || keyed;
       }
       pushUndoSnapshot(baseRecipe, { label: GIZMO_EDIT_LABELS[activeTool] ?? EDIT_LABEL_FALLBACK, detail: nodeLabelIn(baseRecipe, nodeId) });
       notify({ kind: 'transformCommit', deltaLabel: '', keyed });
@@ -2624,7 +2625,7 @@ export function createStudioController({
       throw new TypeError('updateSceneOutput expects a patch object such as { width: 1080, height: 1920 }.');
     }
     if (Object.keys(patch).length === 0) return sceneOutputOf(currentScene.exportRecipe());
-    applySceneOperations([{ type: 'set-output', output: { ...sceneOutputOf(currentScene.exportRecipe()), ...patch } }]);
+    applySceneOperations([{ type: 'set-output', output: mergeSceneOutput(sceneOutputOf(currentScene.exportRecipe()), patch) }]);
     notify({ kind: 'look' });
     return sceneOutputOf(currentScene.exportRecipe());
   }
@@ -2872,12 +2873,10 @@ export function createStudioController({
     }
     const recipe = currentScene.exportRecipe();
     if (!hasAnimatedData(recipe)) {
-      if (seconds === 0) {
-        motionTime = 0;
-        notify({ kind: 'motion' });
-        return motionTime;
-      }
-      throw new RangeError('Add a keyframe or motion track before scrubbing timeline.');
+      // With nothing keyed the playhead still moves, so a key can be added at any time.
+      motionTime = seconds;
+      notify({ kind: 'motion' });
+      return motionTime;
     }
     motionTime = currentScene.sampleMotion(seconds);
     notify({ kind: 'motion' });
@@ -2895,9 +2894,8 @@ export function createStudioController({
     }
     const duration = Math.max(4, recipe.motion?.duration ?? 4, motionTime);
     let tracks = recipe.motion?.tracks ?? [];
-    tracks = upsertNodeKeyframeTrack(tracks, nodeId, 'translation', motionTime, node.translation ?? [0, 0, 0]);
-    tracks = upsertNodeKeyframeTrack(tracks, nodeId, 'rotation', motionTime, node.rotation ?? [0, 0, 0, 1]);
-    tracks = upsertNodeKeyframeTrack(tracks, nodeId, 'scale', motionTime, node.scale ?? [1, 1, 1]);
+    keyLockGate.assertUnlocked(POSE_PROPERTIES.map(property => ({ kind: 'node', id: nodeId, property })));
+    tracks = upsertPoseKeys(tracks, node, motionTime);
     const nextMotion = { ...(recipe.motion ?? {}), duration, loop: recipe.motion?.loop ?? true, tracks };
     applySceneOperations([{ type: 'set-motion', motion: nextMotion }]);
     if (motionTime > 0) {
@@ -2942,33 +2940,12 @@ export function createStudioController({
   }
 
   function commitNodeTracks(recipe, tracks, duration, nodeId) {
+    keyLockGate.assertTracksUnlocked(recipe.motion?.tracks, tracks);
     const nextMotion = { ...recipe.motion, duration, tracks };
     applySceneOperations([{ type: 'set-motion', motion: motionIsEmpty(nextMotion) ? null : nextMotion }]);
     settleSelectionAndMotion();
     notify({ kind: 'motion', nodeId });
     return currentScene.exportRecipe().motion ?? null;
-  }
-
-  function keyTimesOrThrow(recipe, nodeId, time) {
-    requireNode(recipe, nodeId);
-    const tracks = recipe.motion?.tracks ?? [];
-    if (!nodeKeyTimesIn(tracks, nodeId).some(keyTime => Math.abs(keyTime - time) < KEYFRAME_TIME_TOLERANCE)) {
-      throw new RangeError(`Node "${nodeId}" has no key at ${time} s.`);
-    }
-    return tracks;
-  }
-
-  /** Moves every key of the node at `fromTime` to `toTime` as one undo step; a key already at `toTime` is replaced. */
-  function moveNodeKeyframe(nodeId, fromTime, toTime) {
-    const recipe = currentScene.exportRecipe();
-    const sourceTime = validatedKeyTime(fromTime, 'fromTime');
-    const targetTime = validatedKeyTime(toTime, 'toTime');
-    const tracks = keyTimesOrThrow(recipe, nodeId, sourceTime);
-    if (Math.abs(sourceTime - targetTime) < KEYFRAME_TIME_TOLERANCE) {
-      return recipe.motion;
-    }
-    const duration = Math.max(recipe.motion.duration ?? 0, targetTime);
-    return commitNodeTracks(recipe, moveNodeKeysInTracks(tracks, nodeId, sourceTime, targetTime), duration, nodeId);
   }
 
   const propertyKeyActions = createPropertyKeyActions({
@@ -2979,15 +2956,9 @@ export function createStudioController({
     motionTime: () => motionTime,
     nodePose,
     selectedNodeId: () => selectedNodeId,
+    keyLockGate,
   });
-
-  /** Deletes every key of the node at `time` as one undo step; a track left empty is removed. */
-  function deleteNodeKeyframe(nodeId, time) {
-    const recipe = currentScene.exportRecipe();
-    const keyTime = validatedKeyTime(time, 'time');
-    const tracks = keyTimesOrThrow(recipe, nodeId, keyTime);
-    return commitNodeTracks(recipe, deleteNodeKeysFromTracks(tracks, nodeId, keyTime), recipe.motion.duration, nodeId);
-  }
+  const nodeKeyActions = createNodeKeyActions({ recipe: () => currentScene.exportRecipe(), requireNode, commitNodeTracks });
 
   function undo() {
     if (undoStack.length === 0) {
@@ -3041,7 +3012,7 @@ export function createStudioController({
     if (before) {
       pushUndoSnapshot(before, { restoresCamera: true, label });
     }
-    notify({ kind: 'load' });
+    notify({ kind: 'load', label });
     return currentScene.revision;
   }
 
@@ -3070,6 +3041,7 @@ export function createStudioController({
     lookThroughSceneCamera,
     get selectedNodeId() { return selectedNodeId; },
     get selectedNodeIds() { return [...selectedNodeIds]; },
+    viewState,
     selectNodes,
     selectAll,
     invertSelection,
@@ -3105,6 +3077,7 @@ export function createStudioController({
     projectWorldPoint,
     worldPointProjector,
     setElementSession,
+    pivotHook,
     screenRay,
     pickAt,
     surfaceHitsAt,
@@ -3115,6 +3088,7 @@ export function createStudioController({
     dragTrace,
     setInteractionSettings,
     get interactionSettings() { return { moveSnapStep, rotateSnapDegrees, gizmoPixels, snapEnabled, snapTarget, lengthUnit, transformOrientation }; },
+    selectionBoundsBox,
     selectionOutline,
     selectionOutlineLayers,
     selectionSilhouette,
@@ -3172,8 +3146,7 @@ export function createStudioController({
     renameBookmark,
     setMotionTime,
     insertNodeKeyframe,
-    moveNodeKeyframe,
-    deleteNodeKeyframe,
+    ...nodeKeyActions,
     nodeKeyframeTimes,
     ...propertyKeyActions,
     animatedNodeProperties,

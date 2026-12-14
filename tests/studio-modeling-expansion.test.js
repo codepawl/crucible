@@ -645,7 +645,7 @@ test('Direct mesh editor transformSelection and transform tool edge cases behave
 test('Categorized procedural generators build valid, deterministic scenes and unique operation batches', () => {
   assert.deepEqual(
     STUDIO_GENERATOR_GROUPS.map(group => group.label),
-    ['Curve', 'Terrain', 'Tree', 'SDF', 'Floor Plan', 'Instances'],
+    ['Curve', 'Terrain', 'Tree', 'SDF', 'Floor Plan', 'Instances', 'Nature', 'FX & Cloud'],
   );
   assert.deepEqual(STUDIO_GENERATOR_GROUPS.flatMap(group => group.generators), [...STUDIO_GENERATORS]);
   assert.throws(() => generatorSpec('metaball'), /Unknown generator "metaball"/);
@@ -664,6 +664,10 @@ test('Categorized procedural generators build valid, deterministic scenes and un
     // Adding a second instance of the same generator deduplicates node & geometry IDs cleanly.
     const second = buildGeneratorAddOperations(scene.exportRecipe(), generatorId);
     assert.notEqual(second.nodeId, first.nodeId);
+    if (generatorId === 'explosion') {
+      assert.throws(() => scene.apply(second.operations, { expectedRevision: scene.revision }), /grid volume/);
+      continue;
+    }
     scene.apply(second.operations, { expectedRevision: scene.revision });
     const third = buildGeneratorAddOperations(scene.exportRecipe(), generatorId);
     assert.notEqual(third.nodeId, second.nodeId);

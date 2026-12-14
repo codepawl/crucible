@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the several-axes mirror with its cut, and the marked-edge split, load only with the mesh edit engine, and the operation lists in the core are now space-separated word strings, which pays for the new field names so the core rows stay level.

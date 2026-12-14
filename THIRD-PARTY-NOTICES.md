@@ -120,11 +120,13 @@ Its dependency package includes the complete license text.
 Rapier's JavaScript and WASM code are not bundled into the Crucible library archive.
 Source and license: https://github.com/dimforge/rapier.js.
 
-## DejaVu Sans 2.37 (3D text outlines, `src/font-default.js`)
+## DejaVu Sans 2.37 (3D text outlines, `src/font-default.js`, `src/font-latin-extended.js`)
 
 `src/font-default.js` holds the outlines of the printable ASCII characters of DejaVu Sans, extracted by `scripts/build-font.py`.
+`src/font-latin-extended.js` holds, from the same font file, the outlines of Latin-1, Latin Extended-A, the Vietnamese letters and the dong sign:
+the simple glyphs as they are, and each accented letter as the outlines of its base letter and marks with the offsets the font gives them.
 They load on demand with the text geometry. Fonts are (c) Bitstream; changes by DejaVu are in the public domain.
-Only the Bitstream Vera and DejaVu glyphs of Basic Latin are used. The data is not renamed or edited, so the Vera licence applies as written:
+Only glyphs of DejaVu Sans are used, with no outline edited. The data is not renamed or edited, so the Vera licence applies as written:
 
 Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. Bitstream Vera is a trademark of Bitstream, Inc.
 

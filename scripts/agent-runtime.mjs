@@ -6,8 +6,8 @@ import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, totalmem } from 'node:os';
 import { sampleBrowserHeap, memoryGuardLimits, exceedsMemoryGuard, memoryGuardMessage, createNativeMemoryAllowance } from './agent-memory-guard.mjs';
-import { lstat, mkdir, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import packageMetadata from '../package.json' with { type: 'json' };
@@ -21,6 +21,7 @@ import { GRASS_CAPABILITY_NOTE } from '../src/agent-grass-notes.js';
 import { CROWD_CAPABILITY_NOTE } from '../src/agent-crowd-notes.js';
 import { SETTLE_CAPABILITY_NOTE } from '../src/settle-notes.js';
 import { FOLDED_APPLY_OPERATION_NOTES } from '../src/apply-operation-notes.js';
+import { OPERATOR_CAPABILITIES } from '../src/agent-operators.js';
 import { USER_PASS_CAPABILITIES } from '../src/user-pass.js';
 import { GAME_CAPABILITIES } from '../src/game-setup-notes.js';
 import { MESH_BLEND_CAPABILITIES } from '../src/mesh-blend.js';
@@ -43,8 +44,11 @@ import { MAXIMUM_INSTALLED_PACKS, MAXIMUM_PACK_BYTES, MAXIMUM_PACK_FILES, MAXIMU
 import { geometryOnlyGlb } from './agent-query-asset.mjs';
 import { AGENT_ASSET_LIMITS, MAX_CHECKED_TRIANGLES, configureAssetByteLimit, assertCombinedAssetBytes, assertCombinedByteTotal, sceneAssetBytesLimitMessage } from '../src/agent-asset-limits.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
+import { BRANCHES_FILE_ENVIRONMENT_VARIABLE, syncBranchesFile } from '../src/agent-branches-file.js';
 import { namesCatalogFiles, resolveAssetPlacementNames, namesCatalogSequences, resolveCatalogSequenceNames, namesCatalogTextureMaps, resolveTextureSetNames } from '../src/agent-asset-names.js';
-import { sequenceFrameIds, hasStreamedSequence } from '../src/agent-texture-sequence.js';
+import { sequenceFrameIds as sequenceFrameIdsOf, hasStreamedSequence } from '../src/agent-texture-sequence.js';
+import { referenceImageIds } from '../src/reference-images.js';
+import { recipeForFinalRender } from '../src/render-target-recipe.js';
 import { readVolumeGridFiles, volumeGridFileBytes } from '../src/mcp-volume-grids.js';
 import { catalogLookReferences, BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES } from '../src/look-catalog.js';
 import { FACE_IMAGE_CAPABILITIES, TEXTURE_SEQUENCE_CAPABILITIES, TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
@@ -64,6 +68,7 @@ import { assessMcpSetupHealth } from '../src/mcp-setup-health.js';
 import { renderJobMattes, requireMatteTargets } from './job-mattes.mjs';
 import { encodeRenderOutput, encodeMultilayerExr } from './render-output-encoders.mjs';
 import { createFrameEncoder } from './frame-encoder.mjs';
+import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
 import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds } from './job-audio.mjs';
 import { filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
@@ -82,11 +87,15 @@ import { createSharedGpuCard } from './agent-gpu-queue.mjs';
 import { isBrowserLoss, describeBrowserLoss } from './agent-browser-loss.mjs';
 import { sessionProblem, SCENE_STORE_LIMITS } from '../src/agent-errors.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
+import { checkExportFileName, checkExportFormatOptions, MESH_EXPORT_FORMATS } from '../src/export-format-options.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { previewDeadlineMilliseconds } from './preview-deadline.mjs';
 import { COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE } from './render-compressed-formats.mjs';
 import { assertCapturedImageSize, captureClip, previewPageHtml, setCanvasToFrameSize } from './render-capture-size.mjs';
 import { realismReport, reviewTilingFindings } from './review-realism.mjs';
+
+// The preview host decodes reference images with the map frames; a web export or pack never asks for them (src/reference-images.js).
+const sequenceFrameIds = value => [...sequenceFrameIdsOf(value), ...referenceImageIds(value)];
 
 const SCENE_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
 const MAXIMUM_IMAGE_BYTES = 1024 * 1024;
@@ -108,13 +117,15 @@ const MAXIMUM_REMEMBERED_EVICTIONS = 32;
 const MAXIMUM_GLB_BYTES = 32 * 1024 * 1024;
 const MAXIMUM_KEPT_GLBS = 8;
 const MAXIMUM_KEPT_WEB_BUILDS = 4;
-const EXPORTED_GLB_NAME = /^[0-9a-f-]{36}\.glb$/;
+// Server-chosen UUID names and caller-chosen names (checkExportFileName) both match, so both count toward the kept files.
+const EXPORTED_MODEL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\.(glb|obj|stl|ply|3mf)$/;
 const EXPORTED_WEB_BUILD_NAME = /^web-[0-9a-f-]{36}$/;
 // 30 seconds unless a test harness that starts the server asks for longer (#2741).
 const EVALUATION_TIMEOUT_MS = previewDeadlineMilliseconds();
 const HIGH_PRECISION_FORMATS = new Set(['png16', 'exr']);
 // Idempotent read-only preview calls tolerate one extra grace window when a shared GPU stalls past the first deadline
 // instead of immediately discarding every open scene (#3462).
+const SCENE_CHANGING_PREVIEW_METHODS = new Set(['apply', 'restore', 'setMeshStack', 'editMesh']);
 const READ_ONLY_PREVIEW_METHODS = new Set(['inspect', 'inspectMeshes', 'walkMap', 'look', 'exportRecipe', 'snapshot', 'branchRecipe', 'matteTargets', 'wedgeRecipes']);
 // A browser stuck in a long shader compile may never answer the close request; teardown waits this long, then goes on (#2200).
 const BROWSER_CLOSE_TIMEOUT_MS = 5000;
@@ -454,7 +465,11 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     if (keptExportsSeeded) return;
     const found = [];
     for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const isGlb = entry.isFile() && EXPORTED_GLB_NAME.test(entry.name);
+      if (entry.isFile() && entry.name.startsWith('.partial-')) {
+        await unlink(join(directory, entry.name)).catch(() => {});
+        continue;
+      }
+      const isGlb = entry.isFile() && EXPORTED_MODEL_NAME.test(entry.name);
       const isWebBuild = entry.isDirectory() && EXPORTED_WEB_BUILD_NAME.test(entry.name);
       if (!isGlb && !isWebBuild) continue;
       const path = join(directory, entry.name);
@@ -465,20 +480,48 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     savedWebBuildPaths.unshift(...found.filter(item => !item.isGlb).map(item => item.path));
     keptExportsSeeded = true;
   }
-  // The caller never names a path: files get a server-chosen name in the jobs folder, and only the newest few are kept.
-  async function saveGlbExport(bytes) {
+  // The caller never names a path: files get a server-chosen name, or a bare file name the caller chose, in the jobs folder, and only the newest few are kept.
+  async function saveGlbExport(bytes, { extension = 'glb', mimeType = 'model/gltf-binary' } = {}, fileName = undefined) {
     const directory = join(jobRoot, EXPORT_DIRECTORY_NAME);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const details = await lstat(directory);
     if (!details.isDirectory() || details.isSymbolicLink()) throw new Error('The export folder must be a real directory without links.');
     await seedKeptExports(directory);
-    while (savedGlbPaths.length >= MAXIMUM_KEPT_GLBS) await unlink(savedGlbPaths.shift());
-    const filename = `${randomUUID()}.glb`;
+    const chosenName = fileName === undefined ? undefined : checkExportFileName(fileName, extension);
+    const filename = chosenName ?? `${randomUUID()}.${extension}`;
     const path = join(directory, filename);
-    await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+    if (relative(directory, path) !== filename) throw new RangeError(`fileName ${filename} resolves outside the export folder. Pass a bare file name such as model.${extension}.`);
+    const overwrote = chosenName !== undefined && await holdsPlainFile(path);
+    if (chosenName !== undefined) refuseCaseOnlyRename(filename);
+    if (overwrote) savedGlbPaths.splice(0, savedGlbPaths.length, ...savedGlbPaths.filter(kept => kept !== path));
+    while (savedGlbPaths.length >= MAXIMUM_KEPT_GLBS) await unlink(savedGlbPaths.shift()).catch(error => (error.code === 'ENOENT' ? undefined : Promise.reject(error)));
+    if (chosenName === undefined) {
+      await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+    } else {
+      // Written beside it, then renamed over it, so a failed write never destroys the last good file.
+      const partial = join(directory, `.partial-${randomUUID()}`);
+      await writeFile(partial, bytes, { flag: 'wx', mode: 0o600 });
+      await rename(partial, path).catch(async error => {
+        await unlink(partial).catch(() => {});
+        throw error;
+      });
+    }
     savedGlbPaths.push(path);
-    return { path, filename, mimeType: 'model/gltf-binary', bytes: bytes.length,
-      sha256: createHash('sha256').update(bytes).digest('hex'), keptExports: savedGlbPaths.length };
+    return { path, filename, mimeType, bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'), keptExports: savedGlbPaths.length,
+      ...(chosenName === undefined ? {} : { overwrote }) };
+  }
+  // Case-insensitive disks map HERO.glb and hero.glb to one file, so the tracked list must never hold both spellings.
+  function refuseCaseOnlyRename(filename) {
+    const earlier = savedGlbPaths.map(kept => basename(kept)).find(name => name !== filename && name.toLowerCase() === filename.toLowerCase());
+    if (earlier) throw new RangeError(`fileName ${filename} differs only in letter case from the earlier export ${earlier}. Reuse the exact name ${earlier}, or pick another name.`);
+  }
+  /** True when a plain file already holds the path, false when it is free; a link or folder there is refused. */
+  async function holdsPlainFile(path) {
+    const existing = await lstat(path).catch(error => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+    if (existing === null) return false;
+    if (!existing.isFile()) throw new RangeError('fileName names something in the export folder that is not a plain file. Pass another file name.');
+    return true;
   }
   /** The render job that still holds the renderer: one that has not reached a terminal state. Undefined when the renderer is free. */
   async function leasingJob() {
@@ -1020,6 +1063,20 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     });
   }
 
+  // Hosts that show the scene (Studio) read the branches from a file next to it; a failed write never fails the tool.
+  // A scene change makes the branches stale, so the file is written again after it.
+  const mirroredBranchNames = new Map();
+  async function mirrorBranches(sessionId, names) {
+    mirroredBranchNames.set(sessionId, names);
+    const filePath = process.env[BRANCHES_FILE_ENVIRONMENT_VARIABLE];
+    if (!filePath) return;
+    try {
+      await syncBranchesFile(filePath, names, name => invoke('branchRecipe', { sessionId, name }));
+    } catch (error) {
+      console.error(`Could not write the branches file: ${error.message}`);
+    }
+  }
+
   async function invoke(method, input, timeoutMs = callTimeoutMs()) {
     requireSession(input.sessionId);
     if (streamedSequencesUsed && typeof input.motionTime === 'number') await supplyStreamedFrames(page, input.sessionId, input.motionTime);
@@ -1027,7 +1084,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       phase = 'failed';
       throw new Error(`The preview browser disconnected. ${RECOVERY_HINT}`);
     }
-    return evaluate(method, input, page, timeoutMs);
+    const result = await evaluate(method, input, page, timeoutMs);
+    if (SCENE_CHANGING_PREVIEW_METHODS.has(method) && mirroredBranchNames.get(input.sessionId)?.length) await mirrorBranches(input.sessionId, mirroredBranchNames.get(input.sessionId));
+    return result;
   }
 
   // Names the call that ran long: its method, and for an edit list the kinds of operation it carried, so the caller knows what to split (#2200).
@@ -1145,7 +1204,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return { artifacts: icons.artifacts, metrics: { ...metrics, ...icons.metrics } };
       }
       const needsRgba = Boolean(settings.renderer || snapshot.recipe?.bake);
-      const input = { sessionId: jobId, recipe: snapshot.recipe, memoryBudgetMiB: memory, backend, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
+      const input = { sessionId: jobId, recipe: recipeForFinalRender(snapshot.recipe), memoryBudgetMiB: memory, backend, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
         ...(snapshot.assetBytes ? { data: snapshot.assetBytes.toString('base64'), ...(await motionSources([snapshot.recipe.motion])) } : await placedAssetData(snapshot.recipe, { transcodeKtx2: needsRgba })) };
       const created = await jobPage.evaluate(({ method, input }) => window.__agentPreview[method](input),
         { method: snapshot.assetBytes ? 'createAsset' : 'create', input });
@@ -1186,7 +1245,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       const artifacts = [];
       const timeline = settings.timeline ? snapshot.recipe.timeline : undefined;
       const audio = settings.audio ? await prepareAudio(settings) : undefined;
+      const clipFormat = settings.kind === 'video' ? settings.format ?? 'mp4' : undefined;
+      const clipFile = `render.${CLIP_FORMATS[clipFormat]?.extension ?? 'mp4'}`;
       if (settings.kind === 'video') {
+        await requireClipEncoder(ffmpeg, clipFormat);
         // With NVENC the page encodes each frame in the browser and sends only the H.264 chunks over a socket on the
         // preview's own port (issue #301). Otherwise, or when the browser cannot encode this size, frames are screenshots.
         frameReceiver = createFrameReceiver({ maximumBytes: width * height * 4 });
@@ -1198,10 +1260,11 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
             { width, height, fps: settings.fps, quantizer: DEFAULT_PAGE_ENCODER_QUANTIZER });
           pageEncodes = pageEncoder.supported;
         }
-        encoder = createFrameEncoder({ executable: ffmpeg, output: join(directory, 'render.mp4.partial'),
+        encoder = createFrameEncoder({ executable: ffmpeg, output: join(directory, `${clipFile}.partial`),
           fps: settings.fps, format: pageEncodes ? 'h264' : settings.renderer ? 'png' : 'jpeg', width: outputWidth, height: outputHeight, signal, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, backend: settings.encoder === 'nvenc' ? 'gpu' : 'cpu',
           audioArguments: settings.audio ? audioInputArguments(audio.path, settings.audio.offset) : [],
-          audioCodec: settings.audio?.track === 'pcm' ? 'pcm' : 'aac', frameCount: settings.frameCount });
+          audioCodec: settings.audio?.track === 'pcm' ? 'pcm' : 'aac', frameCount: settings.frameCount,
+          clipFormat });
         if (pageEncodes) frameReceiver.onChunk(chunk => encoder.writeChunk(chunk));
         metrics.videoEncoder = pageEncodes ? 'browser-h264' : settings.encoder === 'nvenc' ? 'h264_nvenc' : 'libx264';
       }
@@ -1438,7 +1501,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (pageEncodes) await jobPage.evaluate(() => window.__finishVideoEncoder());
         metrics.encoder = await encoder.finish();
         if (audio) metrics.sync = await measureSync(join(directory, 'render.mp4.partial'));
-        artifacts.push({ temporary: 'render.mp4.partial', filename: 'render.mp4', mimeType: 'video/mp4' });
+        artifacts.push({ temporary: `${clipFile}.partial`, filename: clipFile, mimeType: CLIP_FORMATS[clipFormat].mimeType });
       }
       metrics.elapsedSeconds = (performance.now() - started) / 1000;
       metrics.report = renderReport({ estimate, settings, metrics });
@@ -1522,7 +1585,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return tierReport({ backend, nativeTracer: Boolean((await nativeTracerLocator.find()).tracer) });
       };
       return {
-        scene: { ...AGENT_SCENE_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, game: GAME_CAPABILITIES, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, crowd: CROWD_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
+        scene: { ...AGENT_SCENE_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, game: GAME_CAPABILITIES, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, crowd: CROWD_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
         sceneLimits: SCENE_LIMITS,
         preview: { backend, memoryBudgetMiB: memory, maximumWidth: 1024, maximumHeight: 1024, maximumImageBytes: MAXIMUM_IMAGE_BYTES, maximumActiveScenes: SCENE_STORE_LIMITS.maxOpenScenes, maximumOpenSceneBytes: SCENE_STORE_LIMITS.maxOpenSceneBytes, maximumQueuedCalls: MAXIMUM_QUEUED_CALLS, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS },
         review: { ...REVIEW_LIMITS, backend, memoryBudgetMiB: memory, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS,
@@ -1549,7 +1612,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         jobs: { configured: Boolean(jobRoot), kinds: ['image', 'stills', 'video', 'icons'], icons: ICON_CAPABILITIES, passes: RENDER_PASS_NAMES, pathTracer: PATH_TRACER_CAPABILITIES, maximumActiveJobs: 1, estimate: RENDER_ESTIMATE_NOTE, budget: RENDER_BUDGET_NOTE, quality: RENDER_QUALITY_NOTE, tiers: await deviceTiers(),
           maximumWidth: MAXIMUM_JOB_SIDE, maximumHeight: MAXIMUM_JOB_SIDE, maximumPixels: MAXIMUM_JOB_PIXELS, maximumSequenceWidth: MAXIMUM_SEQUENCE_JOB_SIDE, maximumSequenceHeight: MAXIMUM_SEQUENCE_JOB_SIDE, maximumSequencePixels: MAXIMUM_SEQUENCE_JOB_PIXELS, maximumSquareSide: MAXIMUM_SQUARE_JOB_SIDE, maximumSquareSequenceSide: MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE,
           maximumDuration: MAXIMUM_VIDEO_SECONDS, maximumFps: MAXIMUM_JOB_FPS, maximumFrames: MAXIMUM_JOB_FRAMES, maximumStills: 8, maximumStillCount: MAXIMUM_STILLS_FRAMES, maximumOutputBytes: MAXIMUM_JOB_OUTPUT_BYTES, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, stillCountNote: 'a stills job with stillCount (2 to maximumStillCount) and fps writes frame-0 (in its format) and on, one per 1 / fps s of the motion clock from motion.start; with transparent each is RGBA. Without stillCount it is 8 spread over duration.', timeWarpNote: 'motion.timeWarp takes 2-64 {time, value} keyframes mapping output seconds to scene seconds (stills/video).',
-          encoder: 'H.264', encoders: VIDEO_ENCODERS, audio: Boolean(audioRoot), timeline: true, previewSuspendedDuringJob: true,
+          encoder: 'H.264', clipFormats: CLIP_FORMAT_NAMES, encoders: VIDEO_ENCODERS, audio: Boolean(audioRoot), timeline: true, previewSuspendedDuringJob: true,
           glbExport: { maximumBytes: MAXIMUM_GLB_BYTES, maximumKept: MAXIMUM_KEPT_GLBS, maximumTextureSize: 4096 },
           ...(await jobRecords()) },
         export: GLB_EXPORT_NOTES,
@@ -1597,7 +1660,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const bytes = await (await catalog()).read(recipe.assetId);
         await boot();
         const sessionId = randomUUID();
-        const createAssetInput = { recipe, checkMesh, data: bytes.toString('base64'), sessionId, memoryBudgetMiB: memory, backend, ...(await motionSources([recipe.motion])) };
+        const createAssetInput = { recipe, checkMesh, data: bytes.toString('base64'), sessionId, memoryBudgetMiB: memory, backend, ...(await motionSources([recipe.motion])), ...(await sequenceFrameData(recipe)) };
         const result = await evaluate('createAsset', createAssetInput, page, callTimeoutMs({ assetBytes: payloadAssetBytes(createAssetInput) }));
         registerCreatedScene(sessionId, result, false);
         return result;
@@ -1648,7 +1711,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           const { branch, ...rest } = input;
           await assertSceneAssetsFitAfterEdit(input.sessionId, input.operations);
           const branchRebakes = bakedSessionIds.has(input.sessionId) || bakeAfterOperations(input.operations) === true;
-          return invoke('branchApply', { ...rest, name: validateBranchName(branch), ...(await placedAssetData(input.operations, { transcodeKtx2: branchRebakes })) });
+          const forked = await invoke('branchApply', { ...rest, name: validateBranchName(branch), ...(await placedAssetData(input.operations, { transcodeKtx2: branchRebakes })) });
+          await mirrorBranches(input.sessionId, forked.branches);
+          return forked;
         }
         const bakeAfter = bakeAfterOperations(input.operations);
         const hadBake = bakedSessionIds.has(input.sessionId);
@@ -1813,7 +1878,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return gpuUnit('light', () => enqueue(async () => {
         await requirePreviewRenderer();
         requireSession(settings.sessionId);
-        const snapshot = withSnapshotSkyColors(await invoke('snapshot', settings));
+        const snapshot = withSnapshotSkyColors(await invoke('snapshot', { ...settings, keepReferenceImages: true }));
         await assertSceneFitsBeforeJob(snapshot.recipe);
         const branchRecipes = new Map();
         for (const name of settings.branchNames) {
@@ -1956,7 +2021,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return enqueue(async () => {
         await requirePreviewRenderer();
         if (input.branch !== undefined) {
-          return invoke('keepBranch', { sessionId: input.sessionId, name: validateBranchName(input.branch), expectedRevision: input.expectedRevision });
+          const kept = await invoke('keepBranch', { sessionId: input.sessionId, name: validateBranchName(input.branch), expectedRevision: input.expectedRevision });
+          await mirrorBranches(input.sessionId, []);
+          return kept;
         }
         if (input.revision === undefined && input.checkpointId === undefined) throw new TypeError('Restore needs a checkpointId, a revision or a branch.');
         return invoke('restore', input);
@@ -1975,19 +2042,23 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return enqueue(async () => {
         await requirePreviewRenderer();
         const result = await invoke('dispose', input);
+        await mirrorBranches(input.sessionId, []);
         forgetSession(input.sessionId);
         for (const [nonce, pending] of inlineAsks) if (pending.sessionId === input.sessionId) inlineAsks.delete(nonce);
         for (const [reviewId, review] of rememberedReviews) if (review.sessionId === input.sessionId) rememberedReviews.delete(reviewId);
         return result;
       });
     },
-    exportGlb({ sessionId, clip, motionTime, maxTextureSize }) {
+    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName }) {
+      const chosen = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize });
+      if (fileName !== undefined) checkExportFileName(fileName, MESH_EXPORT_FORMATS[chosen.format]?.extension ?? 'glb');
       return enqueue(async () => {
         await requirePreviewRenderer();
         await jobs();
-        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES });
+        // A mesh export that names no unit gets the scene's own unit on the page, so the unit is sent as asked (#3844).
+        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen, ...(chosen.format === '3mf' ? {} : { unit }) });
         const { data, ...summary } = exported;
-        const file = await saveGlbExport(Buffer.from(data, 'base64'));
+        const file = await saveGlbExport(Buffer.from(data, 'base64'), MESH_EXPORT_FORMATS[chosen.format], fileName);
         return { ...summary, ...file };
       });
     },
@@ -2032,6 +2103,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const snapshot = withSnapshotSkyColors(await invoke('snapshot', { sessionId, expectedRevision }));
         phase = 'rendering';
         try {
+          // A part with render false that something else needs is refused here, before the job exists.
+          recipeForFinalRender(snapshot.recipe);
           // The estimate is made before the job exists, because the job suspends the scene and starts at once.
           const size = sceneSizeFrom(await invoke('inspect', { sessionId, limit: Math.max(1, snapshot.recipe.nodes?.length ?? 1) }), snapshot.recipe,
             await placedAssetFootprint(snapshot.recipe));

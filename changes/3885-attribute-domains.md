@@ -1,0 +1,1 @@
+- Mesh data on points, edges, faces and corners as float, 2D and 3D vector, colour, integer and boolean: list, set, remove, rename and convert it, read it from a field by name on any domain, and capture a field into it (`src/mesh-attributes.js`, [mesh guide](../docs/mesh.md#mesh-data-on-every-domain)) (#3885)

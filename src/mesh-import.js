@@ -18,7 +18,7 @@ const EXACT_WEIGHT = 1 - 1e-6;
 const MAX_INFLUENCES = 4;
 
 /** Nearest-surface lookups on the original triangles: which triangle, the barycentric weights and the distance. */
-function createSurfaceSampler(geometry) {
+export function createSurfaceSampler(geometry) {
   const positions = Float64Array.from(geometry.positions);
   const bvh = buildTriangleBvh(positions, geometry.indices);
   const triangle = new Float64Array(9);
@@ -64,7 +64,7 @@ function createSurfaceSampler(geometry) {
   return { nearest, triangleVertex: (triangleId, corner) => geometry.indices[triangleId * 3 + corner] };
 }
 
-function createLookup() {
+export function createLookup() {
   return { triangle: 0, distance: 0, weights: new Float64Array(3) };
 }
 
@@ -89,7 +89,7 @@ function blendValues(source, size, vertices, weights, target, targetVertex) {
 }
 
 /** The four heaviest joints among the three corners' influences, weights summing to what the corners summed to. */
-function blendInfluences(indices, skinWeights, vertices, weights, targetIndices, targetWeights, targetVertex) {
+export function blendInfluences(indices, skinWeights, vertices, weights, targetIndices, targetWeights, targetVertex) {
   const exact = exactCorner(weights);
   const totals = new Map();
   for (let corner = 0; corner < 3; corner++) {

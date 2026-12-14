@@ -3,6 +3,7 @@
    the one accent); the page follows the system light or dark setting like the tokens do. Every rule sits under .landing, so
    nothing here reaches the other pages. */
 
+html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 60px) + 16px); }
 .landing {
   --bg: var(--site-bg);
   margin: 0;
@@ -89,6 +90,8 @@
 .landing .managers { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .landing .managers button { display: inline-flex; align-items: center; gap: 7px; padding: 6px 0; border: 0; background: none; cursor: pointer; font: 500 14px/1 var(--body); color: var(--soft); }
 .landing .managers button[aria-pressed='true'] { color: var(--fg); font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; text-decoration-color: var(--accent); }
+.landing .install-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; }
+.landing .install-head > div:first-child { display: grid; gap: 8px; }
 .landing .named { display: inline-flex; align-items: center; gap: 8px; font: 600 14px/1.2 var(--body); }
 .landing .release-feedback { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--soft); }
 .landing .release-feedback button { padding: 4px 10px; border: var(--edge-width) solid var(--edge); background: transparent; cursor: pointer; }
@@ -97,7 +100,8 @@
 .landing .code-block { box-sizing: border-box; width: 100%; max-width: 100%; padding: 16px; border: 1px solid var(--code-border); border-radius: var(--card-round); background: var(--code-bg); color: var(--code-fg); font: 400 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; }
 .landing .code-wrap .code-block { padding-right: 44px; }
 .landing .shot { position: relative; display: block; overflow: hidden; border-radius: var(--card-round); border: var(--edge-width) solid var(--edge); background: var(--card); aspect-ratio: 16 / 9; }
-.landing .shot img, .landing .shot canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.landing .shot img, .landing .shot canvas, .landing .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.landing .trailer-shot { background: var(--code-bg); }
 .landing .shot canvas { image-rendering: pixelated; }
 .landing .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 .landing .work { display: grid; gap: 10px; text-decoration: none; }

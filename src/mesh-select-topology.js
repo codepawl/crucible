@@ -94,8 +94,25 @@ function otherEnd(mesh, edge, vertex) {
 /** The edges of the loop through `edge`: the edge itself and the ones that carry straight on from both of its ends. */
 export function edgeLoop(mesh, edge) {
   assertIndex('edge', edge, mesh.edgeCount);
+  return traceEdgeLoop(mesh, aroundVertices(mesh), facesOfEdges(mesh), edge);
+}
+
+/** Every edge loop of the mesh once, as sorted edge numbers, in order of each loop's lowest edge. */
+export function allEdgeLoops(mesh) {
   const around = aroundVertices(mesh);
   const facesByEdge = facesOfEdges(mesh);
+  const seen = new Uint8Array(mesh.edgeCount);
+  const loops = [];
+  for (let edge = 0; edge < mesh.edgeCount; edge += 1) {
+    if (seen[edge]) continue;
+    const loop = traceEdgeLoop(mesh, around, facesByEdge, edge);
+    for (const member of loop) seen[member] = 1;
+    loops.push(loop);
+  }
+  return loops;
+}
+
+function traceEdgeLoop(mesh, around, facesByEdge, edge) {
   const loop = new Set([edge]);
   for (const startVertex of [mesh.edgeVertices[edge * 2], mesh.edgeVertices[edge * 2 + 1]]) {
     let current = edge;

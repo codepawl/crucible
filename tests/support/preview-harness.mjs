@@ -115,6 +115,7 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
     updatePartVertices: (renderer, part, positions, normals, { skyVisibility, indices }) => { vertexUploads.push({ part: part.name, vertexCount: positions.length / 3, skyVisibility: Boolean(skyVisibility), indices: Boolean(indices) }); },
     CrucibleRenderer: FaultInjectedRenderer, skyOpenness: () => 1, fogSkyVisibility: () => null,
     // The fault-injected renderer has no floor part; the automatic floor is covered by agent-ground.test.js and the live smokes.
+    referenceImageParts: () => [], referencePartsKey: () => "", withoutReferenceImages: recipe => recipe,
     agentGroundPlacement: () => null, createAgentGround: () => null, placeAgentGround: () => {}, FLOOR_COLOR: [0.22, 0.22, 0.21], groundBounceEnvironment: (parts, environment) => environment,
     // The optional addons only plug stages into a real renderer; the fault-injected one needs none.
     installCameraEffects: renderer => renderer, effectsWithFStop, installRenderPasses: renderer => renderer, installCoplanarDiagnostics: renderer => renderer,

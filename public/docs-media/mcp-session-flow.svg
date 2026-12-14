@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 316" font-family="Inter, system-ui, sans-serif">
+  <title>An agent edits the scene with a tool. Crucible returns a picture. The person marks it or approves it, and the agent edits again.</title>
+  <rect width="960" height="316" fill="#17161a"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#a09ea6"/>
+    </marker>
+  </defs>
+  <g>
+    <rect x="32" y="40" width="230" height="160" rx="12" fill="#201f24" stroke="#2f2d34"/>
+    <text x="56" y="80" fill="#f1f0ec" font-size="22" font-weight="600">1. Agent edits</text>
+    <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="18" fill="#fc9132">
+      <text x="56" y="118">scene_create</text>
+      <text x="56" y="146">scene_apply</text>
+      <text x="56" y="174">mesh_edit</text>
+    </g>
+  </g>
+  <path d="M270 120h32" stroke="#a09ea6" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <g>
+    <rect x="310" y="40" width="300" height="160" rx="12" fill="#201f24" stroke="#2f2d34"/>
+    <text x="334" y="80" fill="#f1f0ec" font-size="22" font-weight="600">2. Crucible shows</text>
+    <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="18" fill="#fc9132">
+      <text x="334" y="118">scene_look</text>
+      <text x="334" y="146">scene_review</text>
+    </g>
+    <text x="334" y="176" fill="#a09ea6" font-size="18">A PNG and findings</text>
+  </g>
+  <path d="M618 120h32" stroke="#a09ea6" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <g>
+    <rect x="658" y="40" width="270" height="160" rx="12" fill="#201f24" stroke="#2f2d34"/>
+    <text x="682" y="80" fill="#f1f0ec" font-size="22" font-weight="600">3. Person</text>
+    <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="18" fill="#fc9132">
+      <text x="682" y="118">scene_ask_user</text>
+    </g>
+    <text x="682" y="150" fill="#a09ea6" font-size="18">pins, picks, approves</text>
+  </g>
+  <path d="M793 200v46H147v-42" fill="none" stroke="#a09ea6" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="480" y="278" fill="#a09ea6" font-size="18" text-anchor="middle">The marks and the choice go back to the agent, which edits again</text>
+</svg>

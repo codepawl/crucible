@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the set-display operator (579 bytes gzip) sits with the other operators, whose list the scene loads on demand; it is how an agent keeps a reference part out of the way of the model and out of the clicks.

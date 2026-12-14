@@ -1,0 +1,1 @@
+- entry:mesh+lazy: the five starter meshes (head, bust, hand, biped, quadruped) are part tables and a field-grid builder in their own module (src/mesh-base-shapes.js), fetched only by loadBaseShapes(); the entry itself stays within its allowance, so the +7.6 KB is the whole feature and only callers who ask for a base mesh download it.

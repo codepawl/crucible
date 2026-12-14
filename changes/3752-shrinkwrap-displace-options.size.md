@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the projection rays, culling and direction checks load on demand in one new module (about 830 bytes gzip); the core bundle does not grow.

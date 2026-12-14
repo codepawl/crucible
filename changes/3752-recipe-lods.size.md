@@ -1,0 +1,3 @@
+- entry:core: the GLB export hook and `src/export-lods.js` write the coarser levels of a recipe mesh (+298 bytes); the export is synchronous, so the level writer cannot load on demand. `scene:agent-scene` itself shrinks by 19 bytes.
+- entry:core+lazy: the same +298 bytes as `entry:core`.
+- scene:agent-scene+lazy: the `lods` validation and level code in `src/mesh-recipe-lods.js` loads with the mesh module (+502 bytes), so recipes without a mesh never fetch it.

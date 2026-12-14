@@ -5,17 +5,19 @@ import { imageLimitProblem, readImageDimensions } from './image-header.js';
 import { TEXTURE_MAP_FIELD_BY_ROLE, TEXTURE_MAP_FIELDS } from './texture-set-fields.js';
 import { classifyTextureMapName } from './texture-set-names.js';
 import { TEXTURE_SEQUENCE_LIMITS } from './texture-sequence-limits.js';
+import { DEFAULT_MESH_IMPORT_UNIT, DEFAULT_MESH_IMPORT_UP, detectMeshFormat, measureMeshParts, meshFileToGlb, plyHasFaces, readMeshFile } from './studio-mesh-files.js';
 
-// Brings files from disk into the scene: a GLB placed at the origin, a Gaussian splat (.ply or .spz), a Radiance .hdr sky,
+// Brings files from disk into the scene: a GLB placed at the origin (an OBJ, STL or PLY with faces becomes one after the person picks
+// its unit and up axis), a Gaussian splat (.ply or .spz), a Radiance .hdr sky,
 // a .cube 3D look LUT, or a PNG, JPEG or WebP texture map (assigned to an explicit PBR slot or auto-detected from its file
 // name suffix). The kind comes from the bytes, never the extension. Everything that can be refused is refused before the host
 // stores the file, and the scene changes in one batch, so a refusal leaves the recipe, the undo stack and the pool as they were.
 // This module loads on the first import, so a Studio nobody imports into never downloads it.
 
-export const STUDIO_IMPORT_ACCEPT = '.glb,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
+export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.bvh,.png,.jpg,.jpeg,.webp';
 export const IMPORT_PBR_MAP_SLOTS = TEXTURE_MAP_FIELDS;
 
-const IMPORT_FORMATS = 'a .glb model, a Radiance .hdr sky, or a .png, .jpg or .webp image, plus .ply/.spz Gaussian splats or a .cube 3D LUT';
+const IMPORT_FORMATS = 'a .glb, .obj, .stl or .ply model, a Radiance .hdr sky, or a .png, .jpg or .webp image, plus .ply/.spz Gaussian splats, a .cube 3D LUT, or a .bvh motion clip';
 const GLB_MAGIC = [0x67, 0x6c, 0x54, 0x46];
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
 const GZIP_MAGIC = [0x1f, 0x8b];
@@ -68,7 +70,13 @@ function isCubeLut(bytes) {
   return /^\s*LUT_3D_SIZE\s+\d+/m.test(headerSlice);
 }
 
-// 'asset', 'splat', 'environment', 'look' or 'image' with the extension the host stores it under; null when none of those.
+function isBvhMotion(bytes) {
+  if (bytes.length < 9) return false;
+  const headerPrefix = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 64)));
+  return /^\s*HIERARCHY\b/i.test(headerPrefix);
+}
+
+// 'asset', 'bvh', 'splat', 'environment', 'look' or 'image' with the extension the host stores it under; null when none of those.
 function detectKind(bytes) {
   if (hasPrefix(bytes, GLB_MAGIC)) {
     return { kind: 'asset', extension: 'glb' };
@@ -82,6 +90,9 @@ function detectKind(bytes) {
     }
     return { kind: 'image', extension: isWebp(bytes) ? 'webp' : 'jpg' };
   }
+  if (plyHasFaces(bytes)) {
+    return { kind: 'asset', extension: 'glb', meshFormat: 'ply' };
+  }
   if (isPlySplat(bytes)) {
     return { kind: 'splat', extension: 'ply' };
   }
@@ -90,6 +101,13 @@ function detectKind(bytes) {
   }
   if (isCubeLut(bytes)) {
     return { kind: 'look', extension: 'cube' };
+  }
+  if (isBvhMotion(bytes)) {
+    return { kind: 'bvh', extension: 'bvh' };
+  }
+  const meshFormat = detectMeshFormat(bytes);
+  if (meshFormat) {
+    return { kind: 'asset', extension: 'glb', meshFormat };
   }
   return null;
 }
@@ -150,9 +168,11 @@ async function sha256Hex(bytes) {
 }
 
 async function readBytes(file) {
-  if (file.bytes) {
-    return file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes);
-  }
+  // A real File or Blob has a bytes() method, not a bytes property: only an array, buffer or view counts as the bytes themselves.
+  const held = file.bytes;
+  if (held instanceof Uint8Array) return held;
+  if (ArrayBuffer.isView(held)) return new Uint8Array(held.buffer, held.byteOffset, held.byteLength);
+  if (held instanceof ArrayBuffer) return new Uint8Array(held);
   return new Uint8Array(await file.arrayBuffer());
 }
 
@@ -410,6 +430,26 @@ async function stageOrRefuse(catalog, { kind, id, bytes, fileName, extension, lo
   }
 }
 
+// A mesh file as the bytes of a GLB in meters with Y up, which then goes down the GLB path. The library reader runs once on the defaults
+// first, so a malformed or too large file is refused with its own error before any question is asked. Null when the person cancels.
+async function meshFileAsGlbBytes({ bytes, fileName, format, chooseMeshOptions, lengthUnit }) {
+  const name = baseName(fileName) || 'mesh';
+  const defaults = { unit: DEFAULT_MESH_IMPORT_UNIT, up: DEFAULT_MESH_IMPORT_UP };
+  let initial;
+  try {
+    initial = measureMeshParts(readMeshFile(bytes, { format, name, ...defaults }));
+  } catch (error) {
+    throw refusal(`${fileName} could not be read as a ${format.toUpperCase()} mesh: ${error.message}`);
+  }
+  const choice = chooseMeshOptions ? await chooseMeshOptions({ fileName, format, bytes, name, lengthUnit, initial }) : defaults;
+  if (!choice) return null;
+  try {
+    return { glb: meshFileToGlb(bytes, { format, name, ...choice }), choice };
+  } catch (error) {
+    throw refusal(`${fileName} could not be read as a ${format.toUpperCase()} mesh: ${error.message}`);
+  }
+}
+
 function hintedSizeKind(fileName) {
   if (/\.hdr$/i.test(fileName)) return 'environment';
   if (/\.cube$/i.test(fileName)) return 'look';
@@ -421,36 +461,64 @@ function hintedSizeKind(fileName) {
  * Imports `file` ({ name, bytes } or a File) into the scene of `controller` and resolves with the sentence to show. A refusal throws an
  * Error whose message says what to do. `catalog` is the Studio catalog, `prepareRecipe` loads the code and files a recipe needs.
  * Optional `mapSlot` overrides auto-detected PBR map slot for images; optional `onSplatImported` receives decoded splat data.
+ * Optional `collectPlan` takes an image's plan instead of applying it, so a caller can apply several images as one undo step.
  */
 export async function importFile(file, {
   catalog,
   controller,
   prepareRecipe,
   mapSlot,
+  collectPlan,
   onSplatImported,
   loadGaussianSplats = defaultLoadGaussianSplats,
   loadViewTransform = () => import('./view-transform.js'),
+  loadBvhConverter = () => import('./bvh-gltf.js'),
+  chooseMeshOptions,
 }) {
   if (!catalog.canStore || !globalThis.crypto?.subtle) {
     throw refusal(NO_STORE_MESSAGE);
   }
   const fileName = String(file.name || 'file').replace(/^.*[\\/]/, '');
-  const knownSize = file.size ?? file.bytes?.byteLength;
-  if (knownSize !== undefined) {
+  const knownSize = file.size ?? (typeof file.bytes === 'function' ? undefined : file.bytes?.byteLength);
+  if (knownSize !== undefined && !/\.bvh$/i.test(fileName)) {
     const problem = sizeProblem(hintedSizeKind(fileName), fileName, knownSize);
     if (problem) {
       throw refusal(problem);
     }
   }
-  const bytes = await readBytes(file);
+  let bytes = await readBytes(file);
   const detected = detectKind(bytes);
   if (!detected) {
     throw refusal(unknownTypeMessage(bytes, fileName));
   }
-  const { kind, extension } = detected;
+  let { kind, extension } = detected;
+  let storedName = fileName;
+  let customMessage = null;
+  let meshChoice = null;
+  if (kind === 'bvh') {
+    const { bvhToGlb } = await loadBvhConverter();
+    const bvhText = new TextDecoder('utf-8').decode(bytes);
+    const converted = bvhToGlb(bvhText, { name: baseName(fileName) || 'BVH motion' });
+    bytes = converted.glb instanceof Uint8Array ? converted.glb : new Uint8Array(converted.glb);
+    kind = 'asset';
+    extension = 'glb';
+    storedName = `${baseName(fileName) || 'motion'}.glb`;
+    customMessage = `Placed BVH motion ${fileName} (${converted.joints} joints, ${converted.frameCount} frames)`;
+  } else if (detected.meshFormat) {
+    const lengthUnit = controller.interactionSettings?.lengthUnit ?? 'm';
+    const converted = await meshFileAsGlbBytes({ bytes, fileName, format: detected.meshFormat, chooseMeshOptions, lengthUnit });
+    if (!converted) {
+      return `Import of ${fileName} cancelled`;
+    }
+    bytes = converted.glb;
+    meshChoice = converted.choice;
+  }
   const problem = sizeProblem(kind, fileName, bytes.byteLength);
   if (problem) {
     throw refusal(problem);
+  }
+  if (collectPlan && kind !== 'image') {
+    throw refusal(`${fileName} is not a PNG, JPEG or WebP image, so it cannot be part of a texture set.`);
   }
   let resolvedSlot = null;
   if (kind === 'image') {
@@ -462,8 +530,8 @@ export async function importFile(file, {
     }
   }
   const id = await sha256Hex(bytes);
-  const staged = await stageOrRefuse(catalog, { kind, id, bytes, fileName, extension, loadGaussianSplats, loadViewTransform });
-  await catalog.storeFile({ kind, id, name: fileName, extension, bytes });
+  const staged = await stageOrRefuse(catalog, { kind, id, bytes, fileName: storedName, extension, loadGaussianSplats, loadViewTransform });
+  await catalog.storeFile({ kind, id, name: storedName, extension, bytes });
   staged.register();
   const plan = PLANNERS[kind]({
     controller,
@@ -474,11 +542,18 @@ export async function importFile(file, {
     resolvedSlot,
   });
   await prepareRecipe(plan.nextRecipe);
+  if (collectPlan) {
+    collectPlan(plan);
+    return plan.message;
+  }
   controller.applyImportOperations(plan.operations, plan.options);
   if (kind === 'splat' && typeof onSplatImported === 'function') {
     onSplatImported({ nodeId: plan.nodeId, id, fileName, extension, data: staged.decodedSplat });
   }
-  return plan.message;
+  if (customMessage) {
+    return customMessage;
+  }
+  return meshChoice ? `${plan.message}, read as ${meshChoice.unit} with ${meshChoice.up.toUpperCase()} up` : plan.message;
 }
 
 /**

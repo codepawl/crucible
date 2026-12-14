@@ -32,3 +32,36 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'C
 export function isModifierKey(key) {
   return MODIFIER_KEYS.has(key);
 }
+
+/** True when a Studio popover is open in either a real browser or the test DOM. */
+export function isPopoverOpen(popover) {
+  return Boolean(popover && (popover.popoverOpen || popover.matches?.(':popover-open')));
+}
+
+/**
+ * Wires desktop menubar hover-switching between `[button, popover]` pairs, keeps `aria-expanded` in sync,
+ * and stops an immediate click on a hover-opened menu button from toggling it straight back closed.
+ */
+export function wireMenubarHoverSwitch(menuPairs, switchMenubarMenu, { clickGuardMs = 400 } = {}) {
+  let hoverSwitchedButton = null;
+  let hoverSwitchedAt = 0;
+  for (const [menuButton, menuPopover] of menuPairs) {
+    menuButton.addEventListener('pointerenter', () => {
+      const openPair = menuPairs.find(([, otherPopover]) => otherPopover !== menuPopover && isPopoverOpen(otherPopover));
+      if (openPair) {
+        hoverSwitchedButton = menuButton;
+        hoverSwitchedAt = Date.now();
+        switchMenubarMenu(openPair[1], menuPopover, () => menuPopover.showPopover?.());
+      }
+    });
+    menuButton.addEventListener('click', event => {
+      if (hoverSwitchedButton === menuButton && Date.now() - hoverSwitchedAt < clickGuardMs && isPopoverOpen(menuPopover)) {
+        hoverSwitchedButton = null;
+        event.preventDefault();
+        return;
+      }
+      hoverSwitchedButton = null;
+    });
+    menuPopover.addEventListener('toggle', event => menuButton.setAttribute('aria-expanded', event.newState === 'open' ? 'true' : 'false'));
+  }
+}

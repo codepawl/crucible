@@ -57,7 +57,7 @@ export function createViewportHover({ controller, viewportElement, localCoordina
   const sampleHover = () => {
     rafId = 0;
     if (disposed || !pendingCoords) return;
-    const hit = controller.surfaceHitsAt([[pendingCoords.x, pendingCoords.y]])[0];
+    const hit = controller.surfaceHitsAt([[pendingCoords.x, pendingCoords.y]], { pickable: true })[0];
     const nextId = hit && !controller.selectedNodeIds.includes(hit.id) ? hit.id : null;
     setHovered(nextId);
   };

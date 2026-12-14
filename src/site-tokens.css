@@ -10,6 +10,8 @@
   --site-row-hover: #efede4;
   --site-row-active: #2a282d17;
   --site-focus: #df5829;
+  --site-error: #c0392b;
+  --site-success: #2e7d4f;
   --site-radius: 9px;
   --site-control-height: 34px;
   --site-motion-quick: 110ms;
@@ -32,6 +34,8 @@
     --site-row-hover: #201f24;
     --site-row-active: #2a282d;
     --site-focus: #fc9132;
+    --site-error: #ee7a6c;
+    --site-success: #5fc48a;
   }
 }
 
@@ -61,6 +65,8 @@
   --site-row-hover: #efede4;
   --site-row-active: #2a282d17;
   --site-focus: #df5829;
+  --site-error: #c0392b;
+  --site-success: #2e7d4f;
 }
 
 @media (prefers-reduced-motion: reduce) {

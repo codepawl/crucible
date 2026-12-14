@@ -1,0 +1,1 @@
+- Mesh selection rules gain `linked`, `shrink`, `mirror`, `checker` and `random` for faces, and `loop`, `ring`, `checker` and `random` for edges (#3873)

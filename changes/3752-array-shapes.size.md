@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the array layouts load with the mesh recipe chunk (a new module plus the curve sampler it reuses); the core bundle does not grow.

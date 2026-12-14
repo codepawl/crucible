@@ -1,24 +1,24 @@
 import { MAX_FIELD_ELEMENTS, registerFieldSource } from './mesh-fields.js';
-import { compileNode, constantScalar, isPlainObject, scalarValue } from './expression.js';
+import { compileNode, constantScalar, isPlainObject, nameFailingElement, scalarValue } from './expression.js';
 import { faceNormals } from './mesh-normals.js';
 
 // Field inputs that read the shape of the mesh, and field operators that need every element at once. Both are
 // registered as sources, so each takes one settings object. The topology (edges, neighbours, islands) is built once
 // per mesh, in element order, so the same mesh always gives the same bytes. Edge angles are unsigned radians, 0 on a
-// border; edge domain fields wait for a later change.
+// border. Over the edge and corner domains they read through field-domains.js.
 //
 //   { "faceArea": {} }                                   area of the face; over points, the mean of the faces around
 //   { "edgeAngle": {} }                                  sharpest angle between faces over the element's edges
 //   { "island": {} }                                     index of the connected piece, counted by first vertex
 //   { "neighbors": { "read": "edges" | "faces" } }       how many edges or faces touch the element
 //   { "accumulate": { "value", "group" } }               running total in index order, restarted for each group
-//   { "statistic": { "value", "mode", "group" } }        min, max, mean, sum or range over all elements or a group
+//   { "statistic": { "value", "mode", "group" } }        min, max, mean, sum, range, variance (population) or median over all elements or a group
 //   { "blur": { "value", "iterations", "weight" } }      mix a value with the mean of its neighbours
 //   { "sampleIndex": { "value", "index" } }              the value of the element another expression names
 //   { "rank": { "value", "descending" } }                position of the element when sorted by the value
 
 const MAX_BLUR_ITERATIONS = 32;
-const STATISTIC_MODES = Object.freeze(['min', 'max', 'mean', 'sum', 'range']);
+const STATISTIC_MODES = Object.freeze(['min', 'max', 'mean', 'sum', 'range', 'variance', 'median']);
 const NEIGHBOR_READS = Object.freeze(['edges', 'faces']);
 
 function fieldError(message) {
@@ -31,7 +31,7 @@ function onlyKeys(settings, allowed, label) {
   }
 }
 
-function settingsOf(node, name, allowed) {
+export function settingsOf(node, name, allowed) {
   const settings = node[name];
   if (!isPlainObject(settings)) throw fieldError(`${name} takes an object${allowed.length ? ` { ${allowed.join(', ')} }` : ', written {}'}.`);
   onlyKeys(settings, allowed, name);
@@ -112,7 +112,7 @@ function incidentFaceCounts(mesh) {
   return counts;
 }
 
-function edgeAngles(mesh, topology) {
+export function edgeAngles(mesh, topology) {
   const { normals, areas } = faceNormals(mesh);
   const pointAngles = new Float64Array(mesh.vertexCount);
   const edgeAngleValues = new Float64Array(topology.edgeEnds.length);
@@ -132,7 +132,7 @@ function edgeAngles(mesh, topology) {
       if (edge >= 0) faceAngles[face] = Math.max(faceAngles[face], edgeAngleValues[edge]);
     }
   }
-  return { point: pointAngles, face: faceAngles };
+  return { point: pointAngles, face: faceAngles, edge: edgeAngleValues };
 }
 
 function findRoot(parents, vertex) {
@@ -148,7 +148,7 @@ function findRoot(parents, vertex) {
 }
 
 // Roots are always the smallest vertex of a piece, so the labels depend only on the mesh.
-function islandIndices(mesh) {
+export function islandIndices(mesh) {
   const parents = Uint32Array.from({ length: mesh.vertexCount }, (_, vertex) => vertex);
   for (let face = 0; face < mesh.faceCount; face++) {
     const start = mesh.faceOffsets[face];
@@ -178,7 +178,7 @@ function labelIslands(mesh, parents) {
   return { point, face };
 }
 
-function topologyOf(mesh) {
+export function topologyOf(mesh) {
   if (!topologies.has(mesh)) {
     const topology = collectEdges(mesh);
     topology.pointNeighbors = pointNeighborLists(mesh, topology.edgeEnds);
@@ -189,7 +189,7 @@ function topologyOf(mesh) {
 }
 
 // The mesh and domain a context stands for; null while only validating. Point sets have no faces or edges.
-function meshOf(context, label) {
+export function meshOf(context, label) {
   if (context.validationOnly) return null;
   if (!context.mesh) throw fieldError(`${label} reads the faces and edges of a mesh, which a point set does not have. Use it in a mesh edit, a face selection or an instance rule over a mesh.`);
   return context;
@@ -198,7 +198,7 @@ function meshOf(context, label) {
 // ---------------------------------------------------------------------------------------------------------------
 // Inputs.
 
-function faceAreaValues(mesh, domain) {
+export function faceAreaValues(mesh, domain) {
   const { areas } = faceNormals(mesh);
   if (domain === 'face') return areas;
   const sums = new Float64Array(mesh.vertexCount);
@@ -209,7 +209,7 @@ function faceAreaValues(mesh, domain) {
   return sums.map((sum, vertex) => (counts[vertex] ? sum / counts[vertex] : 0));
 }
 
-function neighborValues(mesh, domain, read) {
+export function neighborValues(mesh, domain, read) {
   const topology = topologyOf(mesh);
   if (domain === 'point') {
     return read === 'edges' ? Float64Array.from(topology.pointNeighbors, list => list.length) : incidentFaceCounts(mesh);
@@ -218,12 +218,21 @@ function neighborValues(mesh, domain, read) {
   return Float64Array.from({ length: mesh.faceCount }, (_, face) => mesh.faceOffsets[face + 1] - mesh.faceOffsets[face]);
 }
 
+// Reads on the edge and corner domains come from field-domains.js, which installs itself with the mesh module.
+let domainReads = null;
+
+export function installDomainReads(reads) {
+  domainReads = reads;
+}
+
+const isPointOrFace = context => context.domain === 'point' || context.domain === 'face';
+
 function meshInput(name, allowed, computeValues) {
   return (node, state) => {
     const settings = settingsOf(node, name, allowed);
     const context = meshOf(state.context, name);
     if (!context) return constantScalar(0);
-    const values = computeValues(context.mesh, context.domain, settings);
+    const values = isPointOrFace(context) ? computeValues(context.mesh, context.domain, settings) : domainReads(name, context.mesh, context.domain);
     return scalarValue(index => values[index]);
   };
 }
@@ -234,7 +243,7 @@ function compileNeighbors(node, state) {
   if (!NEIGHBOR_READS.includes(read)) throw fieldError(`neighbors read must be one of ${NEIGHBOR_READS.join(', ')}.`);
   const context = meshOf(state.context, 'neighbors');
   if (!context) return constantScalar(0);
-  const values = neighborValues(context.mesh, context.domain, read);
+  const values = isPointOrFace(context) ? neighborValues(context.mesh, context.domain, read) : domainReads('neighbors', context.mesh, context.domain, read);
   return scalarValue(index => values[index]);
 }
 
@@ -256,7 +265,12 @@ function evaluateEverywhere(settings, key, state, depth, label, { optional = fal
   const count = elementCount(state.context, label);
   const values = new Float64Array(count);
   for (let index = 0; index < count; index++) {
-    const value = compiled.evaluate(index);
+    let value;
+    try {
+      value = compiled.evaluate(index);
+    } catch (error) {
+      throw nameFailingElement(error, index);
+    }
     values[index] = Number.isFinite(value) ? value : 0;
   }
   return values;
@@ -280,9 +294,23 @@ function compileAccumulate(node, state, depth) {
   return scalarValue(index => running[index]);
 }
 
+function median(sorted) {
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+// Population variance: the mean squared distance from the mean, divided by count and not by count - 1.
+function populationVariance(members, mean) {
+  let squares = 0;
+  for (const member of members) squares += (member - mean) * (member - mean);
+  return squares / members.length;
+}
+
 function summarize(mode, group) {
   if (mode === 'mean') return group.sum / group.count;
   if (mode === 'range') return group.max - group.min;
+  if (mode === 'variance') return populationVariance(group.members, group.sum / group.count);
+  if (mode === 'median') return median(Float64Array.from(group.members).sort());
   return group[mode];
 }
 
@@ -294,14 +322,16 @@ function compileStatistic(node, state, depth) {
   const keys = groupKeys(evaluateEverywhere(settings, 'group', state, depth, 'statistic', { optional: true }), values.length);
   const groups = new Map();
   for (let index = 0; index < values.length; index++) {
-    const group = groups.get(keys[index]) ?? { min: Infinity, max: -Infinity, sum: 0, count: 0 };
+    const group = groups.get(keys[index]) ?? { min: Infinity, max: -Infinity, sum: 0, count: 0, members: [] };
     group.min = Math.min(group.min, values[index]);
     group.max = Math.max(group.max, values[index]);
     group.sum += values[index];
     group.count++;
+    group.members.push(values[index]);
     groups.set(keys[index], group);
   }
-  const results = Float64Array.from(keys, key => summarize(mode, groups.get(key)));
+  const summaries = new Map([...groups].map(([key, group]) => [key, summarize(mode, group)]));
+  const results = Float64Array.from(keys, key => summaries.get(key));
   return scalarValue(index => results[index]);
 }
 
@@ -314,6 +344,7 @@ function compileBlur(node, state, depth) {
   let current = evaluateEverywhere(settings, 'value', state, depth, 'blur');
   const context = meshOf(state.context, 'blur');
   if (!context) return constantScalar(0);
+  if (!isPointOrFace(context)) domainReads('blur', context.mesh, context.domain);
   const topology = topologyOf(context.mesh);
   const neighbors = context.domain === 'point' ? topology.pointNeighbors : topology.faceNeighbors;
   for (let iteration = 0; iteration < iterations; iteration++) {

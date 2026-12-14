@@ -1,0 +1,1 @@
+- Studio shows face orientation, normals, mesh statistics and seam and sharp marks in the viewport from four View menu toggles (#3873)

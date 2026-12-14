@@ -78,6 +78,7 @@ export function describeKey(key) {
 // Fixed-arity calls, not a spread: fields run this once per mesh element.
 function applyAcross(compute, evaluators) {
   const [first, second, third] = evaluators;
+  if (evaluators.length > 3) return argument => compute(...evaluators.map(evaluate => evaluate(argument)));
   if (evaluators.length === 1) return argument => compute(first(argument));
   if (evaluators.length === 2) return argument => compute(first(argument), second(argument));
   return argument => compute(first(argument), second(argument), third(argument));
@@ -85,7 +86,7 @@ function applyAcross(compute, evaluators) {
 
 /**
  * Build an operator from a pure function of numbers. Where an operand is a vector, the function runs on each component
- * and a number is spread to all three. Operators with more than three operands fold left to right: add, mul, min, max.
+ * and a number is spread to all three. Operators that take MAX_OPERANDS operands fold left to right: add, mul, min, max.
  */
 export function liftOperator(min, max, compute) {
   const lifted = operands => {
@@ -95,7 +96,7 @@ export function liftOperator(min, max, compute) {
     const vectorPart = axis => applyAcross(compute, operands.map(operand => partsOf(operand)[axis]));
     return vectorValue(vectorPart(0), vectorPart(1), vectorPart(2));
   };
-  const build = max <= 3 ? lifted : operands => operands.slice(1).reduce((total, next) => lifted([total, next]), operands[0]);
+  const build = max < MAX_OPERANDS ? lifted : operands => operands.slice(1).reduce((total, next) => lifted([total, next]), operands[0]);
   return { min, max, build, takesNumbers: true };
 }
 
@@ -163,6 +164,58 @@ function smoothstep(edgeStart, edgeEnd, input) {
   return fraction * fraction * (3 - 2 * fraction);
 }
 
+// A value outside an operator's domain is refused when it is evaluated. `detail` names the operator, the value and the
+// allowed range; a field loop adds the element it failed on.
+export class FieldDomainError extends RangeError {
+  constructor(detail) {
+    super(`Field expression: ${detail}.`);
+    this.name = 'FieldDomainError';
+    this.detail = detail;
+  }
+}
+
+/** Give a domain error the first failing element; any other error passes through unchanged. */
+export function nameFailingElement(error, index) {
+  if (!(error instanceof FieldDomainError)) return error;
+  return new FieldDomainError(`${error.detail} at element ${index}`);
+}
+
+function arcOperator(name, compute) {
+  return liftOperator(1, 1, input => {
+    if (!(input >= -1 && input <= 1)) throw new FieldDomainError(`${name} of ${input} is outside the allowed range -1 to 1`);
+    return compute(input);
+  });
+}
+
+function logarithm(input, base = Math.E) {
+  if (!(input > 0)) throw new FieldDomainError(`log of ${input} is outside the allowed range, above 0`);
+  if (!(base > 0) || base === 1) throw new FieldDomainError(`log base ${base} is outside the allowed range, above 0 and not 1`);
+  return base === Math.E ? Math.log(input) : Math.log(input) / Math.log(base);
+}
+
+function snap(input, step) {
+  if (!(step > 0)) throw new FieldDomainError(`snap step ${step} is outside the allowed range, above 0`);
+  return Math.round(input / step) * step + 0;
+}
+
+function wrap(input, low, high) {
+  if (!(high > low)) throw new FieldDomainError(`wrap max ${high} is outside the allowed range, above min ${low}`);
+  const wrapped = input - (high - low) * Math.floor((input - low) / (high - low));
+  return wrapped >= high ? low : wrapped;
+}
+
+function pingpong(input, length) {
+  if (!(length > 0)) throw new FieldDomainError(`pingpong length ${length} is outside the allowed range, above 0`);
+  return length - Math.abs(wrap(input, 0, 2 * length) - length);
+}
+
+function mapRange(input, fromLow, fromHigh, toLow, toHigh, shouldClamp = 0) {
+  if (fromLow === fromHigh) throw new FieldDomainError(`mapRange from-range ${fromLow} to ${fromHigh} is empty, so the value ${input} has no position in it`);
+  const fraction = (input - fromLow) / (fromHigh - fromLow);
+  const used = shouldClamp !== 0 ? Math.min(1, Math.max(0, fraction)) : fraction;
+  return toLow + (toHigh - toLow) * used;
+}
+
 /** A new Map of the operators every context has; a dialect adds its own to it. */
 export function createOperators() {
   return new Map([
@@ -183,6 +236,16 @@ export function createOperators() {
     ['sqrt', liftOperator(1, 1, number => (number < 0 ? 0 : Math.sqrt(number)))],
     ['sin', liftOperator(1, 1, Math.sin)],
     ['cos', liftOperator(1, 1, Math.cos)],
+    ['tan', liftOperator(1, 1, number => finiteOrZero(Math.tan(number)))],
+    ['asin', arcOperator('asin', Math.asin)],
+    ['acos', arcOperator('acos', Math.acos)],
+    ['atan', liftOperator(1, 1, Math.atan)],
+    ['exp', liftOperator(1, 1, number => finiteOrZero(Math.exp(number)))],
+    ['log', liftOperator(1, 2, logarithm)],
+    ['snap', liftOperator(2, 2, snap)],
+    ['wrap', liftOperator(3, 3, wrap)],
+    ['pingpong', liftOperator(2, 2, pingpong)],
+    ['mapRange', liftOperator(5, 6, mapRange)],
     ['floor', liftOperator(1, 1, Math.floor)],
     ['ceil', liftOperator(1, 1, Math.ceil)],
     ['round', liftOperator(1, 1, Math.round)],

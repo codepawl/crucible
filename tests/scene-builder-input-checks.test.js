@@ -18,20 +18,20 @@ function recipeWith(extra = {}) {
   };
 }
 
-test('text names the character and the ASCII limit for glyphs the font lacks', () => {
-  for (const content of ['Café', 'Hello\tWorld', 'Xin chào', 'Ñé漢', '😀']) {
+test('text names the character and the supported ranges for glyphs the font lacks', () => {
+  for (const content of ['Caf漢', 'Hello\tWorld', 'Xin 漢', 'Ñé漢', '😀']) {
     assert.throws(() => text(content), error => error instanceof RangeError
       && /has no glyph for/.test(error.message)
-      && /printable ASCII only/.test(error.message), content);
+      && /printable ASCII/.test(error.message), content);
   }
-  assert.throws(() => text('Café'), /Font ".*" has no glyph for "é"/);
+  assert.throws(() => text('Caf漢'), /Font ".*" has no glyph for "漢"/);
   assert.throws(() => text('toString'.replace('t', '\u0000')), RangeError);
   assert.ok(text('Hello').positions.length > 0);
 });
 
 test('a recipe with text outside ASCII gives the same error through the scene', () => {
-  const recipe = recipeWith({ geometries: [{ id: 'label', type: 'text', text: 'Café' }], nodes: [{ id: 'block', geometry: 'label', material: 'grey' }] });
-  assert.throws(() => createAgentScene(recipe), /has no glyph for "é"[\s\S]*printable ASCII only/);
+  const recipe = recipeWith({ geometries: [{ id: 'label', type: 'text', text: 'Caf漢' }], nodes: [{ id: 'block', geometry: 'label', material: 'grey' }] });
+  assert.throws(() => createAgentScene(recipe), /has no glyph for "漢"[\s\S]*printable ASCII/);
 });
 
 test('a timeline of shots whose float sum overshoots the motion by rounding is accepted', () => {

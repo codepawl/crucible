@@ -5,9 +5,9 @@
 Each example is a Crucible scene with its source in the repository.
 
 ```cards
-Airport ramp | /showcase.html?scene=airport | A 787 at dusk with turnaround crew, shadows and HDRI lighting. | /previews/showcase-airport.webp
-AI data center | /showcase.html?scene=datacenter | Cutaway server hall with instanced racks, power and cooling. | /previews/showcase-datacenter.webp
 Container port | /showcase.html?scene=port | Quay cranes, container ship and live water reflections. | /previews/showcase-port.webp
+Monastery courtyard | /showcase.html | A stone courtyard lit by the sky alone, traced by Cook. | /previews/cook-monk.webp
+Bedtime monster | /showcase.html | A child in a bed swings a club at a white monster, traced by Cook. | /previews/cook-monster.webp
 Path tracer | #cook-path-tracer | Physically based stills traced by Cook with real bounce light. | /previews/cook-pabellon.webp
 ```
 
@@ -16,6 +16,7 @@ Path tracer | #cook-path-tracer | Physically based stills traced by Cook with re
 An agent can build scenes through the MCP server, without writing engine code. These files are plain text for agents and for people.
 
 - [MCP server](/mcp.md): install, client setup, the tools and their limits.
+- [MCP reference](/mcp-reference.md): every tool argument, limit and measurement.
 - [Headless AI CLI](/cli-agent.md): sign in and build scenes with `crucible auth` and `crucible agent`.
 - [Scene recipes](/agent-scene.md): the JSON format that the tools accept.
 - [Look](/agent-look.md), [fit look](/agent-fit-look.md), [motion](/agent-motion.md), [character motion](/agent-character-motion.md) and [assets](/agent-asset.md): the parts of a recipe.
@@ -34,6 +35,7 @@ A contract is the exact rule set of one module: inputs, limits, memory and error
 - Games: [a playable scene from a recipe](/game.md), [game rules](/game-rules.md), [live game loop](/runtime.md), [player and camera rigs](/player.md), [input](/input.md), [audio](/audio.md), [scene queries](/scene-query.md), [live physics](/physics-runtime.md), [animation graph](/animation-graph.md), [streaming](/streaming.md), [culling and levels of detail](https://github.com/codepawl/crucible/blob/main/docs/culling-lod.md), [netcode](/netcode.md).
 - Web delivery and tools: [web bundle](/pack.md), [render engines](/render-engines.md), [Cook in Blender](https://github.com/codepawl/crucible/blob/main/docs/blender-addon.md), [Studio](/studio.md), [addons from other people](/addons.md).
 - Product showcase: [showcase viewer and `crucible init`](/showcase.md).
+- Studio in your own app: [embedding Studio](/studio-embed.md).
 
 ## Project
 

@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the text module gains the hook that lets `font: { file }` reach the lazy font file parser (about 170 bytes gzip); the parser itself is a separate on-demand module no bundle loads, and no core bundle grows.

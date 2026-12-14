@@ -1,0 +1,1 @@
+- Field expressions gain `tan`, `asin`, `acos`, `atan`, `exp`, `log`, `snap`, `wrap`, `pingpong` and `mapRange`, and `statistic` gains `variance` and `median`; a value outside an operator's domain is refused with the operator, the value, the range and the first failing element (#3885)

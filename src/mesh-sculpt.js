@@ -2,7 +2,12 @@ import { prepareStrokes, expandSymmetryStrokes, normalizeSymmetry, applyStroke }
 import { createMeshData } from './mesh-data.js';
 import { vertexNormals } from './mesh-normals.js';
 import { selectedVertices, withPositions } from './mesh-field-edits.js';
+import { selectFaces } from './mesh-select.js';
 import { MAX_SCULPT_STROKES, MAX_SCULPT_VISITS } from './mesh-operations.js';
+import { isSculptFilterEntry, requireSculptFilters } from './sculpt-filter-hooks.js';
+import { normalizeRadial, expandRadialStrokes } from './sculpt-radial.js';
+import { normalizeFrame, expandInFrame } from './sculpt-frame.js';
+import { isSurfaceBrushStroke, requireSurfaceBrushes } from './sculpt-brush-hooks.js';
 
 // The sculpt mesh edit: brush strokes on the vertices of the selected faces. The stroke maths is shared with
 // sculptGeometry. Vertices outside the selection stay where they are, so a tag confines a stroke to a region;
@@ -76,7 +81,7 @@ function paintFaceSets(mesh, expanded, select) {
   if (!existing && faceSetStrokes.length === 0) return null;
   const faceSets = existing ? Uint32Array.from(existing) : new Uint32Array(mesh.faceCount);
   if (faceSetStrokes.length === 0) return faceSets;
-  const allowedFaces = select ? selectedVertices(mesh, select) : null;
+  const allowedFaces = select ? selectFaces(mesh, select) : null;
   for (const stroke of faceSetStrokes) {
     const value = stroke.strength > 0 ? Math.max(1, Math.round(stroke.strength)) : 0;
     const radiusSquared = stroke.radius * stroke.radius;
@@ -86,12 +91,11 @@ function paintFaceSets(mesh, expanded, select) {
       let sumX = 0;
       let sumY = 0;
       let sumZ = 0;
-      let anySelected = !allowedFaces;
+      const anySelected = !allowedFaces || allowedFaces[face] === 1;
       let anyVertexInRadius = false;
       const cornerCount = end - start;
       for (let corner = start; corner < end; corner++) {
         const vertex = mesh.cornerVertices[corner];
-        if (allowedFaces?.[vertex]) anySelected = true;
         const base = vertex * 3;
         const pointX = mesh.positions[base];
         const pointY = mesh.positions[base + 1];
@@ -123,11 +127,20 @@ export function checkSculptBudget(mesh, strokeCount) {
 }
 
 /** Apply strokes to the vertices of the faces `select` picks (every face without a rule). */
-export function sculptMesh(mesh, { select, strokes, symmetry }) {
+export function sculptMesh(mesh, { select, strokes, symmetry, radial, frame }) {
   if (!Array.isArray(strokes)) throw new TypeError('A sculpt edit needs strokes: an array such as [{ "type": "inflate", "center": [0, 0, 0], "radius": 1, "strength": 0.1 }].');
-  const prepared = prepareStrokes(strokes);
+  const frameSetting = normalizeFrame(frame);
+  const detailEntry = strokes.find(entry => entry?.filter === 'detail');
+  if (frameSetting && (detailEntry || strokes.some(isSculptFilterEntry))) throw new TypeError('Sculpt frame places the mirror planes and radial axis of brush strokes and cannot be combined with a filter or detail entry. Put the filter in its own sculpt edit.');
+  if (detailEntry) return requireSculptFilters(detailEntry).detail(mesh, { select, strokes, symmetry, radial }, sculptMesh);
+  const hasFilters = strokes.some(isSculptFilterEntry);
+  const hasSurfaceBrushes = strokes.some(isSurfaceBrushStroke);
+  if (hasFilters && hasSurfaceBrushes) throw new TypeError('A sculpt edit cannot mix a filter entry with a clayThumb, boundary or color stroke. Put the filter in its own sculpt edit.');
+  const prepared = hasFilters ? null : strokes.map(stroke => (isSurfaceBrushStroke(stroke) ? requireSurfaceBrushes(stroke).prepare(stroke) : prepareStrokes([stroke])[0]));
   const symmetryAxes = normalizeSymmetry(symmetry);
-  if (sculptAccelerator) {
+  const radialSetting = normalizeRadial(radial);
+  if (radialSetting && hasFilters) throw new TypeError('Sculpt radial repeats brush strokes and cannot be combined with a filter entry. Put the filter in its own sculpt edit.');
+  if (sculptAccelerator && !hasFilters && !hasSurfaceBrushes && !radialSetting && !frameSetting) {
     const selectionMask = select ? selectedVertices(mesh, select) : null;
     const accelerated = sculptAccelerator(mesh, prepared, {
       selectionMask,
@@ -141,13 +154,20 @@ export function sculptMesh(mesh, { select, strokes, symmetry }) {
     }
   }
 
-  const expanded = expandSymmetryStrokes(prepared, symmetryAxes);
+  const expandLocal = strokesToExpand => (radialSetting ? expandRadialStrokes(mesh, strokesToExpand, symmetryAxes, radialSetting) : expandSymmetryStrokes(strokesToExpand, symmetryAxes));
+  const framed = frameSetting && (radialSetting || symmetryAxes.length > 0);
+  const expanded = framed ? expandInFrame(prepared, frameSetting, expandLocal) : radialSetting ? expandRadialStrokes(mesh, prepared, symmetryAxes, radialSetting) : hasFilters ? requireSculptFilters(strokes.find(isSculptFilterEntry)).expand(mesh, strokes, symmetryAxes) : expandSymmetryStrokes(prepared, symmetryAxes);
   const existingMask = mesh.attributes.point.mask?.size === 1 ? mesh.attributes.point.mask.data : null;
   const needsMaskOutput = Boolean(existingMask) || expanded.some(stroke => stroke.type === 'mask' || stroke.type === 'smooth_mask' || stroke.type === 'invert_mask');
   const needsNeighbours = expanded.some(stroke => stroke.type === 'smooth' || stroke.type === 'smooth_mask' || stroke.type === 'slideRelax');
   const groups = strokeGroups(mesh, needsNeighbours, existingMask);
-  for (const stroke of expanded) applyStroke(groups, stroke);
   const flags = selectedVertices(mesh, select);
+  const surfaceRun = hasSurfaceBrushes ? requireSurfaceBrushes(expanded.find(isSurfaceBrushStroke)).createRun(mesh, groups, flags) : null;
+  for (const stroke of expanded) {
+    if (stroke.filter) requireSculptFilters(stroke).run(mesh, groups, stroke, flags);
+    else if (surfaceRun && isSurfaceBrushStroke(stroke)) surfaceRun.apply(stroke);
+    else applyStroke(groups, stroke);
+  }
   const positions = new Float32Array(mesh.positions);
   const maskOutput = needsMaskOutput ? new Float32Array(mesh.vertexCount) : null;
   let movedVertices = 0;
@@ -163,5 +183,6 @@ export function sculptMesh(mesh, { select, strokes, symmetry }) {
     if (maskOutput) maskOutput[vertex] = groups[vertex].mask;
   }
   const faceSetOutput = paintFaceSets(mesh, expanded, select);
-  return { mesh: meshWithSculptResult(mesh, positions, maskOutput, faceSetOutput), movedVertices };
+  const sculpted = meshWithSculptResult(mesh, positions, maskOutput, faceSetOutput);
+  return { mesh: surfaceRun ? surfaceRun.withColors(sculpted) : sculpted, movedVertices };
 }

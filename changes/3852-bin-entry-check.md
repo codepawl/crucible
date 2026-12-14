@@ -1,0 +1,1 @@
+- Fix `npx crucible …` and `crucible-oidn-fetch` exiting 0 with no output when started through the `node_modules/.bin` symlink: the bins now share one entry check that compares real paths (#3852).

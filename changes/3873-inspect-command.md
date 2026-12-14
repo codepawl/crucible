@@ -1,0 +1,1 @@
+- `crucible inspect <file>` says whether an OBJ, STL, PLY, GLB or glTF mesh is sound, lists its numbers and exits 1 on a problem, and the mesh check result now carries a `warnings` count and a `lintMeshWithValues` function adds a `values` table (#3873)

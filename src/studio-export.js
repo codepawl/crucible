@@ -2,6 +2,7 @@
 // render/format controls, facts about what will be written, one action button and the result of the last run.
 // Heavy export engines load lazily from studio-output-capture.js so the panel itself stays light.
 import { hasStudioTab, registerStudioStyle, registerStudioTab } from './studio-registry.js';
+import { STUDIO_LENGTH_UNITS } from './studio-units.js';
 
 const KIND_ROWS = Object.freeze([
   Object.freeze({ id: 'image', title: 'Image', icon: 'image', action: 'Save PNG' }),
@@ -12,6 +13,21 @@ const KIND_ROWS = Object.freeze([
 export const EXPORT_RENDER_MODES = Object.freeze([
   Object.freeze({ id: 'raster', label: 'Raster' }),
   Object.freeze({ id: 'pathtraced', label: 'Path Traced' }),
+]);
+
+export const PATH_TRACER_BACKENDS = Object.freeze([
+  Object.freeze({ id: 'cpu', label: 'CPU' }),
+  Object.freeze({ id: 'gpu', label: 'GPU' }),
+  Object.freeze({ id: 'webgpu', label: 'WebGPU' }),
+]);
+
+export const EXR_PASS_OPTIONS = Object.freeze([
+  Object.freeze({ id: 'normal', label: 'Normal' }),
+  Object.freeze({ id: 'depth', label: 'Depth' }),
+  Object.freeze({ id: 'albedo', label: 'Albedo' }),
+  Object.freeze({ id: 'objectId', label: 'Object ID' }),
+  Object.freeze({ id: 'cryptomatte', label: 'Cryptomatte' }),
+  Object.freeze({ id: 'aov', label: 'AOV' }),
 ]);
 
 export const IMAGE_EXPORT_FORMATS = Object.freeze([
@@ -26,6 +42,14 @@ export const MODEL_EXPORT_FORMATS = Object.freeze([
   Object.freeze({ id: 'glb', label: 'GLB', action: 'Save GLB', extension: 'glb', mimeType: 'model/gltf-binary' }),
   Object.freeze({ id: 'obj', label: 'OBJ + MTL', action: 'Save OBJ + MTL', extension: 'obj', mimeType: 'text/plain' }),
   Object.freeze({ id: 'stl', label: 'STL', action: 'Save STL', extension: 'stl', mimeType: 'model/stl' }),
+  Object.freeze({ id: 'ply', label: 'PLY', action: 'Save PLY', extension: 'ply', mimeType: 'application/octet-stream' }),
+]);
+
+// OBJ, STL and PLY carry no unit of their own, so the person says which one to write and which axis points up.
+export const MESH_EXPORT_FORMAT_IDS = Object.freeze(['obj', 'stl', 'ply']);
+export const MESH_EXPORT_UP_CHOICES = Object.freeze([
+  Object.freeze({ id: 'y', label: 'Y up' }),
+  Object.freeze({ id: 'z', label: 'Z up' }),
 ]);
 
 const KILOBYTE = 1024;
@@ -45,6 +69,9 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
 .crucible-studio-export-controls {
   display: grid;
   gap: var(--studio-space-4, 4px);
+}
+.crucible-studio-export-controls[hidden] {
+  display: none;
 }
 .crucible-studio-export-pills {
   display: flex;
@@ -83,6 +110,15 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
   outline: 2px solid var(--studio-accent);
   outline-offset: 1px;
 }
+.crucible-studio-export-labelled {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.crucible-studio-export-label {
+  font-size: 11px;
+  color: var(--studio-muted);
+}
 .crucible-studio-export-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -93,6 +129,9 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
 }
 .crucible-studio-export-fields[hidden] {
   display: none;
+}
+.crucible-studio-export-fields .crucible-studio-export-pills {
+  grid-column: 1 / -1;
 }
 .crucible-studio-export-field {
   display: flex;
@@ -166,10 +205,14 @@ export function createExportPanel({ documentReference, createElement, createIcon
   const radioPrefix = `crucible-export-${radioGroupCounter}`;
   const state = {
     renderMode: 'raster',
+    pathTracerBackend: 'cpu',
     samples: 64,
     oidnDenoise: true,
     imageFormat: 'png8',
+    exrPasses: [],
     modelFormat: 'glb',
+    modelUnit: 'm',
+    modelUp: 'y',
     turntableFrames: 24,
     turntableAngle: 360,
     videoFps: 30,
@@ -179,7 +222,7 @@ export function createExportPanel({ documentReference, createElement, createIcon
   const parts = {};
 
   function getOptions() {
-    return { ...state };
+    return { ...state, exrPasses: [...state.exrPasses] };
   }
 
   function notifyOptionsChanged() {
@@ -282,18 +325,51 @@ export function createExportPanel({ documentReference, createElement, createIcon
     oidnCheckbox,
     createElement(documentReference, 'span', { textContent: 'OIDN Denoise' }),
   );
+  const backendGroup = createPillGroup('pt-backend', 'Path tracer backend', PATH_TRACER_BACKENDS, state.pathTracerBackend, 'pathTracerBackend', backendId => {
+    setPathTracerBackend(backendId);
+  });
   const pathTracerFields = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-export-fields', dataset: { exportSection: 'pathtracer' } },
     samplesField.field,
     oidnToggle,
+    backendGroup.container,
   );
   setElementHidden(pathTracerFields, true);
 
   const imageFormatGroup = createPillGroup('image-format', 'Image format', IMAGE_EXPORT_FORMATS, state.imageFormat, 'imageFormat', formatId => {
     setImageFormat(formatId);
   });
+
+  const exrPassCheckboxes = {};
+  const exrPassToggles = EXR_PASS_OPTIONS.map(option => {
+    const checkbox = createElement(documentReference, 'input', {
+      type: 'checkbox',
+      checked: false,
+      dataset: { exportExrPass: option.id },
+      attributes: { 'aria-label': `EXR ${option.label}` },
+    });
+    checkbox.addEventListener('change', () => {
+      const selected = EXR_PASS_OPTIONS.filter(item => Boolean(exrPassCheckboxes[item.id].checked)).map(item => item.id);
+      setExrPasses(selected);
+    });
+    exrPassCheckboxes[option.id] = checkbox;
+    return createElement(
+      documentReference,
+      'label',
+      { className: 'crucible-studio-export-toggle' },
+      checkbox,
+      createElement(documentReference, 'span', { textContent: option.label }),
+    );
+  });
+  const exrFields = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-export-fields', dataset: { exportSection: 'exr' } },
+    ...exrPassToggles,
+  );
+  setElementHidden(exrFields, true);
 
   const turntableFramesField = createNumberField('Frames', {
     min: MINIMUM_TURNTABLE_FRAMES,
@@ -376,6 +452,7 @@ export function createExportPanel({ documentReference, createElement, createIcon
     renderModeGroup.container,
     pathTracerFields,
     imageFormatGroup.container,
+    exrFields,
     turntableFields,
     videoFields,
   );
@@ -383,12 +460,29 @@ export function createExportPanel({ documentReference, createElement, createIcon
   const modelFormatGroup = createPillGroup('model-format', 'Model format', MODEL_EXPORT_FORMATS, state.modelFormat, 'modelFormat', formatId => {
     setModelFormat(formatId);
   });
+  const modelUnitGroup = createPillGroup('model-unit', 'Unit', STUDIO_LENGTH_UNITS.map(unit => ({ id: unit, label: unit })), state.modelUnit, 'modelUnit', unitId => {
+    setModelUnit(unitId);
+  });
+  const modelUpGroup = createPillGroup('model-up', 'Up axis', MESH_EXPORT_UP_CHOICES, state.modelUp, 'modelUp', axisId => {
+    setModelUp(axisId);
+  });
+  const labelled = (text, group) => createElement(documentReference, 'div', { className: 'crucible-studio-export-labelled' }, createElement(documentReference, 'span', { className: 'crucible-studio-export-label', textContent: text }), group.container);
+  const meshFields = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-export-controls', dataset: { exportSection: 'mesh' } },
+    labelled('Unit', modelUnitGroup),
+    labelled('Up axis', modelUpGroup),
+  );
+  setElementHidden(meshFields, true);
   const modelControls = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-export-controls', dataset: { exportControls: 'model' } },
     modelFormatGroup.container,
+    meshFields,
   );
+  let unitChosenByPerson = false;
 
   const extraControlsByKind = { image: imageControls, model: modelControls };
 
@@ -434,6 +528,33 @@ export function createExportPanel({ documentReference, createElement, createIcon
     notifyOptionsChanged();
   }
 
+  function setPathTracerBackend(backendId) {
+    if (!PATH_TRACER_BACKENDS.some(candidate => candidate.id === backendId)) {
+      throw new RangeError(`Unknown path tracer backend "${String(backendId)}". Use ${PATH_TRACER_BACKENDS.map(candidate => candidate.id).join(', ')}.`);
+    }
+    if (state.pathTracerBackend === backendId) return;
+    state.pathTracerBackend = backendId;
+    backendGroup.sync(backendId);
+    notifyOptionsChanged();
+  }
+
+  function setExrPasses(passes) {
+    if (!Array.isArray(passes)) {
+      throw new TypeError('EXR passes must be an array of pass IDs.');
+    }
+    const validIds = new Set(EXR_PASS_OPTIONS.map(item => item.id));
+    for (const id of passes) {
+      if (!validIds.has(id)) {
+        throw new RangeError(`Unknown EXR pass "${String(id)}". Use one of ${[...validIds].join(', ')}.`);
+      }
+    }
+    state.exrPasses = [...new Set(passes)];
+    for (const item of EXR_PASS_OPTIONS) {
+      exrPassCheckboxes[item.id].checked = state.exrPasses.includes(item.id);
+    }
+    notifyOptionsChanged();
+  }
+
   function setImageFormat(formatId) {
     const format = IMAGE_EXPORT_FORMATS.find(candidate => candidate.id === formatId);
     if (!format) {
@@ -442,6 +563,7 @@ export function createExportPanel({ documentReference, createElement, createIcon
     if (state.imageFormat === formatId) return;
     state.imageFormat = formatId;
     imageFormatGroup.sync(formatId);
+    setElementHidden(exrFields, formatId !== 'exr');
     setElementHidden(turntableFields, formatId !== 'turntable');
     setElementHidden(videoFields, formatId !== 'mp4');
     parts.image.action.textContent = format.action;
@@ -456,7 +578,43 @@ export function createExportPanel({ documentReference, createElement, createIcon
     if (state.modelFormat === formatId) return;
     state.modelFormat = formatId;
     modelFormatGroup.sync(formatId);
+    setElementHidden(meshFields, !MESH_EXPORT_FORMAT_IDS.includes(formatId));
     parts.model.action.textContent = format.action;
+    notifyOptionsChanged();
+  }
+
+  function setModelUnit(unitId) {
+    if (!STUDIO_LENGTH_UNITS.includes(unitId)) {
+      throw new RangeError(`Unknown export unit "${String(unitId)}". Use one of ${STUDIO_LENGTH_UNITS.join(', ')}.`);
+    }
+    unitChosenByPerson = true;
+    applyModelUnit(unitId);
+  }
+
+  function applyModelUnit(unitId) {
+    if (state.modelUnit === unitId) return;
+    state.modelUnit = unitId;
+    modelUnitGroup.sync(unitId);
+    notifyOptionsChanged();
+  }
+
+  /** The unit follows the scene's length unit until the person picks one here; the scene's unit is the default of a mesh file. */
+  function followSceneUnit(unitId) {
+    if (!unitChosenByPerson && STUDIO_LENGTH_UNITS.includes(unitId)) applyModelUnit(unitId);
+  }
+
+  /** A scene that sets `output.units` starts the export on it; any other scene starts on metres. */
+  function followSceneOutput(output) {
+    followSceneUnit(output?.units ?? 'm');
+  }
+
+  function setModelUp(axisId) {
+    if (!MESH_EXPORT_UP_CHOICES.some(choice => choice.id === axisId)) {
+      throw new RangeError(`Unknown up axis "${String(axisId)}". Use one of ${MESH_EXPORT_UP_CHOICES.map(choice => choice.id).join(', ')}.`);
+    }
+    if (state.modelUp === axisId) return;
+    state.modelUp = axisId;
+    modelUpGroup.sync(axisId);
     notifyOptionsChanged();
   }
 
@@ -575,10 +733,16 @@ export function createExportPanel({ documentReference, createElement, createIcon
     hasResults,
     getOptions,
     setRenderMode,
+    setPathTracerBackend,
     setSamples,
     setOidnDenoise,
     setImageFormat,
+    setExrPasses,
     setModelFormat,
+    setModelUnit,
+    setModelUp,
+    followSceneUnit,
+    followSceneOutput,
     setTurntableOptions,
     setVideoOptions,
     onOptionsChange,

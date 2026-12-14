@@ -1,0 +1,1 @@
+- entry:mesh: `loadUvEdits` is one dynamic import line, so the entry grows by 275 bytes and `entry:mesh+lazy` by 5414 for the UV edit code that loads on first use; `scene:agent-scene` stays level (#3752)

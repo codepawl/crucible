@@ -7,6 +7,7 @@ export const GIZMO_EDIT_LABELS = Object.freeze({ translate: 'Move', rotate: 'Rot
 
 const OPERATION_LABELS = Object.freeze({
   'remove-node': 'Delete',
+  'set-dimensions': 'Resize',
   'set-material': 'Change material',
   'add-material': 'Add material',
   'set-environment': 'Change environment',
@@ -81,11 +82,21 @@ export function nameEditTarget(operations, recipeBefore) {
   return leading?.type === 'set-material' ? String(leading.id) : '';
 }
 
+// A mesh edit that is a vertex_color brush is a vertex paint stroke; a material edit whose pattern holds a paint node is a texture one.
+function isPaintStrokeOperation(operation) {
+  if (operation.type === 'edit-mesh') return (operation.edits ?? []).some(edit => edit.op === 'vertex_color' && edit.brush !== undefined);
+  const isMaterialEdit = operation.type === 'set-material' || operation.type === 'add-material';
+  return isMaterialEdit && JSON.stringify(operation.pattern ?? operation.material?.pattern ?? null).includes('"paint":{');
+}
+
 /** A short name for the edit that applied these scene operations, such as "Move", "Add cube" or "Change material". */
 export function nameEditOperations(operations) {
   const leading = leadingOperation(operations);
   if (!leading) {
     return EDIT_LABEL_FALLBACK;
+  }
+  if (operations.some(isPaintStrokeOperation)) {
+    return 'Paint stroke';
   }
   if (leading.type === 'set-node') {
     return nameNodeChange(leading);
@@ -100,6 +111,7 @@ const EDIT_ICON_BY_LABEL = Object.freeze({
   Move: 'translate',
   Rotate: 'rotate',
   Scale: 'scale',
+  Resize: 'scale',
   Transform: 'translate',
   Delete: 'remove',
   Hide: 'eyeOff',
@@ -108,6 +120,7 @@ const EDIT_ICON_BY_LABEL = Object.freeze({
   'Change parent': 'group',
   'Change material': 'material',
   'Add material': 'material',
+  'Paint stroke': 'edit',
   'Change environment': 'sun',
   'Change effects': 'look',
   'Change shadows': 'shadow',

@@ -1,0 +1,1 @@
+- entry:mesh+lazy: the new `particle-explode` module loads only on a call to `loadParticleExplode()`; the core scene bundle does not change.

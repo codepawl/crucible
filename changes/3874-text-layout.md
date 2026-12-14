@@ -1,0 +1,1 @@
+- `text` geometry lays out words with letter, word and line spacing, left, center, right and justified alignment, vertical alignment and wrapping inside a box width (#3874)

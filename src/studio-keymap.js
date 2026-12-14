@@ -25,6 +25,7 @@ export const DEFAULT_KEYMAP_ACTIONS = Object.freeze([
   action('tool.translate', 'Pick up to move', 'Tools', 'normal', binding('g')),
   action('tool.rotate', 'Pick up to rotate', 'Tools', 'normal', binding('r')),
   action('tool.scale', 'Pick up to scale', 'Tools', 'normal', binding('s')),
+  action('tool.pen', 'Draw a curve with the Pen', 'Tools', 'normal', binding('p', { shift: true })),
   action('snap.toggle', 'Snapping on or off', 'Tools', 'normal', binding('Tab', { shift: true })),
   action('add.open', 'Add an object or a light', 'Tools', 'normal', binding('a', { shift: true })),
   action('edit.copy', 'Copy', 'Edit', 'normal', binding('c', { ctrl: true, shift: false })),
@@ -63,10 +64,14 @@ export const DEFAULT_KEYMAP_ACTIONS = Object.freeze([
   // Z is the shading pie, Shift+Z flips Wireframe, Shift+Alt+Z the grid. Alt+Z keeps See through.
   action('view.shadingMenu', 'Choose the shading', 'View', 'normal', binding('z', { shift: false })),
   action('view.wireframe', 'Wireframe on or off', 'View', 'normal', binding('z', { shift: true })),
+  action('view.localView', 'Local view of the selection', 'View', 'normal', binding('/')),
+  action('view.clipRegion', 'Clip region of the view', 'View', 'normal', { code: 'KeyB', alt: true }),
   action('view.grid', 'Show or hide the grid', 'View', 'normal', { code: 'KeyZ', alt: true, shift: true }),
   action('view.toolStrip', 'Show or hide the tool strip', 'View', 'normal', { code: 'KeyT', alt: true }),
   action('animate.keyframe', 'Insert a keyframe', 'Animate', 'normal', binding('i'), binding('k')),
   action('animate.play', 'Play', 'Animate', 'normal', binding(' ')),
+  action('animate.stepBack', 'Back one frame', 'Animate', 'normal', binding('ArrowLeft', { shift: false })),
+  action('animate.stepForward', 'Forward one frame', 'Animate', 'normal', binding('ArrowRight', { shift: false })),
   // Shift left up: Shift+Tab is the snapping key.
   action('mesh.enter', 'Edit the mesh', 'Edit', 'normal', binding('Tab', { shift: false })),
   action('sculpt.toggle', 'Sculpt the mesh', 'Edit', 'normal', binding('b', { shift: false })),

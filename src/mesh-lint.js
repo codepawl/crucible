@@ -1,5 +1,7 @@
 import { meshBounds, tagCounts } from './mesh-data.js';
 import { lintMeshGeometry } from './mesh-lint-geometry.js';
+import { setProblemSelector } from './mesh-select-problems.js';
+import { selectProblemMask } from './mesh-select-problems-run.js';
 import { faceNormals } from './mesh-normals.js';
 import { cornerFaces, edgeCornerTable, faceParts } from './mesh-topology.js';
 
@@ -9,8 +11,8 @@ const FOLDED_NORMAL_DOT = -0.99;
 
 // Every problem names the operation that usually fixes it, so an agent can act without another lookup.
 export const MESH_PROBLEMS = Object.freeze({
-  'non-manifold-edge': { severity: 'error', fix: 'Delete the extra faces or split the edge; booleans and solidify need two faces per edge.' },
-  'inconsistent-winding': { severity: 'error', fix: 'Run flip_normals with select { faces: sample }: sample lists faces (not edges) that wind against their neighbours, at most 8 of them, so lint again after flipping until it comes back clean.' },
+  'non-manifold-edge': { severity: 'error', fix: 'Delete the extra faces (select { "problem": "non-manifold-edge" } picks every face on those edges) or split the edge; booleans and solidify need two faces per edge.' },
+  'inconsistent-winding': { severity: 'error', fix: 'Run flip_normals with select { "problem": "inconsistent-winding" } to flip every face that winds against its neighbours (sample lists only 8 of them), then inspect again.' },
   'inverted-part': { severity: 'error', fix: 'Run flip_normals on the part; its normals point inward.' },
   'degenerate-face': { severity: 'error', fix: 'Run merge_by_distance, or dissolve_faces on the zero-area faces.' },
   'loose-vertex': { severity: 'warning', fix: 'Run delete_loose to remove them; loose vertices do not render and confuse bounds.' },
@@ -29,6 +31,24 @@ export const GEOMETRY_PROBLEMS = Object.freeze({
   'non-planar-quad': { severity: 'warning', fix: 'These quads (sample is face indices) fold by more than 45 degrees across their diagonal and pinch shading. Triangulate them, or flatten their corners.' },
   'skewed-quad': { severity: 'warning', fix: 'These quads (sample is face indices) have a corner over 60 degrees from a right angle. Dissolve or slide edges so corners stay near 90 degrees.' },
 });
+
+const WARNING_RULES = Object.freeze(Object.entries({ ...MESH_PROBLEMS, ...GEOMETRY_PROBLEMS }).filter(([, rule]) => rule.severity === 'warning').map(([kind]) => kind));
+const MAX_FAIL_ON = WARNING_RULES.length;
+
+// A spatial rule cannot be named without geometry: true, or it would pass only because it never ran.
+function validateFailOn(failOn, geometry) {
+  if (!Array.isArray(failOn) || failOn.length > MAX_FAIL_ON) {
+    throw new Error(`lintMesh failOn must be an array of at most ${MAX_FAIL_ON} warning names, such as ["thin-wall"]. Valid names: ${WARNING_RULES.join(', ')}.`);
+  }
+  for (const name of failOn) {
+    if (!WARNING_RULES.includes(name)) {
+      throw new Error(`lintMesh failOn has unknown rule ${JSON.stringify(name)}. Valid names: ${WARNING_RULES.join(', ')}.`);
+    }
+    if (!geometry && name in GEOMETRY_PROBLEMS) {
+      throw new Error(`lintMesh failOn names "${name}", a spatial check that only runs with geometry: true. Pass geometry: true.`);
+    }
+  }
+}
 
 const NON_PLANAR_QUAD_DEGREES = 45;
 const SKEWED_QUAD_DEGREES = 60;
@@ -157,6 +177,7 @@ function addQualityProblem(problems, kind, element) {
   }
   problem.count++;
   if (problem.sample.length < SAMPLE_LIMIT) problem.sample.push(element);
+  if (problems.collect) (problem.elements ??= []).push(element);
 }
 
 function addProblem(problems, kind, element) {
@@ -167,6 +188,7 @@ function addProblem(problems, kind, element) {
   }
   problem.count++;
   if (problem.sample.length < SAMPLE_LIMIT) problem.sample.push(element);
+  if (problems.collect) (problem.elements ??= []).push(element);
 }
 
 // An edge shared by two consistently wound faces whose normals point opposite ways is a fold: the surface doubles back.
@@ -189,7 +211,7 @@ function flagFoldedEdges(mesh, table, facesOfCorners, problems) {
  * Signed volume of each part, from the divergence theorem over its triangulated fan.
  * Only meaningful for closed, consistently wound parts.
  */
-function partVolumes(mesh, facePart, partCount) {
+export function partVolumes(mesh, facePart, partCount) {
   const volumes = new Float64Array(partCount);
   const positions = mesh.positions;
   for (let face = 0; face < mesh.faceCount; face++) {
@@ -297,12 +319,16 @@ function facesWoundAgainstNeighbours(mesh, table, facesOfCorners, facePart, part
 
 /**
  * Check a mesh for problems that break later operations or rendering.
- * Returns { ok, counts, parts, tags, bounds, problems }, where each problem has kind, severity, count, a sample of
+ * Returns { ok, warnings, counts, parts, tags, bounds, problems }, where warnings counts the findings of severity warning, which never turn ok off, and where each problem has kind, severity, count, a sample of
  * element indices (faces, edges or vertices by kind; for inconsistent-winding the faces to flip) and a suggested fix. ok is false when any error is present.
  * `topology: false` leaves out valence, quadQuality and topologyScore, for callers that read only the problems.
+ * `failOn: [names]` makes those warnings count as failures: ok turns false and `failedOn` lists the names that were found. Without it the result is unchanged.
+ * `collect: true` adds every element of a problem as `elements` (and all faces to flip as `flipFaces`), for selecting by problem.
  */
-export function lintMesh(mesh, { geometry = false, topology: withTopology = true } = {}) {
+export function lintMesh(mesh, { geometry = false, topology: withTopology = true, collect = false, failOn } = {}) {
+  if (failOn !== undefined) validateFailOn(failOn, geometry);
   const problems = new Map();
+  problems.collect = collect;
   const table = edgeCornerTable(mesh);
   const facesOfCorners = cornerFaces(mesh);
   const { facePart, partCount } = faceParts(mesh, table, facesOfCorners);
@@ -328,6 +354,7 @@ export function lintMesh(mesh, { geometry = false, topology: withTopology = true
   if (woundEdges.length) {
     const facesToFlip = facesWoundAgainstNeighbours(mesh, table, facesOfCorners, facePart, partWindingBroken);
     problems.get('inconsistent-winding').sample = facesToFlip.slice(0, SAMPLE_LIMIT);
+    if (collect) problems.get('inconsistent-winding').flipFaces = facesToFlip;
   }
   const bounds = meshBounds(mesh);
   const diagonal = Math.hypot(...bounds.max.map((value, axis) => value - bounds.min[axis]));
@@ -365,12 +392,16 @@ export function lintMesh(mesh, { geometry = false, topology: withTopology = true
     for (const found of spatial.problems) problemList.push({ ...found, ...GEOMETRY_PROBLEMS[found.kind] });
     if (spatial.skipped.length) skippedChecks = spatial.skipped;
   }
-  const ok = !problemList.some(problem => problem.severity === 'error');
+  const noErrors = !problemList.some(problem => problem.severity === 'error');
+  const failedOn = failOn ? WARNING_RULES.filter(name => failOn.includes(name) && problemList.some(problem => problem.kind === name)) : [];
+  const ok = noErrors && failedOn.length === 0;
   return {
     ok,
+    ...(failedOn.length ? { failedOn } : {}),
+    warnings: problemList.filter(problem => problem.severity === 'warning').length,
     counts: { vertices: mesh.vertexCount, edges: mesh.edgeCount, faces: mesh.faceCount, corners: mesh.cornerCount },
     parts: { count: partCount, closed: closedParts, cavities },
-    ...(topology ? { valence: topology.valence, quadQuality: topology.quadQuality, topologyScore: computeTopologyScore(mesh, ok, topology) } : {}),
+    ...(topology ? { valence: topology.valence, quadQuality: topology.quadQuality, topologyScore: computeTopologyScore(mesh, noErrors, topology) } : {}),
     tags: tagCounts(mesh),
     bounds,
     problems: problemList,
@@ -392,3 +423,5 @@ function computeTopologyScore(mesh, ok, { valence, quadQuality }) {
   const shapeHealth = (angleHealth + warpHealth) / 2;
   return roundMetric(0.5 * quadShare + 0.25 * regularShare + 0.25 * shapeHealth);
 }
+
+setProblemSelector((mesh, code, spec, kind) => selectProblemMask(mesh, code, spec, kind, lintMesh));

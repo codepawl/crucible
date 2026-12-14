@@ -1,0 +1,1 @@
+- Studio holds an agent's loaded scene edit to part locks, refusing it with a message that names the locked part and says to unlock it in the scene list (#3887)

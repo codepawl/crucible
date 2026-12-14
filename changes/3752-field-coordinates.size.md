@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the coordinate operators and the curve input load on demand with the other field operators, and the core bundle does not grow.

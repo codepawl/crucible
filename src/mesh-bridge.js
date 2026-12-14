@@ -1,4 +1,5 @@
 import { facePolygons, buildPolygonMesh, boundaryLoops, faceOfCorner } from './mesh-polygons.js';
+import { readBridgeOptions, readGridFillOptions, bridgeRowPoints, mergeBridgeLoops } from './mesh-bridge-options.js';
 
 // bridge_edge_loops and grid_fill. Both work on boundary loops: chains of edges that have one face.
 
@@ -43,9 +44,11 @@ function bestShift(mesh, first, second) {
  * Join two boundary loops with a strip of quads, `segments` quads deep. The loops must have the same number of edges.
  * Closed loops are matched at the rotation that puts vertices closest, then turned by `twist` vertices. The strip faces
  * wind opposite to the faces already on each loop, so the result is a closed surface where both loops were holes.
- * Strip faces get `<name>.bridge`.
+ * Strip faces get `<name>.bridge`. `merge`, `mergeFactor`, `smoothness`, `profileFactor` and `profileShape` are described in
+ * mesh-bridge-options.js; with none of them the output is the plain bridge.
  */
-export function bridgeEdgeLoops(mesh, edgeMask, { segments = 1, twist = 0, name = 'bridge' } = {}) {
+export function bridgeEdgeLoops(mesh, edgeMask, { segments = 1, twist = 0, name = 'bridge', ...bridgeOptions } = {}) {
+  const options = readBridgeOptions(bridgeOptions, segments);
   const loops = boundaryLoops(mesh, edgeMask);
   if (loops.length !== 2) {
     throw new RangeError(`The edge rule selects ${loops.length} boundary loops; bridge needs exactly 2. Use { "open": true } for every hole, or { "open": { "inside": { "min": [x, y, z], "max": [x, y, z] } } } to pick some.`);
@@ -62,12 +65,14 @@ export function bridgeEdgeLoops(mesh, edgeMask, { segments = 1, twist = 0, name 
   const farReversed = chainPoints(mesh, second).reverse();
   const shift = closed ? (bestShift(mesh, near, farReversed) + (twist % edgeCount) + edgeCount) % edgeCount : 0;
   const far = near.map((_, index) => farReversed[(index + shift) % farReversed.length]);
+  if (options?.merge) return { ...mergeBridgeLoops(mesh, near, far, options.mergeFactor), loopEdges: edgeCount, strips: 0 };
+  const rowPoints = options ? bridgeRowPoints(mesh, loops, near, far, segments, options) : null;
   const extraPositions = [];
   const extraSources = [];
   const rows = [near];
   for (let row = 1; row < segments; row++) {
     rows.push(near.map((vertex, index) => newVertex(
-      mesh, extraPositions, lerp(position(mesh, extraPositions, vertex), position(mesh, extraPositions, far[index]), row / segments),
+      mesh, extraPositions, rowPoints ? rowPoints[row - 1][index] : lerp(position(mesh, extraPositions, vertex), position(mesh, extraPositions, far[index]), row / segments),
       extraSources, { from: vertex, to: far[index], t: row / segments },
     )));
   }
@@ -109,11 +114,16 @@ function turnAngle(mesh, previous, vertex, next) {
  * The split of a loop of even length into sides a, b, a, b that puts the four corners on its sharpest turns. Splits whose
  * grid would pass MAX_GRID_VERTICES are not tried, so a loop too long for any split fails instead of running for minutes.
  */
-function chooseCorners(mesh, vertices) {
+function chooseCorners(mesh, vertices, gridOptions = null) {
   const count = vertices.length;
   const turns = vertices.map((vertex, index) => turnAngle(mesh, vertices[(index + count - 1) % count], vertex, vertices[(index + 1) % count]));
   let best = null;
-  for (let a = 1; a < count / 2; a++) {
+  if (gridOptions?.span !== null && gridOptions?.span !== undefined && gridOptions.span >= count / 2) {
+    throw new RangeError(`A loop of ${count} edges takes a span from 1 to ${count / 2 - 1}, but span is ${gridOptions.span}. Pass a span inside that range, or leave it out.`);
+  }
+  const firstSpan = gridOptions?.span ?? 1;
+  const lastSpan = gridOptions?.span ?? count / 2 - 1;
+  for (let a = firstSpan; a <= lastSpan; a++) {
     const b = count / 2 - a;
     if ((a + 1) * (b + 1) > MAX_GRID_VERTICES) continue;
     for (let start = 0; start < count; start++) {
@@ -122,14 +132,15 @@ function chooseCorners(mesh, vertices) {
       if (!best || score > best.score + 1e-9) best = { score, a, b, start };
     }
   }
+  if (best && gridOptions?.offset) best.start = (((best.start + gridOptions.offset) % count) + count) % count;
   if (!best) throw new RangeError(`A loop of ${count} edges would pass ${MAX_GRID_VERTICES} grid vertices. Use fill_holes.`);
   return best;
 }
 
-function gridPolygons(mesh, loop, name, extraPositions) {
+function gridPolygons(mesh, loop, name, extraPositions, gridOptions) {
   const vertices = loop.vertices;
   const count = vertices.length;
-  const { a, b, start } = chooseCorners(mesh, vertices);
+  const { a, b, start } = chooseCorners(mesh, vertices, gridOptions);
   const at = offset => vertices[(start + offset) % count];
   const grid = Array.from({ length: a + 1 }, () => new Array(b + 1));
   for (let i = 0; i <= a; i++) {
@@ -164,9 +175,11 @@ function gridPolygons(mesh, loop, name, extraPositions) {
 /**
  * Fill each closed boundary loop of the selected edges with a grid of quads, which needs an even number of edges
  * (at least 4). The loop is cut into four sides at its sharpest corners, opposite sides holding the same number of
- * edges; inner points come from a Coons patch. Cells get `<name>.fill`.
+ * edges; inner points come from a Coons patch. Cells get `<name>.fill`. `span` fixes the number of cells along the first
+ * side and `offset` turns the corners along the loop (see mesh-bridge-options.js).
  */
-export function gridFill(mesh, edgeMask, { name = 'grid' } = {}) {
+export function gridFill(mesh, edgeMask, { name = 'grid', ...gridFillOptions } = {}) {
+  const gridOptions = readGridFillOptions(gridFillOptions);
   const loops = boundaryLoops(mesh, edgeMask);
   if (loops.length === 0) throw new RangeError('The edge rule selects no boundary loop. Use { "open": true } to pick the holes.');
   const polygons = facePolygons(mesh);
@@ -175,7 +188,7 @@ export function gridFill(mesh, edgeMask, { name = 'grid' } = {}) {
     const count = loop.vertices.length;
     if (!loop.closed) throw new RangeError('A selected boundary chain is open; grid_fill needs closed loops.');
     if (count < 4 || count % 2 !== 0) throw new RangeError(`A loop has ${count} edges; grid_fill needs an even number, at least 4. Subdivide one edge or use fill_holes.`);
-    for (const polygon of gridPolygons(mesh, loop, name, extraPositions)) polygons.push(polygon);
+    for (const polygon of gridPolygons(mesh, loop, name, extraPositions, gridOptions)) polygons.push(polygon);
   }
   return { mesh: buildPolygonMesh(mesh, polygons, extraPositions), loops: loops.length };
 }

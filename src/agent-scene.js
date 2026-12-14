@@ -7,7 +7,7 @@ import { assertWithinRecipeBytes, copiedJson } from './recipe-json.js';
 import { createRepeatTracker, partFingerprint, unchangedFindingsLine } from './diagnostic-repeats.js';
 import { applyProjection, validateCameraShift, CAMERA_LENS_FIELDS } from './camera.js';
 import { checkLocalVolumePartNames } from './local-volume-resolve.js';
-import { normalizeAgentLook, environmentPatchWithSetup, environmentLinksLights, agentEnvironmentMap, agentEnvironmentKey, ENVIRONMENT_FIELDS, SKY_OVERRIDABLE_FIELDS, VOLUME_FOG_FIELDS, EFFECT_GROUP_FIELDS } from './agent-look.js';
+import { normalizeAgentLook, environmentPatchWithSetup, environmentLinksLights, agentEnvironmentMap, agentEnvironmentKey, ENVIRONMENT_FIELDS, SKY_OVERRIDABLE_FIELDS, VOLUME_FOG_FIELDS, EFFECT_GROUP_FIELDS, describeReferenceImages } from './agent-look.js';
 import { cameraFieldsToClear, splitClearedLookFields, mergeGroupPatch } from './agent-clear-fields.js';
 import { postStepSupport } from './shader-registry.js';
 import { agentSceneModule, agentSceneModuleActive, agentSceneModuleLoaded, defaultStageModulesNamed } from './agent-scene-modules.js';
@@ -40,7 +40,6 @@ export {
   needsPhysics, needsBuoyancy, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader,
   loadAgentSceneModules, loadAllAgentSceneModules, registerAgentSceneFont, allAgentSceneModulesLoaded, agentSceneModulesNeeded,
 } from './agent-scene-modules.js';
-
 const DEFAULT_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
 const MAX_MESH_REPORTS = 16;
 // A boolean cutter may name another recipe geometry, which may itself cut with a third. Both bounds are static, so they
@@ -181,7 +180,6 @@ function assertRemovedResourcesUnused(candidate, removals) {
     }
   }
 }
-
 
 function knownKeys(value, allowed, label) {
   rejectThreeObject(value, label);
@@ -430,16 +428,16 @@ function normalizeNodeProperties(value) {
     throw invalidField('properties', value, 'a plain object of at most 32 custom properties, such as { "weight": 2.5, "tag": "hero" }', TypeError);
   }
   const entries = Object.entries(value);
-  if (entries.length > MAXIMUM_NODE_PROPERTIES) {
-    throw invalidField('properties', `${entries.length} properties`, `at most ${MAXIMUM_NODE_PROPERTIES} custom properties per node`, RangeError);
-  }
+  if (entries.length > MAXIMUM_NODE_PROPERTIES) throw invalidField('properties', `${entries.length} properties`, `at most ${MAXIMUM_NODE_PROPERTIES} custom properties per node`, RangeError);
   const normalized = {};
   for (const [key, item] of entries) {
     if (key.length === 0 || key.length > MAXIMUM_PROPERTY_KEY_LENGTH) {
       throw invalidField('properties', key, `property names of 1 to ${MAXIMUM_PROPERTY_KEY_LENGTH} characters`, TypeError);
     }
     const field = `properties.${key}`;
-    if (typeof item === 'boolean') {
+    if (key === 'lockedAxes') {
+      normalized[key] = agentSceneModule('locks').normalizeLockedAxes(item);
+    } else if (typeof item === 'boolean') {
       normalized[key] = item;
     } else if (typeof item === 'number') {
       normalized[key] = finite(item, field);
@@ -685,12 +683,12 @@ const GEOMETRY_FIELDS = {
   sdf: ['root', 'resolution'],
   curve: ['points', 'shape', 'splines', 'closed', 'kind', 'weights', 'order', 'knots', 'knotMode', 'trim', 'grow', 'radius', 'taper', 'profile', 'resolution', 'radialSegments'],
   text: ['text', 'size', 'depth', 'font', 'align', 'curveSegments'],
-  mesh: ['base', 'edits', 'stack', 'smoothAngle', 'shapeKeys', 'slots'],
+  mesh: ['base', 'edits', 'stack', 'smoothAngle', 'shapeKeys', 'slots', 'lods'],
   terrain: ['size', 'resolution', 'seed', 'amplitude', 'holes', 'featureSize', 'octaves', 'warp', 'ridged', 'mountainAmplitude', 'mountainMask', 'chunks', 'levels', 'paths', 'material'],
   cloud: ['seed', 'puffs', 'width', 'height', 'flatBase', 'resolution', 'levels', 'upBias', 'unionSoftness'],
   fragment: ['source', 'seed', 'cells', 'index', 'impact', 'impactRadius'],
   dented: ['source', 'impacts', 'stiffness', 'maxDepth', 'radius'],
-  floorPlan: ['walls', 'openings', 'height', 'thickness', 'part'],
+  floorPlan: ['walls', 'openings', 'stairs', 'height', 'thickness', 'part'],
 };
 
 // A line is a two-point curve; both ends must be finite and apart.
@@ -730,7 +728,7 @@ function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
     // Terrain checks its own numbers (a whole resolution from 2 to 499), so its message names the real range; null is not absent there, so it still fails below.
     if (value.type === 'terrain' && field !== 'seed' && (value[field] !== null || field === 'material')) continue;
     if (value.type === 'cloud' && value[field] !== null) continue;
-    if (value[field] !== undefined && !['profile', 'contour', 'holes', 'path', 'closed', 'base', 'edits', 'stack', 'shapeKeys', 'slots', 'points', 'taper', 'text', 'font', 'align', 'from', 'to', 'shape', 'splines', 'kind', 'weights', 'order', 'knots', 'knotMode', 'trim', 'grow', 'root', 'source', 'impact', 'impacts', 'walls', 'openings', 'part', 'paths'].includes(field)) {
+    if (value[field] !== undefined && !['profile', 'contour', 'holes', 'path', 'closed', 'base', 'edits', 'stack', 'shapeKeys', 'slots', 'lods', 'points', 'taper', 'text', 'font', 'align', 'from', 'to', 'shape', 'splines', 'kind', 'weights', 'order', 'knots', 'knotMode', 'trim', 'grow', 'root', 'source', 'impact', 'impacts', 'walls', 'openings', 'part', 'paths'].includes(field)) {
       finite(value[field], field);
     }
   }
@@ -839,7 +837,7 @@ function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
             estimate += cutterVertices;
             if (isCutterReference(reference)) referencedWork += cutterVertices;
           }
-          continue;
+          if (node.op !== 'array') continue;
         }
         // Stack nodes multiply the mesh: arrays by their count, mirror and solidify at most by two.
         estimate *= node.op === 'array' ? node.count : 2;
@@ -926,28 +924,11 @@ function referencedCutterEstimate(cutter, scope) {
   return geometryEstimate(definition, { definitions: scope.definitions, chain });
 }
 
-// What an edit reads from another recipe geometry or primitive: boolean's cutter, shrinkwrap/proximity/surface_deform's targets, corrective_smooth's rest, data_transfer's source, or join's geometry.
+// What an edit reads from another recipe geometry or primitive: array's caps, boolean's cutter, shrinkwrap/proximity/surface_deform's targets, corrective_smooth's rest, data_transfer's source, or join's geometry.
+const REFERENCE_FIELDS = { boolean: ['cutter'], shrinkwrap: ['target'], vertex_weight_proximity: ['target'], laplacian_deform: ['target'], data_transfer: ['source'], corrective_smooth: ['rest'], surface_deform: ['restTarget', 'target'], mesh_deform: ['restCage', 'cage'], array: ['startCap', 'endCap'] };
 function geometryReferencesOf(edit) {
-  if (edit?.op === 'boolean') return edit.cutter ? [edit.cutter] : [];
-  if (edit?.op === 'shrinkwrap' || edit?.op === 'vertex_weight_proximity' || edit?.op === 'laplacian_deform') {
-    return edit.target ? [edit.target] : [];
-  }
-  if (edit?.op === 'data_transfer') return edit.source ? [edit.source] : [];
-  if (edit?.op === 'corrective_smooth') return edit.rest ? [edit.rest] : [];
-  if (edit?.op === 'surface_deform') {
-    const references = [];
-    if (edit.restTarget) references.push(edit.restTarget);
-    if (edit.target) references.push(edit.target);
-    return references;
-  }
-  if (edit?.op === 'mesh_deform') {
-    const references = [];
-    if (edit.restCage) references.push(edit.restCage);
-    if (edit.cage) references.push(edit.cage);
-    return references;
-  }
   if (edit?.op === 'join') return [{ geometry: edit.geometry }];
-  return [];
+  return (REFERENCE_FIELDS[edit?.op] ?? []).map(field => edit[field]).filter(Boolean);
 }
 
 function namesCutterGeometry(edit) {
@@ -992,12 +973,12 @@ function geometrySignature(definition, definitions, heightSources) {
 
 // The materials a displace source reads, so editing a graph height rebuilds the mesh that follows it.
 function heightDependencies(meshDefinition, heightSources) {
-  return agentSceneModule('mesh').displaceHeightSignature(meshDefinition, heightSources?.materials);
+  return agentSceneModule('mesh').displaceHeightSignature(meshDefinition, heightSources);
 }
 
 /** The materials and decoded images a mesh displace edit reads its height from. */
 function heightSourcesOf(recipe, images) {
-  return { materials: new Map(recipe.materials.map(material => [material.id, material])), images };
+  return { materials: new Map(recipe.materials.map(material => [material.id, material])), images, recipe };
 }
 
 function geometryDefinitions(geometries) {
@@ -1076,8 +1057,7 @@ function generateGeometry(value, maxVertices, scope) {
       const dependencies = scope ? checkedCutterDependencies(value, scope.definitions) : '';
       const heights = heightDependencies(value, scope?.heightSources);
       return agentSceneModule('mesh').generateMeshGeometry(() => meshBaseSplitsBox(value.base) ? box(0, value.base.subdivisions, true) : generateGeometry(value.base, maxVertices), value.edits ?? [], {
-        maxVertices, smoothAngle: value.smoothAngle,
-        stack: value.stack ?? [], shapeKeys: value.shapeKeys ?? [], slots: value.slots,
+        maxVertices, ...value, stack: value.stack ?? [], shapeKeys: value.shapeKeys ?? [],
         // The edits only name a cutter geometry, so that geometry's own record joins the key: editing it changes the key.
         cacheKey: `${JSON.stringify(value.base)}${dependencies ? `|cutters|${dependencies}` : ''}${heights ? `|heights|${heights}` : ''}`,
         heightSources: scope?.heightSources,
@@ -1100,7 +1080,7 @@ function generateOperationGeometry(candidate, geometryId, limits) {
     throw invalidField('node', geometryId, `a node whose geometry exists; add the geometry ${geometryId} first`);
   }
   geometryEstimate(definition, { definitions, chain: [] });
-  return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), { definitions, chain: [] });
+  return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), { definitions, chain: [], heightSources: heightSourcesOf(candidate) });
 }
 
 function compile(recipe, geometries, localBounds, limits) {
@@ -1605,7 +1585,7 @@ function motionBakeSource(stagedState) {
 // Candidate buffers are private. A failed seek cannot publish half a pose to render handles.
 function stagePose(stagedState, time) {
   const sampled = time === null ? null : stagedState.motionSampler?.sample(time);
-  const hiddenNodes = hiddenNodeIds(stagedState.recipe, sampled);
+  const hiddenNodes = hiddenNodeIds(stagedState.recipe, sampled, stagedState.recipe.collections && agentSceneModule('collections').hiddenCollectionIds(stagedState.recipe.collections));
   const opacities = sampledOpacities(stagedState.recipe, stagedState.fadedNodeIds, sampled);
   const simulated = simulatedPose(stagedState, time);
   const graph = stagedState.poseGraph ?? stagedState.graph;
@@ -2487,11 +2467,11 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     if (!recipe.particles) {
       return null;
     }
-    const emitterMeshes = new Set(recipe.particles.systems.map(system => system.emitter?.mesh));
+    const emitterMeshes = new Set(recipe.particles.systems.map(system => system.emitter?.mesh ?? system.surface));
     const involvedNodes = recipe.nodes.filter(node => emitterMeshes.has(node.id) || recipe.particles.systems.some(system => system.node === node.id));
     const oceanTracks = (recipe.motion?.tracks ?? []).filter(track => track.kind === 'geometry' && track.property === 'oceanTime');
     // An emitter that follows a node reads its animated transform, so the motion, the physics and the node tree are part of the key.
-    const followsNode = recipe.particles.systems.some(system => system.emitter?.follow || system.type === 'beam' || system.type === 'trail');
+    const followsNode = recipe.particles.systems.some(system => system.emitter?.follow || system.skinned || system.type === 'beam' || system.type === 'trail');
     const followedPose = followsNode ? [recipe.motion, recipe.physics, recipe.armatures, recipe.nodes.map(node => [node.id, node.parent, node.translation, node.rotation, node.scale])] : null;
     const key = JSON.stringify([recipe.particles, involvedNodes, involvedNodes.map(node => geometryRecords.get(node.geometry).signature), oceanTracks, followedPose]);
     if (particleBake?.key !== key) {
@@ -2500,7 +2480,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         oceanTimeAt: (geometryId, time) => stagedState.motionSampler?.sample(time)?.geometries?.get(geometryId)?.oceanTime ?? null,
         geometryAt: (geometryId, oceanTime) => agentSceneModule('motion').oceanTimeGeometry(recipe, geometryId, oceanTime, undefined, (definition, stack) => Object.freeze(generateGeometry({ ...definition, stack }, stagedState.maxGeometryVertices, cutterScopeOf(recipe.geometries, heightSourcesOf(recipe))))),
       };
-      particleBake = { key, sampler: agentSceneModule('particles').bakeAgentParticles(recipe.particles, recipe, geometryMap(geometryRecords), sea, { matrixAt: (nodeId, time) => worldMatrixAt(stagedState, nodeId, time) }) };
+      particleBake = { key, sampler: agentSceneModule('particles').bakeAgentParticles(recipe.particles, recipe, geometryMap(geometryRecords), sea, { matrixAt: (nodeId, time) => worldMatrixAt(stagedState, nodeId, time), skinBindingOf: nodeId => stagedState.skinBindings?.get(nodeId) }) };
     }
     return particleBake.sampler;
   }
@@ -2525,15 +2505,15 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     }
   }
 
-  function commit(stagedState, incrementRevision) {
-    // A pose that swaps in new parts (particles, cloth) is a topology change too: a renderer holding the old parts would
-    // otherwise try to update parts it never saw, which failed with "Unknown part identity" (#2204).
+  function commit(stagedState, incrementRevision, actor, operations) {
+    if (actor && state) agentSceneModule('locks').assertAgentLocks(state, stagedState, actor);
+    // A pose that swaps in new parts (particles, cloth) is a topology change too: a renderer holding the old parts would otherwise try to update parts it never saw, which failed with "Unknown part identity" (#2204).
     const posedPartsChanged = publishPose(stagedState, stagedState.initialPose);
     if (stagedState.topologyChanged || posedPartsChanged) {
       topologyRevision++;
     }
     if (incrementRevision && state) {
-      revisionHistory.push({ revision, snapshot: snapshotState() });
+      revisionHistory.push({ revision, snapshot: snapshotState(), actor, operations: operations && structuredClone(operations) });
       while (revisionHistory.length > REVISION_HISTORY_LIMIT) {
         revisionHistory.shift();
       }
@@ -2574,7 +2554,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   }
 
   function expected(options) {
-    knownKeys(options, ['expectedRevision'], 'transaction options');
+    knownKeys(options, ['expectedRevision', 'actor'], 'transaction options');
     if (!Number.isSafeInteger(options.expectedRevision) || options.expectedRevision !== revision) {
       throw invalidField('expectedRevision', options.expectedRevision, `the current revision, ${revision}; scene_inspect returns it`);
     }
@@ -2807,13 +2787,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           const record = operation[field];
           rejectThreeObject(record, field);
           identifier(record?.id);
-          if (operation.type === 'add-geometry') {
-            geometryEstimate(record);
-          } else if (operation.type === 'add-material') {
-            materialFrom(record);
-          } else {
-            nodeFrom(record);
-          }
+          if (operation.type === 'add-geometry') geometryEstimate(record);
+          else if (operation.type === 'add-material') materialFrom(record);
+          else nodeFrom(record);
           if (candidate[collection].some(existing => existing.id === record.id)) {
             throw invalidField(`${field}.id`, record.id, `an ID no ${collection} entry uses yet; pick a new ID, or remove the existing one first`);
           }
@@ -2843,12 +2819,12 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           agentSceneModule('settle').applySettle(candidate, operation);
           continue;
         }
-        if (operation.type === 'apply-transform') {
-          agentSceneModule('applyTransform').applyNodeTransform(candidate, operation);
+        if (operation.type === 'operator') {
+          agentSceneModule('operators').runOperator(candidate, operation, { removedMaterials, sourceGeometry, history: { entries: revisionHistory, revision, batch: operations, limits, createScene: createAgentScene } });
           continue;
         }
-        if (operation.type === 'set-origin') {
-          agentSceneModule('applyTransform').setNodeOrigin(candidate, operation, (recipe, geometryId) => generateOperationGeometry(recipe, geometryId, limits).positions);
+        if (operation.type === 'apply-transform' || operation.type === 'set-origin' || operation.type === 'set-dimensions') {
+          agentSceneModule('applyTransform').applyTransformOperation(candidate, operation, sourceGeometry);
           continue;
         }
         if (operation.type === 'edit-mesh') {
@@ -2921,7 +2897,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       assertRemovedResourcesUnused(candidate, removals);
       // Plain field edits put only values the operation copy already checked into the candidate, so the recipe is not copied and checked a second time.
       try {
-        return commit(stage(candidate, null, removedNodes, removedMaterials, onlyFieldEdits, onlyFieldEdits ? poseEditNodeIds(operations) : null), true);
+        return commit(stage(candidate, null, removedNodes, removedMaterials, onlyFieldEdits, onlyFieldEdits ? poseEditNodeIds(operations) : null), true, options.actor, operations);
       } catch (error) {
         pendingGraphRestore?.();
         throw error;
@@ -2957,7 +2933,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         if (options.includeBounds) {
           result.bounds = geometry ? boundsFor(geometry, state.graph.getNode(node.id).worldMatrix) : null;
         }
-        return result;
+        return agentSceneModuleLoaded('locks') ? agentSceneModule('locks').withLockFlag(result, state.recipe) : result;
       });
       const resident = geometryStats(ownedGeometryRecords());
       const diagnostics = [...recipeDiagnostics(state.recipe), ...droppedVertexAlphaDiagnostics(state.parts), ...closedRoomProblems(), ...(skyTraceReport ? agentSceneModule('floorSky').skyTraceProblems(skyTraceReport) : []), ...staleBakeProblems(), ...(state.bakeSkipped ? [agentSceneModule('bake').bakeSkippedDiagnostic(state.bakeSkipped)] : []),...(state.reflectionSkipped ? [agentSceneModule('reflections').reflectionSkippedDiagnostic(state.reflectionSkipped)] : []), ...coplanarProblems(), ...(agentSceneModuleLoaded('unsupportedPart') ? agentSceneModule('unsupportedPart').unsupportedPartProblems(state.parts, state.recipe, revision) : []), ...(state.particleSampler?.diagnostics() ?? []), ...(state.assetRuntime.animators.length ? agentSceneModule('assets').placedClipDiagnostics(state.assetRuntime) : [])];
@@ -2975,6 +2951,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         ...(state.assetRuntime.placements.length ? { assets: agentSceneModule('assets').describeAssetPlacements(state.assetRuntime, state.graph, geometry => state.localBounds.get(geometry)) } : {}),
         ...(state.sequences.length ? { textureSequences: state.sequences.map(sequence => sequence.describe()) } : {}),
         ...(state.bakeReport ? { bake: state.bakeReport } : {}),
+        ...(state.recipe.environment.referenceImages ? { referenceImages: describeReferenceImages(state.recipe.environment.referenceImages) } : {}),
         ...(state.recipe.postPasses?.length ? { postPasses: agentSceneModule('userPass').describeUserPasses(state.recipe.postPasses) } : {}),
         ...(state.reflectionReport ? { reflections: state.reflectionReport } : {}),
         ...(state.recipe.armatures ? { rig: rigReport(state.recipe, state.skinBindings) } : {}),
@@ -3005,7 +2982,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     },
     /** Polygon counts, parts, face tags and lint problems for recipe geometries (all, or the given IDs). */
     inspectMeshes(options = {}) {
-      knownKeys(options, ['geometries'], 'mesh inspection');
+      knownKeys(options, ['geometries', 'print'], 'mesh inspection');
       const requested = options.geometries ?? [...state.geometries.keys()];
       if (!Array.isArray(requested) || (options.geometries !== undefined && requested.length > MAX_MESH_REPORTS)) {
         throw invalidField('geometries', Array.isArray(requested) ? `${requested.length} IDs` : requested, `a list of at most ${MAX_MESH_REPORTS} geometry IDs, such as ["block"]`);
@@ -3017,7 +2994,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         if (!geometry) {
           throw invalidField('geometries', id, `one of ${[...state.geometries.keys()].join(', ')}`);
         }
-        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry) };
+        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry, { print: options.print, placement: options.print === undefined ? undefined : agentSceneModule('mesh').printPlacementOf(state.recipe.nodes, state.poseGraph ?? state.graph, id) }) };
       });
       return { revision, meshes, truncated: requested.length > selected.length };
     },
@@ -3035,7 +3012,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       if (!checkpoint) {
         throw invalidField('checkpointId', handle, 'a checkpointId that scene_checkpoint returned and you have not released');
       }
-      return commit(stage(checkpoint.recipe, checkpoint), true);
+      return commit(stage(checkpoint.recipe, checkpoint), true, options.actor);
     },
     /** Go back to an earlier revision that scene_apply or scene_restore left behind; no checkpoint is needed. */
     restoreRevision(target, options = {}) {
@@ -3047,7 +3024,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           ? `one of the kept revisions: ${kept.join(', ')} (the last ${REVISION_HISTORY_LIMIT} are kept; older ones are dropped)`
           : 'a revision this session kept, but none is kept yet because nothing has been edited; apply an edit first');
       }
-      return commit(stage(entry.snapshot.recipe, entry.snapshot), true);
+      return commit(stage(entry.snapshot.recipe, entry.snapshot), true, options.actor);
     },
     /**
      * Replace the recipe of this scene with another whole recipe, as one transaction. Geometry, material handles and parts
@@ -3055,7 +3032,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
      */
     restoreRecipe(recipe, options = {}) {
       expected(options);
-      return commit(stage(recipe), true);
+      return commit(stage(recipe), true, options.actor);
     },
     releaseCheckpoint(handle) {
       if (!checkpoints.delete(handle)) {

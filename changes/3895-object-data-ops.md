@@ -1,0 +1,1 @@
+- Scene operators `make-single-user`, `link-data` and `apply-transform-visual` split or share mesh and material data between parts and bake relations into a node's transform in one call (#3895)

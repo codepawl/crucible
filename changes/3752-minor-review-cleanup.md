@@ -1,0 +1,1 @@
+- Mesh edits settle review notes: normal edits keep unselected normals and handle reflex corners and extreme vectors, shape blends keep normals of vertices that meet apart, auxiliary shrinkwrap ties and budgets are exact, and long loops, hair factor lists and coincident face bins no longer misbehave (#3752)

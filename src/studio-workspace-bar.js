@@ -18,28 +18,49 @@ registerStudioStyle(`
   gap: 0;
   min-inline-size: 0;
 }
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar > * {
+  position: relative;
+  z-index: 1;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar > .crucible-studio-island:first-child {
+  margin-inline-start: 4px;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]):not([data-desktop="true"]) .crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island,
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-desktop="true"][data-desktop-platform="darwin"] .crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island {
+  margin-inline-end: 4px;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar .crucible-studio-name-editor:not([data-placement="beside"]) .crucible-studio-name-error {
+  inset-block-start: calc(100% + var(--studio-space-12));
+}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspace-bar {
-  align-self: center;
+  align-self: flex-end;
   padding: 0;
+  /* The island border (transparent) would lift the tab row 1px off the bar bottom and leave a seam under the selected tab. */
+  border-width: 0;
+  margin-block-end: 0;
   gap: 8px;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces {
   align-items: flex-end;
 }
-.crucible-studio-workspaces button {
+.crucible-studio .crucible-studio-workspaces button {
   --studio-chrome-tab-bg: transparent;
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-block-size: 32px;
+  padding: var(--studio-space-4) var(--studio-space-12);
+  border: 0;
+  color: var(--studio-muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button {
   min-block-size: 36px;
   block-size: 36px;
   padding: 8px 16px;
-  border: 0;
   border-radius: 10px 10px 0 0;
   background-color: var(--studio-chrome-tab-bg);
-  color: var(--studio-muted);
-  transition: background-color 120ms ease, color 120ms ease;
 }
 .crucible-studio .crucible-studio-workspaces button:focus-visible {
   outline-offset: -2px;
@@ -52,11 +73,15 @@ registerStudioStyle(`
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button[aria-selected="true"] {
   --studio-chrome-tab-bg: var(--studio-panel);
+  background-color: var(--studio-chrome-tab-bg);
+  background-image: none;
   color: var(--studio-text);
   z-index: 2;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button:not([aria-selected="true"]):hover {
   --studio-chrome-tab-bg: color-mix(in srgb, var(--studio-panel) 84%, transparent);
+  background-color: var(--studio-chrome-tab-bg);
+  background-image: none;
   color: var(--studio-text);
   z-index: 1;
 }

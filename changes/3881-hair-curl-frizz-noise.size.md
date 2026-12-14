@@ -1,0 +1,3 @@
+- scene:agent-scene: the three hair texture strokes (helix curl, per-strand frizz, smooth noise) run inside the recipe build, so the code ships with the core scene (about 75 bytes gzip in the core, 900 bytes with lazy chunks).
+- scene:agent-scene+lazy: the same code counted with the lazy chunks.
+- goal:agent-scene: curl, frizz and noise are the first strokes agents asked for; the hair path is not lazy-loadable without a larger change tracked outside this slice.

@@ -77,7 +77,7 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 - Cook is the path tracer. Its backends are cpu (the default), gpu (WebGL2), webgpu (a software BVH in WGSL compute) and native (Vulkan ray queries, from the optional Cook package, \`@codepawlhq/cook\`).
 - An experimental real-time path tracer runs on WebGPU with a WebGL2 fallback. The MCP server does not expose it. MCP render jobs take the cpu, gpu and native backends of Cook.
 - In the MCP server, \`--backend gpu\` means hardware WebGL2 in Chrome, and \`--backend cpu\` means software rendering.
-- \`scene_render_submit\` takes \`settings.quality\` (draft, realtime, realtime-high, final) and falls back one tier when a tier cannot run; the tiers are in [Render quality](${page('mcp.md')}#render-quality).
+- \`scene_render_submit\` takes \`settings.quality\` (draft, realtime, realtime-high, final) and falls back one tier when a tier cannot run; the tiers are in [Render quality](${page('mcp-reference.md')}#render-quality).
 - Planned, not shipped: Glaze on WebGPU, the real-time path tracer behind \`realtime-high\`, and refine at rest. The roadmap is [issue 890](https://github.com/codepawl/crucible/issues/890).
 
 ## Connect
@@ -112,7 +112,7 @@ Models write three.js from memory. The section "If you know three.js" of the [co
 ## Docs
 
 - [Complete plain-text guide](${page('guide.md')}): renderer, parts, materials, cameras, animation, export and troubleshooting.
-- [MCP server](${page('mcp.md')}), [scene recipes](${page('agent-scene.md')}), [look and lighting](${page('agent-look.md')}), [motion](${page('agent-motion.md')}), [review](${page('agent-review.md')}), [render jobs](${page('agent-render-jobs.md')}), [imported assets](${page('agent-asset.md')}).
+- [MCP server](${page('mcp.md')}), [MCP reference](${page('mcp-reference.md')}), [scene recipes](${page('agent-scene.md')}), [look and lighting](${page('agent-look.md')}), [motion](${page('agent-motion.md')}), [review](${page('agent-review.md')}), [render jobs](${page('agent-render-jobs.md')}), [imported assets](${page('agent-asset.md')}).
 - [GLB contract](${page('gltf.md')}): supported assets and conversion limits.
 - [Product showcase viewer](${page('showcase.md')}): \`crucible init\`, Prototype and Studio themes, CAD grid floor and orbit controls.
 - [Release metadata](${page('release.json')}): package name, version, install command and commit.

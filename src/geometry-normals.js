@@ -1,6 +1,6 @@
 import { findNonFiniteVertex } from './triangle-math.js';
 
-export function recomputeNormals(source, positions, fallbackNormals = source.normals) {
+export function recomputeNormals(source, positions, fallbackNormals = source.normals, splitByNewPosition = false) {
   const badVertex = findNonFiniteVertex(positions);
   if (badVertex >= 0) throw new RangeError(`Cannot recompute normals: vertex ${badVertex} has a NaN or infinite position. Pass finite positions.`);
   const groups = new Map();
@@ -9,7 +9,9 @@ export function recomputeNormals(source, positions, fallbackNormals = source.nor
   for (let vertex = 0; vertex < positions.length / 3; vertex++) {
     const offset = vertex * 3;
     // Preserve authored hard edges while joining identical UV seam vertices.
-    const key = `${source.positions.subarray(offset, offset + 3).join(',')}:${source.normals.subarray(offset, offset + 3).join(',')}`;
+    const baseKey = `${source.positions.subarray(offset, offset + 3).join(',')}:${source.normals.subarray(offset, offset + 3).join(',')}`;
+    // With splitByNewPosition, vertices that were apart before the edit or are apart after it never share a group.
+    const key = splitByNewPosition ? `${baseKey}:${positions.subarray(offset, offset + 3).join(',')}` : baseKey;
     let group = groups.get(key);
     if (!group) {
       group = { vertices: [], normal: [0, 0, 0], referenced: false };

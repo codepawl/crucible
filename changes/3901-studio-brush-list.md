@@ -1,0 +1,1 @@
+- Studio sculpt mode lists Clay Thumb, Boundary and Color brushes: Boundary has a Bend or Expand choice and Color a colour picker, and colour strokes write vertex colours that show in every viewport shading (#3901)

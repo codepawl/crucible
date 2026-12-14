@@ -1,4 +1,5 @@
-import { createMeshData, deriveEdges, TAG_PREFIX, meshBounds } from './mesh-data.js';
+import { createMeshData, deriveEdges, TAG_PREFIX, meshBounds, vertexGroupWeights } from './mesh-data.js';
+import { MATERIAL_SLOT_ATTRIBUTE, MAX_MATERIAL_SLOTS } from './mesh-operations.js';
 import { faceNormals, vertexNormals } from './mesh-normals.js';
 import { edgeCornerTable } from './mesh-topology.js';
 import { mergeByDistance } from './mesh-ops.js';
@@ -174,7 +175,7 @@ function faceCorners(mesh, face) {
 }
 
 /** Add a face of the source mesh, optionally reversed, through a vertex map. */
-function copyFace(builder, mesh, face, vertexMap, { reversed = false, keepTags = true, tags = [], tagSwap = null } = {}) {
+export function copyFace(builder, mesh, face, vertexMap, { reversed = false, keepTags = true, tags = [], tagSwap = null } = {}) {
   const corners = faceCorners(mesh, face);
   if (reversed) corners.reverse();
   const vertices = corners.map(corner => vertexMap[mesh.cornerVertices[corner]]);
@@ -233,7 +234,7 @@ const MIRROR_TAG_SWAPS = Object.freeze({
  * a closed half gives a closed whole. Mirrored faces get the tag `<name>.mirrored`, and their axis tags swap
  * sides (left and right for x, top and bottom for y, front and back for z).
  */
-export function mirrorMesh(mesh, { axis = 'x', merge = 0.001, name = 'mirror' } = {}) {
+export function mirrorMesh(mesh, { axis = 'x', merge = 0.001, name = 'mirror', carryPoints = false } = {}) {
   const axisIndex = AXES[axis];
   if (axisIndex === undefined) throw new RangeError('axis must be x, y or z.');
   const builder = new MeshBuilder(mesh);
@@ -246,7 +247,7 @@ export function mirrorMesh(mesh, { axis = 'x', merge = 0.001, name = 'mirror' } 
       point[axisIndex] = 0;
       onPlane[vertex] = 1;
     }
-    original[vertex] = builder.addVertex(point[0], point[1], point[2]);
+    original[vertex] = builder.addVertex(point[0], point[1], point[2], carryPoints ? vertex : -1);
   }
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
     if (onPlane[vertex]) {
@@ -255,7 +256,7 @@ export function mirrorMesh(mesh, { axis = 'x', merge = 0.001, name = 'mirror' } 
     }
     const point = [mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]];
     point[axisIndex] = -point[axisIndex];
-    mirrored[vertex] = builder.addVertex(point[0], point[1], point[2]);
+    mirrored[vertex] = builder.addVertex(point[0], point[1], point[2], carryPoints ? vertex : -1);
   }
   for (let face = 0; face < mesh.faceCount; face++) copyFace(builder, mesh, face, original);
   for (let face = 0; face < mesh.faceCount; face++) {
@@ -299,8 +300,12 @@ export function arrayMesh(mesh, { count = 2, offset = [0, 0, 0], relativeOffset 
  * and rim quads along open edges. offset -1 grows inward from the surface (Blender's default), 1 outward, 0 centred.
  * With `evenThickness`, corners are pushed further so flat walls keep the full thickness. Inner faces get
  * `<name>.inner`, rim faces `<name>.rim`.
+ * `group` scales the thickness per vertex between `groupFactor` (weight 0) and 1 (weight 1). `clamp` caps the
+ * thickness at a vertex to that fraction of its shortest edge. `rim: false` leaves the borders open, `rimOnly`
+ * keeps only the rim quads. `materialOffset` and `rimMaterialOffset` shift the material slot of the inner and rim faces.
  */
-export function solidifyMesh(mesh, { thickness, offset = -1, evenThickness = true, name = 'solidify' }) {
+export function solidifyMesh(mesh, options) {
+  const { thickness, offset = -1, evenThickness = true, name = 'solidify', group, groupFactor = 0, clamp = 0, rim = true, rimOnly = false, materialOffset = 0, rimMaterialOffset = 0 } = options;
   const normals = vertexNormals(mesh);
   const outerShift = thickness * (offset + 1) / 2;
   const innerShift = thickness * (offset - 1) / 2;
@@ -323,12 +328,28 @@ export function solidifyMesh(mesh, { thickness, offset = -1, evenThickness = tru
       scale[vertex] = 1 / Math.max(0.25, cosine);
     }
   }
+  const groupScale = group === undefined ? null : groupThicknessScale(mesh, group, groupFactor);
+  const shortestEdge = clamp > 0 ? shortestEdgeLengths(mesh) : null;
+  const rimEdges = rim ? borderEdges(mesh) : [];
+  if (rimOnly && rimEdges.length === 0) throw new RangeError('solidify rimOnly needs an open border; this mesh is closed. Remove rimOnly.');
+  const rimVertices = new Uint8Array(mesh.vertexCount);
+  for (const { start, end } of rimEdges) {
+    rimVertices[start] = 1;
+    rimVertices[end] = 1;
+  }
   const builder = new MeshBuilder(mesh);
   const outer = new Uint32Array(mesh.vertexCount);
   const inner = new Uint32Array(mesh.vertexCount);
   for (const [map, shift] of [[outer, outerShift], [inner, innerShift]]) {
     for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-      const distance = shift * (scale ? scale[vertex] : 1);
+      if (rimOnly && !rimVertices[vertex]) continue;
+      let thicknessScale = (scale ? scale[vertex] : 1) * (groupScale ? groupScale[vertex] : 1);
+      if (shortestEdge) {
+        const wall = thickness * thicknessScale;
+        const limit = clamp * shortestEdge[vertex];
+        if (wall > limit) thicknessScale *= limit / wall;
+      }
+      const distance = shift * thicknessScale;
       map[vertex] = builder.addVertex(
         mesh.positions[vertex * 3] + normals[vertex * 3] * distance,
         mesh.positions[vertex * 3 + 1] + normals[vertex * 3 + 1] * distance,
@@ -336,19 +357,76 @@ export function solidifyMesh(mesh, { thickness, offset = -1, evenThickness = tru
       );
     }
   }
-  for (let face = 0; face < mesh.faceCount; face++) copyFace(builder, mesh, face, outer);
-  for (let face = 0; face < mesh.faceCount; face++) copyFace(builder, mesh, face, inner, { reversed: true, keepTags: false, tags: [`${name}.inner`] });
+  if (!rimOnly) {
+    for (let face = 0; face < mesh.faceCount; face++) copyFace(builder, mesh, face, outer);
+    for (let face = 0; face < mesh.faceCount; face++) copyFace(builder, mesh, face, inner, { reversed: true, keepTags: false, tags: [`${name}.inner`] });
+  }
+  for (const { start, end, face } of rimEdges) {
+    // The outer face runs start->end on this edge, so the rim runs end->start, then down to the inner shell.
+    builder.addFace([outer[end], outer[start], inner[start], inner[end]], { sourceFace: face, keepTags: false, tags: [`${name}.rim`] });
+  }
+  const result = builder.build();
+  if (materialOffset !== 0 || rimMaterialOffset !== 0) {
+    const innerStart = rimOnly ? 0 : mesh.faceCount;
+    const rimStart = rimOnly ? 0 : mesh.faceCount * 2;
+    shiftMaterialSlots(result, innerStart, rimStart, materialOffset, rimMaterialOffset);
+  }
+  return result;
+}
+
+/** Each border edge with the face that owns it and the vertices that face runs along it. */
+function borderEdges(mesh) {
   const table = edgeCornerTable(mesh);
+  const borders = [];
   for (let edge = 0; edge < mesh.edgeCount; edge++) {
     if (table.edgeOffsets[edge + 1] - table.edgeOffsets[edge] !== 1) continue;
     const corner = table.edgeCorners[table.edgeOffsets[edge]];
     const face = faceIndexOfCorner(mesh, corner);
     const start = mesh.cornerVertices[corner];
     const end = mesh.cornerVertices[corner + 1 === mesh.faceOffsets[face + 1] ? mesh.faceOffsets[face] : corner + 1];
-    // The outer face runs start->end on this edge, so the rim runs end->start, then down to the inner shell.
-    builder.addFace([outer[end], outer[start], inner[start], inner[end]], { sourceFace: face, keepTags: false, tags: [`${name}.rim`] });
+    borders.push({ start, end, face });
   }
-  return builder.build();
+  return borders;
+}
+
+/** Thickness multiplier per vertex: groupFactor at weight 0, 1 at weight 1. */
+function groupThicknessScale(mesh, group, groupFactor) {
+  const weights = vertexGroupWeights(mesh, group);
+  const scale = new Float64Array(mesh.vertexCount);
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    const weight = Math.min(1, Math.max(0, weights[vertex]));
+    scale[vertex] = groupFactor + (1 - groupFactor) * weight;
+  }
+  return scale;
+}
+
+function shortestEdgeLengths(mesh) {
+  const shortest = new Float64Array(mesh.vertexCount).fill(Infinity);
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const corners = faceCorners(mesh, face);
+    for (let index = 0; index < corners.length; index++) {
+      const from = mesh.cornerVertices[corners[index]];
+      const to = mesh.cornerVertices[corners[(index + 1) % corners.length]];
+      const length = Math.hypot(
+        mesh.positions[from * 3] - mesh.positions[to * 3],
+        mesh.positions[from * 3 + 1] - mesh.positions[to * 3 + 1],
+        mesh.positions[from * 3 + 2] - mesh.positions[to * 3 + 2],
+      );
+      shortest[from] = Math.min(shortest[from], length);
+      shortest[to] = Math.min(shortest[to], length);
+    }
+  }
+  return shortest;
+}
+
+function shiftMaterialSlots(mesh, innerStart, rimStart, innerShift, rimShift) {
+  const attribute = mesh.attributes.face[MATERIAL_SLOT_ATTRIBUTE];
+  if (!attribute) return;
+  for (let face = innerStart; face < mesh.faceCount; face++) {
+    const slot = attribute.data[face] + (face >= rimStart ? rimShift : innerShift);
+    if (slot >= MAX_MATERIAL_SLOTS) throw new RangeError(`solidify material offset gives slot ${slot}, over the last slot ${MAX_MATERIAL_SLOTS - 1}. Pass a smaller offset.`);
+    attribute.data[face] = slot;
+  }
 }
 
 function faceIndexOfCorner(mesh, corner) {

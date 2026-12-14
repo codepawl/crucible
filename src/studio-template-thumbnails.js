@@ -6,4 +6,5 @@ export const TEMPLATE_THUMBNAIL_URLS = Object.freeze({
   showcase: new URL('../assets/studio-templates/showcase.webp', import.meta.url).href,
   pedestal: new URL('../assets/studio-templates/pedestal.webp', import.meta.url).href,
   courtyard: new URL('../assets/studio-templates/courtyard.webp', import.meta.url).href,
+  cube: new URL('../assets/studio-templates/cube.webp', import.meta.url).href,
 });

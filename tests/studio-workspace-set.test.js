@@ -241,6 +241,17 @@ test('arrow keys move between tabs, Alt+Arrow reorders, and tabs reorder by drag
   assert.deepEqual(createWorkspaceStore(storage).items().map(workspace => workspace.name), ui.labels());
 });
 
+test('docked Chrome workspace tabs seat cleanly onto the continuous workspace shell without a white strip', async () => {
+  const { registeredStudioStyles } = await import('../src/studio-registry.js');
+  const { STUDIO_CSS } = await import('../src/studio-styles.js');
+  const workspaceStyles = registeredStudioStyles();
+  assert.doesNotMatch(workspaceStyles, /\.crucible-studio-menubar::after/, 'no line is drawn under the docked top bar');
+  assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-workspace-bar[\s\S]*align-self:\s*flex-end;[\s\S]*margin-block-end:\s*0;/);
+  assert.match(STUDIO_CSS, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\{[\s\S]*background:\s*var\(--studio-panel\);/);
+  assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-workspaces button\[aria-selected="true"\][\s\S]*background-color:\s*var\(--studio-chrome-tab-bg\)/);
+  assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-workspaces button:not\(\[aria-selected="true"\]\):hover[\s\S]*background-color:\s*var\(--studio-chrome-tab-bg\)/);
+});
+
 test('workspaces stay out of the scene recipe and old per-scene tab ids still open', testContext => {
   const storage = memoryStorage();
   storage.setItem(STUDIO_SCENE_TABS_KEY, JSON.stringify({ 'name:castle.scene.json': { workspace: 'animate', activeTab: 'camera' } }));

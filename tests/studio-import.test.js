@@ -161,7 +161,7 @@ test('each refusal says what to do and leaves the recipe, undo stack, pool and h
   await assertRefused(session, 'ktx.glb', triangleGlb({ extensionsUsed: ['KHR_texture_basisu'], extensionsRequired: ['KHR_texture_basisu'] }), /ktx\.glb uses KTX2 texture compression.*Export it again without that compression/);
   await assertRefused(session, 'split.glb', triangleGlb({ buffers: [{ byteLength: 36, uri: 'split.bin' }] }, { embedBuffer: false }), /split\.glb points at files outside itself\. Export one self-contained \.glb/);
   await assertRefused(session, 'scene.gltf', new TextEncoder().encode('{"asset":{"version":"2.0"}}'), /scene\.gltf looks like a glTF JSON file.*Export one self-contained \.glb/);
-  await assertRefused(session, 'notes.txt', new TextEncoder().encode('hello'), /notes\.txt is not a file Studio can import\. Import a \.glb model, a Radiance \.hdr sky, or a \.png, \.jpg or \.webp image/);
+  await assertRefused(session, 'notes.txt', new TextEncoder().encode('hello'), /notes\.txt is not a file Studio can import\. Import a \.glb, \.obj, \.stl or \.ply model, a Radiance \.hdr sky, or a \.png, \.jpg or \.webp image/);
   assert.equal(await session.importBytes('renamed.png', triangleGlb()), 'Placed renamed.png', 'the kind comes from the bytes, so a GLB named .png is still a GLB');
   session.controller.undo();
   const storedBefore = host.storeCalls.length;

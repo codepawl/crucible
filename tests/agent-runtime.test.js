@@ -210,6 +210,8 @@ async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = fa
       if (method === 'resume' && resumeDelayMs) await new Promise(resolve => setTimeout(resolve, resumeDelayMs));
       if (method === 'suspend' && suspendDelayMs) await new Promise(resolve => setTimeout(resolve, suspendDelayMs));
       if (method === 'apply') { sourceRevision++; return { revision: sourceRevision }; }
+      if (method === 'branchApply') return { branch: input.name, branches: [input.name] };
+      if (method === 'branchRecipe') return { recipe, baseKey: 'revision-0', stale: sourceRevision !== 0 };
       return {};
     }
     async close() {
@@ -1223,6 +1225,25 @@ runTest('scene_apply add-node places a catalog GLB by file name (#1843)', async 
   await runtime.apply({ sessionId, operations: [{ type: 'add-node', node: { id: 'sheep1-body', asset: { name: 'sheep_body.glb' } } }] });
   const applyCall = sourceCalls.filter(call => call.method === 'apply').at(-1);
   assert.deepEqual(applyCall.input.operations[0].node.asset, { id: sheepId });
+});
+
+runTest('the branches file is written again when a scene change makes its variants stale (#3887)', async context => {
+  const directory = await mkdtemp(join(tmpdir(), 'crucible-branches-mirror-'));
+  const filePath = join(directory, 'scene.json.branches.json');
+  const previous = process.env.CRUCIBLE_BRANCHES_FILE;
+  process.env.CRUCIBLE_BRANCHES_FILE = filePath;
+  context.after(async () => {
+    if (previous === undefined) delete process.env.CRUCIBLE_BRANCHES_FILE;
+    else process.env.CRUCIBLE_BRANCHES_FILE = previous;
+    await rm(directory, { recursive: true, force: true });
+  });
+  const { runtime, sessionId } = await reviewRuntimeHarness();
+  await runtime.apply({ sessionId, branch: 'warm', operations: [{ type: 'set-environment', environment: { exposure: 1 } }] });
+  const forked = JSON.parse(await readFile(filePath, 'utf8'));
+  assert.deepEqual(forked.branches.map(branch => [branch.name, branch.stale === true, branch.baseKey]), [['warm', false, 'revision-0']]);
+  await runtime.apply({ sessionId, operations: [{ type: 'set-environment', environment: { exposure: 2 } }] });
+  const afterEdit = JSON.parse(await readFile(filePath, 'utf8'));
+  assert.equal(afterEdit.branches[0].stale, true, 'an ordinary edit marks the variant stale in the file');
 });
 
 runTest('scene_apply with a branch sends the bytes of the catalog GLB it places (#2267)', async context => {

@@ -167,6 +167,7 @@ function trackToEntry(track) {
     canEase: EASING_INTERPOLATIONS.includes(interpolation),
     modifiers: (track.modifiers ?? []).map(modifier => structuredClone(modifier)),
     extrapolation: track.extrapolation ?? 'constant',
+    muted: track.muted === true,
     keys,
   };
 }
@@ -224,6 +225,13 @@ export function upsertChannelKeyframeTrack(tracks, target, time, value, options 
   }
   nextTracks[existingIndex] = { ...existing, keyframes: nextKeyframes };
   return nextTracks;
+}
+
+/** The tracks with a key on the translation, rotation and scale of `node` at `time`, from the pose the node holds. */
+export function upsertPoseKeys(tracks, node, time) {
+  const keyed = upsertNodeKeyframeTrack(tracks, node.id, 'translation', time, node.translation ?? [0, 0, 0]);
+  const rotated = upsertNodeKeyframeTrack(keyed, node.id, 'rotation', time, node.rotation ?? [0, 0, 0, 1]);
+  return upsertNodeKeyframeTrack(rotated, node.id, 'scale', time, node.scale ?? [1, 1, 1]);
 }
 
 /** The tracks with a key of `value` at `time` on the node's property track (made when missing); a key already there is replaced. */
@@ -505,9 +513,27 @@ export function createPropertyKeyActions(host) {
   }
 
   return {
+    /** Registers the lock guard of the timeline; see studio-key-lock.js. */
+    setKeyLockGuard: guard => host.keyLockGate.setGuard(guard),
+    /** Throws the lock sentence when the change from `beforeTracks` to `afterTracks` touches a locked row; for panels that write motion directly. */
+    assertKeyTracksUnlocked: (beforeTracks, afterTracks) => host.keyLockGate.assertTracksUnlocked(beforeTracks, afterTracks),
     /** The node's animated properties with their keys ({ property, canEase, keys: [{ time, value, easing }] }), for the timeline rows. */
     nodePropertyKeys(nodeId = host.selectedNodeId()) {
       return propertyKeysOf(tracksOf(host.recipe()), nodeId);
+    },
+    /**
+     * Mutes or unmutes the tracks `[{ kind, id, property }]` as one undo step; a muted track keeps its keys and the part holds its base value.
+     * A locked row refuses it with the lock sentence, like any other edit of its track.
+     */
+    setTracksMuted(targets, muted) {
+      const recipe = host.recipe();
+      const isTarget = track => targets.some(target => target.kind === track.kind && (target.id ?? null) === (track.id ?? null) && target.property === track.property);
+      const tracks = tracksOf(recipe).map(track => {
+        if (!isTarget(track)) return track;
+        const { muted: wasMuted, ...rest } = track;
+        return muted ? { ...rest, muted: true } : rest;
+      });
+      host.commitNodeTracks(recipe, tracks, recipe.motion.duration, targets[0]?.id ?? null);
     },
     /** All animated tracks across all objects and scene channels, for the multi-object dope sheet. */
     allPropertyKeys() {
@@ -589,6 +615,44 @@ export function createPropertyKeyActions(host) {
       }
       const tracks = removeChannelKey(tracksOf(recipe), normalized, host.validatedKeyTime(time, 'time'));
       return host.commitNodeTracks(recipe, tracks, recipe.motion?.duration, targetNodeId(normalized));
+    },
+    /**
+     * Retimes several keys as one undo step: `moves` is `[{ target, time, toTime }]` with the target as `{ kind, id, property }`.
+     * Moves are applied in the order given, so the caller sends the keys that lead the drag first; a key already at a target time is replaced.
+     */
+    moveChannelKeyframes(moves) {
+      if (!Array.isArray(moves) || moves.length === 0) {
+        throw new RangeError('Pass at least one move such as [{ target: { kind: "node", id: "hero", property: "translation" }, time: 1, toTime: 1.5 }].');
+      }
+      const recipe = host.recipe();
+      let tracks = tracksOf(recipe);
+      let duration = recipe.motion?.duration ?? DEFAULT_DURATION_SECONDS;
+      for (const move of moves) {
+        const normalized = normalizeChannelTarget(move.target);
+        if (normalized.kind === 'node') {
+          host.requireNode(recipe, normalized.id);
+        }
+        const toTime = host.validatedKeyTime(move.toTime, 'toTime');
+        tracks = editChannelKey(tracks, normalized, host.validatedKeyTime(move.time, 'time'), { time: toTime });
+        duration = Math.max(duration, toTime);
+      }
+      return host.commitNodeTracks(recipe, tracks, duration, targetNodeId(normalizeChannelTarget(moves[0].target)));
+    },
+    /** Deletes several keys as one undo step: `keys` is `[{ target, time }]`; a track left empty is removed. */
+    deleteChannelKeyframes(keys) {
+      if (!Array.isArray(keys) || keys.length === 0) {
+        throw new RangeError('Pass at least one key such as [{ target: { kind: "node", id: "hero", property: "translation" }, time: 1 }].');
+      }
+      const recipe = host.recipe();
+      let tracks = tracksOf(recipe);
+      for (const key of keys) {
+        const normalized = normalizeChannelTarget(key.target);
+        if (normalized.kind === 'node') {
+          host.requireNode(recipe, normalized.id);
+        }
+        tracks = removeChannelKey(tracks, normalized, host.validatedKeyTime(key.time, 'time'));
+      }
+      return host.commitNodeTracks(recipe, tracks, recipe.motion?.duration, targetNodeId(normalizeChannelTarget(keys[0].target)));
     },
     /** Changes the interpolation mode (`LINEAR`, `STEP`, `SMOOTH`, `CUBICSPLINE`) of a track as one undo step. */
     setTrackInterpolationMode(target, interpolation) {

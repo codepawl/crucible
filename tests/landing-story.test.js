@@ -53,24 +53,20 @@ test('the hero shows the first still as a poster until the live scene draws', ()
   assert.match(landingScript, /story\.classList\.add\('scene-live'\)/);
 });
 
-test('the page keeps the sections, release hooks and install paths of the old home page', () => {
-  for (const id of ['content', 'install', 'code', 'showcase', 'agents']) {
+test('the page keeps the sections, release hooks and links to the dedicated install wizard', () => {
+  for (const id of ['content', 'install', 'trailer', 'code', 'showcase', 'agents']) {
     assert.match(landingPage, new RegExp(`id="${id}"`), `section #${id} is missing`);
   }
-  for (const href of ['/docs.html', '/recipes.html', '/showcase.html', '/marketplace.html', '/changelog.html', 'https://github.com/codepawl/crucible']) {
+  for (const href of ['/install', '/install?mode=desktop', '/install?mode=mcp', '/docs.html', '/recipes.html', '/showcase.html', '/marketplace.html', '/changelog.html', 'https://github.com/codepawl/crucible']) {
     assert.ok(landingPage.includes(`href="${href}"`), `link ${href} is missing`);
-  }
-  for (const manager of ['npm', 'pnpm', 'yarn', 'bun']) {
-    assert.ok(landingPage.includes(`data-package-manager="${manager}"`), `${manager} switch is missing`);
   }
   assert.ok(landingPage.includes('data-release-version'));
   assert.ok(landingPage.includes('data-release-commit'));
-  assert.ok(landingPage.includes('npx -y --package @codepawlhq/crucible crucible-mcp'));
 });
 
 test('the home page drops the redundant hero HUD gauges, step ladder, chip wall, and duplicate agent cards while keeping skip link', () => {
   for (const removed of ['id="ladder"', 'id="hud-fill"', 'id="hud-heat"', 'class="chips"', 'class="cards"']) {
     assert.ok(!landingPage.includes(removed), `${removed} should be removed from site/index.html`);
   }
-  assert.ok(landingPage.includes('class="skip" href="#install"'), 'Skip the story link stays in .hud');
+  assert.ok(landingPage.includes('class="skip" href="#code"'), 'Skip the story link stays in .hud');
 });

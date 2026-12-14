@@ -1,0 +1,1 @@
+- Recipe hair grows child strands around each guide (`children`), thins its roots with a vertex group (`density`) and follows a skinned surface when posed (`skinned`) (#3881)

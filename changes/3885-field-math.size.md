@@ -1,0 +1,4 @@
+- entry:ground-bounce: the shared expression language gains ten math operators with domain checks, which every bundle that compiles expressions carries
+- scene:agent-scene: the same ten operators and the variance and median statistics, one table row each plus their error messages
+- scene:agent-scene+lazy: the same operators, counted once per bundle that carries the expression language
+- goal:agent-scene: the operators are language features agents asked for; the bytes are error text that names the operator, value and range

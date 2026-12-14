@@ -1,0 +1,1 @@
+- New `relax` and `space_loops` mesh edits even out the vertex spacing of a quad mesh without changing its faces or UVs (#3845)

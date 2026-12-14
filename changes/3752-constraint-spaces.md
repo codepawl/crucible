@@ -1,0 +1,1 @@
+- Constraints take `local_with_parent` and custom (another node or bone) owner and target spaces in code and through `set-motion`; `scene_create` refuses them on the five strictly typed constraints, and a constraint with no target refuses `targetSpace` (#3752)

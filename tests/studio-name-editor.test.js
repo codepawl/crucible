@@ -10,6 +10,7 @@ import {
   validateNodeLabel,
   validateShotName,
 } from '../src/studio-name-editor.js';
+import { STUDIO_CSS } from '../src/studio-styles.js';
 import { dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 const SUFFIX = '.cru';
@@ -342,4 +343,12 @@ test('a rename of something that is gone closes without applying it (#3344)', as
   assert.deepEqual(committed, []);
   assert.deepEqual(closed, [{ committed: false, trigger: 'cancel' }]);
   assert.equal(editor.isOpen, false);
+});
+
+test('the desktop menu bar stops being a drag region while a name field is open, so a click on it closes the field', () => {
+  // A window drag region swallows clicks: without this rule a click on the bar never blurs the field (#4109).
+  assert.match(
+    STUDIO_CSS,
+    /\.crucible-studio\[data-desktop="true"\]:has\(:popover-open, \.crucible-studio-name-input\) \.crucible-studio-menubar \{\s*-webkit-app-region: no-drag;/,
+  );
 });

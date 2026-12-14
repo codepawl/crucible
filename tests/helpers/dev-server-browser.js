@@ -5,7 +5,7 @@ import { freePort } from './free-port.js';
 const CHROME_ARGUMENTS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'];
 
 async function startServer(port, serverLog) {
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['tests/helpers/vite-dev-server.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (data) => serverLog.push(data.toString()));
   server.stderr.on('data', (data) => serverLog.push(data.toString()));
   await new Promise((resolve, reject) => {
@@ -18,10 +18,70 @@ async function startServer(port, serverLog) {
     });
     server.on('exit', (code) => {
       clearTimeout(timeout);
-      reject(new Error(`The dev server exited ${code}.`));
+      reject(new Error(`The dev server exited ${code}.\n${serverLog.join('').trim()}`));
     });
   });
   return server;
+}
+
+const WARM_UP_ENTRY = '/src/renderer.js';
+const WARM_UP_MODULE_LIMIT = 600;
+const WARM_UP_TIMEOUT_MS = 60000;
+const WARM_UP_WALK_LIMIT = 4;
+const WARM_UP_REQUEST_TIMEOUT_MS = 20000;
+const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)["'](\/[^"']+)["']/g;
+
+// A request the server never answers must fail by itself, with the path in the message, instead of hanging the test file.
+async function fetchModule(origin, path) {
+  try {
+    const response = await fetch(origin + path, { signal: AbortSignal.timeout(WARM_UP_REQUEST_TIMEOUT_MS) });
+    const text = await response.text();
+    return { status: response.status, text };
+  } catch (error) {
+    throw new Error(`The dev server did not answer for ${path} while warming up: ${error.message}`);
+  }
+}
+
+// "Ready in" only means the port is open. Vite transforms each module on its first request and, when a request meets a
+// dependency its start-up scan missed, optimises it and reloads the page, which drops the module requests then in flight: the page
+// saw "Failed to fetch dynamically imported module" on a loaded runner (#3752). Walking the entry's import graph from Node does
+// that first-request work, and the optimiser pass it may trigger, before any page exists; a request for the entry that
+// answers 200 only after the walk means the optimiser is idle.
+const OUTDATED_DEPENDENCY_STATUS = 504;
+
+// One walk of the entry's import graph. It returns false when the server answers 504: Vite answers that for a dependency
+// URL whose hash went stale because the optimiser ran again during the walk, and only a fresh walk from the entry learns
+// the new URLs.
+async function walkModules(origin, deadline, requestModule) {
+  const seen = new Set([WARM_UP_ENTRY]);
+  const queue = [WARM_UP_ENTRY];
+  while (queue.length > 0 && seen.size <= WARM_UP_MODULE_LIMIT) {
+    const batch = queue.splice(0, 16);
+    const results = await Promise.all(batch.map((path) => requestModule(origin, path)));
+    if (results.some((result) => result.status === OUTDATED_DEPENDENCY_STATUS)) return false;
+    results.forEach((result, index) => {
+      if (result.status !== 200) throw new Error(`The dev server answered ${result.status} for ${batch[index]} while warming up.`);
+      for (const [, specifier] of result.text.matchAll(IMPORT_SPECIFIER)) {
+        if (specifier.startsWith('//') || seen.has(specifier)) continue;
+        seen.add(specifier);
+        queue.push(specifier);
+      }
+    });
+    if (Date.now() > deadline) throw new Error(`Warming up the dev server took over ${WARM_UP_TIMEOUT_MS} ms.`);
+  }
+  return true;
+}
+
+export async function warmUpModules(port, requestModule = fetchModule) {
+  const origin = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + WARM_UP_TIMEOUT_MS;
+  let walked = false;
+  for (let attempt = 0; attempt < WARM_UP_WALK_LIMIT && !walked; attempt++) {
+    walked = await walkModules(origin, deadline, requestModule);
+  }
+  if (!walked) throw new Error(`The dev server kept answering ${OUTDATED_DEPENDENCY_STATUS} (a dependency optimised again) through ${WARM_UP_WALK_LIMIT} warm-up walks.`);
+  const { status } = await requestModule(origin, WARM_UP_ENTRY);
+  if (status !== 200) throw new Error(`The dev server answered ${status} for ${WARM_UP_ENTRY} after warming up.`);
 }
 
 // Playwright's own browser download is not installed on CI, so fall back to the Google Chrome the runner already has.
@@ -85,6 +145,7 @@ export async function withDevServerPage(testContext, body) {
   const server = await startServer(port, serverLog);
   let browser;
   try {
+    await warmUpModules(port);
     try {
       browser = await launchChrome(chromium);
     } catch (error) {

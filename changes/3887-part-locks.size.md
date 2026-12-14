@@ -1,0 +1,3 @@
+- scene:agent-scene: the core carries the one hook that every agent edit, restore and branch must pass before it publishes (a part a person locked cannot change), the actor option, the lock flag in scene_inspect and the lazy loader entry; the check itself lives in a lazy module and costs nothing for a host that never loads it.
+- scene:agent-scene+lazy: the lock check is its own lazy module (src/agent-locks.js), loaded with the other agent modules, so the +3.4 KB is the whole feature and no existing module grew.
+- goal:agent-scene: a safety check that has to run on every agent transaction cannot move out of the core; the core grew 218 bytes gzip and the feature itself sits in the lazy chunk.

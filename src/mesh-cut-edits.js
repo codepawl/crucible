@@ -5,6 +5,8 @@ import {
 } from './mesh-dissolve.js';
 import { bisectPlane } from './mesh-bisect.js';
 import { bridgeEdgeLoops, gridFill } from './mesh-bridge.js';
+import { readBridgeOptions, readGridFillOptions, BRIDGE_OPTION_FIELDS, GRID_FILL_OPTION_FIELDS } from './mesh-bridge-options.js';
+import { readEdgeSplitOptions, EDGE_SPLIT_OPTION_FIELDS } from './mesh-edgesplit-options.js';
 import { makeFace } from './mesh-make-face.js';
 import { subdivideEdges, edgeSplitSize } from './mesh-edgesplit.js';
 import { knifeCut } from './mesh-knife.js';
@@ -85,18 +87,37 @@ export function normalizeCutEdit(edit, normalized, index, { finiteNumber, vector
   if (edit.op === 'bridge_edge_loops') {
     normalized.segments = edit.segments === undefined ? 1 : editInteger(edit.segments, index, 'segments', 1, 64);
     normalized.twistOffset = edit.twistOffset === undefined ? 0 : editInteger(edit.twistOffset, index, 'twistOffset', -4096, 4096);
+    copyChecked(edit, normalized, BRIDGE_OPTION_FIELDS, () => readBridgeOptions(edit, normalized.segments, editFailure(index)));
   }
-  if (edit.op === 'subdivide_edges') normalized.cuts = edit.cuts === undefined ? 1 : editInteger(edit.cuts, index, 'cuts', 1, 16);
+  if (edit.op === 'subdivide_edges') {
+    normalized.cuts = edit.cuts === undefined ? 1 : editInteger(edit.cuts, index, 'cuts', 1, 16);
+    copyChecked(edit, normalized, EDGE_SPLIT_OPTION_FIELDS, () => readEdgeSplitOptions(edit, editFailure(index)));
+  }
+  if (edit.op === 'grid_fill') copyChecked(edit, normalized, GRID_FILL_OPTION_FIELDS, () => readGridFillOptions(edit, editFailure(index)));
+}
+
+const editFailure = index => (field, value, expected) => editField(index, field, value, expected, RangeError);
+
+// Validate the option fields an edit carries with `check`, then copy the ones that were given.
+function copyChecked(edit, normalized, fields, check) {
+  check();
+  for (const field of fields) {
+    if (edit[field] !== undefined) normalized[field] = edit[field];
+  }
 }
 
 /** Refuse a subdivide_edges that would grow past the limits, before it allocates anything. */
 export function checkCutBudget(mesh, edit, limits, index) {
   if (edit.op !== 'subdivide_edges') return;
   const mask = selectEdges(mesh, edit.edges, edgeFaces(mesh));
-  const size = edgeSplitSize(mesh, mask, edit.cuts);
+  const size = edgeSplitSize(mesh, mask, edit.cuts, edit.cornerFill);
   if (size.vertices > limits.maxVertices || size.faces > limits.maxFaces) {
     throw editField(index, 'cuts', edit.cuts, `a number of cuts that keeps the mesh within ${limits.maxVertices} vertices and ${limits.maxFaces} faces (this edit would make up to ${size.vertices} vertices and ${size.faces} faces), such as 1, or select fewer edges`, RangeError);
   }
+}
+
+function pickFields(edit, fields) {
+  return Object.fromEntries(fields.filter(field => edit[field] !== undefined).map(field => [field, edit[field]]));
 }
 
 function edgeMaskOf(mesh, rule) {
@@ -137,15 +158,15 @@ export function runCutEdit(mesh, edit) {
       return { mesh: outcome.mesh, result: { cutFaces: outcome.cutFaces, capped: outcome.capped, unfilled: outcome.unfilled } };
     }
     case 'bridge_edge_loops': {
-      const outcome = bridgeEdgeLoops(mesh, edgeMaskOf(mesh, edit.edges), { segments: edit.segments, twist: edit.twistOffset, name: edit.name });
-      return { mesh: outcome.mesh, result: { loopEdges: outcome.loopEdges, strips: outcome.strips } };
+      const outcome = bridgeEdgeLoops(mesh, edgeMaskOf(mesh, edit.edges), { segments: edit.segments, twist: edit.twistOffset, name: edit.name, ...pickFields(edit, BRIDGE_OPTION_FIELDS) });
+      return { mesh: outcome.mesh, result: { loopEdges: outcome.loopEdges, strips: outcome.strips, ...(edit.merge ? { mergedVertices: outcome.mergedVertices } : {}) } };
     }
     case 'subdivide_edges': {
-      const outcome = subdivideEdges(mesh, edgeMaskOf(mesh, edit.edges), { cuts: edit.cuts, name: edit.name });
+      const outcome = subdivideEdges(mesh, edgeMaskOf(mesh, edit.edges), { cuts: edit.cuts, name: edit.name, ...pickFields(edit, EDGE_SPLIT_OPTION_FIELDS) });
       return { mesh: outcome.mesh, result: { splitEdges: outcome.splitEdges, splitFaces: outcome.splitFaces } };
     }
     case 'grid_fill': {
-      const outcome = gridFill(mesh, edgeMaskOf(mesh, edit.edges), { name: edit.name });
+      const outcome = gridFill(mesh, edgeMaskOf(mesh, edit.edges), { name: edit.name, ...pickFields(edit, GRID_FILL_OPTION_FIELDS) });
       return { mesh: outcome.mesh, result: { loops: outcome.loops } };
     }
     case 'knife_project': {

@@ -29,7 +29,7 @@ function parseCommandLine() {
 
 async function startViteServer() {
   const port = await freePort();
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  const server = spawn(process.execPath, ['tests/helpers/vite-dev-server.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });

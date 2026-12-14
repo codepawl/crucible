@@ -830,7 +830,8 @@ test('the timeline needs a keyframe before it plays, then plays, loops, scrubs a
   assert.equal(scrub.disabled, false);
   const duration = ui.studio.exportRecipe().motion.duration;
   assert.equal(scrub.max, String(duration));
-  assert.equal(byText(ui.root, `0.0 / ${duration.toFixed(1)} s`).tagName, 'OUTPUT');
+  assert.equal(byText(ui.root, `0.00 s of ${duration.toFixed(2)} s`).tagName, 'OUTPUT');
+  assert.equal(byText(ui.root, 'Frame 0').tagName, 'OUTPUT');
 
   ui.dom.runAnimationFrames(10);
   playButton.click();
@@ -859,7 +860,7 @@ test('the timeline needs a keyframe before it plays, then plays, loops, scrubs a
   scrub.value = '0.5';
   dispatch(scrub, 'input');
   assert.equal(ui.controller.motionTime, 0.5);
-  assert.equal(byText(ui.root, `0.5 / ${duration.toFixed(1)} s`).tagName, 'OUTPUT');
+  assert.equal(byText(ui.root, `0.50 s of ${duration.toFixed(2)} s`).tagName, 'OUTPUT');
 });
 
 test('playback stops by itself when the animation is deleted while playing', async testContext => {
@@ -1194,6 +1195,50 @@ function animatedRecipe() {
     },
   };
 }
+
+test('while a variant is looked at the viewport is locked: no overlay, no edit keys, nothing changes, and it all comes back (#3887)', testContext => {
+  const ui = mountStudio(testContext);
+  const press = (key, properties = {}) => dispatch(ui.canvas, 'keydown', { key, ...properties });
+  ui.selectRow('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.ok(ui.gizmo.children.length > 0, 'a selected node draws its outline and handles');
+  const before = JSON.stringify(ui.studio.exportRecipe());
+  const undoStepsBefore = ui.controller.canUndo;
+  ui.root.dataset.variantLook = 'true';
+  ui.controller.selectNode(null);
+  ui.controller.selectNode('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.equal(ui.gizmo.children.length, 0, 'the overlay and handles are not drawn');
+  assert.equal(ui.controller.frameGuideRect, null, 'no Export output frame is drawn over the variant picture');
+  for (const key of ['Delete', 'g', 'r', 's']) press(key);
+  press('d', { ctrlKey: true });
+  ui.dom.runTimers();
+  assert.equal(JSON.stringify(ui.studio.exportRecipe()), before, 'edit keys change nothing');
+  assert.equal(ui.controller.canUndo, undoStepsBefore, 'and add no undo step');
+  assert.equal(ui.controller.selectedNodeId, 'hero');
+  delete ui.root.dataset.variantLook;
+  ui.controller.selectNode(null);
+  ui.controller.selectNode('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.ok(ui.gizmo.children.length > 0, 'the overlay is back when the look ends');
+  ui.button('Show or hide the output frame').click();
+  ui.dom.runAnimationFrames(performance.now());
+  assert.ok(ui.controller.frameGuideRect, 'an output frame the person switched on is drawn');
+  ui.root.dataset.variantLook = 'true';
+  ui.controller.selectNode(null);
+  ui.controller.selectNode('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.equal(ui.controller.frameGuideRect, null, 'and hidden while a variant is shown');
+  delete ui.root.dataset.variantLook;
+  ui.controller.selectNode(null);
+  ui.controller.selectNode('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.ok(ui.controller.frameGuideRect, 'and back, unchanged, after the look');
+  ui.button('Show or hide the output frame').click();
+  assert.equal(ui.controller.selectedNodeId, 'hero', 'with the same selection');
+  press('Delete');
+  assert.equal(ui.studio.exportRecipe().nodes.some(node => node.id === 'hero'), false, 'and the keys work again');
+});
 
 test('keyboard shortcuts edit, undo, redo, duplicate and delete from anywhere in the page', testContext => {
   const ui = mountStudio(testContext);
@@ -2486,7 +2531,6 @@ test('the agent cursor stays away for a file the person opens and takes a name p
   assert.equal(cursor.hidden, false);
   assert.equal(cursor.querySelector('.crucible-studio-agent-name').textContent, 'Builder');
   const builderColor = cursor.style.color;
-  assert.equal(cursor.querySelector('.crucible-studio-agent-name').style.background, builderColor);
   ui.studio.renderNow();
   assert.equal(ui.gizmo.descendants().find(element => element.getAttribute('class') === 'crucible-studio-agent-outline').getAttribute('stroke'), builderColor);
   ui.studio.showAgentEdit({ name: 'Claude', nodeIds: ['orb'] });
@@ -2499,6 +2543,21 @@ test('the agent cursor stays away for a file the person opens and takes a name p
   await ui.studio.loadExternalTextFile(JSON.stringify(relit), { agent: true });
   assert.equal(cursor.hidden, true);
   assert.equal(ui.status(), 'Agent changed the scene look');
+});
+
+test('agentEditAnnounce off keeps the edit and the screen reader text but draws no notice', testContext => {
+  const ui = mountStudio(testContext);
+  const cursor = ui.viewport.querySelector('.crucible-studio-agent-cursor');
+  const toast = ui.root.querySelector('.crucible-studio-status');
+  ui.studio.showAgentEdit({ name: 'Claude', nodeIds: ['orb'] });
+  assert.equal(toast.getAttribute('data-quiet'), null, 'on by default: the notice is drawn');
+  ui.studio.setPreference('agentEditAnnounce', false);
+  ui.studio.showAgentEdit({ name: 'Claude', nodeIds: ['hero'] });
+  assert.equal(toast.getAttribute('data-quiet'), 'true', 'no visible notice');
+  assert.equal(ui.status(), 'Claude edited hero', 'a screen reader still hears it');
+  assert.equal(cursor.dataset.nodeId, 'hero', 'the cursor still flies to the object');
+  assert.equal(ui.studio.setPreference('agentEditAnnounce', 'no'), true, 'a value that is not a boolean falls back to the default');
+  assert.throws(() => ui.studio.setPreference('agentEditAnnounced', false), /Unknown Studio preference/);
 });
 
 test('showAgentEdit points at named objects, skips unknown ones and rejects bad input', testContext => {
@@ -2816,7 +2875,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
 
   assert.equal(ui.root.dataset.workspace, 'build');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']);
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'assets', 'print', 'mesh-problems', 'sim-rig', 'uv', 'face-rule', 'maps', 'paint', 'nodes', 'animPro', 'greasePencil']);
   assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds every property tab, scene tabs first');
   assert.equal(ui.controller.activeTab, 'node', 'Build opens on Object');
 
@@ -2825,7 +2884,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.root.dataset.workspace, 'look');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'false');
   assert.equal(workspaceTab('build').hasAttribute('aria-pressed'), false);
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'sequencer'], 'Build and Look share the UV, Paint, and Nodes tabs');
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'maps', 'paint', 'nodes', 'sequencer'], 'Build and Look share the UV, Paint, and Nodes tabs');
   assert.equal(tabList.hasAttribute('hidden'), false);
   assert.equal(ui.controller.activeTab, 'looks');
   ui.tab('look').click();
@@ -3192,6 +3251,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     snapEnabled: false,
     snapTarget: 'increment',
     transformOrientation: 'local',
+    transformPivot: 'bounds-center',
     gizmoSize: 'large',
     chatTextSize: 'medium',
     interfaceScale: 100,
@@ -3213,8 +3273,11 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     readoutVisible: false,
     viewWidgetVisible: false,
     agentCursorVisible: true,
+    agentEditAnnounce: true,
+    agentThoughtBubble: 'partial',
     aiAutoAttachSelection: true,
     aiPanelCollapsedOnStart: false,
+    preferencesVersion: 2,
   });
 
   ui.label('Show or hide the grid').click();
@@ -3359,11 +3422,12 @@ const isBarChrome = child => child.className.includes('crucible-studio-bar-') ||
 test('the rail keeps scene tools above one line and the show and hide switches below it', testContext => {
   const ui = mountStudio(testContext);
   const toolbar = ui.root.querySelector('.crucible-studio-toolbar');
+  const rail = toolbar.querySelector('.crucible-studio-toolbar-rail');
   // The grip, the customize button and its list belong to the strip as a bar, not to its rows.
-  const rows = toolbar.children.filter(child => !isBarChrome(child)).map(child => child.getAttribute('role') === 'separator' ? 'line' : child.getAttribute('aria-label'));
+  const rows = rail.children.filter(child => !isBarChrome(child)).map(child => child.getAttribute('role') === 'separator' ? 'line' : child.getAttribute('aria-label'));
   // The mesh selection modes are in the rail but hidden until edit mode starts.
   assert.deepEqual(rows, ['Transform tool', 'Mesh selection', 'Edit the scene', 'line', 'Show or hide']);
-  const rowElements = toolbar.children.filter(child => !isBarChrome(child));
+  const rowElements = rail.children.filter(child => !isBarChrome(child));
   assert.equal(rowElements[1].hidden, true);
   const below = rowElements.at(-1).children.map(button => button.getAttribute('aria-label'));
   assert.deepEqual(below, ['Show or hide the grid', 'Show or hide the output frame', 'See through the surface (Alt+Z)', 'Show or hide the left panel', 'Show or hide the right panel']);
@@ -3717,7 +3781,7 @@ test('the axis widget stands at the top right of the viewport, beside the panel 
   const column = rule('.crucible-studio-side');
   assert.ok(column.includes('inset-block: var(--studio-top) var(--studio-edge);'), 'Properties runs down to the bottom margin');
   assert.ok(!column.includes('100px'));
-  assert.ok(rule('.crucible-studio[data-workspace="animate"] .crucible-studio-readout,\n.crucible-studio[data-workspace="animate"] .crucible-studio-side').includes('inset-block-end: calc(var(--studio-edge) + var(--studio-bar-clear));'), 'the timeline bar still has its room in Animate');
+  assert.ok(rule('.crucible-studio[data-workspace="animate"] .crucible-studio-readout,\n.crucible-studio[data-workspace="animate"] .crucible-studio-side').includes('inset-block-end: calc(var(--studio-edge) + var(--studio-timeline-dock-clear));'), 'the timeline dock still has its room in Animate');
 
   const ui = mountStudio(testContext, { preferences: { panelsFloating: true } });
   assert.ok(ui.viewport.children.includes(ui.root.querySelector('.crucible-studio-view-widget')), 'the widget lives in the viewport');
@@ -4965,6 +5029,14 @@ test('the Look tab shows the lighting presets on one row and the sun direction p
   assert.ok(sunRow.querySelector('.crucible-studio-sunpad'), 'the pad is in the direction row');
 });
 
+test('every scroll area inside Studio uses one thin scrollbar from the theme variables', () => {
+  assert.ok(STUDIO_CSS.includes('--studio-scrollbar-size: 6px;'), 'one size sets every scrollbar');
+  assert.ok(STUDIO_CSS.includes('.crucible-studio ::-webkit-scrollbar {\n  inline-size: var(--studio-scrollbar-size);\n  block-size: var(--studio-scrollbar-size);'), 'menus and popovers get the thin bar too, not the system one');
+  assert.ok(STUDIO_CSS.includes('.crucible-studio ::-webkit-scrollbar-button { display: none; }'), 'no arrow buttons');
+  assert.ok(STUDIO_CSS.includes('mask-size: calc(100% - var(--studio-scrollbar-size)) 100%, var(--studio-scrollbar-size) 100%;'), 'the edge fade leaves exactly the scrollbar strip whole');
+  assert.ok(!STUDIO_CSS.includes('.crucible-studio-scroll::-webkit-scrollbar {\n  inline-size: 8px'), 'the panel column no longer sets its own wider bar');
+});
+
 test('the stylesheet fades rows under a pinned group title and at the bottom of the panels, and keeps the label column wide enough', () => {
   assert.ok(STUDIO_CSS.includes('container-type: scroll-state;'), 'a group title can tell when it is pinned');
   assert.ok(STUDIO_CSS.includes('@container scroll-state(stuck: top)'), 'the fade under a title shows only while it is pinned');
@@ -5963,9 +6035,11 @@ test('the magnet and its targets sit on the transform bar, lit when on, and are 
     ['Increment', 'increment', true],
     ['Vertex', 'vertex', true],
     ['Edge', 'edge', true],
+    ['Edge centre', 'edge-center', true],
     ['Face', 'face', true],
+    ['Face centre', 'face-center', true],
   ]);
-  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false']);
+  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false', 'false', 'false']);
   assert.ok(STUDIO_CSS.includes('button[data-transform-bar="snap"][aria-pressed="true"] svg'), 'the lit magnet is filled, not only tinted');
 
   toggle.click();
@@ -5977,7 +6051,7 @@ test('the magnet and its targets sit on the transform bar, lit when on, and are 
   byText(panel, 'Vertex').click();
   ui.studio.renderNow();
   assert.equal(ui.controller.interactionSettings.snapTarget, 'vertex');
-  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false']);
+  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false', 'false', 'false']);
 
   const next = mountStudio(testContext, { preferenceStorage, sharedDom: ui.dom });
   const nextParts = snapParts(next);
@@ -5988,7 +6062,7 @@ test('the magnet and its targets sit on the transform bar, lit when on, and are 
   next.button('Reset settings').click();
   next.studio.renderNow();
   assert.equal(nextParts.toggle.getAttribute('aria-pressed'), 'false', 'Reset turns snapping off');
-  assert.deepEqual(snapChoices(nextParts.panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false'], 'and back to Increment');
+  assert.deepEqual(snapChoices(nextParts.panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false', 'false', 'false'], 'and back to Increment');
 });
 
 test('the tool strip has no snapping controls, and the snapping options open below the bar under their button', testContext => {
@@ -6746,4 +6820,29 @@ test('the output frame starts hidden, its button shows it, and Export always sho
   assert.equal(guide.hidden, false, 'Export shows the frame of the saved picture');
   button.click();
   assert.equal(ui.studio.preferences.frameGuideVisible, false, 'the button does nothing in Export');
+});
+
+test('scene toolbar puts tool groups in a bounded scroll rail while keeping Customize unclipped', testContext => {
+  const ui = mountStudio(testContext);
+  const toolbar = ui.root.querySelector('.crucible-studio-toolbar');
+  const rail = toolbar.querySelector('.crucible-studio-toolbar-rail');
+  const customizeButton = byDataset(toolbar, 'barCustomize', 'true');
+  const customizePanel = toolbar.querySelector('.crucible-studio-bar-popover');
+  assert.ok(rail, 'toolbar mounts inner scrollable rail');
+  assert.equal(rail.parentNode === toolbar, true);
+  assert.equal(customizeButton.parentNode === toolbar, true, 'Customize stays pinned outside scroll rail');
+  assert.equal(customizePanel.parentNode === toolbar, true, 'Customize popover stays outside scroll rail so it cannot clip');
+  assert.equal(rail.children.filter(child => child.className.includes('crucible-studio-group')).length > 0, true);
+
+  rail.scrollHeight = 900;
+  rail.clientHeight = 500;
+  rail.scrollTop = 0;
+  dispatch(rail, 'scroll');
+  assert.equal(rail.dataset.overflowTop, 'false');
+  assert.equal(rail.dataset.overflowBottom, 'true');
+
+  rail.scrollTop = 120;
+  dispatch(rail, 'scroll');
+  assert.equal(rail.dataset.overflowTop, 'true');
+  assert.equal(rail.dataset.overflowBottom, 'true');
 });

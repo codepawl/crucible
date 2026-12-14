@@ -1,7 +1,13 @@
 import { mat3, mat4, vec3 } from 'gl-matrix';
-import { HAIR_LIMITS, buildHairMesh, createStrandRoots, shapeStrands } from './hair.js';
+import { addedStrandCount, appendAddedStrands, slideWork, SURFACE_STROKE_LIMITS } from './hair-groom-surface.js';
+import { HAIR_LIMITS, surfaceTriangles, buildHairMesh, createStrandRoots, restControls, shapeStrands } from './hair.js';
+import { addChildren, checkChildTotal, densityOf, normalizeChildren, normalizeDensity } from './hair-children.js';
+import { createSkinFollower, skinBindingOf } from './hair-skin.js';
+import { buildHairCards, cardVertices, normalizeCards } from './hair-cards.js';
 import { normalizeGroomFields } from './hair-groom.js';
-import { normalizeForceFields } from './force-fields.js';
+import { scaleShapeStroke, SHAPE_TYPES } from './hair-groom-shape.js';
+import { scaleTextureStroke, TEXTURE_TYPES } from './hair-groom-texture.js';
+import { isTimeVarying, normalizeForceFields } from './force-fields.js';
 import { PARTICLE_LIMITS, buildParticleMesh, createParticleLaunches } from './particles.js';
 import { createCollisionSurface } from './particle-collision.js';
 import { SPARK_DEFAULTS, SPARK_LIMITS, SPARK_VERTICES, buildSparkMesh } from './particle-sparks.js';
@@ -45,7 +51,7 @@ const SPARK_PRESETS = Object.freeze({
   // A blast: a few hundred sparks thrown in every direction from a small ball, fast, light enough for drag to pull them in, living 0.5 to 2 s.
   explosion: Object.freeze({ count: 800, speed: [6, 24], spread: 180, lifetime: [0.5, 2], size: [0.006, 0.014], drag: 0.9, emitter: Object.freeze({ shape: 'sphere', radius: 0.2 }) }),
 });
-const HAIR_FIELDS = ['type', 'node', 'surface', 'seed', 'count', 'length', 'segments', 'width', 'droop', 'lean', 'sway', 'swayRate', 'guides', 'clump', 'groom'];
+const HAIR_FIELDS = ['type', 'node', 'surface', 'seed', 'count', 'length', 'segments', 'width', 'droop', 'lean', 'sway', 'swayRate', 'guides', 'clump', 'groom', 'children', 'density', 'skinned', 'cards'];
 const EMITTER_FIELDS = ['shape', 'position', 'halfExtents', 'radius', 'mesh', 'from', 'group', 'sharpAngle', 'normalSpeed', 'velocityFrom', 'velocityScale', 'groupThreshold', 'region', 'follow'];
 const EMITTER_SHAPES = ['point', 'box', 'sphere', 'disc', 'mesh'];
 const ORIENT_MODES = ['none', 'random', 'normal', 'billboard'];
@@ -384,6 +390,17 @@ function normalizeSparkSystem(input, context, path, recipe) {
   return system;
 }
 
+function normalizeHairExtras(input, path) {
+  const extras = {};
+  if (input.children !== undefined) extras.children = normalizeChildren(input.children, `${path}.children`);
+  if (input.density !== undefined) extras.density = normalizeDensity(input.density, `${path}.density`);
+  if (input.skinned !== undefined) {
+    if (typeof input.skinned !== 'boolean') throw invalidField(`${path}.skinned`, input.skinned, 'true or false');
+    if (input.skinned) extras.skinned = true;
+  }
+  return extras;
+}
+
 function normalizeHairSystem(input, context, path) {
   knownKeys(input, HAIR_FIELDS, path);
   rootNodeWithGeometry(input.node, context.recipeNodes, context.claimedNodes, context.motionNodeIds, context.physicsNodeIds, `${path}.node`, 'particles');
@@ -403,7 +420,10 @@ function normalizeHairSystem(input, context, path) {
     droop: finiteNumber(input.droop ?? 0.5, `${path}.droop`, 0, 10),
     lean: finiteNumber(input.lean ?? 0.2, `${path}.lean`, 0, 2),
     ...normalizeGroomFields(input, path),
+    ...normalizeHairExtras(input, path),
   };
+  checkChildTotal(system.count, system.children, path);
+  if (input.cards !== undefined) system.cards = normalizeCards(input.cards, `${path}.cards`, system.width, system.segments);
   if (input.sway === undefined && input.swayRate !== undefined) {
     throw invalidField(`${path}.swayRate`, input.swayRate, `left out unless ${path}.sway is set`);
   }
@@ -528,7 +548,7 @@ export function normalizeAgentParticles(input, recipe) {
   }
   if (input.gravity !== undefined) result.gravity = vectorOfThree(input.gravity, 'particles.gravity', 1000);
   if (input.wind !== undefined) result.wind = vectorOfThree(input.wind, 'particles.wind', 100);
-  if (input.fields !== undefined) result.fields = normalizeForceFields(input.fields, 'Particle force field');
+  if (input.fields !== undefined) result.fields = normalizeForceFields(input.fields, 'Particle force field', { stepSeconds: PARTICLE_LIMITS.fieldStepSeconds });
   return result;
 }
 
@@ -857,6 +877,12 @@ function prepareSparks(system, node, forces, emitter) {
   };
 }
 
+// Children and skin following both need every strand's polyline and the rest root it hangs from.
+function withAnchors(shaped, settings, children) {
+  const controls = shaped.controls ?? restControls(shaped, settings);
+  return children ? addChildren(shaped, controls, children) : { ...shaped, controls, anchors: shaped.roots };
+}
+
 // Guides and strokes are written in the surface node's space; the strands are built in world space.
 function worldShaping(system, matrix) {
   const linear = mat3.fromMat4(mat3.create(), matrix);
@@ -866,7 +892,7 @@ function worldShaping(system, matrix) {
   return {
     guides: system.guides?.map(guide => guide.map(point)),
     clump: system.clump,
-    groom: system.groom?.map(stroke => ({
+    groom: system.groom?.map(stroke => SHAPE_TYPES.includes(stroke.type) ? scaleShapeStroke(stroke, radiusScale, direction) : TEXTURE_TYPES.includes(stroke.type) ? scaleTextureStroke(stroke, radiusScale) : ({
       ...stroke,
       center: point(stroke.center),
       radius: stroke.radius * radiusScale,
@@ -875,24 +901,53 @@ function worldShaping(system, matrix) {
   };
 }
 
-function prepareHair(system, node, surfaceNode, surfaceGeometry, forces) {
+// Each slide stroke tests every strand, so strokes times strands is the work; it is refused before any strand is built.
+function checkSlideWork(strokes, strandCount, systemPath) {
+  const work = slideWork(strokes, strandCount);
+  const limit = SURFACE_STROKE_LIMITS.maxSlideWork;
+  if (work <= limit) return;
+  const slideStrokes = work / strandCount;
+  throw invalidField(`${systemPath}.groom`, `${work} strand moves`, `at most ${limit} (${slideStrokes} slide strokes times ${strandCount} strands, added strands included): use ${Math.floor(limit / strandCount)} slide strokes or fewer, or fewer add strokes or a lower count`);
+}
+
+// A tube has HAIR_LIMITS.ringSides vertices per ring; a card has 2 per point. Both count against the vertex budget.
+function hairVerticesPerStrand(system) {
+  return system.cards ? cardVertices(system.cards) : (system.segments + 1) * HAIR_LIMITS.ringSides;
+}
+
+function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow, systemPath) {
   const world = surfaceInWorld(surfaceGeometry, nodeMatrix(surfaceNode));
-  const roots = createStrandRoots({ ...system, spread: system.lean }, world.positions, world.normals, surfaceGeometry.indices);
+  const density = system.density ? densityOf(system.density, surfaceGeometry, system.surface, systemPath) : undefined;
+  const seededRoots = createStrandRoots({ ...system, spread: system.lean }, world.positions, world.normals, surfaceGeometry.indices, density);
+  if (!seededRoots.count) {
+    throw invalidField(systemPath, `density "${system.density.attribute}" kept 0 of ${system.count} roots`, 'a map with values above 0 where hair should grow, or a higher count');
+  }
   const settings = {
-    segments: system.segments, width: system.width, droop: system.droop,
+    segments: system.segments, width: system.width, droop: system.droop, cards: system.cards,
     fields: forces.fields,
     sway: system.sway ? { amplitude: system.sway, rate: system.swayRate, direction: horizontalDirection(forces.wind) } : undefined,
   };
-  const strands = shapeStrands(roots, settings, worldShaping(system, nodeMatrix(surfaceNode)));
-  const verticesPerStrand = (system.segments + 1) * HAIR_LIMITS.ringSides;
+  const surface = surfaceTriangles(world.positions, world.normals, surfaceGeometry.indices);
+  const shaping = { ...worldShaping(system, nodeMatrix(surfaceNode)), surface };
+  checkSlideWork(shaping.groom, seededRoots.count + addedStrandCount(system.groom), systemPath);
+  if (system.skinned && shaping.groom?.some(stroke => stroke.type === 'slide')) {
+    throw invalidField(`${systemPath}.groom`, 'a slide stroke on a skinned system', 'no slide strokes while skinned is true (slid roots would not follow the skin), or leave skinned out');
+  }
+  const roots = appendAddedStrands(seededRoots, surface, { spread: system.lean, length: system.length }, shaping.groom ?? [], systemPath);
+  const shaped = shapeStrands(roots, settings, shaping);
+  const follower = system.skinned ? createSkinFollower({ restPositions: world.positions, indices: surfaceGeometry.indices, binding: skinBindingOf(follow, system.surface, systemPath), surfaceId: system.surface, follow }) : null;
+  const strands = system.children || follower ? withAnchors(shaped, settings, system.children) : shaped;
+  const verticesPerStrand = hairVerticesPerStrand(system);
+  const buildMesh = system.cards ? buildHairCards : buildHairMesh;
   let staticMesh = null;
   return {
     node,
-    report: () => ({ node: system.node, type: 'hair', surface: system.surface, strands: system.count, segments: system.segments, verticesPerStrand }),
+    report: () => ({ node: system.node, type: 'hair', surface: system.surface, strands: strands.count, segments: system.cards?.segments ?? system.segments, verticesPerStrand, ...(system.cards && { cards: true }) }),
     // Without sway a strand never moves, so one build serves every time.
     build: time => {
-      if (settings.sway || settings.fields.some(field => field.type === 'turbulence')) return buildHairMesh(strands, settings, time);
-      staticMesh ??= buildHairMesh(strands, settings, 0);
+      if (follower) return buildMesh(follower(strands, time), settings, time);
+      if (settings.sway || settings.fields.some(isTimeVarying)) return buildMesh(strands, settings, time);
+      staticMesh ??= buildMesh(strands, settings, 0);
       return staticMesh;
     },
   };
@@ -936,8 +991,8 @@ export function bakeAgentParticles(particles, recipe, geometries, sea, follow) {
   let totalVertices = 0;
   const prepared = particles.systems.map((system, systemIndex) => {
     const node = nodes.get(system.node);
-    const verticesPerItem = system.type === 'beam' || system.type === 'trail' ? (system.segments + 1) * 2 : system.type === 'sparks' ? SPARK_VERTICES : system.type === 'hair' ? (system.segments + 1) * HAIR_LIMITS.ringSides : Math.max(...templateNodeIds(system).map(nodeId => templateOf(system, nodes.get(nodeId), recipe, geometries).positions.length / 3));
-    const itemCount = system.count ?? 1;
+    const verticesPerItem = system.type === 'beam' || system.type === 'trail' ? (system.segments + 1) * 2 : system.type === 'sparks' ? SPARK_VERTICES : system.type === 'hair' ? hairVerticesPerStrand(system) : Math.max(...templateNodeIds(system).map(nodeId => templateOf(system, nodes.get(nodeId), recipe, geometries).positions.length / 3));
+    const itemCount = ((system.count ?? 1) + addedStrandCount(system.groom)) * (1 + (system.children?.count ?? 0));
     totalVertices += verticesPerItem * itemCount;
     checkVertexBudget(verticesPerItem, itemCount, totalVertices, system.node, recipe);
     if (system.type === 'beam' || system.type === 'trail') {
@@ -946,7 +1001,7 @@ export function bakeAgentParticles(particles, recipe, geometries, sea, follow) {
     }
     if (system.type === 'hair') {
       const surfaceNode = nodes.get(system.surface);
-      return prepareHair(system, node, surfaceNode, geometries.get(surfaceNode.geometry), forces);
+      return prepareHair(system, node, surfaceNode, geometries.get(surfaceNode.geometry), forces, follow, `particles.systems[${systemIndex}]`);
     }
     if (system.type === 'sparks') return prepareSparks(system, node, forces, meshSourceOf(system, nodes, geometries, systemIndex, sea, follow));
     const templates = templateNodeIds(system).map(nodeId => templateOf(system, nodes.get(nodeId), recipe, geometries));

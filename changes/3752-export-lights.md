@@ -1,0 +1,1 @@
+- A GLB export writes the sun on clip exports too and writes each area light as a spot light with the same total power and its size in `extras.areaLight`, which the loader reads back into an area light (#3752)

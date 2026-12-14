@@ -7,11 +7,11 @@ import { gatherRenderPositions } from './mesh-render.js';
 import { wholeGeometryOfParts } from './mesh-material-slots.js';
 import { MAX_SCULPT_STROKES, MAX_SCULPT_VISITS, SCULPT_FALLOFF_TYPES } from './mesh-operations.js';
 import { sculptMesh } from './mesh-sculpt.js';
+import { createRadialState, sanitizeRadialSettings } from './studio-sculpt-radial.js';
 import { MAX_LOG_ENTRIES, roundAmount } from './studio-mesh-tool.js';
 import { previewNormalsOf } from './studio-modifier-cage.js';
 import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
 import {
-  createSculptAssistSection,
   dispatchSculptAssist,
   dyntopoRefineEdges,
   recipeSafeStrokes,
@@ -19,6 +19,11 @@ import {
   visibleFaceRuleOf,
   wholeMeshCoverage,
 } from './studio-sculpt-assist.js';
+import { createDetailTool } from './studio-sculpt-detail.js';
+import { createSculptGestures } from './studio-sculpt-gestures.js';
+import { createSurfaceBrushState } from './studio-sculpt-surface-brushes.js';
+import { MAX_SPACING_PERCENT, MAX_STABILISE_PERCENT, MIN_SPACING_PERCENT, autoMaskRule, createStrokeOptions, intersectRules, resampleSegment, ropeStep } from './studio-sculpt-stroke-options.js';
+import { createMaskOverlay } from './studio-sculpt-overlay.js';
 import { updatePartVertices } from './update-part-vertices.js';
 import './studio-modeling-extras.js';
 
@@ -30,18 +35,23 @@ export const SCULPT_BRUSH_GROUPS = Object.freeze([
   }),
   Object.freeze({
     id: 'detail',
-    label: 'Detail',
+    label: 'Surface',
     brushes: Object.freeze(['crease', 'pinch', 'flatten', 'scrape', 'multiplaneScrape', 'fill']),
   }),
   Object.freeze({
     id: 'deform',
     label: 'Deform',
-    brushes: Object.freeze(['grab', 'snakeHook', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth']),
+    brushes: Object.freeze(['grab', 'snakeHook', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth', 'clayThumb', 'boundary']),
   }),
   Object.freeze({
     id: 'maskRefine',
     label: 'Mask & Refine',
     brushes: Object.freeze(['smooth', 'slideRelax', 'mask', 'faceSet']),
+  }),
+  Object.freeze({
+    id: 'paint',
+    label: 'Paint',
+    brushes: Object.freeze(['color']),
   }),
 ]);
 
@@ -61,7 +71,7 @@ export const MIN_SCULPT_DYNTOPO_DETAIL = 0.02;
 export const MAX_SCULPT_DYNTOPO_DETAIL = 1;
 
 const SCULPT_REMESH_MODES = Object.freeze(['voxel', 'blocks', 'smooth', 'sharp']);
-const FALLOFF_LABELS = Object.freeze({
+export const FALLOFF_LABELS = Object.freeze({
   smooth: 'Smooth',
   sphere: 'Sphere',
   sharp: 'Sharp',
@@ -69,22 +79,21 @@ const FALLOFF_LABELS = Object.freeze({
   constant: 'Constant',
 });
 
-const MIN_SCULPT_RADIUS = 0.02;
-const MAX_SCULPT_RADIUS = 5;
-const MIN_SCULPT_STRENGTH = 0.02;
-const MAX_SCULPT_STRENGTH = 1;
+export const MIN_SCULPT_RADIUS = 0.02;
+export const MAX_SCULPT_RADIUS = 5;
+export const MIN_SCULPT_STRENGTH = 0.02;
+export const MAX_SCULPT_STRENGTH = 1;
 const RADIUS_STEP_FACTOR = 1.15;
-const DAB_SPACING_RATIO = 0.18;
 const FALLBACK_CURSOR_PIXELS = 24;
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const NEEDS_A_MESH = 'Sculpt mode needs a mesh geometry or a shape of the Add menu.';
 
-const ANCHORED_DRAG_BRUSHES = new Set(['grab', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth']);
+const ANCHORED_DRAG_BRUSHES = new Set(['grab', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth', 'clayThumb']);
 const DELTA_RECIPE_CONVERT_BRUSHES = new Set(['snakeHook', 'elasticDeform', 'thumb', 'pose', 'nudge']);
-const UNIT_CLAMP_BRUSHES = new Set(['smooth', 'slideRelax', 'flatten']);
-const SIGNED_UNIT_BRUSHES = new Set(['pinch', 'scrape', 'fill', 'mask']);
+const UNIT_CLAMP_BRUSHES = new Set(['smooth', 'slideRelax', 'flatten', 'clayThumb', 'color']);
+const SIGNED_UNIT_BRUSHES = new Set(['pinch', 'scrape', 'fill', 'mask', 'boundary']);
 
-const BRUSH_LABELS = Object.freeze({
+export const BRUSH_LABELS = Object.freeze({
   draw: 'Draw',
   drawSharp: 'Draw Sharp',
   clay: 'Clay',
@@ -106,6 +115,9 @@ const BRUSH_LABELS = Object.freeze({
   pose: 'Pose',
   nudge: 'Nudge',
   cloth: 'Cloth',
+  clayThumb: 'Clay Thumb',
+  boundary: 'Boundary',
+  color: 'Color',
   smooth: 'Smooth',
   slideRelax: 'Slide Relax',
   mask: 'Mask',
@@ -116,7 +128,7 @@ function clampNumber(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
 }
 
-function transformPoint(matrix, x, y, z) {
+export function transformPoint(matrix, x, y, z) {
   return [
     matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12],
     matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
@@ -124,7 +136,7 @@ function transformPoint(matrix, x, y, z) {
   ];
 }
 
-function rayTriangleDistance(origin, direction, cornerA, cornerB, cornerC) {
+export function rayTriangleDistance(origin, direction, cornerA, cornerB, cornerC) {
   const edgeOne = [cornerB[0] - cornerA[0], cornerB[1] - cornerA[1], cornerB[2] - cornerA[2]];
   const edgeTwo = [cornerC[0] - cornerA[0], cornerC[1] - cornerA[1], cornerC[2] - cornerA[2]];
   const pVector = [
@@ -198,6 +210,9 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   let activeFaceSet = 1;
   let hiddenMask = null;
   const symmetry = new Set();
+  const radialState = createRadialState();
+  const strokeOptions = createStrokeOptions();
+  const surfaceState = createSurfaceBrushState();
   let cursor = null;
   let activeStroke = null;
   let writingOwnEntry = false;
@@ -275,6 +290,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   }
 
   function cancelStroke() {
+    if (gestures.cancel() || detailTool.cancel()) return true;
     if (!activeStroke) return false;
     restorePreviewGeometry();
     activeStroke = null;
@@ -284,6 +300,9 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   function leave() {
     if (!state) return false;
     cancelStroke();
+    gestures.cancel();
+    detailTool.setActive(false);
+    maskOverlay.dispose();
     state = null;
     hiddenMask = null;
     cursor = null;
@@ -310,6 +329,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       throw new RangeError(`Unknown sculpt brush "${name}". Choose one of: ${SCULPT_BRUSHES.join(', ')}.`);
     }
     brush = name;
+    detailTool.setActive(false);
     return brush;
   }
 
@@ -328,6 +348,48 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     if (!Number.isFinite(value)) throw new TypeError('Sculpt brush strength must be a finite number.');
     strength = roundAmount(clampNumber(value, MIN_SCULPT_STRENGTH, MAX_SCULPT_STRENGTH));
     return strength;
+  }
+
+  function brushSettings() {
+    return {
+      brush,
+      radius,
+      strength,
+      spacingPercent: strokeOptions.spacingPercent,
+      stabilisePercent: strokeOptions.stabilisePercent,
+      autoMaskConnected: strokeOptions.autoMaskConnected,
+      autoMaskFaceSet: strokeOptions.autoMaskFaceSet,
+      ...radialState.settings(),
+    };
+  }
+
+  function applyBrushSettings(settings) {
+    setBrush(settings.brush);
+    setRadius(settings.radius);
+    setStrength(settings.strength);
+    strokeOptions.setSpacing(settings.spacingPercent);
+    strokeOptions.setStabilise(settings.stabilisePercent);
+    strokeOptions.setAutoMaskConnected(settings.autoMaskConnected);
+    strokeOptions.setAutoMaskFaceSet(settings.autoMaskFaceSet);
+    radialState.apply(settings);
+    return brushSettings();
+  }
+
+  /** Stored settings as valid ones, or null when the brush is unknown or a number is missing. */
+  function sanitizeBrushSettings(settings) {
+    if (!settings || !SCULPT_BRUSHES.includes(settings.brush)) return null;
+    const numbers = [settings.radius, settings.strength, settings.spacingPercent, settings.stabilisePercent];
+    if (!numbers.every(Number.isFinite)) return null;
+    return {
+      brush: settings.brush,
+      radius: roundAmount(clampNumber(settings.radius, MIN_SCULPT_RADIUS, MAX_SCULPT_RADIUS)),
+      strength: roundAmount(clampNumber(settings.strength, MIN_SCULPT_STRENGTH, MAX_SCULPT_STRENGTH)),
+      spacingPercent: clampNumber(Math.round(settings.spacingPercent), MIN_SPACING_PERCENT, MAX_SPACING_PERCENT),
+      stabilisePercent: clampNumber(Math.round(settings.stabilisePercent), 0, MAX_STABILISE_PERCENT),
+      autoMaskConnected: Boolean(settings.autoMaskConnected),
+      autoMaskFaceSet: Boolean(settings.autoMaskFaceSet),
+      ...sanitizeRadialSettings(settings),
+    };
   }
 
   function setFalloff(curve) {
@@ -715,6 +777,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       select: activeStroke.selectRule,
       strokes: [dab],
       symmetry: symmetryAxes,
+      radial: radialState.radial,
     });
     activeStroke.workingMesh = result.mesh;
     activeStroke.strokes.push(dab);
@@ -740,28 +803,49 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       strength: resolvedStrength,
       falloff,
     };
-    if (brush === 'grab' || (DELTA_RECIPE_CONVERT_BRUSHES.has(brush) && delta !== null)) {
+    if (brush === 'grab' || brush === 'clayThumb' || (DELTA_RECIPE_CONVERT_BRUSHES.has(brush) && delta !== null)) {
       dab.delta = roundVector3(delta ?? [0, 0, 0]);
     }
     if (brush === 'crease') dab.pinch = 0.5;
+    Object.assign(dab, surfaceState.strokeFieldsFor(brush));
     return dab;
   }
 
   function beginStroke(pixelX, pixelY, { invert = false } = {}) {
     if (!state) return false;
+    if (gestures.active) return gestures.begin(pixelX, pixelY);
+    if (detailTool.active) return detailTool.begin(pixelX, pixelY);
     if (state.editCount >= MAX_LOG_ENTRIES) {
       announce(`This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take another sculpt.`);
       return false;
     }
     const hit = raycastSurface(pixelX, pixelY);
     if (!hit) return false;
+    activeStroke = newActiveStroke({
+      invert: Boolean(invert),
+      selectRule: intersectRules(activeSelectRule(), autoMaskRule(state.mesh, hit.localPoint, {
+        connected: strokeOptions.autoMaskConnected,
+        faceSet: strokeOptions.autoMaskFaceSet,
+      })),
+      point: hit.localPoint,
+    });
+    hover(pixelX, pixelY);
+    if (!ANCHORED_DRAG_BRUSHES.has(brush) && brush !== 'snakeHook') {
+      applyDab(buildDab(hit.localPoint));
+    }
+    return true;
+  }
+
+  function newActiveStroke({ invert, selectRule, point }) {
     const geometry = state.part.geometry;
     const originalPositions = Float32Array.from(geometry.positions);
     const originalNormals = Float32Array.from(geometry.normals);
     const indices = wholeGeometryOfParts(state.parts).indices;
-    activeStroke = {
-      invert: Boolean(invert),
-      selectRule: activeSelectRule(),
+    return {
+      invert,
+      selectRule,
+      brushPoint: point,
+      spacingCarry: 0,
       workingMesh: state.mesh,
       originalPositions,
       originalNormals,
@@ -769,17 +853,30 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       renderNormals: new Float32Array(originalNormals.length),
       indices,
       strokes: [],
-      lastCenter: hit.localPoint,
-      grabAnchor: hit.localPoint,
-      lastPlanePoint: hit.localPoint,
+      lastCenter: point,
+      grabAnchor: point,
+      lastPlanePoint: point,
       grabMesh: state.mesh,
       grabNormal: viewPlaneNormalLocal(state.inverseWorldMatrix, controller),
     };
-    hover(pixelX, pixelY);
-    if (!ANCHORED_DRAG_BRUSHES.has(brush) && brush !== 'snakeHook') {
-      applyDab(buildDab(hit.localPoint));
+  }
+
+  /** A full stroke is committed as its own edit and the drag goes on in a new one, so a long drag never goes dead. */
+  function applyDabOrContinue(dab) {
+    if (applyDab(dab)) return true;
+    if (!activeStroke || !dabBudgetReached()) return false;
+    const previous = activeStroke;
+    if (!commitActiveStroke()) return false;
+    if (state.editCount >= MAX_LOG_ENTRIES) {
+      announce(`This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take another sculpt.`);
+      return false;
     }
-    return true;
+    activeStroke = {
+      ...newActiveStroke({ invert: previous.invert, selectRule: previous.selectRule, point: previous.lastCenter }),
+      brushPoint: previous.brushPoint,
+      spacingCarry: previous.spacingCarry,
+    };
+    return applyDab(dab);
   }
 
   function planePointAtPixel(pixelX, pixelY, anchor, normal) {
@@ -798,6 +895,8 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   }
 
   function moveStroke(pixelX, pixelY) {
+    if (gestures.dragging) return gestures.move(pixelX, pixelY);
+    if (detailTool.dragging) return detailTool.move(pixelX, pixelY);
     if (!activeStroke || !state) return false;
     hover(pixelX, pixelY);
     if (ANCHORED_DRAG_BRUSHES.has(brush)) {
@@ -821,6 +920,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
         select: activeStroke.selectRule,
         strokes: [dab],
         symmetry: [...symmetry],
+        radial: radialState.radial,
       });
       activeStroke.workingMesh = result.mesh;
       activeStroke.strokes = [dab];
@@ -835,22 +935,34 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
         point[1] - activeStroke.lastPlanePoint[1],
         point[2] - activeStroke.lastPlanePoint[2],
       ];
-      if (Math.hypot(delta[0], delta[1], delta[2]) < radius * DAB_SPACING_RATIO) return false;
+      if (Math.hypot(delta[0], delta[1], delta[2]) < strokeOptions.spacingFor(radius)) return false;
       const dab = buildDab(activeStroke.lastPlanePoint, delta);
       activeStroke.lastPlanePoint = point;
       return applyDab(dab);
     }
     const hit = raycastSurface(pixelX, pixelY);
     if (!hit) return false;
-    const dx = hit.localPoint[0] - activeStroke.lastCenter[0];
-    const dy = hit.localPoint[1] - activeStroke.lastCenter[1];
-    const dz = hit.localPoint[2] - activeStroke.lastCenter[2];
-    if (Math.hypot(dx, dy, dz) < radius * DAB_SPACING_RATIO) return false;
-    activeStroke.lastCenter = hit.localPoint;
-    return applyDab(buildDab(hit.localPoint));
+    // The brush trails the pointer on a rope, then dabs fall at an even distance along the brush's path.
+    const brushPoint = ropeStep(activeStroke.brushPoint, hit.localPoint, strokeOptions.ropeLengthFor(radius));
+    const segment = resampleSegment(activeStroke.lastCenter, brushPoint, strokeOptions.spacingFor(radius), activeStroke.spacingCarry);
+    activeStroke.brushPoint = brushPoint;
+    activeStroke.lastCenter = segment.reached;
+    activeStroke.spacingCarry = segment.carry;
+    let applied = false;
+    for (const center of segment.dabs) {
+      if (!activeStroke) break;
+      applied = applyDabOrContinue(buildDab(center)) || applied;
+    }
+    return applied;
   }
 
   function endStroke() {
+    if (gestures.dragging) return gestures.end();
+    if (detailTool.dragging) return detailTool.end();
+    return commitActiveStroke();
+  }
+
+  function commitActiveStroke() {
     if (!activeStroke || !state) return false;
     const strokeToCommit = activeStroke;
     activeStroke = null;
@@ -863,8 +975,11 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     const edit = { op: 'sculpt', strokes: commitStrokes };
     if (strokeToCommit.selectRule) edit.select = strokeToCommit.selectRule;
     if (symmetryAxes.length > 0) edit.symmetry = symmetryAxes;
+    if (radialState.radial) edit.radial = radialState.radial;
     const edits = [];
-    if (dyntopoEnabled && state.editCount + 1 < MAX_LOG_ENTRIES) {
+    const radialNotice = radialState.dyntopoNotice(dyntopoEnabled);
+    if (radialNotice) announce(radialNotice);
+    if (dyntopoEnabled && !radialState.radial && state.editCount + 1 < MAX_LOG_ENTRIES) {
       const edges = dyntopoRefineEdges(state.mesh, commitStrokes, symmetryAxes, dyntopoDetail);
       if (edges.length > 0) edits.push({ op: 'subdivide_edges', edges: { edges }, cuts: 1 });
     }
@@ -884,6 +999,11 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   }
 
   function draw(documentReference, svg) {
+    if (state) maskOverlay.draw(documentReference, svg, { mesh: state.mesh, worldMatrix: state.worldMatrix, project: controller.worldPointProjector?.() });
+    if (state && gestures.active) {
+      gestures.draw(documentReference, svg);
+      return;
+    }
     if (!state || !cursor) return;
     const { pixelX, pixelY, screenRadius } = cursor;
     const diameter = screenRadius * 2;
@@ -893,7 +1013,46 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     svg.append(path);
   }
 
+  const maskOverlay = createMaskOverlay({ announce });
+  const gestures = createSculptGestures({
+    controller,
+    announce,
+    host: {
+      target: () => (state ? { mesh: state.mesh, worldMatrix: state.worldMatrix } : null),
+      ready: () => readyForMeshCommand('applying a gesture'),
+      commit: (edits, message, extra) => runAtomicEdits(edits, message, extra),
+      hiddenMask: () => hiddenMask,
+      activeFaceSet: () => activeFaceSet,
+    },
+  });
+
+  function readyToRefine() {
+    const blocked = readyForMeshCommand('using the Refine tool');
+    if (blocked) return blocked;
+    if (!hiddenMask) return null;
+    const message = 'Show all faces before refining: Refine would change the faces that are hidden.';
+    announce(message);
+    return { ok: false, message };
+  }
+
+  const detailTool = createDetailTool({
+    host: {
+      target: () => (state ? { mesh: state.mesh } : null),
+      ready: () => readyToRefine(),
+      radialOn: () => Boolean(radialState.radial),
+      raycast: raycastSurface,
+      radius: () => radius,
+      symmetry: () => [...symmetry],
+      commit: (edits, message) => runAtomicEdits(edits, message),
+    },
+  });
+
   return Object.freeze({
+    gestures,
+    detail: detailTool,
+    strokeOptions,
+    surfaceBrushes: surfaceState,
+    setRedrawWake: callback => maskOverlay.setWake(callback),
     conversionOf,
     enter,
     leave,
@@ -906,6 +1065,9 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     draw,
     setBrush,
     setFalloff,
+    brushSettings,
+    applyBrushSettings,
+    sanitizeBrushSettings,
     setRadius,
     stepRadius,
     setStrength,
@@ -939,291 +1101,8 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     get activeFaceSet() { return activeFaceSet; },
     get hiddenCount() { return hiddenMask ? hiddenMask.reduce((sum, flag) => sum + flag, 0) : 0; },
     get symmetry() { return [...symmetry]; },
+    radial: radialState,
   });
 }
 
-function createDomElement(documentReference, tag, properties = {}, ...children) {
-  const element = documentReference.createElement(tag);
-  if (properties.className) element.className = properties.className;
-  if (properties.textContent !== undefined) element.textContent = properties.textContent;
-  for (const [name, value] of Object.entries(properties.attributes ?? {})) element.setAttribute(name, value);
-  for (const [key, value] of Object.entries(properties.dataset ?? {})) element.dataset[key] = value;
-  element.append(...children);
-  return element;
-}
-
-/** Floating viewport bar shown while Interactive Sculpt Mode is active. */
-export function createSculptBar({ documentReference, sculptMode, onLeave = () => sculptMode.leave(), onUpdate = () => {} } = {}) {
-  const brushButtons = [];
-  const brushGroups = SCULPT_BRUSH_GROUPS.map(group => {
-    const buttons = group.brushes.map(name => {
-      const button = createDomElement(documentReference, 'button', {
-        className: 'crucible-studio-sculpt-chip',
-        textContent: BRUSH_LABELS[name] ?? name,
-        dataset: { sculptBrush: name, sculptBrushGroup: group.id },
-        attributes: { type: 'button', 'aria-pressed': name === sculptMode.brush ? 'true' : 'false' },
-      });
-      button.addEventListener('click', () => {
-        sculptMode.setBrush(name);
-        sync();
-        onUpdate();
-      });
-      brushButtons.push(button);
-      return button;
-    });
-    return createDomElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-sculpt-brush-group', dataset: { sculptGroup: group.id } },
-      createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-group-title', textContent: group.label }),
-      ...buttons,
-    );
-  });
-
-  const actionButton = (label, datasetKey, onClick, ariaLabel = label) => {
-    const button = createDomElement(documentReference, 'button', {
-      className: 'crucible-studio-sculpt-chip',
-      textContent: label,
-      dataset: { [datasetKey]: 'true' },
-      attributes: { type: 'button', 'aria-label': ariaLabel },
-    });
-    button.addEventListener('click', () => {
-      onClick();
-      sync();
-      onUpdate();
-    });
-    return button;
-  };
-
-  const radiusInput = createDomElement(documentReference, 'input', {
-    className: 'crucible-studio-sculpt-slider',
-    attributes: {
-      type: 'range',
-      min: String(MIN_SCULPT_RADIUS),
-      max: String(MAX_SCULPT_RADIUS),
-      step: '0.01',
-      value: String(sculptMode.radius),
-      'aria-label': 'Sculpt brush radius',
-    },
-  });
-  radiusInput.addEventListener('input', () => {
-    sculptMode.setRadius(Number(radiusInput.value));
-    sync();
-    onUpdate();
-  });
-
-  const strengthInput = createDomElement(documentReference, 'input', {
-    className: 'crucible-studio-sculpt-slider',
-    attributes: {
-      type: 'range',
-      min: String(MIN_SCULPT_STRENGTH),
-      max: String(MAX_SCULPT_STRENGTH),
-      step: '0.01',
-      value: String(sculptMode.strength),
-      'aria-label': 'Sculpt brush strength',
-    },
-  });
-  strengthInput.addEventListener('input', () => {
-    sculptMode.setStrength(Number(strengthInput.value));
-    sync();
-    onUpdate();
-  });
-
-  const symmetryButtons = ['x', 'y', 'z'].map(axis => {
-    const button = createDomElement(documentReference, 'button', {
-      className: 'crucible-studio-sculpt-chip',
-      textContent: axis.toUpperCase(),
-      dataset: { sculptSymmetry: axis },
-      attributes: { type: 'button', 'aria-pressed': 'false', 'aria-label': `Mirror sculpt strokes on ${axis.toUpperCase()}` },
-    });
-    button.addEventListener('click', () => {
-      sculptMode.toggleSymmetry(axis);
-      sync();
-      onUpdate();
-    });
-    return button;
-  });
-
-  const falloffSelect = createDomElement(
-    documentReference,
-    'select',
-    {
-      className: 'crucible-studio-sculpt-select',
-      dataset: { sculptFalloff: 'true' },
-      attributes: { 'aria-label': 'Sculpt brush falloff' },
-    },
-    ...SCULPT_FALLOFFS.map(curve => createDomElement(documentReference, 'option', {
-      textContent: FALLOFF_LABELS[curve] ?? curve,
-      attributes: { value: curve },
-    })),
-  );
-  falloffSelect.value = sculptMode.falloff;
-  falloffSelect.addEventListener('change', () => {
-    sculptMode.setFalloff(falloffSelect.value);
-    sync();
-    onUpdate();
-  });
-
-  const remeshInput = createDomElement(documentReference, 'input', {
-    className: 'crucible-studio-sculpt-number',
-    dataset: { sculptRemeshResolution: 'true' },
-    attributes: {
-      type: 'number',
-      min: String(MIN_SCULPT_REMESH_RESOLUTION),
-      max: String(MAX_SCULPT_REMESH_RESOLUTION),
-      step: '4',
-      value: String(sculptMode.remeshResolution),
-      'aria-label': 'Voxel remesh resolution',
-    },
-  });
-  remeshInput.addEventListener('change', () => {
-    const parsed = Number(remeshInput.value);
-    if (remeshInput.value !== '' && Number.isFinite(parsed)) sculptMode.setRemeshResolution(parsed);
-    sync();
-    onUpdate();
-  });
-
-  const remeshButton = actionButton('Voxel Remesh', 'sculptRemesh', () => sculptMode.voxelRemesh({ resolution: sculptMode.remeshResolution }), 'Voxel remesh sculpt mesh');
-
-  const multiresInput = createDomElement(documentReference, 'input', {
-    className: 'crucible-studio-sculpt-number',
-    dataset: { sculptMultiresLevel: 'true' },
-    attributes: {
-      type: 'number',
-      min: String(DEFAULT_SCULPT_MULTIRES_LEVEL),
-      max: String(MAX_SCULPT_MULTIRES_LEVEL),
-      step: '1',
-      value: String(sculptMode.multiresLevel),
-      'aria-label': 'Multires level',
-    },
-  });
-  multiresInput.addEventListener('change', () => {
-    const parsed = Number(multiresInput.value);
-    if (multiresInput.value !== '' && Number.isFinite(parsed)) sculptMode.setMultiresLevel(parsed);
-    sync();
-    onUpdate();
-  });
-  const multiresButton = actionButton('Apply Multires', 'sculptMultiresApply', () => sculptMode.applyMultires({ level: sculptMode.multiresLevel }), 'Apply multires level');
-
-  const dyntopoToggle = createDomElement(documentReference, 'button', {
-    className: 'crucible-studio-sculpt-chip',
-    textContent: 'Dyntopo',
-    dataset: { sculptDyntopo: 'true' },
-    attributes: { type: 'button', 'aria-pressed': sculptMode.dyntopoEnabled ? 'true' : 'false', 'aria-label': 'Toggle dynamic topology detail' },
-  });
-  dyntopoToggle.addEventListener('click', () => {
-    sculptMode.toggleDyntopo();
-    sync();
-    onUpdate();
-  });
-  const dyntopoDetailInput = createDomElement(documentReference, 'input', {
-    className: 'crucible-studio-sculpt-number',
-    dataset: { sculptDyntopoDetail: 'true' },
-    attributes: {
-      type: 'number',
-      min: String(MIN_SCULPT_DYNTOPO_DETAIL),
-      max: String(MAX_SCULPT_DYNTOPO_DETAIL),
-      step: '0.01',
-      value: String(sculptMode.dyntopoDetail),
-      'aria-label': 'Dyntopo detail size',
-    },
-  });
-  dyntopoDetailInput.addEventListener('change', () => {
-    const parsed = Number(dyntopoDetailInput.value);
-    if (dyntopoDetailInput.value !== '' && Number.isFinite(parsed)) sculptMode.setDyntopoDetail(parsed);
-    sync();
-    onUpdate();
-  });
-
-  const maskButtons = [
-    actionButton('Invert Mask', 'sculptMaskInvert', () => sculptMode.invertMask()),
-    actionButton('Clear Mask', 'sculptMaskClear', () => sculptMode.clearMask()),
-    actionButton('Smooth Mask', 'sculptMaskSmooth', () => sculptMode.smoothMask()),
-    actionButton('Hide Masked', 'sculptMaskHide', () => sculptMode.hideMasked()),
-  ];
-
-  const faceSetIdInput = createDomElement(documentReference, 'input', {
-    className: 'crucible-studio-sculpt-number',
-    dataset: { sculptFaceSetId: 'true' },
-    attributes: { type: 'number', min: '1', max: '999', step: '1', value: String(sculptMode.activeFaceSet), 'aria-label': 'Active face set ID' },
-  });
-  faceSetIdInput.addEventListener('change', () => {
-    const parsed = Number(faceSetIdInput.value);
-    if (faceSetIdInput.value !== '' && Number.isFinite(parsed) && parsed >= 1) sculptMode.setActiveFaceSet(parsed);
-    sync();
-    onUpdate();
-  });
-
-  const faceSetButtons = [
-    actionButton('Show All Face Sets', 'sculptFaceSetsShowAll', () => sculptMode.showAllFaceSets()),
-    actionButton('Extract Active Face Set', 'sculptFaceSetExtract', () => sculptMode.extractActiveFaceSet()),
-  ];
-
-  const doneButton = createDomElement(documentReference, 'button', {
-    className: 'crucible-studio-sculpt-chip',
-    textContent: 'Done',
-    dataset: { sculptDone: 'true' },
-    attributes: { type: 'button' },
-  });
-  doneButton.addEventListener('click', () => onLeave());
-
-  const assistRow = createSculptAssistSection({ documentReference, sculptMode, onUpdate });
-
-  const element = createDomElement(
-    documentReference,
-    'div',
-    {
-      className: 'crucible-studio-sculpt-bar crucible-studio-island',
-      attributes: { role: 'toolbar', 'aria-label': 'Sculpt tools' },
-    },
-    createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-brushes' }, ...brushGroups),
-    createDomElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-sculpt-controls' },
-      createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Size' }), radiusInput),
-      createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Strength' }), strengthInput),
-      createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Falloff' }), falloffSelect),
-      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Sym' }), ...symmetryButtons),
-      doneButton,
-    ),
-    createDomElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-sculpt-row' },
-      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Res' }), remeshInput), remeshButton),
-      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Multires' }), multiresInput), multiresButton),
-      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, dyntopoToggle, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Detail' }), dyntopoDetailInput)),
-    ),
-    createDomElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-sculpt-row' },
-      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Mask' }), ...maskButtons),
-      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Set' }), faceSetIdInput, ...faceSetButtons),
-    ),
-    assistRow,
-  );
-  element.hidden = true;
-
-  function sync() {
-    element.hidden = !sculptMode.active;
-    brushButtons.forEach(button => {
-      button.setAttribute('aria-pressed', button.dataset.sculptBrush === sculptMode.brush ? 'true' : 'false');
-    });
-    const axes = new Set(sculptMode.symmetry);
-    symmetryButtons.forEach(button => {
-      button.setAttribute('aria-pressed', axes.has(button.dataset.sculptSymmetry) ? 'true' : 'false');
-    });
-    radiusInput.value = String(sculptMode.radius);
-    strengthInput.value = String(sculptMode.strength);
-    falloffSelect.value = sculptMode.falloff;
-    remeshInput.value = String(sculptMode.remeshResolution);
-    multiresInput.value = String(sculptMode.multiresLevel);
-    dyntopoToggle.setAttribute('aria-pressed', sculptMode.dyntopoEnabled ? 'true' : 'false');
-    dyntopoDetailInput.value = String(sculptMode.dyntopoDetail);
-    faceSetIdInput.value = String(sculptMode.activeFaceSet);
-  }
-
-  return Object.freeze({ element, sync });
-}
+export { createSculptBar } from './studio-sculpt-bar.js';

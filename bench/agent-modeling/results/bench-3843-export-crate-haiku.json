@@ -1,0 +1,568 @@
+{
+  "run": "bench-3843-export-crate-haiku",
+  "model": "claude-haiku-5-5",
+  "date": "2026-12-10T04:36:56.035Z",
+  "skill": false,
+  "skillMode": "none",
+  "promptNote": null,
+  "branches": "on",
+  "relations": "on",
+  "findings": "on",
+  "runsPerTask": 9,
+  "passed": 8,
+  "tasks": 9,
+  "toolCalls": 76,
+  "costUsd": 0.15,
+  "byModel": {
+    "claude-haiku-5-5": {
+      "runs": 9,
+      "passed": 8,
+      "successRate": 0.889,
+      "toolCalls": 76,
+      "toolErrors": 1,
+      "inputTokens": 4492616,
+      "outputTokens": 52675,
+      "costUsd": 0.15,
+      "tasks": {
+        "crate": {
+          "runs": 9,
+          "passed": 8,
+          "successRate": 0.889,
+          "toolCalls": 76,
+          "toolErrors": 1,
+          "inputTokens": 4492616,
+          "outputTokens": 52675,
+          "costUsd": 0.15
+        }
+      }
+    }
+  },
+  "records": [
+    {
+      "task": "crate",
+      "attempt": 1,
+      "pass": true,
+      "passed": 8,
+      "total": 8,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 7,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 2,
+        "scene_create": 1,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh",
+          "box"
+        ],
+        "meshOperations": [
+          "inset_region",
+          "extrude_face_region"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/1/crate-front.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/1/crate-side.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/1/crate-three-quarter.png"
+        ]
+      },
+      "turns": 9,
+      "costUsd": 0.0159295,
+      "inputTokens": 436106,
+      "outputTokens": 5008,
+      "wallSeconds": 39,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate",
+      "attempt": 2,
+      "pass": true,
+      "passed": 8,
+      "total": 8,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 8,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 3,
+        "scene_create": 1,
+        "mesh_edit": 1,
+        "scene_look": 1,
+        "mesh_inspect": 1,
+        "scene_export_recipe": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh",
+          "box"
+        ],
+        "meshOperations": [
+          "inset_individual",
+          "extrude_individual"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/2/crate-front.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/2/crate-side.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/2/crate-three-quarter.png"
+        ]
+      },
+      "turns": 10,
+      "costUsd": 0.017000600000000005,
+      "inputTokens": 442210,
+      "outputTokens": 5841,
+      "wallSeconds": 40,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate",
+      "attempt": 3,
+      "pass": true,
+      "passed": 8,
+      "total": 8,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 9,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 4,
+        "scene_create": 1,
+        "mesh_edit": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh",
+          "box"
+        ],
+        "meshOperations": [
+          "set_position",
+          "inset_individual"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/3/crate-front.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/3/crate-side.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/3/crate-three-quarter.png"
+        ]
+      },
+      "turns": 11,
+      "costUsd": 0.017080340000000003,
+      "inputTokens": 538072,
+      "outputTokens": 5905,
+      "wallSeconds": 44,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate",
+      "attempt": 4,
+      "pass": true,
+      "passed": 8,
+      "total": 8,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 8,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 3,
+        "scene_create": 1,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh"
+        ],
+        "meshOperations": [
+          "inset_region"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/4/crate-front.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/4/crate-side.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/4/crate-three-quarter.png"
+        ]
+      },
+      "turns": 10,
+      "costUsd": 0.01550885,
+      "inputTokens": 433033,
+      "outputTokens": 4501,
+      "wallSeconds": 33,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate",
+      "attempt": 5,
+      "pass": true,
+      "passed": 8,
+      "total": 8,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 10,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 3,
+        "scene_create": 1,
+        "mesh_edit": 2,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh"
+        ],
+        "meshOperations": [
+          "inset_individual",
+          "extrude_individual"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/5/crate-front.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/5/crate-side.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/5/crate-three-quarter.png"
+        ]
+      },
+      "turns": 12,
+      "costUsd": 0.01821988,
+      "inputTokens": 590318,
+      "outputTokens": 6063,
+      "wallSeconds": 44,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate",
+      "attempt": 6,
+      "pass": true,
+      "passed": 8,
+      "total": 8,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 9,
+      "toolErrors": 1,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 2,
+        "scene_create": 2,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_inspect": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh",
+          "box"
+        ],
+        "meshOperations": [
+          "inset_individual"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/6/crate-front.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/6/crate-side.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/6/crate-three-quarter.png"
+        ]
+      },
+      "turns": 11,
+      "costUsd": 0.0190489,
+      "inputTokens": 640857,
+      "outputTokens": 6138,
+      "wallSeconds": 43,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate",
+      "attempt": 7,
+      "pass": true,
+      "passed": 8,
+      "total": 8,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 7,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 3,
+        "scene_create": 1,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh"
+        ],
+        "meshOperations": [
+          "inset_individual",
+          "extrude_individual"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/7/crate-front.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/7/crate-side.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/7/crate-three-quarter.png"
+        ]
+      },
+      "turns": 9,
+      "costUsd": 0.01719156,
+      "inputTokens": 385777,
+      "outputTokens": 7423,
+      "wallSeconds": 49,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate",
+      "attempt": 8,
+      "pass": true,
+      "passed": 8,
+      "total": 8,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 7,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 2,
+        "scene_create": 1,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh",
+          "box"
+        ],
+        "meshOperations": [
+          "set_position",
+          "boolean"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "imagesError": "page.evaluate: Error: Mesh booleans need the optional peer dependency manifold-3d 3.5.4: npm install manifold-3d@3.5.4 (Failed to fetch dynamically imported module: http://127.0.0.1:60739/node_modules/.vite/deps/manifold-3d.js?v=6ad0223d)."
+      },
+      "turns": 9,
+      "costUsd": 0.01615337,
+      "inputTokens": 427353,
+      "outputTokens": 6102,
+      "wallSeconds": 41,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate",
+      "attempt": 9,
+      "pass": false,
+      "passed": 7,
+      "total": 8,
+      "failed": [
+        "volume: 0.1768 m3"
+      ],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 11,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 3,
+        "scene_create": 1,
+        "mesh_inspect": 2,
+        "scene_look": 2,
+        "mesh_edit": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 2,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh",
+          "box"
+        ],
+        "meshOperations": [
+          "inset_individual",
+          "extrude_individual"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/9/crate-front.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/9/crate-side.png",
+          "artifacts/agent-modeling/bench-3843-export-crate-haiku/look/9/crate-three-quarter.png"
+        ]
+      },
+      "turns": 13,
+      "costUsd": 0.017891380000000005,
+      "inputTokens": 598890,
+      "outputTokens": 5694,
+      "wallSeconds": 43,
+      "exitCode": 0,
+      "stopped": "success"
+    }
+  ]
+}

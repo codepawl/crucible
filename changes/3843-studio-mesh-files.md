@@ -1,0 +1,1 @@
+- Studio imports OBJ, STL and PLY mesh files after you pick the unit and up axis, exports them in the unit and up axis you choose, and now accepts files picked or dropped in current browsers, which it refused before (#3843)

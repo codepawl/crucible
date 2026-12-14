@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: bone driver targets resolve a bone name to its node in a small module that loads on demand with the motion code, so the core scene bundle does not grow

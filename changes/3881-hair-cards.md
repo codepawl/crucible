@@ -1,0 +1,1 @@
+- Recipe hair can build as flat strips with UVs and an optional texture atlas (`cards`), the light form of hair for games and the web (#3881)

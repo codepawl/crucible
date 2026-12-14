@@ -6,27 +6,75 @@ export const TEXELS_PER_SPLAT = 3;
 export const WORDS_PER_TEXEL = 4;
 const MAXIMUM_SCALE = 1e19;
 
-// A quaternion of any length stands for the rotation of its unit version; all zero stands for no rotation.
-function unitQuaternion(rotations, index) {
-  if (rotations === null) return [1, 0, 0, 0];
-  const [w, x, y, z] = rotations.subarray(index * 4, index * 4 + 4);
+// Writes the six unique covariance entries of splat `index` directly into `output[destination .. destination + 5]`.
+function writeCovarianceValues(output, destination, scales, rotations, index) {
+  const scaleOffset = index * 3;
+  const scaleX = scales[scaleOffset];
+  const scaleY = scales[scaleOffset + 1];
+  const scaleZ = scales[scaleOffset + 2];
+  if (rotations === null) {
+    output[destination] = scaleX * scaleX;
+    output[destination + 1] = 0;
+    output[destination + 2] = 0;
+    output[destination + 3] = scaleY * scaleY;
+    output[destination + 4] = 0;
+    output[destination + 5] = scaleZ * scaleZ;
+    return;
+  }
+  const rotationOffset = index * 4;
+  let w = rotations[rotationOffset];
+  let x = rotations[rotationOffset + 1];
+  let y = rotations[rotationOffset + 2];
+  let z = rotations[rotationOffset + 3];
+  if (x === 0 && y === 0 && z === 0 && Number.isFinite(w)) {
+    output[destination] = scaleX * scaleX;
+    output[destination + 1] = 0;
+    output[destination + 2] = 0;
+    output[destination + 3] = scaleY * scaleY;
+    output[destination + 4] = 0;
+    output[destination + 5] = scaleZ * scaleZ;
+    return;
+  }
   const length = Math.hypot(w, x, y, z);
-  if (!(length > 0) || !Number.isFinite(length)) return length === 0 ? [1, 0, 0, 0] : [w, x, y, z];
-  return [w / length, x / length, y / length, z / length];
+  if (length > 0 && Number.isFinite(length)) {
+    const inverse = 1 / length;
+    w *= inverse;
+    x *= inverse;
+    y *= inverse;
+    z *= inverse;
+  }
+  // Rotation columns scaled by axis lengths give M = R S; covariance is M M^T.
+  const m00 = (1 - 2 * (y * y + z * z)) * scaleX;
+  const m10 = (2 * (x * y + w * z)) * scaleX;
+  const m20 = (2 * (x * z - w * y)) * scaleX;
+  const m01 = (2 * (x * y - w * z)) * scaleY;
+  const m11 = (1 - 2 * (x * x + z * z)) * scaleY;
+  const m21 = (2 * (y * z + w * x)) * scaleY;
+  const m02 = (2 * (x * z + w * y)) * scaleZ;
+  const m12 = (2 * (y * z - w * x)) * scaleZ;
+  const m22 = (1 - 2 * (x * x + y * y)) * scaleZ;
+  output[destination] = m00 * m00 + m01 * m01 + m02 * m02;
+  output[destination + 1] = m00 * m10 + m01 * m11 + m02 * m12;
+  output[destination + 2] = m00 * m20 + m01 * m21 + m02 * m22;
+  output[destination + 3] = m10 * m10 + m11 * m11 + m12 * m12;
+  output[destination + 4] = m10 * m20 + m11 * m21 + m12 * m22;
+  output[destination + 5] = m20 * m20 + m21 * m21 + m22 * m22;
+}
+
+function writeCovariance(floats, destination, scales, rotations, index, splatIndex) {
+  writeCovarianceValues(floats, destination, scales, rotations, index);
+  for (let offset = 0; offset < 6; offset++) {
+    if (!Number.isFinite(floats[destination + offset])) {
+      throw new RangeError(`Gaussian splat ${splatIndex} has a covariance that overflows 32-bit floats (its scales or rotation are non-finite or too large). Re-export the file or drop that splat.`);
+    }
+  }
 }
 
 // `rotations` may be null for splats that are not rotated.
 export function covarianceOf(scales, rotations, index) {
-  const [w, x, y, z] = unitQuaternion(rotations, index);
-  const rotation = [
-    1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y),
-    2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x),
-    2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y),
-  ];
-  // rotation is stored by columns; scaling the columns by the axis lengths gives M = R S.
-  const scaled = rotation.map((value, entry) => value * scales[index * 3 + Math.floor(entry / 3)]);
-  const product = (row, column) => scaled[row] * scaled[column] + scaled[3 + row] * scaled[3 + column] + scaled[6 + row] * scaled[6 + column];
-  return [product(0, 0), product(0, 1), product(0, 2), product(1, 1), product(1, 2), product(2, 2)];
+  const result = new Array(6);
+  writeCovarianceValues(result, 0, scales, rotations, index);
+  return result;
 }
 
 export function checkCovarianceFinite(covariance, index) {
@@ -103,16 +151,29 @@ function checkGrowth(change, oldCount, start, length, total) {
 // Writes the passed attributes into the CPU copy `words` (the data texture) and returns the texture rows that changed.
 export function writeSplatUpdate(words, update) {
   const { positions, colors, scales, rotations, start, length } = update;
+  if (length === 0) return { firstRow: 0, endRow: 0 };
   const floats = new Float32Array(words.buffer, words.byteOffset, words.length);
   const bytes = new Uint8Array(words.buffer, words.byteOffset, words.byteLength);
+  const strideWords = TEXELS_PER_SPLAT * WORDS_PER_TEXEL;
   for (let offset = 0; offset < length; offset++) {
-    const base = (start + offset) * TEXELS_PER_SPLAT * WORDS_PER_TEXEL;
-    if (positions) for (let axis = 0; axis < 3; axis++) floats[base + axis] = positions[offset * 3 + axis];
-    if (colors) for (let channel = 0; channel < 4; channel++) bytes[(base + 3) * 4 + channel] = colors[offset * 4 + channel];
+    const splatIndex = start + offset;
+    const base = splatIndex * strideWords;
+    if (positions) {
+      const positionOffset = offset * 3;
+      floats[base] = positions[positionOffset];
+      floats[base + 1] = positions[positionOffset + 1];
+      floats[base + 2] = positions[positionOffset + 2];
+    }
+    if (colors) {
+      const colorOffset = offset * 4;
+      const byteBase = (base + 3) * 4;
+      bytes[byteBase] = colors[colorOffset];
+      bytes[byteBase + 1] = colors[colorOffset + 1];
+      bytes[byteBase + 2] = colors[colorOffset + 2];
+      bytes[byteBase + 3] = colors[colorOffset + 3];
+    }
     if (scales) {
-      const covariance = covarianceOf(scales, rotations, offset);
-      checkCovarianceFinite(covariance, start + offset);
-      floats.set(covariance, base + 4);
+      writeCovariance(floats, base + 4, scales, rotations, offset, splatIndex);
     }
   }
   const firstTexel = start * TEXELS_PER_SPLAT;

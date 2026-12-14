@@ -44,7 +44,7 @@ export const MODELING_EXTRAS_CSS = `
 }
 .crucible-studio .crucible-studio-menu-search input[type="search"] {
   min-block-size: 24px;
-  padding: 4px 8px 4px 28px;
+  padding: var(--studio-space-4) var(--studio-space-8) var(--studio-space-4) var(--studio-space-24);
   font-size: 12px;
 }
 .crucible-studio-menu-group-title {

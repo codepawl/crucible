@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the sculpt filter module loads with the on-demand mesh code, so recipes can run every filter; the core scene:agent-scene bundle is unchanged (#3901)

@@ -1,0 +1,1 @@
+- Skin weights can be blurred, averaged, ramped between two points, mirrored left to right with paired group names swapped and normalised to sum to 1 (#3875)

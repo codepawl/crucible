@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the vertex_color brush (blend into the vertices under a drag) is the stored form of vertex paint strokes, so a saved scene replays them.

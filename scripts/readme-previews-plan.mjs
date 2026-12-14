@@ -20,8 +20,6 @@ export const PREVIEWS = [
     recipe: 'flicker-fixed' },
   { name: 'feature-cook-dof', kind: 'clip', renderer: 'recipe', width: 480, height: 270, renderFps: 12, renderSeconds: 4, playFps: 12, maxBytes: 228578, cook: true,
     recipe: 'cook-dof', samples: 24 },
-  { name: 'showcase-airport', kind: 'still', renderer: 'media', width: 1280, height: 720, quality: 82,
-    mediaArguments: ['--scene', 'file', '--config', 'public/showcase/airport/scene.json'] },
   { name: 'showcase-port', kind: 'still', renderer: 'media', width: 1280, height: 720, quality: 82,
     mediaArguments: ['--scene', 'file', '--config', 'public/showcase/port/scene.json'] },
   { name: 'cook-monk', kind: 'still', renderer: 'cook-file', width: 1600, height: 1200, quality: 86,
@@ -35,8 +33,8 @@ export const DEMO_SOURCES = {
   monk: { url: 'https://download.blender.org/demo/cycles/lone-monk_cycles_and_exposure-node_demo.blend', zipped: false },
 };
 
-/** README pictures this script does not rebuild: the object studio tile stays the published file. */
-export const KEPT_README_PICTURES = ['cook-pabellon'];
+/** README pictures this script does not rebuild: they stay the published files. */
+export const KEPT_README_PICTURES = ['cook-pabellon', 'cook-monster'];
 
 export const PREVIEW_STILL_WIDTH = 640;
 export const STILL_SUPERSAMPLE = 2;

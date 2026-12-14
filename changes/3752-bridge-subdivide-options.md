@@ -1,0 +1,1 @@
+- Bridge edge loops takes `merge`, `mergeFactor`, `smoothness`, `profileFactor` and `profileShape`, subdivide edges takes `smoothness` and `cornerFill`, and grid fill takes `span` and `offset`, all off by default (#3752)

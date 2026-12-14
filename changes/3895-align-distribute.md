@@ -1,0 +1,1 @@
+- `scene_apply` operators `align` and `distribute` line parts up on a world axis or space them evenly with one call, by the world bounds of each part, and refuse animated, constrained or related nodes by name (#3895)

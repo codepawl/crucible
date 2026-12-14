@@ -9,7 +9,7 @@ import { viteChildEnvironment, viteOutputMentionsAddress } from './vite-output.m
 
 setPriority(0, constants.priority.PRIORITY_BELOW_NORMAL);
 const PORT = 5192;
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { windowsHide: true, stdio: 'pipe', env: viteChildEnvironment() });
+const server = spawn(process.execPath, ['tests/helpers/vite-dev-server.mjs', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { windowsHide: true, stdio: 'pipe', env: viteChildEnvironment() });
 await new Promise((resolve, reject) => {
   const timeout = setTimeout(() => reject(new Error('The film physics smoke server did not start.')), 30000);
   server.stdout.on('data', bytes => {

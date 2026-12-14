@@ -9,7 +9,9 @@ import { AGENT_SCENE_CAPABILITIES } from '../src/agent-scene.js';
 // Issue 1929: Haiku asked for meshEdit, then for meshEdit.<op> once per op. The first answer now carries each op's arguments.
 
 // The first answer of a union topic stays about this small, so it does not become the cost it was meant to save.
-const MAX_UNION_ANSWER_BYTES = { meshEdit: 8000, meshStack: 3500 };
+// meshEdit rose from 8000 to 8400 with #3752: eight more ops, each with only its args line (no note), add about 520 bytes.
+// meshStack rose from 3500 to 3600 with #3752: mirror gained axes, bisect and flip (about 60 bytes of args).
+const MAX_UNION_ANSWER_BYTES = { meshEdit: 8400, meshStack: 3600 };
 
 async function connectClient(context) {
   const runtime = {

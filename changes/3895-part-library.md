@@ -1,0 +1,1 @@
+- `extract-part` returns a node and its children as a self-contained part with a stable content id, and `insert-part` adds it to another scene with every ID renamed to avoid collisions (#3895)

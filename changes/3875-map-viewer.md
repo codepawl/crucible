@@ -1,0 +1,1 @@
+- Studio has a Map Viewer tab that shows the selected part's colour, roughness, metallic, normal, height, emission and paint mask maps in UV space, with zoom, pan, a UV wire overlay and a texel readout (#3875)

@@ -1,0 +1,1 @@
+- Mesh selection rules gain `slot` and `faceSet` for faces and `similar` for edges (length, angle, sharp, crease) and vertices (valence, normal) (#3873)

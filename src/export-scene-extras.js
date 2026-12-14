@@ -66,14 +66,14 @@ function colorAndIntensity(light, label) {
   return { color, intensity };
 }
 
-function lightDefinition(light, type, label) {
+export function lightDefinition(light, type, label) {
   const { color, intensity } = colorAndIntensity(light, label);
   const definition = { name: label, type, color, intensity };
   if (Number.isFinite(light.range) && light.range > 0) definition.range = light.range;
   return definition;
 }
 
-function spotRotation(direction, label) {
+export function spotRotation(direction, label) {
   const towardLight = normalized(requireFiniteList(direction, 3, `${label} direction`), `${label} direction`).map(value => -value);
   return Array.from(quat.rotationTo(quat.create(), [0, 0, 1], towardLight));
 }

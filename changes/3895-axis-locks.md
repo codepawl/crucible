@@ -1,0 +1,1 @@
+- A person can lock single axes of a node with `properties.lockedAxes`, so no agent call, operator or relation changes that translation, rotation or scale axis (#3895)

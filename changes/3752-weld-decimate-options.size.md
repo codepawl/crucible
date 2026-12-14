@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the connected weld and the decimate symmetry and vertex group options load with the mesh edit engine only, and the core bundle stays level (it shrinks by 1 byte)
