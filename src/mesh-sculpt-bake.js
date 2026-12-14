@@ -36,7 +36,6 @@ const TEXEL_MS = 0.012;
 const RAY_MS = 0.0018;
 // A closed mesh unwrapped by this module covers about half of the map; UVs the caller made may cover all of it.
 const UNWRAPPED_COVERED_SHARE = 0.5;
-const FLAT_CHANNEL = 128;
 const DEFAULT_TARGET_SHARE = 0.25;
 const OPTION_NAMES = Object.freeze(['low', 'targetFaces', 'resolution', 'cage', 'rayDistance', 'bleed', 'rays', 'seed']);
 
@@ -156,9 +155,8 @@ function triangleUvAreas(geometry) {
   return { areas, nonFinite, zeroArea };
 }
 
-// The path tracer builds each triangle's bitangent along dP/dv, while the baker always uses normal x tangent. They agree
-// where the UV triangle winds like the surface (positive UV area) and differ where it is mirrored. True when every
-// triangle is mirrored.
+// The baker now orients each triangle's bitangent along dP/dv directly, matching both the rasterizer and the path tracer.
+// Still checks UV validity and whether every triangle is mirrored for report.flippedGreen.
 function allTrianglesMirrored(geometry) {
   const { areas, nonFinite, zeroArea } = triangleUvAreas(geometry);
   if (nonFinite) throw invalidField('options.low.uvs', 'NaN or Infinity', 'finite numbers only; unwrap the mesh again or leave out the UVs');
@@ -171,15 +169,6 @@ function allTrianglesMirrored(geometry) {
     throw invalidField('options.low.uvs', 'mixed UV winding', `${upright} triangles wound like the surface and ${mirrored} mirrored; unwrap the mesh again or pass a low mesh without mirrored islands`);
   }
   return mirrored > 0;
-}
-
-// Texels that carry a tilt get their green channel inverted; flat texels stay flat.
-function withGreenInverted(map) {
-  const data = Uint8ClampedArray.from(map.data);
-  for (let offset = 1; offset < data.length; offset += 4) {
-    if (data[offset] !== FLAT_CHANNEL) data[offset] = 255 - data[offset];
-  }
-  return Object.freeze({ width: map.width, height: map.height, data });
 }
 
 function copiedGeometry(geometry) {
@@ -249,8 +238,7 @@ export function bakeSculptToLowMesh(highMesh, options = {}) {
   checkWorkBudget({ highTriangles: trianglesOf(highGeometry), lowTriangles, resolution: settings.resolution, rays: settings.rays, coveredShare: settings.suppliedUvs ? 1 : UNWRAPPED_COVERED_SHARE });
   const mirrored = allTrianglesMirrored(lowGeometry);
   const bakeOptions = { resolution: settings.resolution, cage: settings.cage, rayDistance: settings.rayDistance, bleed: settings.bleed };
-  const baked = bakeHighToLowNormalMap(lowGeometry, highGeometry, bakeOptions);
-  const normal = mirrored ? withGreenInverted(baked) : baked;
+  const normal = bakeHighToLowNormalMap(lowGeometry, highGeometry, bakeOptions);
   const mapOptions = { resolution: settings.resolution, rays: settings.rays, seed: settings.seed };
   const ao = bakeMeshMap(lowGeometry, 'ao', mapOptions);
   const curvature = bakeMeshMap(lowGeometry, 'curvature', { resolution: settings.resolution });

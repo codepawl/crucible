@@ -35,11 +35,15 @@ export const TEXTURE_SET_RECIPE_FIELDS = Object.freeze([...TEXTURE_MAP_FIELDS, '
 export const DETAIL_NORMAL_FIELDS = Object.freeze(['detailNormalMap', 'detailNormalScale', 'detailUvScale', 'detailRoughnessStrength']);
 export const DETAIL_NORMAL_LIMITS = Object.freeze({ uvScale: [0, 1024], roughnessStrength: [0, 1] });
 
+/** Bounds of the `bakeFrom` material field: the texture side in pixels and the maps it can bake, in the order they are stored. Shared by the recipe check and the MCP schema. */
+export const BAKE_FROM_LIMITS = Object.freeze({ resolution: [8, 2048], defaultResolution: 1024, maps: Object.freeze(['normal', 'ao', 'curvature']) });
+
 /** Cache key suffix for catalog-backed texture maps and detail normal settings on a recipe material. */
 export function textureMapSignature(material) {
   const maps = [...TEXTURE_MAP_FIELDS, 'detailNormalMap'].filter(field => material[field] !== undefined).map(field => `${field}:${material[field]}`);
   const detail = [material.detailNormalScale, material.detailUvScale, material.detailRoughnessStrength].some(value => value !== undefined)
     ? `|detail:${JSON.stringify([material.detailNormalScale ?? null, material.detailUvScale ?? null, material.detailRoughnessStrength ?? null])}`
     : '';
-  return (maps.length ? `|${maps.join(',')}|${material.normalConvention ?? ''}` : '') + detail;
+  const baked = material.bakeFrom ? `|bakeFrom:${JSON.stringify(material.bakeFrom)}` : '';
+  return (maps.length ? `|${maps.join(',')}|${material.normalConvention ?? ''}` : '') + detail + baked;
 }
