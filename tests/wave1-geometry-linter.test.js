@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { box, grid } from '../src/geometry.js';
@@ -208,6 +208,17 @@ test('runSceneGate ranks errors above warnings, caps at Top-5, and honors node-l
   assert.equal(gate.findings[0].code, 'NON_MANIFOLD');
   assert.equal(gate.counts.suppressed, 1);
   assert.ok(gate.counts.truncated >= 1);
+
+  // Symmetric PENETRATION suppression when lint_ignore is declared on the second node in recipe order.
+  const nestedRecipe = makeBoxRecipe([
+    { id: 'base-block', translation: [0, 0.5, 0], scale: [1, 1, 1] },
+    { id: 'nested-cap', translation: [0, 0.9, 0], scale: [0.6, 0.6, 0.6], properties: { lint_ignore: 'PENETRATION' } },
+  ]);
+  const nestedScene = createAgentScene(nestedRecipe);
+  const nestedGate = runSceneGate({ recipe: nestedScene.exportRecipe(), parts: nestedScene.parts, revision: nestedScene.revision });
+  assert.equal(nestedGate.ok, true);
+  assert.equal(nestedGate.findings.length, 0);
+  assert.equal(nestedGate.counts.suppressed, 1);
 });
 
 test('cold-recipes, scene references, Studio templates, and tool-cost sampleRecipe pass compiler gate with zero false positives', async () => {
@@ -237,6 +248,8 @@ test('cold-recipes, scene references, Studio templates, and tool-cost sampleReci
 
   const templates = gradeSuiteBaseline(suites.templates);
   assert.equal(templates.compilerPass, templates.total);
+  assert.equal(templates.zeroFindingCount, templates.total, 'all 6 Studio templates are 100% clean');
+  assert.equal(templates.taxonomy.PENETRATION ?? 0, 0);
   assert.equal(templates.taxonomy.SCALE_ANOMALY ?? 0, 0);
   assert.equal(templates.taxonomy.FLOATING ?? 0, 0);
 
@@ -322,15 +335,22 @@ test('crucible inspect supports crucible.scene JSON recipes with --linter on|off
   }
 });
 
-test('packages/linter builds standalone dist/index.mjs and keeps pure-CPU import boundary', async () => {
-  execFileSync(process.execPath, [join(ROOT, 'packages/linter/scripts/build.mjs')], { cwd: ROOT });
-  const distModule = await import(`${pathToFileURL(join(ROOT, 'packages/linter/dist/index.mjs')).href}?v=${Date.now()}`);
-  const scene = createAgentScene(makeBoxRecipe([
+test('packages/linter builds standalone dist/index.mjs and keeps pure-CPU import boundary', () => {
+  const cleanEnv = { ...process.env, NODE_V8_COVERAGE: '' };
+  execFileSync(process.execPath, [join(ROOT, 'packages/linter/scripts/build.mjs')], { cwd: ROOT, env: cleanEnv });
+  const distRecipe = makeBoxRecipe([
     { id: 'floor', translation: [0, -0.05, 0], scale: [4, 0.1, 4] },
     { id: 'floating', translation: [0, 2, 0], scale: [1, 1, 1] },
-  ]));
-  const report = distModule.runSceneGate({ recipe: scene.exportRecipe(), parts: scene.parts, revision: scene.revision });
-  assert.equal(report.findings[0].code, 'FLOATING');
+  ]);
+  const childScript = [
+    "import assert from 'node:assert/strict';",
+    "import { createAgentScene } from './src/agent-scene.js';",
+    "import * as distModule from './packages/linter/dist/index.mjs';",
+    `const scene = createAgentScene(${JSON.stringify(distRecipe)});`,
+    'const report = distModule.runSceneGate({ recipe: scene.exportRecipe(), parts: scene.parts, revision: scene.revision });',
+    "assert.equal(report.findings[0].code, 'FLOATING');",
+  ].join('\n');
+  execFileSync(process.execPath, ['--input-type=module', '-e', childScript], { cwd: ROOT, env: cleanEnv });
 
   const forbiddenImports = [/renderer\.js$/, /agent-scene\.js$/, /agent-scene-modules\.js$/, /glaze-webgpu\.js$/, /webgl/i];
   const forbiddenGlobals = /\b(window|document|HTMLCanvasElement|OffscreenCanvas|WebGL2RenderingContext|WebGLRenderingContext)\b/;

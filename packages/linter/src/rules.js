@@ -95,6 +95,28 @@ export function extractIgnoreMap(recipe, extraIgnore = null) {
   return merged.size > 0 ? merged : null;
 }
 
+export function matchesIgnoreRule(ignoreMap, nodeId, code, peerNodeId = undefined) {
+  if (!ignoreMap || !nodeId) {
+    return false;
+  }
+  const rules = ignoreMap.get(nodeId);
+  if (!Array.isArray(rules) || rules.length === 0) {
+    return false;
+  }
+  return rules.some(rule => {
+    if (typeof rule === 'string') {
+      return rule === '*' || rule === code;
+    }
+    if (!rule || typeof rule !== 'object') {
+      return false;
+    }
+    if (rule.code !== '*' && rule.code !== code) {
+      return false;
+    }
+    return rule.peer === undefined || rule.peer === peerNodeId;
+  });
+}
+
 export function roundMeters(value) {
   return Math.round(value * 10_000) / 10_000;
 }

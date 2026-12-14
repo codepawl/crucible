@@ -1,6 +1,6 @@
 import { traverseBvhPairs } from '../../../src/triangle-bvh.js';
 import { readTriangle, trianglesIntersect } from '../../../src/triangle-math.js';
-import { LINTER_RULES, roundMeters } from './rules.js';
+import { LINTER_RULES, matchesIgnoreRule, roundMeters } from './rules.js';
 
 // Broad-phase AABB overlap narrowed by triangle-BVH crossing tests over SceneBvhCache.
 // Computes penetration depth from the bounds of intersecting triangles rather than raw AABBs,
@@ -56,7 +56,7 @@ function countCrossingTriangles(firstBvhEntry, secondBvhEntry, maxPairs) {
 }
 
 /** Detect narrow-phase triangle-BVH penetrations among solid parts. */
-export function checkPenetrations({ parts, revision, bvhCache, skippedNames, bag, options }) {
+export function checkPenetrations({ parts, revision, bvhCache, skippedNames, ignore = null, bag, options }) {
   const solid = parts
     .filter(part => part?.geometry?.positions?.length > 0 && part.geometry.indices?.length > 0 && part.matrix && !isTranslucentMaterial(part) && !skippedNames.has(part.name))
     .slice(0, options.maxCheckedParts);
@@ -94,13 +94,16 @@ export function checkPenetrations({ parts, revision, bvhCache, skippedNames, bag
       const depth = roundMeters(broadOverlap.depth);
       const axisVector = SEPARATION_AXES[broadOverlap.axisIndex];
       const axisName = AXIS_NAMES[broadOverlap.axisIndex];
+      const secondIgnored = matchesIgnoreRule(ignore, second.part.name, 'PENETRATION', first.part.name);
+      const primaryName = secondIgnored ? second.part.name : first.part.name;
+      const peerName = secondIgnored ? first.part.name : second.part.name;
       bag.addWarning('PENETRATION', {
         priority: LINTER_RULES.PENETRATION.priority + Math.min(5, depth),
-        node_id: first.part.name,
-        peer_node_id: second.part.name,
+        node_id: primaryName,
+        peer_node_id: peerName,
         measured: { depth_m: depth, axis: axisVector, crossing_triangles: crossingPairs },
-        message: `"${first.part.name}" penetrates "${second.part.name}" by ${depth} m.`,
-        fix_hint: `Move "${first.part.name}" by ${depth} m along ${axisName}, or attach it cleanly to "${second.part.name}".`,
+        message: `"${primaryName}" penetrates "${peerName}" by ${depth} m.`,
+        fix_hint: `Move "${primaryName}" by ${depth} m along ${axisName}, or attach it cleanly to "${peerName}".`,
       });
     }
   }

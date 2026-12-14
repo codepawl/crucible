@@ -276,7 +276,7 @@ export function lintScene({ recipe = null, parts = [], revision = 0, bvhCache = 
       checkOutOfBounds({ parts, revision, bvhCache: cache, bag, options: resolved });
     }
     if (resolved.rules.penetration) {
-      checkPenetrations({ parts, revision, bvhCache: cache, skippedNames: penetrationExempt, bag, options: resolved });
+      checkPenetrations({ parts, revision, bvhCache: cache, skippedNames: penetrationExempt, ignore, bag, options: resolved });
     }
     if (resolved.rules.floating) {
       checkFloatingParts({ parts, revision, bvhCache: cache, floatingExemptNames: floatingExempt, bag, options: resolved });

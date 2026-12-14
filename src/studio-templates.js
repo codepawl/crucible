@@ -434,7 +434,7 @@ export function buildTemplateRecipe(templateName = 'blockout') {
         { id: 'stage-floor', label: 'Stage floor', geometry: 'floor', material: 'floor-mat', translation: [0, -0.1, 0], scale: [14, 0.2, 14] },
         { id: 'pedestal', label: 'Pedestal', geometry: 'plinth', material: 'stone', translation: [0, 0.35, 0], scale: [1.1, 0.7, 1.1] },
         { id: 'hero-sculpt', label: 'Ceramic form', geometry: 'sculpture', material: 'ceramic', translation: [0, 1.35, 0], scale: [0.65, 0.65, 0.65] },
-        { id: 'brass-halo', label: 'Brass halo', geometry: 'halo', material: 'brass', translation: [0, 1.35, 0], rotation: [0.35, 0.25, 0, 0.9], scale: [0.92, 0.92, 0.92] },
+        { id: 'brass-halo', label: 'Brass halo', geometry: 'halo', material: 'brass', translation: [0, 1.35, 0], rotation: [0.52, 0.16, -0.1, 0.833], scale: [0.92, 0.92, 0.92] },
       ],
       camera: { eye: [3.8, 2.5, 4.2], target: [0, 1.15, 0], up: [0, 1, 0], fov: 40, near: 0.1, far: 120 },
       environment: { setup: 'studio', lightDirection: [-2.8, 4.8, 3.4], keyIntensity: 1.8, viewTransform: 'agx' },
@@ -460,7 +460,7 @@ export function buildTemplateRecipe(templateName = 'blockout') {
         { id: 'courtyard-floor', label: 'Courtyard floor', geometry: 'ground-box', material: 'travertine', translation: [0, -0.1, 0], scale: [14, 0.2, 14] },
         { id: 'tower-base', label: 'Main block', geometry: 'arch-box', material: 'plaster', translation: [-0.8, 1.1, -0.4], scale: [1.8, 2.2, 1.8] },
         { id: 'side-wing', label: 'Terracotta wing', geometry: 'arch-box', material: 'terracotta', translation: [1.3, 0.65, 0.5], scale: [1.4, 1.3, 1.4] },
-        { id: 'copper-dome', label: 'Copper dome', geometry: 'dome', material: 'copper', translation: [-0.8, 2.2, -0.4], scale: [0.72, 0.72, 0.72] },
+        { id: 'copper-dome', label: 'Copper dome', geometry: 'dome', material: 'copper', translation: [-0.8, 2.2, -0.4], scale: [0.72, 0.72, 0.72], properties: { lint_ignore: 'PENETRATION' } },
       ],
       camera: { eye: [6.4, 4.2, 6.8], target: [0.1, 1.0, 0], up: [0, 1, 0], fov: 42, near: 0.1, far: 160 },
       environment: { setup: 'daylight', lightDirection: [-4.5, 5.8, 3.2], keyIntensity: 2.0, viewTransform: 'agx' },
@@ -516,8 +516,8 @@ export function buildTemplateRecipe(templateName = 'blockout') {
     nodes: [
       { id: 'stage-floor', label: 'Stage floor', geometry: 'floor', material: 'slate', translation: [0, -0.1, 0], scale: [12, 0.2, 12] },
       { id: 'plinth-base', label: 'Plinth', geometry: 'plinth', material: 'stone', translation: [0, 0.275, 0], scale: [1, 0.55, 1] },
-      { id: 'gyro-ring', label: 'Gyro ring', geometry: 'ring', material: 'brass', translation: [0, 1.45, 0], rotation: [0.28, 0.34, 0, 0.9], scale: [0.95, 0.95, 0.95] },
-      { id: 'energy-core', label: 'Energy core', geometry: 'core', material: 'teal-glow', translation: [0, 1.45, 0], scale: [0.48, 0.48, 0.48] },
+      { id: 'gyro-ring', label: 'Gyro ring', geometry: 'ring', material: 'brass', translation: [0, 1.7, 0], rotation: [0.28, 0.34, 0, 0.9], scale: [0.95, 0.95, 0.95] },
+      { id: 'energy-core', label: 'Energy core', geometry: 'core', material: 'teal-glow', translation: [0, 1.7, 0], scale: [0.48, 0.48, 0.48] },
       { id: 'side-beacon', label: 'Side beacon', geometry: 'beacon', material: 'coral', translation: [1.9, 0.45, -0.8], scale: [0.42, 0.9, 0.42] },
     ],
     camera: { eye: [4.2, 2.9, 4.9], target: [0, 1.15, 0], up: [0, 1, 0], fov: 42, near: 0.1, far: 120 },
@@ -542,7 +542,7 @@ export function buildTemplateRecipe(templateName = 'blockout') {
     timeline: {
       shots: [
         { name: 'Hero', duration: 2, motionStart: 0, camera: { eye: [4.2, 2.9, 4.9], target: [0, 1.15, 0], up: [0, 1, 0], fov: 42 } },
-        { name: 'Detail', duration: 2, motionStart: 0, camera: { eye: [1.9, 1.85, 2.35], target: [0, 1.45, 0], up: [0, 1, 0], fov: 36 } },
+        { name: 'Detail', duration: 2, motionStart: 0, camera: { eye: [1.9, 2.1, 2.35], target: [0, 1.7, 0], up: [0, 1, 0], fov: 36 } },
         { name: 'Top', duration: 2, motionStart: 0, camera: { eye: [0.05, 6.8, 0.25], target: [0, 0.6, 0], up: [0, 1, 0], fov: 45 } },
       ],
     },
