@@ -90,30 +90,33 @@ function insertBefore(source, anchor, code) {
   return source.includes(anchor) ? source.replace(anchor, () => code + anchor) : source;
 }
 
-// The colour fragment shader samples the atlas through cardUV: the view picked for this pixel among the four around the
-// viewing direction, by their bilinear weights against a screen pattern like the fade's (a stochastic blend, so one sample
-// a pixel). Gradients still come from textureUV, so mip levels and the normal basis stay smooth across the picks.
+// The colour fragment shader offsets the sampled coordinates by the view picked among the four around the viewing
+// direction, using their bilinear weights against a screen pattern like the fade's (a stochastic blend, so one sample
+// a pixel). Non-impostor parts leave cardViewBlend at zero so UV channel 0 and 1 materials sample their own coordinates
+// with their own gradients.
 const VIEW_BLEND_FRAGMENT = `in vec4 cardViewBlend;
-vec2 cardUV;
-vec2 pickCardUV() {
+vec2 cardUVOffset;
+vec2 pickCardUVOffset() {
   vec2 fraction = cardViewBlend.xy;
   float threshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 17.0, vec2(0.06711056, 0.00583715))));
   float afterFirst = (1.0 - fraction.x) * (1.0 - fraction.y);
   float afterSecond = afterFirst + fraction.x * (1.0 - fraction.y);
   float afterThird = afterSecond + (1.0 - fraction.x) * fraction.y;
   vec2 pick = threshold < afterFirst ? vec2(0.0) : threshold < afterSecond ? vec2(1.0, 0.0) : threshold < afterThird ? vec2(0.0, 1.0) : vec2(1.0);
-  return textureUV + pick * cardViewBlend.zw;
+  return pick * cardViewBlend.zw;
+}
+vec2 cardUV(vec2 coordinates) {
+  return coordinates + cardUVOffset;
 }
 `;
 
 function addViewBlend(source) {
   if (!source.includes('in vec2 textureUV, lightmapUV;') || !source.includes('void main() {')) return source;
-  const gradients = 'dFdx(textureUV), dFdy(textureUV)';
   return source
-    .replace('texture(baseMap, mapUV(hasBaseMap))', () => `textureGrad(baseMap, cardUV, ${gradients})`)
-    .replace(/texture\(normalMap, normalCoordinates([^)]*)\)/, (match, transform) => `textureGrad(normalMap, cardUV${transform}, ${gradients})`)
+    .replace('texture(baseMap, mapUV(hasBaseMap))', () => 'textureGrad(baseMap, cardUV(mapUV(hasBaseMap)), dFdx(mapUV(hasBaseMap)), dFdy(mapUV(hasBaseMap)))')
+    .replace(/texture\(normalMap, normalCoordinates([^)]*)\)/, (match, transform) => `textureGrad(normalMap, cardUV(normalCoordinates${transform}), dFdx(normalCoordinates), dFdy(normalCoordinates))`)
     .replace('in vec2 textureUV, lightmapUV;', () => `in vec2 textureUV, lightmapUV;\n${VIEW_BLEND_FRAGMENT}`)
-    .replace('void main() {', () => 'void main() {\n  cardUV = pickCardUV();');
+    .replace('void main() {', () => 'void main() {\n  cardUVOffset = pickCardUVOffset();');
 }
 
 /** Adds the card and dither code to a shader source that has the lines it hooks into; other sources pass through. */
