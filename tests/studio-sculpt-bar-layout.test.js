@@ -4,6 +4,7 @@ import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio.js';
 import { createSculptBar, createSculptMode } from '../src/studio-sculpt-mode.js';
+import { STUDIO_TRANSFORM_BAR_CSS } from '../src/studio-transform-bar.js';
 import { dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 const RECIPE = {
@@ -137,7 +138,7 @@ test('a folded section stays folded in the next bar that shares its memory', () 
   second.dom.uninstall();
 });
 
-test('leaving Sculpt puts back the tab that was open before', () => {
+test('leaving Sculpt puts back the tab that was open before when the user stayed on the sculpt tab', () => {
   const selected = [];
   let current = 'scene';
   const panelTab = { current: () => current, select: tab => { selected.push(tab); current = tab; } };
@@ -149,6 +150,29 @@ test('leaving Sculpt puts back the tab that was open before', () => {
   bar.sync();
   assert.deepEqual(selected, ['node', 'scene']);
   dom.uninstall();
+});
+
+test('leaving Sculpt keeps the tab the user switched to while sculpting', () => {
+  const selected = [];
+  let current = 'scene';
+  const panelTab = { current: () => current, select: tab => { selected.push(tab); current = tab; } };
+  const { bar, sculptMode, dom } = mountBar({ panelTab });
+  sculptMode.enter('hero');
+  bar.sync();
+  assert.equal(current, 'node');
+  // User picks Material while sculpting; leaving Sculpt must not jump back to scene.
+  current = 'material';
+  sculptMode.leave();
+  bar.sync();
+  assert.equal(current, 'material');
+  assert.deepEqual(selected, ['node']);
+  dom.uninstall();
+});
+
+test('at 1024 px wide the status pill clears the second toolbar row when the shading switcher wraps', () => {
+  const wrappedRule = STUDIO_TRANSFORM_BAR_CSS.match(/@media\s*\(max-width:\s*1120px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.match(wrappedRule, /\.crucible-studio-shading/);
+  assert.match(wrappedRule, /\.crucible-studio-status[\s\S]*2 \* var\(--studio-transform-bar-height/);
 });
 
 test('assist preset buttons show a short label that fits and keep the full prompt as name and title', () => {

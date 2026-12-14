@@ -347,7 +347,8 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     } else if (!active && wasActiveBefore) {
       brushPopover.setOpen(false);
       observer?.disconnect();
-      if (panelTab && tabBefore && tabBefore !== 'node') panelTab.select(tabBefore);
+      if (panelTab && tabBefore && tabBefore !== 'node' && panelTab.current() === 'node') panelTab.select(tabBefore);
+      tabBefore = null;
     }
     brushName.textContent = BRUSH_LABELS[sculptMode.brush] ?? sculptMode.brush;
     for (const button of brushButtons) {
