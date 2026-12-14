@@ -97,11 +97,13 @@ test('every site page shows Docs, Recipes, Showcase, Marketplace and Changelog i
     assert.deepEqual(publicEntries, SITE_NAV_ENTRIES, `site/${pageName}.html nav entries or their order differ from the shared nav`);
     for (const entry of entries) {
       assert.ok(!/^\/?studio\.html/i.test(entry.href), `site/${pageName}.html links a local studio.html`);
-      assert.ok(!/studio\.codepawl\.com/i.test(entry.href), `site/${pageName}.html still links separate studio.codepawl.com`);
+      assert.notEqual(new URL(entry.href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com', `site/${pageName}.html still links separate studio host`);
     }
   }
   const footer = renderFooter();
-  assert.ok(!footer.includes('studio.codepawl.com'), 'footer must not split Crucible onto studio.codepawl.com');
+  for (const [, href] of footer.matchAll(/href="([^"]+)"/g)) {
+    assert.notEqual(new URL(href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com', 'footer must not split Crucible onto separate studio host');
+  }
   assert.ok(footer.includes('href="https://github.com/codepawl/crucible/discussions"'), 'footer links GitHub Discussions');
 });
 
