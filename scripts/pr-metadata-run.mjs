@@ -14,8 +14,9 @@ import {
 } from './pr-metadata-flow.mjs';
 
 const BOT_LOGIN = 'github-actions[bot]';
-// The job of .github/workflows/look-diff.yml that passes only when every rendered frame is identical to the merge base (#3761).
+// The verdict jobs of .github/workflows/look-diff.yml (#3761, #4150).
 export const PIXELS_UNCHANGED_CHECK = 'pixels unchanged';
+export const PIXELS_CHANGED_CHECK = 'pixels changed';
 
 function toCheckInput(pullRequest, files) {
   return {
@@ -48,18 +49,20 @@ export function readHoldHistory(events, labels) {
   return { lookApproved, holdAddedByBot };
 }
 
-// True when the Look diff job passed on the head commit. Its result is trusted only for a maintainer (pr-metadata-check.mjs).
-async function pixelsUnchangedOnHead({ github, repo, headSha }) {
+// True when the named Look diff verdict job passed on the head commit. Its result is trusted only for a maintainer (pr-metadata-check.mjs).
+async function checkPassedOnHead({ github, repo, headSha, checkName }) {
   if (!headSha || !github.rest.checks) return false;
-  const { data } = await github.rest.checks.listForRef({ ...repo, ref: headSha, check_name: PIXELS_UNCHANGED_CHECK, filter: 'latest', per_page: 20 });
+  const { data } = await github.rest.checks.listForRef({ ...repo, ref: headSha, check_name: checkName, filter: 'latest', per_page: 20 });
   return data.check_runs.some(run => run.app?.slug === 'github-actions' && run.conclusion === 'success');
 }
 
 async function readLookState({ github, repo, number, input, headSha }) {
-  if (!input.files.some(isLookFile)) return { lookApproved: false, holdAddedByBot: false, pixelsUnchanged: false };
+  if (!input.files.some(isLookFile)) return { lookApproved: false, holdAddedByBot: false, pixelsUnchanged: false, pixelsChanged: false };
   const events = await github.paginate(github.rest.issues.listEvents, { ...repo, issue_number: number, per_page: 100 });
   const history = readHoldHistory(events, input.pr.labels);
-  return { ...history, pixelsUnchanged: await pixelsUnchangedOnHead({ github, repo, headSha }) };
+  const pixelsUnchanged = await checkPassedOnHead({ github, repo, headSha, checkName: PIXELS_UNCHANGED_CHECK });
+  const pixelsChanged = pixelsUnchanged ? false : await checkPassedOnHead({ github, repo, headSha, checkName: PIXELS_CHANGED_CHECK });
+  return { ...history, pixelsUnchanged, pixelsChanged };
 }
 
 export async function checkOnePullRequest({ github, repo, number, now, reopened, dryRun, log }) {

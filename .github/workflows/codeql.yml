@@ -1,10 +1,33 @@
 name: CodeQL
 
-# No push trigger: every change to main arrives through a pull request that CodeQL already scanned.
-# The weekly run refreshes the alert list of main; workflow_dispatch lets a maintainer rescan main after a fix lands (#1958).
-# CodeQL reads only the JavaScript and TypeScript sources, so a pull request that changes nothing but documents, change notes
-# or media skips the scan. The scan is not a required check (only `test` is), so a skipped run blocks no merge.
+# Scans every change landing on main (batched by concurrency), every external/fork pull request, and weekly on schedule (#4150).
+# Internal pull requests skip the per-push scan so they do not hold a runner slot for 4 to 5 minutes on every push; main scans
+# them once merged. CodeQL reads only JavaScript and TypeScript sources, so docs, notes and media changes skip the scan.
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - '**/*.yml'
+      - '**/*.yaml'
+      - '**/*.css'
+      - '**/*.py'
+      - 'packages/blender-addon/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/DISCUSSION_TEMPLATE/**'
+      - 'docs/**'
+      - 'changes/**'
+      - 'config/**'
+      - 'bench/**'
+      - 'assets/**'
+      - 'public/**'
+      - 'licenses/**'
+      - '**/*.webp'
+      - '**/*.jpg'
+      - '**/*.png'
+      - '**/*.svg'
+      - '**/*.hdr'
+      - '**/*.glb'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
@@ -42,7 +65,7 @@ concurrency:
 
 jobs:
   analyze:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

@@ -13,6 +13,10 @@ const LIGHT_EXAMPLES = [
   ['README.md', 'CONTRIBUTING.md'],
   ['packages/blender-addon/README.md'],
   ['site/index.html'],
+  ['src/landing.js', 'src/landing.css', 'src/landing-scene.js', 'src/landing-story.js'],
+  ['src/site-desktop-install.js', 'src/site-install.css', 'src/site-tokens.css', 'src/site.css'],
+  ['public/previews/crucible-studio-trailer.mp4', 'public/_headers', 'public/sitemap.xml', 'public/desktop-release.json'],
+  ['tests/landing-story.test.js', 'tests/site-chrome.test.js'],
   ['src/studio-icons.js'],
   ['src/studio.js', 'tests/studio-icons.test.js', 'changes/12.md'],
   ['tests/studio-keymap.test.js'],
@@ -40,6 +44,7 @@ const FULL_EXAMPLES = [
   ['docs/studio.md', 'src/renderer.js'],
   ['src/studio/panel.js'],
   ['src/studios.js'],
+  ['public/recipes/cumulus-towers.json'],
   ['tests/renderer.test.js'],
 ];
 
@@ -94,6 +99,8 @@ const FIXTURE_TESTS = {
   'reads-docs.test.js': "readdirSync('docs/');",
   'reads-notes.test.js': "readFileSync('changes/README.md');",
   'reads-site.test.js': "readFileSync('site/index.html');",
+  'imports-landing.test.js': "import '../src/landing-story.js';",
+  'site-chrome.test.js': 'nothing to see',
   'imports-studio.test.js': "import '../src/studio-trees.js';",
   'studio-keymap.test.js': 'nothing to see',
   'renderer.test.js': "import '../src/renderer.js';",
@@ -101,9 +108,15 @@ const FIXTURE_TESTS = {
 
 test('a document change also selects every test that mentions docs, notes, markdown or site pages', () => {
   const folder = makeFixtureRepository(FIXTURE_TESTS);
-  for (const changed of ['docs/guide.md', 'changes/12.md', 'site/index.html', 'README.md']) {
+  for (const changed of ['docs/guide.md', 'changes/12.md', 'site/index.html', 'public/previews/trailer.mp4', 'README.md']) {
     assert.deepEqual(selectLightTests([changed], folder), ['tests/reads-docs.test.js', 'tests/reads-notes.test.js', 'tests/reads-site.test.js'], changed);
   }
+});
+
+test('a landing or site source change also selects every landing/site test and every test that imports landing/site modules', () => {
+  const folder = makeFixtureRepository(FIXTURE_TESTS);
+  assert.deepEqual(selectLightTests(['src/landing.js'], folder), ['tests/imports-landing.test.js', 'tests/site-chrome.test.js']);
+  assert.deepEqual(selectLightTests(['src/site-install.css'], folder), ['tests/imports-landing.test.js', 'tests/site-chrome.test.js']);
 });
 
 test('a Studio change also selects every studio test and every test that imports a Studio module', () => {

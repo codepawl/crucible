@@ -5,7 +5,7 @@
 // The scenes are the site's recipe pages (scripts/recipe-catalog.mjs) and the look scenes in scripts/look-diff-scenes.mjs, built
 // from this checkout, so both sides render the same input. Writes look-diff.json, summary.md and, for each frame that differs,
 // <frame>.png with base, branch and the changed pixels side by side. Exits 0 whatever the verdict, and 1 when it cannot run.
-// Build this checkout first (npm run build and node scripts/build-mcp.mjs); the base worktree is built here.
+// Build this checkout first (npm run build:lib, which also rebuilds build/mcp); the base worktree is built here.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -96,8 +96,7 @@ function prepareBaseCheckout(commit) {
     }
   };
   try {
-    run('npm', ['run', 'build', '--silent'], root);
-    run(process.execPath, ['scripts/build-mcp.mjs'], root);
+    run('npm', ['run', 'build:lib', '--silent'], root);
   } catch (error) {
     cleanup();
     throw error;
@@ -188,7 +187,7 @@ async function main() {
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, lines);
     return;
   }
-  if (!existsSync(join(REPOSITORY_ROOT, 'build', 'mcp', 'server.mjs'))) throw new Error('Run npm run build and node scripts/build-mcp.mjs first: this checkout\'s MCP server is not built.');
+  if (!existsSync(join(REPOSITORY_ROOT, 'build', 'mcp', 'server.mjs'))) throw new Error('Run npm run build:lib first: this checkout\'s MCP server is not built.');
   const baseCommit = resolveBaseCommit(options.base);
   const headCommit = git('rev-parse', 'HEAD');
   mkdirSync(options.out, { recursive: true });
