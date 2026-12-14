@@ -6,6 +6,7 @@ const SECTION_ICONS = Object.freeze({
   brush: 'edit',
   topology: 'node',
   mask: 'eye',
+  filters: 'modifiers',
   faceSets: 'material',
   stroke: 'settings',
   gesture: 'translate',
