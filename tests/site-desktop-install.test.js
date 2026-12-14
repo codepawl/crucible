@@ -21,6 +21,21 @@ import { GRANT_GATE_ORIGIN, handleSiteRequest } from '../scripts/site-worker.mjs
 
 const manifest = JSON.parse(readFileSync(new URL('../public/desktop-release.json', import.meta.url), 'utf8'));
 
+test('public/_headers CSP allows accounts.codepawl.com and Turnstile for the Desktop app early-access gate', () => {
+  const headers = readFileSync(new URL('../public/_headers', import.meta.url), 'utf8');
+  const csp = headers.match(/Content-Security-Policy:\s*(.+)/)?.[1] ?? '';
+  const directives = new Map(
+    csp.split(';').map((part) => {
+      const tokens = part.trim().split(/\s+/);
+      return [tokens[0], new Set(tokens.slice(1))];
+    }),
+  );
+  assert.ok(directives.get('connect-src')?.has('https://accounts.codepawl.com'));
+  assert.ok(directives.get('connect-src')?.has('https://challenges.cloudflare.com'));
+  assert.ok(directives.get('script-src')?.has('https://challenges.cloudflare.com'));
+  assert.ok(directives.get('frame-src')?.has('https://challenges.cloudflare.com'));
+});
+
 test('public/desktop-release.json parses cleanly and lists all five installers without an R2 URL', () => {
   const parsed = parseDesktopRelease(manifest);
   assert.ok(parsed);
