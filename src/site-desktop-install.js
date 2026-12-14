@@ -8,6 +8,22 @@ const PLATFORM_NAMES = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
 const PLATFORM_LABELS = { macos: 'macOS', windows: 'Windows', linux: 'Linux', other: 'Other' };
 const FILE_NAME_PATTERN = /^crucible-studio-[0-9A-Za-z._-]{1,80}$/;
 const TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// Brand marks for each desktop OS (Simple Icons 24x24), plus crisp stroke icons for controls and notices.
+const PLATFORM_MARK_PATHS = {
+  windows: 'M0 0h11.377v11.372H0Zm12.623 0H24v11.372H12.623ZM0 12.623h11.377V24H0Zm12.623 0H24V24H12.623Z',
+  macos: 'M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701',
+  linux: 'M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139z',
+};
+
+const STROKE_ICON_PATHS = {
+  chevronDown: ['m6 9 6 6 6-6'],
+  mailCheck: ['M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8', 'm22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7', 'm16 19 2 2 4-4'],
+  clock: ['M12 6v6l4 2', 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20'],
+  alert: ['M12 8v4', 'M12 16h.01', 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20'],
+  arrowRight: ['M5 12h14', 'm12 5 7 7-7 7'],
+};
 
 const DEFAULT_DESKTOP_RELEASE = {
   version: '0.2.0',
@@ -246,24 +262,60 @@ function createElement(tag, className, text) {
   return node;
 }
 
+function createBrandIcon(platform) {
+  const pathData = PLATFORM_MARK_PATHS[platform];
+  if (!pathData) return null;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'desktop-brand-icon');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', pathData);
+  svg.append(path);
+  return svg;
+}
+
+function createStrokeIcon(name) {
+  const paths = STROKE_ICON_PATHS[name];
+  if (!paths) return null;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of paths) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin) {
   const wrapper = createElement('div', 'desktop-downloads');
   const controls = createElement('div', 'desktop-download-controls');
   const recommended = recommendedDesktopDownload(release.downloads, browser);
 
   if (recommended) {
-    const primary = createElement('a', 'button', `Download for ${PLATFORM_NAMES[recommended.platform]}`);
+    const primary = createElement('a', 'button');
     primary.href = desktopDownloadHref(recommended, pageUrl, refTag, accountsOrigin);
+    const brandIcon = createBrandIcon(recommended.platform);
+    if (brandIcon) primary.append(brandIcon);
+    primary.append(createElement('span', null, `Download for ${PLATFORM_NAMES[recommended.platform]}`));
     controls.append(primary);
   }
 
   const picker = createElement('details', 'desktop-picker');
-  const summary = createElement('summary', recommended ? 'button quiet' : 'button', recommended ? 'Other downloads' : 'Choose a download');
+  const summary = createElement('summary', recommended ? 'button quiet' : 'button');
+  summary.append(createElement('span', null, recommended ? 'Other downloads' : 'Choose a download'));
+  const chevron = createStrokeIcon('chevronDown');
+  if (chevron) summary.append(chevron);
   picker.append(summary);
   const optionsList = createElement('div', 'desktop-picker-list');
   for (const download of release.downloads) {
     const link = createElement('a', 'desktop-picker-item');
     link.href = desktopDownloadHref(download, pageUrl, refTag, accountsOrigin);
+    const brandIcon = createBrandIcon(download.platform);
+    if (brandIcon) link.append(brandIcon);
     link.append(createElement('span', null, desktopDownloadLabel(download)));
     link.append(createElement('span', 'desktop-file-size', formatBytesMb(download.bytes)));
     optionsList.append(link);
@@ -297,9 +349,13 @@ function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin) {
   return wrapper;
 }
 
-function buildNoticeView(title, detail) {
+function buildNoticeView(iconName, title, detail) {
   const box = createElement('div', 'desktop-notice');
-  box.append(createElement('p', 'desktop-notice-title', title));
+  const head = createElement('div', 'desktop-notice-head');
+  const icon = createStrokeIcon(iconName);
+  if (icon) head.append(icon);
+  head.append(createElement('p', 'desktop-notice-title', title));
+  box.append(head);
   box.append(createElement('p', 'desktop-notice-text', detail));
   return box;
 }
@@ -394,8 +450,12 @@ function buildRequestForm({ maskedEmail, pageUrl, refTag, browser, accountsOrigi
   form.addEventListener('focusin', activateTurnstile);
 
   const actions = createElement('div', 'desktop-gate-actions');
-  const submitButton = createElement('button', 'button', 'Request access');
+  const submitButton = createElement('button', 'button');
   submitButton.type = 'submit';
+  const submitLabel = createElement('span', null, 'Request access');
+  const submitIcon = createStrokeIcon('arrowRight');
+  submitButton.append(submitLabel);
+  if (submitIcon) submitButton.append(submitIcon);
   actions.append(submitButton);
 
   const signInWrap = createElement('span', 'desktop-sign-in', 'Already applied? ');
@@ -413,7 +473,7 @@ function buildRequestForm({ maskedEmail, pageUrl, refTag, browser, accountsOrigi
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     submitButton.disabled = true;
-    submitButton.textContent = 'Sending request';
+    submitLabel.textContent = 'Sending request';
     problem.hidden = true;
     const data = new FormData(form);
     const payload = {
@@ -425,7 +485,7 @@ function buildRequestForm({ maskedEmail, pageUrl, refTag, browser, accountsOrigi
     };
     const result = await submitEarlyAccessRequest(payload, fetcher, accountsOrigin);
     submitButton.disabled = false;
-    submitButton.textContent = 'Request access';
+    submitLabel.textContent = 'Request access';
     if (result.kind === 'received') {
       onReceived();
       return;
@@ -434,7 +494,10 @@ function buildRequestForm({ maskedEmail, pageUrl, refTag, browser, accountsOrigi
       turnstileToken = null;
       window.turnstile.reset(turnstileWidgetId);
     }
-    problem.textContent = problemMessageFor(result);
+    clearElement(problem);
+    const alertIcon = createStrokeIcon('alert');
+    if (alertIcon) problem.append(alertIcon);
+    problem.append(createElement('span', null, problemMessageFor(result)));
     problem.hidden = false;
   });
 
@@ -527,12 +590,12 @@ export function initInstallSwitcher(root = document, options = {}) {
         return;
       }
       if (state.status === 'pending') {
-        gateHost.append(buildNoticeView('Request received', 'We will email you when you are in.'));
+        gateHost.append(buildNoticeView('mailCheck', 'Request received', 'We will email you when you are in.'));
         return;
       }
       if (state.status === 'rejected') {
         gateHost.append(
-          buildNoticeView('Not in this round', 'Crucible desktop opens to more people after the first group. Check back here then.'),
+          buildNoticeView('clock', 'Not in this round', 'Crucible desktop opens to more people after the first group. Check back here then.'),
         );
         return;
       }
