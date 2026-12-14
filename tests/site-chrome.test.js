@@ -23,8 +23,9 @@ test('every site page carries the shared top bar and footer, written by scripts/
 });
 
 test('the top bar has the same links in the same order on every page', () => {
-  const linkLists = CHROME_PAGES.map((pageName) => [...region(readPage(pageName), 'header').matchAll(/href="([^"]+)"/g)].map((match) => match[1].replace(/^\/#install$/, '#install')));
+  const linkLists = CHROME_PAGES.map((pageName) => [...region(readPage(pageName), 'header').matchAll(/href="([^"]+)"/g)].map((match) => match[1]));
   for (const links of linkLists) assert.deepEqual(links, linkLists[0]);
+  assert.ok(linkLists[0].includes('/install'), 'the shared Install button should navigate to /install');
 });
 
 test('the footer lists every page, since the phone top bar keeps only Docs, GitHub and Install', () => {
@@ -107,12 +108,12 @@ test('every site page shows Docs, Recipes, Showcase, Marketplace and Changelog i
   assert.ok(footer.includes('href="https://github.com/codepawl/crucible/discussions"'), 'footer links GitHub Discussions');
 });
 
-test('every real site page is covered by the shared chrome; only redirects and the render canvas are left out', () => {
-  const redirectsAndCanvas = new Set(['downloads', 'getting-started', 'modeling', 'file']);
+test('every real site page is covered by the shared chrome; only redirects, standalone onboarding and the render canvas are left out', () => {
+  const standalonePages = new Set(['downloads', 'getting-started', 'install', 'modeling', 'file']);
   const fileNames = readdirSync(new URL('../site/', import.meta.url)).filter((fileName) => fileName.endsWith('.html'));
   for (const fileName of fileNames) {
     const pageName = fileName.replace(/\.html$/, '');
-    if (redirectsAndCanvas.has(pageName)) continue;
+    if (standalonePages.has(pageName)) continue;
     assert.ok(CHROME_PAGES.includes(pageName), `site/${fileName} is not in CHROME_PAGES in scripts/site-chrome.mjs, so its nav can drift`);
   }
 });

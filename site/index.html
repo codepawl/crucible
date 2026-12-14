@@ -90,7 +90,7 @@
     <a class="wide" href="/marketplace.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>Marketplace</a>
     <a class="wide" href="/changelog.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Changelog</a>
     <a href="https://github.com/codepawl/crucible" aria-label="GitHub"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span class="wide">GitHub</span></a>
-    <a class="button" href="#install">Install</a>
+    <a class="button" href="/install">Install</a>
   </nav>
 </header>
 <!-- /site-chrome:header -->
@@ -128,9 +128,9 @@
           <p>Stop prompting 3D blind. Shape live worlds with your AI</p>
           <div class="command"><code>npm i @codepawlhq/crucible</code><button class="copy" type="button" aria-label="Copy the npm command"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
           <div class="actions">
-            <a class="button" href="#install" data-select-install="desktop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-desktop"/></svg>Desktop app</a>
-            <a class="button quiet" href="#install" data-select-install="mcp"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-mcp"/></svg>MCP &amp; npm</a>
-            <a class="button quiet" href="/docs.html#getting-started"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-docs"/></svg>Docs</a>
+            <a class="button" href="/install?mode=desktop">Desktop app</a>
+            <a class="button quiet" href="/install?mode=mcp">MCP &amp; npm</a>
+            <a class="button quiet" href="/docs.html#getting-started">Docs</a>
           </div>
           <a class="cue" id="cue" href="#story"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-flame"/></svg>Scroll to pour<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-down"/></svg></a>
           <img class="still" src="/previews/foundry-splats-0.webp" width="640" height="582" alt="A crucible with a pour spout, full of molten metal" loading="lazy">
@@ -161,14 +161,14 @@
           <p>Out comes a PNG or an MP4. Install it and pour your own.</p>
           <p class="explain">The scene stays a recipe you can export and edit again.</p>
           <div class="command"><code>npm i @codepawlhq/crucible</code><button class="copy" type="button" aria-label="Copy the npm command"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-          <div class="actions"><a class="button" href="#install">Install</a></div>
+          <div class="actions"><a class="button" href="/install">Install</a></div>
           <img class="still" src="/previews/foundry-splats-4.webp" width="640" height="582" alt="The mould opens and the cast icosahedron turns" loading="lazy">
         </div>
       </div>
       <div class="scene">
         <div class="frame"><img class="poster" src="/previews/foundry-splats-0.webp" width="640" height="582" alt="" aria-hidden="true" fetchpriority="high" decoding="async"><canvas id="foundry" role="img" aria-label="A crucible pours molten metal into an icosahedron mould as the page scrolls, rendered live by Crucible"></canvas><div class="callouts" aria-hidden="true"><svg class="leader" id="leader" aria-hidden="true"><polyline points="0,0"></polyline><rect width="6" height="6"></rect></svg><div class="callout" data-anchor="pour" data-aside data-from="0.12" data-to="0.31"><h2>Pour</h2><p>An agent gets a live scene to edit.</p><p class="tools">scene_create, scene_apply</p></div><div class="callout" data-anchor="fill" data-from="0.39" data-to="0.59"><h2>Fill</h2><p>It draws the scene with Glaze or Cook.</p><p class="tools">scene_look, scene_render_submit</p></div><div class="callout" data-anchor="cool" data-from="0.61" data-to="0.78"><h2>Cool</h2><p>It reviews the result from several angles.</p><p class="tools">scene_review, scene_inspect</p></div><div class="callout" data-anchor="cast" data-from="0.9" data-to="1"><h2>Cast</h2><p>Out comes a PNG or an MP4.</p></div></div></div>
         <div class="hud">
-          <a class="skip" href="#install">Skip the story<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-down"/></svg></a>
+          <a class="skip" href="#code">Skip the story<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-down"/></svg></a>
         </div>
       </div>
     </div>
@@ -179,67 +179,11 @@
       <div class="install-head">
         <div>
           <h2 id="install-title">Install</h2>
-          <p class="lede">Choose how you run Crucible: the desktop app or the MCP server and npm package.</p>
+          <p class="lede">Get the Crucible desktop app (early access) or connect the MCP server and npm package to your AI agent.</p>
         </div>
-        <div class="install-tabs" role="tablist" focusgroup="tablist nomemory" aria-label="Choose Crucible installation method" data-install-tablist>
-          <button type="button" id="install-tab-desktop" role="tab" aria-selected="true" focusgroupstart data-install-tab="desktop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-desktop"/></svg>Desktop app</button>
-          <button type="button" id="install-tab-mcp" role="tab" aria-selected="false" tabindex="-1" data-install-tab="mcp"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-mcp"/></svg>MCP &amp; npm</button>
-        </div>
-      </div>
-
-      <div class="install-panels">
-        <div id="install-panel-desktop" role="tabpanel" aria-labelledby="install-tab-desktop" data-install-panel="desktop">
-          <div class="install-panel-body split">
-            <div class="stack">
-              <div class="desktop-gate" data-desktop-gate>
-                <p class="desktop-loading">Checking your access</p>
-              </div>
-              <noscript><p class="fine">Turn on JavaScript to request early access, or <a href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2F%3Fmode%3Ddesktop%23install">sign in</a> if you already applied.</p></noscript>
-            </div>
-            <div class="stack desktop-summary">
-              <h3 class="desktop-summary-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-desktop"/></svg>Desktop app</h3>
-              <p class="lede">Visual 3D editor for Windows, macOS and Linux with the Crucible MCP server bundled in.</p>
-              <ul class="desktop-facts">
-                <li>Builds for Windows x64, macOS Apple silicon, macOS Intel and Linux (AppImage and .deb)</li>
-                <li>Free local editing, glTF and video exports, and unlimited bring-your-own-agent MCP</li>
-                <li>Optional built-in 3D agent on metered credits (<a href="https://codepawl.com/pricing">plans and pricing</a>)</li>
-              </ul>
-              <p class="fine">Prefer the command line or your own harness? <a href="#install" data-select-install="mcp">Switch to MCP &amp; npm</a>.</p>
-            </div>
-          </div>
-        </div>
-
-        <div id="install-panel-mcp" role="tabpanel" aria-labelledby="install-tab-mcp" hidden="until-found" data-install-panel="mcp">
-          <div class="install-panel-body split">
-            <div class="stack">
-              <div class="managers" role="group" aria-label="Package manager">
-                <button type="button" data-package-manager="npm" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-npm"/></svg>npm</button>
-                <button type="button" data-package-manager="pnpm" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-pnpm"/></svg>pnpm</button>
-                <button type="button" data-package-manager="yarn" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-yarn"/></svg>Yarn</button>
-                <button type="button" data-package-manager="bun" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-bun"/></svg>Bun</button>
-              </div>
-              <div class="command"><code id="package-command" data-install-command>npm i @codepawlhq/crucible</code><button class="copy" type="button" aria-label="Copy the install command"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-              <div class="release-feedback" hidden><p data-release-status role="status">Loading release information</p><button type="button" data-release-retry hidden>Retry</button></div>
-              <span class="named"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-mcp"/></svg>MCP server</span>
-              <div class="command"><code>npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192</code><button class="copy" type="button" aria-label="Copy the MCP server command"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-            </div>
-            <div class="stack">
-              <span class="named"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-terminal"/></svg>Claude Code</span>
-              <div class="command"><code>claude mcp add --transport stdio crucible-scene -- npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192</code><button class="copy" type="button" aria-label="Copy the Claude Code command"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-              <span class="named"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-code"/></svg>Any MCP client</span>
-              <div class="code-wrap"><pre class="code-block" id="client-config" data-language="json">{
-  "mcpServers": {
-    "crucible-scene": {
-      "command": "npx",
-      "args": [
-        "-y", "--package", "@codepawlhq/crucible",
-        "crucible-mcp", "--backend", "gpu", "--memory", "192"
-      ]
-    }
-  }
-}</pre><button class="copy" type="button" aria-label="Copy the MCP client configuration"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-            </div>
-          </div>
+        <div class="actions">
+          <a class="button" href="/install?mode=desktop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-desktop"/></svg>Desktop app</a>
+          <a class="button quiet" href="/install?mode=mcp"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-mcp"/></svg>MCP &amp; npm</a>
         </div>
       </div>
     </div>

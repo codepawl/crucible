@@ -7,9 +7,10 @@ import {
   desktopSignInUrl,
   detectDesktopPlatform,
   formatBytesMb,
-  initInstallSwitcher,
+  initInstallWizard,
   isTrustedCodePawlOrigin,
   landingReturnUrl,
+  legacyInstallRedirectUrl,
   modeFromLocation,
   parseDesktopRelease,
   parseEarlyAccessStatus,
@@ -18,6 +19,7 @@ import {
   statusHintFromSearch,
 } from '../src/site-desktop-install.js';
 import { GRANT_GATE_ORIGIN, handleSiteRequest } from '../scripts/site-worker.mjs';
+import { ANALYTICS_SCRIPT_TAG, FONT_PRELOAD_META, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('../public/desktop-release.json', import.meta.url), 'utf8'));
 
@@ -47,12 +49,25 @@ test('public/desktop-release.json parses cleanly and lists all five installers w
   }
 });
 
-test('modeFromLocation picks desktop by default and switches cleanly for query and hash', () => {
-  assert.equal(modeFromLocation('', ''), 'desktop');
+test('modeFromLocation and legacyInstallRedirectUrl route /#install links cleanly to /install', () => {
+  assert.equal(modeFromLocation('', ''), undefined);
   assert.equal(modeFromLocation('?mode=mcp', ''), 'mcp');
   assert.equal(modeFromLocation('', '#mcp'), 'mcp');
   assert.equal(modeFromLocation('?mode=desktop', '#mcp'), 'desktop');
   assert.equal(modeFromLocation('?early-access=pending', ''), 'desktop');
+
+  assert.equal(legacyInstallRedirectUrl({ pathname: '/', search: '', hash: '' }), null);
+  assert.equal(legacyInstallRedirectUrl({ pathname: '/docs.html', search: '', hash: '#install' }), null);
+  assert.equal(legacyInstallRedirectUrl({ pathname: '/', search: '', hash: '#install' }), '/install');
+  assert.equal(legacyInstallRedirectUrl({ pathname: '/', search: '', hash: '#mcp' }), '/install?mode=mcp');
+  assert.equal(
+    legacyInstallRedirectUrl({ pathname: '/', search: '?early-access=pending&ref=X-Launch', hash: '#install' }),
+    '/install?early-access=pending&ref=x-launch',
+  );
+  assert.equal(
+    legacyInstallRedirectUrl({ pathname: '/', search: '?mode=desktop&ref=trailer', hash: '#install' }),
+    '/install?mode=desktop&ref=trailer',
+  );
 });
 
 test('platform detection and recommended download match desktop OSes and ignore phones', () => {
@@ -69,7 +84,7 @@ test('platform detection and recommended download match desktop OSes and ignore 
   assert.equal(formatBytesMb(parsed.downloads[0].bytes), '211 MB');
 });
 
-test('early access status, ref and return_to URLs point back to crucible.codepawl.com', () => {
+test('early access status, ref and return_to URLs point back to crucible.codepawl.com/install', () => {
   assert.equal(parseEarlyAccessStatus('approved'), 'approved');
   assert.equal(parseEarlyAccessStatus('bogus'), undefined);
   assert.equal(statusHintFromSearch('?early-access=pending'), 'pending');
@@ -78,19 +93,19 @@ test('early access status, ref and return_to URLs point back to crucible.codepaw
 
   const parsed = parseDesktopRelease(manifest);
   assert.equal(
-    landingReturnUrl('https://crucible.codepawl.com/?early-access=none#install', 'trailer'),
-    'https://crucible.codepawl.com/?mode=desktop&ref=trailer#install',
+    landingReturnUrl('https://crucible.codepawl.com/install?early-access=none', 'trailer'),
+    'https://crucible.codepawl.com/install?mode=desktop&ref=trailer',
   );
-  const href = desktopDownloadHref(parsed.downloads[0], 'https://crucible.codepawl.com/', 'trailer');
+  const href = desktopDownloadHref(parsed.downloads[0], 'https://crucible.codepawl.com/install', 'trailer');
   const url = new URL(href);
   assert.equal(url.origin, 'https://accounts.codepawl.com');
   assert.equal(url.pathname, '/download/crucible-studio/0.2.0/crucible-studio-0.2.0-win-x64.exe');
-  assert.equal(url.searchParams.get('return_to'), 'https://crucible.codepawl.com/?mode=desktop&ref=trailer#install');
+  assert.equal(url.searchParams.get('return_to'), 'https://crucible.codepawl.com/install?mode=desktop&ref=trailer');
   assert.equal(url.searchParams.get('ref'), 'trailer');
 
-  const signIn = new URL(desktopSignInUrl('https://crucible.codepawl.com/', 'trailer'));
+  const signIn = new URL(desktopSignInUrl('https://crucible.codepawl.com/install', 'trailer'));
   assert.equal(signIn.pathname, '/sign-in');
-  assert.equal(signIn.searchParams.get('return_to'), 'https://crucible.codepawl.com/?mode=desktop&ref=trailer#install');
+  assert.equal(signIn.searchParams.get('return_to'), 'https://crucible.codepawl.com/install?mode=desktop&ref=trailer');
 
   assert.equal(isTrustedCodePawlOrigin('https://crucible.codepawl.com'), true);
   assert.equal(isTrustedCodePawlOrigin('https://codepawl.com'), true);
@@ -98,12 +113,21 @@ test('early access status, ref and return_to URLs point back to crucible.codepaw
   assert.equal(isTrustedCodePawlOrigin('https://evilcodepawl.com'), false);
 });
 
-test('site/index.html renders both Desktop app and MCP & npm tabs with until-found panel', () => {
-  const html = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
-  assert.match(html, /id="install-tab-desktop"[^>]*aria-selected="true"/);
-  assert.match(html, /id="install-tab-mcp"[^>]*aria-selected="false"/);
-  assert.match(html, /id="install-panel-mcp"[^>]*hidden="until-found"/);
-  for (const [, href] of html.matchAll(/href="([^"]+)"/g)) {
+test('site/install.html is a standalone centered onboarding page and site/index.html links to /install', () => {
+  const installHtml = readFileSync(new URL('../site/install.html', import.meta.url), 'utf8');
+  assert.ok(!installHtml.includes('<header class="nav">'), 'install page omits the top site navbar');
+  assert.ok(!installHtml.includes('<footer class="footer">'), 'install page omits the site footer');
+  assert.ok(installHtml.includes(THEME_COLOR_META), 'install page carries THEME_COLOR_META');
+  assert.ok(installHtml.includes(FONT_PRELOAD_META), 'install page carries font preloads');
+  assert.ok(installHtml.includes(ANALYTICS_SCRIPT_TAG), 'install page carries analytics tag');
+  assert.ok(installHtml.includes('data-wizard-stage'), 'install page mounts the interactive wizard stage');
+  assert.ok(installHtml.includes('/src/site-install.js'), 'install page loads site-install.js');
+
+  const homeHtml = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
+  assert.ok(homeHtml.includes('href="/install?mode=desktop"'), 'home page links Desktop app directly to /install');
+  assert.ok(homeHtml.includes('href="/install?mode=mcp"'), 'home page links MCP & npm directly to /install');
+  assert.ok(!homeHtml.includes('hidden="until-found"'), 'home page has no overlapping until-found install panel');
+  for (const [, href] of homeHtml.matchAll(/href="([^"]+)"/g)) {
     assert.notEqual(new URL(href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com');
   }
 });
@@ -148,11 +172,17 @@ test('site-worker forwards valid /get/* callbacks to the grant gate and serves s
 function createFakeElement(tag) {
   const attributes = new Map();
   const listeners = new Map();
+  const classes = new Set();
   const element = {
     tagName: tag.toUpperCase(),
-    className: '',
+    id: '',
+    name: '',
+    type: '',
+    value: '',
+    href: '',
     textContent: '',
     dataset: {},
+    style: {},
     children: [],
     parentNode: null,
     tabIndex: 0,
@@ -160,6 +190,25 @@ function createFakeElement(tag) {
     disabled: false,
     hidden: false,
     focused: false,
+    noValidate: false,
+    classList: {
+      add: (...names) => names.forEach((name) => classes.add(name)),
+      remove: (...names) => names.forEach((name) => classes.delete(name)),
+      toggle: (name, force) => {
+        const on = force === undefined ? !classes.has(name) : Boolean(force);
+        if (on) classes.add(name);
+        else classes.delete(name);
+        return on;
+      },
+      contains: (name) => classes.has(name),
+    },
+    get className() {
+      return [...classes].join(' ');
+    },
+    set className(value) {
+      classes.clear();
+      for (const token of String(value).split(/\s+/).filter(Boolean)) classes.add(token);
+    },
     get firstChild() {
       return this.children[0] ?? null;
     },
@@ -181,6 +230,8 @@ function createFakeElement(tag) {
     setAttribute(name, value) {
       attributes.set(name, String(value));
       if (name === 'hidden') this.hidden = true;
+      if (name === 'class') this.className = value;
+      if (name === 'id') this.id = String(value);
     },
     getAttribute(name) {
       return attributes.get(name) ?? null;
@@ -189,183 +240,187 @@ function createFakeElement(tag) {
       attributes.delete(name);
       if (name === 'hidden') this.hidden = false;
     },
-    toggleAttribute(name, force) {
-      const on = force === undefined ? !attributes.has(name) : Boolean(force);
-      if (on) attributes.set(name, '');
-      else attributes.delete(name);
-      return on;
-    },
     addEventListener(type, handler) {
       const list = listeners.get(type) ?? [];
       list.push(handler);
       listeners.set(type, list);
     },
-    dispatch(type, event = {}) {
+    dispatchEvent(event) {
       const payload = { preventDefault() {}, ...event };
-      for (const handler of listeners.get(type) ?? []) handler(payload);
+      for (const handler of listeners.get(event.type) ?? []) handler(payload);
+    },
+    dispatch(type, event = {}) {
+      this.dispatchEvent({ type, ...event });
     },
     focus() {
       this.focused = true;
       globalThis.document.activeElement = this;
     },
-    findAll(predicate) {
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] ?? null;
+    },
+    querySelectorAll(selector) {
+      const selectors = selector.split(',').map((part) => part.trim());
       const matches = [];
-      const walk = (node) => {
-        if (predicate(node)) matches.push(node);
-        for (const child of node.children ?? []) walk(child);
+      const matchesOne = (node, part) => {
+        if (part.startsWith('[') && part.endsWith(']')) {
+          const inner = part.slice(1, -1);
+          const [rawKey, rawValue] = inner.split('=');
+          const cleanValue = rawValue?.replace(/^["']|["']$/g, '');
+          if (rawKey.startsWith('data-')) {
+            const prop = rawKey.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+            return cleanValue === undefined ? prop in node.dataset : node.dataset[prop] === cleanValue;
+          }
+          return cleanValue === undefined ? attributes.has(rawKey) : node.getAttribute(rawKey) === cleanValue;
+        }
+        if (part === 'input[type="email"]') return node.tagName === 'INPUT' && node.type === 'email';
+        return node.tagName === part.toUpperCase();
       };
-      walk(this);
+      const visit = (node) => {
+        for (const child of node.children) {
+          if (selectors.some((part) => matchesOne(child, part))) matches.push(child);
+          visit(child);
+        }
+      };
+      visit(this);
       return matches;
     },
   };
   return element;
 }
 
-function createFakeRoot() {
-  const tablist = createFakeElement('div');
-  const desktopTab = createFakeElement('button');
-  desktopTab.dataset.installTab = 'desktop';
-  const mcpTab = createFakeElement('button');
-  mcpTab.dataset.installTab = 'mcp';
-  const desktopPanel = createFakeElement('div');
-  desktopPanel.dataset.installPanel = 'desktop';
-  const mcpPanel = createFakeElement('div');
-  mcpPanel.dataset.installPanel = 'mcp';
-  const gate = createFakeElement('div');
-  const heroTrigger = createFakeElement('a');
-  heroTrigger.dataset.selectInstall = 'mcp';
-  return {
-    tablist,
-    desktopTab,
-    mcpTab,
-    desktopPanel,
-    mcpPanel,
-    gate,
-    heroTrigger,
-    querySelector(selector) {
-      if (selector === '[data-install-tablist]') return tablist;
-      if (selector === '[data-desktop-gate]') return gate;
-      return null;
-    },
-    querySelectorAll(selector) {
-      if (selector === '[data-install-tab]') return [desktopTab, mcpTab];
-      if (selector === '[data-install-panel]') return [desktopPanel, mcpPanel];
-      if (selector === '[data-select-install]') return [heroTrigger];
-      return [];
-    },
-  };
+function createWizardRoot() {
+  const root = createFakeElement('main');
+  const stage = createFakeElement('div');
+  stage.dataset.wizardStage = '';
+  const progress = createFakeElement('div');
+  progress.dataset.wizardProgress = '';
+  const progressFill = createFakeElement('span');
+  progressFill.dataset.wizardProgressFill = '';
+  progress.append(progressFill);
+  const signInHeader = createFakeElement('a');
+  signInHeader.dataset.wizardSignin = '';
+  const announcer = createFakeElement('div');
+  announcer.dataset.wizardAnnouncer = '';
+  root.append(signInHeader, progress, stage, announcer);
+  return { root, stage, progress, progressFill, signInHeader, announcer };
 }
 
-function installFakeDomGlobals() {
+function installFakeDom() {
   const previousDocument = globalThis.document;
-  const previousWindow = globalThis.window;
-  const previousFormData = globalThis.FormData;
   globalThis.document = {
     activeElement: null,
-    head: createFakeElement('head'),
-    createElement: createFakeElement,
-    createElementNS: (_namespace, tag) => createFakeElement(tag),
-  };
-  globalThis.window = {};
-  globalThis.FormData = class FakeFormData {
-    constructor(form) {
-      this.values = new Map();
-      for (const field of form.findAll((node) => node.name)) {
-        this.values.set(field.name, field.value ?? '');
-      }
-    }
-    get(name) {
-      return this.values.get(name) ?? '';
-    }
+    createElement: (tag) => createFakeElement(tag),
+    createElementNS: (_, tag) => createFakeElement(tag),
   };
   return () => {
     globalThis.document = previousDocument;
-    globalThis.window = previousWindow;
-    globalThis.FormData = previousFormData;
   };
 }
 
-test('initInstallSwitcher handles tabs, keyboard navigation, beforematch, and all early-access states', async () => {
-  const restore = installFakeDomGlobals();
+async function flushMicrotasks() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+test('initInstallWizard steps through choose -> os -> useCase -> email and submits early access', async () => {
+  const restore = installFakeDom();
+  const posted = [];
+  const fetcher = async (url, init) => {
+    if (url === './desktop-release.json') return { ok: true, json: async () => manifest };
+    if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible' }) };
+    if (url.endsWith('/api/session')) return { ok: true, json: async () => ({ signedIn: false }) };
+    if (url.endsWith('/api/early-access/config')) return { ok: true, json: async () => ({ turnstileSiteKey: null }) };
+    if (url.endsWith('/api/early-access')) {
+      posted.push(JSON.parse(init.body));
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+
   try {
-    const location = new URL('https://crucible.codepawl.com/?ref=launch');
-    const navigatorStub = { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' };
-
-    // 1. Approved state + tab/keyboard/beforematch switching
-    const approvedRoot = createFakeRoot();
-    const switcher = initInstallSwitcher(approvedRoot, {
-      location,
-      navigator: navigatorStub,
-      fetch: async (url) => {
-        if (String(url).includes('desktop-release.json')) return { ok: true, json: async () => manifest };
-        if (String(url).includes('/api/session')) return { ok: true, json: async () => ({ signedIn: true, user: { email: 'a@b.c', earlyAccess: 'approved' } }) };
-        return { ok: true, json: async () => ({ turnstileSiteKey: null }) };
-      },
+    const { root, stage } = createWizardRoot();
+    const wizard = initInstallWizard(root, {
+      fetch: fetcher,
+      navigator: { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' },
+      location: { href: 'https://crucible.codepawl.com/install?ref=x-launch', origin: 'https://crucible.codepawl.com', search: '?ref=x-launch', hash: '' },
     });
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(approvedRoot.gate.dataset.status, 'approved');
-    assert.equal(switcher.getMode(), 'desktop');
-    approvedRoot.desktopTab.focus();
-    approvedRoot.tablist.dispatch('keydown', { key: 'ArrowRight' });
-    assert.equal(switcher.getMode(), 'mcp');
-    approvedRoot.tablist.dispatch('keydown', { key: 'ArrowLeft' });
-    assert.equal(switcher.getMode(), 'desktop');
-    approvedRoot.tablist.dispatch('keydown', { key: 'End' });
-    assert.equal(switcher.getMode(), 'mcp');
-    approvedRoot.tablist.dispatch('keydown', { key: 'Home' });
-    assert.equal(switcher.getMode(), 'desktop');
-    approvedRoot.heroTrigger.dispatch('click');
-    assert.equal(switcher.getMode(), 'mcp');
-    approvedRoot.desktopPanel.dispatch('beforematch');
-    assert.equal(switcher.getMode(), 'desktop');
-    const picker = approvedRoot.gate.findAll((node) => node.className === 'desktop-picker')[0];
-    picker.open = true;
-    picker.dispatch('keydown', { key: 'Escape' });
-    assert.equal(picker.open, false);
+    await flushMicrotasks();
 
-    // 2. Pending & rejected states
-    for (const status of ['pending', 'rejected']) {
-      const stateRoot = createFakeRoot();
-      initInstallSwitcher(stateRoot, {
-        location,
-        navigator: navigatorStub,
-        fetch: async (url) => {
-          if (String(url).includes('/api/session')) return { ok: true, json: async () => ({ signedIn: true, user: { earlyAccess: status } }) };
-          return { ok: false };
-        },
-      });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      assert.equal(stateRoot.gate.dataset.status, status);
-    }
+    assert.equal(wizard.getStep(), 'choose');
+    stage.querySelector('[data-choose="desktop"]').dispatch('click');
+    assert.equal(wizard.getStep(), 'os');
 
-    // 3. Request form error handling and successful submission
-    const formRoot = createFakeRoot();
-    const responses = [
-      { ok: false, status: 400, json: async () => ({ field: 'email' }) },
-      { ok: false, status: 429 },
-      { ok: false, status: 500 },
-      { ok: true, status: 202 },
-    ];
-    initInstallSwitcher(formRoot, {
-      location,
-      navigator: navigatorStub,
-      fetch: async (url, init) => {
-        if (init?.method === 'POST') return responses.shift();
-        if (String(url).includes('/api/session')) return { ok: true, json: async () => ({ signedIn: false }) };
-        return { ok: false };
+    stage.querySelector('[data-next="useCase"]').dispatch('click');
+    assert.equal(wizard.getStep(), 'useCase');
+
+    // Empty submit stays on useCase and marks aria-invalid
+    stage.querySelector('form').dispatch('submit');
+    assert.equal(wizard.getStep(), 'useCase');
+    const textarea = stage.querySelector('textarea');
+    assert.equal(textarea.getAttribute('aria-invalid'), 'true');
+
+    textarea.value = 'Architectural lighting previews';
+    stage.querySelector('form').dispatch('submit');
+    assert.equal(wizard.getStep(), 'email');
+
+    // Invalid email stays on email step
+    const emailInput = stage.querySelector('input[type="email"]');
+    emailInput.value = 'not-an-email';
+    stage.querySelector('form').dispatch('submit');
+    assert.equal(wizard.getStep(), 'email');
+    assert.equal(emailInput.getAttribute('aria-invalid'), 'true');
+
+    // Valid email posts to accounts and advances to pending
+    emailInput.value = 'builder@example.com';
+    stage.querySelector('form').dispatch('submit');
+    await flushMicrotasks();
+
+    assert.equal(wizard.getStep(), 'pending');
+    assert.deepEqual(posted, [
+      {
+        email: 'builder@example.com',
+        useCase: 'Architectural lighting previews',
+        platform: 'windows',
+        ref: 'x-launch',
       },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(formRoot.gate.dataset.status, 'none');
-    const form = formRoot.gate.findAll((node) => node.tagName === 'FORM')[0];
-    for (let attempt = 0; attempt < 3; attempt++) {
-      form.dispatch('submit');
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      assert.equal(formRoot.gate.dataset.status, 'none');
+    ]);
+  } finally {
+    restore();
+  }
+});
+
+test('initInstallWizard routes approved accounts straight to downloads and supports MCP mode', async () => {
+  const restore = installFakeDom();
+  const fetcher = async (url) => {
+    if (url === './desktop-release.json') return { ok: true, json: async () => manifest };
+    if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible' }) };
+    if (url.endsWith('/api/session')) {
+      return { ok: true, json: async () => ({ signedIn: true, user: { email: 'a***@example.com', earlyAccess: 'approved' } }) };
     }
-    form.dispatch('submit');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.equal(formRoot.gate.dataset.status, 'pending');
+    if (url.endsWith('/api/early-access/config')) return { ok: true, json: async () => ({ turnstileSiteKey: null }) };
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+
+  try {
+    const { root, stage, signInHeader } = createWizardRoot();
+    const wizard = initInstallWizard(root, {
+      fetch: fetcher,
+      navigator: { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' },
+      location: { href: 'https://crucible.codepawl.com/install', origin: 'https://crucible.codepawl.com', search: '', hash: '' },
+    });
+    await flushMicrotasks();
+
+    assert.equal(wizard.getStep(), 'downloads');
+    assert.equal(signInHeader.hidden, true);
+    const links = stage.querySelectorAll('a').map((anchor) => anchor.href);
+    assert.ok(links.some((href) => href.includes('/download/crucible-studio/0.2.0/crucible-studio-0.2.0-mac-arm64.dmg')));
+
+    wizard.goTo('mcp', 'forward');
+    assert.equal(wizard.getStep(), 'mcp');
+    const pnpmButton = stage.querySelector('[data-package-manager="pnpm"]');
+    pnpmButton.dispatch('click');
+    assert.equal(pnpmButton.getAttribute('aria-pressed'), 'true');
+    assert.ok(stage.querySelector('code').textContent.startsWith('pnpm add'));
   } finally {
     restore();
   }
