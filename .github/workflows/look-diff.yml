@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      ran: ${{ steps.paths.outputs.run }}
       pixels_unchanged: ${{ steps.diff.outputs.pixels_unchanged }}
     steps:
       # The merge ref of a pull request has the base it merges into as its first parent, so the diff shows only this change.
@@ -69,3 +70,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: echo "Every rendered frame is identical to the base."
+
+  pixels-changed:
+    name: pixels changed
+    needs: render
+    if: ${{ needs.render.outputs.ran == 'true' && needs.render.outputs.pixels_unchanged != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "One or more rendered frames differed from the base or could not be proven unchanged."
