@@ -103,6 +103,6 @@ test('createTextureMaps forwards optional uvChannel onto catalog texture descrip
 
 test('impostor fragment shader transform preserves UV channel 1 sampling for base and normal maps (#4162)', () => {
   const transformed = addImpostorCode(createFragmentShader(['baseMap', 'normalMap', 'alphaMode']));
-  assert.ok(transformed.includes('textureGrad(baseMap, cardUV(mapUV(hasBaseMap))'), 'baseMap still respects mapUV(hasBaseMap)');
-  assert.ok(transformed.includes('textureGrad(normalMap, cardUV(normalCoordinates'), 'normalMap still respects normalCoordinates');
+  assert.ok(transformed.includes('texture(baseMap, mapUV(hasBaseMap))'), 'baseMap still respects mapUV(hasBaseMap)');
+  assert.ok(transformed.includes('sampleCardNormal(normalCoordinates'), 'normalMap still respects normalCoordinates');
 });

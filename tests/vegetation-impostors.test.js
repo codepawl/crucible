@@ -150,10 +150,49 @@ test('the impostor code is added to the three shaders it hooks into and to nothi
   assert.ok(colour.includes("worldNormal = cardNormal"));
   assert.ok(addImpostorCode(createDepthVertexShader()).includes("impostorCard(position, uv, instanceMatrix, lightProjection"));
   assert.ok(impostorShader.includes(`square * ${IMPOSTOR_FRAMES}.0 - 0.5`));
-  assert.ok(addImpostorCode(createFragmentShader(["alphaMode"])).includes("textureGrad(baseMap, cardUV"));
-  assert.ok(addImpostorCode(createFragmentShader(["alphaMode"])).includes("incoming ? coverage < 1.0 - threshold : coverage <= threshold"));
+  const frag = addImpostorCode(createFragmentShader(["alphaMode"]));
+  assert.ok(frag.includes("prepareCardSample();"));
+  assert.ok(frag.includes("sampleCardNormal("));
+  assert.equal(frag.includes("pickCardUV"), false, 'stochastic cell picking is replaced by bilinear coverage blend');
+  assert.ok(frag.includes("#define TAG_FOLIAGE (surface.w == 13.0)"), 'impostor-only shaders enable canopy and leaf transmission for tag 13');
+  assert.ok(frag.includes("vec3 leafTransmission("), 'impostor shaders include leaf transmission shading');
+  const mixedFrag = addImpostorCode(createFragmentShader(["alphaMode", "foliage"]));
+  assert.ok(mixedFrag.includes("#define TAG_FOLIAGE (surface.w == 4.0 || surface.w == 13.0)"));
+  const opaqueFrag = addImpostorCode(createFragmentShader(["studioLighting"]));
+  assert.ok(opaqueFrag.includes("#define TAG_FOLIAGE false"), 'opaque non-alpha scenes do not enable foliage or widened shadow bias');
+  assert.equal(opaqueFrag.includes("vec3 leafTransmission("), false);
+  assert.ok(frag.includes("incoming ? coverage < 1.0 - threshold : coverage <= threshold"));
   assert.equal(addImpostorCode(depthFragmentShader), depthFragmentShader);
   assert.equal(createVertexShader([]).includes('impostorCard'), false, 'the core shaders carry none of it');
+});
+
+test('baked tangent-space normal Y points along bitangent = -cardUp so crown tops light from above (#3933)', () => {
+  // A flat horizontal cap facing +Y (world up): since card UVs put v = 0 at top (+cardUp) and v = 1 at bottom (-cardUp),
+  // mappedNormal's bitangent is -cardUp, so an upward normal must encode negative tangent Y (< 128).
+  const capVariant = {
+    bounds: { minimum: [-1, 0, -1], maximum: [1, 2, 1] },
+    levels: [{
+      parts: [{
+        geometry: {
+          positions: new Float32Array([-1, 1, -1, 1, 1, -1, 1, 1, 1, -1, 1, 1]),
+          normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+          indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+        },
+        material: { color: [0.3, 0.5, 0.2] },
+      }],
+    }],
+  };
+  const atlas = bakeImpostorAtlas(capVariant, { frameSize: 16, level: 0 });
+  let covered = 0;
+  let downwardG = 0;
+  for (let offset = 0; offset < atlas.colorPixels.length; offset += 4) {
+    if (atlas.colorPixels[offset + 3] !== 255) continue;
+    covered += 1;
+    // Tangent Y = -dot(+Y, up): since up.y > 0 for every upper-hemisphere view, encoded green < 128.
+    if (atlas.normalPixels[offset + 1] < 128) downwardG += 1;
+  }
+  assert.ok(covered > 100, `expected covered cap pixels, got ${covered}`);
+  assert.ok(downwardG / covered > 0.95, `expected upward cap normals to encode green < 128 along -cardUp bitangent (${downwardG}/${covered})`);
 });
 
 test('a pixel error moves the switch distances with the view and the tree size', () => {
