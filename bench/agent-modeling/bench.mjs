@@ -46,6 +46,7 @@ const { values: options } = parseArgs({
     timeout: { type: 'string', default: '1200' },
     resume: { type: 'boolean', default: false },
     findings: { type: 'string', default: 'on' },
+    linter: { type: 'string', default: 'on' },
     'prompt-note': { type: 'string' },
   },
 });
@@ -80,7 +81,7 @@ function runModel(model) {
     join(import.meta.dirname, 'run.mjs'),
     '--claude', options.claude, '--model', model, '--tasks', taskIds.join(','), '--runs', String(runs),
     '--backend', options.backend, '--budget', options.budget, '--timeout', options.timeout,
-    '--findings', options.findings, '--skill-mode', skillMode, '--label', benchName, '--run-name', runName,
+    '--findings', options.findings, '--linter', options.linter, '--skill-mode', skillMode, '--label', benchName, '--run-name', runName,
     ...(options.resume ? ['--resume', runName] : []),
     ...(promptNote ? ['--prompt-note', promptNote] : []),
   ];

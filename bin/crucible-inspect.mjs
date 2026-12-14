@@ -8,25 +8,28 @@ import { mergeParts } from './crucible-check-print.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MESH_EXTENSIONS = Object.freeze(['obj', 'stl', 'ply', 'glb', 'gltf']);
+const SCENE_EXTENSIONS = Object.freeze(['json']);
 // The same limit `crucible convert` uses; the readers then apply their own vertex and triangle limits.
 const MAX_INPUT_BYTES = 256 * 1024 * 1024;
 const DEFAULT_MAX_PROBLEMS = 20;
 const MAX_PROBLEMS_LIMIT = 1000;
 const GLB_HEADER_BYTES = 12;
 const GLB_CHUNK_HEADER_BYTES = 8;
-const VALUE_FLAGS = Object.freeze(['--max-problems']);
+const VALUE_FLAGS = Object.freeze(['--max-problems', '--linter']);
 const SWITCH_FLAGS = Object.freeze(['--json', '--strict', '--help', '-h']);
 
-export const INSPECT_USAGE = `Usage: crucible inspect <file> [--json] [--strict] [--max-problems <n>]
-Tells you whether an OBJ, STL, PLY, GLB or glTF file is a sound mesh: the verdict, the numbers behind it, and what to fix.
+export const INSPECT_USAGE = `Usage: crucible inspect <file> [--json] [--strict] [--max-problems <n>] [--linter on|off]
+Tells you whether an OBJ, STL, PLY, GLB, glTF mesh or a crucible.scene JSON file is sound: the verdict, the numbers behind it, and what to fix.
   --json          print the result as one JSON object and nothing else
-  --strict        count warnings as failures too (an open surface, a loose vertex)
+  --strict        count warnings as failures too (an open surface, a loose vertex, or a linter warning)
   --max-problems  list at most this many problems and warnings (default ${DEFAULT_MAX_PROBLEMS})
+  --linter        enable or disable the geometry linter gate (on or off, default on for scene JSON)
 Lengths, areas and volumes are in the unit of the file. A file with several objects is reported per object and as a total.
 Exit code: 0 when sound, 1 when a problem is found (with --strict, also a warning), 2 when the command or the file cannot be used.
 Examples:
   crucible inspect part.obj
-  crucible inspect scene.glb --strict --json`;
+  crucible inspect scene.glb --strict --json
+  crucible inspect scene.recipe.json --json --max-problems 5`;
 
 class InspectError extends Error {}
 
@@ -38,8 +41,15 @@ export function parseInspectArguments(argumentList) {
       options[argument === '-h' ? 'help' : argument.slice(2)] = true;
     } else if (VALUE_FLAGS.includes(argument)) {
       const value = argumentList[index + 1];
-      if (value === undefined || value.startsWith('--')) throw new InspectError(`${argument}: pass a value, such as ${argument} 5.`);
-      options.maxProblems = parseMaxProblems(value);
+      if (value === undefined || value.startsWith('--')) throw new InspectError(`${argument}: pass a value, such as ${argument} ${argument === '--linter' ? 'on' : '5'}.`);
+      if (argument === '--linter') {
+        if (!['on', 'off'].includes(value)) {
+          throw new InspectError(`--linter is ${value}; pass on or off.`);
+        }
+        options.linter = value === 'on';
+      } else {
+        options.maxProblems = parseMaxProblems(value);
+      }
       index += 1;
     } else if (argument.startsWith('-')) {
       throw new InspectError(`${argument}: unknown option; crucible inspect takes ${[...VALUE_FLAGS, ...SWITCH_FLAGS].join(', ')}.`);
@@ -123,10 +133,76 @@ async function readParts(extension, bytes, name) {
 function checkExtension(inputPath) {
   const extension = extname(inputPath).slice(1).toLowerCase();
   if (extension === '3mf') throw new InspectError(`${basename(inputPath)}: 3MF input is not supported yet; pass an OBJ, STL, PLY, GLB or glTF file.`);
-  if (!MESH_EXTENSIONS.includes(extension)) {
+  if (!MESH_EXTENSIONS.includes(extension) && !SCENE_EXTENSIONS.includes(extension)) {
     throw new InspectError(`${basename(inputPath)}: "${extension ? `.${extension}` : 'no extension'}" is not a mesh format; pass an OBJ, STL, PLY, GLB or glTF file, or rename the file to match its content.`);
   }
   return extension;
+}
+
+async function loadLinterModule() {
+  const packageEntry = join(packageRoot, 'packages', 'linter', 'index.mjs');
+  return import(pathToFileURL(packageEntry).href);
+}
+
+async function inspectSceneJson(name, bytes, options) {
+  let recipe;
+  try {
+    recipe = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    throw new InspectError(`${name}: this is not valid JSON.`);
+  }
+  if (!recipe || typeof recipe !== 'object' || recipe.format !== 'crucible.scene') {
+    throw new InspectError(`${name}: expected a crucible.scene JSON recipe with "format": "crucible.scene".`);
+  }
+  const { createAgentScene, loadAgentSceneModules, loadMeshBooleans, needsMeshBooleans } = await loadLibraryModule('agent-scene.js');
+  await loadAgentSceneModules(recipe);
+  if (needsMeshBooleans(recipe)) {
+    await loadMeshBooleans();
+  }
+  const linterEnabled = options.linter !== false;
+  const maxFindings = Math.min(options.maxProblems ?? DEFAULT_MAX_PROBLEMS, MAX_PROBLEMS_LIMIT);
+  const { runSceneGate, compileScene, createSceneBvhCache } = await loadLinterModule();
+  let scene = null;
+  try {
+    scene = createAgentScene(recipe, {}, { bvhCache: createSceneBvhCache() });
+  } catch (failure) {
+    const compilerReport = compileScene({ recipe, parts: [] }, { maxFindings });
+    if (compilerReport.findings.length === 0) {
+      throw new InspectError(`${name}: ${failure.message}`);
+    }
+    return {
+      file: name,
+      format: 'crucible.scene',
+      ok: false,
+      errors: compilerReport.counts.errors,
+      warnings: compilerReport.counts.warnings,
+      lint: compilerReport,
+      problems: compilerReport.findings.map(finding => ({ kind: finding.code, severity: finding.severity, count: 1, fix: finding.fix_hint ?? finding.message })),
+      objects: [],
+    };
+  }
+  const lint = linterEnabled
+    ? runSceneGate({ recipe: scene.exportRecipe(), parts: scene.parts, revision: scene.revision, bvhCache: scene.bvhCache }, { maxFindings })
+    : { ok: true, stage: 'gate', counts: { errors: 0, warnings: 0, info: 0, suppressed: 0, truncated: 0 }, findings: [] };
+  const problems = lint.findings.map(finding => ({
+    kind: finding.code,
+    severity: finding.severity,
+    count: 1,
+    node_id: finding.node_id,
+    fix: finding.fix_hint ?? finding.message,
+  }));
+  const inspection = scene.inspect();
+  return {
+    file: name,
+    format: 'crucible.scene',
+    ok: lint.ok,
+    errors: lint.counts.errors,
+    warnings: lint.counts.warnings,
+    counts: inspection.counts,
+    lint,
+    problems,
+    objects: [],
+  };
 }
 
 function describeProblem({ kind, severity, count, fix }) {
@@ -181,6 +257,9 @@ export async function inspectFile(options) {
   const name = basename(inputPath);
   const extension = checkExtension(inputPath);
   const bytes = await readInput(inputPath);
+  if (SCENE_EXTENSIONS.includes(extension)) {
+    return inspectSceneJson(name, bytes, options);
+  }
   const parts = await readParts(extension, bytes, name);
   const { meshFromGeometry, lintMeshWithValues } = await loadLibraryModule('mesh.js');
   const objects = parts.map((part, index) => {
@@ -228,6 +307,16 @@ function problemLines(problems, maxProblems) {
 }
 
 export function describeInspection(result, { maxProblems = DEFAULT_MAX_PROBLEMS } = {}) {
+  if (result.format === 'crucible.scene') {
+    const summary = result.counts
+      ? `${result.file}, ${plural(result.counts.nodes, 'node')}, ${plural(result.counts.parts, 'part')}`
+      : result.file;
+    const lines = [verdictOf(result), summary];
+    if (result.problems.length > 0) {
+      lines.push('', 'Problems', ...problemLines(result.problems, maxProblems));
+    }
+    return lines.join('\n');
+  }
   const lines = [verdictOf(result), `${result.file}, ${plural(result.objects.length, 'object')}`, '', 'Values', ...valueLines(result.values)];
   if (result.problems.length > 0) lines.push('', 'Problems', ...problemLines(result.problems, maxProblems));
   if (result.objects.length > 1) {

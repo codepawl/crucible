@@ -1,0 +1,33 @@
+{
+  "name": "@codepawlhq/crucible-linter",
+  "version": "0.1.0",
+  "description": "Pure-CPU 3D scene compiler gate and BVH geometry linter for Crucible scenes and agentic workflows.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "publishConfig": {
+    "main": "./dist/index.mjs",
+    "exports": {
+      ".": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "prepack": "npm run build"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codepawl/crucible.git",
+    "directory": "packages/linter"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

@@ -19,6 +19,7 @@ import { installMeshBlend, normalizeBlend } from '../src/mesh-blend.js';
 import { installCoplanarDiagnostics } from '../src/coplanar-overlap.js';
 import { applyProjection } from '../src/camera.js';
 import { mat4 } from 'gl-matrix';
+import { createSceneBvhCache, runSceneGate } from '../packages/linter/index.mjs';
 import { listAddedControllerKinds, listAddedCameraRigKinds, listControllerKinds, listCameraRigKinds, unregisterControllerKind, unregisterCameraRigKind } from '../src/player.js';
 import { fitAgentShadow, resolveAgentShadow, agentEnvironmentMap } from '../src/agent-look.js';
 import { pathTraceEnvironment } from '../src/path-trace-terms.js';
@@ -614,9 +615,22 @@ function renderStatus(record) {
   };
 }
 
+function sceneLint(record) {
+  if (!record || record.asset || typeof record.scene?.exportRecipe !== 'function') {
+    return {};
+  }
+  const report = runSceneGate({
+    recipe: record.scene.exportRecipe(),
+    parts: record.scene.parts,
+    revision: record.scene.revision,
+    bvhCache: record.scene.bvhCache,
+  }, { maxFindings: 5 });
+  return report.findings.length > 0 ? { lint: report } : {};
+}
+
 function status(record) {
   const { sessionId, revision, topologyRevision, render } = renderStatus(record);
-  return { sessionId, revision, topologyRevision, inspection: record.scene.inspect(), render };
+  return { sessionId, revision, topologyRevision, inspection: record.scene.inspect(), render, ...sceneLint(record) };
 }
 
 // The answer to an edit stays short: it holds no node list, because every answer stays in the agent's context.
@@ -635,13 +649,14 @@ function undoReleaseNote(record) {
 function mutationStatus(record) {
   try {
     draw(record);
-    return { ...renderStatus(record), ...sceneDiagnostics(record), ...undoReleaseNote(record), committed: true, renderSucceeded: true };
+    return { ...renderStatus(record), ...sceneDiagnostics(record), ...sceneLint(record), ...undoReleaseNote(record), committed: true, renderSucceeded: true };
   } catch (error) {
     return {
       sessionId: record.sessionId,
       revision: record.scene.revision,
       render: record.lastRender ?? null,
       ...sceneDiagnostics(record),
+      ...sceneLint(record),
       ...undoReleaseNote(record),
       committed: true,
       renderSucceeded: false,
@@ -1407,7 +1422,7 @@ window.__agentPreview = {
       return await afterMeshBooleans(input.recipe, () => {
         startBuildReport();
         const startedAt = performance.now();
-        const scene = createAgentScene(input.recipe, {}, { assets: pool, sequenceFrames });
+        const scene = createAgentScene(input.recipe, {}, { assets: pool, sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, pool, sequenceFrames);
       });
@@ -1425,7 +1440,7 @@ window.__agentPreview = {
       startBuildReport();
       const startedAt = performance.now();
       if (!useKernelWorkers()) {
-        const scene = createAgentScene(input.recipe, {}, { sequenceFrames });
+        const scene = createAgentScene(input.recipe, {}, { sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, undefined, sequenceFrames);
       }
@@ -1577,7 +1592,7 @@ window.__agentPreview = {
     } else if (motionTime !== undefined) {
       record.scene.sampleMotion(motionTime);
     }
-    return { diagnostics: viewProblems(record, record.scene.camera, undefined, { placement: true, shadowCascades: false }) };
+    return { diagnostics: viewProblems(record, record.scene.camera, undefined, { placement: true, shadowCascades: false }), ...sceneLint(record) };
   },
   // One candidate frame for scene_fit_look: edit the live scene, draw it, and return the PNG. The runtime puts the recipe back with
   // restoreRecipe when the fit ends, so the caller's scene is unchanged apart from its revision counter.

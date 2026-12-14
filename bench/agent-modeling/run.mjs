@@ -60,6 +60,7 @@ const { values: options } = parseArgs({
     branches: { type: 'string', default: 'on' },
     relations: { type: 'string', default: 'on' },
     findings: { type: 'string', default: 'on' },
+    linter: { type: 'string', default: 'on' },
     resume: { type: 'string' },
     'run-name': { type: 'string' },
     backend: { type: 'string', default: 'gpu' },
@@ -80,7 +81,7 @@ function mcpConfig(assetDirectory, task) {
   return { mcpServers: { [MCP_SERVER_NAME]: {
     command: process.execPath,
     ...(environment ? { env: environment } : {}),
-    args: [join(repository, 'scripts', 'mcp-server.mjs'), '--backend', options.backend, '--memory', '192', '--branches', options.branches, '--relations', options.relations, '--findings', options.findings, ...(assetDirectory ? ['--assets', assetDirectory] : []), ...(options['mcp-tools'] ? ['--tools', options['mcp-tools']] : [])],
+    args: [join(repository, 'scripts', 'mcp-server.mjs'), '--backend', options.backend, '--memory', '192', '--branches', options.branches, '--relations', options.relations, '--findings', options.findings, '--linter', options.linter, ...(assetDirectory ? ['--assets', assetDirectory] : []), ...(options['mcp-tools'] ? ['--tools', options['mcp-tools']] : [])],
   } } };
 }
 
@@ -246,6 +247,7 @@ async function runTaskWithInfraRetry(task, attempt) {
 if (!['on', 'off'].includes(options.branches)) throw new RangeError('--branches must be on or off');
 if (!['on', 'off'].includes(options.relations)) throw new RangeError('--relations must be on or off');
 if (!['on', 'off'].includes(options.findings)) throw new RangeError('--findings must be on or off');
+if (!['on', 'off'].includes(options.linter)) throw new RangeError('--linter must be on or off');
 const tasks = options.tasks ? options.tasks.split(',').map(taskById) : TASKS;
 await mkdir(rawDirectory, { recursive: true });
 await mkdir(resultsDirectory, { recursive: true });
@@ -267,6 +269,7 @@ function summarize() {
     branches: options.branches,
     relations: options.relations,
     findings: options.findings,
+    linter: options.linter,
     runsPerTask: attempts,
     passed: records.filter(record => record.pass).length,
     tasks: records.length,

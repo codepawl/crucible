@@ -32,3 +32,4 @@ out/
 __pycache__/
 
 coverage/
+packages/linter/dist/
