@@ -1317,16 +1317,11 @@ export class CrucibleRenderer {
     this.partCount = parts.length;
     this.triangles = parts.reduce((total, part) => total + part.geometry.indices.length / 3, 0);
     this.whiteTexture = this.createTexture(null);
-    // Disabled skin samplers still need distinct units from the depth sampler.
-    for (const [program, uniforms] of [[this.program, this.uniforms], [this.depthProgram, this.depthSkinUniforms]]) {
-      backend.useProgram(program);
-      backend.uniform1i(uniforms.skinInfluences, 6);
-      backend.uniform1i(uniforms.jointPalette, 7);
-    }
-    for (const [program, uniforms] of [[this.program, this.uniforms], [this.depthProgram, this.depthMorphUniforms]]) {
-      backend.useProgram(program);
-      backend.uniform1i(uniforms.morphTargets, 8);
-    }
+    // Disabled skin and morph samplers still need distinct units from the depth sampler (the depth program binds its own in readDepthProgramLocations).
+    backend.useProgram(this.program);
+    backend.uniform1i(this.uniforms.skinInfluences, 6);
+    backend.uniform1i(this.uniforms.jointPalette, 7);
+    backend.uniform1i(this.uniforms.morphTargets, 8);
     for (const unit of [6, 7, 8]) backend.bindTextureUnit(unit, this.whiteTexture);
     if (this.shaderFeatures.has('splat')) requireSplatSupport().initializePlaceholders(this);
     this.initializeEnvironment(environment.map);
@@ -1346,20 +1341,21 @@ export class CrucibleRenderer {
     this.depthClipLocations = clipPlaneLocations(backend, program);
     this.depthAssemblyUniform = backend.uniformLocation(program, 'assemblyAmount');
     this.depthWindUniforms = uniformLocations(backend, program, ['time', 'wind']);
-  }
-
-  // Compiles the shadow program again with the clip plane test added, for a clip plane that arrived after construction.
-  rebuildDepthProgram() {
-    const backend = backendFor(this);
-    const previousProgram = this.depthProgram;
-    this.depthShaderFeatures.add(CLIP_PLANES_FEATURE);
-    const pending = backend.startProgram(createDepthVertexShader(this.depthShaderFeatures), createDepthFragmentShader(this.depthShaderFeatures));
-    this.depthProgram = backend.finishProgram(pending);
-    this.readDepthProgramLocations();
-    backend.useProgram(this.depthProgram);
+    backend.useProgram(program);
     backend.uniform1i(this.depthSkinUniforms.skinInfluences, 6);
     backend.uniform1i(this.depthSkinUniforms.jointPalette, 7);
     backend.uniform1i(this.depthMorphUniforms.morphTargets, 8);
+  }
+
+  // Compiles the shadow program again with the clip plane test added, for a clip plane that arrived after construction (#3976).
+  rebuildDepthProgram() {
+    if (this.depthShaderFeatures.has(CLIP_PLANES_FEATURE)) return;
+    const backend = backendFor(this);
+    const previousProgram = this.depthProgram;
+    const features = new Set(this.depthShaderFeatures).add(CLIP_PLANES_FEATURE);
+    this.depthProgram = backend.compileProgram(createDepthVertexShader(features), createDepthFragmentShader(features));
+    this.depthShaderFeatures = features;
+    this.readDepthProgramLocations();
     backend.deleteProgram(previousProgram);
   }
 
