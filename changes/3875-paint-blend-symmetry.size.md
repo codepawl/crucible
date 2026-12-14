@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the paint node now draws blend modes over a base colour, which the Studio blend and mirror controls need to show what the library writes

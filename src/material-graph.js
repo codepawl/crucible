@@ -873,7 +873,7 @@ export function graphSurfaceSettings(groupedGraph) {
 // A paint node draws strokes (positions and radii in the node) into UV space; the host bakes each distinct output, space
 // and stroke list (paint-map.js) and hands the maps in under paintMapKey, so the node reads it at the texel's own u and v.
 export { paintMapKey };
-const PAINT_SETTING_FIELDS = ['strokes', 'output', 'space'];
+const PAINT_SETTING_FIELDS = ['strokes', 'output', 'space', 'base'];
 
 function compilePaint(node, state) {
   const settings = readPaintSettings(textureSettings(node, 'paint', PAINT_SETTING_FIELDS));
