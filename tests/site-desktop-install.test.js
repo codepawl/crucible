@@ -264,6 +264,7 @@ function installFakeDomGlobals() {
     activeElement: null,
     head: createFakeElement('head'),
     createElement: createFakeElement,
+    createElementNS: (_namespace, tag) => createFakeElement(tag),
   };
   globalThis.window = {};
   globalThis.FormData = class FakeFormData {
