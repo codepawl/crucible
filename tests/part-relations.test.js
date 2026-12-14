@@ -268,3 +268,60 @@ test('a recipe without level is unchanged and bad level input is rejected', () =
   rejected({ kind: 'level', at: 'top', y: '0.5' }, /relations\[0\]\.y: got "0\.5"; expected a finite world height/);
   rejected({ kind: 'level', at: 'top', y: 0.5, to: 'seat' }, /relations\[0\]\.to: got "seat"; expected a field a level relation takes: at, y/);
 });
+
+test('non-empty groups solve as relation sources and targets using recursive subtree bounds', () => {
+  const recipe = {
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+    materials: [{ id: 'grey', color: [0.5, 0.5, 0.5] }],
+    nodes: [
+      { id: 'base', geometry: 'cube', material: 'grey', scale: [4, 1, 2], translation: [0, 0.5, 0] },
+      { id: 'empty-group' },
+      { id: 'assembly', relations: [{ kind: 'attach', to: 'base', side: '+y' }] },
+      { id: 'inner', parent: 'assembly', translation: [0, 0.25, 0] },
+      { id: 'left-leg', parent: 'inner', geometry: 'cube', material: 'grey', translation: [-0.5, 0, 0], scale: [0.5, 1, 0.5] },
+      { id: 'right-leg', parent: 'inner', geometry: 'cube', material: 'grey', translation: [0.5, 0, 0], scale: [0.5, 1, 0.5] },
+      { id: 'cap', geometry: 'cube', material: 'grey', scale: [2, 0.4, 1], relations: [{ kind: 'attach', to: 'assembly', side: '+y' }] },
+    ],
+  };
+  const scene = createAgentScene(recipe);
+  const inspected = new Map(scene.inspect({ includeBounds: true }).nodes.map(node => [node.id, node.bounds]));
+  assert.equal(inspected.get('empty-group'), null, 'empty group still reports null bounds');
+  near(inspected.get('assembly').min[1], 1, 'assembly subtree rests directly on base top');
+  near(inspected.get('assembly').max[1], 2, 'assembly subtree preserves 1 m height');
+  near(inspected.get('assembly').min[0], -0.75, 'assembly subtree centers horizontally over base');
+  near(inspected.get('assembly').max[0], 0.75, 'assembly subtree spans both legs');
+  near(inspected.get('cap').min[1], 2, 'cap sits directly on top of the assembly group bounds');
+  near(inspected.get('cap').max[1], 2.4, 'cap height preserved');
+});
+
+test('group target with related children solves in dependency order and rejects child-to-ancestor loops', () => {
+  const ordered = {
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+    materials: [{ id: 'grey', color: [0.5, 0.5, 0.5] }],
+    nodes: [
+      { id: 'post', geometry: 'cube', material: 'grey', translation: [3, 0.5, 0] },
+      { id: 'marker', geometry: 'cube', material: 'grey', relations: [{ kind: 'attach', to: 'cluster', side: '+x' }] },
+      { id: 'cluster' },
+      { id: 'member', parent: 'cluster', geometry: 'cube', material: 'grey', relations: [{ kind: 'attach', to: 'post', side: '+x' }] },
+    ],
+  };
+  const scene = createAgentScene(ordered);
+  near(worldBounds(scene, 'member').min[0], 3.5, 'child member attaches to post first');
+  near(worldBounds(scene, 'marker').min[0], 4.5, 'marker sees cluster bounds after member moves');
+
+  const loop = {
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+    materials: [{ id: 'grey', color: [0.5, 0.5, 0.5] }],
+    nodes: [
+      { id: 'cluster' },
+      { id: 'child', parent: 'cluster', geometry: 'cube', material: 'grey', relations: [{ kind: 'attach', to: 'cluster', side: '+x' }] },
+    ],
+  };
+  assert.throws(() => createAgentScene(loop), /expected relations that form no loop/);
+});

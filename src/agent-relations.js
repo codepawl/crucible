@@ -1,6 +1,18 @@
 import { registerRelationSolver } from './object-data-hooks.js';
 import { mat3, mat4, quat, vec3 } from 'gl-matrix';
 import { invalidField } from './field-error.js';
+import { buildChildrenMap, hasSubtreeGeometry, mergeBounds, nodeWorldBounds, solveRecipeRelations, subtreeMeshNodes } from './node-bounds.js';
+
+export { solveRecipeRelations };
+
+export function groupWorldBounds(nodeId, nodes, graph, geometries) {
+  return nodeWorldBounds(nodeId, {
+    nodesById: new Map(nodes.map(entry => [entry.id, entry])),
+    childrenByParent: buildChildrenMap(nodes),
+    getWorldMatrix: id => graph.getNode(id).worldMatrix,
+    getGeometry: entry => geometries.get(entry.geometry),
+  });
+}
 
 // Relations place a part against another part's bounds or mate directional ports, so a resized or rotated parent
 // keeps attached children aligned cleanly. Solved deterministically in dependency order after geometry exists.
@@ -242,12 +254,49 @@ export function relationAxes(relation) {
   }
 }
 
+function isDescendantOf(nodeId, ancestorId, nodesById) {
+  let current = nodesById.get(nodeId)?.parent ?? null;
+  const visited = new Set();
+  while (current !== null && !visited.has(current)) {
+    if (current === ancestorId) {
+      return true;
+    }
+    visited.add(current);
+    current = nodesById.get(current)?.parent ?? null;
+  }
+  return false;
+}
+
+function relatedDescendantsOf(groupId, childrenByParent, relatedIds) {
+  const found = [];
+  const visited = new Set([groupId]);
+  const stack = [...(childrenByParent.get(groupId) ?? [])];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || visited.has(current.id)) {
+      continue;
+    }
+    visited.add(current.id);
+    if (relatedIds.has(current.id)) {
+      found.push(current.id);
+    }
+    const children = childrenByParent.get(current.id);
+    if (children) {
+      for (const child of children) {
+        stack.push(child);
+      }
+    }
+  }
+  return found;
+}
+
 // Depth-first walk over the things a node's world position waits for: its relation targets and its parent chain.
 function dependencyOrder(nodesById, relatedIds) {
   const order = [];
   const finished = new Set();
   const path = [];
   const indexById = new Map([...nodesById.keys()].map((id, position) => [id, position]));
+  const childrenByParent = buildChildrenMap([...nodesById.values()]);
   function visit(nodeId) {
     if (finished.has(nodeId)) {
       return;
@@ -263,7 +312,20 @@ function dependencyOrder(nodesById, relatedIds) {
       visit(node.parent);
     }
     for (const relation of node.relations ?? []) {
-      if (relation.kind !== 'level') visit(relation.to);
+      if (relation.kind === 'level') {
+        continue;
+      }
+      const target = nodesById.get(relation.to);
+      if (target && target.geometry === undefined && isDescendantOf(nodeId, target.id, nodesById)) {
+        const cycle = [nodeId.slice(0, 48), target.id.slice(0, 48), nodeId.slice(0, 48)];
+        throw invalidField(`nodes[${indexById.get(nodeId)}].relations`, cycle, 'relations that form no loop, since each part waits for the next in the list, parents included; remove one relation in the loop with set-node relations, or place one part with translation');
+      }
+      visit(relation.to);
+      if (target && target.geometry === undefined) {
+        for (const descendantId of relatedDescendantsOf(target.id, childrenByParent, relatedIds)) {
+          visit(descendantId);
+        }
+      }
     }
     path.pop();
     finished.add(nodeId);
@@ -293,6 +355,7 @@ export function normalizeRelations(nodes) {
     return portsNormalized;
   }
   const nodesById = indexNodes(portsNormalized);
+  const childrenByParent = buildChildrenMap(portsNormalized);
   const indexById = new Map(portsNormalized.map((node, position) => [node.id, position]));
   const result = portsNormalized.map(node => ({ ...node }));
   const resultById = indexNodes(result);
@@ -313,7 +376,7 @@ export function normalizeRelations(nodes) {
       throw invalidField(`nodes[${nodeIndex}].relations`, node.relations, `relations on at most ${RELATION_LIMITS.maxNodes} nodes; group repeated parts or place the rest with translation`);
     }
     const needsGeometry = normalized.some(relation => relation.kind !== 'connect');
-    if (needsGeometry && node.geometry === undefined) {
+    if (needsGeometry && !hasSubtreeGeometry(node.id, nodesById, childrenByParent)) {
       throw invalidField(`nodes[${nodeIndex}].relations`, node.relations, 'relations on a mesh node, since this node is a group; put them on a mesh node inside the group, or use connect with ports', TypeError);
     }
     const decided = new Map();
@@ -339,7 +402,7 @@ export function normalizeRelations(nodes) {
         if (ownPort.category !== undefined && targetPort.category !== undefined && ownPort.category !== targetPort.category) {
           throw invalidField(`${relationPath(nodeIndex, index)}.fromPort`, ownPort.category, `compatible port category matching "${relation.to}".${relation.toPort} ("${targetPort.category}")`);
         }
-      } else if (referenced && referenced.geometry === undefined) {
+      } else if (referenced && !hasSubtreeGeometry(referenced.id, nodesById, childrenByParent)) {
         throw invalidField(`${relationPath(nodeIndex, index)}.to`, relation.to, 'the ID of a mesh node, such as a box, since this one is a group with no geometry');
       }
       for (const axis of relationAxes(relation)) {
@@ -569,8 +632,36 @@ export function solveRelations(nodes, worldBounds) {
       childrenByParent.get(node.parent).push(node.id);
     }
   }
+  const childrenNodesByParent = buildChildrenMap(result);
   const cache = new Map();
   const identity = mat4.create();
+  function measureBounds(targetNode, region) {
+    if (targetNode.geometry !== undefined) {
+      return worldBounds(targetNode, worldMatrixOf(targetNode.id, nodesById, cache), region);
+    }
+    const meshes = subtreeMeshNodes(targetNode.id, nodesById, childrenNodesByParent);
+    if (meshes.length === 0) {
+      return worldBounds(targetNode, worldMatrixOf(targetNode.id, nodesById, cache), region);
+    }
+    let combined = null;
+    let lastRegionError = null;
+    for (const meshNode of meshes) {
+      try {
+        const entry = worldBounds(meshNode, worldMatrixOf(meshNode.id, nodesById, cache), region);
+        combined = mergeBounds(combined, entry);
+      } catch (error) {
+        if (region !== undefined) {
+          lastRegionError = error;
+          continue;
+        }
+        throw error;
+      }
+    }
+    if (!combined && lastRegionError) {
+      throw lastRegionError;
+    }
+    return combined;
+  }
   for (const nodeId of dependencyOrder(nodesById, new Set(related.map(node => node.id)))) {
     const node = nodesById.get(nodeId);
     const nodeIndex = nodeIndexById.get(nodeId);
@@ -594,7 +685,7 @@ export function solveRelations(nodes, worldBounds) {
     }
 
     const delta = [0, 0, 0];
-    const selfBounds = worldBounds(node, worldMatrixOf(nodeId, nodesById, cache), undefined);
+    const selfBounds = measureBounds(node, undefined);
     assertFiniteBounds(selfBounds, `nodes[${nodeIndex}]`, node.id);
     node.relations.forEach((relation, index) => {
       if (relation.kind === 'level') {
@@ -606,7 +697,7 @@ export function solveRelations(nodes, worldBounds) {
       const target = nodesById.get(relation.to);
       let targetBounds;
       try {
-        targetBounds = worldBounds(target, worldMatrixOf(target.id, nodesById, cache), relation.region);
+        targetBounds = measureBounds(target, relation.region);
       } catch (error) {
         throw invalidField(`${relationPath(nodeIndex, index)}.${relation.region === undefined ? 'to' : 'region'}`, relation.region ?? relation.to, `a target that can be measured (${error.message})`);
       }

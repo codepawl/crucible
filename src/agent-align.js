@@ -1,6 +1,6 @@
 import { mat4 } from 'gl-matrix';
 import { invalidField } from './field-error.js';
-import { localBounds } from './oriented-size.js';
+import { buildChildrenMap, mergeBounds, subtreeMeshNodes, transformedLocalBounds, withCenter } from './node-bounds.js';
 
 // The align and distribute scene operators (#3895). Both move whole nodes along the world axes by changing only their
 // translation, measured from the axis-aligned world bounds of each node's own geometry, so a turned or scaled part lines up
@@ -41,18 +41,7 @@ function worldMatrixOf(nodes, node) {
 }
 
 function worldBoundsOf(matrix, positions) {
-  const local = localBounds(positions);
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-  for (let corner = 0; corner < 8; corner++) {
-    const point = [0, 1, 2].map(axis => (corner >> axis) & 1 ? local.max[axis] : local.min[axis]);
-    for (let axis = 0; axis < 3; axis++) {
-      const world = matrix[axis] * point[0] + matrix[4 + axis] * point[1] + matrix[8 + axis] * point[2] + matrix[12 + axis];
-      min[axis] = Math.min(min[axis], world);
-      max[axis] = Math.max(max[axis], world);
-    }
-  }
-  return { min, max, center: min.map((value, axis) => (value + max[axis]) / 2) };
+  return transformedLocalBounds(positions, matrix);
 }
 
 function readAxes(name, axis) {
@@ -117,26 +106,48 @@ function refuseIfPositionIsFixed(recipe, recipeNodes, id) {
   }
 }
 
-function boundsOfNode(recipe, recipeNodes, id, context, cache) {
+function boundsOfNode(recipe, recipeNodes, id, context, cache, childrenByParent) {
   const node = recipeNodes.get(id);
-  if (typeof node.geometry !== 'string' || NODE_FIELDS_WITHOUT_RECIPE_GEOMETRY.some(field => node[field] !== undefined)) {
+  const rejectGroupOrEmpty = () => {
     throw invalidField('nodes', id, `a node with a geometry of the recipe, but "${id}" is a group or an imported, placed or scattered node with no bounds of its own; list its parts instead`);
+  };
+  if (NODE_FIELDS_WITHOUT_RECIPE_GEOMETRY.some(field => node[field] !== undefined)) {
+    rejectGroupOrEmpty();
+  }
+  const targets = typeof node.geometry === 'string'
+    ? [node]
+    : subtreeMeshNodes(id, recipeNodes, childrenByParent).filter(candidate => typeof candidate.geometry === 'string' && !NODE_FIELDS_WITHOUT_RECIPE_GEOMETRY.some(field => candidate[field] !== undefined));
+  if (targets.length === 0) {
+    rejectGroupOrEmpty();
   }
   if (typeof context.sourceGeometry !== 'function') {
     throw new TypeError('align and distribute need the generated geometry; run them through scene_apply.');
   }
-  if (!cache.has(node.geometry)) cache.set(node.geometry, context.sourceGeometry(node.geometry).positions);
-  const positions = cache.get(node.geometry);
-  if (positions.length === 0) {
+  let combined = null;
+  for (const target of targets) {
+    if (!cache.has(target.geometry)) {
+      cache.set(target.geometry, context.sourceGeometry(target.geometry).positions);
+    }
+    const positions = cache.get(target.geometry);
+    if (positions.length === 0) {
+      if (target.id === id) {
+        throw invalidField('nodes', id, `a node that draws something, but "${id}" has an empty geometry and so no bounds`);
+      }
+      continue;
+    }
+    combined = mergeBounds(combined, worldBoundsOf(worldMatrixOf(recipeNodes, target), positions));
+  }
+  if (!combined) {
     throw invalidField('nodes', id, `a node that draws something, but "${id}" has an empty geometry and so no bounds`);
   }
-  return worldBoundsOf(worldMatrixOf(recipeNodes, node), positions);
+  return withCenter(combined);
 }
 
 function measureNodes(recipe, recipeNodes, movedIds, context, measuredIds = movedIds) {
   for (const id of movedIds) refuseIfPositionIsFixed(recipe, recipeNodes, id);
   const cache = new Map();
-  return new Map(measuredIds.map(id => [id, boundsOfNode(recipe, recipeNodes, id, context, cache)]));
+  const childrenByParent = buildChildrenMap(recipe.nodes);
+  return new Map(measuredIds.map(id => [id, boundsOfNode(recipe, recipeNodes, id, context, cache, childrenByParent)]));
 }
 
 function boundsValue(bounds, axis, mode) {
