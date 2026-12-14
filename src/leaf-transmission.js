@@ -122,7 +122,10 @@ export function foliageSunSpecularPeak({ viewDirection, lightDirection, roughnes
 /** Adds leaf transmission to a fragment shader that draws foliage or impostors; every other source passes through unchanged. */
 export function addLeafTransmission(source) {
   if (!source.includes(FOLIAGE_ENABLED_PREFIX) || source.includes('vec3 leafTransmission(') || !source.includes(DEFINITION_ANCHOR) || !SUN_LINE.test(source)) return source;
-  const withBias = source.replace(SHADOW_BIAS_LINE, () => `${SHADOW_BIAS_LINE.slice(0, -1)} * ${glslFloat(FOLIAGE_SHADOW_BIAS_SCALE)};`);
+  // Only 3D leaf-card crowns need the 8x self-shadow bias; impostor-only shaders must not widen shadow bias for opaque geometry.
+  const withBias = source.includes('#define TAG_FOLIAGE (surface.w == 4.0')
+    ? source.replace(SHADOW_BIAS_LINE, () => `${SHADOW_BIAS_LINE.slice(0, -1)} * ${glslFloat(FOLIAGE_SHADOW_BIAS_SCALE)};`)
+    : source;
   const withSpecular = withBias.replace(SPECULAR_LINE, () => `${SPECULAR_LINE} if (TAG_FOLIAGE) specular *= ${glslFloat(FOLIAGE_SUN_SPECULAR_SCALE)};`);
   const withOcclusion = withSpecular.replace(OCCLUSION_LINE, () => `  occlusion *= splatCavity * (TAG_FOLIAGE ? mix(vertexSkyVisibility, max(vertexSkyVisibility, ${glslFloat(FOLIAGE_MIN_SKY_VISIBILITY)}), 1.0 - visibility) : vertexSkyVisibility);`);
   const { start, end, amount } = FOLIAGE_HIGHLIGHT_ROLL_OFF;

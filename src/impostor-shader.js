@@ -134,6 +134,7 @@ vec4 sampleCardNormal(vec2 uv) {
 `;
 
 function enableImpostorCanopy(source) {
+  if (!source.includes('#define USES_ALPHA_MODE (')) return source;
   // Including IMPOSTOR_TAG in TAG_FOLIAGE also includes it in CANOPY_TAG (skyReflection = 0.3) and leaf-transmission.js (#3933).
   const withTag = source
     .replace('#define TAG_FOLIAGE (surface.w == 4.0)', () => `#define TAG_FOLIAGE (surface.w == 4.0 || surface.w == ${IMPOSTOR_TAG}.0)`)

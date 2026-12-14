@@ -158,6 +158,9 @@ test('the impostor code is added to the three shaders it hooks into and to nothi
   assert.ok(frag.includes("vec3 leafTransmission("), 'impostor shaders include leaf transmission shading');
   const mixedFrag = addImpostorCode(createFragmentShader(["alphaMode", "foliage"]));
   assert.ok(mixedFrag.includes("#define TAG_FOLIAGE (surface.w == 4.0 || surface.w == 13.0)"));
+  const opaqueFrag = addImpostorCode(createFragmentShader(["studioLighting"]));
+  assert.ok(opaqueFrag.includes("#define TAG_FOLIAGE false"), 'opaque non-alpha scenes do not enable foliage or widened shadow bias');
+  assert.equal(opaqueFrag.includes("vec3 leafTransmission("), false);
   assert.ok(frag.includes("incoming ? coverage < 1.0 - threshold : coverage <= threshold"));
   assert.equal(addImpostorCode(depthFragmentShader), depthFragmentShader);
   assert.equal(createVertexShader([]).includes('impostorCard'), false, 'the core shaders carry none of it');
