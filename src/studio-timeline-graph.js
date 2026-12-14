@@ -505,7 +505,7 @@ export function createTimelineGraph({
   const valueInput = createElement(documentReference, 'input', { type: 'number', step: '0.05', attributes: { 'aria-label': 'Graph key value' } });
   const inSlopeInput = createElement(documentReference, 'input', { type: 'number', step: '0.1', attributes: { 'aria-label': 'Incoming handle slope' } });
   const outSlopeInput = createElement(documentReference, 'input', { type: 'number', step: '0.1', attributes: { 'aria-label': 'Outgoing handle slope' } });
-  const deleteButton = createIconButton('remove', 'Delete key', { className: 'crucible-studio-mini-btn' });
+  const deleteButton = createIconButton('remove', 'Delete graph key', { className: 'crucible-studio-mini-btn' });
 
   function labelledField(labelText, control) {
     return createElement(
