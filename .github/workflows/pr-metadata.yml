@@ -34,12 +34,15 @@ concurrency:
 
 jobs:
   check:
+    # Skip label/milestone events emitted by github-actions[bot] itself so adding needs-triage or look labels does not trigger a second run (#4150).
+    if: ${{ github.event_name != 'pull_request_target' || github.actor != 'github-actions[bot]' || !contains(fromJSON('["labeled","unlabeled","milestoned","demilestoned"]'), github.event.action) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: scripts
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'

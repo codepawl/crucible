@@ -45,9 +45,7 @@ jobs:
         if: steps.paths.outputs.run == 'true'
       - name: Build the branch
         if: steps.paths.outputs.run == 'true'
-        run: |
-          npm run build
-          node scripts/build-mcp.mjs
+        run: npm run build:lib
       - name: Render the branch and the base and compare the pixels
         id: diff
         if: steps.paths.outputs.run == 'true'
@@ -74,7 +72,7 @@ jobs:
   pixels-changed:
     name: pixels changed
     needs: render
-    if: ${{ needs.render.outputs.ran == 'true' && needs.render.outputs.pixels_unchanged != 'true' }}
+    if: ${{ !cancelled() && (needs.render.outputs.ran == 'true' || needs.render.result == 'failure') && needs.render.outputs.pixels_unchanged != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
