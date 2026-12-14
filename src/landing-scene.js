@@ -4,6 +4,7 @@ import { CrucibleRenderer } from './renderer.js';
 import { box, cylinder, sphere } from './geometry.js';
 import { installUserPasses } from './user-pass.js';
 import * as splatEngine from './gaussian-splats.js';
+import { isForcedLiveStory, isSoftwareWebGLRenderer } from './landing-story.js';
 
 // Pot profile as [radius, height] pairs: thick base, walls that widen to a rolled lip, then the inside wall back down.
 const POT_PROFILE = [
@@ -495,7 +496,63 @@ export async function createFoundry(canvas) {
   const castLow = Math.min(...castVertices.map((vertex) => vertex[1]));
   const castHigh = Math.max(...castVertices.map((vertex) => vertex[1]));
   const blocky = Boolean(look.blocky);
-  const cellSize = blocky ? look.cell * (smallScreen ? 1.35 : 1) : 0;
+  const parts = [];
+  const groups = {};
+  let renderer;
+  let drawnParts = parts;
+  let lastView = null;
+  let softwareRenderer = false;
+  const pixelRatioForCanvas = () => {
+    if (look.pixelArt && look.pixelSize > 1) {
+      const targetPixel = softwareRenderer ? (canvas.clientWidth < 520 ? 3 : 5) : (canvas.clientWidth < 520 ? 2 : look.pixelSize);
+      return 1 / targetPixel;
+    }
+    return Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(LARGEST_CANVAS_PIXELS / Math.max(1, canvas.clientWidth * canvas.clientHeight)));
+  };
+  try {
+    const rod = cylinder(blocky ? 4 : 12);
+    const disc = cylinder(40);
+    const block = box();
+    const ball = blocky ? block : sphere(8, 6);
+    const add = (group, name, geometry, material) => {
+      const part = { name, geometry, matrix: HIDDEN_MATRIX, material, bounds: boundsOf(geometry) };
+      parts.push(part);
+      (groups[group] ||= []).push(part);
+      return part;
+    };
+    add('pot', 'Pot', pot.geometry, solid(look.pot));
+    add('melt', 'Melt', disc, moltenMaterial);
+    add('tongue', 'Spout melt', rod, moltenMaterial);
+    add('trunnion', 'Trunnion', rod, solid(look.mould));
+    for (let index = 0; index < STREAM_SEGMENTS + SPRUE_SEGMENTS; index++) add('stream', `Stream ${index}`, rod, moltenMaterial);
+    add('plinth', 'Plinth', block, solid(look.mould));
+    for (let index = 0; index < 22; index++) add('flask', `Flask ${index}`, block, solid(index % 11 === 8 || index % 11 === 10 ? look.panel : look.mould));
+    cast.edges.forEach((edge, index) => add('cage', `Cavity edge ${index}`, rod, solid(look.cage)));
+    for (let level = 1; level < FILL_LEVELS; level++) {
+      const fillTop = mixNumber(castLow, castHigh, level / FILL_LEVELS);
+      add('fill', `Fill ${level}`, flatGeometry(filledTriangles(cast.faces, fillTop)), moltenMaterial);
+    }
+    add('riser', 'Riser', rod, castMaterial);
+    add('cast', 'Cast', flatGeometry(cast.faces), castMaterial);
+    for (let index = 0; index < sparkCount + emberCount; index++) add('spark', `Spark ${index}`, ball, sparkMaterial);
+    const pixelRatio = pixelRatioForCanvas();
+    if (look.splats) drawnParts = [{ name: 'Anchor', geometry: block, matrix: HIDDEN_MATRIX, material: solid(look.pot) }];
+    renderer = new CrucibleRenderer(canvas, drawnParts, { ground: false, transparent: true, depth: look.edges > 0.5, hdr: look.hdr, samples: look.pixelArt ? 1 : 4, memoryBudgetMiB: 256, pixelRatio, environment: look.environment });
+    installUserPasses(renderer);
+    if (look.pixelArt && look.pixelSize > 1) renderer.userPasses.setAntialias('off');
+    const gl = renderer.context;
+    const debugRenderer = gl?.getExtension?.('WEBGL_debug_renderer_info');
+    const rendererName = (debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : gl?.getParameter?.(gl.RENDERER)) ?? '';
+    softwareRenderer = !isForcedLiveStory(location.search) && isSoftwareWebGLRenderer(rendererName);
+    if (softwareRenderer) {
+      renderer.pixelRatio = pixelRatioForCanvas();
+      renderer.resize();
+    }
+  } catch (error) {
+    console.warn('Crucible foundry unavailable:', error.message);
+    return null;
+  }
+  const cellSize = blocky ? look.cell * (softwareRenderer ? 1.65 : smallScreen ? 1.35 : 1) : 0;
   const castPlanes = cast.faces.map((face) => {
     const facing = normalize(cross(subtract(face[1], face[0]), subtract(face[2], face[0])));
     const outward = dot(facing, face[0]) > 0 ? facing : facing.map((value) => -value);
@@ -542,50 +599,11 @@ export async function createFoundry(canvas) {
     }
   }
   const storyAt = (progress) => timelineAt(progress, staged, pourStart);
-  const splashCount = smallScreen ? 6 : 10;
+  const splashCount = smallScreen || softwareRenderer ? 6 : 10;
   let agitation = 0;
   let agitationTime = 0;
   let idleTurn = 0;
   let turnTime = 0;
-  const parts = [];
-  const groups = {};
-  let renderer;
-  let drawnParts = parts;
-  let lastView = null;
-  try {
-    const rod = cylinder(blocky ? 4 : 12);
-    const disc = cylinder(40);
-    const block = box();
-    const ball = blocky ? block : sphere(8, 6);
-    const add = (group, name, geometry, material) => {
-      const part = { name, geometry, matrix: HIDDEN_MATRIX, material, bounds: boundsOf(geometry) };
-      parts.push(part);
-      (groups[group] ||= []).push(part);
-      return part;
-    };
-    add('pot', 'Pot', pot.geometry, solid(look.pot));
-    add('melt', 'Melt', disc, moltenMaterial);
-    add('tongue', 'Spout melt', rod, moltenMaterial);
-    add('trunnion', 'Trunnion', rod, solid(look.mould));
-    for (let index = 0; index < STREAM_SEGMENTS + SPRUE_SEGMENTS; index++) add('stream', `Stream ${index}`, rod, moltenMaterial);
-    add('plinth', 'Plinth', block, solid(look.mould));
-    for (let index = 0; index < 22; index++) add('flask', `Flask ${index}`, block, solid(index % 11 === 8 || index % 11 === 10 ? look.panel : look.mould));
-    cast.edges.forEach((edge, index) => add('cage', `Cavity edge ${index}`, rod, solid(look.cage)));
-    for (let level = 1; level < FILL_LEVELS; level++) {
-      const fillTop = mixNumber(castLow, castHigh, level / FILL_LEVELS);
-      add('fill', `Fill ${level}`, flatGeometry(filledTriangles(cast.faces, fillTop)), moltenMaterial);
-    }
-    add('riser', 'Riser', rod, castMaterial);
-    add('cast', 'Cast', flatGeometry(cast.faces), castMaterial);
-    for (let index = 0; index < sparkCount + emberCount; index++) add('spark', `Spark ${index}`, ball, sparkMaterial);
-    const pixelRatio = look.pixelSize > 1 ? 1 : Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(LARGEST_CANVAS_PIXELS / Math.max(1, canvas.clientWidth * canvas.clientHeight)));
-    if (look.splats) drawnParts = [{ name: 'Anchor', geometry: block, matrix: HIDDEN_MATRIX, material: solid(look.pot) }];
-    renderer = new CrucibleRenderer(canvas, drawnParts, { ground: false, transparent: true, depth: true, hdr: look.hdr, samples: look.pixelArt ? 1 : 4, memoryBudgetMiB: 256, pixelRatio, environment: look.environment });
-    installUserPasses(renderer);
-  } catch (error) {
-    console.warn('Crucible foundry unavailable:', error.message);
-    return null;
-  }
 
   function potMatrixAt(tilt) {
     const cosine = Math.cos(tilt);
@@ -675,8 +693,8 @@ export async function createFoundry(canvas) {
       part.matrix = rodMatrix(place(edge[0]), place(edge[1]), 0.024);
     });
 
-    // The hero pulls the camera back on a tall screen; the mould waits out of sight until the story starts.
-    if (staged && state.region && state.heroAmount > 0) {
+    // The hero pulls the camera back on a tall screen; the mould waits out of sight until the story starts and hides once tossed clear.
+    if (staged && ((state.region && state.heroAmount > 0) || story.open >= 1)) {
       for (const part of [groups.plinth[0], ...groups.flask, ...groups.cage]) part.matrix = HIDDEN_MATRIX;
     }
     const level = Math.round(story.fill * FILL_LEVELS);
@@ -790,7 +808,7 @@ export async function createFoundry(canvas) {
     if (look.pixelArt) {
       const pixelSize = canvas.clientWidth < 520 ? 2 : look.pixelSize;
       const uniforms = { ...common, paper: pagePaper, warmth: Math.min(1, heatNow), smoke, smokeAt: toUv([scene.castCentre[0], scene.castCentre[1] + CAST_RADIUS * 0.6, 0]), eyeAt: view.eye, spread: look.spread, spill: look.spill, edges: look.edges };
-      return [{ name: 'pixel-art', scale: 1 / pixelSize, uniforms, fragment: PIXEL_FRAGMENT }];
+      return [{ name: 'pixel-art', scale: look.pixelSize > 1 ? 1 : 1 / pixelSize, uniforms, fragment: PIXEL_FRAGMENT }];
     }
   }
 
@@ -848,12 +866,15 @@ export async function createFoundry(canvas) {
   const shadedBoxPoints = (sizeX, sizeY, sizeZ) => {
     const key = `${sizeX.toFixed(3)},${sizeY.toFixed(3)},${sizeZ.toFixed(3)}`;
     if (shadedBoxCache.has(key)) return shadedBoxCache.get(key);
-    const points = boxSurfacePoints([sizeX, sizeY, sizeZ], cellSize).map((point) => ({
-      x: point.offset[0],
-      y: point.offset[1],
-      z: point.offset[2],
-      band: bandOfScalars(point.normal[0], point.normal[1], point.normal[2]),
-    }));
+    // The camera stays in front (+Z) and above (+Y) the axis-aligned mould, so -Y and -Z faces never face the viewer.
+    const points = boxSurfacePoints([sizeX, sizeY, sizeZ], cellSize)
+      .filter((point) => point.normal[1] !== -1 && point.normal[2] !== -1)
+      .map((point) => ({
+        x: point.offset[0],
+        y: point.offset[1],
+        z: point.offset[2],
+        band: bandOfScalars(point.normal[0], point.normal[1], point.normal[2]),
+      }));
     shadedBoxCache.set(key, points);
     return points;
   };
@@ -1168,9 +1189,13 @@ export async function createFoundry(canvas) {
   };
 
   return {
+    softwareRenderer,
     set(values) { Object.assign(state, values); },
     draw,
-    resize() { renderer.resize(); },
+    resize() {
+      renderer.pixelRatio = pixelRatioForCanvas();
+      renderer.resize();
+    },
     // Values for the page readouts, taken from the scene state.
     readout() {
       const story = storyAt(state.progress);

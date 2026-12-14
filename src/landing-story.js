@@ -7,6 +7,7 @@ const SLOW_CONNECTION_TYPES = Object.freeze(['slow-2g', '2g', '3g']);
 const LARGEST_SMALL_MEMORY_GIGABYTES = 4;
 // A page opened by a capture, measurement or scout script always shows the live scene, whatever the connection.
 const FORCED_LIVE_PARAMETERS = Object.freeze(['capture', 'measure', 'scout']);
+const SOFTWARE_RENDERER_PATTERN = /swiftshader|llvmpipe|softpipe|basic render driver|\bwarp\b|software adapter/i;
 
 export function beatIndexAt(progress) {
   let beatIndex = 0;
@@ -16,10 +17,18 @@ export function beatIndexAt(progress) {
   return beatIndex;
 }
 
+export function isForcedLiveStory(search = '') {
+  const parameters = new URLSearchParams(search);
+  return FORCED_LIVE_PARAMETERS.some((name) => parameters.has(name));
+}
+
+export function isSoftwareWebGLRenderer(rendererName = '') {
+  return typeof rendererName === 'string' && SOFTWARE_RENDERER_PATTERN.test(rendererName);
+}
+
 // A visitor on a light connection (data saver, a 3G link or slower) or with 4 GB of memory or less gets the stills.
 export function prefersStillStory({ connection = {}, deviceMemory, search = '' } = {}) {
-  const parameters = new URLSearchParams(search);
-  if (FORCED_LIVE_PARAMETERS.some((name) => parameters.has(name))) return false;
+  if (isForcedLiveStory(search)) return false;
   const slowConnection = connection.saveData === true || SLOW_CONNECTION_TYPES.includes(connection.effectiveType);
   const smallMemory = deviceMemory !== undefined && deviceMemory <= LARGEST_SMALL_MEMORY_GIGABYTES;
   return slowConnection || smallMemory;
