@@ -1,4 +1,4 @@
-// Unified Desktop app / MCP install switcher and early-access download flow for crucible.codepawl.com.
+// Install wizard and early-access download flow for crucible.codepawl.com/install.
 export const ACCOUNTS_ORIGIN = 'https://accounts.codepawl.com';
 export const USE_CASE_LIMIT = 1000;
 
@@ -6,8 +6,31 @@ const EARLY_ACCESS_STATUSES = ['approved', 'pending', 'rejected', 'none'];
 const INSTALL_MODES = ['desktop', 'mcp'];
 const PLATFORM_NAMES = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
 const PLATFORM_LABELS = { macos: 'macOS', windows: 'Windows', linux: 'Linux', other: 'Other' };
+const PLATFORM_DESCRIPTIONS = {
+  macos: 'Apple silicon or Intel',
+  windows: 'Windows 10 / 11 (x64)',
+  linux: 'AppImage or .deb',
+  other: 'Browser or other OS',
+};
+const USE_CASE_STARTERS = [
+  'Product renders',
+  '3D explainer videos',
+  'Game assets and worlds',
+  'Interactive web scenes',
+];
+const PACKAGE_COMMANDS = { npm: 'npm install', pnpm: 'pnpm add', yarn: 'yarn add', bun: 'bun add' };
+const MCP_SERVER_COMMAND = 'npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192';
+const MCP_CLIENT_CONFIG = `{
+  "mcpServers": {
+    "crucible": {
+      "command": "npx",
+      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"]
+    }
+  }
+}`;
 const FILE_NAME_PATTERN = /^crucible-studio-[0-9A-Za-z._-]{1,80}$/;
 const TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const DEFAULT_DESKTOP_RELEASE = {
   version: '0.2.0',
@@ -78,7 +101,33 @@ export function modeFromLocation(search, hash) {
   if (cleanHash === 'mcp') return 'mcp';
   if (cleanHash === 'desktop') return 'desktop';
   if (params.has('early-access')) return 'desktop';
-  return 'desktop';
+  return undefined;
+}
+
+/** Redirects legacy /#install, /#desktop, /#mcp, and early-access return links on the home page to /install. */
+export function legacyInstallRedirectUrl(locationLike) {
+  if (!locationLike) return null;
+  const pathname = locationLike.pathname ?? '/';
+  if (pathname !== '/' && pathname !== '/index.html') return null;
+  const cleanHash = String(locationLike.hash ?? '').replace(/^#/, '').toLowerCase();
+  const params = new URLSearchParams(locationLike.search ?? '');
+  const legacyHash = cleanHash === 'install' || cleanHash === 'desktop' || cleanHash === 'mcp';
+  const legacyQuery = params.has('early-access') || INSTALL_MODES.includes(params.get('mode')?.toLowerCase());
+  if (!legacyHash && !legacyQuery) return null;
+
+  const nextParams = new URLSearchParams();
+  if (cleanHash === 'mcp' || params.get('mode')?.toLowerCase() === 'mcp') {
+    nextParams.set('mode', 'mcp');
+  } else if (cleanHash === 'desktop' || params.get('mode')?.toLowerCase() === 'desktop') {
+    nextParams.set('mode', 'desktop');
+  }
+  const statusHint = statusHintFromSearch(locationLike.search ?? '');
+  if (statusHint) nextParams.set('early-access', statusHint);
+  const refTag = refFromSearch(locationLike.search ?? '');
+  if (refTag) nextParams.set('ref', refTag);
+
+  const query = nextParams.toString();
+  return query ? `/install?${query}` : '/install';
 }
 
 export function detectDesktopPlatform(browser) {
@@ -129,10 +178,9 @@ export function formatBytesMb(bytes) {
 
 export function landingReturnUrl(pageUrl, refTag) {
   const page = new URL(pageUrl);
-  const landing = new URL(page.pathname, page.origin);
+  const landing = new URL('/install', page.origin);
   landing.searchParams.set('mode', 'desktop');
   if (refTag) landing.searchParams.set('ref', refTag);
-  landing.hash = 'install';
   return landing.href;
 }
 
@@ -246,6 +294,40 @@ function createElement(tag, className, text) {
   return node;
 }
 
+const ICON_SHAPES = {
+  desktop: [['rect', { x: 3, y: 4, width: 18, height: 12, rx: 2 }], ['path', { d: 'M8 20h8M12 16v4' }]],
+  mcp: [
+    ['rect', { x: 5, y: 5, width: 14, height: 14, rx: 2 }],
+    ['rect', { x: 9, y: 9, width: 6, height: 6, rx: 1 }],
+    ['path', { d: 'M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3' }],
+  ],
+  arrowRight: [['path', { d: 'M5 12h14m-6-6 6 6-6 6' }]],
+  arrowLeft: [['path', { d: 'M19 12H5m6 6-6-6 6-6' }]],
+  check: [['path', { d: 'M20 6 9 17l-5-5' }]],
+  copy: [
+    ['rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }],
+    ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }],
+  ],
+  macos: [['path', { d: 'M16.5 13.2c0-2 1.6-3 1.7-3.1-1-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7s-1.6-.7-2.6-.7c-1.3 0-2.6.8-3.3 2-1.4 2.5-.4 6.1 1 8.1.7 1 1.5 2.1 2.5 2 1 0 1.4-.6 2.6-.6s1.6.6 2.6.6c1.1 0 1.8-1 2.4-2 .8-1.1 1.1-2.2 1.1-2.3 0 0-2.1-.8-2.1-3.1ZM14.4 6.5c.6-.7 1-1.6.8-2.5-.8 0-1.8.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.8-.4 2.3-1.1Z' }]],
+  windows: [['path', { d: 'M3 5.5 11 4.3v7.2H3V5.5Zm9.5-1.4L21 3v8.5h-8.5V4.1ZM3 12.5h8v7.2L3 18.5v-6Zm9.5 0H21V21l-8.5-1.1v-7.4Z' }]],
+  linux: [['circle', { cx: 12, cy: 8, r: 4 }], ['path', { d: 'M6 20c0-3.3 2.7-6 6-6s6 2.7 6 6' }]],
+  other: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' }]],
+};
+
+function createIcon(name, className = 'icon') {
+  const createNs = document.createElementNS ? (tag) => document.createElementNS(SVG_NS, tag) : (tag) => document.createElement(tag);
+  const svg = createNs('svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', className);
+  for (const [tag, attributes] of ICON_SHAPES[name] ?? []) {
+    const shape = createNs(tag);
+    for (const [key, value] of Object.entries(attributes)) shape.setAttribute(key, String(value));
+    svg.append(shape);
+  }
+  return svg;
+}
+
 function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin) {
   const wrapper = createElement('div', 'desktop-downloads');
   const controls = createElement('div', 'desktop-download-controls');
@@ -297,281 +379,694 @@ function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin) {
   return wrapper;
 }
 
-function buildNoticeView(title, detail) {
-  const box = createElement('div', 'desktop-notice');
-  box.append(createElement('p', 'desktop-notice-title', title));
-  box.append(createElement('p', 'desktop-notice-text', detail));
-  return box;
+function linkFieldError(input, shown) {
+  const errorId = input.dataset?.error;
+  if (!errorId) return;
+  const ids = (input.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== errorId);
+  if (shown) ids.push(errorId);
+  if (ids.length) input.setAttribute('aria-describedby', ids.join(' '));
+  else input.removeAttribute('aria-describedby');
 }
 
-function buildRequestForm({ maskedEmail, pageUrl, refTag, browser, accountsOrigin, turnstileKey, fetcher, onReceived }) {
-  const form = createElement('form', 'desktop-gate-form');
-  form.append(
-    createElement(
-      'p',
-      'desktop-gate-intro',
-      'Crucible desktop is in early access. We start with a small group who use the app and file issues, then open it wider.',
-    ),
-  );
+function setFieldInvalid(input, errorNode, invalid) {
+  input.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+  input.classList?.toggle('user-invalid-fallback', invalid);
+  linkFieldError(input, invalid);
+  if (errorNode) errorNode.classList?.toggle('is-visible', invalid);
+}
 
-  const row = createElement('div', 'desktop-gate-row');
-  if (maskedEmail) {
-    const emailField = createElement('div', 'desktop-field');
-    emailField.append(createElement('span', 'desktop-label', 'Email'));
-    emailField.append(createElement('span', 'desktop-signed-in', maskedEmail));
-    row.append(emailField);
-  } else {
-    const emailField = createElement('label', 'desktop-field');
-    emailField.append(createElement('span', 'desktop-label', 'Email'));
-    const input = createElement('input');
-    input.name = 'email';
-    input.type = 'email';
-    input.autocomplete = 'email';
-    input.maxLength = 254;
-    input.required = true;
-    input.placeholder = 'you@example.com';
-    emailField.append(input);
-    row.append(emailField);
-  }
-
-  const osField = createElement('label', 'desktop-field desktop-field-os');
-  osField.append(createElement('span', 'desktop-label', 'Operating system'));
-  const select = createElement('select');
-  select.name = 'platform';
-  const defaultOs = detectDesktopPlatform(browser) ?? 'other';
-  for (const [value, label] of Object.entries(PLATFORM_LABELS)) {
-    const option = createElement('option', null, label);
-    option.value = value;
-    if (value === defaultOs) option.selected = true;
-    select.append(option);
-  }
-  osField.append(select);
-  row.append(osField);
-  form.append(row);
-
-  const useCaseField = createElement('label', 'desktop-field');
-  useCaseField.append(createElement('span', 'desktop-label', 'What do you make in 3D?'));
-  const textarea = createElement('textarea');
-  textarea.name = 'useCase';
-  textarea.rows = 3;
-  textarea.maxLength = USE_CASE_LIMIT;
-  textarea.required = true;
-  textarea.placeholder = 'Product renders for a furniture shop';
-  useCaseField.append(textarea);
-  form.append(useCaseField);
-
-  const turnstileSlot = createElement('div', 'desktop-turnstile');
-  turnstileSlot.hidden = true;
-  form.append(turnstileSlot);
-
-  let turnstileToken = null;
-  let turnstileWidgetId = null;
-  let engaged = false;
-
-  const activateTurnstile = () => {
-    if (engaged || !turnstileKey) return;
-    engaged = true;
-    turnstileSlot.hidden = false;
-    loadTurnstileApi()
-      .then((api) => {
-        turnstileWidgetId = api.render(turnstileSlot, {
-          sitekey: turnstileKey,
-          callback: (token) => {
-            turnstileToken = token;
-          },
-          'expired-callback': () => {
-            turnstileToken = null;
-          },
-          'error-callback': () => {
-            turnstileToken = null;
-          },
-        });
-      })
-      .catch(() => {
-        turnstileToken = null;
-      });
-  };
-  form.addEventListener('focusin', activateTurnstile);
-
-  const actions = createElement('div', 'desktop-gate-actions');
-  const submitButton = createElement('button', 'button', 'Request access');
-  submitButton.type = 'submit';
-  actions.append(submitButton);
-
-  const signInWrap = createElement('span', 'desktop-sign-in', 'Already applied? ');
-  const signInLink = createElement('a', null, 'Sign in');
-  signInLink.href = desktopSignInUrl(pageUrl, refTag, accountsOrigin);
-  signInWrap.append(signInLink);
-  actions.append(signInWrap);
-  form.append(actions);
-
-  const problem = createElement('p', 'desktop-problem');
-  problem.setAttribute('role', 'alert');
-  problem.hidden = true;
-  form.append(problem);
-
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    submitButton.disabled = true;
-    submitButton.textContent = 'Sending request';
-    problem.hidden = true;
-    const data = new FormData(form);
-    const payload = {
-      ...(maskedEmail ? {} : { email: String(data.get('email') ?? '').trim() }),
-      useCase: String(data.get('useCase') ?? '').trim(),
-      platform: String(data.get('platform') ?? 'other'),
-      ...(turnstileToken ? { turnstileToken } : {}),
-      ...(refTag ? { ref: refTag } : {}),
-    };
-    const result = await submitEarlyAccessRequest(payload, fetcher, accountsOrigin);
-    submitButton.disabled = false;
-    submitButton.textContent = 'Request access';
-    if (result.kind === 'received') {
-      onReceived();
-      return;
+function runDirectionalUpdate(root, direction, updateDom) {
+  const reducedMotion = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const startTransition = root.startViewTransition?.bind(root);
+  if (!reducedMotion && direction && typeof startTransition === 'function') {
+    try {
+      startTransition({ update: updateDom, types: [direction] });
+      return true;
+    } catch {
+      updateDom();
+      return false;
     }
-    if (turnstileWidgetId !== null && window.turnstile) {
-      turnstileToken = null;
-      window.turnstile.reset(turnstileWidgetId);
+  }
+  updateDom();
+  return false;
+}
+
+function makeCopyButton(getText, label) {
+  const button = createElement('button', 'wizard-copy');
+  button.type = 'button';
+  button.setAttribute('aria-label', label);
+  button.append(createIcon('copy', 'icon copy-mark'));
+  button.append(createIcon('check', 'icon done-mark'));
+  button.addEventListener('click', async () => {
+    const text = getText();
+    try {
+      await globalThis.navigator?.clipboard?.writeText(text);
+    } catch {
+      // Clipboard may be unavailable in non-secure contexts; button feedback still confirms selection.
     }
-    problem.textContent = problemMessageFor(result);
-    problem.hidden = false;
+    button.classList?.add('copied');
+    setTimeout(() => button.classList?.remove('copied'), 1400);
   });
-
-  return form;
+  return button;
 }
 
-export function initInstallSwitcher(root = document, options = {}) {
-  const tablist = root.querySelector('[data-install-tablist]');
-  const tabs = [...root.querySelectorAll('[data-install-tab]')];
-  const panels = [...root.querySelectorAll('[data-install-panel]')];
-  const gateHost = root.querySelector('[data-desktop-gate]');
-  if (!tablist || tabs.length === 0 || panels.length === 0) return null;
+/** Interactive centered install and early-access wizard for site/install.html. */
+export function initInstallWizard(root = document, options = {}) {
+  const stage = root.querySelector('[data-wizard-stage]');
+  if (!stage) return null;
+
+  const progressTrack = root.querySelector('[data-wizard-progress]');
+  const progressFill = root.querySelector('[data-wizard-progress-fill]');
+  const signInHeader = root.querySelector('[data-wizard-signin]');
+  const announcer = root.querySelector('[data-wizard-announcer]');
 
   const fetcher = options.fetch ?? globalThis.fetch?.bind(globalThis);
   const browser = options.navigator ?? globalThis.navigator;
   const pageLocation = options.location ?? globalThis.location;
   const accountsOrigin = options.accountsOrigin ?? ACCOUNTS_ORIGIN;
   const refTag = refFromSearch(pageLocation?.search ?? '');
-  let activeMode = modeFromLocation(pageLocation?.search ?? '', pageLocation?.hash ?? '');
+  const initialMode = modeFromLocation(pageLocation?.search ?? '', pageLocation?.hash ?? '');
+  const isMac = detectDesktopPlatform(browser) === 'macos';
 
-  function selectMode(mode, { focusTab = false } = {}) {
-    if (!INSTALL_MODES.includes(mode)) return;
-    activeMode = mode;
-    for (const tab of tabs) {
-      const selected = tab.dataset.installTab === mode;
-      tab.setAttribute('aria-selected', String(selected));
-      tab.tabIndex = selected ? 0 : -1;
-      tab.toggleAttribute('focusgroupstart', selected);
-      if (selected && focusTab) tab.focus();
+  const state = {
+    step: initialMode === 'mcp' ? 'mcp' : 'loading',
+    release: parseDesktopRelease(DEFAULT_DESKTOP_RELEASE),
+    npmInstallCommand: 'npm i @codepawlhq/crucible',
+    packageManager: 'npm',
+    status: statusHintFromSearch(pageLocation?.search ?? '') ?? 'loading',
+    maskedEmail: undefined,
+    turnstileKey: null,
+    platform: detectDesktopPlatform(browser) ?? 'macos',
+    useCase: '',
+    email: '',
+  };
+
+  let advanceTimer = null;
+
+  const announce = (text) => {
+    if (announcer) announcer.textContent = text;
+  };
+
+  const syncChrome = () => {
+    if (signInHeader) {
+      signInHeader.href = desktopSignInUrl(pageLocation.href, refTag, accountsOrigin);
+      signInHeader.hidden = Boolean(state.maskedEmail) || state.status === 'approved' || state.step === 'pending';
     }
-    for (const panel of panels) {
-      const visible = panel.dataset.installPanel === mode;
-      if (visible) {
-        panel.removeAttribute('hidden');
-      } else {
-        panel.setAttribute('hidden', 'until-found');
-      }
+    const desktopSteps = { os: 1, useCase: 2, email: 3 };
+    const stepNumber = desktopSteps[state.step] ?? 0;
+    if (progressTrack && progressFill) {
+      progressTrack.hidden = stepNumber === 0;
+      progressFill.style.transform = `scaleX(${stepNumber / 3})`;
     }
-  }
+  };
 
-  for (const tab of tabs) {
-    tab.addEventListener('click', () => selectMode(tab.dataset.installTab));
-  }
+  const desktopEntryStep = () => {
+    if (state.status === 'approved') return 'downloads';
+    if (state.status === 'pending') return 'pending';
+    if (state.status === 'rejected') return 'rejected';
+    return 'os';
+  };
 
-  tablist.addEventListener('keydown', (event) => {
-    const index = tabs.indexOf(document.activeElement);
-    if (index === -1) return;
-    let next = -1;
-    if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-    else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = tabs.length - 1;
-    if (next === -1) return;
-    event.preventDefault();
-    selectMode(tabs[next].dataset.installTab, { focusTab: true });
-  });
-
-  // Keep Find-in-page matches inside a hidden tab synchronized with the selected tab button.
-  for (const panel of panels) {
-    panel.addEventListener('beforematch', () => selectMode(panel.dataset.installPanel));
-  }
-
-  for (const trigger of root.querySelectorAll('[data-select-install]')) {
-    trigger.addEventListener('click', () => {
-      const targetMode = trigger.dataset.selectInstall;
-      if (INSTALL_MODES.includes(targetMode)) selectMode(targetMode);
+  const goTo = (nextStep, direction = 'forward') => {
+    clearTimeout(advanceTimer);
+    state.step = nextStep;
+    const usedViewTransition = runDirectionalUpdate(root, direction, () => {
+      render();
     });
+    if (!usedViewTransition && direction && stage.firstChild?.classList) {
+      stage.firstChild.classList.add(direction === 'backward' ? 'is-entering-backward' : 'is-entering-forward');
+    }
+  };
+
+  const makeBackButton = (targetStep) => {
+    const back = createElement('button', 'wizard-back');
+    back.type = 'button';
+    back.append(createIcon('arrowLeft', 'icon'));
+    back.append(createElement('span', null, 'Back'));
+    back.addEventListener('click', () => goTo(targetStep, 'backward'));
+    return back;
+  };
+
+  const buildChooseStep = () => {
+    const step = createElement('section', 'wizard-step');
+    step.dataset.step = 'choose';
+
+    const head = createElement('div', 'wizard-head');
+    head.append(createElement('h1', null, 'How do you want to use Crucible?'));
+    head.append(createElement('p', 'wizard-lede', 'Pick one to start. You can switch anytime.'));
+    step.append(head);
+
+    const choices = createElement('div', 'wizard-choices');
+
+    const desktopChoice = createElement('button', 'wizard-choice');
+    desktopChoice.type = 'button';
+    desktopChoice.dataset.choose = 'desktop';
+    const desktopIcon = createElement('span', 'wizard-choice-icon');
+    desktopIcon.append(createIcon('desktop', 'icon'));
+    const desktopText = createElement('span', 'wizard-choice-text');
+    desktopText.append(createElement('span', 'wizard-choice-title', 'Desktop app'));
+    desktopText.append(createElement('span', 'wizard-choice-desc', 'Visual 3D editor for macOS, Windows, and Linux with MCP built in.'));
+    desktopChoice.append(desktopIcon, desktopText, createIcon('arrowRight', 'icon wizard-choice-arrow'));
+    desktopChoice.addEventListener('click', () => goTo(desktopEntryStep(), 'forward'));
+
+    const mcpChoice = createElement('button', 'wizard-choice');
+    mcpChoice.type = 'button';
+    mcpChoice.dataset.choose = 'mcp';
+    const mcpIcon = createElement('span', 'wizard-choice-icon');
+    mcpIcon.append(createIcon('mcp', 'icon'));
+    const mcpText = createElement('span', 'wizard-choice-text');
+    mcpText.append(createElement('span', 'wizard-choice-title', 'MCP & npm package'));
+    mcpText.append(createElement('span', 'wizard-choice-desc', 'Connect Crucible to Claude Code, Cursor, Codex, or your own app.'));
+    mcpChoice.append(mcpIcon, mcpText, createIcon('arrowRight', 'icon wizard-choice-arrow'));
+    mcpChoice.addEventListener('click', () => goTo('mcp', 'forward'));
+
+    choices.append(desktopChoice, mcpChoice);
+    step.append(choices);
+
+    if (!state.maskedEmail) {
+      const foot = createElement('p', 'wizard-footnote', 'Already applied for early access? ');
+      const signIn = createElement('a', null, 'Sign in');
+      signIn.href = desktopSignInUrl(pageLocation.href, refTag, accountsOrigin);
+      foot.append(signIn);
+      step.append(foot);
+    }
+
+    return step;
+  };
+
+  const buildOsStep = () => {
+    const step = createElement('section', 'wizard-step');
+    step.dataset.step = 'os';
+
+    const head = createElement('div', 'wizard-head');
+    head.append(createElement('p', 'wizard-step-count', 'Step 1 of 3'));
+    head.append(createElement('h1', null, 'What operating system do you use?'));
+    head.append(createElement('p', 'wizard-lede', 'Crucible desktop is in early access. Pick your machine so we prepare the right build.'));
+    step.append(head);
+
+    const grid = createElement('div', 'wizard-choices wizard-choices-grid');
+    const buttons = [];
+    for (const [value, label] of Object.entries(PLATFORM_LABELS)) {
+      const button = createElement('button', 'wizard-choice');
+      button.type = 'button';
+      button.dataset.platform = value;
+      button.setAttribute('aria-pressed', String(state.platform === value));
+      const iconWrap = createElement('span', 'wizard-choice-icon');
+      iconWrap.append(createIcon(value, 'icon'));
+      const textWrap = createElement('span', 'wizard-choice-text');
+      textWrap.append(createElement('span', 'wizard-choice-title', label));
+      textWrap.append(createElement('span', 'wizard-choice-desc', PLATFORM_DESCRIPTIONS[value]));
+      button.append(iconWrap, textWrap);
+      button.addEventListener('click', () => {
+        state.platform = value;
+        for (const item of buttons) {
+          item.setAttribute('aria-pressed', String(item.dataset.platform === value));
+        }
+        clearTimeout(advanceTimer);
+        advanceTimer = setTimeout(() => goTo('useCase', 'forward'), 120);
+      });
+      buttons.push(button);
+      grid.append(button);
+    }
+    step.append(grid);
+
+    const actions = createElement('div', 'wizard-actions');
+    actions.append(makeBackButton('choose'));
+    const nextButton = createElement('button', 'button', 'Continue');
+    nextButton.type = 'button';
+    nextButton.dataset.next = 'useCase';
+    nextButton.append(createIcon('arrowRight', 'icon'));
+    nextButton.addEventListener('click', () => goTo('useCase', 'forward'));
+    actions.append(nextButton);
+    step.append(actions);
+
+    return step;
+  };
+
+  const buildUseCaseStep = () => {
+    const step = createElement('section', 'wizard-step');
+    step.dataset.step = 'useCase';
+
+    const head = createElement('div', 'wizard-head');
+    head.append(createElement('p', 'wizard-step-count', 'Step 2 of 3'));
+    head.append(createElement('h1', null, 'What do you want to make in 3D?'));
+    head.append(createElement('p', 'wizard-lede', 'One sentence is plenty. It helps us pick early testers and prioritize features.'));
+    step.append(head);
+
+    const form = createElement('form', 'wizard-form');
+    form.noValidate = true;
+
+    const starters = createElement('div', 'wizard-starters');
+    const field = createElement('div', 'wizard-field');
+    const label = createElement('label', 'wizard-label', 'Your project or workflow');
+    label.setAttribute('for', 'wizard-use-case');
+    const hint = createElement('span', 'wizard-hint', isMac ? 'Press Cmd+Enter or click Continue.' : 'Press Ctrl+Enter or click Continue.');
+    hint.id = 'wizard-use-case-hint';
+
+    const textarea = createElement('textarea', 'wizard-textarea');
+    textarea.id = 'wizard-use-case';
+    textarea.name = 'useCase';
+    textarea.rows = 3;
+    textarea.maxLength = USE_CASE_LIMIT;
+    textarea.required = true;
+    textarea.placeholder = 'Product renders for a furniture shop';
+    textarea.value = state.useCase;
+    textarea.setAttribute('aria-describedby', hint.id);
+    textarea.setAttribute('aria-invalid', 'false');
+    textarea.dataset.error = 'wizard-use-case-error';
+
+    const errorNode = createElement('p', 'wizard-field-error', 'Tell us what you want to make before continuing.');
+    errorNode.id = 'wizard-use-case-error';
+
+    for (const starterText of USE_CASE_STARTERS) {
+      const chip = createElement('button', 'wizard-starter', starterText);
+      chip.type = 'button';
+      chip.addEventListener('click', () => {
+        const current = textarea.value.trim();
+        textarea.value = current ? `${current}, ${starterText.toLowerCase()}` : starterText;
+        state.useCase = textarea.value;
+        setFieldInvalid(textarea, errorNode, false);
+        textarea.focus();
+      });
+      starters.append(chip);
+    }
+
+    textarea.addEventListener('input', () => {
+      state.useCase = textarea.value;
+      if (textarea.getAttribute('aria-invalid') === 'true' && textarea.value.trim().length > 0) {
+        setFieldInvalid(textarea, errorNode, false);
+      }
+    });
+    textarea.addEventListener('blur', () => {
+      if (textarea.value.length > 0 && textarea.value.trim().length === 0) {
+        setFieldInvalid(textarea, errorNode, true);
+      }
+    });
+    textarea.addEventListener('keydown', (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+        event.preventDefault();
+        form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit'));
+      }
+    });
+
+    field.append(label, hint, textarea, errorNode);
+    form.append(starters, field);
+
+    const actions = createElement('div', 'wizard-actions');
+    actions.append(makeBackButton('os'));
+    const nextButton = createElement('button', 'button', 'Continue');
+    nextButton.type = 'submit';
+    nextButton.dataset.next = 'email';
+    nextButton.append(createIcon('arrowRight', 'icon'));
+    actions.append(nextButton);
+    form.append(actions);
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      state.useCase = textarea.value.trim();
+      if (!state.useCase) {
+        setFieldInvalid(textarea, errorNode, true);
+        announce('Tell us what you want to make before continuing.');
+        textarea.focus();
+        return;
+      }
+      goTo('email', 'forward');
+    });
+
+    step.append(form);
+    return step;
+  };
+
+  const buildEmailStep = () => {
+    const step = createElement('section', 'wizard-step');
+    step.dataset.step = 'email';
+
+    const head = createElement('div', 'wizard-head');
+    head.append(createElement('p', 'wizard-step-count', 'Step 3 of 3'));
+    head.append(createElement('h1', null, state.maskedEmail ? 'Ready to send your request?' : 'Where should we send your invite?'));
+    head.append(
+      createElement(
+        'p',
+        'wizard-lede',
+        state.maskedEmail
+          ? 'We will email your CodePawl account when your spot opens.'
+          : 'No spam. We only email you when your early access spot opens.',
+      ),
+    );
+    step.append(head);
+
+    const form = createElement('form', 'wizard-form');
+    form.noValidate = true;
+
+    let emailInput = null;
+    let emailError = null;
+    if (state.maskedEmail) {
+      const signedBox = createElement('div', 'wizard-signed-box');
+      signedBox.append(createElement('span', null, state.maskedEmail));
+      signedBox.append(createElement('span', 'wizard-signed-meta', PLATFORM_LABELS[state.platform] ?? 'Other'));
+      form.append(signedBox);
+    } else {
+      const field = createElement('div', 'wizard-field');
+      const label = createElement('label', 'wizard-label', 'Email address');
+      label.setAttribute('for', 'wizard-email');
+      const hint = createElement('span', 'wizard-hint', 'Format: you@example.com');
+      hint.id = 'wizard-email-hint';
+
+      emailInput = createElement('input', 'wizard-input');
+      emailInput.id = 'wizard-email';
+      emailInput.name = 'email';
+      emailInput.type = 'email';
+      emailInput.autocomplete = 'email';
+      emailInput.maxLength = 254;
+      emailInput.required = true;
+      emailInput.placeholder = 'you@example.com';
+      emailInput.value = state.email;
+      emailInput.setAttribute('aria-describedby', hint.id);
+      emailInput.setAttribute('aria-invalid', 'false');
+      emailInput.dataset.error = 'wizard-email-error';
+
+      emailError = createElement('p', 'wizard-field-error', 'Enter a valid email address like you@example.com.');
+      emailError.id = 'wizard-email-error';
+
+      emailInput.addEventListener('input', () => {
+        state.email = emailInput.value;
+        if (emailInput.getAttribute('aria-invalid') === 'true' && emailInput.validity?.valid) {
+          setFieldInvalid(emailInput, emailError, false);
+        }
+      });
+      emailInput.addEventListener('blur', () => {
+        if (emailInput.value.trim() && emailInput.validity && !emailInput.validity.valid) {
+          setFieldInvalid(emailInput, emailError, true);
+        }
+      });
+
+      field.append(label, hint, emailInput, emailError);
+      form.append(field);
+    }
+
+    const turnstileSlot = createElement('div', 'wizard-turnstile');
+    turnstileSlot.hidden = !state.turnstileKey;
+    form.append(turnstileSlot);
+
+    let turnstileToken = null;
+    let turnstileWidgetId = null;
+
+    if (state.turnstileKey) {
+      loadTurnstileApi()
+        .then((api) => {
+          turnstileWidgetId = api.render(turnstileSlot, {
+            sitekey: state.turnstileKey,
+            callback: (token) => {
+              turnstileToken = token;
+            },
+            'expired-callback': () => {
+              turnstileToken = null;
+            },
+            'error-callback': () => {
+              turnstileToken = null;
+            },
+          });
+        })
+        .catch(() => {
+          turnstileToken = null;
+        });
+    }
+
+    const problem = createElement('p', 'wizard-problem');
+    problem.setAttribute('role', 'alert');
+    problem.hidden = true;
+    form.append(problem);
+
+    const actions = createElement('div', 'wizard-actions');
+    actions.append(makeBackButton('useCase'));
+    const submitButton = createElement('button', 'button', 'Request access');
+    submitButton.type = 'submit';
+    actions.append(submitButton);
+    form.append(actions);
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      problem.hidden = true;
+
+      if (emailInput) {
+        const trimmedEmail = emailInput.value.trim();
+        state.email = trimmedEmail;
+        const looksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
+        if (!trimmedEmail || !looksValid || (emailInput.validity && !emailInput.validity.valid)) {
+          setFieldInvalid(emailInput, emailError, true);
+          announce('Enter a valid email address like you@example.com.');
+          emailInput.focus();
+          return;
+        }
+      }
+
+      submitButton.disabled = true;
+      submitButton.textContent = 'Sending request…';
+      const payload = {
+        ...(state.maskedEmail ? {} : { email: state.email }),
+        useCase: state.useCase,
+        platform: state.platform,
+        ...(turnstileToken ? { turnstileToken } : {}),
+        ...(refTag ? { ref: refTag } : {}),
+      };
+      const result = await submitEarlyAccessRequest(payload, fetcher, accountsOrigin);
+      submitButton.disabled = false;
+      submitButton.textContent = 'Request access';
+
+      if (result.kind === 'received') {
+        state.status = 'pending';
+        goTo('pending', 'forward');
+        return;
+      }
+      if (turnstileWidgetId !== null && globalThis.window?.turnstile) {
+        turnstileToken = null;
+        globalThis.window.turnstile.reset(turnstileWidgetId);
+      }
+      problem.textContent = problemMessageFor(result);
+      problem.hidden = false;
+      if (result.field === 'email' && emailInput) {
+        setFieldInvalid(emailInput, emailError, true);
+        emailInput.focus();
+      }
+    });
+
+    step.append(form);
+    return step;
+  };
+
+  const buildPendingStep = () => {
+    const step = createElement('section', 'wizard-step');
+    step.dataset.step = 'pending';
+
+    const icon = createElement('span', 'wizard-status-icon');
+    icon.append(createIcon('check', 'icon'));
+    step.append(icon);
+
+    const head = createElement('div', 'wizard-head');
+    head.append(createElement('h1', null, 'Request received'));
+    head.append(createElement('p', 'wizard-lede', 'We will email you when your early access spot opens. In the meantime, you can run Crucible through MCP and npm right now.'));
+    step.append(head);
+
+    const actions = createElement('div', 'wizard-actions wizard-actions-start');
+    const tryMcp = createElement('button', 'button', 'Use MCP & npm now');
+    tryMcp.type = 'button';
+    tryMcp.addEventListener('click', () => goTo('mcp', 'forward'));
+    const home = createElement('a', 'button quiet', 'Back to Crucible');
+    home.href = '/';
+    actions.append(tryMcp, home);
+    step.append(actions);
+
+    return step;
+  };
+
+  const buildRejectedStep = () => {
+    const step = createElement('section', 'wizard-step');
+    step.dataset.step = 'rejected';
+
+    const head = createElement('div', 'wizard-head');
+    head.append(createElement('h1', null, 'Not in this round'));
+    head.append(createElement('p', 'wizard-lede', 'Crucible desktop opens to more people after the first group. Check back here then, or run Crucible through MCP and npm today.'));
+    step.append(head);
+
+    const actions = createElement('div', 'wizard-actions wizard-actions-start');
+    const tryMcp = createElement('button', 'button', 'Use MCP & npm');
+    tryMcp.type = 'button';
+    tryMcp.addEventListener('click', () => goTo('mcp', 'forward'));
+    const home = createElement('a', 'button quiet', 'Back to Crucible');
+    home.href = '/';
+    actions.append(tryMcp, home);
+    step.append(actions);
+
+    return step;
+  };
+
+  const buildDownloadsStep = () => {
+    const step = createElement('section', 'wizard-step');
+    step.dataset.step = 'downloads';
+
+    const head = createElement('div', 'wizard-head');
+    head.append(createElement('h1', null, 'Download Crucible desktop'));
+    head.append(createElement('p', 'wizard-lede', 'Your early access is active. Local editing, glTF and video exports, and your own MCP agent stay free.'));
+    step.append(head);
+
+    if (state.release) {
+      step.append(buildDownloadsView(state.release, pageLocation.href, refTag, browser, accountsOrigin));
+    }
+
+    const foot = createElement('p', 'wizard-footnote', 'Need the CLI or MCP setup instead? ');
+    const switchMcp = createElement('button', 'wizard-text-link', 'Switch to MCP & npm');
+    switchMcp.type = 'button';
+    switchMcp.addEventListener('click', () => goTo('mcp', 'forward'));
+    foot.append(switchMcp);
+    step.append(foot);
+
+    return step;
+  };
+
+  const buildMcpStep = () => {
+    const step = createElement('section', 'wizard-step');
+    step.dataset.step = 'mcp';
+
+    const head = createElement('div', 'wizard-head');
+    head.append(createElement('h1', null, 'Install via MCP & npm'));
+    head.append(createElement('p', 'wizard-lede', 'Add Crucible to your project or connect the MCP server to Claude Code, Cursor, or Codex.'));
+    step.append(head);
+
+    const managers = createElement('div', 'wizard-managers');
+    managers.setAttribute('role', 'group');
+    managers.setAttribute('aria-label', 'Package manager');
+    const commandCode = createElement('code', null, state.npmInstallCommand.replace(/^npm install|^npm i/, PACKAGE_COMMANDS[state.packageManager]));
+    const managerButtons = [];
+    for (const [manager, prefix] of Object.entries(PACKAGE_COMMANDS)) {
+      const button = createElement('button', 'wizard-manager', manager);
+      button.type = 'button';
+      button.dataset.packageManager = manager;
+      button.setAttribute('aria-pressed', String(state.packageManager === manager));
+      button.addEventListener('click', () => {
+        state.packageManager = manager;
+        commandCode.textContent = state.npmInstallCommand.replace(/^npm install|^npm i/, prefix);
+        for (const item of managerButtons) {
+          item.setAttribute('aria-pressed', String(item.dataset.packageManager === manager));
+        }
+      });
+      managerButtons.push(button);
+      managers.append(button);
+    }
+    step.append(managers);
+
+    const packageGroup = createElement('div', 'wizard-code-group');
+    packageGroup.append(createElement('span', 'wizard-code-label', 'Package'));
+    const packageRow = createElement('div', 'wizard-command');
+    packageRow.append(commandCode, makeCopyButton(() => commandCode.textContent, 'Copy package install command'));
+    packageGroup.append(packageRow);
+    step.append(packageGroup);
+
+    const mcpGroup = createElement('div', 'wizard-code-group');
+    mcpGroup.append(createElement('span', 'wizard-code-label', 'MCP server'));
+    const mcpRow = createElement('div', 'wizard-command');
+    const mcpCode = createElement('code', null, MCP_SERVER_COMMAND);
+    mcpRow.append(mcpCode, makeCopyButton(() => MCP_SERVER_COMMAND, 'Copy MCP server command'));
+    mcpGroup.append(mcpRow);
+    step.append(mcpGroup);
+
+    const configGroup = createElement('div', 'wizard-code-group');
+    configGroup.append(createElement('span', 'wizard-code-label', 'MCP client config'));
+    const configRow = createElement('div', 'wizard-command wizard-command-block');
+    const configPre = createElement('pre', null, MCP_CLIENT_CONFIG);
+    configRow.append(configPre, makeCopyButton(() => MCP_CLIENT_CONFIG, 'Copy MCP client config'));
+    configGroup.append(configRow);
+    step.append(configGroup);
+
+    const actions = createElement('div', 'wizard-actions');
+    actions.append(makeBackButton('choose'));
+    const docsLink = createElement('a', 'button quiet', 'Read docs');
+    docsLink.href = '/docs.html';
+    actions.append(docsLink);
+    step.append(actions);
+
+    return step;
+  };
+
+  const render = () => {
+    syncChrome();
+    clearElement(stage);
+    stage.dataset.status = state.status;
+    stage.dataset.step = state.step;
+    stage.setAttribute('aria-busy', String(state.step === 'loading'));
+
+    if (state.step === 'loading') {
+      const loading = createElement('div', 'wizard-step');
+      loading.append(createElement('p', 'wizard-loading', 'Checking your access…'));
+      stage.append(loading);
+      return;
+    }
+
+    const builders = {
+      choose: buildChooseStep,
+      os: buildOsStep,
+      useCase: buildUseCaseStep,
+      email: buildEmailStep,
+      pending: buildPendingStep,
+      rejected: buildRejectedStep,
+      downloads: buildDownloadsStep,
+      mcp: buildMcpStep,
+    };
+    const nextNode = (builders[state.step] ?? buildChooseStep)();
+    stage.append(nextNode);
+
+    const focusTarget = nextNode.querySelector('textarea, input[type="email"]');
+    if (focusTarget) focusTarget.focus();
+  };
+
+  const canQueryAccounts = options.accountsOrigin ? true : isTrustedCodePawlOrigin(pageLocation?.origin ?? '');
+  if (!canQueryAccounts && state.status === 'loading') {
+    state.status = 'none';
+    if (state.step === 'loading') state.step = initialMode === 'desktop' ? 'os' : 'choose';
+  } else if (state.step === 'loading' && state.status !== 'loading') {
+    state.step = initialMode === 'desktop' ? desktopEntryStep() : state.status === 'approved' ? 'downloads' : 'choose';
   }
+  render();
 
-  selectMode(activeMode);
-
-  if (gateHost && fetcher && pageLocation) {
-    const state = {
-      release: parseDesktopRelease(DEFAULT_DESKTOP_RELEASE),
-      status: statusHintFromSearch(pageLocation.search) ?? 'loading',
-      maskedEmail: undefined,
-      turnstileKey: null,
-    };
-
-    const renderGate = () => {
-      clearElement(gateHost);
-      gateHost.dataset.status = state.status;
-      gateHost.setAttribute('aria-busy', String(state.status === 'loading'));
-      if (state.status === 'loading') {
-        gateHost.append(createElement('p', 'desktop-loading', 'Checking your access'));
-        return;
-      }
-      if (state.status === 'approved' && state.release) {
-        gateHost.append(buildDownloadsView(state.release, pageLocation.href, refTag, browser, accountsOrigin));
-        return;
-      }
-      if (state.status === 'pending') {
-        gateHost.append(buildNoticeView('Request received', 'We will email you when you are in.'));
-        return;
-      }
-      if (state.status === 'rejected') {
-        gateHost.append(
-          buildNoticeView('Not in this round', 'Crucible desktop opens to more people after the first group. Check back here then.'),
-        );
-        return;
-      }
-      gateHost.append(
-        buildRequestForm({
-          maskedEmail: state.maskedEmail,
-          pageUrl: pageLocation.href,
-          refTag,
-          browser,
-          accountsOrigin,
-          turnstileKey: state.turnstileKey,
-          fetcher,
-          onReceived: () => {
-            state.status = 'pending';
-            renderGate();
-          },
-        }),
-      );
-    };
-
-    const canQueryAccounts = options.accountsOrigin ? true : isTrustedCodePawlOrigin(pageLocation.origin);
-    if (!canQueryAccounts && state.status === 'loading') state.status = 'none';
-    renderGate();
-
+  if (fetcher && pageLocation) {
     Promise.all([
       fetcher('./desktop-release.json', { cache: 'no-store', headers: { Accept: 'application/json' } })
         .then((response) => (response.ok ? response.json() : null))
         .then((data) => parseDesktopRelease(data))
         .catch(() => null),
+      fetcher('./release.json', { cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => (typeof data?.installCommand === 'string' && data.installCommand.trim() ? data.installCommand.trim() : null))
+        .catch(() => null),
       canQueryAccounts ? fetchEarlyAccessSession(fetcher, accountsOrigin) : Promise.resolve({ status: state.status }),
       canQueryAccounts ? fetchTurnstileKey(fetcher, accountsOrigin) : Promise.resolve(null),
-    ]).then(([manifest, session, turnstileKey]) => {
+    ]).then(([manifest, installCommand, session, turnstileKey]) => {
       if (manifest) state.release = manifest;
+      if (installCommand) state.npmInstallCommand = installCommand;
       state.status = session.status;
       state.maskedEmail = session.maskedEmail;
       state.turnstileKey = turnstileKey;
-      renderGate();
+
+      if (state.step === 'loading') {
+        if (initialMode === 'mcp') {
+          state.step = 'mcp';
+        } else if (state.status === 'approved' || state.status === 'pending' || state.status === 'rejected') {
+          state.step = desktopEntryStep();
+        } else if (initialMode === 'desktop') {
+          state.step = 'os';
+        } else {
+          state.step = 'choose';
+        }
+        render();
+      } else if (state.step === 'mcp') {
+        render();
+      } else {
+        syncChrome();
+      }
     });
   }
 
-  return { selectMode, getMode: () => activeMode };
+  return {
+    getStep: () => state.step,
+    goTo,
+  };
 }

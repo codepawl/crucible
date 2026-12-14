@@ -62,7 +62,7 @@ const BRAND = '<a class="brand" href="/" aria-label="Crucible home"><picture><so
 
 export function renderHeader(pageName) {
   const current = CURRENT_LINK[pageName];
-  const installHref = pageName === 'index' ? '#install' : '/#install';
+  const installHref = '/install';
   const links = NAV_LINKS.map((link) => {
     const classAttribute = link.wide ? ' class="wide"' : '';
     const currentAttribute = link.href === current ? ' aria-current="page"' : '';
