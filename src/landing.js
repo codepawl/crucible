@@ -320,9 +320,13 @@ function showBeat(progress) {
   beats.forEach((beat, index) => beat.classList.toggle('on', index === beatIndex));
 }
 
+let lastDrawnProgress = NaN;
+let lastIdleDraw = 0;
+
 function drawAt(progress, seconds) {
   showBeat(progress);
   if (!foundry) return;
+  lastDrawnProgress = progress;
   foundry.set({ progress, time: seconds });
   foundry.set({ heroAmount: fadeHero(progress), region: narrowScreen.matches ? HERO_REGION_TALL : HERO_REGION_WIDE });
   foundry.draw();
@@ -340,7 +344,16 @@ function loop(now) {
   lastTime = now;
   shownProgress += (targetProgress - shownProgress) * (1 - Math.exp(-elapsed * 9));
   if (Math.abs(targetProgress - shownProgress) < 0.0004) shownProgress = targetProgress;
-  if (storyVisible) drawAt(shownProgress, now / 1000);
+  if (storyVisible) {
+    const idleOnSoftware = foundry.softwareRenderer && shownProgress === targetProgress && shownProgress === lastDrawnProgress;
+    if (!idleOnSoftware) {
+      drawAt(shownProgress, now / 1000);
+      lastIdleDraw = now;
+    } else if (shownProgress >= 0.82 && now - lastIdleDraw >= 66) {
+      drawAt(shownProgress, now / 1000);
+      lastIdleDraw = now;
+    }
+  }
   requestAnimationFrame(loop);
 }
 

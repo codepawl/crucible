@@ -573,7 +573,7 @@ function drawEntries(renderer, attachment, frame) {
     prepareBlendedState(renderer, attachment, frame);
     const farToNear = blendedEntries.map(entry => ({ entry, distance: distanceToEye(entry.splats, frame.eye) })).sort((first, second) => second.distance - first.distance);
     for (const { entry } of farToNear) drawEntry(renderer, attachment, entry, attachment.blended);
-    drawBlendedDepth(renderer, attachment, blendedEntries, frame);
+    if (renderer.depth !== false) drawBlendedDepth(renderer, attachment, blendedEntries, frame);
   }
   restoreState(backend);
 }

@@ -221,3 +221,12 @@ test('unrotated, identity, zero-quaternion, and rotated updates pack exact covar
     /covariance that overflows 32-bit floats/,
   );
 });
+
+test('blended splats skip the duplicate depth pass when the renderer has depth disabled (#4146)', () => {
+  const harness = createRecordingRenderer();
+  harness.renderer.depth = false;
+  const splats = createGaussianSplats(splatData(20), { capacity: 20 });
+  attachGaussianSplats(harness.renderer, splats);
+  harness.draw();
+  assert.deepEqual(harness.state.draws, [20], 'only the color pass draws when depth is disabled');
+});
