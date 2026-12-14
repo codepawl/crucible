@@ -75,7 +75,6 @@ const SITE_NAV_ENTRIES = [
   { href: '/showcase.html', label: 'Showcase' },
   { href: '/marketplace.html', label: 'Marketplace' },
   { href: '/changelog.html', label: 'Changelog' },
-  { href: 'https://studio.codepawl.com', label: 'Studio' },
 ];
 
 function navEntries(source) {
@@ -91,15 +90,20 @@ function textOutsideTags(markup) {
   return pieces.join('').trim();
 }
 
-test('every site page shows Docs, Recipes, Showcase, Marketplace, Changelog and Studio in that order, with no local /studio page', () => {
+test('every site page shows Docs, Recipes, Showcase, Marketplace and Changelog in that order, with no separate Studio link', () => {
   for (const pageName of CHROME_PAGES) {
     const entries = navEntries(readPage(pageName));
     const publicEntries = entries.filter((entry) => SITE_NAV_ENTRIES.some((expected) => expected.href === entry.href));
     assert.deepEqual(publicEntries, SITE_NAV_ENTRIES, `site/${pageName}.html nav entries or their order differ from the shared nav`);
-    for (const entry of entries) assert.ok(!/^\/?studio\.html/i.test(entry.href), `site/${pageName}.html links a local studio.html instead of https://studio.codepawl.com`);
+    for (const entry of entries) {
+      assert.ok(!/^\/?studio\.html/i.test(entry.href), `site/${pageName}.html links a local studio.html`);
+      assert.notEqual(new URL(entry.href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com', `site/${pageName}.html still links separate studio host`);
+    }
   }
   const footer = renderFooter();
-  assert.ok(footer.includes('href="https://studio.codepawl.com">Crucible Studio</a>'), 'footer links Crucible Studio');
+  for (const [, href] of footer.matchAll(/href="([^"]+)"/g)) {
+    assert.notEqual(new URL(href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com', 'footer must not split Crucible onto separate studio host');
+  }
   assert.ok(footer.includes('href="https://github.com/codepawl/crucible/discussions"'), 'footer links GitHub Discussions');
 });
 

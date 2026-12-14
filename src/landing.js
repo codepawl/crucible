@@ -5,6 +5,7 @@ import './landing.css';
 import { highlightElement } from './code-highlight.js';
 import { observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
+import { initInstallSwitcher } from './site-desktop-install.js';
 
 const PACKAGE_COMMANDS = { npm: 'npm install', pnpm: 'pnpm add', yarn: 'yarn add', bun: 'bun add' };
 const BAYER_MATRIX = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -81,6 +82,7 @@ for (const button of document.querySelectorAll('[data-package-manager]')) {
 }
 for (const retry of document.querySelectorAll('[data-release-retry]')) retry.addEventListener('click', loadRelease);
 window.__home = { state: release, loadRelease };
+initInstallSwitcher(document);
 loadRelease();
 window.addEventListener('pageshow', (event) => { if (event.persisted) loadRelease(); });
 
