@@ -2,7 +2,7 @@
 // in headless Chrome on a throttled or unthrottled link. It also saves the final 1280x720 frame as raw RGBA so two builds can
 // be compared pixel for pixel with `--compare <a.rgba> <b.rgba>`.
 //
-//   node scripts/measure-showcase-load.mjs --origin http://127.0.0.1:4173 [--mbps 5] [--scenes port,airport,datacenter] [--runs 1] [--out directory --label name]
+//   node scripts/measure-showcase-load.mjs --origin http://127.0.0.1:4173 [--mbps 5] [--scenes port,airport,hydro] [--runs 1] [--out directory --label name]
 //   node scripts/measure-showcase-load.mjs --compare before.rgba after.rgba
 //
 // The first frame is the first instanced draw on the showcase canvas. The final frame is the first draw after the page reports
@@ -16,7 +16,7 @@ const VIEWPORT = { width: 1280, height: 720 };
 const FIRST_FRAME_MARKER = 'first-frame-drawn';
 
 function parseArguments(argv) {
-  const options = { origin: 'http://127.0.0.1:4173', mbps: 0, scenes: ['port', 'airport', 'datacenter'], runs: 1, out: null, label: 'build', compare: null, resources: false, timeoutSeconds: 180 };
+  const options = { origin: 'http://127.0.0.1:4173', mbps: 0, scenes: ['port', 'airport', 'hydro'], runs: 1, out: null, label: 'build', compare: null, resources: false, timeoutSeconds: 180 };
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
     if (flag === '--origin') options.origin = argv[++index];

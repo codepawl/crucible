@@ -1,0 +1,2 @@
+- entry:showcase+lazy: lazy-loads `world-material-shader.js` only when a showcase `scene.json` declares `tag: 'water'` material overrides (used by the hydroelectric dam showcase for depth refraction, caustics, ripples and contact foam).
+- scene:agent-scene+lazy: adds the `waterHook` planar mirror reflection blend in `src/water-reflection.js` (+141 B gzip) so `tag: 'water'` surfaces preserve live planar reflections after `worldAfterEmission`.

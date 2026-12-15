@@ -18,10 +18,10 @@ export const SCENE_VIEWPOINTS = Object.freeze({
     { id: 'walkin', label: 'Walk-in', eye: [34, 2.4, 24], target: [0, 3.2, -6] },
     { id: 'closeup', label: 'Close-up', eye: [4.2, 1.4, -22.5], target: [-0.2, 0.9, -28.6] },
   ],
-  datacenter: [
+  hydro: [
     { id: 'overview', label: 'Overview', useHome: true },
-    { id: 'walkin', label: 'Walk-in', eye: [-4.4, 1.75, 0], target: [3.0, 1.35, 0] },
-    { id: 'closeup', label: 'Close-up', eye: [7.5, 4.2, 10.5], target: [0.5, 1.5, -0.5] },
+    { id: 'walkin', label: 'Walk-in', eye: [-68, 41.2, 5.2], target: [16, 36.5, -10] },
+    { id: 'closeup', label: 'Close-up', eye: [-22, 5.8, 72], target: [10, 12, 18] },
   ],
   port: [
     { id: 'overview', label: 'Overview', useHome: true },
@@ -40,7 +40,7 @@ export const LOOK_PRESETS = Object.freeze([
 
 export const DEFAULT_SCENE_HOURS = Object.freeze({
   airport: 17.75,
-  datacenter: 22.5,
+  hydro: 16.5,
   port: 18.5,
 });
 

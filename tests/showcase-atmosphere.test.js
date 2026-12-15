@@ -93,7 +93,7 @@ test('weather modes and color look populate rain, mist, wetness and look flags c
 test('viewpoints and VFX defaults match expected schema and resolve post effects cleanly', () => {
   assert.deepEqual(VFX_TOGGLES.map(toggle => toggle.id), ['sunRays', 'glare', 'puddles', 'grain', 'turntable']);
   assert.equal(BLOOM_RANGE.defaultPercent, 100);
-  for (const sceneId of ['airport', 'datacenter', 'port']) {
+  for (const sceneId of ['airport', 'hydro', 'port']) {
     const viewpoints = SCENE_VIEWPOINTS[sceneId];
     assert.deepEqual(viewpoints.map(item => item.id), ['overview', 'walkin', 'closeup']);
     assert.equal(viewpoints[0].useHome, true);
@@ -103,7 +103,7 @@ test('viewpoints and VFX defaults match expected schema and resolve post effects
 
   const baseEffects = { bloom: { strength: 0.4, threshold: 1, radius: 1 }, grain: 0.01, vignette: 0.2 };
   const activeState = {
-    ...createAtmosphereState('datacenter'),
+    ...createAtmosphereState('hydro'),
     bloom: 130,
     sunRays: true,
     glare: true,

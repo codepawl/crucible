@@ -1,7 +1,7 @@
 // Splits a showcase world's GLB into a small first part (the ground and the hero asset the default camera frames) and the
 // rest, and writes a small preview of the sky, so the showcase page can draw a first frame before the whole world arrives.
 //
-//   node scripts/split-showcase-glb.mjs <port|airport|datacenter> --source <full.glb> [--dry-run]
+//   node scripts/split-showcase-glb.mjs <port|airport|hydro> --source <full.glb> [--dry-run]
 //
 // The source is the world as one GLB. The committed split files replace it, so recover the original from the commit before the
 // split: `git show <commit-before-the-split>:public/showcase/<id>/scene.glb > full.glb`.
@@ -34,7 +34,7 @@ const STAND_IN_IMAGE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 const FIRST_PART_NODE_NAMES = {
   port: ['harbour_water', 'ground_baked', 'quay_concrete', 'far_ridge', 'ship_hull', 'glass', 'glow_window'],
   airport: ['concrete', 'asphalt', 'aircraft'],
-  datacenter: ['hall_floor', 'rack_front*'],
+  hydro: ['tailrace_water', 'reservoir_water', 'dam_wall', 'riverbed', 'canyon_cliffs', 'spillway_water'],
 };
 
 // Materials of the first part's meshes whose primitives load with the rest: the airliner's landing gear detail, which is small on

@@ -455,3 +455,14 @@ test('the wet mirror keeps every part the frame draws, while a lake mirror drops
   assert.ok(WATER_MIRROR_MINIMUM_PIXEL_RADIUS > 0 && WATER_MIRROR_LOD_SCALE > 1);
   assert.throws(() => attachWaterReflection({}, {}, { minimumPixelRadius: -1 }), /minimumPixelRadius/);
 });
+
+test('TAG_WATER surfaces blend planar mirror reflections after worldAfterEmission instead of before it', async () => {
+  await import('../src/world-material-shader.js');
+  const source = createFragmentShader(['water', 'waterReflection']);
+  const afterWorldWater = source.indexOf('if (TAG_WATER && waterReflectionEnabled > 0.5)');
+  const refractedIndex = source.indexOf('refractedBackground(radiance, worldPosition, normal, viewDirection)');
+  const nonWaterIndex = source.indexOf('if (!TAG_WATER && waterReflectionEnabled > 0.5)');
+  assert.ok(nonWaterIndex >= 0, 'non-water smooth mirrors keep the afterEmission path');
+  assert.ok(refractedIndex > nonWaterIndex, 'worldAfterEmission runs after afterEmission');
+  assert.ok(afterWorldWater > refractedIndex, 'TAG_WATER mirror reflection runs in waterHook after worldAfterEmission');
+});

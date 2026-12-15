@@ -1,0 +1,216 @@
+{
+  "id": "hydro",
+  "title": "Hydroelectric dam",
+  "blurb": "A curved concrete arch dam releasing four open spillways into a reflective alpine river gorge, with depth refraction, caustics, contact foam and a turbine powerhouse.",
+  "glb": "/showcase/hydro/scene.glb",
+  "glbRest": [
+    "/showcase/hydro/scene.rest.glb"
+  ],
+  "hdriPreview": "/showcase/hydro/sky.preview.hdr",
+  "hdri": "/showcase/hydro/sky.hdr",
+  "hdriOptions": {
+    "intensity": 0.92,
+    "rotation": 2.45,
+    "showBackground": true,
+    "backgroundBlur": 0
+  },
+  "waterReflection": true,
+  "materials": {
+    "tailrace_water": {
+      "tag": "water",
+      "alphaMode": "blend",
+      "opacity": 0.24,
+      "roughness": 0.025,
+      "absorption": [
+        0.38,
+        0.11,
+        0.06
+      ],
+      "turbidity": 0.12,
+      "caustics": {
+        "strength": 0.85,
+        "scale": 0.24,
+        "speed": 0.65
+      },
+      "contactFoam": {
+        "width": 2.1,
+        "strength": 0.94,
+        "noise": 0.55,
+        "drift": 0.35
+      },
+      "ripples": {
+        "strength": 0.52,
+        "speed": 0.9,
+        "windAligned": true,
+        "direction": 0
+      }
+    },
+    "reservoir_water": {
+      "tag": "water",
+      "alphaMode": "blend",
+      "opacity": 0.34,
+      "roughness": 0.025,
+      "absorption": [
+        0.44,
+        0.16,
+        0.08
+      ],
+      "turbidity": 0.08,
+      "caustics": {
+        "strength": 0.45,
+        "scale": 0.22,
+        "speed": 0.45
+      },
+      "contactFoam": {
+        "width": 1.1,
+        "strength": 0.65,
+        "noise": 0.45,
+        "drift": 0.15
+      },
+      "ripples": {
+        "strength": 0.28,
+        "speed": 0.48
+      }
+    }
+  },
+  "gltfOptions": {
+    "maxTexturePixels": 41943040
+  },
+  "exposure": 1.06,
+  "eye": [
+    -30,
+    17,
+    120
+  ],
+  "target": [
+    4,
+    15,
+    12
+  ],
+  "bounds": {
+    "min": [
+      -210,
+      2,
+      -210
+    ],
+    "max": [
+      210,
+      150,
+      230
+    ]
+  },
+  "minDistance": 6,
+  "maxDistance": 360,
+  "renderer": {
+    "world": true,
+    "ground": false,
+    "hdr": true,
+    "samples": 4,
+    "pixelRatio": 1,
+    "memoryBudgetMiB": 512,
+    "environment": {
+      "lightDirection": [
+        0.24,
+        0.42,
+        0.87
+      ],
+      "keyIntensity": 1.42,
+      "keyColor": [
+        3.2,
+        2.5,
+        1.75
+      ],
+      "fillIntensity": 0.72,
+      "ambientIntensity": 0.85,
+      "fogColor": [
+        0.54,
+        0.66,
+        0.78
+      ],
+      "fogDensity": 0.00024
+    },
+    "shadowBounds": {
+      "target": [
+        0,
+        10,
+        20
+      ],
+      "eye": [
+        90,
+        160,
+        280
+      ],
+      "extent": 210,
+      "near": 20,
+      "far": 700
+    },
+    "shadowCascades": {
+      "count": 4,
+      "resolution": 4096,
+      "maximumDistance": 520
+    },
+    "depth": true
+  },
+  "frame": {
+    "fov": 38,
+    "near": 1,
+    "far": 2400,
+    "effects": {
+      "ambientOcclusion": 0.68,
+      "ambientOcclusionRadius": 4.5,
+      "saturation": 1.08,
+      "contrast": 1.12,
+      "vignette": 0.18,
+      "grain": 0.01,
+      "bloom": {
+        "strength": 0.24,
+        "threshold": 1.05,
+        "radius": 1.1
+      }
+    }
+  },
+  "credits": [
+    {
+      "model": "Hydroelectric arch dam, spillways, radial gates, gantry crane, powerhouse, penstocks, switchyard, canyon gorge and alpine pines",
+      "author": "CodePawl",
+      "licence": "MIT",
+      "source": "https://crucible.codepawl.com"
+    },
+    {
+      "model": "kloofendal_48d_partly_cloudy_puresky (alpine sky lighting)",
+      "author": "Greg Zaal and Jarod Guest (Poly Haven)",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky"
+    },
+    {
+      "model": "concrete_wall_008 (dam and powerhouse concrete PBR maps)",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/concrete_wall_008"
+    },
+    {
+      "model": "cliff_side (canyon rock cliffs and boulders PBR maps)",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/cliff_side"
+    },
+    {
+      "model": "coast_sand_rocks_02 (submerged riverbed and pebble shoals PBR maps)",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/coast_sand_rocks_02"
+    },
+    {
+      "model": "aerial_grass_rock (upper alpine canyon slopes PBR maps)",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/aerial_grass_rock"
+    },
+    {
+      "model": "rusty_metal_03, corrugated_iron, asphalt_02 (gates, penstocks, crane, roof and crest road PBR maps)",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/textures"
+    }
+  ]
+}

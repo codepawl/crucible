@@ -179,12 +179,22 @@ registerShaderFeatureCode('waterReflection', Object.freeze({
   // The picture holds the light as the frame leaves the shader: scaled by exposure, and encoded when the frame is not HDR.
   // Still water is not a mirror: small ripples shake the picture (more with distance), a few taps smear it (more up and down,
   // as ripples stretch a reflection), and Fresnel makes it strong at grazing angles and faint when looking down into the water.
-  afterEmission: `  if (waterReflectionEnabled > 0.5) {
+  afterEmission: `  if (!TAG_WATER && waterReflectionEnabled > 0.5) {
     float mirrorWeight = waterMirrorWeight(roughness);
     vec3 mirrored = waterMirrorColor(worldPosition, roughness);
     float fresnelWeight = (${FRESNEL_BASE} + (1.0 - ${FRESNEL_BASE}) * pow(1.0 - max(viewDirection.y, 0.0), 5.0)) * mirrorWeight;
     vec3 skyLight = ENVIRONMENT_ENABLED ? environmentLighting(normal, specularNormal, baseReflectance, viewDirection, reflect(-viewDirection, specularNormal), vec3(0.0), metallic, roughness, occlusion, ambientIntensity, skyReflection) : vec3(0.0);
     radiance = ENVIRONMENT_ENABLED ? max(radiance - skyLight * max(mirrorWeight, waterEdgeCover), vec3(0.0)) * (1.0 - fresnelWeight * waterBedFresnelShare) + mirrored * ${REFLECTION_GAIN} * fresnelWeight : mix(radiance, mirrored * ${REFLECTION_GAIN}, fresnelWeight);
+  }
+`,
+  // TAG_WATER computes sky reflection and underwater refraction in worldAfterEmission, so planar mirror reflection blends right after it.
+  waterHook: `  if (TAG_WATER && waterReflectionEnabled > 0.5) {
+    float calmRoughness = clamp(roughness - 0.12, 0.02, 1.0);
+    float mirrorWeight = waterMirrorWeight(calmRoughness) * (1.0 - smoothstep(0.28, 0.52, roughness));
+    vec3 mirrored = waterMirrorColor(worldPosition, calmRoughness);
+    float cosine = max(dot(normal, viewDirection), 0.0);
+    float fresnelWeight = (0.04 + 0.96 * pow(1.0 - cosine, 4.0)) * mirrorWeight;
+    radiance = mix(radiance, mirrored * ${REFLECTION_GAIN}, clamp(fresnelWeight * 0.9, 0.0, 0.9));
   }
 `,
 }));

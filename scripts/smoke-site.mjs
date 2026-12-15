@@ -75,7 +75,7 @@ try {
       assert.equal(await page.locator('.still').count(), 5, 'Landing fallback stills are missing');
       const showcase = await browser.newPage({ viewport:{ width:1440,height:900 }, reducedMotion:'reduce' });
       showcase.on('pageerror', error => errors.push(error.message));
-      await showcase.goto(origin + '/showcase.html?scene=datacenter');
+      await showcase.goto(origin + '/showcase.html?scene=hydro');
       await showcase.waitForFunction(() => window.__showcase?.renderer, null, { timeout:60000 });
       assert.equal(await showcase.evaluate(() => window.__showcase.renderer.context.getError()), 0);
       assert.equal(await showcase.locator('#showcase-tabs button').count(), 6);
@@ -90,7 +90,7 @@ try {
       await chip.waitFor({ state:'hidden', timeout:10000 });
       assert.equal(await showcase.locator('#showcase-tabs button[data-scene="airport"]').getAttribute('aria-pressed'), 'true');
       await showcase.close();
-      report.interactions.push('Landing shows five story beats and five fallback stills, and the showcase opens the data center scene');
+      report.interactions.push('Landing shows five story beats and five fallback stills, and the showcase opens the hydroelectric dam scene');
     }
     if (['/', '/downloads.html'].includes(route)) {
       if (route === '/downloads.html') assert.match(page.url(), /\/#install$/);

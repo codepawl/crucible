@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveRequestedScene } from '../src/showcase-scene-request.js';
 
-const sceneIds = ['airport', 'datacenter', 'port'];
+const sceneIds = ['airport', 'hydro', 'port'];
 
 test('a known scene opens with no notice', () => {
   assert.deepEqual(resolveRequestedScene('port', sceneIds), { id: 'port', notice: null });

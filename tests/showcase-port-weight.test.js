@@ -6,7 +6,7 @@ import { parseRadianceHdr } from '../src/hdri.js';
 
 const SHOWCASE_SOURCE = new URL('../src/showcase.js', import.meta.url);
 const MEGABYTE = 1024 * 1024;
-const WORLDS = ['port', 'airport', 'datacenter'];
+const WORLDS = ['port', 'airport', 'hydro'];
 // The first part is what a visitor waits for: at 5 Mbps every megabyte is about 1.7 s, and the first frame is due within 5 s.
 const FIRST_PART_BYTE_BUDGET = 3.1 * MEGABYTE;
 const REST_PART_BYTE_BUDGET = 16 * MEGABYTE;
