@@ -325,6 +325,53 @@ test('bake-sim-keys keeps referenced emitter node hidden and enforces MAX_TRACKS
   const kept = refScene.exportRecipe().nodes.find(node => node.id === 'fx');
   assert.equal(kept.visible, false);
 
+  // Also preserve emitter node when referenced by cloth.sheets[].pinTo, motion.constraints, or mirror stack.planeNode.
+  const crossRefRecipe = {
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    geometries: [
+      { id: 'speck', type: 'box', bevel: 0 },
+      { id: 'sheet', type: 'grid', segments: 4 },
+      { id: 'mirrored', type: 'mesh', base: { type: 'box', bevel: 0 }, stack: [{ op: 'mirror', axis: 'x', planeNode: 'fx' }] },
+    ],
+    materials: [{ id: 'glow', color: [1, 1, 1] }, { id: 'fabric', doubleSided: true }],
+    nodes: [
+      { id: 'fx', geometry: 'speck', material: 'glow' },
+      { id: 'flag', geometry: 'sheet', material: 'fabric', translation: [0, 2, 0] },
+      { id: 'follower', geometry: 'mirrored', material: 'glow', translation: [2, 0, 0] },
+    ],
+    cloth: { duration: 1, wind: [0, 0, 1], sheets: [{ node: 'flag', pin: ['top'], pinTo: { node: 'fx' } }] },
+    motion: { duration: 1, tracks: [], constraints: [{ type: 'track_to', node: 'follower', target: 'fx' }] },
+    particles: { systems: [{ node: 'fx', seed: 1, count: 2, lifetime: 0.8, speed: 1, size: 0.1 }] },
+  };
+  const crossRefScene = createAgentScene(crossRefRecipe);
+  applyWithReport(crossRefScene, [{ type: 'operator', name: 'bake-sim-keys', node: 'fx', end: 0.5, framesPerSecond: 10, tolerance: 0.01 }]);
+  assert.equal(crossRefScene.exportRecipe().nodes.find(node => node.id === 'fx').visible, false);
+
+  // Baked instances inherit systemNode.material rather than template node material.
+  const matRecipe = emitterRecipe(
+    { count: 2, instances: ['tmpl-other'] },
+    {
+      materials: [{ id: 'other-mat', color: [0, 0, 1] }],
+      nodes: [{ id: 'tmpl-other', geometry: 'speck', material: 'other-mat', visible: false }],
+    },
+  );
+  const matScene = createAgentScene(matRecipe);
+  applyWithReport(matScene, [{ type: 'operator', name: 'bake-sim-keys', node: 'fx', end: 0.5, framesPerSecond: 10, tolerance: 0.01 }]);
+  assert.ok(matScene.exportRecipe().nodes.filter(node => node.id.startsWith('fx-p')).every(node => node.material === 'glow'));
+
+  // Emitter bake with non-zero start keeps particles hidden for t < start even if alive at start.
+  const delayedRecipe = emitterRecipe({ count: 2, start: 0, lifetime: 1.0 });
+  delete delayedRecipe.particles.systems[0].rate;
+  const delayedScene = createAgentScene(delayedRecipe);
+  applyWithReport(delayedScene, [{ type: 'operator', name: 'bake-sim-keys', node: 'fx', start: 0.4, end: 0.8, framesPerSecond: 10, tolerance: 0.01 }]);
+  delayedScene.sampleMotion(0);
+  assert.equal(delayedScene.parts.find(part => part.name === 'fx-p0').visibility.visible, false);
+  delayedScene.sampleMotion(0.2);
+  assert.equal(delayedScene.parts.find(part => part.name === 'fx-p0').visibility.visible, false);
+  delayedScene.sampleMotion(0.4);
+  assert.equal(delayedScene.parts.find(part => part.name === 'fx-p0').visibility.visible, true);
+
   // Upfront MAX_TRACKS (128) check rejects > 32 particles (33 * 4 = 132 > 128).
   const overTracks = createAgentScene(emitterRecipe({ count: 33 }));
   assert.throws(

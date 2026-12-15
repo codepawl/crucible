@@ -2,6 +2,7 @@ import { mat3, quat } from 'gl-matrix';
 import { invalidField } from './field-error.js';
 import { registerSimKeyBaker } from './agent-operators.js';
 import { AGENT_SCENE_DEFAULT_LIMITS } from './agent-scene-capabilities.js';
+import { stringsIn } from './recipe-unused-entries.js';
 import { generateOperationGeometry } from './agent-scene-geometry.js';
 import { bakeAgentCloth } from './agent-cloth.js';
 import { bakeAgentPhysics, physicsBakeKey, physicsEngineLoaded } from './agent-physics.js';
@@ -276,8 +277,10 @@ function buildMotionFollow(recipe, geometries) {
   };
 }
 
-function visibleTrack(nodeId, times, flags) {
-  const keyframes = [{ time: times[0], value: flags[0] }];
+function visibleTrack(nodeId, times, flags, start) {
+  const keyframes = start > 0
+    ? (flags[0] ? [{ time: 0, value: 0 }, { time: times[0], value: 1 }] : [{ time: 0, value: 0 }])
+    : [{ time: times[0], value: flags[0] }];
   for (let index = 1; index < times.length; index++) {
     if (flags[index] !== flags[index - 1]) {
       keyframes.push({ time: times[index], value: flags[index] });
@@ -296,18 +299,16 @@ function ensureTemplateGeometryId(draft, templateNode, system) {
   return quadId;
 }
 
+const TEXT_KEYS = new Set(['label', 'name']);
+
 function nodeReferencedOutsideSystem(draft, nodeId, systemIndex) {
-  if (draft.nodes.some(node => node.parent === nodeId)) return true;
-  if (draft.environment?.lines?.nodes?.[nodeId] !== undefined) return true;
-  if (draft.cloth && ([...draft.cloth.sheets, ...(draft.cloth.colliders ?? [])].some(entry => entry.node === nodeId))) return true;
-  if ((draft.motion?.tracks ?? []).some(track => track.kind === 'node' && track.id === nodeId)) return true;
-  if ((draft.physics?.bodies ?? []).some(body => body.node === nodeId)) return true;
-  return draft.particles.systems.some((other, index) => index !== systemIndex && (
-    other.node === nodeId || other.surface === nodeId || other.follow === nodeId ||
-    other.from?.node === nodeId || other.to?.node === nodeId ||
-    other.emitter?.mesh === nodeId || other.emitter?.follow === nodeId ||
-    other.instances?.includes(nodeId) || other.colliders?.includes(nodeId)
-  ));
+  const selfNode = draft.nodes.find(node => node.id === nodeId);
+  const stripped = {
+    ...draft,
+    nodes: draft.nodes.filter(node => node !== selfNode),
+    particles: { ...draft.particles, systems: draft.particles.systems.filter((entry, index) => index !== systemIndex) },
+  };
+  return stringsIn(stripped, TEXT_KEYS).has(nodeId);
 }
 
 function sampleParticleEmitterFrames(setup, normSystem, draft, motionSampler, times) {
@@ -469,10 +470,11 @@ function bakeParticleEmitter(recipe, fields, limits) {
     };
   });
   for (let index = 0; index < particleCount; index++) {
-    motionTracks.push(visibleTrack(particleIds[index], options.times, sampled.visibleSeries[index]));
+    motionTracks.push(visibleTrack(particleIds[index], options.times, sampled.visibleSeries[index], options.start));
   }
   const addedKeys = checkTrackAndKeyframeBudget(draft, motionTracks, `particle emitter ${fields.node}`);
   const nodesById = new Map(draft.nodes.map(node => [node.id, node]));
+  const systemNode = nodesById.get(fields.node);
   const templateIds = normSystem.instances ?? [normSystem.node];
   const geometryByTemplate = new Map();
   for (const templateId of templateIds) {
@@ -481,19 +483,18 @@ function bakeParticleEmitter(recipe, fields, limits) {
   const particleNodes = particleIds.map((id, slot) => {
     const parent = slot < sampled.parentCount ? slot : Math.floor((slot - sampled.parentCount) / sampled.childCount);
     const templateId = templateIds[setup.launches.instancePick ? setup.launches.instancePick[parent] : 0];
-    const templateNode = nodesById.get(templateId);
     const frame0 = sampled.frames[0][slot];
     return {
       id,
       parent: null,
       geometry: geometryByTemplate.get(templateId),
-      material: templateNode.material,
+      material: systemNode.material,
       translation: frame0.translation,
       rotation: frame0.rotation,
       scale: frame0.scale,
-      ...(templateNode.castShadow !== undefined ? { castShadow: templateNode.castShadow } : {}),
-      ...(templateNode.receiveShadow !== undefined ? { receiveShadow: templateNode.receiveShadow } : {}),
-      ...(templateNode.collections ? { collections: [...templateNode.collections] } : {}),
+      ...(systemNode.castShadow !== undefined ? { castShadow: systemNode.castShadow } : {}),
+      ...(systemNode.receiveShadow !== undefined ? { receiveShadow: systemNode.receiveShadow } : {}),
+      ...(systemNode.collections ? { collections: [...systemNode.collections] } : {}),
     };
   });
   const systemPosition = draft.nodes.findIndex(node => node.id === fields.node);
@@ -544,33 +545,6 @@ function runBakeSimKeys(recipe, fields, context) {
     : bakeParticleEmitter(recipe, fields, limits);
 }
 
-function reportBakeSimKeys(working, fields, after) {
-  const wasCloth = Boolean(working.cloth?.sheets?.some(sheet => sheet.node === fields.node));
-  working.geometries = structuredClone(after.geometries ?? []);
-  working.nodes = structuredClone(after.nodes ?? []);
-  if (after.motion) working.motion = structuredClone(after.motion);
-  else delete working.motion;
-  if (after.cloth) working.cloth = structuredClone(after.cloth);
-  else delete working.cloth;
-  if (after.particles) working.particles = structuredClone(after.particles);
-  else delete working.particles;
-  const trackCount = after.motion?.tracks?.length ?? 0;
-  return {
-    summary: wasCloth
-      ? `baked cloth sheet ${fields.node} to morph targets and tracks (${trackCount} total tracks)`
-      : `baked particle emitter ${fields.node} to keyframed nodes (${trackCount} total tracks)`,
-  };
-}
-
-export { runBakeSimKeys, reportBakeSimKeys };
+export { runBakeSimKeys };
 
 registerSimKeyBaker(runBakeSimKeys);
-
-export const SIM_KEY_BAKE_OPERATORS = Object.freeze({
-  'bake-sim-keys': {
-    fields: ['node', 'start', 'end', 'framesPerSecond', 'tolerance', 'angleTolerance'],
-    describe: 'bakes a cloth sheet (to mesh bakedMorphs + morph tracks) or an emitter particle system (to <node>-p<i> nodes + translation/rotation/scale/visible tracks) into keyframes and drops the live source',
-    run: runBakeSimKeys,
-    report: reportBakeSimKeys,
-  },
-});
