@@ -285,7 +285,7 @@ export function createNativeMeshKernel({
   };
 }
 
-/** Resolves the bundled release WASM path when present and newer than its Rust sources, or null when missing/stale. */
+/** Resolves the bundled release WASM path when present and newer than its Rust sources, falling back to the checked-in packaged WASM when absent/stale. */
 export function defaultMeshKernelWasmPath(rootDirectory = defaultRootDirectory()) {
   if (typeof rootDirectory !== 'string' || rootDirectory.length === 0) {
     return null;
@@ -303,7 +303,11 @@ export function defaultMeshKernelWasmPath(rootDirectory = defaultRootDirectory()
     resolve(rootDirectory, 'tools', 'mesh-kernel-rs', 'wasm', 'Cargo.toml'),
     resolve(rootDirectory, 'tools', 'mesh-kernel-rs', 'wasm', 'src', 'lib.rs'),
   ];
-  return isArtifactFresh(candidate, rootDirectory, wasmSources) ? candidate : null;
+  if (isArtifactFresh(candidate, rootDirectory, wasmSources)) {
+    return candidate;
+  }
+  const packagedPath = join(rootDirectory, 'packages', 'mesh-wasm', 'wasm', 'crucible_mesh_kernel_wasm.wasm');
+  return existsSync(packagedPath) ? packagedPath : null;
 }
 
 /** Resolves the bundled foil_wasm.wasm asset path when present. */

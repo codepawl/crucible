@@ -1,17 +1,27 @@
 // Tests for Wave 4 M1: safe Rust mesh kernel opcodes 14..18, WASM SIMD build, and MeshoptDecoder parity.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { decodeMeshoptViews } from '../src/gltf-meshopt.js';
 import { sphere, torus } from '../src/geometry.js';
 import { createMeshData, deriveEdges, meshFromGeometry, meshTags, TAG_PREFIX } from '../src/mesh.js';
+import { setLaplacianDeformAccelerator, setMeshDeformAccelerator } from '../src/mesh-advanced-deform.js';
+import { setBevelAccelerator } from '../src/mesh-bevel.js';
 import { decimateMesh, setDecimateAccelerator } from '../src/mesh-decimate.js';
 import { lintMesh } from '../src/mesh-lint.js';
 import { bakeHighToLowNormalMap, bakeMeshMap, prepareSurface, triangleCorners } from '../src/mesh-map-bake.js';
-import { subdivideMesh } from '../src/mesh-subdivide.js';
+import { setRecalcNormalsAccelerator } from '../src/mesh-normals.js';
+import { setMergeByDistanceAccelerator } from '../src/mesh-ops.js';
+import { setRemeshAccelerator } from '../src/mesh-remesh.js';
+import { setSculptAccelerator } from '../src/mesh-sculpt.js';
+import { setSubdivideAccelerator, subdivideMesh } from '../src/mesh-subdivide.js';
+import { setUvUnwrapAccelerator } from '../src/mesh-uv.js';
+import { setUvPackAccelerator } from '../src/mesh-uv-project.js';
+import { setTriangleBvhAccelerator } from '../src/triangle-bvh.js';
 import {
   decodeBakeMapsChunkResponse,
   decodeDecimateExResponse,
@@ -647,6 +657,30 @@ test('installNativeMeshKernelAccelerators honors decimateMesh delimit barriers a
     });
     assert.ok(boundaryResult.mesh.attributes.face.material_slot, 'allBoundaries fallback must preserve attributes');
   } finally {
+    setTriangleBvhAccelerator(null);
+    setSubdivideAccelerator(null);
+    setBevelAccelerator(null);
+    setMergeByDistanceAccelerator(null);
+    setRecalcNormalsAccelerator(null);
     setDecimateAccelerator(null);
+    setRemeshAccelerator(null);
+    setUvUnwrapAccelerator(null);
+    setUvPackAccelerator(null);
+    setSculptAccelerator(null);
+    setLaplacianDeformAccelerator(null);
+    setMeshDeformAccelerator(null);
+  }
+});
+
+test('defaultMeshKernelWasmPath falls back to packaged wasm when Cargo target directory is absent', () => {
+  const scratchRoot = mkdtempSync(join(tmpdir(), 'crucible-wasm-fallback-'));
+  try {
+    const packagedDir = join(scratchRoot, 'packages', 'mesh-wasm', 'wasm');
+    mkdirSync(packagedDir, { recursive: true });
+    const packagedPath = join(packagedDir, 'crucible_mesh_kernel_wasm.wasm');
+    writeFileSync(packagedPath, Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
+    assert.equal(defaultMeshKernelWasmPath(scratchRoot), packagedPath);
+  } finally {
+    rmSync(scratchRoot, { recursive: true, force: true });
   }
 });
