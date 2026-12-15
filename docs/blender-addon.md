@@ -14,7 +14,15 @@ The add-on is not part of the npm package (`files` is unchanged) and runs no dow
 
 2. In Blender (4.2 or later, written and checked on 5.3): zip the add-on folder so the zip holds `cook_blender/` at its root (`cd packages/blender-addon && zip -r cook_blender.zip cook_blender`, or compress the folder in your file manager), then Edit > Preferences > Add-ons > Install from Disk and pick the zip. Or copy the whole `cook_blender` folder into Blender's add-ons folder. Installing the single `__init__.py` does not work: the add-on has several modules. Enable "Cook renderer (Crucible)".
 3. In the add-on's preferences set **Native tracer folder** to the root of the Crucible checkout. When it is empty the `COOK_NATIVE_DIR` environment variable is used. Node 20.19 or later must be on `PATH`, or set **Node executable**.
-4. Render properties > Render Engine > **Cook**. Samples, max bounces, seed, pixel filter and environment cap are in the Sampling panel. F12 renders a frame. The environment cap is 0 (the world image is not clamped, as in Cycles); a positive value limits each texel of the world image to that radiance, which lowers noise from small very bright spots and takes their energy away.
+1. Render properties > Render Engine > **Cook**. Samples, max bounces, seed, pixel filter and environment cap are in the Sampling panel. F12 renders a frame. The environment cap is 0 (the world image is not clamped, as in Cycles); a positive value limits each texel of the world image to that radiance, which lowers noise from small very bright spots and takes their energy away.
+
+## Send to and receive from Crucible
+
+The add-on also includes a two-way **Crucible Bridge** panel in the 3D Viewport sidebar (`N` > **Crucible** tab), available regardless of the active render engine:
+
+- **Exchange Path** (scene property, or **Default Exchange Folder** in Add-on Preferences / `CRUCIBLE_EXCHANGE_DIR`): points to a folder or a `.glb` / `.crucible.json` file.
+- **Send to Crucible** (`crucible.send_to_crucible`): exports the scene or active selection (**Selected Only**) as a standard Y-up `.glb` with modifiers applied (`export_yup=True`, `export_apply=True`, `export_extras=True`). Custom properties are mirrored to `extras.properties` and collection membership to `extras.crucibleCollections` so Crucible keeps both. When **Write .crucible.json** is enabled, it also writes a self-contained inline `crucible.scene` v1 recipe (inline meshes/bounds, materials, camera, `output.units`, collections, and custom properties, without file-path `asset.id` references).
+- **Receive from Crucible** (`crucible.receive_from_crucible`): imports a `.glb` / `.gltf` or a `crucible.scene` `.json` recipe back into Blender. `.glb` files import via Blender's glTF importer (already Z-up, with no extra rotation) and restore `extras.properties` and `crucibleCollections` placement. Inline `.crucible.json` recipes construct Blender collections, materials, primitive/mesh objects, hierarchy, camera, and units converted from Crucible Y-up to Blender Z-up; any explicit relative `.glb` sidecar is resolved strictly inside the recipe folder (rejecting `..` traversal and absolute path escapes).
 
 A missing folder, an unbuilt addon or a missing Node stops the render with a message that names what to set.
 
@@ -57,6 +65,7 @@ The tracer keeps every texture in memory, so the total is limited to 1 GiB (16 d
 | Name | Meaning |
 | --- | --- |
 | `COOK_NATIVE_DIR` | Crucible checkout root, used when the preference is empty |
+| `CRUCIBLE_EXCHANGE_DIR` | Default exchange folder for Send/Receive when the scene and preference paths are empty |
 | `COOK_ADDON_PATH` | A built `render-native.node` to use instead of the one under the checkout's `node_modules/@codepawlhq/cook/build` |
 | `COOK_KEEP_FILES=1` | keep the temporary folder (`scene.json`, `trace.log`, the `.npy` output) after a render |
 
@@ -65,8 +74,8 @@ The tracer keeps every texture in memory, so the total is limited to 1 GiB (16 d
 All of them need the machine described below, except the first. From the repository root:
 
 ```sh
-# Python pieces that need no Blender (numpy only)
-uv run --no-project --with numpy python -m unittest discover -s packages/blender-addon/tests -p "test_blender_conversions.py"
+# All Python pieces that need no Blender (numpy and pytest)
+uv run --no-project --with numpy --with pytest python -m pytest packages/blender-addon/tests
 
 # Exporter test inside headless Blender (cannot run in the Node CI)
 blender -b --factory-startup --python-exit-code 1 --python packages/blender-addon/tests/test_exporter_in_blender.py

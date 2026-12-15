@@ -12,9 +12,13 @@ bl_info = {
 
 def register():
     from . import engine
+    from . import bridge_ops
     engine.register()
+    bridge_ops.register()
 
 
 def unregister():
+    from . import bridge_ops
     from . import engine
+    bridge_ops.unregister()
     engine.unregister()

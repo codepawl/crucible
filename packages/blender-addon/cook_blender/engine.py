@@ -46,10 +46,16 @@ class CookPreferences(bpy.types.AddonPreferences):
         subtype="DIR_PATH",
     )
     node_executable: bpy.props.StringProperty(name="Node executable", description="Node 20.19 or later; 'node' is looked up on PATH", default="node")
+    exchange_directory: bpy.props.StringProperty(
+        name="Default Exchange Folder",
+        description="Default folder for Send to Crucible / Receive from Crucible when the scene Exchange Path is empty (CRUCIBLE_EXCHANGE_DIR is used if this is empty)",
+        subtype="DIR_PATH",
+    )
 
     def draw(self, context):
         self.layout.prop(self, "native_directory")
         self.layout.prop(self, "node_executable")
+        self.layout.prop(self, "exchange_directory")
 
 
 class CookRenderEngine(bpy.types.RenderEngine):
