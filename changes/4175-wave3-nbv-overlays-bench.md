@@ -1,0 +1,1 @@
+- Add Next-Best-View framing (`camera: "auto"`, `shots[].nbv`), occlusion-tested `labels`, toggleable `overlays` (`grid`, `axes`, `penetration`, `floating`), `wireframe`/`depth`/`objectId` look views, `--v2`/`--nbv` MCP flags, and the multi-provider benchmark runner (#4175).

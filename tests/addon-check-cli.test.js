@@ -141,10 +141,10 @@ test('--help exits 0 and prints the usage', () => {
 
 const EXPECTED_MCP_FLAGS = [
   '--addons', '--allow-addon', '--backend', '--browser', '--memory', '--assets', '--max-asset-bytes', '--packs',
-  '--jobs', '--gpu-queue', '--gpu-queue-wait', '--ffmpeg', '--audio', '--branches', '--relations', '--findings', '--warm-preview', '--schema-compat', '--tools',
+  '--jobs', '--gpu-queue', '--gpu-queue-wait', '--ffmpeg', '--audio', '--branches', '--relations', '--findings', '--linter', '--v2', '--nbv', '--warm-preview', '--schema-compat', '--tools',
 ];
 
-test('the flag table names exactly the 18 flags crucible-mcp accepts', () => {
+test('the flag table names every flag crucible-mcp accepts', () => {
   assert.deepEqual([...MCP_OPTION_NAMES], EXPECTED_MCP_FLAGS);
 });
 

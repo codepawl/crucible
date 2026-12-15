@@ -1,0 +1,33 @@
+{
+  "name": "@codepawlhq/crucible-scene-v2",
+  "version": "0.1.0",
+  "description": "Pure-CPU crucible.scene v2 validator, meter-baked geo compiler, semantic anchors, and 6-constraint DAG solver.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "publishConfig": {
+    "main": "./dist/index.mjs",
+    "exports": {
+      ".": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "prepack": "npm run build"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codepawl/crucible.git",
+    "directory": "packages/scene-v2"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   checkPullRequest,
   isAutoCloseExempt,
+  isDirectLookPath,
   isLightPullRequest,
   isLookFile,
   isLookPath,
@@ -560,4 +561,42 @@ test('the runner reads the pixels unchanged check of the head commit and takes o
     const { github } = await run(checkRuns);
     assert.ok(!github.calls.some(call => call.name === 'removeLabel' && call.params.name === 'hold:look-approval'));
   }
+});
+
+test('a maintainer pull request on a broad look path holds only when Look diff reports changed pixels, while direct look paths and outside pull requests still pre-hold (#4150)', async () => {
+  assert.ok(isDirectLookPath('src/shaders.js'));
+  assert.ok(isDirectLookPath('src/lighting.js'));
+  assert.ok(isDirectLookPath('src/post/bloom.js'));
+  assert.ok(!isDirectLookPath('src/material-pbr.js'));
+  assert.ok(!isDirectLookPath('src/environment.js'));
+  assert.ok(!isDirectLookPath('src/light-bake.js'));
+
+  const broadFiles = [file('src/material-pbr.js'), file('changes/12.md')];
+  const maintainerUnproven = checkPullRequest({ pr: pullRequest({ authorAssociation: 'MEMBER' }), files: broadFiles });
+  assert.ok(!maintainerUnproven.addLabels.includes('hold:look-approval'));
+  assert.ok(!maintainerUnproven.maintainerTodos.some(todo => todo.startsWith('Look change')));
+
+  const maintainerChanged = checkPullRequest({ pr: pullRequest({ authorAssociation: 'MEMBER', pixelsChanged: true }), files: broadFiles });
+  assert.ok(maintainerChanged.addLabels.includes('hold:look-approval'));
+  assert.ok(maintainerChanged.maintainerTodos.some(todo => todo.startsWith('Look change')));
+
+  const outsideBroad = checkPullRequest({ pr: pullRequest({ authorAssociation: 'NONE' }), files: broadFiles });
+  assert.ok(outsideBroad.addLabels.includes('hold:look-approval'));
+
+  const directFiles = [file('src/shaders.js'), file('changes/12.md')];
+  const maintainerDirect = checkPullRequest({ pr: pullRequest({ authorAssociation: 'MEMBER' }), files: directFiles });
+  assert.ok(maintainerDirect.addLabels.includes('hold:look-approval'));
+
+  const pullRequestBroad = apiPullRequest({ author_association: 'MEMBER', head: { sha: 'def456' }, labels: [] });
+  const github = fakeGitHub({ pullRequest: pullRequestBroad, files: [{ filename: 'src/material-pbr.js' }] });
+  github.rest.checks = {
+    listForRef: async ({ check_name: checkName }) => ({
+      data: {
+        check_runs: checkName === 'pixels changed' ? [{ app: { slug: 'github-actions' }, conclusion: 'success' }] : [],
+      },
+    }),
+  };
+  await checkOnePullRequest({ github, repo: { owner: 'o', repo: 'r' }, number: 9, now: 0, reopened: false, dryRun: false, log() {} });
+  const added = github.calls.filter(call => call.name === 'addLabels').flatMap(call => call.params.labels);
+  assert.ok(added.includes('hold:look-approval'));
 });

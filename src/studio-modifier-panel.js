@@ -4,6 +4,7 @@ import { hasStudioTab, registerStudioTab } from './studio-registry.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
 import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
 import { loadMeshBooleans, meshBooleansLoaded } from './agent-scene-modules.js';
+import { solidifyComplexLoaded } from './solidify-complex-hooks.js';
 import './studio-modeling-extras.js';
 import {
   MODIFIERS,
@@ -40,9 +41,13 @@ const NO_MESH = 'This object has no mesh to modify. Select a shape or a mesh.';
 const VECTOR_PRECISION = 1000;
 const SCENE_GEOMETRY_PREFIX = 'geo:';
 const PRIMITIVE_TARGET_PREFIX = 'prim:';
+const NONE_TARGET_VALUE = 'none';
 
 /** Encodes a modifier target record (`{ geometry }` or inline primitive) into a compact `<select>` value. */
-export function encodeSceneTargetValue(record) {
+export function encodeSceneTargetValue(record, { optional = false } = {}) {
+  if (optional && (record === null || record === undefined)) {
+    return NONE_TARGET_VALUE;
+  }
   if (record && typeof record === 'object' && typeof record.geometry === 'string' && record.geometry.length > 0) {
     return `${SCENE_GEOMETRY_PREFIX}${record.geometry}`;
   }
@@ -53,7 +58,10 @@ export function encodeSceneTargetValue(record) {
 }
 
 /** Decodes a `<select>` value back into a recipe target record (`{ geometry }` or cloned inline primitive). */
-export function decodeSceneTargetValue(encoded) {
+export function decodeSceneTargetValue(encoded, { optional = false } = {}) {
+  if (optional && encoded === NONE_TARGET_VALUE) {
+    return undefined;
+  }
   if (typeof encoded === 'string' && encoded.startsWith(SCENE_GEOMETRY_PREFIX)) {
     const geometryId = encoded.slice(SCENE_GEOMETRY_PREFIX.length);
     if (geometryId.length > 0) return { geometry: geometryId };
@@ -186,7 +194,21 @@ export function createModifierPanel({ documentReference, controller, announce, b
 
   function commitField(index, field, value) {
     const node = target.stack[index];
-    writeStack(replaceAt(index, withModifierField(node, modifierIdOf(node), field, value)));
+    const nextNode = withModifierField(node, modifierIdOf(node), field, value);
+    if (nextNode.op === 'solidify' && nextNode.mode === 'complex' && !solidifyComplexLoaded()) {
+      const targetNodeId = target.nodeId;
+      import('./mesh-solidify-complex.js').then(() => {
+        const latest = stackTargetOf(controller.exportRecipe(), targetNodeId);
+        if (!latest.refusal && latest.stack[index]?.op === 'solidify') {
+          writeStack(latest.stack.map((existing, position) => (position === index ? nextNode : existing)));
+        }
+      }, error => {
+        announce(error?.message ?? String(error));
+        sync();
+      });
+      return;
+    }
+    writeStack(replaceAt(index, nextNode));
   }
 
   function numberControl(index, field) {
@@ -237,10 +259,14 @@ export function createModifierPanel({ documentReference, controller, announce, b
       className: 'crucible-studio-modifier-target',
       attributes: { 'aria-label': field.label },
     });
+    const optional = Boolean(field.optional);
     let optionsSignature = '';
     const refreshOptions = currentValue => {
       const options = sceneTargetOptions(controller.exportRecipe(), target.nodeId, target.geometryId);
-      const encoded = encodeSceneTargetValue(currentValue);
+      if (optional) {
+        options.unshift({ value: NONE_TARGET_VALUE, label: 'None' });
+      }
+      const encoded = encodeSceneTargetValue(currentValue, { optional });
       if (!options.some(option => option.value === encoded)) {
         options.unshift({ value: encoded, label: encoded.replace(SCENE_GEOMETRY_PREFIX, '') });
       }
@@ -251,7 +277,7 @@ export function createModifierPanel({ documentReference, controller, announce, b
       }
       select.value = encoded;
     };
-    select.addEventListener('change', () => commitField(index, field, decodeSceneTargetValue(select.value)));
+    select.addEventListener('change', () => commitField(index, field, decodeSceneTargetValue(select.value, { optional })));
     return { container: createPropertyLine(documentReference, createElement, field.label, select), setValue: refreshOptions };
   }
 

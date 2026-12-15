@@ -1,0 +1,1 @@
+- Add pure-CPU `@codepawlhq/crucible-linter` compiler gate and BVH geometry linter, and wire Top-5 findings and `--linter on|off` into MCP, `crucible inspect`, and `bench/agent-modeling` (#4151).

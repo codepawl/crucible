@@ -83,7 +83,7 @@ An edit of a scene that holds 100,000 or more triangles to rank (a large scan) d
 
 ## Recipe contract
 
-The recipe must contain `format`, `schemaVersion`, `geometries`, `materials`, and `nodes`.
+The recipe must contain `format`, `schemaVersion` (`1` or `2`), `nodes`, and for `schemaVersion: 1` also `geometries` and `materials` (`schemaVersion: 2` makes `geometries` and `materials` optional and prefers inline `node.geo`).
 The optional `camera` object supplies a perspective camera, or an orthographic one with `projection: 'orthographic'` and `orthoScale` (view height in metres, default 4). The lens is `fov` (vertical degrees) or `focalLength` in millimetres with `sensorWidth` (default 36); giving both is an error. `shift: [x, y]` moves the frame by a fraction of its width and height, positive right and up. `fStop` (0.7 to 64) turns on depth of field focused on `target` (1.4 or lower is full blur); `focusDistance` (metres along the view axis, positive, needs `fStop`) puts the focus plane there instead, so the subject can stay sharp without moving `target`, in the rasterizer and the path tracer alike (it is not the `effects.depthOfField.focusDistance` of the blur effect, nor a motion track: the lens keeps it while camera tracks move the camera) and cannot be combined with `effects.depthOfField.blur`. In a `set-camera` operation `fStop: null` turns depth of field off and clears `focusDistance` with it, and `focusDistance: null` clears only the focus plane (back to the target); `fStop: null` with a numeric `focusDistance` is an error. The other optional lens fields clear the same way in `set-camera` (`projection: null` also drops `orthoScale`, `focalLength: null` also drops `sensorWidth`, `shift: null`); `eye`, `target`, `up`, `fov`, `near` and `far` always have a value, so null on them fails with the default to pass. A recipe `camera` takes none of them as null: leave the field out. The path tracer draws perspective cameras without shift.
 All objects reject unknown keys.
 Inputs must contain plain, finite, acyclic JSON data without accessors, sparse arrays, or executable values.
@@ -593,6 +593,121 @@ A sign on one face of a part is a `plane` node, a child of the part, sized by it
     { "id": "shop-sign", "parent": "shop", "geometry": "plane", "material": "sign", "translation": [0, 0.2, 0.502], "scale": [0.5, 0.267, 1], "decal": true },
     { "id": "tag", "parent": "walker", "geometry": "plane", "material": "name", "billboard": { "screenHeight": 0.03 } } ] }
 ```
+
+## Scene schema v2
+
+`schemaVersion: 2` builds scenes directly in metres with inline `node.geo` shapes, Euler degree rotations, semantic anchors and a 6-constraint placement DAG (`scene_capabilities` topics `sceneV2` and `constraints`), while `schemaVersion: 1` recipes keep the untouched v1 path.
+
+```json
+{
+  "format": "crucible.scene",
+  "schemaVersion": 2,
+  "materials": [{ "id": "oak", "color": [0.45, 0.28, 0.14], "roughness": 0.7 }],
+  "nodes": [
+    { "id": "floor", "geo": { "type": "plane", "width": 6, "depth": 6 } },
+    { "id": "table", "geo": { "type": "box", "size": [1.6, 0.06, 0.8], "bevel": 0.01 }, "material": "oak", "place": { "kind": "rest_on", "to": "floor", "offset": 0.72 } },
+    { "id": "lamp", "geo": { "type": "capsule", "radius": 0.08, "height": 0.35 }, "rotation": [0, 30, 0], "place": [{ "kind": "rest_on", "to": "table" }, { "kind": "keep_inside", "to": "table", "margin": 0.1 }] }
+  ]
+}
+```
+
+### Inline `geo`, meter baking and new primitives
+
+In `schemaVersion: 2`, a mesh node carries an inline `geo` object (mutually exclusive with a shared `geometry` ID) and optional `material` (defaults to `"default"`). Omit `geo`, `geometry` and `material` for a `group` node. Identical inline `geo` specs share one deduplicated geometry buffer, and `exportRecipe()` round-trips the authored `node.geo`.
+
+All dimensions in `geo` are in metres and baked directly into vertex positions with isotropic bevels so nodes stay at `scale: [1, 1, 1]` without distorting bevels or UVs:
+
+| Type | Key meter fields | Notes |
+| --- | --- | --- |
+| `box` | `size` (`[w, h, d]` or number) or `width`, `height`, `depth`, `bevel`, `subdivisions` | Isotropic meter bevel (`0 <= bevel < minDim / 2`). |
+| `cylinder` | `radius`, `height`, `segments`, `bevel`, `bevelSegments` | Along Y; isotropic meter bevel (`bevel <= min(radius, height / 2)`). |
+| `sphere` | `radius` or `size: [dx, dy, dz]`, `segments`, `rings` | Radius and size in metres. |
+| `capsule` | `radius`, `height`, `segments`, `rings` | Closed manifold along Y (`height >= 2 * radius`; omits barrel when `height === 2 * radius`). |
+| `plane` | `width`, `depth` or `size: [w, d]`, `segments` | Y-up sheet in XZ at `y = 0` facing `+Y` (`grid` stays XY facing `+Z`). |
+| `cone` | `radiusTop`, `radiusBottom`, `height`, `segments` | Along Y in metres. |
+| `icoSphere`, `torus`, `circle`, `line` | `radius`, `tubeRadius`, `innerRadius`, `from`, `to` | Meter-sized dimensions. |
+| `sweep` | `points`, `profile`, `closed`, `kind` (`bezier` or `poly`), `radius`, `taper`, `twist` (deg), `resolution`, `radialSegments` | Sweeps a closed or open curve along points. |
+| `csg` | `operation` (`union`, `difference`, `intersect`), `base`, `cutter`, `cutterTransform`, `name` | Closed-operand booleans (rejects open `plane`, `grid`, `circle`, `line`; max depth 4). |
+| `array` | `item`, `count`, `offset`, `relativeOffset`, `grid`, `curve`, `seed`, `merge`, `realize` | Realizes merged instances by default, or expands child instance nodes when `realize: false`. |
+
+Passthrough v1 types (`lathe`, `extrude`, `tube`, `curve`, `sdf`, `text`, `terrain`, `cloud`, `floorPlan`, `mesh`, `fragment`, `dented`) also work in `schemaVersion: 2`.
+
+### Euler rotations, semantic anchors and `place` constraints
+
+- **Rotation**: `node.rotation` accepts `[rx, ry, rz]` Euler angles in degrees (XYZ order) as well as `[x, y, z, w]` quaternions. Authored Euler angles round-trip on `exportRecipe()`.
+- **Auto Semantic Anchors**: Every mesh or non-empty `group` node exposes deterministic world-space anchors: `center`, `origin`, 6 faces (`top`, `bottom`, `right`, `left`, `front`, `back`), 12 edges (`top_front`, `bottom_left`, `front_right`, ...), 8 corners (`top_front_left`, ...), tagged face sub-bounds (`tag:<name>`, `tag:<name>.<subAnchor>`), and custom `node.anchors.<name>` (`{ position, normal?, up? }`, up to 32 entries).
+- **6-constraint `place` DAG**: `node.place` takes one constraint or an array of up to 8 constraints evaluated in topological dependency order (with parent-space inverse conversion and authored-pose idempotency across `apply()` calls):
+  - `rest_on`: `{ kind: "rest_on", to?, anchor?, targetAnchor?, surface?, offset? }` — rests on `"ground"`, a target node (5-ray BVH surface cast by default or `"bounds"`), or the scene below (`to` omitted). Claims Y.
+  - `attach`: `{ kind: "attach", to, from?, at?, offset?, alignNormals?, roll? }` — mates `from` anchor to `at` anchor, optionally aligning normals (with `roll` twist in degrees). Claims XYZ.
+  - `align`: `{ kind: "align", to, axis, at?, targetAt?, offset? }` — aligns one or more axes (`"x"`, `"y"`, `"z"`) to a target node anchor/extent or numeric world coordinate. Claims listed axes.
+  - `keep_inside`: `{ kind: "keep_inside", to, margin?, axes? }` — clamps bounds inside a container's interior; reports `CONFLICTING_CONSTRAINTS` if too large or if clamping conflicts with a locked equality axis.
+  - `clear_of`: `{ kind: "clear_of", to, gap?, mode?, pushAxis? }` — separates bounds from one or more obstacle nodes (`"2d"` XZ or `"3d"` XYZ, up to 8 passes); reports `CONFLICTING_CONSTRAINTS` if no free axis can clear `gap`.
+  - `offset` / `rotate`: `{ kind: "offset", by, space?, anchor? }` (`"world"`, `"local"`, `"anchor"`) and `{ kind: "rotate", by, space? }` (`"local"`, `"world"`, degrees) — applied after equality placement and before `keep_inside` / `clear_of`.
+- **Diagnostics**: `node.lint_ignore` accepts a rule code or array of `{ code, peer? }` rules. Invalid refs, dependency loops, conflicting axis claims and bad parameters report `UNKNOWN_REF`, `CYCLIC_CONSTRAINT`, `CONFLICTING_CONSTRAINTS` and `INVALID_PARAM`.
+
+## Visual prompting, Next-Best-View and look views
+
+`scene_look` can frame recent edits or spatial defects on its own, hide occluded badges behind foreground parts, paint calibrated spatial overlays onto the PNG, and switch to geometry or ID diagnostic passes without changing `scene.camera` or `scene.revision`.
+
+### Next-Best-View framing
+
+Pass `camera: "auto"` or `camera: { "mode": "nbv", "focus": ["nodeA", "nodeB"] }` to `scene_look` to move the preview camera to an unobstructed viewpoint around the active edit or defect while leaving the authored scene camera untouched.
+
+```json
+{
+  "sessionId": "<scene UUID>",
+  "camera": { "mode": "nbv", "focus": ["prop", "sconce"] },
+  "labels": true,
+  "overlays": true
+}
+```
+
+- **Focus order**: explicit `focus` node IDs (up to 16, validated against the scene) take priority. When omitted, the solver combines nodes added or changed by the last `scene_apply`, `mesh_edit` or `mesh_stack` (`lastApplyDiff`, cleared on `scene_restore` or branch switch) with nodes named in current linter findings (`PENETRATION`, `FLOATING`, `UNSTABLE_COM`, `CONFLICTING_CONSTRAINTS`). If neither is present, it falls back to all visible scene mesh nodes while excluding `'Automatic floor'` and oversized floor planes when subject meshes exist.
+- **Room clamping and scoring**: the solver tests 24 deterministic viewpoints (8 azimuths across 3 elevations), clamps eye distance inside enclosing room shells (`floorPlan` or closed walls with a 0.25 m margin), and keeps the eye at least 0.12 m clear of solid geometry in local mesh space. Candidates are scored on unoccluded focus coverage (0.45), orthogonality to `PENETRATION` or `FLOATING` axes (0.30) so gaps stay broadside, and framing/horizon balance (0.25). If every candidate is blocked, it falls back cleanly to the scene camera with `reason: "fallback-no-valid-candidate"`.
+- **Metadata and capabilities**: `scene_look` returns `nbv` (`camera`, `focusIds`, `axisVectors`, `candidatesEvaluated`, `validCandidates`, `score`, `reason`). Call `scene_capabilities` with `topic: "nbv"` for the live summary.
+
+### Occlusion-tested labels and overlays
+
+Passing `labels: true` draws part badges only on visible pixels of each part, and passing `overlays: true` (or a subset array) paints spatial guides onto the returned PNG without touching the WebGL canvas.
+
+- **Occlusion-tested `labels`**: the preview reads back the `objectId` buffer (excluding `'Automatic floor'` and mapping imported asset parts back to `mesh-*` IDs) before drawing the main pass. Visible nodes place their badge at their visible pixel centroid or nearest visible pixel (`visible: true`, `visiblePixels`). Nodes completely hidden behind foreground parts are left off the PNG and report `visible: false`, `offscreen: false`, and `occluded_by` (up to 4 foreground node IDs sorted by covering pixels) in the JSON `labels` list. Offscreen nodes report `visible: false`, `offscreen: true`, and `occluded_by: []`.
+- **Toggleable `overlays`**: accepts `true` (all four) or an array of `["grid", "axes", "penetration", "floating"]`:
+  - `grid`: calibrated meter grid on the floor plane (1 m major and 0.5 m minor lines up to 16 m half-span, adaptive larger steps beyond) with border meter labels.
+  - `axes`: 1 m RGB orientation triad (`+X`, `+Y`, `+Z`) at world `[0, 0, 0]`, or inset in the corner when the origin is off-screen.
+  - `penetration`: dashed magenta overlap box, translucent pixel mask over overlapping `objectId` pixels, and `PENETRATION <depth>m (<node_id> / <peer_node_id>)` label for each `PENETRATION` finding.
+  - `floating`: dashed amber vertical drop-line from the floating part's bottom center to its support height with a `<gap>m gap` pill for each `FLOATING` finding.
+- **Metadata and capabilities**: `scene_capabilities` topic `overlays` lists the valid overlay names and label behavior. [Visual review](agent-review.md) supports the same `overlays` option and per-shot `shots[].nbv`.
+
+### Extended `view` options
+
+`scene_look` accepts `view` to inspect surface channels or geometry passes on the current frame (`beauty` is the default lit image).
+
+| `view` | What it draws and reports |
+| --- | --- |
+| `beauty` | Default lit frame with reference images and exposure diagnostics |
+| `albedo`, `normal`, `roughness`, `metallic`, `ao`, `lighting` | Individual material and lighting channels |
+| `wireframe` | Polygon edges drawn lazily via the wireframe pass, returning `wireframe` edge and part counts |
+| `depth` | Camera-distance depth pass with adaptive `depthRangeMetres` scaled to the scene world bounds |
+| `objectId` | Flat 24-bit per-part ID colors, returning `objectNodes` (excluding `'Automatic floor'`) |
+
+Non-beauty views skip `referenceImages` and omit exposure findings.
+
+### MCP ablation flags and multi-provider benchmark
+
+`crucible-mcp` exposes `--v2 on|off` and `--nbv on|off` (both `on` by default) alongside `--linter on|off` so controlled ablations can turn off individual features at startup (see [the MCP guide](mcp.md#launch-options)):
+
+- `--v2 off`: restricts `scene_create` and `scene_apply` to `schemaVersion: 1`, rejects v2-only geometry types, inline `node.geo`, `place`, `anchors`, and `lint_ignore`, and removes `sceneV2` and `constraints` from `scene_capabilities`.
+- `--nbv off`: disables Next-Best-View solving in `scene_look` (`camera: "auto"` or `{ mode: "nbv" }`) and `scene_review` (`shots[].nbv`), and removes `nbv` from `scene_capabilities`.
+
+To measure model accuracy, physical plausibility, topology health, repair curves, and token cost across providers and ablations, run `bench/agent-modeling/provider-runner.mjs`:
+
+```sh
+node bench/agent-modeling/provider-runner.mjs --provider anthropic --linter on --v2 on --nbv on --suite v2 --runs 1
+```
+
+- **Providers and offline mocks**: `--provider` supports `anthropic`, `openai`, `gemini`, `openrouter`, `crucible`, and `mock` (with `--model <id>` and `--offline-mock <path>` for deterministic tool-loop tests with zero live API calls).
+- **Suites and ablations**: `--suite v1|v2|all` selects the 33 v1 tasks, the v2 spatial tasks in `bench/agent-modeling/v2-tasks.mjs`, or both (`--tasks <csv>` filters by ID). `--linter`, `--v2`, and `--nbv` forward matching flags to `crucible-mcp`, and `bench/agent-modeling/run.mjs` and `bench/agent-modeling/bench.mjs` also accept `--v2 on|off` and `--nbv on|off`.
+- **Scoring**: each attempt exports its final recipe and records task pass ratio, linter counts (`PENETRATION`, `FLOATING`, `UNSTABLE_COM`, compiler errors), mesh topology health, `fixRounds`, `nbvCalls`, `overlayCalls`, `viewPassesUsed`, `v2ConstraintCalls`, token usage, and wall time. Pass `--dry-run` to inspect resolved routes and MCP flags without running tasks.
 
 ## Transactions and ownership
 

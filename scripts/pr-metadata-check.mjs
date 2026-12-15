@@ -1,11 +1,12 @@
 // Checks the description and the files of a pull request against CONTRIBUTING.md. Pure: it reads no network and no disk,
 // so tests call it with plain objects. The `PR metadata` workflow (.github/workflows/pr-metadata.yml) runs it on the base branch.
 //
-// Input:  { pr: { body, title, author, authorAssociation, labels, milestone, draft, lookApproved, pixelsUnchanged, holdAddedByBot },
+// Input:  { pr: { body, title, author, authorAssociation, labels, milestone, draft, lookApproved, pixelsUnchanged, pixelsChanged, holdAddedByBot },
 //           files: [{ filename, additions, deletions }] }
 //         lookApproved is true when hold:look-approval was added and the owner removed it later. The pictures were then
 //         reviewed, so the look change needs no picture in the description and no new hold label.
 //         pixelsUnchanged is true when the `pixels unchanged` check of the Look diff workflow passed on the head commit (#3761).
+//         pixelsChanged is true when the `pixels changed` check of the Look diff workflow ran on the head commit (#4150).
 //         holdAddedByBot is true when this bot added the hold label that is on the pull request now.
 // Output: { contributorFixes: [{ id, message, docsAnchor }], maintainerTodos: [string], addLabels: [string], removeLabels: [string] }
 //
@@ -29,8 +30,11 @@ const shippedPathPattern = /^(src|bin|packages|skills)\//;
 const toolOrSkillPathPattern = /^(skills\/|scripts\/mcp-server\.mjs$)/;
 const lightPathPattern = /^(docs\/|\.github\/|tests\/|changes\/)|\.md$/;
 // A look change touches shaders, lighting, materials, the default render or a post step. A name part must stand alone, so
-// "flight" and "highlight" do not match "light".
+// "flight" and "highlight" do not match "light". Direct look files (shaders, default lighting, tonemap, post) pre-hold
+// maintainer pull requests immediately; broader look files (materials, light helpers, environment) hold a maintainer pull
+// request only when Look diff detects changed or unproven pixels, while outside pull requests always wait for the owner (#4150).
 const lookNamePattern = /(^|[-_/.])(shaders?|glsl|lights?|lighting|materials?|environment|shadows?|tone|tonemap|fog|sky|post|bloom|ssao|taa|exposure)(?=$|[-_/.])/i;
+const directLookNamePattern = /(^|[-_/.])(shaders?|glsl|lighting|shadows?|tone|tonemap|fog|sky|post|bloom|ssao|taa|exposure)(?=$|[-_/.])/i;
 const lookRootPattern = /^(src|packages)\//;
 // A maintainer who changed a look path without changing a pixel (a compile fix, a refactor, a test) says so in one line.
 const lookUnchangedPattern = /\b(?:the )?look is unchanged\b|\bno look change\b|\bpixels? (?:are |is )?unchanged\b/i;
@@ -111,14 +115,24 @@ export function rendersPixelsUnchanged(pr) {
 }
 
 // The owner looks at the pictures when a look path changed, the look is not approved yet, and no maintainer said the
-// pixels stay the same.
+// pixels stay the same. For a maintainer pull request, direct shader/render files hold up front, while broader look files
+// (materials, environment, light helpers) wait for Look diff to report changed or unproven pixels (#4150). Outside pull
+// requests always hold on any look file.
 function needsLookReview(pr, files) {
-  return !pr.lookApproved && !statesLookUnchanged(pr) && !rendersPixelsUnchanged(pr) && files.some(isLookFile);
+  if (pr.lookApproved || statesLookUnchanged(pr) || rendersPixelsUnchanged(pr)) return false;
+  if (!files.some(isLookFile)) return false;
+  if (!isMaintainer(pr)) return true;
+  return pr.pixelsChanged === true || files.some(isDirectLookFile);
 }
 
 export function isLookPath(path) {
   const normalized = normalizePath(path);
   return lookRootPattern.test(normalized) && lookNamePattern.test(normalized);
+}
+
+export function isDirectLookPath(path) {
+  const normalized = normalizePath(path);
+  return lookRootPattern.test(normalized) && directLookNamePattern.test(normalized);
 }
 
 // A changed line that cannot alter what renders: blank, a comment, a throw, an error constructor, braces, the head of an if
@@ -164,6 +178,10 @@ function constNumbersAreKnown(bodies) {
 // A look file is one whose name says look and whose changes are not just a message or an input check.
 export function isLookFile(file) {
   return isLookPath(file.filename) && !isGuardOnlyPatch(file.patch);
+}
+
+export function isDirectLookFile(file) {
+  return isDirectLookPath(file.filename) && !isGuardOnlyPatch(file.patch);
 }
 
 // Docs, CI and test only pull requests skip every rule except the local path one.

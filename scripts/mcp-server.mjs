@@ -8,7 +8,7 @@ import { MOTION_PROPERTY_KIND_NAMES } from '../src/motion-property-kinds.js';
 import { BRANCH_NAME_PATTERN } from '../src/agent-branches.js';
 import { MAX_KEYS_PER_TRACK } from '../src/motion-validation.js';
 import { TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
-import { HEIGHT_PARALLAX_LIMITS, NORMAL_CONVENTIONS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_LIMITS } from '../src/texture-set-fields.js';
+import { BAKE_FROM_LIMITS, HEIGHT_PARALLAX_LIMITS, NORMAL_CONVENTIONS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_LIMITS } from '../src/texture-set-fields.js';
 import { readEnvironmentVariable } from '../src/environment-variable.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { resolveJobRoot } from './agent-job-root.mjs';
@@ -24,7 +24,7 @@ import packageMetadata from '../package.json' with { type: 'json' };
 import { MAX_MESH_EDITS, MESH_EDIT_OPERATIONS, MODIFIER_OPERATIONS } from '../src/mesh-operations.js';
 import { VIEW_TRANSFORM_NAMES, LOOK_NAMES } from '../src/view-transform-names.js';
 import { BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES, CATALOG_FILE_ID } from '../src/look-catalog.js';
-import { describeReceived } from '../src/field-error.js';
+import { describeReceived, invalidField } from '../src/field-error.js';
 import { LOOK_VIEW_NAMES } from '../src/look-views.js';
 import { CLIP_FORMAT_NAMES } from './render-clip-formats.mjs';
 import { MATERIAL_PATTERN_TYPES, MATERIAL_MAPPINGS, LIGHTING_SETUP_NAMES, RENDER_PASS_NAMES, RENDER_OUTPUT_FORMATS, MAXIMUM_JOB_FPS, VIDEO_ENCODERS, MAXIMUM_JOB_SIDE, maximumMemoryMiB, memoryRangeError, MAXIMUM_STILLS_FRAMES, RECIPE_ALPHA_MODES, PHYSICS_BODY_SHAPES } from '../src/agent-scene-capabilities.js';
@@ -53,6 +53,7 @@ import { FOLDED_APPLY_OPERATION_TYPES } from '../src/apply-operation-notes.js';
 import { FIT_PARAMETER_NAMES } from '../src/look-fit-parameters.js';
 import { REVIEW_CAMERA_FIELDS } from './agent-review.mjs';
 import { EXPORT_UNITS, EXPORT_UP_AXES, MAXIMUM_EXPORT_NODES } from '../src/export-format-options.js';
+import { compileSceneV2, validateV2OperationFields } from '../packages/scene-v2/index.mjs';
 
 describeSchemaInputsWithReceivedValues();
 
@@ -64,6 +65,9 @@ const identifier = z.string().min(1).max(128).regex(/\S/).describe('Stable resou
 const vector3 = z.tuple([finite, finite, finite]).meta({ id: 'Vector3' });
 const color = z.tuple([unit, unit, unit]).meta({ id: 'Color' });
 const quaternion = z.tuple([finite, finite, finite, finite]).meta({ id: 'Quaternion' });
+const finiteRotationComponent = z.number().refine(value => Math.abs(value) <= 3.4028234663852886e38, { message: 'Rotation component must fit Float32.' });
+const eulerRotation = z.tuple([finiteRotationComponent, finiteRotationComponent, finiteRotationComponent]);
+const quaternionRotation = z.tuple([finiteRotationComponent, finiteRotationComponent, finiteRotationComponent, finiteRotationComponent]);
 const point2 = z.tuple([finite, finite]);
 // A tool lists a short object (its common fields and one line naming the rest) while the full strict schema still validates
 // every call, because a pipe publishes its input side. scene_capabilities serves the full schema as an outline by topic.
@@ -93,11 +97,11 @@ function refuseOversizedOpenField(value, context) {
 }
 export const openRecord = z.record(z.string(), z.unknown()).superRefine(refuseOversizedOpenField);
 export const openValue = z.unknown().superRefine(refuseOversizedOpenField);
-const relationList = z.array(openRecord).max(8).describe('Relations against other nodes; fields in scene_capabilities relations. [] removes them.').meta({ id: 'Relations' });
+const relationList = z.array(openRecord).max(8).describe('Node relations; scene_capabilities relations. [] clears.').meta({ id: 'Relations' });
 // Left open here and checked by normalizeNodePorts; fields and limits live in scene_capabilities relations.
 const nodePortsMap = openValue;
-const placedAsset = openRecord.describe('Catalog GLB placed at this group node: {id or name,materials,clip,drive}; see scene_capabilities placedAssets.').meta({ id: 'PlacedAsset' });
-const placedVegetation = openRecord.describe('Trees at this group node: {species} for one, or {mix, scatter:{ground,...}} over a terrain node; see scene_capabilities vegetation.').meta({ id: 'PlacedVegetation' });
+const placedAsset = openRecord.describe('Catalog GLB at group node; scene_capabilities placedAssets.').meta({ id: 'PlacedAsset' });
+const placedVegetation = openRecord.describe('Trees at group node; scene_capabilities vegetation.').meta({ id: 'PlacedVegetation' });
 const placedClutter = openValue;
 const placedGrass = openValue;
 // Left open here and checked by the scene (normalizeRayVisibility), whose errors say what to pass; the shape is in scene_capabilities renderFlags.
@@ -105,30 +109,34 @@ const rayVisibility = openValue;
 const nodeFields = {
   relations: relationList.optional(),
   ports: nodePortsMap.optional(),
+  geo: openRecord.optional().describe('v2 inline meter geo; scene_capabilities sceneV2.'),
+  place: openValue.optional().describe('v2 constraints; scene_capabilities constraints.'),
+  anchors: nodePortsMap.optional(),
+  lint_ignore: openValue.optional(),
   asset: placedAsset.optional(),
   vegetation: placedVegetation.optional(),
   clutter: placedClutter.optional(),
   grass: placedGrass.optional(),
-  skin: listed('skin', skinSpec, 'Bind this mesh node to an armature with automatic weights: { armature, maxInfluences, maxDistance }.', coreOf(skinSpec.shape, ['armature'])).optional(),
+  skin: listed('skin', skinSpec, 'Bind mesh to armature: {armature, maxInfluences, maxDistance}.', coreOf(skinSpec.shape, ['armature'])).optional(),
   decal: z.boolean().optional(),
-  billboard: openRecord.optional().describe('Plane that faces the camera; scene_capabilities billboard.'),
+  billboard: openRecord.optional().describe('Camera-facing plane; scene_capabilities billboard.'),
   faceImages: z.array(openRecord).max(6).nullable().optional().describe('scene_capabilities faceImages.'),
   depthLayer: z.number().int().min(0).max(4).optional(),
-  visible: z.boolean().optional().describe('false hides the node and children; keyable in motion. Flags: scene_capabilities renderFlags.'),
+  visible: z.boolean().optional().describe('Hide node/children; flags: scene_capabilities renderFlags.'),
   castShadow: z.boolean().optional(),
   receiveShadow: z.boolean().optional(),
   holdout: z.boolean().optional(),
   shadowCatcher: z.boolean().optional(),
   shadowOnly: z.boolean().optional(),
   rayVisibility: rayVisibility.optional(),
-  blend: z.strictObject({ radius: z.number().min(0.005).max(2) }).optional().describe('Soft seam into another mesh, radius in m; docs/mesh-blend.md.'),
-  label: z.string().max(256).optional().describe('Human-readable label.'),
+  blend: z.strictObject({ radius: z.number().min(0.005).max(2) }).optional().describe('Soft seam radius in m; docs/mesh-blend.md.'),
+  label: z.string().max(256).optional(),
   properties: openRecord.nullable().optional(),
-  collections: z.array(z.string()).max(4).optional().describe('Topic collections.'),
-  parent: identifier.nullable().optional().describe('Parent node ID, or null for a root. Local transforms stay unchanged.'),
-  translation: vector3.optional().describe('Local XYZ of the node centre in metres, Y up, relative to its parent.'),
-  rotation: quaternion.optional().describe('Nonzero local XYZW quaternion. The backend normalizes it.'),
-  scale: z.tuple([positive, positive, positive]).optional().describe('Positive XYZ scale.'),
+  collections: z.array(z.string()).max(4).optional(),
+  parent: identifier.nullable().optional().describe('Parent node ID or null for root.'),
+  translation: vector3.optional().describe('Local XYZ in m, Y up.'),
+  rotation: z.union([eulerRotation, quaternionRotation]).optional().describe('Euler deg [rx,ry,rz] (v2) or XYZW quat.'),
+  scale: z.tuple([positive, positive, positive]).optional(),
   pivot: vector3.optional(),
 };
 const fieldExpression = z.union([finite, z.boolean(), vector3, openRecord]).describe('Field expression, plain JSON and never code; driver expressions use the same language. A number, a boolean or [x,y,z] is a constant; an object holds one operator: math add mul sub div mod pow atan2 min max clamp saturate mix smoothstep neg abs sqrt sin cos floor ceil round fract sign; comparison lt lte gt gte eq; logic and or not if [cond,a,b]; vectors vec [x,y,z] dot cross distance length normalize x y z; sources {"attr":"position"|"normal"|"index"|"tag","component":"x"|"y"|"z","name":tag}, {"noise":{"scale":3,"seed":7,"octaves":1}} in 0..1, {"random":{"seed":1}} per element in 0..1. Limits in scene_capabilities fieldExpressions.');
@@ -145,7 +153,7 @@ const instanceSpec = z.strictObject({
   alignToNormal: z.boolean().optional().describe('Surface or curve: turn up to the normal or direction.'),
   scale: z.tuple([z.number().min(0.001).max(1000), z.number().min(0.001).max(1000)]).optional().describe('Random uniform scale range [min, max].'),
 }).describe('One of grid, scatter, surface or curve. Expands at scene_create into a group node plus one child node per point (<id>.0, <id>.1, ...) that share geometry and material and draw as one instanced batch. At most 2048 candidate points.');
-const nodeRecord = z.strictObject({ armature: identifier.optional().describe('Set on nodes an armature generates, and ignored on input. Edit bones through armatures.'), id: identifier, geometry: identifier.optional(), material: identifier.optional(), instances: listed('instances', instanceSpec, 'Repeat geometry and material at points; needs both ids. Only in scene_create, not in add-node. One of grid {counts, spacing}, scatter {count, min, max}, surface {geometry, count} or curve {points, count, closed, fillet}; also seed, where, yaw, alignToNormal, scale.').optional(), ...nodeFields });
+const nodeRecord = z.strictObject({ armature: identifier.optional().describe('Generated by armature; read-only.'), id: identifier, geometry: identifier.optional(), material: identifier.optional(), instances: listed('instances', instanceSpec, 'Repeat geometry/material at points (scene_create only); scene_capabilities instancing.').optional(), ...nodeFields });
 const materialGraph = openRecord.describe('Node graph as plain JSON, never code. Outputs, nodes, inputs and limits are in scene_capabilities materialGraph.');
 const materialPattern = z.strictObject({
   type: z.enum([...MATERIAL_PATTERN_TYPES, 'graph']).describe('Surface look: a preset, or graph for your own node graph (give graph). Directional presets (wood, planks, metal) run along axis.'),
@@ -270,6 +278,12 @@ const materialFields = {
   textureSet: z.string().max(256).optional().describe('Name of a catalog texture set (scene_asset_catalog textureSets): fills colorMap, normalMap, roughnessMap, metallicMap, occlusionMap and heightMap; scene_capabilities textureSet.'),
   ...Object.fromEntries(TEXTURE_MAP_FIELDS.map(field => [field, catalogImageId.optional()])),
   normalConvention: z.enum(NORMAL_CONVENTIONS).optional().describe('opengl (default) or directx normal map; directx has its green channel flipped on load.'),
+  bakeFrom: z.strictObject({
+    geometry: z.string().min(1).max(256).describe('Id of the detailed geometry in the recipe.'),
+    maps: z.array(z.enum(BAKE_FROM_LIMITS.maps)).min(1).max(BAKE_FROM_LIMITS.maps.length).optional().describe('normal (default), ao, curvature.'),
+    resolution: z.number().int().min(BAKE_FROM_LIMITS.resolution[0]).max(BAKE_FROM_LIMITS.resolution[1]).optional().describe('Texture side in pixels, 1024 default.'),
+    cage: z.number().positive().optional().describe('Metres the rays start above the low surface.'),
+  }).optional().describe('Bakes the detail of another geometry onto the meshes using this material; scene_capabilities bakeFrom.'),
   heightScale: z.number().min(HEIGHT_PARALLAX_LIMITS.scale[0]).max(HEIGHT_PARALLAX_LIMITS.scale[1]).optional().describe('Metres a heightMap sinks below the surface; above 0 draws it as parallax relief (raster only); scene_capabilities textureSet.'),
   heightFade: z.number().min(HEIGHT_PARALLAX_LIMITS.fade[0]).max(HEIGHT_PARALLAX_LIMITS.fade[1]).optional().describe('Metres from the eye where the relief has faded to plain normal mapping.'),
   heightSteps: z.number().int().min(HEIGHT_PARALLAX_LIMITS.steps[0]).max(HEIGHT_PARALLAX_LIMITS.steps[1]).optional().describe('Ray steps of the relief.'),
@@ -519,13 +533,16 @@ function curveAndTextGeometries(id) {
     z.strictObject({ ...id, type: z.literal('floorPlan'), walls: z.array(openValue).max(256), openings: z.array(openValue).max(256).optional(), height: looseField, thickness: looseField, part: looseField }).describe('Walls, openings, floor, ceiling and door and window presets from a plan; see scene_capabilities floorPlan.'),
   ];
 }
-function primitiveGeometries(identified) {
+function primitiveGeometries(identified, includeV2 = false) {
   const id = identified ? { id: identifier } : {};
+  const v2BoxFields = includeV2 ? { size: z.union([positive, vector3]).optional(), width: positive.optional(), height: positive.optional(), depth: positive.optional() } : {};
+  const v2CylinderFields = includeV2 ? { radius: positive.optional(), height: positive.optional() } : {};
+  const v2SphereFields = includeV2 ? { radius: positive.optional(), size: vector3.optional() } : {};
   return [
-    z.strictObject({ ...id, type: z.literal('box'), bevel: finite.optional().describe('Unit cube, -0.5 to 0.5. The default bevel of 0.08 rounds its edges and is scaled with the node; set 0 for exact sizes and crisp edges.'), subdivisions: detail(1, 128) }),
-    z.strictObject({ ...id, type: z.literal('cylinder'), segments, bevel: finite.optional().describe('The default bevel of 0.025 rounds its rims; set 0 for exact sizes and crisp edges.'), bevelSegments: detail(1, 128) }).describe('Radius 1, height 1: node scale x and z are the radius, not the diameter. With 6 segments the flats sit on Z, 1.732 x scale apart, and the corners on X, 2 x scale apart.'),
-    z.strictObject({ ...id, type: z.literal('sphere'), segments, rings: detail(2, 2048) }).describe('Radius 1: node scale is the radius.'),
-    z.strictObject({ ...id, type: z.literal('torus'), tubeRadius: finite.optional(), segments, sides: detail(3, 128), arc: finite.optional(), start: finite.optional() }),
+    z.strictObject({ ...id, type: z.literal('box'), ...v2BoxFields, bevel: finite.optional().describe('Unit cube, -0.5 to 0.5. The default bevel of 0.08 rounds its edges and is scaled with the node; set 0 for exact sizes and crisp edges.'), subdivisions: detail(1, 128) }),
+    z.strictObject({ ...id, type: z.literal('cylinder'), ...v2CylinderFields, segments, bevel: finite.optional().describe('The default bevel of 0.025 rounds its rims; set 0 for exact sizes and crisp edges.'), bevelSegments: detail(1, 128) }).describe('Radius 1, height 1: node scale x and z are the radius, not the diameter. With 6 segments the flats sit on Z, 1.732 x scale apart, and the corners on X, 2 x scale apart.'),
+    z.strictObject({ ...id, type: z.literal('sphere'), ...v2SphereFields, segments, rings: detail(2, 2048) }).describe('Radius 1: node scale is the radius.'),
+    z.strictObject({ ...id, type: z.literal('torus'), ...(includeV2 ? { radius: positive.optional() } : {}), tubeRadius: finite.optional(), segments, sides: detail(3, 128), arc: finite.optional(), start: finite.optional() }),
     z.strictObject({ ...id, type: z.literal('lathe'), profile: z.array(point2).min(2).max(4096), segments, startAngle: finite.optional(), sweep: finite.optional() }),
     z.strictObject({ ...id, type: z.literal('extrude'), contour: ring, holes: z.array(ring).max(128).optional(), depth: finite.optional(), steps: detail(1, 256), bevel: finite.optional(), bevelThickness: finite.optional(), bevelSegments: detail(1, 32) }),
     z.strictObject({ ...id, type: z.literal('tube'), path: z.array(vector3).min(2).max(4096), radius: finite.optional(), segments, radialSegments: detail(3, 128), closed: z.boolean().optional() }),
@@ -728,17 +745,29 @@ const meshEdits = z.array(listed('meshEdit', meshEditUnion, 'Edit { op, ...field
 // per tool; the backend still validates each item and names the valid ops when one is wrong.
 const recipeMeshEdits = z.array(openRecord).max(MAX_MESH_EDITS);
 const recipeMeshStack = z.array(openRecord).max(16);
-const geometry = z.discriminatedUnion('type', [
-  ...primitiveGeometries(true),
-  z.strictObject({ id: identifier, type: z.enum(['grid', 'plane']), segments: detail(1, 64) }).describe('Unit sheet in XY facing +Z; plane = grid.'),
-  z.strictObject({ id: identifier, type: z.literal('cone'), radiusTop: finite.optional(), radiusBottom: finite.optional(), segments }).describe('Along Y, height 1; radiusTop 0 is a point, radiusBottom 1.'),
-  z.strictObject({ id: identifier, type: z.literal('icoSphere'), subdivisions: detail(0, 7) }),
-  z.strictObject({ id: identifier, type: z.literal('circle'), segments, innerRadius: finite.optional() }).describe('Unit disc facing +Z; innerRadius makes a ring.'),
-  z.strictObject({ id: identifier, type: z.literal('line'), from: vector3, to: vector3, radius: finite.optional(), radialSegments: detail(3, 128) }),
-  z.strictObject({ id: identifier, type: z.literal('fragment'), source: identifier, index: z.number().int().min(0).max(63), cells: z.number().int().min(2).max(64), seed: detail(0, 4294967295), impact: vector3.optional(), impactRadius: positive.optional() }).describe('Piece of a fractured geometry; made by fracture-node.'),
-  z.strictObject({ id: identifier, type: z.literal('dented'), source: identifier, impacts: z.array(z.strictObject({ point: vector3, direction: vector3, impulse: z.number().min(0).max(1e9) })).min(1).max(8), stiffness: z.number().min(1e-6).max(1e9).optional(), maxDepth: z.number().min(1e-6).max(2).optional(), radius: z.number().min(1e-6).max(100).optional() }).describe('Source pushed in at hits; see scene_capabilities vehicleDamage.'),
-  z.strictObject({ id: identifier, type: z.literal('mesh'), base: z.discriminatedUnion('type', [...primitiveGeometries(false), z.strictObject({ type: z.enum(['grid', 'plane']), segments: detail(1, 64) })]).describe('Starting shape, converted to welded quads with axis face tags.'), edits: recipeMeshEdits.optional().describe('Replayable edit log, applied in order. Each item has the shape of one mesh_edit edit; read that tool for every op and field.'), stack: recipeMeshStack.optional().describe('Non-destructive modifier stack evaluated after the edits. Each item has the shape of one mesh_stack node; read that tool for the ops.'), smoothAngle: bounded(0, 180).optional().describe('Edges bending more than this many degrees render hard. Defaults to 30.'), shapeKeys: recipeMeshEdits.optional().describe('Named morph targets, at most 16: { name, offsets | edits, value }. See scene_capabilities meshShapeKeys.'), slots: z.array(identifier).min(1).max(16).optional().describe('Material IDs for the slots, at most 16. A material_slot edit points faces at a slot by index; each slot draws with its material instead of the node material.') }),
-]);
+function buildGeometrySchema(includeV2) {
+  const v2PlaneFields = includeV2 ? { width: positive.optional(), depth: positive.optional(), height: positive.optional(), size: z.union([positive, z.tuple([positive, positive])]).optional() } : {};
+  const v2Branches = includeV2 ? [
+    z.strictObject({ id: identifier, type: z.literal('capsule'), radius: positive.optional(), height: positive.optional(), segments, rings: detail(2, 512) }).describe('v2 capsule along Y, height >= 2 * radius.'),
+    z.strictObject({ id: identifier, type: z.literal('sweep'), points: z.array(vector3).min(2).max(1024), profile: z.array(point2).min(3).max(256).optional(), closed: z.boolean().optional(), kind: z.enum(['bezier', 'poly']).optional(), radius: positive.optional(), taper: z.array(openValue).optional(), twist: finite.optional(), resolution: detail(1, 128), radialSegments: detail(3, 128) }).describe('v2 curve sweep along points; scene_capabilities sceneV2.'),
+    z.strictObject({ id: identifier, type: z.literal('csg'), operation: z.enum(['union', 'difference', 'intersect']), base: openRecord, cutter: openRecord, cutterTransform: openRecord.optional(), name: editName }).describe('v2 closed-operand boolean CSG; scene_capabilities sceneV2.'),
+    z.strictObject({ id: identifier, type: z.literal('array'), item: openRecord, count: detail(1, 256), offset: vector3.optional(), relativeOffset: vector3.optional(), grid: openRecord.optional(), curve: openRecord.optional(), seed: detail(0, 2147483647), merge: nonnegative.optional(), realize: z.boolean().optional() }).describe('v2 array of item geo; scene_capabilities sceneV2.'),
+  ] : [];
+  return z.discriminatedUnion('type', [
+    ...primitiveGeometries(true, includeV2),
+    z.strictObject({ id: identifier, type: z.enum(['grid', 'plane']), ...v2PlaneFields, segments: detail(1, 64) }).describe('Unit sheet in XY facing +Z; plane = grid in v1, XZ facing +Y in v2.'),
+    z.strictObject({ id: identifier, type: z.literal('cone'), radiusTop: finite.optional(), radiusBottom: finite.optional(), ...(includeV2 ? { height: positive.optional() } : {}), segments }).describe('Along Y, height 1; radiusTop 0 is a point, radiusBottom 1.'),
+    z.strictObject({ id: identifier, type: z.literal('icoSphere'), ...(includeV2 ? { radius: positive.optional() } : {}), subdivisions: detail(0, 7) }),
+    z.strictObject({ id: identifier, type: z.literal('circle'), ...(includeV2 ? { radius: positive.optional() } : {}), segments, innerRadius: finite.optional() }).describe('Unit disc facing +Z; innerRadius makes a ring.'),
+    z.strictObject({ id: identifier, type: z.literal('line'), from: vector3, to: vector3, radius: finite.optional(), radialSegments: detail(3, 128) }),
+    ...v2Branches,
+    z.strictObject({ id: identifier, type: z.literal('fragment'), source: identifier, index: z.number().int().min(0).max(63), cells: z.number().int().min(2).max(64), seed: detail(0, 4294967295), impact: vector3.optional(), impactRadius: positive.optional() }).describe('Piece of a fractured geometry; made by fracture-node.'),
+    z.strictObject({ id: identifier, type: z.literal('dented'), source: identifier, impacts: z.array(z.strictObject({ point: vector3, direction: vector3, impulse: z.number().min(0).max(1e9) })).min(1).max(8), stiffness: z.number().min(1e-6).max(1e9).optional(), maxDepth: z.number().min(1e-6).max(2).optional(), radius: z.number().min(1e-6).max(100).optional() }).describe('Source pushed in at hits; see scene_capabilities vehicleDamage.'),
+    z.strictObject({ id: identifier, type: z.literal('mesh'), base: z.discriminatedUnion('type', [...primitiveGeometries(false, false), z.strictObject({ type: z.enum(['grid', 'plane']), segments: detail(1, 64) })]).describe('Starting shape, converted to welded quads with axis face tags.'), edits: recipeMeshEdits.optional().describe('Replayable edit log, applied in order. Each item has the shape of one mesh_edit edit; read that tool for every op and field.'), stack: recipeMeshStack.optional().describe('Non-destructive modifier stack evaluated after the edits. Each item has the shape of one mesh_stack node; read that tool for the ops.'), smoothAngle: bounded(0, 180).optional().describe('Edges bending more than this many degrees render hard. Defaults to 30.'), shapeKeys: recipeMeshEdits.optional().describe('Named morph targets, at most 16: { name, offsets | edits, value }. See scene_capabilities meshShapeKeys.'), slots: z.array(identifier).min(1).max(16).optional().describe('Material IDs for the slots, at most 16. A material_slot edit points faces at a slot by index; each slot draws with its material instead of the node material.') }),
+  ]);
+}
+const v1Geometry = buildGeometrySchema(false);
+const geometry = buildGeometrySchema(true);
 // No description: this field repeats in every motion track schema. A wrong name fails with every valid form, and docs/agent-motion.md lists them.
 const easingField = z.string().max(80).optional();
 // Fields every motion track takes; the backend (src/animation-modifiers.js) checks the extrapolation rule and each modifier.
@@ -1030,15 +1059,33 @@ const armature = z.strictObject({
 const armaturesReference = z.array(openRecord).max(16).describe('The same array as recipe.armatures in scene_create: id, parent, preset, fit, bones. Read that tool for the fields.');
 const timelineReference = openRecord.describe('Shots in order, up to 60 s; fields in scene_capabilities filmTimeline.');
 const geometryTypes = geometry.options.flatMap(option => option.shape.type.options ?? [option.shape.type.value]);
-const geometryListed = listed('geometries', geometry, 'Geometry { id, type, ...fields of that type }; mesh also takes base, edits, stack, smoothAngle. Fields per type: scene_capabilities geometries. box and cylinder are unit solids (box -0.5..0.5) sized by node scale; their default bevel rounds the edges, so give bevel 0 for exact sizes. uv_unwrap stretches under a non-uniform node scale: bake the size into the vertices first (set_position, position {mul:[{attr:position},[x,y,z]]}).', { id: identifier, type: z.enum(geometryTypes) });
+const geometryListed = listed('geometries', geometry, 'Geometry {id, type, ...}; scene_capabilities geometries & sceneV2 (v2 meter geo; v1 unit solids, bevel 0 for crisp edges).', { id: identifier, type: z.enum(geometryTypes) });
+const v1GeometryTypes = v1Geometry.options.flatMap(option => option.shape.type.options ?? [option.shape.type.value]);
+const v1GeometryListed = z.looseObject({ id: identifier, type: z.enum(v1GeometryTypes) })
+  .describe('Geometry {id, type, ...}; scene_capabilities geometries (unit solids, bevel 0 for crisp edges).')
+  .pipe(v1Geometry);
 const motionListed = listed('motion', motion, 'One absolute-time clip: duration in s, loop, tracks [{kind, id, property, interpolation, keyframes [{time, value, easing}]}], ik, constraints, drivers; see scene_capabilities motion.', coreOf(motion.shape, ['duration', 'loop']));
 const physicsListed = listed('physics', physics, 'Rigid bodies recorded offline with Rapier: duration, gravity, bodies [{node, type, shape, mass, ...}], joints; see scene_capabilities physics.', coreOf(physics.shape, ['duration']));
 const clothListed = listed('cloth', cloth, 'Baked cloth sheets: duration, gravity, wind, sheets [{node, pin, pinTo, ...}], colliders; see scene_capabilities cloth.', coreOf(cloth.shape, ['duration']));
 const armatureListed = listed('armatures', armature, 'A skeleton { id, parent, preset humanoid|quadruped, fit, bones [{name, parent, head, tail}], prefix, translation, rotation }; see scene_capabilities armatures.', { id: identifier });
 const gameReference = openRecord.describe('Playable setup as plain JSON, never code: {player:{node}, camera, input, physics, ground, rules}. Fields and an example: scene_capabilities game.');
-const recipe = z.strictObject({
+const v1RecipeGeometryCheck = z.superRefine((recipeValue, context) => {
+  if (!recipeValue || recipeValue.schemaVersion !== 1 || !Array.isArray(recipeValue.geometries)) {
+    return;
+  }
+  recipeValue.geometries.forEach((geometryEntry, index) => {
+    const parsed = v1Geometry.safeParse(geometryEntry);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        context.addIssue({ ...issue, path: ['geometries', index, ...issue.path] });
+      }
+    }
+  });
+});
+v1RecipeGeometryCheck._zod.def.when = () => true;
+const recipeBase = z.strictObject({
   format: z.literal('crucible.scene'),
-  schemaVersion: z.literal(1),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
   geometries: z.array(geometryListed).max(256).optional(),
   materials: z.array(materialListed(z.strictObject({ id: identifier, tag: materialTag, ...materialFields }), 'Material.', { id: identifier })).max(256).optional().describe('Omit for none.'),
   nodes: z.array(nodeRecord).max(4096),
@@ -1060,6 +1107,7 @@ const recipe = z.strictObject({
   output: openRecord.nullable().optional().describe('{width,height,fps,units m|cm|mm|ft|in}: job default.'),
   collections: z.array(openRecord).nullable().optional().describe('Node sets to hide together. Topic collections.'),
 }).describe('Bounded scene recipe; the backend validates it.');
+const recipe = recipeBase.check(v1RecipeGeometryCheck);
 const assetRecipe = z.strictObject({
   format: z.literal('crucible.asset'),
   schemaVersion: z.literal(1),
@@ -1085,11 +1133,19 @@ function flatFieldsHint(operationType, wrapperKey) {
     ? `${operationType} takes its fields beside type, not inside ${wrapperKey}: {"type":"${operationType}","id":"<id>",...fields}. Move the fields of ${wrapperKey} up one level.`
     : undefined;
 }
-const nodeOperations = (nodeFieldShape, nodeSchema) => [
-  z.strictObject({ type: z.literal('set-node'), id: identifier, geometry: identifier.optional(), material: identifier.optional(), ...nodeFieldShape }, { error: flatFieldsHint('set-node', 'node') }),
-  z.strictObject({ type: z.literal('add-node'), node: nodeSchema }),
-];
-const otherOperations = [
+const nodeOperations = (nodeFieldShape, nodeSchema, { includeV2 = true } = {}) => {
+  const setNodeShape = includeV2
+    ? {
+        ...nodeFieldShape,
+        geo: openRecord.nullable().optional().describe('v2 inline meter geo (null clears); scene_capabilities sceneV2.'),
+      }
+    : { ...nodeFieldShape };
+  return [
+    z.strictObject({ type: z.literal('set-node'), id: identifier, geometry: identifier.nullable().optional(), material: identifier.optional(), ...setNodeShape }, { error: flatFieldsHint('set-node', 'node') }),
+    z.strictObject({ type: z.literal('add-node'), node: nodeSchema }),
+  ];
+};
+const otherOperationsWithGeometry = geometrySchema => [
   materialListed(z.strictObject({ type: z.literal('set-material'), id: identifier, ...materialFields }, { error: flatFieldsHint('set-material', 'material') }), 'Change a material.', { type: z.literal('set-material'), id: identifier }),
   z.strictObject({ type: z.literal('set-camera'), ...cameraFields, fStop: cameraFields.fStop.nullable().optional(), focusDistance: positive.nullable().optional() }),
   z.strictObject({ type: z.literal('set-motion'), motion: recipeMotionReference.nullable().optional(), removeTracks: z.array(z.record(z.string(), z.string())).min(1).max(64).optional().describe('Instead of motion: selectors { kind, id, property } of tracks to drop.') })
@@ -1103,22 +1159,53 @@ const otherOperations = [
   z.strictObject({ type: z.literal('set-asset-node'), id: identifier, translation: vector3.optional(), rotation: quaternion.optional(), scale: z.tuple([positive, positive, positive]).optional() }),
   z.strictObject({ type: z.literal('set-animation'), clip: z.number().int().min(0).nullable().optional(), time: nonnegative.optional() }),
   z.strictObject({ type: z.literal('remove-node'), id: identifier, recursive: z.boolean().optional().describe('Remove descendants too. Defaults to false; dangling children reject the batch.') }),
-  z.strictObject({ type: z.literal('add-geometry'), geometry: geometryListed }),
+  z.strictObject({ type: z.literal('add-geometry'), geometry: geometrySchema }),
   z.strictObject({ type: z.literal('remove-geometry'), id: identifier }),
   z.strictObject({ type: z.literal('add-material'), material: materialListed(z.strictObject({ id: identifier, tag: materialTag, ...materialFields }), 'New material.', { id: identifier, tag: materialTag }) }),
 ];
+const otherOperations = otherOperationsWithGeometry(geometryListed);
+const otherOperationsWithoutV2 = otherOperationsWithGeometry(v1GeometryListed);
 const operation = z.discriminatedUnion('type', [...nodeOperations(nodeFields, nodeRecord), ...otherOperations]);
-// The same schemas without the relations field, for the benchmark switch --relations off.
-const { relations: _relationsField, ports: _portsField, ...nodeFieldsWithoutRelations } = nodeFields;
-const nodeRecordWithoutRelations = nodeRecord.omit({ relations: true, ports: true });
-const recipeWithoutRelations = recipe.extend({ nodes: z.array(nodeRecordWithoutRelations).max(4096) });
+// The same schemas without the relations/place/anchors/v2 fields, for the benchmark switches --relations off and --v2 off.
+const { relations: _relationsField, ports: _portsField, place: _placeField, anchors: _anchorsField, ...nodeFieldsWithoutRelations } = nodeFields;
+const nodeRecordWithoutRelations = nodeRecord.omit({ relations: true, ports: true, place: true, anchors: true });
+const recipeWithoutRelations = recipeBase.extend({ nodes: z.array(nodeRecordWithoutRelations).max(4096) }).check(v1RecipeGeometryCheck);
+const { geo: _geoField, place: _v2PlaceField, anchors: _v2AnchorsField, lint_ignore: _lintIgnoreField, ...nodeFieldsWithoutV2 } = nodeFields;
+const nodeRecordWithoutV2 = nodeRecord.omit({ geo: true, place: true, anchors: true, lint_ignore: true });
+const recipeWithoutV2 = recipeBase.extend({ schemaVersion: z.literal(1), geometries: z.array(v1GeometryListed).max(256).optional(), nodes: z.array(nodeRecordWithoutV2).max(4096) }).check(v1RecipeGeometryCheck);
+const { relations: _relFieldBoth, ports: _portsFieldBoth, geo: _geoFieldBoth, place: _placeFieldBoth, anchors: _anchorsFieldBoth, lint_ignore: _lintIgnoreFieldBoth, ...nodeFieldsWithoutRelationsAndV2 } = nodeFields;
+const nodeRecordWithoutRelationsAndV2 = nodeRecord.omit({ relations: true, ports: true, geo: true, place: true, anchors: true, lint_ignore: true });
+const recipeWithoutRelationsAndV2 = recipeBase.extend({ schemaVersion: z.literal(1), geometries: z.array(v1GeometryListed).max(256).optional(), nodes: z.array(nodeRecordWithoutRelationsAndV2).max(4096) }).check(v1RecipeGeometryCheck);
 function withoutRelationsAdvice(capabilities) {
-  const { relations: _relationsAdvice, ...scene } = capabilities.scene;
+  const { relations: _relationsAdvice, constraints: _constraintsAdvice, ...scene } = capabilities.scene;
+  return { ...capabilities, scene };
+}
+function withoutV2Advice(capabilities) {
+  if (!capabilities?.scene) return capabilities;
+  const { sceneV2: _sceneV2Advice, constraints: _constraintsAdvice, ...scene } = capabilities.scene;
+  return { ...capabilities, scene };
+}
+function withoutNbvAdvice(capabilities) {
+  if (!capabilities?.scene) return capabilities;
+  const { nbv: _nbvAdvice, ...scene } = capabilities.scene;
   return { ...capabilities, scene };
 }
 const operationWithoutRelations = z.discriminatedUnion('type', [...nodeOperations(nodeFieldsWithoutRelations, nodeRecordWithoutRelations), ...otherOperations]);
+const operationWithoutV2 = z.discriminatedUnion('type', [...nodeOperations(nodeFieldsWithoutV2, nodeRecordWithoutV2, { includeV2: false }), ...otherOperationsWithoutV2]);
+const operationWithoutRelationsAndV2 = z.discriminatedUnion('type', [...nodeOperations(nodeFieldsWithoutRelationsAndV2, nodeRecordWithoutRelationsAndV2, { includeV2: false }), ...otherOperationsWithoutV2]);
+const focusId = z.string().min(1).max(128).regex(/\S/);
+const overlayKinds = z.enum(['grid', 'axes', 'penetration', 'floating']);
+const overlaysField = z.union([z.boolean(), z.array(overlayKinds).max(4)]).optional();
+const lookCameraField = z.union([
+  z.enum(['auto']),
+  z.strictObject({ mode: z.enum(['nbv']), focus: z.array(focusId).max(16).optional() }),
+]).optional();
+const reviewShotNbvField = z.union([
+  z.boolean(),
+  z.strictObject({ focus: z.array(focusId).max(16).optional() }),
+]).optional();
 const branchName = z.string().regex(BRANCH_NAME_PATTERN).describe('Branch name, up to 24 characters.');
-const labelsFlag = z.boolean().optional().describe('Draw part names, tags and lint problems on the image; returned with pixel positions.');
+const labelsFlag = z.boolean().optional();
 const sessionFields = { sessionId: z.uuid('sessionId is not a valid UUID. Leave it out to use the last used scene.').optional().describe('Leave out: the last used scene.') };
 const checkpointFields = { ...sessionFields, checkpointId: z.uuid().describe('Checkpoint UUID returned by scene_checkpoint for this session.') };
 const expectedRevision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).describe('Current revision returned by create, inspect, apply or restore. Stale edits fail atomically.');
@@ -1348,7 +1435,7 @@ function jsonResult(value) {
 
 const TOOLS_LISTED_CALLBACK_DELAY_MS = 25;
 
-export function createAgentMcpServer(runtime, { version = packageMetadata.version, branches = true, relations = true, findings = true, schemaCompat = 'auto', tools: selectedTools, callLogPath = readEnvironmentVariable(CALL_LOG_ENVIRONMENT_VARIABLE), updateAvailable = () => null, setupHealth = () => runtime.setupHealth?.() ?? null, onLifecycleEvent = null, onToolsListed = null } = {}) {
+export function createAgentMcpServer(runtime, { version = packageMetadata.version, branches = true, relations = true, findings = true, linter = true, v2 = true, nbv = true, schemaCompat = 'auto', tools: selectedTools, callLogPath = readEnvironmentVariable(CALL_LOG_ENVIRONMENT_VARIABLE), updateAvailable = () => null, setupHealth = () => runtime.setupHealth?.() ?? null, onLifecycleEvent = null, onToolsListed = null } = {}) {
   if (!SCHEMA_COMPAT_PROFILES.includes(schemaCompat)) {
     throw new Error(`--schema-compat must be ${SCHEMA_COMPAT_PROFILES.join(', ')}, got "${schemaCompat}".`);
   }
@@ -1397,8 +1484,10 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   const server = new McpServer({ name: 'crucible-scene', version }, {
     instructions: 'Start with scene_capabilities. Create a procedural recipe with scene_create, or select a configured GLB digest from scene_asset_catalog and use scene_create_asset. Pass its sessionId to work on several open scenes; without it the last used scene is used. Inspect stable IDs and save a checkpoint before editing. Apply small batches with the current expectedRevision and check committed, revision and renderSucceeded. A committed edit can have a separate renderError; do not retry it with an old revision.'+branchInstructions+' Pass labels: true to scene_look or scene_review to match part names to the image. Use scene_look to judge the actual image, or scene_review with the current expectedRevision to compare independent camera and motion samples in one grid while preserving the source pose. When jobs are configured, scene_render_submit captures an immutable snapshot. Poll scene_render_status, cancel when needed, and retrieve verified local artifact metadata with scene_render_result after completion. Preview rendering and edits pause during a job; source revision and checkpoints survive. Release outputs with scene_render_release. Export the final recipe and dispose the scene when finished. No arbitrary JavaScript, remote URLs or caller-selected output paths are exposed.'+selectedToolsInstructions(selectedTools)+(newerVersion ? updateNoticeText(newerVersion) : '')+setupHealthNoticeText(initialSetupHealth),
   });
+  const sessionSchemaVersions = new Map();
   let closePromise;
   server.server.onclose = () => {
+    sessionSchemaVersions.clear();
     closePromise ??= Promise.resolve().then(() => runtime.close());
     closePromise.then(
       () => console.error('Crucible preview resources closed.'),
@@ -1443,13 +1532,65 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
     registeredTools.set(name, registeredTool);
     return registeredTool;
   }
+  const activeRecipeSchema = v2
+    ? (relations ? recipe : recipeWithoutRelations)
+    : (relations ? recipeWithoutV2 : recipeWithoutRelationsAndV2);
+  const activeOperationSchema = v2
+    ? (relations ? operation : operationWithoutRelations)
+    : (relations ? operationWithoutV2 : operationWithoutRelationsAndV2);
+  const serverOutlineSources = v2 ? outlineSources : new Map([...outlineSources, ['geometries', v1Geometry]]);
   const capabilitiesTopic = z.union([z.string().min(1).max(64), z.array(z.string()).max(MAX_TOPICS_PER_CALL)]).optional().describe('A name, name.branch (meshEdit.bevel) or a list of up to 8. Omit for the index.');
   register('scene_capabilities', 'Index of supported recipe features and runtime budgets; pass topic for the detail of one. Read it before authoring. Does not launch a browser.', z.strictObject({ topic: capabilitiesTopic, response_format: responseFormatField }), readOnly, async ({ topic, response_format }) => {
-    const answer = answerCapabilities(relations ? await runtime.capabilities() : withoutRelationsAdvice(await runtime.capabilities()), topic, outlineSources);
+    let capabilities = await runtime.capabilities();
+    if (!relations) capabilities = withoutRelationsAdvice(capabilities);
+    if (!v2) capabilities = withoutV2Advice(capabilities);
+    if (!nbv) capabilities = withoutNbvAdvice(capabilities);
+    const answer = answerCapabilities(capabilities, topic, serverOutlineSources);
     const shown = chosenFormat('scene_capabilities', response_format) === 'concise' ? conciseCapabilities(answer) : answer;
     return jsonResult(shown);
   });
-  register('scene_create', 'Create a render scene from a JSON recipe; the result has its sessionId. Several scenes stay open; past the cap the least recently used one is closed.', z.strictObject({ recipe: relations ? recipe : recipeWithoutRelations }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.create(argumentsValue)));
+  const stripLintIfDisabled = payload => {
+    if (linter || !payload || typeof payload !== 'object' || !Object.hasOwn(payload, 'lint')) {
+      return payload;
+    }
+    const { lint: _omittedLint, ...withoutLint } = payload;
+    return withoutLint;
+  };
+  const diagnosticFailureResult = (toolName, diagnosticResult, advice = '') => {
+    const summary = diagnosticResult.findings
+      .map(finding => `${finding.code}${finding.path ? ` (${finding.path})` : ''}: ${finding.message}${finding.fix_hint ? ` ${finding.fix_hint}` : ''}`)
+      .join('; ');
+    const message = `${toolName} failed: ${summary}${advice ? ` ${advice}` : ''}`;
+    const payload = {
+      ok: false,
+      stage: diagnosticResult.stage,
+      counts: diagnosticResult.counts,
+      findings: diagnosticResult.findings,
+      message,
+    };
+    return {
+      isError: true,
+      content: [{ type: 'text', text: JSON.stringify(payload) }],
+      structuredContent: payload,
+    };
+  };
+  register('scene_create', 'Create a render scene from a JSON recipe; the result has its sessionId. Several scenes stay open; past the cap the least recently used one is closed.', z.strictObject({ recipe: activeRecipeSchema }), { ...edit, destructiveHint: false }, async argumentsValue => {
+    if (argumentsValue.recipe?.schemaVersion === 2) {
+      const preflight = compileSceneV2(argumentsValue.recipe);
+      if (!preflight.ok) {
+        return diagnosticFailureResult('scene_create', preflight, SCENE_NOT_CREATED_ADVICE);
+      }
+    }
+    const created = stripLintIfDisabled(await runtime.create(argumentsValue));
+    if (created?.sessionId) {
+      sessionSchemaVersions.delete(created.sessionId);
+      sessionSchemaVersions.set(created.sessionId, argumentsValue.recipe?.schemaVersion ?? 1);
+      if (sessionSchemaVersions.size > 64) {
+        sessionSchemaVersions.delete(sessionSchemaVersions.keys().next().value);
+      }
+    }
+    return jsonResult(created);
+  });
   register('scene_asset_catalog', 'List content-bound GLB, BVH motion capture, image, HDRI and look IDs from the asset directory and installed packs. pack with recipe or material reads that item. No paths or downloads; scene_capabilities packs.', z.strictObject({ pack: packName.optional(), recipe: packName.optional(), material: packName.optional() }), readOnly, async argumentsValue => jsonResult(await runtime.assetCatalog(argumentsValue)));
   register('scene_create_asset', 'Create the active scene from a catalog GLB and editable asset recipe. Preserves supported maps, skins, morphs and clips. The result has its sessionId.', z.strictObject({ recipe: assetRecipe, checkMesh: z.boolean().optional() }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.createAsset(argumentsValue)));
   register('scene_inspect', 'Read revision, counts and selected nodes. For a recipe with physics, the result lists body final positions, resting times, contacts and sensor enter/leave events. Bounds describe authored geometry rather than shader displacement.', z.strictObject({ ...sessionFields, ids: z.array(identifier).max(4096).optional().describe('Selected node IDs; an imported node means its parts and those below. Omit to inspect scene order.'), kind: z.enum(['meshes', 'hierarchy']).optional().describe('Imported assets only: hierarchy exposes stable source-node IDs and joints.'), offset: z.number().int().min(0).max(4096).optional().describe('Imported assets only: pagination offset.'), limit: z.number().int().min(1).max(4096).optional().describe('Maximum returned node records. Defaults to 64.'), includeBounds: z.boolean().optional().describe('Include world geometry bounds. Defaults to false.'), path: z.record(z.string(), z.unknown()).optional().describe('Walking route over a ground node, around holes: fields in scene_capabilities navigation.'), measure: z.record(z.string(), z.unknown()).optional().describe('Distance, angle or size in metres: scene_capabilities measure.'), profile: z.boolean().optional().describe('Add ms per frame, draw calls, triangles, texture bytes; scene_capabilities profile.'), profileFrames: z.number().int().min(1).max(120).optional().describe('Frames to time, default 30.') }), readOnly, async argumentsValue => jsonResult(await runtime.inspect(argumentsValue)));
@@ -1457,12 +1598,48 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   register('mesh_inspect', 'Check recipe geometries as polygon meshes: vertex, edge and face counts, triangles/quads/n-gons, connected and closed parts, face tags (top, bottom, side, left, right, front, back), bounds, and lint problems (non-manifold, inconsistent winding, inverted, degenerate, open, loose) with a suggested fix each. Also imported asset parts (mesh-0). Read-only and cached per geometry.', z.strictObject({ ...sessionFields, geometry: identifier.optional().describe('One geometry ID to check, as in mesh_edit.'), geometries: z.array(identifier).min(1).max(16).optional().describe('Geometry IDs to check. Omit both to check the first 16 geometries.'), print: z.record(z.string(), z.unknown()).optional().describe('3D print check: scene_capabilities print.') }), readOnly, async ({ geometry: geometryId, geometries, ...rest }) => jsonResult(await runtime.inspectMeshes({ ...rest, ...(geometries || geometryId ? { geometries: [...(geometries ?? []), ...(geometryId ? [geometryId] : [])] } : {}) })));
   register('mesh_edit', 'Append edits to a recipe mesh geometry or an imported asset part such as mesh-0 (or replace its edit log), atomically like scene_apply: extrude, inset, delete, flip, translate with falloff, tag, loop cut, bevel, mirror, array, solidify, UV unwrap, set_position and displace with field expressions (math, noise, attributes), booleans with a primitive cutter, sculpt brush strokes and shrinkwrap onto a primitive. Edits that select no faces or break limits fail without changing the scene. Returns the new revision, render status and the mesh report with per-edit results.', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('ID of a geometry with type mesh, or an imported part such as mesh-0.'), edits: meshEdits.min(1), replace: z.boolean().optional().describe('Replace the whole edit log instead of appending.') }), edit, async argumentsValue => jsonResult(await runtime.editMesh(argumentsValue)));
   register('mesh_stack', 'Set the non-destructive modifier stack of a recipe mesh geometry (ops and fields: scene_capabilities meshModifiers), evaluated after its edits, each prefix cached. apply: n moves the first n nodes into the edit log, as Blender\'s Apply modifier. Atomic like scene_apply. Returns the revision, render status and mesh report.', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('ID of a geometry with type mesh.'), stack: meshStack.optional().describe('The whole new stack. Omit to keep the current stack (for example with apply).'), apply: z.number().int().min(0).max(16).optional() }), edit, async argumentsValue => jsonResult(await runtime.setMeshStack(argumentsValue)));
-  register('scene_apply', 'Atomically edit transforms, look, camera or materials. Procedural scenes support membership and set-motion authoring. Imported assets support set-root, set-asset-node, set-motion and absolute set-animation sampling. Successful batches increment revision once. Returns results (one entry per operation, with a warning when it changed nothing) and a diff of added, removed and changed IDs, not the node list (call scene_inspect for that).', z.strictObject({ ...sessionFields, expectedRevision, operations: z.array(relations ? operation : operationWithoutRelations).min(1).max(256).describe('Node/material/camera/root/animation commands use flat fields. Motion, look patches and add commands contain nested records. Backend validates each scene mode before publication.'), ...branchField }), edit, async argumentsValue => jsonResult(await runtime.apply(argumentsValue)));
-  register('scene_look', 'Render the active scene as a bounded PNG, optionally with part labels. Optional authored motionTime seeks without changing revision; null restores the authored base pose. Omit to retain the last preview pose.', z.strictObject({ ...sessionFields, motionTime: z.number().min(0).max(3600).nullable().optional(), width: z.number().int().min(64).max(1024).default(768).describe('PNG width in pixels.'), height: z.number().int().min(64).max(1024).default(512).describe('PNG height in pixels.'), labels: labelsFlag, view: z.string().max(16).optional().describe(`${LOOK_VIEW_NAMES.join(', ')}: one channel instead of the lit image. Default beauty.`) }), readOnly, async argumentsValue => {
-    const { data, mimeType, metadata: lookMetadata } = await runtime.look(argumentsValue);
+  register('scene_apply', 'Atomically edit transforms, look, camera or materials. Procedural scenes support membership and set-motion authoring. Imported assets support set-root, set-asset-node, set-motion and absolute set-animation sampling. Successful batches increment revision once. Returns results (one entry per operation, with a warning when it changed nothing) and a diff of added, removed and changed IDs, not the node list (call scene_inspect for that).', z.strictObject({ ...sessionFields, expectedRevision, operations: z.array(activeOperationSchema).min(1).max(256).describe('Node/material/camera/root/animation commands use flat fields. Motion, look patches and add commands contain nested records. Backend validates each scene mode before publication.'), ...branchField }), edit, async argumentsValue => {
+    const collectedFindings = [];
+    let errors = 0;
+    let warnings = 0;
+    let info = 0;
+    let suppressed = 0;
+    const schemaVersion = sessionSchemaVersions.get(argumentsValue.sessionId) ?? 1;
+    for (const operationItem of argumentsValue.operations) {
+      const check = validateV2OperationFields(operationItem, { schemaVersion });
+      if (!check.ok) {
+        errors += check.counts?.errors ?? 0;
+        warnings += check.counts?.warnings ?? 0;
+        info += check.counts?.info ?? 0;
+        suppressed += check.counts?.suppressed ?? 0;
+        collectedFindings.push(...check.findings);
+      }
+    }
+    if (collectedFindings.length > 0) {
+      const combined = {
+        ok: false,
+        stage: 'validate',
+        counts: {
+          errors,
+          warnings,
+          info,
+          suppressed,
+          truncated: Math.max(0, collectedFindings.length - 5),
+        },
+        findings: collectedFindings.slice(0, 5),
+      };
+      return diagnosticFailureResult('scene_apply', combined);
+    }
+    return jsonResult(stripLintIfDisabled(await runtime.apply(argumentsValue)));
+  });
+  register('scene_look', 'Render PNG; topics lookViews, nbv, overlays.', z.strictObject({ ...sessionFields, motionTime: z.number().min(0).max(3600).nullable().optional(), width: z.number().int().min(64).max(1024).default(768), height: z.number().int().min(64).max(1024).default(512), labels: labelsFlag, view: z.enum(LOOK_VIEW_NAMES).optional(), camera: lookCameraField, overlays: overlaysField }), readOnly, async argumentsValue => {
+    if (!nbv && (argumentsValue.camera === 'auto' || (argumentsValue.camera && typeof argumentsValue.camera === 'object' && argumentsValue.camera.mode === 'nbv'))) {
+      throw invalidField('camera', argumentsValue.camera, 'omitted (NBV is disabled via --nbv off)');
+    }
+    const { data, mimeType, metadata: lookMetadata } = await runtime.look(nbv ? argumentsValue : { ...argumentsValue, nbvEnabled: false });
     // --findings off is the benchmark control: the same look without the structured findings.
     const { diagnostics: _findings, ...metadataWithoutFindings } = lookMetadata;
-    const metadata = findings ? lookMetadata : metadataWithoutFindings;
+    const metadata = stripLintIfDisabled(findings ? lookMetadata : metadataWithoutFindings);
     return { content: [{ type: 'image', data, mimeType }, { type: 'text', text: JSON.stringify(metadata) }], structuredContent: metadata };
   });
   const fitVector = z.tuple([z.number(), z.number(), z.number()]);
@@ -1518,24 +1695,32 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
     submitAskUserTool.enable();
     askUserTool.update({ _meta: { ui: { resourceUri: ANNOTATE_VIEW_URI } } });
   };
-  register('scene_review', 'Compare one to four independent camera or motion samples in one labeled PNG grid. Preserves source revision, transient pose, viewport and checkpoints. Omitted motionTime restores authored base pose; omitted animation uses the authored asset clip pose; rendererTime defaults to the shot motionTime (or animation time), else zero. No render job store is required. wedge replaces shots: one picture per value of a parameter (target environment, effects, shadow or a material ID; topic wedge).', z.strictObject({
+  register('scene_review', 'Compare 1-4 shots in one PNG grid (read-only); topics review, nbv, overlays, wedge.', z.strictObject({
     ...sessionFields, expectedRevision,
     width: z.number().int().min(64).max(480).optional(),
     height: z.number().int().min(64).max(480).optional(),
     labels: labelsFlag,
+    overlays: overlaysField,
     checks: z.literal('realism').optional().describe('realism: pass or fail list with fixes.'),
     response_format: responseFormatField,
     shots: z.array(z.strictObject({
       label: z.string().max(48).optional(),
       ...reviewBranchField,
       camera: z.strictObject(coreOf(cameraFields, REVIEW_CAMERA_FIELDS)).optional(),
+      nbv: reviewShotNbvField,
       animation: z.strictObject({ clip: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), time: z.number().min(0).max(3600) }).optional(),
       motionTime: z.number().min(0).max(3600).nullable().optional(),
       rendererTime: z.number().min(0).max(3600).optional(),
     })).min(1).max(4).optional(),
     wedge: z.strictObject({ target: z.string().max(128), parameter: z.string().max(64), values: z.array(z.unknown()).min(2).max(8) }).optional(),
   }), readOnly, async ({ response_format, ...reviewInput }) => {
-    const { data, mimeType, metadata } = await runtime.review(reviewInput);
+    if (!nbv && Array.isArray(reviewInput.shots)) {
+      const nbvShot = reviewInput.shots.find(shot => shot.nbv === true || (shot.nbv && typeof shot.nbv === 'object') || shot.camera === 'auto' || shot.camera?.mode === 'nbv');
+      if (nbvShot) {
+        throw invalidField('nbv', nbvShot.nbv ?? nbvShot.camera, 'omitted (NBV is disabled via --nbv off)');
+      }
+    }
+    const { data, mimeType, metadata } = await runtime.review(nbv ? reviewInput : { ...reviewInput, nbvEnabled: false });
     const shown = chosenFormat('scene_review', response_format) === 'concise' ? conciseReview(metadata) : metadata;
     return { content: [{ type: 'image', data, mimeType }, { type: 'text', text: JSON.stringify(shown) }], structuredContent: shown };
   });
@@ -1545,7 +1730,13 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   register('scene_export_recipe', 'Read a detached canonical JSON recipe for reproduction.', z.strictObject(sessionFields), readOnly, async argumentsValue => jsonResult(await runtime.exportRecipe(argumentsValue)));
   register('scene_export_glb', 'Write the active scene as a GLB file in the configured jobs folder, under a server-chosen name or fileName (the result has the path, byte count and SHA-256). Needs --jobs. Exports the current pose with pattern and imported textures, skins, morph weights and IK as posed, plus camera, lights and node tracks (one 30 fps clip); omitted lists what it left out (topic export); motionTime: one pose, no clip. For an imported asset, clip adds that source clip (translation, rotation, scale and morph weight tracks) on the source skeleton, which needs no animation, node overrides or motion in the scene. format obj, stl or ply writes triangles only (unit m, up y by default); 3mf is always mm, Z up, no unit or up (nodes limits it to those and their children). At most eight files are kept, oldest removed first; each is at most 32 MiB.', z.strictObject({ ...sessionFields, format: z.enum(['glb', 'obj', 'stl', 'ply', '3mf']).optional(), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), nodes: z.array(z.string().min(1).max(128)).min(1).max(MAXIMUM_EXPORT_NODES).optional(), clip: z.union([z.number().int().min(0).max(255), z.string().min(1).max(256)]).optional().describe('Imported assets only: source clip index or name, as scene_asset_catalog lists.'), motionTime: z.number().min(0).max(3600).optional().describe('Seek motion (and IK) to this time, export that pose with no clip. Leaves the preview there, like scene_look.'), maxTextureSize: z.number().int().min(1).max(4096).optional().describe('Largest texture side in pixels. Defaults to 2048.'), fileName: z.string().max(64).optional().describe('Bare name, extension added; same name overwrites.') }), edit, async argumentsValue => jsonResult(await runtime.exportGlb(argumentsValue)));
   register('scene_export_web', 'Write the scene with its game as a static web build in the jobs folder: index.html, game.json and engine/, which any static host serves with no server code. Needs --jobs and a game set with set-game. Procedural scenes only; the newest four builds are kept. review: true writes a page of the current view for a person to pin on a phone instead (no game); read its saved file with scene_ask_user reviewFile.', z.strictObject({ ...sessionFields, title: z.string().max(64).optional().describe('Page title.'), review: z.boolean().optional() }), edit, async argumentsValue => jsonResult(await runtime.exportWeb(argumentsValue)));
-  register('scene_dispose', 'Dispose the active scene and its checkpoints, releasing renderer resources.', z.strictObject(sessionFields), destroy, async argumentsValue => jsonResult(await runtime.dispose(argumentsValue)));
+  register('scene_dispose', 'Dispose the active scene and its checkpoints, releasing renderer resources.', z.strictObject(sessionFields), destroy, async argumentsValue => {
+    const disposed = await runtime.dispose(argumentsValue);
+    if (argumentsValue.sessionId) {
+      sessionSchemaVersions.delete(argumentsValue.sessionId);
+    }
+    return jsonResult(disposed);
+  });
   register('scene_render_submit', 'Start one asynchronous snapshot job in the configured private job store. Requires the current revision. Temporarily leases the preview renderer; does not change source revision or checkpoints.', z.strictObject({ ...sessionFields, expectedRevision, settings: renderSettings }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.submitJob(argumentsValue)));
   register('scene_render_status', 'Read render job state and durable frame progress. Terminal states are completed, cancelled, failed and interrupted.', z.strictObject(jobWithFormatFields, { error: jobKeysHint('scene_render_status', Object.keys(jobWithFormatFields)) }), readOnly, async ({ response_format, ...jobInput }) => {
     const record = await runtime.jobStatus(jobInput);
@@ -1612,7 +1803,7 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   if (!SCHEMA_COMPAT_PROFILES.includes(schemaCompat)) {
     throw new Error(`--schema-compat must be ${SCHEMA_COMPAT_PROFILES.join(', ')}, got "${schemaCompat}".`);
   }
-  for (const flag of ['branches', 'relations', 'findings', 'warm-preview']) {
+  for (const flag of ['branches', 'relations', 'findings', 'linter', 'warm-preview', 'v2', 'nbv']) {
     if (options[flag] !== undefined && !['on', 'off'].includes(options[flag])) {
       throw new Error(`--${flag} must be on or off, got "${options[flag]}".`);
     }
@@ -1671,7 +1862,7 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
     const warmAfterToolsList = warmPreview ? () => { void runtime.warm(); } : null;
     return createAgentMcpServer(runtime, { ...serverOptions, onToolsListed: warmAfterToolsList });
   };
-  const serverOptions = { version, tools: selectedTools, branches: options.branches !== 'off', relations: options.relations !== 'off', findings: options.findings !== 'off', schemaCompat, updateAvailable: updateCheck.current, onLifecycleEvent: recordLifecycleEvent };
+  const serverOptions = { version, tools: selectedTools, branches: options.branches !== 'off', relations: options.relations !== 'off', findings: options.findings !== 'off', linter: options.linter !== 'off', v2: options.v2 !== 'off', nbv: options.nbv !== 'off', schemaCompat, updateAvailable: updateCheck.current, onLifecycleEvent: recordLifecycleEvent };
   const handle = serveStdio(startServer, {
     transport: new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 2 * 1024 * 1024 }),
     onerror: error => {

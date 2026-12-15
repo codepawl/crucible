@@ -8,6 +8,7 @@ import { createSculptPanel, labelledLine, liftField, valueLine } from './studio-
 import { createRadialControl } from './studio-sculpt-radial.js';
 import { createStrokePanel } from './studio-sculpt-stroke-panel.js';
 import { createSurfaceBrushControls } from './studio-sculpt-surface-brushes.js';
+import { createSculptMaskFilterControls } from './studio-sculpt-mask-filters.js';
 import {
   BRUSH_LABELS,
   DEFAULT_SCULPT_MULTIRES_LEVEL,
@@ -256,6 +257,15 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
   const [, assistForm, ...assistPresets] = [...assistRow.children];
 
   const actionRow = (label, button) => valueLine(documentReference, label, button);
+  const maskFilterControls = createSculptMaskFilterControls({
+    documentReference,
+    maskFilters: sculptMode.maskFilters,
+    onUpdate: changed,
+    actionButton,
+    actionRow,
+    numberField,
+    valueLine,
+  });
   const toggleRow = (label, button) => {
     button.textContent = button.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off';
     return valueLine(documentReference, label, button);
@@ -275,7 +285,18 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
         toggleRow('Refine', detailControls.toggle), refineEdgeLabel, refineCollapseLabel,
       ],
     },
-    { id: 'mask', title: 'Mask', rows: [actionRow('Invert', maskButtons[0]), actionRow('Clear', maskButtons[1]), actionRow('Smooth', maskButtons[2]), actionRow('Hide', maskButtons[3])] },
+    {
+      id: 'mask',
+      title: 'Mask',
+      rows: [
+        actionRow('Invert', maskButtons[0]),
+        actionRow('Clear', maskButtons[1]),
+        actionRow('Smooth', maskButtons[2]),
+        actionRow('Hide', maskButtons[3]),
+        ...maskFilterControls.maskExtraRows,
+      ],
+    },
+    { id: 'filters', title: 'Filters', rows: maskFilterControls.filterRows },
     { id: 'faceSets', title: 'Face sets', rows: [faceSet.label, actionRow('Show all', faceSetButtons[0]), actionRow('Extract', faceSetButtons[1])] },
     {
       id: 'stroke',
@@ -373,6 +394,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     strokePanel.sync();
     radialControl.sync();
     surfaceControls.sync();
+    maskFilterControls.sync();
   }
 
   return Object.freeze({ element, panelElement: panel.element, sync, dispose: () => {

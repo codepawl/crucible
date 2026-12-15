@@ -3,6 +3,21 @@ import { cornerNormals } from './mesh-normals.js';
 import { cornerCycles, edgeCornerTable, UnionFind } from './mesh-topology.js';
 
 const MAX_EAR_CLIPPING_CORNERS = 4096;
+const UV_MAP_PREFIX = 'uvmap:';
+const UV_MAP_ACTIVE_PREFIX = 'uvmap_active:';
+const DEFAULT_UV_MAP_NAME = 'UVMap';
+
+function extraUvMapEntries(mesh) {
+  return Object.entries(mesh.attributes.corner)
+    .filter(([key, attribute]) => key.startsWith(UV_MAP_PREFIX) && attribute?.size === 2)
+    .map(([key, attribute]) => [key.slice(UV_MAP_PREFIX.length), attribute])
+    .sort(([first], [second]) => (first < second ? -1 : first > second ? 1 : 0));
+}
+
+function activeUvMapName(mesh) {
+  const marker = Object.keys(mesh.attributes.corner).find(key => key.startsWith(UV_MAP_ACTIVE_PREFIX));
+  return marker ? marker.slice(UV_MAP_ACTIVE_PREFIX.length) : DEFAULT_UV_MAP_NAME;
+}
 
 function signedArea2d(points, polygon) {
   let area = 0;
@@ -184,12 +199,23 @@ function renderVertexVectors(mesh, renderVertexSource) {
  * Render vertices are shared between corners of one vertex unless a hard edge or a UV/colour seam separates them.
  * The returned maps let a deform-only change re-gather positions without re-running this function.
  */
-export function extractRender(mesh, { sharpAngle = Infinity } = {}) {
+export function extractRender(mesh, { sharpAngle = Infinity, secondUvMap } = {}) {
   const { groupNormals, groupOfCorner, groupCount, groupFirstCorner, faceNormals } = cornerNormals(mesh, { sharpAngle });
   const uvAttribute = mesh.attributes.corner.uv?.size === 2 ? mesh.attributes.corner.uv : undefined;
+  const extraUvEntries = extraUvMapEntries(mesh);
+  const activeName = activeUvMapName(mesh);
+  if (secondUvMap !== undefined) {
+    if (typeof secondUvMap !== 'string' || !secondUvMap.length) {
+      throw new TypeError(`extractRender: secondUvMap must be a non-empty UV map name; got ${JSON.stringify(secondUvMap)}.`);
+    }
+    const known = [...(uvAttribute ? [activeName] : []), ...extraUvEntries.map(([name]) => name)];
+    if (!known.includes(secondUvMap)) {
+      throw new RangeError(`extractRender: mesh has no UV map named ${JSON.stringify(secondUvMap)}. Known maps: ${known.map(name => JSON.stringify(name)).join(', ') || 'none'}.`);
+    }
+  }
   const colorAttribute = mesh.attributes.corner.color?.size === 3 ? mesh.attributes.corner.color : undefined;
   const normalAttribute = mesh.attributes.corner.normal?.size === 3 ? mesh.attributes.corner.normal : undefined;
-  const splitAttributes = [uvAttribute, colorAttribute, normalAttribute].filter(Boolean);
+  const splitAttributes = [uvAttribute, ...extraUvEntries.map(([, attribute]) => attribute), colorAttribute, normalAttribute].filter(Boolean);
   let cornerRenderVertex = groupOfCorner;
   let renderVertexCorner = groupFirstCorner;
   let renderVertexCount = groupCount;
@@ -226,6 +252,7 @@ export function extractRender(mesh, { sharpAngle = Infinity } = {}) {
   const normals = new Float32Array(renderVertexCount * 3);
   const renderVertexSource = new Uint32Array(renderVertexCount);
   const uvs = uvAttribute ? new Float32Array(renderVertexCount * 2) : undefined;
+  const extraUvArrays = extraUvEntries.length ? Object.fromEntries(extraUvEntries.map(([name]) => [name, new Float32Array(renderVertexCount * 2)])) : null;
   const colors = colorAttribute ? new Float32Array(renderVertexCount * 3) : undefined;
   for (let renderVertex = 0; renderVertex < renderVertexCount; renderVertex++) {
     const corner = renderVertexCorner[renderVertex];
@@ -244,6 +271,12 @@ export function extractRender(mesh, { sharpAngle = Infinity } = {}) {
       uvs[renderVertex * 2] = uvAttribute.data[corner * 2];
       uvs[renderVertex * 2 + 1] = uvAttribute.data[corner * 2 + 1];
     }
+    if (extraUvArrays) {
+      for (const [name, attribute] of extraUvEntries) {
+        extraUvArrays[name][renderVertex * 2] = attribute.data[corner * 2];
+        extraUvArrays[name][renderVertex * 2 + 1] = attribute.data[corner * 2 + 1];
+      }
+    }
     if (colors) {
       for (let channel = 0; channel < 3; channel++) colors[renderVertex * 3 + channel] = colorAttribute.data[corner * 3 + channel];
     }
@@ -253,6 +286,13 @@ export function extractRender(mesh, { sharpAngle = Infinity } = {}) {
   for (let index = 0; index < triangleCorners.length; index++) indices[index] = cornerRenderVertex[triangleCorners[index]];
   const geometry = { positions, normals, indices };
   if (uvs) geometry.uvs = uvs;
+  if (extraUvArrays) {
+    const uvMaps = Object.freeze({ ...(uvs ? { [activeName]: uvs } : {}), ...extraUvArrays });
+    geometry.uvMaps = uvMaps;
+    geometry.lightUvs = secondUvMap !== undefined ? uvMaps[secondUvMap] : extraUvArrays[extraUvEntries[0][0]];
+  } else if (secondUvMap !== undefined && uvs) {
+    geometry.lightUvs = uvs;
+  }
   if (colors) geometry.colors = colors;
   const vertexGroups = renderVertexGroups(mesh, renderVertexSource);
   if (vertexGroups) geometry.vertexGroups = vertexGroups;

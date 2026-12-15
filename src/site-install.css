@@ -6,20 +6,43 @@ body.install-page {
   --install-error-soft: color-mix(in srgb, var(--install-error) 10%, var(--site-bg));
   --install-success: var(--site-success);
   --install-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dither-dot-step: 8px;
+  --dither-ink: var(--accent);
+  position: relative;
   min-height: 100dvh;
   margin: 0;
   display: grid;
   place-items: center;
-  padding: clamp(24px, 5vw, 48px) 20px;
+  padding: clamp(24px, 5vw, 56px) 20px;
   background: var(--site-bg);
   color: var(--fg);
   font: 400 16px/1.55 var(--body);
 }
 
+/* Subtle CodePawl ordered 8px halftone wash at the top of the viewport. */
+body.install-page::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 240px;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, var(--dither-ink) 20%, transparent) 1.25px, transparent 1.35px),
+    radial-gradient(circle, color-mix(in srgb, var(--dither-ink) 12%, transparent) 1.25px, transparent 1.35px);
+  background-size: var(--dither-dot-step) var(--dither-dot-step);
+  background-position: 0 0, calc(var(--dither-dot-step) / 2) calc(var(--dither-dot-step) / 2);
+  -webkit-mask-image: linear-gradient(to bottom, var(--fg) 0%, color-mix(in srgb, var(--fg) 35%, transparent) 45%, transparent 100%);
+  mask-image: linear-gradient(to bottom, var(--fg) 0%, color-mix(in srgb, var(--fg) 35%, transparent) 45%, transparent 100%);
+}
+
 .install-stage {
-  width: min(540px, 100%);
+  position: relative;
+  z-index: 1;
+  width: min(720px, 100%);
   display: grid;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
 }
 
 .install-top {
@@ -33,7 +56,7 @@ body.install-page {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font: 700 20px/1 var(--wordmark);
+  font: 700 22px/1 var(--wordmark);
   letter-spacing: -0.035em;
   text-transform: lowercase;
   text-decoration: none;
@@ -46,29 +69,73 @@ body.install-page {
 }
 
 .install-brand img {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   display: block;
 }
 
+.install-top-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.install-nav-link,
 .install-signin {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 36px;
   font-size: 14px;
   font-weight: 500;
   color: var(--soft);
   text-decoration: none;
-  padding: 6px 4px;
+  padding: 0 8px;
+  border-radius: var(--round);
   transition: color 140ms var(--install-ease);
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .install-nav-link:hover,
   .install-signin:hover {
     color: var(--fg);
     text-decoration: underline;
     text-underline-offset: 4px;
   }
+}
+
+/* Framed architectural wizard plate with the CodePawl ordered halftone band along its top edge. */
+.install-sheet {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  padding: clamp(28px, 4.5vw, 48px);
+  border: 1px solid var(--edge);
+  border-radius: var(--plate-round);
+  background: var(--install-card);
+}
+
+.install-sheet > * {
+  position: relative;
+  z-index: 1;
+}
+
+.install-sheet::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 112px;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, var(--dither-ink) 32%, transparent) 1.25px, transparent 1.35px),
+    radial-gradient(circle, color-mix(in srgb, var(--dither-ink) 18%, transparent) 1.25px, transparent 1.35px);
+  background-size: var(--dither-dot-step) var(--dither-dot-step);
+  background-position: 0 0, calc(var(--dither-dot-step) / 2) calc(var(--dither-dot-step) / 2);
+  -webkit-mask-image: linear-gradient(to bottom, var(--fg) 0%, color-mix(in srgb, var(--fg) 35%, transparent) 42%, transparent 100%);
+  mask-image: linear-gradient(to bottom, var(--fg) 0%, color-mix(in srgb, var(--fg) 35%, transparent) 42%, transparent 100%);
 }
 
 .wizard-progress {
@@ -90,11 +157,14 @@ body.install-page {
 
 .wizard-viewport {
   position: relative;
+  min-width: 0;
   view-transition-name: wizard-step;
 }
 
 .wizard-step {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 20px;
 }
 
@@ -194,7 +264,7 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 
 .wizard-head {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .wizard-step-count {
@@ -203,18 +273,54 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   margin: 0;
 }
 
+.wizard-title-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.wizard-title-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: var(--site-bg);
+  color: var(--fg);
+}
+
+.wizard-title-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.wizard-title-icon.is-success {
+  border-color: color-mix(in srgb, var(--install-success) 35%, var(--edge));
+  background: color-mix(in srgb, var(--install-success) 10%, var(--site-bg));
+  color: var(--install-success);
+}
+
+.wizard-title-icon.is-accent {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--edge));
+  background: color-mix(in srgb, var(--accent) 10%, var(--site-bg));
+  color: var(--accent);
+}
+
 .wizard-head h1 {
   margin: 0;
-  font: 500 clamp(26px, 4.6vw, 34px)/1.12 var(--display);
+  font: 500 clamp(26px, 4.2vw, 36px)/1.12 var(--display);
   letter-spacing: var(--display-tracking);
   text-wrap: balance;
 }
 
 .wizard-lede {
   margin: 0;
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: 15.5px;
+  line-height: 1.58;
   color: var(--soft);
+  max-width: 56ch;
   text-wrap: pretty;
 }
 
@@ -237,12 +343,12 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 .wizard-choice {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   width: 100%;
-  padding: 16px 18px;
+  padding: 18px 20px;
   border: 1px solid var(--edge);
   border-radius: var(--card-round);
-  background: var(--install-card);
+  background: var(--site-bg);
   color: var(--fg);
   text-align: left;
   cursor: pointer;
@@ -273,10 +379,10 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   border-radius: 10px;
-  background: var(--site-bg);
+  background: var(--card);
   color: var(--fg);
 }
 
@@ -361,7 +467,7 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   padding: 12px 14px;
   border: 1px solid var(--edge);
   border-radius: var(--round);
-  background: var(--install-card);
+  background: var(--site-bg);
   color: var(--fg);
   font: 400 16px/1.5 var(--body);
   transition: border-color 140ms var(--install-ease);
@@ -497,6 +603,9 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 
 .wizard-footnote a,
 .wizard-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--fg);
   font-weight: 500;
   text-underline-offset: 4px;
@@ -508,22 +617,16 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   text-decoration: underline;
 }
 
-/* Status icon for pending / done / downloads. */
-.wizard-status-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--install-card);
-  border: 1px solid var(--edge);
-  color: var(--install-success);
+.wizard-text-link .icon {
+  width: 14px;
+  height: 14px;
 }
 
 /* Downloads view (approved). */
 .desktop-downloads {
   display: grid;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
 
 .desktop-download-controls {
@@ -533,26 +636,28 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   gap: 10px;
 }
 
-.desktop-picker {
-  position: relative;
+.desktop-chevron {
+  width: 15px;
+  height: 15px;
+  transition: transform 160ms var(--install-ease);
 }
 
-.desktop-picker > summary {
-  list-style: none;
-}
-
-.desktop-picker > summary::-webkit-details-marker {
-  display: none;
+.desktop-picker-toggle[aria-expanded="true"] .desktop-chevron,
+.desktop-checksums[open] .desktop-chevron {
+  transform: rotate(180deg);
 }
 
 .desktop-picker-list {
   display: grid;
   gap: 4px;
-  margin-top: 10px;
   padding: 8px;
   border: 1px solid var(--edge);
   border-radius: var(--card-round);
-  background: var(--install-card);
+  background: var(--site-bg);
+}
+
+.desktop-picker-list[hidden] {
+  display: none;
 }
 
 .desktop-picker-item {
@@ -560,15 +665,51 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: var(--round);
+  color: var(--fg);
   font-size: 14px;
   text-decoration: none;
+  transition: background-color 140ms var(--install-ease);
+}
+
+.desktop-picker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.desktop-picker-meta {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  white-space: nowrap;
+  gap: 8px;
+  color: var(--soft);
+}
+
+.desktop-platform-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--soft);
+}
+
+.desktop-item-download {
+  width: 15px;
+  height: 15px;
+  color: var(--soft);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .desktop-picker-item:hover {
     background: var(--card);
+  }
+  .desktop-picker-item:hover .desktop-platform-icon,
+  .desktop-picker-item:hover .desktop-item-download {
+    color: var(--fg);
   }
 }
 
@@ -579,30 +720,65 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   margin: 0;
 }
 
-.desktop-checksums summary {
+.desktop-file-size {
+  white-space: nowrap;
+}
+
+.desktop-checksums-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  list-style: none;
   cursor: pointer;
   font-size: 13.5px;
+  font-weight: 500;
   color: var(--soft);
+  transition: color 140ms var(--install-ease);
+}
+
+.desktop-checksums-summary::-webkit-details-marker {
+  display: none;
+}
+
+.desktop-checksums-summary .icon {
+  width: 15px;
+  height: 15px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-checksums-summary:hover {
+    color: var(--fg);
+  }
 }
 
 .desktop-checksum-list {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   margin: 10px 0 0;
-  padding: 12px;
+  padding: 14px;
   border: 1px solid var(--edge);
   border-radius: var(--round);
-  background: var(--install-card);
+  background: var(--site-bg);
   font-size: 12px;
 }
 
 .desktop-checksum-row {
   display: grid;
-  gap: 2px;
+  gap: 3px;
 }
 
-.desktop-checksum-row dt {
+.desktop-checksum-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-weight: 600;
+  color: var(--fg);
+}
+
+.desktop-checksum-label .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .desktop-checksum-row dd {
@@ -642,17 +818,29 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 
 .wizard-code-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
 }
 
 .wizard-code-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font: 500 12.5px/1.2 var(--mono);
   color: var(--soft);
+}
+
+.wizard-code-label .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .wizard-command {
   display: flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   gap: 8px;
   padding: 10px 10px 10px 14px;
   border: 1px solid var(--code-border);
@@ -727,6 +915,13 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 @media (max-width: 520px) {
   .wizard-choices-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .desktop-download-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .desktop-download-controls .button {
+    width: 100%;
   }
   .wizard-actions {
     flex-direction: column-reverse;

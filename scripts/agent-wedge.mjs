@@ -1,8 +1,9 @@
 import { WEDGE_LIMITS, parseWedgeField, wedgeColumns, wedgeLabel } from '../src/agent-wedge.js';
+import { normalizeOverlays } from '../src/agent-overlays.js';
 import { invalidField } from '../src/field-error.js';
 import { normalizeReview } from './agent-review.mjs';
 
-const ALLOWED_INPUT = ['sessionId', 'expectedRevision', 'wedge', 'shots', 'width', 'height', 'labels'];
+const ALLOWED_INPUT = ['sessionId', 'expectedRevision', 'wedge', 'shots', 'width', 'height', 'labels', 'overlays'];
 const ALLOWED_WEDGE = ['target', 'parameter', 'values'];
 
 function requireKnownKeys(value, allowed, subject) {
@@ -69,6 +70,7 @@ export function normalizeWedge(input) {
     throw new TypeError('Review requires a sessionId and a safe nonnegative expectedRevision.');
   }
   requireWedge(input.wedge);
+  const overlays = normalizeOverlays(input.overlays);
   const shared = sharedShot(input);
   const values = input.wedge.values;
   const columns = wedgeColumns(values.length);
@@ -83,7 +85,7 @@ export function normalizeWedge(input) {
   const groups = shots.map((entry, index) => ({ branch: entry.branch, shotIndexes: [index] }));
   return {
     sessionId: input.sessionId, expectedRevision: input.expectedRevision, width, height, shots, groups, branchNames: [],
-    labels: input.labels === true, columns, gridWidth: width * columns, gridHeight: (height + WEDGE_LIMITS.labelHeight) * rows,
+    labels: input.labels === true, ...(overlays.length > 0 ? { overlays } : {}), columns, gridWidth: width * columns, gridHeight: (height + WEDGE_LIMITS.labelHeight) * rows,
     wedge: { target: input.wedge.target, parameter: input.wedge.parameter, values: structuredClone(values), variantNames },
   };
 }

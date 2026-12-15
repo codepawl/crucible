@@ -1,7 +1,7 @@
 // Decides how much of the Test workflow a pull request needs: node scripts/ci-plan.mjs
-// A pull request that touches only docs, change notes, markdown, the site pages or the Studio UI runs "light": the affected
-// test files in one job instead of twelve shards, the coverage gate, the bun smoke and the Cook-less leg. Any other path, or
-// no paths at all, runs "full". The workflow runs this on the merge commit (needs fetch-depth 2) and needs no npm install.
+// A pull request that touches only docs, change notes, markdown, the site/landing pages or the Studio UI runs "light": the
+// affected test files in one job instead of eight shards, the coverage gate, the bun smoke and the Cook-less leg. Any other
+// path, or no paths at all, runs "full". The workflow runs this on the merge commit (needs fetch-depth 2) and needs no npm install.
 // Prints mode=, reason= and tests= lines, ready to append to $GITHUB_OUTPUT.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -23,13 +23,30 @@ const REPO_METADATA_FILES = new Set([
   '.github/pull_request_template.md',
 ]);
 
+const SITE_PUBLIC_FOLDERS = ['public/previews/', 'public/docs-media/', 'public/media/'];
+const SITE_PUBLIC_FILES = new Set([
+  'public/_headers',
+  'public/desktop-release.json',
+  'public/og.jpg',
+  'public/robots.txt',
+  'public/sitemap.xml',
+]);
+const SITE_SOURCE_PATH = /^src\/(landing|site)(-[^/]*)?\.(js|css)$/;
+const SITE_TEST_FILE = /^tests\/(landing|site)(-[^/]*)?\.test\.js$/;
+
+function isSitePublicPath(path) {
+  return SITE_PUBLIC_FILES.has(path) || SITE_PUBLIC_FOLDERS.some(folder => path.startsWith(folder));
+}
+
 // A path is low risk when no shipped runtime code, build input, workflow or dependency list depends on it.
 const LIGHT_PATH_RULES = [
   { name: 'docs', matches: path => path.startsWith('docs/') },
   { name: 'change notes', matches: path => path.startsWith('changes/') },
   { name: 'markdown outside skills', matches: path => MARKDOWN_FILE.test(path) && !SKILLS_FOLDER.test(path) && !GITHUB_FOLDER.test(path) },
   { name: 'repo metadata', matches: path => REPO_METADATA_FILES.has(path) || path.startsWith('.github/ISSUE_TEMPLATE/') || path.startsWith('.github/DISCUSSION_TEMPLATE/') },
-  { name: 'site pages', matches: path => path.startsWith('site/') },
+  { name: 'site pages', matches: path => path.startsWith('site/') || isSitePublicPath(path) },
+  { name: 'site source', matches: path => SITE_SOURCE_PATH.test(path) },
+  { name: 'site tests', matches: path => SITE_TEST_FILE.test(path) },
   { name: 'Studio source', matches: path => /^src\/studio(-[^/]*)?\.(js|css)$/.test(path) },
   { name: 'Studio tests', matches: path => /^tests\/studio(-[^/]*)?\.test\.js$/.test(path) },
 ];
@@ -57,7 +74,7 @@ const STUDIO_SOURCE_PATH = /^src\/studio(-[^/]*)?\.(js|css)$/;
 const STUDIO_TEST_FILE = /^tests\/studio(-[^/]*)?\.test\.js$/;
 
 function isDocumentPath(path) {
-  return DOCUMENT_FOLDERS.some(folder => path.startsWith(folder)) || path.endsWith('.md');
+  return DOCUMENT_FOLDERS.some(folder => path.startsWith(folder)) || isSitePublicPath(path) || path.endsWith('.md');
 }
 
 // Tests that read documents, change notes or site pages by pattern never name the one file that changed.
@@ -70,16 +87,23 @@ function mentionsStudioSource(source) {
   return source.includes('src/studio');
 }
 
+function mentionsSiteSource(source) {
+  return source.includes('src/landing') || source.includes('src/site');
+}
+
 function testsWhere(folder, keep) {
   return listTestFiles(folder).filter(testFile => keep(testFile, readFileSync(join(folder, testFile), 'utf8')));
 }
 
-// Every test the light run needs: those that mention a changed file, plus the wide nets for documents and the Studio.
+// Every test the light run needs: those that mention a changed file, plus the wide nets for documents, the site and the Studio.
 export function selectLightTests(paths, folder = repositoryRoot) {
   const normalized = paths.map(toPosix);
   const selected = new Set(findAffectedTests(normalized, folder));
   if (normalized.some(isDocumentPath)) {
     testsWhere(folder, (_testFile, source) => mentionsDocuments(source)).forEach(testFile => selected.add(testFile));
+  }
+  if (normalized.some(path => SITE_SOURCE_PATH.test(path))) {
+    testsWhere(folder, (testFile, source) => SITE_TEST_FILE.test(testFile) || mentionsSiteSource(source)).forEach(testFile => selected.add(testFile));
   }
   if (normalized.some(path => STUDIO_SOURCE_PATH.test(path))) {
     testsWhere(folder, (testFile, source) => STUDIO_TEST_FILE.test(testFile) || mentionsStudioSource(source)).forEach(testFile => selected.add(testFile));

@@ -1,4 +1,5 @@
 import { validateBranchName } from '../src/agent-branches.js';
+import { normalizeOverlays } from '../src/agent-overlays.js';
 
 export const REVIEW_LIMITS = Object.freeze({ minimumShots: 1, maximumShots: 4,
   minimumDimension: 64, maximumDimension: 480, defaultWidth: 384, defaultHeight: 384,
@@ -85,9 +86,10 @@ function groupShotsByBranch(shots) {
 
 /** Validate before leasing the source renderer. Camera relationships use the sampled pose. */
 export function normalizeReview(input) {
-  fields(input, ['sessionId', 'expectedRevision', 'width', 'height', 'shots', 'labels', 'checks'], 'review');
+  fields(input, ['sessionId', 'expectedRevision', 'width', 'height', 'shots', 'labels', 'checks', 'overlays'], 'review');
   if (input.checks !== undefined && input.checks !== 'realism') throw new TypeError('Review checks must be "realism" (the only check set), or omitted.');
   if (input.labels !== undefined && typeof input.labels !== 'boolean') throw new TypeError('Review labels must be boolean.');
+  const overlays = normalizeOverlays(input.overlays);
   if (typeof input.sessionId !== 'string' || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
     throw new TypeError('Review requires a sessionId and a safe nonnegative expectedRevision.');
   }
@@ -100,7 +102,7 @@ export function normalizeReview(input) {
     throw new RangeError('Review requires one to four shots.');
   }
   const shots = input.shots.map((shot, index) => {
-    fields(shot, ['label', 'camera', 'animation', 'motionTime', 'rendererTime', 'branch'], 'shot');
+    fields(shot, ['label', 'camera', 'animation', 'motionTime', 'rendererTime', 'branch', 'nbv'], 'shot');
     if (shot.branch !== undefined) {
       validateBranchName(shot.branch);
       if (shot.animation !== undefined) throw new TypeError('A branch shot cannot sample an imported animation.');
@@ -108,9 +110,40 @@ export function normalizeReview(input) {
     if (shot.label !== undefined && (typeof shot.label !== 'string' || shot.label.length > 48)) {
       throw new TypeError('Shot label must be a string of at most 48 characters.');
     }
+    let shotNbv;
+    if (shot.nbv !== undefined) {
+      if (typeof shot.nbv === 'boolean') {
+        if (shot.nbv) shotNbv = true;
+      } else {
+        fields(shot.nbv, ['focus'], 'nbv');
+        if (shot.nbv.focus !== undefined) {
+          if (!Array.isArray(shot.nbv.focus) || shot.nbv.focus.length > 16 || !shot.nbv.focus.every(id => typeof id === 'string' && id.length > 0)) {
+            throw new TypeError('Review shot nbv.focus must be an array of up to 16 non-empty node IDs.');
+          }
+        }
+        shotNbv = structuredClone(shot.nbv);
+      }
+    }
+    let shotCamera;
     if (shot.camera !== undefined) {
-      fields(shot.camera, REVIEW_CAMERA_FIELDS, 'camera');
-      validateReviewCamera(shot.camera);
+      if (shot.camera === 'auto') {
+        shotNbv ??= true;
+      } else if (shot.camera && typeof shot.camera === 'object' && !Array.isArray(shot.camera) && shot.camera.mode === 'nbv') {
+        fields(shot.camera, ['mode', 'focus'], 'nbv camera');
+        if (shot.camera.focus !== undefined) {
+          if (!Array.isArray(shot.camera.focus) || shot.camera.focus.length > 16 || !shot.camera.focus.every(id => typeof id === 'string' && id.length > 0)) {
+            throw new TypeError('Review shot camera.focus must be an array of up to 16 non-empty node IDs.');
+          }
+        }
+        shotNbv ??= shot.camera.focus !== undefined ? { focus: [...shot.camera.focus] } : true;
+      } else {
+        fields(shot.camera, REVIEW_CAMERA_FIELDS, 'camera');
+        validateReviewCamera(shot.camera);
+        shotCamera = structuredClone(shot.camera);
+      }
+    }
+    if (shotNbv !== undefined && shotCamera !== undefined) {
+      throw new TypeError('Review shot cannot set both nbv and an explicit camera. Pass one or the other.');
     }
     if (shot.animation !== undefined) {
       fields(shot.animation, ['clip', 'time'], 'animation');
@@ -121,7 +154,8 @@ export function normalizeReview(input) {
     if (motionTime !== null) clock(motionTime, 'Motion time');
     return { label: shot.label ?? shot.branch ?? `View ${index + 1}`,
       ...(shot.branch === undefined ? {} : { branch: shot.branch }),
-      ...(shot.camera === undefined ? {} : { camera: structuredClone(shot.camera) }),
+      ...(shotCamera === undefined ? {} : { camera: shotCamera }),
+      ...(shotNbv === undefined ? {} : { nbv: shotNbv }),
       ...(shot.animation === undefined ? {} : { animation: structuredClone(shot.animation) }),
       motionTime, rendererTime: shotRendererTime(shot) };
   });
@@ -129,6 +163,6 @@ export function normalizeReview(input) {
   const groups = groupShotsByBranch(shots);
   return { sessionId: input.sessionId, expectedRevision: input.expectedRevision, width, height, shots, groups,
     branchNames: [...new Set(shots.flatMap(shot => shot.branch === undefined ? [] : [shot.branch]))],
-    labels: input.labels === true, checks: input.checks,
+    labels: input.labels === true, ...(overlays.length > 0 ? { overlays } : {}), checks: input.checks,
     gridWidth: width * columns, gridHeight: (height + REVIEW_LIMITS.labelHeight) * Math.ceil(shots.length / columns), columns };
 }

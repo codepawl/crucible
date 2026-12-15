@@ -25,37 +25,48 @@
 </head>
 <body class="themed install-page">
   <main class="install-stage" id="install-wizard">
-    <div class="install-top">
+    <header class="install-top">
       <a class="install-brand" href="/" aria-label="Back to Crucible">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="/brand/crucible-mark-64-dark.webp" />
-          <img src="/brand/crucible-mark-64.webp" alt="" width="24" height="24" decoding="async" />
+          <img src="/brand/crucible-mark-64.webp" alt="" width="28" height="28" decoding="async" />
         </picture>
         <span>crucible</span>
       </a>
-      <a class="install-signin" data-wizard-signin href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2Finstall%3Fmode%3Ddesktop">Sign in</a>
-    </div>
+      <nav class="install-top-links" aria-label="Install navigation">
+        <a class="install-nav-link" href="/docs.html">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          Docs
+        </a>
+        <a class="install-signin" data-wizard-signin href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2Finstall%3Fmode%3Ddesktop">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
+          Sign in
+        </a>
+      </nav>
+    </header>
 
-    <div class="wizard-progress" data-wizard-progress hidden aria-hidden="true">
-      <span class="wizard-progress-fill" data-wizard-progress-fill></span>
-    </div>
-
-    <div class="wizard-viewport" data-wizard-stage>
-      <div class="wizard-step">
-        <p class="wizard-loading">Checking your access…</p>
+    <div class="install-sheet">
+      <div class="wizard-progress" data-wizard-progress hidden aria-hidden="true">
+        <span class="wizard-progress-fill" data-wizard-progress-fill></span>
       </div>
-    </div>
 
-    <noscript>
-      <div class="wizard-step wizard-noscript">
-        <h1>Install Crucible</h1>
-        <p class="wizard-lede">Turn on JavaScript for the interactive setup, or sign in if you already applied for early access.</p>
-        <div class="wizard-actions">
-          <a class="button" href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2Finstall%3Fmode%3Ddesktop">Sign in</a>
-          <a class="button quiet" href="/">Back to Crucible</a>
+      <div class="wizard-viewport" data-wizard-stage>
+        <div class="wizard-step">
+          <p class="wizard-loading">Checking your access…</p>
         </div>
       </div>
-    </noscript>
+
+      <noscript>
+        <div class="wizard-step wizard-noscript">
+          <h1>Install Crucible</h1>
+          <p class="wizard-lede">Turn on JavaScript for the interactive setup, or sign in if you already applied for early access.</p>
+          <div class="wizard-actions">
+            <a class="button" href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2Finstall%3Fmode%3Ddesktop">Sign in</a>
+            <a class="button quiet" href="/">Back to Crucible</a>
+          </div>
+        </div>
+      </noscript>
+    </div>
 
     <div class="visually-hidden" aria-live="polite" data-wizard-announcer></div>
   </main>

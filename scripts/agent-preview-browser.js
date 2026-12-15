@@ -19,6 +19,7 @@ import { installMeshBlend, normalizeBlend } from '../src/mesh-blend.js';
 import { installCoplanarDiagnostics } from '../src/coplanar-overlap.js';
 import { applyProjection } from '../src/camera.js';
 import { mat4 } from 'gl-matrix';
+import { createSceneBvhCache, runSceneGate } from '../packages/linter/index.mjs';
 import { listAddedControllerKinds, listAddedCameraRigKinds, listControllerKinds, listCameraRigKinds, unregisterControllerKind, unregisterCameraRigKind } from '../src/player.js';
 import { fitAgentShadow, resolveAgentShadow, agentEnvironmentMap } from '../src/agent-look.js';
 import { clayPartsFor } from '../src/clay-look.js';
@@ -50,6 +51,9 @@ import { TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
 import { missingStreamedFrames, supplyStreamedFrame, retainStreamedWindow, sequenceFrameIds as textureFrameIds } from '../src/agent-texture-sequence.js';
 import { decodeCatalogImage } from '../src/decode-catalog-image.js';
 import { LOOK_VIEW_PASSES, resolveLookView } from '../src/look-views.js';
+import { solveNextBestView } from '../src/agent-nbv.js';
+import { buildObjectIdLookup, collectVisibleLabels, normalizeOverlays, paintLabels, paintOverlays } from '../src/agent-overlays.js';
+import { invalidField } from '../src/field-error.js';
 import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-catalog.js';
 import { registerVolumeGrid } from '../src/volume-grid.js';
 import { parseRadianceHdr } from '../src/hdri.js';
@@ -59,10 +63,10 @@ import { parseCube } from '../src/view-transform.js';
 import { weightTracksFromGltfAnimation } from '../src/export-skeleton.js';
 import { clipFromGltfAnimation } from '../src/skeleton-pose.js';
 import { sessionProblem, planSceneEviction } from '../src/agent-errors.js';
-import { AGENT_SCENE_DEFAULT_LIMITS, MEMORY_CEILING_MIB } from '../src/agent-scene-capabilities.js';
+import { AGENT_SCENE_DEFAULT_LIMITS, MEMORY_CEILING_MIB, RENDER_PASS_DEPTH_RANGE } from '../src/agent-scene-capabilities.js';
 import { describeApplication } from '../src/agent-apply-report.js';
 import { framingProblems, placementProblems, textureProblems, exposureProblems, lumaShares, lowSunShadowCascadeWarning } from '../src/frame-checks.js';
-import { BRANCH_LIMITS, createBranchStore, printableLabel } from '../src/agent-branches.js';
+import { BRANCH_LIMITS, createBranchStore } from '../src/agent-branches.js';
 import { wedgeOperation } from '../src/agent-wedge.js';
 import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-asset-limits.js';
 import { describeMarks, validateMarks } from '../src/agent-annotate.js';
@@ -136,6 +140,8 @@ function releaseRecord(record) {
   }
   record.checkpoints.clear();
   record.branches.clear();
+  record.fallbackBvhCache = null;
+  record.lastApplyDiff = null;
   records.delete(record.sessionId);
 }
 
@@ -495,7 +501,7 @@ function syncReferenceImages(record, shown) {
   record.rendererTextured = sceneIsTextured(record.scene);
 }
 
-function draw(record, time = 0, camera = record.scene.camera, frameOptions = {}) {
+function prepareDraw(record, time = 0, camera = record.scene.camera, frameOptions = {}) {
   // A heavy edit ranks its coplanar triangles right after it returns (#2905); a frame never draws them unranked.
   record.scene.settleFlush?.();
   if (!record.renderer) throw new Error('The scene renderer is leased to a render job.');
@@ -551,6 +557,11 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
   applyRecipeWindHeading(record.renderer, environment);
   const { objectMotion, referenceImages: _referenceImages, ...renderOptions } = frameOptions;
   const frame = { ...camera, environment: litEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: effects.exposure, time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(renderOptions.effects ?? effects, camera) };
+  return { frame, objectMotion, postPasses };
+}
+
+function renderPreparedFrame(record, { frame, objectMotion, postPasses }) {
+  const effects = record.scene.effects;
   // Object motion blur, a mask by parts and a user pass with `objects` all read the object ID pass.
   let needsObjectIds = Boolean(objectMotion) || postPasses.some(pass => pass.objects);
   if (effects.colorBalance || effects.colorCorrection || effects.sunRays || effects.glare || effects.lensDistortion || effects.stylize || effects.composite || effects.localToneMapping) {
@@ -573,6 +584,10 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
   if (error !== 0) {
     throw new Error(`WebGL render failed with error ${error}.`);
   }
+}
+
+function draw(record, time = 0, camera = record.scene.camera, frameOptions = {}) {
+  renderPreparedFrame(record, prepareDraw(record, time, camera, frameOptions));
 }
 
 // The radius of each node's `blend`, by part name. Checked again only when the scene revision changes; a bad value throws here
@@ -625,9 +640,39 @@ function renderStatus(record) {
   };
 }
 
+function bvhCacheFor(record) {
+  return record.scene?.bvhCache ?? (record.fallbackBvhCache ??= createSceneBvhCache());
+}
+
+function sceneGateFindings(record, maxFindings = 16) {
+  if (!record || record.asset || typeof record.scene?.exportRecipe !== 'function') {
+    return [];
+  }
+  const report = runSceneGate({
+    recipe: record.scene.exportRecipe(),
+    parts: record.scene.parts,
+    revision: record.scene.revision,
+    bvhCache: bvhCacheFor(record),
+  }, { maxFindings });
+  return report.findings ?? [];
+}
+
+function sceneLint(record) {
+  if (!record || record.asset || typeof record.scene?.exportRecipe !== 'function') {
+    return {};
+  }
+  const report = runSceneGate({
+    recipe: record.scene.exportRecipe(),
+    parts: record.scene.parts,
+    revision: record.scene.revision,
+    bvhCache: bvhCacheFor(record),
+  }, { maxFindings: 5 });
+  return report.findings.length > 0 ? { lint: report } : {};
+}
+
 function status(record) {
   const { sessionId, revision, topologyRevision, render } = renderStatus(record);
-  return { sessionId, revision, topologyRevision, inspection: record.scene.inspect(), render };
+  return { sessionId, revision, topologyRevision, inspection: record.scene.inspect(), render, ...sceneLint(record) };
 }
 
 // The answer to an edit stays short: it holds no node list, because every answer stays in the agent's context.
@@ -646,13 +691,14 @@ function undoReleaseNote(record) {
 function mutationStatus(record) {
   try {
     draw(record);
-    return { ...renderStatus(record), ...sceneDiagnostics(record), ...undoReleaseNote(record), committed: true, renderSucceeded: true };
+    return { ...renderStatus(record), ...sceneDiagnostics(record), ...sceneLint(record), ...undoReleaseNote(record), committed: true, renderSucceeded: true };
   } catch (error) {
     return {
       sessionId: record.sessionId,
       revision: record.scene.revision,
       render: record.lastRender ?? null,
       ...sceneDiagnostics(record),
+      ...sceneLint(record),
       ...undoReleaseNote(record),
       committed: true,
       renderSucceeded: false,
@@ -661,16 +707,40 @@ function mutationStatus(record) {
   }
 }
 
-// Draw the part labels onto a copy of the frame, so the preview canvas itself stays unmarked.
-function labeledPng(labels) {
-  if (!labels) return canvas.toDataURL('image/png').split(',')[1];
+// Draw the overlays and visible part labels onto an offscreen 2D copy so the WebGL canvas stays unmarked.
+function composeAnnotatedPng({ labels, overlays, width, height, camera, viewProjection, nodes, parts, findings, objectIdPixels, idToNodeId }) {
+  if (!labels && (!overlays || overlays.length === 0)) {
+    return { data: canvas.toDataURL('image/png').split(',')[1], overlayReport: undefined };
+  }
   const composed = document.createElement('canvas');
   composed.width = canvas.width;
   composed.height = canvas.height;
   const context = composed.getContext('2d');
   context.drawImage(canvas, 0, 0);
-  paintLabels(context, labels, 0, 0);
-  return composed.toDataURL('image/png').split(',')[1];
+  let overlayReport;
+  if (overlays && overlays.length > 0) {
+    overlayReport = paintOverlays(context, {
+      overlays,
+      width,
+      height,
+      offsetX: 0,
+      offsetY: 0,
+      camera,
+      viewProjection,
+      nodes,
+      parts,
+      findings,
+      objectIdPixels,
+      idToNodeId,
+    });
+  }
+  if (labels) {
+    paintLabels(context, labels, 0, 0);
+  }
+  return {
+    data: composed.toDataURL('image/png').split(',')[1],
+    overlayReport,
+  };
 }
 
 function resetCanvas() {
@@ -785,7 +855,7 @@ function objectMotionFor(record, motionTime, forVelocity = false) {
   return { current, previous };
 }
 
-function createPreview(scene, { sessionId, memoryBudgetMiB, backend, transparent = false, tier = 'realtime' }, asset, placedAssets, sequenceFrames) {
+function createPreview(scene, { sessionId, memoryBudgetMiB, backend, transparent = false, tier = 'realtime', lastApplyDiff = null }, asset, placedAssets, sequenceFrames) {
   if (leasedRecord) throw new Error('The scene renderer is leased to a render job.');
   validatePreviewCamera(scene.camera);
   let renderer;
@@ -793,7 +863,8 @@ function createPreview(scene, { sessionId, memoryBudgetMiB, backend, transparent
     releaseOtherRenderers(null);
     renderer = initializeRenderer(scene, { memoryBudgetMiB, backend, transparent, tier });
     const record = { scene, renderer, asset, placedAssets, sessionId, options: { memoryBudgetMiB, backend, transparent, tier },
-      checkpoints: new Map(), evictedCheckpointIds: [], branches: createBranchStore(), rendererTopology: scene.topologyRevision, rendererClay: Boolean(scene.environment.clay), rendererTextured: sceneIsTextured(scene), sequenceFrames };
+      checkpoints: new Map(), evictedCheckpointIds: [], branches: createBranchStore(), rendererTopology: scene.topologyRevision, rendererClay: Boolean(scene.environment.clay), rendererTextured: sceneIsTextured(scene), sequenceFrames,
+      fallbackBvhCache: null, lastApplyDiff };
     draw(record);
     const result = status(record);
     if (backend === 'gpu' && /swiftshader|llvmpipe|software/i.test(result.render.graphics)) {
@@ -1065,18 +1136,6 @@ function encodeTracedPng(rgba, width, height) {
 // The review grid outlives the private scenes drawn into it, because each branch in a review is its own scene.
 let reviewGrid;
 
-function projectToScreen(matrix, point, width, height) {
-  const [x, y, z] = point;
-  const clipX = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12];
-  const clipY = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
-  const clipW = matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15];
-  if (!(clipW > 0)) return null;
-  const normalizedX = clipX / clipW;
-  const normalizedY = clipY / clipW;
-  if (Math.abs(normalizedX) > 1 || Math.abs(normalizedY) > 1) return null;
-  return { x: Math.round((normalizedX * 0.5 + 0.5) * width), y: Math.round((1 - (normalizedY * 0.5 + 0.5)) * height) };
-}
-
 function meshProblemsByGeometry(scene, geometryIds) {
   const result = new Map();
   if (typeof scene.inspectMeshes !== 'function' || geometryIds.length === 0) return result;
@@ -1088,44 +1147,190 @@ function meshProblemsByGeometry(scene, geometryIds) {
   return result;
 }
 
-/** Name, material tag, face tags and lint problems of the visible parts, with the pixel they project to. */
-function collectLabels(record, camera, width, height) {
-  const { scene } = record;
-  // Mesh reports of an imported asset are keyed by part ID (mesh-0); a recipe's are keyed by geometry ID.
-  const meshKeyOf = node => record.asset ? node.id : node.geometry;
-  const nodes = scene.inspect({ includeBounds: true }).nodes.filter(node => node.bounds && (record.asset || node.geometry !== null));
-  // An imported asset's recipe has no materials list: its parts carry no tags.
-  const materialTags = new Map((scene.exportRecipe().materials ?? []).map(material => [material.id, material.tag]));
-  const view = mat4.lookAt(mat4.create(), camera.eye, camera.target, camera.up);
-  const matrix = mat4.multiply(mat4.create(), applyProjection(mat4.create(), camera, width / height), view);
-  const geometryIds = [...new Set(nodes.map(meshKeyOf))];
-  const meshInfo = meshProblemsByGeometry(scene, geometryIds);
-  const labels = [];
-  for (const node of nodes) {
-    const center = [0, 1, 2].map(axis => (node.bounds.min[axis] + node.bounds.max[axis]) / 2);
-    const position = projectToScreen(matrix, center, width, height);
-    if (!position || labels.length >= BRANCH_LIMITS.maximumLabels) continue;
-    const mesh = meshInfo.get(meshKeyOf(node));
-    labels.push({ id: node.id, name: printableLabel(node.label), tag: materialTags.get(node.material) ?? null,
-      faceTags: mesh?.faceTags ?? [], problems: mesh?.problems ?? [], x: position.x, y: position.y });
+function readObjectIdBuffer(renderer) {
+  const gl = renderer?.context;
+  const framebuffer = renderer?.passSupport?.framebuffer;
+  if (!gl || !framebuffer || typeof gl.readPixels !== 'function') {
+    return null;
   }
-  return labels;
+  const width = renderer.canvas?.width ?? canvas.width;
+  const height = renderer.canvas?.height ?? canvas.height;
+  if (!(width > 0 && height > 0)) {
+    return null;
+  }
+  const pixels = new Uint8Array(width * height * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  try {
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  } finally {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  return pixels;
 }
 
-function paintLabels(context, labels, offsetX, offsetY) {
-  context.font = '11px sans-serif';
-  context.textBaseline = 'middle';
-  for (const label of labels) {
-    const text = [label.name, label.tag === 'surface' ? null : label.tag,...(label.problems.length ? [`! ${label.problems.join(',')}`] : [])].filter(Boolean).join(' ');
-    const x = offsetX + label.x;
-    const y = offsetY + label.y;
-    context.fillStyle = label.problems.length ? '#ff8a65' : '#ffe082';
-    context.fillRect(x - 2, y - 2, 4, 4);
-    context.lineWidth = 3;
-    context.strokeStyle = 'rgba(16,20,22,0.85)';
-    context.strokeText(text, x + 5, y);
-    context.fillText(text, x + 5, y);
+function inspectVisualNodes(record) {
+  const limit = record.asset ? 256 : 512;
+  return record.scene.inspect({ includeBounds: true, limit }).nodes;
+}
+
+function nbvNodesFor(record, inspectedNodes) {
+  if (record.asset || typeof record.scene.exportRecipe !== 'function') {
+    return inspectedNodes;
   }
+  const recipe = record.scene.exportRecipe();
+  const geometryTypes = new Map((recipe.geometries ?? []).map(geometry => [geometry.id, geometry.type]));
+  const recipeNodesById = new Map((recipe.nodes ?? []).map(node => [node.id, node]));
+  return inspectedNodes.map(node => {
+    const recipeNode = recipeNodesById.get(node.id);
+    const geometryType = geometryTypes.get(node.geometry) ?? recipeNode?.geo?.type;
+    return {
+      ...node,
+      ...(recipeNode?.geo ? { geo: recipeNode.geo } : {}),
+      ...(geometryType ? { geometryType } : {}),
+    };
+  });
+}
+
+function collectOcclusionLabels(record, { camera, viewProjection, width, height, inspectedNodes, objectIdPixels, idToNodeId }) {
+  const meshKeyOf = node => (record.asset ? node.id : node.geometry);
+  const labelNodes = inspectedNodes.filter(node => node.bounds && (record.asset || node.geometry !== null));
+  const materialTags = new Map((record.scene.exportRecipe().materials ?? []).map(material => [material.id, material.tag]));
+  const geometryIds = [...new Set(labelNodes.map(meshKeyOf))];
+  const meshInfo = meshProblemsByGeometry(record.scene, geometryIds);
+  return collectVisibleLabels({
+    nodes: labelNodes,
+    objectIdPixels,
+    idToNodeId,
+    viewProjection,
+    camera,
+    width,
+    height,
+    materialTags,
+    meshInfo,
+    maxLabels: BRANCH_LIMITS.maximumLabels,
+  });
+}
+
+function computeSceneWorldAabb(record) {
+  const boxes = record.scene.worldBounds?.();
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  let hasBounds = false;
+  if (Array.isArray(boxes) && boxes.length > 0) {
+    for (const box of boxes) {
+      if (!box?.min || !box?.max) continue;
+      hasBounds = true;
+      for (let axis = 0; axis < 3; axis++) {
+        min[axis] = Math.min(min[axis], box.min[axis]);
+        max[axis] = Math.max(max[axis], box.max[axis]);
+      }
+    }
+  } else if (typeof record.scene.inspect === 'function') {
+    for (const node of inspectVisualNodes(record)) {
+      if (!node?.bounds?.min || !node?.bounds?.max) continue;
+      hasBounds = true;
+      for (let axis = 0; axis < 3; axis++) {
+        min[axis] = Math.min(min[axis], node.bounds.min[axis]);
+        max[axis] = Math.max(max[axis], node.bounds.max[axis]);
+      }
+    }
+  }
+  return hasBounds ? { min, max } : null;
+}
+
+function computeDepthPassRange(record, camera) {
+  const aabb = computeSceneWorldAabb(record);
+  if (!aabb) {
+    return RENDER_PASS_DEPTH_RANGE;
+  }
+  const [eyeX, eyeY, eyeZ] = camera.eye;
+  let maxCornerDistanceFromEye = 0;
+  for (let corner = 0; corner < 8; corner++) {
+    const cornerX = corner & 1 ? aabb.max[0] : aabb.min[0];
+    const cornerY = corner & 2 ? aabb.max[1] : aabb.min[1];
+    const cornerZ = corner & 4 ? aabb.max[2] : aabb.min[2];
+    const distance = Math.hypot(cornerX - eyeX, cornerY - eyeY, cornerZ - eyeZ);
+    if (distance > maxCornerDistanceFromEye) {
+      maxCornerDistanceFromEye = distance;
+    }
+  }
+  return Math.min(RENDER_PASS_DEPTH_RANGE, Math.max(2, maxCornerDistanceFromEye * 1.1));
+}
+
+function filterObjectNodes(renderer) {
+  const raw = renderer?.passSupport?.objectNodes?.();
+  if (!raw) return {};
+  return Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'Automatic floor'));
+}
+
+function rendererObjectParts(renderer) {
+  if (typeof renderer?.passSupport?.objectParts === 'function') {
+    return renderer.passSupport.objectParts();
+  }
+  if (!Array.isArray(renderer?.batches) || typeof renderer.takesObjectIds !== 'function') {
+    return [];
+  }
+  return renderer.batches.filter(batch => renderer.takesObjectIds(batch)).flatMap(batch => batch.parts);
+}
+
+function resolveLookCameraRequest(cameraInput, nbvEnabled) {
+  if (cameraInput === undefined || cameraInput === null) {
+    return { usesNbv: false, focus: undefined };
+  }
+  if (cameraInput === 'auto') {
+    if (!nbvEnabled) {
+      throw invalidField('camera', cameraInput, 'omitted (NBV is disabled via --nbv off)');
+    }
+    return { usesNbv: true, focus: undefined };
+  }
+  if (typeof cameraInput === 'object' && !Array.isArray(cameraInput) && cameraInput.mode === 'nbv') {
+    const unknown = Object.keys(cameraInput).filter(key => key !== 'mode' && key !== 'focus');
+    if (unknown.length > 0) {
+      throw invalidField(`camera.${unknown[0]}`, cameraInput[unknown[0]], 'mode or focus');
+    }
+    if (!nbvEnabled) {
+      throw invalidField('camera', cameraInput, 'omitted (NBV is disabled via --nbv off)');
+    }
+    return { usesNbv: true, focus: cameraInput.focus };
+  }
+  throw invalidField('camera', cameraInput, '"auto" or { mode: "nbv", focus?: [nodeIds] }');
+}
+
+function computeLastApplyDiff(record, diff, afterRecipe, operations) {
+  const filterRealIds = list => (list ?? []).filter(id => typeof id === 'string' && !id.startsWith('+'));
+  const addedNodes = filterRealIds(diff?.nodes?.added);
+  const removedNodes = filterRealIds(diff?.nodes?.removed);
+  const changedNodes = new Set(filterRealIds(diff?.nodes?.changed));
+  const changedGeometries = new Set(filterRealIds(diff?.geometries?.changed));
+  for (const operation of operations ?? []) {
+    if ((operation?.type === 'edit-mesh' || operation?.type === 'set-mesh-stack') && typeof operation.geometry === 'string') {
+      changedGeometries.add(operation.geometry);
+    }
+  }
+  if (record.asset) {
+    for (const operation of operations ?? []) {
+      if (operation?.type === 'edit-mesh' && typeof operation.geometry === 'string') {
+        changedNodes.add(operation.geometry);
+      }
+      if (operation?.type === 'set-asset-node' && typeof operation.id === 'string') {
+        changedNodes.add(operation.id);
+      }
+    }
+  } else if (changedGeometries.size > 0 && Array.isArray(afterRecipe?.nodes)) {
+    for (const node of afterRecipe.nodes) {
+      if (typeof node?.id === 'string' && typeof node.geometry === 'string' && changedGeometries.has(node.geometry)) {
+        changedNodes.add(node.id);
+      }
+    }
+  }
+  if (addedNodes.length === 0 && changedNodes.size === 0 && removedNodes.length === 0) {
+    return null;
+  }
+  return {
+    addedNodes,
+    changedNodes: [...changedNodes],
+    removedNodes,
+  };
 }
 
 // Kinds an addon registers are checked against what its package.json declared; one it did not declare is taken back.
@@ -1176,8 +1381,9 @@ window.__agentPreview = {
     context.fillRect(0, 0, width, height);
     return { width, height };
   },
-  reviewShot({ sessionId, shot, index, width, height, columns, labels: withLabels = false }) {
+  reviewShot({ sessionId, shot, index, width, height, columns, labels: withLabels = false, overlays: overlaysInput = false, nbvEnabled = true }) {
     const record = requireSession(sessionId);
+    const activeOverlays = normalizeOverlays(overlaysInput);
     const recipe = record.scene.exportRecipe();
     const animation = shot.animation ?? recipe.animation ?? null;
     if (record.asset) {
@@ -1188,11 +1394,46 @@ window.__agentPreview = {
       if (shot.motionTime === null) record.scene.sampleMotion(null);
       else sampleMotionTime(record.scene, shot.motionTime);
     }
-    const camera = withCameraOverrides(record.scene.camera, shot.camera ?? {});
+    const usesNbv = Boolean(shot.nbv) || shot.camera === 'auto' || shot.camera?.mode === 'nbv';
+    if (usesNbv && !nbvEnabled) {
+      throw invalidField('nbv', shot.nbv ?? shot.camera, 'omitted (NBV is disabled via --nbv off)');
+    }
+    const needsFindings = usesNbv || activeOverlays.includes('penetration') || activeOverlays.includes('floating');
+    const findings = needsFindings ? sceneGateFindings(record) : [];
+    let inspectedNodes;
+    let camera;
+    let nbvResult;
+    if (usesNbv) {
+      record.renderer.resize();
+      inspectedNodes = inspectVisualNodes(record);
+      nbvResult = solveNextBestView({
+        parts: record.scene.parts,
+        nodes: nbvNodesFor(record, inspectedNodes),
+        camera: record.scene.camera,
+        width: canvas.width || width,
+        height: canvas.height || height,
+        focus: shot.nbv?.focus ?? shot.camera?.focus,
+        findings,
+        applyDiff: record.lastApplyDiff ?? null,
+        bvhCache: bvhCacheFor(record),
+        revision: record.scene.revision,
+      });
+      camera = nbvResult.camera;
+      validatePreviewCamera(camera);
+    } else {
+      camera = withCameraOverrides(record.scene.camera, shot.camera ?? {});
+    }
     // The post pass clock is the pose's motion time, as in a look and a render job frame, so a pass anchored to a moving
     // part stays on it.
     const poseTime = record.scene.motionTime ?? undefined;
-    draw(record, shot.rendererTime, camera, { referenceImages: true, ...(poseTime === undefined ? {} : { passTime: poseTime }) });
+    const needsObjectIdReadback = Boolean(withLabels) || activeOverlays.includes('penetration') || activeOverlays.includes('floating');
+    const prepared = prepareDraw(record, shot.rendererTime, camera, { referenceImages: true, ...(poseTime === undefined ? {} : { passTime: poseTime }) });
+    let objectIdPixels = null;
+    if (needsObjectIdReadback && record.renderer.passSupport) {
+      record.renderer.render({ ...prepared.frame, pass: 'objectId', previousCamera: undefined });
+      objectIdPixels = readObjectIdBuffer(record.renderer);
+    }
+    renderPreparedFrame(record, prepared);
     const render = renderInfo(record.renderer, viewProblems(record, camera, record.scene.effects.exposure));
     if (render.width < 64 || render.height < 64) throw new Error('Render budget reduced review below its minimum output size.');
     const context = reviewGrid.getContext('2d');
@@ -1203,11 +1444,59 @@ window.__agentPreview = {
     context.font = '12px sans-serif';
     context.textBaseline = 'middle';
     context.fillText(shot.label.replace(/[\r\n\t]/g, ' '), x + 8, y + 12, width - 16);
-    const labels = withLabels ? collectLabels(record, camera, width, height) : undefined;
-    if (labels) paintLabels(context, labels, x, y + 24);
+    if ((withLabels || activeOverlays.length > 0) && !inspectedNodes) {
+      inspectedNodes = inspectVisualNodes(record);
+    }
+    const idLookup = needsObjectIdReadback && objectIdPixels && record.renderer.passSupport
+      ? buildObjectIdLookup(rendererObjectParts(record.renderer), {
+        groundPart: record.renderer.groundPart ?? null,
+        assetNodes: record.asset ? inspectedNodes : null,
+      })
+      : null;
+    const readWidth = objectIdPixels ? canvas.width : width;
+    const readHeight = objectIdPixels ? canvas.height : height;
+    let overlayReport;
+    if (activeOverlays.length > 0) {
+      overlayReport = paintOverlays(context, {
+        overlays: activeOverlays,
+        width,
+        height,
+        offsetX: x,
+        offsetY: y + 24,
+        camera,
+        viewProjection: record.renderer.viewProjection ?? null,
+        nodes: inspectedNodes,
+        parts: record.scene.parts,
+        findings,
+        objectIdPixels: canvas.width === width && canvas.height === height ? objectIdPixels : null,
+        idToNodeId: idLookup,
+      });
+    }
+    const labels = withLabels
+      ? collectOcclusionLabels(record, {
+        camera,
+        viewProjection: record.renderer.viewProjection ?? null,
+        width: readWidth,
+        height: readHeight,
+        inspectedNodes,
+        objectIdPixels,
+        idToNodeId: idLookup,
+      })
+      : undefined;
+    if (labels) {
+      const scaledLabels = objectIdPixels && (readWidth !== width || readHeight !== height)
+        ? labels.map(entry => (entry.visible
+          ? { ...entry, x: Math.round(entry.x * (width / readWidth)), y: Math.round(entry.y * (height / readHeight)) }
+          : entry))
+        : labels;
+      paintLabels(context, scaledLabels, x, y + 24);
+    }
     return { label: shot.label, camera, animation: record.asset ? animation : null,
       motionTime: record.scene.motionTime ?? null, rendererTime: shot.rendererTime,
-      requestedWidth: width, requestedHeight: height, ...render, ...(labels ? { labels } : {}) };
+      requestedWidth: width, requestedHeight: height, ...render,
+      ...(nbvResult ? { nbv: nbvResult } : {}),
+      ...(overlayReport ? { overlays: overlayReport } : {}),
+      ...(labels ? { labels } : {}) };
   },
   reviewResult() {
     return { data: reviewGrid.toDataURL('image/png').split(',')[1], mimeType: 'image/png' };
@@ -1216,7 +1505,8 @@ window.__agentPreview = {
     const record = requireSession(sessionId);
     if (record.scene.revision !== expectedRevision) throw new Error(staleRevisionMessage('render snapshot', expectedRevision, record.scene.revision));
     return { sourceRevision: record.scene.revision, recipe: keepReferenceImages ? record.scene.exportRecipe() : withoutReferenceImages(record.scene.exportRecipe()),
-      clips: record.asset ? record.asset.animations.map(clip => ({ duration: clip.duration })) : record.scene.placedClipEnds().map(duration => ({ duration })) };
+      clips: record.asset ? record.asset.animations.map(clip => ({ duration: clip.duration })) : record.scene.placedClipEnds().map(duration => ({ duration })),
+      lastApplyDiff: record.lastApplyDiff ?? null };
   },
   // The part and material names an ID matte can name, read from the loaded scene so a job submit can refuse a name no frame will contain.
   matteTargets({ sessionId }) {
@@ -1419,7 +1709,7 @@ window.__agentPreview = {
       return await afterMeshBooleans(input.recipe, () => {
         startBuildReport();
         const startedAt = performance.now();
-        const scene = createAgentScene(input.recipe, {}, { assets: pool, sequenceFrames });
+        const scene = createAgentScene(input.recipe, {}, { assets: pool, sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, pool, sequenceFrames);
       });
@@ -1437,7 +1727,7 @@ window.__agentPreview = {
       startBuildReport();
       const startedAt = performance.now();
       if (!useKernelWorkers()) {
-        const scene = createAgentScene(input.recipe, {}, { sequenceFrames });
+        const scene = createAgentScene(input.recipe, {}, { sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, undefined, sequenceFrames);
       }
@@ -1530,7 +1820,9 @@ window.__agentPreview = {
     }
     const before = typeof record.scene.exportRecipe === 'function' ? record.scene.exportRecipe() : null;
     record.scene.apply(operations, asAgent(record, { expectedRevision }));
-    const report = before ? describeApplication(before, record.scene.exportRecipe(), operations) : {};
+    const after = typeof record.scene.exportRecipe === 'function' ? record.scene.exportRecipe() : null;
+    const report = before && after ? describeApplication(before, after, operations) : {};
+    record.lastApplyDiff = computeLastApplyDiff(record, report.diff, after, operations);
     return { ...mutationStatus(record), ...report };
   },
   editMesh({ sessionId, expectedRevision, geometry, edits, replace }) {
@@ -1555,9 +1847,20 @@ window.__agentPreview = {
     const [mesh] = record.scene.inspectMeshes({ geometries: [geometry] }).meshes;
     return { ...status, mesh };
   },
-  look({ sessionId, motionTime, labels: withLabels = false, view }) {
+  look({ sessionId, motionTime, labels: withLabels = false, view, camera: cameraInput, overlays: overlaysInput, nbvEnabled = true }) {
     const record = requireSession(sessionId);
     const viewName = resolveLookView(view);
+    const activeOverlays = normalizeOverlays(overlaysInput);
+    const cameraRequest = resolveLookCameraRequest(cameraInput, nbvEnabled);
+    if (viewName === 'wireframe' && !record.wireframeModule) {
+      return import('../src/wireframe-pass.js').then(module => {
+        record.wireframeModule = module;
+        return this.executeLook(record, { sessionId, motionTime, labels: withLabels, viewName, activeOverlays, cameraRequest });
+      });
+    }
+    return this.executeLook(record, { sessionId, motionTime, labels: withLabels, viewName, activeOverlays, cameraRequest });
+  },
+  executeLook(record, { sessionId, motionTime, labels: withLabels = false, viewName, activeOverlays = [], cameraRequest = { usesNbv: false } }) {
     const viewPass = LOOK_VIEW_PASSES[viewName];
     if (motionTime !== undefined) {
       if (typeof record.scene.sampleMotion !== 'function') {
@@ -1565,18 +1868,98 @@ window.__agentPreview = {
       }
       sampleMotionTime(record.scene, motionTime);
     }
+    const needsFindings = cameraRequest.usesNbv || activeOverlays.includes('penetration') || activeOverlays.includes('floating');
+    const findings = needsFindings ? sceneGateFindings(record) : [];
+    let inspectedNodes;
+    let activeCamera = record.scene.camera;
+    let nbvResult;
+    if (cameraRequest.usesNbv) {
+      record.renderer.resize();
+      inspectedNodes = inspectVisualNodes(record);
+      nbvResult = solveNextBestView({
+        parts: record.scene.parts,
+        nodes: nbvNodesFor(record, inspectedNodes),
+        camera: record.scene.camera,
+        width: canvas.width || 768,
+        height: canvas.height || 512,
+        focus: cameraRequest.focus,
+        findings,
+        applyDiff: record.lastApplyDiff ?? null,
+        bvhCache: bvhCacheFor(record),
+        revision: record.scene.revision,
+      });
+      activeCamera = nbvResult.camera;
+    }
+    const passDepthRange = viewName === 'depth' ? computeDepthPassRange(record, activeCamera) : undefined;
     // The post pass clock is the pose's motion time, as in a render job frame, so a pass anchored to a moving part stays on it.
     const poseTime = record.scene.motionTime ?? undefined;
-    draw(record, 0, record.scene.camera, { referenceImages: !viewPass, ...(poseTime === undefined ? {} : { passTime: poseTime }), ...(viewPass ? { pass: viewPass } : {}) });
+    const frameOptions = {
+      referenceImages: !viewPass,
+      ...(poseTime === undefined ? {} : { passTime: poseTime }),
+      ...(viewPass ? { pass: viewPass } : {}),
+      ...(passDepthRange === undefined ? {} : { passDepthRange }),
+    };
+    const needsObjectIdReadback = Boolean(withLabels) || activeOverlays.includes('penetration') || activeOverlays.includes('floating');
+    const prepared = prepareDraw(record, 0, activeCamera, frameOptions);
+    let objectIdPixels = null;
+    if (needsObjectIdReadback && viewName !== 'objectId' && record.renderer.passSupport) {
+      record.renderer.render({ ...prepared.frame, pass: 'objectId', previousCamera: undefined });
+      objectIdPixels = readObjectIdBuffer(record.renderer);
+    }
+    const wireframeReport = viewName === 'wireframe'
+      ? record.wireframeModule.withWireframe(record.renderer, () => renderPreparedFrame(record, prepared))
+      : (renderPreparedFrame(record, prepared), undefined);
+    if (needsObjectIdReadback && viewName === 'objectId' && record.renderer.passSupport) {
+      objectIdPixels = readObjectIdBuffer(record.renderer);
+    }
+    const objectNodes = viewName === 'objectId' ? filterObjectNodes(record.renderer) : undefined;
     // The exposure findings read the lit frame, so a channel view leaves them out.
-    const render = renderInfo(record.renderer, viewProblems(record, record.scene.camera, viewPass ? undefined : record.scene.effects.exposure, { placement: true }));
+    const render = renderInfo(record.renderer, viewProblems(record, activeCamera, viewPass ? undefined : record.scene.effects.exposure, { placement: true }));
     record.lastRender = render;
-    const labels = withLabels ? collectLabels(record, record.scene.camera, canvas.width, canvas.height) : undefined;
+    if ((withLabels || activeOverlays.length > 0) && !inspectedNodes) {
+      inspectedNodes = inspectVisualNodes(record);
+    }
+    const idLookup = needsObjectIdReadback && objectIdPixels && record.renderer.passSupport
+      ? buildObjectIdLookup(rendererObjectParts(record.renderer), {
+        groundPart: record.renderer.groundPart ?? null,
+        assetNodes: record.asset ? inspectedNodes : null,
+      })
+      : null;
+    const labels = withLabels
+      ? collectOcclusionLabels(record, {
+        camera: activeCamera,
+        viewProjection: record.renderer.viewProjection ?? null,
+        width: canvas.width,
+        height: canvas.height,
+        inspectedNodes,
+        objectIdPixels,
+        idToNodeId: idLookup,
+      })
+      : undefined;
+    const { data, overlayReport } = composeAnnotatedPng({
+      labels,
+      overlays: activeOverlays,
+      width: canvas.width,
+      height: canvas.height,
+      camera: activeCamera,
+      viewProjection: record.renderer.viewProjection ?? null,
+      nodes: inspectedNodes,
+      parts: record.scene.parts,
+      findings,
+      objectIdPixels,
+      idToNodeId: idLookup,
+    });
     return {
-      data: labeledPng(labels),
+      data,
       mimeType: 'image/png',
       metadata: { sessionId, revision: record.scene.revision, topologyRevision: record.scene.topologyRevision,
-        motionTime: record.scene.motionTime ?? null, ...(viewPass ? { view: viewName } : {}), ...render, ...(labels ? { labels } : {}),
+        motionTime: record.scene.motionTime ?? null, ...(viewPass ? { view: viewName } : {}), ...render,
+        ...(nbvResult ? { nbv: nbvResult } : {}),
+        ...(wireframeReport ? { wireframe: wireframeReport } : {}),
+        ...(passDepthRange !== undefined ? { depthRangeMetres: passDepthRange } : {}),
+        ...(objectNodes !== undefined ? { objectNodes } : {}),
+        ...(overlayReport ? { overlays: overlayReport } : {}),
+        ...(labels ? { labels } : {}),
         ...(motionTime === undefined && recipeMoves(record.scene.exportRecipe()) ? { hints: [MOTION_NOT_SET_HINT] } : {}) },
     };
   },
@@ -1589,7 +1972,7 @@ window.__agentPreview = {
     } else if (motionTime !== undefined) {
       record.scene.sampleMotion(motionTime);
     }
-    return { diagnostics: viewProblems(record, record.scene.camera, undefined, { placement: true, shadowCascades: false }) };
+    return { diagnostics: viewProblems(record, record.scene.camera, undefined, { placement: true, shadowCascades: false }), ...sceneLint(record) };
   },
   // One candidate frame for scene_fit_look: edit the live scene, draw it, and return the PNG. The runtime puts the recipe back with
   // restoreRecipe when the fit ends, so the caller's scene is unchanged apart from its revision counter.
@@ -1598,11 +1981,13 @@ window.__agentPreview = {
     if (record.asset) throw new TypeError('scene_fit_look supports procedural recipe scenes, not an imported asset scene.');
     validatePreviewCamera(candidateCamera(record, operations));
     record.scene.apply(operations, asAgent(record, { expectedRevision: record.scene.revision }));
-    return this.look({ sessionId });
+    return this.executeLook(record, { sessionId, viewName: 'beauty' });
   },
   restoreRecipe({ sessionId, recipe }) {
     const record = requireSession(sessionId);
     record.scene.restoreRecipe(recipe, asAgent(record, { expectedRevision: record.scene.revision }));
+    record.fallbackBvhCache = null;
+    record.lastApplyDiff = null;
     return mutationStatus(record);
   },
   // One frame for scene_ask_user: the look, plus the camera it was drawn with so the marks can be turned into rays later.
@@ -1616,7 +2001,7 @@ window.__agentPreview = {
       return recipeMotion ? { duration: recipeMotion.duration, time: record.scene.motionTime ?? 0 } : undefined;
     };
     if (!requestedCamera) {
-      const frame = this.look({ sessionId, motionTime });
+      const frame = this.executeLook(record, { sessionId, motionTime, viewName: 'beauty' });
       const motion = annotateMotion();
       return { ...frame, width: canvas.width, height: canvas.height, camera: serializeCamera(record.scene.camera), ...(motion ? { motion } : {}) };
     }
@@ -1718,6 +2103,7 @@ window.__agentPreview = {
     const record = requireSession(sessionId);
     if (revision !== undefined) {
       record.scene.restoreRevision(revision, asAgent(record, { expectedRevision }));
+      record.lastApplyDiff = null;
       return mutationStatus(record);
     }
     requireCheckpoint(record, checkpointId);
@@ -1726,6 +2112,7 @@ window.__agentPreview = {
       throw new Error('Volumetric fog requires HDR support; this preview cannot restore it.');
     }
     record.scene.restore(checkpoint.handle, asAgent(record, { expectedRevision }));
+    record.lastApplyDiff = null;
     return mutationStatus(record);
   },
   releaseCheckpoint({ sessionId, checkpointId }) {
@@ -1788,6 +2175,7 @@ window.__agentPreview = {
     }
     const status = this.applyLoaded({ sessionId, operations: branch.operations, expectedRevision });
     record.branches.clear();
+    record.lastApplyDiff = null;
     return { ...status, kept: name };
   },
   exportRecipe({ sessionId }) {

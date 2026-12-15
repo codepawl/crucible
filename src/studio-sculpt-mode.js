@@ -22,6 +22,7 @@ import {
 import { createDetailTool } from './studio-sculpt-detail.js';
 import { createSculptGestures } from './studio-sculpt-gestures.js';
 import { createSurfaceBrushState } from './studio-sculpt-surface-brushes.js';
+import { createSculptMaskFilters } from './studio-sculpt-mask-filters.js';
 import { MAX_SPACING_PERCENT, MAX_STABILISE_PERCENT, MIN_SPACING_PERCENT, autoMaskRule, createStrokeOptions, intersectRules, resampleSegment, ropeStep } from './studio-sculpt-stroke-options.js';
 import { createMaskOverlay } from './studio-sculpt-overlay.js';
 import { updatePartVertices } from './update-part-vertices.js';
@@ -1047,11 +1048,23 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     },
   });
 
+  const maskFilters = createSculptMaskFilters({
+    getState: () => state,
+    readyForMeshCommand,
+    runAtomicEdits,
+    controller,
+    announce,
+    refresh,
+    setWritingOwnEntry: flag => { writingOwnEntry = flag; },
+    getSurfaceColor: () => surfaceState.color,
+  });
+
   return Object.freeze({
     gestures,
     detail: detailTool,
     strokeOptions,
     surfaceBrushes: surfaceState,
+    maskFilters,
     setRedrawWake: callback => maskOverlay.setWake(callback),
     conversionOf,
     enter,

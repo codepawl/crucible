@@ -243,3 +243,61 @@ export function repairUvMaps(mesh, { active } = {}) {
     writeActiveName(corner, mesh, wanted);
   });
 }
+
+const MATERIAL_UV_SLOTS = Object.freeze(['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap']);
+
+/**
+ * Binds a material's texture slots to named UV maps extracted by `extractRender(mesh)` (which populates `geometry.uvMaps`
+ * and `geometry.lightUvs`). Pass either one UV map name (string, applied to every texture slot on the material) or a map
+ * of `{ slotName: uvMapName }`. Returns `{ geometry, material }` without mutating inputs, setting `uvChannel: 0` for
+ * maps matching `geometry.uvs` and `uvChannel: 1` (backed by `geometry.lightUvs`) for the secondary UV map.
+ */
+export function bindMaterialUvMaps(material, geometry, uvMapsBySlot) {
+  if (!material || typeof material !== 'object') {
+    throw new TypeError('bindMaterialUvMaps: material must be an object.');
+  }
+  if (!geometry || typeof geometry !== 'object' || !geometry.positions) {
+    throw new TypeError('bindMaterialUvMaps: geometry must come from extractRender(mesh).');
+  }
+  const available = geometry.uvMaps ?? (geometry.uvs ? { [DEFAULT_UV_MAP_NAME]: geometry.uvs } : {});
+  const knownNames = Object.keys(available);
+  const slotTargets = {};
+  if (typeof uvMapsBySlot === 'string') {
+    requireName(uvMapsBySlot, 'bindMaterialUvMaps', 'uvMap');
+    for (const slot of MATERIAL_UV_SLOTS) {
+      if (material[slot]) slotTargets[slot] = uvMapsBySlot;
+    }
+  } else if (uvMapsBySlot && typeof uvMapsBySlot === 'object' && !Array.isArray(uvMapsBySlot)) {
+    for (const [slot, mapName] of Object.entries(uvMapsBySlot)) {
+      if (!MATERIAL_UV_SLOTS.includes(slot)) {
+        throw new RangeError(`bindMaterialUvMaps: unknown texture slot ${JSON.stringify(slot)}. Use one of ${MATERIAL_UV_SLOTS.join(', ')}.`);
+      }
+      requireName(mapName, 'bindMaterialUvMaps', slot);
+      slotTargets[slot] = mapName;
+    }
+  } else {
+    throw new TypeError('bindMaterialUvMaps: pass a UV map name or an object mapping texture slots to UV map names.');
+  }
+  let secondUvName = null;
+  for (const [slot, mapName] of Object.entries(slotTargets)) {
+    if (!Object.hasOwn(available, mapName)) {
+      throw new RangeError(`bindMaterialUvMaps: geometry has no UV map named ${JSON.stringify(mapName)} for ${slot}. Known maps: ${knownNames.map(name => JSON.stringify(name)).join(', ') || 'none'}.`);
+    }
+    if (available[mapName] !== geometry.uvs) {
+      if (secondUvName !== null && secondUvName !== mapName) {
+        throw new RangeError(`bindMaterialUvMaps: one material can bind at most two UV maps (channel 0 and channel 1); got both ${JSON.stringify(secondUvName)} and ${JSON.stringify(mapName)}.`);
+      }
+      secondUvName = mapName;
+    }
+  }
+  const boundMaterial = { ...material };
+  for (const [slot, mapName] of Object.entries(slotTargets)) {
+    if (!boundMaterial[slot]) continue;
+    const uvChannel = available[mapName] === geometry.uvs ? 0 : 1;
+    boundMaterial[slot] = { ...boundMaterial[slot], uvChannel };
+  }
+  const boundGeometry = secondUvName && geometry.lightUvs !== available[secondUvName]
+    ? { ...geometry, lightUvs: available[secondUvName] }
+    : geometry;
+  return { geometry: boundGeometry, material: boundMaterial };
+}

@@ -332,6 +332,13 @@ The footer also holds FPS snapping, `LINEAR`, `STEP`, `SMOOTH` and `CUBICSPLINE`
 - Shift with the wheel, or the scroll bar, pans.
 - **Fit** shows it all again.
 
+### Multi-curve graph view
+
+- Press **Graph** beside **Fit** in the ruler corner to switch the timeline lanes into a multi-curve graph on the same time scale and playhead.
+- Every visible numeric track and axis plots together. Click a channel on the left to hide or show its curve, or Alt-click to solo it.
+- Click a key dot on any curve to show its incoming and outgoing Bezier handles and open the handle bar above the graph.
+- Drag a key dot to change both time and value (hold Alt for free time, Esc to cancel). Drag either tangent handle to reshape the spline, or pick a handle type (**Auto**, **Auto clamped**, **Vector**, **Aligned**, **Free**) in the bar. Every drag or handle change is one undo step.
+
 ### Hide, lock and mute rows
 
 Each row ends with a column of toggles.

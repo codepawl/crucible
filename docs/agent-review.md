@@ -65,6 +65,27 @@ These samples require authored motion. Nonlooping motion holds its endpoint afte
 A shot camera takes `eye`, `target`, `up`, `fov`, `near`, `far`, `projection` (`perspective` or `orthographic`) and `orthoScale`, and the shot draws it as a look does. Lens fields (`focalLength`, `sensorWidth`) are not accepted here; pass `fov`.
 Camera fields override only the private shot camera. They do not author tracks or edit the source camera.
 
+## Frame defects with Next-Best-View and overlays
+
+A shot can solve its own Next-Best-View camera with `nbv`, and the review grid can draw calibrated spatial overlays with `overlays` to expose hidden geometry, penetrations, and floating gaps in one call.
+
+```json
+{
+  "sessionId": "<scene UUID>",
+  "expectedRevision": 3,
+  "labels": true,
+  "overlays": ["grid", "axes", "penetration", "floating"],
+  "shots": [
+    { "label": "Overview" },
+    { "label": "Focus defect", "nbv": true },
+    { "label": "Close on prop", "nbv": { "focus": ["prop", "pedestal"] } }
+  ]
+}
+```
+
+- `shots[].nbv`: accepts `true` (frames recent edits and active linter defects, or all visible meshes when none exist) or `{ "focus": ["nodeA", ...] }` (up to 16 existing node IDs). Each NBV shot clamps inside enclosing room walls, keeps clear of solid geometry, prefers views broadside to `PENETRATION` or `FLOATING` faults, and reports its `nbv` solver summary in shot metadata. A shot cannot set both `nbv` and an explicit `camera`, and NBV shots require the server default `--nbv on` (`--nbv off` rejects them).
+- `overlays`: top-level `true` (all four) or a subset array of `["grid", "axes", "penetration", "floating"]` paints meter grid lines, a 1 m XYZ triad, dashed magenta `PENETRATION` overlap masks/pills, and dashed amber `FLOATING` drop-lines/gap pills onto every shot tile and adds per-shot `overlays` counts to metadata. See [agent scene authoring](agent-scene.md#visual-prompting-next-best-view-and-look-views) for full solver and overlay details.
+
 ## Compare branches and read labels
 
 A shot can name a branch made by `scene_apply` with `branch`. The branch renders in its own private scene, so one review compares variants without a restore, a revision or a look per variant:
@@ -76,7 +97,7 @@ A shot can name a branch made by `scene_apply` with `branch`. The branch renders
 
 Shots of the same branch share one private scene. Each shot reports `branch` and `branchStale`, true when the scene changed after the fork. Branch shots cannot sample an imported clip.
 
-`labels: true`, on `scene_review` and on `scene_look`, draws the node name, a material tag other than `surface` and the mesh lint problems (in orange) at each visible part's bounds centre. The same list returns as JSON, `labels: [{ id, name, tag, faceTags, problems, x, y }]`, with `x` and `y` in the pixels of that image or shot. At most 24 parts are labelled; hidden parts are left out. Names are cut to printable ASCII. Imported assets get names and tags but no lint.
+`labels: true`, on `scene_review` and on `scene_look`, tests visibility against the rendered `objectId` buffer and draws the node name, a material tag other than `surface` and the mesh lint problems (in orange) on an actual visible pixel of each visible part. The same list returns as JSON, `labels: [{ id, name, tag, faceTags, problems, x, y, visible, offscreen, visiblePixels, occluded_by }]`, with `x` and `y` in the pixels of that image or shot (`null` when hidden). At most 24 parts are returned. Hidden parts are left out of the painted image: onscreen occluded parts report `occluded_by` (up to 4 foreground node IDs), and offscreen parts report `offscreen: true`. Names are cut to printable ASCII. Imported assets get names and tags but no lint.
 
 ## Realism checks
 
