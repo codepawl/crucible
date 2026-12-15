@@ -230,3 +230,100 @@ test('scene files enable soft sun cascades automatically unless shadowCascades i
     assert.match(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /resolveSceneFileCascades/);
   }
 });
+
+test('static shadow cascade cache reuses static depth layers across dynamic-only frames and rebuilds on static changes (#4144)', () => {
+  assert.throws(() => createCascadedShadows({ cacheStatic: 'invalid' }), /cascade cacheStatic/);
+
+  const staticA = { name: 'staticA', castShadow: true, floor: false };
+  const staticB = { name: 'staticB', castShadow: true, floor: false };
+  const staticC = { name: 'staticC', castShadow: true, floor: false };
+  const dynamicOne = { name: 'dynamicOne', castShadow: true, floor: false };
+  const batches = [staticA, staticB, staticC, dynamicOne];
+
+  const blitCalls = [];
+  const drawCalls = [];
+  const context = new Proxy({
+    blitFramebuffer(...args) { blitCalls.push(args); },
+  }, { get: (target, name) => (name in target ? target[name] : () => ({})) });
+  const backend = {
+    name: 'webgl2',
+    context,
+    createFramebufferTarget() { return {}; },
+    activeTextureUnit() {},
+    createTextureArray() { return { kind: 'tex' }; },
+    createFramebuffer() { return { kind: 'fb' }; },
+    deleteTexture() {},
+    deleteFramebuffer() {},
+    beginDepthOnlyPass() {},
+    bindDepthTextureLayer() {},
+    bindCanvasTarget() {},
+  };
+  const renderer = {
+    context,
+    backend,
+    batches,
+    updateBatches: new Set(),
+    partsMoveCount: 0,
+    activeLightDirection: [1, 2, 1],
+    assemblyAmount: 0,
+    windState: { time: 0, strength: 0.3 },
+    renderTargets: { record() {}, release() {} },
+    drawShadowCasters(matrix) {
+      drawCalls.push({ layerKey: matrix[0], drawn: renderer.batches.map(batch => batch.name) });
+    },
+  };
+
+  const cascades = createCascadedShadows({ count: 2, resolution: 256, cacheStatic: 'auto' });
+  [1, 2].forEach((value, layer) => cascades.matrices.fill(value, layer * 16, layer * 16 + 16));
+  cascades.fitToCamera = () => cascades.matrices.some((value, index) => value !== cascades.drawnMatrices[index]);
+
+  // Initial static render establishes the baseline batches snapshot.
+  cascades.update(renderer, true);
+  assert.equal(cascades.staticTexture, null, 'pure-static scenes allocate no static cache');
+
+  // Frame 2: dynamicOne moves for the first time -> promotes to dynamicShadowBatches and builds static layers once.
+  drawCalls.length = 0;
+  renderer.updateBatches = new Set([dynamicOne]);
+  renderer.partsMoveCount = 1;
+  cascades.update(renderer, true);
+  assert.equal(cascades.staticDrawCount, 2, 'populates both static cascade layers once');
+  assert.equal(cascades.staticReuseCount, 0);
+  assert.equal(cascades.dynamicDrawCount, 2);
+  assert.equal(blitCalls.length, 2);
+  assert.deepEqual(drawCalls[0].drawn, ['staticA', 'staticB', 'staticC']);
+  assert.deepEqual(drawCalls[1].drawn, ['dynamicOne']);
+
+  // Frame 3: only the already-known dynamic batch moves -> static layers are reused with zero static batch draws.
+  drawCalls.length = 0;
+  blitCalls.length = 0;
+  renderer.updateBatches = new Set([dynamicOne]);
+  renderer.partsMoveCount = 2;
+  cascades.update(renderer, true);
+  assert.equal(cascades.staticDrawCount, 2, 'zero static redraws on dynamic-only frame');
+  assert.equal(cascades.staticReuseCount, 2, 'both static cascade layers reused via depth blit');
+  assert.equal(cascades.dynamicDrawCount, 4);
+  assert.equal(blitCalls.length, 2);
+  assert.deepEqual(drawCalls.map(entry => entry.drawn), [['dynamicOne'], ['dynamicOne']]);
+
+  // Frame 4: directional light change forces a full static rebuild.
+  drawCalls.length = 0;
+  renderer.activeLightDirection = [2, 3, 1];
+  cascades.update(renderer, true);
+  assert.equal(cascades.staticDrawCount, 4);
+  assert.deepEqual(drawCalls[0].drawn, ['staticA', 'staticB', 'staticC']);
+
+  // Replacing renderer.batches resets tracked dynamic batches cleanly.
+  renderer.batches = [...batches];
+  cascades.update(renderer, true);
+  assert.equal(cascades.dynamicShadowBatches.size, 0);
+
+  // cacheStatic: false disables static layer allocation and runs the classic single-pass path.
+  const uncached = createCascadedShadows({ count: 2, resolution: 256, cacheStatic: false });
+  [1, 2].forEach((value, layer) => uncached.matrices.fill(value, layer * 16, layer * 16 + 16));
+  uncached.fitToCamera = () => uncached.matrices.some((value, index) => value !== uncached.drawnMatrices[index]);
+  renderer.updateBatches = new Set([dynamicOne]);
+  renderer.partsMoveCount = 3;
+  uncached.update(renderer, true);
+  assert.equal(uncached.staticTexture, null);
+  assert.equal(uncached.staticReuseCount, 0);
+});
