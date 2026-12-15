@@ -235,6 +235,7 @@ class FakeBlenderObject:
         self.data = mock.Mock(name=f"{name}Data", materials=[])
         self.data.name = f"{name}Data"
         self.bound_box = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+        self.modifiers = []
         self._props = dict(props or {})
         self.selected = False
 
@@ -317,7 +318,7 @@ class BridgeOpsCallSiteTests(unittest.TestCase):
         op = self.bridge_ops.COOK_OT_send_to_crucible()
         op.filepath = self.directory.name
         op.selected_only = True
-        op.options = mock.Mock(is_set=lambda name: name in ("selected_only",))
+        op.properties = mock.Mock(is_property_set=lambda name: name in ("selected_only",))
         context = self._make_context(objects=[FakeBlenderObject("Cube")], selected=[])
         result = op.execute(context)
         self.assertEqual(result, {"CANCELLED"})
@@ -332,7 +333,7 @@ class BridgeOpsCallSiteTests(unittest.TestCase):
         op.filepath = self.directory.name
         op.selected_only = True
         op.write_recipe = True
-        op.options = mock.Mock(is_set=lambda name: name in ("selected_only", "write_recipe"))
+        op.properties = mock.Mock(is_property_set=lambda name: name in ("selected_only", "write_recipe"))
 
         def fake_export_gltf(**kwargs):
             glb_bytes = exchange.write_glb_chunks({
@@ -467,6 +468,60 @@ class BridgeOpsCallSiteTests(unittest.TestCase):
         self.assertEqual(created_objects[0].location, (1.0, 2.0, 3.0))
         self.assertEqual(created_objects[0]["tag"], "crate")
         self.assertIn(created_objects[0], created_collection.objects)
+
+    def test_selected_child_without_parent_exports_world_trs_and_distinct_modifier_keys(self):
+        parent = FakeBlenderObject("Parent", location=(10.0, 0.0, 0.0))
+        child = FakeBlenderObject("Child", location=(0.0, 2.0, 1.0))
+        child.parent = parent
+        child.matrix_world = mock.Mock(decompose=lambda: ((10.0, 2.0, 1.0), (1.0, 0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
+        shared_a = FakeBlenderObject("SharedA")
+        shared_b = FakeBlenderObject("SharedB")
+        shared_a.data = shared_b.data
+        shared_b.modifiers = [mock.Mock(show_viewport=True, show_render=True)]
+        context = self._make_context(objects=[parent, child, shared_a, shared_b], selected=[child, shared_a, shared_b])
+        snapshot, _, _ = self.bridge_ops._collect_scene_snapshot(context.scene, [child, shared_a, shared_b])
+        child_rec = next(record for record in snapshot["objects"] if record["name"] == "Child")
+        self.assertIsNone(child_rec["parent"])
+        self.assertEqual(child_rec["location"], (10.0, 2.0, 1.0))
+        rec_a = next(record for record in snapshot["objects"] if record["name"] == "SharedA")
+        rec_b = next(record for record in snapshot["objects"] if record["name"] == "SharedB")
+        self.assertNotEqual(rec_a["geometry_key"], rec_b["geometry_key"])
+
+    def test_receive_glb_suffixed_duplicate_preserves_collection_placement(self):
+        from cook_blender import crucible_exchange as exchange
+
+        glb_path = os.path.join(self.directory.name, "dup.glb")
+        glb_bytes = exchange.write_glb_chunks({
+            "asset": {"version": "2.0"},
+            "scene": 0,
+            "scenes": [{"nodes": [0], "extras": {"crucibleCollections": [{"id": "Props", "label": "Props", "visible": True}]}}],
+            "nodes": [{"name": "Crate", "extras": {"crucibleCollections": ["Props"]}}],
+        })
+        with open(glb_path, "wb") as handle:
+            handle.write(glb_bytes)
+
+        existing = FakeBlenderObject("Crate")
+        duplicate = FakeBlenderObject("Crate.001")
+        fake_bpy = sys.modules["bpy"]
+        fake_bpy.data.objects = FakeDataCollection(lambda name, data: FakeBlenderObject(name))
+        fake_bpy.data.objects.append(existing)
+        props_col = mock.MagicMock()
+        props_col.name = "Props"
+        props_col.objects = FakeCollectionObjects([existing])
+        props_col.children = FakeCollectionObjects()
+        fake_bpy.data.collections.get.return_value = props_col
+
+        def fake_import_gltf(**kwargs):
+            fake_bpy.data.objects.append(duplicate)
+            return {"FINISHED"}
+
+        fake_bpy.ops.import_scene.gltf.side_effect = fake_import_gltf
+        context = self._make_context()
+        op = self.bridge_ops.COOK_OT_receive_from_crucible()
+        op.filepath = glb_path
+        result = op.execute(context)
+        self.assertEqual(result, {"FINISHED"})
+        self.assertIn(duplicate, props_col.objects)
 
     def test_panel_draws_controls_and_buttons(self):
         panel = self.bridge_ops.COOK_PT_crucible_bridge()

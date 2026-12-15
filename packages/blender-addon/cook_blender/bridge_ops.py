@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import re
 
 import bpy
 from mathutils import Vector
@@ -63,6 +64,10 @@ def resolve_exchange_target(scene, explicit_filepath=""):
 
 
 def _operator_option_is_set(operator, field_name):
+    properties = getattr(operator, "properties", None)
+    is_property_set = getattr(properties, "is_property_set", None)
+    if callable(is_property_set):
+        return bool(is_property_set(field_name))
     options = getattr(operator, "options", None)
     is_set = getattr(options, "is_set", None)
     return bool(is_set(field_name)) if callable(is_set) else False
@@ -140,7 +145,7 @@ def _extract_material_snapshot(material):
 
 
 def _object_local_trs(blender_object):
-    """Reads (location, quaternion_wxyz, scale) from a Blender object cleanly."""
+    """Reads local (location, quaternion_wxyz, scale) from a Blender object cleanly."""
     matrix_local = getattr(blender_object, "matrix_local", None)
     if matrix_local is not None and hasattr(matrix_local, "decompose"):
         location, rotation, scale = matrix_local.decompose()
@@ -155,6 +160,27 @@ def _object_local_trs(blender_object):
         rotation = (1.0, 0.0, 0.0, 0.0)
     scale = tuple(getattr(blender_object, "scale", (1.0, 1.0, 1.0)))
     return location, rotation, scale
+
+
+def _object_world_trs(blender_object):
+    """Reads world (location, quaternion_wxyz, scale) for objects whose parent is omitted."""
+    matrix_world = getattr(blender_object, "matrix_world", None)
+    if matrix_world is not None and hasattr(matrix_world, "decompose"):
+        location, rotation, scale = matrix_world.decompose()
+        return (tuple(location), tuple(rotation), tuple(scale))
+    return _object_local_trs(blender_object)
+
+
+def _object_geometry_key(blender_object):
+    """Returns a geometry sharing key that stays per-object when modifiers are active."""
+    modifiers = getattr(blender_object, "modifiers", ())
+    has_active_modifier = any(
+        bool(getattr(modifier, "show_viewport", False) or getattr(modifier, "show_render", False))
+        for modifier in modifiers
+    )
+    if has_active_modifier:
+        return blender_object.name
+    return getattr(getattr(blender_object, "data", None), "name", None) or blender_object.name
 
 
 def _object_local_bounds(blender_object):
@@ -188,12 +214,25 @@ def _collect_scene_snapshot(scene, objects_to_export):
     materials = []
     object_records = []
 
+    exported_names = {
+        blender_object.name
+        for blender_object in objects_to_export
+        if getattr(blender_object, "type", "EMPTY") not in ("CAMERA", "LIGHT")
+    }
+
     for blender_object in objects_to_export:
         obj_type = getattr(blender_object, "type", "EMPTY")
         if obj_type in ("CAMERA", "LIGHT"):
             continue
         has_geometry = obj_type in MESH_LIKE_TYPES
-        location, rotation_wxyz, scale = _object_local_trs(blender_object)
+        parent_obj = getattr(blender_object, "parent", None)
+        parent_in_export = parent_obj is not None and parent_obj.name in exported_names
+        if parent_in_export:
+            location, rotation_wxyz, scale = _object_local_trs(blender_object)
+            exported_parent = parent_obj.name
+        else:
+            location, rotation_wxyz, scale = _object_world_trs(blender_object)
+            exported_parent = None
         material_name = None
         if has_geometry:
             slots = getattr(blender_object, "material_slots", ())
@@ -204,17 +243,15 @@ def _collect_scene_snapshot(scene, objects_to_export):
                     materials_seen[material_name] = True
                     materials.append(_extract_material_snapshot(first_mat))
 
-        data_name = getattr(getattr(blender_object, "data", None), "name", None)
-        parent_obj = getattr(blender_object, "parent", None)
         object_records.append({
             "name": blender_object.name,
             "label": blender_object.name,
-            "parent": parent_obj.name if parent_obj is not None else None,
+            "parent": exported_parent,
             "location": location,
             "rotation_quaternion": rotation_wxyz,
             "scale": scale,
             "has_geometry": has_geometry,
-            "geometry_key": data_name or blender_object.name,
+            "geometry_key": _object_geometry_key(blender_object) if has_geometry else blender_object.name,
             "local_bounds": _object_local_bounds(blender_object) if has_geometry else None,
             "material": material_name,
             "visible": not bool(getattr(blender_object, "hide_viewport", False)),
@@ -312,6 +349,22 @@ def _assign_object_collections(blender_object, collection_ids, collection_map, f
         fallback_collection.objects.unlink(blender_object)
 
 
+def _object_crucible_collections(scene_object, node_collections):
+    """Resolves collection IDs from direct extras on the object, exact name, or suffixed duplicate base name."""
+    if "crucibleCollections" in scene_object:
+        raw_cols = scene_object["crucibleCollections"]
+        if hasattr(raw_cols, "to_list"):
+            raw_cols = raw_cols.to_list()
+        if isinstance(raw_cols, (list, tuple)):
+            return [str(cid) for cid in raw_cols if isinstance(cid, str) and cid]
+    if scene_object.name in node_collections:
+        return node_collections[scene_object.name]
+    base_name = re.sub(r"\.\d{3,}$", "", scene_object.name)
+    if base_name != scene_object.name and base_name in node_collections:
+        return node_collections[base_name]
+    return []
+
+
 def _unpack_object_extras_properties(blender_object):
     """Unpacks glTF `extras.properties` IDPropertyGroup onto direct custom properties on `blender_object`."""
     if "crucibleCollections" in blender_object:
@@ -336,8 +389,8 @@ def _apply_received_glb_metadata(scene, new_objects, metadata):
     collection_map = _ensure_blender_collections(scene, metadata.get("collections") or ())
     node_collections = metadata.get("node_collections") or {}
     for scene_object in new_objects:
+        col_ids = _object_crucible_collections(scene_object, node_collections)
         _unpack_object_extras_properties(scene_object)
-        col_ids = node_collections.get(scene_object.name)
         if col_ids:
             _assign_object_collections(scene_object, col_ids, collection_map, scene.collection)
 

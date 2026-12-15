@@ -60,38 +60,83 @@ def blender_to_crucible_point(vector):
 
 def crucible_to_blender_point(vector):
     """Converts a Crucible Y-up (x, y, z) position or direction to Blender Z-up [x, -z, y]."""
-    return [float(vector[0]), float(-vector[2]), float(vector[1])]
+    checked = _require_finite_vector(vector, 3, "point")
+    return [checked[0], -checked[2], checked[1]]
+
+
+def _require_finite_number(value, label="value"):
+    if not _is_finite_number(value):
+        raise ValueError(f"Expected a finite number for {label}, got {value!r}.")
+    return float(value)
+
+
+def _require_finite_vector(values, length, label="vector"):
+    if not isinstance(values, (list, tuple)) or len(values) != length:
+        raise ValueError(f"Expected {length} numbers for {label}, got {values!r}.")
+    return [_require_finite_number(item, f"{label}[{index}]") for index, item in enumerate(values)]
+
+
+def _quat_multiply_xyzw(first, second):
+    ax, ay, az, aw = first
+    bx, by, bz, bw = second
+    return [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+
+
+def crucible_euler_xyz_degrees_to_yup_quaternion(euler_degrees):
+    """Converts Crucible v2 [rx, ry, rz] Euler degrees (XYZ intrinsic/R=Rz*Ry*Rx) to Y-up [x, y, z, w]."""
+    rx, ry, rz = _require_finite_vector(euler_degrees, 3, "rotation")
+    half_x = math.radians(rx) * 0.5
+    half_y = math.radians(ry) * 0.5
+    half_z = math.radians(rz) * 0.5
+    qx = (math.sin(half_x), 0.0, 0.0, math.cos(half_x))
+    qy = (0.0, math.sin(half_y), 0.0, math.cos(half_y))
+    qz = (0.0, 0.0, math.sin(half_z), math.cos(half_z))
+    return _quat_multiply_xyzw(_quat_multiply_xyzw(qz, qy), qx)
 
 
 def normalize_quaternion(values):
     """Normalizes a 4-component quaternion, falling back to identity when near zero."""
-    length = math.sqrt(sum(float(component) ** 2 for component in values))
-    if not math.isfinite(length) or length <= 1e-12:
+    checked = _require_finite_vector(values, 4, "quaternion")
+    length = math.sqrt(sum(component ** 2 for component in checked))
+    if length <= 1e-12:
         return [1.0, 0.0, 0.0, 0.0]
-    return [float(component) / length for component in values]
+    return [component / length for component in checked]
 
 
 def blender_to_crucible_quaternion(wxyz):
     """Converts a Blender quaternion (w, x, y, z) to a Crucible/glTF quaternion [x, y, z, w]."""
-    w, x, y, z = (float(component) for component in wxyz)
+    w, x, y, z = _require_finite_vector(wxyz, 4, "rotation_quaternion")
     length = math.sqrt(w * w + x * x + y * y + z * z)
-    if not math.isfinite(length) or length <= 1e-12:
+    if length <= 1e-12:
         return [0.0, 0.0, 0.0, 1.0]
     return [x / length, z / length, -y / length, w / length]
 
 
-def crucible_to_blender_quaternion(xyzw):
-    """Converts a Crucible/glTF quaternion [x, y, z, w] to a Blender quaternion [w, x, y, z]."""
-    x, y, z, w = (float(component) for component in xyzw)
+def crucible_to_blender_quaternion(rotation_values):
+    """Converts a Crucible [x, y, z, w] quaternion or v2 [rx, ry, rz] Euler degrees to Blender [w, x, y, z]."""
+    if not isinstance(rotation_values, (list, tuple)):
+        raise ValueError(f"Expected 3 Euler degrees or 4 quaternion components for rotation, got {rotation_values!r}.")
+    if len(rotation_values) == 3:
+        xyzw = crucible_euler_xyz_degrees_to_yup_quaternion(rotation_values)
+    elif len(rotation_values) == 4:
+        xyzw = _require_finite_vector(rotation_values, 4, "rotation")
+    else:
+        raise ValueError(f"Expected 3 Euler degrees or 4 quaternion components for rotation, got {rotation_values!r}.")
+    x, y, z, w = xyzw
     length = math.sqrt(w * w + x * x + y * y + z * z)
-    if not math.isfinite(length) or length <= 1e-12:
-        return [1.0, 0.0, 0.0, 0.0]
+    if length <= 1e-12:
+        raise ValueError(f"Crucible rotation quaternion cannot be zero: {rotation_values!r}.")
     return [w / length, x / length, -z / length, y / length]
 
 
 def blender_to_crucible_scale(xyz, minimum=1e-6):
     """Converts a Blender local scale (sx, sy, sz) to positive Crucible Y-up [sx, sz, sy]."""
-    sx, sy, sz = (float(component) for component in xyz)
+    sx, sy, sz = _require_finite_vector(xyz, 3, "scale")
     return [
         max(minimum, abs(sx) if abs(sx) > 0 else minimum),
         max(minimum, abs(sz) if abs(sz) > 0 else minimum),
@@ -101,7 +146,8 @@ def blender_to_crucible_scale(xyz, minimum=1e-6):
 
 def crucible_to_blender_scale(xyz):
     """Converts a Crucible Y-up scale [sx, sy, sz] to Blender Z-up [sx, sz, sy]."""
-    return [float(xyz[0]), float(xyz[2]), float(xyz[1])]
+    checked = _require_finite_vector(xyz, 3, "scale")
+    return [checked[0], checked[2], checked[1]]
 
 
 def _cross(first, second):
@@ -204,16 +250,19 @@ def crucible_camera_to_blender(camera_dict, width=1920, height=1080, sensor_widt
     y_axis = _normalize_vector(_cross(z_axis, x_axis), (0.0, 0.0, 1.0))
     quaternion = rotation_matrix_to_blender_quaternion(x_axis, y_axis, z_axis)
 
-    near = max(1e-4, float(camera_dict.get("near", 0.1)))
-    far = conversions.far_clip(near, float(camera_dict.get("far", 1000.0)))
+    near = max(1e-4, _require_finite_number(camera_dict.get("near", 0.1), "camera.near"))
+    far = conversions.far_clip(near, _require_finite_number(camera_dict.get("far", 1000.0), "camera.far"))
     projection = "ORTHO" if camera_dict.get("projection") == "orthographic" else "PERSP"
-    ortho_scale = float(camera_dict.get("orthoScale", 10.0))
+    ortho_scale = _require_finite_number(camera_dict.get("orthoScale", 10.0), "camera.orthoScale")
+    if ortho_scale <= 0.0:
+        raise ValueError(f"camera.orthoScale must be positive, got {ortho_scale!r}.")
 
     if "focalLength" in camera_dict:
-        lens_mm = max(1.0, float(camera_dict["focalLength"]))
-        cam_sensor_width = float(camera_dict.get("sensorWidth", sensor_width))
+        lens_mm = max(1.0, _require_finite_number(camera_dict["focalLength"], "camera.focalLength"))
+        cam_sensor_width = _require_finite_number(camera_dict.get("sensorWidth", sensor_width), "camera.sensorWidth")
     else:
-        fov_degrees = max(1.0, min(179.0, float(camera_dict.get("fov", 45.0))))
+        fov_raw = _require_finite_number(camera_dict.get("fov", 45.0), "camera.fov")
+        fov_degrees = max(1.0, min(179.0, fov_raw))
         half_tangent_y = math.tan(math.radians(fov_degrees) / 2.0)
         safe_width = max(1, int(width))
         safe_height = max(1, int(height))
@@ -466,13 +515,20 @@ def read_glb_chunks(glb_bytes):
     offset = 12
     json_dict = None
     bin_chunk = None
-    while offset + 8 <= total_length:
+    while offset < total_length:
+        if offset + 8 > total_length:
+            raise ValueError("Invalid GLB data: truncated chunk header.")
         chunk_length, chunk_type = struct.unpack_from("<II", glb_bytes, offset)
         offset += 8
+        if chunk_length > total_length - offset:
+            raise ValueError("Invalid GLB data: chunk length exceeds declared total length.")
         chunk_data = bytes(glb_bytes[offset:offset + chunk_length])
         offset += chunk_length
         if chunk_type == GLB_CHUNK_JSON and json_dict is None:
-            json_dict = json.loads(chunk_data.decode("utf-8"))
+            parsed_json = json.loads(chunk_data.decode("utf-8"))
+            if not isinstance(parsed_json, dict):
+                raise ValueError("Invalid GLB data: root JSON chunk must be an object.")
+            json_dict = parsed_json
         elif chunk_type == GLB_CHUNK_BIN and bin_chunk is None:
             bin_chunk = chunk_data
     if json_dict is None:
@@ -757,11 +813,14 @@ def build_crucible_recipe(snapshot):
 
 # ---- Pure-Python primitive mesh builders (Crucible Y-up -> Blender Z-up) ----
 
-def _make_box_yup(bevel=0.0):
-    # Centered unit box [-0.5, 0.5]^3 in Y-up (converted to Z-up afterwards).
+def _make_box_yup(bevel=0.0, width=1.0, height=1.0, depth=1.0):
+    # Centered box [-w/2, w/2] x [-h/2, h/2] x [-d/2, d/2] in Y-up (converted to Z-up afterwards).
+    hx = max(1e-6, float(width) * 0.5)
+    hy = max(1e-6, float(height) * 0.5)
+    hz = max(1e-6, float(depth) * 0.5)
     vertices = [
-        (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (0.5, 0.5, -0.5), (-0.5, 0.5, -0.5),
-        (-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, 0.5, 0.5),
+        (-hx, -hy, -hz), (hx, -hy, -hz), (hx, hy, -hz), (-hx, hy, -hz),
+        (-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz),
     ]
     faces = [
         (0, 3, 2, 1),
@@ -771,6 +830,29 @@ def _make_box_yup(bevel=0.0):
         (1, 2, 6, 5),
         (3, 0, 4, 7),
     ]
+    return vertices, faces
+
+
+def _make_plane_xz_yup(width=1.0, depth=1.0, segments=1):
+    # v2 plane in XZ at y=0 facing +Y.
+    steps = max(1, min(64, int(segments)))
+    w_val = max(1e-6, float(width))
+    d_val = max(1e-6, float(depth))
+    vertices = []
+    for row in range(steps + 1):
+        z = (row / steps - 0.5) * d_val
+        for col in range(steps + 1):
+            x = (col / steps - 0.5) * w_val
+            vertices.append((x, 0.0, z))
+    faces = []
+    stride = steps + 1
+    for row in range(steps):
+        for col in range(steps):
+            corner_0 = row * stride + col
+            corner_1 = corner_0 + 1
+            corner_2 = corner_0 + stride + 1
+            corner_3 = corner_0 + stride
+            faces.append((corner_0, corner_3, corner_2, corner_1))
     return vertices, faces
 
 
@@ -874,36 +956,37 @@ def _make_icosphere_yup(subdivisions=2):
     return vertices, faces
 
 
-def _make_cone_yup(radius_top=0.0, radius_bottom=1.0, segments=32):
+def _make_cone_yup(radius_top=0.0, radius_bottom=1.0, segments=32, height=1.0):
     segs = max(3, min(128, int(segments)))
     r_top = max(0.0, float(radius_top))
     r_bot = max(0.0, float(radius_bottom))
+    half_h = max(1e-6, float(height) * 0.5)
     if r_top + r_bot <= 0.0:
         r_bot = 1.0
     vertices = []
     faces = []
     if r_top == 0.0:
         top_idx = 0
-        vertices.append((0.0, 0.5, 0.0))
+        vertices.append((0.0, half_h, 0.0))
         bot_start = 1
         for seg in range(segs):
             angle = 2.0 * math.pi * seg / segs
-            vertices.append((r_bot * math.cos(angle), -0.5, r_bot * math.sin(angle)))
+            vertices.append((r_bot * math.cos(angle), -half_h, r_bot * math.sin(angle)))
         bot_center = len(vertices)
-        vertices.append((0.0, -0.5, 0.0))
+        vertices.append((0.0, -half_h, 0.0))
         for seg in range(segs):
             nxt = (seg + 1) % segs
             faces.append((top_idx, bot_start + nxt, bot_start + seg))
             faces.append((bot_center, bot_start + seg, bot_start + nxt))
     elif r_bot == 0.0:
         bot_idx = 0
-        vertices.append((0.0, -0.5, 0.0))
+        vertices.append((0.0, -half_h, 0.0))
         top_start = 1
         for seg in range(segs):
             angle = 2.0 * math.pi * seg / segs
-            vertices.append((r_top * math.cos(angle), 0.5, r_top * math.sin(angle)))
+            vertices.append((r_top * math.cos(angle), half_h, r_top * math.sin(angle)))
         top_center = len(vertices)
-        vertices.append((0.0, 0.5, 0.0))
+        vertices.append((0.0, half_h, 0.0))
         for seg in range(segs):
             nxt = (seg + 1) % segs
             faces.append((bot_idx, top_start + seg, top_start + nxt))
@@ -911,19 +994,59 @@ def _make_cone_yup(radius_top=0.0, radius_bottom=1.0, segments=32):
     else:
         for seg in range(segs):
             angle = 2.0 * math.pi * seg / segs
-            vertices.append((r_top * math.cos(angle), 0.5, r_top * math.sin(angle)))
+            vertices.append((r_top * math.cos(angle), half_h, r_top * math.sin(angle)))
         for seg in range(segs):
             angle = 2.0 * math.pi * seg / segs
-            vertices.append((r_bot * math.cos(angle), -0.5, r_bot * math.sin(angle)))
+            vertices.append((r_bot * math.cos(angle), -half_h, r_bot * math.sin(angle)))
         top_center = len(vertices)
-        vertices.append((0.0, 0.5, 0.0))
+        vertices.append((0.0, half_h, 0.0))
         bot_center = len(vertices)
-        vertices.append((0.0, -0.5, 0.0))
+        vertices.append((0.0, -half_h, 0.0))
         for seg in range(segs):
             nxt = (seg + 1) % segs
             faces.append((seg, nxt, segs + nxt, segs + seg))
             faces.append((top_center, nxt, seg))
             faces.append((bot_center, segs + seg, segs + nxt))
+    return vertices, faces
+
+
+def _make_capsule_yup(radius=0.25, height=1.0, segments=24, rings=6):
+    rad = max(1e-4, float(radius))
+    total_h = max(2.0 * rad, float(height))
+    half_barrel = max(0.0, (total_h - 2.0 * rad) * 0.5)
+    segs = max(3, min(128, int(segments)))
+    ring_steps = max(2, min(64, int(rings)))
+    profile = []
+    for step in range(ring_steps + 1):
+        phi = (step / ring_steps) * (math.pi * 0.5)
+        profile.append((half_barrel + rad * math.cos(phi), rad * math.sin(phi)))
+    for step in range(0 if half_barrel > 0.0 else 1, ring_steps + 1):
+        phi = math.pi * 0.5 + (step / ring_steps) * (math.pi * 0.5)
+        profile.append((-half_barrel + rad * math.cos(phi), rad * math.sin(phi)))
+
+    vertices = [(0.0, total_h * 0.5, 0.0)]
+    for y_val, ring_r in profile[1:-1]:
+        for seg in range(segs):
+            angle = 2.0 * math.pi * seg / segs
+            vertices.append((ring_r * math.cos(angle), y_val, ring_r * math.sin(angle)))
+    south = len(vertices)
+    vertices.append((0.0, -total_h * 0.5, 0.0))
+
+    middle_rings = len(profile) - 2
+    faces = []
+    for seg in range(segs):
+        nxt = (seg + 1) % segs
+        faces.append((0, 1 + nxt, 1 + seg))
+    for ring in range(middle_rings - 1):
+        row_a = 1 + ring * segs
+        row_b = row_a + segs
+        for seg in range(segs):
+            nxt = (seg + 1) % segs
+            faces.append((row_a + seg, row_a + nxt, row_b + nxt, row_b + seg))
+    last_row = 1 + (middle_rings - 1) * segs
+    for seg in range(segs):
+        nxt = (seg + 1) % segs
+        faces.append((south, last_row + seg, last_row + nxt))
     return vertices, faces
 
 
@@ -1008,7 +1131,7 @@ def _apply_simple_edits_yup(vertices, edits):
     return verts, notes
 
 
-def build_primitive_mesh_data(geometry_def):
+def build_primitive_mesh_data(geometry_def, schema_version=1):
     """Generates Blender Z-up `(vertices, faces, notes)` for a crucible.scene geometry definition."""
     if not isinstance(geometry_def, dict):
         raise ValueError("Geometry definition must be an object.")
@@ -1017,36 +1140,72 @@ def build_primitive_mesh_data(geometry_def):
 
     if geo_type == "mesh":
         base = geometry_def.get("base") or {"type": "box"}
-        vertices_y, faces, base_notes = build_primitive_mesh_data_yup(base)
+        vertices_y, faces, base_notes = build_primitive_mesh_data_yup(base, schema_version=schema_version)
         notes.extend(base_notes)
         vertices_y, edit_notes = _apply_simple_edits_yup(vertices_y, geometry_def.get("edits"))
         notes.extend(edit_notes)
         if geometry_def.get("stack"):
             notes.append(f"mesh '{geometry_def.get('id', '')}' stack modifiers were approximated by its base shape")
     else:
-        vertices_y, faces, base_notes = build_primitive_mesh_data_yup(geometry_def)
+        vertices_y, faces, base_notes = build_primitive_mesh_data_yup(geometry_def, schema_version=schema_version)
         notes.extend(base_notes)
 
     vertices_b = [tuple(crucible_to_blender_point(vertex)) for vertex in vertices_y]
     return vertices_b, faces, notes
 
 
-def build_primitive_mesh_data_yup(geometry_def):
-    """Generates Crucible Y-up `(vertices, faces, notes)` for a primitive definition."""
+def build_primitive_mesh_data_yup(geometry_def, schema_version=1):
+    """Generates Crucible Y-up `(vertices, faces, notes)` for a v1 or v2 primitive definition."""
     geo_type = geometry_def.get("type", "box")
     notes = []
     if geo_type in ("box", "cube"):
-        verts, faces = _make_box_yup(geometry_def.get("bevel", 0.0))
-    elif geo_type in ("grid", "plane"):
+        verts, faces = _make_box_yup(
+            geometry_def.get("bevel", 0.0),
+            width=geometry_def.get("width", 1.0),
+            height=geometry_def.get("height", 1.0),
+            depth=geometry_def.get("depth", 1.0),
+        )
+    elif geo_type == "grid":
         verts, faces = _make_grid_yup(geometry_def.get("segments", 16))
+    elif geo_type == "plane":
+        if schema_version == 2 or "width" in geometry_def or "depth" in geometry_def:
+            verts, faces = _make_plane_xz_yup(
+                width=geometry_def.get("width", 1.0),
+                depth=geometry_def.get("depth", 1.0),
+                segments=geometry_def.get("segments", 1),
+            )
+        else:
+            verts, faces = _make_grid_yup(geometry_def.get("segments", 16))
     elif geo_type == "sphere":
+        radius = float(geometry_def.get("radius", 1.0))
         verts, faces = _make_sphere_yup(geometry_def.get("segments", 32), geometry_def.get("rings", 16))
+        if radius != 1.0:
+            verts = [(vx * radius, vy * radius, vz * radius) for vx, vy, vz in verts]
     elif geo_type == "icoSphere":
+        radius = float(geometry_def.get("radius", 1.0))
         verts, faces = _make_icosphere_yup(geometry_def.get("subdivisions", 2))
+        if radius != 1.0:
+            verts = [(vx * radius, vy * radius, vz * radius) for vx, vy, vz in verts]
     elif geo_type == "cylinder":
-        verts, faces = _make_cone_yup(1.0, 1.0, geometry_def.get("segments", 32))
+        default_radius = 0.5 if schema_version == 2 else 1.0
+        radius = float(geometry_def.get("radius", default_radius))
+        height = float(geometry_def.get("height", 1.0))
+        verts, faces = _make_cone_yup(radius, radius, geometry_def.get("segments", 32), height=height)
     elif geo_type == "cone":
-        verts, faces = _make_cone_yup(geometry_def.get("radiusTop", 0.0), geometry_def.get("radiusBottom", 1.0), geometry_def.get("segments", 32))
+        default_bottom = 0.5 if schema_version == 2 else 1.0
+        verts, faces = _make_cone_yup(
+            geometry_def.get("radiusTop", 0.0),
+            geometry_def.get("radiusBottom", default_bottom),
+            geometry_def.get("segments", 32),
+            height=geometry_def.get("height", 1.0),
+        )
+    elif geo_type == "capsule":
+        verts, faces = _make_capsule_yup(
+            radius=geometry_def.get("radius", 0.25),
+            height=geometry_def.get("height", 1.0),
+            segments=geometry_def.get("segments", 24),
+            rings=geometry_def.get("rings", 6),
+        )
     elif geo_type == "torus":
         verts, faces = _make_torus_yup(geometry_def.get("tubeRadius", 0.08), geometry_def.get("segments", 32), geometry_def.get("sides", 16))
     elif geo_type == "circle":
@@ -1083,13 +1242,14 @@ def parse_crucible_recipe(data, recipe_directory=None):
     elif version not in SUPPORTED_RECIPE_VERSIONS:
         raise ValueError(f"Unsupported crucible.scene schemaVersion {version!r}; expected 1 or 2.")
 
+    schema_ver = version if version in SUPPORTED_RECIPE_VERSIONS else 1
     notes = []
     geometries = {}
     for raw_geo in data.get("geometries") or ():
         if not isinstance(raw_geo, dict) or not raw_geo.get("id"):
             continue
         gid = str(raw_geo["id"])
-        vertices, faces, geo_notes = build_primitive_mesh_data(raw_geo)
+        vertices, faces, geo_notes = build_primitive_mesh_data(raw_geo, schema_version=schema_ver)
         notes.extend(geo_notes)
         geometries[gid] = {
             "id": gid,
@@ -1123,6 +1283,23 @@ def parse_crucible_recipe(data, recipe_directory=None):
         node_id = str(raw_node["id"])
         if isinstance(raw_node.get("asset"), dict) and raw_node["asset"].get("id"):
             notes.append(f"node '{node_id}' references a catalog asset ID ({raw_node['asset']['id'][:12]}...); inline primitive/mesh or .glb export is needed for full geometry")
+        geometry_id = raw_node.get("geometry")
+        if geometry_id is None and isinstance(raw_node.get("geo"), dict):
+            inline_gid = f"__geo_{node_id}"
+            suffix = 1
+            while inline_gid in geometries:
+                inline_gid = f"__geo_{node_id}_{suffix}"
+                suffix += 1
+            vertices, faces, geo_notes = build_primitive_mesh_data(raw_node["geo"], schema_version=schema_ver)
+            notes.extend(geo_notes)
+            geometries[inline_gid] = {
+                "id": inline_gid,
+                "definition": raw_node["geo"],
+                "vertices": vertices,
+                "faces": faces,
+            }
+            geometry_id = inline_gid
+
         translation = crucible_to_blender_point(raw_node.get("translation", (0.0, 0.0, 0.0)))
         rotation = crucible_to_blender_quaternion(raw_node.get("rotation", (0.0, 0.0, 0.0, 1.0)))
         scale = crucible_to_blender_scale(raw_node.get("scale", (1.0, 1.0, 1.0)))
@@ -1135,7 +1312,7 @@ def parse_crucible_recipe(data, recipe_directory=None):
             "location": translation,
             "rotation_quaternion": rotation,
             "scale": scale,
-            "geometry": raw_node.get("geometry"),
+            "geometry": geometry_id,
             "material": raw_node.get("material"),
             "visible": raw_node.get("visible", True) is not False,
             "properties": props or {},

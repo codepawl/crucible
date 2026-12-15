@@ -373,6 +373,31 @@ def test_bridge_send_and_receive_round_trip():
             check(json_widget.get("tag") == "hero" and abs(float(json_widget.get("weight", 0.0)) - 2.5) < 1e-5, "receive_from_crucible (.crucible.json) restores custom properties")
             check(scene.unit_settings.length_unit == "CENTIMETERS", "receive_from_crucible (.crucible.json) restores scene units")
             check(bpy.data.objects.get("CrucibleCamera") is not None, "receive_from_crucible (.crucible.json) creates the camera")
+
+            # Regression 1 & 2: operator kwargs override scene.crucible_bridge, and selected child without parent uses world TRS.
+            scene.crucible_bridge.selected_only = False
+            scene.crucible_bridge.write_recipe = False
+            bpy.ops.object.select_all(action="DESELECT")
+            json_widget.select_set(True)
+            bpy.context.view_layer.objects.active = json_widget
+            bpy.context.view_layer.update()
+            child_only_json = os.path.join(exchange_dir, "ChildOnly.crucible.json")
+            bpy.ops.crucible.send_to_crucible(filepath=child_only_json, selected_only=True, write_recipe=True)
+            check(os.path.isfile(child_only_json), "send_to_crucible honors write_recipe=True kwarg when scene toggle is False")
+            with open(child_only_json, "r", encoding="utf-8") as handle:
+                child_recipe = json.load(handle)
+            check(len(child_recipe["nodes"]) == 1 and child_recipe["nodes"][0]["id"] == "Widget", "send_to_crucible honors selected_only=True kwarg when scene toggle is False")
+            # Stand=(1,2,0.5) + Widget=(0,0,1) -> Z-up (1, 2, 1.5) -> Y-up [1, 1.5, -2]
+            widget_trans = child_recipe["nodes"][0]["translation"]
+            check(abs(widget_trans[0] - 1.0) < 1e-4 and abs(widget_trans[1] - 1.5) < 1e-4 and abs(widget_trans[2] - (-2.0)) < 1e-4, "selected child with omitted parent exports world transform in recipe")
+
+            # Regression 3: re-importing GLB into a scene with existing Stand/Widget (.001 suffix) preserves collection placement.
+            bpy.ops.crucible.receive_from_crucible(filepath=glb_path)
+            dup_widget = bpy.data.objects.get("Widget.001")
+            props_col_after = bpy.data.collections.get("Props")
+            check(dup_widget is not None, "re-importing GLB creates suffixed duplicate Widget.001")
+            check(props_col_after is not None and "Widget.001" in props_col_after.objects, "re-imported .001 duplicate preserves collection placement")
+            check(dup_widget.get("tag") == "hero", "re-imported .001 duplicate preserves custom properties")
     finally:
         cook_blender.unregister()
 

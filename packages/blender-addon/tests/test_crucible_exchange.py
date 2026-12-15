@@ -238,6 +238,66 @@ class RecipeBuildAndParseTests(unittest.TestCase):
             parsed = exchange.parse_crucible_recipe({"format": "crucible.scene", "schemaVersion": 1, "glb": "model.glb"}, recipe_directory=directory)
             self.assertTrue(parsed["glb_path"].endswith("model.glb"))
 
+    def test_parse_v2_recipe_supports_inline_geo_and_euler_degrees(self):
+        v2_recipe = {
+            "format": "crucible.scene",
+            "schemaVersion": 2,
+            "nodes": [
+                {
+                    "id": "v2_box",
+                    "translation": [1.0, 2.0, -3.0],
+                    "rotation": [0.0, 90.0, 0.0],
+                    "scale": [1.0, 1.0, 1.0],
+                    "geo": {"type": "box", "width": 2.0, "height": 4.0, "depth": 6.0},
+                },
+                {
+                    "id": "v2_capsule",
+                    "geo": {"type": "capsule", "radius": 0.25, "height": 1.5},
+                },
+                {
+                    "id": "v2_plane",
+                    "geo": {"type": "plane", "width": 4.0, "depth": 2.0},
+                },
+            ],
+        }
+        parsed = exchange.parse_crucible_recipe(v2_recipe)
+        self.assertEqual(len(parsed["nodes"]), 3)
+        box_node = parsed["nodes"][0]
+        self.assertEqual(box_node["location"], [1.0, 3.0, 2.0])
+        # +90 deg around Y in Crucible Y-up == +90 deg around Z in Blender Z-up: (cos(45), 0, 0, sin(45))
+        expected_half = math.sqrt(0.5)
+        self.assertAlmostEqual(box_node["rotation_quaternion"][0], expected_half, places=5)
+        self.assertAlmostEqual(box_node["rotation_quaternion"][1], 0.0, places=5)
+        self.assertAlmostEqual(box_node["rotation_quaternion"][2], 0.0, places=5)
+        self.assertAlmostEqual(box_node["rotation_quaternion"][3], expected_half, places=5)
+        self.assertIsNotNone(box_node["geometry"])
+        self.assertIn(box_node["geometry"], parsed["geometries"])
+
+    def test_parse_rejects_non_finite_transforms_and_camera_values(self):
+        bad_recipes = [
+            {"format": "crucible.scene", "schemaVersion": 1, "nodes": [{"id": "n", "translation": [float("nan"), 0, 0]}]},
+            {"format": "crucible.scene", "schemaVersion": 1, "nodes": [{"id": "n", "rotation": [0, float("inf"), 0, 1]}]},
+            {"format": "crucible.scene", "schemaVersion": 1, "nodes": [{"id": "n", "rotation": [0, 0, 0, 0]}]},
+            {"format": "crucible.scene", "schemaVersion": 1, "nodes": [{"id": "n", "scale": [1, float("-inf"), 1]}]},
+            {"format": "crucible.scene", "schemaVersion": 1, "camera": {"eye": [0, float("nan"), 5]}},
+            {"format": "crucible.scene", "schemaVersion": 1, "camera": {"fov": float("nan")}},
+        ]
+        for bad in bad_recipes:
+            with self.assertRaises(ValueError):
+                exchange.parse_crucible_recipe(bad)
+
+    def test_read_glb_chunks_rejects_oversized_chunk_length(self):
+        import struct
+
+        json_bytes = b'{"asset":{"version":"2.0"}} '
+        declared_total = 12 + 8 + len(json_bytes)
+        bad_chunk_len = len(json_bytes) + 100
+        malformed = struct.pack("<III", exchange.GLB_MAGIC, exchange.GLB_VERSION, declared_total)
+        malformed += struct.pack("<II", bad_chunk_len, exchange.GLB_CHUNK_JSON) + json_bytes
+        with self.assertRaises(ValueError) as raised:
+            exchange.read_glb_chunks(malformed)
+        self.assertIn("chunk length", str(raised.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
