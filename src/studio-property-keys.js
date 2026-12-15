@@ -14,7 +14,7 @@ export const CHANNEL_PROPERTY_SHAPES = Object.freeze({
   material: Object.freeze({ color: 3, emissiveColor: 3, emission: 1, metallic: 1, roughness: 1 }),
   camera: Object.freeze({ eye: 3, target: 3, fov: 1, roll: 1 }),
   morph: Object.freeze({ weight: 1 }),
-  geometry: Object.freeze({ oceanTime: 1 }),
+  geometry: Object.freeze({ oceanTime: 1, waveTime: 1 }),
   light: Object.freeze({ position: 3, direction: 3, color: 3, intensity: 1 }),
   sun: Object.freeze({ direction: 3, color: 3, intensity: 1 }),
   environment: Object.freeze({

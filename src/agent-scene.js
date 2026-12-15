@@ -499,20 +499,21 @@ const GEOMETRY_FIELDS = {
   box: ['bevel', 'subdivisions'],
   cylinder: ['segments', 'bevel', 'bevelSegments'],
   sphere: ['segments', 'rings'],
-  grid: ['segments'],
-  plane: ['segments'],
+  grid: ['segments', 'wave'],
+  plane: ['segments', 'wave'],
   cone: ['radiusTop', 'radiusBottom', 'segments'],
   icoSphere: ['subdivisions'],
   circle: ['segments', 'innerRadius'],
   line: ['from', 'to', 'radius', 'radialSegments'],
   torus: ['tubeRadius', 'segments', 'sides', 'arc', 'start'],
-  lathe: ['profile', 'segments', 'startAngle', 'sweep'],
-  extrude: ['contour', 'holes', 'depth', 'steps', 'bevel', 'bevelThickness', 'bevelSegments'],
+  lathe: ['profile', 'segments', 'startAngle', 'sweep', 'colors', 'wave'],
+  extrude: ['contour', 'holes', 'depth', 'steps', 'bevel', 'bevelThickness', 'bevelSegments', 'colors', 'wave'],
   tube: ['path', 'radius', 'segments', 'radialSegments', 'closed'],
   sdf: ['root', 'resolution'],
   curve: ['points', 'shape', 'splines', 'closed', 'kind', 'weights', 'order', 'knots', 'knotMode', 'trim', 'grow', 'radius', 'taper', 'profile', 'resolution', 'radialSegments'],
   text: ['text', 'size', 'depth', 'font', 'align', 'curveSegments'],
-  mesh: ['base', 'edits', 'stack', 'smoothAngle', 'shapeKeys', 'slots', 'lods'],
+  mesh: ['base', 'edits', 'stack', 'smoothAngle', 'shapeKeys', 'slots', 'lods', 'colors', 'wave'],
+  foliageCard: ['species', 'cards', 'width', 'height', 'bend', 'seed', 'colors', 'wave'],
   terrain: ['size', 'resolution', 'seed', 'amplitude', 'holes', 'featureSize', 'octaves', 'warp', 'ridged', 'mountainAmplitude', 'mountainMask', 'chunks', 'levels', 'paths', 'material'],
   cloud: ['seed', 'puffs', 'width', 'height', 'flatBase', 'resolution', 'levels', 'upBias', 'unionSoftness'],
   fragment: ['source', 'seed', 'cells', 'index', 'impact', 'impactRadius'],
@@ -886,7 +887,7 @@ function materialHandle(snapshot, sequence, images) {
       get() {
         if ((field === 'map' || (field === 'emissiveMap' && holder.snapshot.emission > 0)) && holder.sequence) return holder.sequence.descriptor;
         if (holder.catalogTextures) return holder.catalogTextures()[field];
-        return holder.snapshot.pattern ? agentSceneModule('patterns').materialPatternTextures(holder.snapshot.pattern, holder.images)[field] : undefined;
+        return holder.snapshot.pattern && !(field === 'metallicRoughnessMap' && holder.snapshot.tag === 'foliage') ? agentSceneModule('patterns').materialPatternTextures(holder.snapshot.pattern, holder.images)[field] : undefined;
       },
     });
   }
@@ -1087,15 +1088,13 @@ function stagePose(stagedState, time) {
   return { graph, materialUpdates, camera, time, clothGeometries, assetClips, hiddenNodes, opacities, movedLook, morphs: sampled?.morphs ?? null };
 }
 
-// Cloth and particles replace the geometry of their own nodes at a sampled time; no node belongs to both.
 function sampledGeometries(stagedState, time, sampled, camera) {
-  // A billboard faces the camera even in a scene with no clock, so it samples at 0 there.
   if (time === null && !stagedState.billboardSampler) {
     return null;
   }
   const geometries = time !== null && sampled?.geometries?.size
     ? agentSceneModule('motion').oceanTimeGeometries(stagedState, sampled, time, {
-        generateOceanGeometry: (definition, stack) => Object.freeze(generateGeometry({ ...definition, stack }, stagedState.maxGeometryVertices, cutterScopeOf(stagedState.recipe.geometries, heightSourcesOf(stagedState.recipe)))),
+        generateOceanGeometry: (definition, stack) => Object.freeze(generateGeometry(stack ? { ...definition, stack } : definition, stagedState.maxGeometryVertices, cutterScopeOf(stagedState.recipe.geometries, heightSourcesOf(stagedState.recipe)))),
         waterFoamGeometry: (geometry, material) => agentSceneModule('mesh').waterFoamGeometry(geometry, material),
       })
     : new Map();
@@ -1477,7 +1476,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
             }
             throw new RangeError(`Mesh ${plan.definition.id} has ${vertices} render vertices after its edits, which exceeds maxVertices across the scene. Reduce detail or edits.`);
           }
-        } else if (vertices > plan.estimatedVertices || viewBytes(Object.values(geometry)) > plan.estimatedVertices * (56 + TERRAIN_SKY_VISIBILITY_BYTES)) {
+        } else if (vertices > plan.estimatedVertices || viewBytes(Object.values(geometry)) > plan.estimatedVertices * (56 + TERRAIN_SKY_VISIBILITY_BYTES + (plan.definition.colors ? 12 : 0))) {
           throw new RangeError('Generated geometry exceeds its conservative preflight bound.');
         }
         record = Object.freeze({

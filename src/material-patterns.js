@@ -6,6 +6,7 @@ import { requireSurfaceUvs, surfaceMap } from './material-surface-map.js';
 import { checkPaintWork, paintMap, requirePaintUvs } from './paint-map.js';
 import { vertexGroupMap } from './material-vertex-group-map.js';
 import { forEachDeferring, kernelKey, runKernel } from './kernel-offload.js';
+import { sampleFoliagePattern } from './procedural-scene-primitives.js';
 
 // Procedural surface patterns for recipe materials: seeded, tileable and baked on the CPU into the same texture
 // descriptors a loaded material uses. Texture coordinates run 0 to 1 and every noise is periodic over that square, so
@@ -123,6 +124,7 @@ const PATTERN_SAMPLERS = {
     const slub = fractalNoise(positionU, positionV, 16, 16, seed, 3) * 0.5 + 0.5;
     return { tone: clampUnit(over * 0.5 + slub * 0.5), height: over, roughness: 0.9 + slub * 0.1, metal: 1 };
   },
+  foliage: sampleFoliagePattern,
 };
 
 function wrapUnit(value) {
@@ -142,6 +144,7 @@ const PATTERN_DEFAULTS = {
   metal: { colors: [[0.5, 0.5, 0.52], [0.8, 0.8, 0.82]], size: 0.5, count: 4, bump: 0.15 },
   rust: { colors: [[0.55, 0.55, 0.56], [0.22, 0.07, 0.025]], size: 1, count: 4, bump: 0.7 },
   fabric: { colors: [[0.2, 0.2, 0.25], [0.45, 0.45, 0.55]], size: 0.25, count: 4, bump: 0.5 },
+  foliage: { colors: [[0.08, 0.24, 0.06], [0.22, 0.44, 0.12]], size: 1, count: 8, bump: 0.6 },
 };
 
 const RESOLUTIONS = [256, 512, 1024];
@@ -268,7 +271,8 @@ export function applyRecipePattern(value, result, invalidField) {
     throw invalidField('layers', value.layers, 'omitted when pattern is set; pass either layers or pattern');
   }
   const input = value.layers !== undefined ? { type: LAYERS_TYPE, layers: value.layers } : value.pattern;
-  if (result.tag !== 'surface') {
+  const allowFoliageTag = result.tag === 'foliage' && input?.type === 'foliage';
+  if (result.tag !== 'surface' && !allowFoliageTag) {
     throw invalidField('pattern', input?.type, 'a material with the surface tag; remove pattern or set tag to surface');
   }
   result.pattern = normalizeMaterialPattern(input);
@@ -338,7 +342,7 @@ export function bakeMaterialPattern(pattern, images, groups) {
         const body = firstColor[channel] + (secondColor[channel] - firstColor[channel]) * tone;
         colorData[offset + channel] = linearToSrgbByte(joint > 0 ? body + (jointColor[channel] - body) * joint : body);
       }
-      colorData[offset + 3] = 255;
+      colorData[offset + 3] = sample.alpha === undefined ? 255 : Math.round(clampUnit(sample.alpha) * 255);
       surfaceData[offset] = 255;
       surfaceData[offset + 1] = Math.round(clampUnit(sample.roughness) * 255);
       surfaceData[offset + 2] = Math.round(clampUnit(sample.metal) * 255);

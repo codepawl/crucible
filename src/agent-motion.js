@@ -26,8 +26,8 @@ const PROPERTIES = {
   camera: { eye: 3, target: 3, fov: 1, roll: 1 },
   // An imported asset's morph target weight, addressed by the target's name.
   morph: { weight: 1 },
-  // A mesh geometry's modifier stack: oceanTime (seconds) replaces `time` of every ocean node in the stack, evaluated per frame.
-  geometry: { oceanTime: 1 },
+  // A geometry track drives per-frame ocean stack time or declarative sine-wave deform time.
+  geometry: { oceanTime: 1, waveTime: 1 },
   // A light of the scene, addressed as point:N, spot:N or area:N (its index in environment.pointLights and so on). Spot and area lights also take direction.
   light: { position: 3, direction: 3, color: 3, intensity: 1 },
   // The key light of the environment: lightDirection, keyColor, keyIntensity.
@@ -76,7 +76,7 @@ const LOOK_RANGES = {
     sunElevation: [-90, 90], sunRotation: [-360, 360], turbidity: [1, 10], groundAlbedo: [0, 1], aerialPerspective: [0, 4], ozone: [0, 10],
   },
   effects: { exposure: [0.01, 16], focusDistance: [0.01, 100000], distortionStrength: [0, 1], flashIntensity: [0, 1], bloomStrength: [0, 8], glareStreaks: [0, 1], lensDispersion: [0, 1] },
-  geometry: { oceanTime: [-1e6, 1e6] },
+  geometry: { oceanTime: [-1e6, 1e6], waveTime: [-1e6, 1e6] },
 };
 const INTERPOLATIONS = ['LINEAR', 'STEP', 'SMOOTH', 'CUBICSPLINE'];
 // A recipe path such as environment.lightDirection is not a track field; the key light of the environment is the sun kind, under any sky (#1342).
@@ -585,6 +585,7 @@ export function normalizeAgentMotion(input, recipe) {
   const materials = new Set([...(recipe.materials ?? []).map(material => material.id), ...assetHandles]);
   // An imported asset lists its morph targets; a recipe mesh offers the names of its shape keys.
   const oceanGeometries = new Set((recipe.geometries ?? []).filter(geometry => geometry.type === 'mesh' && (geometry.stack ?? []).some(node => node?.op === 'ocean')).map(geometry => geometry.id));
+  const waveGeometries = new Set((recipe.geometries ?? []).filter(geometry => geometry.wave !== undefined).map(geometry => geometry.id));
   const morphTargets = new Set(recipe.morphTargets ?? (recipe.geometries ?? []).flatMap(geometry => geometry.grow ? [geometry.grow.name] : (geometry.shapeKeys ?? []).map(key => key.name)));
   // motion.face is shorthand for morph tracks on those shape keys; the stored motion holds the tracks, not the shorthand.
   const expandedFace = input.face === undefined ? [] : agentSceneModule('face').faceTracks(input.face, { morphTargets: [...morphTargets], duration });
@@ -613,10 +614,10 @@ export function normalizeAgentMotion(input, recipe) {
       if (typeof track.id !== 'string' || !track.id.trim() || track.id.length > 128) {
         throw invalidField(`motion.tracks[${index}].id`, track.id, 'an ID of 1 to 128 characters, such as "body"', TypeError);
       }
-      const references = track.kind === 'node' ? nodes : track.kind === 'morph' ? morphTargets : track.kind === 'geometry' ? oceanGeometries : materials;
+      const references = track.kind === 'node' ? nodes : track.kind === 'morph' ? morphTargets : track.kind === 'geometry' ? (track.property === 'waveTime' ? waveGeometries : oceanGeometries) : materials;
       if (track.kind !== 'light' && !references.has(track.id)) {
         const hint = track.kind === 'morph' ? `; morph targets of this asset: ${[...morphTargets].slice(0, 24).join(', ') || 'none'}`
-          : track.kind === 'geometry' ? '; a geometry track needs a mesh geometry whose stack has an ocean node, such as stack [{ "op": "ocean" }]' : '';
+          : track.kind === 'geometry' ? (track.property === 'waveTime' ? '; a waveTime geometry track needs a geometry with a wave field, such as { "wave": { "axis": "z", "amplitude": 0.1 } }' : '; a geometry track needs a mesh geometry whose stack has an ocean node, such as stack [{ "op": "ocean" }]') : '';
         throw invalidField(`motion.tracks[${index}].id`, track.id, `the ID of a ${track.kind} in this recipe, such as ${JSON.stringify([...references][0] ?? 'body')}${hint}`);
       }
     }
@@ -1233,16 +1234,21 @@ const SEA_MOVING_MAPS = ['vertexGroups', 'vertexVectors'];
 
 const sameTypedArray = (liveArray, nextArray) => liveArray?.length === nextArray.length && liveArray.constructor === nextArray.constructor;
 
-export function oceanTimeGeometry(recipe, geometryId, oceanTime, wakeField, generateOceanGeometry) {
+export function oceanTimeGeometry(recipe, geometryId, oceanTime, wakeField, generateOceanGeometry, waveTime = undefined) {
   const definition = recipe.geometries.find(candidate => candidate.id === geometryId);
-  const stack = definition.stack.map(node => (node.op === 'ocean' ? { ...node, ...wakeField, time: oceanTime } : node));
-  return generateOceanGeometry(definition, stack);
+  const nextDefinition = waveTime !== undefined && definition.wave
+    ? { ...definition, wave: { ...definition.wave, time: waveTime } }
+    : definition;
+  if (oceanTime !== undefined && Array.isArray(nextDefinition.stack)) {
+    const stack = nextDefinition.stack.map(node => (node.op === 'ocean' ? { ...node, ...wakeField, time: oceanTime } : node));
+    return generateOceanGeometry(nextDefinition, stack);
+  }
+  return generateOceanGeometry(nextDefinition, undefined);
 }
 
 /**
- * Geometries of mesh stacks whose ocean time a geometry track drives, keyed by node ID. Each one is built from the cached edits with
- * every ocean node's `time` set to the sampled value, so it equals the still of a recipe that writes that time into the node. The last
- * result of each geometry is kept, so a repeated time reuses the geometry and the renderer sees no change.
+ * Geometries whose oceanTime or waveTime a geometry track drives, keyed by node ID. Each one is built with the sampled
+ * time so it equals a still authored at that time, and cached per frame key so repeated seeks reuse it.
  */
 export function oceanTimeGeometries(stagedState, sampled, time, { generateOceanGeometry, waterFoamGeometry }) {
   const patches = sampled?.geometries;
@@ -1253,12 +1259,12 @@ export function oceanTimeGeometries(stagedState, sampled, time, { generateOceanG
   const geometries = new Map();
   for (const [geometryId, patch] of patches) {
     let frame = frames.get(geometryId);
-    const wakeField = stagedState.physicsSampler?.wakeField?.(geometryId, time);
+    const wakeField = patch.oceanTime !== undefined ? stagedState.physicsSampler?.wakeField?.(geometryId, time) : undefined;
     // The frames outlive an edit (#2730), so the key names the stack they were built from as well as the time.
-    const source = `${stagedState.geometryRecords.get(geometryId)?.signature}|${stagedState.maxGeometryVertices}|${patch.oceanTime}`;
+    const source = `${stagedState.geometryRecords.get(geometryId)?.signature}|${stagedState.maxGeometryVertices}|${patch.oceanTime ?? ''}|${patch.waveTime ?? ''}`;
     const key = wakeField ? `${source}|${time}` : source;
     if (frame?.key !== key) {
-      frame = { key, wake: Boolean(wakeField), geometry: oceanTimeGeometry(stagedState.recipe, geometryId, patch.oceanTime, wakeField, generateOceanGeometry) };
+      frame = { key, wake: Boolean(wakeField), geometry: oceanTimeGeometry(stagedState.recipe, geometryId, patch.oceanTime, wakeField, generateOceanGeometry, patch.waveTime) };
       frames.set(geometryId, frame);
     }
     for (const node of stagedState.recipe.nodes) {
@@ -1272,16 +1278,17 @@ export function oceanTimeGeometries(stagedState, sampled, time, { generateOceanG
   return geometries;
 }
 
-/** IDs of the nodes drawing a mesh whose ocean time a geometry track drives. */
+/** IDs of the nodes drawing a geometry whose oceanTime or waveTime a geometry track drives. */
 export function oceanTrackNodeIds(recipe) {
-  const oceanGeometries = new Set((recipe.motion?.tracks ?? []).filter(track => track.kind === 'geometry' && track.property === 'oceanTime').map(track => track.id));
-  return new Set(recipe.nodes.filter(node => oceanGeometries.has(node.geometry)).map(node => node.id));
+  const animatedGeometries = new Set((recipe.motion?.tracks ?? []).filter(track => track.kind === 'geometry' && (track.property === 'oceanTime' || track.property === 'waveTime')).map(track => track.id));
+  return new Set(recipe.nodes.filter(node => animatedGeometries.has(node.geometry)).map(node => node.id));
 }
 
 function seaOnlyMoved(live, next) {
   const fields = Object.keys(next);
-  if (fields.length !== Object.keys(live).length || !fields.every(field => field in live && (SEA_MOVING_FIELDS.includes(field) || field === 'uvs' || SEA_MOVING_MAPS.includes(field)))) return false;
+  if (fields.length !== Object.keys(live).length || !fields.every(field => field in live && (SEA_MOVING_FIELDS.includes(field) || field === 'uvs' || field === 'colors' || SEA_MOVING_MAPS.includes(field)))) return false;
   if (next.uvs && (live.uvs.length !== next.uvs.length || next.uvs.some((value, index) => value !== live.uvs[index]))) return false;
+  if (next.colors && (live.colors.length !== next.colors.length || next.colors.some((value, index) => value !== live.colors[index]))) return false;
   if (!SEA_MOVING_FIELDS.every(field => !next[field] || sameTypedArray(live[field], next[field]))) return false;
   return SEA_MOVING_MAPS.every((map) => {
     const names = Object.keys(next[map] ?? {});

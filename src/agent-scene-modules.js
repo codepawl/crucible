@@ -83,6 +83,7 @@ const MODULE_LOADERS = {
   volumeRamp: () => import('./local-volume-ramp.js'),
   bloomPyramid: () => import('./bloom-pyramid.js'),
   dualQuaternionSkinning: () => import('./skinning-dual-quaternion-shader.js'),
+  proceduralPrimitives: () => import('./procedural-scene-primitives.js'),
 };
 
 const loadedModules = {};
@@ -160,6 +161,7 @@ const MODULE_MARKERS = {
   worldMaterials: ['"tag":"water"', '"waterPreset"', '"absorption"', '"turbidity"', '"caustics"', '"waterRamp"', '"vegetation":{', '"tag":"foliage"', '"tag":"grass"', '"tag":"terrain"', '"tag":"fire"', '"tag":"smoke"', '"moss"'],
   terrain: ['"type":"terrain"'],
   floorPlan: ['"type":"floorPlan"'],
+  proceduralPrimitives: ['"type":"foliageCard"', '"colors":[', '"wave":{'],
   // No recipe text asks for it, only the path option of scene_inspect does, so a host loads it with loadAllAgentSceneModules.
   navigation: [],
   // Same for the measure option of scene_inspect.

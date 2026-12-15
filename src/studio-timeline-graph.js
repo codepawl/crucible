@@ -54,6 +54,7 @@ const PROPERTY_TITLES = Object.freeze({
   direction: 'Direction',
   intensity: 'Intensity',
   oceanTime: 'Ocean Time',
+  waveTime: 'Wave Time',
 });
 
 const KIND_LABELS = Object.freeze({
