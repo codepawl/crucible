@@ -29,6 +29,11 @@ import { partsForRendererOptions, planLodsForRendererOptions, sceneFileLighting,
 
 export { collectFileSceneWarnings, reportFileSceneWarnings, resolveFileSceneGltfOptions };
 
+const POST_STEP_EFFECT_KEYS = Object.freeze([
+  'distortion', 'flash', 'colorBalance', 'colorCorrection', 'sunRays',
+  'glare', 'lensDistortion', 'stylize', 'composite', 'localToneMapping', 'autoExposure',
+]);
+
 /**
  * Applies `description.materials` (keyed by glTF `material.name`) onto `parts`. Returns `{ parts, replaced }` where `replaced`
  * maps each overridden input part to its updated copy, and preserves shared source material object identity per batch.
@@ -178,11 +183,18 @@ async function start() {
   if (needsLightShapesForEnvironment(resolvedEnvironment)) {
     await import('./light-shapes.js');
   }
+  if (resolvedEnvironment.volumeFog || resolvedEnvironment.localVolumes?.length) {
+    await import('./fog-shader.js');
+  }
   const hasBlendedWater = rendererParts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
+  const frameEffects = description.frame?.effects ?? {};
+  const hasDepthOfField = Number(frameEffects.depthOfField?.blur ?? 0) > 0;
+  const hasPostSteps = POST_STEP_EFFECT_KEYS.some(key => frameEffects[key] !== undefined);
   const renderer = new CrucibleRenderer(viewport, rendererParts, {
     ground: false, hdr: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: DEFAULT_MEMORY_BUDGET_MIB,
     shadowBounds,
     ...rendererOptions,
+    depth: Boolean(rendererOptions.depth || hasDepthOfField || hasPostSteps || frameEffects.motionBlur),
     shadowCascades,
     // "reflectionHdri" gives glass and water a sky of their own; the diffuse light and the native trace keep the lighting map (#3396).
     environment: { ...resolvedEnvironment, map: reflectionMap ? withReflectionEnvironment(rendererMap, reflectionMap) : rendererMap },
@@ -191,9 +203,17 @@ async function start() {
   const frame = { exposure: description.exposure ?? 1, ...(description.frame ?? {}) };
   // A GLB with an animation clip plays its first clip on a loop, as the showcase page does; one without a clip is drawn as before.
   // A scene file that asks for motion blur ("frame.effects.motionBlur") loads the blur stages; one that does not loads nothing.
-  const blurModule = description.frame?.effects?.motionBlur ? await import('./file-scene-motion-blur.js') : null;
+  const blurModule = frameEffects.motionBlur ? await import('./file-scene-motion-blur.js') : null;
   const requestedBlur = blurModule?.requestedMotionBlur(frame);
   if (requestedBlur?.shutter > 0) blurModule.installFileSceneMotionBlur(renderer, requestedBlur);
+  else if (hasDepthOfField) {
+    const { installCameraEffects } = await import('./camera-effects.js');
+    installCameraEffects(renderer);
+  }
+  if (hasPostSteps) {
+    const { installPostSteps } = await import('./post-steps.js');
+    installPostSteps(renderer);
+  }
   const renderAt = createFileSceneRenderAt({ asset, posedParts, sceneParts: asset.parts, rendererParts, renderer, camera, description, frame, motionBlur: requestedBlur?.shutter > 0 ? blurModule : null });
   // `parts` and `environment` let scripts/render-file-native.mjs pack the same scene for the native path tracer.
   const sky = interior.skyReport ? { ...(await import('./floor-sky-visibility.js')), environment: drawn.environment } : null;

@@ -9,6 +9,7 @@ import { loadViewTransformForRendererOptions } from './view-transform-loading.js
 import { resolveSceneFileCascades } from './cascaded-shadows.js';
 import { mergePartLights, showcaseEnvironment, withSceneFileLights } from './dense-lods.js';
 import { applyWaterReflection, attachWaterReflection } from './water-reflection.js';
+import { applyFileSceneMaterialOverridesWithReplacements, needsWorldMaterialsForOverrides } from './file-scene-overrides.js';
 
 // The mirror redraws every second lit frame while the camera moves: about 1.3 ms off the orbiting port frame
 // (issue #504), and An saw no stutter in a side-by-side. A still camera keeps its picture either way.
@@ -36,12 +37,12 @@ import {
 // frame from those two, then streams the rest in and swaps in the full sky.
 const SCENE_LABELS = {
   airport: 'Airport ramp',
-  datacenter: 'AI data center',
+  hydro: 'Hydroelectric dam',
   port: 'Container port',
 };
 const SCENE_GLOWS = {
   airport: '#ff6a2b',
-  datacenter: '#3b82f6',
+  hydro: '#0ea5e9',
   port: '#f59e0b',
 };
 const SCENE_IDS = Object.keys(SCENE_LABELS);
@@ -55,7 +56,7 @@ const KEY_MOVE_PER_SECOND = 0.6;
 
 const SCENE_ICONS = {
   airport: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2Z"/>',
-  datacenter: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01M10 7h6M10 17h6"/>',
+  hydro: '<path d="M2 16c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M2 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M4 12 6 4h12l2 8M10 4v8M14 4v8"/>',
   port: '<path d="M12 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 22V8M5 12H2a10 10 0 0 0 20 0h-3M8 10h8"/>',
 };
 const WEATHER_ICONS = {
@@ -190,6 +191,11 @@ async function applyAtmosphere() {
     if (ticket !== atmosphereRequest || !renderer) return;
     installRain(renderer);
   }
+  if (resolved.needsCameraEffectsAddon) {
+    const { installCameraEffects } = await import('./camera-effects.js');
+    if (ticket !== atmosphereRequest || !renderer) return;
+    installCameraEffects(renderer);
+  }
   if (resolved.needsPostStepsAddon) {
     const { installPostSteps } = await import('./post-steps.js');
     if (ticket !== atmosphereRequest || !renderer) return;
@@ -264,7 +270,7 @@ function setupAtmosphereControls() {
     applyAtmosphere();
   });
   atmosphereResetButton.addEventListener('click', () => {
-    atmosphereState = createAtmosphereState(currentId ?? 'airport');
+    atmosphereState = createAtmosphereState(currentId ?? 'airport', baseEffects);
     renderAtmosphereControls();
     applyAtmosphere();
   });
@@ -488,6 +494,13 @@ function markPressedTab(id) {
   for (const button of tabs.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.scene === id));
 }
 
+async function applyShowcaseMaterials(parts, materials) {
+  if (materials === undefined) return parts;
+  const requiresWater = needsWorldMaterialsForOverrides(materials, parts);
+  const worldMaterialShader = requiresWater ? await import('./world-material-shader.js') : null;
+  return applyFileSceneMaterialOverridesWithReplacements(parts, materials, worldMaterialShader).parts;
+}
+
 // Adds the other parts of a staged world once they have downloaded, then swaps the first frame's small sky for the full one.
 async function finishWorld(world) {
   const { request, description, asset, sharedTextures, detachReflection, remainingDownloads, abort } = world;
@@ -507,7 +520,8 @@ async function finishWorld(world) {
     // The renderer adds textured parts through this opt-in addon, which stays out of the core bundle.
     await import('./replace-textured-parts.js');
     if (!isCurrent()) return;
-    const allParts = inWholeWorldOrder(files);
+    const allParts = await applyShowcaseMaterials(inWholeWorldOrder(files), description.materials);
+    if (!isCurrent()) return;
     // The reflecting surface is found over the whole world, as in a one-piece load, so a part that arrives late can take the mirror.
     const reflection = description.waterReflection ? applyWaterReflection(allParts) : { parts: allParts, surface: null };
     renderer.replaceParts(reflection.parts);
@@ -577,11 +591,17 @@ async function selectScene(id) {
     if (request !== loadingRequest) return;
     // scene.json stores cascades as plain options; the renderer takes the cascade object built from them.
     const environment = showcaseEnvironment(asset.lights, rendererOptions.environment, map);
+    if (environment.volumeFog || environment.localVolumes?.length) {
+      await import('./fog-shader.js');
+      if (request !== loadingRequest) return;
+    }
     const shadowCascades = resolveSceneFileCascades(rendererOptions, environment, rendererOptions.shadowBounds);
     // A scene that sets waterReflection mirrors itself in its largest flat, smooth surface (water or a polished floor).
     if (description.environment?.groundCover !== undefined) console.warn('environment.groundCover is drawn only by render-media.mjs --scene file; this page ignores it.');
     if (description.reflectionHdri !== undefined) console.warn('reflectionHdri is drawn only by render-media.mjs --scene file; this page reflects the lighting HDRI.');
-    const reflection = description.waterReflection ? applyWaterReflection(asset.parts) : { parts: asset.parts, surface: null };
+    const stagedParts = await applyShowcaseMaterials(asset.parts, description.materials);
+    if (request !== loadingRequest) return;
+    const reflection = description.waterReflection ? applyWaterReflection(stagedParts) : { parts: stagedParts, surface: null };
     const hasBlendedWater = reflection.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
     renderer = new CrucibleRenderer(canvas, reflection.parts, {
       ground: false, hdr: true, depth: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: 384,
@@ -601,8 +621,19 @@ async function selectScene(id) {
     currentId = id;
     baseEnvironment = environment;
     baseMap = map;
-    atmosphereState = createAtmosphereState(id);
+    atmosphereState = createAtmosphereState(id, baseEffects);
     if (atmosphereState.hour === undefined) atmosphereState.hour = DEFAULT_SCENE_HOURS[id] ?? 16;
+    const initialAtmosphere = resolveShowcaseAtmosphere(baseEnvironment, baseMap, atmosphereState, baseEffects);
+    if (initialAtmosphere.needsCameraEffectsAddon) {
+      const { installCameraEffects } = await import('./camera-effects.js');
+      if (request !== loadingRequest) return;
+      installCameraEffects(renderer);
+    }
+    if (initialAtmosphere.needsPostStepsAddon) {
+      const { installPostSteps } = await import('./post-steps.js');
+      if (request !== loadingRequest) return;
+      installPostSteps(renderer);
+    }
     activeViewpoint = 'overview';
     continuousAnimation = false;
     renderViewpoints(id);
