@@ -342,10 +342,17 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `mesh_inspect`
-- Name: Check recipe geometries as polygon meshes: vertex, edge and face counts, triangles/quads/n-gons, connected and closed parts, face tags (top, bottom, side, left, right, front, back), bounds, and lint problems (non-manifold, inconsistent winding, inverted, degenerate, open, loose) with a suggested fix each
+- Name: Check scene geometries or a mesh file in --assets (OBJ, STL, PLY, GLB, glTF) for polygon counts, parts, tags, bounds, lint problems with fixes, and optional 3D print check
 - Surface: MCP
 - Reach: MCP tool `mesh_inspect`
-- Source: `scripts/mcp-server.mjs:965`
+- Source: `scripts/mcp-server.mjs`, `scripts/mcp-mesh-files.mjs`
+- Drive: none: needs an MCP client (`npm run mcp`)
+
+### `mesh_convert`
+- Name: Convert an OBJ, STL, PLY, GLB or glTF mesh file in --assets to OBJ, STL, PLY, 3MF or GLB in --jobs/exports with unit and up-axis conversion
+- Surface: MCP
+- Reach: MCP tool `mesh_convert`
+- Source: `scripts/mcp-server.mjs`, `scripts/mcp-mesh-files.mjs`
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `mesh_edit`
@@ -433,10 +440,10 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `scene_export_web`
-- Name: Write the scene with its game as a static web build in the jobs folder: index.html, game.json and engine/, which any static host serves with no server code
+- Name: Write a static web bundle in the jobs folder: playable game (index.html, game.json, engine/), runtime-only `<crucible-scene>` pack (`pack: true`), or phone review page (`review: true`)
 - Surface: MCP
 - Reach: MCP tool `scene_export_web`
-- Source: `scripts/mcp-server.mjs:1004`
+- Source: `scripts/mcp-server.mjs`, `scripts/web-export.mjs`, `scripts/web-pack-export.mjs`
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `scene_dispose`
@@ -509,6 +516,13 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Surface: CLI
 - Reach: command `npx crucible auth login`, `npx crucible auth status`, `npx crucible auth logout`
 - Source: `bin/crucible.mjs`, `bin/crucible-auth.mjs`, `bin/crucible-auth-store.mjs`
+- Drive: none: not a page
+
+### `crucible-doctor`
+- Name: Audits Node.js, Chrome/Chromium, MCP client configs, MCP startup probe, folders, memory budget, optional packages, skills, AI routing and updates, with optional `--fix` repair (docs/mcp.md)
+- Surface: CLI
+- Reach: command `npx crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json]`
+- Source: `bin/crucible.mjs`, `bin/crucible-doctor.mjs`, `bin/crucible-doctor-clients.mjs`
 - Drive: none: not a page
 
 ### `crucible-init`

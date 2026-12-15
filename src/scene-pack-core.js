@@ -6,6 +6,7 @@ import { fitAgentShadow, resolveAgentShadow } from './agent-look.js';
 import { agentSceneModulesNeeded } from './agent-scene-modules.js';
 import { BUNDLED_ENVIRONMENT_NAMES, catalogEnvironmentSource } from './look-catalog.js';
 import { encodePack } from './scene-pack-format.js';
+import { encodePackOrRefuse } from './studio-pack-refusal.js';
 import { PACK_MAX_IMAGE_TEXELS, checkImageBudget, countImageTexels } from './scene-pack-limits.js';
 import { PACK_PATTERN_RESOLUTIONS, packedMaterial, recipeWithPatternResolution } from './scene-pack-patterns.js';
 import { packedSkyOf } from './scene-pack-sky.js';
@@ -114,8 +115,10 @@ function requireCatalogImages(recipe, catalogImages) {
 
 // A pattern bakes at its recipe resolution up to 512; when the textures then pass the pack budget the patterns are baked at
 // 256 before the budget check refuses the recipe.
-function buildSceneWithinImageBudget(recipe, catalogImages, maxImageTexels) {
-  const options = catalogImages ? { sequenceFrames: catalogImages } : undefined;
+function buildSceneWithinImageBudget(recipe, catalogImages, assets, maxImageTexels) {
+  const options = catalogImages || assets
+    ? { ...(assets ? { assets } : {}), ...(catalogImages ? { sequenceFrames: catalogImages } : {}) }
+    : undefined;
   let scene = null;
   for (const resolution of PACK_PATTERN_RESOLUTIONS) {
     scene = createAgentScene(recipeWithPatternResolution(recipe, resolution), {}, options);
@@ -128,18 +131,19 @@ function buildSceneWithinImageBudget(recipe, catalogImages, maxImageTexels) {
  * Compiles a recipe to the bytes of a `.pack` file: its parts, camera, lighting and effects, ready for the runtime.
  * A recipe `bake` runs here and its lightmaps travel in the pack as bytes: the page never traces.
  * `catalogImages` is a Map of catalog image IDs to decoded { width, height, data }, for a host that has an asset catalog.
+ * `assets` is a Map of placed catalog asset IDs to decoded glTF assets, for a host that has an asset catalog.
  * `registerSky` is an optional `(reference) => Promise<void> | void` hook for loading bundled skies without `node:fs`.
  */
-export async function compileRecipeToPack(recipe, { maxLightmapTexels = PACK_MAX_LIGHTMAP_TEXELS, maxImageTexels = PACK_MAX_IMAGE_TEXELS, catalogImages = null, registerSky = null } = {}) {
+export async function compileRecipeToPack(recipe, { maxLightmapTexels = PACK_MAX_LIGHTMAP_TEXELS, maxImageTexels = PACK_MAX_IMAGE_TEXELS, catalogImages = null, assets = null, registerSky = null } = {}) {
   validatePackRecipe(recipe);
   requireCatalogImages(recipe, catalogImages);
   await ensureEnvironmentSky(recipe, registerSky);
   await loadAllAgentSceneModules();
-  const scene = buildSceneWithinImageBudget(recipe, catalogImages, maxImageTexels);
+  const scene = buildSceneWithinImageBudget(recipe, catalogImages, assets, maxImageTexels);
   const environment = scene.environment;
   if (recipe.bake) checkLightmapBudget(recipe, scene.parts, maxLightmapTexels);
   checkImageBudget(scene.parts, maxImageTexels);
-  return encodePack({
+  return encodePackOrRefuse(encodePack, {
     shaderModules: agentSceneModulesNeeded(recipe).filter(name => Object.hasOwn(PACK_SHADER_MODULES, name)),
     camera: scene.camera,
     environment,

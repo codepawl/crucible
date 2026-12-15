@@ -59,6 +59,8 @@ import { catalogLookReferences, BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAM
 import { FACE_IMAGE_CAPABILITIES, TEXTURE_SEQUENCE_CAPABILITIES, TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
 import { TEXTURE_SET_CAPABILITIES } from '../src/texture-set-names.js';
 import { writeWebBuild } from './web-export.mjs';
+import { writePackWebBuild } from './web-pack-export.mjs';
+import { convertAssetMeshFile, inspectAssetMeshFile } from './mcp-mesh-files.mjs';
 import { KTX2_WORKER_CSP, KTX2_WORKER_SOURCE } from './agent-preview-ktx2-worker.mjs';
 import { gameAssetIds, gameImageIds } from '../src/game-assets.js';
 import { resolveJobRoot } from './agent-job-root.mjs';
@@ -1685,7 +1687,42 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       }));
     },
     inspectMeshes(input) {
+      if (input.file !== undefined) {
+        if (input.sessionId !== undefined || input.geometry !== undefined || input.geometries !== undefined) {
+          return Promise.reject(new TypeError('mesh_inspect takes either a scene (sessionId, geometry, geometries) or a file in --assets, not both.'));
+        }
+        return inspectAssetMeshFile({ assetRoot, file: input.file, unit: input.unit, up: input.up, print: input.print });
+      }
+      if (input.unit !== undefined || input.up !== undefined) {
+        return Promise.reject(new TypeError('unit and up apply only when inspecting a mesh file in --assets. Pass file, or omit unit and up.'));
+      }
       return enqueue(() => invoke('inspectMeshes', input));
+    },
+    async convertMesh({ file, format, unit, up, fromUnit, fromUp, fileName }) {
+      const targetFormat = typeof format === 'string' ? format.toLowerCase() : format;
+      if (fileName !== undefined) checkExportFileName(fileName, targetFormat || 'glb');
+      await jobs();
+      const converted = await convertAssetMeshFile({
+        assetRoot,
+        file,
+        format,
+        unit,
+        up,
+        fromUnit,
+        fromUp,
+        maxOutputBytes: MAXIMUM_GLB_BYTES,
+      });
+      const saved = await saveGlbExport(converted.bytes, { extension: converted.extension, mimeType: converted.mimeType }, fileName);
+      return {
+        file: converted.file,
+        format: converted.format,
+        triangles: converted.triangles,
+        parts: converted.parts,
+        size: converted.size,
+        unit: converted.unit,
+        up: converted.up,
+        ...saved,
+      };
     },
     walkMap({ assetId, ...input }) {
       if (assetId === undefined) return enqueue(() => invoke('walkMap', input));
@@ -2093,8 +2130,52 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return { ...summary, ...file };
       });
     },
-    exportWeb({ sessionId, title, review = false }) {
+    exportWeb({ sessionId, title, review = false, pack = false, poster }) {
+      if (review && pack) {
+        return Promise.reject(new TypeError('scene_export_web takes review or pack, not both. Pass pack: true for a runtime-only <crucible-scene> bundle, or review: true for a review page.'));
+      }
+      if (poster !== undefined && !pack) {
+        return Promise.reject(new TypeError('poster applies to pack: true only. Pass pack: true with poster, or omit poster.'));
+      }
       if (review) return exportReviewPage({ sessionId, title });
+      if (pack) {
+        const includePoster = poster !== false;
+        return enqueue(async () => {
+          await requirePreviewRenderer();
+          await jobs();
+          requireSession(sessionId);
+          if (includePoster) await page.setViewportSize({ width: 768, height: 512 });
+          const packed = await invoke('exportPack', { sessionId, poster: includePoster });
+          const directory = join(jobRoot, EXPORT_DIRECTORY_NAME);
+          await mkdir(directory, { recursive: true, mode: 0o700 });
+          await seedKeptExports(directory);
+          const outputDirectory = join(directory, `web-${randomUUID()}`);
+          let summary;
+          try {
+            summary = await writePackWebBuild({
+              packBytes: Buffer.from(packed.packBytes, 'base64'),
+              buildDirectory: fileURLToPath(new URL('../', previewUrl)),
+              outputDirectory,
+              title,
+              posterBytes: packed.posterData ? Buffer.from(packed.posterData, 'base64') : null,
+              posterExtension: packed.posterExtension ?? '.webp',
+            });
+          } catch (error) {
+            await rm(outputDirectory, { recursive: true, force: true });
+            throw error;
+          }
+          savedWebBuildPaths.push(outputDirectory);
+          while (savedWebBuildPaths.length > MAXIMUM_KEPT_WEB_BUILDS) await rm(savedWebBuildPaths.shift(), { recursive: true, force: true });
+          return {
+            sessionId,
+            revision: packed.revision,
+            pack: true,
+            ...summary,
+            entry: join(outputDirectory, 'index.html'),
+            host: 'Serve the folder with any static file server; no server code runs.',
+          };
+        });
+      }
       return enqueue(async () => {
         await requirePreviewRenderer();
         await jobs();

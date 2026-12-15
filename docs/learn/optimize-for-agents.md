@@ -6,7 +6,7 @@ This page shows how to make an agent finish a Crucible task with fewer tool call
 
 An agent pays for three things: the tool list, the results of its calls, and the pictures that it reads.
 
-**The tool list.** The harness sends every tool's name, description and input schema to the model. The 26 tools total 78,074 bytes, about 22,300 tokens (measured 2026-11-24 on main; 79,461 bytes for 25 tools on 2026-11-23; 70,401 bytes for 24 tools on 2026-11-10 after the schema diet, 196,826 bytes before it). A tool lists its common fields and one line naming the rest, and every call is still checked against the full schema. `scene_capabilities` with a `topic` gives the field list of one recipe part. Three tools make up most of it:
+**The tool list.** The harness sends every tool's name, description and input schema to the model. The 27 tools total 80,284 bytes, about 22,939 tokens (measured 2026-12-15 on main; 78,074 bytes for 26 tools on 2026-11-24; 79,461 bytes for 25 tools on 2026-11-23; 70,401 bytes for 24 tools on 2026-11-10 after the schema diet, 196,826 bytes before it). A tool lists its common fields and one line naming the rest, and every call is still checked against the full schema. `scene_capabilities` with a `topic` gives the field list of one recipe part. Three tools make up most of it:
 
 | Tool | Schema size | Estimated tokens |
 | --- | --- | --- |

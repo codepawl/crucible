@@ -45,11 +45,11 @@ The [reference](mcp-reference.md#workflow) lists all eleven steps and what each 
 }
 ```
 
-`npx crucible doctor` checks Node, Chrome, folders and the client configs. The [reference](mcp-reference.md#requirements-and-launch) has the install routes, the optional `vegetation-scans` pack and the setup check. It also lists [what was tried on which client](mcp-reference.md#other-clients-and-models): for the MCP Inspector CLI it reads "Lists all 26 tools through `tools/list`".
+`npx crucible doctor` checks Node, Chrome, folders and the client configs. The [reference](mcp-reference.md#requirements-and-launch) has the install routes, the optional `vegetation-scans` pack and the setup check. It also lists [what was tried on which client](mcp-reference.md#other-clients-and-models): for the MCP Inspector CLI it reads "Lists all 27 tools through `tools/list`".
 
 ## The tools by job
 
-The server has 26 tools. The [Tools](mcp-reference.md#tools) table in the reference lists every argument.
+The server has 27 tools. The [Tools](mcp-reference.md#tools) table in the reference lists every argument.
 
 | Job | Tools | What they do |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ The server has 26 tools. The [Tools](mcp-reference.md#tools) table in the refere
 | Look at it | `scene_look`, `scene_review`, `scene_fit_look` | Render a view, compare cameras, fit a reference |
 | Ask the person | `scene_ask_user` | Collect pins, colours and views from a person |
 | Keep or undo | `scene_checkpoint`, `scene_restore`, `scene_release_checkpoint` | Save, return to and drop saved states |
-| Take it out | `scene_export_recipe`, `scene_export_glb`, `scene_export_web` | Write a recipe, a model file or a web build |
+| Take it out | `scene_export_recipe`, `scene_export_glb`, `scene_export_web`, `mesh_convert` | Write a recipe, a model file, a web build or a converted mesh file |
 | Render a file | `scene_render_submit`, `scene_render_status`, `scene_render_result`, `scene_render_cancel`, `scene_render_release` | Run an image, still or video job |
 | Clean up | `scene_dispose` | Close a scene |
 
@@ -82,7 +82,7 @@ Only the person who starts the server sets these. No tool argument can set one. 
 | `--warm-preview` | `on`, `off` | `off` | Starts Chrome with the server ([startup and schemas](mcp-reference.md#startup-and-schemas)) |
 | `--branches`, `--relations`, `--findings` | `on`, `off` | `on` | Hides a feature from the tools ([startup and schemas](mcp-reference.md#startup-and-schemas)) |
 | `--schema-compat` | `auto`, `off`, `gemini`, `openai-strict`, `vscode` | `auto` | Adapts `tools/list` schemas to a client |
-| `--tools` | a preset or a comma-separated list | all 26 tools | Lists only the chosen tools ([tool presets](mcp-reference.md#tool-presets)) |
+| `--tools` | a preset or a comma-separated list | all 27 tools | Lists only the chosen tools ([tool presets](mcp-reference.md#tool-presets)) |
 | `--gpu-queue`, `--gpu-queue-wait` | command, 1 to 3600 seconds | off, 600 | Shares the GPU through a queue ([paths and the GPU queue](mcp-reference.md#paths-and-the-gpu-queue)) |
 | `--addons`, `--allow-addon` | absolute folder, package name (up to 16) | none | Allows [third-party addons](addons.md#the-mcp-server-and-addons) |
 | `--version`, `--check-update`, `--help` | none | none | Print the version, ask the registry, list options |

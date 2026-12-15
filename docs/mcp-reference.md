@@ -185,9 +185,9 @@ When setup has `warn`-level issues (`CPU_BACKEND`, `LOW_MEMORY`, `SKILLS_OUT_OF_
 | --- | --- | --- |
 | `core` | 15 | Authoring, look and asset tools |
 | `modeling` | 19 | `mesh_stack`, `scene_walkmap`, `scene_fit_look`, `scene_release_checkpoint` |
-| `export` | 21 | `scene_export_glb`, `scene_export_web` |
+| `export` | 22 | `mesh_convert`, `scene_export_glb`, `scene_export_web` |
 | `render` | 24 | The `scene_render_*` job tools |
-| `full` | 26 | Everything, the default |
+| `full` | 27 | Everything, the default |
 
 | Rule | Detail |
 | --- | --- |
@@ -286,7 +286,8 @@ Known gaps, checked by `npm run check:tool-schemas`:
 | `scene_inspect` | `sessionId`, optional `ids`, `limit`, `includeBounds`, `measure` {since 0.28.0}, `profile`, `profileFrames` | Compact node records and revision. `profile: true` adds ms per frame, draw calls, triangles, texture bytes and the heaviest nodes |
 | `scene_apply` | `sessionId`, `expectedRevision`, `operations` | Updated revision, render status, results and diff |
 | `scene_walkmap` | `sessionId` or `assetId` (query a big catalog GLB), `min`, `max`, optional `cellSize`, `clearance`, `keepOut`, `streetY`, `includeCells` | Grid rows of `.` walkable, `x` blocked and `#` no surface, with counts. Ground height and headroom per cell with `includeCells`. See [scene-query.md](scene-query.md) |
-| `mesh_inspect` | `sessionId`, optional `geometries` (up to 16 IDs) | Per geometry: polygon counts, face sizes, parts, face tags, bounds and lint problems with fixes |
+| `mesh_inspect` | `sessionId`, optional `geometries` (up to 16 IDs), or `file` in `--assets` (`obj`, `stl`, `ply`, `glb`, `gltf`) with optional `unit`, `up`, and `print` {since 0.28.0} | Per geometry or asset mesh file: polygon counts, face sizes, parts, face tags, bounds, lint problems with fixes, and optional 3D print check |
+| `mesh_convert` | `file` in `--assets` (`obj`, `stl`, `ply`, `glb`, `gltf`), `format` (`obj`, `stl`, `ply`, `3mf`, `glb`), optional `unit`, `up`, `fromUnit`, `fromUp`, `fileName` {since 0.28.0} | Converts a mesh file from `--assets` into `<jobs>/exports/`: path, format, triangles, parts, size, unit, up, bytes and SHA-256 |
 | `mesh_edit` | `sessionId`, `expectedRevision`, `geometry`, `edits`, optional `replace` | Updated revision, render status and the mesh report with per-edit results |
 | `mesh_stack` | `sessionId`, `expectedRevision`, `geometry`, optional `stack`, `apply` | Updated revision, render status and the mesh report with per-node results |
 | `scene_look` | `sessionId`, optional `width`, `height`, `motionTime`, `labels`, `view` {since 0.22.0} | PNG image and metadata |
@@ -298,7 +299,7 @@ Known gaps, checked by `npm run check:tool-schemas`:
 | `scene_release_checkpoint` | `sessionId`, `checkpointId` | Release confirmation |
 | `scene_export_recipe` | `sessionId` | Canonical recipe and revision |
 | `scene_export_glb` | `sessionId`, optional `clip` (index or name), `motionTime`, `maxTextureSize`, `format` (`glb`, `obj`, `stl`, `ply`, `3mf`) {since 0.28.0}, `unit`, `up`, `nodes` {since 0.28.0}, `fileName` {since 0.28.0} | A GLB file under `<jobs>/exports/` with a server-chosen name, or `fileName`: path, bytes, SHA-256. See [GLB export](export-glb.md) |
-| `scene_export_web` | `sessionId`, optional `title`, `review` | A static web build folder under `<jobs>/exports/`: path of `index.html`, file count, bytes. Needs a `game` set with `set-game`, unless `review` is true. See [Game](game.md) and [Review link](#review-link) |
+| `scene_export_web` | `sessionId`, optional `title`, `review`, `pack`, `poster` {since 0.28.0} | A static web build folder under `<jobs>/exports/`: path of `index.html`, file count, bytes. Needs a `game` set with `set-game`, unless `pack` (runtime-only `<crucible-scene>` bundle) or `review` is true. See [Game](game.md), [Pack](https://crucible.codepawl.com/pack.md) and [Review link](#review-link) |
 | `scene_dispose` | `sessionId` | Disposal confirmation |
 | `scene_render_submit` | `sessionId`, `expectedRevision`, `settings` | Snapshot job ID and queued record |
 | `scene_render_status` | `jobId`, optional `response_format` | State and durable frame progress |
