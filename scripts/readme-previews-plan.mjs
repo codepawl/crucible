@@ -11,20 +11,12 @@
  * Still sizes and clip frame counts (renderFps x renderSeconds, played at playFps) match the files published in public/previews. A clip keeps its WebP under maxBytes.
  */
 export const PREVIEWS = [
-  { name: 'hero-classroom', kind: 'still', renderer: 'cook-file', width: 1600, height: 900, quality: 86,
-    source: 'classroom', samples: 512, bounces: 8,
-    eye: [2.5764, 1.0945, 4.4658], target: [0.962, 1.1662, -1.7321], fov: 39.6 },
-  { name: 'feature-clockwork', kind: 'clip', renderer: 'media', width: 480, height: 270, renderFps: 15, renderSeconds: 5, playFps: 15, maxBytes: 497270,
-    mediaArguments: ['--scene', 'motion'] },
-  { name: 'feature-flicker-fixed', kind: 'clip', renderer: 'recipe', width: 480, height: 270, renderFps: 10, renderSeconds: 5, playFps: 20, maxBytes: 417886,
-    recipe: 'flicker-fixed' },
-  { name: 'feature-cook-dof', kind: 'clip', renderer: 'recipe', width: 480, height: 270, renderFps: 12, renderSeconds: 4, playFps: 12, maxBytes: 228578, cook: true,
-    recipe: 'cook-dof', samples: 24 },
-  { name: 'showcase-port', kind: 'still', renderer: 'media', width: 1280, height: 720, quality: 82,
+  { name: 'showcase-hydro', kind: 'still', renderer: 'media', width: 1280, height: 720, quality: 84,
+    mediaArguments: ['--scene', 'file', '--config', 'public/showcase/hydro/scene.json'] },
+  { name: 'showcase-airport', kind: 'still', renderer: 'media', width: 1280, height: 720, quality: 86,
+    mediaArguments: ['--scene', 'file', '--config', 'public/showcase/airport/scene.json'] },
+  { name: 'showcase-port', kind: 'still', renderer: 'media', width: 1280, height: 720, quality: 86,
     mediaArguments: ['--scene', 'file', '--config', 'public/showcase/port/scene.json'] },
-  { name: 'cook-monk', kind: 'still', renderer: 'cook-file', width: 1600, height: 1200, quality: 86,
-    source: 'monk', samples: 512, bounces: 8,
-    eye: [20, 0.9, -9.5], target: [20, 0.9, -19.5], fov: 55.7945 },
 ];
 
 /** The Blender demo files the cook-file previews start from (all CC0 or CC-BY, credited in README.md). */
@@ -33,8 +25,14 @@ export const DEMO_SOURCES = {
   monk: { url: 'https://download.blender.org/demo/cycles/lone-monk_cycles_and_exposure-node_demo.blend', zipped: false },
 };
 
-/** README pictures this script does not rebuild: they stay the published files. */
-export const KEPT_README_PICTURES = ['cook-pabellon', 'cook-monster'];
+/** Original Crucible README pictures kept as published files rather than rebuilt from external demo sources. */
+export const KEPT_README_PICTURES = [
+  'hero-teahouse',
+  'feature-hydro-sweep',
+  'feature-lighthouse-beam',
+  'feature-port-sweep',
+  'showcase-lighthouse',
+];
 
 export const PREVIEW_STILL_WIDTH = 640;
 export const STILL_SUPERSAMPLE = 2;

@@ -28,20 +28,18 @@
 
 
 <p align="center">
-  <a href="https://crucible.codepawl.com"><img src="https://crucible.codepawl.com/previews/hero-classroom.webp" alt="A sunlit classroom with wooden desks and chairs, a chalkboard and tall windows with blinds, path traced by Crucible" width="100%"></a>
+  <a href="https://crucible.codepawl.com"><img src="https://crucible.codepawl.com/previews/hero-teahouse.webp" alt="A wooden Japanese teahouse over a koi pond with depth refraction, warm lanterns and alpine mountain haze, built and rendered in Crucible" width="100%"></a>
   <br>
-  <sub>Classroom by Christophe Seux, CC0, from the Blender demo files, path traced in Crucible with Cook</sub>
+  <sub>Teahouse &amp; koi pond, built and rendered in Crucible with realtime reflections, depth refraction and atmospheric haze</sub>
 </p>
 
 <p align="center">
-  <img src="https://crucible.codepawl.com/previews/feature-clockwork.webp" alt="A gold and steel gyroscope with a glowing teal core, turning, rendered by Crucible" width="32%">
-  <img src="https://crucible.codepawl.com/previews/feature-flicker-fixed.webp" alt="A low camera pan over a warehouse floor with yellow lines and racks, drawn without flicker" width="32%">
-  <img src="https://crucible.codepawl.com/previews/feature-cook-dof.webp" alt="The native path tracer focusing from a red sphere in front to a gold and a purple sphere behind it" width="32%">
+  <a href="https://crucible.codepawl.com/showcase.html?scene=hydro"><img src="https://crucible.codepawl.com/previews/feature-hydro-sweep.webp" alt="Camera sweep across the hydroelectric arch dam showcase with AgX tone mapping and ray-marched volumetric spillway mist" width="32%"></a>
+  <a href="https://studio.codepawl.com"><img src="https://crucible.codepawl.com/previews/feature-lighthouse-beam.webp" alt="A coastal lighthouse sweeping a volumetric searchlight beam through rolling sea fog over moonlit water in Crucible Studio" width="32%"></a>
+  <a href="https://crucible.codepawl.com/showcase.html?scene=port"><img src="https://crucible.codepawl.com/previews/feature-port-sweep.webp" alt="Sunset camera sweep over the container port showcase with quay cranes, ship stacks and water reflections" width="32%"></a>
 </p>
 
 Crucible is a realtime 3D engine for the web with an MCP server for AI agents. The agent builds a live scene and draws it with Glaze (the realtime rasterizer) or Cook (the path tracer). It reviews the result from several angles and exports a PNG or an MP4. You keep the creative choices. A scene is one JSON recipe of geometries, materials and nodes that you can export and edit again.
-
-> **67js is now Crucible.** The `@codepawlhq/67js` package is deprecated. Install `@codepawlhq/crucible` instead. Old 67js.codepawl.com links redirect here.
 
 ## Three ways in
 
@@ -110,10 +108,10 @@ Call `renderer.updateParts(parts)` to move or recolour parts without a new uploa
 ## Gallery
 
 <p align="center">
-  <a href="https://crucible.codepawl.com/showcase.html?scene=port"><img src="https://crucible.codepawl.com/previews/showcase-port.webp" alt="Container port, rendered by Crucible" width="49%"></a>
-  <a href="https://crucible.codepawl.com/showcase.html"><img src="https://crucible.codepawl.com/previews/cook-monk.webp" alt="A monastery courtyard with a stone well, seen from a desk with an open book, path traced by Cook" width="49%"></a>
-  <a href="https://crucible.codepawl.com/showcase.html"><img src="https://crucible.codepawl.com/previews/cook-pabellon.webp" alt="A glass pavilion with a travertine wall behind a shallow pool of pebbles, path traced by Cook" width="49%"></a>
-  <a href="https://crucible.codepawl.com/showcase.html"><img src="https://crucible.codepawl.com/previews/cook-monster.webp" alt="A hooded child with a club sits on a bed that floats above a white many-eyed monster, path traced by Cook" width="49%"></a>
+  <a href="https://crucible.codepawl.com/showcase.html?scene=hydro"><img src="https://crucible.codepawl.com/previews/showcase-hydro.webp" alt="Hydroelectric arch dam releasing four open spillways into a boiling alpine stilling basin, rendered by Crucible" width="49%"></a>
+  <a href="https://crucible.codepawl.com/showcase.html?scene=airport"><img src="https://crucible.codepawl.com/previews/showcase-airport.webp" alt="Boeing 787 airport ramp at dusk with jetways, ground support trucks and concourse lighting, rendered by Crucible" width="49%"></a>
+  <a href="https://crucible.codepawl.com/showcase.html?scene=port"><img src="https://crucible.codepawl.com/previews/showcase-port.webp" alt="Container port at sunset with quay cranes, stacked yard and reflective harbour water, rendered by Crucible" width="49%"></a>
+  <a href="https://studio.codepawl.com"><img src="https://crucible.codepawl.com/previews/showcase-lighthouse.webp" alt="Coastal lighthouse with volumetric searchlight beam and rolling sea fog, built in Crucible Studio" width="49%"></a>
 </p>
 
 Rebuild these pictures with `node scripts/render-readme-previews.mjs` ([guide](https://github.com/codepawl/crucible/blob/main/docs/readme-previews.md)). Made something with Crucible? [Post it in Show and tell](https://github.com/codepawl/crucible/discussions/new?category=show-and-tell). We feature picked work on the [showcase](https://crucible.codepawl.com/showcase.html#community), with credit.
@@ -125,11 +123,12 @@ The MCP server connects an agent to a persistent browser renderer. Use `--backen
 | The agent can | Guide |
 | --- | --- |
 | Author a JSON recipe | [agent-scene](docs/agent-scene.md) |
-| Set lights and fog | [agent-look](docs/agent-look.md) |
-| Import GLB assets | [agent-asset](docs/agent-asset.md) |
+| Edit, sculpt and bake meshes | [mesh editing](docs/mesh.md), [modeling](docs/modeling.md) |
+| Set lights, AgX and volumetric fog | [agent-look](docs/agent-look.md) |
+| Import, inspect and convert GLB assets | [agent-asset](docs/agent-asset.md) |
 | Add motion | [agent-motion](docs/agent-motion.md) |
 | Compare up to four views | [review grid](docs/agent-review.md) |
-| Export stills and MP4 video | [render jobs](docs/agent-render-jobs.md) |
+| Export stills, MP4 video and web packs | [render jobs](docs/agent-render-jobs.md) |
 
 The [MCP reference](docs/mcp.md) lists every tool. Two skills teach an agent to drive them: [build-crucible-scene](skills/build-crucible-scene/SKILL.md) and [render-crucible-media](skills/render-crucible-media/SKILL.md). Also see the [headless CLI agent](docs/cli-agent.md), [notebooks](docs/notebooks.md) for Colab, Kaggle and Jupyter, and [llms.txt](https://crucible.codepawl.com/llms.txt) as a plain-text guide. [viz3d](https://github.com/codepawl/viz3d) is a skill that turns places, systems and events into 3D apps and films in Crucible.
 
@@ -187,7 +186,7 @@ The [documentation page](https://crucible.codepawl.com/docs.html) lists every gu
 
 ## Performance
 
-- On `lit-box`, Crucible is 58,788 bytes gzip and three.js is 133,797 (2.28 times smaller), from `npm run size` on 2026-11-11. The 50,000 byte goal is not met yet. [bench/size/README.md](https://github.com/codepawl/crucible/blob/main/bench/size/README.md) has every scene.
+- On `lit-box`, Crucible is 85,009 bytes gzip and three.js is 133,797 (1.57 times smaller), from `npm run size` on 2026-12-15. The 50,000 byte goal is not met yet. [bench/size/README.md](https://github.com/codepawl/crucible/blob/main/bench/size/README.md) has every scene.
 - Cook native draws a sample 3.8 to 6.2 times faster than Cycles 5.3 OptiX. It needs more samples for the same noise. [docs/cycles-parity.md](https://github.com/codepawl/crucible/blob/main/docs/cycles-parity.md) has the method.
 
 [docs/verification.md](docs/verification.md) has older results and their limits. They compare matching scenes on the same hardware. They do not show a general speed advantage over three.js or visual parity with a reference renderer.
@@ -218,9 +217,9 @@ Company sponsors get their logo here from $100 a month.
 - [gl-matrix](https://github.com/toji/gl-matrix) supplies the matrix math.
 - The glTF addon has its own parser. The Draco, meshopt and KTX2 decoders are [three.js](https://threejs.org/) loaders that you pass in.
 - The textures and the HDRI on the site are CC0 scans from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com). See [the texture credits](https://github.com/codepawl/crucible/blob/main/public/textures/CREDITS.md).
-- The Bistro renders use [Amazon Lumberyard Bistro](https://developer.nvidia.com/orca/amazon-lumberyard-bistro) (CC BY 4.0, from the NVIDIA ORCA library) under a CC0 [Poly Haven](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) sky.
 - The showcase models and their sources are listed in each world's `scene.json` under `public/showcase/`.
 - The Crucible and CodePawl wordmarks use [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) (SIL Open Font License).
+- Formerly published as `@codepawlhq/67js` (deprecated); install `@codepawlhq/crucible`.
 
 ## License
 
