@@ -73,6 +73,19 @@ test('the impostor card holds the tree and carries the impostor tag', () => {
   assert.equal(impostor.geometry.indices.length, 6);
   assert.ok(impostor.geometry.positions[0] < 0 && impostor.geometry.positions[3] > 0);
   assert.ok(impostor.bakeMilliseconds > 0);
+  // Every card triangle must wind counter-clockwise (+Z geometric normal) so gl_FrontFacing is true toward the camera (#4166).
+  const { positions, indices } = impostor.geometry;
+  for (let offset = 0; offset < indices.length; offset += 3) {
+    const firstVertex = indices[offset] * 3;
+    const secondVertex = indices[offset + 1] * 3;
+    const thirdVertex = indices[offset + 2] * 3;
+    const firstEdgeX = positions[secondVertex] - positions[firstVertex];
+    const firstEdgeY = positions[secondVertex + 1] - positions[firstVertex + 1];
+    const secondEdgeX = positions[thirdVertex] - positions[firstVertex];
+    const secondEdgeY = positions[thirdVertex + 1] - positions[firstVertex + 1];
+    const normalZ = firstEdgeX * secondEdgeY - firstEdgeY * secondEdgeX;
+    assert.ok(normalZ > 0, `triangle ${offset / 3} must have +Z CCW winding, got ${normalZ}`);
+  }
 });
 
 test('a distance gives the same blend whatever came before, with eighths between two levels', () => {
