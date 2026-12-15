@@ -536,36 +536,50 @@ vec3 waterDecode(vec3 encoded) {
   }
   return linear / max(exposure, 0.0001);
 }
-// Refraction (n = 1.33): the view ray bends at the surface and meets the bed at the depth the opaque pass left in the alpha
-// channel of everything below the level. The picture around that point is blurred by turbidity times depth. Where nothing
-// below the level is seen, the water keeps its own colour (fallback).
+float waterStoredDepth(float stored) {
+  return stored > 0.5 && stored < 0.999 ? (stored - 0.5) / 0.498 * 8.0 : -1.0;
+}
+float waterEdgeFade(vec2 uv, float margin) {
+  vec2 inner = smoothstep(vec2(0.0), vec2(margin), uv) * smoothstep(vec2(0.0), vec2(margin), vec2(1.0) - uv);
+  return inner.x * inner.y;
+}
 vec3 refractedBackground(vec3 fallback, vec3 surfacePosition, vec3 normal, vec3 viewDirection) {
   vec2 size = vec2(textureSize(waterScene, 0));
   vec3 bent = refract(-viewDirection, normal, 0.7519);
-  vec2 uv = gl_FragCoord.xy / size;
-  float depth = 0.0;
+  vec2 baseUv = gl_FragCoord.xy / size;
+  vec4 baseSample = textureLod(waterScene, baseUv, 0.0);
+  float baseDepth = waterStoredDepth(baseSample.a);
+  vec3 edgeFallback = baseDepth >= 0.0 ? waterDecode(baseSample.rgb) : fallback;
+  vec2 uv = baseUv;
+  float depth = max(baseDepth, 0.0);
   for (int pass = 0; pass < 2; pass++) {
-    float stored = textureLod(waterScene, uv, 0.0).a;
-    depth = stored > 0.5 && stored < 0.999 ? (stored - 0.5) / 0.498 * 8.0 : 0.0;
     vec4 clip = viewProjection * vec4(surfacePosition + bent * (depth / max(-bent.y, 0.1)), 1.0);
-    uv = clip.xy / clip.w * 0.5 + 0.5;
+    if (clip.w <= 0.0001) { uv = baseUv; depth = max(baseDepth, 0.0); break; }
+    vec2 candidateUv = clip.xy / clip.w * 0.5 + 0.5;
+    float candidateDepth = waterStoredDepth(textureLod(waterScene, clamp(candidateUv, vec2(0.001), vec2(0.999)), 0.0).a);
+    if (candidateDepth < 0.0) break;
+    if (baseDepth >= 0.0 && candidateDepth < depth * 0.65 - 0.08) { uv = baseUv; depth = baseDepth; break; }
+    depth = candidateDepth;
+    uv = candidateUv;
   }
-  float radius = min(waterBody.y * depth * 0.02 * size.y, 48.0);
+  float edgeWeight = waterEdgeFade(uv, 0.06);
+  vec2 sampleUv = mix(baseUv, clamp(uv, vec2(0.001), vec2(0.999)), edgeWeight);
+  float radius = min(waterBody.y * depth * 0.02 * size.y, 48.0) * edgeWeight;
+  float minTapDepth = depth * 0.65 - 0.08;
   vec3 seenColor = vec3(0.0);
   float seen = 0.0;
   for (int tap = 0; tap < 16; tap++) {
     float angle = float(tap) * 2.39996;
-    vec2 offset = vec2(cos(angle), sin(angle)) * sqrt((float(tap) + 0.5) / 16.0) * radius / size;
-    vec2 position = uv + offset;
-    vec4 sampled = textureLod(waterScene, position, 0.0);
-    // A lookup that leaves the picture has nothing to show, so the water keeps its own colour there.
-    float inside = all(greaterThan(position, vec2(0.0))) && all(lessThan(position, vec2(1.0))) ? 1.0 : 0.0;
-    float below = sampled.a > 0.5 && sampled.a < 0.999 ? inside : 0.0;
-    seenColor += waterDecode(sampled.rgb) * below;
-    seen += below;
+    vec2 position = sampleUv + vec2(cos(angle), sin(angle)) * sqrt((float(tap) + 0.5) / 16.0) * radius / size;
+    float inside = waterEdgeFade(position, 0.01);
+    vec4 sampled = textureLod(waterScene, clamp(position, vec2(0.001), vec2(0.999)), 0.0);
+    float tapDepth = sampled.a > 0.5 && sampled.a < 0.999 ? waterStoredDepth(sampled.a) : -1.0;
+    float depthOk = tapDepth >= 0.0 && (baseDepth < 0.0 || tapDepth >= minTapDepth) ? inside : 0.0;
+    seenColor += waterDecode(sampled.rgb) * depthOk;
+    seen += depthOk;
   }
-  // Average only the taps that saw something below the water: a tap past the bed edge must not pull the blur toward the water colour.
-  return seen > 0.5 ? seenColor / seen : fallback;
+  vec3 refracted = seen > 0.001 ? seenColor / seen : edgeFallback;
+  return mix(edgeFallback, refracted, smoothstep(0.0, 1.0, seen) * edgeWeight);
 }
 // Contact foam: a line where the water meets what lies behind or beside it. The opaque pass left the signed height relative to
 // waterBody.x in alpha (< 0.5 above water, > 0.5 below water, >= 0.999 sky), so depth-based shore foam and screen-space grazing
