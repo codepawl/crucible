@@ -227,6 +227,11 @@ test('with agentChat only (no desktop agentContext), selection, Add to chat, Ask
   studio.setPreference('aiAutoAttachSelection', false);
   assert.equal(chip().hidden, true, 'turning aiAutoAttachSelection off hides the auto selection chip');
 
+  studio.setPreference('aiAutoAttachSelection', true);
+  assert.equal(chip().hidden, false, 're-enabling aiAutoAttachSelection syncs the current selection immediately');
+  assert.equal(chipText().textContent, 'Selected: Hero crate');
+  studio.setPreference('aiAutoAttachSelection', false);
+
   const objectMenu = root.querySelector('#crucible-studio-pop-object');
   byText(objectMenu, 'Add to chat').click();
   assert.equal(chip().hidden, false, 'manual Add to chat pins the chip even when auto-attach is off');

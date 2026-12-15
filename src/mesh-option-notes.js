@@ -86,7 +86,7 @@ export const MESH_OPTION_NOTES = Object.freeze({
     maxReach: 'Maximum ray search distance in complex mode.',
     group: 'Vertex group name modulating thickness.',
     groupFactor: 'Minimum thickness factor (0..1) where group weight is 0.',
-    clamp: 'Clamp offset distance (0..2) to avoid self-intersection.',
+    clamp: 'Clamp offset distance (0..100) to avoid self-intersection.',
     rim: 'Generate rim faces joining inner and outer shells.',
     rimOnly: 'Keep only rim faces and drop shells.',
     materialOffset: 'Slot offset for inner shell faces.',
@@ -122,7 +122,7 @@ export const MESH_OPTION_NOTES = Object.freeze({
     types: `31 brush stroke types: ${ALL_SCULPT_BRUSHES.join(', ')}.`,
     filters: `Filter/mask/visibility entries via { filter: ... }: ${SCULPT_FILTERS}.`,
     brushFields: 'Each stroke takes type (or filter), center [x, y, z], radius, strength, plus optional direction, delta, falloff, pinch, smooth, cloth/detail options.',
-    symmetry: 'Mirror axis mask { x, y, z }, plus optional radial { axis, center, count } and frame { origin, rotation }.',
+    symmetry: 'Mirror axis array ["x", "y", "z"], plus optional radial { axis, center, count } and frame { origin, rotation }.',
   },
   displace: {
     field: 'Scalar displacement field expression or named attribute; omit when using source.',
@@ -147,9 +147,7 @@ export const MESH_OPTION_NOTES = Object.freeze({
   },
   tris_to_quads: {
     shapeAngle: 'Maximum corner angle deviation from flat quad.',
-    compareMaterials: 'Only join faces sharing the same material slot.',
-    compareUvs: 'Only join faces with continuous UVs across shared edge.',
-    compareVcols: 'Only join faces with matching vertex colors.',
+    compareMaterial: 'Only join faces sharing the same material slot.',
     compareSharp: 'Preserve edges marked sharp.',
     compareSeam: 'Preserve edges marked as UV seams.',
   },

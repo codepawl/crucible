@@ -11,6 +11,7 @@ export const AGENT_CONTEXT_LIMITS = Object.freeze({ itemCount: 50, labelLength: 
 const HOST_FUNCTIONS = Object.freeze(['selectionChanged', 'addToChat', 'ask']);
 const ASK_BOX_MARGIN = 8;
 let fallbackAgentHost = null;
+let fallbackSelectionSync = null;
 
 /** Register an in-app chat-backed context host used when no desktop shell `crucibleShell.agentContext` is provided. */
 export function registerFallbackAgentHost(host) {
@@ -19,7 +20,15 @@ export function registerFallbackAgentHost(host) {
 
 /** Clear the fallback context host when its panel unmounts or disposes. */
 export function unregisterFallbackAgentHost(host) {
-  if (fallbackAgentHost === host) fallbackAgentHost = null;
+  if (fallbackAgentHost === host) {
+    fallbackAgentHost = null;
+    fallbackSelectionSync = null;
+  }
+}
+
+/** Re-sync viewport selection into the chat-backed context host when auto-attach is re-enabled. */
+export function syncFallbackAgentSelection() {
+  fallbackSelectionSync?.();
 }
 
 /** Return the active desktop context host or the in-app chat fallback when available. */
@@ -163,6 +172,13 @@ export function createAgentContext({ host, controller, documentReference, create
     if (selectionKey === lastSelectionKey) return;
     lastSelectionKey = selectionKey;
     usableHost.selectionChanged(items);
+  }
+
+  if (usableHost && usableHost === fallbackAgentHost) {
+    fallbackSelectionSync = () => {
+      lastSelectionKey = null;
+      syncSelection();
+    };
   }
 
   // With both choices the menu shows one Agent row whose submenu holds them; `makeSubmenu(label, icon, entries)` builds that row.

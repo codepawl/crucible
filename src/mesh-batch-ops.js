@@ -595,6 +595,13 @@ export function intersectFaces(mesh, faceMask = null, { name = 'intersect', maxF
     throw new RangeError('The selection holds no face to intersect. Use a rule such as { "all": true } or { "tag": "cutter" }.');
   }
   const polygons = facePolygons(mesh);
+  const faceVertSets = polygons.map(polygon => new Set(polygon.vertices));
+  const facesShareVertex = (faceA, faceB) => {
+    for (const vertex of faceVertSets[faceA]) {
+      if (faceVertSets[faceB].has(vertex)) return true;
+    }
+    return false;
+  };
   const { normals } = faceNormals(mesh);
   const { triangleCorners, triangleFaces } = triangulateMesh(mesh, normals);
   const triCount = triangleFaces.length;
@@ -661,6 +668,7 @@ export function intersectFaces(mesh, faceMask = null, { name = 'intersect', maxF
     for (let triB = triA + 1; triB < triCount; triB++) {
       const faceB = triangleFaces[triB];
       if (faceA === faceB) continue;
+      if (facesShareVertex(faceA, faceB)) continue;
       if (!allSelected && Boolean(faceMask[faceA]) === Boolean(faceMask[faceB])) continue;
       if (!boundsOverlap(triBoxes[triA], triBoxes[triB], SNAP)) continue;
       const segment = intersectTriangles(triPoints[triA], triPoints[triB], PLANE_EPS);
@@ -754,7 +762,10 @@ export function intersectFaces(mesh, faceMask = null, { name = 'intersect', maxF
       resolvedSegments.push([sA, sB]);
     }
     let splitLoop = true;
-    while (splitLoop) {
+    let splitPasses = 0;
+    const maxSplitPasses = Math.max(64, resolvedSegments.length * resolvedSegments.length * 2);
+    while (splitLoop && splitPasses < maxSplitPasses) {
+      splitPasses++;
       splitLoop = false;
       for (let i = 0; i < resolvedSegments.length && !splitLoop; i++) {
         for (let j = i + 1; j < resolvedSegments.length; j++) {

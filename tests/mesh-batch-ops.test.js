@@ -181,4 +181,27 @@ test('intersect handles interior cuts via CDT and rejects non-intersecting meshe
 
   const disjoint = twoTrianglesQuad();
   assert.throws(() => intersectFaces(disjoint), /do not intersect/);
+
+  const box = createMeshData({
+    positions: new Float32Array([
+      -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
+      -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5,
+    ]),
+    faceOffsets: Uint32Array.from([0, 4, 8, 12, 16, 20, 24]),
+    cornerVertices: Uint32Array.from([
+      0, 3, 2, 1,
+      4, 5, 6, 7,
+      0, 1, 5, 4,
+      1, 2, 6, 5,
+      2, 3, 7, 6,
+      3, 0, 4, 7,
+    ]),
+    attributes: {
+      face: {
+        'tag:top': { size: 1, data: new Uint8Array([1, 0, 0, 0, 0, 0]) },
+      },
+    },
+  });
+  assert.throws(() => applyMeshEdits(box, [{ op: 'intersect', name: 'self' }]), /do not intersect/);
+  assert.throws(() => applyMeshEdits(box, [{ op: 'intersect', select: { tag: 'top' }, name: 'self' }]), /do not intersect/);
 });

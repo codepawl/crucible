@@ -310,7 +310,7 @@ Other edits take the same shape, for example:
 - `retopo` rebuilds a dense mesh as clean quads near `targetFaces` (`mode`: `"sharp"`, `"soup"`, or `"quad_flow"` with `relaxIterations` and `creaseAngle`).
 - **Wrap-as-retopo**: `shrinkwrap` projects a clean low-poly quad cage onto a sculpted or detailed `target` (`mode`: `"nearest"` or `"project"`, `wrapMode`: `"on_surface"`), followed by `relax` or `retopo`.
 - **LODs**: set `lods: { "levels": [0.5, 0.25] }` on a `mesh` geometry so distance switching and `scene_export_glb` include coarser LOD meshes automatically.
-- **Batch operators**: `scene_apply { "type": "operator", "op": ... }` runs named scene and mesh operators (`scene_capabilities` topic `operators`).
+- **Batch operators**: `scene_apply { "type": "operator", "name": ... }` runs named scene and mesh operators (`scene_capabilities` topic `operators`).
 
 ## Organic shapes and decals
 

@@ -4,6 +4,7 @@
 import * as z from 'zod/v4';
 import { compactType, outlineSchema, unionBranches } from './schema-outline.mjs';
 import { AGENT_TOOL_EXAMPLES } from './tool-examples.mjs';
+import { OPERATOR_CAPABILITIES } from '../src/agent-operators.js';
 import { MODIFIER_OPERATIONS } from '../src/mesh-operations.js';
 import { meshOperationNotes } from '../src/mesh-option-notes.js';
 import { PATTERN_SELECTION_NOTES } from '../src/mesh-select-rules.js';
@@ -30,6 +31,7 @@ function sceneTopics(scene) {
     else topics.set(name, name === 'meshEdits' ? { ...value, selections: `${value.selections.replace(/ Wrapping rules:.*$/, '')} ${PATTERN_SELECTION_NOTES}` } : value);
   }
   topics.set('examples', AGENT_TOOL_EXAMPLES);
+  if (!topics.has('operators')) topics.set('operators', OPERATOR_CAPABILITIES);
   topics.set(FLAGS_TOPIC, flags);
   return topics;
 }

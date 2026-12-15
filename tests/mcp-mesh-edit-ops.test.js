@@ -344,12 +344,18 @@ test('mesh_edit and mesh_stack pass engine-checked options, sculpt filters, and 
 
   const caps = await client.callTool({
     name: 'scene_capabilities',
-    arguments: { topic: ['meshEdit.sculpt', 'meshEdit.bevel', 'meshRetopo', 'meshLods'] },
+    arguments: { topic: ['meshEdit.sculpt', 'meshEdit.bevel', 'meshEdit.solidify', 'meshEdit.tris_to_quads', 'meshRetopo', 'meshLods', 'operators'] },
   });
   assert.equal(caps.isError, undefined);
   assert.ok(caps.structuredContent.answers['meshEdit.sculpt'].notes.engineFields.includes('radial'));
   assert.ok(caps.structuredContent.answers['meshEdit.sculpt'].notes.optionNotes.types.includes('clayThumb'));
+  assert.match(caps.structuredContent.answers['meshEdit.sculpt'].notes.optionNotes.symmetry, /\["x", "y", "z"\]/);
+  assert.match(caps.structuredContent.answers['meshEdit.solidify'].notes.optionNotes.clamp, /0\.\.100/);
+  assert.ok(caps.structuredContent.answers['meshEdit.tris_to_quads'].notes.optionNotes.compareMaterial);
+  assert.equal(caps.structuredContent.answers['meshEdit.tris_to_quads'].notes.optionNotes.compareUvs, undefined);
   assert.ok(caps.structuredContent.answers['meshEdit.bevel'].notes.engineFields.includes('hardenNormals'));
   assert.match(caps.structuredContent.answers.meshRetopo.value, /flip_edge/);
   assert.match(caps.structuredContent.answers.meshLods.value, /levels/);
+  assert.ok(caps.structuredContent.answers.operators.value['purge-unused']);
+  assert.ok(caps.structuredContent.answers.operators.value.align);
 });

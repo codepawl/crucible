@@ -15,7 +15,7 @@ import {
   setManualSelectionAttachment,
   subscribeSelectionAttachment,
 } from './studio-agent-attachments.js';
-import { registerFallbackAgentHost, unregisterFallbackAgentHost } from './studio-agent-context.js';
+import { registerFallbackAgentHost, syncFallbackAgentSelection, unregisterFallbackAgentHost } from './studio-agent-context.js';
 import { AGENT_STATUS_CSS, createAgentStatusBar, parseAgentStatus, parseAgentUsage } from './studio-agent-status.js';
 
 export const AGENT_CHAT_LIMITS = Object.freeze({
@@ -567,6 +567,7 @@ export function createAgentPanel({
   let shortWindow = false;
   let openInShortWindow = false;
   let propertiesHeldForAgent = false;
+  let previousAutoAttach = Boolean(readPreferences().aiAutoAttachSelection);
   const card = createAgentChatCard({
     documentReference,
     createElement,
@@ -589,7 +590,10 @@ export function createAgentPanel({
 
   function syncCard() {
     root.dataset.agentCollapsed = shown ? 'false' : 'true';
-    if (!readPreferences().aiAutoAttachSelection) clearAutoSelectionAttachment();
+    const autoAttach = Boolean(readPreferences().aiAutoAttachSelection);
+    if (!autoAttach) clearAutoSelectionAttachment();
+    else if (!previousAutoAttach) syncFallbackAgentSelection();
+    previousAutoAttach = autoAttach;
     showPanelMinimized(card.minimizeButton, 'agentMinimized', 'Agent', shortWindow ? !openInShortWindow : readPreferences().agentMinimized);
   }
 
