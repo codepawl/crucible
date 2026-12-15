@@ -183,16 +183,16 @@
       "source": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky"
     },
     {
-      "model": "concrete_wall_008 (dam and powerhouse concrete PBR maps)",
+      "model": "concrete_layers_02, concrete_wall_004, concrete_moss (weathered dam, spillway pier and wet concrete PBR maps)",
       "author": "Poly Haven",
       "licence": "CC0",
-      "source": "https://polyhaven.com/a/concrete_wall_008"
+      "source": "https://polyhaven.com/textures/concrete"
     },
     {
-      "model": "cliff_side (canyon rock cliffs and boulders PBR maps)",
+      "model": "rock_face_03, mossy_rock (canyon rock cliffs, slopes and boulders PBR maps)",
       "author": "Poly Haven",
       "licence": "CC0",
-      "source": "https://polyhaven.com/a/cliff_side"
+      "source": "https://polyhaven.com/a/rock_face_03"
     },
     {
       "model": "coast_sand_rocks_02 (submerged riverbed and pebble shoals PBR maps)",
@@ -201,13 +201,7 @@
       "source": "https://polyhaven.com/a/coast_sand_rocks_02"
     },
     {
-      "model": "aerial_grass_rock (upper alpine canyon slopes PBR maps)",
-      "author": "Poly Haven",
-      "licence": "CC0",
-      "source": "https://polyhaven.com/a/aerial_grass_rock"
-    },
-    {
-      "model": "rusty_metal_03, corrugated_iron, asphalt_02 (gates, penstocks, crane, roof and crest road PBR maps)",
+      "model": "rusty_metal_03, metal_plate_02, rusty_painted_metal, rusty_corrugated_iron, asphalt_02 (gates, penstocks, crane, roof and crest road PBR maps)",
       "author": "Poly Haven",
       "licence": "CC0",
       "source": "https://polyhaven.com/textures"
