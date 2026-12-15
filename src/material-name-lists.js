@@ -2,7 +2,7 @@
 // so a packed <crucible-scene> page does not download the capability text only the MCP tools read.
 import { MAX_FIELD_NODES, MAX_FIELD_DEPTH } from './mesh-operations.js';
 
-export const MATERIAL_PATTERN_TYPES =Object.freeze(['noise', 'wood', 'planks', 'bricks', 'tiles', 'marble', 'stone', 'concrete', 'metal', 'rust', 'fabric']);
+export const MATERIAL_PATTERN_TYPES = Object.freeze(['noise', 'wood', 'planks', 'bricks', 'tiles', 'marble', 'stone', 'concrete', 'metal', 'rust', 'fabric', 'foliage']);
 export const MATERIAL_MAPPINGS = Object.freeze(['box', 'uv']);
 // A material graph bakes to textures on the CPU and never becomes shader text. Its node and depth limits are the field
 // expression limits; maxWork is work units per pixel times pixels, so a costly graph needs a smaller texture.

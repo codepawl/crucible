@@ -62,10 +62,12 @@ export function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
     if (value.type === 'cloud' && value[field] !== null) {
       continue;
     }
-    if (value[field] !== undefined && !['profile', 'contour', 'holes', 'path', 'closed', 'base', 'edits', 'stack', 'shapeKeys', 'slots', 'lods', 'points', 'taper', 'text', 'font', 'align', 'from', 'to', 'shape', 'splines', 'kind', 'weights', 'order', 'knots', 'knotMode', 'trim', 'grow', 'root', 'source', 'impact', 'impacts', 'walls', 'openings', 'part', 'paths'].includes(field)) {
+    if (value[field] !== undefined && !['profile', 'contour', 'holes', 'path', 'closed', 'base', 'edits', 'stack', 'shapeKeys', 'slots', 'lods', 'points', 'taper', 'text', 'font', 'align', 'from', 'to', 'shape', 'splines', 'kind', 'weights', 'order', 'knots', 'knotMode', 'trim', 'grow', 'root', 'source', 'impact', 'impacts', 'walls', 'openings', 'part', 'paths', 'colors', 'wave', 'species'].includes(field)) {
       finite(value[field], field);
     }
   }
+  if (value.colors !== undefined) agentSceneModule('proceduralPrimitives').validateVertexColorsOption(value.colors);
+  if (value.wave !== undefined) agentSceneModule('proceduralPrimitives').normalizeWaveOption(value.wave);
   switch (value.type) {
     case 'box':
       return value.bevel === 0 ? 24 : 6 * (2 * detail('subdivisions', 6, 1, 128) + 2) ** 2;
@@ -132,6 +134,8 @@ export function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
       return agentSceneModule('floorPlan').floorPlanVertexEstimate(value);
     case 'cloud':
       return agentSceneModule('modeling').cloudVertexEstimate(value);
+    case 'foliageCard':
+      return agentSceneModule('proceduralPrimitives').foliageCardVertexEstimate(value);
     case 'extrude': {
       const holes = value.holes ?? [];
       if (!Array.isArray(holes) || holes.length > 128) {
@@ -376,7 +380,18 @@ export function sharpJoinBoxGeometry() {
   return sharpJoinBox;
 }
 
+function decorateGeneratedGeometry(geometry, value) {
+  let decorated = geometry;
+  if (value.wave !== undefined) decorated = agentSceneModule('proceduralPrimitives').applySineWaveDeform(decorated, value.wave);
+  if (value.colors !== undefined) decorated = agentSceneModule('proceduralPrimitives').applyVertexColors(decorated, value.colors);
+  return decorated;
+}
+
 export function generateGeometry(value, maxVertices, scope) {
+  return decorateGeneratedGeometry(generateBaseGeometry(value, maxVertices, scope), value);
+}
+
+function generateBaseGeometry(value, maxVertices, scope) {
   switch (value.type) {
     case 'box':
       return box(value.bevel, value.subdivisions);
@@ -415,6 +430,8 @@ export function generateGeometry(value, maxVertices, scope) {
       return agentSceneModule('floorPlan').generateFloorPlanGeometry(value, maxVertices);
     case 'cloud':
       return agentSceneModule('modeling').cloudGeometry(value, maxVertices);
+    case 'foliageCard':
+      return agentSceneModule('proceduralPrimitives').generateFoliageCardGeometry(value);
     case 'fragment': {
       if (!scope) {
         throw invalidField('type', 'fragment', 'a geometry inside a recipe, where its source geometry is found by ID');
