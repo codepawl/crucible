@@ -281,7 +281,8 @@ function cardGeometry(radius, centerHeight) {
     positions: new Float32Array([-radius, centerHeight + radius, 0, radius, centerHeight + radius, 0, radius, centerHeight - radius, 0, -radius, centerHeight - radius, 0]),
     normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
     uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
-    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    // Counter-clockwise winding in (+right, +cardUp) so gl_FrontFacing is true toward the camera (#4166).
+    indices: new Uint32Array([0, 2, 1, 0, 3, 2]),
   };
 }
 
