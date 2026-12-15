@@ -1241,7 +1241,7 @@ const scene = createAgentScene({
 const glb = exportGlb(scene.parts); // nodes ball, ball_LOD1, ball_LOD2
 ```
 
-In the file, node `ball` keeps level 0 and lists `ball_LOD1` and `ball_LOD2` (finest first) in its `MSFT_lod` extension, which is not required. The level nodes have the same matrix and material, no parent and no place in the scene, so a reader that ignores `MSFT_lod` draws level 0 only, and `parseGltf` imports one part. `lods` is refused on a mesh with `shapeKeys` or `slots` (the coarser levels would lose the morph targets and material groups), and the vertices of the mesh plus all its levels count against `maxVertices`. Parts that are skinned, or that sit inside an imported asset's own nodes, export without levels.
+In the file, node `ball` keeps level 0 and lists `ball_LOD1` and `ball_LOD2` (finest first) in its `MSFT_lod` extension, which is not required. The level nodes have the same matrix and material, no parent and no place in the scene, so a reader that ignores `MSFT_lod` draws level 0 only, and `parseGltf` imports one part. At runtime, eligible rigid opaque parts also receive `part.lods` (`geometry.renderLods`), so `CrucibleRenderer` automatically switches between level 0 and the coarser levels by camera distance and pixel error. `lods` is refused on a mesh with `shapeKeys` or `slots` (the coarser levels would lose the morph targets and material groups), and the vertices of the mesh plus all its levels count against `maxVertices`. Parts that are skinned, blended, or sit inside an imported asset's own nodes skip runtime distance LODs.
 
 `scene_create` and the other MCP tools do not accept `lods` yet: their geometry schema is strict, so an agent cannot set it, and `scene_capabilities` does not list it. It works from code through `createAgentScene` and `exportGlb`.
 
@@ -1815,11 +1815,15 @@ tool reaches them today, `scene_capabilities` does not list them, and Studio has
 ```js
 import { loadUvMaps, loadUvEdits } from 'crucible/addons/mesh';
 
-const { addUvMap, setActiveUvMap, listUvMaps } = await loadUvMaps();
+const { addUvMap, setActiveUvMap, listUvMaps, bindMaterialUvMaps } = await loadUvMaps();
 const { relaxUvs } = await loadUvEdits();
 const withSecond = addUvMap(mesh, 'detail', { copyFrom: 'UVMap' });
 const relaxedDetail = setActiveUvMap(relaxUvs(setActiveUvMap(withSecond, 'detail')).mesh, 'UVMap');
 const names = listUvMaps(relaxedDetail);
+// extractRender exports extra named maps to geometry.uvMaps and geometry.lightUvs (TEXCOORD_1),
+// and bindMaterialUvMaps binds material texture slots to UV channel 0 or 1.
+const { geometry } = extractRender(relaxedDetail);
+const bound = bindMaterialUvMaps(material, geometry, { map: 'UVMap', occlusionMap: 'detail' });
 ```
 
 | Function | What it does |

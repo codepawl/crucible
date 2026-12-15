@@ -47,11 +47,28 @@ export function attachExportLods(geometry, lods, { maxVertices, smoothAngle, has
     throw invalidField('lods.levels', ratios, `levels whose vertices plus the ${vertices} of the mesh stay within ${maxVertices} (maxVertices), got up to ${total}; use fewer or smaller levels`);
   }
   let made;
+  let renderMade;
   Object.defineProperty(geometry, 'exportLods', {
     configurable: true,
     get() {
       made ??= generateGeometryLods(geometry, { ratios, smoothAngle }).slice(1);
       return made;
+    },
+  });
+  Object.defineProperty(geometry, 'renderLods', {
+    configurable: true,
+    get() {
+      if (!renderMade) {
+        const levels = [{ geometry, error: 0 }];
+        let previousError = 0;
+        for (const entry of geometry.exportLods) {
+          const error = Math.max(previousError, Number.isFinite(entry.error) ? entry.error : previousError);
+          levels.push({ geometry: entry.geometry, error });
+          previousError = error;
+        }
+        renderMade = Object.freeze(levels);
+      }
+      return renderMade;
     },
   });
   return geometry;
