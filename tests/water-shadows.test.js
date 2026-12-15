@@ -59,9 +59,14 @@ test('the shader keeps the sun shadow off the reflection and applies the column 
   assert.ok(!createFragmentShader([]).includes('waterBody'));
 });
 
-test('the refraction blur averages only the taps that saw the bed, so the bed edge does not fade into a haze', () => {
+test('the refraction blur averages only depth-consistent underwater taps and fades smoothly at viewport edges (#4143)', () => {
   const source = createFragmentShader(['water']);
-  assert.ok(source.includes('return seen > 0.5 ? seenColor / seen : fallback;'));
+  assert.ok(source.includes('float waterStoredDepth(float stored)'));
+  assert.ok(source.includes('float waterEdgeFade(vec2 uv, float margin)'));
+  assert.ok(source.includes('candidateDepth < depth * 0.65 - 0.08'), 'rejects jumping from deep rays onto shallow foreground occluders');
+  assert.ok(source.includes('tapDepth >= minTapDepth'), 'rejects blur taps that hit shallower foreground occluders');
+  assert.ok(source.includes('mix(edgeFallback, refracted, smoothstep(0.0, 1.0, seen) * edgeWeight)'), 'smoothly fades refraction near viewport edges without a binary cutoff');
+  assert.ok(!source.includes('seen > 0.5 ? seenColor / seen : fallback'), 'drops the discontinuous edge snap');
   assert.ok(!source.includes('seen / 16.0'), 'a share of missed taps must not mix the water colour into the blur');
 });
 
