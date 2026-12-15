@@ -1109,12 +1109,12 @@ export async function runBakeHighToLowMapsAsync(geometry, highMesh, options = {}
   const backend = validateBackendOption(options);
   const requested = options.maps ?? ['normal'];
   for (const name of requested) {
-    if (name !== 'normal' && !MESH_MAP_NAMES.includes(name)) throw invalidField('maps', name, 'names from normal, curvature, ao');
+    if (name !== 'normal' && name !== 'color' && !MESH_MAP_NAMES.includes(name)) throw invalidField('maps', name, 'names from normal, curvature, ao, color');
   }
   const { accelerator, bakeCpu, checkedSettings, integerInRange, numberInRange, triangleCorners, createSurfaceIndex, prepareSurface, triangleNormals, meshExtent, checkRayWork, shadingNormal, tangentFrame, bleedIslandEdges, toRgbaMap, curvatureReach, scalarMapValues, traceHighToLow, meshMapLimits } = context;
   const helpers = { integerInRange, numberInRange, triangleCorners, createSurfaceIndex, prepareSurface, triangleNormals, meshExtent, checkRayWork, shadingNormal, tangentFrame, bleedIslandEdges, traceHighToLow, meshMapLimits };
   const settings = checkedSettings({ ...options, resolution: options.resolution ?? 512 });
-  if (backend === 'cpu') return bakeCpu(geometry, highMesh, options);
+  if (backend === 'cpu' || requested.includes('color')) return bakeCpu(geometry, highMesh, options);
   if (backend === 'wasm' && !accelerator) {
     throw new Error('bakeHighToLowMapsAsync: backend "wasm" requires registering an accelerator via setMeshMapBakeAccelerator(), or pass backend: "auto" / "cpu".');
   }

@@ -13,7 +13,7 @@ import { retargetAssetClip, retargetReport } from './agent-retarget.js';
 import { createFootLock } from './foot-lock.js';
 import { clipFromGltfAnimation, createAssetLayerEvaluator, morphClipFromGltfAnimation } from './skeleton-pose.js';
 import { registerAgentSceneModule, agentSceneModule } from './agent-scene-modules.js';
-import { normalizeMeshEditEntries, meshEditEntriesAfter, realizeMeshEdits, meshEditSignature } from './agent-asset-mesh.js';
+import { normalizeMeshEditEntries, meshEditEntriesAfter, realizeMeshEdits, meshEditSignature, normalizeAssetBakeFrom, realizeBakedMaterials, bakedMaterialSignature } from './agent-asset-mesh.js';
 import { invalidField, withFieldPrefix } from './field-error.js';
 import { nodePropertiesFromExtras } from './gltf-node-properties.js';
 
@@ -386,6 +386,8 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
   const partMatrices = records.map(record => new Float32Array(record.source.matrix));
   let editedParts = new Map();
   let editSignature = meshEditSignature(editedParts);
+  let bakedMaterials = new Map();
+  let bakeSignature = bakedMaterialSignature(bakedMaterials);
   let topologyRevision = 0;
 
   /** A part by its ID (mesh-3); anything else that is not a source node is an unknown ID. */
@@ -461,11 +463,11 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     return { maxima: geometryMaxima(geometry), bounds: localBounds(geometry) };
   }
 
-  function buildParts(edited) {
+  function buildParts(edited, baked = bakedMaterials) {
     return Object.freeze(records.map((record, index) => {
       const part = {
         name: record.id, geometry: geometryOf(record, edited),
-        matrix: partMatrices[index], material: materialOutputs.get(record.material.id),
+        matrix: partMatrices[index], material: baked.get(record.id) ?? materialOutputs.get(record.material.id),
       };
       if (record.source.skin) {
         part.skin = record.source.skin;
@@ -507,14 +509,19 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
       throw invalidField('materialOverrides', Array.isArray(overrides) ? `${overrides.length} entries` : overrides, `an array of at most ${materialRecords.size} entries, one per decoded material, such as []`);
     }
     const seen = new Set();
+    const bakeFromByMaterial = new Map();
     const definitions = overrides.map((override, index) => {
-      knownKeys(override, ['id', ...MATERIAL_FIELDS], `materialOverrides[${index}]`);
+      knownKeys(override, ['id', ...MATERIAL_FIELDS, 'bakeFrom'], `materialOverrides[${index}]`);
       const original = materialRecords.get(override.id);
       if (!original || seen.has(override.id)) {
         throw invalidField(`materialOverrides[${index}].id`, override.id, `the ID of a decoded material, used once; one of ${[...materialRecords.keys()].slice(0, 5).join(', ')}`);
       }
       seen.add(override.id);
-      return { id: override.id, ...original.baseline, ...override };
+      const { bakeFrom, ...scalarOverride } = override;
+      if (bakeFrom !== undefined) {
+        bakeFromByMaterial.set(override.id, normalizeAssetBakeFrom(bakeFrom, records, `materialOverrides[${index}]`));
+      }
+      return { id: override.id, ...original.baseline, ...scalarOverride };
     });
     const view = viewRecipe(candidate, definitions);
     const normalizedOverrides = view.materials.map(material => {
@@ -523,6 +530,10 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
         if (material[field] !== undefined) {
           result[field] = material[field];
         }
+      }
+      const bakeFrom = bakeFromByMaterial.get(material.id);
+      if (bakeFrom !== undefined) {
+        result.bakeFrom = bakeFrom;
       }
       return result;
     });
@@ -734,6 +745,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
       throw new RangeError('Decoded part membership must remain fixed.');
     }
     const stagedEdits = realizeMeshEdits(candidate.meshEdits ?? [], records, editedParts, describeGeometry);
+    const stagedBakes = realizeBakedMaterials(records, stagedEdits, candidate.materialOverrides, materialOutputs);
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
       const source = record.source;
@@ -825,10 +837,13 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
         Float32Array.prototype.set.call(parts[index].matrix, stagedMatrices[index]);
       }
       const stagedSignature = meshEditSignature(stagedEdits);
-      if (stagedSignature !== editSignature) {
+      const stagedBakeSignature = bakedMaterialSignature(stagedBakes);
+      if (stagedSignature !== editSignature || stagedBakeSignature !== bakeSignature) {
         editedParts = stagedEdits;
         editSignature = stagedSignature;
-        parts = buildParts(editedParts);
+        bakedMaterials = stagedBakes;
+        bakeSignature = stagedBakeSignature;
+        parts = buildParts(editedParts, bakedMaterials);
         topologyRevision++;
       }
       const previousRecipe = recipe;
@@ -1039,7 +1054,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
             candidate.animation = { clip, time };
           }
         } else if (operation.type === 'set-material') {
-          knownKeys(operation, ['type', 'id', ...MATERIAL_FIELDS], path);
+          knownKeys(operation, ['type', 'id', ...MATERIAL_FIELDS, 'bakeFrom'], path);
           if (!materialRecords.has(operation.id)) {
             throw invalidField(`${path}.id`, operation.id, `the ID of a decoded material, one of ${[...materialRecords.keys()].slice(0, 5).join(', ')}`);
           }
@@ -1052,6 +1067,10 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
             if (Object.hasOwn(operation, field)) {
               override[field] = operation[field];
             }
+          }
+          if (Object.hasOwn(operation, 'bakeFrom')) {
+            if (operation.bakeFrom === null) delete override.bakeFrom;
+            else override.bakeFrom = operation.bakeFrom;
           }
         } else if (operation.type === 'edit-mesh') {
           knownKeys(operation, ['type', 'geometry', 'edits', 'replace'], path);
@@ -1174,6 +1193,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
         return {
           geometry: id, ...agentSceneModule('mesh').importedMeshReport(geometryOf(record), { print: options.print, placement: { matrix: partMatrices[index] } }),
           ...(edited ? { transfer: edited.transfer } : {}),
+          ...(bakedMaterials.has(id) ? { bakedDetail: bakedMaterials.get(id).bakedDetail } : {}),
           localToWorldScale: scale, localAxesInWorld,
         };
       });

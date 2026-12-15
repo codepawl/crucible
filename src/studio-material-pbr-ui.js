@@ -373,6 +373,7 @@ export function createMaterialPbrPanel({
   announce = () => {},
   announceError = announce,
   onAddTextureSet = null,
+  onOpenBake = null,
   getActiveMaterialIds = () => {
     const recipe = controller.exportRecipe();
     const node = recipe.nodes.find(candidate => candidate.id === controller.selectedNodeId);
@@ -784,6 +785,18 @@ export function createMaterialPbrPanel({
   const uvRotationSlider = makeSlider('UV rotation', { min: -360, max: 360, step: 1, unit: '°' }, value => commitMaterialChange(material => ({ ...material, uvRotation: value })));
 
   const textureSetControl = onAddTextureSet ? createTextureSetControl({ documentReference, createElement, onFiles: onAddTextureSet }) : null;
+  const bakeMapsButton = onOpenBake
+    ? createElement(documentReference, 'button', {
+      type: 'button',
+      textContent: 'Bake maps…',
+      dataset: { pbrAction: 'bake-maps' },
+      attributes: { title: 'Bake AO, normal, curvature or lightmap onto the selected mesh material' },
+    })
+    : null;
+  bakeMapsButton?.addEventListener('click', () => onOpenBake());
+  const bakeMapsRow = bakeMapsButton
+    ? createElement(documentReference, 'div', { className: 'crucible-studio-pbr-actions', dataset: { bakeMapsRow: 'true' } }, bakeMapsButton)
+    : null;
   const textureMapsGroup = buildCollapsibleGroup('textureMaps', 'Texture maps', 'globe', [
     ...mapInputs.map(entry => entry.container),
     normalConventionSelect.container,
@@ -792,6 +805,7 @@ export function createMaterialPbrPanel({
     uvOffsetRow.container,
     uvRotationSlider.container,
     ...(textureSetControl ? [textureSetControl.container] : []),
+    ...(bakeMapsRow ? [bakeMapsRow] : []),
   ]);
 
   // 4. Procedural & Layers (11 patterns + wear + height-blended layer stack)

@@ -99,7 +99,11 @@ skin weights (four heaviest joints), morph deltas and vertex colours from the ne
 leaves without UVs read the nearest original UV island. On a skinned or morphed part an edit that puts geometry farther
 than a quarter of the part's bounds diagonal from the original surface is rejected, because the transfer would be a guess.
 Edits are atomic, undone by checkpoint, and every output passes `validateTopology`. `mesh_stack`, relations and other
-geometry commands still reject.
+geometry commands still reject. After editing an imported part into a lower-poly mesh with new UVs, `materialOverrides`
+or `set-material` accepts `bakeFrom: { source: true, maps: ['normal', 'ao', 'color'], resolution: 1024 }` (or a part ID
+in `geometry`) to bake detail and carry the original colour texture from the part's unedited source mesh onto the new
+UVs (`bakeFrom: null` clears it). Unedited parts sharing the same material keep their original material untouched, and
+`inspectMeshes` reports `bakedDetail` on each baked part.
 
 `parts` is a frozen, stable list. Part objects, matrices, geometry, skin, morph,
 and material wrapper identities survive every successful transaction. Material

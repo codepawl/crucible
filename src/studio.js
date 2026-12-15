@@ -2182,7 +2182,7 @@ export function createStudio(container, {
     documentReference,
     createElement,
     createIcon: iconName => createIcon(documentReference, iconName),
-    onStartBake: createBakeJobStarter({ controller, announce, announceError, desktop, triggerBlobDownload }),
+    onStartBake: createBakeJobStarter({ controller, announce, announceError, desktop, triggerBlobDownload, catalog, prepareRecipe }),
     popoverContainer: viewportElement,
   });
   const draftNotice = createDraftNotice({
@@ -2439,7 +2439,7 @@ export function createStudio(container, {
     isOpen: (groupId, openByDefault) => preferences.propertyGroupsOpen[groupId] ?? openByDefault,
     setOpen: (groupId, open) => setPreference('propertyGroupsOpen', { ...preferences.propertyGroupsOpen, [groupId]: open }),
   };
-  const materialPbrPanel = mountMaterialPbrPanel({ documentReference, createElement, createIcon, createVectorRow, controller, groups: propertyGroups, announce, announceError, activeMaterialIds, materialControls, catalog, prepareRecipe, canImport, createRenderer });
+  const materialPbrPanel = mountMaterialPbrPanel({ documentReference, createElement, createIcon, createVectorRow, controller, groups: propertyGroups, announce, announceError, activeMaterialIds, materialControls, catalog, prepareRecipe, canImport, createRenderer, onOpenBake: () => bakeMark.openPopover() });
   const createLookPanel = (resolveKey, panelOptions = {}) => createPropertyPanel({ documentReference, controller, announce, builders: propertyBuilders, resolveKey, groups: propertyGroups, prepareRecipe, catalogNames: catalog.names, getLengthUnit: () => sceneLengthUnit(controller.scene.output, preferences.lengthUnit), getSettingsLengthUnit: () => preferences.lengthUnit, ...panelOptions });
   const selectedLightKey = () => (/^(point|spot|area):/u.test(controller.selectedObjectKey ?? '') ? controller.selectedObjectKey : null);
   // Only the first group of a tab starts open, so the tab opens on one screen of rows.

@@ -1,6 +1,6 @@
 // Integration wiring for expanded Studio features: procedural generators, material PBR panel,
 // multi-format import/export, path-traced stills, interactive bake jobs, and desktop shell commands.
-import { mat4, vec3 } from 'gl-matrix';
+import { mat3, mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
 import { mountCollectionsPanel } from './studio-collections-panel.js';
 import { formatFileSize, MESH_EXPORT_FORMAT_IDS } from './studio-export.js';
@@ -96,6 +96,7 @@ export function mountMaterialPbrPanel({
   prepareRecipe,
   canImport,
   createRenderer,
+  onOpenBake = null,
 }) {
   const onAddTextureSet = canImport ? async files => {
     try {
@@ -108,6 +109,7 @@ export function mountMaterialPbrPanel({
   } : null;
   const panel = createMaterialPbrPanel({
     onAddTextureSet,
+    onOpenBake,
     documentReference,
     createElement,
     createIcon,
@@ -231,13 +233,15 @@ export async function importStudioFiles({
 }
 
 /**
- * The detail source of a normal bake: the other selected mesh, with its positions moved into the local space of the
- * mesh that receives the map. A normal bake of a mesh against itself is flat, so one selected mesh is refused.
+ * The detail source of a high-to-low bake: the other selected mesh, with its positions and smooth normals moved into
+ * the local space of the mesh that receives the map. Required for a normal bake (a mesh against itself is flat);
+ * optional for AO and curvature (one selected mesh bakes itself, two bake high-to-low).
  */
-function highGeometryForNormalBake(controller, parts, targetPart) {
+function highGeometryForMeshBake(controller, parts, targetPart, required) {
   const otherIds = (controller.selectedNodeIds ?? []).filter(nodeId => nodeId !== targetPart.name);
   const highPart = otherIds.map(nodeId => parts.find(part => part.name === nodeId)).find(part => part?.geometry?.positions);
   if (!highPart) {
+    if (!required) return undefined;
     throw new Error('A normal bake needs two meshes. Select the detailed mesh, then add the low-poly mesh to the selection (the last one selected receives the map), then bake again.');
   }
   const toTarget = mat4.create();
@@ -252,7 +256,23 @@ function highGeometryForNormalBake(controller, parts, targetPart) {
     vec3.transformMat4(point, [source[offset], source[offset + 1], source[offset + 2]], toTarget);
     positions.set(point, offset);
   }
-  return { positions, indices: highPart.geometry.indices };
+  const result = { positions, indices: highPart.geometry.indices };
+  const sourceNormals = highPart.geometry.normals;
+  const vertexCount = source.length / 3;
+  const normalMatrix = sourceNormals && sourceNormals.length >= source.length ? mat3.normalFromMat4(mat3.create(), toTarget) : null;
+  if (normalMatrix) {
+    const stride = sourceNormals.length >= vertexCount * 4 ? 4 : 3;
+    const normals = new Float32Array(vertexCount * 3);
+    const direction = vec3.create();
+    for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+      vec3.set(direction, sourceNormals[vertex * stride], sourceNormals[vertex * stride + 1], sourceNormals[vertex * stride + 2]);
+      vec3.transformMat3(direction, direction, normalMatrix);
+      if (vec3.length(direction) > 1e-12) vec3.normalize(direction, direction);
+      normals.set(direction, vertex * 3);
+    }
+    result.normals = normals;
+  }
+  return result;
 }
 
 /** True when every texel of a tangent-space normal map points straight out, which is what a bake that met nothing returns. */
@@ -275,6 +295,81 @@ function greyPixels(pixels) {
   return grey;
 }
 
+/** The bake counts hit share (0 on an open texel); glTF and the renderer read occlusion as 1 (255) = unoccluded. */
+function unoccludedPixels(pixels) {
+  const unoccluded = new Uint8ClampedArray(pixels.length);
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    const value = 255 - pixels[offset];
+    unoccluded[offset] = value;
+    unoccluded[offset + 1] = value;
+    unoccluded[offset + 2] = value;
+    unoccluded[offset + 3] = 255;
+  }
+  return unoccluded;
+}
+
+const STUDIO_BAKE_MATERIAL_SLOTS = Object.freeze({ normal: 'normalMap', ao: 'occlusionMap' });
+const GEOMETRY_TYPES_WITH_AUTO_UVS = Object.freeze(['box', 'cylinder', 'cone']);
+
+function materialAttachProblem(controller, recipe, targetPart, kind) {
+  const node = recipe.nodes.find(candidate => candidate.id === targetPart.name);
+  if (!node || node.geometry === undefined) return 'selected object has no editable recipe node';
+  const material = recipe.materials.find(candidate => candidate.id === node.material);
+  if (!material) return 'selected object has no editable recipe material';
+  if (material.tag !== 'surface') return `material uses the ${material.tag} tag`;
+  if (material.pattern !== undefined || material.layers !== undefined) return 'material uses a procedural pattern or layer stack';
+  if (material.bakeFrom?.maps?.includes(kind)) return `material already bakes ${kind} through bakeFrom`;
+  const geometryIdsByNodeId = new Map(recipe.nodes.map(candidate => [candidate.id, candidate.geometry]));
+  const typesByGeometryId = new Map(recipe.geometries.map(definition => [definition.id, definition.type]));
+  for (const part of controller.scene?.parts ?? []) {
+    if (part.material?.id !== material.id) continue;
+    const geometry = part.geometry ?? {};
+    if (geometry.uvs || geometry.lightUvs || part.material.boxMapScale) continue;
+    if (GEOMETRY_TYPES_WITH_AUTO_UVS.includes(typesByGeometryId.get(geometryIdsByNodeId.get(part.name)))) continue;
+    return `${part.name} shares this material and has no UVs`;
+  }
+  return { material };
+}
+
+async function sha256HexBytes(bytes) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Attaches a baked normal or AO map directly to the target node's recipe material as one undo step and registers the
+ * pixels in the Studio catalog so live viewport refresh, undo/redo and reload all see it.
+ */
+async function attachBakedMeshMap({ result, kind, targetPart, controller, catalog, prepareRecipe, signal }) {
+  const slot = STUDIO_BAKE_MATERIAL_SLOTS[kind];
+  if (!slot || typeof controller?.exportRecipe !== 'function' || typeof controller?.applyImportOperations !== 'function' || !(catalog?.pool instanceof Map) || !globalThis.crypto?.subtle) {
+    return { attached: null, reason: null };
+  }
+  const recipe = controller.exportRecipe();
+  const check = materialAttachProblem(controller, recipe, targetPart, kind);
+  if (typeof check === 'string') return { attached: null, reason: check };
+  const { material } = check;
+  const { encodePng } = await import('./export-png.js');
+  if (signal?.aborted) throw new Error(`Baking ${kind} was canceled.`);
+  const pixels = kind === 'normal' ? new Uint8ClampedArray(result.map.data) : unoccludedPixels(result.map.data);
+  // Catalog images decode with row 0 at v = 0 (flipY: false), matching the baked map and glTF.
+  const bytes = encodePng(pixels, result.width, result.height, { flipRows: false });
+  const id = await sha256HexBytes(bytes);
+  if (signal?.aborted) throw new Error(`Baking ${kind} was canceled.`);
+  const fileName = `${targetPart.name}-${kind}.png`;
+  if (catalog.canStore && typeof catalog.storeFile === 'function') {
+    await catalog.storeFile({ kind: 'image', id, name: fileName, extension: 'png', bytes });
+  }
+  catalog.pool.set(id, Object.freeze({ width: result.width, height: result.height, data: pixels }));
+  if (catalog.names) catalog.names[id] = fileName;
+  const change = { [slot]: id, ...(kind === 'normal' && material.normalConvention === 'directx' ? { normalConvention: 'opengl' } : {}) };
+  const nextRecipe = { ...recipe, materials: recipe.materials.map(candidate => (candidate.id === material.id ? { ...candidate, ...change } : candidate)) };
+  if (typeof prepareRecipe === 'function') await prepareRecipe(nextRecipe);
+  if (signal?.aborted) throw new Error(`Baking ${kind} was canceled.`);
+  controller.applyImportOperations([{ type: 'set-material', id: material.id, ...change }], { detail: { kind: 'material', materialId: material.id } });
+  return { attached: { materialId: material.id, slot, imageId: id, fileName }, reason: null };
+}
+
 /** Saves a baked mesh map as a PNG download and returns its file name, or null when the host gives no download. */
 async function saveMeshMap({ result, kind, partName, desktop, triggerBlobDownload, signal }) {
   if (typeof triggerBlobDownload !== 'function' && !desktop?.savePng) return null;
@@ -289,7 +384,7 @@ async function saveMeshMap({ result, kind, partName, desktop, triggerBlobDownloa
 }
 
 /** Creates the `onStartBake` handler for `createBakeMark` delegating lightmap and mesh-map bakes. */
-export function createBakeJobStarter({ controller, announce, announceError, desktop, triggerBlobDownload }) {
+export function createBakeJobStarter({ controller, announce, announceError, desktop, triggerBlobDownload, catalog, prepareRecipe }) {
   return async ({ kind, options, signal, onProgress }) => {
     try {
       const { runLightmapBakeJob, runMeshMapBakeJob } = await import('./studio-bake-popover.js');
@@ -308,18 +403,34 @@ export function createBakeJobStarter({ controller, announce, announceError, desk
       const selectedId = controller.selectedNodeId;
       const parts = controller.scene.parts ?? [];
       const targetPart = (selectedId ? parts.find(part => part.name === selectedId) : null) ?? parts[0] ?? null;
-      const geometry = targetPart?.geometry ?? targetPart;
+      let geometry = targetPart?.geometry ?? targetPart;
       if (!geometry) {
         throw new Error('Select a mesh object before baking mesh maps.');
       }
-      const highGeometry = kind === 'normal' ? highGeometryForNormalBake(controller, parts, targetPart) : undefined;
+      if (!geometry.uvs && typeof controller.exportRecipe === 'function') {
+        const recipe = controller.exportRecipe();
+        const node = recipe.nodes.find(candidate => candidate.id === targetPart.name);
+        const definition = node ? recipe.geometries.find(candidate => candidate.id === node.geometry) : null;
+        if (definition && GEOMETRY_TYPES_WITH_AUTO_UVS.includes(definition.type)) {
+          const { withPrimitiveUvs } = await import('./primitive-uvs.js');
+          geometry = withPrimitiveUvs(definition, geometry);
+        }
+      }
+      const highGeometry = highGeometryForMeshBake(controller, parts, targetPart, kind === 'normal');
       const result = await runMeshMapBakeJob({ kind, geometry, highGeometry, options, signal, onProgress });
       if (kind === 'normal' && isFlatNormalMap(result.map.data)) {
         throw new Error('The normal bake found no detail: the detailed mesh is out of reach of the low-poly mesh. Move the two meshes so they overlap, then bake again.');
       }
-      const fileName = await saveMeshMap({ result, kind, partName: targetPart.name, desktop, triggerBlobDownload, signal });
+      const { attached, reason } = await attachBakedMeshMap({ result, kind, targetPart, controller, catalog, prepareRecipe, signal });
       const baked = `Baked ${kind} map (${result.width}x${result.height})`;
-      const summary = fileName ? `${baked}, saved as ${fileName}` : baked;
+      if (attached) {
+        const summary = `${baked} and attached to ${attached.materialId}`;
+        announce(summary);
+        return { ...result, attached, fileName: attached.fileName, summary };
+      }
+      const fileName = await saveMeshMap({ result, kind, partName: targetPart.name, desktop, triggerBlobDownload, signal });
+      const savedText = fileName ? `${baked}, saved as ${fileName}` : baked;
+      const summary = reason ? `${savedText} (not attached: ${reason})` : savedText;
       announce(summary);
       return { ...result, fileName, summary };
     } catch (error) {
