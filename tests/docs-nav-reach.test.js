@@ -62,9 +62,9 @@ test('every published contract guide is reachable from a learn page and every pr
     assert.ok(publishedDocuments.includes(shippedFeature), `${shippedFeature} is missing from publishedDocuments`);
   }
   const siteFiles = readdirSync(new URL('site/', projectRoot)).filter(file => file.endsWith('.html')).map(file => readFileSync(new URL(`site/${file}`, projectRoot), 'utf8'));
-  const corpus = [learnText, readFileSync(new URL('README.md', projectRoot), 'utf8'), ...siteFiles].join('\n');
+  const corpus = [learnText, readFileSync(new URL('README.md', projectRoot), 'utf8'), readFileSync(new URL('CHANGELOG.md', projectRoot), 'utf8'), ...siteFiles].join('\n');
   const previewImages = readdirSync(new URL('public/previews/', projectRoot)).filter(name => /\.(webp|png|jpg)$/.test(name));
   for (const image of previewImages) {
-    assert.ok(corpus.includes(`/previews/${image}`) || corpus.includes(`./previews/${image}`), `public/previews/${image} has no reference in README, site/, or docs/learn/`);
+    assert.ok(corpus.includes(`/previews/${image}`) || corpus.includes(`./previews/${image}`), `public/previews/${image} has no reference in README, CHANGELOG, site/, or docs/learn/`);
   }
 });
