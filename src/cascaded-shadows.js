@@ -282,15 +282,20 @@ function fitCovers(fit, sphere, towardLight, casterReach) {
 const HOLD_MARGIN = 0.1;
 
 export class CascadedShadows {
-  constructor({ count = 3, resolution = DEFAULT_RESOLUTION, maximumDistance = DEFAULT_MAXIMUM_DISTANCE, splitLambda = DEFAULT_SPLIT_LAMBDA, casterReach = DEFAULT_CASTER_REACH } = {}) {
+  constructor({ count = 3, resolution = DEFAULT_RESOLUTION, maximumDistance = DEFAULT_MAXIMUM_DISTANCE, splitLambda = DEFAULT_SPLIT_LAMBDA, casterReach = DEFAULT_CASTER_REACH, cacheStatic = 'auto' } = {}) {
     this.count = integerInRange(count, 1, MAXIMUM_CASCADES, 'cascade count');
     this.resolution = integerInRange(resolution, 256, 4096, 'cascade resolution');
     this.maximumDistance = numberInRange(maximumDistance, 1, 1e5, 'cascade maximumDistance');
     this.splitLambda = numberInRange(splitLambda, 0, 1, 'cascade splitLambda');
     this.casterReach = numberInRange(casterReach, 1, 1e5, 'cascade casterReach');
+    if (cacheStatic !== 'auto' && typeof cacheStatic !== 'boolean') {
+      throw new TypeError(`cascade cacheStatic must be 'auto', true, or false; got ${String(cacheStatic)}`);
+    }
+    this.cacheStatic = cacheStatic;
     this.shaderFeature = 'cascadedShadows';
     this.matrices = new Float32Array(MAXIMUM_CASCADES * 16);
     this.drawnMatrices = new Float32Array(MAXIMUM_CASCADES * 16);
+    this.staticDrawnMatrices = new Float32Array(MAXIMUM_CASCADES * 16);
     this.holds = [];
     this.layerCount = this.count;
     this.allocatedLayers = 0;
@@ -301,8 +306,21 @@ export class CascadedShadows {
     this.forward = new Float32Array(4);
     this.texture = null;
     this.framebuffer = null;
+    this.staticTexture = null;
+    this.staticFramebuffer = null;
+    this.staticAllocatedLayers = 0;
+    this.staticValid = false;
+    this.dynamicShadowBatches = new Set();
+    this.lastBatches = null;
+    this.lastPartsMoveCount = 0;
+    this.lastLightKey = '';
+    this.lastAssemblyAmount = 0;
+    this.lastWindKey = '';
     this.backend = null;
     this.drawCount = 0;
+    this.staticDrawCount = 0;
+    this.dynamicDrawCount = 0;
+    this.staticReuseCount = 0;
     this.locations = null;
     this.locationProgram = null;
   }
@@ -312,6 +330,7 @@ export class CascadedShadows {
     this.backend = backend;
     if (this.texture) backend.deleteTexture(this.texture);
     if (this.framebuffer) backend.deleteFramebuffer(this.framebuffer);
+    this.disposeStaticCache(backend);
     this.allocatedLayers = this.layerCount;
     backend.activeTextureUnit(0);
     this.texture = backend.createTextureArray({
@@ -325,6 +344,81 @@ export class CascadedShadows {
     // A new array holds no depth yet, so every slice draws on its first update.
     this.drawCount = 0;
     this.drawnMatrices.fill(0);
+  }
+
+  allocateStaticCache(backend, renderer) {
+    this.disposeStaticCache(backend, renderer?.renderTargets ?? null);
+    this.staticAllocatedLayers = this.layerCount;
+    backend.activeTextureUnit(0);
+    this.staticTexture = backend.createTextureArray({
+      width: this.resolution,
+      height: this.resolution,
+      layers: this.layerCount,
+      format: 'depth24',
+      wrap: 'clamp',
+    });
+    this.staticFramebuffer = backend.createFramebuffer();
+    this.staticDrawnMatrices.fill(0);
+    this.staticValid = false;
+    renderer?.renderTargets?.record('cascadedStaticShadowMaps', { width: this.resolution, height: this.resolution, layers: this.layerCount, format: 'DEPTH_COMPONENT24' });
+  }
+
+  disposeStaticCache(backend, renderTargets = null) {
+    renderTargets?.release('cascadedStaticShadowMaps');
+    if (this.staticTexture) backend?.deleteTexture(this.staticTexture);
+    if (this.staticFramebuffer) backend?.deleteFramebuffer(this.staticFramebuffer);
+    this.staticTexture = null;
+    this.staticFramebuffer = null;
+    this.staticAllocatedLayers = 0;
+    this.staticValid = false;
+  }
+
+  syncBatchTracking(renderer, casterChanged) {
+    let staticChanged = false;
+    const batches = renderer.batches ?? null;
+    const moveCount = renderer.partsMoveCount ?? 0;
+    const lightKey = renderer.activeLightDirection ? `${renderer.activeLightDirection[0]},${renderer.activeLightDirection[1]},${renderer.activeLightDirection[2]}` : '';
+    const assemblyAmount = renderer.assemblyAmount ?? 0;
+    const windKey = renderer.windState ? `${renderer.windState.time},${renderer.windState.strength}` : '';
+    if (batches !== this.lastBatches) {
+      this.dynamicShadowBatches.clear();
+      this.lastBatches = batches;
+      this.lastPartsMoveCount = moveCount;
+      staticChanged = true;
+    } else if (moveCount !== this.lastPartsMoveCount) {
+      const moveDelta = moveCount - this.lastPartsMoveCount;
+      this.lastPartsMoveCount = moveCount;
+      if (moveDelta > 1) staticChanged = true;
+      for (const batch of renderer.updateBatches ?? []) {
+        if (!this.dynamicShadowBatches.has(batch)) {
+          this.dynamicShadowBatches.add(batch);
+          staticChanged = true;
+        }
+      }
+    } else if (casterChanged) {
+      staticChanged = true;
+    }
+    if (lightKey !== this.lastLightKey || assemblyAmount !== this.lastAssemblyAmount || windKey !== this.lastWindKey) {
+      this.lastLightKey = lightKey;
+      this.lastAssemblyAmount = assemblyAmount;
+      this.lastWindKey = windKey;
+      staticChanged = true;
+    }
+    return staticChanged;
+  }
+
+  shouldUseStaticCache(renderer, backend) {
+    if (this.cacheStatic === false || typeof backend?.context?.blitFramebuffer !== 'function') return false;
+    if (this.dynamicShadowBatches.size === 0 || !Array.isArray(renderer.batches)) return false;
+    let staticCasters = 0;
+    let dynamicCasters = 0;
+    for (const batch of renderer.batches) {
+      if (batch.floor || !batch.castShadow) continue;
+      if (this.dynamicShadowBatches.has(batch)) dynamicCasters += 1;
+      else staticCasters += 1;
+    }
+    if (staticCasters === 0 || dynamicCasters === 0) return false;
+    return this.cacheStatic === true || dynamicCasters < staticCasters;
   }
 
   // Fits every slice to the current camera. Returns the number of slices whose matrix moved.
@@ -397,8 +491,14 @@ export class CascadedShadows {
       renderer.renderTargets.record('cascadedShadowMaps', { width: this.resolution, height: this.resolution, layers: this.layerCount, format: 'DEPTH_COMPONENT24' });
       moved = true;
     }
+    const staticChanged = this.syncBatchTracking(renderer, casterChanged);
     if (!moved && !casterChanged && this.drawCount > 0) return;
     this.drawCount++;
+    if (this.shouldUseStaticCache(renderer, backend)) {
+      this.updateWithStaticCache(renderer, backend, casterChanged, staticChanged);
+      return;
+    }
+    this.staticValid = false;
     backend.beginDepthOnlyPass(this.framebuffer, this.resolution, this.resolution);
     for (let layer = 0; layer < this.layerCount; layer++) {
       const layerMatrix = this.matrices.subarray(layer * 16, layer * 16 + 16);
@@ -410,6 +510,55 @@ export class CascadedShadows {
       backend.bindDepthTextureLayer(this.texture, layer, true);
       renderer.drawShadowCasters(layerMatrix, this.resolution, true);
     }
+    backend.bindCanvasTarget();
+  }
+
+  copyStaticLayer(context, layer) {
+    context.bindFramebuffer(context.READ_FRAMEBUFFER, this.staticFramebuffer);
+    context.framebufferTextureLayer(context.READ_FRAMEBUFFER, context.DEPTH_ATTACHMENT, this.staticTexture, 0, layer);
+    context.bindFramebuffer(context.DRAW_FRAMEBUFFER, this.framebuffer);
+    context.framebufferTextureLayer(context.DRAW_FRAMEBUFFER, context.DEPTH_ATTACHMENT, this.texture, 0, layer);
+    context.blitFramebuffer(0, 0, this.resolution, this.resolution, 0, 0, this.resolution, this.resolution, context.DEPTH_BUFFER_BIT, context.NEAREST);
+    context.bindFramebuffer(context.FRAMEBUFFER, this.framebuffer);
+  }
+
+  updateWithStaticCache(renderer, backend, casterChanged, staticChanged) {
+    const allBatches = renderer.batches;
+    const staticBatches = allBatches.filter(batch => !this.dynamicShadowBatches.has(batch));
+    const dynamicBatches = allBatches.filter(batch => this.dynamicShadowBatches.has(batch));
+    if (!this.staticTexture || this.staticAllocatedLayers !== this.layerCount) {
+      this.allocateStaticCache(backend, renderer);
+    }
+    try {
+      for (let layer = 0; layer < this.layerCount; layer++) {
+        const layerMatrix = this.matrices.subarray(layer * 16, layer * 16 + 16);
+        const drawnMatrix = this.drawnMatrices.subarray(layer * 16, layer * 16 + 16);
+        const staticMatrix = this.staticDrawnMatrices.subarray(layer * 16, layer * 16 + 16);
+        const layerMoved = this.drawCount === 1 || drawnMatrix.some((value, index) => value !== layerMatrix[index]);
+        const staticMoved = !this.staticValid || staticChanged || staticMatrix.some((value, index) => value !== layerMatrix[index]);
+        if (!layerMoved && !casterChanged && !staticMoved) continue;
+        if (staticMoved) {
+          backend.beginDepthOnlyPass(this.staticFramebuffer, this.resolution, this.resolution);
+          backend.bindDepthTextureLayer(this.staticTexture, layer, true);
+          renderer.batches = staticBatches;
+          renderer.drawShadowCasters(layerMatrix, this.resolution, true);
+          staticMatrix.set(layerMatrix);
+          this.staticDrawCount += 1;
+        } else {
+          this.staticReuseCount += 1;
+        }
+        this.copyStaticLayer(backend.context, layer);
+        backend.beginDepthOnlyPass(this.framebuffer, this.resolution, this.resolution);
+        backend.bindDepthTextureLayer(this.texture, layer, false);
+        renderer.batches = dynamicBatches;
+        renderer.drawShadowCasters(layerMatrix, this.resolution, true);
+        this.dynamicDrawCount += 1;
+        drawnMatrix.set(layerMatrix);
+      }
+    } finally {
+      renderer.batches = allBatches;
+    }
+    this.staticValid = true;
     backend.bindCanvasTarget();
   }
 
@@ -437,6 +586,7 @@ export class CascadedShadows {
   dispose(contextOrBackend, renderTargets = null) {
     renderTargets?.release('cascadedShadowMaps');
     const backend = resolveGlazeBackend(contextOrBackend, this.backend);
+    this.disposeStaticCache(backend, renderTargets);
     if (this.texture) backend.deleteTexture(this.texture);
     if (this.framebuffer) backend.deleteFramebuffer(this.framebuffer);
     this.texture = null;
