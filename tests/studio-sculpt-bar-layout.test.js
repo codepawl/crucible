@@ -99,7 +99,7 @@ test('the brush picker opens with five headings, moves with arrow keys, picks a 
 
 test('the side panel has a section for each group of moved controls', () => {
   const { bar, panelHost, dom } = mountBar();
-  assert.deepEqual(sectionTitles(panelHost), ['Brush', 'Topology', 'Mask', 'Face sets', 'Stroke', 'Gesture', 'Assist']);
+  assert.deepEqual(sectionTitles(panelHost), ['Brush', 'Topology', 'Mask', 'Filters', 'Face sets', 'Stroke', 'Gesture', 'Assist']);
   const inSection = (id, name) => {
     const section = panelHost.descendants().find(element => element.dataset.section === `sculpt-${id}`);
     return controlNames(section).includes(name);
