@@ -17,6 +17,7 @@ const MODULE_LOADERS = {
   settle: () => import('./agent-settle.js'),
   applyTransform: () => import('./agent-apply-transform.js'),
   operators: () => import('./agent-operators.js'),
+  bakeSimKeys: () => import('./agent-bake-sim-keys.js'),
   locks: () => import('./agent-locks.js'),
   drive: () => import('./agent-drive.js'),
   physics: () => import('./agent-physics.js'),
@@ -106,7 +107,7 @@ const DEFAULT_STAGE_MARKERS = {
 
 // Each test errs on the side of loading: a false positive costs a chunk, a false negative a clear error.
 const MODULE_MARKERS = {
-  mesh: ['"type":"mesh"', '"type":"csg"', '"type":"array"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"', '"set-dimensions"'],
+  mesh: ['"type":"mesh"', '"type":"csg"', '"type":"array"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"', '"set-dimensions"', '"bake-sim-keys"'],
   meshParts: ['"separate-faces"', '"join-meshes"', '"assign-face-material"'],
   applyTransform: ['"apply-transform"', '"set-origin"', '"set-dimensions"'],
   operators: ['"operator"'],
@@ -115,7 +116,7 @@ const MODULE_MARKERS = {
   modeling: ['"type":"sweep"', '"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
   toCurve: ['"op":"to_curve"'],
   text: ['"type":"text"'],
-  motion: ['"motion":{', '"bake-motion"', '"add-explosion"'],
+  motion: ['"motion":{', '"bake-motion"', '"bake-sim-keys"', '"add-explosion"'],
   motionBake: ['"bake-motion"'],
   motionTrackRemoval: ['"removeTracks"'],
   dualQuaternionSkinning: ['"preserveVolume":true'],
@@ -203,6 +204,7 @@ const MODULE_MARKERS = {
   objectMotionBlur: [/"motionBlur":\{[^}]*"objects":(?!0[,}])/],
   postSteps: [/"(?:colorBalance|colorCorrection|sunRays|glare|lensDistortion|stylize|composite|localToneMapping|autoExposure)"|"keepHue":|"(?:distortion|flash)":[\[{]|"add-explosion"/],
   bloomPyramid: [/"bloom":\{/, /"bloomStrength":/],
+  bakeSimKeys: ['"bake-sim-keys"'],
 };
 
 function hasV2Csg(value, depth = 0) {

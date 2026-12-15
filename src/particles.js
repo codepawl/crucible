@@ -471,7 +471,7 @@ function rotationMatrix(axis, angle, matrix) {
   matrix[8] = cosine + z * z * rest;
 }
 
-function rotatedInto(matrix, source, sourceOffset, destination, destinationOffset, scale) {
+export function rotatedInto(matrix, source, sourceOffset, destination, destinationOffset, scale) {
   for (let row = 0; row < 3; row++) {
     destination[destinationOffset + row] = (matrix[row * 3] * source[sourceOffset] + matrix[row * 3 + 1] * source[sourceOffset + 1] + matrix[row * 3 + 2] * source[sourceOffset + 2]) * scale;
   }
@@ -523,6 +523,26 @@ function multiplyMatrices(first, second, result) {
   }
 }
 
+const scratchSpinMatrix = new Float64Array(9);
+
+/** Row-major 3x3 orientation matrix of particle `index` at `state` and `camera`; returns false when identity. */
+export function particleOrientationMatrix(launches, index, state, camera, matrix, spinMatrix = scratchSpinMatrix) {
+  if (launches.billboard) {
+    facingMatrix(state.position, camera, matrix);
+    if (launches.hasSpin) rollAroundNormal(matrix, state.angle);
+    return true;
+  }
+  if (!launches.hasSpin && !launches.orientation) {
+    matrix.set(IDENTITY);
+    return false;
+  }
+  if (launches.hasSpin) rotationMatrix(launches.spinAxis.subarray(index * 3, index * 3 + 3), state.angle, spinMatrix);
+  const base = launches.orientation ? launches.orientation.subarray(index * 9, index * 9 + 9) : IDENTITY;
+  if (launches.hasSpin) multiplyMatrices(spinMatrix, base, matrix);
+  else matrix.set(base);
+  return true;
+}
+
 /**
  * Copies a template mesh once per particle, scaled, spun and moved to the particle's world position. `template` is one
  * mesh or a list; with a list each particle draws the one `launches.instancePick` names. `look` may hold
@@ -562,15 +582,7 @@ export function buildParticleMesh(template, launches, forces, scaleMode, time, l
     const picked = templates[pickOf(index)];
     const vertexCount = picked.positions.length / 3;
     particleStateAt(launches, index, forces, scaleMode, time, state);
-    if (launches.billboard) {
-      facingMatrix(state.position, camera, matrix);
-      if (launches.hasSpin) rollAroundNormal(matrix, state.angle);
-    } else if (transformed) {
-      if (launches.hasSpin) rotationMatrix(launches.spinAxis.subarray(index * 3, index * 3 + 3), state.angle, spinMatrix);
-      const base = launches.orientation ? launches.orientation.subarray(index * 9, index * 9 + 9) : IDENTITY;
-      if (launches.hasSpin) multiplyMatrices(spinMatrix, base, matrix);
-      else matrix.set(base);
-    }
+    if (transformed) particleOrientationMatrix(launches, index, state, camera, matrix, spinMatrix);
     const alpha = alphaOverLife ? curveAt(alphaOverLife, state.fraction) : 1;
     if (colors) {
       if (look.colorCurve) colorCurveAt(look.colorCurve, state.fraction, tint);

@@ -8,7 +8,7 @@ import './sculpt-filters.js';
 export { normalizeMeshEdits, normalizeMeshStack } from './mesh-recipe.js';
 export { checkDisplaceMaterials } from './mesh-displace-keys.js';
 export { generateMeshGeometry, displaceHeightSignature } from './agent-mesh-curves.js';
-export { normalizeShapeKeys } from './mesh-shape-keys.js';
+export { normalizeBakedMorphs, normalizeShapeKeys } from './mesh-shape-keys.js';
 export { generateMeshLods, generateGeometryLods, generateAssetLods } from './mesh-lod.js';
 export { expandInstancedNodes } from './mesh-instances.js';
 export { loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader } from './mesh-boolean.js';

@@ -4,7 +4,8 @@ import { invalidField } from './field-error.js';
 import { lintMesh } from './mesh-lint.js';
 import { applyMeshEdits, evaluateMeshStack, normalizeMeshEdits, normalizeMeshStack } from './mesh-recipe.js';
 import { extractRender } from './mesh-render.js';
-import { normalizeShapeKeys, shapeKeyTargets } from './mesh-shape-keys.js';
+import { bakedMorphTargets, normalizeBakedMorphs, normalizeShapeKeys, shapeKeyTargets } from './mesh-shape-keys.js';
+import { MAX_STORED_MORPH_TARGETS } from './shader-registry.js';
 import { realizedGeometry } from './mesh-instances.js';
 import { createHeightSourceResolver } from './mesh-displace-source.js';
 import { checkFaceSlots, faceSlotsOf, groupGeometryBySlot } from './mesh-material-slots.js';
@@ -121,7 +122,7 @@ export function defaultSmoothAngle(edits = [], stack = []) {
  * does. `cacheKey` identifies the base; the edit result and every stack prefix are cached under it.
  */
 export function generateMeshGeometry(baseGeometry, edits, {
-  maxVertices, stack = [], smoothAngle = defaultSmoothAngle(edits, stack), resolveCutter, heightSources, cacheKey, shapeKeys = [], slots,
+  maxVertices, stack = [], smoothAngle = defaultSmoothAngle(edits, stack), resolveCutter, heightSources, cacheKey, shapeKeys = [], bakedMorphs = [], slots,
 }) {
   const realized = cacheKey && realizedGeometry(cacheKey);
   if (realized) {
@@ -160,10 +161,23 @@ export function generateMeshGeometry(baseGeometry, edits, {
     throw invalidField('edits', geometry.positions.length / 3, `an edited mesh of at most ${maxVertices} render vertices (maxVertices); use fewer subdivisions or segments`);
   }
   const keys = normalizeShapeKeys(shapeKeys);
-  if (keys.length) {
-    geometry.morphTargets = shapeKeyTargets(evaluated.mesh, renderVertexSource, keys, { maxVertices, maxFaces: maxVertices, resolveCutter: resolveCutter && (cutter => meshFromGeometry(resolveCutter(cutter))) });
-    geometry.morphTargetNames = keys.map(key => key.name);
-    geometry.morphTargetValues = Float32Array.from(keys, key => key.value);
+  const baked = normalizeBakedMorphs(bakedMorphs);
+  if (keys.length + baked.length > MAX_STORED_MORPH_TARGETS) {
+    throw invalidField('bakedMorphs', keys.length + baked.length, `at most ${MAX_STORED_MORPH_TARGETS} combined shapeKeys and bakedMorphs`);
+  }
+  const keyNames = new Set(keys.map(key => key.name));
+  for (const entry of baked) {
+    if (keyNames.has(entry.name)) {
+      throw invalidField('bakedMorphs', entry.name, `a name not used in both shapeKeys and bakedMorphs`, TypeError);
+    }
+  }
+  if (keys.length || baked.length) {
+    const keyBuffers = keys.length ? shapeKeyTargets(evaluated.mesh, renderVertexSource, keys, { maxVertices, maxFaces: maxVertices, resolveCutter: resolveCutter && (cutter => meshFromGeometry(resolveCutter(cutter))) }) : [];
+    const bakedBuffers = baked.length ? bakedMorphTargets(geometry, baked) : [];
+    const combined = [...keys, ...baked];
+    geometry.morphTargets = [...keyBuffers, ...bakedBuffers];
+    geometry.morphTargetNames = combined.map(entry => entry.name);
+    geometry.morphTargetValues = Float32Array.from(combined, entry => entry.value);
   }
   recordPolygonMesh(geometry, { mesh: evaluated.mesh, results: edited.result, stack: evaluated.results, editLog: { mesh: edited.mesh, renderVertexSource, stackLength: stack.length } });
   return geometry;

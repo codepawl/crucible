@@ -1,4 +1,5 @@
 import { applyMeshEdits, normalizeMeshEdits } from './mesh-recipe.js';
+import { MAX_STORED_MORPH_TARGETS } from './shader-registry.js';
 
 // Shape keys of a recipe mesh: named vertex offsets from the evaluated mesh, written as glTF morph targets so the
 // existing morph tracks (motion kind "morph", id = key name) animate their weights and a GLB export carries them.
@@ -74,5 +75,58 @@ export function shapeKeyTargets(mesh, renderVertexSource, keys, editOptions) {
       }
     }
     return { positions };
+  });
+}
+
+const BAKED_MORPH_FIELDS = ['name', 'deltas', 'value'];
+
+/** Validate pre-baked morph targets on a recipe mesh: [{ name, deltas, value? }] up to MAX_STORED_MORPH_TARGETS (256). */
+export function normalizeBakedMorphs(bakedMorphs) {
+  if (!Array.isArray(bakedMorphs) || bakedMorphs.length > MAX_STORED_MORPH_TARGETS) {
+    throw new RangeError(`bakedMorphs must be an array of at most ${MAX_STORED_MORPH_TARGETS} targets.`);
+  }
+  const names = new Set();
+  return bakedMorphs.map((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new TypeError(`Baked morph ${index} (each entry must be { name, deltas })`);
+    }
+    for (const field of Object.keys(entry)) {
+      if (!BAKED_MORPH_FIELDS.includes(field)) {
+        throw new TypeError(`Baked morph ${index} (does not take ${field}; fields: ${BAKED_MORPH_FIELDS.join(', ')})`);
+      }
+    }
+    if (typeof entry.name !== 'string' || !NAME_PATTERN.test(entry.name)) {
+      throw new TypeError(`Baked morph ${index} (name must be 1 to 48 letters, digits, dots, dashes or underscores)`);
+    }
+    if (names.has(entry.name)) {
+      throw new TypeError(`Baked morph ${index} (name ${entry.name} is used twice)`);
+    }
+    names.add(entry.name);
+    const value = entry.value ?? 0;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+      throw new RangeError(`Baked morph ${index} (${entry.name}: value must be from 0 to 1)`);
+    }
+    const deltas = entry.deltas;
+    if (!Array.isArray(deltas) || deltas.length === 0 || deltas.length % 3 !== 0) {
+      throw new TypeError(`Baked morph ${index} (${entry.name}: deltas must be a non-empty flat array of x, y, z vertex offsets)`);
+    }
+    for (let offset = 0; offset < deltas.length; offset++) {
+      const component = deltas[offset];
+      if (typeof component !== 'number' || !Number.isFinite(component) || !Number.isFinite(Math.fround(component))) {
+        throw new RangeError(`Baked morph ${index} (${entry.name}: deltas[${offset}] must be a finite number)`);
+      }
+    }
+    return { name: entry.name, value, deltas };
+  });
+}
+
+/** Build Float32Array morph target buffers from normalized baked morphs, checking render vertex count. */
+export function bakedMorphTargets(geometry, bakedMorphs) {
+  const expected = geometry.positions.length;
+  return bakedMorphs.map((entry, index) => {
+    if (entry.deltas.length !== expected) {
+      throw new RangeError(`Baked morph ${index} (${entry.name}) has ${entry.deltas.length / 3} vertex offsets, but the mesh has ${expected / 3} render vertices.`);
+    }
+    return { positions: Float32Array.from(entry.deltas) };
   });
 }

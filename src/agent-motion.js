@@ -586,7 +586,7 @@ export function normalizeAgentMotion(input, recipe) {
   // An imported asset lists its morph targets; a recipe mesh offers the names of its shape keys.
   const oceanGeometries = new Set((recipe.geometries ?? []).filter(geometry => geometry.type === 'mesh' && (geometry.stack ?? []).some(node => node?.op === 'ocean')).map(geometry => geometry.id));
   const waveGeometries = new Set((recipe.geometries ?? []).filter(geometry => geometry.wave !== undefined).map(geometry => geometry.id));
-  const morphTargets = new Set(recipe.morphTargets ?? (recipe.geometries ?? []).flatMap(geometry => geometry.grow ? [geometry.grow.name] : (geometry.shapeKeys ?? []).map(key => key.name)));
+  const morphTargets = new Set(recipe.morphTargets ?? (recipe.geometries ?? []).flatMap(geometry => geometry.grow ? [geometry.grow.name] : [...(geometry.shapeKeys ?? []).map(key => key.name), ...(geometry.bakedMorphs ?? []).map(morph => morph.name)]));
   // motion.face is shorthand for morph tracks on those shape keys; the stored motion holds the tracks, not the shorthand.
   const expandedFace = input.face === undefined ? [] : agentSceneModule('face').faceTracks(input.face, { morphTargets: [...morphTargets], duration });
   const identities = new Set();

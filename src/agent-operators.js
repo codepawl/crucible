@@ -7,6 +7,31 @@ import { PART_OPERATORS } from './agent-part-operators.js';
 import { DISPLAY_OPERATORS } from './part-display.js';
 import { PURGEABLE_COLLECTIONS, findUnusedEntries, removeEntries } from './recipe-unused-entries.js';
 
+let simKeyBaker = null;
+
+/** Called by agent-bake-sim-keys.js when loaded on demand so scripts/agent-runtime stays free of scene engine imports. */
+export function registerSimKeyBaker(baker) {
+  simKeyBaker = baker;
+}
+
+function reportBakeSimKeys(working, fields, after) {
+  const wasCloth = Boolean(working.cloth?.sheets?.some(sheet => sheet.node === fields.node));
+  working.geometries = structuredClone(after.geometries ?? []);
+  working.nodes = structuredClone(after.nodes ?? []);
+  if (after.motion) working.motion = structuredClone(after.motion);
+  else delete working.motion;
+  if (after.cloth) working.cloth = structuredClone(after.cloth);
+  else delete working.cloth;
+  if (after.particles) working.particles = structuredClone(after.particles);
+  else delete working.particles;
+  const trackCount = after.motion?.tracks?.length ?? 0;
+  return {
+    summary: wasCloth
+      ? `baked cloth sheet ${fields.node} to morph targets and tracks (${trackCount} total tracks)`
+      : `baked particle emitter ${fields.node} to keyframed nodes (${trackCount} total tracks)`,
+  };
+}
+
 // One-shot scene operators behind the single scene_apply operation `{ "type": "operator", "name": ..., ...fields }`.
 // A new operator is one entry below: its field names, one line of what it does, and run(recipe, fields, context).
 // run edits the candidate recipe scene_apply hands it, so it either applies fully or the whole batch is discarded, and the
@@ -45,6 +70,17 @@ const OPERATORS = new Map([
   ...Object.entries(OBJECT_DATA_OPERATORS),
   ...Object.entries(PART_OPERATORS),
   ...Object.entries(DISPLAY_OPERATORS),
+  ['bake-sim-keys', {
+    fields: ['node', 'start', 'end', 'framesPerSecond', 'tolerance', 'angleTolerance'],
+    describe: 'bakes a cloth sheet (to mesh bakedMorphs + morph tracks) or an emitter particle system (to <node>-p<i> nodes + translation/rotation/scale/visible tracks) into keyframes and drops the live source',
+    run(recipe, fields, context) {
+      if (!simKeyBaker) {
+        throw new Error('This recipe needs the bakeSimKeys code, which loads on demand: await loadAgentSceneModules(operations) before apply.');
+      }
+      return simKeyBaker(recipe, fields, context);
+    },
+    report: reportBakeSimKeys,
+  }],
 ]);
 
 export const OPERATOR_NAMES = Object.freeze([...OPERATORS.keys()]);
