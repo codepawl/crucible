@@ -42,6 +42,7 @@ import { matrixFrame } from '../src/export-skeleton.js';
 import '../src/texture-update.js';
 import { staleRevisionMessage } from '../src/agent-errors.js';
 import { defaultMeshExportUnit, writeMeshExport } from '../src/export-format-options.js';
+import { compileRecipeToPack } from '../src/scene-pack-core.js';
 import { sampleMotionAtZeroForGround } from './motion-ground-sample.js';
 import { updatePartVertices } from '../src/update-part-vertices.js';
 import { isLiveGeometry, isReindexedGeometry } from '../src/live-geometry.js';
@@ -2213,6 +2214,40 @@ window.__agentPreview = {
     return { sessionId, revision: record.scene.revision, bytes: binary.byteLength,
       parts: parts.length, clips: options.clips?.length ?? 0,
       omitted: omittedFromGlb(record.scene.exportRecipe(), written), data: bytesToBase64(new Uint8Array(binary)) };
+  },
+  async exportPack({ sessionId, poster = true }) {
+    const record = requireSession(sessionId);
+    if (record.asset) {
+      throw new TypeError('scene_export_web pack supports procedural recipe scenes (format crucible.scene), not an imported asset scene.');
+    }
+    const recipe = withoutReferenceImages(record.scene.exportRecipe());
+    const packBytes = await compileRecipeToPack(recipe, {
+      catalogImages: record.sequenceFrames?.size ? record.sequenceFrames : null,
+      assets: record.placedAssets?.size ? record.placedAssets : null,
+    });
+    let posterData;
+    let posterExtension;
+    if (poster) {
+      this.executeLook(record, { sessionId, viewName: 'beauty' });
+      const webpBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.85));
+      if (webpBlob && webpBlob.type === 'image/webp') {
+        posterData = bytesToBase64(new Uint8Array(await webpBlob.arrayBuffer()));
+        posterExtension = '.webp';
+      } else {
+        const pngBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        if (pngBlob) {
+          posterData = bytesToBase64(new Uint8Array(await pngBlob.arrayBuffer()));
+          posterExtension = '.png';
+        }
+      }
+    }
+    return {
+      sessionId,
+      revision: record.scene.revision,
+      packBytes: bytesToBase64(packBytes),
+      bytes: packBytes.byteLength,
+      ...(posterData ? { posterData, posterExtension } : {}),
+    };
   },
   dispose({ sessionId }) {
     releaseRecord(lookupSession(sessionId));

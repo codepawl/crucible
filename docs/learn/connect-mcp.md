@@ -118,7 +118,7 @@ Sources: [Claude Code](https://code.claude.com/docs/en/mcp), [Claude Desktop](ht
 
 `crucible-mcp` is a local program. The harness starts it and talks to it over stdin and stdout. It has no network listener for MCP.
 
-The server holds a few open scenes and uses the last one you used when a call has no `sessionId`. When the agent calls `scene_create`, the server starts your installed Chrome in the background and renders the scene there. It gives the agent 26 tools to build, look at and export the scene. The tools take JSON, and they never run code that the agent writes.
+The server holds a few open scenes and uses the last one you used when a call has no `sessionId`. When the agent calls `scene_create`, the server starts your installed Chrome in the background and renders the scene there. It gives the agent 27 tools to build, look at and export the scene. The tools take JSON, and they never run code that the agent writes.
 
 ## Launch options
 
@@ -157,7 +157,7 @@ On macOS and Linux, use the output of `which node` as the command. Use forward s
 
 ## Check that it works
 
-First, ask the harness to list its MCP tools. You must see 26 tools whose names start with `scene_`, `mesh_` or `scene_render_`. Some harnesses add the server name in front, for example `mcp__crucible-scene__scene_look` in Claude Code.
+First, ask the harness to list its MCP tools. You must see 27 tools whose names start with `scene_`, `mesh_` or `scene_render_`. Some harnesses add the server name in front, for example `mcp__crucible-scene__scene_look` in Claude Code.
 
 Then give the agent this prompt:
 

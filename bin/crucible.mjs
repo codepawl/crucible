@@ -15,7 +15,7 @@ const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [-
        crucible init [<dir>] [--template showcase|addon] [--out <dir>] [--name <pkg-name>] [--force]
        crucible pack <scene.json> --out <dir> [--poster <picture.webp> | --no-poster] [--poster-size <w>x<h>] [--runtime <crucible-scene.js>]
        crucible packs add|list|remove [<name>]
-       crucible convert <input> --to obj|stl|ply|glb [--out <file>] [--unit m|cm|mm|in|ft] [--from-unit <unit>] [--up y|z] [--from-up y|z] [--force] [--json]
+       crucible convert <input> --to obj|stl|ply|3mf|glb [--out <file>] [--unit m|cm|mm|in|ft] [--from-unit <unit>] [--up y|z] [--from-up y|z] [--force] [--json]
        crucible check-print <file> [--unit mm|cm|m|in|ft] [--up y|z] [--min-wall <length>] [--max-overhang <deg>] [--bed <x>x<y>x<z>] [--json]
        crucible inspect <file> [--json] [--strict] [--max-problems <n>]`;
 const PROMO_TIP = 'Tip: Run `crucible auth login` for 250 free credits, no card needed, to use `crucible agent`, or connect your own agent free via `crucible-mcp`.';

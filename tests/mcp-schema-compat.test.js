@@ -42,7 +42,7 @@ test('normalizeToolsList gemini profile yields zero portable and zero gemini-sub
   const { server, client } = await connectClient({ clientName: 'gemini-cli' });
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 26);
+    assert.equal(tools.length, 27);
     const findings = checkToolSchemas(tools);
     const portable = findings.filter(item => item.profile === 'portable');
     const gemini = findings.filter(item => item.profile === 'gemini-subset');
@@ -101,7 +101,7 @@ test('auto picks vscode for the Visual Studio Code client, and every input schem
   const { server, client } = await connectClient({ clientName: 'Visual Studio Code' });
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 26);
+    assert.equal(tools.length, 27);
     for (const tool of tools) {
       assert.equal(tool.inputSchema.$schema, undefined, `${tool.name} still names a meta-schema`);
       assert.doesNotThrow(() => draft07Validator().compile(tool.inputSchema), `${tool.name} does not compile under draft-07 Ajv`);
