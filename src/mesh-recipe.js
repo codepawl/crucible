@@ -9,6 +9,7 @@ import {
 import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
 import { solidifyMesh } from './mesh-stack.js';
+import { requireSolidifyComplex } from './solidify-complex-hooks.js';
 import { resolveArrayCaps } from './mesh-array-transform.js';
 import { ARRAY_SHAPE_FIELDS, arrayMeshShaped, fitLengthCopyBound, fittedCount, normalizeArrayShape } from './mesh-array-shapes.js';
 import { bevelWithOptions, normalizeBevelOptions, BEVEL_OPTION_FIELDS } from './mesh-bevel-options.js';
@@ -437,8 +438,11 @@ export function normalizeMeshEdits(edits) {
       case 'solidify':
         normalized.thickness = finiteNumber(edit.thickness, index, 'thickness', { minimum: 0, exclusiveMinimum: true });
         normalized.offset = edit.offset === undefined ? -1 : finiteNumber(edit.offset, index, 'offset', { minimum: -1, maximum: 1 });
+        if (edit.mode !== undefined && !['simple', 'complex'].includes(edit.mode)) throw editField(index, 'mode', edit.mode, '"simple" or "complex"');
+        if (edit.mode !== undefined) normalized.mode = edit.mode;
         if (edit.evenThickness !== undefined && typeof edit.evenThickness !== 'boolean') throw editField(index, 'evenThickness', edit.evenThickness, 'true or false');
-        normalized.evenThickness = edit.evenThickness ?? true;
+        if (normalized.mode !== 'complex') normalized.evenThickness = edit.evenThickness ?? true;
+        else if (edit.evenThickness !== undefined) throw editField(index, 'evenThickness', edit.evenThickness, 'left out with mode "complex"; use thicknessMode instead');
         normalizeSolidifyOptions(edit, normalized, index);
         break;
       case 'bevel': {
@@ -1034,9 +1038,19 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
 }
 
 // Kept here, not in MESH_EDIT_OPERATIONS, because that list loads with the core scene bundle, which may not grow.
-const SOLIDIFY_OPTION_FIELDS = Object.freeze(['group', 'groupFactor', 'clamp', 'rim', 'rimOnly', 'materialOffset', 'rimMaterialOffset']);
+const SOLIDIFY_OPTION_FIELDS = Object.freeze(['mode', 'thicknessMode', 'maxReach', 'group', 'groupFactor', 'clamp', 'rim', 'rimOnly', 'materialOffset', 'rimMaterialOffset']);
 
 function normalizeSolidifyOptions(edit, normalized, index) {
+  const isComplex = normalized.mode === 'complex';
+  if (edit.thicknessMode !== undefined) {
+    if (!isComplex) throw editField(index, 'thicknessMode', edit.thicknessMode, 'used with mode "complex"; set mode: "complex" or remove thicknessMode');
+    if (!['fixed', 'even', 'constraints'].includes(edit.thicknessMode)) throw editField(index, 'thicknessMode', edit.thicknessMode, '"fixed", "even" or "constraints"');
+    normalized.thicknessMode = edit.thicknessMode;
+  }
+  if (edit.maxReach !== undefined) {
+    if (!isComplex) throw editField(index, 'maxReach', edit.maxReach, 'used with mode "complex"; set mode: "complex" or remove maxReach');
+    normalized.maxReach = finiteNumber(edit.maxReach, index, 'maxReach', { minimum: 1, maximum: 100 });
+  }
   if (edit.group !== undefined) {
     if (typeof edit.group !== 'string' || !NAME_PATTERN.test(edit.group)) throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
     normalized.group = edit.group;
@@ -1045,9 +1059,15 @@ function normalizeSolidifyOptions(edit, normalized, index) {
     if (edit.group === undefined) throw editField(index, 'groupFactor', edit.groupFactor, 'used with group, because it sets the thickness at weight 0; add group or remove groupFactor');
     normalized.groupFactor = finiteNumber(edit.groupFactor, index, 'groupFactor', { minimum: 0, maximum: 1 });
   }
-  if (edit.clamp !== undefined) normalized.clamp = finiteNumber(edit.clamp, index, 'clamp', { minimum: 0, maximum: 100 });
+  if (edit.clamp !== undefined) {
+    if (isComplex) throw editField(index, 'clamp', edit.clamp, 'left out with mode "complex"; use maxReach instead');
+    normalized.clamp = finiteNumber(edit.clamp, index, 'clamp', { minimum: 0, maximum: 100 });
+  }
   if (edit.rim !== undefined) normalized.rim = editBoolean(edit.rim, index, 'rim');
-  if (edit.rimOnly !== undefined) normalized.rimOnly = editBoolean(edit.rimOnly, index, 'rimOnly');
+  if (edit.rimOnly !== undefined) {
+    if (isComplex) throw editField(index, 'rimOnly', edit.rimOnly, 'left out with mode "complex"');
+    normalized.rimOnly = editBoolean(edit.rimOnly, index, 'rimOnly');
+  }
   if (normalized.rimOnly && normalized.rim === false) throw editField(index, 'rimOnly', true, 'used with rim true, because rimOnly keeps only the rim; remove rim: false or rimOnly');
   for (const label of ['materialOffset', 'rimMaterialOffset']) {
     if (edit[label] !== undefined) normalized[label] = editInteger(edit[label], index, label, 0, MAX_MATERIAL_SLOTS - 1);
@@ -1057,7 +1077,13 @@ function normalizeSolidifyOptions(edit, normalized, index) {
 const GENERATORS = Object.freeze({
   mirror: mirrorWithOptions,
   array: (mesh, edit, resolvers) => arrayMeshShaped(mesh, resolveArrayCaps(edit.fitLength === undefined ? edit : { ...edit, count: undefined }, resolvers)),
-  solidify: (mesh, edit) => solidifyMesh(mesh, edit),
+  solidify: (mesh, edit) => {
+    if (edit.mode === 'complex') {
+      const { op: unusedOp, ...options } = edit;
+      return requireSolidifyComplex()(mesh, options).mesh;
+    }
+    return solidifyMesh(mesh, edit);
+  },
 });
 
 /** Face counts of the tags an edit named `name` created (tags starting with "<name>."). */

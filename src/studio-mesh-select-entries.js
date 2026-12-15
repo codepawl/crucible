@@ -56,6 +56,8 @@ const SIMILAR = [
 const WALK = [
   entry({ id: 'loop', group: 'Walk', label: 'Edge loops of the selection', modes: ['edge'], needsSelection: true, rule: 'loop' }),
   entry({ id: 'ring', group: 'Walk', label: 'Edge rings of the selection', modes: ['edge'], needsSelection: true, rule: 'ring' }),
+  entry({ id: 'vertex-loop', group: 'Walk', label: 'Vertex loops of the selection', modes: ['vertex'], needsSelection: true, rule: 'loop' }),
+  entry({ id: 'vertex-ring', group: 'Walk', label: 'Vertex rings of the selection', modes: ['vertex'], needsSelection: true, rule: 'ring' }),
 ];
 
 const EXPAND = [
