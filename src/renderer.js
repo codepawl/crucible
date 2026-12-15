@@ -3109,7 +3109,7 @@ export class CrucibleRenderer {
     if (this.hasSkins) {
       const uniforms = textured ? this.uniforms : this.depthSkinUniforms;
       backend.uniform1f(uniforms.crowdEnabled, batch.crowd ? 1 : 0);
-      backend.uniform1f(uniforms.skinEnabled, batch.skin ? 1 : 0);
+      backend.uniform1f(uniforms.skinEnabled, batch.skin ? (batch.skin.mode || 1) : 0);
       if (batch.crowd) {
         backend.bindTextureUnit(7, batch.crowdTexture.texture);
         backend.uniform1i(uniforms.jointPalette, 7);

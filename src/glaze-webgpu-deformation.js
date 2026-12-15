@@ -66,6 +66,75 @@ fn morphedNormal(baseNormal: vec3<f32>, vertexIndex: u32) -> vec3<f32> {
   return select(baseNormal, normalize(result / largest), largest > 0.0);
 }
 
+fn skinMatrixToQuaternion(m: mat4x4<f32>) -> vec4<f32> {
+  let m00 = m[0].x; let m10 = m[0].y; let m20 = m[0].z;
+  let m01 = m[1].x; let m11 = m[1].y; let m21 = m[1].z;
+  let m02 = m[2].x; let m12 = m[2].y; let m22 = m[2].z;
+  let trace = m00 + m11 + m22;
+  var q: vec4<f32>;
+  if (trace > 0.0) {
+    let s = sqrt(trace + 1.0) * 2.0;
+    q = vec4<f32>((m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25 * s);
+  } else if (m00 > m11 && m00 > m22) {
+    let s = sqrt(max(1.0 + m00 - m11 - m22, 1e-12)) * 2.0;
+    q = vec4<f32>(0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s);
+  } else if (m11 > m22) {
+    let s = sqrt(max(1.0 + m11 - m00 - m22, 1e-12)) * 2.0;
+    q = vec4<f32>((m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s);
+  } else {
+    let s = sqrt(max(1.0 + m22 - m00 - m11, 1e-12)) * 2.0;
+    q = vec4<f32>((m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s);
+  }
+  return normalize(q);
+}
+
+fn skinTranslationToDual(t: vec3<f32>, r: vec4<f32>) -> vec4<f32> {
+  return 0.5 * vec4<f32>(
+    t.x * r.w + t.y * r.z - t.z * r.y,
+    -t.x * r.z + t.y * r.w + t.z * r.x,
+    t.x * r.y - t.y * r.x + t.z * r.w,
+    -t.x * r.x - t.y * r.y - t.z * r.z,
+  );
+}
+
+fn dualQuaternionSkinTransform(joints: vec4<u32>, weights: vec4<f32>) -> mat4x4<f32> {
+  let m0 = jointPalette[joints.x];
+  let m1 = jointPalette[joints.y];
+  let m2 = jointPalette[joints.z];
+  let m3 = jointPalette[joints.w];
+  let r0 = skinMatrixToQuaternion(m0);
+  let r1 = skinMatrixToQuaternion(m1);
+  let r2 = skinMatrixToQuaternion(m2);
+  let r3 = skinMatrixToQuaternion(m3);
+  var anchor = r0;
+  var bestWeight = weights.x;
+  if (weights.y > bestWeight) { bestWeight = weights.y; anchor = r1; }
+  if (weights.z > bestWeight) { bestWeight = weights.z; anchor = r2; }
+  if (weights.w > bestWeight) { anchor = r3; }
+  let w0 = weights.x * select(1.0, -1.0, dot(anchor, r0) < 0.0);
+  let w1 = weights.y * select(1.0, -1.0, dot(anchor, r1) < 0.0);
+  let w2 = weights.z * select(1.0, -1.0, dot(anchor, r2) < 0.0);
+  let w3 = weights.w * select(1.0, -1.0, dot(anchor, r3) < 0.0);
+  var r = r0 * w0 + r1 * w1 + r2 * w2 + r3 * w3;
+  var d = skinTranslationToDual(m0[3].xyz, r0) * w0
+    + skinTranslationToDual(m1[3].xyz, r1) * w1
+    + skinTranslationToDual(m2[3].xyz, r2) * w2
+    + skinTranslationToDual(m3[3].xyz, r3) * w3;
+  let invLength = 1.0 / max(length(r), 1e-8);
+  r *= invLength;
+  d *= invLength;
+  let xx = r.x * r.x; let yy = r.y * r.y; let zz = r.z * r.z;
+  let xy = r.x * r.y; let xz = r.x * r.z; let yz = r.y * r.z;
+  let wx = r.w * r.x; let wy = r.w * r.y; let wz = r.w * r.z;
+  let t = 2.0 * (-d.w * r.xyz + d.xyz * r.w + cross(r.xyz, d.xyz));
+  return mat4x4<f32>(
+    vec4<f32>(1.0 - 2.0 * (yy + zz), 2.0 * (xy + wz), 2.0 * (xz - wy), 0.0),
+    vec4<f32>(2.0 * (xy - wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz + wx), 0.0),
+    vec4<f32>(2.0 * (xz + wy), 2.0 * (yz - wx), 1.0 - 2.0 * (xx + yy), 0.0),
+    vec4<f32>(t, 1.0),
+  );
+}
+
 fn skinTransform(vertexIndex: u32) -> mat4x4<f32> {
   if (deform.flags.x == 0u) {
     return mat4x4<f32>(
@@ -77,6 +146,9 @@ fn skinTransform(vertexIndex: u32) -> mat4x4<f32> {
   }
   let joints = vec4<u32>(skinInfluences[vertexIndex * 2u]);
   let weights = skinInfluences[vertexIndex * 2u + 1u];
+  if (deform.flags.x == 2u) {
+    return dualQuaternionSkinTransform(joints, weights);
+  }
   return jointPalette[joints.x] * weights.x
     + jointPalette[joints.y] * weights.y
     + jointPalette[joints.z] * weights.z
@@ -184,7 +256,7 @@ function packMorphDeltasBufferData(geometry) {
 const SCRATCH_MORPH_TARGETS = new Float32Array(MAX_MORPH_TARGETS);
 const SCRATCH_MORPH_WEIGHTS = new Float32Array(MAX_MORPH_TARGETS);
 
-function packDeformUniforms(targetFloatView, targetUintView, { hasSkin, hasMorph, vertexCount, morph }) {
+function packDeformUniforms(targetFloatView, targetUintView, { hasSkin, preserveVolume = false, hasMorph, vertexCount, morph }) {
   let changed = false;
   const setUint = (index, value) => {
     if (targetUintView[index] === value) return;
@@ -196,7 +268,7 @@ function packDeformUniforms(targetFloatView, targetUintView, { hasSkin, hasMorph
     targetFloatView[index] = value;
     if (targetFloatView[index] !== previous) changed = true;
   };
-  setUint(0, hasSkin ? 1 : 0);
+  setUint(0, hasSkin ? (preserveVolume ? 2 : 1) : 0);
   setUint(1, hasMorph ? 1 : 0);
   setUint(2, vertexCount);
   if (!hasMorph || !morph?.weights?.length) {
@@ -278,7 +350,7 @@ export function createWebGpuBatchDeformation(device, geometry, part, defaults, b
 
   const uniformData = new Float32Array(DEFORM_UNIFORM_FLOATS);
   const uniformUintView = new Uint32Array(uniformData.buffer);
-  packDeformUniforms(uniformData, uniformUintView, { hasSkin, hasMorph, vertexCount, morph: part.morph });
+  packDeformUniforms(uniformData, uniformUintView, { hasSkin, preserveVolume: Boolean(part.skin?.preserveVolume || part.skin?.mode === 2), hasMorph, vertexCount, morph: part.morph });
   const { buffer: uniformBuffer, byteLength: uniformBytes } = createDeformBuffer(
     device,
     uniformData,
@@ -342,14 +414,15 @@ export function updateWebGpuBatchDeformation(device, deformationState, uploadedS
       dirty = skinChanged;
     }
   }
-  if (deformationState.hasMorph && deformationState.morph) {
-    const morphChanged = packDeformUniforms(deformationState.uniformData, deformationState.uniformUintView, {
+  if ((deformationState.hasMorph && deformationState.morph) || deformationState.hasSkin) {
+    const uniformsChanged = packDeformUniforms(deformationState.uniformData, deformationState.uniformUintView, {
       hasSkin: deformationState.hasSkin,
-      hasMorph: true,
+      preserveVolume: Boolean(deformationState.skin?.preserveVolume || deformationState.skin?.mode === 2),
+      hasMorph: deformationState.hasMorph,
       vertexCount: deformationState.vertexCount,
       morph: deformationState.morph,
     });
-    if (morphChanged) {
+    if (uniformsChanged) {
       device.queue.writeBuffer(
         deformationState.uniformBuffer,
         0,

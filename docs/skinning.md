@@ -170,9 +170,13 @@ const bound = { ...geometry, skinIndices: indices, skinWeights: weights };
 
 Checked in tests on exact meshes: along a tube between two end-to-end bones the weights fall from one bone to the other and mirror each other; two close parallel tubes each take weight 1 from their own bone where distance weights leak onto the neighbour; an enclosed island falls back and is reported.
 
-## Volume preserving skinning for baked poses
+## Volume preserving skinning (CPU and live GPU)
 
-A forearm twisted 180 degrees keeps its width when you bake the pose with dual quaternion blending. Linear blend, which the renderer uses, pinches the same vertex to the bone axis. The dual quaternion path runs on the CPU for baking a pose into a mesh. It does not touch the shaders, the GPU skinning or the renderer, and it is off unless you ask for it.
+A forearm twisted 150 to 180 degrees keeps its width with dual quaternion blending, where linear blend pinches the limb toward the bone axis. It is opt-in and works on both baked CPU poses and the live GPU skinning path (WebGL2 color/shadow vertex shaders and WebGPU deformation shader).
+
+- **Live GPU (recipes):** set `preserveVolume: true` inside a node's `skin` block (`{ armature, preserveVolume: true }`). `loadAgentSceneModules(recipe)` loads `src/skinning-dual-quaternion-shader.js` on demand, sets `skin.mode = 2`, and splices `dualQuaternionSkinTransform` into skinned vertex shaders. Linear blend (`mode = 1`) stays the untouched default.
+- **Live GPU (library):** import `createDualQuaternionSkinPose` or `enableDualQuaternionSkinning` from `src/skinning-dual-quaternion-shader.js` and use the pose with `CrucibleRenderer` like any `createSkinPose`.
+- **Baked poses (CPU):** `applyPoseAsRest(armature, pose, { meshes, preserveVolume: true })` and `skinPositionsDualQuaternion` run the same algorithm on the CPU.
 
 Measured on a closed 16-sided cylinder (radius 0.5, length 2, joint weights rising along it) bent 90 degrees about z: it holds 1.5307 at rest, 1.5160 with dual quaternions (99.0 percent) and 1.2676 with linear blend (82.8 percent). A vertex on the cylinder wall (1, 0, 0) with weights 0.5 and 0.5 on a joint that twists 180 degrees about y lands at radius 1 with dual quaternions and at radius 0 with linear blend.
 
