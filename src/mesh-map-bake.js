@@ -527,3 +527,64 @@ export function meshMapForGeometry(geometry, name, resolution) {
   maps.set(key, map);
   return map;
 }
+
+let meshMapBakeAccelerator = null;
+
+/**
+ * Registers an optional async or sync map bake accelerator (`pool`, `pool.bakeMapsChunk`, or a function).
+ * Pass `null` to clear the accelerator.
+ */
+export function setMeshMapBakeAccelerator(accelerator) {
+  if (accelerator !== null && typeof accelerator !== 'function' && typeof accelerator?.bakeMapsChunk !== 'function') {
+    throw new TypeError('setMeshMapBakeAccelerator: accelerator must be a function, an object with bakeMapsChunk(), or null.');
+  }
+  meshMapBakeAccelerator = accelerator;
+}
+
+/**
+ * Async variant of `bakeMeshMap` supporting `options.backend` (`'auto' | 'webgpu' | 'wasm' | 'cpu'`).
+ * Falls back cleanly from WebGPU to WASM to CPU when WebGPU is absent or an adapter is lost.
+ */
+export async function bakeMeshMapAsync(geometry, name, options = {}) {
+  const { runBakeMeshMapAsync } = await import('./mesh-map-bake-gpu.js');
+  return runBakeMeshMapAsync(geometry, name, options, {
+    accelerator: meshMapBakeAccelerator,
+    bakeCpu: bakeMeshMap,
+    checkedSettings,
+    prepareSurface,
+    triangleNormals,
+    meshExtent,
+    toRgbaMap,
+    curvatureReach,
+  });
+}
+
+/**
+ * Async variant of `bakeHighToLowMaps` supporting `options.backend` (`'auto' | 'webgpu' | 'wasm' | 'cpu'`).
+ * Falls back cleanly from WebGPU to WASM to CPU when WebGPU is absent or an adapter is lost.
+ */
+export async function bakeHighToLowMapsAsync(geometry, highMesh, options = {}) {
+  const { runBakeHighToLowMapsAsync } = await import('./mesh-map-bake-gpu.js');
+  return runBakeHighToLowMapsAsync(geometry, highMesh, options, {
+    accelerator: meshMapBakeAccelerator,
+    bakeCpu: bakeHighToLowMaps,
+    checkedSettings,
+    integerInRange,
+    numberInRange,
+    triangleCorners,
+    createSurfaceIndex,
+    prepareSurface,
+    triangleNormals,
+    meshExtent,
+    checkRayWork,
+    shadingNormal,
+    tangentFrame,
+    highShadingNormal,
+    bleedIslandEdges,
+    toRgbaMap,
+    curvatureReach,
+    scalarMapValues,
+    traceHighToLow,
+    meshMapLimits: MESH_MAP_LIMITS,
+  });
+}

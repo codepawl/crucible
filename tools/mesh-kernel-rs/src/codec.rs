@@ -1,3 +1,4 @@
+use crate::bake::{bake_maps_chunk, BakeMapKind, BakeMapsChunkInput, BakeMapsChunkOutput};
 use crate::bevel::{
     bevel_mesh, BevelAffect, BevelMiterMode, BevelOffsetType, BevelOptions, BevelVmeshMethod,
 };
@@ -5,11 +6,14 @@ use crate::bmesh::{
     AttributeBuffer, AttributeColumn, AttributeKind, BMeshArena, Domain, MeshAttributes, MeshData,
 };
 use crate::bvh::build_triangle_bvh;
-use crate::decimate::decimate_collapse;
+use crate::decimate::{decimate_collapse, decimate_ex, DecimateExOptions};
 use crate::deform::{laplacian_deform_mesh, mesh_deform_evaluate};
 use crate::normals::recalc_normals;
+use crate::pack_opt::pack_optimize;
+use crate::quad_retopo::{quad_retopo, RetopoMode};
 use crate::remesh::{remesh_mesh, RemeshMode};
 use crate::sculpt::{sculpt_mesh, SculptBrushKind, SculptFalloffKind, SculptStroke};
+use crate::segment::{segment_parts, SegmentMode};
 use crate::subdivide::{subdivide_mesh_with_options, SubdivideOptions, UvSmoothMode};
 use crate::uv::{pack_uv_islands, unwrap_uv, PackShape, RotationMethod, UvMethod};
 use crate::weld::merge_by_distance;
@@ -28,6 +32,11 @@ pub const OP_UV_PACK: u32 = 10;
 pub const OP_SCULPT: u32 = 11;
 pub const OP_LAPLACIAN_DEFORM: u32 = 12;
 pub const OP_MESH_DEFORM: u32 = 13;
+pub const OP_QUAD_RETOPO: u32 = 14;
+pub const OP_DECIMATE_EX: u32 = 15;
+pub const OP_SEGMENT_PARTS: u32 = 16;
+pub const OP_PACK_OPTIMIZE: u32 = 17;
+pub const OP_BAKE_MAPS_CHUNK: u32 = 18;
 
 struct Reader<'slice> {
     bytes: &'slice [u8],
@@ -37,6 +46,10 @@ struct Reader<'slice> {
 impl<'slice> Reader<'slice> {
     fn new(bytes: &'slice [u8]) -> Self {
         Self { bytes, offset: 0 }
+    }
+
+    fn remaining(&self) -> usize {
+        self.bytes.len().saturating_sub(self.offset)
     }
 
     fn take(&mut self, count: usize) -> Result<&'slice [u8], String> {
@@ -53,9 +66,20 @@ impl<'slice> Reader<'slice> {
         Ok(self.take(1)?[0])
     }
 
+    fn read_i8(&mut self) -> Result<i8, String> {
+        Ok(self.take(1)?[0] as i8)
+    }
+
     fn read_u32(&mut self) -> Result<u32, String> {
         let slice = self.take(4)?;
         Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+    }
+
+    fn read_u64(&mut self) -> Result<u64, String> {
+        let slice = self.take(8)?;
+        Ok(u64::from_le_bytes([
+            slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
+        ]))
     }
 
     fn read_f32(&mut self) -> Result<f32, String> {
@@ -71,7 +95,8 @@ impl<'slice> Reader<'slice> {
     }
 
     fn read_u32_vec(&mut self, count: usize) -> Result<Vec<u32>, String> {
-        let slice = self.take(count * 4)?;
+        let byte_len = count.checked_mul(4).ok_or_else(|| "u32 vector count overflow in binary frame.".to_string())?;
+        let slice = self.take(byte_len)?;
         let mut out = Vec::with_capacity(count);
         for chunk in slice.chunks_exact(4) {
             out.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
@@ -80,7 +105,8 @@ impl<'slice> Reader<'slice> {
     }
 
     fn read_i32_vec(&mut self, count: usize) -> Result<Vec<i32>, String> {
-        let slice = self.take(count * 4)?;
+        let byte_len = count.checked_mul(4).ok_or_else(|| "i32 vector count overflow in binary frame.".to_string())?;
+        let slice = self.take(byte_len)?;
         let mut out = Vec::with_capacity(count);
         for chunk in slice.chunks_exact(4) {
             out.push(i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
@@ -89,7 +115,8 @@ impl<'slice> Reader<'slice> {
     }
 
     fn read_u16_vec(&mut self, count: usize) -> Result<Vec<u16>, String> {
-        let slice = self.take(count * 2)?;
+        let byte_len = count.checked_mul(2).ok_or_else(|| "u16 vector count overflow in binary frame.".to_string())?;
+        let slice = self.take(byte_len)?;
         let mut out = Vec::with_capacity(count);
         for chunk in slice.chunks_exact(2) {
             out.push(u16::from_le_bytes([chunk[0], chunk[1]]));
@@ -98,7 +125,8 @@ impl<'slice> Reader<'slice> {
     }
 
     fn read_f32_vec(&mut self, count: usize) -> Result<Vec<f32>, String> {
-        let slice = self.take(count * 4)?;
+        let byte_len = count.checked_mul(4).ok_or_else(|| "f32 vector count overflow in binary frame.".to_string())?;
+        let slice = self.take(byte_len)?;
         let mut out = Vec::with_capacity(count);
         for chunk in slice.chunks_exact(4) {
             out.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
@@ -107,7 +135,8 @@ impl<'slice> Reader<'slice> {
     }
 
     fn read_f64_vec(&mut self, count: usize) -> Result<Vec<f64>, String> {
-        let slice = self.take(count * 8)?;
+        let byte_len = count.checked_mul(8).ok_or_else(|| "f64 vector count overflow in binary frame.".to_string())?;
+        let slice = self.take(byte_len)?;
         let mut out = Vec::with_capacity(count);
         for chunk in slice.chunks_exact(8) {
             out.push(f64::from_le_bytes([
@@ -153,15 +182,60 @@ fn read_mesh_data(reader: &mut Reader<'_>) -> Result<MeshData, String> {
     let edge_count = reader.read_u32()? as usize;
     let attribute_count = reader.read_u32()? as usize;
 
-    let positions = reader.read_f32_vec(vertex_count * 3)?;
-    let face_offsets = reader.read_u32_vec(face_count + 1)?;
+    let position_floats = vertex_count
+        .checked_mul(3)
+        .ok_or_else(|| "MeshData vertex_count * 3 overflow.".to_string())?;
+    let face_offset_count = face_count
+        .checked_add(1)
+        .ok_or_else(|| "MeshData face_count + 1 overflow.".to_string())?;
+    let edge_vertex_count = edge_count
+        .checked_mul(2)
+        .ok_or_else(|| "MeshData edge_count * 2 overflow.".to_string())?;
+
+    let positions = reader.read_f32_vec(position_floats)?;
+    let face_offsets = reader.read_u32_vec(face_offset_count)?;
     let corner_vertices = reader.read_u32_vec(corner_count)?;
-    let edge_vertices = reader.read_u32_vec(edge_count * 2)?;
+    let edge_vertices = reader.read_u32_vec(edge_vertex_count)?;
     let corner_edges = if edge_count > 0 {
         reader.read_u32_vec(corner_count)?
     } else {
         Vec::new()
     };
+
+    if positions.len() % 3 != 0 || face_offsets.first().copied() != Some(0) {
+        return Err("Invalid MeshData header: faceOffsets must start at 0.".to_string());
+    }
+    let mut previous_offset = 0_u32;
+    for &offset in &face_offsets {
+        if offset < previous_offset {
+            return Err("Invalid MeshData: faceOffsets must be monotonically non-decreasing.".to_string());
+        }
+        previous_offset = offset;
+    }
+    if face_offsets.last().copied().unwrap_or(0) as usize != corner_vertices.len() {
+        return Err("Invalid MeshData: final faceOffset must equal cornerCount.".to_string());
+    }
+    for &vertex in &corner_vertices {
+        if (vertex as usize) >= vertex_count {
+            return Err(format!("Invalid MeshData: cornerVertex {vertex} out of bounds [0, {vertex_count})."));
+        }
+    }
+    if edge_count > 0 {
+        for &edge in &corner_edges {
+            if (edge as usize) >= edge_count {
+                return Err(format!("Invalid MeshData: cornerEdge {edge} out of bounds [0, {edge_count})."));
+            }
+        }
+        for &endpoint in &edge_vertices {
+            if (endpoint as usize) >= vertex_count {
+                return Err(format!("Invalid MeshData: edgeVertex {endpoint} out of bounds [0, {vertex_count})."));
+            }
+        }
+    }
+
+    if attribute_count > reader.remaining() / 9 {
+        return Err("MeshData attributeCount exceeds remaining binary frame bytes.".to_string());
+    }
 
     let mut attributes = MeshAttributes::default();
     for _ in 0..attribute_count {
@@ -171,7 +245,9 @@ fn read_mesh_data(reader: &mut Reader<'_>) -> Result<MeshData, String> {
         let _reserved = reader.read_u8()?;
         let element_count = reader.read_u32()? as usize;
         let name = reader.read_string()?;
-        let total = element_count * size;
+        let total = element_count
+            .checked_mul(size)
+            .ok_or_else(|| "MeshData attribute element_count * size overflow.".to_string())?;
         let buffer = match kind {
             AttributeKind::Float32 => AttributeBuffer::Float32(reader.read_f32_vec(total)?),
             AttributeKind::Uint8 => AttributeBuffer::Uint8(reader.take(total)?.to_vec()),
@@ -517,6 +593,12 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
                 None
             };
             let stroke_count = body.read_u32()? as usize;
+            let needed_stroke_bytes = stroke_count
+                .checked_mul(74)
+                .ok_or_else(|| "sculpt strokeCount overflow.".to_string())?;
+            if needed_stroke_bytes > body.remaining() {
+                return Err("Unexpected end of binary frame in sculpt strokes.".to_string());
+            }
             let mut strokes = Vec::with_capacity(stroke_count);
             for _ in 0..stroke_count {
                 let brush = SculptBrushKind::from_byte(body.read_u8()?)?;
@@ -558,7 +640,10 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
             let anchor_weight = body.read_f64()?;
             let vertex_count = mesh.vertex_count();
             let anchor_flags = body.take(vertex_count)?;
-            let anchor_targets = body.read_f32_vec(vertex_count * 3)?;
+            let anchor_float_count = vertex_count
+                .checked_mul(3)
+                .ok_or_else(|| "laplacian_deform vertex_count * 3 overflow.".to_string())?;
+            let anchor_targets = body.read_f32_vec(anchor_float_count)?;
             let outcome = laplacian_deform_mesh(&mesh, iterations, anchor_weight, anchor_flags, &anchor_targets)?;
             let mut out_payload = Vec::with_capacity(8 + outcome.positions.len() * 4);
             write_u32(&mut out_payload, outcome.anchor_count);
@@ -573,8 +658,11 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
             let dynamic = body.read_u8()? != 0;
             let cage_vertex_count = body.read_u32()? as usize;
             let cage_tri_index_count = body.read_u32()? as usize;
-            let rest_cage = body.read_f32_vec(cage_vertex_count * 3)?;
-            let deformed_cage = body.read_f32_vec(cage_vertex_count * 3)?;
+            let cage_float_count = cage_vertex_count
+                .checked_mul(3)
+                .ok_or_else(|| "mesh_deform cage_vertex_count * 3 overflow.".to_string())?;
+            let rest_cage = body.read_f32_vec(cage_float_count)?;
+            let deformed_cage = body.read_f32_vec(cage_float_count)?;
             let cage_tris = body.read_u32_vec(cage_tri_index_count)?;
             let outcome = mesh_deform_evaluate(&mesh, dynamic, &rest_cage, &deformed_cage, &cage_tris)?;
             let mut out_payload = Vec::with_capacity(8 + outcome.positions.len() * 4);
@@ -582,6 +670,235 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
             write_u32(&mut out_payload, mesh.vertex_count() as u32);
             for value in outcome.positions {
                 write_f32(&mut out_payload, value);
+            }
+            Ok(encode_ok(&out_payload))
+        }
+        OP_QUAD_RETOPO => {
+            let mesh = read_mesh_data(&mut body)?;
+            let target_faces = body.read_u32()?;
+            let mode = RetopoMode::from_byte(body.read_u8()?)?;
+            let relax_iterations = body.read_u32()?;
+            let crease_angle_deg = body.read_f32()?;
+            let preserve_boundaries = body.read_u8()? != 0;
+            let outcome = quad_retopo(
+                &mesh,
+                target_faces,
+                mode,
+                relax_iterations,
+                crease_angle_deg,
+                preserve_boundaries,
+            )?;
+            let mut out_payload = Vec::new();
+            write_mesh_data(&mut out_payload, &outcome.mesh);
+            write_u32(&mut out_payload, outcome.fold_repairs);
+            write_f32(&mut out_payload, outcome.mean_quad_quality);
+            Ok(encode_ok(&out_payload))
+        }
+        OP_DECIMATE_EX => {
+            let mesh = read_mesh_data(&mut body)?;
+            let ratio = body.read_f32()? as f64;
+            let delimiter_mask = body.read_u8()?;
+            let angle_limit_deg = body.read_f32()? as f64;
+            let barrier_weight = body.read_f32()? as f64;
+            let uv_tolerance = body.read_f32()? as f64;
+            let outcome = decimate_ex(
+                &mesh,
+                &DecimateExOptions {
+                    ratio,
+                    delimiter_mask,
+                    angle_limit_deg,
+                    barrier_weight,
+                    uv_tolerance,
+                },
+            )?;
+            let mut out_payload = Vec::new();
+            write_mesh_data(&mut out_payload, &outcome.mesh);
+            write_u32(&mut out_payload, outcome.before as u32);
+            write_u32(&mut out_payload, outcome.after as u32);
+            out_payload.push(u8::from(outcome.reached_target));
+            Ok(encode_ok(&out_payload))
+        }
+        OP_SEGMENT_PARTS => {
+            let mesh = read_mesh_data(&mut body)?;
+            let mode = SegmentMode::from_byte(body.read_u8()?)?;
+            let crease_angle_deg = body.read_f32()?;
+            let min_faces_per_part = body.read_u32()?;
+            let seal_caps = body.read_u8()? != 0;
+            let parts = segment_parts(&mesh, mode, crease_angle_deg, min_faces_per_part, seal_caps)?;
+            let mut out_payload = Vec::new();
+            write_u32(&mut out_payload, parts.len() as u32);
+            for part in parts {
+                write_u32(&mut out_payload, part.face_indices.len() as u32);
+                for face_idx in part.face_indices {
+                    write_u32(&mut out_payload, face_idx);
+                }
+                write_f32(&mut out_payload, part.pivot[0]);
+                write_f32(&mut out_payload, part.pivot[1]);
+                write_f32(&mut out_payload, part.pivot[2]);
+                if let Some(sealed) = part.sealed_mesh {
+                    out_payload.push(1);
+                    write_mesh_data(&mut out_payload, &sealed);
+                } else {
+                    out_payload.push(0);
+                }
+            }
+            Ok(encode_ok(&out_payload))
+        }
+        OP_PACK_OPTIMIZE => {
+            let vertex_count = body.read_u32()? as usize;
+            let index_count = body.read_u32()? as usize;
+            let op_flags = body.read_u32()?;
+            let filter = body.read_u8()?;
+            let quant_bits = body.read_u8()?;
+            let has_normals = body.read_u8()? != 0;
+            let has_uvs = body.read_u8()? != 0;
+            let position_float_count = vertex_count
+                .checked_mul(3)
+                .ok_or_else(|| "pack_optimize vertex_count * 3 overflow.".to_string())?;
+            let uv_float_count = vertex_count
+                .checked_mul(2)
+                .ok_or_else(|| "pack_optimize vertex_count * 2 overflow.".to_string())?;
+            let positions = body.read_f32_vec(position_float_count)?;
+            let normals = if has_normals {
+                Some(body.read_f32_vec(position_float_count)?)
+            } else {
+                None
+            };
+            let uvs = if has_uvs {
+                Some(body.read_f32_vec(uv_float_count)?)
+            } else {
+                None
+            };
+            let indices = body.read_u32_vec(index_count)?;
+            let outcome = pack_optimize(
+                vertex_count,
+                &positions,
+                normals.as_deref(),
+                uvs.as_deref(),
+                &indices,
+                op_flags,
+                filter,
+                quant_bits,
+            )?;
+            let out_vertex_count = outcome.positions.len() / 3;
+            let mut out_payload = Vec::new();
+            write_u32(&mut out_payload, out_vertex_count as u32);
+            write_u32(&mut out_payload, outcome.indices.len() as u32);
+            write_u32(&mut out_payload, vertex_count as u32);
+            out_payload.push(u8::from(outcome.normals.is_some()));
+            out_payload.push(u8::from(outcome.uvs.is_some()));
+            for value in outcome.positions {
+                write_f32(&mut out_payload, value);
+            }
+            if let Some(out_normals) = outcome.normals {
+                for value in out_normals {
+                    write_f32(&mut out_payload, value);
+                }
+            }
+            if let Some(out_uvs) = outcome.uvs {
+                for value in out_uvs {
+                    write_f32(&mut out_payload, value);
+                }
+            }
+            for value in outcome.indices {
+                write_u32(&mut out_payload, value);
+            }
+            for mapped in outcome.vertex_remap {
+                write_u32(&mut out_payload, mapped);
+            }
+            write_f32(&mut out_payload, outcome.pre_acmr);
+            write_f32(&mut out_payload, outcome.post_acmr);
+            write_u32(&mut out_payload, outcome.blocks.len() as u32);
+            for block in outcome.blocks {
+                out_payload.push(block.kind);
+                out_payload.push(block.mode);
+                out_payload.push(block.filter);
+                write_u32(&mut out_payload, block.count);
+                write_u32(&mut out_payload, block.byte_stride);
+                write_u32(&mut out_payload, block.encoded_bytes.len() as u32);
+                out_payload.extend_from_slice(&block.encoded_bytes);
+            }
+            Ok(encode_ok(&out_payload))
+        }
+        OP_BAKE_MAPS_CHUNK => {
+            let job_key = body.read_u64()?;
+            let has_mesh = body.read_u8()? != 0;
+            let (mesh, high_mesh) = if has_mesh {
+                let primary = read_mesh_data(&mut body)?;
+                let has_high = body.read_u8()? != 0;
+                let high = if has_high { Some(read_mesh_data(&mut body)?) } else { None };
+                (Some(primary), high)
+            } else {
+                (None, None)
+            };
+            let map_kind = BakeMapKind::from_byte(body.read_u8()?)?;
+            let resolution = body.read_u32()?;
+            if resolution == 0 || resolution > 4096 {
+                return Err(format!("bake_maps_chunk: resolution {resolution} must be in 1..=4096."));
+            }
+            let max_texels = (resolution as usize)
+                .checked_mul(resolution as usize)
+                .ok_or_else(|| "bake_maps_chunk resolution overflow.".to_string())?;
+            let texel_start = body.read_u32()?;
+            let texel_count = body.read_u32()?;
+            let texel_count_usize = texel_count as usize;
+            if texel_count_usize > max_texels {
+                return Err(format!(
+                    "bake_maps_chunk: texelCount {texel_count} exceeds resolution^2 ({max_texels})."
+                ));
+            }
+            if (texel_start as usize).checked_add(texel_count_usize).is_none() {
+                return Err("bake_maps_chunk texelStart + texelCount overflow.".to_string());
+            }
+            let rays = body.read_u32()?;
+            let distance = body.read_f32()?;
+            let radius = body.read_f32()?;
+            let gain = body.read_f32()?;
+            let seed = body.read_u32()?;
+            let sign = body.read_i8()?;
+            let has_texel_data = body.read_u8()? != 0;
+            let (texel_triangles, texel_points) = if has_texel_data {
+                let point_float_count = texel_count_usize
+                    .checked_mul(3)
+                    .ok_or_else(|| "bake_maps_chunk texelCount * 3 overflow.".to_string())?;
+                let triangles = body.read_i32_vec(texel_count_usize)?;
+                let points = body.read_f32_vec(point_float_count)?;
+                (Some(triangles), Some(points))
+            } else {
+                (None, None)
+            };
+            let outcome = bake_maps_chunk(&BakeMapsChunkInput {
+                job_key,
+                has_mesh,
+                mesh,
+                high_mesh,
+                map_kind,
+                resolution,
+                texel_start,
+                texel_count,
+                rays,
+                distance,
+                radius,
+                gain,
+                seed,
+                sign,
+                texel_triangles,
+                texel_points,
+            })?;
+            let mut out_payload = Vec::new();
+            match outcome {
+                BakeMapsChunkOutput::Scalars(values) => {
+                    out_payload.push(0);
+                    write_u32(&mut out_payload, values.len() as u32);
+                    for value in values {
+                        write_f32(&mut out_payload, value);
+                    }
+                }
+                BakeMapsChunkOutput::NormalRgba(rgba) => {
+                    out_payload.push(1);
+                    write_u32(&mut out_payload, rgba.len() as u32);
+                    out_payload.extend_from_slice(&rgba);
+                }
             }
             Ok(encode_ok(&out_payload))
         }

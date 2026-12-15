@@ -18,6 +18,11 @@ export const MESH_KERNEL_OPS = Object.freeze({
   SCULPT: 11,
   LAPLACIAN_DEFORM: 12,
   MESH_DEFORM: 13,
+  QUAD_RETOPO: 14,
+  DECIMATE_EX: 15,
+  SEGMENT_PARTS: 16,
+  PACK_OPTIMIZE: 17,
+  BAKE_MAPS_CHUNK: 18,
 });
 
 const DOMAIN_ORDER = Object.freeze(['point', 'edge', 'face', 'corner']);
@@ -63,10 +68,22 @@ class BinaryWriter {
     this.buffer[this.length++] = value & 0xff;
   }
 
+  writeInt8(value) {
+    this.ensureCapacity(1);
+    this.view.setInt8(this.length++, value);
+  }
+
   writeUint32(value) {
     this.ensureCapacity(4);
     this.view.setUint32(this.length, value >>> 0, true);
     this.length += 4;
+  }
+
+  writeUint64(value) {
+    this.ensureCapacity(8);
+    const bigValue = typeof value === 'bigint' ? value : BigInt(Math.trunc(value));
+    this.view.setBigUint64(this.length, bigValue, true);
+    this.length += 8;
   }
 
   writeFloat32(value) {
@@ -84,6 +101,30 @@ class BinaryWriter {
   writeTypedArray(typedArray) {
     const viewBytes = new Uint8Array(typedArray.buffer, typedArray.byteOffset, typedArray.byteLength);
     this.writeBytes(viewBytes);
+  }
+
+  writeFloat32Values(values) {
+    if (values instanceof Float32Array) {
+      this.writeTypedArray(values);
+      return;
+    }
+    this.ensureCapacity(values.length * 4);
+    for (let index = 0; index < values.length; index++) {
+      this.view.setFloat32(this.length + index * 4, values[index], true);
+    }
+    this.length += values.length * 4;
+  }
+
+  writeInt32Values(values) {
+    if (values instanceof Int32Array) {
+      this.writeTypedArray(values);
+      return;
+    }
+    this.ensureCapacity(values.length * 4);
+    for (let index = 0; index < values.length; index++) {
+      this.view.setInt32(this.length + index * 4, values[index] | 0, true);
+    }
+    this.length += values.length * 4;
   }
 
   writeFloat64Values(values) {
@@ -155,11 +196,25 @@ class BinaryReader {
     return value;
   }
 
+  readFloat32() {
+    this.requireRemaining(4);
+    const value = this.view.getFloat32(this.offset, true);
+    this.offset += 4;
+    return value;
+  }
+
   readFloat64() {
     this.requireRemaining(8);
     const value = this.view.getFloat64(this.offset, true);
     this.offset += 8;
     return value;
+  }
+
+  readBytes(byteCount) {
+    this.requireRemaining(byteCount);
+    const copy = this.bytes.slice(this.offset, this.offset + byteCount);
+    this.offset += byteCount;
+    return copy;
   }
 
   readString() {
@@ -700,4 +755,276 @@ export function decodeMeshDeformResponse(responseBytes) {
   const vertexCount = reader.readUint32();
   const positions = reader.readTypedArray(Float32Array, vertexCount * 3, 4);
   return { boundCount, positions };
+}
+
+const QUAD_RETOPO_MODES = Object.freeze({ sharp: 0, soup: 1, quad_flow: 2 });
+
+export function encodeQuadRetopoRequest(
+  mesh,
+  { targetFaces, mode = 'quad_flow', relaxIterations = 3, creaseAngle = 30, preserveBoundaries = true } = {},
+) {
+  if (!Object.hasOwn(QUAD_RETOPO_MODES, mode)) {
+    throw new TypeError(`Unknown retopo mode: ${mode}.`);
+  }
+  const writer = new BinaryWriter(256 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 3);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writeMeshSection(writer, mesh);
+  writer.writeUint32(targetFaces);
+  writer.writeUint8(QUAD_RETOPO_MODES[mode]);
+  writer.writeUint32(relaxIterations);
+  writer.writeFloat32(creaseAngle);
+  writer.writeUint8(preserveBoundaries ? 1 : 0);
+  return writer.finishFrame(MESH_KERNEL_OPS.QUAD_RETOPO);
+}
+
+export function decodeQuadRetopoResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const mesh = readMeshSection(reader);
+  const foldRepairs = reader.readUint32();
+  const meanQuadQuality = reader.readFloat32();
+  return { mesh, foldRepairs, meanQuadQuality };
+}
+
+export const DECIMATE_DELIMITER_BITS = Object.freeze({
+  normal: 1 << 0,
+  material: 1 << 1,
+  seam: 1 << 2,
+  sharp: 1 << 3,
+  uv: 1 << 4,
+});
+
+export function encodeDecimateExRequest(mesh, options = {}) {
+  const ratio = options.ratio;
+  let delimiterMask = 0;
+  if (typeof options.delimiterMask === 'number') {
+    delimiterMask = options.delimiterMask & 0x1f;
+  } else if (Array.isArray(options.delimit)) {
+    for (const name of options.delimit) {
+      if (!Object.hasOwn(DECIMATE_DELIMITER_BITS, name)) {
+        throw new RangeError(`Unknown decimate delimiter: ${name}.`);
+      }
+      delimiterMask |= DECIMATE_DELIMITER_BITS[name];
+    }
+  }
+  const writer = new BinaryWriter(256 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 3);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writeMeshSection(writer, mesh);
+  writer.writeFloat32(ratio);
+  writer.writeUint8(delimiterMask);
+  writer.writeFloat32(options.angleLimit ?? 30);
+  writer.writeFloat32(options.barrierWeight ?? 100);
+  writer.writeFloat32(options.uvTolerance ?? 1e-5);
+  return writer.finishFrame(MESH_KERNEL_OPS.DECIMATE_EX);
+}
+
+export function decodeDecimateExResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const mesh = readMeshSection(reader);
+  const before = reader.readUint32();
+  const after = reader.readUint32();
+  const reachedTarget = reader.readUint8() !== 0;
+  return { mesh, triangles: { before, after }, reachedTarget };
+}
+
+const SEGMENT_MODE_BYTES = Object.freeze({ loose: 0, material: 1, semantic: 2 });
+
+export function encodeSegmentPartsRequest(
+  mesh,
+  { mode = 'semantic', creaseAngle = 35, minFacesPerPart = 4, sealCaps = true } = {},
+) {
+  if (!Object.hasOwn(SEGMENT_MODE_BYTES, mode)) {
+    throw new TypeError(`Unknown segment mode: ${mode}.`);
+  }
+  const writer = new BinaryWriter(256 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 3);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writeMeshSection(writer, mesh);
+  writer.writeUint8(SEGMENT_MODE_BYTES[mode]);
+  writer.writeFloat32(creaseAngle);
+  writer.writeUint32(minFacesPerPart);
+  writer.writeUint8(sealCaps ? 1 : 0);
+  return writer.finishFrame(MESH_KERNEL_OPS.SEGMENT_PARTS);
+}
+
+export function decodeSegmentPartsResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const partCount = reader.readUint32();
+  const parts = [];
+  for (let index = 0; index < partCount; index++) {
+    const faceCount = reader.readUint32();
+    const faceIndices = reader.readTypedArray(Uint32Array, faceCount, 4);
+    const pivot = [reader.readFloat32(), reader.readFloat32(), reader.readFloat32()];
+    const hasSealedMesh = reader.readUint8() !== 0;
+    const sealedMesh = hasSealedMesh ? readMeshSection(reader) : null;
+    parts.push({ faceCount, faceIndices, pivot, sealedMesh });
+  }
+  return { parts };
+}
+
+export const PACK_OPTIMIZE_FLAGS = Object.freeze({
+  VERTEX_CACHE: 1 << 0,
+  VERTEX_FETCH: 1 << 1,
+  ENCODE_ATTRIBUTES: 1 << 2,
+  ENCODE_INDICES: 1 << 3,
+  FORCE_U32_INDICES: 1 << 4,
+});
+
+const MESHOPT_FILTER_BYTES = Object.freeze({ NONE: 0, OCTAHEDRAL: 1, QUATERNION: 2, EXPONENTIAL: 3 });
+const MESHOPT_FILTER_NAMES = Object.freeze(['NONE', 'OCTAHEDRAL', 'QUATERNION', 'EXPONENTIAL']);
+const MESHOPT_MODE_NAMES = Object.freeze(['ATTRIBUTES', 'TRIANGLES', 'INDICES']);
+const PACK_BLOCK_KIND_NAMES = Object.freeze(['positions', 'normals', 'uvs', 'indices']);
+
+export function encodePackOptimizeRequest({
+  positions,
+  normals = null,
+  uvs = null,
+  indices,
+  vertexCache = true,
+  vertexFetch = true,
+  encodeAttributes = true,
+  encodeIndices = true,
+  forceU32Indices = false,
+  flags,
+  filter = 'EXPONENTIAL',
+  quantBits = 16,
+}) {
+  const vertexCount = positions.length / 3;
+  const indexCount = indices.length;
+  const computedFlags = flags !== undefined
+    ? (flags >>> 0)
+    : ((vertexCache ? PACK_OPTIMIZE_FLAGS.VERTEX_CACHE : 0)
+      | (vertexFetch ? PACK_OPTIMIZE_FLAGS.VERTEX_FETCH : 0)
+      | (encodeAttributes ? PACK_OPTIMIZE_FLAGS.ENCODE_ATTRIBUTES : 0)
+      | (encodeIndices ? PACK_OPTIMIZE_FLAGS.ENCODE_INDICES : 0)
+      | (forceU32Indices ? PACK_OPTIMIZE_FLAGS.FORCE_U32_INDICES : 0));
+  const filterByte = typeof filter === 'number'
+    ? filter
+    : enumByte(MESHOPT_FILTER_BYTES, filter, 'meshopt filter');
+  const estimatedBytes = 64 + positions.length * 4 + (normals ? normals.length * 4 : 0) + (uvs ? uvs.length * 4 : 0) + indexCount * 4;
+  const writer = new BinaryWriter(estimatedBytes);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writer.writeUint32(vertexCount);
+  writer.writeUint32(indexCount);
+  writer.writeUint32(computedFlags);
+  writer.writeUint8(filterByte);
+  writer.writeUint8(quantBits);
+  writer.writeUint8(normals ? 1 : 0);
+  writer.writeUint8(uvs ? 1 : 0);
+  writer.writeFloat32Values(positions);
+  if (normals) writer.writeFloat32Values(normals);
+  if (uvs) writer.writeFloat32Values(uvs);
+  writer.writeUint32Values(indices);
+  return writer.finishFrame(MESH_KERNEL_OPS.PACK_OPTIMIZE);
+}
+
+export function decodePackOptimizeResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const outVertexCount = reader.readUint32();
+  const outIndexCount = reader.readUint32();
+  const originalVertexCount = reader.readUint32();
+  const hasNormals = reader.readUint8() !== 0;
+  const hasUvs = reader.readUint8() !== 0;
+  const positions = reader.readTypedArray(Float32Array, outVertexCount * 3, 4);
+  const normals = hasNormals ? reader.readTypedArray(Float32Array, outVertexCount * 3, 4) : null;
+  const uvs = hasUvs ? reader.readTypedArray(Float32Array, outVertexCount * 2, 4) : null;
+  const indices = reader.readTypedArray(Uint32Array, outIndexCount, 4);
+  const vertexRemap = reader.readTypedArray(Uint32Array, originalVertexCount, 4);
+  const preAcmr = reader.readFloat32();
+  const postAcmr = reader.readFloat32();
+  const blockCount = reader.readUint32();
+  const blocks = [];
+  for (let index = 0; index < blockCount; index++) {
+    const kind = PACK_BLOCK_KIND_NAMES[reader.readUint8()];
+    const mode = MESHOPT_MODE_NAMES[reader.readUint8()];
+    const filter = MESHOPT_FILTER_NAMES[reader.readUint8()];
+    const count = reader.readUint32();
+    const byteStride = reader.readUint32();
+    const encodedLength = reader.readUint32();
+    const encodedBytes = reader.readBytes(encodedLength);
+    blocks.push({ kind, mode, filter, count, byteStride, encodedBytes });
+  }
+  return {
+    positions,
+    normals,
+    uvs,
+    indices,
+    vertexRemap,
+    preAcmr,
+    postAcmr,
+    blocks,
+  };
+}
+
+const BAKE_MAP_KIND_BYTES = Object.freeze({
+  ao: 0,
+  thickness: 1,
+  curvature: 2,
+  normal_high_to_low: 3,
+});
+
+export function encodeBakeMapsChunkRequest({
+  jobKey,
+  hasMesh = true,
+  mesh = null,
+  highMesh = null,
+  mapKind = 'ao',
+  resolution = 512,
+  texelStart = 0,
+  texelCount,
+  rays = 16,
+  distance = 0,
+  radius = 0,
+  gain = 1,
+  seed = 0,
+  sign = 1,
+  texelTriangles = null,
+  texelPoints = null,
+}) {
+  const mapKindByte = typeof mapKind === 'number'
+    ? mapKind
+    : enumByte(BAKE_MAP_KIND_BYTES, mapKind, 'bake mapKind');
+  const estimatedMeshBytes = mesh ? (256 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 3) : 0;
+  const estimatedTexelBytes = texelTriangles ? texelTriangles.length * 16 : 0;
+  const writer = new BinaryWriter(128 + estimatedMeshBytes + estimatedTexelBytes);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writer.writeUint64(jobKey);
+  writer.writeUint8(hasMesh ? 1 : 0);
+  if (hasMesh) {
+    if (!mesh) {
+      throw new TypeError('encodeBakeMapsChunkRequest: mesh is required when hasMesh is true.');
+    }
+    writeMeshSection(writer, mesh);
+    writer.writeUint8(highMesh ? 1 : 0);
+    if (highMesh) {
+      writeMeshSection(writer, highMesh);
+    }
+  }
+  writer.writeUint8(mapKindByte);
+  writer.writeUint32(resolution);
+  writer.writeUint32(texelStart);
+  writer.writeUint32(texelCount);
+  writer.writeUint32(rays);
+  writer.writeFloat32(distance);
+  writer.writeFloat32(radius);
+  writer.writeFloat32(gain);
+  writer.writeUint32(seed);
+  writer.writeInt8(sign);
+  const hasTexelData = Boolean(texelTriangles && texelPoints);
+  writer.writeUint8(hasTexelData ? 1 : 0);
+  if (hasTexelData) {
+    writer.writeInt32Values(texelTriangles);
+    writer.writeFloat32Values(texelPoints);
+  }
+  return writer.finishFrame(MESH_KERNEL_OPS.BAKE_MAPS_CHUNK);
+}
+
+export function decodeBakeMapsChunkResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const outputKind = reader.readUint8();
+  const count = reader.readUint32();
+  if (outputKind === 1) {
+    const rgba = reader.readBytes(count);
+    return { kind: 'normal_rgba', rgba };
+  }
+  const values = reader.readTypedArray(Float32Array, count, 4);
+  return { kind: 'scalars', values };
 }

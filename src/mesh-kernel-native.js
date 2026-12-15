@@ -5,28 +5,38 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  decodeBakeMapsChunkResponse,
   decodeBevelResponse,
   decodeBvhResponse,
+  decodeDecimateExResponse,
   decodeDecimateResponse,
   decodeLaplacianDeformResponse,
   decodeMergeByDistanceResponse,
   decodeMeshDeformResponse,
   decodeMeshResponse,
+  decodePackOptimizeResponse,
+  decodeQuadRetopoResponse,
   decodeRecalcNormalsResponse,
   decodeRemeshResponse,
   decodeSculptResponse,
+  decodeSegmentPartsResponse,
   decodeUvPackResponse,
   decodeUvUnwrapResponse,
   decodeValidateResponse,
+  encodeBakeMapsChunkRequest,
   encodeBevelRequest,
   encodeBvhRequest,
+  encodeDecimateExRequest,
   encodeDecimateRequest,
   encodeLaplacianDeformRequest,
   encodeMergeByDistanceRequest,
   encodeMeshDeformRequest,
+  encodePackOptimizeRequest,
+  encodeQuadRetopoRequest,
   encodeRecalcNormalsRequest,
   encodeRemeshRequest,
   encodeSculptRequest,
+  encodeSegmentPartsRequest,
   encodeSubdivideRequest,
   encodeUvPackRequest,
   encodeUvUnwrapRequest,
@@ -50,6 +60,7 @@ const BINARY_NAME = process.platform === 'win32' ? 'crucible-mesh-kernel.exe' : 
 const RUST_SOURCE_FILES = Object.freeze([
   'lib.rs',
   'main.rs',
+  'bake.rs',
   'bevel.rs',
   'bmesh.rs',
   'bvh.rs',
@@ -57,8 +68,11 @@ const RUST_SOURCE_FILES = Object.freeze([
   'decimate.rs',
   'deform.rs',
   'normals.rs',
+  'pack_opt.rs',
+  'quad_retopo.rs',
   'remesh.rs',
   'sculpt.rs',
+  'segment.rs',
   'soup_field.rs',
   'subdivide.rs',
   'uv.rs',
@@ -243,6 +257,31 @@ export function createNativeMeshKernel({
       if (!stdout) return null;
       return decodeMeshDeformResponse(stdout);
     },
+    quadRetopo(mesh, options = {}) {
+      const stdout = invokeNative(encodeQuadRetopoRequest(mesh, options));
+      if (!stdout) return null;
+      return decodeQuadRetopoResponse(stdout);
+    },
+    decimateMeshEx(mesh, options = {}) {
+      const stdout = invokeNative(encodeDecimateExRequest(mesh, options));
+      if (!stdout) return null;
+      return decodeDecimateExResponse(stdout);
+    },
+    segmentParts(mesh, options = {}) {
+      const stdout = invokeNative(encodeSegmentPartsRequest(mesh, options));
+      if (!stdout) return null;
+      return decodeSegmentPartsResponse(stdout);
+    },
+    packOptimize(options = {}) {
+      const stdout = invokeNative(encodePackOptimizeRequest(options));
+      if (!stdout) return null;
+      return decodePackOptimizeResponse(stdout);
+    },
+    bakeMapsChunk(options = {}) {
+      const stdout = invokeNative(encodeBakeMapsChunkRequest(options));
+      if (!stdout) return null;
+      return decodeBakeMapsChunkResponse(stdout);
+    },
   };
 }
 
@@ -332,11 +371,19 @@ export function installNativeMeshKernelAccelerators(options = {}) {
           return null;
         }
       });
-      setDecimateAccelerator((mesh, ratio) => {
+      setDecimateAccelerator((mesh, ratio, decimateOptions = {}) => {
+        if (decimateOptions.allBoundaries) return null;
         const estimatedTriangles = mesh.cornerCount - mesh.faceCount * 2;
-        if (estimatedTriangles < WASM_DECIMATE_THRESHOLD_TRIANGLES) return null;
+        const hasBarriers = Array.isArray(decimateOptions.delimit) && decimateOptions.delimit.length > 0;
+        if (estimatedTriangles < WASM_DECIMATE_THRESHOLD_TRIANGLES && !hasBarriers) return null;
         try {
-          return wasmKernel.decimateMesh(mesh, ratio);
+          return wasmKernel.decimateMeshEx(mesh, {
+            ratio,
+            delimit: decimateOptions.delimit ?? [],
+            angleLimit: decimateOptions.angleLimit ?? 30,
+            barrierWeight: decimateOptions.barrierWeight ?? 100,
+            uvTolerance: decimateOptions.uvTolerance ?? 1e-5,
+          });
         } catch {
           return null;
         }
@@ -440,13 +487,23 @@ export function installNativeMeshKernelAccelerators(options = {}) {
       return null;
     }
   });
-  setDecimateAccelerator((mesh, ratio) => {
+  setDecimateAccelerator((mesh, ratio, decimateOptions = {}) => {
+    if (decimateOptions.allBoundaries) {
+      return null;
+    }
     const estimatedTriangles = mesh.cornerCount - mesh.faceCount * 2;
-    if (estimatedTriangles < SUBPROCESS_DECIMATE_THRESHOLD_TRIANGLES) {
+    const hasBarriers = Array.isArray(decimateOptions.delimit) && decimateOptions.delimit.length > 0;
+    if (estimatedTriangles < SUBPROCESS_DECIMATE_THRESHOLD_TRIANGLES && !hasBarriers) {
       return null;
     }
     try {
-      return kernel.decimateMesh(mesh, ratio);
+      return kernel.decimateMeshEx(mesh, {
+        ratio,
+        delimit: decimateOptions.delimit ?? [],
+        angleLimit: decimateOptions.angleLimit ?? 30,
+        barrierWeight: decimateOptions.barrierWeight ?? 100,
+        uvTolerance: decimateOptions.uvTolerance ?? 1e-5,
+      });
     } catch {
       return null;
     }

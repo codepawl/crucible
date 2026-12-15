@@ -1,10 +1,12 @@
 import { vertexGroupWeights } from './mesh-data.js';
 import { clampUnit } from './mesh-edit-field.js';
+import { requireFiniteInRange } from './modeling-limits.js';
 
 export const DECIMATE_SYMMETRY_AXES = Object.freeze(['x', 'y', 'z']);
+export const DECIMATE_DELIMITERS = Object.freeze(['normal', 'material', 'seam', 'sharp', 'uv']);
 
-/** Check `symmetry`, `group` and `invertGroup` for the collapse mode and throw an error that names the value. */
-export function checkCollapseOptions({ symmetry, group, invertGroup }) {
+/** Check `symmetry`, `group`, `invertGroup`, `delimit`, `angleLimit` and `allBoundaries` for collapse mode. */
+export function checkCollapseOptions({ symmetry, group, invertGroup, delimit, angleLimit, allBoundaries } = {}) {
   if (symmetry !== undefined && !DECIMATE_SYMMETRY_AXES.includes(symmetry)) {
     throw new RangeError(`decimate symmetry was ${JSON.stringify(symmetry)}; pass one of ${DECIMATE_SYMMETRY_AXES.join(', ')}.`);
   }
@@ -16,6 +18,22 @@ export function checkCollapseOptions({ symmetry, group, invertGroup }) {
   }
   if (invertGroup && group === undefined) {
     throw new RangeError('decimate invertGroup needs a group; pass group with the name of a vertex group.');
+  }
+  if (delimit !== undefined) {
+    if (!Array.isArray(delimit)) {
+      throw new TypeError('decimateMesh: delimit must be an array of delimiter names.');
+    }
+    for (const name of delimit) {
+      if (!DECIMATE_DELIMITERS.includes(name)) {
+        throw new RangeError(`decimateMesh: unknown delimiter "${name}". Expected one of ${DECIMATE_DELIMITERS.join(', ')}.`);
+      }
+    }
+  }
+  if (angleLimit !== undefined) {
+    requireFiniteInRange('decimateMesh', 'angleLimit', angleLimit, 0, 180);
+  }
+  if (allBoundaries !== undefined && typeof allBoundaries !== 'boolean') {
+    throw new TypeError('decimateMesh: allBoundaries must be a boolean.');
   }
 }
 

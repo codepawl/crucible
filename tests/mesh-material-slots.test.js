@@ -97,12 +97,13 @@ test('edits that copy or split faces carry the slot of the face they came from',
     loop_cut: [{ op: 'loop_cut', edges: { along: [0, 1, 0] } }, { 0: 9, 1: 1 }],
     bevel: [{ op: 'bevel', edges: { all: true }, width: 0.05 }, { 0: 25, 1: 1 }],
     weld: [{ op: 'weld' }, { 0: 5, 1: 1 }],
+    decimate: [{ op: 'decimate', ratio: 0.5 }, null],
     boolean: [{ op: 'boolean', operation: 'difference', cutter: { type: 'box' }, translation: [0.5, 0.5, 0.5], scale: [0.5, 0.5, 0.5] }, null],
   };
   for (const [name, [edit, counts]] of Object.entries(expectations)) {
     const kept = slotCounts(run(edit));
     if (counts) assert.deepEqual(kept, counts, name);
-    // A boolean makes new faces for the cut, which start in slot 0; the faces it keeps keep theirs.
+    // Decimate and boolean keep faces from each slot across surviving/cut regions.
     else assert.ok(kept[1] >= 1 && kept[0] >= 1, name);
   }
 });
@@ -110,7 +111,6 @@ test('edits that copy or split faces carry the slot of the face they came from',
 test('an edit that cannot keep slots throws and says what to do instead of dropping them', async () => {
   await loadMeshBooleans();
   const refused = [
-    { op: 'decimate', ratio: 0.5 },
     { op: 'remesh', resolution: 8 },
     { op: 'screw', axis: 'y', angle: 90, steps: 4 },
     { op: 'wireframe', thickness: 0.05 },

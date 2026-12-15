@@ -2080,8 +2080,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return result;
       });
     },
-    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName }) {
-      const chosen = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize });
+    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression }) {
+      const chosen = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression });
       if (fileName !== undefined) checkExportFileName(fileName, MESH_EXPORT_FORMATS[chosen.format]?.extension ?? 'glb');
       return enqueue(async () => {
         await requirePreviewRenderer();

@@ -52,8 +52,9 @@ export function checkRecipeMaterialSlots(recipe) {
 }
 
 /**
- * Throws when an edit dropped the slots the mesh had. An edit that rebuilds the mesh from its shape (decimate, remesh and the
- * generators) has no face to copy a slot from; saying so beats drawing the whole mesh in one material.
+ * Throws when an edit dropped the slots the mesh had. An edit that rebuilds the mesh from its shape (remesh and the
+ * generators; decimate preserves material_slot and corner attributes across collapse/planar/unsubdivide) has no face
+ * to copy a slot from; saying so beats drawing the whole mesh in one material.
  */
 export function assertSlotsKept(before, after, operation) {
   if (faceSlotsOf(before) && !faceSlotsOf(after)) {

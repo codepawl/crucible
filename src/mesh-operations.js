@@ -153,7 +153,7 @@ export const MAX_SHRINKWRAP_TRIANGLE_TESTS = 20_000_000;
 
 export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze([...words('mirror array solidify bevel boolean shrinkwrap uv_unwrap uv_project uv_pack subdivide set_position displace decimate remesh retopo'), ...Object.keys(MODIFIER_OPERATIONS)]);
 export const MAX_STACK_NODES = 16;
-export const RETOPO_MODES = /* @__PURE__ */ frozenWords('sharp soup');
+export const RETOPO_MODES = /* @__PURE__ */ frozenWords('sharp soup quad_flow');
 export const MIN_RETOPO_FACES = 6;
 export const MAX_RETOPO_FACES = 100_000;
 export const MAX_RETOPO_RELAX_ITERATIONS = 16;
