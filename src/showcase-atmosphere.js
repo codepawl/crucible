@@ -224,8 +224,30 @@ export function formatClockHour(hours) {
   return `${String(wholeHours).padStart(2, '0')}:${String(remainderMinutes).padStart(2, '0')}`;
 }
 
+const POST_STEP_KEYS = Object.freeze([
+  'distortion',
+  'flash',
+  'colorBalance',
+  'colorCorrection',
+  'sunRays',
+  'glare',
+  'lensDistortion',
+  'stylize',
+  'composite',
+  'localToneMapping',
+  'autoExposure',
+]);
+
+function hasPostStepEffects(effects) {
+  return Boolean(effects) && POST_STEP_KEYS.some(key => effects[key] !== undefined);
+}
+
+function hasCameraEffects(effects) {
+  return Number(effects?.depthOfField?.blur ?? 0) > 0;
+}
+
 /** Creates the default atmosphere and VFX state for a showcase scene identifier. */
-export function createAtmosphereState(sceneId) {
+export function createAtmosphereState(sceneId, baseEffects = {}) {
   return {
     useSceneTime: true,
     hour: DEFAULT_SCENE_HOURS[sceneId] ?? 16,
@@ -233,8 +255,8 @@ export function createAtmosphereState(sceneId) {
     wetness: 0,
     look: '',
     bloom: BLOOM_RANGE.defaultPercent,
-    sunRays: false,
-    glare: false,
+    sunRays: Boolean(baseEffects?.sunRays),
+    glare: Boolean(baseEffects?.glare),
     puddles: false,
     grain: false,
     turntable: false,
@@ -258,14 +280,16 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
   const grain = state.grain === true;
   const turntable = state.turntable === true;
 
+  const baseSunRays = Boolean(baseEffects?.sunRays);
+  const baseGlare = Boolean(baseEffects?.glare);
   const isUntouchedDefault = (
     useSceneTime
     && weather === 'clear'
     && wetness === 0
     && !look
     && bloom === BLOOM_RANGE.defaultPercent
-    && !sunRays
-    && !glare
+    && sunRays === baseSunRays
+    && glare === baseGlare
     && !puddles
     && !grain
     && !turntable
@@ -277,7 +301,8 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
       needsAnimation: false,
       needsRainAddon: false,
       needsLookAddon: Boolean(baseEnvironment.look),
-      needsPostStepsAddon: false,
+      needsCameraEffectsAddon: hasCameraEffects(baseEffects),
+      needsPostStepsAddon: hasPostStepEffects(baseEffects),
     };
   }
 
@@ -354,10 +379,10 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
     };
   }
   if (sunRays) {
-    nextEffects.sunRays = { intensity: 0.45, spread: 0.72 };
+    nextEffects.sunRays = baseEffects?.sunRays ? { ...baseEffects.sunRays } : { intensity: 0.45, spread: 0.72 };
   }
   if (glare) {
-    nextEffects.glare = { streaks: 0.55, count: 4, angle: 15, fogGlow: 0.25, threshold: 1.15, size: 0.22 };
+    nextEffects.glare = baseEffects?.glare ? { ...baseEffects.glare } : { streaks: 0.55, count: 4, angle: 15, fogGlow: 0.25, threshold: 1.15, size: 0.22 };
   }
   if (grain) {
     nextEffects.grain = Math.max(baseEffects?.grain ?? 0, 0.036);
@@ -370,6 +395,7 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
     needsAnimation: weather === 'rain' || grain || turntable,
     needsRainAddon: weather === 'rain',
     needsLookAddon: Boolean(look || baseEnvironment.look),
-    needsPostStepsAddon: sunRays || glare,
+    needsCameraEffectsAddon: hasCameraEffects(nextEffects),
+    needsPostStepsAddon: sunRays || glare || hasPostStepEffects(nextEffects),
   };
 }

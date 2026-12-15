@@ -191,6 +191,11 @@ async function applyAtmosphere() {
     if (ticket !== atmosphereRequest || !renderer) return;
     installRain(renderer);
   }
+  if (resolved.needsCameraEffectsAddon) {
+    const { installCameraEffects } = await import('./camera-effects.js');
+    if (ticket !== atmosphereRequest || !renderer) return;
+    installCameraEffects(renderer);
+  }
   if (resolved.needsPostStepsAddon) {
     const { installPostSteps } = await import('./post-steps.js');
     if (ticket !== atmosphereRequest || !renderer) return;
@@ -265,7 +270,7 @@ function setupAtmosphereControls() {
     applyAtmosphere();
   });
   atmosphereResetButton.addEventListener('click', () => {
-    atmosphereState = createAtmosphereState(currentId ?? 'airport');
+    atmosphereState = createAtmosphereState(currentId ?? 'airport', baseEffects);
     renderAtmosphereControls();
     applyAtmosphere();
   });
@@ -586,6 +591,10 @@ async function selectScene(id) {
     if (request !== loadingRequest) return;
     // scene.json stores cascades as plain options; the renderer takes the cascade object built from them.
     const environment = showcaseEnvironment(asset.lights, rendererOptions.environment, map);
+    if (environment.volumeFog || environment.localVolumes?.length) {
+      await import('./fog-shader.js');
+      if (request !== loadingRequest) return;
+    }
     const shadowCascades = resolveSceneFileCascades(rendererOptions, environment, rendererOptions.shadowBounds);
     // A scene that sets waterReflection mirrors itself in its largest flat, smooth surface (water or a polished floor).
     if (description.environment?.groundCover !== undefined) console.warn('environment.groundCover is drawn only by render-media.mjs --scene file; this page ignores it.');
@@ -612,8 +621,19 @@ async function selectScene(id) {
     currentId = id;
     baseEnvironment = environment;
     baseMap = map;
-    atmosphereState = createAtmosphereState(id);
+    atmosphereState = createAtmosphereState(id, baseEffects);
     if (atmosphereState.hour === undefined) atmosphereState.hour = DEFAULT_SCENE_HOURS[id] ?? 16;
+    const initialAtmosphere = resolveShowcaseAtmosphere(baseEnvironment, baseMap, atmosphereState, baseEffects);
+    if (initialAtmosphere.needsCameraEffectsAddon) {
+      const { installCameraEffects } = await import('./camera-effects.js');
+      if (request !== loadingRequest) return;
+      installCameraEffects(renderer);
+    }
+    if (initialAtmosphere.needsPostStepsAddon) {
+      const { installPostSteps } = await import('./post-steps.js');
+      if (request !== loadingRequest) return;
+      installPostSteps(renderer);
+    }
     activeViewpoint = 'overview';
     continuousAnimation = false;
     renderViewpoints(id);

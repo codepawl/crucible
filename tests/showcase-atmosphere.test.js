@@ -124,7 +124,33 @@ test('viewpoints and VFX defaults match expected schema and resolve post effects
 
   const disabled = resolveShowcaseAtmosphere({}, null, { ...activeState, sunRays: false, glare: false, puddles: false, grain: false, turntable: false }, baseEffects);
   assert.equal(disabled.needsPostStepsAddon, false);
+  assert.equal(disabled.needsCameraEffectsAddon, false);
   assert.equal('sunRays' in disabled.effects, false);
   assert.equal('glare' in disabled.effects, false);
   assert.equal(disabled.environment.puddles, null);
+});
+
+test('scenes with default post steps and depthOfField request addons on initial load and allow toggling off', () => {
+  const richBaseEffects = {
+    bloom: { strength: 0.34, threshold: 0.92, radius: 1.3 },
+    sunRays: { intensity: 0.42, spread: 0.72 },
+    glare: { streaks: 0.24, count: 4, angle: 12, fogGlow: 0.28, threshold: 0.95, size: 0.2 },
+    depthOfField: { focusDistance: 112, blur: 0.14 },
+  };
+  const initialState = createAtmosphereState('hydro', richBaseEffects);
+  assert.equal(initialState.sunRays, true);
+  assert.equal(initialState.glare, true);
+
+  const untouched = resolveShowcaseAtmosphere({}, null, initialState, richBaseEffects);
+  assert.equal(untouched.needsPostStepsAddon, true);
+  assert.equal(untouched.needsCameraEffectsAddon, true);
+  assert.deepEqual(untouched.effects.sunRays, richBaseEffects.sunRays);
+  assert.deepEqual(untouched.effects.glare, richBaseEffects.glare);
+  assert.deepEqual(untouched.effects.depthOfField, richBaseEffects.depthOfField);
+
+  const toggledOff = resolveShowcaseAtmosphere({}, null, { ...initialState, sunRays: false, glare: false }, richBaseEffects);
+  assert.equal(toggledOff.needsPostStepsAddon, false);
+  assert.equal(toggledOff.needsCameraEffectsAddon, true);
+  assert.equal('sunRays' in toggledOff.effects, false);
+  assert.equal('glare' in toggledOff.effects, false);
 });

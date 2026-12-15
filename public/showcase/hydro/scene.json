@@ -1,7 +1,7 @@
 {
   "id": "hydro",
   "title": "Hydroelectric dam",
-  "blurb": "A curved concrete arch dam releasing four open spillways into a reflective alpine river gorge, with depth refraction, caustics, contact foam and a turbine powerhouse.",
+  "blurb": "A curved concrete arch dam releasing four open spillways into a boiling alpine stilling basin and reflective river gorge, with AgX tone mapping, ray-marched volumetric mist, depth refraction, caustics and contact foam.",
   "glb": "/showcase/hydro/scene.glb",
   "glbRest": [
     "/showcase/hydro/scene.rest.glb"
@@ -9,7 +9,7 @@
   "hdriPreview": "/showcase/hydro/sky.preview.hdr",
   "hdri": "/showcase/hydro/sky.hdr",
   "hdriOptions": {
-    "intensity": 0.92,
+    "intensity": 1.04,
     "rotation": 2.45,
     "showBackground": true,
     "backgroundBlur": 0
@@ -76,7 +76,7 @@
   "gltfOptions": {
     "maxTexturePixels": 41943040
   },
-  "exposure": 1.06,
+  "exposure": 1.24,
   "eye": [
     -30,
     17,
@@ -110,24 +110,111 @@
     "memoryBudgetMiB": 512,
     "environment": {
       "lightDirection": [
-        0.24,
-        0.42,
+        0.34,
+        0.36,
         0.87
       ],
-      "keyIntensity": 1.42,
+      "keyIntensity": 1.78,
       "keyColor": [
-        3.2,
-        2.5,
-        1.75
+        3.6,
+        2.98,
+        2.3
       ],
-      "fillIntensity": 0.72,
-      "ambientIntensity": 0.85,
+      "fillIntensity": 0.78,
+      "ambientIntensity": 0.88,
       "fogColor": [
-        0.54,
-        0.66,
-        0.78
+        0.58,
+        0.7,
+        0.82
       ],
-      "fogDensity": 0.00024
+      "fogDensity": 0.0002,
+      "volumeFog": {
+        "minimum": [
+          -210,
+          -2,
+          -260
+        ],
+        "maximum": [
+          210,
+          110,
+          220
+        ],
+        "density": 0.0012,
+        "color": [
+          0.78,
+          0.85,
+          0.93
+        ],
+        "ambient": [
+          0.1,
+          0.14,
+          0.2
+        ],
+        "anisotropy": 0.6,
+        "noiseAmount": 0.3,
+        "noiseScale": 0.022,
+        "heightFalloff": 0.026,
+        "steps": 18,
+        "maxDistance": 320
+      },
+      "localVolumes": [
+        {
+          "shape": "box",
+          "center": [
+            0,
+            3,
+            35.5
+          ],
+          "size": [
+            54,
+            7.2,
+            22
+          ],
+          "density": 0.025,
+          "falloff": 0.9,
+          "absorption": [
+            0.85,
+            0.9,
+            0.94
+          ],
+          "scatter": 0.94,
+          "scatterOctaves": 3,
+          "noiseAmount": 0.82,
+          "noiseScale": 0.14,
+          "noiseOctaves": 4,
+          "shadowDetail": true,
+          "steps": 20,
+          "blur": 0.68
+        },
+        {
+          "shape": "box",
+          "center": [
+            0,
+            1.7,
+            46.5
+          ],
+          "size": [
+            58,
+            4.4,
+            20
+          ],
+          "density": 0.013,
+          "falloff": 0.92,
+          "absorption": [
+            0.85,
+            0.9,
+            0.94
+          ],
+          "scatter": 0.88,
+          "scatterOctaves": 2,
+          "noiseAmount": 0.78,
+          "noiseScale": 0.11,
+          "noiseOctaves": 3,
+          "shadowDetail": false,
+          "steps": 16,
+          "blur": 0.72
+        }
+      ]
     },
     "shadowBounds": {
       "target": [
@@ -149,29 +236,45 @@
       "resolution": 4096,
       "maximumDistance": 520
     },
-    "depth": true
+    "depth": true,
+    "viewTransform": "agx"
   },
   "frame": {
     "fov": 38,
     "near": 1,
     "far": 2400,
     "effects": {
-      "ambientOcclusion": 0.68,
+      "ambientOcclusion": 0.72,
       "ambientOcclusionRadius": 4.5,
-      "saturation": 1.08,
-      "contrast": 1.12,
-      "vignette": 0.18,
+      "saturation": 1.06,
+      "contrast": 1.08,
+      "vignette": 0.16,
       "grain": 0.01,
+      "localToneMapping": {
+        "strength": 0.36,
+        "highlightContrast": 0.74,
+        "shadowContrast": 0.8,
+        "detail": 1.08,
+        "blurRadius": 0.08
+      },
       "bloom": {
-        "strength": 0.24,
-        "threshold": 1.05,
-        "radius": 1.1
+        "strength": 0.22,
+        "threshold": 1.1,
+        "radius": 1.25
+      },
+      "glare": {
+        "fogGlow": 0.15,
+        "streaks": 0,
+        "count": 4,
+        "angle": 12,
+        "threshold": 1.4,
+        "size": 0.24
       }
     }
   },
   "credits": [
     {
-      "model": "Hydroelectric arch dam, spillways, radial gates, gantry crane, powerhouse, penstocks, switchyard, canyon gorge and alpine pines",
+      "model": "Hydroelectric arch dam, spillways, radial gates, gantry crane, powerhouse, penstocks, switchyard, sculpted canyon gorge and botanical alpine pines",
       "author": "CodePawl",
       "licence": "MIT",
       "source": "https://crucible.codepawl.com"
@@ -183,13 +286,25 @@
       "source": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky"
     },
     {
+      "model": "coastal_cliff_04, coast_land_rocks_04, boulder_01, rock_moss_set_01 (3D photogrammetry canyon cliffs, shoreline rock ledges and mossy river boulders)",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/models/nature/rocks"
+    },
+    {
+      "model": "street_lamp_02, concrete_road_barrier, power_box_01, modular_industrial_pipes_01 (3D scanned powerhouse fixtures, switchgear, piping and service barriers)",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/models"
+    },
+    {
       "model": "concrete_layers_02, concrete_wall_004, concrete_moss (weathered dam, spillway pier and wet concrete PBR maps)",
       "author": "Poly Haven",
       "licence": "CC0",
       "source": "https://polyhaven.com/textures/concrete"
     },
     {
-      "model": "rock_face_03, mossy_rock (canyon rock cliffs, slopes and boulders PBR maps)",
+      "model": "rock_face_03, mossy_rock (canyon rock cliffs and alpine slopes PBR maps)",
       "author": "Poly Haven",
       "licence": "CC0",
       "source": "https://polyhaven.com/a/rock_face_03"
