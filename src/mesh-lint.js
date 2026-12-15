@@ -338,6 +338,7 @@ export function lintMesh(mesh, { geometry = false, topology: withTopology = true
   for (let edge = 0; edge < mesh.edgeCount; edge++) {
     const start = table.edgeOffsets[edge];
     const faceCount = table.edgeOffsets[edge + 1] - start;
+    if (faceCount === 0) continue;
     const part = facePart[facesOfCorners[table.edgeCorners[start]]];
     if (faceCount === 1) {
       addProblem(problems, 'boundary-edge', edge);

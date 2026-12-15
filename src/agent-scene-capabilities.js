@@ -265,8 +265,8 @@ export const MESH_SHAPE_KEY_NOTES = Object.freeze({
 
 // Organic shaping edits. Details stay here so the tool schemas stay small.
 export const MESH_SCULPT_NOTES = Object.freeze({
-  sculpt: 'strokes run in order on the vertices of the selected faces; a tag confines them, and optional symmetry mirrors across ["x","y","z"]. A stroke has type (inflate, displace +direction, smooth, draw, clay, grab +delta, pinch, crease +pinch, flatten, scrape, mask, smooth_mask), center, radius, strength and optional falloff (smooth, sphere, sharp, linear, constant). Mask strokes freeze vertices in mesh.attributes.point.mask.',
-  shrinkwrap: 'target is a primitive or {geometry} placed by translation, rotation, scale. mode: nearest|project|nearest_vertex|target_normal_project; wrapMode: on_surface|outside|outside_surface|inside|above_surface; offset (0), maxDistance, onMiss error|keep, group.',
+  sculpt: 'strokes run in order on the vertices of the selected faces; a tag confines them, and optional symmetry mirrors across ["x","y","z"] plus radial {axis,center,count} and frame {origin,rotation}. A brush stroke has type (inflate, displace +direction, smooth, draw, drawSharp, clay, clayStrips, clayThumb, layer, blob, grab +delta, snakeHook, elasticDeform, thumb, rotate, pose, nudge, cloth, pinch, crease +pinch, flatten, scrape, multiplaneScrape, fill, slideRelax, boundary, color, mask, smooth_mask, invert_mask, faceSet), center, radius, strength and optional falloff (smooth, sphere, sharp, linear, constant). Filter/mask/visibility strokes take {filter: smooth|inflate|relax|sharpen|enhance|cloth|detail|grow_mask|shrink_mask|sharpen_mask|hide|show_all}. Mask strokes freeze vertices in mesh.attributes.point.mask.',
+  shrinkwrap: 'target is a primitive or {geometry} placed by translation, rotation, scale. mode: nearest|project|nearest_vertex|target_normal_project; wrapMode: on_surface|outside|outside_surface|inside|above_surface; offset (0), maxDistance, onMiss error|keep, group. Wrap-as-retopo: shrinkwrap a clean quad grid or base cage onto a sculpted target, then run relax or retopo.',
 });
 
 // Boolean cutters on a recipe mesh. Details stay here so the tool schemas stay small.
@@ -292,7 +292,8 @@ export const AGENT_SCENE_CAPABILITIES = Object.freeze({
   meshEdits: Object.freeze({ operations: Object.freeze(Object.keys(MESH_EDIT_OPERATIONS)), maxEdits: MAX_MESH_EDITS, selections: MESH_SELECTION_NOTES }),
   meshStack: Object.freeze({ operations: STACK_OPERATIONS, maxNodes: MAX_STACK_NODES }),
   meshModifiers: MESH_MODIFIER_NOTES,
-  meshRetopo: 'retopo {targetFaces 6-100000, mode sharp|soup|quad_flow (sharp), relaxIterations 0-16 (3), creaseAngle 0-180 (30)}: quad mesh within 15% of targetFaces; sharp needs closed mesh, soup takes open/messy, quad_flow aligns edge flow to creases. Result: faces, quadShare, deviation, relativeDeviation.',
+  meshRetopo: 'retopo {targetFaces 6-100000, mode sharp|soup|quad_flow (sharp), relaxIterations 0-16 (3), creaseAngle 0-180 (30)}: quad mesh within 15% of targetFaces. Wrap-as-retopo: shrinkwrap a clean quad cage onto a detailed target, then relax. Batch ops: flip_edge {edges}, extrude_verts {verts, offset}, intersect {select?, name?}. Scene/mesh batch commands also run via scene_apply {type:"operator"} (topic operators).',
+  meshLods: 'mesh geometry lods: { levels: [0.5, 0.25] } (ratios 0<r<1, descending) generates coarser distance-switched meshes automatically and exports LOD variants to GLB.',
   meshSculpt: MESH_SCULPT_NOTES,
   meshAttributes: MESH_ATTRIBUTE_NOTES,
   meshUv: MESH_UV_NOTES,

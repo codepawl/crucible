@@ -740,6 +740,8 @@ Final resource references and hierarchy must be valid before publication.
 
 One `operator` operation runs a named one-shot edit, so new ones arrive without a new operation or a larger tool schema. `{ "type": "operator", "name": "purge-unused" }` removes the materials and geometries that nothing names, and the answer lists them. `"preview": true` lists them and removes nothing.
 
+Mesh modeling also exposes every engine-checked edit/stack option via `scene_capabilities` (`meshEdit.<op>` and `meshStack.<op>` `notes.engineFields` and `notes.optionNotes`), `lods: { levels: [0.5, 0.25] }` on `mesh` geometry (`meshLods`), `retopo` and wrap-as-retopo (`shrinkwrap` onto a target followed by `relax` or `retopo`, topic `meshRetopo`), and the batch topology ops `flip_edge`, `extrude_verts`, and `intersect`.
+
 Anything a node, an instance, a material graph, a modifier, a constraint, a motion track or an asset override names by ID is kept, and so is an entry whose ID merely appears as a string anywhere else in the recipe. An entry only another unused entry names goes with it. The environment is not an entry and stays. An operator applies fully or the whole batch is refused, and the batch is one undo step. A wrong name or field is refused with the list of operators or fields. `scene_capabilities` topic `operators` gives each operator's fields and what it does.
 
 #### Draw a part as wire or bounds, and keep it from being picked

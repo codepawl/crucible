@@ -1,4 +1,5 @@
 import { loadAgentSceneModules, loadMeshBooleans, meshBooleansLoaded } from './agent-scene-modules.js';
+import { resolveAgentAsk } from './studio-agent-context.js';
 import { hexToLinearRgb, linearRgbToHex } from './studio-controller.js';
 import {
   AI_NODE_PRESETS,
@@ -818,7 +819,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
   }
 
   function invokeHostAgent(promptText) {
-    const ask = globalThis.crucibleShell?.agentContext?.ask;
+    const ask = resolveAgentAsk();
     const serialized = serializeNodeGraph(graphs[activeDomain]);
     if (typeof ask === 'function') {
       ask({

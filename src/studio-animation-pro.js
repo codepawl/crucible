@@ -2,7 +2,7 @@ import { compileClipStrip, stripLength } from './clip-strip.js';
 import { easedProgress } from './easing.js';
 import { CONSTRAINT_TYPE_NAMES } from './motion-constraint-types.js';
 import { IK_SOLVER_TYPE_NAMES } from './motion-ik-solver-types.js';
-import { selectedAgentItems } from './studio-agent-context.js';
+import { resolveAgentAsk, selectedAgentItems } from './studio-agent-context.js';
 import { eulerDegreesToQuaternion, quaternionToEulerDegrees } from './studio-controller.js';
 import {
   allAnimatedEntries,
@@ -125,7 +125,7 @@ function ensurePanelStyles(documentReference) {
 
 function askMotionAgent({ controller, prompt, announce, label, extraItems = [] }) {
   const items = [...selectedAgentItems(controller), ...extraItems].slice(0, 50);
-  const askHost = globalThis.crucibleShell?.agentContext?.ask;
+  const askHost = resolveAgentAsk();
   if (typeof askHost === 'function') {
     askHost({ prompt, items });
     announce(`${label} sent to agent`);

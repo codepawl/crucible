@@ -4,6 +4,7 @@
 // to globalThis.crucibleShell?.agentContext?.ask with an announce fallback.
 import { polygonMeshOf } from './agent-mesh.js';
 import { faceNormals } from './mesh-normals.js';
+import { resolveAgentAsk } from './studio-agent-context.js';
 import { edgeCornerTable, UnionFind } from './mesh-topology.js';
 import { planOwnMesh } from './studio-own-mesh.js';
 import { registerStudioStyle } from './studio-registry.js';
@@ -1007,7 +1008,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     const nodeLabel = currentTarget?.label ?? 'Scene';
     const selectedText = selectedIslands.size > 0 ? [...selectedIslands].join(', ') : 'all';
     const contextSummary = `Node: ${nodeLabel} (${currentTarget?.nodeId ?? 'none'}), Islands: ${currentAnalysis.islandCount}, Coverage: ${currentAnalysis.coveragePercent}%, Stretch: ${currentAnalysis.stretchScore}, Overlaps: ${currentAnalysis.overlapCount}, Seams: ${currentAnalysis.seamCount}, Selected islands: ${selectedText}`;
-    const ask = globalThis.crucibleShell?.agentContext?.ask;
+    const ask = resolveAgentAsk();
     if (typeof ask === 'function') {
       const items = currentTarget ? [{ kind: 'node', id: currentTarget.nodeId, label: nodeLabel }] : [];
       ask({ prompt: `${prompt}\n\n[UV Context] ${contextSummary}`, items });

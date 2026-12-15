@@ -21,7 +21,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import packageMetadata from '../package.json' with { type: 'json' };
-import { MAX_MESH_EDITS, MESH_EDIT_OPERATIONS, MODIFIER_OPERATIONS } from '../src/mesh-operations.js';
+import { MAX_MESH_EDITS, MESH_EDIT_OPERATIONS, MODIFIER_OPERATIONS, SCULPT_STROKE_TYPES } from '../src/mesh-operations.js';
+import { SURFACE_BRUSH_TYPES } from '../src/sculpt-brush-hooks.js';
 import { VIEW_TRANSFORM_NAMES, LOOK_NAMES } from '../src/view-transform-names.js';
 import { BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES, CATALOG_FILE_ID } from '../src/look-catalog.js';
 import { describeReceived, invalidField } from '../src/field-error.js';
@@ -307,7 +308,7 @@ const materialFields = {
 };
 const materialTag = z.enum(['surface', 'unlit', 'liquid', 'foam', 'foliage', 'grass', 'water']).optional().describe('Surface kind; liquid, foam, foliage, grass and water change how it renders: see scene_capabilities materialTags and water.');
 const materialCore = coreOf(materialFields, ['color', 'metallic', 'roughness', 'emission', 'opacity']);
-const materialMore = 'More fields: tag, alphaMode, alphaCutoff, doubleSided, depthTest, emissiveColor, map, pattern, subsurface, snippet, wear, surfaceCover, retro, waterPreset, absorption, turbidity, caustics, foamEdge, foamWidth, foamVeins, contactFoam, waterRamp and the layers clearcoat, clearcoatRoughness, transmission, thickness, ior, dispersion, attenuationColor, attenuationDistance, sheenColor, sheenRoughness, specular, specularColor, anisotropy, anisotropyRotation, iridescence, iridescenceIor, iridescenceThickness, toon, toonColors, toonEdge, toonRim, toonBase; see scene_capabilities materialFields.';
+const materialMore = 'More fields: tag, alphaMode, doubleSided, emissiveColor, map, pattern, subsurface, wear, surfaceCover, retro, waterPreset, clearcoat, transmission, ior, sheen, specular, anisotropy, iridescence, toon; see scene_capabilities materialFields.';
 const materialListed = (strictSchema, description, extraCore) => listed('materialFields', strictSchema, `${description} ${materialMore}`, { ...extraCore, ...materialCore });
 const liquidOptics = z.strictObject({
   thickness: z.number().min(0).max(100).optional().describe('Metres of liquid where it faces the camera.'),
@@ -477,7 +478,7 @@ const environment = z.strictObject({
   wind: z.strictObject({ strength: bounded(0, 4).optional(), direction: bounded(-360, 360).optional().describe('Degrees: 0 toward +x, 90 toward +z.') }).optional().describe('Sway of foliage and grass materials; strength defaults to 0.3.'),
 });
 // Every tool lists the same short environment; the full schema is served by scene_capabilities topic environment.
-const environmentListed = listed('environment', environment, 'Lighting and sky. More fields: sky (physicalSky), hdri, reflectionHdri, look, viewTransform, keyColor, keyIntensity, fillIntensity, ambientIntensity, ambientColor, ambientMix, fillColor, environmentDiffuseScale, daylight, keyAffects, shadowCascades, pointLights, spotLights, areaLights, skyTop, skyBottom, fogColor, fogDensity, volumeFog (density, scatterOctaves, multiScatter, keyTransmittance, surfaceTransmittance and more), liquid, lines, wind, objectReflections, floorSkyTrace, sunBounce, specularAntiAliasing, wetness, puddles, rain, resolveCoplanar; see scene_capabilities environment.', coreOf(environment.shape, ['setup', 'world', 'ground', 'lightDirection', 'environmentIntensity']));
+const environmentListed = listed('environment', environment, 'Lighting, sky, HDRI, fog, look, viewTransform, pointLights, spotLights, areaLights, volumeFog, wind, water/rain; see scene_capabilities environment.', coreOf(environment.shape, ['setup', 'world', 'ground', 'lightDirection', 'environmentIntensity']));
 // Named post steps are checked by the engine and listed in docs/agent-look.md; every tool that takes a recipe repeats this schema.
 const looseField = openValue.optional();
 const effects = z.strictObject({
@@ -511,7 +512,7 @@ const effects = z.strictObject({
   colorCorrection: looseField,
   autoExposure: looseField,
 });
-const effectsListed = listed('effects', effects, 'Post effects: exposure, saturation, contrast, temperature, vignette, grain, dither, ambientOcclusion, ambientOcclusionRadius, bloom {strength, threshold, radius}, depthOfField {blur, focusDistance}, motionBlur {shutter}, colorBalance, colorCorrection {brightness, contrast, saturation, tint}, sunRays {intensity, spread}, glare, lensDistortion, stylize, composite, localToneMapping, autoExposure {metering, key, minimum, maximum, speed}; see scene_capabilities effects.', coreOf(effects.shape, ['exposure']));
+const effectsListed = listed('effects', effects, 'Post effects: exposure, saturation, contrast, temperature, vignette, grain, dither, ambientOcclusion, bloom, depthOfField, motionBlur, colorBalance, glare, autoExposure; see scene_capabilities effects.', coreOf(effects.shape, ['exposure']));
 const shadow = z.strictObject({
   target: boundedVector(-1e6, 1e6).optional(),
   extent: bounded(0.01, 1e5).optional(),
@@ -556,122 +557,132 @@ const edgeRule = openRecord.describe('Edge rule: {"all":true}, {"angle":30}, {"a
 const shortSelect = openRecord.describe('Face rule, as in set_position.');
 const shortField = z.union([finite, openRecord]);
 const vertexRule = openRecord.describe('Vertex rule: {"all":true}, {"vertices":[indices]}, {"valence":2} or {"inside":{min,max}}.');
+const ALL_SCULPT_BRUSHES = [...SCULPT_STROKE_TYPES, ...SURFACE_BRUSH_TYPES];
+const SCULPT_FILTERS = ['smooth', 'inflate', 'relax', 'sharpen', 'enhance', 'cloth', 'detail', 'grow_mask', 'shrink_mask', 'sharpen_mask', 'hide', 'show_all'];
+const sculptStrokeSchema = z.looseObject({
+  type: z.enum(ALL_SCULPT_BRUSHES).optional(),
+  filter: z.enum(SCULPT_FILTERS).optional(),
+  center: vector3.optional(), radius: finite.optional(), strength: finite.optional(),
+  direction: vector3.optional(), delta: vector3.optional(),
+  falloff: z.enum(['smooth', 'sphere', 'root', 'sharp', 'linear', 'constant']).optional(),
+  pinch: unit.optional(),
+}).refine(
+  item => item.type !== undefined || item.filter !== undefined,
+  { message: 'sculpt stroke needs type (brush) or filter.' },
+);
 const meshEdit = z.discriminatedUnion('op', [
-  z.strictObject({ op: z.literal('extrude_face_region'), select: selectRule.optional(), name: editName, offset: finite.describe('Distance along each connected region\'s average normal (negative pushes in).'), direction: vector3.optional().describe('Move along this direction instead of the normal.'), alongNormals: z.boolean().optional().describe('Move each vertex along its own normal instead, keeping the region joined: use for rings and curved bands.') }),
-  z.strictObject({ op: z.literal('extrude_individual'), select: selectRule.optional(), name: editName, offset: finite.describe('Distance along each face\'s own normal.'), direction: vector3.optional() }),
-  z.strictObject({ op: z.literal('inset_region'), select: selectRule.optional(), name: editName, thickness: finite.describe('Rim width, positive.'), depth: finite.optional().describe('Move the inner faces along the normal afterwards.') }),
-  z.strictObject({ op: z.literal('inset_individual'), select: selectRule.optional(), name: editName, thickness: finite, depth: finite.optional() }),
-  z.strictObject({ op: z.literal('delete'), select: selectRule }),
-  z.strictObject({ op: z.literal('flip_normals'), select: selectRule.optional() }),
-  z.strictObject({ op: z.literal('translate'), select: selectRule.optional(), verts: vertexRule.optional(), edges: edgeRule.optional(), offset: vector3, falloff: z.strictObject({ radius: finite, curve: z.enum(['smooth', 'sphere', 'root', 'sharp', 'linear', 'constant', 'inverseSquare']).optional(), connected: z.boolean().optional().describe('Measure distance along edges instead of straight lines.') }).optional() }).describe('Move the vertices of one of select, verts or edges (at most 4096 each).'),
-  z.strictObject({ op: z.literal('transform_selection'), select: selectRule.optional(), verts: vertexRule.optional(), edges: edgeRule.optional(), pivot: vector3.optional().describe('Point to turn and scale about. Defaults to the mean of the selected vertices.'), rotation: z.strictObject({ axis: vector3, angle: bounded(-6.283185307179586, 6.283185307179586).describe('Radians, not degrees: 90 degrees is 1.5708.') }).optional(), scale: z.union([signedFactor, z.array(signedFactor).length(3)]).optional().describe('Factor other than 0, or one per axis; applied before the rotation. A negative factor mirrors and keeps faces outward (not with a falloff, verts or edges).'), falloff: z.strictObject({ radius: finite, curve: z.enum(['smooth', 'sphere', 'root', 'sharp', 'linear', 'constant', 'inverseSquare']).optional(), connected: z.boolean().optional().describe('Measure distance along edges instead of straight lines.') }).optional() }).describe('Rotate or scale selected vertices about a pivot.'),
-  z.strictObject({ op: z.literal('merge_by_distance'), distance: finite.optional() }),
-  z.strictObject({
+  z.looseObject({ op: z.literal('extrude_face_region'), select: selectRule.optional(), name: editName, offset: finite.describe('Distance along each connected region\'s average normal (negative pushes in).'), direction: vector3.optional().describe('Move along this direction instead of the normal.'), alongNormals: z.boolean().optional().describe('Move each vertex along its own normal instead, keeping the region joined: use for rings and curved bands.') }),
+  z.looseObject({ op: z.literal('extrude_individual'), select: selectRule.optional(), name: editName, offset: finite.describe('Distance along each face\'s own normal.'), direction: vector3.optional() }),
+  z.looseObject({ op: z.literal('inset_region'), select: selectRule.optional(), name: editName, thickness: finite.describe('Rim width, positive.'), depth: finite.optional().describe('Move the inner faces along the normal afterwards.') }),
+  z.looseObject({ op: z.literal('inset_individual'), select: selectRule.optional(), name: editName, thickness: finite, depth: finite.optional() }),
+  z.looseObject({ op: z.literal('delete'), select: selectRule }),
+  z.looseObject({ op: z.literal('flip_normals'), select: selectRule.optional() }),
+  z.looseObject({ op: z.literal('translate'), select: selectRule.optional(), verts: vertexRule.optional(), edges: edgeRule.optional(), offset: vector3, falloff: z.strictObject({ radius: finite, curve: z.enum(['smooth', 'sphere', 'root', 'sharp', 'linear', 'constant', 'inverseSquare']).optional(), connected: z.boolean().optional().describe('Measure distance along edges instead of straight lines.') }).optional() }).describe('Move the vertices of one of select, verts or edges (at most 4096 each).'),
+  z.looseObject({ op: z.literal('transform_selection'), select: selectRule.optional(), verts: vertexRule.optional(), edges: edgeRule.optional(), pivot: vector3.optional().describe('Point to turn and scale about. Defaults to the mean of the selected vertices.'), rotation: z.strictObject({ axis: vector3, angle: bounded(-6.283185307179586, 6.283185307179586).describe('Radians, not degrees: 90 degrees is 1.5708.') }).optional(), scale: z.union([signedFactor, z.array(signedFactor).length(3)]).optional().describe('Factor other than 0, or one per axis; applied before the rotation. A negative factor mirrors and keeps faces outward (not with a falloff, verts or edges).'), falloff: z.strictObject({ radius: finite, curve: z.enum(['smooth', 'sphere', 'root', 'sharp', 'linear', 'constant', 'inverseSquare']).optional(), connected: z.boolean().optional().describe('Measure distance along edges instead of straight lines.') }).optional() }),
+  z.looseObject({ op: z.literal('merge_by_distance'), distance: finite.optional() }),
+  z.looseObject({
     op: z.literal('loop_cut'), name: editName,
     edges: openRecord.describe('Edge rule that picks the ring to cut across, usually {"along":[x,y,z]} for edges parallel to a direction: {"along":[0,1,0]} cuts around a box horizontally. Also between, angle, boundaryOf or all.'),
     cuts: z.number().int().min(1).max(16).optional().describe('New loops per ring, evenly spaced. Defaults to 1.'),
     factor: bounded(0, 1).optional().describe('Single cut only: position from the low side of each ring edge. Defaults to 0.5.'),
   }).describe('Loop cut across quads.'),
-  z.strictObject({ op: z.literal('fill_holes'), name: editName, sides: z.number().int().min(3).max(4096).optional().describe('Skip boundary loops with more edges than this.') }).describe('Cap boundary loops.'),
-  z.strictObject({ op: z.literal('make_face'), name: editName, vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Picked vertex indices.') }),
-  z.strictObject({ op: z.literal('dissolve_faces'), name: editName, select: selectRule }),
-  z.strictObject({ op: z.literal('dissolve_edges'), name: editName, edges: edgeRule, removeStraight: z.boolean().optional().describe('Also remove two-edge vertices left.') }),
-  z.strictObject({ op: z.literal('dissolve_verts'), name: editName, verts: vertexRule }),
-  z.strictObject({ op: z.literal('dissolve_limited'), name: editName, edges: edgeRule.optional().describe('Defaults to all edges.'), angle: bounded(0, 180).optional().describe('Degrees of bend still counted as flat. Defaults to 5.') }),
-  z.strictObject({
+  z.looseObject({ op: z.literal('fill_holes'), name: editName, sides: z.number().int().min(3).max(4096).optional().describe('Skip boundary loops with more edges than this.') }).describe('Cap boundary loops.'),
+  z.looseObject({ op: z.literal('make_face'), name: editName, vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Picked vertex indices.') }),
+  z.looseObject({ op: z.literal('dissolve_faces'), name: editName, select: selectRule }),
+  z.looseObject({ op: z.literal('dissolve_edges'), name: editName, edges: edgeRule, removeStraight: z.boolean().optional().describe('Also remove two-edge vertices left.') }),
+  z.looseObject({ op: z.literal('dissolve_verts'), name: editName, verts: vertexRule }),
+  z.looseObject({ op: z.literal('dissolve_limited'), name: editName, edges: edgeRule.optional().describe('Defaults to all edges.'), angle: bounded(0, 180).optional().describe('Degrees of bend still counted as flat. Defaults to 5.') }),
+  z.looseObject({
     op: z.literal('bisect_plane'), name: editName,
     point: vector3.describe('A point on the plane, in the mesh\'s local space.'), normal: vector3.describe('Plane normal. The inner side is behind it, the outer side in front.'),
     distance: bounded(0, 1000).optional().describe('Vertices this close to the plane count as on it. Defaults to 0.0001.'),
     clearInner: z.boolean().optional(), clearOuter: z.boolean().optional(),
     fill: z.boolean().optional().describe('Cap the cut, tagged <name>.cap. With both sides kept the halves become two closed shells.'),
   }),
-  z.strictObject({
+  z.looseObject({
     op: z.literal('bridge_edge_loops'), name: editName, edges: edgeRule.describe('Rule that selects exactly two boundary loops with the same edge count, usually {"open":true}.'),
     segments: z.number().int().min(1).max(64).optional().describe('Quads across the strip. Defaults to 1.'), twistOffset: z.number().int().min(-4096).max(4096).optional().describe('Rotate the second loop by this many vertices after the closest match.'),
   }),
-  z.strictObject({ op: z.literal('subdivide_edges'), name: editName, edges: edgeRule, cuts: z.number().int().min(1).max(16).optional().describe('New points per edge. Defaults to 1.') }),
-  z.strictObject({ op: z.literal('grid_fill'), name: editName, edges: edgeRule.describe('Rule that selects closed boundary loops of an even edge count, usually {"open":true}.') }),
-  z.strictObject({
+  z.looseObject({ op: z.literal('subdivide_edges'), name: editName, edges: edgeRule, cuts: z.number().int().min(1).max(16).optional().describe('New points per edge. Defaults to 1.') }),
+  z.looseObject({ op: z.literal('grid_fill'), name: editName, edges: edgeRule.describe('Rule that selects closed boundary loops of an even edge count, usually {"open":true}.') }),
+  z.looseObject({
     op: z.literal('knife_project'), name: editName,
     path: z.array(vector3).min(2).max(256).describe('Polyline in the mesh\'s local space.'), direction: vector3.describe('Direction the line is projected along, for example [0,0,-1].'),
     through: z.boolean().optional().describe('Cut front and back faces (default true); false cuts front-facing only.'),
     close: z.boolean().optional().describe('Close the polyline into a loop before cutting (default false).'),
   }),
-  z.strictObject({ op: z.literal('connect_verts'), name: editName, vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Picked vertex indices to connect across faces in order.') }),
-  z.strictObject({
+  z.looseObject({ op: z.literal('connect_verts'), name: editName, vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Picked vertex indices to connect across faces in order.') }),
+  z.looseObject({
     op: z.literal('mark_edge'), edges: edgeRule,
     seam: z.boolean().optional(), sharp: z.boolean().optional(),
     crease: bounded(0, 10).optional(), bevelWeight: unit.optional(),
   }),
-  z.strictObject({
+  z.looseObject({
     op: z.literal('slide'), edges: edgeRule.optional(), verts: vertexRule.optional(),
     factor: bounded(-10, 10).describe('Slide amount (-1..1 when clamped).'),
     clamp: z.boolean().optional(), even: z.boolean().optional(), flipped: z.boolean().optional(),
   }),
-  z.strictObject({
+  z.looseObject({
     op: z.literal('rip'), edges: edgeRule.optional(), verts: vertexRule.optional(),
     offset: vector3.optional(), fill: z.boolean().optional(), name: editName,
   }),
-  z.strictObject({
+  z.looseObject({
     op: z.literal('spin'), select: selectRule.optional(), edges: edgeRule.optional(),
     center: vector3.optional(), axis: vector3.optional(),
     angle: bounded(-3600, 3600).optional(), steps: z.number().int().min(1).max(256).optional(),
     dupli: z.boolean().optional(), autoMerge: z.boolean().optional(), name: editName,
   }),
-  z.strictObject({ op: z.literal('poke'), select: selectRule.optional(), name: editName, offset: finite.optional().describe('Move each new centre along the face normal. Defaults to 0.'), relative: z.boolean().optional().describe('Scale offset by the face\'s average corner distance.') }),
-  z.strictObject({ op: z.literal('dual'), name: editName }),
-  z.strictObject({ op: z.literal('tris_to_quads'), select: selectRule.optional(), name: editName, angle: bounded(0, 180).optional().describe('Largest angle in degrees between the two triangle normals. Defaults to 40.') }),
-  z.strictObject({ op: z.literal('symmetrize'), name: editName, axis: z.enum(['x', 'y', 'z']).optional(), keep: z.enum(['positive', 'negative']).optional().describe('Side of the plane kept and mirrored. Defaults to positive.'), distance: bounded(0, 1).optional().describe('Vertices this close to the plane count as on it. Defaults to 0.0001.') }),
-  z.strictObject({ op: z.literal('scale_elements'), select: selectRule.optional(), scale: finite.describe('Factor above 0 about each connected group of selected faces.') }),
-  z.strictObject({ op: z.literal('extrude_edges'), name: editName, edges: edgeRule.describe('Edges to extrude, usually {"open":true} for a boundary.'), offset: vector3.describe('Where the copied vertices move.') }),
-  z.strictObject({ op: z.literal('split_edges'), name: editName, edges: edgeRule.describe('Edges to open.') }),
-  z.strictObject({ op: z.literal('merge_verts'), vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Indices in pick order.'), at: z.enum(['center', 'first', 'last', 'collapse']).optional() }),
-  z.strictObject({ op: z.literal('delete_loose') }),
-  z.strictObject({ op: z.literal('flatten'), verts: vertexRule, normal: vector3.optional().describe('Plane normal.'), factor: unit.optional().describe('0 to 1, default 1.') }),
-  z.strictObject({ op: z.literal('unsubdivide') }),
-  z.strictObject({ op: z.literal('circularize'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.'), regular: z.boolean().optional().describe('Default true.') }),
-  z.strictObject({ op: z.literal('to_sphere'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.') }),
-  z.strictObject({ op: z.literal('shear'), verts: vertexRule, axis: z.enum(['x', 'y', 'z']), along: z.enum(['x', 'y', 'z']).describe('Other axis it leans with.'), factor: bounded(-100, 100) }),
-  z.strictObject({ op: z.literal('shrink_fatten'), verts: vertexRule, distance: finite.describe('Along vertex normals.'), even: z.boolean().optional() }),
-  z.strictObject({ op: z.literal('randomize'), verts: vertexRule, amount: bounded(0, 1000), seed: z.number().int().min(0).max(4294967295).optional() }),
-  z.strictObject({ op: z.literal('shade_flat'), select: selectRule.optional() }),
-  z.strictObject({ op: z.literal('shade_smooth'), select: selectRule.optional() }),
-  z.strictObject({ op: z.literal('duplicate_elements'), select: selectRule.optional(), name: editName, offset: vector3.optional() }),
-  z.strictObject({ op: z.literal('repair') }),
-  z.strictObject({ op: z.literal('tag'), select: selectRule, name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/).describe('Tag to add to the selected faces.') }),
-  z.strictObject({ op: z.literal('material_slot'), select: selectRule, slot: z.number().int().min(0).max(15).describe('Material slot the selected faces point at: an index into the geometry slots list.') }),
-  z.strictObject({
+  z.looseObject({ op: z.literal('poke'), select: selectRule.optional(), name: editName, offset: finite.optional().describe('Move each new centre along the face normal. Defaults to 0.'), relative: z.boolean().optional().describe('Scale offset by the face\'s average corner distance.') }),
+  z.looseObject({ op: z.literal('dual'), name: editName }),
+  z.looseObject({ op: z.literal('tris_to_quads'), select: selectRule.optional(), name: editName, angle: bounded(0, 180).optional().describe('Largest angle in degrees between the two triangle normals. Defaults to 40.') }),
+  z.looseObject({ op: z.literal('symmetrize'), name: editName, axis: z.enum(['x', 'y', 'z']).optional(), keep: z.enum(['positive', 'negative']).optional().describe('Side of the plane kept and mirrored. Defaults to positive.'), distance: bounded(0, 1).optional().describe('Vertices this close to the plane count as on it. Defaults to 0.0001.') }),
+  z.looseObject({ op: z.literal('scale_elements'), select: selectRule.optional(), scale: finite.describe('Factor above 0 about each connected group of selected faces.') }),
+  z.looseObject({ op: z.literal('extrude_edges'), name: editName, edges: edgeRule.describe('Edges to extrude, usually {"open":true} for a boundary.'), offset: vector3.describe('Where the copied vertices move.') }),
+  z.looseObject({ op: z.literal('split_edges'), name: editName, edges: edgeRule.describe('Edges to open.') }),
+  z.looseObject({ op: z.literal('merge_verts'), vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Indices in pick order.'), at: z.enum(['center', 'first', 'last', 'collapse']).optional() }),
+  z.looseObject({ op: z.literal('delete_loose') }),
+  z.looseObject({ op: z.literal('flatten'), verts: vertexRule, normal: vector3.optional().describe('Plane normal.'), factor: unit.optional().describe('0 to 1, default 1.') }),
+  z.looseObject({ op: z.literal('unsubdivide') }),
+  z.looseObject({ op: z.literal('circularize'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.'), regular: z.boolean().optional().describe('Default true.') }),
+  z.looseObject({ op: z.literal('to_sphere'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.') }),
+  z.looseObject({ op: z.literal('shear'), verts: vertexRule, axis: z.enum(['x', 'y', 'z']), along: z.enum(['x', 'y', 'z']).describe('Other axis it leans with.'), factor: bounded(-100, 100) }),
+  z.looseObject({ op: z.literal('shrink_fatten'), verts: vertexRule, distance: finite.describe('Along vertex normals.'), even: z.boolean().optional() }),
+  z.looseObject({ op: z.literal('randomize'), verts: vertexRule, amount: bounded(0, 1000), seed: z.number().int().min(0).max(4294967295).optional() }),
+  z.looseObject({ op: z.literal('shade_flat'), select: selectRule.optional() }),
+  z.looseObject({ op: z.literal('shade_smooth'), select: selectRule.optional() }),
+  z.looseObject({ op: z.literal('duplicate_elements'), select: selectRule.optional(), name: editName, offset: vector3.optional() }),
+  z.looseObject({ op: z.literal('repair') }),
+  z.looseObject({ op: z.literal('tag'), select: selectRule, name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/).describe('Tag to add to the selected faces.') }),
+  z.looseObject({ op: z.literal('material_slot'), select: selectRule, slot: z.number().int().min(0).max(15).describe('Material slot the selected faces point at: an index into the geometry slots list.') }),
+  z.looseObject({
     op: z.literal('sculpt'), select: selectRule.optional(),
-    strokes: z.array(z.looseObject({
-      type: z.enum(['inflate', 'displace', 'smooth', 'draw', 'clay', 'grab', 'pinch', 'crease', 'flatten', 'scrape', 'mask', 'smooth_mask']),
-      center: vector3, radius: finite, strength: finite,
-      direction: vector3.optional(), delta: vector3.optional(),
-      falloff: z.enum(['smooth', 'sphere', 'sharp', 'linear', 'constant']).optional(),
-      pinch: unit.optional(),
-    })).min(1).max(32),
+    strokes: z.array(sculptStrokeSchema).min(1).max(32),
     symmetry: z.array(z.enum(['x', 'y', 'z'])).max(3).optional(),
-  }).describe('Brush strokes on selected faces. See meshSculpt.'),
-  z.strictObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: openRecord.optional() }).describe('Vertex group weights 0-1. See meshAttributes.'),
-  z.strictObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: openRecord.optional() }).describe('Vertex colors. See meshAttributes.'),
-  z.strictObject({ op: z.literal('store_attribute'), name: z.string().max(48), type: z.enum(['number', 'vector']), value: shortField, select: shortSelect.optional() }).describe('Any number or vector per vertex. See meshAttributes.'),
+  }).describe('See meshSculpt.'),
+  z.looseObject({ op: z.literal('flip_edge'), edges: edgeRule }),
+  z.looseObject({ op: z.literal('extrude_verts'), verts: vertexRule, offset: vector3, name: editName }),
+  z.looseObject({ op: z.literal('intersect'), select: selectRule.optional(), name: editName }),
+  z.looseObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: openRecord.optional() }).describe('See meshAttributes.'),
+  z.looseObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: openRecord.optional() }).describe('See meshAttributes.'),
+  z.looseObject({ op: z.literal('store_attribute'), name: z.string().max(48), type: z.enum(['number', 'vector']), value: shortField, select: shortSelect.optional() }).describe('See meshAttributes.'),
 ]);
 const stackNodes = [
-  z.strictObject({
+  z.looseObject({
     op: z.literal('set_position'), select: selectRule.optional(),
     position: fieldExpression.optional().describe('Vector expression for the new position of each selected vertex. Defaults to the current position.'),
     offset: fieldExpression.optional().describe('Vector expression added after position, for example {"vec":[0,{"noise":{"scale":3}},0]}. Give position, offset or both.'),
-  }).describe('Field expressions set the vertex positions of the selected faces.'),
-  z.strictObject({
+  }),
+  z.looseObject({
     op: z.literal('displace'), select: selectRule.optional(),
-    field: fieldExpression.describe('Number expression used as the texture.'),
+    field: fieldExpression.optional().describe('Number expression used as the texture.'),
     strength: finite.optional().describe('Defaults to 1.'), midlevel: finite.optional().describe('Field value that does not move. Defaults to 0.5, the middle of noise.'),
-    direction: z.enum(['normal', 'x', 'y', 'z']).optional().describe('Defaults to normal.'),
+    direction: z.union([z.enum(['normal', 'x', 'y', 'z']), vector3]).optional().describe('Defaults to normal.'),
     group: z.string().max(48).optional(),
-  }).describe('Each vertex moves by (field - midlevel) * strength.'),
-  z.strictObject({ op: z.literal('mirror'), name: editName, axis: z.enum(['x', 'y', 'z']).optional().describe('Mirror across the plane through the local origin perpendicular to this axis. Defaults to x.'), axes: z.array(z.enum(['x', 'y', 'z'])).min(1).max(3).optional().describe('One to three axes, not with axis.'), bisect: z.boolean().optional().describe('Cut off the far side of each plane first.'), flip: z.boolean().optional().describe('With bisect, keep the negative side.'), merge: bounded(0, 1000).optional().describe('Vertices this close to the plane are shared by both halves. Defaults to 0.001. Faces lying in the plane are removed, so a closed half becomes a closed whole.') }),
-  z.strictObject({ op: z.literal('array'), name: editName, count: z.number().int().min(1).max(256).optional(), offset: vector3.optional().describe('Constant step between copies.'), relativeOffset: vector3.optional().describe('Step in bounding-box sizes. Defaults to [1, 0, 0] unless offset is given.'), merge: bounded(0, 1000).optional().describe('Weld touching copies and remove the faces between them.') }),
-  z.strictObject({ op: z.literal('solidify'), name: editName, thickness: finite.describe('Wall thickness, positive.'), offset: bounded(-1, 1).optional().describe('-1 grows inward (default), 1 outward, 0 centred.'), evenThickness: z.boolean().optional() }),
-  z.strictObject({
+  }),
+  z.looseObject({ op: z.literal('mirror'), name: editName, axis: z.enum(['x', 'y', 'z']).optional().describe('Mirror across the plane through the local origin perpendicular to this axis. Defaults to x.'), axes: z.array(z.enum(['x', 'y', 'z'])).min(1).max(3).optional().describe('One to three axes, not with axis.'), bisect: z.boolean().optional().describe('Cut off the far side of each plane first.'), flip: z.boolean().optional().describe('With bisect, keep the negative side.'), merge: bounded(0, 1000).optional().describe('Vertices this close to the plane are shared by both halves. Defaults to 0.001. Faces lying in the plane are removed, so a closed half becomes a closed whole.') }),
+  z.looseObject({ op: z.literal('array'), name: editName, count: z.number().int().min(1).max(256).optional(), offset: vector3.optional().describe('Constant step between copies.'), relativeOffset: vector3.optional().describe('Step in bounding-box sizes. Defaults to [1, 0, 0] unless offset is given.'), merge: bounded(0, 1000).optional().describe('Weld touching copies and remove the faces between them.') }),
+  z.looseObject({ op: z.literal('solidify'), name: editName, thickness: finite.describe('Wall thickness, positive.'), offset: bounded(-1, 1).optional().describe('-1 grows inward (default), 1 outward, 0 centred.'), evenThickness: z.boolean().optional() }),
+  z.looseObject({
     op: z.literal('boolean'), name: editName,
     operation: z.enum(['union', 'difference', 'intersect']),
     cutter: z.union([
@@ -700,15 +711,15 @@ const stackNodes = [
     seams: openRecord.optional().describe('Edge rule for seams, defaults to {"angle":60}.'),
     margin: bounded(0, 0.2).optional().describe('Gap between islands (0..0.2).'),
     maxDistortion: bounded(0, 100).optional().describe('Split threshold (default 0.25).'),
-  }).describe('UV unwrap.'),
-  z.looseObject({ op: z.literal('uv_project'), mode: z.enum(['cube', 'cylinder', 'sphere', 'smart']), axis: z.enum(['x', 'y', 'z']).optional(), pack: z.boolean().optional(), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('UV projection.'),
-  z.looseObject({ op: z.literal('uv_pack'), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('Pack UV islands.'),
+  }),
+  z.looseObject({ op: z.literal('uv_project'), mode: z.enum(['cube', 'cylinder', 'sphere', 'smart']), axis: z.enum(['x', 'y', 'z']).optional(), pack: z.boolean().optional(), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }),
+  z.looseObject({ op: z.literal('uv_pack'), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }),
   z.looseObject({
     op: z.literal('subdivide'),
     levels: z.number().int().min(1).max(4).optional().describe('Levels 1..4; mode, uvSmooth, boundarySmooth in docs/mesh.md.'),
     crease: openRecord.optional().describe('Edge rule for creased edges.'),
     sharpness: bounded(0, 10).optional().describe('Crease strength 0..10.'),
-  }).describe('Subdivision.'),
+  }),
   z.looseObject({
     op: z.literal('decimate'),
     mode: z.enum(['collapse', 'planar', 'unsubdivide']).optional().describe('Mode (default collapse); also angleLimit, delimit, allBoundaries, iterations (docs/mesh.md).'),
@@ -723,7 +734,7 @@ const stackNodes = [
   z.looseObject({
     op: z.literal('retopo'),
     targetFaces: z.number().int().min(6).max(100000).describe('Quad count to aim for, within 15%.'),
-  }).describe('Rebuild as uniform quads; mode, relaxIterations: scene_capabilities meshRetopo.'),
+  }),
 ];
 // A whole-mesh modifier is a free record { op, ...fields }: its ops and fields live in scene_capabilities meshModifiers, so
 // the schema does not grow with each modifier, and the backend validates every field.
@@ -764,7 +775,7 @@ function buildGeometrySchema(includeV2) {
     ...v2Branches,
     z.strictObject({ id: identifier, type: z.literal('fragment'), source: identifier, index: z.number().int().min(0).max(63), cells: z.number().int().min(2).max(64), seed: detail(0, 4294967295), impact: vector3.optional(), impactRadius: positive.optional() }).describe('Piece of a fractured geometry; made by fracture-node.'),
     z.strictObject({ id: identifier, type: z.literal('dented'), source: identifier, impacts: z.array(z.strictObject({ point: vector3, direction: vector3, impulse: z.number().min(0).max(1e9) })).min(1).max(8), stiffness: z.number().min(1e-6).max(1e9).optional(), maxDepth: z.number().min(1e-6).max(2).optional(), radius: z.number().min(1e-6).max(100).optional() }).describe('Source pushed in at hits; see scene_capabilities vehicleDamage.'),
-    z.strictObject({ id: identifier, type: z.literal('mesh'), base: z.discriminatedUnion('type', [...primitiveGeometries(false, false), z.strictObject({ type: z.enum(['grid', 'plane']), segments: detail(1, 64) })]).describe('Starting shape, converted to welded quads with axis face tags.'), edits: recipeMeshEdits.optional().describe('Replayable edit log, applied in order. Each item has the shape of one mesh_edit edit; read that tool for every op and field.'), stack: recipeMeshStack.optional().describe('Non-destructive modifier stack evaluated after the edits. Each item has the shape of one mesh_stack node; read that tool for the ops.'), smoothAngle: bounded(0, 180).optional().describe('Edges bending more than this many degrees render hard. Defaults to 30.'), shapeKeys: recipeMeshEdits.optional().describe('Named morph targets, at most 16: { name, offsets | edits, value }. See scene_capabilities meshShapeKeys.'), slots: z.array(identifier).min(1).max(16).optional().describe('Material IDs for the slots, at most 16. A material_slot edit points faces at a slot by index; each slot draws with its material instead of the node material.') }),
+    z.strictObject({ id: identifier, type: z.literal('mesh'), base: z.discriminatedUnion('type', [...primitiveGeometries(false, false), z.strictObject({ type: z.enum(['grid', 'plane']), segments: detail(1, 64) })]).describe('Starting shape, converted to welded quads with axis face tags.'), edits: recipeMeshEdits.optional().describe('Replayable edit log, applied in order. Each item has the shape of one mesh_edit edit; read that tool for every op and field.'), stack: recipeMeshStack.optional().describe('Non-destructive modifier stack evaluated after the edits. Each item has the shape of one mesh_stack node; read that tool for the ops.'), lods: openRecord.optional().describe('Coarser LOD ratios { levels: [0.5, 0.25] } for distance switching and GLB export.'), smoothAngle: bounded(0, 180).optional().describe('Edges bending more than this many degrees render hard. Defaults to 30.'), shapeKeys: recipeMeshEdits.optional().describe('Named morph targets, at most 16: { name, offsets | edits, value }. See scene_capabilities meshShapeKeys.'), slots: z.array(identifier).min(1).max(16).optional().describe('Material IDs for the slots, at most 16. A material_slot edit points faces at a slot by index; each slot draws with its material instead of the node material.') }),
   ]);
 }
 const v1Geometry = buildGeometrySchema(false);
@@ -1037,7 +1048,7 @@ const cloth = z.strictObject({
 // The full motion schema (tracks, ik, constraints, drivers) is in scene_create's recipe. scene_apply and asset recipes
 // take the same object, validated by the backend, without repeating about 35 KB of schema in each tool.
 const packName = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(64);
-const recipeMotionReference = openRecord.describe('The same object as recipe.motion in scene_create: duration, loop, tracks, ik, constraints, drivers. Read that tool for the fields. On an imported asset it also takes layers, up to 8 clips played at motion time before tracks and ik: { clip (scene_inspect animations id), mask: { joints, descendants, exclude } of node IDs, weight, speed, offset, loop, additive, reference, bones: { clip node: asset node } to retarget by name, morph } or from: { asset, clip } for a clip of another catalog asset retargeted onto this humanoid (scale, rootMotion). motion also takes drive (a car along a path, see scene_capabilities motionDrive) and footLock (true or { contactHeight, contactSpeed, blend, ground }) and { kind: "morph", id: target name, property: "weight" } tracks. A masked layer waves while another walks.');
+const recipeMotionReference = openRecord.describe('Same shape as scene_create recipe.motion (duration, loop, tracks, ik, constraints, drivers), plus layers/from clip retargeting on imported assets, drive, footLock, and morph tracks (scene_capabilities motion, motionDrive).');
 const boneRecord = z.strictObject({
   name: z.string().min(1).max(64).describe('Unique within the armature. Humanoid rigs use the canonical names (hips, spine, chest, neck, head, leftUpperArm, leftLowerArm, leftHand, leftUpperLeg, leftLowerLeg, leftFoot, leftToes, and right...) so retarget works.'),
   parent: z.string().min(1).max(64).nullable().optional().describe('Parent bone name, or null for a root bone.'),
@@ -1598,9 +1609,9 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   register('scene_walkmap', 'Walkable map on a grid: rows of . walkable, x blocked, # no surface. keepOut (m) avoids obstacles. assetId: query a big catalog GLB, no render.', z.strictObject({ ...sessionFields, assetId: z.string().regex(/^[a-f0-9]{64}$/).optional(), min: z.tuple([z.number(), z.number()]), max: z.tuple([z.number(), z.number()]), cellSize: z.number().min(0.05).default(1), clearance: z.number().min(0).default(2), keepOut: z.number().min(0).optional(), streetY: z.number().optional(), includeCells: z.boolean().optional() }), readOnly, async argumentsValue => jsonResult(await runtime.walkMap(argumentsValue)));
   register('mesh_inspect', 'Check scene geometries or a mesh file in --assets (obj/stl/ply/glb/gltf): polygon counts, parts, tags, bounds, lint problems with fixes, and optional 3D print check (print). Read-only.', z.strictObject({ ...sessionFields, geometry: identifier.optional().describe('One geometry ID.'), geometries: z.array(identifier).min(1).max(16).optional().describe('Up to 16 geometry IDs.'), file: z.string().min(1).max(256).optional().describe('Relative mesh path in --assets.'), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), print: z.record(z.string(), z.unknown()).optional().describe('3D print check: scene_capabilities print.') }), readOnly, async ({ geometry: geometryId, geometries, ...rest }) => jsonResult(await runtime.inspectMeshes({ ...rest, ...(geometries || geometryId ? { geometries: [...(geometries ?? []), ...(geometryId ? [geometryId] : [])] } : {}) })));
   register('mesh_convert', 'Convert an OBJ, STL, PLY, GLB or glTF file in --assets to OBJ, STL, PLY, 3MF or GLB in --jobs/exports (needs --assets and --jobs). GLB is m/Y-up; 3MF is mm/Z-up.', z.strictObject({ file: z.string().min(1).max(256).describe('Relative mesh path in --assets.'), format: z.enum(['obj', 'stl', 'ply', '3mf', 'glb']), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), fromUnit: z.enum(EXPORT_UNITS).optional(), fromUp: z.enum(EXPORT_UP_AXES).optional(), fileName: z.string().max(64).optional().describe('Bare name in --jobs/exports; overwrites.') }), edit, async argumentsValue => jsonResult(await runtime.convertMesh(argumentsValue)));
-  register('mesh_edit', 'Append edits to a recipe mesh geometry or an imported asset part such as mesh-0 (or replace its edit log), atomically like scene_apply: extrude, inset, delete, flip, translate with falloff, tag, loop cut, bevel, mirror, array, solidify, UV unwrap, set_position and displace with field expressions (math, noise, attributes), booleans with a primitive cutter, sculpt brush strokes and shrinkwrap onto a primitive. Edits that select no faces or break limits fail without changing the scene. Returns the new revision, render status and the mesh report with per-edit results.', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('ID of a geometry with type mesh, or an imported part such as mesh-0.'), edits: meshEdits.min(1), replace: z.boolean().optional().describe('Replace the whole edit log instead of appending.') }), edit, async argumentsValue => jsonResult(await runtime.editMesh(argumentsValue)));
-  register('mesh_stack', 'Set the non-destructive modifier stack of a recipe mesh geometry (ops and fields: scene_capabilities meshModifiers), evaluated after its edits, each prefix cached. apply: n moves the first n nodes into the edit log, as Blender\'s Apply modifier. Atomic like scene_apply. Returns the revision, render status and mesh report.', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('ID of a geometry with type mesh.'), stack: meshStack.optional().describe('The whole new stack. Omit to keep the current stack (for example with apply).'), apply: z.number().int().min(0).max(16).optional() }), edit, async argumentsValue => jsonResult(await runtime.setMeshStack(argumentsValue)));
-  register('scene_apply', 'Atomically edit transforms, look, camera or materials. Procedural scenes support membership and set-motion authoring. Imported assets support set-root, set-asset-node, set-motion and absolute set-animation sampling. Successful batches increment revision once. Returns results (one entry per operation, with a warning when it changed nothing) and a diff of added, removed and changed IDs, not the node list (call scene_inspect for that).', z.strictObject({ ...sessionFields, expectedRevision, operations: z.array(activeOperationSchema).min(1).max(256).describe('Node/material/camera/root/animation commands use flat fields. Motion, look patches and add commands contain nested records. Backend validates each scene mode before publication.'), ...branchField }), edit, async argumentsValue => {
+  register('mesh_edit', 'Append edits to a mesh geometry or imported part (or replace edits), atomically: extrude, inset, bevel, boolean, sculpt, shrinkwrap, fields, UV unwrap, retopo. Returns revision, status, and mesh report.', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('ID of a geometry with type mesh, or an imported part such as mesh-0.'), edits: meshEdits.min(1), replace: z.boolean().optional().describe('Replace the whole edit log instead of appending.') }), edit, async argumentsValue => jsonResult(await runtime.editMesh(argumentsValue)));
+  register('mesh_stack', 'Set non-destructive modifier stack on a mesh geometry (scene_capabilities meshModifiers), evaluated after edits; apply moves the first n nodes into edits. Atomic. Returns revision, status, and mesh report.', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('ID of a geometry with type mesh.'), stack: meshStack.optional().describe('The whole new stack. Omit to keep the current stack (for example with apply).'), apply: z.number().int().min(0).max(16).optional() }), edit, async argumentsValue => jsonResult(await runtime.setMeshStack(argumentsValue)));
+  register('scene_apply', 'Atomically edit transforms, look, camera, materials, motion, or imported asset animation/nodes. Increments revision once and returns per-op results plus changed IDs (call scene_inspect for node list).', z.strictObject({ ...sessionFields, expectedRevision, operations: z.array(activeOperationSchema).min(1).max(256).describe('Node/material/camera/root/animation commands use flat fields. Motion, look patches and add commands contain nested records. Backend validates each scene mode before publication.'), ...branchField }), edit, async argumentsValue => {
     const collectedFindings = [];
     let errors = 0;
     let warnings = 0;

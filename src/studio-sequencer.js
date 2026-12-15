@@ -5,7 +5,7 @@ import {
   filmTimelineShotStarts,
   sampleFilmTimeline,
 } from './film-timeline.js';
-import { selectedAgentItems } from './studio-agent-context.js';
+import { resolveAgentAsk, selectedAgentItems } from './studio-agent-context.js';
 import { registerStudioStyle } from './studio-registry.js';
 
 const STYLE_MARKER = 'crucible-studio-sequencer-styles';
@@ -172,7 +172,7 @@ function ensurePanelStyles(documentReference) {
 
 function askStoryboardAgent({ controller, prompt, announce, label }) {
   const items = selectedAgentItems(controller);
-  const askHost = globalThis.crucibleShell?.agentContext?.ask;
+  const askHost = resolveAgentAsk();
   if (typeof askHost === 'function') {
     askHost({ prompt, items });
     announce(`${label} sent to agent`);

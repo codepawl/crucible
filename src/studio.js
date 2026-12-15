@@ -1478,7 +1478,7 @@ export function createStudio(container, {
     openPopoverAtMenuPoint: popover => openPopoverAt(popover, ...(lastObjectMenuPoint ?? [0, 0])),
     getAddPopover: () => addPopover, onPaste: () => pasteCopy(), onShowAll: () => showAllHidden(),
   });
-  const agentContext = createAgentContext({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, announceError: message => announceError(message), shouldAttachSelection: () => Boolean(preferences.aiAutoAttachSelection) });
+  const agentContext = createAgentContext({ host: globalThis.crucibleShell?.agentContext ?? agentPanel?.contextHost, controller, documentReference, createElement, createIcon, createIconButton, root, announceError: message => announceError(message), shouldAttachSelection: () => Boolean(preferences.aiAutoAttachSelection) });
   // Rows that undo each other share one place in the object menu, which shows the one that changes the selection:
   // a hidden object offers Show, and one object with a parent offers Clear parent.
   const hideRow = createMenuItem('Hide', 'edit.hide', () => hideSelection(), 'eyeOff');
@@ -2129,7 +2129,7 @@ export function createStudio(container, {
 
   const toolGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Transform tool' } }, ...toolButtons);
   const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() && !measureTool?.isActive() && !penTool?.isActive() ? 'true' : 'false'));
-  const { noteTool, measureTool, penTool } = createViewportMarkTools({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
+  const { noteTool, measureTool, penTool } = createViewportMarkTools({ host: agentContext.host, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
   for (const markTool of [noteTool, measureTool, penTool]) if (markTool) toolGroup.append(markTool.button);
   const toolbarElement = createElement(
     documentReference,

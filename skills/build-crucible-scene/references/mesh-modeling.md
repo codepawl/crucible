@@ -301,6 +301,16 @@ Other edits take the same shape, for example:
 - `dissolve_edges`, `dissolve_faces`, `dissolve_verts` and `dissolve_limited` remove edges and vertices that only split a flat surface. `dissolve_limited` with a small angle undoes a loop cut.
 - `subdivide_edges` splits chosen edges; with all four edges of a quad chosen it makes a grid.
 - `knife_project` cuts along a polyline projected along `direction`, front and back. Start and end the line outside the mesh.
+- `flip_edge` turns each selected interior edge between two triangles to span the opposite corners.
+- `extrude_verts` duplicates selected vertices by `offset` and joins each copy with a wire edge.
+- `intersect` splits faces along triangle-triangle crossings between selected and unselected faces (or self-intersections when `select` is omitted), tagging split faces `<name>.cut`.
+
+## Retopology, LODs and scene operators
+
+- `retopo` rebuilds a dense mesh as clean quads near `targetFaces` (`mode`: `"sharp"`, `"soup"`, or `"quad_flow"` with `relaxIterations` and `creaseAngle`).
+- **Wrap-as-retopo**: `shrinkwrap` projects a clean low-poly quad cage onto a sculpted or detailed `target` (`mode`: `"nearest"` or `"project"`, `wrapMode`: `"on_surface"`), followed by `relax` or `retopo`.
+- **LODs**: set `lods: { "levels": [0.5, 0.25] }` on a `mesh` geometry so distance switching and `scene_export_glb` include coarser LOD meshes automatically.
+- **Batch operators**: `scene_apply { "type": "operator", "op": ... }` runs named scene and mesh operators (`scene_capabilities` topic `operators`).
 
 ## Organic shapes and decals
 

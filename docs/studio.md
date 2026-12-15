@@ -563,6 +563,7 @@ The status line says "Exact, and holds when the mesh is rebuilt" or "Exact on th
 | **Attach to next message** | Puts the rule on your next message to the agent. A chip with a remove button shows what is attached |
 | **Show rule** | Opens the rule JSON |
 | **Copy rule** | Copies the sentence and the rule |
+| **Copy selection** | When objects are selected outside Edit face mode, copies a summary and JSON selection block for standalone workflows |
 
 Describing and attaching change nothing in the recipe. The same logic is the library function `describeFaceSelection(mesh, faceIndices)`. The tab is in Build only.
 
@@ -1370,7 +1371,7 @@ Automatic sends software renderers and small integrated chips to Light, other in
 
 ## Pointing the agent at the selection
 
-When the host page provides `globalThis.crucibleShell.agentContext`, Studio tells it what is selected and lets you ask the agent about it from the object menu. Each function is optional. The menu rows show only for the ones the host offers.
+When the host page provides `globalThis.crucibleShell.agentContext`, Studio tells it what is selected and lets you ask the agent about it from the object menu. Each function is optional. The menu rows show only for the ones the host offers. When `agentChat` is active without a separate `agentContext`, Studio adapts `agentChat` into the context host automatically so **Agent -> Ask… / Add to chat**, **AI Quick Actions**, the **Note** tool, panel AI Assist, and `aiAutoAttachSelection` work out of the box with a removable selection chip in the chat bar. In standalone mode with neither host, **Face rule -> Copy selection** provides a copyable selection summary with no broken agent actions.
 
 ```js
 globalThis.crucibleShell = {

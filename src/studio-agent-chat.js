@@ -4,7 +4,18 @@
 //
 // The host object has `send(text)` (a promise that settles when the run ends), `stop()` and `subscribe(listener)` (returns the
 // function that unsubscribes). The listener gets plain events; `parseAgentChatEvent` checks each one at this boundary.
-import { agentAttachmentForSend, clearSentAttachment } from './studio-agent-attachments.js';
+import {
+  agentAttachmentForSend,
+  clearAutoSelectionAttachment,
+  clearSelectionAttachment,
+  clearSentAttachment,
+  formatPromptWithSelection,
+  selectionSummaryLine,
+  setAutoSelectionItems,
+  setManualSelectionAttachment,
+  subscribeSelectionAttachment,
+} from './studio-agent-attachments.js';
+import { registerFallbackAgentHost, unregisterFallbackAgentHost } from './studio-agent-context.js';
 import { AGENT_STATUS_CSS, createAgentStatusBar, parseAgentStatus, parseAgentUsage } from './studio-agent-status.js';
 
 export const AGENT_CHAT_LIMITS = Object.freeze({
@@ -249,8 +260,20 @@ export function createAgentChatCard({ documentReference, createElement, createIc
     wantsShareInRow: () => dock.dataset.usageShare === 'true',
     onSelectModel: typeof host.selectModel === 'function' ? modelId => runHostCall(() => host.selectModel(modelId)) : null,
   });
+  const selectionChipText = createElement(documentReference, 'span', { className: 'crucible-studio-agent-selection-text' });
+  const selectionClearButton = createIconButton(documentReference, 'close', 'Clear attached selection', { className: 'crucible-studio-agent-selection-clear' });
+  selectionClearButton.addEventListener('click', () => clearSelectionAttachment());
+  const selectionChip = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-agent-selection' },
+    createIcon(documentReference, 'node'),
+    selectionChipText,
+    selectionClearButton,
+  );
+  selectionChip.hidden = true;
   const form = createElement(documentReference, 'form', { className: 'crucible-studio-agent-compose' }, field, statusBar.button, sendButton);
-  const bar = createElement(documentReference, 'div', { className: 'crucible-studio-agent-bar' }, form, statusBar.row, statusBar.popover, statusBar.modelPopover);
+  const bar = createElement(documentReference, 'div', { className: 'crucible-studio-agent-bar' }, selectionChip, form, statusBar.row, statusBar.popover, statusBar.modelPopover);
   const dock = createElement(
     documentReference,
     'aside',
@@ -416,13 +439,49 @@ export function createAgentChatCard({ documentReference, createElement, createIc
     render();
     try {
       await host.send(sent);
-      if (extra) clearSentAttachment(extra.attachment);
+      if (extra) clearSentAttachment(extra.attachment, extra.selection);
     } catch (error) {
       receive({ type: 'error', message: errorText(error) });
     }
     conversation.finishRun();
     render();
   }
+
+  async function ask({ prompt, items = [] } = {}) {
+    const text = typeof prompt === 'string' ? prompt.trim().slice(0, AGENT_CHAT_LIMITS.personTextLength) : '';
+    if (!text || conversation.running) return;
+    const formatted = Array.isArray(items) && items.length > 0
+      ? formatPromptWithSelection(text, items)
+      : (() => {
+        const extra = agentAttachmentForSend();
+        return extra ? { sentText: text + extra.text, displayText: `${text}\n${extra.summary}`, extra } : { sentText: text, displayText: text };
+      })();
+    conversation.addPersonMessage(formatted.displayText, formatted.sentText);
+    render();
+    try {
+      await host.send(formatted.sentText);
+      if (formatted.extra) clearSentAttachment(formatted.extra.attachment, formatted.extra.selection);
+    } catch (error) {
+      receive({ type: 'error', message: errorText(error) });
+    }
+    conversation.finishRun();
+    render();
+  }
+
+  function syncSelectionChip(selection) {
+    if (!selection?.items?.length) {
+      selectionChip.hidden = true;
+      delete selectionChip.dataset.source;
+      selectionChipText.textContent = '';
+      return;
+    }
+    selectionChip.hidden = false;
+    selectionChip.dataset.source = selection.source;
+    selectionChipText.textContent = selectionSummaryLine(selection.items);
+  }
+
+  const unsubscribeSelection = subscribeSelectionAttachment(syncSelectionChip);
+  syncSelectionChip(null);
 
   async function retryRun() {
     if (conversation.running || !retryPossible()) return;
@@ -455,7 +514,22 @@ export function createAgentChatCard({ documentReference, createElement, createIc
   return {
     dock,
     minimizeButton,
+    ask,
+    addToChat(items) {
+      setManualSelectionAttachment(items);
+    },
+    selectionChanged(items) {
+      setAutoSelectionItems(items);
+    },
+    clearSelection() {
+      clearSelectionAttachment();
+    },
+    focusField() {
+      field.focus?.();
+    },
     dispose() {
+      unsubscribeSelection();
+      clearSelectionAttachment();
       statusBar.dispose();
       if (typeof unsubscribe === 'function') unsubscribe();
     },
@@ -515,6 +589,7 @@ export function createAgentPanel({
 
   function syncCard() {
     root.dataset.agentCollapsed = shown ? 'false' : 'true';
+    if (!readPreferences().aiAutoAttachSelection) clearAutoSelectionAttachment();
     showPanelMinimized(card.minimizeButton, 'agentMinimized', 'Agent', shortWindow ? !openInShortWindow : readPreferences().agentMinimized);
   }
 
@@ -549,8 +624,28 @@ export function createAgentPanel({
     applyPreferences();
   }
 
+  const contextHost = Object.freeze({
+    selectionChanged(items) {
+      card.selectionChanged(items);
+    },
+    addToChat(items) {
+      setShown(true);
+      card.addToChat(items);
+      card.focusField();
+    },
+    removeFromChat() {
+      card.clearSelection();
+    },
+    ask(request) {
+      setShown(true);
+      void card.ask(request);
+    },
+  });
+  registerFallbackAgentHost(contextHost);
+
   return Object.freeze({
     dock: card.dock,
+    contextHost,
     get shown() { return shown; },
     get takesTurns() { return takesTurns(); },
     get holdsRoom() { return holdsRoom(); },
@@ -563,7 +658,10 @@ export function createAgentPanel({
       sideColumn.append(card.dock);
       setShown(readPreferences().agentVisible && !readPreferences().aiPanelCollapsedOnStart, { remember: false });
     },
-    dispose: card.dispose,
+    dispose() {
+      unregisterFallbackAgentHost(contextHost);
+      card.dispose();
+    },
   });
 }
 
@@ -722,6 +820,22 @@ export const AGENT_CHAT_CSS = AGENT_STATUS_CSS + `
   min-block-size: 28px;
   background: color-mix(in srgb, var(--studio-text) 14%, transparent);
 }
+.crucible-studio-agent-selection {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-space-4);
+  margin-block-end: var(--studio-space-8);
+  padding: 2px 4px 2px var(--studio-space-8);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-surface);
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+.crucible-studio-agent-selection[hidden] { display: none; }
+.crucible-studio-agent-selection > .crucible-studio-icon { flex: none; inline-size: 14px; block-size: 14px; color: var(--studio-accent); }
+.crucible-studio-agent-selection-text { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--studio-text); }
+.crucible-studio-agent-selection-clear { flex: none; inline-size: 20px; block-size: 20px; }
 .crucible-studio-agent-compose {
   display: flex;
   align-items: stretch;

@@ -10,6 +10,28 @@
 export const AGENT_CONTEXT_LIMITS = Object.freeze({ itemCount: 50, labelLength: 120, promptLength: 4000 });
 const HOST_FUNCTIONS = Object.freeze(['selectionChanged', 'addToChat', 'ask']);
 const ASK_BOX_MARGIN = 8;
+let fallbackAgentHost = null;
+
+/** Register an in-app chat-backed context host used when no desktop shell `crucibleShell.agentContext` is provided. */
+export function registerFallbackAgentHost(host) {
+  fallbackAgentHost = host ?? null;
+}
+
+/** Clear the fallback context host when its panel unmounts or disposes. */
+export function unregisterFallbackAgentHost(host) {
+  if (fallbackAgentHost === host) fallbackAgentHost = null;
+}
+
+/** Return the active desktop context host or the in-app chat fallback when available. */
+export function resolveAgentContextHost() {
+  return globalThis.crucibleShell?.agentContext ?? fallbackAgentHost;
+}
+
+/** Return the active `ask({ prompt, items })` function from desktop shell or chat fallback, or null. */
+export function resolveAgentAsk() {
+  const host = resolveAgentContextHost();
+  return typeof host?.ask === 'function' ? host.ask : null;
+}
 
 /** The problems with a host object, as sentences; empty when it can be used. */
 export function agentContextHostProblems(host) {
@@ -129,7 +151,13 @@ export function createAgentContext({ host, controller, documentReference, create
 
   function syncSelection() {
     if (typeof usableHost?.selectionChanged !== 'function') return;
-    if (!shouldAttachSelection()) return;
+    if (!shouldAttachSelection()) {
+      if (lastSelectionKey !== null && lastSelectionKey !== '[]') {
+        lastSelectionKey = '[]';
+        usableHost.selectionChanged([]);
+      }
+      return;
+    }
     const items = selectedAgentItems(controller);
     const selectionKey = JSON.stringify(items);
     if (selectionKey === lastSelectionKey) return;
@@ -177,6 +205,7 @@ export function createAgentContext({ host, controller, documentReference, create
   }
 
   return {
+    host: usableHost,
     menuEntries,
     syncSelection,
     askBox,

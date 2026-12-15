@@ -166,3 +166,29 @@ test('without a Studio chat, a host that takes context gets the item and its rem
   assert.equal(removed.length, 1);
   assert.equal(panel.querySelector('.crucible-studio-facerule-chip').hidden, true);
 });
+
+test('pure standalone (no agentChat, no agentContext) exposes Copy selection for selected objects and keeps Attach hidden (#3887)', async testContext => {
+  const dom = installStudioDom();
+  const copied = [];
+  const previousClipboard = globalThis.navigator?.clipboard;
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async text => { copied.push(text); } },
+  });
+  const studio = createStudio(dom.container, { recipe: recipe(), renderer: createFakeRenderer() });
+  testContext.after(() => {
+    Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true, value: previousClipboard });
+    studio.dispose();
+    dom.uninstall();
+  });
+  const root = dom.container.firstElementChild;
+  studio.controller.selectNode('hero');
+  studio.setActiveTab('face-rule');
+  const panel = root.querySelector('.crucible-studio-facerule');
+  assert.equal(panel.querySelector('.crucible-studio-facerule-selection-summary').textContent, 'Selected: hero');
+  assert.equal(panel.querySelector('.crucible-studio-facerule-attach').hidden, true);
+  dispatch(panel.querySelector('.crucible-studio-facerule-copy-selection'), 'click');
+  await dom.settle();
+  assert.equal(copied.length, 1);
+  assert.match(copied[0], /Selected: hero\nSelection attached/);
+});

@@ -37,7 +37,7 @@ test('meshEdit.inset and meshEdit.extrude open the one or both branches that sta
   assert.notEqual(inset.isError, true);
   assert.deepEqual(Object.keys(inset.structuredContent.fields.branches), ['inset_region', 'inset_individual']);
   const extrude = await askCapabilities(context, 'meshEdit.extrude');
-  assert.deepEqual(Object.keys(extrude.structuredContent.fields.branches), ['extrude_face_region', 'extrude_individual', 'extrude_edges']);
+  assert.deepEqual(Object.keys(extrude.structuredContent.fields.branches), ['extrude_face_region', 'extrude_individual', 'extrude_edges', 'extrude_verts']);
 });
 
 test('meshEdit.select says select is a field of the branches and lists the branches', async context => {

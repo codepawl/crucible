@@ -33,6 +33,10 @@ async function connect(context) {
       scene.apply([{ type: 'edit-mesh', geometry, edits, ...(replace === undefined ? {} : { replace }) }], { expectedRevision });
       return { sessionId: SESSION_ID, revision: scene.revision, mesh: scene.inspectMeshes({ geometries: [geometry] }).meshes[0] };
     },
+    async setMeshStack({ expectedRevision, geometry, stack, apply }) {
+      scene.apply([{ type: 'set-mesh-stack', geometry, ...(stack === undefined ? {} : { stack }), ...(apply === undefined ? {} : { apply }) }], { expectedRevision });
+      return { sessionId: SESSION_ID, revision: scene.revision, mesh: scene.inspectMeshes({ geometries: [geometry] }).meshes[0] };
+    },
     async apply({ expectedRevision, operations }) {
       scene.apply(operations, { expectedRevision });
       return { sessionId: SESSION_ID, revision: scene.revision, render: { backend: 'fake' } };
@@ -269,4 +273,83 @@ test('mesh_edit accepts sculpt brushes with falloff, mask, and symmetry and reje
     },
   });
   assert.equal(rejected.isError, true);
+});
+
+test('mesh_edit and mesh_stack pass engine-checked options, sculpt filters, and Box 4 batch ops (#3887)', async context => {
+  const client = await connect(context);
+  await client.callTool({
+    name: 'scene_create',
+    arguments: {
+      recipe: {
+        ...meshRecipe([]),
+        geometries: [
+          { id: 'm', type: 'mesh', base: { type: 'box', bevel: 0 }, lods: { levels: [0.5] } },
+        ],
+      },
+    },
+  });
+
+  const extraOptions = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 0,
+      geometry: 'm',
+      edits: [
+        { op: 'inset_region', select: { tag: 'top' }, thickness: 0.1, outset: false, even: true, name: 'rim' },
+        { op: 'displace', direction: [0, 0.05, 0], field: 1, midlevel: 0 },
+        { op: 'shrinkwrap', target: { type: 'sphere' }, scale: [1.5, 1.5, 1.5], mode: 'project', axis: 'normal', positive: true, negative: false, cull: 'none', onMiss: 'keep' },
+        {
+          op: 'sculpt',
+          radial: { axis: 'y', count: 4 },
+          strokes: [{ type: 'clayThumb', center: [0, 0.5, 0], radius: 0.4, strength: 0.1, delta: [0.2, 0, 0] }],
+        },
+        {
+          op: 'sculpt',
+          strokes: [{ filter: 'smooth', iterations: 1, strength: 0.2 }],
+        },
+        { op: 'extrude_verts', verts: { vertices: [0] }, offset: [0, 0.25, 0], name: 'spike' },
+        { op: 'triangulate', quadMethod: 'shortest' },
+        { op: 'flip_edge', edges: { between: [{ tag: 'top' }, { tag: 'top' }] } },
+      ],
+    },
+  });
+  assert.equal(extraOptions.isError, undefined, extraOptions.content?.[0]?.text);
+
+  const stacked = await client.callTool({
+    name: 'mesh_stack',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 1,
+      geometry: 'm',
+      stack: [
+        { op: 'displace', direction: [0, 0.02, 0], field: 1, midlevel: 0 },
+        { op: 'solidify', thickness: 0.02, mode: 'simple', rim: true },
+      ],
+    },
+  });
+  assert.equal(stacked.isError, undefined, stacked.content?.[0]?.text);
+
+  const rejectedUnknown = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 2,
+      geometry: 'm',
+      edits: [{ op: 'inset_region', select: { tag: 'top' }, thickness: 0.1, bogusOption: true }],
+    },
+  });
+  assert.equal(rejectedUnknown.isError, true);
+  assert.match(rejectedUnknown.content[0].text, /bogusOption/);
+
+  const caps = await client.callTool({
+    name: 'scene_capabilities',
+    arguments: { topic: ['meshEdit.sculpt', 'meshEdit.bevel', 'meshRetopo', 'meshLods'] },
+  });
+  assert.equal(caps.isError, undefined);
+  assert.ok(caps.structuredContent.answers['meshEdit.sculpt'].notes.engineFields.includes('radial'));
+  assert.ok(caps.structuredContent.answers['meshEdit.sculpt'].notes.optionNotes.types.includes('clayThumb'));
+  assert.ok(caps.structuredContent.answers['meshEdit.bevel'].notes.engineFields.includes('hardenNormals'));
+  assert.match(caps.structuredContent.answers.meshRetopo.value, /flip_edge/);
+  assert.match(caps.structuredContent.answers.meshLods.value, /levels/);
 });
