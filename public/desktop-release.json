@@ -1,45 +1,45 @@
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "downloads": [
     {
       "platform": "windows",
       "architecture": "x64",
       "format": "exe",
-      "file": "crucible-studio-0.2.0-win-x64.exe",
-      "sha256": "e9949ca1b40c28f194c10b052e9b2ee7df29ac5d6ec4bd36aa917aec7ef9c1dd",
-      "bytes": 210766528
+      "file": "crucible-studio-0.2.1-win-x64.exe",
+      "sha256": "0c6266d8bec4998aef28f0d75705ef42c92b6f9efb5f873a304c649baf4887be",
+      "bytes": 217022648
     },
     {
       "platform": "macos",
       "architecture": "arm64",
       "format": "dmg",
-      "file": "crucible-studio-0.2.0-mac-arm64.dmg",
-      "sha256": "39ac21e045220d73e33e50a7fe21e81007cc8752f8a92e05d8a26e6c31031229",
-      "bytes": 217626444
+      "file": "crucible-studio-0.2.1-mac-arm64.dmg",
+      "sha256": "5143c3f4413c8808e929976b832bbbe6331645c39033651dff8547d3b0199d85",
+      "bytes": 224340715
     },
     {
       "platform": "macos",
       "architecture": "x64",
       "format": "dmg",
-      "file": "crucible-studio-0.2.0-mac-x64.dmg",
-      "sha256": "42e3a66c22ba6a1e57f9734e7c7791bd6cbc2e0bdbbb6ad3a146f59e84aa4b7a",
-      "bytes": 224914233
+      "file": "crucible-studio-0.2.1-mac-x64.dmg",
+      "sha256": "7c1f7747c9c41e29f8e348e5d3c5267e91a5537669b71f1eb1be9f75915c2b93",
+      "bytes": 231645412
     },
     {
       "platform": "linux",
       "architecture": "x64",
       "format": "AppImage",
-      "file": "crucible-studio-0.2.0-linux-x86_64.AppImage",
-      "sha256": "2d7af254f9e6a3f7269a967b9f61a32f0736863d7cba2acf81a3a98261c53096",
-      "bytes": 223987402
+      "file": "crucible-studio-0.2.1-linux-x86_64.AppImage",
+      "sha256": "84719a8814224522fa120f2b3fbcf5c13cada0b00380cbd84b326a7e58ec47c9",
+      "bytes": 230574921
     },
     {
       "platform": "linux",
       "architecture": "x64",
       "format": "deb",
-      "file": "crucible-studio-0.2.0-linux-amd64.deb",
-      "sha256": "706ed9f047a90666d8468074044068f4462bc35eab03995a8254b96cb40e371d",
-      "bytes": 191427628
+      "file": "crucible-studio-0.2.1-linux-amd64.deb",
+      "sha256": "84a1ad7ee3e93616449c4f4bc120b18452121fad5d2d95f671f365c078547feb",
+      "bytes": 197779960
     }
   ]
 }
