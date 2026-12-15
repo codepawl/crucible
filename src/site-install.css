@@ -276,35 +276,27 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 .wizard-title-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .wizard-title-icon {
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  border: 1px solid var(--edge);
-  background: var(--site-bg);
   color: var(--fg);
 }
 
 .wizard-title-icon .icon {
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
 }
 
 .wizard-title-icon.is-success {
-  border-color: color-mix(in srgb, var(--install-success) 35%, var(--edge));
-  background: color-mix(in srgb, var(--install-success) 10%, var(--site-bg));
   color: var(--install-success);
 }
 
 .wizard-title-icon.is-accent {
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--edge));
-  background: color-mix(in srgb, var(--accent) 10%, var(--site-bg));
   color: var(--accent);
 }
 
@@ -361,13 +353,21 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+.wizard-choice[aria-pressed="true"] .wizard-choice-icon,
+.wizard-choice.is-selected .wizard-choice-icon {
+  color: var(--accent);
+}
+
 @media (hover: hover) and (pointer: fine) {
   .wizard-choice:hover {
     border-color: var(--fg);
   }
+  .wizard-choice:hover .wizard-choice-icon,
+  .wizard-choice:hover .wizard-choice-arrow {
+    color: var(--fg);
+  }
   .wizard-choice:hover .wizard-choice-arrow {
     transform: translateX(3px);
-    color: var(--fg);
   }
 }
 
@@ -376,14 +376,17 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 }
 
 .wizard-choice-icon {
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  background: var(--card);
-  color: var(--fg);
+  color: var(--soft);
+  transition: color 140ms var(--install-ease);
+}
+
+.wizard-choice-icon .icon {
+  width: 22px;
+  height: 22px;
 }
 
 .wizard-choice-text {
