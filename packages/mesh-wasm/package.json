@@ -1,0 +1,36 @@
+{
+  "name": "@codepawlhq/crucible-mesh-wasm",
+  "version": "0.1.0",
+  "description": "Optional WebAssembly SIMD128 mesh kernel, Web Worker and worker_threads pool, and accelerator hooks for Crucible.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "main": "./dist/index.mjs",
+    "exports": {
+      ".": "./dist/index.mjs",
+      "./package.json": "./package.json"
+    }
+  },
+  "files": [
+    "dist",
+    "wasm",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "prepack": "npm run build"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codepawl/crucible.git",
+    "directory": "packages/mesh-wasm"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

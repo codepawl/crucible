@@ -7,6 +7,7 @@ import { exportObj, exportPly, exportStl, MAX_MESH_EXPORT_TRIANGLES } from './ex
 export const MAXIMUM_EXPORT_NODES = 256;
 export const EXPORT_UNITS = Object.freeze(['m', 'cm', 'mm', 'in', 'ft']);
 export const EXPORT_UP_AXES = Object.freeze(['y', 'z']);
+export const EXPORT_COMPRESSIONS = Object.freeze(['none', 'meshopt']);
 
 const textEncoder = new TextEncoder();
 
@@ -47,15 +48,21 @@ export function defaultMeshExportUnit(format, recipe) {
   return recipe?.output?.units ?? 'm';
 }
 
-/** Validates the format options of one export request and returns `{ format, unit, up, nodes }`; unit and up are set for the mesh formats only. */
-export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip, maxTextureSize } = {}) {
+/** Validates the format options of one export request and returns `{ format, unit, up, nodes, compression }`; unit and up are set for the mesh formats only. */
+export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip, maxTextureSize, compression } = {}) {
+  if (compression !== undefined && !EXPORT_COMPRESSIONS.includes(compression)) {
+    throw new RangeError(`compression is ${compression}; use ${EXPORT_COMPRESSIONS.join(' or ')}.`);
+  }
   if (format === 'glb') {
     for (const [name, value] of [['unit', unit], ['up', up], ['nodes', nodes]]) {
       if (value !== undefined) throw new RangeError(`${name} applies to format obj, stl or ply. Pass format: 'obj', 'stl' or 'ply' with it, or omit ${name} for a GLB.`);
     }
-    return { format };
+    return compression === undefined ? { format } : { format, compression };
   }
   if (!Object.hasOwn(MESH_EXPORT_FORMATS, format)) throw new RangeError(`format is ${format}; use glb, obj, stl, ply or 3mf.`);
+  if (compression === 'meshopt') {
+    throw new RangeError('compression applies to format glb only. Omit compression, or pass format: \'glb\'.');
+  }
   for (const [name, value] of [['clip', clip], ['maxTextureSize', maxTextureSize]]) {
     if (value !== undefined) throw new RangeError(`${name} applies to format glb only. Omit ${name}, or pass format: 'glb'.`);
   }

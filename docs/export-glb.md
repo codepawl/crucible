@@ -136,6 +136,7 @@ A track `{ target: 'Face', property: 'weights', keyframes: [{ time, value: [w0, 
 | `omitted` | Each authored thing the file does not carry, such as `"motion tracks (2: camera 1, material 1)"`. `scene_capabilities` topic `export` says what the GLB writes and drops. |
 | Kept files | The newest eight stay, across all formats, counting files an earlier server run left or a person placed there by hand. The oldest goes first. |
 | Size limits | The GLB is at most 32 MiB. `maxTextureSize` goes up to 4096. |
+| `compression` | `'none'` (default) or `'meshopt'` (GLB only). Reorders triangles for vertex-cache locality and writes `EXT_meshopt_compression` fallback buffer views. |
 
 Without `clip` it writes the current pose:
 
@@ -166,6 +167,25 @@ The spot has the same total power as the area light. The exported cone is the wh
 | `clip` | For imported assets: an index or a clip name from `scene_asset_catalog` or `scene_inspect`. It writes that source clip on the source skeleton, so the scene must carry no animation, node overrides or motion. |
 
 `node scripts/smoke-glb-export.mjs cpu` runs a patterned recipe and the robot with IK through the real server and leaves the files in `artifacts/`.
+
+### Compressed GLB export (`EXT_meshopt_compression`)
+
+Pass `compression: 'meshopt'` to `scene_export_glb` (or call `exportGlbWithMeshopt(parts, options)` in `src/export-meshopt.js`) to pack vertex attributes and triangle indices with vertex-cache optimization and `EXT_meshopt_compression`. Crucible writes compressed streams in buffer 0 and declares a matching fallback buffer 1 so compliant viewers decode geometry cleanly with `meshopt_decoder`.
+
+```json
+{ "sessionId": "...", "format": "glb", "compression": "meshopt" }
+```
+
+```js
+import { createMeshWasmPool, createPackOptAccelerator } from '@codepawlhq/crucible-mesh-wasm';
+
+const pool = createMeshWasmPool({ workers: 4 });
+const packOptAccelerator = createPackOptAccelerator(pool);
+```
+
+- `compression: 'meshopt'` is valid for GLB only; passing it with `obj`, `stl`, `ply`, or `3mf` throws a `RangeError`.
+- By default (`quantize: false`), `POSITION` and `TEXCOORD_*` use `EXPONENTIAL` Float32 encoding so coordinates stay exact for skinned and morphed meshes without `KHR_mesh_quantization`. Passing `quantize: true` emits `KHR_mesh_quantization` `SHORT` positions and `OCTAHEDRAL` normals on static parts.
+- Registering `setMeshPackOptAccelerator(...)` runs vertex-cache reordering, fetch optimization, and `EXT_meshopt_compression` encoding inside WebAssembly workers in browsers and Node; Node callers without a registered accelerator fall back to the optional `meshoptimizer` peer dependency.
 
 ## OBJ, STL and PLY
 

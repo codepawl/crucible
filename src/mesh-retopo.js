@@ -6,16 +6,26 @@ import { createSurfaceDistance, surfaceDeviation, triangulatedSurface } from './
 import { closestPointOnTriangle, readTriangle } from './triangle-math.js';
 import { requireFiniteInRange } from './modeling-limits.js';
 import { MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS, MIN_RETOPO_FACES, RETOPO_MODES } from './mesh-operations.js';
+import { quadFlowRetopoFallback } from './mesh-retopo-flow.js';
 
-// Retopo: rebuild a dense mesh as a closed quad surface of about `targetFaces` faces. The remesh grid is searched
-// until the face count lands within the tolerance, vertices are relaxed along the surface, and every pass pulls them
-// back onto the source. The quads are uniform: they do not follow edge flow.
+// Retopo: rebuild a dense mesh as a closed quad surface of about `targetFaces` faces. `sharp` and `soup` use uniform
+// remesh grids; `quad_flow` aligns quad loops to hard creases and runs fold-guarded fairing.
 
 const RETOPO_FACE_TOLERANCE = 0.15;
 const RELAX_STEP = 0.5;
 const SEARCH_ATTEMPTS = 10;
 
-function checkOptions(mesh, { targetFaces, mode, relaxIterations }) {
+let retopoAccelerator = null;
+
+/** Registers an optional synchronous native/WASM accelerator for `retopoMesh`, or pass `null` to clear. */
+export function setRetopoAccelerator(accelerator) {
+  if (accelerator !== null && typeof accelerator !== 'function') {
+    throw new TypeError('Retopo accelerator must be a function or null.');
+  }
+  retopoAccelerator = accelerator;
+}
+
+function checkOptions(mesh, { targetFaces, mode, relaxIterations, creaseAngle }) {
   if (!Number.isInteger(targetFaces) || targetFaces < MIN_RETOPO_FACES || targetFaces > MAX_RETOPO_FACES) {
     throw new RangeError(`retopo: targetFaces was ${targetFaces}; pass a whole number from ${MIN_RETOPO_FACES} to ${MAX_RETOPO_FACES}, such as 1000.`);
   }
@@ -23,6 +33,7 @@ function checkOptions(mesh, { targetFaces, mode, relaxIterations }) {
     throw new RangeError(`retopo: mode was "${mode}"; pass one of ${RETOPO_MODES.join(', ')}.`);
   }
   requireFiniteInRange('retopo', 'relaxIterations', relaxIterations, 0, MAX_RETOPO_RELAX_ITERATIONS, true);
+  requireFiniteInRange('retopo', 'creaseAngle', creaseAngle, 0, 180);
   if (mesh.faceCount === 0) throw new RangeError('retopo needs a mesh with at least one face.');
 }
 
@@ -119,13 +130,63 @@ export function createSurfaceProjector(source) {
   };
 }
 
+function buildRetopoReport(source, retopo, { targetFaces, resolution, voxelSize, foldRepairs }) {
+  const lint = lintMesh(retopo);
+  const bounds = meshBounds(source);
+  const diagonal = Math.hypot(...bounds.max.map((value, axis) => value - bounds.min[axis])) || 1;
+  const deviation = surfaceDeviation(retopo, source);
+  let quadFaces = 0;
+  for (let face = 0; face < retopo.faceCount; face++) {
+    if (retopo.faceOffsets[face + 1] - retopo.faceOffsets[face] === 4) quadFaces++;
+  }
+  const report = {
+    faces: retopo.faceCount,
+    targetFaces,
+    quadShare: quadFaces / retopo.faceCount,
+    topologyScore: lint.topologyScore,
+    quadQuality: lint.quadQuality,
+    deviation: Number(deviation.hausdorff.toPrecision(5)),
+    relativeDeviation: Number((deviation.hausdorff / diagonal).toPrecision(4)),
+  };
+  if (resolution !== undefined) report.resolution = Number(resolution.toPrecision(5));
+  if (voxelSize !== undefined) report.voxelSize = voxelSize;
+  if (foldRepairs !== undefined) report.foldRepairs = foldRepairs;
+  return report;
+}
+
 /**
  * Rebuild `mesh` as a closed quad mesh of about `targetFaces` faces (within 15%). `mode` is `sharp` for a closed,
- * outward-facing mesh or `soup` for open or messy polygon soups; `relaxIterations` (0 to 16, default 3) relax-and-project passes.
+ * outward-facing mesh, `soup` for open or messy polygon soups, or `quad_flow` for crease-aligned quad flow;
+ * `relaxIterations` (0 to 16, default 3) relax-and-project passes; `creaseAngle` (0 to 180, default 30) sets hard creases.
  * Returns `{ mesh, report }` with the face count, quad share, lint scores and the deviation from the source.
  */
-export function retopoMesh(mesh, { targetFaces, mode = 'sharp', relaxIterations = 3 } = {}) {
-  checkOptions(mesh, { targetFaces, mode, relaxIterations });
+export function retopoMesh(mesh, { targetFaces, mode = 'sharp', relaxIterations = 3, creaseAngle = 30 } = {}) {
+  checkOptions(mesh, { targetFaces, mode, relaxIterations, creaseAngle });
+  const accelerated = retopoAccelerator?.(mesh, { targetFaces, mode, relaxIterations, creaseAngle });
+  if (accelerated) {
+    if (accelerated.report) return accelerated;
+    return {
+      mesh: accelerated.mesh,
+      report: buildRetopoReport(mesh, accelerated.mesh, {
+        targetFaces,
+        resolution: accelerated.resolution,
+        voxelSize: accelerated.voxelSize,
+        foldRepairs: accelerated.foldRepairs,
+      }),
+    };
+  }
+  if (mode === 'quad_flow') {
+    const flowOutcome = quadFlowRetopoFallback(mesh, { targetFaces, relaxIterations, creaseAngle });
+    return {
+      mesh: flowOutcome.mesh,
+      report: buildRetopoReport(mesh, flowOutcome.mesh, {
+        targetFaces,
+        resolution: flowOutcome.resolution,
+        voxelSize: flowOutcome.voxelSize,
+        foldRepairs: flowOutcome.foldRepairs,
+      }),
+    };
+  }
   const found = searchResolution(mesh, targetFaces, mode);
   const quads = found.mesh;
   const neighbours = vertexNeighbours(quads);
@@ -136,25 +197,12 @@ export function retopoMesh(mesh, { targetFaces, mode = 'sharp', relaxIterations 
   }
   positions = projectOnto(positions);
   const retopo = createMeshData({ positions, faceOffsets: quads.faceOffsets, cornerVertices: quads.cornerVertices });
-
-  const lint = lintMesh(retopo);
-  const bounds = meshBounds(mesh);
-  const diagonal = Math.hypot(...bounds.max.map((value, axis) => value - bounds.min[axis]));
-  const deviation = surfaceDeviation(retopo, mesh);
-  let quadFaces = 0;
-  for (let face = 0; face < retopo.faceCount; face++) {
-    if (retopo.faceOffsets[face + 1] - retopo.faceOffsets[face] === 4) quadFaces++;
-  }
-  const report = {
-    faces: retopo.faceCount,
-    targetFaces,
-    quadShare: quadFaces / retopo.faceCount,
-    resolution: Number(found.resolution.toPrecision(5)),
-    topologyScore: lint.topologyScore,
-    quadQuality: lint.quadQuality,
-    deviation: Number(deviation.hausdorff.toPrecision(5)),
-    relativeDeviation: Number((deviation.hausdorff / diagonal).toPrecision(4)),
-    voxelSize: found.voxelSize,
+  return {
+    mesh: retopo,
+    report: buildRetopoReport(mesh, retopo, {
+      targetFaces,
+      resolution: found.resolution,
+      voxelSize: found.voxelSize,
+    }),
   };
-  return { mesh: retopo, report };
 }

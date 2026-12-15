@@ -2182,7 +2182,7 @@ window.__agentPreview = {
     const record = requireSession(sessionId);
     return { sessionId, revision: record.scene.revision, recipe: record.scene.exportRecipe() };
   },
-  exportGlb({ sessionId, clip, motionTime, maxTextureSize, maximumBytes, format = 'glb', unit, up, nodes }) {
+  async exportGlb({ sessionId, clip, motionTime, maxTextureSize, maximumBytes, format = 'glb', unit, up, nodes, compression = 'none' }) {
     const record = requireSession(sessionId);
     if (motionTime !== undefined) seekForExport(record, motionTime);
     if (format !== 'glb') {
@@ -2192,7 +2192,20 @@ window.__agentPreview = {
       return { sessionId, revision: record.scene.revision, format, ...facts, unitFrom, bytes: bytes.byteLength, data: bytesToBase64(bytes) };
     }
     const { parts, options, written, sun, areaLights } = clip === undefined ? posedExport(record, { bakeMotion: motionTime === undefined }) : clipExport(record, clip);
-    const exported = exportGlb(parts, { ...options, ...(maxTextureSize === undefined ? {} : { maxTextureSize }) });
+    const exportOptions = { ...options, ...(maxTextureSize === undefined ? {} : { maxTextureSize }) };
+    let exported;
+    if (compression === 'meshopt') {
+      const [{ exportGlbWithMeshopt }, encoderModule] = await Promise.all([
+        import('../src/export-meshopt.js'),
+        import('meshoptimizer/encoder'),
+      ]);
+      const encoder = encoderModule.MeshoptEncoder ?? encoderModule.default?.MeshoptEncoder;
+      if (!encoder) throw new Error('MeshoptEncoder is unavailable in the preview browser.');
+      await encoder.ready;
+      exported = await exportGlbWithMeshopt(parts, { ...exportOptions, encoder });
+    } else {
+      exported = exportGlb(parts, exportOptions);
+    }
     const binary = addSceneLightsToGlb(exported, { sun, areaLights });
     if (binary.byteLength > maximumBytes) {
       throw new RangeError(`The GLB is ${binary.byteLength} bytes, above the ${maximumBytes} byte limit. Lower maxTextureSize or simplify the scene.`);

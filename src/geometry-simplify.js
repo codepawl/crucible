@@ -44,6 +44,16 @@ const SEAM_NORMAL_WEIGHT = 0.005;
 export const MAXIMUM_SIMPLIFY_TRIANGLES = 2000000;
 export const MAXIMUM_SIMPLIFY_VERTICES = 2000000;
 
+let simplifyAccelerator = null;
+
+/** Registers an optional synchronous WASM/native accelerator for `simplifyGeometry`, or pass `null` to clear. */
+export function setSimplifyAccelerator(accelerator) {
+  if (accelerator !== null && typeof accelerator !== 'function') {
+    throw new TypeError('Simplify accelerator must be a function or null.');
+  }
+  simplifyAccelerator = accelerator;
+}
+
 /**
  * The collapse candidates, cheapest first, in typed arrays and no object per candidate. A binary heap orders (cost,
  * candidate id) pairs, so a sift moves two numbers; the rest of a candidate (the part of the cost that is surface
@@ -688,6 +698,10 @@ export function* simplifyGeometrySteps(geometry, options) {
   validateGeometry(geometry);
   validateRatios(ratios);
   validateBlendSeams(blendSeams);
+  if (simplifyAccelerator) {
+    const accelerated = simplifyAccelerator(geometry, { ratios, blendSeams });
+    if (accelerated) return accelerated;
+  }
   const inputTriangles = geometry.indices.length / 3;
   const allLevels = ratios.map((ratio, index) => index);
   const welded = blendSeams === 'auto' ? weldPositions(geometry.positions) : null;

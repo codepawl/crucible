@@ -1189,7 +1189,17 @@ result until an earlier node changes.
 
 ### Decimate, remesh and levels of detail
 
-`decimate` supports three modes (`mode`): `collapse` (default, with `ratio` above 0 and at most 1) reduces the triangulated mesh by quadric edge collapse (accelerated in Rust/WASM when enabled) keeping open boundaries and tag borders as constraints; `planar` dissolves coplanar edges within `angleLimit` degrees (0 to 180, default 5) respecting optional `delimit` barriers (`normal`, `material`, `seam`, `sharp`, `uv`) and `allBoundaries`; and `unsubdivide` reverses Catmull-Clark subdivision steps (`iterations` 1 to 16, default 2). `decimateMesh(mesh, options)` is the same in code.
+`decimate` supports three modes (`mode`): `collapse` (default, with `ratio` above 0 and at most 1) reduces the triangulated mesh by quadric edge collapse (accelerated in Rust/WASM when enabled) keeping open boundaries, tag borders, and optional `delimit` barriers (`normal`, `material`, `seam`, `sharp`, `uv`) with `angleLimit` (0 to 180, default 30) and `allBoundaries` while preserving `material_slot`, corner `uv`, `seam`, `sharp`, and `tag:*`; `planar` dissolves coplanar edges within `angleLimit` degrees (0 to 180, default 5) respecting the same `delimit` barriers and `allBoundaries`; and `unsubdivide` reverses Catmull-Clark subdivision steps (`iterations` 1 to 16, default 2). `decimateMesh(mesh, options)` is the same in code, and `simplifyGeometry` shares the synchronous WASM SIMD edge-collapse accelerator when installed.
+
+```js
+import { decimateMesh } from 'crucible/addons/mesh';
+
+const reduced = decimateMesh(mesh, {
+  ratio: 0.25,
+  delimit: ['material', 'seam', 'sharp', 'uv'],
+  angleLimit: 30,
+});
+```
 
 Collapse mode also takes two options that keep part of the mesh as it is:
 
@@ -1211,7 +1221,15 @@ Three optional finishing options of `remesh` (also the Studio Remesh modifier: R
 
 `removeDisconnected: true` drops the loose pieces the grid built that are small next to the largest one, before the other finishing options run: a piece goes when it has fewer faces than `threshold` (0 to 1, default 0.1, only with `removeDisconnected`) times the face count of the largest piece, so `threshold: 0` drops nothing and 1 keeps only pieces as big as the largest. Two separate cubes, one a tenth the size of the other, leave the big cube with the same vertex count as remeshing it alone. `adaptivity` already existed (above). Like the finishing options it reaches an agent through `scene_create` recipes, `mesh_edit` and `mesh_stack` (checked in the in-memory MCP probe of this change). Values outside 0 to 1 or a `threshold` without `removeDisconnected` are refused with the field named, and `scene_capabilities` does not list the two fields yet.
 
-`retopo` (`targetFaces` 6 to 100000, `mode` `sharp` default for a closed outward mesh or `soup` for open or messy ones, `relaxIterations` 0..16, default 3) rebuilds a dense mesh as a closed, all-quad mesh of about `targetFaces` faces. A target below about 60 faces is usually refused, because the coarsest grid already gives more; the error lists the counts it tried. It searches the remesh resolution (up to 256 cells along the longest side) until the face count lands within 15% of the target, relaxes each vertex along the surface and pulls it back onto the source after every pass, and fails with the counts it tried when no resolution lands inside the 15%. It works as a mesh edit, a stack node and a Studio modifier, and reports `faces`, `quadShare`, `deviation` and `relativeDeviation` (the farthest vertex distance both ways, over the bounds diagonal); calling `retopoMesh` returns the same report with `topologyScore` and `quadQuality` from `lintMesh`. On a bumpy sphere and a torus it gives 100% quads within 15% of the target and under 1% relative deviation. The quads are uniform: they come from a grid, so they do not follow edge flow yet, and thin parts narrower than a grid cell can be lost like in `remesh`. Like `remesh`, it cannot keep material slots, so run it before the `material_slot` edits.
+`retopo` (`targetFaces` 6 to 100000, `mode` `sharp` default for a closed outward mesh, `soup` for open or messy ones, or `quad_flow` for crease-aligned quad flow, `relaxIterations` 0..16, default 3, and `creaseAngle` 0..180 degrees, default 30) rebuilds a dense mesh as a closed, quad-dominant or all-quad mesh within 15% of `targetFaces`. `sharp` and `soup` sample a remesh grid and relax vertices onto the source surface; `quad_flow` extracts hard creases (above `creaseAngle` or marked `seam`/`sharp`), aligns a 4-way tangent field along those features, and runs fold-guarded quad fairing so edges flow around corners and rims without folding faces. Both paths return `{ mesh, report }` with `faces`, `quadShare`, `deviation`, `relativeDeviation`, `topologyScore`, `quadQuality`, and `foldRepairs` (for `quad_flow`). `sharp` and `soup` drop material slots; run them before `material_slot` edits.
+
+```js
+import { applyMeshEdits } from 'crucible/addons/mesh';
+
+const { mesh: quads, results } = applyMeshEdits(sourceMesh, [
+  { op: 'retopo', targetFaces: 1200, mode: 'quad_flow', relaxIterations: 3, creaseAngle: 30 },
+]);
+```
 
 `relax` {since 0.28.0} (`iterations` 1 to 100, default 10; `strength` 0 to 1, default 0.5; `keepBoundary` default true; `sharpAngle` 0 to 180 degrees, default 30) evens out the spacing of the vertices without changing the faces, UVs or attributes. Each pass moves a vertex toward the mean of the vertices it shares an edge with, drops the part of the step that points off the surface, and puts the vertex back on the nearest point of the mesh it started from, so a closed shape keeps its volume approximately (about 1% off on a coarse sphere), not exactly. An edge whose two faces meet at more than `sharpAngle` degrees is a sharp edge: a vertex on a sharp edge slides along it, and a corner where three or more sharp edges meet, or where one ends, stays put. `sharpAngle: 180` turns the hold off, so the edges and corners of a box can round off a little as the neighbouring vertices move. Vertices that share a position, such as the two sides of a UV seam, move together, so a seam never cracks. With `keepBoundary` the vertices on an open border stay exactly where they are; with `keepBoundary: false` the border can shrink inward. Two sheets closer together than about one edge length can swap sides when projected back, so relax them separately. Use it after `retopo` or a hand edit left bunched or uneven edges. It refuses a mesh over 100,000 vertices, and a count of vertices times iterations over 5,000,000 with the largest iteration count that fits, so a large mesh caps at 50 iterations (100,000 vertices at 10 iterations take about 4.7 s). As a mesh edit or stack node it reports `movedVertices` and `largestMove` (in scene units, metres by default).
 
@@ -1339,7 +1357,23 @@ Cutting by a plane or a path is in the edit table: `bisect_plane` and `knife_pro
 
 Two `scene_apply` operations split a mesh object in two or merge several into one. Both write ordinary recipe data, so the result saves, replays and undoes as one revision.
 
-- `separate-faces { node, faces, id }`: `faces` are face numbers of the mesh the edit log builds (the numbers edit mode and `mesh_inspect` use). They become a new node `id` (default `<node>-part`) with the same parent, transform and material, so nothing moves in the world. The new node's geometry is a copy of the mesh with a `delete` edit on every face but the picked ones; the node keeps the rest through a `delete` edit on the picked ones. A geometry another node uses is copied for the node first. Needs a mesh geometry; no faces, a repeated or missing face number, or every face is refused with the fix.
+- `separate-faces { node, faces, id }` or `separate-faces { node, by, sealCaps?, pivot?, creaseAngle?, minFaces?, id? }`:
+  - Explicit `faces` picks face numbers of the mesh the edit log builds (the numbers edit mode and `mesh_inspect` use). They become a new node `id` (default `<node>-part`) with the same parent, transform and material, so nothing moves in the world.
+  - Automatic `by` splits an editable mesh (with no unapplied modifier stack) by `'loose'` (disconnected shells), `'material'` (connected face groups per `material_slot`), or `'semantic'` (hard creases above `creaseAngle`, default 35 degrees, `seam`/`sharp` edges, and concave valley cuts, merging islands smaller than `minFaces`, default 4, into their largest neighbour). Pass `faces` or `by`, never both.
+  - When `by` is used, `sealCaps` (default `true`) closes newly opened cut loops with `make_face` edits so each part stays a closed solid, and `pivot` (`'bottom_center'` default, `'centroid'`, or `'keep'`) shifts each part's local origin and adjusts its node translation so world-space vertex positions do not move.
+  - Every split writes ordinary `delete`, `make_face`, and `translate` recipe edits, so checkpoints, `restore`, and `exportRecipe` replay deterministically. Example `scene_apply` operation: `{ "type": "separate-faces", "node": "assembly", "by": "semantic", "sealCaps": true, "pivot": "bottom_center", "creaseAngle": 35, "minFaces": 4 }`.
+
+### Optional WebAssembly SIMD128 worker pool
+
+`@codepawlhq/crucible-mesh-wasm` (`packages/mesh-wasm`) ships the optional WebAssembly SIMD128 mesh kernel and a bounded Worker pool (`Web Worker` in browsers, `worker_threads` in Node) with zero impact on the core `@codepawlhq/crucible` bundle. Call `installMeshWasmAccelerators({ kernel, pool, setters })` with the accelerator setters from `src/mesh-retopo.js`, `src/mesh-decimate.js`, `src/geometry-simplify.js`, `src/agent-mesh-parts.js`, `src/export-meshopt.js`, and `src/mesh-map-bake.js` to accelerate `retopoMesh` (`quad_flow`), `decimateMesh`, `simplifyGeometry`, `separate-faces`, `exportGlbWithMeshopt`, and `bakeMeshMapAsync` without changing recipe outputs or determinism:
+
+```js
+import { createMeshWasmKernel, createMeshWasmPool, installMeshWasmAccelerators } from '@codepawlhq/crucible-mesh-wasm';
+
+const kernel = await createMeshWasmKernel();
+const pool = createMeshWasmPool({ workers: 4 });
+const registration = installMeshWasmAccelerators({ kernel, pool, setters });
+```
 - `join-meshes { node, nodes }`: the meshes of `nodes` (1 to 32) are added to the mesh of `node` with one `join` edit each, placed by the matrix that takes them from their world position into the space of `node`, and the nodes go. Objects with different materials or material slots merge into one slotted mesh preserving each face's material (up to 16 distinct slots); a node with children, motion or a physics body is refused. `node` needs a mesh geometry, which is copied first when another node uses it.
 - `assign-face-material { node, faces, slot | material }`: points the picked faces (1 to 65,536 whole face numbers) at an existing slot (`slot`) or a recipe material ID (`material`, adding a new slot when needed, up to 16). A shared mesh geometry is copied first.
 
@@ -1354,7 +1388,7 @@ A recipe `mesh` geometry can draw several materials. Name the slots in `slots` (
 
 - Each slot draws with its own material, and the node's `material` is not used for that mesh. A slot no face uses draws nothing. A recipe with no `slots` is unchanged.
 - The slot is a face attribute, so extrude, inset, subdivide, mirror, array, solidify, loop cut, bevel, triangulate, weld, delete, `separate-faces` and `join-meshes` carry it with the face: a face made from a slot-1 face is in slot 1. Faces a boolean or a fill creates start in slot 0.
-- An operation that rebuilds the mesh from its shape cannot keep slots yet and throws instead of dropping them: `decimate`, `remesh`, `retopo`, `wireframe`, `screw`, `convex_hull` and `bounding_box`. Run them before the `material_slot` edits. A bare `join` edit without `slotMap` also refuses slotted meshes.
+- An operation that rebuilds the mesh from its shape cannot keep slots yet and throws instead of dropping them: `remesh`, `retopo`, `wireframe`, `screw`, `convex_hull` and `bounding_box`. Run them before the `material_slot` edits (`decimate` in collapse mode keeps `material_slot`). A bare `join` edit without `slotMap` also refuses slotted meshes.
 - A slot ID must name a material of the recipe, a `material_slot` edit needs `slots`, and every face must point at a slot the list names. Each error says what to pass.
 - The raster renderer, the path tracer (CPU, WebGL2, WebGPU and native export) and the glTF export all draw each slot with its own material (glTF writes one mesh with one primitive and material per slot).
 - A node with slots is several parts of one name, so `inspect().counts.parts` counts one per slot; world bounds list the node once; a game physics body is built from every slot's triangles. A node with a `skin` cannot use a geometry with slots: the scene refuses it and says to remove one of them.
@@ -1842,8 +1876,7 @@ corner), and the active name as the corner attribute `uvmap_active:<name>` once 
 has neither, so it is byte for byte what it was before. Because they are plain corner attributes, `subdivide` and `bevel`
 keep every map with the right corner count (`tests/mesh-uv-maps.test.js`); the values of an extra map after such an edit
 follow whatever that edit does to a corner attribute it does not know, so check an edit you rely on before trusting the
-values. The maps also count toward the 32 user attributes of `listAttributes`. `decimate` drops every corner attribute, so it drops the
-extra maps too (as it already did); add them again afterwards if you need them.
+values. The maps also count toward the 32 user attributes of `listAttributes`. `decimate` keeps the active `uv` corner attribute, while dropping extra `uvmap:*` corner attributes; add them again afterwards if you need them.
 
 Joining meshes whose active maps differ needs `joinMeshesWithUvMaps([first, second], { matrices })`. Plain `joinMeshes` is not
 supported for them: the active name is a marker that it carries like data, so the result can name the wrong map or hold two

@@ -1,27 +1,37 @@
 // Pure WebAssembly runner for the Rust mesh kernel (works in Node and browser Workers).
 import {
+  decodeBakeMapsChunkResponse,
   decodeBevelResponse,
   decodeBvhResponse,
+  decodeDecimateExResponse,
   decodeDecimateResponse,
   decodeLaplacianDeformResponse,
   decodeMergeByDistanceResponse,
   decodeMeshDeformResponse,
   decodeMeshResponse,
+  decodePackOptimizeResponse,
+  decodeQuadRetopoResponse,
   decodeRecalcNormalsResponse,
   decodeRemeshResponse,
   decodeSculptResponse,
+  decodeSegmentPartsResponse,
   decodeUvPackResponse,
   decodeUvUnwrapResponse,
   decodeValidateResponse,
+  encodeBakeMapsChunkRequest,
   encodeBevelRequest,
   encodeBvhRequest,
+  encodeDecimateExRequest,
   encodeDecimateRequest,
   encodeLaplacianDeformRequest,
   encodeMergeByDistanceRequest,
   encodeMeshDeformRequest,
+  encodePackOptimizeRequest,
+  encodeQuadRetopoRequest,
   encodeRecalcNormalsRequest,
   encodeRemeshRequest,
   encodeSculptRequest,
+  encodeSegmentPartsRequest,
   encodeSubdivideRequest,
   encodeUvPackRequest,
   encodeUvUnwrapRequest,
@@ -99,6 +109,26 @@ function bindWasmInstance(instance) {
     meshDeform(mesh, options = {}) {
       const response = runFrame(encodeMeshDeformRequest(mesh, options));
       return decodeMeshDeformResponse(response);
+    },
+    quadRetopo(mesh, options = {}) {
+      const response = runFrame(encodeQuadRetopoRequest(mesh, options));
+      return decodeQuadRetopoResponse(response);
+    },
+    decimateMeshEx(mesh, options = {}) {
+      const response = runFrame(encodeDecimateExRequest(mesh, options));
+      return decodeDecimateExResponse(response);
+    },
+    segmentParts(mesh, options = {}) {
+      const response = runFrame(encodeSegmentPartsRequest(mesh, options));
+      return decodeSegmentPartsResponse(response);
+    },
+    packOptimize(options = {}) {
+      const response = runFrame(encodePackOptimizeRequest(options));
+      return decodePackOptimizeResponse(response);
+    },
+    bakeMapsChunk(options = {}) {
+      const response = runFrame(encodeBakeMapsChunkRequest(options));
+      return decodeBakeMapsChunkResponse(response);
     },
   };
 }

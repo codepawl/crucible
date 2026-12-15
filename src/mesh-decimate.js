@@ -1,4 +1,4 @@
-import { createMeshData, TAG_PREFIX } from './mesh-data.js';
+import { createMeshData, deriveEdges, TAG_PREFIX } from './mesh-data.js';
 import { triangulateMesh } from './mesh-render.js';
 import { faceNormals } from './mesh-normals.js';
 import { buildPolygonMesh, edgeFaces, faceOfCorner, facePolygons, vertexNeighbors } from './mesh-polygons.js';
@@ -6,14 +6,14 @@ import { edgeCornerTable } from './mesh-topology.js';
 import { unsubdivideMesh } from './mesh-unsubdivide.js';
 import { MATERIAL_SLOT_ATTRIBUTE } from './mesh-operations.js';
 import { requireFiniteInRange } from './modeling-limits.js';
-import { checkCollapseOptions, collapseWeights, mirrorVertices } from './mesh-decimate-options.js';
+import { checkCollapseOptions, collapseWeights, DECIMATE_DELIMITERS, mirrorVertices } from './mesh-decimate-options.js';
 
 // Quadric edge collapse (Garland and Heckbert), planar dissolve (flat faces within an angle limit plus optional
 // delimiters), and unsubdivide (iterative Catmull-Clark reversal and checkerboard quad step).
 
 export const MIN_DECIMATED_TRIANGLES = 4;
 export const DECIMATE_MODES = Object.freeze(['collapse', 'planar', 'unsubdivide']);
-export const DECIMATE_DELIMITERS = Object.freeze(['normal', 'material', 'seam', 'sharp', 'uv']);
+export { DECIMATE_DELIMITERS };
 const CONSTRAINT_WEIGHT = 100;
 const MINIMUM_NORMAL_AGREEMENT = 0.2;
 const MAXIMUM_DRIFT_IN_EDGE_LENGTHS = 1.5;
@@ -128,9 +128,30 @@ function faceSignatures(mesh) {
   });
 }
 
+function edgeUvBarrier(triangleUvs, triangles, triA, triB, first, second) {
+  const findCorner = (triangle, vertex) => {
+    for (let slot = 0; slot < 3; slot++) {
+      if (triangles[triangle * 3 + slot] === vertex) return triangle * 3 + slot;
+    }
+    return -1;
+  };
+  const cornerAFirst = findCorner(triA, first);
+  const cornerASecond = findCorner(triA, second);
+  const cornerBFirst = findCorner(triB, first);
+  const cornerBSecond = findCorner(triB, second);
+  if (cornerAFirst < 0 || cornerASecond < 0 || cornerBFirst < 0 || cornerBSecond < 0) return true;
+  return Math.abs(triangleUvs[cornerAFirst * 2] - triangleUvs[cornerBFirst * 2]) > UV_DELIMITER_TOLERANCE
+    || Math.abs(triangleUvs[cornerAFirst * 2 + 1] - triangleUvs[cornerBFirst * 2 + 1]) > UV_DELIMITER_TOLERANCE
+    || Math.abs(triangleUvs[cornerASecond * 2] - triangleUvs[cornerBSecond * 2]) > UV_DELIMITER_TOLERANCE
+    || Math.abs(triangleUvs[cornerASecond * 2 + 1] - triangleUvs[cornerBSecond * 2 + 1]) > UV_DELIMITER_TOLERANCE;
+}
+
 class Decimator {
-  constructor(mesh, { group, invertGroup, symmetry } = {}) {
+  constructor(mesh, { group, invertGroup, symmetry, delimit = [], angleLimit = 30, allBoundaries = false } = {}) {
     this.mesh = mesh;
+    this.delimit = new Set(delimit);
+    this.angleLimit = angleLimit;
+    this.allBoundaries = allBoundaries;
     this.vertexWeights = group === undefined ? null : collapseWeights(mesh, { group, invertGroup });
     this.mirror = symmetry === undefined ? null : mirrorVertices(mesh, symmetry);
     this.symmetryAxis = symmetry === undefined ? -1 : 'xyz'.indexOf(symmetry);
@@ -142,6 +163,30 @@ class Decimator {
     this.triangleCount = triangleFaces.length;
     this.sourceFaces = triangleFaces;
     this.triangles = Int32Array.from(triangleCorners, corner => mesh.cornerVertices[corner]);
+    this.materialAttribute = mesh.attributes.face[MATERIAL_SLOT_ATTRIBUTE] ?? null;
+    this.materialData = this.materialAttribute?.data ?? null;
+    const uvData = mesh.attributes.corner.uv?.data ?? null;
+    this.triangleUvs = uvData ? new Float32Array(this.triangleCount * 6) : null;
+    if (this.triangleUvs) {
+      for (let corner = 0; corner < triangleCorners.length; corner++) {
+        const sourceCorner = triangleCorners[corner];
+        this.triangleUvs[corner * 2] = uvData[sourceCorner * 2];
+        this.triangleUvs[corner * 2 + 1] = uvData[sourceCorner * 2 + 1];
+      }
+    }
+    this.hasSeamAttr = Boolean(mesh.attributes.edge.seam);
+    this.hasSharpAttr = Boolean(mesh.attributes.edge.sharp);
+    this.seamEdges = new Set();
+    this.sharpEdges = new Set();
+    const seamData = mesh.attributes.edge.seam?.data;
+    const sharpData = mesh.attributes.edge.sharp?.data;
+    if (seamData || sharpData) {
+      for (let edge = 0; edge < mesh.edgeCount; edge++) {
+        const key = edgeKey(mesh.edgeVertices[edge * 2], mesh.edgeVertices[edge * 2 + 1], this.vertexCount);
+        if (seamData?.[edge]) this.seamEdges.add(key);
+        if (sharpData?.[edge]) this.sharpEdges.add(key);
+      }
+    }
     this.alive = new Uint8Array(this.triangleCount).fill(1);
     this.aliveCount = this.triangleCount;
     this.vertexAlive = new Uint8Array(this.vertexCount).fill(1);
@@ -178,11 +223,18 @@ class Decimator {
   buildQuadrics() {
     const signatures = faceSignatures(this.mesh);
     const edgeFacesMap = new Map();
+    const unitNormals = this.delimit.has('normal') ? new Float64Array(this.triangleCount * 3) : null;
+    const normalLimit = Math.cos((this.angleLimit * Math.PI) / 180) + 1e-6;
     for (let triangle = 0; triangle < this.triangleCount; triangle++) {
       const normal = this.triangleNormal(triangle);
       const length = Math.hypot(...normal);
       if (length > 0) {
         const unit = normal.map(value => value / length);
+        if (unitNormals) {
+          unitNormals[triangle * 3] = unit[0];
+          unitNormals[triangle * 3 + 1] = unit[1];
+          unitNormals[triangle * 3 + 2] = unit[2];
+        }
         const first = this.triangles[triangle * 3] * 3;
         const planeDistance = -(unit[0] * this.positions[first] + unit[1] * this.positions[first + 1] + unit[2] * this.positions[first + 2]);
         for (let corner = 0; corner < 3; corner++) addPlane(this.quadrics, this.triangles[triangle * 3 + corner], unit[0], unit[1], unit[2], planeDistance, length / 2);
@@ -193,12 +245,31 @@ class Decimator {
         edgeFacesMap.get(key).push(triangle);
       }
     }
+    const delimitMaterial = this.delimit.has('material') && Boolean(this.materialData);
+    const delimitSeam = this.delimit.has('seam') && this.seamEdges.size > 0;
+    const delimitSharp = this.delimit.has('sharp') && this.sharpEdges.size > 0;
+    const delimitUv = this.delimit.has('uv') && Boolean(this.triangleUvs);
     for (const [key, triangles] of edgeFacesMap) {
-      const sameSignature = triangles.every(triangle => signatures[this.sourceFaces[triangle]] === signatures[this.sourceFaces[triangles[0]]]);
-      if (triangles.length === 2 && sameSignature) continue;
-      this.constraintEdges.add(key);
       const first = Math.floor(key / this.vertexCount);
       const second = key - first * this.vertexCount;
+      const sameSignature = triangles.every(triangle => signatures[this.sourceFaces[triangle]] === signatures[this.sourceFaces[triangles[0]]]);
+      let isBarrier = triangles.length !== 2 || !sameSignature;
+      if (!isBarrier && delimitMaterial) {
+        if (this.materialData[this.sourceFaces[triangles[0]]] !== this.materialData[this.sourceFaces[triangles[1]]]) isBarrier = true;
+      }
+      if (!isBarrier && delimitSeam && this.seamEdges.has(key)) isBarrier = true;
+      if (!isBarrier && delimitSharp && this.sharpEdges.has(key)) isBarrier = true;
+      if (!isBarrier && unitNormals) {
+        const triA = triangles[0] * 3;
+        const triB = triangles[1] * 3;
+        const dot = unitNormals[triA] * unitNormals[triB] + unitNormals[triA + 1] * unitNormals[triB + 1] + unitNormals[triA + 2] * unitNormals[triB + 2];
+        if (dot < normalLimit) isBarrier = true;
+      }
+      if (!isBarrier && delimitUv && edgeUvBarrier(this.triangleUvs, this.triangles, triangles[0], triangles[1], first, second)) {
+        isBarrier = true;
+      }
+      if (!isBarrier) continue;
+      this.constraintEdges.add(key);
       this.constrainedVertex[first] = 1;
       this.constrainedVertex[second] = 1;
       for (const triangle of triangles) this.addConstraintPlane(first, second, triangle);
@@ -239,6 +310,7 @@ class Decimator {
     if (common.length !== shared.length) return null;
     const target = forcedPoint ? { point: forcedPoint, cost: 0 } : this.chooseTarget(first, second, firstConstrained, secondConstrained);
     if (!this.keepsOrientation(first, second, shared, target.point)) return null;
+    if (this.delimit.has('uv') && this.triangleUvs && !this.keepsUvOrientation(first, second, shared, target.point)) return null;
     return target;
   }
 
@@ -329,7 +401,109 @@ class Decimator {
     return true;
   }
 
+  edgeBlendFactor(first, second, point) {
+    const dx = this.positions[second * 3] - this.positions[first * 3];
+    const dy = this.positions[second * 3 + 1] - this.positions[first * 3 + 1];
+    const dz = this.positions[second * 3 + 2] - this.positions[first * 3 + 2];
+    const lengthSq = dx * dx + dy * dy + dz * dz;
+    if (lengthSq <= 1e-24) return 0;
+    const dot = (point[0] - this.positions[first * 3]) * dx
+      + (point[1] - this.positions[first * 3 + 1]) * dy
+      + (point[2] - this.positions[first * 3 + 2]) * dz;
+    return Math.max(0, Math.min(1, dot / lengthSq));
+  }
+
+  matchingCornerUv(targetVertex, referenceU, referenceV, preferredTriangles) {
+    let bestDistSq = Infinity;
+    let bestU = referenceU;
+    let bestV = referenceV;
+    for (const triangle of preferredTriangles) {
+      for (let slot = 0; slot < 3; slot++) {
+        if (this.triangles[triangle * 3 + slot] !== targetVertex) continue;
+        const corner = triangle * 3 + slot;
+        const u = this.triangleUvs[corner * 2];
+        const v = this.triangleUvs[corner * 2 + 1];
+        const distSq = (u - referenceU) ** 2 + (v - referenceV) ** 2;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestU = u;
+          bestV = v;
+        }
+      }
+    }
+    if (bestDistSq < Infinity) return [bestU, bestV];
+    for (const triangle of this.vertexTriangles[targetVertex]) {
+      for (let slot = 0; slot < 3; slot++) {
+        if (this.triangles[triangle * 3 + slot] !== targetVertex) continue;
+        const corner = triangle * 3 + slot;
+        const u = this.triangleUvs[corner * 2];
+        const v = this.triangleUvs[corner * 2 + 1];
+        const distSq = (u - referenceU) ** 2 + (v - referenceV) ** 2;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestU = u;
+          bestV = v;
+        }
+      }
+    }
+    return [bestU, bestV];
+  }
+
+  keepsUvOrientation(first, second, shared, point) {
+    const t = this.edgeBlendFactor(first, second, point);
+    const sharedSet = new Set(shared);
+    for (const vertex of [first, second]) {
+      const opposite = vertex === first ? second : first;
+      for (const triangle of this.vertexTriangles[vertex]) {
+        if (sharedSet.has(triangle)) continue;
+        const uvCoords = new Float64Array(6);
+        let targetSlot = -1;
+        for (let slot = 0; slot < 3; slot++) {
+          const corner = triangle * 3 + slot;
+          uvCoords[slot * 2] = this.triangleUvs[corner * 2];
+          uvCoords[slot * 2 + 1] = this.triangleUvs[corner * 2 + 1];
+          if (this.triangles[corner] === vertex) targetSlot = slot;
+        }
+        const beforeArea = (uvCoords[2] - uvCoords[0]) * (uvCoords[5] - uvCoords[1])
+          - (uvCoords[3] - uvCoords[1]) * (uvCoords[4] - uvCoords[0]);
+        if (Math.abs(beforeArea) <= 1e-12 || targetSlot < 0) continue;
+        const [otherU, otherV] = this.matchingCornerUv(
+          opposite,
+          uvCoords[targetSlot * 2],
+          uvCoords[targetSlot * 2 + 1],
+          shared,
+        );
+        const factor = vertex === first ? t : 1 - t;
+        uvCoords[targetSlot * 2] = uvCoords[targetSlot * 2] * (1 - factor) + otherU * factor;
+        uvCoords[targetSlot * 2 + 1] = uvCoords[targetSlot * 2 + 1] * (1 - factor) + otherV * factor;
+        const afterArea = (uvCoords[2] - uvCoords[0]) * (uvCoords[5] - uvCoords[1])
+          - (uvCoords[3] - uvCoords[1]) * (uvCoords[4] - uvCoords[0]);
+        if (afterArea * beforeArea <= 1e-14 * Math.abs(beforeArea)) return false;
+      }
+    }
+    return true;
+  }
+
   collapse(first, second, point) {
+    const t = this.triangleUvs ? this.edgeBlendFactor(first, second, point) : 0;
+    const sharedTriangles = this.triangleUvs
+      ? this.vertexTriangles[first].filter(triangle => this.vertexTriangles[second].includes(triangle))
+      : null;
+    if (this.triangleUvs && t > 0) {
+      const sharedSet = new Set(sharedTriangles);
+      for (const triangle of this.vertexTriangles[first]) {
+        if (sharedSet.has(triangle)) continue;
+        for (let slot = 0; slot < 3; slot++) {
+          if (this.triangles[triangle * 3 + slot] !== first) continue;
+          const corner = triangle * 3 + slot;
+          const uFirst = this.triangleUvs[corner * 2];
+          const vFirst = this.triangleUvs[corner * 2 + 1];
+          const [uSecond, vSecond] = this.matchingCornerUv(second, uFirst, vFirst, sharedTriangles);
+          this.triangleUvs[corner * 2] = uFirst * (1 - t) + uSecond * t;
+          this.triangleUvs[corner * 2 + 1] = vFirst * (1 - t) + vSecond * t;
+        }
+      }
+    }
     for (const triangle of [...this.vertexTriangles[second]]) {
       const corners = [0, 1, 2].map(corner => this.triangles[triangle * 3 + corner]);
       if (corners.includes(first)) {
@@ -338,7 +512,16 @@ class Decimator {
         for (const vertex of corners) this.dropTriangle(vertex, triangle);
         continue;
       }
-      this.triangles[triangle * 3 + corners.indexOf(second)] = first;
+      const secondSlot = corners.indexOf(second);
+      if (this.triangleUvs) {
+        const corner = triangle * 3 + secondSlot;
+        const uSecond = this.triangleUvs[corner * 2];
+        const vSecond = this.triangleUvs[corner * 2 + 1];
+        const [uFirst, vFirst] = this.matchingCornerUv(first, uSecond, vSecond, sharedTriangles);
+        this.triangleUvs[corner * 2] = uFirst * (1 - t) + uSecond * t;
+        this.triangleUvs[corner * 2 + 1] = vFirst * (1 - t) + vSecond * t;
+      }
+      this.triangles[triangle * 3 + secondSlot] = first;
       this.vertexTriangles[first].push(triangle);
     }
     this.moveConstraintEdges(first, second);
@@ -351,13 +534,18 @@ class Decimator {
   }
 
   moveConstraintEdges(first, second) {
-    if (!this.constrainedVertex[second]) return;
-    for (const other of this.neighbors(second)) {
-      const key = edgeKey(second, other, this.vertexCount);
-      if (!this.constraintEdges.has(key)) continue;
-      this.constraintEdges.delete(key);
-      if (other !== first) this.constraintEdges.add(edgeKey(first, other, this.vertexCount));
-    }
+    const moveEdgeIn = edgeSet => {
+      if (!edgeSet.size) return;
+      for (const other of this.neighbors(second)) {
+        const key = edgeKey(second, other, this.vertexCount);
+        if (!edgeSet.has(key)) continue;
+        edgeSet.delete(key);
+        if (other !== first) edgeSet.add(edgeKey(first, other, this.vertexCount));
+      }
+    };
+    if (this.constrainedVertex[second]) moveEdgeIn(this.constraintEdges);
+    moveEdgeIn(this.seamEdges);
+    moveEdgeIn(this.sharpEdges);
   }
 
   dropTriangle(vertex, triangle) {
@@ -412,27 +600,69 @@ class Decimator {
 
   result() {
     const vertexMap = new Int32Array(this.vertexCount).fill(-1);
+    const reverseVertexMap = [];
     const keptTriangles = [];
     for (let triangle = 0; triangle < this.triangleCount; triangle++) if (this.alive[triangle]) keptTriangles.push(triangle);
     const positions = [];
     const cornerVertices = new Uint32Array(keptTriangles.length * 3);
+    const uvs = this.triangleUvs ? new Float32Array(keptTriangles.length * 6) : null;
     keptTriangles.forEach((triangle, slot) => {
       for (let corner = 0; corner < 3; corner++) {
         const vertex = this.triangles[triangle * 3 + corner];
         if (vertexMap[vertex] < 0) {
-          vertexMap[vertex] = positions.length / 3;
+          vertexMap[vertex] = reverseVertexMap.length;
+          reverseVertexMap.push(vertex);
           positions.push(this.positions[vertex * 3], this.positions[vertex * 3 + 1], this.positions[vertex * 3 + 2]);
         }
         cornerVertices[slot * 3 + corner] = vertexMap[vertex];
+        if (uvs) {
+          uvs[(slot * 3 + corner) * 2] = this.triangleUvs[(triangle * 3 + corner) * 2];
+          uvs[(slot * 3 + corner) * 2 + 1] = this.triangleUvs[(triangle * 3 + corner) * 2 + 1];
+        }
       }
     });
     const faceOffsets = Uint32Array.from({ length: keptTriangles.length + 1 }, (value, index) => index * 3);
     const face = {};
     for (const [name, attribute] of Object.entries(this.mesh.attributes.face)) {
-      if (!name.startsWith(TAG_PREFIX)) continue;
-      face[name] = { data: Uint8Array.from(keptTriangles, triangle => attribute.data[this.sourceFaces[triangle]]), size: 1 };
+      if (!name.startsWith(TAG_PREFIX) && name !== MATERIAL_SLOT_ATTRIBUTE) continue;
+      face[name] = {
+        data: attribute.data.constructor.from(keptTriangles, triangle => attribute.data[this.sourceFaces[triangle]]),
+        size: attribute.size,
+      };
     }
-    return createMeshData({ positions: Float32Array.from(positions), faceOffsets, cornerVertices, attributes: { face } });
+    const corner = uvs ? { uv: { data: uvs, size: 2 } } : {};
+    const outPositions = Float32Array.from(positions);
+    if (this.hasSeamAttr || this.hasSharpAttr) {
+      const derived = deriveEdges(reverseVertexMap.length, faceOffsets, cornerVertices);
+      const edge = {};
+      if (this.hasSeamAttr) {
+        const seamData = new Uint8Array(derived.edgeCount);
+        for (let edgeIndex = 0; edgeIndex < derived.edgeCount; edgeIndex++) {
+          const oldA = reverseVertexMap[derived.edgeVertices[edgeIndex * 2]];
+          const oldB = reverseVertexMap[derived.edgeVertices[edgeIndex * 2 + 1]];
+          if (this.seamEdges.has(edgeKey(oldA, oldB, this.vertexCount))) seamData[edgeIndex] = 1;
+        }
+        edge.seam = { data: seamData, size: 1 };
+      }
+      if (this.hasSharpAttr) {
+        const sharpData = new Uint8Array(derived.edgeCount);
+        for (let edgeIndex = 0; edgeIndex < derived.edgeCount; edgeIndex++) {
+          const oldA = reverseVertexMap[derived.edgeVertices[edgeIndex * 2]];
+          const oldB = reverseVertexMap[derived.edgeVertices[edgeIndex * 2 + 1]];
+          if (this.sharpEdges.has(edgeKey(oldA, oldB, this.vertexCount))) sharpData[edgeIndex] = 1;
+        }
+        edge.sharp = { data: sharpData, size: 1 };
+      }
+      return createMeshData({
+        positions: outPositions,
+        faceOffsets,
+        cornerVertices,
+        edgeVertices: derived.edgeVertices,
+        cornerEdges: derived.cornerEdges,
+        attributes: { face, corner, edge },
+      });
+    }
+    return createMeshData({ positions: outPositions, faceOffsets, cornerVertices, attributes: { face, corner } });
   }
 }
 
@@ -782,7 +1012,7 @@ export function decimateMesh(mesh, options = {}) {
   if (typeof ratio !== 'number' || !(ratio > 0) || ratio > 1) throw new RangeError('ratio must be above 0 and at most 1.');
   checkCollapseOptions(options);
   const needsSymmetryOrGroup = options.symmetry !== undefined || options.group !== undefined;
-  const accelerated = needsSymmetryOrGroup ? null : decimateAccelerator?.(mesh, ratio);
+  const accelerated = needsSymmetryOrGroup ? null : decimateAccelerator?.(mesh, ratio, options);
   if (accelerated) return accelerated;
 
   const decimator = new Decimator(mesh, options);

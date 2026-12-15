@@ -121,6 +121,20 @@ The 122k rows were re-measured after the smooth-normal bake (best of three, on a
 
 The occlusion map `bakeFrom` binds is 1 (white) where unoccluded and darker inside crevices, as the renderer and glTF read it; the `ao` of the Studio bake keeps its documented meaning. A bake where under 90 percent of the covered texels found detail says so in `bakedDetail.note`. Each texel casts a ray from the low surface at the high mesh and takes its normal at the hit; occlusion and curvature are measured on the high mesh at that hit point (`bakeHighToLowMaps` in `src/mesh-map-bake.js`). The bake runs when the part is built and is kept per pair of geometries and options, so the same input gives the same bytes and a rebuild does not bake again. A low mesh without UVs, an unknown `geometry` or a high mesh out of reach of the low one fails with what to pass. The material takes the surface tag and neither a `pattern` nor its own `normalMap` or `occlusionMap` for a map `bakeFrom` bakes. `scene_inspect` shows the resolved `bakeFrom`; the built material carries `bakedDetail` with the maps, resolution, number of texels that hit and the milliseconds the bake took.
 
+### Asynchronous WebGPU and Worker pool baking
+
+`bakeMeshMapAsync(geometry, name, options)` and `bakeHighToLowMapsAsync(geometry, highMesh, options)` (in `src/mesh-map-bake.js`, accelerated via `setMeshMapBakeAccelerator`) bake `ao`, `thickness`, `curvature`, and high-to-low `normal` maps without blocking the main thread. Pass `backend` (`'auto'` default, `'webgpu'`, `'wasm'`, or `'cpu'`) to select the execution path:
+
+```js
+import { createMeshWasmPool, createMapBakeAccelerator } from '@codepawlhq/crucible-mesh-wasm';
+
+const pool = createMeshWasmPool({ workers: 4 });
+const mapBakeAccelerator = createMapBakeAccelerator(pool);
+```
+
+- `'auto'` tries WebGPU compute (`src/mesh-map-bake-gpu.js`) when an adapter is available, falls back cleanly to the registered `@codepawlhq/crucible-mesh-wasm` Worker pool (`OP_BAKE_MAPS_CHUNK` with per-worker cached BVH) on adapter loss or unsupported hosts, and finally falls back to deterministic CPU baking.
+- `'wasm'` matches `'cpu'` within `<= 2/255` per texel (uint8 rounding tolerance for identical seeds), and `'webgpu'` matches `'cpu'` within 1 LSB per texel.
+
 ## Descriptors and batching
 
 A descriptor holds `image`, `uvChannel` (default 0), `colorSpace`, `flipY` (default false), `wrapS`, `wrapT`, `minFilter` and `magFilter`.

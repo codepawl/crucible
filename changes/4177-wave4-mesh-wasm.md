@@ -1,0 +1,1 @@
+- Add `@codepawlhq/crucible-mesh-wasm` SIMD128 worker pool, `quad_flow` retopology, delimiter-preserving decimation, semantic part splitting, `EXT_meshopt_compression` GLB export, and async WebGPU/Worker map baking (#4177)

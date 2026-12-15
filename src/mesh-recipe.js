@@ -281,6 +281,7 @@ const OPTION_FIELDS_OUTSIDE_CORE = Object.freeze({
   bridge_edge_loops: BRIDGE_OPTION_FIELDS,
   subdivide_edges: EDGE_SPLIT_OPTION_FIELDS,
   grid_fill: GRID_FILL_OPTION_FIELDS,
+  retopo: Object.freeze(['creaseAngle']),
 });
 
 // The fields an op takes: its listed fields, plus the vertex and edge selections a move takes instead of a face rule.
@@ -600,25 +601,26 @@ export function normalizeMeshEdits(edits) {
         const mode = edit.mode ?? 'collapse';
         if (!DECIMATE_MODES.includes(mode)) throw editField(index, 'mode', edit.mode, `one of ${DECIMATE_MODES.join(', ')}`);
         if (edit.mode !== undefined) normalized.mode = mode;
-        if (mode === 'collapse') {
-          normalized.ratio = finiteNumber(edit.ratio, index, 'ratio', { minimum: 0, maximum: 1, exclusiveMinimum: true });
-          if (edit.symmetry !== undefined) normalized.symmetry = editAxis(edit.symmetry, index, 'symmetry');
-          if (edit.group !== undefined) normalized.group = editGroupName(edit.group, index, 'group', 'keep');
-          if (edit.invertGroup !== undefined) normalized.invertGroup = editBoolean(edit.invertGroup, index, 'invertGroup');
-        } else if (mode === 'planar') {
+        if (mode === 'collapse' || mode === 'planar') {
           if (edit.angleLimit !== undefined) normalized.angleLimit = finiteNumber(edit.angleLimit, index, 'angleLimit', { minimum: 0, maximum: 180 });
           if (edit.delimit !== undefined) {
             if (!Array.isArray(edit.delimit)) throw editField(index, 'delimit', edit.delimit, `an array of delimiters from ${DECIMATE_DELIMITERS.join(', ')}`);
             for (const entry of edit.delimit) {
               if (!DECIMATE_DELIMITERS.includes(entry)) throw editField(index, 'delimit', entry, `one of ${DECIMATE_DELIMITERS.join(', ')}`);
             }
-            normalized.delimit = edit.delimit;
+            normalized.delimit = [...edit.delimit];
           }
           if (edit.allBoundaries !== undefined) {
             if (typeof edit.allBoundaries !== 'boolean') throw editField(index, 'allBoundaries', edit.allBoundaries, 'true or false');
             normalized.allBoundaries = edit.allBoundaries;
           }
-        } else {
+        }
+        if (mode === 'collapse') {
+          normalized.ratio = finiteNumber(edit.ratio, index, 'ratio', { minimum: 0, maximum: 1, exclusiveMinimum: true });
+          if (edit.symmetry !== undefined) normalized.symmetry = editAxis(edit.symmetry, index, 'symmetry');
+          if (edit.group !== undefined) normalized.group = editGroupName(edit.group, index, 'group', 'keep');
+          if (edit.invertGroup !== undefined) normalized.invertGroup = editBoolean(edit.invertGroup, index, 'invertGroup');
+        } else if (mode === 'unsubdivide') {
           if (edit.iterations !== undefined) normalized.iterations = editInteger(edit.iterations, index, 'iterations', 1, 16);
         }
         break;
@@ -654,6 +656,7 @@ export function normalizeMeshEdits(edits) {
           normalized.mode = edit.mode;
         }
         if (edit.relaxIterations !== undefined) normalized.relaxIterations = editInteger(edit.relaxIterations, index, 'relaxIterations', 0, MAX_RETOPO_RELAX_ITERATIONS);
+        if (edit.creaseAngle !== undefined) normalized.creaseAngle = finiteNumber(edit.creaseAngle, index, 'creaseAngle', { minimum: 0, maximum: 180 });
         break;
       case 'material_slot':
         normalized.slot = editInteger(edit.slot, index, 'slot', 0, MAX_MATERIAL_SLOTS - 1);

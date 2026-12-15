@@ -5,7 +5,7 @@
 export const FOLDED_APPLY_OPERATION_NOTES = Object.freeze({
   'bake-motion': '{ nodes [node IDs, 32 at most], start, end, step, tolerance }: samples motion into keyframes. More: topic motionBake.',
   'fracture-node': '{ node, cells 2-64, strength N s, seed, impact [x,y,z], impactRadius, density, friction }: breaks a convex root node into glued physics pieces. More: topic physics.',
-  'separate-faces': '{ node, faces [face numbers of the mesh, as edit mode counts them], id }: the picked faces become a new node with the same transform and material, so nothing moves; the node keeps the rest. A mesh geometry other nodes use is copied first.',
+  'separate-faces': '{ node, faces | by (loose|material|semantic), id?, sealCaps?, pivot? (keep|centroid|bottom_center), creaseAngle?, minFaces? }: splits picked faces or auto-segments a mesh node into separate part nodes with optional cap sealing and pivot centering.',
   'join-meshes': '{ node, nodes [node IDs, 32 at most] }: adds the meshes of nodes to the mesh of node, each placed where it stood in the world, and removes those nodes. Nodes with different materials merge into one slotted mesh preserving each material.',
   'assign-face-material': '{ node, faces [face numbers of the mesh, as edit mode counts them], slot? | material? }: assigns the picked faces to a slot (by slot index or material ID, adding a slot if needed); a shared mesh geometry is copied first.',
   'add-explosion': '{ id, center [x,y,z], size m 0.5-100, ... }: layered blast. More: topic explosion.',
