@@ -3702,7 +3702,7 @@ export function createStudio(container, {
     return rendererHasFloor && studioFloorHeight(controller.scene.parts) !== rendererFloorHeight;
   }
 
-  function ensureRenderer() {
+  function ensureRenderer(initialParts = controller.scene.parts, initialTopology = controller.scene.topologyRevision) {
     const needsDepth = !rendererHasDepth && sceneNeedsDepth();
     if (renderer && !suppliedRenderer && (needsDepth || rendererHasFloor !== sceneWantsFloor() || loadedSceneMovesFloor())) {
       renderer.dispose();
@@ -3718,7 +3718,7 @@ export function createStudio(container, {
     sceneLoadedSinceFloorFit = false;
     const viewportSettings = viewportSettingsForTier(chosenTier());
     rendererSamples = viewportSettings.samples;
-    renderer = createRenderer(canvas, controller.scene.parts, {
+    renderer = createRenderer(canvas, initialParts, {
       hdr: true,
       depth: rendererHasDepth,
       world: environment.world,
@@ -3729,7 +3729,7 @@ export function createStudio(container, {
       ground: rendererHasFloor && viewportFloorPart(rendererFloorHeight), clipPlanes: [], // the clip region needs the plane code from the first frame: a late shader rebuild never finishes linking
       ...rendererOptions,
     });
-    partSync.reset(controller.scene, controller.scene.topologyRevision);
+    partSync.reset(controller.scene, initialTopology);
     return installPostPasses(renderer);
   }
 
@@ -3750,7 +3750,7 @@ export function createStudio(container, {
   const readSelectedParts = createSelectedPartsReader();
   // The grid is drawn with the scene so objects hide it, but it is never part of the scene: not picked, saved or exported.
   function partsToDraw() {
-    const sceneParts = shadingPartsFor(meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts, shownShading(), seeThrough, controller.viewState);
+    const sceneParts = shadingPartsFor(meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts, shownShading(), seeThrough, controller.viewState, Boolean(controller.scene.environment.clay));
     if (drawingTheShot()) return sceneParts;
     // The plan backdrop is view state like the grid, drawn under it (studio-plan-backdrop.js).
     return [...sceneParts, ...coreExtras.planBackdrop.parts(), ...(gridVisible ? gridPartsKeeper.placedFor(controller.viewCamera, controller.viewportHeight) : [])];
@@ -3791,16 +3791,13 @@ export function createStudio(container, {
   }
 
   function syncRendererParts(activeRenderer) {
-    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${drawingTheShot() ? 0 : coreExtras.planBackdrop.revision}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough, controller.viewState)}`;
+    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${drawingTheShot() ? 0 : coreExtras.planBackdrop.revision}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough, controller.viewState, Boolean(controller.scene.environment.clay))}`;
     const revisionKey = `${controller.motionTime}|${controller.scene.motionTime}`;
     const parts = partsToDraw();
     const floor = floorForViewport(activeRenderer.groundPart, controller.viewCamera, gridVisible && !drawingTheShot(), shownShading() !== 'rendered');
-    if (partSync.needsReplace(controller.scene, topology)) {
-      partSync.replace(activeRenderer, controller.scene, topology, revisionKey, parts);
-      return activeRenderer;
-    }
     try {
-      partSync.update(activeRenderer, revisionKey, [...parts, ...floor]);
+      if (partSync.needsReplace(controller.scene, topology)) partSync.replace(activeRenderer, controller.scene, topology, revisionKey, parts);
+      else partSync.update(activeRenderer, revisionKey, [...parts, ...floor]);
       return activeRenderer;
     } catch (error) {
       if (error instanceof ProgramNotReady) {
@@ -3809,7 +3806,7 @@ export function createStudio(container, {
       if (!suppliedRenderer && typeof renderer?.dispose === 'function') {
         renderer.dispose();
         renderer = null;
-        return ensureRenderer();
+        return ensureRenderer(parts, topology);
       }
       throw error;
     }

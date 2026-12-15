@@ -6,6 +6,7 @@ import { collectDescendantIds } from './studio-parenting.js';
 import { ownsPart } from './studio-selection-box.js';
 import { NO_VIEW_STATE, isUnpickablePart, nodeIsOutsideClipRegion, partsDrawingEdges as edgeParts, partsForViewState, raycastInRegion, viewStateKey } from './studio-local-view-state.js';
 import { partsForTarget } from './part-display-draw.js';
+import { clayPartsFor } from './clay-look.js';
 
 /** Solid: one grey clay for every part, matte, no maps. */
 export const CLAY_MATERIAL = Object.freeze({ color: Object.freeze([0.58, 0.58, 0.58]), metallic: 0, roughness: 0.7, emission: 0, tag: 'surface' });
@@ -111,18 +112,20 @@ function standInFor(part, mode, seeThrough) {
 export const partsDrawingEdges = (parts, viewState = NO_VIEW_STATE) => edgeParts(parts, viewState);
 
 /** The key that changes when the renderer needs its parts replaced: a stand-in can change a part's alpha mode, which only a replace may do. */
-export function shadingPartsKey(mode, seeThrough, viewState = NO_VIEW_STATE) {
+export function shadingPartsKey(mode, seeThrough, viewState = NO_VIEW_STATE, clay = false) {
   const drawsSeeThrough = seeThrough && mode === 'solid';
-  return `${mode}|${drawsSeeThrough}|${viewStateKey(viewState)}`;
+  const drawsClay = Boolean(clay) && mode === 'rendered';
+  return `${mode}|${drawsSeeThrough}|${viewStateKey(viewState)}${drawsClay ? '|clay' : ''}`;
 }
 
 /**
- * The scene parts as the viewport draws them in a mode. Rendered draws the parts as they are. Wireframe hides every part (the
- * edges are drawn over the frame afterwards). Solid draws the clay in place of every material and Material keeps the
- * materials; with `seeThrough` Solid draws its clay faint. Material and Rendered ignore it (seeThroughWorksIn).
+ * The scene parts as the viewport draws them in a mode. Rendered draws the parts as they are (or warm matte clay when
+ * `clay` is true). Wireframe hides every part (the edges are drawn over the frame afterwards). Solid draws the clay in
+ * place of every material and Material keeps the materials; with `seeThrough` Solid draws its clay faint.
  */
-export function shadingPartsFor(parts, mode, seeThrough, viewState = NO_VIEW_STATE) {
-  return partsForViewState(partsForTarget(shadedPartsFor(parts, mode, seeThrough), mode === 'rendered' ? 'render' : 'viewport'), viewState);
+export function shadingPartsFor(parts, mode, seeThrough, viewState = NO_VIEW_STATE, clay = false) {
+  const shaded = mode === 'rendered' && clay ? clayPartsFor(parts, true) : shadedPartsFor(parts, mode, seeThrough);
+  return partsForViewState(partsForTarget(shaded, mode === 'rendered' ? 'render' : 'viewport'), viewState);
 }
 
 function shadedPartsFor(parts, mode, seeThrough) {

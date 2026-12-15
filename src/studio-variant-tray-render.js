@@ -36,7 +36,7 @@ export async function renderVariantPicture(recipe, size, camera, look = { shadin
   globalThis.document.body.append(canvas);
   const shown = chooseViewportLook({ shadingMode: look.shadingMode, drawingTheShot: false, environment: scene.environment, effects: scene.effects, scene });
   const environment = { ...shown.environment, map: agentEnvironmentMap(shown.environment) };
-  const sceneParts = shadingPartsFor(scene.parts, look.shadingMode, false, look.viewState);
+  const sceneParts = shadingPartsFor(scene.parts, look.shadingMode, false, look.viewState, Boolean(scene.environment.clay));
   const gridParts = look.gridVisible ? createGridPartsKeeper().placedFor(camera, height) : [];
   const floor = studioDrawsFloor(scene.parts, scene.environment) ? viewportFloorPart(studioFloorHeight(scene.parts)) : null;
   // The renderer groups its parts when it is built, so the floor's visibility is settled before that, the way the viewport settles it each frame.

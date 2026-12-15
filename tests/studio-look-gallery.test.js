@@ -121,6 +121,30 @@ test('picking a look applies it as one undo step and keeps the pictures that are
   assert.equal(ui.controller.canUndo, false);
 });
 
+test('picking the Clay look enables clay, AgX and AO in one undo step, and another look clears clay', async testContext => {
+  const ui = mountStudio(testContext);
+  ui.studio.setWorkspace('look', 'looks');
+  waitForPictures(ui, PRESET_COUNT);
+  byDataset(ui.dom.container, 'look', 'clay').dispatchEvent(ui.dom.container.ownerDocument.createEvent('click'));
+  await ui.dom.settle();
+  assert.equal(ui.controller.scene.environment.clay, true);
+  assert.equal(ui.controller.scene.environment.viewTransform, 'agx');
+  assert.equal(ui.controller.scene.environment.look, undefined);
+  assert.ok(ui.controller.scene.effects.ambientOcclusion >= 0.35);
+  assert.equal(activeLook(ui), 'clay');
+
+  byDataset(ui.dom.container, 'look', 'aces').dispatchEvent(ui.dom.container.ownerDocument.createEvent('click'));
+  await ui.dom.settle();
+  assert.equal('clay' in ui.controller.scene.environment, false);
+  assert.equal(activeLook(ui), 'aces');
+
+  ui.controller.undo();
+  assert.equal(ui.controller.scene.environment.clay, true);
+  ui.controller.undo();
+  assert.equal('clay' in ui.controller.scene.environment, false);
+  assert.equal(ui.controller.canUndo, false);
+});
+
 test('an edit to the scene draws the pictures again', testContext => {
   const ui = mountStudio(testContext);
   ui.studio.setWorkspace('look', 'looks');

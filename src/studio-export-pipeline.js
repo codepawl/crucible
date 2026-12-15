@@ -3,6 +3,7 @@
 // Loaded on demand from studio-output-capture.js so initial Studio startup stays lean.
 
 import { PNG_SIGNATURE, pngChunk } from './export-png.js';
+import { clayPartsFor } from './clay-look.js';
 import { drawAtOutputSize } from './studio-output-capture.js';
 
 export const FLOAT_EXPORT_FORMATS = Object.freeze(['png16', 'exr']);
@@ -371,7 +372,7 @@ export async function capturePathTracedOutput({
   assertNotAborted(signal, 'Path traced capture');
 
   const traced = await pathTracer.renderPathTracedImage(
-    { parts, environment, camera },
+    { parts: clayPartsFor(parts, Boolean(environment?.clay)), environment, camera },
     {
       width: output.width,
       height: output.height,

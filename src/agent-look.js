@@ -36,7 +36,7 @@ const MAX_LOOK_ARRAY_ENTRIES = Math.max(MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, MAX_A
 
 export const ENVIRONMENT_FIELDS = [
   'world', 'ground', 'setup', 'hdri', 'reflectionHdri', 'keyFromHdri', 'environmentIntensity', 'environmentRotation', 'lightDirection', 'keyColor', 'keyIntensity', 'fillIntensity', 'ambientIntensity', 'ambientColor', 'ambientMix', 'fillColor', 'environmentDiffuseScale', 'skybox',
-  'daylight', 'pointLights', 'spotLights', 'areaLights', 'skyTop', 'skyBottom', 'fogColor', 'fogDensity', 'volumeFog', 'localVolumes', 'liquid', 'shadowCascades', 'keyAffects', 'objectReflections', 'floorSkyTrace', 'sunBounce', 'specularAntiAliasing', 'sunAngularRadius', 'lines', 'resolveCoplanar', 'viewTransform', 'look', 'wind', 'sky', 'wetness', 'puddles', 'rain', 'referenceImages',
+  'daylight', 'pointLights', 'spotLights', 'areaLights', 'skyTop', 'skyBottom', 'fogColor', 'fogDensity', 'volumeFog', 'localVolumes', 'liquid', 'shadowCascades', 'keyAffects', 'objectReflections', 'floorSkyTrace', 'sunBounce', 'specularAntiAliasing', 'sunAngularRadius', 'lines', 'resolveCoplanar', 'viewTransform', 'look', 'clay', 'wind', 'sky', 'wetness', 'puddles', 'rain', 'referenceImages',
 ];
 const EFFECT_FIELDS = ['exposure', 'saturation', 'contrast', 'temperature', 'vignette', 'grain', 'dither', 'ambientOcclusion', 'ambientOcclusionRadius', 'bloom', 'depthOfField', 'motionBlur'];
 const SHADOW_FIELDS = ['target', 'extent', 'distance', 'near', 'far', 'hard'];
@@ -366,7 +366,7 @@ function environmentFrom(input = {}) {
   };
   // Optional so recipes without these fields keep their exported shape.
   // `floorSkyTrace: false` opts out of the floor sky trace that src/floor-sky-visibility.js gives sun-lit closed rooms.
-  for (const field of ['ground', 'objectReflections', 'floorSkyTrace', 'keyFromHdri']) {
+  for (const field of ['ground', 'objectReflections', 'floorSkyTrace', 'keyFromHdri', 'clay']) {
     if (input[field] === undefined) continue;
     if (typeof input[field] !== 'boolean') {
       throw invalidField(`environment.${field}`, input[field], 'true or false', TypeError);
