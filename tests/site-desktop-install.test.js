@@ -41,7 +41,7 @@ test('public/_headers CSP allows accounts.codepawl.com and Turnstile for the Des
 test('public/desktop-release.json parses cleanly and lists all five installers without an R2 URL', () => {
   const parsed = parseDesktopRelease(manifest);
   assert.ok(parsed);
-  assert.equal(parsed.version, '0.2.0');
+  assert.equal(parsed.version, '0.2.1');
   assert.equal(parsed.downloads.length, 5);
   for (const entry of manifest.downloads) {
     assert.equal('url' in entry, false);
@@ -77,11 +77,11 @@ test('platform detection and recommended download match desktop OSes and ignore 
   assert.equal(detectDesktopPlatform({ platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' }), 'linux');
   assert.equal(detectDesktopPlatform({ platform: 'iPhone', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)' }), undefined);
 
-  assert.equal(recommendedDesktopDownload(parsed.downloads, { platform: 'MacIntel' })?.file, 'crucible-studio-0.2.0-mac-arm64.dmg');
-  assert.equal(recommendedDesktopDownload(parsed.downloads, { platform: 'Win32' })?.file, 'crucible-studio-0.2.0-win-x64.exe');
-  assert.equal(recommendedDesktopDownload(parsed.downloads, { platform: 'Linux x86_64' })?.file, 'crucible-studio-0.2.0-linux-x86_64.AppImage');
+  assert.equal(recommendedDesktopDownload(parsed.downloads, { platform: 'MacIntel' })?.file, 'crucible-studio-0.2.1-mac-arm64.dmg');
+  assert.equal(recommendedDesktopDownload(parsed.downloads, { platform: 'Win32' })?.file, 'crucible-studio-0.2.1-win-x64.exe');
+  assert.equal(recommendedDesktopDownload(parsed.downloads, { platform: 'Linux x86_64' })?.file, 'crucible-studio-0.2.1-linux-x86_64.AppImage');
   assert.equal(desktopDownloadLabel(parsed.downloads[0]), 'Windows, x64');
-  assert.equal(formatBytesMb(parsed.downloads[0].bytes), '211 MB');
+  assert.equal(formatBytesMb(parsed.downloads[0].bytes), '217 MB');
 });
 
 test('early access status, ref and return_to URLs point back to crucible.codepawl.com/install', () => {
@@ -99,7 +99,7 @@ test('early access status, ref and return_to URLs point back to crucible.codepaw
   const href = desktopDownloadHref(parsed.downloads[0], 'https://crucible.codepawl.com/install', 'trailer');
   const url = new URL(href);
   assert.equal(url.origin, 'https://accounts.codepawl.com');
-  assert.equal(url.pathname, '/download/crucible-studio/0.2.0/crucible-studio-0.2.0-win-x64.exe');
+  assert.equal(url.pathname, '/download/crucible-studio/0.2.1/crucible-studio-0.2.1-win-x64.exe');
   assert.equal(url.searchParams.get('return_to'), 'https://crucible.codepawl.com/install?mode=desktop&ref=trailer');
   assert.equal(url.searchParams.get('ref'), 'trailer');
 
@@ -413,7 +413,7 @@ test('initInstallWizard routes approved accounts straight to downloads and suppo
     assert.equal(wizard.getStep(), 'downloads');
     assert.equal(signInHeader.hidden, true);
     const links = stage.querySelectorAll('a').map((anchor) => anchor.href);
-    assert.ok(links.some((href) => href.includes('/download/crucible-studio/0.2.0/crucible-studio-0.2.0-mac-arm64.dmg')));
+    assert.ok(links.some((href) => href.includes('/download/crucible-studio/0.2.1/crucible-studio-0.2.1-mac-arm64.dmg')));
 
     const allDivs = stage.querySelectorAll('div');
     const controls = allDivs.find((node) => node.classList.contains('desktop-download-controls'));
