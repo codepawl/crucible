@@ -73,22 +73,26 @@ function applyHeightParallax(value, result) {
   if (value.heightMap === undefined) throw invalidField(named, value[named], 'a material that sets heightMap; add the height map, or remove the parallax fields');
 }
 
-const BAKE_FROM_MAP_FIELD = Object.freeze({ normal: 'normalMap', ao: 'occlusionMap' });
+const BAKE_FROM_MAP_FIELD = Object.freeze({ normal: 'normalMap', ao: 'occlusionMap', color: 'colorMap' });
 
 /**
- * Checks `bakeFrom` ({ geometry, maps, resolution, cage }: the detailed geometry whose normals, occlusion and curvature are
- * baked into this material's own UV space) and stores it with its defaults on `result`. The geometry itself is looked up when the
- * part is built, where the low mesh's UVs are known too.
+ * Validates a `bakeFrom` object ({ geometry | source: true, maps, resolution, cage }) and returns its frozen normalized form.
+ * Shared by recipe materials (`applyBakeFrom`) and imported asset material overrides (`agent-asset-mesh.js`).
  */
-function applyBakeFrom(value, result) {
-  const given = value.bakeFrom;
+export function normalizeBakeFrom(given) {
   if (given === null || typeof given !== 'object' || Array.isArray(given)) {
-    throw invalidField('bakeFrom', given, 'an object { geometry: "<id of the detailed geometry>", maps: ["normal"], resolution: 1024 }', TypeError);
+    throw invalidField('bakeFrom', given, 'an object { geometry: "<id of the detailed geometry>", maps: ["normal"], resolution: 1024 } or { source: true } on an edited imported part', TypeError);
   }
-  const unknown = Object.keys(given).find(key => !['geometry', 'maps', 'resolution', 'cage'].includes(key));
-  if (unknown) throw invalidField(`bakeFrom.${unknown}`, given[unknown], 'one of geometry, maps, resolution, cage', TypeError);
-  if (typeof given.geometry !== 'string' || given.geometry === '') {
-    throw invalidField('bakeFrom.geometry', given.geometry, 'the id of the detailed geometry in the recipe, such as "rock-high"', TypeError);
+  const unknown = Object.keys(given).find(key => !['geometry', 'source', 'maps', 'resolution', 'cage'].includes(key));
+  if (unknown) throw invalidField(`bakeFrom.${unknown}`, given[unknown], 'one of geometry, source, maps, resolution, cage', TypeError);
+  if (given.source !== undefined && given.source !== true) {
+    throw invalidField('bakeFrom.source', given.source, 'true (to bake an edited imported part from its unedited source), or omit source and pass geometry', TypeError);
+  }
+  if (given.source === true && given.geometry !== undefined) {
+    throw invalidField('bakeFrom.source', true, 'either source: true or geometry, not both', TypeError);
+  }
+  if (given.source !== true && (typeof given.geometry !== 'string' || given.geometry === '')) {
+    throw invalidField('bakeFrom.geometry', given.geometry, 'the id of the detailed geometry in the recipe, such as "rock-high" (or source: true on an edited imported part)', TypeError);
   }
   const requested = given.maps ?? ['normal'];
   const named = Array.isArray(requested) && requested.length > 0 && requested.every(name => BAKE_FROM_LIMITS.maps.includes(name));
@@ -102,12 +106,30 @@ function applyBakeFrom(value, result) {
     throw invalidField('bakeFrom.resolution', resolution, `a whole number of pixels ${rangeText(BAKE_FROM_LIMITS.resolution)}, such as ${BAKE_FROM_LIMITS.defaultResolution}`);
   }
   if (given.cage !== undefined) checkedNumber('bakeFrom.cage', given.cage, [1e-9, 1e9], 0.05);
-  if (result.tag !== 'surface') throw invalidField('bakeFrom', given, 'a material with the surface tag; remove bakeFrom or use the surface tag');
-  if (value.pattern !== undefined || value.layers !== undefined) throw invalidField('bakeFrom', given, 'nothing besides it: a material takes a pattern or a baked detail, not both', TypeError);
+  return Object.freeze({
+    ...(given.source === true ? { source: true } : { geometry: given.geometry }),
+    maps: Object.freeze(maps),
+    resolution,
+    ...(given.cage === undefined ? {} : { cage: given.cage }),
+  });
+}
+
+/**
+ * Checks `bakeFrom` ({ geometry | source, maps, resolution, cage }: the detailed geometry whose normals, occlusion,
+ * curvature and colour texture are baked into this material's own UV space) and stores it with its defaults on `result`.
+ * The geometry itself is looked up when the part is built, where the low mesh's UVs are known too.
+ */
+function applyBakeFrom(value, result) {
+  const normalized = normalizeBakeFrom(value.bakeFrom);
+  if (result.tag !== 'surface') throw invalidField('bakeFrom', value.bakeFrom, 'a material with the surface tag; remove bakeFrom or use the surface tag');
+  if (value.pattern !== undefined || value.layers !== undefined) throw invalidField('bakeFrom', value.bakeFrom, 'nothing besides it: a material takes a pattern or a baked detail, not both', TypeError);
   for (const [name, field] of Object.entries(BAKE_FROM_MAP_FIELD)) {
-    if (maps.includes(name) && value[field] !== undefined) throw invalidField(field, value[field], `nothing, because bakeFrom already bakes the ${name} map; remove ${field}, or take ${name} out of bakeFrom.maps`, TypeError);
+    if (normalized.maps.includes(name) && value[field] !== undefined) throw invalidField(field, value[field], `nothing, because bakeFrom already bakes the ${name} map; remove ${field}, or take ${name} out of bakeFrom.maps`, TypeError);
   }
-  result.bakeFrom = Object.freeze({ geometry: given.geometry, maps: Object.freeze(maps), resolution, ...(given.cage === undefined ? {} : { cage: given.cage }) });
+  if (normalized.maps.includes('color') && value.map !== undefined) {
+    throw invalidField('map', value.map, 'nothing, because bakeFrom already bakes the color map; remove map, or take color out of bakeFrom.maps', TypeError);
+  }
+  result.bakeFrom = normalized;
 }
 
 function checkedPositiveScale(field, value, maximum, example) {

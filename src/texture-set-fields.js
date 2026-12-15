@@ -36,7 +36,7 @@ export const DETAIL_NORMAL_FIELDS = Object.freeze(['detailNormalMap', 'detailNor
 export const DETAIL_NORMAL_LIMITS = Object.freeze({ uvScale: [0, 1024], roughnessStrength: [0, 1] });
 
 /** Bounds of the `bakeFrom` material field: the texture side in pixels and the maps it can bake, in the order they are stored. Shared by the recipe check and the MCP schema. */
-export const BAKE_FROM_LIMITS = Object.freeze({ resolution: [8, 2048], defaultResolution: 1024, maps: Object.freeze(['normal', 'ao', 'curvature']) });
+export const BAKE_FROM_LIMITS = Object.freeze({ resolution: [8, 2048], defaultResolution: 1024, maps: Object.freeze(['normal', 'ao', 'curvature', 'color']) });
 
 /** Cache key suffix for catalog-backed texture maps and detail normal settings on a recipe material. */
 export function textureMapSignature(material) {

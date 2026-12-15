@@ -29,7 +29,7 @@ const MAXIMUM_EDGE_PADDING = 64;
 export const STUDIO_BAKE_POPOVER_CSS = `
 .crucible-studio-bake-popover {
   position: absolute;
-  inset-block-start: calc(var(--studio-edge, 12px) + 74px);
+  inset-block-start: calc(var(--studio-edge, 12px) + 104px);
   inset-inline-start: 50%;
   translate: -50% 0;
   z-index: 16;
@@ -331,9 +331,18 @@ export async function runMeshMapBakeJob({
   throwIfCanceled(signal, `Mesh ${kind} bake`);
 
   onProgress?.({ stage: `Baking ${kind} map`, fraction: 0.2, percent: 20 });
-  const map = kind === 'normal'
-    ? meshMapBake.bakeHighToLowNormalMap(geometry, highGeometry ?? geometry, options)
-    : meshMapBake.bakeMeshMap(geometry, kind, options);
+  let map;
+  if (kind === 'normal') {
+    map = meshMapBake.bakeHighToLowNormalMap(geometry, highGeometry ?? geometry, options);
+  } else if (highGeometry) {
+    const baked = meshMapBake.bakeHighToLowMaps(geometry, highGeometry, { ...options, maps: [kind] });
+    if (baked.hitTexels === 0) {
+      throw new Error(`The ${kind} bake found no detail: the detailed mesh is out of reach of the low-poly mesh. Move the two meshes so they overlap, then bake again.`);
+    }
+    map = baked[kind];
+  } else {
+    map = meshMapBake.bakeMeshMap(geometry, kind, options);
+  }
   throwIfCanceled(signal, `Mesh ${kind} bake`);
 
   onProgress?.({ stage: `Finished ${kind} map`, fraction: 1, percent: 100 });

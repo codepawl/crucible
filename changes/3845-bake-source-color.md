@@ -1,0 +1,1 @@
+- Studio mesh map bakes attach normal and AO maps directly to the selected material with undo support, and `bakeFrom` carries source colour textures onto new UVs (`maps: ['color']`) and bakes edited imported parts from their own unedited source (`source: true`) (#3845)

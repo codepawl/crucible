@@ -100,3 +100,56 @@ export function realizeMeshEdits(entries, records, previous, describe) {
 export function meshEditSignature(realized) {
   return [...realized].map(([id, entry]) => `${id}:${entry.key}`).sort().join('|');
 }
+
+/** Validate `bakeFrom` on an imported asset material override: `{ source: true }` or `{ geometry: "mesh-N" }`. */
+export function normalizeAssetBakeFrom(given, records, path) {
+  const normalized = withFieldPrefix(path, () => agentSceneModule('bakeDetail').normalizeBakeFrom(given));
+  if (normalized.geometry !== undefined && !records.some(record => record.id === normalized.geometry)) {
+    throw invalidField(`${path}.bakeFrom.geometry`, normalized.geometry, `an imported mesh ID such as ${partIdList(records.slice(0, 3))}, or set source: true to bake an edited part from its own unedited source`);
+  }
+  return normalized;
+}
+
+/**
+ * Baked material views for imported asset parts whose material sets `bakeFrom`: each edited part bakes from its own
+ * unedited `record.source.geometry` (and carries `record.source.material.map` when `maps` includes `color`).
+ */
+export function realizeBakedMaterials(records, editedParts, materialOverrides, materialOutputs) {
+  const bakeFromByMaterial = new Map();
+  for (const override of materialOverrides ?? []) {
+    if (override.bakeFrom) bakeFromByMaterial.set(override.id, override.bakeFrom);
+  }
+  const bakedMaterials = new Map();
+  if (bakeFromByMaterial.size === 0) return bakedMaterials;
+  const sourceGeometries = new Map(records.map(record => [record.id, record.source.geometry]));
+  const bakedCountByMaterial = new Map();
+  const bakeDetail = agentSceneModule('bakeDetail');
+  for (const record of records) {
+    const bakeFrom = bakeFromByMaterial.get(record.material.id);
+    if (!bakeFrom) continue;
+    const edited = editedParts.get(record.id);
+    if (bakeFrom.source && !edited) continue;
+    const highRecord = bakeFrom.source ? record : records.find(candidate => candidate.id === bakeFrom.geometry);
+    const lowGeometry = edited?.geometry ?? record.source.geometry;
+    const view = bakeDetail.bakedDetailView(
+      materialOutputs.get(record.material.id),
+      lowGeometry,
+      record.id,
+      sourceGeometries,
+      { bakeFrom, sourceGeometry: highRecord.source.geometry, sourceMaterial: highRecord.source.material },
+    );
+    bakedMaterials.set(record.id, view);
+    bakedCountByMaterial.set(record.material.id, (bakedCountByMaterial.get(record.material.id) ?? 0) + 1);
+  }
+  for (const [materialId, bakeFrom] of bakeFromByMaterial) {
+    if (bakeFrom.source && !(bakedCountByMaterial.get(materialId) > 0)) {
+      throw invalidField('bakeFrom.source', true, `an edited imported part using ${materialId}; run edit-mesh on one of its parts before baking from its source, or remove bakeFrom`);
+    }
+  }
+  return bakedMaterials;
+}
+
+/** Part IDs and bake signature, so the asset scene rebuilds parts when a bake changes and keeps them stable otherwise. */
+export function bakedMaterialSignature(bakedMaterials) {
+  return [...bakedMaterials].map(([id, view]) => `${id}:${JSON.stringify(view.bakeFrom)}`).sort().join('|');
+}
