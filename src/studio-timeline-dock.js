@@ -1,10 +1,12 @@
 // The Animate timeline as a dock along the bottom of the window: transport and settings on top, a ruler that scrubs
 // time from anywhere on it, and one lane per keyed channel on the same time scale. The viewport shrinks to make room.
 import './studio-timeline-dock-styles.js';
+import { createTimelineGraph } from './studio-timeline-graph.js';
 import { SCRUB_THUMB_WIDTH, keyMarkerOffset, keyTimeFromPointer, snapTimeToFrame } from './studio-timeline-keys.js';
 
 const HEIGHT_STORAGE_KEY = 'crucible.studio.timelineDockHeight';
 const DEFAULT_HEIGHT = 260;
+const GRAPH_MIN_DOCK_HEIGHT = 320;
 /** The smallest dock: the transport row, the key editor, the ruler and two whole lane rows, each 8 px inside the dock. */
 const MIN_HEIGHT = 184;
 /** In a short window the rail scrolls instead of taking the dock below its smallest size. */
@@ -257,6 +259,13 @@ export function createTimelineDock({
   }
 
   function applyHeight() {
+    if (graph.isActive()) {
+      const requested = Math.max(height, GRAPH_MIN_DOCK_HEIGHT);
+      const clamped = clampDockHeight(requested, windowHeight(), 0);
+      shownHeight = Math.min(clamped, Math.max(MIN_HEIGHT, Math.round(windowHeight() * 0.46)));
+      root.style?.setProperty?.('--studio-timeline-dock-height', `${shownHeight}px`);
+      return;
+    }
     shownHeight = snapToWholeRows(clampDockHeight(height, windowHeight(), viewportReserve()));
     root.style?.setProperty?.('--studio-timeline-dock-height', `${shownHeight}px`);
   }
@@ -264,7 +273,7 @@ export function createTimelineDock({
   // An edit must not force a layout: the dock is measured again only when a part of it appears or goes, or the workspace changes.
   let shownPartsSignature = '';
   function applyHeightWhenPartsChange() {
-    const signature = [root.dataset.workspace, ...[...element.children].map(child => (child.hidden ? 0 : 1))].join();
+    const signature = [root.dataset.workspace, element.dataset.viewMode ?? 'rows', ...[...element.children].map(child => (child.hidden ? 0 : 1))].join();
     if (signature === shownPartsSignature) {
       return;
     }
@@ -369,7 +378,22 @@ export function createTimelineDock({
     attributes: { 'aria-label': 'Playhead out of view. Click to bring it into view' },
   }));
   const zoomOutput = createElement(documentReference, 'output', { className: 'crucible-studio-timeline-zoom', textContent: '1x' });
-  const rulerCorner = createElement(documentReference, 'div', { className: 'crucible-studio-ruler-corner' }, zoomOutput, fitButton);
+  const isDeleteKey = event => event.key === 'Delete' || event.key === 'Backspace';
+  const graph = createTimelineGraph({
+    documentReference,
+    createElement,
+    createIconButton,
+    controller,
+    announce,
+    isDeleteKey,
+    getScope: () => panel.getScope?.() ?? 'selected',
+    getCanvasWidth: () => canvasWidth(),
+    getFps: currentFps,
+    onModeChange: () => syncViewMode(),
+    onLayoutChange: () => applyHeightWhenPartsChange(),
+  });
+  const cornerActions = createElement(documentReference, 'div', { className: 'crucible-studio-ruler-corner-actions' }, graph.toggleButton, fitButton);
+  const rulerCorner = createElement(documentReference, 'div', { className: 'crucible-studio-ruler-corner' }, zoomOutput, cornerActions);
   const rulerCanvas = createElement(documentReference, 'div', {
     className: 'crucible-studio-ruler',
     attributes: { role: 'slider', 'aria-label': 'Playhead time', 'aria-orientation': 'horizontal', tabindex: '0' },
@@ -386,7 +410,7 @@ export function createTimelineDock({
     attributes: { 'aria-label': 'Drag the playhead', tabindex: '-1' },
   });
   const playhead = createElement(documentReference, 'div', { className: 'crucible-studio-playhead', attributes: { 'aria-hidden': 'true' } }, playheadCap);
-  const content = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-content' }, rulerRow, panel.rowsElement, emptyNote, playhead);
+  const content = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-content' }, rulerRow, panel.rowsElement, graph.element, emptyNote, playhead);
   const scroller = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-scroll crucible-studio-scroll' }, content);
 
   const grip = createElement(documentReference, 'div', {
@@ -398,11 +422,12 @@ export function createTimelineDock({
   const element = createElement(
     documentReference,
     'footer',
-    { className: 'crucible-studio-timeline-dock', attributes: { 'aria-label': 'Timeline' } },
+    { className: 'crucible-studio-timeline-dock', dataset: { viewMode: 'rows' }, attributes: { 'aria-label': 'Timeline' } },
     grip,
     header,
     panel.drawerElement,
     panel.editorElement,
+    graph.barElement,
     scroller,
     legacyScrub,
     quickBookmarksRow,
@@ -441,7 +466,28 @@ export function createTimelineDock({
     content.style.setProperty('--studio-timeline-view-width', `${viewWidth()}px`);
     rulerCanvas.replaceChildren(...ticks, ...edgeArrows);
     zoomOutput.textContent = `${Math.round(zoom * 10) / 10}x`;
-    fitButton.disabled = zoom === 1;
+    fitButton.disabled = zoom === 1 && !graph.isActive();
+  }
+
+  function syncViewMode() {
+    const graphActive = graph.isActive();
+    element.dataset.viewMode = graphActive ? 'graph' : 'rows';
+    applyHeightWhenPartsChange();
+    if (graphActive) {
+      panel.rowsElement.hidden = true;
+      panel.editorElement.hidden = true;
+      const { hasCurves } = graph.sync(duration);
+      emptyNote.hidden = hasCurves;
+    } else {
+      graph.sync(duration);
+      panel.sync(duration);
+      emptyNote.hidden = !panel.rowsElement.hidden;
+    }
+    fitButton.disabled = zoom === 1 && !graphActive;
+    applyHeightWhenPartsChange();
+    if (graphActive) {
+      graph.sync(duration);
+    }
   }
 
   function placePlayhead() {
@@ -713,6 +759,9 @@ export function createTimelineDock({
     zoom = clamped;
     drawRuler();
     placePlayhead();
+    if (graph.isActive()) {
+      graph.sync(duration);
+    }
     scroller.scrollLeft = scrollLeftAfterZoom({ time: anchorTime, duration, pointerOffset, canvasWidth: canvasWidth() });
   }
 
@@ -721,10 +770,19 @@ export function createTimelineDock({
     shownRulerSignature = '';
     drawRuler();
     placePlayhead();
+    graph.fitVertical();
+    if (graph.isActive()) {
+      graph.sync(duration);
+    }
     scroller.scrollLeft = 0;
   }
 
   listen(fitButton, 'click', fit);
+  listen(panel.controlsElement, 'click', () => {
+    if (graph.isActive()) {
+      syncViewMode();
+    }
+  });
   listen(scroller, 'wheel', event => {
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
@@ -751,6 +809,9 @@ export function createTimelineDock({
     if (heightDrag) {
       height = heightDrag.height + (heightDrag.y - event.clientY);
       applyHeight();
+      if (graph.isActive()) {
+        graph.sync(duration);
+      }
     }
   });
   const finishHeightDrag = () => {
@@ -791,6 +852,9 @@ export function createTimelineDock({
     shownRulerSignature = '';
     drawRuler();
     placePlayhead();
+    if (graph.isActive()) {
+      graph.sync(duration);
+    }
   });
 
   applyHeight();
@@ -816,11 +880,20 @@ export function createTimelineDock({
     getZoom: () => zoom,
     setZoom,
     fit,
+    graph,
     sync(nextDuration) {
       duration = nextDuration;
       zoom = clampDockZoom(zoom, duration);
       panel.sync(nextDuration);
-      emptyNote.hidden = !panel.rowsElement.hidden;
+      if (graph.isActive()) {
+        panel.rowsElement.hidden = true;
+        panel.editorElement.hidden = true;
+        const { hasCurves } = graph.sync(duration);
+        emptyNote.hidden = hasCurves;
+      } else {
+        graph.sync(duration);
+        emptyNote.hidden = !panel.rowsElement.hidden;
+      }
       emptyNote.textContent = controller.selectedNodeId ? EMPTY_PROMPT_NO_KEYS : EMPTY_PROMPT_NO_PART;
       if (!heightMeasured) {
         heightMeasured = true;
