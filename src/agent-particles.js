@@ -8,11 +8,13 @@ import { normalizeGroomFields } from './hair-groom.js';
 import { scaleShapeStroke, SHAPE_TYPES } from './hair-groom-shape.js';
 import { scaleTextureStroke, TEXTURE_TYPES } from './hair-groom-texture.js';
 import { isTimeVarying, normalizeForceFields } from './force-fields.js';
-import { PARTICLE_LIMITS, buildParticleMesh, createParticleLaunches } from './particles.js';
+import { colorCurveAt, curveAt, flipbookFrame, flipbookUv, colorChannelCurves, isColorStops, normalizeColorStops, normalizeCurve, normalizeFlipbook } from './particle-curves.js';
+import { INFLUENCE_TARGETS, PARTICLE_CHILD_LIMITS, PARTICLE_CHILD_MODES, applyParticleInfluence, particleChildren } from './particle-children.js';
+import { evaluateField, pointSetContext } from './mesh-fields.js';
+import { PARTICLE_LIMITS, buildParticleMesh, createParticleLaunches, particleOrientationMatrix, particleStateAt, rotatedInto } from './particles.js';
 import { createCollisionSurface } from './particle-collision.js';
 import { SPARK_DEFAULTS, SPARK_LIMITS, SPARK_VERTICES, buildSparkMesh } from './particle-sparks.js';
 import { EMITTER_MESH_MODES, createMeshSource } from './particle-emitter-mesh.js';
-import { colorChannelCurves, isColorStops, normalizeColorStops, normalizeCurve, normalizeFlipbook } from './particle-curves.js';
 import { RIBBON_LIMITS, beamEndpoints, buildBeamMesh, buildTrailMesh } from './particle-ribbons.js';
 import { grid } from './geometry.js';
 import { invalidField } from './field-error.js';
@@ -20,7 +22,10 @@ import { bakingContext, boundedArray, finiteNumber, knownKeys, rootNodeWithGeome
 
 const PARTICLES_FIELDS = ['gravity', 'wind', 'fields', 'systems'];
 const SYSTEM_TYPES = ['emitter', 'hair', 'sparks', 'beam', 'trail'];
-const EMITTER_SYSTEM_FIELDS = ['type', 'node', 'seed', 'count', 'rate', 'delay', 'start', 'stop', 'lifetime', 'speed', 'direction', 'spread', 'emitter', 'size', 'scale', 'drag', 'floor', 'bounce', 'friction', 'colliders', 'spin', 'color', 'alpha', 'fade', 'instances', 'orient', 'preset', 'flipbook', 'sizeOverLife', 'gravityScale', 'acceleration'];
+const EMITTER_SYSTEM_FIELDS = ['type', 'node', 'seed', 'count', 'rate', 'delay', 'start', 'stop', 'lifetime', 'speed', 'direction', 'spread', 'emitter', 'size', 'scale', 'drag', 'floor', 'bounce', 'friction', 'colliders', 'spin', 'color', 'alpha', 'fade', 'instances', 'orient', 'preset', 'flipbook', 'sizeOverLife', 'gravityScale', 'acceleration', 'children', 'influence'];
+const EMITTER_CHILD_FIELDS = ['count', 'mode', 'radius', 'roundness', 'neighbors', 'clump', 'clumpShape', 'roughness', 'seed'];
+const EMITTER_INFLUENCE_TARGETS = INFLUENCE_TARGETS.filter(target => target !== 'length');
+const EMITTER_INFLUENCE_FIELDS = [...EMITTER_INFLUENCE_TARGETS, 'seed'];
 const BEAM_FIELDS = ['type', 'node', 'from', 'to', 'width', 'segments', 'curve', 'scroll', 'repeat', 'color', 'alpha', 'fade'];
 const TRAIL_FIELDS = ['type', 'node', 'follow', 'offset', 'lifetime', 'width', 'segments', 'repeat', 'color', 'alpha', 'fade'];
 // Presets (#3240) fill the fields of an emitter system that the recipe leaves out; a field the recipe gives wins. Smoke and fire are
@@ -276,6 +281,85 @@ function normalizeColliders(value, context, path) {
   return nodeIds;
 }
 
+function normalizeEmitterChildren(input, system, path) {
+  knownKeys(input, EMITTER_CHILD_FIELDS, path);
+  const count = input.count;
+  if (!Number.isInteger(count) || count < 1 || count > PARTICLE_CHILD_LIMITS.maxPerParent) {
+    throw invalidField(`${path}.count`, count, `a whole number of children per parent from 1 to ${PARTICLE_CHILD_LIMITS.maxPerParent}, such as 4`);
+  }
+  const mode = input.mode ?? 'simple';
+  if (!PARTICLE_CHILD_MODES.includes(mode)) {
+    throw invalidField(`${path}.mode`, mode, `one of ${PARTICLE_CHILD_MODES.join(', ')}`);
+  }
+  if (mode === 'interpolated' && system.count < 2) {
+    throw invalidField(`${path}.mode`, mode, '"simple", or raise count to at least 2 because interpolated mode needs at least 2 parents');
+  }
+  const neighbors = input.neighbors ?? 3;
+  if (!Number.isInteger(neighbors) || neighbors < 2 || neighbors > PARTICLE_CHILD_LIMITS.maxNeighbors) {
+    throw invalidField(`${path}.neighbors`, neighbors, `a whole number of parents to blend from 2 to ${PARTICLE_CHILD_LIMITS.maxNeighbors}, such as 3`);
+  }
+  const seed = input.seed ?? system.seed;
+  if (!Number.isInteger(seed) || seed < 0 || seed > MAX_SEED) {
+    throw invalidField(`${path}.seed`, seed, `a whole number from 0 to ${MAX_SEED}, such as 1`);
+  }
+  const totalForSystem = system.count + system.count * count;
+  if (totalForSystem > PARTICLE_LIMITS.maxParticles) {
+    const allowed = Math.max(1, Math.floor(PARTICLE_LIMITS.maxParticles / system.count) - 1);
+    throw invalidField(`${path}.count`, `${system.count} parents + ${system.count * count} children = ${totalForSystem}`, `at most ${PARTICLE_LIMITS.maxParticles} particles in total: lower count or lower children.count to ${allowed}`);
+  }
+  return {
+    count, mode, neighbors, seed,
+    radius: finiteNumber(input.radius ?? 0.1, `${path}.radius`, 0, 1000),
+    roundness: finiteNumber(input.roundness ?? 1, `${path}.roundness`, 0, 1),
+    clump: finiteNumber(input.clump ?? 0, `${path}.clump`, 0, 1),
+    clumpShape: finiteNumber(input.clumpShape ?? 1, `${path}.clumpShape`, 0.1, 10),
+    roughness: finiteNumber(input.roughness ?? 0, `${path}.roughness`, 0, 100),
+  };
+}
+
+function normalizeEmitterInfluence(input, system, path) {
+  knownKeys(input, EMITTER_INFLUENCE_FIELDS, path);
+  const given = EMITTER_INFLUENCE_TARGETS.filter(name => input[name] !== undefined);
+  if (!given.length) {
+    throw invalidField(path, input, `an object with at least one of ${EMITTER_INFLUENCE_TARGETS.join(', ')}, each a field expression`);
+  }
+  const seed = input.seed ?? system.seed;
+  if (!Number.isInteger(seed) || seed < 0 || seed > MAX_SEED) {
+    throw invalidField(`${path}.seed`, seed, `a whole number from 0 to ${MAX_SEED}, such as 1`);
+  }
+  const result = { seed };
+  const probe = pointSetContext(new Float64Array(3), new Float64Array(3));
+  for (const name of given) {
+    const expression = input[name];
+    if (!expression || Object.getPrototypeOf(expression) !== Object.prototype) {
+      throw invalidField(`${path}.${name}`, expression, 'a field expression such as { "texture": { "type": "fractal", "scale": 2 } }', TypeError);
+    }
+    try {
+      evaluateField(expression, probe, { kind: 'scalar' });
+    } catch (error) {
+      throw invalidField(`${path}.${name}`, expression, error.message);
+    }
+    result[name] = expression;
+  }
+  return result;
+}
+
+function checkParticleCountBudget(systems) {
+  for (let index = 0; index < systems.length; index++) {
+    const system = systems[index];
+    if (system.type !== 'emitter' || !system.children) continue;
+    const systemTotal = system.count + system.count * system.children.count;
+    if (systemTotal > PARTICLE_LIMITS.maxParticles) {
+      const allowed = Math.max(1, Math.floor(PARTICLE_LIMITS.maxParticles / system.count) - 1);
+      throw invalidField(`particles.systems[${index}].children.count`, `${system.count} parents + ${system.count * system.children.count} children = ${systemTotal}`, `at most ${PARTICLE_LIMITS.maxParticles} particles in total: lower count or lower children.count to ${allowed}`);
+    }
+  }
+  const total = systems.reduce((sum, system) => sum + (system.type === 'sparks' ? 0 : (system.type === 'emitter' ? system.count + system.count * (system.children?.count ?? 0) : system.count ?? 0)), 0);
+  if (total > PARTICLE_LIMITS.maxParticles) {
+    throw invalidField('particles.systems', `${total} particles in total`, `counts that add up to at most ${PARTICLE_LIMITS.maxParticles}, such as a lower count or fewer children`);
+  }
+}
+
 function normalizeEmitterSystem(input, context, path) {
   knownKeys(input, EMITTER_SYSTEM_FIELDS, path);
   rootNodeWithGeometry(input.node, context.recipeNodes, context.claimedNodes, context.motionNodeIds, context.physicsNodeIds, `${path}.node`, 'particles');
@@ -323,6 +407,8 @@ function normalizeEmitterSystem(input, context, path) {
   if (input.acceleration !== undefined) system.acceleration = vectorOfThree(input.acceleration, `${path}.acceleration`, 1000);
   if (input.flipbook !== undefined) system.flipbook = normalizeFlipbook(input.flipbook, `${path}.flipbook`);
   if (input.preset !== undefined) system.preset = input.preset;
+  if (input.children !== undefined) system.children = normalizeEmitterChildren(input.children, system, `${path}.children`);
+  if (input.influence !== undefined) system.influence = normalizeEmitterInfluence(input.influence, system, `${path}.influence`);
   return system;
 }
 
@@ -542,10 +628,7 @@ export function normalizeAgentParticles(input, recipe) {
   if (sparkTotal > SPARK_LIMITS.maxCount) {
     throw invalidField('particles.systems', `${sparkTotal} sparks in total`, `spark counts that add up to at most ${SPARK_LIMITS.maxCount}, such as a lower count in each system`);
   }
-  const total = result.systems.reduce((sum, system) => sum + (system.type === 'sparks' ? 0 : system.count ?? 0), 0);
-  if (total > PARTICLE_LIMITS.maxParticles) {
-    throw invalidField('particles.systems', `${total} particles in total`, `counts that add up to at most ${PARTICLE_LIMITS.maxParticles}, such as a lower count in each system`);
-  }
+  checkParticleCountBudget(result.systems);
   if (input.gravity !== undefined) result.gravity = vectorOfThree(input.gravity, 'particles.gravity', 1000);
   if (input.wind !== undefined) result.wind = vectorOfThree(input.wind, 'particles.wind', 100);
   if (input.fields !== undefined) result.fields = normalizeForceFields(input.fields, 'Particle force field', { stepSeconds: PARTICLE_LIMITS.fieldStepSeconds });
@@ -842,7 +925,167 @@ function emitterLook(system) {
   return look;
 }
 
-function prepareEmitter(system, node, templates, forces, colliders, emitter) {
+function collapsedParticleMesh(templates, look) {
+  const picked = templates[0];
+  const vertexCount = picked.positions.length / 3;
+  const alphaOverLife = look.alphaCurve ?? (look.alpha ? [[0, look.alpha[0]], [1, look.alpha[1]]] : undefined);
+  const fadesOpacity = look.fade === 'opacity' && Boolean(alphaOverLife);
+  const result = {
+    ...picked,
+    positions: new Float32Array(picked.positions.length),
+    normals: Float32Array.from(picked.normals),
+    indices: Uint32Array.from(picked.indices),
+  };
+  if (look.color || look.colorCurve || alphaOverLife) result.colors = new Float32Array(vertexCount * 3);
+  if (fadesOpacity) result.vertexOpacity = new Float32Array(vertexCount);
+  return result;
+}
+
+function parentColorAt(look, fraction, out) {
+  if (look.colorCurve) {
+    colorCurveAt(look.colorCurve, fraction, out);
+    return;
+  }
+  for (let channel = 0; channel < 3; channel++) {
+    const start = look.color ? look.color[0][channel] : 1;
+    const end = look.color ? look.color[1][channel] : 1;
+    out[channel] = start + (end - start) * fraction;
+  }
+}
+
+function writeSetItem(target, item, templates, launches, look, camera, matrix, spinMatrix) {
+  const { position, size, fraction, parentIndex, color, vertexBase, indexBase } = item;
+  const picked = templates[launches.instancePick ? launches.instancePick[parentIndex] : 0];
+  const vertexCount = picked.positions.length / 3;
+  const itemState = { position, scale: size, angle: item.angle, fraction };
+  const transformed = launches.hasSpin || Boolean(launches.orientation) || launches.billboard;
+  if (transformed) particleOrientationMatrix(launches, parentIndex, itemState, camera, matrix, spinMatrix);
+  const alpha = target.alphaOverLife ? curveAt(target.alphaOverLife, fraction) : 1;
+  const tint = [color[0], color[1], color[2]];
+  if (!target.fadesOpacity) for (let channel = 0; channel < 3; channel++) tint[channel] *= alpha;
+  for (let vertex = 0; vertex < vertexCount; vertex++) {
+    const offset = (vertexBase + vertex) * 3;
+    if (transformed) {
+      rotatedInto(matrix, picked.positions, vertex * 3, target.positions, offset, size);
+      rotatedInto(matrix, picked.normals, vertex * 3, target.normals, offset, 1);
+    }
+    for (let component = 0; component < 3; component++) {
+      target.positions[offset + component] = position[component] + (transformed ? target.positions[offset + component] : picked.positions[vertex * 3 + component] * size);
+      if (target.colors) target.colors[offset + component] = tint[component] * (picked.colors ? picked.colors[vertex * 3 + component] : 1);
+    }
+  }
+  if (target.vertexOpacity) target.vertexOpacity.fill(alpha, vertexBase, vertexBase + vertexCount);
+  if (!transformed) target.normals.set(picked.normals, vertexBase * 3);
+  if (target.uvs && look.flipbook) {
+    const frame = flipbookFrame(look.flipbook, fraction * launches.life[parentIndex], fraction);
+    for (let vertex = 0; vertex < vertexCount; vertex++) flipbookUv(look.flipbook, frame, picked.uvs[vertex * 2], picked.uvs[vertex * 2 + 1], target.uvs, (vertexBase + vertex) * 2);
+  } else target.uvs?.set(picked.uvs, vertexBase * 2);
+  for (let corner = 0; corner < picked.indices.length; corner++) {
+    target.indices[indexBase + corner] = picked.indices[corner] + vertexBase;
+  }
+  return { vertexBase: vertexBase + vertexCount, indexBase: indexBase + picked.indices.length };
+}
+
+function buildEmitterSetMesh(templates, launches, forces, scaleMode, time, look, camera, system) {
+  const state = { position: [0, 0, 0], scale: 0, angle: 0, fraction: 0 };
+  const aliveIndices = [];
+  const alivePositions = [];
+  const aliveVelocities = [];
+  const aliveSizes = [];
+  const aliveColors = [];
+  const aliveAges = [];
+  const aliveAngles = new Float64Array(launches.count);
+  const tint = [1, 1, 1];
+  for (let index = 0; index < launches.count; index++) {
+    particleStateAt(launches, index, forces, scaleMode, time, state);
+    if (state.scale <= 0) continue;
+    aliveIndices.push(index);
+    aliveAngles[index] = state.angle;
+    alivePositions.push(state.position[0], state.position[1], state.position[2]);
+    aliveVelocities.push(launches.velocity[index * 3], launches.velocity[index * 3 + 1], launches.velocity[index * 3 + 2]);
+    aliveSizes.push(state.scale);
+    parentColorAt(look, state.fraction, tint);
+    aliveColors.push(tint[0], tint[1], tint[2]);
+    aliveAges.push(state.fraction);
+  }
+  if (!aliveIndices.length) return buildParticleMesh(templates, launches, forces, scaleMode, time, look, camera);
+  let parents = {
+    count: aliveIndices.length,
+    id: Uint32Array.from(aliveIndices),
+    position: Float64Array.from(alivePositions),
+    velocity: Float64Array.from(aliveVelocities),
+    size: Float64Array.from(aliveSizes),
+    color: Float64Array.from(aliveColors),
+    age: Float64Array.from(aliveAges),
+  };
+  let keptIndices = aliveIndices;
+  if (system.influence) {
+    parents = applyParticleInfluence(parents, system.influence);
+    if (!parents.count) return collapsedParticleMesh(templates, look);
+    keptIndices = Array.from(parents.source, slot => aliveIndices[slot]);
+  }
+  const childOptions = system.children
+    ? (system.children.mode === 'interpolated' && parents.count < 2 ? { ...system.children, mode: 'simple' } : system.children)
+    : null;
+  const children = childOptions ? particleChildren(parents, childOptions) : null;
+  const sets = children ? [
+    { set: parents, parentAt: slot => keptIndices[slot] },
+    { set: children, parentAt: slot => keptIndices[children.parent[slot]] },
+  ] : [{ set: parents, parentAt: slot => keptIndices[slot] }];
+  let totalVertices = 0;
+  let totalIndices = 0;
+  for (const { set, parentAt } of sets) {
+    for (let slot = 0; slot < set.count; slot++) {
+      const picked = templates[launches.instancePick ? launches.instancePick[parentAt(slot)] : 0];
+      totalVertices += picked.positions.length / 3;
+      totalIndices += picked.indices.length;
+    }
+  }
+  const alphaOverLife = look.alphaCurve ?? (look.alpha ? [[0, look.alpha[0]], [1, look.alpha[1]]] : undefined);
+  const fadesOpacity = look.fade === 'opacity' && Boolean(alphaOverLife);
+  const target = {
+    positions: new Float32Array(totalVertices * 3),
+    normals: new Float32Array(totalVertices * 3),
+    indices: new Uint32Array(totalIndices),
+    uvs: templates.every(entry => entry.uvs) ? new Float32Array(totalVertices * 2) : undefined,
+    colors: look.color || look.colorCurve || alphaOverLife ? new Float32Array(totalVertices * 3) : undefined,
+    vertexOpacity: fadesOpacity ? new Float32Array(totalVertices) : undefined,
+    alphaOverLife,
+    fadesOpacity,
+  };
+  const matrix = new Float64Array(9);
+  const spinMatrix = new Float64Array(9);
+  let vertexBase = 0;
+  let indexBase = 0;
+  for (const { set, parentAt } of sets) {
+    for (let slot = 0; slot < set.count; slot++) {
+      const parentIndex = parentAt(slot);
+      const written = writeSetItem(target, {
+        position: [set.position[slot * 3], set.position[slot * 3 + 1], set.position[slot * 3 + 2]],
+        size: set.size[slot],
+        fraction: set.age[slot],
+        parentIndex,
+        angle: aliveAngles[parentIndex],
+        color: [set.color[slot * 3], set.color[slot * 3 + 1], set.color[slot * 3 + 2]],
+        vertexBase,
+        indexBase,
+      }, templates, launches, look, camera, matrix, spinMatrix);
+      vertexBase = written.vertexBase;
+      indexBase = written.indexBase;
+    }
+  }
+  const result = { ...templates[0], positions: target.positions, normals: target.normals, indices: target.indices };
+  if (templates.length > 1) {
+    delete result.uvs;
+    delete result.colors;
+  }
+  if (target.uvs) result.uvs = target.uvs;
+  if (target.colors) result.colors = target.colors;
+  if (target.vertexOpacity) result.vertexOpacity = target.vertexOpacity;
+  return result;
+}
+
+function emitterSystemRuntime(system, node, templates, forces, colliders, emitter) {
   if (system.flipbook && !templates.every(template => template.uvs)) {
     throw invalidField('particles.systems[].flipbook', system.node, 'a system node whose geometry has UVs, such as a plane, because each particle shows one cell of the sheet through them');
   }
@@ -850,10 +1093,35 @@ function prepareEmitter(system, node, templates, forces, colliders, emitter) {
   const systemForces = { ...forces, gravity, drag: system.drag, floor: system.floor, bounce: system.bounce ?? (colliders ? DEBRIS_BOUNCE : 0), friction: system.friction ?? DEBRIS_FRICTION, colliders };
   const launches = createParticleLaunches({ ...system, sizeCurve: system.sizeOverLife, emitter, instanceCount: templates.length, spreadRadians: system.spread * Math.PI / 180, forces: systemForces });
   const look = emitterLook(system);
+  return { node, templates, launches, systemForces, look };
+}
+
+/** Seeded launches, forces and templates for baking an emitter system to keyframes. */
+export function emitterBakeSetup(system, systemIndex, recipe, geometries, forces, sea, follow) {
+  const nodes = new Map(recipe.nodes.map(entry => [entry.id, entry]));
+  const node = nodes.get(system.node);
+  const templates = templateNodeIds(system).map(nodeId => templateOf(system, nodes.get(nodeId), recipe, geometries));
+  checkOpacityFade(system, node, recipe, systemIndex);
+  const configured = withPresetFade(system, node, recipe);
+  const runtime = emitterSystemRuntime(configured, node, templates, forces, collisionSurfaceOf(configured, nodes, geometries), meshSourceOf(configured, nodes, geometries, systemIndex, sea, follow));
+  return { ...runtime, system: configured, endsAt: lifeSummary(runtime.launches).endsAt };
+}
+
+function prepareEmitter(system, node, templates, forces, colliders, emitter) {
+  const { launches, systemForces, look } = emitterSystemRuntime(system, node, templates, forces, colliders, emitter);
+  const usesSet = Boolean(system.children || system.influence);
   return {
     node,
-    report: () => ({ node: system.node, type: 'emitter', particles: system.count, verticesPerParticle: Math.max(...templates.map(template => template.positions.length / 3)), ...lifeSummary(launches) }),
-    build: (time, camera) => buildParticleMesh(templates, launches, systemForces, system.scale, time, look, camera),
+    report: () => ({
+      node: system.node, type: 'emitter',
+      particles: system.count * (1 + (system.children?.count ?? 0)),
+      ...(system.children && { children: system.count * system.children.count }),
+      verticesPerParticle: Math.max(...templates.map(template => template.positions.length / 3)),
+      ...lifeSummary(launches),
+    }),
+    build: (time, camera) => (usesSet
+      ? buildEmitterSetMesh(templates, launches, systemForces, system.scale, time, look, camera, system)
+      : buildParticleMesh(templates, launches, systemForces, system.scale, time, look, camera)),
   };
 }
 
@@ -986,6 +1254,7 @@ function nodeTransformProblems(particles, recipe) {
 
 /** `follow` is `{ matrixAt(nodeId, time) }`: the world matrix of a node at a scene time, for an emitter with `follow` (#2829). `sea` is `{ oceanTimeAt(geometryId, time), geometryAt(geometryId, oceanTime) }`: an emitter on a geometry that an oceanTime track drives follows that sea. */
 export function bakeAgentParticles(particles, recipe, geometries, sea, follow) {
+  checkParticleCountBudget(particles.systems);
   const nodes = new Map(recipe.nodes.map(node => [node.id, node]));
   const forces = { gravity: particles.gravity ?? DEFAULT_GRAVITY, wind: particles.wind ?? [0, 0, 0], fields: particles.fields ?? [] };
   let totalVertices = 0;

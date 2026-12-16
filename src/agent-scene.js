@@ -512,7 +512,7 @@ const GEOMETRY_FIELDS = {
   sdf: ['root', 'resolution'],
   curve: ['points', 'shape', 'splines', 'closed', 'kind', 'weights', 'order', 'knots', 'knotMode', 'trim', 'grow', 'radius', 'taper', 'profile', 'resolution', 'radialSegments'],
   text: ['text', 'size', 'depth', 'font', 'align', 'curveSegments'],
-  mesh: ['base', 'edits', 'stack', 'smoothAngle', 'shapeKeys', 'slots', 'lods', 'colors', 'wave'],
+  mesh: ['base', 'edits', 'stack', 'smoothAngle', 'shapeKeys', 'bakedMorphs', 'slots', 'lods', 'colors', 'wave'],
   foliageCard: ['species', 'cards', 'width', 'height', 'bend', 'seed', 'colors', 'wave'],
   terrain: ['size', 'resolution', 'seed', 'amplitude', 'holes', 'featureSize', 'octaves', 'warp', 'ridged', 'mountainAmplitude', 'mountainMask', 'chunks', 'levels', 'paths', 'material'],
   cloud: ['seed', 'puffs', 'width', 'height', 'flatBase', 'resolution', 'levels', 'upBias', 'unionSoftness'],

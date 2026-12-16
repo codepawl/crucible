@@ -405,6 +405,20 @@ function replacedBesideTextures(record) {
   }
 }
 
+function hasDeformingOrMorphChange(renderer, renderParts) {
+  const incoming = new Set(renderParts);
+  const locations = renderer.partLocations;
+  if (renderParts.some(part => !locations?.has(part) && (part.skin || part.morph || part.geometry?.morphTargets || part.geometry?.skinIndices))) {
+    return true;
+  }
+  for (const [part, location] of locations ?? []) {
+    if (!incoming.has(part) && (location.skin || location.morph || location.morphTargets || location.skinIndices)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function rebuildRenderer(record) {
   probeSnippets(record.scene);
   record.renderer.dispose();
@@ -518,7 +532,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
     const textured = sceneIsTextured(record.scene);
     // replaceParts refuses skinned and morphed parts, so an edited imported part takes a new renderer as well.
     const replacedInPlace = textured && record.rendererTextured && replacedBesideTextures(record);
-    if (!replacedInPlace && (textured || record.rendererTextured || record.asset || record.options.referenceParts?.length)) {
+    if (!replacedInPlace && (textured || record.rendererTextured || record.asset || record.options.referenceParts?.length || hasDeformingOrMorphChange(record.renderer, renderParts))) {
       rebuildRenderer(record);
     } else if (!replacedInPlace) {
       record.renderer.replaceParts(renderParts);

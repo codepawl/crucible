@@ -62,7 +62,7 @@ export function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
     if (value.type === 'cloud' && value[field] !== null) {
       continue;
     }
-    if (value[field] !== undefined && !['profile', 'contour', 'holes', 'path', 'closed', 'base', 'edits', 'stack', 'shapeKeys', 'slots', 'lods', 'points', 'taper', 'text', 'font', 'align', 'from', 'to', 'shape', 'splines', 'kind', 'weights', 'order', 'knots', 'knotMode', 'trim', 'grow', 'root', 'source', 'impact', 'impacts', 'walls', 'openings', 'part', 'paths', 'colors', 'wave', 'species'].includes(field)) {
+    if (value[field] !== undefined && !['profile', 'contour', 'holes', 'path', 'closed', 'base', 'edits', 'stack', 'shapeKeys', 'bakedMorphs', 'slots', 'lods', 'points', 'taper', 'text', 'font', 'align', 'from', 'to', 'shape', 'splines', 'kind', 'weights', 'order', 'knots', 'knotMode', 'trim', 'grow', 'root', 'source', 'impact', 'impacts', 'walls', 'openings', 'part', 'paths', 'colors', 'wave', 'species'].includes(field)) {
       finite(value[field], field);
     }
   }
@@ -193,6 +193,9 @@ export function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
       }
       if (value.shapeKeys !== undefined) {
         agentSceneModule('mesh').normalizeShapeKeys(value.shapeKeys);
+      }
+      if (value.bakedMorphs !== undefined) {
+        agentSceneModule('mesh').normalizeBakedMorphs(value.bakedMorphs);
       }
       if (value.slots !== undefined) {
         agentSceneModule('mesh').normalizeMaterialSlots(value.slots);
