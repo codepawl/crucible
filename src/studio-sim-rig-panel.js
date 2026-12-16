@@ -10,6 +10,7 @@ import { studioIconPath } from './studio-icons.js';
 import { planOwnMesh } from './studio-own-mesh.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
+import './studio-armature-pose-styles.js';
 import { SIM_RIG_PANEL_CSS } from './studio-sim-rig-styles.js';
 
 export const MAX_SHAPE_KEYS = 16;
@@ -338,6 +339,17 @@ function findNodeGeometry(recipe, nodeId) {
  */
 export function createSimRigPanel({ documentReference, controller, announce, builders, getRenderer }) {
   const { createElement } = builders;
+  let disposed = false;
+  let armatureUi = null;
+  let armatureUiLoading = null;
+  let selectedBoneName = null;
+  function ensureArmatureUi() {
+    armatureUiLoading ??= Promise.all([import('./studio-armature-tools.js'), import('./studio-pose-library.js')]).then(([tools, poses]) => {
+      armatureUi = { createArmatureCard: tools.createArmatureCard, createPoseLibrarySection: poses.createPoseLibrarySection, poseLibraryStore: poses.createPoseLibraryStore(documentReference) };
+      if (!disposed) sync();
+    }).catch(error => announce(`Armature tools failed to load (${error.message}).`));
+    return armatureUiLoading;
+  }
   // The groom brush pulls in the sculpt and paint picking code, so it loads the first time a hair card is drawn.
   let groom = null;
   let groomLoading = null;
@@ -1105,73 +1117,52 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
   }
 
   function renderArmatureCard(recipe) {
-    const armatures = recipe.armatures ?? [];
-    const armature = armatures[0];
-    const bones = armature.bones ?? [];
-    const boneSelect = createElement(
-      documentReference,
-      'select',
-      { attributes: { 'aria-label': 'Armature bone' } },
-      ...bones.map(bone => createElement(documentReference, 'option', { value: bone.name, textContent: bone.name })),
-    );
-    if (bones.length > 0) {
-      boneSelect.value = bones[0].name;
-    }
-    const currentBoneId = bones[0]?.name ? `${armature.prefix ?? ''}${bones[0].name}` : null;
-    const poseNode = currentBoneId ? (recipe.nodes ?? []).find(candidate => candidate.id === currentBoneId) : null;
-    const euler = quaternionToEulerDegrees(poseNode?.rotation ?? [0, 0, 0, 1]);
-    const rotYInput = createElement(documentReference, 'input', { type: 'number', step: '5', value: String(euler[1]), attributes: { 'aria-label': 'Bone pose Y rotation' } });
-    rotYInput.addEventListener('change', () => {
-      const boneName = boneSelect.value;
-      const boneNode = `${armature.prefix ?? ''}${boneName}`;
-      run(() => {
-        const nextMotion = baseMotion(controller.exportRecipe());
-        const rotation = eulerDegreesToQuaternion([0, Number(rotYInput.value), 0]);
-        const isBoneRotation = track => track.kind === 'node' && track.id === boneNode && track.property === 'rotation';
-        const wasMuted = (nextMotion.tracks ?? []).some(track => isBoneRotation(track) && track.muted === true);
-        const nextTracks = [...(nextMotion.tracks ?? []).filter(track => !isBoneRotation(track)), {
-          kind: 'node', id: boneNode, property: 'rotation', ...(wasMuted ? { muted: true } : {}),
-          keyframes: [{ time: controller.motionTime, value: rotation }],
-        }];
-        applyMotion({ ...nextMotion, tracks: nextTracks });
-      });
+    const removeArmature = () => run(() => {
+      const current = controller.exportRecipe();
+      const boneNodeIds = new Set((current.armatures ?? []).flatMap(entry => (entry.bones ?? []).map(bone => `${entry.prefix ?? ''}${bone.name}`)));
+      const nextTracks = (current.motion?.tracks ?? []).filter(track => !(track.kind === 'node' && boneNodeIds.has(track.id)));
+      const operations = nextTracks.length === (current.motion?.tracks?.length ?? 0)
+        ? [] : [{ type: 'set-motion', motion: isMotionEmpty({ ...current.motion, tracks: nextTracks }) ? null : { ...current.motion, tracks: nextTracks } }];
+      applyOperations([...operations, { type: 'set-armatures', armatures: null }]);
     });
-
-    const presetSelect = createElement(
-      documentReference,
-      'select',
-      { attributes: { 'aria-label': 'Armature preset' } },
-      ...RIG_PRESETS.map(preset => createElement(documentReference, 'option', { value: preset, textContent: preset })),
-    );
+    if (armatureUi) {
+      return armatureUi.createArmatureCard({
+        documentReference, createElement, controller, announce, applyOperations, applyMotion, baseMotion,
+        requireNodeId, fieldRow, cardShell, run, recipe, rigPresets: RIG_PRESETS, eulerDegreesToQuaternion,
+        quaternionToEulerDegrees, selectedBoneName, onSelectBone: boneName => { selectedBoneName = boneName; },
+        onRemoveArmature: removeArmature,
+        renderPoseSection: armature => armatureUi.createPoseLibrarySection({
+          documentReference, createElement, controller, announce, applyOperations, run, armature, store: armatureUi.poseLibraryStore,
+        }),
+      });
+    }
+    ensureArmatureUi();
+    const armature = (recipe.armatures ?? [])[0];
+    const bones = armature.bones ?? [];
+    const prefix = armature.prefix ?? '';
+    const boneSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'Armature bone' } },
+      ...bones.map(bone => createElement(documentReference, 'option', { value: bone.name, textContent: bone.name })));
+    if (bones.length > 0) boneSelect.value = bones[0].name;
+    const poseNode = bones[0]?.name ? (recipe.nodes ?? []).find(candidate => candidate.id === `${prefix}${bones[0].name}`) : null;
+    const rotYInput = createElement(documentReference, 'input', { type: 'number', step: '5', value: String(quaternionToEulerDegrees(poseNode?.rotation ?? [0, 0, 0, 1])[1]), attributes: { 'aria-label': 'Bone pose Y rotation' } });
+    rotYInput.addEventListener('change', () => run(() => {
+      const boneNode = `${prefix}${boneSelect.value}`;
+      const nextMotion = baseMotion(controller.exportRecipe());
+      const nextTracks = [...(nextMotion.tracks ?? []).filter(track => !(track.kind === 'node' && track.id === boneNode && track.property === 'rotation')),
+        { kind: 'node', id: boneNode, property: 'rotation', keyframes: [{ time: controller.motionTime, value: eulerDegreesToQuaternion([0, Number(rotYInput.value), 0]) }] }];
+      applyMotion({ ...nextMotion, tracks: nextTracks });
+    }));
+    const presetSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'Armature preset' } },
+      ...RIG_PRESETS.map(preset => createElement(documentReference, 'option', { value: preset, textContent: preset })));
     presetSelect.value = RIG_PRESETS[0];
     const fitPresetButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Fit preset' });
-    fitPresetButton.addEventListener('click', () => {
-      run(() => {
-        const validNode = requireNodeId(controller.selectedNodeId, 'fitting an armature preset');
-        applyOperations([{ type: 'set-armatures', armatures: [{ id: armature.id, preset: presetSelect.value, fit: { node: validNode } }] }]);
-      });
-    });
-
-    return cardShell(
-      `Armature (${armature.id})`,
-      'node',
-      () => run(() => {
-        const current = controller.exportRecipe();
-        const boneNodeIds = new Set((current.armatures ?? []).flatMap(entry => (entry.bones ?? []).map(bone => `${entry.prefix ?? ''}${bone.name}`)));
-        const ops = [];
-        if (current.motion?.tracks?.some(track => track.kind === 'node' && boneNodeIds.has(track.id))) {
-          const nextMotion = {
-            ...current.motion,
-            tracks: current.motion.tracks.filter(track => !(track.kind === 'node' && boneNodeIds.has(track.id))),
-          };
-          ops.push({ type: 'set-motion', motion: isMotionEmpty(nextMotion) ? null : nextMotion });
-        }
-        ops.push({ type: 'set-armatures', armatures: null });
-        applyOperations(ops);
-      }),
+    fitPresetButton.addEventListener('click', () => run(() => {
+      const validNode = requireNodeId(controller.selectedNodeId, 'fitting an armature preset');
+      applyOperations([{ type: 'set-armatures', armatures: [{ id: armature.id, preset: presetSelect.value, fit: { node: validNode } }] }]);
+    }));
+    return cardShell(`Armature (${armature.id})`, 'node', removeArmature,
       ...(bones.length > 0 ? [fieldRow('Bone', boneSelect), fieldRow('Pose Y deg', rotYInput)] : []),
-      createElement(documentReference, 'div', { className: 'crucible-studio-sim-actions' }, presetSelect, fitPresetButton),
-    );
+      createElement(documentReference, 'div', { className: 'crucible-studio-sim-actions' }, presetSelect, fitPresetButton));
   }
 
   function renderIkCard(recipe, nodeId) {
@@ -1484,7 +1475,11 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
   return {
     element,
     sync,
-    dispose: () => groom?.brush.dispose(),
+    dispose: () => {
+      disposed = true;
+      groom?.brush.dispose();
+    },
+    whenReady: () => armatureUiLoading,
     isPopoverOpen: () => popoverOpen,
     setPopoverOpen,
   };
