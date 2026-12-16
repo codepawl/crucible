@@ -1,9 +1,5 @@
 # Roblox-style scene import
 
-![Left: the source parts drawn from the XML place file with its own camera. Middle: the base colour Crucible holds for each part, shown as sRGB. Right: the same place lit and rendered in Crucible](roblox-import-comparison.jpg)
-
-Left: the parts of a small hand-written place, drawn flat from the raw numbers of the XML file. Middle: the albedo pass of the imported scene, which is the colour of each part before any light. Right: the same file imported and rendered lit by Crucible. Size, position, turn, colour, transparency, the three lights and the camera carry over. The grey sky and the soft light on the right are the default look of Crucible, which the file does not set, so the lit colours differ from the flat ones; the middle picture shows the colours themselves match. The blended glass pane is not in the albedo pass.
-
 Colour check: the mean albedo of every part, read from the pass and converted to sRGB, differs from the part's source `Color3` by CIEDE2000 0.03 to 0.34, worst the ramp (0.34), against a bound of 5. `node scripts/render-roblox-import.mjs tests/fixtures/roblox-sample.rbxlx <folder>` prints the table.
 
 `@codepawlhq/crucible-roblox-import` (folder `packages/roblox-import`) turns Roblox-style scenes exported from Roblox Studio, the XML place files (`.rbxlx`) and model files (`.rbxmx`), into a Crucible scene recipe. It is a companion package, not part of the core archive: it imports no dependency and no Crucible module, reads no network, and registers nothing, so the MCP server does not load it with `--allow-addon`.

@@ -101,8 +101,6 @@ Measured on one machine (RTX 4090, Blender 5.3.0, Cycles OptiX, Cook through thi
 | `hdri-patch`: `hdri` with the lobe replaced by a patch of 8 x 6 pixels at 30 to 20 times the sky, no environment cap | 0.9981, 0.9978, 0.9983 | 0.9957 to 1.0002 | pass |
 | `hdri-patch` with the environment cap at 16 (the packer's default) | 0.9042, 0.9170, 0.9674 | 0.7906 to 0.9976 | fail |
 
-The picture `docs/cook-blender-addon-900.jpg` shows `small` and `hdri`, Cycles on the left and Cook on the right.
-
 What the numbers show:
 
 - Environment cap: at the time the native packer limited every environment texel to 16 unless told otherwise (since #1172 it has no default limit, and `hdriRadianceLimit` sets one), and the `radianceLimit` in the scene file is read only by the bench bridge. The patch (30, 26, 20) is above 16, so its energy was lost: that was the whole `hdri-patch` gap. The add-on now passes `--hdri-radiance-limit none` to `trace-native.mjs` (a new flag; absent keeps the packer's default) unless the **Environment Cap** setting is above 0. With no cap the scene passes; with the cap at 16 it reproduces the earlier failure `[measured, same scene, same box]`.

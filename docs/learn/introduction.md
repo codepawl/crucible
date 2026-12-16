@@ -44,9 +44,9 @@ Each picture is a scene that Crucible or Cook draws. Open one to see what the en
 
 ```cards
 Container port | /showcase.html?scene=port | Quay cranes, container ship and live water reflections. | /previews/showcase-port.webp
-Path tracer | #cook-path-tracer | Physically based stills traced by Cook with real bounce light. | /previews/cook-monk.webp
-Monster | #cook-path-tracer | A hooded figure on a bed above a slime monster, with soft shadows. | /previews/cook-monster.webp
-Pavilion | #cook-path-tracer | A glass pavilion by a pool, with sky light and water reflections. | /previews/cook-pabellon.webp
+Path tracer | #cook-path-tracer | Physically based stills traced by Cook with real bounce light. | /previews/hero-teahouse.webp
+Hydroelectric dam | /showcase.html?scene=hydro | Concrete spillways, river gorge and live water reflections. | /previews/showcase-hydro.webp
+Airport ramp | /showcase.html?scene=airport | A widebody at the stand with ground service vehicles. | /previews/showcase-airport.webp
 ```
 
 ## How a scene works
