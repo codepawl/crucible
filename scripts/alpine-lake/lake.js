@@ -1,10 +1,11 @@
 import { mat4 } from 'gl-matrix';
-import { height, sampleLake } from './scene.js';
+import { height, sampleLake, sampleHull } from './scene.js';
 import { seededRandom } from '../../src/seeded-random.js';
 import { sphere, icoSphere, box } from '../../src/geometry.js';
-import { oceanWaves, oceanSurfaceAt } from '../../src/ocean-waves.js';
+import { oceanWaves } from '../../src/ocean-waves.js';
 import { compileProgram, fullscreenVertex } from '../../src/gl-program.js';
 import { applyProjection } from '../../src/camera.js';
+const panorama = window.sources.length > 0;
 const canvas = document.querySelector('canvas');
 const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: true });
 if (!gl) throw new Error('Enable WebGL 2 to play the lake film.');
@@ -55,7 +56,7 @@ function appendShape(shape, x, y, z, w, h, depth, color, rotation = 0, rough = 0
 // Keep the same lake bed for the shoreline mesh and the underwater depth lookup.
 const depthSamples = new Uint8Array(521 * 396);
 let prev;
-for (let j = -320; j <= 75; j++) {
+for (let j = -320; !panorama && j <= 75; j++) {
   const row = [];
   for (let i = -260; i <= 260; i++) {
     const x = i * 0.76,
@@ -69,7 +70,7 @@ for (let j = -320; j <= 75; j++) {
   prev = row;
 }
 const land = uploadMesh();
-for (let i = 0; i < 4300; i++) {
+for (let i = 0; !panorama && i < 4300; i++) {
   const z = 45 - random() * 169,
     x = (random() - 0.5) * 98,
     y = height(x, z);
@@ -113,7 +114,7 @@ function fir(x, y, z, h) {
     }
   }
 }
-for (let i = 0; i < 5700; i++) {
+for (let i = 0; !panorama && i < 5700; i++) {
   const x = (random() - 0.5) * 170,
     z = 45 - random() * 201,
     y = height(x, z);
@@ -153,7 +154,7 @@ const cube = (...args) => appendShape(block, ...args);
 cube(0, 0.18, 2.4, 1.85, 0.69, 0.06, wood);
 cube(0, 0.44, 2.44, 1.96, 0.048, 0.06, cream);
 cube(0, 0.084, 2.44, 1.8, 0.05, 0.06, cream);
-cube(0, 0.24, 0, 1.84, 0.15, 3, black);
+cube(0, 0.24, 0, 1.41, 0.15, 2.3, black);
 for (let z of [1.04, 0.12]) {
   cube(0, 0.55, z, 1.66, 0.315, 0.21, cream);
   cube(0, 0.706, z, 1.68, 0.08, 0.23, wood);
@@ -179,6 +180,9 @@ const boat = uploadMesh();
 const header = `#version 300 es
 precision highp float;
 uniform mat4 vp,inv,model;
+uniform sampler2D vista,pebbles,timber;
+const bool panorama=${panorama};
+uniform vec3 stern;
 uniform vec3 eye,sun;
 uniform float time,dusk,mirror;
 `;
@@ -205,6 +209,17 @@ vec3 horizon(){return mix(vec3(.84,.91,.95),vec3(.94,.67,.55),dusk);}
 vec3 glow(vec3 d){
  float a=length(d-sun);
  return mix(vec3(1,.94,.79),vec3(1.,.57,.25),dusk)*(.23*exp(-5.*a)+.36*exp(-23.*a));
+}
+vec3 landscape(vec3 ray,float lod){
+ float angle=atan(ray.x,-ray.z)+eye.x*.001;
+ float elevation=asin(clamp(ray.y,-1.,1.));
+ float hor=.718+.039*smoothstep(.64,.83,.542+angle*.352);
+ vec2 uv=vec2(.542+angle*.352,hor-elevation*.807);
+ uv.x=abs(uv.x);
+ uv.y=abs(uv.y);
+ vec3 photo=textureLod(vista,uv,lod).rgb;
+ photo=pow(photo,vec3(1.15,1.09,1.06))*vec3(1.02,1.06,1.04);
+ return mix(photo,photo*vec3(1.3,.79,.6)+vec3(.055,.015,.016)+glow(ray)*.45,dusk);
 }
 vec3 sky(vec3 d){
  vec3 c=mix(horizon(),mix(vec3(.16,.40,.68),vec3(.26,.23,.39),dusk),smoothstep(.0,.65,d.y));
@@ -236,7 +251,14 @@ void main(){
  vec3 d=normalize(ray);
  if(dot(normal,d)>0.)normal=-normal;
  vec3 c=col;
+ if(panorama && c.r>c.g*1.8 && c.r<.7){
+  vec2 plank=vec2(abs(normal.y)>.5?p.x:p.y,p.z-stern.z);
+  float wood=texture(timber,plank*vec2(.7,.25)).r;
+  c*=.25+1.51*wood; c+=vec3(.33,.45,.52)*pow(1.-abs(dot(normal,d)),5.)*max(normal.y,0.);
+  c+=.11*pow(1.-abs(dot(normal,d)),3.);
+ }
  float l=max(0.,dot(normal,sun));
+ if(panorama && col.g>.6)c=mix(c,landscape(reflect(d,normal),4.),.53);
  if(col.x<0.){
   vec2 uv=abs(normal.y)>.67?p.xz:abs(normal.z)>.55?p.xy:p.zy;
   float f=fb(uv*1.73);
@@ -259,6 +281,7 @@ void main(){
  result=vec4(c,1);
 }`,
 );
+// Retain the strongest components of the Crucible spectrum for the fragment pass.
 const waves = oceanWaves({ windSpeed: 3.5, direction: 52, size: 17, seed: 729, resolution: 15 })
   .sort((a, b) => abs(b.amplitude) - abs(a.amplitude))
   .slice(0, 26);
@@ -270,25 +293,41 @@ const water = compileProgram(
 in vec2 textureCoordinate;
 uniform sampler2D reflection,lakeDepth;
 uniform vec4 waves[26],wake[32];
-uniform vec3 stern;
 void main(){
  vec2 uv=textureCoordinate;
  vec4 world=inv*vec4(uv*2.-1.,.5,1);
  vec3 d=normalize(world.xyz/world.w-eye);
  gl_FragDepth=1.;
  if(mirror<0.||d.y>=-.001){
-  result=vec4(sky(d*vec3(1,mirror,1)),1);
+  vec3 ray=d*vec3(1,mirror,1);
+  result=vec4(panorama?landscape(ray,.6):sky(ray),1);
   return;
  }
  float distanceToWater=-eye.y/d.y;
  vec3 p=eye+d*distanceToWater;
+ // Refine the ray hit against travelling waves and the leading wake crest.
+ float steep=smoothstep(.08,.34,-d.y);
+ if(steep>0.){
+  for(int stepIndex=0;stepIndex<3;stepIndex++){
+   float level=0.;
+   for(int j=0;j<26;j++){
+    vec4 wave=waves[j];
+    level+=wave.z*cos(dot(p.xz,wave.xy)+wave.w);
+   }
+   float age=p.z-stern.z;
+   float edge=abs(p.x)-.86-.226*age;
+   float spread=smoothstep(-1.,.5,age)*(1.-smoothstep(6.,18.,age));
+   level+=.095*exp(-abs(edge)*2.4)*spread;
+   p=eye+d*((level*steep*.69-eye.y)/d.y);
+  }
+ }
  vec4 clip=vp*vec4(p,1);
  gl_FragDepth=clip.z/clip.w*.5+.5;
  vec2 a=p.xz;
  vec2 grad=vec2(0);
  for(int i=0;i<26;i++){
   vec4 w=waves[i];
-  grad+=w.xy*w.z*cos(dot(a,w.xy)+w.w);
+  grad-=w.xy*w.z*sin(dot(a,w.xy)+w.w);
  }
  vec2 b=a-stern.xz;
  float z=b.y;
@@ -300,7 +339,7 @@ void main(){
  float billow=fb(a*vec2(6.,3.)-time*.74);
  float depth=texture(lakeDepth,(a/.76+vec2(260.5,320.5))/vec2(521,396)).r*9.11;
  float wind=smoothstep(.26,.73,fb(a*vec2(.032,.105)+time*.025));
- grad*=.37+.74*wind;
+ grad*=panorama?.65+.76*wind:.37+.74*wind;
  float age=max(z,0.);
  float r=x-trail.w-.082*age-(f-.5)*(.34+.08*age);
  float fade=smoothstep(-1.,.4,z)*(1.-smoothstep(10.,18.,age));
@@ -309,7 +348,7 @@ void main(){
  float jet=x+.44*(swirl-.5);
  float churn=exp(-jet*jet/(.44+.15*age))*smoothstep(-.35,.48,z)*exp(-age*.18);
  float lace=smoothstep(.37,.76,.52*swirl+.57*billow+.25*n(20.*a-time));
- float foam=(band*(.21+.68*trail.z)+churn*(.77+swirl))*lace;
+ float foam=(band*(.27+.65*trail.z)+churn*(.63+swirl))*lace*(.54+.75*n(a*38.-time));
  float crest=sin(10.*r-age*.72)*exp(-abs(r)*1.28)*fade;
  grad+=vec2(sign(b.x),-.26)*(.25*crest+.18*band);
  vec2 micro=vec2(f-.5,billow-.5);
@@ -317,26 +356,33 @@ void main(){
  float bow=exp(-abs(x-.26*(z+4.8)-.43-(f-.5)*.45)*8.)*smoothstep(-4.7,-3.,z)*(1.-smoothstep(-2.,3.,z));
  foam+=bow*smoothstep(.3,.76,billow+.3*f)*.81;
  grad.x+=.22*bow*sign(b.x);
- grad*=.61*smoothstep(.0,.061,-d.y);
+ grad*=.67*smoothstep(.0,.061,-d.y);
+ vec2 ripple=a*vec2(3.,13.)+time*vec2(.7,1.48);
+ grad+=vec2(n(ripple),n(ripple+31.))*.052*exp(-distanceToWater*.044)-.026*exp(-distanceToWater*.044);
  vec3 norm=normalize(vec3(-grad.x,1.,-grad.y));
  vec3 refl=reflect(d,norm);
  vec2 offset=vec2(-grad.x,grad.y)*vec2(.22,.41)*smoothstep(0.,.13,-d.y);
  vec2 coord=clamp(uv+offset,.002,.998);
  vec3 c=textureLod(reflection,coord,0.65+2.25*smoothstep(6.,35.,distanceToWater)).rgb;
- float fresnel=.068+.932*pow(1.-max(0.,dot(-d,norm)),3.8);
- float shoal=exp(-depth*.38);
- vec2 floorPoint=a+grad*min(depth,3.);
- float sand=fb(floorPoint*2.3);
+ float fresnel=.066+.934*pow(1.-clamp(dot(-d,norm),0.,1.),3.05);
+ if(panorama)depth=clamp(2.95+1.34*sin(a.x*.41+a.y*.18)+1.52*sin(.39*a.y)+.68*(f-.5),.65,5.5);
+ float shoal=exp(-depth*.49);
+ vec2 floorPoint=a+refract(d,norm,.751).xz*depth*.58;
+ float sand=panorama?texture(pebbles,floorPoint*.258).r:fb(floorPoint*2.3);
  float caustic=pow(1.-abs(2.*fb(floorPoint*3.2+grad*1.5)-1.),8.);
- vec3 deep=mix(vec3(.012,.123,.148),vec3(.026,.226,.243),wind*.65+f*.27);
- vec3 bed=mix(deep,vec3(.15,.51,.397)*(.4+.83*sand+.31*caustic),shoal);
+ vec3 deep=mix(vec3(.0,.16,.204),vec3(.013,.35,.40),wind*.65+f*.27);
+ vec3 bed=mix(deep,vec3(.28,1.08,.87)*(.015+1.38*sand+.22*caustic),shoal);
  bed*=.68+.32*smoothstep(.0,2.,depth);
  bed*=1.-.61*dusk;
  bed*=1.-.8*exp(-abs(b.x)*1.6)*smoothstep(-6.,-4.,z)*(1.-smoothstep(0.,1.,z));
+ if(panorama){
+ vec3 reflected=landscape(vec3(refl.x,abs(refl.y),refl.z),3.35+smoothstep(6.,30.,distanceToWater));
+ c=mix(reflected,c,smoothstep(-7.,-4.8,z)*(1.-smoothstep(.2,1.6,z))*(1.-smoothstep(.9,1.9,x)));
+ }
  c=mix(bed,c,fresnel);
  c*=.81+.19*smoothstep(0.,2.6,depth);
  float spec=length(refl-sun);
- c+=vec3(1.,.94,.78-dusk*.29)*(smoothstep(.035,.13,-d.y)*exp(-spec*spec*350.)*.96+.16*exp(-spec*spec*25.));
+ c+=vec3(1.,.94,.78-dusk*.29)*(smoothstep(.035,.13,-d.y)*exp(-spec*spec*680.)*1.45+.16*exp(-spec*spec*25.));
  c=mix(c,vec3(.84,.93,.94)*(1.-.25*dusk),clamp(foam*1.21,0.,.95));
  result=vec4(c,1.);
 }`,
@@ -377,15 +423,33 @@ const passes = [water, solid].map((program) => {
   };
   return { program, location };
 });
+window.ready = (async () => {
+  for (const [index, source] of window.sources.entries()) {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    gl.activeTexture(gl.TEXTURE2 + index);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (index === 0) {
+      for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+        gl.texParameteri(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+})();
 window.draw = (time, live = false) => {
-  const { eye, target, z, fov, dusk, wake, visible } = sampleLake(time);
+  const { eye, target, z, fov, dusk, wake, visible } = sampleLake(time, panorama);
   const vp = mat4.create();
   applyProjection(vp, { fov, far: 500 }, 16 / 9);
   mat4.multiply(vp, vp, mat4.lookAt(mat4.create(), eye, target, [0, 1, 0]));
   const model = mat4.create();
-  mat4.translate(model, model, [0, oceanSurfaceAt(waves, 0, z, time * 0.74, 0.4).height * 0.65 - 0.065, z - 2.4]);
-  mat4.rotateX(model, model, 0.027 + 0.014 * sin(time * 3));
-  mat4.rotateZ(model, model, 0.035 * sin(time * 2));
+  const hullPose = sampleHull(waves, z, time);
+  mat4.translate(model, model, [0, hullPose.height, z - 2.4]);
+  mat4.rotateX(model, model, hullPose.pitch);
+  mat4.rotateZ(model, model, hullPose.roll);
   const inverse = mat4.invert(mat4.create(), vp);
   const sun = dusk ? [-0.168, 0.232, -1] : [0.255, 0.31, -1];
   const direction = sun.map((value) => value / Math.hypot(...sun));
@@ -403,6 +467,10 @@ window.draw = (time, live = false) => {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     for (const { program, location } of passes) {
       gl.useProgram(program);
+      gl.uniform1i(location('vista'), 2);
+      gl.uniform1i(location('pebbles'), 3);
+      gl.uniform1i(location('timber'), 4);
+      gl.uniform3fv(location('stern'), [0, 0, visible ? z : 1000]);
       const matrix = (name, value) => gl.uniformMatrix4fv(location(name), false, value);
       matrix('vp', vp);
       matrix('inv', inverse);
@@ -415,14 +483,17 @@ window.draw = (time, live = false) => {
         gl.uniform1i(location('lakeDepth'), 1);
         gl.uniform4fv(location('waves'), spectrum);
         gl.uniform4fv(location('wake'), trail);
-        gl.uniform3fv(location('stern'), [0, 0, visible ? z : 1000]);
+
         gl.bindVertexArray(null);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       } else {
         matrix('model', mat4.create());
-        land();
-        rocks();
-        forest();
+
+        if (!panorama) {
+          land();
+          rocks();
+          forest();
+        }
         if (visible) {
           matrix('model', model);
           boat();

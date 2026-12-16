@@ -1,25 +1,38 @@
 // Run from the repository root. Only the movie export needs Chrome and FFmpeg.
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, statSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { lowerOwnPriority } from '../machine-lock.mjs';
 
 const directory = 'artifacts/alpine-lake';
-const viewer = directory + '/lake.html';
+const panorama = process.argv.includes('--moraine');
+const output = directory + (panorama ? '/moraine' : '/lake');
+const viewer = output + '.html';
+function loadPlate(name) {
+  const path = directory + '/' + name + '.jpg';
+  if (statSync(path).size > 16000000) throw new Error('Use a JPEG under 16 MB for ' + path);
+  return 'data:image/jpeg;base64,' + readFileSync(path).toString('base64');
+}
+const sources = panorama ? ['moraine', 'ganges_river_pebbles', 'american_walnut_veneer'].map(loadPlate) : [];
+const credit =
+  'Moraine Lake panorama by Adam Bishop, https://commons.wikimedia.org/wiki/File:Moraine_Lake_panorama.jpg. Cropped, graded and reflected in animated water. Film under CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/ . Textures from Poly Haven (CC0).';
+
 const bundle = await build({ entryPoints: ['scripts/alpine-lake/lake.js'], bundle: true, write: false, minify: true });
 const html = `<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Alpine lake • Crucible</title>
 <style>
 body{margin:0;background:#071212;color:#dfede6;font:15px system-ui;display:grid;place-content:center;height:100vh}
-canvas{width:min(100vw,154vh);display:block}
-footer{display:flex;align-items:center;gap:16px;padding:14px}
+canvas{width:min(100vw,140vh);display:block}
+small{max-width:min(94vw,135vh);padding:0 12px;color:#a4bbb8}footer{display:flex;align-items:center;gap:16px;padding:14px}
 input{flex:1;accent-color:#72c9b7}
 button{color:inherit;background:#1a3938;border:0;padding:9px 16px;border-radius:6px;cursor:pointer}
 </style>
 <canvas width="1920" height="1080"></canvas>
 <footer><button>Pause</button><input aria-label="Time" type=range min=0 max=24.999 step=.001 value=0><output></output><button>Fullscreen</button></footer>
+${panorama ? '<small>' + credit + '</small>' : ''}
+<script>window.sources=${JSON.stringify(sources)};</script>
 <script>${bundle.outputFiles[0].text}</script>
 <script>
 const [play,full]=document.querySelectorAll('button')
@@ -49,7 +62,7 @@ slider.oninput=()=>{
  paint()
 }
 full.onclick=()=>document.querySelector('canvas').requestFullscreen()
-if(location.hash!=='#export')requestAnimationFrame(show)
+if(location.hash!=='#export')window.ready.then(()=>{last=performance.now();requestAnimationFrame(show)})
 </script></html>`;
 mkdirSync(directory, { recursive: true });
 writeFileSync(viewer, html);
@@ -89,7 +102,8 @@ async function exportMovie(page) {
       'bt709',
       '-movflags',
       '+faststart',
-      directory + '/lake.mp4',
+      ...(panorama ? ['-metadata', 'comment=' + credit] : []),
+      output + '.mp4',
     ],
     { stdio: ['pipe', 'inherit', 'inherit'] },
   );
@@ -123,6 +137,7 @@ if (process.argv.includes('--movie')) {
     const page = await browser.newPage();
     page.on('pageerror', (error) => console.error(error.message));
     await page.goto(pathToFileURL(viewer).href + '#export');
+    await page.evaluate(() => window.ready);
     await exportMovie(page);
   } finally {
     await browser.close();

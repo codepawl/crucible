@@ -1,3 +1,4 @@
+import { oceanSurfaceAt } from '../../src/ocean-waves.js';
 import { createNoiseHeight } from '../../src/terrain.js';
 import { wakeTrail } from '../../src/ocean-wake.js';
 const { sin, cos, abs } = Math;
@@ -20,15 +21,17 @@ export function height(x, z) {
   );
 }
 const sternAt = (t) => ({ x: 0, z: 22 - 3.25 * t, speed: 3.25 });
-export function sampleLake(time) {
+export function sampleLake(time, panorama = false) {
   if (!Number.isFinite(time) || time < 0 || time > 25) throw new RangeError('Pass a lake time from 0 to 25 seconds.');
 
   const { z } = sternAt(time);
-  const dusk = time < 18 ? 0 : 1;
+  const dusk = panorama || time < 18 ? 0 : 1;
   let eye,
     target,
     fov = 46;
-  if (time < 5) {
+  if (panorama) {
+    ({ eye, target, fov } = panoramaCamera(time, z));
+  } else if (time < 5) {
     eye = [-8 + time * 1.25, 1.25 + time * 0.16, 8 - time * 2];
     target = [1, 2, -39];
   } else if (time < 12) {
@@ -56,4 +59,42 @@ export function sampleLake(time) {
   }).slice(0, 32);
   // The opening shot looks across undisturbed water.
   return { eye, target, z, fov, dusk, wake, visible: time >= 5 };
+}
+
+// Sample on the same wave clock as the surface. Positive pitch raises the bow (negative Z).
+export function sampleHull(waves, sternZ, time) {
+  const level = (x, offset) => oceanSurfaceAt(waves, x, sternZ - 2.4 + offset, time * 0.74, 0.4).height * 0.69;
+  const bow = level(0, -1.83);
+  const stern = level(0, 1.83);
+  const port = level(-0.87, 0);
+  const starboard = level(0.87, 0);
+  return {
+    height: (bow + stern + port + starboard) / 4 - 0.052,
+    pitch: 0.03 + Math.atan2(bow - stern, 3.66),
+    roll: Math.atan2(starboard - port, 1.74),
+  };
+}
+
+// Keep all four shots within the photographed field of view.
+function panoramaCamera(time, z) {
+  let eye,
+    target,
+    fov = 44;
+  if (time < 5) {
+    eye = [-2.8 + time * 0.73, 1.15 + 0.15 * time, 9 - time * 2.55];
+    target = [2.6 + time * 0.95, 3.6, -24];
+  } else if (time < 12) {
+    const t = time - 5;
+    eye = [-3.25 + 0.45 * t, 2.15 + 0.15 * t, z + 7.4];
+    target = [0, 1.8, z - 5.3];
+  } else if (time < 18) {
+    const t = time - 12;
+    eye = [7.15 - 0.48 * t, 7.4 - 0.5 * t, z + 1.8 + t * 0.74];
+    target = [0, 0, z - 2.4];
+  } else {
+    const t = time - 18;
+    eye = [-2.1 - t * 0.45, 2.1 + 0.45 * t, z + 6.75 + t * 0.54];
+    target = [0, 2.5, z - 7];
+  }
+  return { eye, target, fov };
 }
