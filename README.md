@@ -17,6 +17,15 @@
 </p>
 
 <p align="center">
+  <a href="https://www.producthunt.com/products/crucible-studio?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-crucible-studio">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364904&theme=dark">
+      <img alt="Crucible Studio on Product Hunt" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364904&theme=neutral" width="220" height="48">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
   <a href="https://crucible.codepawl.com">Website</a>
   <a href="https://studio.codepawl.com">Crucible Studio</a>
   <a href="https://crucible.codepawl.com/docs.html">Docs</a>
