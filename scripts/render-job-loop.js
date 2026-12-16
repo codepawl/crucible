@@ -7,17 +7,30 @@ import { LOOP_EFFECTS, LOOP_LIMITS } from '../src/seamless-loop.js';
 /** The longer side of the copy of the frame the steps are measured on. */
 export const LOOP_PROBE_SIDE = 128;
 
+/**
+ * How far above the largest ordinary step the seam may sit before the job warns. In one clean loop the seam is one more step of
+ * the same motion, so it is the largest of them about once in as many frames; a seam that does not loop measured 7 times over.
+ */
+export const LOOP_SEAM_HEADROOM = 1.25;
+
 /** What scene_capabilities topic jobs says about loop. The details are in docs/agent-render-jobs.md. */
-export const LOOP_JOB_NOTE = `settings.loop { seconds, effects? } on a video job renders a clip that repeats with no seam. Ask the person for seconds and for which effects loop: both are their call. seconds is one loop (${LOOP_LIMITS.minSeconds} to 60) and snaps to whole frames; duration snaps to whole loops (default one loop); the frame that would repeat frame 0 is not rendered. effects picks from ${LOOP_EFFECTS.join(', ')}; without it all of them loop. Ocean waves, flickering lights, motion and physics do not loop. The result has metrics.loop { seconds, cycles, frames, seamStep, normalStep { median, max } }: mean change per pixel in 8-bit levels, the last frame to the first against neighbouring frames. A seamStep above normalStep.max means something in view does not loop; the job says so in metrics.diagnostics. Not with renderer, quality final, timeline or a rendererTime.rate other than 1.`;
+export const LOOP_JOB_NOTE = `settings.loop { seconds, effects? } on a video job renders a clip that repeats with no seam. Ask the person for seconds and for which effects loop: both are their call. seconds is one loop (${LOOP_LIMITS.minSeconds} to 60) and snaps to whole frames; duration snaps to whole loops (default one loop); the frame that would repeat frame 0 is not rendered. effects picks from ${LOOP_EFFECTS.join(', ')}; without it all of them loop. Ocean waves, flickering lights, motion and physics do not loop. The result has metrics.loop { seconds, cycles, frames, seamStep, normalStep { median, max } }: mean change per pixel in 8-bit levels, the last frame to the first against neighbouring frames. A seamStep well above normalStep.max means something in view does not loop; past 1.25 times it the job says so in metrics.diagnostics. Not with renderer, quality final, timeline or a rendererTime.rate other than 1.`;
 
 const LOOP_KEYS = ['seconds', 'effects'];
+// The schema leaves loop open, so an error quotes at most this much of a value it refuses.
+const MAXIMUM_QUOTED_LENGTH = 80;
+
+function quoted(value) {
+  const text = String(JSON.stringify(value));
+  return text.length > MAXIMUM_QUOTED_LENGTH ? text.slice(0, MAXIMUM_QUOTED_LENGTH) + '...' : text;
+}
 
 function requirePlainLoop(loop) {
   if (!loop || Object.getPrototypeOf(loop) !== Object.prototype) {
     throw new TypeError('loop must be an object such as { seconds: 6 }, with the loop length the person chose.');
   }
   const unknown = Object.keys(loop).find(key => !LOOP_KEYS.includes(key));
-  if (unknown !== undefined) throw new TypeError(`Unknown loop field: ${unknown}. Allowed fields: ${LOOP_KEYS.join(', ')}.`);
+  if (unknown !== undefined) throw new TypeError(`Unknown loop field: ${unknown.slice(0, MAXIMUM_QUOTED_LENGTH)}. Allowed fields: ${LOOP_KEYS.join(', ')}.`);
 }
 
 function requireLoopContext(input) {
@@ -37,7 +50,7 @@ function loopEffectsFrom(effects) {
   const valid = Array.isArray(effects) && effects.length > 0 && effects.length <= LOOP_EFFECTS.length
     && effects.every(effect => LOOP_EFFECTS.includes(effect)) && new Set(effects).size === effects.length;
   if (!valid) {
-    throw new TypeError(`loop.effects must list each effect to loop once, from ${LOOP_EFFECTS.join(', ')}, got ${JSON.stringify(effects)}. Leave it out to loop every effect.`);
+    throw new TypeError(`loop.effects must list each effect to loop once, from ${LOOP_EFFECTS.join(', ')}, got ${quoted(effects)}. Leave it out to loop every effect.`);
   }
   return [...effects];
 }
@@ -52,7 +65,7 @@ export function loopJobSettings(input, { fps, maximumSeconds }) {
   const longest = Math.min(LOOP_LIMITS.maxSeconds, maximumSeconds);
   const asked = input.loop.seconds;
   if (!Number.isFinite(asked) || asked < LOOP_LIMITS.minSeconds || asked > longest) {
-    throw new RangeError(`loop.seconds must be the loop length in seconds from ${LOOP_LIMITS.minSeconds} to ${longest}, got ${JSON.stringify(asked)}. Ask the person how long the loop is.`);
+    throw new RangeError(`loop.seconds must be the loop length in seconds from ${LOOP_LIMITS.minSeconds} to ${longest}, got ${quoted(asked)}. Ask the person how long the loop is.`);
   }
   const frames = Math.round(asked * fps);
   if (frames < 2) throw new RangeError(`loop.seconds ${asked} at ${fps} fps is ${frames} frame; a loop needs at least 2. Raise fps or loop.seconds.`);
@@ -121,7 +134,7 @@ export function loopStepReport(settings, steps, seamStep) {
 /** A diagnostic for a seam that moves further than any ordinary step, or undefined when the seam is clean. */
 export function loopSeamDiagnostic(report) {
   // A step is a mean over a small 8-bit copy, so a hundredth of a level is its noise.
-  if (report.seamStep <= report.normalStep.max + 0.01) return undefined;
+  if (report.seamStep <= report.normalStep.max * LOOP_SEAM_HEADROOM + 0.01) return undefined;
   return { kind: 'loop-seam', severity: 'warning', target: 'loop',
     message: `The clip jumps where it repeats: the last frame to the first moves ${report.seamStep} levels and the largest step between neighbouring frames is ${report.normalStep.max}. Something in view does not loop: ocean waves, a flickering light, motion, physics or an effect left out of loop.effects.`,
     fix: 'Look at the first and the last frame to find what jumps, then ask the person whether to freeze it, hide it or keep the seam.' };

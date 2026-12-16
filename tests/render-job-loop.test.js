@@ -12,7 +12,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { normalizeJobSettings } from '../scripts/agent-render-jobs.mjs';
 import { conciseJobResult } from '../scripts/mcp-response-format.mjs';
-import { LOOP_JOB_NOTE, LOOP_PROBE_SIDE, createLoopStepMeter, loopProbeSize, loopSeamDiagnostic, loopStepReport, meanColorStep } from '../scripts/render-job-loop.js';
+import { LOOP_JOB_NOTE, LOOP_PROBE_SIDE, LOOP_SEAM_HEADROOM, createLoopStepMeter, loopProbeSize, loopSeamDiagnostic, loopStepReport, meanColorStep } from '../scripts/render-job-loop.js';
 import { LOOP_EFFECTS } from '../src/seamless-loop.js';
 
 const VIDEO = { kind: 'video', width: 128, height: 72 };
@@ -80,6 +80,7 @@ test('a loop the job cannot render is refused with what to send instead', () => 
   for (const [settings, message] of refused) assert.throws(() => settingsOf(settings), message, JSON.stringify(settings));
   const cutRecipe = { format: 'crucible.scene', timeline: { shots: [{ name: 'wide', duration: 6 }] } };
   assert.throws(() => settingsOf({ loop: { seconds: 6 }, timeline: { start: 0 } }, cutRecipe), /one continuous shot\. Leave timeline out/);
+  assert.match(quotedRefusal(), /got \["x{70,80}\.\.\.\. Leave it out/);
   assert.deepEqual(settingsOf({ loop: { seconds: 6 }, rendererTime: { start: 4, rate: 1 } }).rendererTime, { start: 4, rate: 1 }, 'a start only shifts the phase');
   assert.deepEqual(settingsOf({ loop: { seconds: 6, effects: [...LOOP_EFFECTS] } }).loop.effects, LOOP_EFFECTS);
 });
@@ -90,6 +91,16 @@ test('the probe keeps the frame shape inside its longer side', () => {
   assert.deepEqual(loopProbeSize(64, 64), { width: LOOP_PROBE_SIDE, height: LOOP_PROBE_SIDE });
   assert.deepEqual(loopProbeSize(1920, 2), { width: LOOP_PROBE_SIDE, height: 1 });
 });
+
+// The schema leaves loop open, so the refusal must not echo a long value whole.
+function quotedRefusal() {
+  try {
+    settingsOf({ loop: { seconds: 6, effects: ['x'.repeat(5000)] } });
+  } catch (error) {
+    return error.message;
+  }
+  return '';
+}
 
 function pixels(...levels) {
   return Uint8ClampedArray.from(levels.flatMap(level => [level, level, level, 255]));
@@ -118,6 +129,8 @@ test('the report sets the seam step next to the ordinary steps', () => {
   assert.equal(loopStepReport(settingsOf({ fps: 2, loop: { seconds: 2 } }), [0.2, 0.4, 0.8], 0.1).normalStep.median, 0.4);
   assert.equal(loopSeamDiagnostic(report), undefined, 'a seam inside the ordinary steps is clean');
   assert.equal(loopSeamDiagnostic({ ...report, seamStep: 0.905 }), undefined, 'a hundredth of a level is noise');
+  assert.equal(loopSeamDiagnostic({ ...report, seamStep: 0.9 * LOOP_SEAM_HEADROOM }), undefined, 'one clean loop can put its largest step on the seam');
+  assert.equal(loopSeamDiagnostic({ ...report, seamStep: 1.2 }).kind, 'loop-seam');
   const jump = loopSeamDiagnostic({ ...report, seamStep: 4.2 });
   assert.equal(jump.kind, 'loop-seam');
   assert.equal(jump.severity, 'warning');
@@ -133,7 +146,7 @@ test('the concise job result keeps the loop numbers', () => {
 
 test('the capability note tells the agent to ask and how to read the numbers', () => {
   assert.match(LOOP_JOB_NOTE, /Ask the person for seconds and for which effects loop/);
-  assert.match(LOOP_JOB_NOTE, /seamStep above normalStep\.max/);
+  assert.match(LOOP_JOB_NOTE, /seamStep well above normalStep\.max/);
   for (const effect of LOOP_EFFECTS) assert.ok(LOOP_JOB_NOTE.includes(effect), effect);
 });
 

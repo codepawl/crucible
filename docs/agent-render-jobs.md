@@ -101,14 +101,16 @@ A step is the mean change of a pixel between two frames, in 8-bit levels. The jo
 `normalStep` is the step between neighbouring frames, and `seamStep` is the step from the last frame back to the first.
 A `seamStep` at or below `normalStep.max` means the seam moves no more than any other frame.
 
-A larger `seamStep` means something in view does not loop. The job then adds a `loop-seam` warning to `metrics.diagnostics`.
+A `seamStep` well above it means something in view does not loop.
+The job adds a `loop-seam` warning to `metrics.diagnostics` when the seam is more than 1.25 times `normalStep.max`.
+In one clean loop the seam can be the largest step by a small margin, so the warning leaves that room.
 Ocean waves, a flickering light, recipe motion, physics and a moving camera do not loop.
 Tell the person the two numbers, and ask what to hold still or leave out when the seam is the larger one.
 
 A job refuses `loop` with a `kind` other than `video`, with `renderer` or `quality: "final"` (the path tracers do not loop the effects) and with `timeline`.
 It also refuses a `rendererTime.rate` other than 1. Each error names what to send in place of the refused setting.
 A job with no `loop` measures nothing and renders as before.
-The measure reads each frame back, which added about 8 ms a frame at 960 by 540 on an RTX 3060.
+A looped job took 5 to 8 ms more a frame at 960 by 540 on an RTX 3060. That covers the frame readback and the looped effects.
 
 ## Timeline, audio and encoder
 

@@ -74,8 +74,8 @@ snapped `loop.seconds`, `duration` and `frameCount`: report those, not what you 
 
 Read `metrics.loop` in the result: `{ seconds, cycles, frames, seamStep, normalStep: { median, max } }`. Each number is
 the mean change of a pixel in 8-bit levels: `seamStep` from the last frame to the first, `normalStep` between
-neighbouring frames. `seamStep` at or below `normalStep.max` is a clean seam. Above it, something in view does not
-loop and `metrics.diagnostics` has a `loop-seam` warning. Tell the person both numbers and ask what to hold still or
+neighbouring frames. `seamStep` at or below `normalStep.max` is a clean seam. Past 1.25 times it, something in view does
+not loop and `metrics.diagnostics` has a `loop-seam` warning. Tell the person both numbers and ask what to hold still or
 leave out. Never hide the warning and never pick the fix yourself.
 
 Not with `renderer`, `quality: "final"`, `timeline`, another `kind` or a `rendererTime.rate` other than 1.

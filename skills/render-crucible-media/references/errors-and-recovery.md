@@ -12,7 +12,7 @@ message first: each one names the cause and the next step.
 | Sampled time past the motion | A nonlooping motion is shorter than `start + duration`. | Lengthen the motion, set `loop: true` or shorten the job. |
 | `motion` or `animation` rejected with `timeline` | The timeline owns the clock. | Send `timeline: { "start": 0 }` only. |
 | `loop` refused | `loop` came with a `kind` other than `video`, with `renderer`, `quality: "final"` or `timeline`, or with a `rendererTime.rate` other than 1. | Send a raster `video` job with `loop` and none of those. |
-| `loop-seam` warning, or `seamStep` above `normalStep.max` | Something in view does not loop: ocean waves, a flickering light, motion, physics, a moving camera, or an effect left out of `loop.effects`. | Tell the person the two numbers and ask what to hold still or leave out. |
+| `loop-seam` warning (`seamStep` over 1.25 times `normalStep.max`) | Something in view does not loop: ocean waves, a flickering light, motion, physics, a moving camera, or an effect left out of `loop.effects`. | Tell the person the two numbers and ask what to hold still or leave out. |
 | ffmpeg not found | MP4 needs ffmpeg. | Ask for `--ffmpeg <abs path>` or ffmpeg on PATH; a PNG or stills job does not need it. |
 | `nvenc` fails | No NVENC on this machine; there is no fallback. | Resubmit with `encoder: "cpu"`. |
 | Audio file not found or too short | `audio.file` is not a plain name in `--audio`, or it ends before the video. | Use a name from that folder and a smaller `offset`. |
