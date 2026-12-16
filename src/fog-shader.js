@@ -9,6 +9,7 @@ import { fireLightsOf } from './local-volume-fire-light.js';
 import { MAX_POINT_LIGHTS } from './light-limits.js';
 import { BLACKBODY_HUE_TABLE, BLACKBODY_RADIANCE_SCALE, BLACKBODY_TABLE_COUNT, BLACKBODY_TABLE_FIRST_KELVIN, BLACKBODY_TABLE_STEP_KELVIN, GRID_BORDER_VOXELS, GRID_MOTION_TIME_STEP, floatToHalf, gridTemperature, gridUnitVelocity } from './volume-grid.js';
 import { STEP_INTEGRAL_GLSL } from './volume-step-integral.js';
+import { loopSecondsOf, snapPeriod } from './seamless-loop.js';
 import { drawMeshVolumes } from './mesh-volume-pass.js';
 import { FogFieldTexture, createFogLightBuffers, packFogLights, volumeShadowAmbient, DEFAULT_FLOW_STRENGTH, DEFAULT_FLOW_PERIOD, resolveFogDetail, fogUsesDetail } from './fog-field.js';
 
@@ -29,6 +30,7 @@ function bindUniforms(renderer, post, volume, environment, frame) {
   backend.uniform3fv(post.uniforms.volumeColor, volume.color);
   backend.uniform3fv(post.uniforms.volumeAmbient, volume.ambient);
   backend.uniform3fv(post.uniforms.volumeDrift, volume.drift);
+  backend.uniform1f(post.uniforms.volumeLoopSeconds, loopSecondsOf(frame, 'fog'));
   backend.uniform1i(post.uniforms.volumeSteps, volume.steps);
   backend.uniform1f(post.uniforms.volumeAnisotropy, volume.anisotropy);
   backend.uniform1f(post.uniforms.volumeShadowAmbient, volumeShadowAmbient(volume, renderer.sceneParts, renderer.skyOpenness));
@@ -36,7 +38,7 @@ function bindUniforms(renderer, post, volume, environment, frame) {
   backend.uniform1f(post.uniforms.volumeNoiseScale, volume.noiseScale);
   backend.uniform1f(post.uniforms.volumeMaxDistance, volume.maxDistance);
   backend.uniform1f(post.uniforms.volumeHeightFalloff, volume.heightFalloff);
-  bindFieldAndLights(renderer, post, volume, backend);
+  bindFieldAndLights(renderer, post, volume, backend, loopSecondsOf(frame, 'fog'));
   bindDetail(backend, post, volume);
   backend.uniform1f(post.uniforms.orthographic, frame.projection === 'orthographic' ? 1 : 0);
   backend.uniform1i(post.uniforms.fogSkyVisibility, 5);
@@ -69,7 +71,7 @@ function bindDetail(backend, post, volume) {
 }
 
 // The fog's field texture and light buffers; a program without those steps has no such uniforms, and a null location is ignored.
-function bindFieldAndLights(renderer, post, volume, backend = backendFor(renderer)) {
+function bindFieldAndLights(renderer, post, volume, backend = backendFor(renderer), loopSeconds = 0) {
   if (volume.field) {
     renderer.fogFieldTexture ??= new FogFieldTexture(backend);
     backend.activeTextureUnit(6);
@@ -77,7 +79,9 @@ function bindFieldAndLights(renderer, post, volume, backend = backendFor(rendere
     backend.uniform1i(post.uniforms.volumeField, 6);
     backend.uniform1f(post.uniforms.volumeProfile, volume.profile === 'smoothstep' ? 1 : 0);
     backend.uniform1f(post.uniforms.volumeFlowStrength, volume.flowStrength ?? DEFAULT_FLOW_STRENGTH);
-    backend.uniform1f(post.uniforms.volumeFlowPeriod, volume.flowPeriod ?? DEFAULT_FLOW_PERIOD);
+    // A seamless loop fits a whole number of flow periods into one loop, so the two-phase flow repeats exactly.
+    const flowPeriod = volume.flowPeriod ?? DEFAULT_FLOW_PERIOD;
+    backend.uniform1f(post.uniforms.volumeFlowPeriod, loopSeconds > 0 ? snapPeriod(flowPeriod, loopSeconds) : flowPeriod);
   }
   const lights = renderer.fogLightBuffers;
   backend.uniform1i(post.uniforms.volumeLightCount, lights.count);
@@ -903,6 +907,8 @@ uniform sampler2D volumeField;
 uniform float volumeProfile;
 uniform float volumeFlowStrength;
 uniform float volumeFlowPeriod;
+// Seamless loop (src/seamless-loop.js): above 0 the drift blends two moments one period apart, so the fog repeats every period.
+uniform float volumeLoopSeconds;
 uniform int volumeDetailOctaves;
 uniform float volumeDetailAmount;
 uniform float volumeWarp;
@@ -997,7 +1003,18 @@ float fogDensityFactor(vec3 position) {
   float noise = 1.0;
   vec4 field = POST_FIELD ? texture(volumeField, (position.xz - volumeMinimum.xz) / (volumeMaximum.xz - volumeMinimum.xz)) : vec4(1);
   if (volumeNoiseAmount > 0.0) {
-    float lookup = densityNoise(position - volumeDrift * time, field.zw);
+    float lookup;
+    if (volumeLoopSeconds > 0.0) {
+      float folded = mod(time, volumeLoopSeconds);
+      float share = folded / volumeLoopSeconds;
+      float weight = share * share * (3.0 - 2.0 * share);
+      float later = densityNoise(position - volumeDrift * (folded + volumeLoopSeconds), field.zw);
+      float blended = mix(later, densityNoise(position - volumeDrift * folded, field.zw), weight);
+      // Two unrelated samples average toward the middle value 0.5, which flattens the fog mid-loop; the gain puts the spread back.
+      lookup = clamp(0.5 + (blended - 0.5) / sqrt(weight * weight + (1.0 - weight) * (1.0 - weight)), 0.0, 1.0);
+    } else {
+      lookup = densityNoise(position - volumeDrift * time, field.zw);
+    }
     noise = mix(1.0, lookup * 2.0, volumeNoiseAmount);
   }
   if (POST_FIELD) noise *= field.r * layerProfile((position.y - volumeMinimum.y) / max(field.g, 0.0001));
