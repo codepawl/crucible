@@ -16,7 +16,7 @@ function remapNodeMeshIds(nodes, oldToNewMeshIndex) {
   });
 }
 
-function filterRenderableClips(clips, skippedNames, hasHierarchyNodes) {
+function filterRenderableClips(clips, skippedNames, hierarchyNodeNames) {
   if (!Array.isArray(clips) || skippedNames.size === 0) return clips;
   const filteredClips = [];
   for (const clip of clips) {
@@ -27,26 +27,53 @@ function filterRenderableClips(clips, skippedNames, hasHierarchyNodes) {
     const tracks = clip.tracks.filter(track => {
       const targetName = track?.target ?? track?.node ?? track?.nodeId;
       if (typeof targetName !== 'string' || !skippedNames.has(targetName)) return true;
-      return hasHierarchyNodes && TRANSFORM_TRACK_PROPERTIES.has(track?.property);
+      return hierarchyNodeNames.has(targetName) && TRANSFORM_TRACK_PROPERTIES.has(track?.property);
     });
     if (tracks.length > 0) filteredClips.push({ ...clip, tracks });
   }
   return filteredClips;
 }
 
-function filterRenderableVariants(variants, skippedNames) {
-  if (!Array.isArray(variants) || skippedNames.size === 0) return variants;
-  return variants.map(variant => {
-    if (!variant?.materials || typeof variant.materials !== 'object' || Array.isArray(variant.materials)) return variant;
-    const materials = Object.fromEntries(Object.entries(variant.materials).filter(([nodeId]) => !skippedNames.has(nodeId)));
-    return { ...variant, materials };
-  });
+function resolveSkippedMaterialReference(value, partsByName, skippedNames) {
+  let cursor = value;
+  const visited = new Set();
+  while (typeof cursor === 'string' && skippedNames.has(cursor) && !visited.has(cursor)) {
+    visited.add(cursor);
+    const source = partsByName.get(cursor);
+    if (!source) break;
+    cursor = source.material;
+  }
+  return cursor;
+}
+
+function filterRenderableVariants(variants, skippedNames, partsByName) {
+  if (!Array.isArray(variants) || variants.length === 0 || skippedNames.size === 0) return variants;
+  const keptVariants = [];
+  for (const variant of variants) {
+    if (!variant?.materials || typeof variant.materials !== 'object' || Array.isArray(variant.materials)) {
+      keptVariants.push(variant);
+      continue;
+    }
+    const entries = Object.entries(variant.materials);
+    if (entries.length === 0) {
+      keptVariants.push(variant);
+      continue;
+    }
+    const materials = {};
+    for (const [nodeId, value] of entries) {
+      if (skippedNames.has(nodeId)) continue;
+      materials[nodeId] = resolveSkippedMaterialReference(value, partsByName, skippedNames);
+    }
+    if (Object.keys(materials).length > 0) keptVariants.push({ ...variant, materials });
+  }
+  return keptVariants.length > 0 ? keptVariants : undefined;
 }
 
 /** Filters GLB parts by render flag and remaps matching `nodes`, `clips` and `variants`. */
 export function filterGlbRenderOptions(parts, options) {
   const keptParts = filterRenderableParts(parts, 'GLB');
   if (keptParts === parts) return { parts, options };
+  const partsByName = new Map(parts.map(part => [part?.name, part]));
   const keptNames = new Set(keptParts.map(part => part?.name).filter(name => typeof name === 'string'));
   const skippedNames = new Set(parts.filter(isPartSkippedInRender).map(part => part?.name).filter(name => typeof name === 'string' && !keptNames.has(name)));
   const seenMeshNodes = new Set();
@@ -67,13 +94,16 @@ export function filterGlbRenderOptions(parts, options) {
     }
   }
   const nodes = remapNodeMeshIds(options.nodes, oldToNewMeshIndex);
-  return {
-    parts: keptParts,
-    options: {
-      ...options,
-      ...(nodes !== undefined ? { nodes } : {}),
-      ...(options.clips !== undefined ? { clips: filterRenderableClips(options.clips, skippedNames, Array.isArray(nodes)) } : {}),
-      ...(options.variants !== undefined ? { variants: filterRenderableVariants(options.variants, skippedNames) } : {}),
-    },
+  const hierarchyNodeNames = new Set((Array.isArray(nodes) ? nodes : []).map(node => node?.name).filter(name => typeof name === 'string'));
+  const nextOptions = {
+    ...options,
+    ...(nodes !== undefined ? { nodes } : {}),
+    ...(options.clips !== undefined ? { clips: filterRenderableClips(options.clips, skippedNames, hierarchyNodeNames) } : {}),
   };
+  if (options.variants !== undefined) {
+    const nextVariants = filterRenderableVariants(options.variants, skippedNames, partsByName);
+    if (nextVariants === undefined) delete nextOptions.variants;
+    else nextOptions.variants = nextVariants;
+  }
+  return { parts: keptParts, options: nextOptions };
 }

@@ -3,6 +3,7 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
+import { filterGlbRenderOptions } from '../src/export-glb-render.js';
 import { exportGlb } from '../src/export.js';
 import { exportGlbWithMeshopt } from '../src/export-meshopt.js';
 import { exportObj, exportPly, exportStl } from '../src/export-mesh.js';
@@ -179,4 +180,69 @@ test('compileRecipeToPack, bakeMovingPartTracks, capturePathTracedOutput, and St
   root.querySelector('.crucible-studio-viewport').box = VIEWPORT_BOX;
   studio.renderNow();
   assert.throws(() => exportGlb(studio.controller?.scene.parts ?? createAgentScene(studio.exportRecipe()).parts), /render: false/);
+});
+
+test('exportGlb resolves variant refs to skipped parts, prunes skipped-only variants, and drops skipped non-hierarchy tracks', async () => {
+  const recipe = makeMixedRecipe({
+    materials: [
+      { id: 'clay', tag: 'surface', color: [0.6, 0.5, 0.4], roughness: 0.5, metallic: 0 },
+      { id: 'accent', tag: 'surface', color: [0.1, 0.7, 0.9], roughness: 0.3, metallic: 0.2 },
+    ],
+    nodes: [
+      { id: 'kept', label: 'Kept', geometry: 'box', material: 'clay', collections: ['visibleRender'] },
+      { id: 'ownOff', label: 'Own Off', geometry: 'box', material: 'accent', translation: [3, 0, 0], properties: { render: false } },
+      { id: 'colOff', label: 'Collection Off', geometry: 'box', material: 'accent', translation: [6, 0, 0], collections: ['childHelpers'] },
+    ],
+  });
+  const scene = createAgentScene(recipe);
+
+  const resolvedRefBytes = exportGlb(scene.parts, {
+    variants: [
+      { name: 'BorrowSkipped', materials: { kept: 'ownOff', colOff: { color: [1, 0, 0] } } },
+      { name: 'SkippedOnly', materials: { ownOff: { color: [0, 1, 0] }, colOff: { color: [0, 0, 1] } } },
+    ],
+  });
+  const parsedResolved = await parseGltf(resolvedRefBytes);
+  assert.deepEqual(parsedResolved.parts.map(part => part.name), ['kept']);
+  const gltfText = Buffer.from(resolvedRefBytes).toString('utf8');
+  assert.match(gltfText, /BorrowSkipped/);
+  assert.doesNotMatch(gltfText, /SkippedOnly/);
+
+  const prunedAllVariantsBytes = exportGlb(scene.parts, {
+    variants: [{ name: 'SkippedOnly', materials: { ownOff: { color: [0, 1, 0] } } }],
+  });
+  assert.deepEqual((await parseGltf(prunedAllVariantsBytes)).parts.map(part => part.name), ['kept']);
+
+  const jointOnlyHierarchyBytes = exportGlb(scene.parts, {
+    nodes: [{ name: 'Bone', translation: [0, 0, 0] }],
+    clips: [{
+      name: 'jointAndSkipped',
+      tracks: [
+        { target: 'Bone', property: 'rotation', keyframes: [{ time: 0, value: [0, 0, 0, 1] }, { time: 1, value: [0, 1, 0, 0] }] },
+        { target: 'ownOff', property: 'translation', keyframes: [{ time: 0, value: [3, 0, 0] }, { time: 1, value: [4, 0, 0] }] },
+      ],
+    }],
+  });
+  const parsedHierarchy = await parseGltf(jointOnlyHierarchyBytes);
+  assert.deepEqual(parsedHierarchy.parts.map(part => part.name), ['kept']);
+
+  const leafMaterial = { color: [0.2, 0.4, 0.6], roughness: 0.5, metallic: 0 };
+  const syntheticParts = [
+    { name: 'keptA', material: { color: [1, 1, 1] } },
+    { name: 'keptB', material: { color: [0, 0, 0] } },
+    { name: 'skipHop', properties: { render: false }, material: 'skipLeaf' },
+    { name: 'skipLeaf', properties: { render: false }, material: leafMaterial },
+    { name: 'skipCycleA', properties: { render: false }, material: 'skipCycleB' },
+    { name: 'skipCycleB', properties: { render: false }, material: 'skipCycleA' },
+  ];
+  const resolvedSynthetic = filterGlbRenderOptions(syntheticParts, {
+    variants: [{ name: 'Mixed', materials: { keptA: 'skipHop', keptB: 'keptA', skipLeaf: { color: [1, 0, 0] } } }],
+  });
+  assert.deepEqual(resolvedSynthetic.options.variants, [
+    { name: 'Mixed', materials: { keptA: leafMaterial, keptB: 'keptA' } },
+  ]);
+  const cycleSafe = filterGlbRenderOptions(syntheticParts, {
+    variants: [{ name: 'Cycle', materials: { keptA: 'skipCycleA' } }],
+  });
+  assert.equal(cycleSafe.options.variants[0].materials.keptA, 'skipCycleA');
 });
