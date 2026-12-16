@@ -37,6 +37,7 @@ import { fitStudioShadowView } from './studio-shadow-fit.js';
 import { fitWorldShadowView, resolveShadowLight, shadowBiasPerSlope, sunShadowMapSize, writeShadowLightMatrix } from './shadow-light.js';
 import { CLIP_PLANES_FEATURE, MAX_CLIP_PLANES, packClipPlanes, clipPlaneLocations, bindClipPlanes, clipPlanesChanged } from './clip-planes.js';
 import { bakeNormalMapVariance } from './normal-map-variance.js';
+import { bindLoopClock, bindSceneLoopClock, bindSwayClock, loopSecondsOf } from './seamless-loop.js';
 
 // Liquid and foam see the resolved opaque scene, so they draw in their own pass after it.
 const TRANSLUCENT_TAGS = new Set(['liquid', 'foam']);
@@ -279,6 +280,7 @@ const POST_UNIFORMS = [
   'volumeProfile',
   'volumeFlowStrength',
   'volumeFlowPeriod',
+  'volumeLoopSeconds',
   'volumeLightCount',
   'volumeLightPositions[0]',
   'volumeLightColors[0]',
@@ -1186,7 +1188,7 @@ export class CrucibleRenderer {
     this.splatResources = new Map();
     this.textureBytes = 4;
     this.shadowsDirty = true;
-    this.windState = { time: 0, strength: 0.3 };
+    this.windState = { time: 0, strength: 0.3, loopSeconds: 0 };
     // The shadow map the constructor draws uses no assembly, so a first frame with none does not draw it again.
     this.assemblyAmount = 0;
     // `resolveCoplanar` is resolveFlushParts from the coplanar-overlap addon, passed in so the search stays out of the core bundle.
@@ -1312,7 +1314,7 @@ export class CrucibleRenderer {
       this.skyProgram = backend.finishProgram(pending.sky);
       this.postUniforms = postUniformLocations(backend, this.postProgram);
       this.postVariants = new Map();
-      this.skyUniforms = uniformLocations(backend, this.skyProgram, ['skyTop', 'skyBottom', 'sunDirection', 'inverseViewProjection', 'eye', 'time', 'daylight', 'hdrEnabled']);
+      this.skyUniforms = uniformLocations(backend, this.skyProgram, ['skyTop', 'skyBottom', 'sunDirection', 'inverseViewProjection', 'eye', 'time', 'loopSeconds', 'daylight', 'hdrEnabled']);
     }
     this.partCount = parts.length;
     this.triangles = parts.reduce((total, part) => total + part.geometry.indices.length / 3, 0);
@@ -1340,7 +1342,7 @@ export class CrucibleRenderer {
     this.depthUniform = backend.uniformLocation(program, 'lightProjection');
     this.depthClipLocations = clipPlaneLocations(backend, program);
     this.depthAssemblyUniform = backend.uniformLocation(program, 'assemblyAmount');
-    this.depthWindUniforms = uniformLocations(backend, program, ['time', 'wind']);
+    this.depthWindUniforms = uniformLocations(backend, program, ['time', 'wind', 'loopSeconds']);
     backend.useProgram(program);
     backend.uniform1i(this.depthSkinUniforms.skinInfluences, 6);
     backend.uniform1i(this.depthSkinUniforms.jointPalette, 7);
@@ -1500,7 +1502,7 @@ export class CrucibleRenderer {
   finishMainProgram(pendingProgram) {
     const backend = backendFor(this);
     this.program = this.backend?.finishProgram ? this.backend.finishProgram(pendingProgram) : backend.finishProgram(pendingProgram);
-    this.uniforms = uniformLocations(backend, this.program, ['materialDielectric', 'materialEmissionFresnel', 'materialSoftEdge', 'materialCoat', 'materialSheen', 'materialAnisotropy', 'materialIridescence', 'lightLinkMask', 'boxMapScale', 'boxMapAxis', 'lightMap', 'lightMapScale', 'hasLightMap', 'heightMap', 'heightState', 'viewProjection', 'flushBias', 'clipPerMetre', 'lightProjection', 'eye', 'armorColor', 'armorSurface', 'exposure', 'inspection', 'shadowMap', 'shadowBiasPerSlope', ...MAP_UNIFORMS, ...MAP_FLAGS, ...SKIN_UNIFORMS, ...MORPH_UNIFORMS, 'normalScale', 'occlusionStrength', 'materialMoss', 'wetnessState', 'wetnessKeepOut[0]', 'wearEnabled', 'wearMetal', 'wearDirt', 'wearShape', 'wearDirtShape', ...SPLAT_UNIFORMS, 'hdrEnabled', 'time', 'wind', 'worldMode', 'daylight', 'fogColor', 'lightDirection', 'fogDensity', 'waterRipple', 'rippleTime', 'explosionProgress', 'explosionCenter', 'assemblyAmount', 'renderPassMode', 'renderPassDepthRange', 'renderPassObjectBase', 'baseColor', 'surface', 'instanceEmission', 'instanceOpacity', 'boxNormalMatrix', 'shadowBlind', 'compositeMode', 'tintShadowMap', 'tintBlind', ...ALPHA_UNIFORMS, ...LIGHT_UNIFORMS, ...ENVIRONMENT_UNIFORMS]);
+    this.uniforms = uniformLocations(backend, this.program, ['materialDielectric', 'materialEmissionFresnel', 'materialSoftEdge', 'materialCoat', 'materialSheen', 'materialAnisotropy', 'materialIridescence', 'lightLinkMask', 'boxMapScale', 'boxMapAxis', 'lightMap', 'lightMapScale', 'hasLightMap', 'heightMap', 'heightState', 'viewProjection', 'flushBias', 'clipPerMetre', 'lightProjection', 'eye', 'armorColor', 'armorSurface', 'exposure', 'inspection', 'shadowMap', 'shadowBiasPerSlope', ...MAP_UNIFORMS, ...MAP_FLAGS, ...SKIN_UNIFORMS, ...MORPH_UNIFORMS, 'normalScale', 'occlusionStrength', 'materialMoss', 'wetnessState', 'wetnessKeepOut[0]', 'wearEnabled', 'wearMetal', 'wearDirt', 'wearShape', 'wearDirtShape', ...SPLAT_UNIFORMS, 'hdrEnabled', 'time', 'loopSeconds', 'waterLoopSeconds', 'wind', 'worldMode', 'daylight', 'fogColor', 'lightDirection', 'fogDensity', 'waterRipple', 'rippleTime', 'explosionProgress', 'explosionCenter', 'assemblyAmount', 'renderPassMode', 'renderPassDepthRange', 'renderPassObjectBase', 'baseColor', 'surface', 'instanceEmission', 'instanceOpacity', 'boxNormalMatrix', 'shadowBlind', 'compositeMode', 'tintShadowMap', 'tintBlind', ...ALPHA_UNIFORMS, ...LIGHT_UNIFORMS, ...ENVIRONMENT_UNIFORMS]);
     Object.assign(this.uniforms, clipPlaneLocations(backend, this.program));
     this.keepSamplerTypesApart();
   }
@@ -2396,8 +2398,7 @@ export class CrucibleRenderer {
     backend.useProgram(this.depthProgram);
     backend.uniformMatrix4fv(this.depthUniform, lightMatrix);
     backend.uniform1f(this.depthAssemblyUniform, this.assemblyAmount ?? 0);
-    backend.uniform1f(this.depthWindUniforms.time, this.windState.time);
-    backend.uniform1f(this.depthWindUniforms.wind, this.windState.strength);
+    bindSwayClock(backend, this.depthWindUniforms, this.windState);
     // The base map sampler must not alias the shadow texture on unit 0 while that texture is the render target.
     backend.uniform1i(this.depthAlphaUniforms.baseMap, 1);
     if (this.tintedShadowsActive) {
@@ -2468,10 +2469,10 @@ export class CrucibleRenderer {
 
   /** Stores the wind time and strength the shadow pass must use; true when swaying batches need a new shadow map. */
   updateWindState(frame) {
-    const next = { time: frame.time ?? 0, strength: frame.wind ?? 0.3 };
+    const next = { time: frame.time ?? 0, strength: frame.wind ?? 0.3, loopSeconds: loopSecondsOf(frame, 'wind') };
     const previous = this.windState;
     this.windState = next;
-    if (previous.time === next.time && previous.strength === next.strength) return false;
+    if (previous.time === next.time && previous.strength === next.strength && previous.loopSeconds === next.loopSeconds) return false;
     return this.batches.some(batch => batch.castShadow && SWAYING_TAGS.has(batch.parts[0].material.tag));
   }
 
@@ -2777,7 +2778,7 @@ export class CrucibleRenderer {
     backend.uniform3fv(this.skyUniforms.sunDirection, environment.lightDirection);
     backend.uniformMatrix4fv(this.skyUniforms.inverseViewProjection, this.inverseViewProjection);
     backend.uniform3fv(this.skyUniforms.eye, frame.eye);
-    backend.uniform1f(this.skyUniforms.time, frame.time ?? 0);
+    bindLoopClock(backend, this.skyUniforms, frame, 'sky');
     backend.uniform1f(this.skyUniforms.daylight, environment.daylight);
     backend.uniform1f(this.skyUniforms.hdrEnabled, this.hdr ? 1 : 0);
     backend.drawFullscreenTriangles();
@@ -3324,10 +3325,9 @@ export class CrucibleRenderer {
     backend.uniform1f(uniforms.ambientMix, lighting.ambientMix);
     backend.uniform1f(uniforms.specularAntiAliasing, lighting.specularAntiAliasing);
     if (lighting.wetness > 0) this.bindWetness();
-    backend.uniform1f(uniforms.time, frame.time ?? 0);
     this.frameWind = frame.wind ?? 0.3;
     this.windScaledBatch = false;
-    backend.uniform1f(uniforms.wind, this.frameWind);
+    bindSceneLoopClock(backend, uniforms, frame, this.frameWind);
     backend.uniform1f(uniforms.worldMode, this.world ? 1 : 0);
     backend.uniform1f(uniforms.daylight, environment.daylight);
     backend.uniform3fv(uniforms.lightDirection, environment.lightDirection);

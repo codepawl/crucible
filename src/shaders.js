@@ -1,3 +1,4 @@
+import { LOOP_SHADER_FUNCTIONS } from './seamless-loop.js';
 import { blendOutputGlsl, withBlendCoverage } from './blend-output.js';
 import { WETNESS_CODE } from './wetness-shader.js';
 import { TANGENT_CODE_MINIMUM } from './tangent-encoding.js';
@@ -175,6 +176,9 @@ uniform mat4 lightProjection;
 uniform vec3 flushBias;
 uniform vec4 clipPerMetre;
 uniform float time;
+uniform float loopSeconds;
+uniform float waterLoopSeconds;
+${LOOP_SHADER_FUNCTIONS}
 uniform float wind;
 uniform float explosionProgress;
 uniform vec3 explosionCenter;
@@ -213,7 +217,9 @@ ${tangent.mainStart}  // A crowd batch reads its joints and weights from the col
   world.xyz += USES_CROWD ? vec3(0.0) : assemblyOffset * assemblyAmount + assemblyDetailOffset * smoothstep(0.3, 1.0, assemblyAmount);
   if (USES_WIND) world.xyz += windOffset(position, world.xyz, uv, instanceSurface.w, time, wind);
   if (USES_WAVES && instanceSurface.w == 3.0) {
-    world.y += sin(world.x * 1.4 + time * 0.8) * 0.025 + sin(world.z * 1.8 - time) * 0.02;
+    // Seamless loop (src/seamless-loop.js): with waterLoopSeconds > 0 both swell rates move to whole turns per loop.
+    float swellClock = loopClock(time, waterLoopSeconds);
+    world.y += sin(world.x * 1.4 + swellClock * loopRate(0.8, waterLoopSeconds, 1.0)) * 0.025 + sin(world.z * 1.8 - swellClock * loopRate(1.0, waterLoopSeconds, 1.0)) * 0.02;
   }
   if (USES_EXPLOSION && (instanceSurface.w == 8.0 || instanceSurface.w == 9.0)) {
     world.xyz = mix(explosionCenter, world.xyz, 0.03 + explosionProgress * 0.97);
@@ -295,6 +301,8 @@ layout(location=14) in vec4 vertexColor;
 ${tinted ? TINT_VERTEX_DECLARATIONS : ''}uniform mat4 lightProjection;
 uniform float assemblyAmount;
 uniform float time;
+uniform float loopSeconds;
+${LOOP_SHADER_FUNCTIONS}
 uniform float wind;
 out vec2 textureUV;
 out vec2 lightmapUV;

@@ -1,3 +1,4 @@
+import { loopSecondsOf } from './seamless-loop.js';
 import { backendFor } from './glaze-backend.js';
 import { CLIP_PLANES_FEATURE, addClipPlanesToLiquidShader, bindClipPlanes, clipPlaneLocations } from './clip-planes.js';
 import { resolveLiquidOptics } from './liquid-optics.js';
@@ -26,7 +27,7 @@ const LIQUID_UNIFORMS = [
   'viewProjection', 'lightProjection', 'eye', 'sceneColor', 'sceneDepth', 'glassBackDepth', 'glassBackNormal', 'glassBackFarDepth', 'glassBackFarNormal', 'glassBackFarEnabled', 'glassBackEnabled', 'glassBackPass', 'glassBackFirst', 'depthMapping', 'resolution', 'exposure', 'hdrEnabled', 'worldMode', 'daylight', 'lightDirection',
   'keyColor', 'ambientIntensity', 'fogColor', 'fogDensity', 'glassState', 'glassTint', 'glassCoverage', 'glassMediumContinues', 'materialEmissionFresnel', 'liquidOptics', 'foamShape', 'metallicRoughnessMap', 'hasMetallicRoughnessMap',
   'environmentSpecular', 'environmentEnabled', 'environmentIntensity', 'environmentRotation', 'environmentLevelMax',
-  'time', 'probeEnabled', 'probeFloor', 'waterReflection', 'waterReflectionMatrix', 'waterClip', 'waterReflectionEnabled', 'wind', 'explosionProgress', 'explosionCenter', 'assemblyAmount',
+  'time', 'loopSeconds', 'waterLoopSeconds', 'probeEnabled', 'probeFloor', 'waterReflection', 'waterReflectionMatrix', 'waterClip', 'waterReflectionEnabled', 'wind', 'explosionProgress', 'explosionCenter', 'assemblyAmount',
   'skinEnabled', 'skinInfluences', 'jointPalette',
   'morphEnabled', 'morphVertexCount', 'morphTargetCount', 'morphWeights[0]', 'morphSlotTargets[0]', 'morphTargets',
 ];
@@ -473,6 +474,8 @@ export function drawLiquidPass(renderer, { frame, environment, assemblyAmount, e
   backend.uniform2f(uniforms.foamShape, optics.foamOpacity, optics.foamSoftness);
   renderer.applyEnvironmentUniforms(environmentMap, uniforms);
   backend.uniform1f(uniforms.time, frame.time ?? 0);
+  backend.uniform1f(uniforms.loopSeconds, loopSecondsOf(frame, 'wind'));
+  backend.uniform1f(uniforms.waterLoopSeconds, loopSecondsOf(frame, 'water'));
   backend.uniform1f(uniforms.wind, frame.wind ?? 0.3);
   backend.uniform1f(uniforms.explosionProgress, frame.explosionProgress ?? 1);
   backend.uniform3fv(uniforms.explosionCenter, environment.explosionCenter);
