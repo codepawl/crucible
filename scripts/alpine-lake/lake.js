@@ -1,5 +1,5 @@
 import { mat4 } from 'gl-matrix';
-import { height, sampleLake, sampleHull } from './scene.js';
+import { height, sampleLake, sampleHull } from './lake-motion.js';
 import { seededRandom } from '../../src/seeded-random.js';
 import { sphere, icoSphere, box } from '../../src/geometry.js';
 import { oceanWaves } from '../../src/ocean-waves.js';

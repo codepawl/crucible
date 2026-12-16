@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { height, sampleLake, sampleHull } from '../scripts/alpine-lake/scene.js';
+import { height, sampleLake, sampleHull } from '../scripts/alpine-lake/lake-motion.js';
 
 test('lake shots can be sought in either direction without changing the wake', () => {
   const early = sampleLake(6);
