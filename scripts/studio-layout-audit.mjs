@@ -28,7 +28,25 @@ const DEFAULT_WORKSPACE_NAMES = defaultWorkspaces().map(workspace => workspace.n
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const STUDIO_PAGE = '/bench/studio/index.html?setup=off';
-const READY_EXPRESSION = 'Boolean(window.__studioPage?.renderer) && !document.getElementById("studio-loading")';
+const STUDIO_WARM_UP_ENTRY = '/bench/studio/main.js';
+const READY_OR_FAILED_EXPRESSION = `(() => {
+  if (window.__studioPageError) return { state: 'error', message: String(window.__studioPageError) };
+  const loading = document.getElementById('studio-loading');
+  if (loading?.dataset?.state === 'error') {
+    const text = loading.querySelector('[data-loading-message]')?.textContent?.trim();
+    return { state: 'error', message: text || 'Studio loading failed' };
+  }
+  if (Boolean(window.__studioPage?.renderer) && !loading) return { state: 'ready' };
+  return null;
+})()`;
+const WARM_UP_MODULE_LIMIT = 2000;
+const WARM_UP_WALK_LIMIT = 4;
+const WARM_UP_TIMEOUT_MS = 60000;
+const WARM_UP_REQUEST_TIMEOUT_MS = 20000;
+const OUTDATED_DEPENDENCY_STATUS = 504;
+const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)["'](\/[^"']+)["']/g;
+const OPEN_STUDIO_MAX_ATTEMPTS = 2;
+const STOP_GRACE_MS = 5000;
 const PREFERENCES_KEY = 'crucible-studio-preferences';
 const DRAFT_KEY = 'crucible.studio.draft';
 const THEMES = ['dark', 'light'];
@@ -197,21 +215,123 @@ async function isAnswering(origin) {
   }
 }
 
+async function fetchStudioModule(origin, path) {
+  try {
+    const response = await fetch(origin + path, { signal: AbortSignal.timeout(WARM_UP_REQUEST_TIMEOUT_MS) });
+    return { status: response.status, text: await response.text() };
+  } catch (error) {
+    throw new Error(`The dev server did not answer for ${path} while warming up Studio: ${error.message}`);
+  }
+}
+
+async function walkStudioModules(origin, deadline, requestModule) {
+  const seen = new Set([STUDIO_WARM_UP_ENTRY]);
+  const queue = [STUDIO_WARM_UP_ENTRY];
+  while (queue.length > 0 && seen.size <= WARM_UP_MODULE_LIMIT) {
+    const batch = queue.splice(0, 16);
+    const results = await Promise.all(batch.map(path => requestModule(origin, path)));
+    if (results.some(result => result.status === OUTDATED_DEPENDENCY_STATUS)) return false;
+    results.forEach((result, index) => {
+      if (result.status !== 200) throw new Error(`The dev server answered ${result.status} for ${batch[index]} while warming up Studio.`);
+      for (const [, specifier] of result.text.matchAll(IMPORT_SPECIFIER)) {
+        if (specifier.startsWith('//') || seen.has(specifier)) continue;
+        seen.add(specifier);
+        queue.push(specifier);
+      }
+    });
+    if (Date.now() > deadline) throw new Error(`Warming up the Studio dev server took over ${WARM_UP_TIMEOUT_MS} ms.`);
+  }
+  return true;
+}
+
+// Walks Studio's module graph before Chrome opens the page so Vite's first-request transforms and dependency optimizer
+// settle upfront instead of answering 504 mid-boot (#3752, #4212).
+export async function warmUpStudioModules(origin, requestModule = fetchStudioModule) {
+  const deadline = Date.now() + WARM_UP_TIMEOUT_MS;
+  let walked = false;
+  for (let attempt = 0; attempt < WARM_UP_WALK_LIMIT && !walked; attempt += 1) {
+    if (!await walkStudioModules(origin, deadline, requestModule)) continue;
+    const { status } = await requestModule(origin, STUDIO_WARM_UP_ENTRY);
+    if (status === OUTDATED_DEPENDENCY_STATUS) continue;
+    if (status !== 200) throw new Error(`The Studio dev server answered ${status} for ${STUDIO_WARM_UP_ENTRY} after warming up.`);
+    walked = true;
+  }
+  if (!walked) {
+    throw new Error(`The Studio dev server kept answering ${OUTDATED_DEPENDENCY_STATUS} (a dependency optimised again) through ${WARM_UP_WALK_LIMIT} warm-up walks.`);
+  }
+}
+
+export function resolveViteServerEntry(root = projectRoot) {
+  const helperEntry = join(root, 'tests/helpers/vite-dev-server.mjs');
+  if (existsSync(helperEntry)) return helperEntry;
+  return join(root, 'node_modules/vite/bin/vite.js');
+}
+
+function stopChildProcess(child, onProcessExit) {
+  process.off('exit', onProcessExit);
+  if (child.exitCode !== null) return Promise.resolve();
+  return new Promise(resolveStop => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(forceKill);
+      resolveStop();
+    };
+    const forceKill = setTimeout(() => {
+      if (child.exitCode === null) child.kill('SIGKILL');
+      finish();
+    }, STOP_GRACE_MS);
+    forceKill.unref();
+    child.once('exit', finish);
+    child.kill();
+  });
+}
+
 export async function startDevServer() {
   const viteEntry = join(projectRoot, 'node_modules/vite/bin/vite.js');
   if (!existsSync(viteEntry)) throw new Error('vite is not installed here. Run `npm ci`, or pass --origin <url> of a running server.');
   const port = await findFreePort();
-  const child = spawn(process.execPath, [viteEntry, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: projectRoot, stdio: 'ignore' });
-  process.once('exit', () => child.kill());
+  const serverLog = [];
+  const appendLog = chunk => {
+    serverLog.push(chunk.toString());
+    if (serverLog.length > 40) serverLog.shift();
+  };
+  const child = spawn(process.execPath, [resolveViteServerEntry(projectRoot), '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    cwd: projectRoot,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.stdout?.on('data', appendLog);
+  child.stderr?.on('data', appendLog);
+  const onProcessExit = () => child.kill();
+  process.once('exit', onProcessExit);
+  const stop = () => stopChildProcess(child, onProcessExit);
+  const formatOutput = () => {
+    const output = serverLog.join('').trim();
+    return output ? `\nDev server output:\n${output}` : '';
+  };
   const origin = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + SERVER_START_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`The Vite dev server exited with code ${child.exitCode} before it answered.`);
-    if (await isAnswering(origin)) return { origin, stop: () => child.kill() };
+    if (child.exitCode !== null) {
+      process.off('exit', onProcessExit);
+      throw new Error(`The Vite dev server exited with code ${child.exitCode} before it answered.${formatOutput()}`);
+    }
+    if (await isAnswering(origin)) {
+      try {
+        await warmUpStudioModules(origin);
+      } catch (error) {
+        await stop();
+        error.message += formatOutput();
+        throw error;
+      }
+      return { origin, stop };
+    }
     await new Promise(resolveWait => setTimeout(resolveWait, 500));
   }
-  child.kill();
-  throw new Error(`The Vite dev server did not answer on ${origin} within ${SERVER_START_TIMEOUT_MS / 1000} s.`);
+  await stop();
+  throw new Error(`The Vite dev server did not answer on ${origin} within ${SERVER_START_TIMEOUT_MS / 1000} s.${formatOutput()}`);
 }
 
 // The widths of the rename screens: the standard one, the narrow one, and the two sides of the width (920) where the
@@ -361,21 +481,101 @@ export async function launchBrowser() {
   return chromium.launch(options).catch(() => chromium.launch({ ...options, channel: 'chrome' }));
 }
 
+function formatPageProblems(problems) {
+  return problems.length ? `\nPage problems:\n${problems.join('\n')}` : '';
+}
+
+function isModuleAssetFailure(entry) {
+  return /response 504:/.test(entry) || /response 404:.*\/\.vite\/deps\//.test(entry);
+}
+
+export function isTransientBootFailure(error, problems = []) {
+  const combined = `${error?.message ?? String(error)}\n${problems.join('\n')}`;
+  return /response 504:|Outdated Optimize Dep|ERR_OUTDATED_OPTIMIZED_DEP|Failed to fetch dynamically imported module|Execution context was destroyed|response 404:.*\/\.vite\/deps\//.test(combined);
+}
+
+async function readBootDiagnostics(page) {
+  try {
+    return await page.evaluate(() => {
+      const loading = document.getElementById('studio-loading');
+      return {
+        studioPageError: window.__studioPageError ?? null,
+        hasStudio: Boolean(window.__studioPage),
+        hasRenderer: Boolean(window.__studioPage?.renderer),
+        loadingPresent: Boolean(loading),
+        loadingState: loading?.dataset?.state ?? null,
+        loadingMessage: loading?.querySelector('[data-loading-message]')?.textContent?.trim() || null,
+      };
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function waitForStudioReady(page, { problems = [], timeoutMs = 120000 } = {}) {
+  if (problems.some(isModuleAssetFailure)) {
+    const initial = await page.evaluate(READY_OR_FAILED_EXPRESSION).catch(() => null);
+    if (initial?.state === 'ready') return;
+    throw new Error(`Studio module request failed before boot completed.${formatPageProblems(problems)}`);
+  }
+  let handle;
+  try {
+    handle = await page.waitForFunction(READY_OR_FAILED_EXPRESSION, null, { timeout: timeoutMs });
+  } catch (error) {
+    const diagnostics = await readBootDiagnostics(page);
+    const details = diagnostics ? `\nStudio boot state: ${JSON.stringify(diagnostics)}` : '';
+    error.message += `${details}${formatPageProblems(problems)}`;
+    throw error;
+  }
+  const outcome = await handle.jsonValue();
+  if (outcome?.state === 'error') {
+    throw new Error(`Studio failed to start: ${outcome.message}${formatPageProblems(problems)}`);
+  }
+}
+
+function watchStudioPageProblems(page) {
+  const problems = [];
+  page.on('pageerror', error => problems.push(`page error: ${error.message}`));
+  page.on('console', message => {
+    if (message.type() === 'error') problems.push(`console error: ${message.text()}`);
+  });
+  page.on('requestfailed', request => problems.push(`request failed: ${request.url()} (${request.failure()?.errorText})`));
+  page.on('response', response => {
+    if (response.status() >= 400) problems.push(`response ${response.status()}: ${response.url()}`);
+  });
+  return problems;
+}
+
 export async function openStudio(browser, origin, theme, extraCss = '', { viewport = VIEWPORT, draft = false, savedDraft = null, chatHost = false } = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
-  await context.addInitScript(FAKE_POINTER_LOCK_SCRIPT);
-  await context.addInitScript(SAMPLE_ACCOUNT_HOST);
-  if (chatHost) await context.addInitScript(SAMPLE_CHAT_HOST);
-  await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [PREFERENCES_KEY, JSON.stringify({ theme, setupDone: true })]);
-  if (draft) await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [DRAFT_STORAGE_KEY, SEEDED_DRAFT]);
-  if (savedDraft) await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [DRAFT_KEY, JSON.stringify(savedDraft)]);
-  const page = await context.newPage();
-  await page.goto(origin + STUDIO_PAGE, { waitUntil: 'load', timeout: 120000 });
-  await page.waitForFunction(READY_EXPRESSION, null, { timeout: 120000 });
-  if (extraCss) await page.addStyleTag({ content: extraCss });
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(500);
-  return { context, page };
+  try {
+    await context.addInitScript(FAKE_POINTER_LOCK_SCRIPT);
+    await context.addInitScript(SAMPLE_ACCOUNT_HOST);
+    if (chatHost) await context.addInitScript(SAMPLE_CHAT_HOST);
+    await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [PREFERENCES_KEY, JSON.stringify({ theme, setupDone: true })]);
+    if (draft) await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [DRAFT_STORAGE_KEY, SEEDED_DRAFT]);
+    if (savedDraft) await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [DRAFT_KEY, JSON.stringify(savedDraft)]);
+    const page = await context.newPage();
+    const problems = watchStudioPageProblems(page);
+    for (let attempt = 1; attempt <= OPEN_STUDIO_MAX_ATTEMPTS; attempt += 1) {
+      problems.length = 0;
+      try {
+        await page.goto(origin + STUDIO_PAGE, { waitUntil: 'load', timeout: 120000 });
+        await waitForStudioReady(page, { problems, timeoutMs: 120000 });
+        break;
+      } catch (error) {
+        if (attempt < OPEN_STUDIO_MAX_ATTEMPTS && isTransientBootFailure(error, problems)) continue;
+        throw error;
+      }
+    }
+    if (extraCss) await page.addStyleTag({ content: extraCss });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(500);
+    return { context, page };
+  } catch (error) {
+    await context.close().catch(() => {});
+    throw error;
+  }
 }
 
 function measure(page, selector) {
@@ -924,17 +1124,18 @@ export async function measureExportScreens(page, theme, viewport) {
   return screens;
 }
 
-export async function runSelectionBehavior({ origin } = {}) {
+export async function runSelectionBehavior({ origin, browser } = {}) {
   const server = origin ? { origin, stop: () => {} } : await startDevServer();
-  const browser = await launchBrowser();
+  const ownedBrowser = browser ? null : await launchBrowser();
+  const activeBrowser = browser ?? ownedBrowser;
   try {
-    const { context, page } = await openStudio(browser, server.origin, 'dark');
+    const { context, page } = await openStudio(activeBrowser, server.origin, 'dark');
     const checks = await probeSelectionBehavior(page);
     await context.close();
     return checks;
   } finally {
-    await browser.close();
-    server.stop();
+    await ownedBrowser?.close();
+    await server.stop();
   }
 }
 
@@ -950,7 +1151,7 @@ export async function runFocusRingCheck({ origin, browser, extraCss = '' } = {})
     return result;
   } finally {
     await ownedBrowser?.close();
-    server.stop();
+    await server.stop();
   }
 }
 
@@ -1525,7 +1726,7 @@ export async function runAudit({ origin, browser, only, extraCss, viewport = VIE
     return screens;
   } finally {
     await ownedBrowser?.close();
-    server.stop();
+    await server.stop();
   }
 }
 
