@@ -17,6 +17,13 @@ export const ARMATURE_TOOLS_CSS = `
   letter-spacing: 0.02em;
 }
 
+.crucible-studio-armature-vector-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--studio-space-4);
+  min-width: 0;
+}
+
 .crucible-studio-armature-vector {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -27,6 +34,7 @@ export const ARMATURE_TOOLS_CSS = `
 .crucible-studio-armature-vector input {
   width: 100%;
   min-width: 0;
+  box-sizing: border-box;
   padding: var(--studio-space-4);
   border-radius: var(--studio-radius-control);
   border: 1px solid var(--studio-border);
@@ -131,6 +139,7 @@ export const POSE_LIBRARY_CSS = `
 .crucible-studio-pose-json {
   width: 100%;
   min-width: 0;
+  box-sizing: border-box;
   min-height: 76px;
   padding: var(--studio-space-8);
   border-radius: var(--studio-radius-control);

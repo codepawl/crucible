@@ -83,6 +83,7 @@ export const DEFAULT_BLEND_NEIGHBOUR_PERCENT = 0;
 
 export const TIMELINE_INBETWEEN_SLIDERS_CSS = `
 .crucible-studio-timeline-inbetween-panel {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: var(--studio-space-8);
@@ -139,7 +140,11 @@ export const TIMELINE_INBETWEEN_SLIDERS_CSS = `
   cursor: pointer;
 }
 
-.crucible-studio-timeline-sliders-toggle {
+.crucible-studio-timeline-inbetween-wrap {
+  display: contents;
+}
+
+.crucible-studio button.crucible-studio-timeline-sliders-toggle {
   display: none;
   min-block-size: 24px;
   padding: 0 var(--studio-space-8);
@@ -147,18 +152,49 @@ export const TIMELINE_INBETWEEN_SLIDERS_CSS = `
   cursor: pointer;
 }
 
+.crucible-studio-timeline-drawer-toggle {
+  order: 1;
+}
+
 @container (min-width: 1360px) {
-  .crucible-studio-timeline-sliders-toggle {
+  .crucible-studio-timeline-dock .crucible-studio-timeline-header {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: var(--studio-space-8);
+  }
+  .crucible-studio-timeline-dock .crucible-studio-timeline-header .crucible-studio-timeline-controls {
+    flex: 0 1 auto;
+    max-inline-size: 100%;
+    flex-wrap: wrap;
+    gap: var(--studio-space-4);
+    align-items: center;
+    justify-content: flex-end;
+  }
+  .crucible-studio-timeline-dock .crucible-studio-timeline-header .crucible-studio-timeline-controls > div.crucible-studio-timeline-group {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--studio-space-4);
+  }
+  .crucible-studio-timeline-drawer-toggle {
+    order: 0;
+  }
+  .crucible-studio-timeline-inbetween-wrap {
+    position: relative;
     display: inline-flex;
+    align-items: center;
+  }
+  .crucible-studio button.crucible-studio-timeline-sliders-toggle {
+    display: inline-flex;
+    align-items: center;
   }
   .crucible-studio-timeline-inbetween-panel {
     display: none;
     position: absolute;
     inset-block-end: calc(100% + var(--studio-space-8));
-    inset-inline-end: var(--studio-space-8);
-    z-index: 9;
+    inset-inline-end: 0;
+    z-index: 10;
     inline-size: 300px;
-    max-inline-size: calc(100% - 2 * var(--studio-space-8));
+    max-inline-size: min(300px, calc(100vw - 2 * var(--studio-space-8)));
     padding: var(--studio-space-8);
     border: 1px solid var(--studio-border);
     border-radius: var(--studio-radius-control);
@@ -175,15 +211,56 @@ export const TIMELINE_INBETWEEN_SLIDERS_CSS = `
 registerStudioStyle(TIMELINE_INBETWEEN_SLIDERS_CSS);
 
 function matchingNodeOrChannelTracks(tracks, id, { kind = 'node', property } = {}) {
-  const sourceTracks = kind === 'node' && property === undefined
-    ? nodeTracksOf(tracks, id)
+  const normalizedTargetId = id ?? null;
+  const sourceTracks = kind === 'node' && property === undefined && normalizedTargetId !== null
+    ? nodeTracksOf(tracks, normalizedTargetId)
     : (Array.isArray(tracks) ? tracks : []).filter(track => (
       track
       && (track.kind ?? 'node') === kind
-      && track.id === id
+      && (track.id ?? null) === normalizedTargetId
       && (property === undefined || track.property === property)
     ));
   return sourceTracks.filter(track => !track.muted && Array.isArray(track.keyframes));
+}
+
+function singletonSurrogateId(kind) {
+  return `__studio_singleton_${kind ?? 'node'}`;
+}
+
+function runWithInBetweenEngine(tracks, selection, executor) {
+  const originalIdState = tracks.map(track => ({
+    hadOwnId: Boolean(track && Object.hasOwn(track, 'id')),
+    id: track?.id,
+  }));
+  const mappedTracks = tracks.map(track => (
+    track && (track.id === null || track.id === undefined)
+      ? { ...track, id: singletonSurrogateId(track.kind) }
+      : track
+  ));
+  const mappedSelection = selection.map(entry => (
+    entry.id === null || entry.id === undefined
+      ? { ...entry, id: singletonSurrogateId(entry.kind) }
+      : entry
+  ));
+  const result = executor(mappedTracks, mappedSelection);
+  const withoutSurrogateIds = result.tracks.map((track, index) => {
+    const state = originalIdState[index];
+    if (!state || (state.id !== null && state.id !== undefined)) {
+      return track;
+    }
+    const { id: _omitted, ...withoutId } = track;
+    return withoutId;
+  });
+  const restoredTracks = stripKeyHandleTypes(withoutSurrogateIds).map((track, index) => {
+    const state = originalIdState[index];
+    return state && state.hadOwnId && (state.id === null || state.id === undefined)
+      ? { ...track, id: state.id }
+      : track;
+  });
+  return {
+    tracks: restoredTracks,
+    report: result.report,
+  };
 }
 
 function buildInteriorSelection(candidateTracks, times) {
@@ -222,19 +299,18 @@ export function applyBreakdownKeysToTracks(tracks, id, time, factor = DEFAULT_IN
     && track.keyframes[0].time < keyTime - KEYFRAME_TIME_TOLERANCE
     && track.keyframes[track.keyframes.length - 1].time > keyTime + KEYFRAME_TIME_TOLERANCE
   ));
+  const targetLabel = id ?? kind;
   if (candidates.length === 0) {
-    throw new RangeError(`No unlocked channel on ${id} has keyframes before and after ${keyTime} s for breakdown.`);
+    throw new RangeError(`No unlocked channel on ${targetLabel} has keyframes before and after ${keyTime} s for breakdown.`);
   }
   const selection = candidates.map(track => ({
     kind: track.kind ?? 'node',
-    id: track.id,
+    id: track.id ?? null,
     property: track.property,
   }));
-  const result = breakdownKeys(tracks, { time: keyTime, factor, selection });
-  return {
-    tracks: stripKeyHandleTypes(result.tracks),
-    report: result.report,
-  };
+  return runWithInBetweenEngine(tracks, selection, (mappedTracks, mappedSelection) => (
+    breakdownKeys(mappedTracks, { time: keyTime, factor, selection: mappedSelection })
+  ));
 }
 
 /** Pushes (positive factor) or relaxes (negative factor) interior keys between neighbouring keys. */
@@ -243,23 +319,23 @@ export function applyPushRelaxKeysToTracks(tracks, id, factor, { kind = 'node', 
     throw new RangeError(`Push / Relax factor must be non-zero between -${RELAX_FACTOR_RANGE[1]} and ${PUSH_FACTOR_RANGE[1]}.`);
   }
   const candidates = matchingNodeOrChannelTracks(tracks, id, { kind, property }).filter(track => track.keyframes.length >= 3);
+  const targetLabel = id ?? kind;
   if (candidates.length === 0) {
-    throw new RangeError(`Push / Relax needs at least one channel on ${id} with an interior keyframe between two neighbours.`);
+    throw new RangeError(`Push / Relax needs at least one channel on ${targetLabel} with an interior keyframe between two neighbours.`);
   }
   const selection = buildInteriorSelection(candidates, times);
   if (selection.length === 0) {
     throw new RangeError('Select an interior keyframe between two neighbouring keys to push or relax.');
   }
-  const result = factor < 0
-    ? relaxKeys(tracks, { selection, factor: Math.abs(factor) })
-    : pushKeys(tracks, { selection, factor });
-  if (result.report.changedKeys === 0) {
+  const outcome = runWithInBetweenEngine(tracks, selection, (mappedTracks, mappedSelection) => (
+    factor < 0
+      ? relaxKeys(mappedTracks, { selection: mappedSelection, factor: Math.abs(factor) })
+      : pushKeys(mappedTracks, { selection: mappedSelection, factor })
+  ));
+  if (outcome.report.changedKeys === 0) {
     throw new RangeError('Selected keyframes are endpoints; choose an interior keyframe between two neighbours.');
   }
-  return {
-    tracks: stripKeyHandleTypes(result.tracks),
-    report: result.report,
-  };
+  return outcome;
 }
 
 /** Blends interior keys toward the previous (negative) or next (positive) neighbour keyframe. */
@@ -268,19 +344,19 @@ export function applyBlendToNeighbourKeysToTracks(tracks, id, factor, { kind = '
     throw new RangeError(`Blend to Neighbour factor must be non-zero between ${BLEND_FACTOR_RANGE[0]} and ${BLEND_FACTOR_RANGE[1]}.`);
   }
   const candidates = matchingNodeOrChannelTracks(tracks, id, { kind, property }).filter(track => track.keyframes.length >= 3);
+  const targetLabel = id ?? kind;
   if (candidates.length === 0) {
-    throw new RangeError(`Blend to Neighbour needs at least one channel on ${id} with an interior keyframe between two neighbours.`);
+    throw new RangeError(`Blend to Neighbour needs at least one channel on ${targetLabel} with an interior keyframe between two neighbours.`);
   }
   const selection = buildInteriorSelection(candidates, times);
   if (selection.length === 0) {
     throw new RangeError('Select an interior keyframe between two neighbouring keys to blend.');
   }
-  const result = blendToNeighbourKeys(tracks, { selection, factor });
-  if (result.report.changedKeys === 0) {
+  const outcome = runWithInBetweenEngine(tracks, selection, (mappedTracks, mappedSelection) => (
+    blendToNeighbourKeys(mappedTracks, { selection: mappedSelection, factor })
+  ));
+  if (outcome.report.changedKeys === 0) {
     throw new RangeError('Selected keyframes are endpoints; choose an interior keyframe between two neighbours.');
   }
-  return {
-    tracks: stripKeyHandleTypes(result.tracks),
-    report: result.report,
-  };
+  return outcome;
 }

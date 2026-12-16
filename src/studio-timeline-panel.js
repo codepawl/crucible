@@ -360,14 +360,16 @@ export function createTimelinePanel({
   function resolveTimelineKeyTarget(selectedKeys = []) {
     const selectedTrack = rows.getSelectedTrack?.();
     if (selectedKeys.length > 0) {
-      const targetId = selectedTrack?.id ?? controller.selectedNodeId ?? selectedKeys[0].id;
-      const targetKind = selectedTrack?.kind ?? selectedKeys[0].kind ?? 'node';
+      const targetId = selectedTrack ? selectedTrack.id : (controller.selectedNodeId ?? selectedKeys[0].id);
+      const targetKind = selectedTrack ? (selectedTrack.kind ?? 'node') : (selectedKeys[0].kind ?? 'node');
       const scoped = selectedKeys.filter(key => (
-        key.id === targetId
+        (key.id ?? null) === (targetId ?? null)
         && (key.kind ?? 'node') === targetKind
         && (!selectedTrack || key.property === selectedTrack.property)
       ));
-      const keysToUse = scoped.length > 0 ? scoped : selectedKeys.filter(key => key.id === targetId && (key.kind ?? 'node') === targetKind);
+      const keysToUse = scoped.length > 0
+        ? scoped
+        : selectedKeys.filter(key => (key.id ?? null) === (targetId ?? null) && (key.kind ?? 'node') === targetKind);
       const uniqueProperties = [...new Set(keysToUse.map(key => key.property))];
       return {
         targetId,
@@ -398,18 +400,20 @@ export function createTimelinePanel({
     applyLabel: 'Apply breakdown key',
     onApply: percent => {
       const selectedTrack = rows.getSelectedTrack?.();
-      const targetId = selectedTrack?.id ?? controller.selectedNodeId;
-      if (!targetId) {
+      const hasTarget = Boolean(selectedTrack || controller.selectedNodeId);
+      if (!hasTarget) {
         announce('Select a part or track to place a breakdown key.');
         return;
       }
+      const targetId = selectedTrack ? selectedTrack.id : controller.selectedNodeId;
+      const targetKind = selectedTrack ? (selectedTrack.kind ?? 'node') : 'node';
       run(() => {
         const factor = percent / 100;
-        const options = selectedTrack ? { kind: selectedTrack.kind ?? 'node', property: selectedTrack.property } : { kind: 'node' };
+        const options = selectedTrack ? { kind: targetKind, property: selectedTrack.property } : { kind: 'node' };
         try {
           controller.breakdownNodeKeys(targetId, controller.motionTime, factor, options);
         } catch (error) {
-          if (selectedTrack && controller.selectedNodeId === selectedTrack.id && /for breakdown/i.test(error.message)) {
+          if (selectedTrack && targetKind === 'node' && controller.selectedNodeId === selectedTrack.id && /for breakdown/i.test(error.message)) {
             controller.breakdownNodeKeys(controller.selectedNodeId, controller.motionTime, factor, { kind: 'node' });
           } else {
             throw error;
@@ -487,6 +491,13 @@ export function createTimelinePanel({
       inBetweenSlidersToggle.focus?.();
     }
   });
+  const inBetweenSlidersWrap = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-timeline-inbetween-wrap' },
+    inBetweenSlidersToggle,
+    inBetweenSlidersPanel,
+  );
   const drawerToggleButton = createElement(documentReference, 'button', {
     type: 'button',
     className: 'crucible-studio-timeline-toggle crucible-studio-timeline-drawer-toggle',
@@ -517,9 +528,8 @@ export function createTimelinePanel({
       inBetweenPercentInput,
     ),
     inBetweenKeyButton,
-    inBetweenSlidersPanel,
     drawerToggleButton,
-    inBetweenSlidersToggle,
+    inBetweenSlidersWrap,
   );
 
   // Collapsible Motion & Constraints drawer: NLA Clip Layers, 23 Node Constraints, 6 F-Curve Modifiers.

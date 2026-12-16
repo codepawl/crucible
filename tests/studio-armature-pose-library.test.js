@@ -351,7 +351,19 @@ test('pose library applies current pose as new rest and undoes both armature and
   const { controller, panel, announcements } = await mountRigPanel(testContext, { withMotion: true });
   const initialTail = controller.exportRecipe().armatures[0].bones.find(bone => bone.name === 'arm.L').tail.slice();
 
+  // Locked bone tracks refuse Apply as rest cleanly without altering bones, tracks, or undo stack
+  controller.setKeyLockGuard({
+    isLocked: channel => channel.id === 'bone_arm.L',
+    nameOf: id => id,
+  });
+  const lockedRecipeBefore = JSON.stringify(controller.exportRecipe());
   controller.setMotionTime(0);
+  findButton(panel.element, 'Apply current pose as rest pose').click();
+  assert.match(announcements.at(-1), /locked/);
+  assert.equal(JSON.stringify(controller.exportRecipe()), lockedRecipeBefore);
+  assert.equal(controller.canUndo, false);
+  controller.setKeyLockGuard(null);
+
   findButton(panel.element, 'Apply current pose as rest pose').click();
   panel.sync();
 

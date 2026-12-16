@@ -399,12 +399,20 @@ export function createArmatureToolsSection({
   });
   renameButton.addEventListener('click', () => commitEdit('rename-sides', () => ({})));
 
+  const offsetRow = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-armature-vector-field' },
+    createElement(documentReference, 'span', { className: 'crucible-studio-sim-field-label', textContent: 'Edit offset' }),
+    createElement(documentReference, 'div', { className: 'crucible-studio-armature-vector' }, ...offsetInputs),
+  );
+
   return createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-armature-section', attributes: { 'aria-label': 'Armature edit tools' } },
     createElement(documentReference, 'span', { className: 'crucible-studio-armature-heading', textContent: 'Bone edit tools' }),
-    fieldRow('Edit offset', createElement(documentReference, 'div', { className: 'crucible-studio-armature-vector' }, ...offsetInputs)),
+    offsetRow,
     fieldRow('New bone name', nameInput),
     fieldRow('Subdivide cuts', cutsInput),
     fieldRow('Fill target', fillTargetSelect),

@@ -231,6 +231,7 @@ export function planApplyPoseAsRestOperations(recipe, armatureId, time = 0) {
   }
   return {
     operations,
+    tracks: remainingTracks,
     message: `Applied current pose as rest pose on ${armatureId}`,
   };
 }
@@ -561,6 +562,7 @@ export function createPoseLibrarySection({
     run(() => {
       const recipe = controller.exportRecipe();
       const planned = planApplyPoseAsRestOperations(recipe, armature.id, controller.motionTime);
+      controller.assertKeyTracksUnlocked?.(recipe.motion?.tracks, planned.tracks);
       applyOperations(planned.operations);
       announce(planned.message);
     });

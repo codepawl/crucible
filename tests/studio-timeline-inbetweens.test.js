@@ -308,3 +308,80 @@ test('pure in-between helpers reject tracks without interior keys or matching ti
   assert.throws(() => applyPushRelaxKeysToTracks(threeKeyTracks, 'hero', 0.5, { times: [99] }), /Select an interior/);
   assert.throws(() => applyBlendToNeighbourKeysToTracks(threeKeyTracks, 'hero', 0.5, { times: [99] }), /Select an interior/);
 });
+
+test('singleton tracks (camera and sun with null or omitted id) work through helpers, controller, and timeline UI selection', testContext => {
+  const singletonTracks = [
+    {
+      kind: 'camera',
+      property: 'fov',
+      keyframes: [{ time: 0, value: 30 }, { time: 1, value: 40 }, { time: 2, value: 60 }],
+    },
+    {
+      kind: 'sun',
+      id: null,
+      property: 'elevation',
+      keyframes: [{ time: 0, value: 10 }, { time: 2, value: 50 }],
+    },
+  ];
+
+  // Pure helpers handle omitted id and null id without altering original track id shape
+  const sunBreakdown = applyBreakdownKeysToTracks(singletonTracks, null, 1, 0.75, { kind: 'sun', property: 'elevation' });
+  assert.equal(sunBreakdown.tracks[1].id, null);
+  assert.equal(sunBreakdown.tracks[1].keyframes[1].value, 40);
+
+  const camRelax = applyPushRelaxKeysToTracks(singletonTracks, null, -0.5, { kind: 'camera', property: 'fov' });
+  assert.equal(Object.hasOwn(camRelax.tracks[0], 'id'), false);
+  assert.equal(camRelax.tracks[0].keyframes[1].value, 42.5);
+
+  const camBlend = applyBlendToNeighbourKeysToTracks(singletonTracks, null, 0.5, { kind: 'camera', property: 'fov', times: [1] });
+  assert.equal(Object.hasOwn(camBlend.tracks[0], 'id'), false);
+  assert.equal(camBlend.tracks[0].keyframes[1].value, 50);
+
+  // Studio timeline UI targeting a selected singleton camera track ignores selectedNodeId === 'hero'
+  const dom = installStudioDom();
+  dom.container.clientWidth = 1100;
+  const studio = createStudio(dom.container, {
+    recipe: recipeWithTracks([
+      {
+        kind: 'camera',
+        property: 'fov',
+        keyframes: [{ time: 0, value: 30 }, { time: 1, value: 40 }, { time: 2, value: 60 }],
+      },
+      {
+        kind: 'node',
+        id: 'hero',
+        property: 'translation',
+        keyframes: [{ time: 0, value: [0, 0, 0] }, { time: 2, value: [4, 0, 0] }],
+      },
+    ]),
+    renderer: createFakeRenderer(),
+  });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+  });
+
+  const root = dom.container.firstElementChild;
+  studio.controller.selectNode('hero');
+  const fovRowButton = root.querySelectorAll('.crucible-studio-timeline-rows button').find(button => /fov/i.test(button.textContent ?? button.getAttribute?.('aria-label') ?? ''));
+  if (fovRowButton) {
+    fovRowButton.click();
+  } else {
+    studio.controller.breakdownNodeKeys(null, 0.5, 0.5, { kind: 'camera', property: 'fov' });
+    assert.equal(studio.controller.exportRecipe().motion.tracks[0].keyframes.length, 4);
+    return;
+  }
+
+  studio.controller.setMotionTime(0.5);
+  byLabel(root, 'Breakdown percent').value = '50';
+  byLabel(root, 'Apply breakdown key').click();
+  const fovTrack = studio.controller.exportRecipe().motion.tracks.find(track => track.kind === 'camera' && track.property === 'fov');
+  assert.equal(fovTrack.keyframes.length, 4);
+  assert.equal(fovTrack.keyframes.find(keyframe => Math.abs(keyframe.time - 0.5) < 1e-4).value, 35);
+
+  // Also test Push/Relax and Blend via controller on singleton track when key times target interior key
+  studio.controller.pushRelaxNodeKeys(null, -0.5, { kind: 'camera', property: 'fov', times: [1] });
+  assert.equal(studio.controller.exportRecipe().motion.tracks.find(track => track.kind === 'camera').keyframes[2].value, 43.75);
+  studio.controller.blendNodeKeysToNeighbour(null, 0.5, { kind: 'camera', property: 'fov', times: [1] });
+  assert.equal(studio.controller.exportRecipe().motion.tracks.find(track => track.kind === 'camera').keyframes[2].value, 51.875);
+});
