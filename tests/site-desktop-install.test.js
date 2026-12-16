@@ -14,6 +14,7 @@ import {
   modeFromLocation,
   parseDesktopRelease,
   parseEarlyAccessStatus,
+  promptFromSearch,
   recommendedDesktopDownload,
   refFromSearch,
   statusHintFromSearch,
@@ -316,8 +317,11 @@ function createWizardRoot() {
   signInHeader.dataset.wizardSignin = '';
   const announcer = createFakeElement('div');
   announcer.dataset.wizardAnnouncer = '';
-  root.append(signInHeader, progress, stage, announcer);
-  return { root, stage, progress, progressFill, signInHeader, announcer };
+  const promptSlot = createFakeElement('aside');
+  promptSlot.dataset.wizardPrompt = '';
+  promptSlot.hidden = true;
+  root.append(signInHeader, promptSlot, progress, stage, announcer);
+  return { root, stage, progress, progressFill, signInHeader, announcer, promptSlot };
 }
 
 function installFakeDom() {
@@ -437,7 +441,8 @@ test('initInstallWizard routes approved accounts straight to downloads and suppo
     assert.equal(controls.querySelectorAll('div').some((node) => node.id === 'desktop-picker-panel'), false);
     assert.equal(pickerToggle.getAttribute('aria-expanded'), 'false');
     assert.equal(pickerPanel.hidden, true);
-    assert.ok(controls.querySelector('a').querySelector('svg'));
+    assert.equal(controls.querySelector('a').textContent, 'Download for macOS');
+    assert.equal(controls.querySelector('a').querySelector('svg'), null);
     assert.ok(pickerToggle.querySelector('svg'));
     assert.equal(pickerPanel.querySelectorAll('a').every((item) => item.querySelectorAll('svg').length === 2), true);
 
@@ -456,6 +461,68 @@ test('initInstallWizard routes approved accounts straight to downloads and suppo
     assert.equal(pnpmButton.getAttribute('aria-pressed'), 'true');
     assert.ok(stage.querySelector('code').textContent.startsWith('pnpm add'));
   } finally {
+    restore();
+  }
+});
+
+test('install wizard renders the ?prompt= handoff banner and copies the queued 3D prompt', async () => {
+  assert.equal(promptFromSearch(''), undefined);
+  assert.equal(promptFromSearch('?prompt=%20%20'), undefined);
+  assert.equal(
+    promptFromSearch('?mode=desktop&prompt=Build%20a%20sunlit%20%20forest%20cabin'),
+    'Build a sunlit forest cabin',
+  );
+  assert.equal(
+    legacyInstallRedirectUrl({ pathname: '/', search: '?mode=desktop&prompt=Exploded%20microscope', hash: '' }),
+    '/install?mode=desktop&prompt=Exploded+microscope',
+  );
+
+  const restore = installFakeDom();
+  const copied = [];
+  const previousNavigator = globalThis.navigator;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: async (text) => {
+          copied.push(text);
+        },
+      },
+    },
+  });
+
+  try {
+    const { root, promptSlot, announcer } = createWizardRoot();
+    const fetcher = async (url) => {
+      if (url === './desktop-release.json') return { ok: true, json: async () => manifest };
+      if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible' }) };
+      if (url.endsWith('/api/session')) return { ok: true, json: async () => ({ signedIn: false }) };
+      if (url.endsWith('/api/early-access/config')) return { ok: true, json: async () => ({ turnstileSiteKey: null }) };
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+    initInstallWizard(root, {
+      fetch: fetcher,
+      navigator: { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' },
+      location: {
+        href: 'https://crucible.codepawl.com/install?mode=mcp&prompt=Build%20a%20sunlit%20forest%20cabin',
+        origin: 'https://crucible.codepawl.com',
+        search: '?mode=mcp&prompt=Build%20a%20sunlit%20forest%20cabin',
+        hash: '',
+      },
+    });
+    await flushMicrotasks();
+
+    assert.equal(promptSlot.hidden, false);
+    const promptCopyButton = promptSlot.querySelector('[data-copy-prompt]');
+    assert.ok(promptCopyButton, 'queued prompt banner mounts a Copy prompt button');
+    promptCopyButton.dispatch('click');
+    await flushMicrotasks();
+
+    assert.deepEqual(copied, ['Build a sunlit forest cabin']);
+    assert.equal(promptCopyButton.classList.contains('copied'), true);
+    assert.equal(announcer.textContent, 'Copied prompt to clipboard.');
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator });
     restore();
   }
 });

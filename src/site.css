@@ -43,7 +43,6 @@ body.site {
   --plate-radius: var(--plate-round);
   --control-height: 36px;
   --page: min(var(--container), calc(100% - var(--side-left) - var(--side-right)));
-  --dither: none;
   --navigation-height: var(--nav-height);
   position: relative;
   overflow-x: clip;

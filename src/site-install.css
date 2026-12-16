@@ -61,7 +61,7 @@ body.install-page {
   }
 }
 
-/* Open editorial Paper stage without nested box borders. */
+/* Open editorial canvas without nested box borders. */
 .install-sheet {
   position: relative;
   display: grid;
@@ -70,6 +70,77 @@ body.install-page {
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.install-prompt-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--edge);
+  border-radius: var(--plate-round);
+  background: var(--site-canvas-soft);
+}
+
+.install-prompt-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.install-prompt-label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--soft);
+}
+
+.install-prompt-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.48;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.install-prompt-copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--round);
+  background: var(--site-bg);
+  color: var(--fg);
+  font: 500 13.5px/1 var(--body);
+  cursor: pointer;
+  transition: border-color 140ms var(--install-ease), transform 140ms var(--install-ease);
+}
+
+.install-prompt-copy .done-mark {
+  display: none;
+  color: var(--install-success);
+}
+
+.install-prompt-copy.copied .copy-mark {
+  display: none;
+}
+
+.install-prompt-copy.copied .done-mark {
+  display: inline-block;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .install-prompt-copy:hover {
+    border-color: var(--fg);
+  }
+}
+
+.install-prompt-copy:active {
+  transform: scale(0.97);
 }
 
 .wizard-progress {
@@ -904,6 +975,10 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 @media (max-width: 680px) {
   .install-paths {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .install-prompt-banner {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 

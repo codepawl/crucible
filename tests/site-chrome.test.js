@@ -147,4 +147,13 @@ test('shared chrome uses the brand kit font stack and lowercase bold wordmark wi
   assert.match(chromeStyles, /--round:\s*8px/);
   assert.match(chromeStyles, /\.themed\s+\.brand\s*\{[^}]*font:\s*700\s+22px\/1\s+var\(--wordmark\)[^}]*letter-spacing:\s*-0\.035em[^}]*text-transform:\s*lowercase/);
   assert.doesNotMatch(chromeStyles, /pixelify|pixel-icon/i);
+
+  const header = renderHeader('index');
+  assert.doesNotMatch(header, /<svg\b/, 'topbar nav links and Install CTA carry no decorative icons');
+
+  const footer = renderFooter();
+  for (const columnTitle of ['Crucible', 'CodePawl', 'Developers', 'Community']) {
+    assert.ok(footer.includes(`<span class="footer-title">${columnTitle}</span>`), `footer column ${columnTitle} missing`);
+  }
+  assert.doesNotMatch(footer, /<svg\b/, 'footer links stay clean text without decorative icons');
 });

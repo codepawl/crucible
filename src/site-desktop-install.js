@@ -93,6 +93,13 @@ export function refFromSearch(search) {
   return value && /^[a-z0-9-]{1,32}$/.test(value) ? value : undefined;
 }
 
+export function promptFromSearch(search) {
+  const raw = new URLSearchParams(search).get('prompt');
+  if (!raw) return undefined;
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, USE_CASE_LIMIT);
+  return cleaned || undefined;
+}
+
 export function modeFromLocation(search, hash) {
   const params = new URLSearchParams(search);
   const queryMode = params.get('mode')?.toLowerCase();
@@ -125,6 +132,8 @@ export function legacyInstallRedirectUrl(locationLike) {
   if (statusHint) nextParams.set('early-access', statusHint);
   const refTag = refFromSearch(locationLike.search ?? '');
   if (refTag) nextParams.set('ref', refTag);
+  const queuedPrompt = promptFromSearch(locationLike.search ?? '');
+  if (queuedPrompt) nextParams.set('prompt', queuedPrompt);
 
   const query = nextParams.toString();
   return query ? `/install?${query}` : '/install';
@@ -391,9 +400,8 @@ function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin) {
   const recommended = recommendedDesktopDownload(release.downloads, browser);
 
   if (recommended) {
-    const primary = createElement('a', 'button');
+    const primary = createElement('a', 'button', `Download for ${PLATFORM_NAMES[recommended.platform]}`);
     primary.href = desktopDownloadHref(recommended, pageUrl, refTag, accountsOrigin);
-    primary.append(createIcon('download', 'icon'), createElement('span', null, `Download for ${PLATFORM_NAMES[recommended.platform]}`));
     controls.append(primary);
   }
 
@@ -445,7 +453,6 @@ function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin) {
   const checksums = createElement('details', 'desktop-checksums');
   const checksumSummary = createElement('summary', 'desktop-checksums-summary');
   checksumSummary.append(
-    createIcon('shield', 'icon'),
     createElement('span', null, 'SHA-256 checksums'),
     createIcon('chevronDown', 'icon desktop-chevron'),
   );
@@ -534,12 +541,14 @@ export function initInstallWizard(root = document, options = {}) {
   const progressFill = root.querySelector('[data-wizard-progress-fill]');
   const signInHeader = root.querySelector('[data-wizard-signin]');
   const announcer = root.querySelector('[data-wizard-announcer]');
+  const promptBanner = root.querySelector('[data-wizard-prompt]');
 
   const fetcher = options.fetch ?? globalThis.fetch?.bind(globalThis);
   const browser = options.navigator ?? globalThis.navigator;
   const pageLocation = options.location ?? globalThis.location;
   const accountsOrigin = options.accountsOrigin ?? ACCOUNTS_ORIGIN;
   const refTag = refFromSearch(pageLocation?.search ?? '');
+  const queuedPrompt = promptFromSearch(pageLocation?.search ?? '');
   const initialMode = modeFromLocation(pageLocation?.search ?? '', pageLocation?.hash ?? '');
   const isMac = detectDesktopPlatform(browser) === 'macos';
 
@@ -553,8 +562,9 @@ export function initInstallWizard(root = document, options = {}) {
     maskedEmail: undefined,
     turnstileKey: null,
     platform: detectDesktopPlatform(browser) ?? 'macos',
-    useCase: '',
+    useCase: queuedPrompt ?? '',
     email: '',
+    queuedPrompt,
   };
 
   let advanceTimer = null;
@@ -562,6 +572,51 @@ export function initInstallWizard(root = document, options = {}) {
   const announce = (text) => {
     if (announcer) announcer.textContent = text;
   };
+
+  const renderPromptBanner = () => {
+    let slot = promptBanner;
+    if (!state.queuedPrompt) {
+      if (slot) slot.hidden = true;
+      return;
+    }
+    if (!slot) {
+      slot = createElement('aside', 'install-prompt-banner');
+      slot.dataset.wizardPrompt = '';
+      slot.setAttribute('aria-label', 'Queued 3D prompt');
+      root.append(slot);
+    }
+    clearElement(slot);
+    slot.hidden = false;
+    const body = createElement('div', 'install-prompt-body');
+    body.append(
+      createElement('p', 'install-prompt-label', 'Queued 3D prompt'),
+      createElement('p', 'install-prompt-text', state.queuedPrompt),
+    );
+    const copyButton = createElement('button', 'install-prompt-copy');
+    copyButton.type = 'button';
+    copyButton.dataset.copyPrompt = '';
+    const copyLabel = createElement('span', null, 'Copy prompt');
+    copyButton.append(createIcon('copy', 'icon copy-mark'), createIcon('check', 'icon done-mark'), copyLabel);
+    let resetTimer = null;
+    copyButton.addEventListener('click', async () => {
+      try {
+        await globalThis.navigator?.clipboard?.writeText(state.queuedPrompt);
+      } catch {
+        // Clipboard may be unavailable in non-secure contexts; button feedback still confirms selection.
+      }
+      copyButton.classList?.add('copied');
+      copyLabel.textContent = 'Copied';
+      announce('Copied prompt to clipboard.');
+      if (resetTimer) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        copyButton.classList?.remove('copied');
+        copyLabel.textContent = 'Copy prompt';
+        resetTimer = null;
+      }, 1400);
+    });
+    slot.append(body, copyButton);
+  };
+  renderPromptBanner();
 
   const syncChrome = () => {
     if (signInHeader) {
@@ -595,17 +650,10 @@ export function initInstallWizard(root = document, options = {}) {
     }
   };
 
-  const buildStepHead = ({ count, iconName, iconTone, title, lede }) => {
+  const buildStepHead = ({ count, title, lede }) => {
     const head = createElement('div', 'wizard-head');
     if (count) head.append(createElement('p', 'wizard-step-count', count));
-    const titleRow = createElement('div', 'wizard-title-row');
-    if (iconName) {
-      const iconBox = createElement('span', iconTone ? `wizard-title-icon ${iconTone}` : 'wizard-title-icon');
-      iconBox.append(createIcon(iconName, 'icon'));
-      titleRow.append(iconBox);
-    }
-    titleRow.append(createElement('h1', null, title));
-    head.append(titleRow);
+    head.append(createElement('h1', null, title));
     if (lede) head.append(createElement('p', 'wizard-lede', lede));
     return head;
   };
@@ -702,7 +750,6 @@ export function initInstallWizard(root = document, options = {}) {
     const nextButton = createElement('button', 'button', 'Continue');
     nextButton.type = 'button';
     nextButton.dataset.next = 'useCase';
-    nextButton.append(createIcon('arrowRight', 'icon'));
     nextButton.addEventListener('click', () => goTo('useCase', 'forward'));
     actions.append(nextButton);
     step.append(actions);
@@ -786,7 +833,6 @@ export function initInstallWizard(root = document, options = {}) {
     const nextButton = createElement('button', 'button', 'Continue');
     nextButton.type = 'submit';
     nextButton.dataset.next = 'email';
-    nextButton.append(createIcon('arrowRight', 'icon'));
     actions.append(nextButton);
     form.append(actions);
 
@@ -907,7 +953,7 @@ export function initInstallWizard(root = document, options = {}) {
     const submitButton = createElement('button', 'button');
     submitButton.type = 'submit';
     const submitLabel = createElement('span', null, 'Request access');
-    submitButton.append(submitLabel, createIcon('arrowRight', 'icon'));
+    submitButton.append(submitLabel);
     actions.append(submitButton);
     form.append(actions);
 
@@ -973,13 +1019,11 @@ export function initInstallWizard(root = document, options = {}) {
     }));
 
     const actions = createElement('div', 'wizard-actions wizard-actions-start');
-    const tryMcp = createElement('button', 'button');
+    const tryMcp = createElement('button', 'button', 'Use MCP & npm now');
     tryMcp.type = 'button';
-    tryMcp.append(createIcon('mcp', 'icon'), createElement('span', null, 'Use MCP & npm now'));
     tryMcp.addEventListener('click', () => goTo('mcp', 'forward'));
-    const home = createElement('a', 'button quiet');
+    const home = createElement('a', 'button quiet', 'Back to Crucible');
     home.href = '/';
-    home.append(createIcon('arrowLeft', 'icon'), createElement('span', null, 'Back to Crucible'));
     actions.append(tryMcp, home);
     step.append(actions);
 
@@ -997,13 +1041,11 @@ export function initInstallWizard(root = document, options = {}) {
     }));
 
     const actions = createElement('div', 'wizard-actions wizard-actions-start');
-    const tryMcp = createElement('button', 'button');
+    const tryMcp = createElement('button', 'button', 'Use MCP & npm');
     tryMcp.type = 'button';
-    tryMcp.append(createIcon('mcp', 'icon'), createElement('span', null, 'Use MCP & npm'));
     tryMcp.addEventListener('click', () => goTo('mcp', 'forward'));
-    const home = createElement('a', 'button quiet');
+    const home = createElement('a', 'button quiet', 'Back to Crucible');
     home.href = '/';
-    home.append(createIcon('arrowLeft', 'icon'), createElement('span', null, 'Back to Crucible'));
     actions.append(tryMcp, home);
     step.append(actions);
 
@@ -1026,9 +1068,8 @@ export function initInstallWizard(root = document, options = {}) {
     }
 
     const foot = createElement('p', 'wizard-footnote', 'Need the CLI or MCP setup instead? ');
-    const switchMcp = createElement('button', 'wizard-text-link');
+    const switchMcp = createElement('button', 'wizard-text-link', 'Switch to MCP & npm');
     switchMcp.type = 'button';
-    switchMcp.append(createIcon('mcp', 'icon'), createElement('span', null, 'Switch to MCP & npm'));
     switchMcp.addEventListener('click', () => goTo('mcp', 'forward'));
     foot.append(switchMcp);
     step.append(foot);
@@ -1109,9 +1150,8 @@ export function initInstallWizard(root = document, options = {}) {
 
     const actions = createElement('div', 'wizard-actions');
     actions.append(makeBackButton('choose'));
-    const docsLink = createElement('a', 'button quiet');
+    const docsLink = createElement('a', 'button quiet', 'Read docs');
     docsLink.href = '/docs';
-    docsLink.append(createIcon('docs', 'icon'), createElement('span', null, 'Read docs'));
     actions.append(docsLink);
     step.append(actions);
 
