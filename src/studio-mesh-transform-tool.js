@@ -2,6 +2,7 @@
 // so the main mesh editor module stays below the large-file limit.
 import { mat4 } from 'gl-matrix';
 import {
+  DEFAULT_INSET_OPTIONS,
   FACE_TOOLS,
   MAX_LOG_ENTRIES,
   PICK_FACES_FIRST,
@@ -9,8 +10,13 @@ import {
   faceToolEdit,
   faceToolFrame,
   faceToolTargets,
+  normalizeInsetOptions,
   roundAmount,
 } from './studio-mesh-tool.js';
+import {
+  createMeshEditActions,
+  planMeshInset,
+} from './studio-mesh-edit-actions.js';
 import {
   facesInsideVertexSet,
   planMeshDeleteFaces,
@@ -56,6 +62,7 @@ export function createMeshDragTools({
   isBusy,
   refuse,
   selectedVertices,
+  selectElements,
   selectionCentreLocal,
   selectionCentreWorld,
   transformPoint,
@@ -70,6 +77,85 @@ export function createMeshDragTools({
   logIsFullForToolMessage,
   announce,
 }) {
+  let insetOptions = { ...DEFAULT_INSET_OPTIONS };
+
+  function insetSummaryText(kind, options, amount) {
+    const modeLabel = kind === 'insetIndividual' ? 'individual' : 'region';
+    const tags = [modeLabel];
+    if (!options.boundary) tags.push('no boundary');
+    if (options.outset) tags.push('outset');
+    if (options.relative) tags.push('relative');
+    if (!options.even) tags.push('uneven');
+    if (options.edgeRail) tags.push('edge rail');
+    if (options.depth !== 0) tags.push(`depth ${options.depth}`);
+    return `Inset (${tags.join(', ')}): thickness ${roundAmount(amount)}`;
+  }
+
+  function applyCurrentInsetPreview() {
+    const state = getState();
+    const drag = getDrag();
+    if (!drag?.tool) return false;
+    const { kind, faces, amount, options } = drag.tool;
+    const previewAmount = amount > 0 ? amount : 1e-4;
+    let result;
+    try {
+      result = faceToolTargets(state.mesh, kind, faces, previewAmount, options);
+    } catch {
+      return false;
+    }
+    const { targets, usedAmount } = result;
+    if (amount > 0) drag.tool.amount = roundAmount(usedAmount);
+    drag.vertices.forEach(vertex => {
+      const target = targets.get(vertex);
+      if (!target) return;
+      for (let axis = 0; axis < 3; axis += 1) state.positions[vertex * 3 + axis] = target[axis];
+    });
+    writePreview();
+    announce(insetSummaryText(kind, options, drag.tool.amount));
+    return true;
+  }
+
+  function getInsetOptions() {
+    return { ...insetOptions };
+  }
+
+  function setInsetOptions(patch = {}) {
+    insetOptions = normalizeInsetOptions({ ...insetOptions, ...patch });
+    const drag = getDrag();
+    if (drag?.tool && (drag.tool.kind === 'inset' || drag.tool.kind === 'insetIndividual')) {
+      drag.tool.kind = insetOptions.mode === 'individual' ? 'insetIndividual' : 'inset';
+      drag.tool.options = { ...insetOptions };
+      applyCurrentInsetPreview();
+    }
+    return { ...insetOptions };
+  }
+
+  function toggleInsetMode() {
+    const nextMode = insetOptions.mode === 'individual' ? 'region' : 'individual';
+    return setInsetOptions({ mode: nextMode });
+  }
+
+  function toggleInsetOption(flag) {
+    if (!Object.hasOwn(DEFAULT_INSET_OPTIONS, flag) || typeof DEFAULT_INSET_OPTIONS[flag] !== 'boolean') {
+      throw new RangeError(`Unknown inset flag "${String(flag)}".`);
+    }
+    return setInsetOptions({ [flag]: !insetOptions[flag] });
+  }
+
+  function stepInsetDepth(delta) {
+    if (typeof delta !== 'number' || !Number.isFinite(delta)) return getInsetOptions();
+    return setInsetOptions({ depth: roundAmount(Math.max(-1000, Math.min(1000, insetOptions.depth + delta))) });
+  }
+
+  function applyInset(options = {}) {
+    const state = getState();
+    const merged = { ...insetOptions, ...options };
+    const { thickness = 0.05, ...rest } = merged;
+    insetOptions = normalizeInsetOptions(rest);
+    const label = insetOptions.mode === 'individual' ? 'Inset faces individually' : 'Inset face region';
+    return runTopologyEdit(() => planMeshInset(state.mesh, state.mode, state.selected, { ...insetOptions, thickness }), label);
+  }
+
   function pickedWholeFaces() {
     const state = getState();
     if (state.mode === 'face') return state.selected.size > 0 ? [...state.selected].sort((first, second) => first - second) : null;
@@ -80,21 +166,26 @@ export function createMeshDragTools({
 
   function beginFaceTool(kind, pointerX, pointerY) {
     const state = getState();
-    const tool = FACE_TOOLS[kind];
+    let effectiveKind = kind;
+    if (kind === 'inset' && insetOptions.mode === 'individual') effectiveKind = 'insetIndividual';
+    else if (kind === 'insetIndividual') insetOptions = { ...insetOptions, mode: 'individual' };
+    const tool = FACE_TOOLS[effectiveKind];
     if (!tool) throw new RangeError(`Unknown face tool "${String(kind)}"; use extrude or inset.`);
     if (!state) return refuse(`Enter edit mode on a mesh to ${tool.verb} faces.`);
     if (isBusy()) return refuse(`Let go of the move before you ${tool.verb}.`);
     const faces = pickedWholeFaces();
     if (!faces) return refuse(PICK_FACES_FIRST(tool.verb));
     if (state.editCount >= MAX_LOG_ENTRIES) return refuse(logIsFullForToolMessage);
+    const isInset = effectiveKind === 'inset' || effectiveKind === 'insetIndividual';
+    const toolOptions = isInset ? { ...insetOptions } : null;
     let frame;
     try {
-      frame = faceToolFrame(state.mesh, kind, faces);
+      frame = faceToolFrame(state.mesh, effectiveKind, faces, toolOptions);
     } catch {
       return refuse(tool.cannotStart);
     }
     const vertices = [...verticesOfSelection(state.mesh, 'face', new Set(faces))];
-    setDrag({ ...createDrag(vertices, null), tool: { kind, faces, frame, start: { x: pointerX, y: pointerY }, amount: 0 } });
+    setDrag({ ...createDrag(vertices, null), tool: { kind: effectiveKind, faces, frame, start: { x: pointerX, y: pointerY }, amount: 0, options: toolOptions } });
     announce(tool.hint);
     return { ok: true };
   }
@@ -103,14 +194,15 @@ export function createMeshDragTools({
     const state = getState();
     const drag = getDrag();
     if (!drag?.tool) return;
-    const { kind, faces, frame, start } = drag.tool;
+    const { kind, faces, frame, start, options } = drag.tool;
     const project = local => controller.worldPointProjector()(transformPoint(state.part.matrix, local[0], local[1], local[2]));
     const rawAmount = faceToolAmount(kind, frame, project, start, { x: pixelX, y: pixelY });
     const isInset = kind === 'inset' || kind === 'insetIndividual';
     const amount = roundAmount(isInset ? Math.max(0, rawAmount) : rawAmount);
+    if (isInset && amount === 0) return;
     let result;
     try {
-      result = faceToolTargets(state.mesh, kind, faces, amount);
+      result = faceToolTargets(state.mesh, kind, faces, amount, options);
     } catch {
       return;
     }
@@ -126,12 +218,12 @@ export function createMeshDragTools({
   function finishFaceTool() {
     const drag = getDrag();
     if (!drag?.tool) return;
-    const { kind, faces, amount } = drag.tool;
+    const { kind, faces, amount, options } = drag.tool;
     restoreDraggedPositions();
     setDrag(null);
     if (amount === 0) return;
     try {
-      writeEntry(faceToolEdit(kind, faces, amount));
+      writeEntry(faceToolEdit(kind, faces, amount, options));
     } catch (error) {
       announce(error);
       return;
@@ -332,11 +424,27 @@ export function createMeshDragTools({
     );
   }
 
+  const editActions = createMeshEditActions({
+    getState,
+    isBusy,
+    refuse,
+    selectedVertices,
+    selectElements,
+    runTopologyEdit,
+    announce,
+  });
+
   return {
     beginFaceTool,
     moveFaceTool,
     finishFaceTool,
     cancelFaceTool,
+    getInsetOptions,
+    setInsetOptions,
+    toggleInsetMode,
+    toggleInsetOption,
+    stepInsetDepth,
+    applyInset,
     beginTransformTool,
     moveTransformTool,
     setTransformToolAxis,
@@ -347,5 +455,6 @@ export function createMeshDragTools({
     mergeByDistance,
     flipNormals,
     transformSelection,
+    ...editActions,
   };
 }

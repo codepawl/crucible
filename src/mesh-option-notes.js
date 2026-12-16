@@ -8,6 +8,8 @@ import { INSET_FLAG_NAMES } from './mesh-inset-options.js';
 import { BRIDGE_OPTION_FIELDS, GRID_FILL_OPTION_FIELDS } from './mesh-bridge-options.js';
 import { EDGE_SPLIT_OPTION_FIELDS } from './mesh-edgesplit-options.js';
 import { JOIN_COMPARE_NAMES } from './mesh-tris-to-quads-options.js';
+import { VERTEX_GROUP_EXTRA_FIELDS } from './mesh-attribute-edits.js';
+import { NORMAL_EDIT_EXTRA_FIELDS } from './mesh-normal-modifiers.js';
 import { SCULPT_STROKE_TYPES } from './mesh-operations.js';
 import { SURFACE_BRUSH_TYPES } from './sculpt-brush-hooks.js';
 
@@ -33,6 +35,8 @@ export const MESH_EXTRA_FIELDS = Object.freeze({
   grid_fill: GRID_FILL_OPTION_FIELDS,
   translate: ELEMENT_SELECTION_FIELDS,
   transform_selection: ELEMENT_SELECTION_FIELDS,
+  vertex_group: VERTEX_GROUP_EXTRA_FIELDS,
+  normal_edit: NORMAL_EDIT_EXTRA_FIELDS,
 });
 
 const ALL_SCULPT_BRUSHES = [...SCULPT_STROKE_TYPES, ...SURFACE_BRUSH_TYPES];
@@ -144,6 +148,20 @@ export const MESH_OPTION_NOTES = Object.freeze({
     outset: 'Expand outward instead of inward (default false).',
     edgeRail: 'Slide boundary corners along existing edges (default false).',
     even: 'Adjust corner thickness by angle for uniform rim width (default true).',
+  },
+  vertex_group: {
+    verts: 'Optional vertex rule such as { "vertices": [0, 1] } instead of select.',
+    action: '"assign" (default), "remove" (zero selected vertices), "rename", or "delete".',
+    renameTo: 'New vertex group name when action is "rename".',
+  },
+  normal_edit: {
+    select: 'Optional face rule for custom normal modes (set_from_faces, average, point_at, smooth, paste, reset, flip).',
+    verts: 'Optional vertex rule such as { "vertices": [0, 1] } for custom normal modes.',
+    weight: 'Average weighting mode: "angle" (default), "area", or "plain".',
+    smoothAngle: 'Automatic smooth angle in degrees (0..180, default 30) used as baseline.',
+    away: 'Point normals away from target when mode is "point_at" (default false).',
+    factor: 'Blend factor (0..1, default 0.5) when mode is "smooth".',
+    iterations: 'Smoothing passes (1..64, default 1) when mode is "smooth".',
   },
   tris_to_quads: {
     shapeAngle: 'Maximum corner angle deviation from flat quad.',

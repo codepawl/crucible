@@ -5,6 +5,7 @@ import './field-domains.js';
 import './mesh-attributes.js';
 import './sculpt-surface-brushes.js';
 import './sculpt-filters.js';
+import './mesh-custom-normals.js';
 export { normalizeMeshEdits, normalizeMeshStack } from './mesh-recipe.js';
 export { checkDisplaceMaterials } from './mesh-displace-keys.js';
 export { generateMeshGeometry, displaceHeightSignature } from './agent-mesh-curves.js';

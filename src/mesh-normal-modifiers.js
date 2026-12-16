@@ -1,7 +1,11 @@
 import { createMeshData, vertexGroupWeights } from './mesh-data.js';
 import { faceNormals, cornerNormals, recalculateNormals } from './mesh-normals.js';
 import { edgeCornerTable, cornerFaces, cornerCycles } from './mesh-topology.js';
-import { clampUnit, editBoolean, editDefault, editField, editGroupName, editVector3 } from './mesh-edit-field.js';
+import { clampUnit, editBoolean, editDefault, editField, editGroupName, editInteger, editRuleObject, editVector3 } from './mesh-edit-field.js';
+import { selectFaces } from './mesh-select.js';
+import { selectVertices } from './mesh-dissolve.js';
+import { MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
+import { requireCustomNormalOps } from './mesh-custom-normals-hooks.js';
 
 // Modifiers that decide how a mesh is shaded without moving it. smooth_by_angle writes the edge attributes `sharp` and
 // `smooth` that corner normals read, weighted_normal and normal_edit write one normal per corner that rendering uses as is.
@@ -10,6 +14,10 @@ export const DEFAULT_NORMAL_ANGLE = 30;
 export const MAXIMUM_NORMAL_WEIGHT = 100;
 export const WEIGHTED_NORMAL_MODES = Object.freeze(['face_area', 'corner_angle', 'face_area_and_angle']);
 export const NORMAL_EDIT_MODES = Object.freeze(['radial', 'directional']);
+export const CUSTOM_NORMAL_EDIT_MODES = Object.freeze(['set_from_faces', 'average', 'point_at', 'smooth', 'paste', 'reset', 'flip']);
+export const NORMAL_EDIT_EXTRA_FIELDS = Object.freeze(['select', 'verts', 'weight', 'smoothAngle', 'away', 'factor', 'iterations']);
+const AVERAGE_NORMAL_WEIGHTS = Object.freeze(['area', 'angle', 'plain']);
+const MAX_NORMAL_SMOOTH_ITERATIONS = 64;
 export const NORMAL_EDIT_MIX_MODES = Object.freeze(['copy', 'add', 'subtract', 'multiply']);
 const WEIGHT_REFERENCE = 50;
 const ANGLE_TOLERANCE = 1e-6;
@@ -303,10 +311,98 @@ export function editNormals(mesh, {
   return withAttributes(mesh, { corner: { normal: { data: output, size: 3 } } });
 }
 
+function normalizeVertexSelectionField(verts, index) {
+  const rule = editRuleObject(verts, index, 'verts', 'a vertex rule such as { "vertices": [0, 1, 2] }');
+  const listed = rule.vertices;
+  if (Array.isArray(listed) && (listed.length < 1 || listed.length > MAX_SELECTED_ELEMENTS || !listed.every(vertex => Number.isInteger(vertex) && vertex >= 0))) {
+    throw editField(index, 'verts.vertices', listed, `an array of 1 to ${MAX_SELECTED_ELEMENTS} whole vertex indices, such as [0, 1, 2]`);
+  }
+  return rule;
+}
+
+function normalizeCustomNormalOp(edit, normalized, index, { finiteNumber }) {
+  if (edit.select !== undefined && edit.verts !== undefined) {
+    throw editField(index, 'verts', edit.verts, 'left out when select is set; pass select (faces) or verts (vertices), not both');
+  }
+  if (edit.select !== undefined) {
+    normalized.select = editRuleObject(edit.select, index, 'select', 'a face rule such as { "faces": [0] } or { "all": true }');
+  }
+  if (edit.verts !== undefined) {
+    normalized.verts = normalizeVertexSelectionField(edit.verts, index);
+  }
+  if (edit.smoothAngle !== undefined) {
+    normalized.smoothAngle = finiteNumber(edit.smoothAngle, index, 'smoothAngle', { minimum: 0, maximum: 180 });
+  }
+  if (normalized.mode === 'average') {
+    const weight = editDefault(edit.weight, 'angle');
+    if (!AVERAGE_NORMAL_WEIGHTS.includes(weight)) {
+      throw editField(index, 'weight', weight, `one of ${AVERAGE_NORMAL_WEIGHTS.join(', ')}`);
+    }
+    normalized.weight = weight;
+  } else if (normalized.mode === 'point_at') {
+    if (edit.target === undefined) {
+      throw editField(index, 'target', edit.target, 'three numbers [x, y, z] naming the target point');
+    }
+    normalized.target = editVector3(edit.target, index, 'target', finiteNumber, [0, 0, 0]);
+    if (edit.away !== undefined) normalized.away = editBoolean(edit.away, index, 'away');
+  } else if (normalized.mode === 'smooth') {
+    normalized.factor = edit.factor === undefined ? 0.5 : finiteNumber(edit.factor, index, 'factor', { minimum: 0, maximum: 1 });
+    normalized.iterations = edit.iterations === undefined ? 1 : editInteger(edit.iterations, index, 'iterations', 1, MAX_NORMAL_SMOOTH_ITERATIONS);
+  } else if (normalized.mode === 'paste') {
+    if (edit.direction === undefined) {
+      throw editField(index, 'direction', edit.direction, 'a non-zero 3D vector such as [0, 1, 0]');
+    }
+    const vector = editVector3(edit.direction, index, 'direction', finiteNumber, [0, 1, 0]);
+    if (Math.hypot(vector[0], vector[1], vector[2]) <= 1e-9) {
+      throw editField(index, 'direction', edit.direction, 'a non-zero 3D vector such as [0, 1, 0]');
+    }
+    normalized.direction = vector;
+  }
+}
+
+function customNormalSelection(mesh, edit) {
+  if (edit.verts !== undefined) {
+    const mask = selectVertices(mesh, edit.verts);
+    const vertices = [];
+    for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+      if (mask[vertex]) vertices.push(vertex);
+    }
+    return { vertices };
+  }
+  if (edit.select !== undefined) {
+    const mask = selectFaces(mesh, edit.select);
+    const faces = [];
+    for (let face = 0; face < mesh.faceCount; face++) {
+      if (mask[face]) faces.push(face);
+    }
+    return { faces };
+  }
+  return { faces: Array.from({ length: mesh.faceCount }, (_, faceIndex) => faceIndex) };
+}
+
+function runCustomNormalEdit(mesh, edit) {
+  const operations = requireCustomNormalOps(edit.mode);
+  const selection = customNormalSelection(mesh, edit);
+  const smoothAngle = edit.smoothAngle ?? DEFAULT_NORMAL_ANGLE;
+  let outcome;
+  if (edit.mode === 'set_from_faces') outcome = operations.setNormalsFromFaces(mesh, selection, { smoothAngle });
+  else if (edit.mode === 'average') outcome = operations.averageNormals(mesh, selection, { weight: edit.weight, smoothAngle });
+  else if (edit.mode === 'point_at') outcome = operations.pointNormalsAt(mesh, selection, edit.target, { away: Boolean(edit.away), smoothAngle });
+  else if (edit.mode === 'smooth') outcome = operations.smoothNormals(mesh, selection, { factor: edit.factor, iterations: edit.iterations, smoothAngle });
+  else if (edit.mode === 'paste') outcome = operations.pasteNormal(mesh, selection, edit.direction, { smoothAngle });
+  else if (edit.mode === 'flip') outcome = operations.flipNormals(mesh, selection, { smoothAngle });
+  else outcome = operations.resetNormals(mesh, selection, { smoothAngle });
+  return { mesh: outcome.mesh, result: outcome.report };
+}
+
 function normalizeNormalEditOp(edit, normalized, index, { finiteNumber }) {
   normalized.mode = editDefault(edit.mode, 'radial');
+  if (CUSTOM_NORMAL_EDIT_MODES.includes(normalized.mode)) {
+    normalizeCustomNormalOp(edit, normalized, index, { finiteNumber });
+    return;
+  }
   if (!NORMAL_EDIT_MODES.includes(normalized.mode)) {
-    throw editField(index, 'mode', normalized.mode, `one of ${NORMAL_EDIT_MODES.join(', ')}`);
+    throw editField(index, 'mode', normalized.mode, `one of ${[...NORMAL_EDIT_MODES, ...CUSTOM_NORMAL_EDIT_MODES].join(', ')}`);
   }
   if (edit.center !== undefined) normalized.center = editVector3(edit.center, index, 'center', finiteNumber, [0, 0, 0]);
   normalized.offset = editVector3(edit.offset, index, 'offset', finiteNumber, [0, 0, 0]);
@@ -360,7 +456,7 @@ export function normalizeNormalEdit(edit, normalized, index, { finiteNumber }) {
 export const NORMAL_RUNNERS = Object.freeze({
   smooth_by_angle: (mesh, edit) => ({ mesh: smoothByAngle(mesh, edit), result: {} }),
   weighted_normal: (mesh, edit) => ({ mesh: weightedNormals(mesh, edit), result: {} }),
-  normal_edit: (mesh, edit) => ({ mesh: editNormals(mesh, edit), result: {} }),
+  normal_edit: (mesh, edit) => (CUSTOM_NORMAL_EDIT_MODES.includes(edit.mode) ? runCustomNormalEdit(mesh, edit) : { mesh: editNormals(mesh, edit), result: {} }),
   recalc_normals: (mesh, edit) => {
     const { mesh: recalculated, flippedCount } = recalculateNormals(mesh, { inside: edit.inside });
     return { mesh: recalculated, result: { flippedFaces: flippedCount } };

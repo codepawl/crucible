@@ -3,7 +3,10 @@ import { MASK_MEASURES, MASK_LIMITS, checkOcclusionWork, measureVertexMask } fro
 import { evaluateField, meshFieldContext } from './mesh-fields.js';
 import { selectedVertices } from './mesh-field-edits.js';
 import { selectFaces } from './mesh-select.js';
-import { editField } from './mesh-edit-field.js';
+import { selectVertices } from './mesh-dissolve.js';
+import { editField, editGroupName, editRuleObject } from './mesh-edit-field.js';
+import { invalidField } from './field-error.js';
+import { MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
 import { storeNamedAttribute } from './mesh-named-attributes.js';
 import { normalizeVertexBrush, paintBrushIntoColors } from './mesh-vertex-brush.js';
 
@@ -13,6 +16,8 @@ import { normalizeVertexBrush, paintBrushIntoColors } from './mesh-vertex-brush.
 
 export const GRADIENT_AXES = Object.freeze(['x', 'y', 'z']);
 export const MAX_VERTEX_GROUPS = 32;
+export const VERTEX_GROUP_ACTIONS = Object.freeze(['assign', 'remove', 'rename', 'delete']);
+export const VERTEX_GROUP_EXTRA_FIELDS = Object.freeze(['verts', 'action', 'renameTo']);
 const COLOR_ATTRIBUTE = 'color';
 const AXIS_OFFSETS = Object.freeze({ x: 0, y: 1, z: 2 });
 
@@ -80,8 +85,49 @@ function normalizeMeasure(edit, normalized, index, finiteNumber) {
   }
 }
 
-/** Validate a vertex_group edit: a required name and at most one of weight, field or gradient (default weight 1). */
+function normalizeVertexRule(verts, index) {
+  const rule = editRuleObject(verts, index, 'verts', 'a vertex rule such as { "vertices": [0, 1, 2] }');
+  const listed = rule.vertices;
+  if (Array.isArray(listed) && (listed.length < 1 || listed.length > MAX_SELECTED_ELEMENTS || !listed.every(vertex => Number.isInteger(vertex) && vertex >= 0))) {
+    throw editField(index, 'verts.vertices', listed, `an array of 1 to ${MAX_SELECTED_ELEMENTS} whole vertex indices, such as [0, 1, 2]`);
+  }
+  return rule;
+}
+
+/** Validate a vertex_group edit: a required name and assign, remove, rename or delete action (default assign). */
 export function normalizeVertexGroupEdit(edit, normalized, index, { finiteNumber, checkedField }) {
+  const action = edit.action ?? 'assign';
+  if (!VERTEX_GROUP_ACTIONS.includes(action)) {
+    throw editField(index, 'action', edit.action, `one of ${VERTEX_GROUP_ACTIONS.join(', ')}`);
+  }
+  if (edit.action !== undefined) normalized.action = action;
+  if (action === 'rename' || action === 'delete') {
+    if (edit.select !== undefined) throw editField(index, 'select', edit.select, `left out when action is "${action}"`);
+    if (edit.verts !== undefined) throw editField(index, 'verts', edit.verts, `left out when action is "${action}"`);
+    const extraSource = ['weight', 'field', 'gradient', 'measure'].find(field => edit[field] !== undefined);
+    if (extraSource) throw editField(index, extraSource, edit[extraSource], `left out when action is "${action}"`);
+    if (action === 'rename') {
+      const targetName = editGroupName(edit.renameTo, index, 'renameTo', 'arm.L');
+      if (targetName === normalized.name) {
+        throw editField(index, 'renameTo', edit.renameTo, `a different group name than "${normalized.name}"`);
+      }
+      normalized.renameTo = targetName;
+    } else if (edit.renameTo !== undefined) {
+      throw editField(index, 'renameTo', edit.renameTo, 'left out when action is "delete"');
+    }
+    return;
+  }
+  if (edit.renameTo !== undefined) throw editField(index, 'renameTo', edit.renameTo, 'only used when action is "rename"');
+  if (edit.select !== undefined && edit.verts !== undefined) {
+    throw editField(index, 'verts', edit.verts, 'left out when select is set; pass select (faces) or verts (vertices), not both');
+  }
+  if (edit.verts !== undefined) normalized.verts = normalizeVertexRule(edit.verts, index);
+  if (action === 'remove') {
+    const extraSource = ['weight', 'field', 'gradient', 'measure'].find(field => edit[field] !== undefined);
+    if (extraSource) throw editField(index, extraSource, edit[extraSource], 'left out when action is "remove"');
+    normalized.weight = 0;
+    return;
+  }
   const source = rejectSecondSource(edit, index, ['weight', 'field', 'gradient', 'measure']);
   if (source === 'measure') {
     normalizeMeasure(edit, normalized, index, finiteNumber);
@@ -146,15 +192,64 @@ function groupStops(mesh, { group, colors }) {
   };
 }
 
-/** Set the weight of a named group for the vertices of the selected faces; other vertices keep their weight (0 in a new group). */
-export function setVertexGroup(mesh, { select, name, weight, field, gradient, measure, ...measureSettings }, loadSurface) {
+function withPointAttributes(mesh, point) {
+  return createMeshData({
+    positions: mesh.positions,
+    faceOffsets: mesh.faceOffsets,
+    cornerVertices: mesh.cornerVertices,
+    edgeVertices: mesh.edgeVertices,
+    cornerEdges: mesh.cornerEdges,
+    attributes: {
+      point,
+      edge: { ...mesh.attributes.edge },
+      face: { ...mesh.attributes.face },
+      corner: { ...mesh.attributes.corner },
+    },
+  });
+}
+
+function renameVertexGroupAttribute(mesh, fromName, toName) {
+  const known = vertexGroupNames(mesh);
+  if (!known.includes(fromName)) {
+    throw invalidField('name', fromName, `an existing vertex group (known: ${known.join(', ') || 'none'})`, RangeError);
+  }
+  if (known.includes(toName)) {
+    throw invalidField('renameTo', toName, `a group name not already in ${known.join(', ')}`, RangeError);
+  }
+  const values = Float32Array.from(vertexGroupWeights(mesh, fromName));
+  const point = {};
+  for (const [key, attribute] of Object.entries(mesh.attributes.point)) {
+    if (key === GROUP_PREFIX + fromName) point[GROUP_PREFIX + toName] = { data: values, size: 1 };
+    else point[key] = attribute;
+  }
+  return { mesh: withPointAttributes(mesh, point), assignedVertices: 0 };
+}
+
+function deleteVertexGroupAttribute(mesh, name) {
+  const known = vertexGroupNames(mesh);
+  if (!known.includes(name)) {
+    throw invalidField('name', name, `an existing vertex group (known: ${known.join(', ') || 'none'})`, RangeError);
+  }
+  const targetKey = GROUP_PREFIX + name;
+  const point = Object.fromEntries(Object.entries(mesh.attributes.point).filter(([key]) => key !== targetKey));
+  return { mesh: withPointAttributes(mesh, point), assignedVertices: 0 };
+}
+
+/** Set, remove, rename or delete a named vertex group for selected faces or vertices. */
+export function setVertexGroup(mesh, { select, verts, name, action = 'assign', renameTo, weight, field, gradient, measure, ...measureSettings }, loadSurface) {
+  if (action === 'rename') return renameVertexGroupAttribute(mesh, name, renameTo);
+  if (action === 'delete') return deleteVertexGroupAttribute(mesh, name);
   const attributeName = GROUP_PREFIX + name;
   const existing = mesh.attributes.point[attributeName];
+  if (action === 'remove' && !existing) {
+    const known = vertexGroupNames(mesh);
+    throw invalidField('name', name, `an existing vertex group (known: ${known.join(', ') || 'none'})`, RangeError);
+  }
   if (!existing && vertexGroupNames(mesh).length >= MAX_VERTEX_GROUPS) {
     throw new RangeError(`A mesh holds at most ${MAX_VERTEX_GROUPS} vertex groups.`);
   }
   const weights = existing ? Float32Array.from(existing.data) : new Float32Array(mesh.vertexCount);
-  const flags = selectedVertices(mesh, select);
+  const flags = verts !== undefined ? selectVertices(mesh, verts) : selectedVertices(mesh, select);
   const fieldValues = field === undefined ? null : evaluateField(field, meshFieldContext(mesh, 'point', loadSurface), { kind: 'scalar' }).values;
   const fractions = gradient?.axis ? gradientFractions(mesh, gradient) : null;
   if (measure === 'occlusion') checkOcclusionWork(flags.reduce((count, flag) => count + (flag ? 1 : 0), 0), measureSettings.rays ?? 32);
@@ -163,7 +258,7 @@ export function setVertexGroup(mesh, { select, name, weight, field, gradient, me
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
     if (!flags[vertex]) continue;
     assignedVertices++;
-    let value = weight;
+    let value = action === 'remove' ? 0 : weight;
     if (fieldValues) value = fieldValues[vertex];
     if (measured) value = measured[vertex];
     if (fractions) value = gradient.weights[0] + (gradient.weights[1] - gradient.weights[0]) * fractions[vertex];

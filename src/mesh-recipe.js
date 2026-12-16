@@ -29,7 +29,8 @@ import { runKernel, KernelDeferred } from './kernel-offload.js';
 import { validateField } from './mesh-fields.js';
 import { setPosition, displaceMesh } from './mesh-field-edits.js';
 import { normalizeDisplaceSource } from './mesh-displace-keys.js';
-import { normalizeVertexColorEdit, normalizeVertexGroupEdit, setNamedAttribute, setVertexColor, setVertexGroup } from './mesh-attribute-edits.js';
+import { normalizeVertexColorEdit, normalizeVertexGroupEdit, setNamedAttribute, setVertexColor, setVertexGroup, VERTEX_GROUP_EXTRA_FIELDS } from './mesh-attribute-edits.js';
+import { NORMAL_EDIT_EXTRA_FIELDS } from './mesh-normal-modifiers.js';
 import { normalizeStoreAttributeEdit } from './mesh-named-attributes.js';
 import {
   subdivideMesh,
@@ -283,6 +284,8 @@ const OPTION_FIELDS_OUTSIDE_CORE = Object.freeze({
   subdivide_edges: EDGE_SPLIT_OPTION_FIELDS,
   grid_fill: GRID_FILL_OPTION_FIELDS,
   retopo: Object.freeze(['creaseAngle']),
+  vertex_group: VERTEX_GROUP_EXTRA_FIELDS,
+  normal_edit: NORMAL_EDIT_EXTRA_FIELDS,
 });
 
 // The fields an op takes: its listed fields, plus the vertex and edge selections a move takes instead of a face rule.
@@ -310,7 +313,9 @@ export function normalizeMeshEdits(edits) {
     }
     const normalized = { op: edit.op };
     const movesElements = normalizeMoveSelection(edit, normalized, index);
-    if (definition.fields.includes('select') && !movesElements && !(edit.op === 'spin' && edit.edges !== undefined)) {
+    const skipDefaultSelect = (edit.op === 'spin' && edit.edges !== undefined)
+      || (edit.op === 'vertex_group' && (edit.verts !== undefined || edit.action === 'rename' || edit.action === 'delete'));
+    if (definition.fields.includes('select') && !movesElements && !skipDefaultSelect) {
       if (edit.select === undefined && ['delete', 'tag', 'dissolve_faces', 'material_slot'].includes(edit.op)) throw editField(index, 'select', edit.select, 'a face rule such as { "all": true } or { "tag": "top" }');
       normalized.select = edit.select ?? { all: true };
     }

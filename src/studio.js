@@ -1263,6 +1263,7 @@ export function createStudio(container, {
   // Edit mode (src/studio-mesh-edit.js) is loaded on the first Tab, so the core entry carries none of it.
   let meshEditor = null;
   let meshEditorLoad = null;
+  let meshEditPanel = null;
   let sculptMode = null;
   // The held E and I of edit mode (src/studio-mesh-tool.js); set when the editor loads.
   let faceToolInput = null;
@@ -4497,6 +4498,7 @@ export function createStudio(container, {
     root.dataset.meshEdit = editingMesh ? 'true' : 'false';
     root.dataset.sculptMode = sculptingMesh ? 'true' : 'false';
     sculptBar?.sync();
+    meshEditPanel?.sync();
     meshModeGroup.hidden = !editingMesh;
     proportionalButton.setAttribute('aria-pressed', editingMesh && meshEditor.proportional?.enabled ? 'true' : 'false');
     viewportBars.sync();
@@ -5224,23 +5226,17 @@ export function createStudio(container, {
   }
 
   function loadMeshEditor() {
-    meshEditorLoad ??= Promise.all([import('./studio-mesh-edit.js'), import('./studio-proportional.js'), import('./studio-mesh-tool.js')]).then(([{ createMeshEditor }, { createProportionalSettings, createProportionalPopover }, { createFaceToolInput }]) => {
-      let proportionalPopover = null;
-      const proportional = createProportionalSettings({
-        onChange: () => {
-          proportionalPopover?.sync();
-          // A radius or curve changed while a move is held: the hill follows it under the pointer.
-          meshEditor?.reweighDrag();
-          syncUi();
-          requestFrame();
-        },
+    meshEditorLoad ??= import('./studio-mesh-edit-panel.js').then(({ createMeshEditSession }) => {
+      const session = createMeshEditSession({
+        documentReference, root, controller, announce, getRenderer: () => renderer, localCoordinates,
+        bindPopoverAnchor, viewportBars, proportionalMenuButton, proportionalPopoverId: PROPORTIONAL_POPOVER_ID,
+        seeThroughEnabled: () => seeThrough && seeThroughWorksIn(shownShading()),
+        panelHost: nodePanelBody, groups: propertyGroups, createIcon, startFaceTool,
+        onSyncUi: syncUi, onRequestFrame: requestFrame, onSelectionChange: updateMeshSelectionView,
       });
-      proportionalPopover = createProportionalPopover({ documentReference, settings: proportional, popoverId: PROPORTIONAL_POPOVER_ID });
-      root.append(proportionalPopover.popover);
-      bindPopoverAnchor(() => viewportBars.proportionalAnchor, proportionalPopover.popover, { beside: () => viewportBars.proportionalAnchor === proportionalMenuButton });
-      meshEditor = createMeshEditor({ controller, announce, getRenderer: () => renderer, proportional });
-      meshEditor.setSeeThrough(seeThrough && seeThroughWorksIn(shownShading()));
-      faceToolInput = createFaceToolInput({ documentReference, editor: meshEditor, localCoordinates, onChange: updateMeshSelectionView });
+      meshEditor = session.editor;
+      faceToolInput = session.faceToolInput;
+      meshEditPanel = session.editPanel;
       return meshEditor;
     });
     return meshEditorLoad;
@@ -5825,6 +5821,7 @@ export function createStudio(container, {
         event.preventDefault();
         sculptMode.stepRadius(-1);
         sculptBar?.sync();
+    meshEditPanel?.sync();
         requestFrame();
         return;
       }
@@ -5832,6 +5829,7 @@ export function createStudio(container, {
         event.preventDefault();
         sculptMode.stepRadius(1);
         sculptBar?.sync();
+    meshEditPanel?.sync();
         requestFrame();
         return;
       }
@@ -6180,7 +6178,7 @@ export function createStudio(container, {
       clearTimeout(statusExitTimer);
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
-      [agentPanel, measureTool, penTool, sculptBar, timelineDock, panelInstances['sim-rig'], materialPbrPanel].forEach(panel => panel?.dispose());
+      [agentPanel, measureTool, penTool, sculptBar, meshEditPanel, timelineDock, panelInstances['sim-rig'], materialPbrPanel].forEach(panel => panel?.dispose());
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();
