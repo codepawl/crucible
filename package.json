@@ -178,6 +178,7 @@
     "./addons/light-shapes": "./build/light-shapes.js",
     "./addons/compact-color": "./build/compact-color.js",
     "./addons/gaussian-splats": "./build/gaussian-splats.js",
+    "./addons/gaussian-splat-hybrid": "./build/gaussian-splat-hybrid.js",
     "./addons/replace-textured-parts": "./build/replace-textured-parts.js",
     "./addons/texture-update": "./build/texture-update.js",
     "./addons/cloth": "./build/cloth.js",

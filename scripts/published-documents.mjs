@@ -8,7 +8,7 @@ export const publishedDocuments = [
   'skeleton-pose.md',
   'prop-grip.md',
   'vehicle.md',
-  'vegetation.md', 'terrain.md', 'floor-plan.md', 'grass.md', 'clutter.md', 'light-bake.md', 'path-tracer.md', 'gaussian-splats.md',
+  'vegetation.md', 'terrain.md', 'floor-plan.md', 'grass.md', 'clutter.md', 'light-bake.md', 'path-tracer.md', 'gaussian-splats.md', 'gaussian-splat-hybrid.md',
   'camera-path.md', 'lighting.md', 'volumetric.md', 'film-physics.md',
   'runtime.md',
   'streaming.md',
