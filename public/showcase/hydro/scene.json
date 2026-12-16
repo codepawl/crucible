@@ -28,21 +28,21 @@
       ],
       "turbidity": 0.12,
       "caustics": {
-        "strength": 0.85,
-        "scale": 0.24,
-        "speed": 0.65
+        "intensity": 1.4,
+        "scale": 2.4,
+        "speed": 0.65,
+        "depthFade": 0.22
       },
       "contactFoam": {
-        "width": 2.1,
-        "strength": 0.94,
-        "noise": 0.55,
-        "drift": 0.35
+        "width": 7,
+        "hardness": 0.62,
+        "noise": 0.78,
+        "drift": 0.45
       },
       "ripples": {
-        "strength": 0.52,
-        "speed": 0.9,
-        "windAligned": true,
-        "direction": 0
+        "strength": 0.62,
+        "speed": 1.05,
+        "windDirection": 90
       }
     },
     "reservoir_water": {
@@ -57,19 +57,31 @@
       ],
       "turbidity": 0.08,
       "caustics": {
-        "strength": 0.45,
-        "scale": 0.22,
-        "speed": 0.45
+        "intensity": 0.85,
+        "scale": 2.8,
+        "speed": 0.45,
+        "depthFade": 0.28
       },
       "contactFoam": {
-        "width": 1.1,
-        "strength": 0.65,
-        "noise": 0.45,
-        "drift": 0.15
+        "width": 4,
+        "hardness": 0.55,
+        "noise": 0.65,
+        "drift": 0.2
       },
       "ripples": {
-        "strength": 0.28,
-        "speed": 0.48
+        "strength": 0.34,
+        "speed": 0.55,
+        "windDirection": 90
+      }
+    },
+    "spillway_water": {
+      "snippet": {
+        "fragment": "float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n2(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); } void materialHook(inout vec3 color, inout float alpha, vec2 uv, vec3 worldPosition, float time) { float fall = worldPosition.y - worldPosition.z * 0.48; float chuteSeed = floor(worldPosition.x * 0.14) * 19.37; float warp = (n2(vec2(worldPosition.x * 0.75 + chuteSeed, fall * 0.14 + time * 1.9)) - 0.5) * 1.15; float xCoord = worldPosition.x + warp; float s1 = n2(vec2(xCoord * 1.65 + chuteSeed, fall * 0.22 + time * 4.2)); float s2 = n2(vec2(xCoord * 3.8 - chuteSeed * 0.7, fall * 0.48 + time * 7.6)); float s3 = n2(vec2(xCoord * 8.4 + 11.3, fall * 1.05 + time * 12.4)); float streaks = s1 * 0.46 + s2 * 0.34 + s3 * 0.20; float aeration = smoothstep(14.0, 0.5, worldPosition.y) * 0.16; float rib = smoothstep(0.24, 0.84, streaks + aeration * (0.55 + 0.45 * s3)); vec3 deep = color * vec3(0.76, 0.86, 0.92); vec3 froth = mix(color * vec3(0.95, 0.98, 1.0), vec3(0.91, 0.95, 0.98), 0.48); color = mix(deep, froth, rib); }"
+      }
+    },
+    "plunge_foam": {
+      "snippet": {
+        "fragment": "float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n2(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); } void materialHook(inout vec3 color, inout float alpha, vec2 uv, vec3 worldPosition, float time) { vec2 p = vec2(worldPosition.x * 0.28, (worldPosition.z - time * 3.2) * 0.24); vec2 w = vec2(n2(p + vec2(4.1, 1.7)), n2(p + vec2(9.3, 6.2))) - 0.5; float f1 = n2(p + w * 1.4); float f2 = n2(vec2(worldPosition.x * 0.75, (worldPosition.z - time * 5.4) * 0.65) + w * 0.95); float f3 = n2(vec2(worldPosition.x * 1.9, (worldPosition.z - time * 8.2) * 1.6)); float foam = f1 * 0.46 + f2 * 0.34 + f3 * 0.20; float heightMask = 1.0 - smoothstep(0.35, 1.35, worldPosition.y); float basinMask = (1.0 - smoothstep(48.0, 76.0, worldPosition.z)) * smoothstep(14.0, 26.0, worldPosition.z); float frothAlpha = smoothstep(0.24, 0.76, foam + 0.16) * heightMask * basinMask; vec3 trough = color * vec3(0.76, 0.88, 0.94); vec3 crest = mix(color, vec3(0.96, 0.98, 1.0), 0.58); color = mix(trough, crest, smoothstep(0.30, 0.78, foam)); alpha = clamp(alpha * smoothstep(0.08, 0.50, alpha) * frothAlpha * 0.92, 0.0, 0.90); }"
       }
     }
   },
