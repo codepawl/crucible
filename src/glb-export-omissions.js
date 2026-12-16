@@ -12,7 +12,8 @@ export const GLB_EXPORT_NOTES = Object.freeze({
     'The camera (a glTF perspective camera at its current pose) and the point and spot lights and the sun (KHR_lights_punctual, which scene_asset_catalog reads back).',
     'Area lights as spot lights, since the extension has no area type: a spot at the light with a cone of 90 degrees half-angle along its normal and half the intensity, so the total power matches, and the width and height in extras.areaLight (the loader reads that back into an area light). They go into the clip export too, with the sun.',
     'With clip on an imported asset: that source clip (translation, rotation, scale and morph weights).',
-    'With format obj, stl, ply or 3mf: triangles only, in the unit and up axis passed (3mf is always mm, Z up), for the nodes passed or all (no textures, skins, lights, camera or animation).',
+    'With variants (or recipe.output.variants) on GLB: up to 16 named KHR_materials_variants looks [{ name, materials: { <partName>: <materialId | partName | inlinePbrRecord> } }].',
+    'With format obj, stl, ply or 3mf: triangles only, in unit (m, cm, mm, in, ft; defaults to recipe output.units or m; 3mf is always mm, Z up) and up (y or z), optionally filtered by nodes (no textures, skins, lights, camera or animation).',
   ],
   drops: [
     'Motion tracks of node visible and opacity, material, morph, camera, light, sky and effects. The file holds their current pose.',

@@ -277,7 +277,7 @@ names the problem. Baking a graph of about 60 units a pixel at 1024 took 2 to 3 
 
 #### Baking more maps from high meshes
 
-Besides the tangent space normal map, a low mesh can bake the object space normal, the height, the position, an ID map and the material channels (albedo, roughness, metallic, emission) of one or several high meshes. It is library code, loaded on first use from `crucible/addons/mesh`. It is not an MCP tool, and `scene_capabilities` does not list it: a recipe cannot name a high mesh yet, so an agent calls it from code.
+Besides the tangent space normal map, a low mesh can bake the object space normal, the height, the position, an ID map, packed ORM (`orm`, combining AO in R, roughness in G and metallic in B into one shared texture) and the material channels (`albedo`, `roughness`, `metallic`, `emission`, plus carried colour `color`) of one (`geometry`) or up to 64 (`geometries`) high meshes via `material.bakeFrom` in recipes and MCP (`scene_capabilities` topic `bakeFrom`), or directly from `crucible/addons/mesh`.
 
 ```js
 import { loadMeshMapChannels } from 'crucible/addons/mesh';
@@ -740,7 +740,7 @@ Final resource references and hierarchy must be valid before publication.
 
 One `operator` operation runs a named one-shot edit, so new ones arrive without a new operation or a larger tool schema. `{ "type": "operator", "name": "purge-unused" }` removes the materials and geometries that nothing names, and the answer lists them. `"preview": true` lists them and removes nothing.
 
-Mesh modeling also exposes every engine-checked edit/stack option via `scene_capabilities` (`meshEdit.<op>` and `meshStack.<op>` `notes.engineFields` and `notes.optionNotes`), `lods: { levels: [0.5, 0.25] }` on `mesh` geometry (`meshLods`), `retopo` and wrap-as-retopo (`shrinkwrap` onto a target followed by `relax` or `retopo`, topic `meshRetopo`), and the batch topology ops `flip_edge`, `extrude_verts`, and `intersect`.
+Mesh modeling also exposes every engine-checked edit/stack option via `scene_capabilities` (`meshEdit.<op>` and `meshStack.<op>` `notes.engineFields` and `notes.optionNotes`), `lods: { levels: [0.5, 0.25] }` on `mesh` geometry (`meshLods`), `retopo` and wrap-as-retopo (`shrinkwrap` onto a target followed by `relax` or `retopo`, topic `meshRetopo`), batch topology ops (`flip_edge`, `extrude_verts`, `intersect`), pre-bake UV overlap checks (`mesh_inspect { uvOverlap: true }`), glTF `KHR_materials_variants` on export (`scene_export_glb` `variants` or `recipe.output.variants`), and the one-call `bake-sculpt-to-low` operator (`{ "type": "operator", "name": "bake-sculpt-to-low", "node": ... }`, wrapping `bakeSculptToLowMesh`).
 
 Anything a node, an instance, a material graph, a modifier, a constraint, a motion track or an asset override names by ID is kept, and so is an entry whose ID merely appears as a string anywhere else in the recipe. An entry only another unused entry names goes with it. The environment is not an entry and stays. An operator applies fully or the whole batch is refused, and the batch is one undo step. A wrong name or field is refused with the list of operators or fields. `scene_capabilities` topic `operators` gives each operator's fields and what it does.
 

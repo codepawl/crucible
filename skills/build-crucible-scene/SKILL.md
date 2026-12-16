@@ -44,7 +44,7 @@ Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `
 | A call failed, a diagnostic appeared, the picture is wrong | `${CLAUDE_SKILL_DIR}/references/errors-and-recovery.md` |
 | Explosion, `material.retro`, vehicle damage, pins and lasso from the person, review page, splat palette | `${CLAUDE_SKILL_DIR}/references/effects-and-feedback.md` |
 | A playable game: animate a placed, retargeted character (idle, walk, run), web export | `${CLAUDE_SKILL_DIR}/references/game.md` |
-| Polygon modeling: extrude, inset, bevel, booleans, mirror, array, retopo, LODs | `${CLAUDE_SKILL_DIR}/references/mesh-modeling.md` |
+| Polygon modeling: extrude, inset, bevel, booleans, mirror, array, retopo, LODs, bake, UV check | `${CLAUDE_SKILL_DIR}/references/mesh-modeling.md` |
 | Scene code against the npm library, not MCP | `${CLAUDE_SKILL_DIR}/references/scene-contract.md` |
 
 ## Defaults that save work
@@ -80,7 +80,8 @@ Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `
 - Third-party controller or camera kinds exist only when the server owner started it with `--addons` and `--allow-addon`:
   read `scene_capabilities` topic `addons` for the names, then set `game.player.controller` or `game.camera` to one.
   You cannot load an addon from a tool.
-- A GLB for Blender: `scene_export_glb` (needs `--jobs`), it returns a path.
+- Export (`scene_export_glb`, needs `--jobs`): GLB (supports `compression: "meshopt"` and `variants` for `KHR_materials_variants`, or `output.variants`), or mesh-only `format: "obj" | "stl" | "ply" | "3mf"` with `unit`, `up`, and `nodes`.
+- Pre-bake & detail bake: check UV overlaps with `mesh_inspect { uvOverlap: true }`, bake high-to-low normal/ORM/channel maps with `material.bakeFrom`, or run one-call decimate + unwrap + bake via `scene_apply { "type": "operator", "name": "bake-sculpt-to-low", "node": ... }`.
 
 ## Finish
 

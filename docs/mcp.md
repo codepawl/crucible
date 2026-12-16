@@ -55,7 +55,7 @@ The server has 27 tools. The [Tools](mcp-reference.md#tools) table in the refere
 | --- | --- | --- |
 | Learn the limits | `scene_capabilities` | List topics, limits and field names |
 | Start a scene | `scene_create`, `scene_create_asset`, `scene_asset_catalog` | Build from a recipe or a GLB, list assets |
-| Read the scene | `scene_inspect`, `mesh_inspect`, `scene_walkmap` | Return node records, mesh lint and walkable cells |
+| Read the scene | `scene_inspect`, `mesh_inspect`, `scene_walkmap` | Return node records, mesh lint, UV overlap checks and walkable cells |
 | Edit the scene | `scene_apply`, `mesh_edit`, `mesh_stack` | Change nodes, mesh topology and modifiers |
 | Look at it | `scene_look`, `scene_review`, `scene_fit_look` | Render a view, compare cameras, fit a reference |
 | Ask the person | `scene_ask_user` | Collect pins, colours and views from a person |
