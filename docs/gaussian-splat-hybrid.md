@@ -57,7 +57,7 @@ const directions = [[0, 1, 0], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1]];
 const open = new Float32Array(centers.length / 3);
 for (const lightDirection of directions) {
   const map = createPartShadowMap([part], { lightDirection, resolution: 256, margin: 1 });
-  const seen = splatShadowVisibility(centers, map, { sunAngularRadius: 0.45, maximumSoftness: 1 });
+  const seen = splatShadowVisibility(centers, map, { sunAngularRadius: 0.2, maximumSoftness: 0.5 });
   seen.forEach((value, index) => { open[index] += value / directions.length; });
 }
 const under = createPartShadowMap([part], { lightDirection: plane.normal, resolution: 256, margin: 0.6, surface: 'farthest' });
@@ -65,11 +65,13 @@ const contact = splatShadowVisibility(centers, under, { sunAngularRadius: 0.5, m
 const colors = shadeSplatColors(data.colors, open, { occlusion: contact, shadowTint: [0.6, 0.6, 0.62] });
 ```
 
+The wide `sunAngularRadius` spreads each shadow, so the ground gets a soft shade and no outline of the part. The contact pass darkens the splats that lie under the underside of the part by more than `bias`. A flat base that sits level with the splats gets none.
+
 ## A part that moves
 
 Move the part, build the shadow map again and send the new colours with `detach.update({ colors })`. Start each update from the scan's own colours, not from the last shaded ones. A colour update keeps the sorted order of the splats, so a still camera does not sort again.
 
-The cost follows the number of splats you pass. Pass only the centres near the part and write their colours back into the full array. In a scan of 3.5 million splats, 260,000 lay near a 4 m model. Ten shadow passes over those took about 140 ms on an Intel i7-14700KF, with one worker for each pass.
+The cost follows the number of splats you pass. Pass only the centres near the part and write their colours back into the full array. In a scan of 3.5 million splats, 260,000 lay near the model. Ten shadow passes over those took about 140 ms on an Intel i7-14700KF, with one worker for each pass.
 
 ## What it needs
 

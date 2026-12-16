@@ -309,3 +309,34 @@ test('the steps of the guide place a box on a scanned floor and darken only the 
   const underBox = (40 * 80 + 40) * 4;
   assert.ok(colors[underBox] < data.colors[underBox] * 0.8, 'the floor under the box is in full shadow');
 });
+
+test('the overcast recipe of the guide shades the floor softly around a box and adds a contact shade under it', () => {
+  const points = [];
+  for (let row = 0; row < 80; row++) {
+    for (let column = 0; column < 80; column++) points.push({ position: [column * 0.1 - 4, 0, row * 0.1 - 4] });
+  }
+  const data = splatSet(points);
+  const part = boxPart([0, 0.6, 0], [1, 1, 1]);
+  const plane = fitSplatGroundPlane(data);
+  const centers = splatCentersInWorld(data);
+  const directions = [[0, 1, 0], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1]];
+  const open = new Float32Array(centers.length / 3);
+  for (const lightDirection of directions) {
+    const map = createPartShadowMap([part], { lightDirection, resolution: 256, margin: 1 });
+    const seen = splatShadowVisibility(centers, map, { sunAngularRadius: 0.2, maximumSoftness: 0.5 });
+    seen.forEach((value, index) => { open[index] += value / directions.length; });
+  }
+  const under = createPartShadowMap([part], { lightDirection: plane.normal, resolution: 256, margin: 0.6, surface: 'farthest' });
+  const contact = splatShadowVisibility(centers, under, { sunAngularRadius: 0.5, maximumSoftness: 0.4, fadeDistance: 0.8 });
+  const colors = shadeSplatColors(data.colors, open, { occlusion: contact, shadowTint: [0.6, 0.6, 0.62] });
+  const withoutContact = shadeSplatColors(data.colors, open, { shadowTint: [0.6, 0.6, 0.62] });
+  const red = (shaded, x, z) => shaded[(Math.round((z + 4) / 0.1) * 80 + Math.round((x + 4) / 0.1)) * 4];
+  const unshaded = red(data.colors, 0, 0);
+  assert.ok(red(colors, 0, 0) < red(colors, 0.8, 0), 'the floor under the box is darker than the floor beside it');
+  assert.ok(red(colors, 0.8, 0) < red(colors, 1.5, 0), 'the shade thins with the distance');
+  assert.ok(red(colors, 1.5, 0) < unshaded && red(colors, 1.5, 0) > unshaded * 0.9, 'a metre out the shade is faint');
+  assert.equal(red(colors, 3.5, 3.5), unshaded, 'far from the box the floor keeps its colour');
+  assert.ok(contact[40 * 80 + 40] < 0.5, 'the floor 10 cm under the box is in the contact shade');
+  assert.ok(red(colors, 0, 0) < red(withoutContact, 0, 0), 'the contact pass darkens the floor under the box further');
+  assert.equal(red(colors, 1.5, 0), red(withoutContact, 1.5, 0), 'the contact pass leaves the floor beside the box alone');
+});

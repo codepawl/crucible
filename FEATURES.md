@@ -490,7 +490,7 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 
 ## Library addons
 
-An addon that a program imports and that has no page, tool or command of its own. The [Marketplace page](https://crucible.codepawl.com/marketplace.html#addons) lists every addon.
+An addon that a program imports and that has no page, tool or command of its own. `src/addon-catalog.js` lists every built-in addon, and the `docs` page shows that list.
 
 ### `gaussian-splat-hybrid`
 - Name: Meshes in a Gaussian splat scan (ground fit, light probe from the splats, shadow tint on the splats, depth composite)
