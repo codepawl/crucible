@@ -127,7 +127,21 @@ let baseMap = null;
 let atmosphereState = createAtmosphereState('airport');
 let atmosphereRequest = 0;
 let continuousAnimation = false;
+let sceneHasAnimatedWater = false;
 let activeViewpoint = 'overview';
+const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-reduced-motion: reduce)')
+  : null;
+
+function hasAnimatedWater(parts) {
+  return parts.some(part => part.material?.tag === 'water');
+}
+
+function shouldAnimateContinuously() {
+  if (document.hidden) return false;
+  if (continuousAnimation) return true;
+  return sceneHasAnimatedWater && !reducedMotionQuery?.matches;
+}
 
 function createIcon(pathMarkup) {
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -455,7 +469,7 @@ function draw(timestamp = performance.now()) {
   const pose = orbitController.step(deltaSeconds);
   syncOrbit();
   renderer.render({ ...scene.frame, time: timestamp / 1000, eye: pose.eye, target: pose.target });
-  if (pose.active || continuousAnimation) requestDraw();
+  if (pose.active || shouldAnimateContinuously()) requestDraw();
 }
 
 function requestDraw() {
@@ -524,6 +538,7 @@ async function finishWorld(world) {
     if (!isCurrent()) return;
     // The reflecting surface is found over the whole world, as in a one-piece load, so a part that arrives late can take the mirror.
     const reflection = description.waterReflection ? applyWaterReflection(allParts) : { parts: allParts, surface: null };
+    sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
     renderer.replaceParts(reflection.parts);
     detachReflection();
     attachWaterReflection(renderer, reflection.surface, WATER_REFLECTION_OPTIONS);
@@ -602,6 +617,7 @@ async function selectScene(id) {
     const stagedParts = await applyShowcaseMaterials(asset.parts, description.materials);
     if (request !== loadingRequest) return;
     const reflection = description.waterReflection ? applyWaterReflection(stagedParts) : { parts: stagedParts, surface: null };
+    sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
     const hasBlendedWater = reflection.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
     renderer = new CrucibleRenderer(canvas, reflection.parts, {
       ground: false, hdr: true, depth: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: 384,
@@ -700,6 +716,12 @@ resetButton.addEventListener('click', () => selectViewpoint('overview'));
 window.addEventListener('resize', () => {
   renderer?.resize();
   requestDraw();
+});
+document.addEventListener('visibilitychange', () => {
+  if (shouldAnimateContinuously()) {
+    lastFrameTimestamp = 0;
+    requestDraw();
+  }
 });
 
 renderTabs();
