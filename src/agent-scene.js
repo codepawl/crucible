@@ -739,9 +739,7 @@ function normalizeSharedSections(recipe, limits, alreadyCopied) {
       recipe.timeline = agentSceneModule('timeline').normalizeFilmTimeline(recipe.timeline, recipe, { checkCamera: shotCameraOverrides => cameraOverridesFrom(recipe.camera, shotCameraOverrides) });
     }
   }
-  if (Object.hasOwn(recipe, 'bake')) {
-    recipe.bake = recipe.bake === null ? null : agentSceneModule('bake').normalizeAgentBake(recipe.bake);
-  }
+  if (Object.hasOwn(recipe, 'bake')) recipe.bake = recipe.bake === null ? null : agentSceneModule('bake').normalizeAgentBake(recipe.bake);
   if (Object.hasOwn(recipe, 'postPasses')) recipe.postPasses = agentSceneModule('userPass').normalizeUserPasses(recipe.postPasses ?? []);
   if (Object.hasOwn(recipe, 'postPassesAntialias')) recipe.postPassesAntialias = agentSceneModule('userPass').normalizePostPassesAntialias(recipe.postPassesAntialias);
   if (recipe.nodes.some(node => node.billboard)) agentSceneModule('textBillboard').checkBillboardMaterials(recipe);
@@ -758,9 +756,7 @@ function normalizeSharedSections(recipe, limits, alreadyCopied) {
     if (recipe.output === null) delete recipe.output;
     else recipe.output = normalizeSceneOutput(recipe.output);
   }
-  if (alreadyCopied) {
-    assertWithinRecipeBytes(new TextEncoder().encode(JSON.stringify(recipe)).length, limits.maxRecipeBytes);
-  }
+  if (alreadyCopied) assertWithinRecipeBytes(new TextEncoder().encode(JSON.stringify(recipe)).length, limits.maxRecipeBytes);
 }
 
 const V2_NORMALIZE_HELPERS = {
@@ -1114,8 +1110,8 @@ function sameJsonValue(first, second) {
   return JSON.stringify(first ?? null) === JSON.stringify(second ?? null);
 }
 
-function sameRenderFlags(part, node, usesVisibility, assetExtras, fades = false) {
-  return PART_FLAG_FIELDS.every(flag => part[flag] === (node[flag] ?? assetExtras?.[flag])) && sameJsonValue(part.rayVisibility, node.rayVisibility) && sameJsonValue(part.properties, node.properties) && Boolean(part.visibility) === usesVisibility && Boolean(part.opacityScale) === fades;
+function sameRenderFlags(part, node, usesVisibility, assetExtras, fades = false, collectionRenderFalse = false) {
+  return PART_FLAG_FIELDS.every(flag => part[flag] === (node[flag] ?? assetExtras?.[flag])) && sameJsonValue(part.rayVisibility, node.rayVisibility) && sameJsonValue(part.properties, node.properties) && Boolean(part.visibility) === usesVisibility && Boolean(part.opacityScale) === fades && (part.collectionRender === false) === collectionRenderFalse;
 }
 
 // Cloth keeps one geometry per sheet that every sample rewrites, so the parts of a later seek are the previous ones and the
@@ -1523,6 +1519,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     const usesVisibility = recipeUsesVisibility(recipe);
     const fadedNodeIds = opacityNodeIds(recipe);
     const roomJoinedNodeIds = roomJoinedBoxNodeIds(recipe);
+    const unrenderedNodes = recipe.collections?.length ? agentSceneModule('collections').unrenderedNodeIds(recipe) : undefined;
     const buildPart = (node, materialId, slotGroup) => {
       const binding = skinBindings.get(node.id);
       const geometryDefinition = definitionsById.get(node.geometry);
@@ -1543,7 +1540,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       const partKey = slotGroup ? `${node.id}#slot-${slotGroup.slot}` : node.id;
       const activePart = removedNodes.has(node.id) ? null : activeParts.get(partKey);
       const existing = [activePart, preferredParts.get(partKey)]
-        .find(part => part?.geometry === geometry && part.material === material && part.skin === (assetExtras?.skin ?? binding?.skin) && (assetExtras?.morph ? part.morph === assetExtras.morph : Boolean(part.morph) === Boolean(shapeKeyMorph)) && depthLayerOf(part) === depthLayerOf(node) && sameRenderFlags(part, node, usesVisibility, assetExtras, fades));
+        .find(part => part?.geometry === geometry && part.material === material && part.skin === (assetExtras?.skin ?? binding?.skin) && (assetExtras?.morph ? part.morph === assetExtras.morph : Boolean(part.morph) === Boolean(shapeKeyMorph)) && depthLayerOf(part) === depthLayerOf(node) && sameRenderFlags(part, node, usesVisibility, assetExtras, fades, unrenderedNodes?.has(node.id) === true));
       const partLods = !binding && !shapeKeyMorph && !assetExtras?.skin && !assetExtras?.morph && material.alphaMode !== 'blend' && !(material.transmission > 0) && !['water', 'fire', 'smoke'].includes(material.tag) ? geometry.renderLods : undefined;
       return existing ?? Object.freeze({
         name: node.id, geometry, material,
@@ -1551,6 +1548,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         ...(slotGroup ? { materialSlot: slotGroup.slot } : {}),
         ...(depthLayerOf(node) ? { depthLayer: depthLayerOf(node) } : {}),
         ...partFlagsOf(node),
+        ...(unrenderedNodes?.has(node.id) ? { collectionRender: false } : {}),
         ...(node.properties ? { properties: structuredClone(node.properties) } : {}),
         ...(usesVisibility ? { visibility: { visible: true } } : {}),
         ...(fades ? { opacityScale: { value: 1 } } : {}),

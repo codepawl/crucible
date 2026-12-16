@@ -33,9 +33,10 @@ function trackCountsByKind(tracks) {
  * `written` says what it did write: `boneIds` (nodes whose tracks the rig clip baked), `nodeTracks` (the node translation,
  * rotation and scale tracks baked into the clip), `camera` and `lights` (point and spot lights).
  */
-export function omittedFromGlb(recipe, { boneIds = [], nodeTracks = false, camera = false, lights = false, areaLights = false } = {}) {
+export function omittedFromGlb(recipe, { boneIds = [], nodeTracks = false, camera = false, lights = false, areaLights = false, skippedParts = 0 } = {}) {
   const bones = new Set(boneIds);
   const omitted = [];
+  if (skippedParts) omitted.push(`${skippedParts} unrendered part${skippedParts === 1 ? '' : 's'}`);
   const tracks = (recipe.motion?.tracks ?? []).filter(track => track.muted || !(track.kind === 'node'
     && (bones.has(track.id) || (nodeTracks && BAKED_NODE_PROPERTIES.includes(track.property)))));
   if (tracks.length) omitted.push(`motion tracks (${tracks.length}: ${trackCountsByKind(tracks).join(', ')})`);

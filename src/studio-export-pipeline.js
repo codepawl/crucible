@@ -4,6 +4,7 @@
 
 import { PNG_SIGNATURE, pngChunk } from './export-png.js';
 import { clayPartsFor } from './clay-look.js';
+import { drawFor } from './part-display-draw.js';
 import { drawAtOutputSize } from './studio-output-capture.js';
 
 export const FLOAT_EXPORT_FORMATS = Object.freeze(['png16', 'exr']);
@@ -371,8 +372,9 @@ export async function capturePathTracedOutput({
   const choice = await resolveDenoiserChoice({ oidnDenoise, loadOidn });
   assertNotAborted(signal, 'Path traced capture');
 
+  const renderableParts = parts.filter(part => drawFor(part, 'render') !== 'skip');
   const traced = await pathTracer.renderPathTracedImage(
-    { parts: clayPartsFor(parts, Boolean(environment?.clay)), environment, camera },
+    { parts: clayPartsFor(renderableParts, Boolean(environment?.clay)), environment, camera },
     {
       width: output.width,
       height: output.height,

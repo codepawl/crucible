@@ -212,7 +212,7 @@ test('deleting an empty collection and deleting with release are one step each, 
   const original = ui.recipeText();
   byDataset(ui.panel.element, 'rowMenu', keyOf('c', 'empty')).click();
   const emptyItems = ui.panel.element.querySelector('.crucible-studio-collection-menu').children;
-  assert.deepEqual(emptyItems.map(item => item.textContent), ['Rename Empty', 'Delete Empty']);
+  assert.deepEqual(emptyItems.map(item => item.textContent), ['Rename Empty', 'Delete Empty', 'New child collection in Empty', 'Move Empty under Props', 'Move Empty under Set']);
   emptyItems[1].click();
   await ui.settle(() => ui.controller.exportRecipe().collections.length === 2);
   assert.equal(ui.controller.history.labels.at(-1), 'Delete collection Empty');
