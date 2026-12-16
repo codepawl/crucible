@@ -44,6 +44,7 @@ test('paint tab registers with order 40, edit icon, build/look workspaces, and c
   const tab = registeredStudioTabs().find(entry => entry.id === 'paint');
   assert.equal(tab.order, 40);
   assert.equal(tab.icon, 'edit');
+  assert.equal(tab.placement, 'properties');
   assert.deepEqual(tab.workspaces.map(item => item.id), ['build', 'look']);
   assert.ok(registeredStudioStyles().includes('.crucible-studio-paint'));
   assert.equal(PAINT_MODE_CSS.includes('#'), false, 'zero literal hex colors in CSS');

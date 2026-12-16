@@ -8,10 +8,18 @@ import { DISPLAY_OPERATORS } from './part-display.js';
 import { PURGEABLE_COLLECTIONS, findUnusedEntries, removeEntries } from './recipe-unused-entries.js';
 
 let simKeyBaker = null;
+let sculptBaker = null;
+let sculptBakeReporter = null;
 
 /** Called by agent-bake-sim-keys.js when loaded on demand so scripts/agent-runtime stays free of scene engine imports. */
 export function registerSimKeyBaker(baker) {
   simKeyBaker = baker;
+}
+
+/** Called by agent-bake-sculpt.js when loaded on demand so scripts/agent-runtime stays free of scene engine imports. */
+export function registerSculptBaker(baker, reporter) {
+  sculptBaker = baker;
+  sculptBakeReporter = reporter;
 }
 
 function reportBakeSimKeys(working, fields, after) {
@@ -80,6 +88,19 @@ const OPERATORS = new Map([
       return simKeyBaker(recipe, fields, context);
     },
     report: reportBakeSimKeys,
+  }],
+  ['bake-sculpt-to-low', {
+    fields: ['node', 'lowGeometry', 'lowNode', 'targetFaces', 'resolution', 'cage', 'rayDistance', 'bleed', 'rays', 'seed', 'maps', 'hideHigh'],
+    describe: 'decimates and unwraps a high-poly sculpt node (or uses lowGeometry) and bakes normal, ao and curvature (or orm/channel maps) via bakeSculptToLowMesh in one call, creating a low node and hiding the high node by default',
+    run(recipe, fields, context) {
+      if (!sculptBaker) {
+        throw new Error('This recipe needs the bakeSculpt code, which loads on demand: await loadAgentSceneModules(operations) before apply.');
+      }
+      return sculptBaker(recipe, fields, context);
+    },
+    report(working, fields, after) {
+      return sculptBakeReporter ? sculptBakeReporter(working, fields, after) : { summary: `baked sculpt ${fields.node} to low mesh` };
+    },
   }],
 ]);
 

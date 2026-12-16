@@ -42,6 +42,7 @@ import { matrixFrame } from '../src/export-skeleton.js';
 import '../src/texture-update.js';
 import { staleRevisionMessage } from '../src/agent-errors.js';
 import { defaultMeshExportUnit, writeMeshExport } from '../src/export-format-options.js';
+import { resolveSceneExportVariants } from '../src/export-scene-variants.js';
 import { compileRecipeToPack } from '../src/scene-pack-core.js';
 import { sampleMotionAtZeroForGround } from './motion-ground-sample.js';
 import { updatePartVertices } from '../src/update-part-vertices.js';
@@ -2197,17 +2198,29 @@ window.__agentPreview = {
     const record = requireSession(sessionId);
     return { sessionId, revision: record.scene.revision, recipe: record.scene.exportRecipe() };
   },
-  async exportGlb({ sessionId, clip, motionTime, maxTextureSize, maximumBytes, format = 'glb', unit, up, nodes, compression = 'none' }) {
+  async exportGlb({ sessionId, clip, motionTime, maxTextureSize, maximumBytes, format = 'glb', unit, up, nodes, compression = 'none', variants }) {
     const record = requireSession(sessionId);
     if (motionTime !== undefined) seekForExport(record, motionTime);
+    const recipe = record.scene.exportRecipe();
     if (format !== 'glb') {
-      const recipe = record.scene.exportRecipe();
       const { bytes, ...facts } = writeMeshExport({ parts: record.scene.parts, recipeNodes: recipe.nodes ?? [], format, unit: unit ?? defaultMeshExportUnit(format, recipe), up, nodes, maximumBytes });
       const unitFrom = unit !== undefined || format === '3mf' ? 'request' : (recipe.output?.units ? 'recipe' : 'default');
       return { sessionId, revision: record.scene.revision, format, ...facts, unitFrom, bytes: bytes.byteLength, data: bytesToBase64(bytes) };
     }
     const { parts, options, written, sun, areaLights } = clip === undefined ? posedExport(record, { bakeMotion: motionTime === undefined }) : clipExport(record, clip);
-    const exportOptions = { ...options, ...(maxTextureSize === undefined ? {} : { maxTextureSize }) };
+    const requestedVariants = variants ?? recipe.output?.variants;
+    const resolvedVariants = requestedVariants === undefined
+      ? undefined
+      : resolveSceneExportVariants(requestedVariants, {
+        parts,
+        resolveMaterial: (materialId, part) => record.scene.resolveExportMaterial?.(materialId, part),
+        materialIds: record.scene.exportMaterialIds?.() ?? [],
+      });
+    const exportOptions = {
+      ...options,
+      ...(maxTextureSize === undefined ? {} : { maxTextureSize }),
+      ...(resolvedVariants === undefined ? {} : { variants: resolvedVariants }),
+    };
     let exported;
     if (compression === 'meshopt') {
       const [{ exportGlbWithMeshopt }, encoderModule] = await Promise.all([
@@ -2225,9 +2238,12 @@ window.__agentPreview = {
     if (binary.byteLength > maximumBytes) {
       throw new RangeError(`The GLB is ${binary.byteLength} bytes, above the ${maximumBytes} byte limit. Lower maxTextureSize or simplify the scene.`);
     }
-    return { sessionId, revision: record.scene.revision, bytes: binary.byteLength,
+    return {
+      sessionId, revision: record.scene.revision, bytes: binary.byteLength,
       parts: parts.length, clips: options.clips?.length ?? 0,
-      omitted: omittedFromGlb(record.scene.exportRecipe(), written), data: bytesToBase64(new Uint8Array(binary)) };
+      ...(resolvedVariants ? { variants: resolvedVariants.map(variant => variant.name) } : {}),
+      omitted: omittedFromGlb(recipe, written), data: bytesToBase64(new Uint8Array(binary)),
+    };
   },
   async exportPack({ sessionId, poster = true }) {
     const record = requireSession(sessionId);

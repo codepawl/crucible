@@ -754,10 +754,8 @@ function normalizeSharedSections(recipe, limits, alreadyCopied) {
     else recipe[section] = agentSceneModule(moduleName)[normalizer](recipe[section], extra);
   }
   if (Object.hasOwn(recipe, 'collections') || recipe.nodes.some(node => node.collections !== undefined)) agentSceneModule('collections').applyRecipeCollections(recipe);
-  if (Object.hasOwn(recipe, 'output')) {
-    if (recipe.output === null) delete recipe.output;
-    else recipe.output = normalizeSceneOutput(recipe.output);
-  }
+  if (Object.hasOwn(recipe, 'output')) recipe.output = recipe.output === null ? undefined : normalizeSceneOutput(recipe.output, { normalizeVariants: recipe.output?.variants === undefined ? undefined : agentSceneModule('exportVariants').normalizeExportVariants });
+  if (recipe.output === undefined) delete recipe.output;
   if (alreadyCopied) {
     assertWithinRecipeBytes(new TextEncoder().encode(JSON.stringify(recipe)).length, limits.maxRecipeBytes);
   }
@@ -2196,13 +2194,13 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     },
     /** Bone nodes at rest and a clip baked from motion, as `exportGlb` options. Leaves the pose where it was. */
     rigExport(options = {}) {
-      if (!state.recipe.armatures) {
-        return { nodes: [], clips: [] };
-      }
+      if (!state.recipe.armatures) return { nodes: [], clips: [] };
       const exported = bakeRigExport(state.recipe, state.graph, state.motionSampler, options);
       publishPose(state, stagePose(state, state.motionTime));
       return exported;
     },
+    exportMaterialIds() { return [...state.materialHandles.keys()]; },
+    resolveExportMaterial(id, part) { return agentSceneModule('exportVariants').resolveRecipeMaterialForPart(id, part, { materialHandles: state.materialHandles, geometries: state.geometries, recipe: state.recipe, moduleOf: agentSceneModule }); },
     /** Gives a scene created without placed assets the pool of decoded catalog assets, so a later edit can place the first one. */
     provideAssets(pool) {
       options = { ...options, assets: pool };
@@ -2482,7 +2480,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     },
     /** Polygon counts, parts, face tags and lint problems for recipe geometries (all, or the given IDs). */
     inspectMeshes(options = {}) {
-      knownKeys(options, ['geometries', 'print'], 'mesh inspection');
+      knownKeys(options, ['geometries', 'print', 'uvOverlap'], 'mesh inspection');
       const requested = options.geometries ?? [...state.geometries.keys()];
       if (!Array.isArray(requested) || (options.geometries !== undefined && requested.length > MAX_MESH_REPORTS)) {
         throw invalidField('geometries', Array.isArray(requested) ? `${requested.length} IDs` : requested, `a list of at most ${MAX_MESH_REPORTS} geometry IDs, such as ["block"]`);
@@ -2494,7 +2492,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         if (!geometry) {
           throw invalidField('geometries', id, `one of ${[...state.geometries.keys()].join(', ')}`);
         }
-        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry, { print: options.print, placement: options.print === undefined ? undefined : agentSceneModule('mesh').printPlacementOf(state.recipe.nodes, state.poseGraph ?? state.graph, id) }) };
+        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry, { print: options.print, uvOverlap: options.uvOverlap, placement: options.print === undefined ? undefined : agentSceneModule('mesh').printPlacementOf(state.recipe.nodes, state.poseGraph ?? state.graph, id) }) };
       });
       return { revision, meshes, truncated: requested.length > selected.length };
     },

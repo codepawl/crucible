@@ -1,6 +1,7 @@
 // Camera-local falling rain streaks, ground splashes and optional wet-surface pairing (#3230).
 // Kept out of the core bundle as `@codepawlhq/crucible/addons/rain` and purely deterministic for any time and camera.
 import { compileProgram } from './gl-program.js';
+import { loopSecondsOf, loopRainMotion, RAIN_SPLASH_RATE } from './seamless-loop.js';
 
 export const RAIN_LIMITS = Object.freeze({
   minDensity: 100,
@@ -130,6 +131,9 @@ uniform vec2 anchorXz;
 uniform vec2 volumeXz;
 uniform float groundHeight;
 uniform float time;
+// Splash cycles per second, and with a seamless loop the cycles in one loop (0 without), so the splash pattern repeats.
+uniform float splashRate;
+uniform float splashCycles;
 
 out vec2 splashUv;
 out float splashPhase;
@@ -141,10 +145,10 @@ vec2 hashCycle(vec2 seedPair, float cycle) {
 }
 
 void main() {
-  float timeline = time * 2.6 + splashSeed.z;
+  float timeline = time * splashRate + splashSeed.z;
   float cycle = floor(timeline);
   float age = timeline - cycle;
-  vec2 jitter = hashCycle(splashSeed.xy, cycle);
+  vec2 jitter = hashCycle(splashSeed.xy, splashCycles > 0.0 ? mod(cycle, splashCycles) : cycle);
   vec2 wrapped = fract(mix(splashSeed.xy, jitter, 0.65) - anchorXz / volumeXz) - 0.5;
   vec2 worldXz = anchorXz + wrapped * volumeXz;
 
@@ -409,6 +413,8 @@ export function installRain(renderer) {
         volumeXz: context.getUniformLocation(splashProgram, 'volumeXz'),
         groundHeight: context.getUniformLocation(splashProgram, 'groundHeight'),
         time: context.getUniformLocation(splashProgram, 'time'),
+        splashRate: context.getUniformLocation(splashProgram, 'splashRate'),
+        splashCycles: context.getUniformLocation(splashProgram, 'splashCycles'),
         rainColor: context.getUniformLocation(splashProgram, 'rainColor'),
         opacity: context.getUniformLocation(splashProgram, 'opacity'),
       };
@@ -444,6 +450,8 @@ export function installRain(renderer) {
     if (!currentRain || !(currentIntensity > 0)) return;
     const rain = currentRain;
     const time = frame.time ?? 0;
+    const loopSeconds = loopSecondsOf(frame, 'rain');
+    const motion = loopSeconds > 0 ? loopRainMotion(rain, loopSeconds) : { speed: rain.speed, wind: rain.wind, splashRate: RAIN_SPLASH_RATE, splashCycles: 0 };
     const eye = frame.eye ?? [0, 1.5, 5];
     const forward = renderer.viewForward ?? [0, 0, -1];
     const anchor = [
@@ -477,9 +485,9 @@ export function installRain(renderer) {
       context.uniform3fv(streakUniforms.eye, eye);
       context.uniform3fv(streakUniforms.anchor, anchor);
       context.uniform3fv(streakUniforms.volume, rain.volume);
-      context.uniform2fv(streakUniforms.wind, rain.wind);
+      context.uniform2fv(streakUniforms.wind, motion.wind);
       context.uniform1f(streakUniforms.time, time);
-      context.uniform1f(streakUniforms.speed, rain.speed);
+      context.uniform1f(streakUniforms.speed, motion.speed);
       context.uniform1f(streakUniforms.streakLength, rain.streakLength);
       context.uniform1f(streakUniforms.streakWidth, rain.streakWidth);
       context.uniform3fv(streakUniforms.rainColor, rainColor);
@@ -497,6 +505,8 @@ export function installRain(renderer) {
       context.uniform2f(splashUniforms.volumeXz, rain.volume[0], rain.volume[2]);
       context.uniform1f(splashUniforms.groundHeight, rain.groundHeight);
       context.uniform1f(splashUniforms.time, time);
+      context.uniform1f(splashUniforms.splashRate, motion.splashRate);
+      context.uniform1f(splashUniforms.splashCycles, motion.splashCycles);
       context.uniform3fv(splashUniforms.rainColor, rainColor);
       context.uniform1f(splashUniforms.opacity, rain.opacity);
       context.drawElementsInstanced(context.TRIANGLES, 6, context.UNSIGNED_SHORT, 0, splashInstanceCount);
