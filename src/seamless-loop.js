@@ -23,10 +23,11 @@ export function bindLoopClock(backend, uniforms, frame, effect) {
   backend.uniform1f(uniforms.loopSeconds, loopSecondsOf(frame, effect));
 }
 
-/** Sets the clock of the scene program: the time, the loop length of the wind and the loop length of the water. */
-export function bindSceneLoopClock(backend, uniforms, frame) {
+/** Sets the clock of the scene program: the time, the wind strength, the loop length of the wind and the loop length of the water. */
+export function bindSceneLoopClock(backend, uniforms, frame, wind) {
   bindLoopClock(backend, uniforms, frame, 'wind');
   backend.uniform1f(uniforms.waterLoopSeconds, loopSecondsOf(frame, 'water'));
+  backend.uniform1f(uniforms.wind, wind);
 }
 
 /** Sets the sway uniforms of the shadow pass from the wind state that the renderer stored for the frame. */

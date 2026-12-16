@@ -279,7 +279,8 @@ const POST_UNIFORMS = [
   'volumeField',
   'volumeProfile',
   'volumeFlowStrength',
-  'volumeFlowPeriod', 'volumeLoopSeconds',
+  'volumeFlowPeriod',
+  'volumeLoopSeconds',
   'volumeLightCount',
   'volumeLightPositions[0]',
   'volumeLightColors[0]',
@@ -3324,10 +3325,9 @@ export class CrucibleRenderer {
     backend.uniform1f(uniforms.ambientMix, lighting.ambientMix);
     backend.uniform1f(uniforms.specularAntiAliasing, lighting.specularAntiAliasing);
     if (lighting.wetness > 0) this.bindWetness();
-    bindSceneLoopClock(backend, uniforms, frame);
     this.frameWind = frame.wind ?? 0.3;
     this.windScaledBatch = false;
-    backend.uniform1f(uniforms.wind, this.frameWind);
+    bindSceneLoopClock(backend, uniforms, frame, this.frameWind);
     backend.uniform1f(uniforms.worldMode, this.world ? 1 : 0);
     backend.uniform1f(uniforms.daylight, environment.daylight);
     backend.uniform3fv(uniforms.lightDirection, environment.lightDirection);

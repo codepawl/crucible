@@ -200,8 +200,8 @@ test('the clock helpers set the time and the loop length that the renderer progr
   bindLoopClock(backend, uniforms, { loop: { seconds: 6, effects: ['sky'] } }, 'wind');
   assert.deepEqual(calls, [['time', 2], ['loop', 6], ['time', 0], ['loop', 0]]);
   calls.length = 0;
-  bindSceneLoopClock(backend, uniforms, { time: 1.5, loop: { seconds: 4, effects: ['water'] } });
-  assert.deepEqual(calls, [['time', 1.5], ['loop', 0], ['water', 4]]);
+  bindSceneLoopClock(backend, uniforms, { time: 1.5, loop: { seconds: 4, effects: ['water'] } }, 0.7);
+  assert.deepEqual(calls, [['time', 1.5], ['loop', 0], ['water', 4], ['wind', 0.7]]);
   calls.length = 0;
   bindSwayClock(backend, uniforms, { time: 3, strength: 0.4, loopSeconds: 8 });
   assert.deepEqual(calls, [['time', 3], ['wind', 0.4], ['loop', 8]]);
