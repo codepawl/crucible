@@ -2,7 +2,7 @@
 
 <!-- skill-navigation:start -->
 This is the [Render job settings](#render-job-settings) reference. Read the opening paragraph, then only the section for the job:
-[One PNG](#one-png), [Eight stills](#eight-stills), [MP4 of recipe motion](#mp4-of-recipe-motion), [Shots, cuts and sound](#shots-cuts-and-sound),
+[One PNG](#one-png), [Eight stills](#eight-stills), [MP4 of recipe motion](#mp4-of-recipe-motion), [Looping clip](#looping-clip), [Shots, cuts and sound](#shots-cuts-and-sound),
 [Encoder](#encoder), [Quality tiers, estimate and budget](#quality-tiers-estimate-and-budget), [Render passes](#render-passes),
 [Compositing output: alpha, 16-bit, EXR, region, 60 fps](#compositing-output-alpha-16-bit-exr-region-60-fps),
 [Path traced still](#path-traced-still) (also traced video), [Grid volumes and texture sequences](#grid-volumes-and-texture-sequences) and [Imported character clips](#imported-character-clips).
@@ -51,6 +51,34 @@ A recipe with `physics` or `cloth` and no authored motion plays its bake on the 
 leave `duration` out to film the whole bake, and skip `bake-motion` (its 32 node cap does not apply). Nothing that moves
 still fails with an error naming motion, physics, cloth, particles, clips and map sequences.
 Motion blur (`effects.motionBlur.shutter`) needs camera tracks and this `motion` setting.
+
+## Looping clip
+
+A clip that a player repeats with no jump: an animated post, a live wallpaper, the hero of a page. Wind, water, fog, rain
+and sky clouds loop. Ocean waves, a flickering light, recipe motion, physics and a moving camera do not.
+
+1. Ask the person two things before you submit, and offer choices. How long is one loop (2 to 4 s is a busy loop, 6 to
+   10 s is calm)? Which effects loop? A short loop speeds up or holds still more of each effect, so say that with the choices.
+2. Submit a small preview first, then the full size after the person agrees.
+
+```json
+{ "expectedRevision": 3, "settings": {
+  "kind": "video", "width": 640, "height": 360, "fps": 24, "loop": { "seconds": 6, "effects": ["wind", "water", "fog"] }
+} }
+```
+
+`loop.seconds` is one loop, 0.5 to 60 s, and snaps to whole frames. `loop.effects` picks from `wind`, `water`, `fog`,
+`rain` and `sky`. Leave it out to loop all five. `duration` is the file length: it snaps to whole loops and defaults to one.
+The job leaves out the last frame, which is frame 0 again, so 6 s at 24 fps is 144 frames. The submit answer shows the
+snapped `loop.seconds`, `duration` and `frameCount`: report those, not what you sent.
+
+Read `metrics.loop` in the result: `{ seconds, cycles, frames, seamStep, normalStep: { median, max } }`. Each number is
+the mean change of a pixel in 8-bit levels: `seamStep` from the last frame to the first, `normalStep` between
+neighbouring frames. `seamStep` at or below `normalStep.max` is a clean seam. Above it, something in view does not
+loop and `metrics.diagnostics` has a `loop-seam` warning. Tell the person both numbers and ask what to hold still or
+leave out. Never hide the warning and never pick the fix yourself.
+
+Not with `renderer`, `quality: "final"`, `timeline`, another `kind` or a `rendererTime.rate` other than 1.
 
 ## Shots, cuts and sound
 

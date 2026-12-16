@@ -18,7 +18,10 @@ for (let index = 0; index < frameCount; index++) {
 The clip has `seconds × framesPerSecond` frames. The frame at `seconds` is the frame at 0, so the clip does not contain it.
 A player that repeats the clip then shows no doubled frame.
 
-A frame with no `loop` draws the same pixels as before. The render jobs and the MCP tools do not take the option yet.
+A frame with no `loop` draws the same pixels as before.
+
+Over MCP, a video render job takes the same option as `settings.loop`. The job sets it on every frame and leaves the last frame out.
+Its result reports the step across the seam next to the ordinary frame steps ([Render jobs](agent-render-jobs.md#looping-video-since-0280)).
 
 ## The choices a person makes
 

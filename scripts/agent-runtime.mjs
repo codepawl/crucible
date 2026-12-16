@@ -79,6 +79,7 @@ import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-cl
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
 import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds } from './job-audio.mjs';
 import { filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
+import { LOOP_JOB_NOTE, loopSeamDiagnostic, loopStepReport } from './render-job-loop.js';
 import { isPreviewHost } from './preview-host.mjs';
 import { runAnnotateSession } from './annotate-session.mjs';
 import { openInDefaultBrowser } from './annotate-open.mjs';
@@ -1285,6 +1286,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       if (streamedJob && settings.renderer) {
         throw new Error(`A material map.sequence of more than ${TEXTURE_SEQUENCE_LIMITS.wholeSequenceFrames} frames streams its frames and is drawn by the raster renderer only. Remove settings.renderer, or pass a sequence of at most ${TEXTURE_SEQUENCE_LIMITS.wholeSequenceFrames} frames for a path traced job.`);
       }
+      const loopSteps = [];
+      let loopSeamStep = 0;
       for (let frame = 0; frame < settings.frameCount; frame++) {
         signal.throwIfAborted();
         frameIndex = frame;
@@ -1296,6 +1299,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const frameInput = { sessionId: jobId, ...(highPrecision ? { floatOutput: true } : {}),
           rendererTime: (settings.rendererTime?.start ?? 0) + (timelineTime ?? elapsed) * (settings.rendererTime?.rate ?? 1),
           ...(settings.motion ? { motionTime: sampleMotionTimeWarp(settings.motion, elapsed) } : {}),
+          ...(settings.loop ? { loop: settings.loop, loopStart: frame === 0 } : {}),
           ...(shotSample?.motionTime == null ? {} : { motionTime: shotSample.motionTime }),
           ...(shotSample?.camera ? { camera: shotSample.camera } : {}),
           ...(shotSample?.depthOfField ? { depthOfField: shotSample.depthOfField } : {}),
@@ -1414,6 +1418,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         metrics.height = height;
         metrics.estimatedBytes = rendered.estimatedBytes;
         mergeFrameDiagnostics(metrics, rendered.diagnostics);
+        if (rendered.loopSteps) {
+          if (rendered.loopSteps.step !== undefined) loopSteps.push(rendered.loopSteps.step);
+          loopSeamStep = rendered.loopSteps.toFirst;
+        }
         async function captureFrameBytes() {
           if (rendered.pageEncoded) {
             signal.throwIfAborted();
@@ -1508,6 +1516,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           }
         await recordPeakMemory();
         await progress({ frames: frame + 1, maximumPendingFrames: 1 });
+      }
+      if (settings.loop) {
+        metrics.loop = loopStepReport(settings, loopSteps, loopSeamStep);
+        mergeFrameDiagnostics(metrics, [loopSeamDiagnostic(metrics.loop)].filter(Boolean));
       }
       if (encoder) {
         if (pageEncodes) await jobPage.evaluate(() => window.__finishVideoEncoder());
@@ -1623,7 +1635,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         },
         jobs: { configured: Boolean(jobRoot), kinds: ['image', 'stills', 'video', 'icons'], icons: ICON_CAPABILITIES, passes: RENDER_PASS_NAMES, pathTracer: PATH_TRACER_CAPABILITIES, maximumActiveJobs: 1, estimate: RENDER_ESTIMATE_NOTE, budget: RENDER_BUDGET_NOTE, quality: RENDER_QUALITY_NOTE, tiers: await deviceTiers(),
           maximumWidth: MAXIMUM_JOB_SIDE, maximumHeight: MAXIMUM_JOB_SIDE, maximumPixels: MAXIMUM_JOB_PIXELS, maximumSequenceWidth: MAXIMUM_SEQUENCE_JOB_SIDE, maximumSequenceHeight: MAXIMUM_SEQUENCE_JOB_SIDE, maximumSequencePixels: MAXIMUM_SEQUENCE_JOB_PIXELS, maximumSquareSide: MAXIMUM_SQUARE_JOB_SIDE, maximumSquareSequenceSide: MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE,
-          maximumDuration: MAXIMUM_VIDEO_SECONDS, maximumFps: MAXIMUM_JOB_FPS, maximumFrames: MAXIMUM_JOB_FRAMES, maximumStills: 8, maximumStillCount: MAXIMUM_STILLS_FRAMES, maximumOutputBytes: MAXIMUM_JOB_OUTPUT_BYTES, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, stillCountNote: 'a stills job with stillCount (2 to maximumStillCount) and fps writes frame-0 (in its format) and on, one per 1 / fps s of the motion clock from motion.start; with transparent each is RGBA. Without stillCount it is 8 spread over duration.', timeWarpNote: 'motion.timeWarp takes 2-64 {time, value} keyframes mapping output seconds to scene seconds (stills/video).',
+          maximumDuration: MAXIMUM_VIDEO_SECONDS, maximumFps: MAXIMUM_JOB_FPS, maximumFrames: MAXIMUM_JOB_FRAMES, maximumStills: 8, maximumStillCount: MAXIMUM_STILLS_FRAMES, maximumOutputBytes: MAXIMUM_JOB_OUTPUT_BYTES, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, loop: LOOP_JOB_NOTE, stillCountNote: 'a stills job with stillCount (2 to maximumStillCount) and fps writes frame-0 (in its format) and on, one per 1 / fps s of the motion clock from motion.start; with transparent each is RGBA. Without stillCount it is 8 spread over duration.', timeWarpNote: 'motion.timeWarp takes 2-64 {time, value} keyframes mapping output seconds to scene seconds (stills/video).',
           encoder: 'H.264', clipFormats: CLIP_FORMAT_NAMES, encoders: VIDEO_ENCODERS, audio: Boolean(audioRoot), timeline: true, previewSuspendedDuringJob: true,
           glbExport: { maximumBytes: MAXIMUM_GLB_BYTES, maximumKept: MAXIMUM_KEPT_GLBS, maximumTextureSize: 4096 },
           ...(await jobRecords()) },
