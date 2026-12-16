@@ -383,7 +383,7 @@ The Rendering workspace is the Export workspace. The Properties card is titled E
 - A scene with no parts disables Save GLB and Save pack and says why.
 - The PNG is drawn at the output size. There is no transparency setting yet.
 - Image modes: Raster or Path Traced (`cpu`, `gpu` or `webgpu`), with samples and OIDN or wavelet denoise.
-- Image formats: `PNG 8-bit`, `PNG 16-bit`, `Multi-layer EXR` (passes `normal`, `depth`, `albedo`, `objectId`, `cryptomatte`, `aov`), `MP4 Video` and `Turntable`.
+- Image formats: `PNG 8-bit`, `PNG 16-bit`, `Multi-layer EXR` (passes `normal`, `depth`, `albedo`, `objectId`, `cryptomatte`, `aov`), `MP4 Video`, `WebM Video` (VP9/VP8 via WebCodecs), `GIF Clip` (GIF89a with a 256-colour global palette, up to 50 fps) and `Turntable`.
 - The Model group offers `GLB`, `OBJ + MTL`, `STL` and `PLY`.
 
 The viewport draws the saved shot while Export is open: the scene camera, with no grid, object marks or handles, inside the output frame. Export is a read-only look at the shot. Editing shortcuts, tools, picking, dragging and the Add menu do nothing, and the viewport does not orbit, pan or zoom. Undo, redo, Open, Save and Settings still work.
@@ -971,7 +971,7 @@ The tab holds colour, roughness, metallic, clearcoat, clearcoat roughness, opaci
 
 ![The Looks tab: a gallery of the scene under ACES, AgX, Neutral, Standard, Filmic, Warm, Cool, Contrast and Faded](https://crucible.codepawl.com/docs-media/studio-look.webp)
 
-The Look workspace opens on the **Looks** tab, a gallery of small pictures of the open scene under each look. The built-in looks are ACES, AgX, Neutral, Standard and Filmic, then Warm, Cool, Contrast and Faded on the ACES transform, plus **Clay**, which overrides opaque surfaces with warm matte sculptor's clay (`environment.clay: true`) under AgX with soft ambient occlusion while keeping shadows, lighting and exports intact (GLB and mesh exports still keep the scene's authored materials).
+The Look workspace opens on the **Looks** tab, a gallery of small pictures of the open scene under each look. The built-in looks are ACES, AgX, Neutral, Standard and Filmic, then Warm, Cool, Contrast and Faded on the ACES transform, the six AgX contrast looks (`AgX Very Low Contrast` through `AgX Very High Contrast`) on AgX, the six Filmic contrast looks (`Filmic Very Low Contrast` through `Filmic Very High Contrast`) on Filmic, plus **Clay**, which overrides opaque surfaces with warm matte sculptor's clay (`environment.clay: true`) under AgX with soft ambient occlusion while keeping shadows, lighting and exports intact (GLB and mesh exports still keep the scene's authored materials).
 
 - Click a picture to apply that look as one undo step. The look in use has a ring.
 - A **Cube LUT** select loads a `.cube` look.
@@ -988,7 +988,7 @@ The World, Effects and Render tabs list every scene-level look setting in groups
 | --- | --- |
 | **World** | The HDRI choice (None, `sky-clouds`, `studio-softbox`, or a catalog file the scene names), Show sky, Ground, HDRI strength and rotation, the sky top and bottom colors, Daylight, Fill and Ambient strength |
 | **Fog** | Fog density and color, and the volume fog fields: density (0 is off), color, anisotropy, steps, noise amount and scale, and distance. The panel has 26 volume fog parameters in all |
-| **Film** | Exposure, Contrast, Saturation, Temperature, Vignette and Grain, with the **Color look** select as its first row |
+| **Film** | Exposure, Contrast, Saturation, Temperature, Vignette and Grain, with the **Color look** (view transform) and **Look preset** selects as its first rows |
 | **Effects** | Ambient occlusion and its radius, bloom strength, threshold and radius, depth of field blur and focus, motion blur shutter and object blur |
 | **Output** | A **Size** choice (1080p, 4K, 720p, and 9:16, 1:1 and 4:5 at 1080 wide, or Custom), then Width and Height in pixels and Frame rate. Export image saves at it and a render job starts from it |
 | **Shadows** | The shadow box: target, extent, distance, clip start and end |

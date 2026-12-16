@@ -5,9 +5,9 @@ import { pointLightFalloff } from './ray-query.js';
 import { profileGain } from './light-profile.js';
 import { buildTraceScene, buildTraceSceneForDevice, partUsesVertexAlpha, refuseLocalVolumes, SUN_ANGULAR_RADIUS, sunDiscScaleOf, uniqueTriangleCount, validateTraceEnvironment } from './path-tracer-scene.js';
 import { denoiseRadiance, estimateRelativeNoise } from './path-tracer-denoise.js';
-import { acesChannel, displayColor } from './view-transform.js';
+import { acesChannel, displayColor, resolveNamedLook } from './view-transform.js';
 import { applyLocalToneMapping, isLocalToneMappingActive, resolveLocalToneMapping } from './local-tone-mapping.js';
-import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
+import { LOOK_NAMES, VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 import {
   buildFrame, createSurface, dielectricFresnel, environmentPdf, environmentRadiance, evaluateSurface, luminance, mirrorWeight, prepareSurface,
   roughnessToAlpha, sampleEnvironment, sampleGlass, sampleSurface, setWhiteDiffuse, splitSubsurface, writeEscapedAlbedo, writeFirstHitAlbedo,
@@ -143,6 +143,9 @@ export function normalizePathTracerOptions(options = {}) {
   result.denoise = result.denoiser !== 'none';
   if (typeof result.exposure !== 'number' || !Number.isFinite(result.exposure) || result.exposure <= 0) throw new RangeError(`Path tracer exposure must be a finite number above 0 (got ${result.exposure}). Pass 1 to leave the picture as traced, 2 to double it.`);
   if (!VIEW_TRANSFORM_NAMES.includes(result.viewTransform)) throw new RangeError(`Path tracer viewTransform must be one of ${VIEW_TRANSFORM_NAMES.join(', ')}.`);
+  if (typeof result.look === 'string' && !LOOK_NAMES.includes(result.look)) {
+    throw new RangeError(`Path tracer look must be one of ${LOOK_NAMES.join(', ')} or a parsed .cube LUT.`);
+  }
   if (!PATH_TRACER_BACKENDS.includes(result.backend)) throw new TypeError('Path tracer backend must be "cpu", "gpu" or "webgpu".');
   if (!SAMPLING_PATTERNS.includes(result.samplingPattern)) throw new RangeError(`Path tracer samplingPattern must be one of ${SAMPLING_PATTERNS.join(', ')}.`);
   if (!LIGHT_SELECTIONS.includes(result.lightSelection)) throw new RangeError(`Path tracer lightSelection must be one of ${LIGHT_SELECTIONS.join(', ')}.`);
@@ -1165,16 +1168,17 @@ function absorbOverDistance(material, distance, throughput) {
 /** The display transform of the rasterizer's post pass (exposure, optional local tone mapping, view transform, gamma 2.2, optional look) applied to linear pixels. */
 export function toneMapToRgba8(linear, width, height, { viewTransform = 'aces', look = null, exposure = 1, localToneMapping = null } = {}) {
   const resolvedLocalToneMapping = localToneMapping == null ? null : resolveLocalToneMapping(localToneMapping);
+  const resolvedLook = resolveNamedLook(look);
   const source = isLocalToneMappingActive(resolvedLocalToneMapping)
     ? applyLocalToneMapping(linear, width, height, resolvedLocalToneMapping, exposure)
     : linear;
   const pixelExposure = source === linear ? exposure : 1;
   const rgba = new Uint8ClampedArray(width * height * 4);
-  const plainCurve = viewTransform === 'aces' && !look;
+  const plainCurve = viewTransform === 'aces' && !resolvedLook;
   for (let pixel = 0; pixel < width * height; pixel++) {
     const color = plainCurve
       ? [0, 1, 2].map(channel => acesChannel(source[pixel * 3 + channel] * pixelExposure) ** (1 / 2.2))
-      : displayColor([source[pixel * 3] * pixelExposure, source[pixel * 3 + 1] * pixelExposure, source[pixel * 3 + 2] * pixelExposure], { viewTransform, look });
+      : displayColor([source[pixel * 3] * pixelExposure, source[pixel * 3 + 1] * pixelExposure, source[pixel * 3 + 2] * pixelExposure], { viewTransform, look: resolvedLook });
     for (let channel = 0; channel < 3; channel++) rgba[pixel * 4 + channel] = Math.round(color[channel] * 255);
     rgba[pixel * 4 + 3] = 255;
   }

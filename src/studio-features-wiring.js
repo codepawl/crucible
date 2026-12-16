@@ -3,7 +3,7 @@
 import { mat3, mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
 import { mountCollectionsPanel } from './studio-collections-panel.js';
-import { formatFileSize, MESH_EXPORT_FORMAT_IDS } from './studio-export.js';
+import { formatFileSize, MESH_EXPORT_FORMAT_IDS, VIDEO_CLIP_EXPORT_FORMATS } from './studio-export.js';
 import { mountMaterialExtrasPanel } from './studio-material-extras-ui.js';
 import { createMeasureTool } from './studio-measure-tool.js';
 import { createNoteTool } from './studio-note-tool.js';
@@ -470,6 +470,7 @@ export async function exportStudioImage({
   getRenderer,
   captureOutputStill,
   capturePngDataUrl,
+  captureRgbaFrame,
   reportExport,
   reportExportFailure,
   announce,
@@ -493,6 +494,7 @@ export async function exportStudioImage({
           oidnDenoise: options.oidnDenoise,
           backend: options.pathTracerBackend,
           viewTransform: controller.scene.environment?.viewTransform ?? 'aces',
+          look: controller.scene.environment?.look ?? null,
           exposure: controller.scene.effects?.exposure ?? 1,
         }),
       ]);
@@ -563,19 +565,23 @@ export async function exportStudioImage({
       return;
     }
 
-    if (options.imageFormat === 'mp4') {
+    if (VIDEO_CLIP_EXPORT_FORMATS.includes(options.imageFormat)) {
+      const format = options.imageFormat;
+      const usesRgba = format === 'webm' || format === 'gif';
       const video = await captureVideoOutput({
         canvas,
         controller,
         renderer,
         output,
+        format,
         fps: options.videoFps,
         durationSeconds: options.videoDuration,
-        captureFrame: capturePngDataUrl,
+        captureFrame: usesRgba && typeof captureRgbaFrame === 'function' ? captureRgbaFrame : capturePngDataUrl,
+        ...(typeof options.encodeVideo === 'function' ? { encodeVideo: options.encodeVideo } : {}),
       });
       const payload = video.bytes ?? new TextEncoder().encode(JSON.stringify(video, null, 2));
-      const fileName = video.bytes ? `${baseName}.mp4` : `${baseName}-frames.json`;
-      const mimeType = video.bytes ? 'video/mp4' : 'application/json';
+      const fileName = video.bytes ? `${baseName}.${format}` : `${baseName}-frames.json`;
+      const mimeType = video.bytes ? video.mimeType : 'application/json';
       triggerBlobDownload(payload, fileName, mimeType);
       const detail = [`${video.frameCount} frames`, `${video.fps} fps`, formatFileSize(payload.byteLength)];
       announce(`Saved ${fileName}`, undefined, 'success', { quiet: true });

@@ -13,7 +13,7 @@ import { choiceDisplayLabel } from './studio-properties.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
 import { studioDrawsFloor, viewportFloorPart } from './studio-viewport-aids.js';
-import { LOOK_NAMES, VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
+import { AGX_CONTRAST_LOOK_NAMES, FILMIC_CONTRAST_LOOK_NAMES, LOOK_NAMES, VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 
 export const LOOK_PREVIEW_WIDTH = 256;
 export const LOOK_PREVIEW_HEIGHT = 160;
@@ -26,10 +26,16 @@ const PREVIEW_SAMPLES = 4;
 const LOOKS_TAB_ID = 'looks';
 const CUSTOM_CUBE_LUT_OPTION = '__custom__';
 
-/** The looks the gallery offers: each display transform plain, each built-in look over the default transform, and the Clay render preset. */
+function viewTransformForLook(name) {
+  if (AGX_CONTRAST_LOOK_NAMES.includes(name)) return 'agx';
+  if (FILMIC_CONTRAST_LOOK_NAMES.includes(name)) return 'filmic';
+  return 'aces';
+}
+
+/** The looks the gallery offers: each display transform plain, each built-in look over its paired transform, and the Clay render preset. */
 export const STUDIO_LOOK_PRESETS = Object.freeze([
   ...VIEW_TRANSFORM_NAMES.map(name => Object.freeze({ id: name, label: choiceDisplayLabel(name), viewTransform: name, look: null, clay: false })),
-  ...LOOK_NAMES.map(name => Object.freeze({ id: name, label: choiceDisplayLabel(name), viewTransform: 'aces', look: name, clay: false })),
+  ...LOOK_NAMES.map(name => Object.freeze({ id: name, label: choiceDisplayLabel(name), viewTransform: viewTransformForLook(name), look: name, clay: false })),
   Object.freeze({ id: 'clay', label: 'Clay', viewTransform: CLAY_LOOK_VIEW_TRANSFORM, look: null, clay: true, effects: CLAY_LOOK_EFFECTS }),
 ]);
 
@@ -46,6 +52,56 @@ export function activeLookPresetId(environment = {}) {
 export function environmentUnderLook(environment, preset) {
   const withLook = { ...environment, viewTransform: preset.viewTransform, look: preset.look ?? undefined, clay: preset.clay ? true : undefined };
   return { ...withLook, map: agentEnvironmentMap(withLook) };
+}
+
+/** Builds the Film section's Color look (view transform) and Look preset rows so Studio does not duplicate look pairing logic. */
+export function createFilmLookRows({ documentReference, createElement, createPropertyLine, controller, loadAgentSceneModules: loadModules = loadAgentSceneModules }) {
+  const viewTransformSelect = createElement(
+    documentReference,
+    'select',
+    { attributes: { 'aria-label': 'View transform' } },
+    ...VIEW_TRANSFORM_NAMES.map(name => createElement(documentReference, 'option', { value: name, textContent: choiceDisplayLabel(name) })),
+  );
+  const lookPresetSelect = createElement(
+    documentReference,
+    'select',
+    { attributes: { 'aria-label': 'Look preset' } },
+    createElement(documentReference, 'option', { value: '', textContent: 'None' }),
+    ...LOOK_NAMES.map(name => createElement(documentReference, 'option', { value: name, textContent: choiceDisplayLabel(name) })),
+  );
+  viewTransformSelect.addEventListener('change', async () => {
+    const viewTransform = viewTransformSelect.value;
+    const currentLook = controller.scene.environment?.look;
+    const dropIncompatibleLook = (AGX_CONTRAST_LOOK_NAMES.includes(currentLook) && viewTransform !== 'agx')
+      || (FILMIC_CONTRAST_LOOK_NAMES.includes(currentLook) && viewTransform !== 'filmic');
+    const environmentPatch = dropIncompatibleLook ? { viewTransform, look: null } : { viewTransform };
+    await loadModules({ environment: environmentPatch });
+    controller.updateLook({ environment: environmentPatch });
+  });
+  lookPresetSelect.addEventListener('change', async () => {
+    const chosen = lookPresetSelect.value;
+    if (chosen === '') {
+      controller.updateLook({ environment: { look: null } });
+      return;
+    }
+    const environmentPatch = AGX_CONTRAST_LOOK_NAMES.includes(chosen)
+      ? { viewTransform: 'agx', look: chosen }
+      : FILMIC_CONTRAST_LOOK_NAMES.includes(chosen)
+        ? { viewTransform: 'filmic', look: chosen }
+        : { look: chosen };
+    await loadModules({ environment: environmentPatch });
+    controller.updateLook({ environment: environmentPatch });
+  });
+  return {
+    rows: [
+      createPropertyLine(documentReference, createElement, 'Color look', viewTransformSelect),
+      createPropertyLine(documentReference, createElement, 'Look preset', lookPresetSelect),
+    ],
+    sync(environment = {}) {
+      viewTransformSelect.value = environment.viewTransform ?? 'aces';
+      lookPresetSelect.value = LOOK_NAMES.includes(environment.look) ? environment.look : '';
+    },
+  };
 }
 
 function sceneNeedsDepth(environment) {

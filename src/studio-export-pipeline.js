@@ -8,6 +8,15 @@ import { drawAtOutputSize } from './studio-output-capture.js';
 
 export const FLOAT_EXPORT_FORMATS = Object.freeze(['png16', 'exr']);
 export const MESH_EXPORT_FORMATS = Object.freeze(['obj', 'stl', 'ply']);
+export const VIDEO_CLIP_FORMATS = Object.freeze(['mp4', 'webm', 'gif']);
+
+const VIDEO_CLIP_MIME_TYPES = Object.freeze({
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  gif: 'image/gif',
+});
+const MAXIMUM_GIF_FPS = 50;
+const MAXIMUM_GIF_FRAME_PIXELS = 12_500_000;
 
 const MAXIMUM_STORED_ZLIB_BLOCK = 65535;
 const PNG_COLOR_TYPES = Object.freeze({ 1: 0, 3: 2, 4: 6 });
@@ -43,6 +52,10 @@ async function defaultLoadFloatOutput() {
 
 async function defaultLoadExportMesh() {
   return import('./export-mesh.js');
+}
+
+async function defaultLoadClipFormats() {
+  return import('./export-clip-formats.js');
 }
 
 async function defaultLoadOidn(nodeVersions = globalThis.process?.versions) {
@@ -349,6 +362,7 @@ export async function capturePathTracedOutput({
   oidnDenoise = true,
   backend,
   viewTransform = 'aces',
+  look = null,
   exposure = 1,
   loadPathTracer = defaultLoadPathTracer,
   loadOidn = defaultLoadOidn,
@@ -381,6 +395,7 @@ export async function capturePathTracedOutput({
       denoise: choice.denoise,
       ...(backend ? { backend } : {}),
       viewTransform,
+      look,
       exposure,
       onProgress,
       signal,
@@ -403,7 +418,7 @@ export async function capturePathTracedOutput({
         normal: traced.features.normal,
       });
       linear = denoisedRgb;
-      rgba = pathTracer.toneMapToRgba8(denoisedRgb, output.width, output.height, { viewTransform, exposure });
+      rgba = pathTracer.toneMapToRgba8(denoisedRgb, output.width, output.height, { viewTransform, look, exposure });
     } catch (error) {
       denoiserUsed = 'wavelet';
       denoiserNote = `OIDN failed (${error.message}); kept fallback output.`;
@@ -560,23 +575,32 @@ export async function captureTurntableOutput({
 }
 
 /**
- * Steps scene time across `fps * durationSeconds` frames, captures each frame at `output` size, and delegates MP4
- * encoding to `encodeVideo` when provided (restoring the initial scene time in finally).
+ * Steps scene time across `fps * durationSeconds` frames, captures each frame at `output` size, and encodes an MP4,
+ * WebM or GIF clip (delegating to `encodeVideo` when provided, or using the lazy browser clip encoder for WebM and
+ * GIF), restoring the initial scene time in finally.
  */
 export async function captureVideoOutput({
   canvas,
   controller,
   renderer,
   output,
+  format = 'mp4',
   fps = 30,
   durationSeconds = 4,
   captureFrame,
   encodeVideo,
+  loadClipFormats = defaultLoadClipFormats,
   onProgress,
   signal,
 }) {
-  if (!Number.isInteger(fps) || fps < MINIMUM_VIDEO_FPS || fps > MAXIMUM_VIDEO_FPS) {
-    throw new RangeError(`Video FPS must be an integer from ${MINIMUM_VIDEO_FPS} to ${MAXIMUM_VIDEO_FPS}.`);
+  if (!VIDEO_CLIP_FORMATS.includes(format)) {
+    throw new RangeError(`Video format must be one of ${VIDEO_CLIP_FORMATS.join(', ')}.`);
+  }
+  const maximumFps = format === 'gif' ? MAXIMUM_GIF_FPS : MAXIMUM_VIDEO_FPS;
+  if (!Number.isInteger(fps) || fps < MINIMUM_VIDEO_FPS || fps > maximumFps) {
+    throw new RangeError(format === 'gif'
+      ? `GIF export requires integer FPS from ${MINIMUM_VIDEO_FPS} to ${MAXIMUM_GIF_FPS}; lower FPS or use WebM.`
+      : `Video FPS must be an integer from ${MINIMUM_VIDEO_FPS} to ${MAXIMUM_VIDEO_FPS}.`);
   }
   if (typeof durationSeconds !== 'number' || !Number.isFinite(durationSeconds) || durationSeconds < MINIMUM_VIDEO_DURATION || durationSeconds > MAXIMUM_VIDEO_DURATION) {
     throw new RangeError(`Video duration must be a number from ${MINIMUM_VIDEO_DURATION} to ${MAXIMUM_VIDEO_DURATION} seconds.`);
@@ -586,6 +610,13 @@ export async function captureVideoOutput({
   }
   assertPositiveDimensions(output?.width, output?.height, 'Video capture');
   const frameCount = Math.max(1, Math.round(fps * durationSeconds));
+  if (format === 'gif') {
+    const framePixels = output.width * output.height * frameCount;
+    if (framePixels > MAXIMUM_GIF_FRAME_PIXELS) {
+      throw new RangeError(`GIF export keeps every frame in memory to build its palette: frames x width x height must not exceed ${MAXIMUM_GIF_FRAME_PIXELS} (got ${framePixels}). Pass a shorter duration, a lower fps or a smaller size, or use WebM.`);
+    }
+  }
+  const mimeType = VIDEO_CLIP_MIME_TYPES[format];
   const initialTime = controller.time ?? 0;
   const capturedFrames = [];
   try {
@@ -606,11 +637,17 @@ export async function captureVideoOutput({
   } finally {
     controller.setTime?.(initialTime);
   }
-  const encoded = typeof encodeVideo === 'function'
-    ? await encodeVideo({ frames: capturedFrames, width: output.width, height: output.height, fps, mimeType: 'video/mp4' })
-    : null;
+  let encoded = null;
+  if (typeof encodeVideo === 'function') {
+    encoded = await encodeVideo({ format, frames: capturedFrames, width: output.width, height: output.height, fps, mimeType });
+  } else if (format === 'gif' || format === 'webm') {
+    const clipFormats = await loadClipFormats();
+    encoded = format === 'gif'
+      ? clipFormats.encodeGifOutput({ frames: capturedFrames, width: output.width, height: output.height, fps })
+      : await clipFormats.encodeWebmOutput({ frames: capturedFrames, width: output.width, height: output.height, fps });
+  }
   return {
-    format: 'mp4',
+    format,
     width: output.width,
     height: output.height,
     fps,
@@ -618,7 +655,7 @@ export async function captureVideoOutput({
     frameCount,
     frames: capturedFrames,
     bytes: encoded?.bytes ?? null,
-    mimeType: 'video/mp4',
+    mimeType,
   };
 }
 
