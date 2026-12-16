@@ -27,7 +27,8 @@ const FLATTEST_SKIN_RADIUS = 1000;
 // Lifting a point off the skin stretches its segment and restoring the length can sink it again: rounds of both settle
 // it. Fur whose roots lean lies close to the skin and needs more of them than fur that stands up: 3 left it 1.6 mm
 // inside flat skin under a hard wind, 12 leave it outside. A strand that touches nothing stops after the first round.
-const SKIN_PASSES = 12;
+// The GPU solver runs the same number of rounds.
+export const SKIN_PASSES = 12;
 const MAXIMUM_COMB_LENGTH = 10;
 
 function checkedVector(value, label) {
@@ -459,7 +460,7 @@ export function createFurSimulation(fur, surface, dynamics = {}) {
 /**
  * Put the fur on the surface as it is posed now, without stepping it: `positions` as `stepFur` takes them. The
  * frames of the triangles follow at once. With `goals: false` the groomed shape the solver pulls toward is left where
- * it was, for a caller that keeps that shape itself. Returns the simulation.
+ * it was, which is for a solver that carries it itself (`createFurSolver`). Returns the simulation.
  */
 export function poseFur(simulation, positions, { goals = true } = {}) {
   if (!simulation || !simulation.state) throw new TypeError('poseFur needs the simulation that createFurSimulation returned.');
@@ -523,6 +524,17 @@ function restoreSegmentLengths(positions, restLengths, first, end) {
     const scale = restLengths[point] / length;
     for (let axis = 0; axis < 3; axis++) positions[child + axis] = positions[parent + axis] + (positions[child + axis] - positions[parent + axis]) * scale;
   }
+}
+
+/**
+ * The smooth skin normal under every guide root on the surface as it is posed now: 3 numbers a guide, into `out` (a
+ * Float32Array, made when not given). The GPU strand builder turns the shape of a guide onto its children with it.
+ */
+export function furGuideSkinNormals(simulation, out) {
+  const { fur } = simulation;
+  const result = out ?? new Float32Array(fur.guideCount * 3);
+  fur.guides.forEach((guide, index) => toWorld(simulation.frameOf(guide.face) ?? guide.restFrame, guide.skin.normal, result, index * 3));
+  return result;
 }
 
 /**
