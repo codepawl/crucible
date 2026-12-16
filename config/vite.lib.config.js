@@ -125,6 +125,7 @@ export default defineConfig({
         'light-shapes': 'src/light-shapes.js',
         'compact-color': 'src/compact-color.js',
         'gaussian-splats': 'src/gaussian-splats.js',
+        'gaussian-splat-hybrid': 'src/gaussian-splat-hybrid.js',
         'texture-update': 'src/texture-update.js',
         cloth: 'src/cloth.js',
         runtime: 'src/runtime.js',
