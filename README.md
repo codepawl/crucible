@@ -210,6 +210,10 @@ Used Crucible? Answer the [two-minute feedback survey](https://github.com/codepa
 Crucible is free and MIT licensed. [Sponsors](https://github.com/sponsors/codepawl) pay for GPU time, test hardware and the hours that go into it.
 Company sponsors get their logo here from $100 a month.
 
+[![Infistar](https://raw.githubusercontent.com/codepawl/crucible/main/docs/sponsors/infistar-banner.png)](https://www.infistar.cc/register?aff=CRUCIBLE&ref_source=link)
+
+**[Infistar](https://www.infistar.cc/register?aff=CRUCIBLE&ref_source=link)** provides an OpenAI-compatible multi-model API endpoint (`https://infistar.ai/v1`) for running 200+ models from one key with Crucible MCP agents. New Crucible users get ¥5 free credit through the referral link above.
+
 [![Sponsor CodePawl](https://img.shields.io/badge/Sponsor-CodePawl-4f4e5a?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=2a282d)](https://github.com/sponsors/codepawl)
 
 ## Credits
