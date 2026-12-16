@@ -508,28 +508,28 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   justify-content: flex-start;
 }
 
-.install-page .button {
+.install-stage .button {
   min-height: 42px;
   padding: 0 20px;
   border-radius: var(--round);
   font-size: 14.5px;
 }
 
-.install-page .button.quiet {
+.install-stage .button.quiet {
   border-color: var(--edge);
   background: transparent;
   color: var(--fg);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .install-page .button.quiet:hover {
+  .install-stage .button.quiet:hover {
     border-color: var(--fg);
     background: var(--card);
     opacity: 1;
   }
 }
 
-.install-page .button:disabled {
+.install-stage .button:disabled {
   opacity: 0.55;
   cursor: progress;
 }
@@ -845,6 +845,11 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 
 .wizard-command-block {
   align-items: flex-start;
+}
+
+.wizard-command-block pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .wizard-copy {

@@ -9,7 +9,7 @@
 .range-control span { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
 .range-control input { display: block; width: 100%; }
 #motion { margin-left: auto; }
-.status-row { display: flex; justify-content: space-between; gap: 18px; margin-top: 14px; }
+.status-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-top: 14px; }
 .metrics { display: flex; gap: 20px; }
 #notice { position: absolute; right: var(--panel-gap); bottom: 200px; z-index: 3; max-width: min(380px, calc(100% - 32px)); }
 #notice[data-failure='true'] { border-color: var(--accent); }

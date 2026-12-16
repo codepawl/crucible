@@ -137,6 +137,7 @@ body.site .showcase-atmosphere-toggle .icon { width: 15px; height: 15px; flex: n
   font-weight: 600;
 }
 .showcase-atmosphere-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.showcase-atmosphere:not([open]) .showcase-atmosphere-panel { display: none; }
 .showcase-atmosphere-panel {
   width: min(316px, calc(100vw - 48px));
   max-height: clamp(260px, 53vh, 520px);
@@ -404,8 +405,8 @@ body.site .community-grid figcaption a { color: var(--text); text-decoration: un
   .showcase-viewpoints { flex: 1 1 auto; display: flex; }
   .site .showcase-toolbar button { padding: 4px 7px; font-size: 11.5px; gap: 4px; flex: 1 1 auto; }
   .site .showcase-toolbar .showcase-reset { flex: 0 0 auto; }
-  .showcase-atmosphere { right: 10px; bottom: 56px; max-width: calc(100% - 20px); }
-  .showcase-atmosphere-panel { max-height: clamp(210px, 40vh, 340px); }
+  .showcase-atmosphere { top: 10px; right: 10px; bottom: auto; flex-direction: column; max-width: calc(100% - 20px); }
+  .showcase-atmosphere-panel { max-height: clamp(210px, 40vh, 340px); width: min(316px, calc(100vw - 68px)); }
   .showcase-atmosphere-toggle { min-height: 36px; padding: 6px 12px; font-size: 12px; }
 }
 @media (max-width: 600px) {

@@ -498,12 +498,13 @@ function runDirectionalUpdate(root, direction, updateDom) {
   return false;
 }
 
-function makeCopyButton(getText, label) {
+function makeCopyButton(getText, label, onCopied) {
   const button = createElement('button', 'wizard-copy');
   button.type = 'button';
   button.setAttribute('aria-label', label);
   button.append(createIcon('copy', 'icon copy-mark'));
   button.append(createIcon('check', 'icon done-mark'));
+  let resetTimer = null;
   button.addEventListener('click', async () => {
     const text = getText();
     try {
@@ -512,7 +513,14 @@ function makeCopyButton(getText, label) {
       // Clipboard may be unavailable in non-secure contexts; button feedback still confirms selection.
     }
     button.classList?.add('copied');
-    setTimeout(() => button.classList?.remove('copied'), 1400);
+    button.setAttribute('aria-label', 'Copied');
+    onCopied?.('Copied to clipboard.');
+    if (resetTimer) clearTimeout(resetTimer);
+    resetTimer = setTimeout(() => {
+      button.classList?.remove('copied');
+      button.setAttribute('aria-label', label);
+      resetTimer = null;
+    }, 1400);
   });
   return button;
 }
@@ -1073,7 +1081,7 @@ export function initInstallWizard(root = document, options = {}) {
     const packageGroup = createElement('div', 'wizard-code-group');
     packageGroup.append(makeCodeLabel('package', 'Package'));
     const packageRow = createElement('div', 'wizard-command');
-    packageRow.append(commandCode, makeCopyButton(() => commandCode.textContent, 'Copy package install command'));
+    packageRow.append(commandCode, makeCopyButton(() => commandCode.textContent, 'Copy package install command', announce));
     packageGroup.append(packageRow);
     step.append(packageGroup);
 
@@ -1081,7 +1089,7 @@ export function initInstallWizard(root = document, options = {}) {
     mcpGroup.append(makeCodeLabel('terminal', 'MCP server'));
     const mcpRow = createElement('div', 'wizard-command');
     const mcpCode = createElement('code', null, MCP_SERVER_COMMAND);
-    mcpRow.append(mcpCode, makeCopyButton(() => MCP_SERVER_COMMAND, 'Copy MCP server command'));
+    mcpRow.append(mcpCode, makeCopyButton(() => MCP_SERVER_COMMAND, 'Copy MCP server command', announce));
     mcpGroup.append(mcpRow);
     step.append(mcpGroup);
 
@@ -1095,7 +1103,7 @@ export function initInstallWizard(root = document, options = {}) {
       const lineNode = createElement('span', activeLines.has(index + 1) ? 'code-line is-active-line' : 'code-line', line);
       configPre.append(lineNode);
     });
-    configRow.append(configPre, makeCopyButton(() => MCP_CLIENT_CONFIG, 'Copy MCP client config'));
+    configRow.append(configPre, makeCopyButton(() => MCP_CLIENT_CONFIG, 'Copy MCP client config', announce));
     configGroup.append(configRow);
     step.append(configGroup);
 

@@ -18,6 +18,7 @@
 .scrubber { display: flex; align-items: center; gap: 12px; }
 #film-time { flex: 1; min-width: 0; height: 28px; }
 #film-clock { white-space: nowrap; }
+.film-footer-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .film-caption { font: 500 12px/1.5 var(--mono); color: var(--soft); }
 .film-caption a { color: var(--fg); text-underline-offset: 4px; }
 .export-mode .player-interface { display: none !important; }

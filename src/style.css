@@ -9,21 +9,23 @@
 .object-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 16px; font: 500 12px/1.4 var(--mono); color: var(--soft); }
 .object-caption span { white-space: nowrap; }
 .object-caption .status-icon { width: 16px; height: 16px; color: var(--accent); }
-.controls { position: absolute; top: calc(var(--panel-gap) + 56px); right: var(--panel-gap); z-index: 2; width: 240px; max-height: calc(100% - 56px - 98px - var(--panel-gap)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; font-size: 13px; }
+.controls { position: absolute; top: calc(var(--panel-gap) + 52px); right: var(--panel-gap); z-index: 2; width: 240px; max-height: calc(100% - 52px - 96px - var(--panel-gap)); padding: 12px 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; font-size: 13px; }
 .controls-drawer-toggle { display: none; list-style: none; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--fg); }
 .controls-drawer-toggle::-webkit-details-marker { display: none; }
 .controls-drawer-toggle .drawer-chevron { margin-left: auto; color: var(--soft); transition: transform 160ms ease; }
 .controls-drawer[open] .drawer-chevron { transform: rotate(180deg); }
-.controls-body { display: grid; gap: 12px; }
+.controls-body { display: grid; gap: 10px; }
 .controls label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.assembly-control { display: grid; gap: 10px; }
+.controls label.quality-label { display: grid; gap: 6px; justify-content: stretch; }
+.assembly-control { display: grid; gap: 8px; }
 .assembly-endpoints { display: flex; justify-content: space-between; font: 500 11px/1.4 var(--mono); color: var(--soft); }
-.layer-actions, .demo-presets { display: flex; flex-wrap: wrap; gap: 8px; }
-.layer-actions button, .demo-presets button { flex: 1; padding: 0 10px; font-size: 13px; }
+.layer-actions, .demo-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.layer-actions button, .demo-presets button { flex: 1; min-height: 36px; padding: 0 10px; font-size: 13px; }
 .controls input[type='range'] { width: 100%; }
 .view-actions { display: grid; gap: 8px; }
-.quality-label { display: grid; gap: 8px; }
-.quality-label select { width: 100%; }
+.view-actions button { min-height: 36px; }
+.quality-label select { width: 100%; min-height: 36px; }
+.object .viewer-brand-badge { position: absolute; left: var(--panel-gap); bottom: 88px; z-index: 2; }
 .dock { display: flex; align-items: center; gap: 16px; padding: 12px 16px; }
 .metrics { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-left: auto; }
 .hint span { padding: 0 8px; }
@@ -49,6 +51,7 @@
   .controls-body { grid-template-columns: 1fr 1fr; gap: 14px 16px; }
   .assembly-control, .view-actions, .controls-body > .demo-presets, .controls-body > .quality-label { grid-column: 1 / -1; }
   .viewer .dock { position: static; order: 4; margin: 0 var(--panel-gap); flex-wrap: wrap; }
+  .object .viewer-brand-badge { position: static; order: 5; align-self: flex-start; margin: 0 var(--panel-gap); }
   .metrics { margin-left: 0; width: 100%; font-size: 11px; }
   .notice { position: fixed; bottom: var(--panel-gap); }
   .benchmark-result { position: fixed; left: var(--panel-gap); bottom: var(--panel-gap); }

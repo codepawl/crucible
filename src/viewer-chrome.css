@@ -39,28 +39,28 @@
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .export-mode .nav, .export-view .nav, .modeling-export .nav, .modeling-export .footer, .export-mode .viewer-brand-badge, .export-view .viewer-brand-badge { display: none; }
 .viewer-brand-badge {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 25;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
+  gap: 6px;
+  flex: none;
+  padding: 4px 9px;
   border: 1px solid var(--edge);
   border-radius: var(--round);
   background: var(--site-bg);
   color: var(--soft);
   font: 500 12px/1 var(--body);
   text-decoration: none;
+  white-space: nowrap;
 }
-.viewer-brand-badge:hover { color: var(--fg); border-color: var(--fg); }
-.viewer-brand-badge img { width: 15px; height: 15px; display: block; flex: none; }
+.viewer-brand-badge:hover { color: var(--fg); border-color: var(--fg); text-decoration: none; }
+.viewer-brand-badge.is-dark { border-color: #2f2d34; background: #201f24; color: #a6a4ad; }
+.viewer-brand-badge.is-dark:hover { color: #f8f7f1; border-color: #f8f7f1; }
+.viewer-brand-badge img { width: 14px; height: 14px; display: block; flex: none; }
 .viewer-brand-badge picture { display: inline-flex; flex: none; }
 .export-mode, .export-view { display: block; height: auto; overflow: visible; }
 
 /* Selects draw a pixel chevron in the text colour instead of the browser's own arrow. */
-.viewer select { appearance: none; padding-right: 30px; background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 5px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%232a282d' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
+.viewer select { -webkit-appearance: none; -moz-appearance: none; appearance: none; padding-right: 30px; background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 5px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%232a282d' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
 @media (prefers-color-scheme: dark) {
   .viewer select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%23f1f0ec' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
 }

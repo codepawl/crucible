@@ -15,18 +15,20 @@
 .timeline { display: flex; align-items: center; gap: 12px; min-height: 40px; }
 .timeline input[type='range'] { flex: 1; min-width: 80px; }
 .timeline output { min-width: 98px; }
-.hint { display: flex; justify-content: space-between; gap: 20px; }
+.hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.hint-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .hint a { white-space: nowrap; }
 .export-view .workspace { padding: 0; gap: 0; min-height: 0; }
 .export-view .toolbar, .export-view .timeline, .export-view .hint, .export-view .scene-caption { display: none; }
 .export-view .stage { border: 0; padding: 0; }
 @media (max-width: 750px) {
+  .viewer-screen.assets, .viewer-screen.view2d { height: auto; min-height: 100dvh; overflow: visible; }
   .toolbar { gap: 10px; }
   .toolbar h1 { font-size: 22px; margin: 0; }
   .scene-picker { margin-left: auto; }
   .scene-picker select { max-width: 150px; }
   .toolbar-actions { margin-left: 0; }
-  .stage { min-height: 65dvh; }
+  .stage { flex: none; height: 65dvh; min-height: 420px; }
   .timeline { flex-wrap: wrap; gap: 8px; }
   .timeline label { display: none; }
   .metrics { width: 100%; text-align: right; }
