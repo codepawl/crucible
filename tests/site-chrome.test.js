@@ -30,9 +30,10 @@ test('the top bar has the same links in the same order on every page', () => {
 
 test('the footer lists every page, since the phone top bar keeps only Docs, GitHub and Install', () => {
   const footer = renderFooter();
-  for (const href of ['/docs', '/recipes', '/showcase', '/marketplace', '/changelog']) {
+  for (const href of ['/docs', '/recipes', '/showcase', '/marketplace', '/pricing', '/changelog']) {
     assert.ok(footer.includes(`<a href="${href}">`), `${href} is missing from the footer`);
   }
+  assert.ok(footer.includes('<a href="https://codepawl.com/licensing">Licensing</a>'), 'CodePawl licensing link is missing from the footer');
 });
 
 test('full-screen viewer pages carry the top bar and no footer', () => {
@@ -63,7 +64,7 @@ test('no page head still carries the unused color script', () => {
 });
 
 test('each page marks its own place in the top bar with aria-current', () => {
-  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, install: '/install', docs: '/docs', changelog: '/changelog', recipes: '/recipes', 'recipe-dolly-zoom': '/recipes', marketplace: '/marketplace', showcase: '/showcase' };
+  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, install: '/install', pricing: '/pricing', docs: '/docs', changelog: '/changelog', recipes: '/recipes', 'recipe-dolly-zoom': '/recipes', marketplace: '/marketplace', showcase: '/showcase' };
   for (const [pageName, href] of Object.entries(expected)) {
     const marked = [...renderHeader(pageName).matchAll(/<a[^>]*href="([^"]+)" aria-current="page"/g)].map((match) => match[1]);
     assert.deepEqual(marked, href ? [href] : [], pageName);
@@ -75,6 +76,7 @@ const SITE_NAV_ENTRIES = [
   { href: '/recipes', label: 'Recipes' },
   { href: '/showcase', label: 'Showcase' },
   { href: '/marketplace', label: 'Marketplace' },
+  { href: '/pricing', label: 'Pricing' },
   { href: '/changelog', label: 'Changelog' },
 ];
 
@@ -91,7 +93,7 @@ function textOutsideTags(markup) {
   return pieces.join('').trim();
 }
 
-test('every site page shows Docs, Recipes, Showcase, Marketplace and Changelog in that order, with no separate Studio link', () => {
+test('every site page shows Docs, Recipes, Showcase, Marketplace, Pricing and Changelog in that order, with no separate Studio link', () => {
   for (const pageName of CHROME_PAGES) {
     const entries = navEntries(readPage(pageName));
     const publicEntries = entries.filter((entry) => SITE_NAV_ENTRIES.some((expected) => expected.href === entry.href));
@@ -131,7 +133,7 @@ test('every page wears the shared theme class and loads the shared styles', () =
   for (const pageName of CHROME_PAGES) {
     assert.match(readPage(pageName), /<body class="[^"]*\bthemed\b/, `${pageName} body needs the themed class`);
   }
-  const scripts = ['landing', 'documentation', 'changelog', 'recipes', 'marketplace', 'showcase'];
+  const scripts = ['landing', 'documentation', 'changelog', 'recipes', 'marketplace', 'showcase', 'site-pricing'];
   for (const name of scripts) {
     const source = readFileSync(new URL(`../src/${name}.js`, import.meta.url), 'utf8');
     assert.match(source, /site-chrome\.(css|js)'/, `src/${name}.js must load the shared chrome`);

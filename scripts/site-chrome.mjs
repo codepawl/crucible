@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const CHROME_PAGES = ['index', 'install', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
+export const CHROME_PAGES = ['index', 'install', 'pricing', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
 
 // Full-screen viewer pages have no scroll area to end in, so they carry the top bar and no footer. Modeling scrolls and keeps its footer.
 export const FOOTERLESS_PAGES = new Set(['film', 'motion', 'nature', 'object', 'view2d', 'assets']);
@@ -19,6 +19,7 @@ const CURRENT_LINK = {
   'recipe-view-transform': '/recipes',
   'recipe-cumulus-towers': '/recipes',
   marketplace: '/marketplace',
+  pricing: '/pricing',
   showcase: '/showcase',
 };
 
@@ -34,6 +35,7 @@ const NAV_LINKS = [
   { href: '/recipes', label: 'Recipes', wide: true },
   { href: '/showcase', label: 'Showcase', wide: true },
   { href: '/marketplace', label: 'Marketplace', wide: true },
+  { href: '/pricing', label: 'Pricing', wide: true },
   { href: '/changelog', label: 'Changelog', wide: true },
 ];
 
@@ -45,6 +47,7 @@ const FOOTER_COLUMNS = [
       { href: '/recipes', label: 'Recipes' },
       { href: '/showcase', label: 'Showcase' },
       { href: '/marketplace', label: 'Marketplace' },
+      { href: '/pricing', label: 'Pricing' },
       { href: '/changelog', label: 'Changelog' },
       { href: '/install', label: 'Install' },
     ],
@@ -54,7 +57,7 @@ const FOOTER_COLUMNS = [
     links: [
       { href: 'https://codepawl.com/', label: 'Overview' },
       { href: 'https://codepawl.com/open-source', label: 'Open source' },
-      { href: 'https://codepawl.com/pricing', label: 'Pricing' },
+      { href: 'https://codepawl.com/licensing', label: 'Licensing' },
       { href: 'https://codepawl.com/updates', label: 'Updates' },
       { href: 'https://codepawl.com/privacy', label: 'Privacy' },
       { href: 'https://codepawl.com/terms', label: 'Terms' },
