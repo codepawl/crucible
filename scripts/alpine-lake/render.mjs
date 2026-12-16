@@ -8,14 +8,18 @@ import { lowerOwnPriority } from '../machine-lock.mjs';
 
 const directory = 'artifacts/alpine-lake';
 const panorama = process.argv.includes('--moraine');
-const output = directory + (panorama ? '/moraine' : '/lake');
+const rock = process.argv.includes('--rock-8k');
+if (rock && panorama) throw new Error('Choose either --rock-8k for 3D terrain or --moraine for the panorama.');
+const output = directory + (panorama ? '/moraine' : rock ? '/rock-8k' : '/lake');
 const viewer = output + '.html';
 function loadPlate(name) {
   const path = directory + '/' + name + '.jpg';
-  if (statSync(path).size > 16000000) throw new Error('Use a JPEG under 16 MB for ' + path);
+  const limit = rock ? 64 : 16;
+  if (statSync(path).size > limit * 1000000) throw new Error('Use a JPEG under ' + limit + ' MB for ' + path);
   return 'data:image/jpeg;base64,' + readFileSync(path).toString('base64');
 }
-const sources = panorama ? ['moraine', 'ganges_river_pebbles', 'american_walnut_veneer'].map(loadPlate) : [];
+const sources = panorama ? ['moraine', 'ganges_river_pebbles', 'american_walnut_veneer'].map(loadPlate)
+  : rock ? ['rock_face_03_diff_8k', 'rock_face_03_nor_gl_8k'].map(loadPlate) : [];
 const credit =
   'Moraine Lake panorama by Adam Bishop, https://commons.wikimedia.org/wiki/File:Moraine_Lake_panorama.jpg. Cropped, graded and reflected in animated water. Film under CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/ . Textures from Poly Haven (CC0).';
 

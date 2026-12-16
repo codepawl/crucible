@@ -10,6 +10,13 @@ const ridge = createNoiseHeight(
   { featureSize: 48, amplitude: 12, mountainAmplitude: 64, warp: 15, warpFeatureSize: 42, mountainMask: () => 1 },
   59,
 );
+// Long folds define the skyline. Smaller ridges only emerge beyond the lake banks.
+function rockFolds(x, z) {
+  const flank = z * 0.042 + x * 0.086;
+  const strata = noise(x * 0.72, z * 0.36);
+  return 7 * sin(flank + strata * 0.19) + 6 * cos(x * 0.053 - z * 0.06) + 2.7 * strata;
+}
+
 export function height(x, z) {
   const edge = Math.min(abs(x) - 24 - 7 * sin(z * 0.135) - 4 * cos(z * 0.31) - 8 * cos(z * 0.052), z + 128);
   const shore = edge * 0.31 + noise(x, z);
@@ -17,7 +24,7 @@ export function height(x, z) {
   const mountain = Math.min(1, Math.max(0, (range - 56) / 32));
   return (
     Math.min(shore, 8 + noise(x * 0.4, z * 0.4) * 3) +
-    mountain * (12 + ridge(x, z) * 0.72 + 10 * sin(x * 0.078 + z * 0.03))
+    mountain * (19 + ridge(x, z) * 0.85 + rockFolds(x, z))
   );
 }
 const sternAt = (t) => ({ x: 0, z: 22 - 3.25 * t, speed: 3.25 });

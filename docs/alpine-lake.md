@@ -16,6 +16,18 @@ node scripts/alpine-lake/render.mjs --movie
 
 The movie goes to `artifacts/alpine-lake/lake.mp4`. Export samples each frame at its own time, so a slow browser can still produce a smooth film.
 
+## Sunlight on the banks
+
+Trees and ridges cast shadows on the shore, open water and mist. The camera sees more haze across the water than high on a ridge. The mirror view integrates the haze down to the water and back up. The static shadow map updates when the sun changes. The boat uses an approximate contact shadow on the water.
+
+The default scene builds its rocks without image files. To see finer detail on nearby rocks, save the 8K diffuse and OpenGL normal JPEGs from [Rock Face 03 by Poly Haven](https://polyhaven.com/a/rock_face_03) (CC0) in `artifacts/alpine-lake/` as `rock_face_03_diff_8k.jpg` and `rock_face_03_nor_gl_8k.jpg`. Each must be 8192 × 8192 and at most 64 MB.
+
+```sh
+node scripts/alpine-lake/render.mjs --rock-8k --movie
+```
+
+Open `artifacts/alpine-lake/rock-8k.html` or `artifacts/alpine-lake/rock-8k.mp4`. The viewer embeds the maps. Both maps with mipmaps can use about 683 MiB of GPU memory. The movie stays at 1920 × 1080. Use the default viewer on smaller GPUs. The rock maps apply to 3D geometry and cannot be combined with `--moraine`.
+
 ## What to look for
 
 - At 2 seconds, compare the dark reflections near the banks with the open water. Notice the smoother patches between ripples.
