@@ -6,6 +6,7 @@ import { encodePng } from './export-png.js';
 import { meshBounds, vertexGroupNames, vertexGroupWeights } from './mesh-data.js';
 import { WEIGHT_FALLOFF_TYPES } from './mesh-weight-modifiers.js';
 import { bakePaintMap, readPaintSettings } from './paint-map.js';
+import { blendChannel } from './paint-stroke-modes.js';
 import { hexToLinearRgb } from './studio-controller.js';
 import { resolveAgentAsk } from './studio-agent-context.js';
 import { planOwnMesh } from './studio-own-mesh.js';
@@ -43,8 +44,13 @@ export const WEIGHT_BRUSHES = Object.freeze([
 
 export const VERTEX_BLEND_MODES = Object.freeze([
   Object.freeze({ id: 'mix', label: 'Mix' }),
-  Object.freeze({ id: 'add', label: 'Add' }),
   Object.freeze({ id: 'multiply', label: 'Multiply' }),
+  Object.freeze({ id: 'screen', label: 'Screen' }),
+  Object.freeze({ id: 'overlay', label: 'Overlay' }),
+  Object.freeze({ id: 'add', label: 'Add' }),
+  Object.freeze({ id: 'subtract', label: 'Subtract' }),
+  Object.freeze({ id: 'darken', label: 'Darken' }),
+  Object.freeze({ id: 'lighten', label: 'Lighten' }),
 ]);
 
 export const TEXTURE_CHANNELS = Object.freeze([
@@ -287,11 +293,9 @@ export function computeWeightHistogram(weights, bucketCount = HISTOGRAM_BUCKETS)
 export function blendVertexRgb(baseLinearRgb, targetHex, blendMode, strength, alpha = 1) {
   const target = hexToLinearRgb(targetHex);
   const weight = clampUnit(strength) * clampUnit(alpha);
+  const mode = blendMode === 'mix' ? 'normal' : blendMode;
   return baseLinearRgb.map((base, channel) => {
-    const source = target[channel];
-    let mixed = source;
-    if (blendMode === 'add') mixed = clampUnit(base + source);
-    else if (blendMode === 'multiply') mixed = clampUnit(base * source);
+    const mixed = clampUnit(blendChannel(mode, base, target[channel]));
     return Math.round(clampUnit(base + (mixed - base) * weight) * 10000) / 10000;
   });
 }
@@ -1144,13 +1148,14 @@ export function createPaintModePanel({ documentReference, controller, announce =
   });
   const tintBlock = createElement(documentReference, 'div', { className: 'crucible-studio-paint-sections', hidden: true }, tintNote, createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, whiteTintBtn));
 
+  const strokeModeRows = buildStrokeModeRows({ documentReference, createElement, brushState: state });
+
   const textureOnly = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-paint-sections' },
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-row' }, createElement(documentReference, 'span', { className: 'crucible-studio-paint-label', textContent: 'Channel' }), channelSelect),
     texToolRow,
-    ...buildStrokeModeRows({ documentReference, createElement, brushState: state }),
     texCanvas,
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, bakeMapBtn, exportPngBtn),
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiEdgeWearBtn),
@@ -1164,6 +1169,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     targetRow,
     storedBrushNote,
     tintBlock,
+    ...strokeModeRows,
     textureOnly,
   );
 

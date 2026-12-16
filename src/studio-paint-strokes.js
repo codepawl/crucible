@@ -26,12 +26,26 @@ function roundTo(value, precision) {
   return Math.round(value * precision) / precision;
 }
 
+function roundDirection(direction) {
+  if (!Array.isArray(direction) || direction.length !== 3) return null;
+  const length = Math.hypot(direction[0], direction[1], direction[2]);
+  if (!Number.isFinite(length) || length <= 1e-6) return null;
+  return direction.map(component => roundTo(component / length, POINT_PRECISION));
+}
+
 /** The stroke record a brush and the points of one drag are stored as. */
-export function strokeFromBrush(points, { radius, strength, falloff, color, blend, symmetry }) {
+export function strokeFromBrush(points, { radius, strength, falloff, color, blend, symmetry, projection, direction }) {
   const modes = {};
   if (blend && blend !== 'normal') modes.blend = blend;
   const axes = PAINT_SYMMETRY_AXES.filter(axis => symmetry?.includes(axis));
   if (axes.length > 0) modes.symmetry = axes;
+  if (projection === 'surface' || projection === 'camera') {
+    const unitDirection = roundDirection(direction);
+    if (unitDirection) {
+      modes.projection = projection;
+      modes.direction = unitDirection;
+    }
+  }
   return {
     points: points.map(point => point.map(coordinate => roundTo(coordinate, POINT_PRECISION))),
     radius: Math.max(0.01, roundTo(radius, 100)),
@@ -195,7 +209,8 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce,
     if (!part?.geometry?.positions) return null;
     const ray = localRayOf(controller, (mat4.invert(mat4.create(), part.matrix) ?? mat4.create()), pixelX, pixelY);
     const point = ray ? surfacePoint(ray, part.geometry) : null;
-    return point ? { nodeId, part, point } : null;
+    if (!point) return null;
+    return { nodeId, part, point, direction: [-ray.direction[0], -ray.direction[1], -ray.direction[2]] };
   }
 
   function begin(pixelX, pixelY) {
@@ -209,7 +224,15 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce,
     if (!hit) return false;
     const { positions, indices } = hit.part.geometry;
     const triangleCount = Math.floor((indices ? indices.length : positions.length / 3) / 3);
-    drag = { nodeId: hit.nodeId, hasUvs: Boolean(hit.part.geometry.uvs), triangleCount, target: getTarget(), points: [], spacing: 1 };
+    drag = {
+      nodeId: hit.nodeId,
+      hasUvs: Boolean(hit.part.geometry.uvs),
+      triangleCount,
+      target: getTarget(),
+      direction: hit.direction,
+      points: [],
+      spacing: 1,
+    };
     addDragPoint(drag, hit.point, getBrush().radius);
     return true;
   }
@@ -225,7 +248,7 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce,
     const finished = drag;
     drag = null;
     if (!isEnabled()) return null;
-    const stroke = strokeFromBrush(finished.points, getBrush());
+    const stroke = strokeFromBrush(finished.points, { ...getBrush(), direction: finished.direction });
     const vertexTarget = finished.target === 'vertex';
     const recipe = controller.exportRecipe();
     const plan = vertexTarget
