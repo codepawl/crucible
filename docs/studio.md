@@ -15,7 +15,7 @@ Developers who mount Studio in their own app or drive it from an agent: see [Emb
 | Shading buttons | Show the viewport as wireframe, solid, material or rendered |
 | Scene card | Select, hide and lock objects, and group them in collections |
 | Properties card | Change the selected object, the materials, the look and the camera |
-| Bottom tabs | Open the editor drawer: UV Editor, Paint, Nodes and more |
+| Bottom tabs | Open the editor drawer: UV Editor, Map Viewer, Nodes and more |
 | Timeline | Key and play motion in the Animation workspace |
 
 ## Open Studio
@@ -158,7 +158,7 @@ With nothing selected, the tab shows a dashed slot that asks you to select a sha
 
 ### Editor drawer
 
-Wide 2D, graph and timeline editors sit in a collapsible, resizable drawer along the bottom of the viewport. Its tabs are **Assets**, **UV Editor**, **Map Viewer**, **Paint**, **Nodes**, **Anim Pro**, **Grease Pencil** and **Sequencer**. `Ctrl+Space` maximizes the drawer while it is open.
+Wide 2D, graph and timeline editors sit in a collapsible, resizable drawer along the bottom of the viewport. Its tabs are **Assets**, **UV Editor**, **Map Viewer**, **Nodes**, **Anim Pro**, **Grease Pencil** and **Sequencer**. **Paint** sits in the right-hand Properties column so the viewport stays unobstructed while painting. `Ctrl+Space` maximizes the drawer while it is open.
 
 The **Map Viewer** lays out the selected part's base colour, roughness, metallic, normal, height, emission and paint mask maps in UV space.
 

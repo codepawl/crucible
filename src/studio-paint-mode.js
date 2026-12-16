@@ -30,9 +30,9 @@ const HISTOGRAM_BUCKETS = 16;
 const MAX_FACE_SELECTION = 2048;
 
 export const PAINT_MODES = Object.freeze([
-  Object.freeze({ id: 'weight', label: 'Weight Paint' }),
-  Object.freeze({ id: 'vertex', label: 'Vertex Paint' }),
-  Object.freeze({ id: 'texture', label: 'Texture Paint' }),
+  Object.freeze({ id: 'weight', label: 'Weight Paint', shortLabel: 'Weight' }),
+  Object.freeze({ id: 'vertex', label: 'Vertex Paint', shortLabel: 'Vertex' }),
+  Object.freeze({ id: 'texture', label: 'Texture Paint', shortLabel: 'Texture' }),
 ]);
 
 export const WEIGHT_BRUSHES = Object.freeze([
@@ -68,43 +68,45 @@ export const TEXTURE_TOOLS = Object.freeze([
 
 export const PAINT_MODE_CSS = `
 .crucible-studio .crucible-studio-paint-body {
-  padding: var(--studio-space-8);
+  padding: var(--studio-space-12);
 }
 .crucible-studio-paint {
-  container-type: inline-size;
   display: grid;
-  gap: var(--studio-space-8);
+  gap: var(--studio-space-12);
+  min-inline-size: 0;
 }
 .crucible-studio-paint [hidden] {
   display: none;
 }
 .crucible-studio-paint-sections {
   display: grid;
-  gap: var(--studio-space-8);
+  gap: var(--studio-space-12);
+  min-inline-size: 0;
 }
 .crucible-studio-paint-col {
   display: grid;
   align-content: start;
-  gap: var(--studio-space-4);
+  gap: var(--studio-space-8);
   min-inline-size: 0;
 }
 .crucible-studio-paint-modes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--studio-space-4);
 }
 .crucible-studio button.crucible-studio-paint-mode-btn {
-  flex: 0 0 auto;
   min-inline-size: 0;
   min-block-size: 28px;
-  padding: var(--studio-space-4) var(--studio-space-12);
+  padding: var(--studio-space-4);
   border: 1px solid transparent;
   border-radius: var(--studio-radius-control);
   font-size: 11px;
   font-weight: 500;
   color: var(--studio-muted);
   background: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .crucible-studio button.crucible-studio-paint-mode-btn[aria-selected="true"] {
   color: var(--studio-text);
@@ -116,16 +118,19 @@ export const PAINT_MODE_CSS = `
   display: grid;
   align-content: start;
   gap: var(--studio-space-8);
-  padding: var(--studio-space-8);
-  border: 1px solid var(--studio-border);
-  border-radius: var(--studio-radius-control);
-  background: color-mix(in srgb, var(--studio-text) 3%, transparent);
+  padding: 0;
   min-inline-size: 0;
 }
 .crucible-studio-paint-card-grid {
   display: grid;
   align-items: start;
-  gap: var(--studio-space-12);
+  gap: var(--studio-space-8);
+  min-inline-size: 0;
+}
+.crucible-studio-paint-tex-only {
+  display: grid;
+  align-content: start;
+  gap: var(--studio-space-8);
   min-inline-size: 0;
 }
 .crucible-studio-paint-heading {
@@ -144,9 +149,9 @@ export const PAINT_MODE_CSS = `
 }
 .crucible-studio-paint-row {
   display: grid;
-  grid-template-columns: 60px minmax(0, 1fr);
+  grid-template-columns: 56px minmax(0, 1fr);
   align-items: center;
-  gap: var(--studio-space-4);
+  gap: var(--studio-space-8);
 }
 .crucible-studio-paint-label {
   font-size: 11.5px;
@@ -163,7 +168,7 @@ export const PAINT_MODE_CSS = `
   min-inline-size: 0;
 }
 .crucible-studio-paint-readout {
-  min-inline-size: 36px;
+  min-inline-size: 34px;
   text-align: end;
   font-family: var(--studio-font-mono);
   font-size: 11px;
@@ -182,8 +187,9 @@ export const PAINT_MODE_CSS = `
   font-size: 11.5px;
 }
 .crucible-studio-paint-color-input {
-  inline-size: 32px;
-  block-size: 26px;
+  flex: 0 0 auto;
+  inline-size: 28px;
+  block-size: 28px;
   padding: 0;
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
@@ -200,11 +206,13 @@ export const PAINT_MODE_CSS = `
   touch-action: none;
 }
 .crucible-studio-paint-heatmap {
-  block-size: 96px;
+  block-size: 88px;
 }
 .crucible-studio-paint-tex-canvas {
-  inline-size: 128px;
-  block-size: 128px;
+  inline-size: 100%;
+  max-inline-size: 168px;
+  aspect-ratio: 1;
+  block-size: auto;
 }
 .crucible-studio-paint-actions {
   display: flex;
@@ -232,7 +240,7 @@ export const PAINT_MODE_CSS = `
   border-color: color-mix(in srgb, var(--studio-accent) 55%, var(--studio-border));
 }
 .crucible-studio button.crucible-studio-paint-ai-btn {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   justify-content: flex-start;
   min-inline-size: 0;
   min-block-size: 28px;
@@ -250,30 +258,6 @@ export const PAINT_MODE_CSS = `
   font-family: var(--studio-font-mono);
   font-size: 11px;
   color: var(--studio-muted);
-}
-@container (min-width: 560px) {
-  .crucible-studio-paint > .crucible-studio-paint-sections {
-    grid-template-columns: minmax(210px, 240px) minmax(0, 1fr);
-    align-items: start;
-  }
-  .crucible-studio-paint > .crucible-studio-paint-sections > .crucible-studio-paint-modes {
-    grid-column: 1 / -1;
-  }
-  .crucible-studio-paint-card-grid--two {
-    grid-template-columns: minmax(210px, 260px) minmax(0, 1fr);
-  }
-  .crucible-studio-paint-card-grid--tex {
-    grid-template-columns: minmax(210px, 250px) minmax(0, 1fr);
-  }
-  .crucible-studio-paint-tex-only {
-    display: grid;
-    grid-template-columns: minmax(190px, 230px) auto;
-    align-items: start;
-    gap: var(--studio-space-12);
-  }
-  .crucible-studio-paint-compact {
-    max-inline-size: 320px;
-  }
 }
 `;
 
@@ -572,9 +556,10 @@ export function createPaintModePanel({ documentReference, controller, announce =
       const button = createElement(documentReference, 'button', {
         type: 'button',
         className: 'crucible-studio-paint-mode-btn',
-        textContent: entry.label,
+        textContent: entry.shortLabel,
+        title: entry.label,
         dataset: { paintMode: entry.id },
-        attributes: { role: 'tab', 'aria-selected': entry.id === state.mode ? 'true' : 'false' },
+        attributes: { role: 'tab', 'aria-label': entry.label, 'aria-selected': entry.id === state.mode ? 'true' : 'false' },
       });
       button.addEventListener('click', () => setMode(entry.id));
       modeButtons.set(entry.id, button);
