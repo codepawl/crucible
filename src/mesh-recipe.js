@@ -16,7 +16,7 @@ import { bevelWithOptions, normalizeBevelOptions, BEVEL_OPTION_FIELDS } from './
 import { mirrorWithOptions, normalizeMirrorOptions, MIRROR_OPTION_FIELDS } from './mesh-mirror-options.js';
 import { normalizeRemoveDisconnected } from './mesh-remove-disconnected.js';
 import {
-  MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
+  edgeFaces, selectEdges, MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
 } from './mesh-bevel.js';
 import { normalizeMoveSelection, isElementMove, runElementMove } from './mesh-element-move.js';
 import { loopCut, MAX_LOOP_CUTS } from './mesh-loopcut.js';
@@ -25,6 +25,7 @@ import { RESHAPE_OPERATIONS, normalizeReshapeEdit, runReshapeEdit, checkReshapeB
 import { BATCH_OPERATIONS, normalizeBatchEdit, checkBatchBudget, runBatchEdit } from './mesh-batch-ops.js';
 import { unwrapUv, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from './mesh-uv.js';
 import { projectUv, packUvIslands, UV_PROJECTION_MODES } from './mesh-uv-project.js';
+import { stitchUvs } from './mesh-uv-edit.js';
 import { runKernel, KernelDeferred } from './kernel-offload.js';
 import { validateField } from './mesh-fields.js';
 import { setPosition, displaceMesh } from './mesh-field-edits.js';
@@ -297,12 +298,48 @@ function editFields(op, definition) {
   return ELEMENT_MOVE_OPERATIONS.includes(op) ? [...definition.fields, ...ELEMENT_SELECTION_FIELDS] : definition.fields;
 }
 
+const MAX_UV_STITCH_EDGES = 65536;
+const UV_STITCH_FIELDS = Object.freeze(['edges']);
+
+function normalizeUvStitchEdit(edit, index) {
+  for (const key of Object.keys(edit)) {
+    if (key !== 'op' && !UV_STITCH_FIELDS.includes(key)) {
+      throw editField(index, key, edit[key], `one of the fields uv_stitch takes: ${UV_STITCH_FIELDS.join(', ')}; remove "${key}"`);
+    }
+  }
+  const normalized = { op: 'uv_stitch' };
+  if (Array.isArray(edit.edges)) {
+    if (edit.edges.length === 0 || edit.edges.length > MAX_UV_STITCH_EDGES) {
+      throw editField(index, 'edges', edit.edges, `an array of 1 to ${MAX_UV_STITCH_EDGES} whole edge indices such as [0, 1], or an edge rule such as { "edges": [[0, 1]] }`);
+    }
+    for (const edge of edit.edges) {
+      if (!Number.isInteger(edge) || edge < 0) {
+        throw editField(index, 'edges', edit.edges, 'whole edge indices >= 0, such as [0, 1]');
+      }
+    }
+    normalized.edges = [...edit.edges];
+    return normalized;
+  }
+  const rule = editEdgeRule(
+    edit.edges,
+    index,
+    'edges',
+    'an array of edge indices such as [0, 1] or an edge rule such as { "edges": [[0, 1]] } or { "all": true }',
+  );
+  if (Object.keys(rule).length === 0) {
+    throw editField(index, 'edges', edit.edges, 'an array of edge indices such as [0, 1] or an edge rule such as { "edges": [[0, 1]] } or { "all": true }');
+  }
+  normalized.edges = rule;
+  return normalized;
+}
+
 /** Validate an edit list without running it. Returns normalized copies with default names filled in. */
 export function normalizeMeshEdits(edits) {
   if (!Array.isArray(edits)) throw invalidField('edits', edits, 'an array of edits, such as [{ "op": "subdivide", "levels": 1 }]', TypeError);
   if (edits.length > MAX_MESH_EDITS) throw new RangeError(`A mesh holds at most ${MAX_MESH_EDITS} edits. Apply fewer or start from a new base.`);
   return edits.map((edit, index) => {
     if (!edit || typeof edit !== 'object' || Array.isArray(edit)) throw invalidField(`edits[${index}]`, edit, 'an object such as { "op": "subdivide", "levels": 1 }', TypeError);
+    if (edit.op === 'uv_stitch') return normalizeUvStitchEdit(edit, index);
     const definition = Object.hasOwn(MESH_EDIT_OPERATIONS, edit.op) ? MESH_EDIT_OPERATIONS[edit.op] : undefined;
     if (!definition) throw editField(index, 'op', edit.op, `one of ${Object.keys(MESH_EDIT_OPERATIONS).join(', ')}`);
     for (const key of Object.keys(edit)) {
@@ -980,6 +1017,40 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
       throw editFailure(error, index, edit.op);
     }
     result.islands = outcome.islands;
+    return { mesh: outcome.mesh, result };
+  }
+  if (edit.op === 'uv_stitch') {
+    let edges;
+    if (Array.isArray(edit.edges)) {
+      edges = edit.edges;
+    } else {
+      let mask;
+      try {
+        mask = selectEdges(current, edit.edges, edgeFaces(current));
+      } catch (error) {
+        throw editFailure(error, index, 'uv_stitch');
+      }
+      edges = [];
+      for (let edge = 0; edge < mask.length; edge += 1) {
+        if (mask[edge]) edges.push(edge);
+      }
+      if (edges.length === 0) {
+        throw editField(
+          index,
+          'edges',
+          edit.edges,
+          'an edge rule that matches at least one mesh edge, such as { "all": true } or vertex pairs { "edges": [[0, 1]] }',
+        );
+      }
+    }
+    let outcome;
+    try {
+      outcome = stitchUvs(current, { edges });
+    } catch (error) {
+      throw editFailure(error, index, 'uv_stitch');
+    }
+    result.stitched = outcome.stitched;
+    if (outcome.skipped.length > 0) result.skipped = outcome.skipped.length;
     return { mesh: outcome.mesh, result };
   }
   if (Object.hasOwn(GENERATORS, edit.op)) {
