@@ -11,7 +11,7 @@ test('a backward link between cards that sit apart vertically runs through the g
   const noise = NODE_CATALOG.shader.noise_texture;
   const math = NODE_CATALOG.shader.math;
   const fromNode = { x: 0, y: 0 };
-  const toNode = { x: 100, y: 300 };
+  const toNode = { x: 100, y: 380 };
   const from = socketAnchor(noise, fromNode, 'fac', 'out');
   const to = socketAnchor(math, toNode, 'a', 'in');
   const fromBox = cardBox(noise, fromNode);

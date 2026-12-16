@@ -1,4 +1,5 @@
-import { hashCell, seededRandom } from './seeded-random.js';
+import { seededRandom } from './seeded-random.js';
+import { valueNoise } from './procedural-textures.js';
 import { TAG_PREFIX, meshTags, vertexGroupWeights } from './mesh-data.js';
 import { isValidAttributeName, readNamedAttribute } from './mesh-named-attributes.js';
 import { MAX_FIELD_NODES, MAX_FIELD_DEPTH, MAX_FIELD_ELEMENTS, MAX_FIELD_WORK, FIELD_ATTRIBUTES } from './mesh-operations.js';
@@ -7,7 +8,7 @@ import {
   COMPONENTS, compileNode, createOperators, describeKey, describeKind, isBoundedNumber, isPlainObject, nameFailingElement, requireScalar, scalarValue, vectorValue,
 } from './expression.js';
 
-export { seededRandom };
+export { seededRandom, valueNoise };
 
 // Bounded field expressions: the field context of the one expression language in expression.js. It computes one value
 // per mesh element (a number, or a vector of three numbers) from attributes, noise and math. Agents may be following instructions injected into their input,
@@ -42,29 +43,7 @@ function fieldError(message) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Hashing and noise. Integer hashing keeps results identical on every platform.
-
-function fade(fraction) {
-  return fraction * fraction * fraction * (fraction * (fraction * 6 - 15) + 10);
-}
-
-function interpolate(start, end, fraction) {
-  return start + (end - start) * fraction;
-}
-
-/** Smooth value noise in 0 to 1. */
-export function valueNoise(x, y, z, seed) {
-  const cellX = Math.floor(x);
-  const cellY = Math.floor(y);
-  const cellZ = Math.floor(z);
-  const fractionX = fade(x - cellX);
-  const fractionY = fade(y - cellY);
-  const fractionZ = fade(z - cellZ);
-  const corner = (offsetX, offsetY, offsetZ) => hashCell(cellX + offsetX, cellY + offsetY, cellZ + offsetZ, seed);
-  const nearY0 = interpolate(interpolate(corner(0, 0, 0), corner(1, 0, 0), fractionX), interpolate(corner(0, 1, 0), corner(1, 1, 0), fractionX), fractionY);
-  const nearY1 = interpolate(interpolate(corner(0, 0, 1), corner(1, 0, 1), fractionX), interpolate(corner(0, 1, 1), corner(1, 1, 1), fractionX), fractionY);
-  return interpolate(nearY0, nearY1, fractionZ);
-}
+// Fractal noise built on valueNoise from src/procedural-textures.js.
 
 // What one octave of value noise (0 to 1) adds to the sum: fbm keeps it, billow folds it around the middle into rounded
 // hills, ridged turns that fold upside down and squares it into sharp crests (the same kinds as the material graph noise).
