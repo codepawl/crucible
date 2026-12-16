@@ -2,7 +2,7 @@
    buttons, selects and panels in the brand tokens, the display font for titles and one set of notices. A page's own stylesheet only places
    things. The 3D content is drawn by Crucible and is not styled here. Full-screen pages add .viewer-screen so the canvas fills the space
    below the top bar. */
-.viewer { --panel-gap: 16px; --container: 100%; --nav-container: 100%; }
+.viewer { --panel-gap: 16px; --container: 100%; }
 .viewer-screen { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 .viewer-main { position: relative; flex: 1; min-height: 0; }
 
@@ -37,7 +37,26 @@
 .viewer .film-error::before, .viewer .motion-error::before { content: '!'; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 10px; border-radius: var(--chip-round); background: var(--accent); color: var(--site-bg); font: 700 14px/1 var(--display); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-.export-mode .nav, .export-view .nav, .modeling-export .nav, .modeling-export .footer { display: none; }
+.export-mode .nav, .export-view .nav, .modeling-export .nav, .modeling-export .footer, .export-mode .viewer-brand-badge, .export-view .viewer-brand-badge { display: none; }
+.viewer-brand-badge {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--round);
+  background: var(--site-bg);
+  color: var(--soft);
+  font: 500 12px/1 var(--body);
+  text-decoration: none;
+}
+.viewer-brand-badge:hover { color: var(--fg); border-color: var(--fg); }
+.viewer-brand-badge img { width: 15px; height: 15px; display: block; flex: none; }
+.viewer-brand-badge picture { display: inline-flex; flex: none; }
 .export-mode, .export-view { display: block; height: auto; overflow: visible; }
 
 /* Selects draw a pixel chevron in the text colour instead of the browser's own arrow. */

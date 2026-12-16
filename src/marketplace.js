@@ -19,11 +19,10 @@ const KIND_LABELS = {
   recipes: ['recipe', 'recipes'],
 };
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-// One shape per state, so the state reads without the text: a ring, a magnifier, a warning triangle.
 const STATE_ICONS = {
-  loading: 'M12 3a9 9 0 1 0 9 9',
-  empty: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm5 11.5L21 21M8 10.5h5',
-  error: 'M12 3 2 20h20L12 3Zm0 6v5m0 3h.01',
+  loading: 'M10 2.5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15Zm0 1.2a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6Zm0 2.2c.33 0 .6.27.6.6v3.35l2.35 1.4a.6.6 0 1 1-.62 1.03l-2.64-1.58a.6.6 0 0 1-.29-.52V6.5c0-.33.27-.6.6-.6Z',
+  empty: 'M8.8 3a5.8 5.8 0 0 1 4.54 9.4l3.48 3.48a.6.6 0 1 1-.85.85l-3.48-3.48A5.8 5.8 0 1 1 8.8 3Zm0 1.2a4.6 4.6 0 1 0 0 9.2 4.6 4.6 0 0 0 0-9.2Z',
+  error: 'M10 2.5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15Zm0 1.2a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6Zm0 5.1c.33 0 .6.27.6.6v4.1a.6.6 0 1 1-1.2 0V9.4c0-.33.27-.6.6-.6Zm0-2.4a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5Z',
 };
 
 function element(tag, className, text) {
@@ -33,15 +32,27 @@ function element(tag, className, text) {
   return node;
 }
 
-function icon(path, className = 'market-icon') {
+function icon(path, className = 'icon market-icon') {
   const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'currentColor');
   svg.setAttribute('class', className);
   svg.setAttribute('aria-hidden', 'true');
   const shape = document.createElementNS(SVG_NAMESPACE, 'path');
   shape.setAttribute('d', path);
   svg.append(shape);
   return svg;
+}
+
+function futurePackSlot() {
+  const slot = element('article', 'pack-slot-future');
+  const title = element('strong', '', 'Publish a community pack');
+  const note = element('p', '', 'Bundle models, HDRIs, looks or recipes into a verified zip for Crucible MCP.');
+  const guideLink = link('Read pack format guide', 'https://github.com/codepawl/crucible/blob/main/docs/packs.md');
+  slot.append(title, note, guideLink);
+  return slot;
 }
 
 function link(text, href, className) {
@@ -111,7 +122,7 @@ function packCard(pack) {
   for (const text of factTexts) facts.append(element('li', '', text));
   const download = link('Download', pack.zip, 'market-button');
   download.setAttribute('download', '');
-  download.prepend(icon('M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4', 'market-icon market-button-icon'));
+  download.prepend(icon('M10 3a.6.6 0 0 1 .6.6v8.15l2.78-2.77a.6.6 0 1 1 .84.84l-3.8 3.8a.6.6 0 0 1-.84 0l-3.8-3.8a.6.6 0 0 1 .84-.84l2.78 2.77V3.6A.6.6 0 0 1 10 3ZM4.2 15.6a.6.6 0 0 1 .6-.6h10.4a.6.6 0 1 1 0 1.2H4.8a.6.6 0 0 1-.6-.6Z', 'icon market-icon market-button-icon'));
   const actions = element('div', 'pack-actions');
   actions.append(download, checksumCopyButton(pack.sha256));
   body.append(title, element('p', 'market-description', pack.description), facts, actions);
@@ -131,7 +142,7 @@ async function loadPacks(container) {
       return;
     }
     setJumpCount('count-packs', packs.length);
-    container.replaceChildren(...packs.map(packCard));
+    container.replaceChildren(...packs.map(packCard), futurePackSlot());
   } catch {
     showState(container, 'error', 'The pack list did not load. Reload the page to try again.');
   }

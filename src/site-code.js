@@ -6,32 +6,32 @@ const JAVASCRIPT_START_PATTERN = /^(?:import|export|const|let|function|async|cla
 const CODE_SELECTOR = '.command-row code, .command code, .code-block, pre code';
 const COPY_BUTTON_SELECTOR = 'button[data-copy], button[data-copy-code], .command-row button';
 
-/** Creates the shared clipboard SVG icon element. */
+/** Creates the shared 20x20 bare optical clipboard SVG icon element. */
 export function createCopyIcon() {
   const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'currentColor');
   svg.setAttribute('class', 'site-copy-icon');
   svg.setAttribute('aria-hidden', 'true');
-  const front = document.createElementNS(SVG_NAMESPACE, 'rect');
-  front.setAttribute('x', '9');
-  front.setAttribute('y', '9');
-  front.setAttribute('width', '13');
-  front.setAttribute('height', '13');
-  front.setAttribute('rx', '2');
-  const back = document.createElementNS(SVG_NAMESPACE, 'path');
-  back.setAttribute('d', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1');
-  svg.append(front, back);
+  const shape = document.createElementNS(SVG_NAMESPACE, 'path');
+  shape.setAttribute('d', 'M7.5 3.5A1.5 1.5 0 0 1 9 2h6.5A1.5 1.5 0 0 1 17 3.5V12a1.5 1.5 0 0 1-1.5 1.5H14v-1.2h1.5a.3.3 0 0 0 .3-.3V3.5a.3.3 0 0 0-.3-.3H9a.3.3 0 0 0-.3.3V5H7.5V3.5ZM4.5 6.5A1.5 1.5 0 0 0 3 8v8.5A1.5 1.5 0 0 0 4.5 18H11a1.5 1.5 0 0 0 1.5-1.5V8A1.5 1.5 0 0 0 11 6.5H4.5Zm0 1.2H11a.3.3 0 0 1 .3.3v8.5a.3.3 0 0 1-.3.3H4.5a.3.3 0 0 1-.3-.3V8a.3.3 0 0 1 .3-.3Z');
+  svg.append(shape);
   return svg;
 }
 
-/** Creates the shared check SVG icon shown briefly after copying. */
+/** Creates the shared 20x20 bare optical check SVG icon shown briefly after copying. */
 export function createCheckIcon() {
   const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'currentColor');
   svg.setAttribute('class', 'site-copy-icon site-check-icon');
   svg.setAttribute('aria-hidden', 'true');
   const mark = document.createElementNS(SVG_NAMESPACE, 'path');
-  mark.setAttribute('d', 'M20 6 9 17l-5-5');
+  mark.setAttribute('d', 'M16.18 5.28a.6.6 0 0 1 .04.85l-7.5 8.25a.6.6 0 0 1-.87.02L3.78 10.4a.6.6 0 1 1 .84-.86l3.63 3.57 7.08-7.79a.6.6 0 0 1 .85-.04Z');
   svg.append(mark);
   return svg;
 }

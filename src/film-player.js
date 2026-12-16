@@ -101,7 +101,7 @@ function setPlaying(value) {
   playButton.setAttribute('aria-label', playing ? 'Pause film' : 'Play film');
   cancelAnimationFrame(animationFrame);
   animationFrame = 0;
-  if (playing) {
+  if (playing && !document.hidden) {
     if (currentTime >= FILM_DURATION) renderAt(0);
     if (score) {
       audioSeekTarget = currentTime;
@@ -125,7 +125,7 @@ function showError(error) {
 }
 
 function advance(timestamp) {
-  if (!playing || scrubbing) return;
+  if (!playing || scrubbing || document.hidden) return;
   try {
     if (audioSeekTarget !== null && score && !score.paused && score.readyState >= 2) {
       if (score.seeking || score.currentTime < audioSeekTarget - 0.1) {

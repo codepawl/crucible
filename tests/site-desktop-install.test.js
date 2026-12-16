@@ -113,10 +113,10 @@ test('early access status, ref and return_to URLs point back to crucible.codepaw
   assert.equal(isTrustedCodePawlOrigin('https://evilcodepawl.com'), false);
 });
 
-test('site/install.html is a standalone centered onboarding page and site/index.html links to /install', () => {
+test('site/install.html shares the site top bar and footer and site/index.html links to /install', () => {
   const installHtml = readFileSync(new URL('../site/install.html', import.meta.url), 'utf8');
-  assert.ok(!installHtml.includes('<header class="nav">'), 'install page omits the top site navbar');
-  assert.ok(!installHtml.includes('<footer class="footer">'), 'install page omits the site footer');
+  assert.ok(installHtml.includes('<header class="nav">'), 'install page carries the shared top site navbar');
+  assert.ok(installHtml.includes('<footer class="footer">'), 'install page carries the shared site footer');
   assert.ok(installHtml.includes(THEME_COLOR_META), 'install page carries THEME_COLOR_META');
   assert.ok(installHtml.includes(FONT_PRELOAD_META), 'install page carries font preloads');
   assert.ok(installHtml.includes(ANALYTICS_SCRIPT_TAG), 'install page carries analytics tag');
@@ -166,6 +166,20 @@ test('site-worker forwards valid /get/* callbacks to the grant gate and serves s
 
   const home = await handleSiteRequest(new Request('https://crucible.codepawl.com/'), env);
   assert.equal(home.status, 200);
+  assert.equal(assetCalls, 1);
+
+  for (const [legacyPath, expectedLocation] of [
+    ['/downloads', 'https://crucible.codepawl.com/install#desktop'],
+    ['/downloads.html', 'https://crucible.codepawl.com/install#desktop'],
+    ['/getting-started', 'https://crucible.codepawl.com/docs#install'],
+    ['/getting-started.html', 'https://crucible.codepawl.com/docs#install'],
+    ['/modeling', 'https://crucible.codepawl.com/docs#procedural-modeling'],
+    ['/modeling.html', 'https://crucible.codepawl.com/docs#procedural-modeling'],
+  ]) {
+    const legacyRedirect = await handleSiteRequest(new Request(`https://crucible.codepawl.com${legacyPath}`), env);
+    assert.equal(legacyRedirect.status, 301, legacyPath);
+    assert.equal(legacyRedirect.headers.get('location'), expectedLocation, legacyPath);
+  }
   assert.equal(assetCalls, 1);
 });
 

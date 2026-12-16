@@ -13,14 +13,14 @@
 .site .showcase-tabs button[aria-pressed=false]:disabled { opacity: .5; }
 body.site .showcase-tabs .icon { width: 15px; height: 15px; flex: none; }
 .showcase-frame {
-  --showcase-chip-bg: #17161aa6;
-  --showcase-chip-hover: #17161ad9;
+  --showcase-chip-bg: rgba(23, 22, 26, 0.90);
+  --showcase-chip-hover: rgba(23, 22, 26, 0.96);
   --showcase-chip-subtle: rgba(254, 254, 253, .14);
   --showcase-chip-border: rgba(254, 254, 253, .22);
   --showcase-chip-text: #fefefd;
   --showcase-ink: #17161a;
-  --showcase-panel-bg: #17161ae0;
-  --showcase-hint-bg: #17161a8a;
+  --showcase-panel-bg: rgba(23, 22, 26, 0.92);
+  --showcase-hint-bg: rgba(23, 22, 26, 0.90);
   position: relative;
   overflow: hidden;
   border-radius: var(--panel-radius);
@@ -40,11 +40,10 @@ body.site .showcase-tabs .icon { width: 15px; height: 15px; flex: none; }
   gap: 3px;
   max-width: calc(100% - 170px);
   padding: 4px;
-  border-radius: var(--round);
+  border-radius: 10px;
+  border: 1px solid #2f2d34;
   background: var(--showcase-chip-bg);
   color: var(--showcase-chip-text);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  backdrop-filter: blur(14px) saturate(1.4);
 }
 .showcase-viewpoints { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; }
 .site .showcase-toolbar button {
@@ -87,16 +86,15 @@ body.site .showcase-toolbar .icon { width: 14px; height: 14px; flex: none; }
   align-items: center;
   gap: 14px;
   padding: 6px 12px;
-  border-radius: var(--round);
+  border-radius: 10px;
+  border: 1px solid #2f2d34;
   background: var(--showcase-hint-bg);
   color: var(--showcase-chip-text);
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.01em;
   pointer-events: none;
-  opacity: .88;
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  backdrop-filter: blur(12px) saturate(1.2);
+  opacity: .92;
 }
 .showcase-hint .hint-item { display: inline-flex; align-items: center; gap: 5px; }
 body.site .showcase-hint .icon { width: 13px; height: 13px; flex: none; opacity: .88; }
@@ -118,15 +116,14 @@ body.site .showcase-hint .icon { width: 13px; height: 13px; flex: none; opacity:
   gap: 7px;
   min-height: 36px;
   padding: 6px 14px;
-  border-radius: var(--round);
+  border-radius: 10px;
+  border: 1px solid #2f2d34;
   background: var(--showcase-chip-bg);
   color: var(--showcase-chip-text);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   user-select: none;
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  backdrop-filter: blur(14px) saturate(1.4);
 }
 body.site .showcase-atmosphere-toggle .icon { width: 15px; height: 15px; flex: none; }
 .showcase-atmosphere-toggle::-webkit-details-marker { display: none; }
@@ -147,12 +144,11 @@ body.site .showcase-atmosphere-toggle .icon { width: 15px; height: 15px; flex: n
   padding: 12px 14px;
   display: grid;
   gap: 8px;
-  border-radius: var(--panel-radius);
+  border-radius: 10px;
+  border: 1px solid #2f2d34;
   background: var(--showcase-panel-bg);
   color: var(--showcase-chip-text);
   font-size: 13px;
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  backdrop-filter: blur(16px) saturate(1.4);
 }
 .atmosphere-field { display: grid; gap: 4px; }
 .atmosphere-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -301,7 +297,7 @@ body.site .atmosphere-reset .icon { width: 13px; height: 13px; flex: none; }
 }
 .showcase-frame[data-loading=true] #showcase-viewport { opacity: .45; }
 
-/* The loading and error chip: glass, centred over the canvas. */
+/* The loading and error chip: solid warm Charcoal, centred over the canvas. */
 #showcase-status {
   position: absolute;
   left: 50%;
@@ -313,17 +309,16 @@ body.site .atmosphere-reset .icon { width: 13px; height: 13px; flex: none; }
   margin: 0;
   padding: 10px 16px;
   transform: translate(-50%, -50%);
-  border-radius: var(--round);
-  background: #17161ab8;
+  border-radius: 10px;
+  border: 1px solid #2f2d34;
+  background: rgba(23, 22, 26, 0.92);
   color: #fefefd;
   font-size: 14px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  backdrop-filter: blur(14px) saturate(1.4);
 }
-#showcase-status[data-kind=error] { border-radius: var(--round); color: var(--error); }
+#showcase-status[data-kind=error] { border-radius: 10px; color: var(--error); }
 /* Stays after the scene loads; sits at the top so it covers neither the loading chip nor the reset button. */
 #showcase-notice {
   position: absolute;
@@ -337,17 +332,16 @@ body.site .atmosphere-reset .icon { width: 13px; height: 13px; flex: none; }
   margin: 0;
   padding: 10px 16px;
   transform: translateX(-50%);
-  border-radius: var(--round);
-  background: #17161ad9;
+  border-radius: 10px;
+  border: 1px solid #2f2d34;
+  background: rgba(23, 22, 26, 0.92);
   color: #fefefd;
   font-size: 14px;
   font-weight: 500;
   pointer-events: none;
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  backdrop-filter: blur(14px) saturate(1.4);
 }
 #showcase-notice[hidden] { display: none; }
-#showcase-notice .status-icon { flex: none; margin-top: 1px; color: #f0b429; }
+#showcase-notice .status-icon { flex: none; margin-top: 1px; color: var(--action); }
 #showcase-status .status-icon { flex: none; }
 #showcase-status .spinner { animation: showcase-spin .9s linear infinite; }
 @keyframes showcase-spin { to { transform: rotate(360deg); } }
@@ -356,7 +350,10 @@ body.site .atmosphere-reset .icon { width: 13px; height: 13px; flex: none; }
   #showcase-viewport { transition: none; }
 }
 .showcase-credits { color: var(--muted); font-size: 14px; }
-.showcase-credits summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; width: max-content; }
+.showcase-credits summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; width: max-content; }
+.showcase-credits summary::-webkit-details-marker { display: none; }
+.showcase-credits summary .credits-chevron { transition: transform 160ms ease; }
+.showcase-credits[open] summary .credits-chevron { transform: rotate(180deg); }
 body.site .showcase-credits .section-icon { width: 16px; height: 16px; flex: none; }
 .showcase-credits ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 body.site .showcase-credits a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }

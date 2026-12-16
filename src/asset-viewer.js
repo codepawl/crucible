@@ -303,8 +303,23 @@ canvas.addEventListener('keydown', event => {
     invalidate();
   }
 });
-document.querySelector('.stage').addEventListener('dragover', event => event.preventDefault());
-document.querySelector('.stage').addEventListener('drop', event => { event.preventDefault(); openFile(event.dataTransfer.files[0]); });
+const stageElement = document.querySelector('.stage');
+stageElement.addEventListener('dragover', event => {
+  event.preventDefault();
+  stageElement.classList.add('is-dragover');
+});
+stageElement.addEventListener('dragleave', event => {
+  if (!stageElement.contains(event.relatedTarget)) stageElement.classList.remove('is-dragover');
+});
+stageElement.addEventListener('drop', event => {
+  event.preventDefault();
+  stageElement.classList.remove('is-dragover');
+  openFile(event.dataTransfer.files[0]);
+});
+const controlsDrawer = document.querySelector('.asset-controls-drawer');
+if (controlsDrawer && matchMedia('(max-width: 750px)').matches) {
+  controlsDrawer.open = false;
+}
 document.addEventListener('visibilitychange', () => { lastTime = performance.now(); if (!document.hidden) invalidate(); });
 canvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();

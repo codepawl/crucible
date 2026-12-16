@@ -13,7 +13,7 @@ const controlTokens = {
 };
 
 export const frameControlStyle = `
-.crucible-panel { background: ${controlTokens.panel} !important; color: ${controlTokens.text} !important; border-radius: 14px !important; padding: 8px 14px !important; font: 500 12px/1.4 Inter, system-ui, sans-serif !important; backdrop-filter: blur(12px); max-width: calc(100vw - 24px); box-sizing: border-box; }
+.crucible-panel { background: rgba(23, 22, 26, 0.92) !important; color: ${controlTokens.text} !important; border: 1px solid #2f2d34 !important; border-radius: 10px !important; padding: 8px 14px !important; font: 500 12px/1.4 Inter, system-ui, sans-serif !important; max-width: calc(100vw - 24px); box-sizing: border-box; }
 .crucible-control { display: flex !important; align-items: center; gap: 12px !important; color: ${controlTokens.text}; font: 500 12px/1.4 Inter, system-ui, sans-serif; }
 .crucible-value { flex: none; min-width: 3.5ch; text-align: right; font-variant-numeric: tabular-nums; color: ${controlTokens.accent}; }
 input[type=range][data-crucible-range] { --fill: 0%; flex: 1 1 120px; width: 100%; min-width: 96px; max-width: 220px; height: 24px; margin: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }

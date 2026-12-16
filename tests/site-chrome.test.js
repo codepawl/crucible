@@ -30,7 +30,7 @@ test('the top bar has the same links in the same order on every page', () => {
 
 test('the footer lists every page, since the phone top bar keeps only Docs, GitHub and Install', () => {
   const footer = renderFooter();
-  for (const href of ['/docs.html', '/recipes.html', '/showcase.html', '/marketplace.html', '/changelog.html']) {
+  for (const href of ['/docs', '/recipes', '/showcase', '/marketplace', '/changelog']) {
     assert.ok(footer.includes(`<a href="${href}">`), `${href} is missing from the footer`);
   }
 });
@@ -63,7 +63,7 @@ test('no page head still carries the unused color script', () => {
 });
 
 test('each page marks its own place in the top bar with aria-current', () => {
-  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, docs: '/docs.html', changelog: '/changelog.html', recipes: '/recipes.html', 'recipe-dolly-zoom': '/recipes.html', marketplace: '/marketplace.html', showcase: '/showcase.html' };
+  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, install: '/install', docs: '/docs', changelog: '/changelog', recipes: '/recipes', 'recipe-dolly-zoom': '/recipes', marketplace: '/marketplace', showcase: '/showcase' };
   for (const [pageName, href] of Object.entries(expected)) {
     const marked = [...renderHeader(pageName).matchAll(/<a[^>]*href="([^"]+)" aria-current="page"/g)].map((match) => match[1]);
     assert.deepEqual(marked, href ? [href] : [], pageName);
@@ -71,11 +71,11 @@ test('each page marks its own place in the top bar with aria-current', () => {
 });
 
 const SITE_NAV_ENTRIES = [
-  { href: '/docs.html', label: 'Docs' },
-  { href: '/recipes.html', label: 'Recipes' },
-  { href: '/showcase.html', label: 'Showcase' },
-  { href: '/marketplace.html', label: 'Marketplace' },
-  { href: '/changelog.html', label: 'Changelog' },
+  { href: '/docs', label: 'Docs' },
+  { href: '/recipes', label: 'Recipes' },
+  { href: '/showcase', label: 'Showcase' },
+  { href: '/marketplace', label: 'Marketplace' },
+  { href: '/changelog', label: 'Changelog' },
 ];
 
 function navEntries(source) {
@@ -108,8 +108,8 @@ test('every site page shows Docs, Recipes, Showcase, Marketplace and Changelog i
   assert.ok(footer.includes('href="https://github.com/codepawl/crucible/discussions"'), 'footer links GitHub Discussions');
 });
 
-test('every real site page is covered by the shared chrome; only redirects, standalone onboarding and the render canvas are left out', () => {
-  const standalonePages = new Set(['downloads', 'getting-started', 'install', 'modeling', 'file']);
+test('every real site page is covered by the shared chrome; only redirects and the render canvas are left out', () => {
+  const standalonePages = new Set(['downloads', 'getting-started', 'modeling', 'file']);
   const fileNames = readdirSync(new URL('../site/', import.meta.url)).filter((fileName) => fileName.endsWith('.html'));
   for (const fileName of fileNames) {
     const pageName = fileName.replace(/\.html$/, '');
@@ -124,7 +124,7 @@ test('every site page head carries the same theme-color and font preload tags an
     assert.ok(html.includes(THEME_COLOR_META), `site/${pageName}.html needs THEME_COLOR_META from scripts/site-chrome.mjs`);
     assert.ok(html.includes('rel="preload" href="/fonts/plus-jakarta-sans-latin-3.woff2"'), `site/${pageName}.html needs font preloads`);
   }
-  assert.ok(!/(href|url)="?\/docs\.html/.test(readPage('modeling')), 'site/modeling.html must link ./docs.html, not an absolute path');
+  assert.ok(!/(href|url)="?\/docs(?:\.html)?/.test(readPage('modeling')), 'site/modeling.html must link ./docs, not an absolute path');
 });
 
 test('every page wears the shared theme class and loads the shared styles', () => {

@@ -16,7 +16,7 @@
 @media (max-width: 760px) {
   .viewer-screen.nature { height: auto; min-height: 100dvh; overflow: visible; }
   .nature .viewer-main { display: flex; flex-direction: column; gap: var(--panel-gap); padding-bottom: var(--panel-gap); }
-  #viewport { position: relative; inset: auto; order: 2; height: 430px; flex: none; }
+  #viewport { position: relative; inset: auto; order: 2; height: 66dvh; min-height: 440px; flex: none; }
   .viewer .tools { position: static; order: 0; margin: var(--panel-gap) var(--panel-gap) 0; justify-content: flex-end; }
   .landscape-title { position: static; order: 1; max-width: none; margin: 0 var(--panel-gap); }
   .viewer .dock { position: static; order: 3; margin: 0 var(--panel-gap); }

@@ -92,9 +92,14 @@ body.site .icon { width: 18px; height: 18px; margin: 0; flex: none; }
 .site button:disabled { opacity: .5; cursor: default; }
 .site button:active:not(:disabled) { transform: scale(0.97); }
 
-/* Panels and pictures: square, with the 2px edge. */
-.site :is(.code-block, .doc-callout, .doc-check, .doc-card, .doc-pagination a, .live-example, .api-entry, .market-card, .docs-addon-card, .market-trust, .market-state, .market-install, .recipe-card, .tiers-metric, .tiers-planned, .showcase-frame, .docs-search input, .docs-addon-filter, .api-filter input, .doc-copy-fallback, .recipe-pair img, .recipe-clip, .showcase-cook img, .community-grid img, .change-media, .doc-figure img, .doc-figure video, .recipe-code pre, .command-row, .market-facts li, #doc-topic-menu > summary) {
+/* Structured controls, media frames, and code panels carry a subtle 1px hairline; editorial surfaces stay borderless Warm Oat. */
+.site :is(.code-block, .live-example, .showcase-frame, .docs-search input, .docs-addon-filter, .api-filter input, .doc-copy-fallback, .recipe-pair img, .recipe-clip, .showcase-cook img, .community-grid img, .change-media, .doc-figure img, .doc-figure video, .recipe-code pre, .command-row, #doc-topic-menu > summary) {
   border: var(--edge-width) solid var(--edge);
+}
+.site :is(.doc-callout, .doc-check, .doc-card, .doc-pagination a, .api-entry, .market-card, .docs-addon-card, .market-trust, .market-install, .recipe-card) {
+  border: 0;
+  border-radius: var(--plate-radius);
+  background: var(--layer-oat);
 }
 
 /* The home page's code block: charcoal on paper, paper on charcoal. Tokens are redefined inside so the highlighter and the page's own
@@ -156,6 +161,9 @@ body.site > main > section { scroll-margin-top: calc(var(--nav-height) + 24px); 
 .site .package-logo-yarn { mask-image: url('/logos/yarn.svg'); }
 .site .package-logo-bun { mask-image: url('/logos/bun.svg'); }
 .site .package-logo-github { mask-image: url('/logos/github.svg'); }
+.site .package-logo-apple { mask-image: url('/logos/apple.svg'); }
+.site .package-logo-windows { mask-image: url('/logos/windows.svg'); }
+.site .package-logo-linux { mask-image: url('/logos/linux.svg'); }
 
 .site .section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; }
 .site .section-heading a:not(.site-action-button) { color: var(--muted); font-size: 15px; }

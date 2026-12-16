@@ -52,7 +52,7 @@ function serveFolder(folder) {
 
 async function launchChrome() {
   const { chromium } = await import('playwright-core');
-  const args = ['--enable-webgl', '--ignore-gpu-blocklist'];
+  const args = ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-audio-output'];
   const launchOptions = process.env.CHROME_PATH ? { headless: true, args, executablePath: process.env.CHROME_PATH } : { headless: true, args, channel: 'chrome' };
   try {
     return await chromium.launch(launchOptions);
@@ -97,7 +97,9 @@ export async function renderPosterWebp(bundleFolder, { width, height } = POSTER_
     await page.evaluate(async () => {
       const element = document.querySelector('crucible-scene');
       await Promise.all(element.shadowRoot.getAnimations({ subtree: true }).map(animation => animation.finished));
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (!document.hidden) {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }
     });
     const png = (await page.screenshot({ type: 'png' })).toString('base64');
     return Buffer.from(await page.evaluate(ENCODE_WEBP, { png, quality: POSTER_WEBP_QUALITY }), 'base64');

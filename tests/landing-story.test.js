@@ -79,7 +79,7 @@ test('the page keeps the sections, release hooks and links to the dedicated inst
   for (const id of ['content', 'install', 'trailer', 'code', 'showcase', 'agents']) {
     assert.match(landingPage, new RegExp(`id="${id}"`), `section #${id} is missing`);
   }
-  for (const href of ['/install', '/install?mode=desktop', '/install?mode=mcp', '/docs.html', '/recipes.html', '/showcase.html', '/marketplace.html', '/changelog.html', 'https://github.com/codepawl/crucible']) {
+  for (const href of ['/install', '/install?mode=desktop', '/install?mode=mcp', '/docs', '/recipes', '/showcase', '/marketplace', '/changelog', 'https://github.com/codepawl/crucible']) {
     assert.ok(landingPage.includes(`href="${href}"`), `link ${href} is missing`);
   }
   assert.ok(landingPage.includes('data-release-version'));

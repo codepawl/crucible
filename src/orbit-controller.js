@@ -305,6 +305,7 @@ export function attachOrbitControls(canvas, controller, options = {}) {
   }
 
   function scheduleStepFrame(callback) {
+    if (globalThis.document?.hidden) return 0;
     if (typeof globalThis.requestAnimationFrame === 'function') return globalThis.requestAnimationFrame(callback);
     return globalThis.setTimeout(() => callback(Date.now()), 16);
   }

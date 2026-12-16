@@ -444,9 +444,11 @@ function applyLimits(description, parts, view = orbit) {
   syncOrbit();
 }
 
+let canvasVisible = true;
+
 function draw(timestamp = performance.now()) {
   scheduledFrame = 0;
-  if (!renderer || !scene) return;
+  if (!renderer || !scene || document.hidden || !canvasVisible) return;
   const deltaSeconds = lastFrameTimestamp ? Math.min(0.1, Math.max(0.001, (timestamp - lastFrameTimestamp) / 1000)) : 0.016;
   lastFrameTimestamp = timestamp;
   if (atmosphereState.turntable && !orbitController.isTransitioning()) {
@@ -455,12 +457,37 @@ function draw(timestamp = performance.now()) {
   const pose = orbitController.step(deltaSeconds);
   syncOrbit();
   renderer.render({ ...scene.frame, time: timestamp / 1000, eye: pose.eye, target: pose.target });
-  if (pose.active || continuousAnimation) requestDraw();
+  if ((pose.active || continuousAnimation) && !document.hidden && canvasVisible) requestDraw();
 }
 
 function requestDraw() {
-  if (!scheduledFrame) scheduledFrame = requestAnimationFrame(draw);
+  if (!scheduledFrame && !document.hidden && canvasVisible) scheduledFrame = requestAnimationFrame(draw);
 }
+
+if (typeof IntersectionObserver === 'function' && canvas) {
+  new IntersectionObserver(entries => {
+    canvasVisible = entries.some(entry => entry.isIntersecting);
+    if (canvasVisible && !document.hidden) {
+      lastFrameTimestamp = 0;
+      requestDraw();
+    } else if (scheduledFrame) {
+      cancelAnimationFrame(scheduledFrame);
+      scheduledFrame = 0;
+    }
+  }, { threshold: 0.01 }).observe(canvas);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (scheduledFrame) {
+      cancelAnimationFrame(scheduledFrame);
+      scheduledFrame = 0;
+    }
+  } else if (canvasVisible) {
+    lastFrameTimestamp = 0;
+    requestDraw();
+  }
+});
 
 function renderTabs() {
   for (const id of SCENE_IDS) {

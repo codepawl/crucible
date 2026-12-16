@@ -14,10 +14,12 @@ export function sitePages() {
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const [pathname, query = ''] = request.url.split('?');
-        const pageName = pathname === '/' ? 'index.html' : pathname.slice(1);
-        const isPageAddress = pageName.endsWith('.html') && !pageName.includes('/');
-        if (isPageAddress && existsSync(join(projectRoot, SITE_FOLDER, pageName))) {
-          request.url = `/${SITE_FOLDER}/${pageName}${query ? `?${query}` : ''}`;
+        const slug = pathname === '/' ? 'index.html' : pathname.slice(1);
+        if (!slug.includes('/')) {
+          const pageName = slug.endsWith('.html') ? slug : `${slug}.html`;
+          if (existsSync(join(projectRoot, SITE_FOLDER, pageName))) {
+            request.url = `/${SITE_FOLDER}/${pageName}${query ? `?${query}` : ''}`;
+          }
         }
         next();
       });

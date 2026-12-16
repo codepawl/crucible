@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { highlightCode, parseHighlightLines } from '../src/code-highlight.js';
 import { detectCodeLanguage, enhanceCodeBlocks } from '../src/site-code.js';
 
 function fakeCodeElement(text, { dataset = {}, classes = [], closestMap = {} } = {}) {
@@ -81,4 +82,14 @@ test('enhanceCodeBlocks highlights code blocks once and mounts an SVG copy icon 
   } finally {
     globalThis.document = previousDocument;
   }
+});
+
+test('parseHighlightLines and highlightCode mark active lines without dimming sibling lines', () => {
+  assert.deepEqual([...parseHighlightLines('1,3-4')], [1, 3, 4]);
+  const rendered = highlightCode('const a = 1;\nconst b = 2;\nconst c = 3;', 'javascript', '2');
+  const lines = rendered.split('\n');
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /^<span class="code-line">/);
+  assert.match(lines[1], /^<span class="code-line is-active-line">/);
+  assert.match(lines[2], /^<span class="code-line">/);
 });

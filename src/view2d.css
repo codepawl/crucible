@@ -22,11 +22,11 @@
 .export-view .stage { border: 0; padding: 0; }
 @media (max-width: 750px) {
   .toolbar { gap: 10px; }
-  .toolbar h1 { font-size: 18px; margin: 0; }
+  .toolbar h1 { font-size: 22px; margin: 0; }
   .scene-picker { margin-left: auto; }
   .scene-picker select { max-width: 150px; }
   .toolbar-actions { margin-left: 0; }
-  .stage { min-height: 280px; }
+  .stage { min-height: 65dvh; }
   .timeline { flex-wrap: wrap; gap: 8px; }
   .timeline label { display: none; }
   .metrics { width: 100%; text-align: right; }
