@@ -180,3 +180,7 @@ Restart the client afterwards. The library itself makes no network request, and 
 | Recipes, operations and branches | [Recipe basics](mcp-reference.md#recipe-basics), [edit operations](mcp-reference.md#edit-operations) |
 | Limits, timeouts and safety | [Limits](mcp-reference.md#limits) |
 | The tests that pin all of this | [Boundary tests](mcp-reference.md#boundary-tests) |
+
+## Sponsored API providers
+
+- **[Infistar](https://www.infistar.cc/register?aff=CRUCIBLE&ref_source=link)** offers an OpenAI-compatible multi-model gateway at `https://infistar.ai/v1` ([docs](https://doc.infistar.ai/)) that works with `crucible agent` and MCP clients needing Claude, GPT, Gemini, or DeepSeek models behind one API key. Crucible users get ¥5 starter credit via the link above.
