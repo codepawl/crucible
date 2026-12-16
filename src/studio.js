@@ -5821,7 +5821,6 @@ export function createStudio(container, {
         event.preventDefault();
         sculptMode.stepRadius(-1);
         sculptBar?.sync();
-    meshEditPanel?.sync();
         requestFrame();
         return;
       }
@@ -5829,7 +5828,6 @@ export function createStudio(container, {
         event.preventDefault();
         sculptMode.stepRadius(1);
         sculptBar?.sync();
-    meshEditPanel?.sync();
         requestFrame();
         return;
       }

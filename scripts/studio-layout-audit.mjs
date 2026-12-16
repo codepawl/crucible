@@ -372,6 +372,8 @@ export async function openStudio(browser, origin, theme, extraCss = '', { viewpo
   const page = await context.newPage();
   await page.goto(origin + STUDIO_PAGE, { waitUntil: 'load', timeout: 120000 });
   await page.waitForFunction(READY_EXPRESSION, null, { timeout: 120000 });
+  // Wait for the staged panel load-in animation (studio-load-in.js, up to 800 ms) to finish before measuring layout insets.
+  await page.waitForFunction(() => !document.documentElement.hasAttribute('data-studio-load-in'), null, { timeout: 10000 });
   if (extraCss) await page.addStyleTag({ content: extraCss });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(500);
