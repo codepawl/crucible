@@ -27,6 +27,8 @@ function themeTokens(theme) {
 }
 
 function parseHexColour(text) {
+  const rgba = text.trim().match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/u);
+  if (rgba) return { channels: [Number(rgba[1]), Number(rgba[2]), Number(rgba[3])], alpha: rgba[4] === undefined ? 1 : Number(rgba[4]) };
   const hex = text.trim().replace('#', '');
   const channels = [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
   const alpha = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;

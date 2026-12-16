@@ -154,7 +154,7 @@ body.install-page {
   display: block;
   width: 100%;
   height: 100%;
-  background: var(--accent);
+  background: var(--fg);
   transform-origin: left center;
   transform: scaleX(0);
   transition: transform 280ms var(--install-ease);
@@ -248,7 +248,7 @@ body.install-page {
 }
 
 .wizard-title-icon.is-accent {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 .wizard-head h1 {
@@ -323,12 +323,12 @@ body.install-page {
 
 .wizard-choice[aria-pressed="true"],
 .wizard-choice.is-selected {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--fg);
 }
 
 .wizard-choice[aria-pressed="true"] .wizard-choice-icon,
 .wizard-choice.is-selected .wizard-choice-icon {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 @media (hover: hover) and (pointer: fine) {

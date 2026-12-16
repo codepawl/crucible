@@ -9,17 +9,19 @@
   --edge: var(--site-line);
   --soft: var(--site-muted);
   --accent: var(--site-focus);
-  --button-bg: var(--site-text);
-  --button-fg: var(--site-bg);
-  --code-bg: #17161a;
-  --code-fg: #f1f0ec;
-  --code-border: #2f2d34;
+  --button-bg: var(--site-button-bg);
+  --button-bg-hover: var(--site-button-bg-hover);
+  --button-fg: var(--site-button-fg);
+  --code-bg: #17171c;
+  --code-fg: #f4f4f6;
+  --code-border: rgba(255, 255, 255, 0.12);
   --display: 'Plus Jakarta Sans', system-ui, sans-serif;
   --wordmark: 'Plus Jakarta Sans', system-ui, sans-serif;
   --data: 'Plus Jakarta Sans', system-ui, sans-serif;
   --body: 'Inter', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
   --round: 8px;
+  --media-round: var(--site-media-radius);
   --card-round: 12px;
   --plate-round: 16px;
   --chip-round: 6px;
@@ -76,11 +78,12 @@
 .themed .nav-links a { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .themed .nav-links a:not(.button) { color: var(--fg); font-weight: 400; transition: opacity 140ms ease; }
 .themed .nav-links a:not(.button):hover { opacity: 0.62; text-decoration: none; }
-.themed .nav-links a:not(.button)[aria-current] { opacity: 1; font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; text-decoration-color: var(--accent); }
-.themed .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 16px; border: 1px solid var(--button-bg); border-radius: var(--round); background: var(--button-bg); color: var(--button-fg); font: 500 14px/1 var(--body); text-decoration: none; cursor: pointer; transition: transform 140ms var(--ease-out), opacity 140ms ease; }
+.themed .nav-links a:not(.button)[aria-current] { opacity: 1; font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; text-decoration-color: var(--fg); }
+.themed .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 16px; border: 1px solid var(--button-bg); border-radius: var(--round); background: var(--button-bg); color: var(--button-fg); font: 500 14px/1 var(--body); text-decoration: none; cursor: pointer; transition: transform 140ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, opacity 140ms ease; }
 .themed a.button,
 .themed .nav-links a.button[aria-current] { background: var(--button-bg); border-color: var(--button-bg); color: var(--button-fg); text-decoration: none; }
-.themed a.button:hover { text-decoration: none; opacity: 0.88; }
+.themed .button:hover:not(.quiet),
+.themed a.button:hover:not(.quiet) { text-decoration: none; background: var(--button-bg-hover); border-color: var(--button-bg-hover); opacity: 1; }
 .themed .button:active { transform: scale(0.97); }
 .themed .button.quiet { background: var(--card); color: var(--fg); border-color: transparent; }
 .themed a.button.quiet { color: var(--fg); }
@@ -89,9 +92,9 @@
 
 @media (prefers-color-scheme: dark) {
   .themed {
-    --code-bg: #17161a;
-    --code-fg: #f8f7f1;
-    --code-border: #28272f;
+    --code-bg: #17171c;
+    --code-fg: #f4f4f6;
+    --code-border: rgba(255, 255, 255, 0.12);
   }
 }
 

@@ -7,15 +7,15 @@
 :root[data-theme="crucible"] {
   --window: var(--site-bg);
   --bg: var(--site-surface);
-  --surface: color-mix(in srgb, var(--site-text) 9%, var(--site-surface));
+  --surface: color-mix(in srgb, var(--site-text) 8%, var(--site-surface));
   --text: var(--site-text);
   --muted: var(--site-muted);
   --border: var(--site-border);
-  --line: var(--site-border);
-  --tint: color-mix(in srgb, var(--site-text) 6%, transparent);
-  --tint-strong: color-mix(in srgb, var(--site-text) 12%, transparent);
-  --primary: var(--site-text);
-  --primary-text: var(--site-bg);
+  --line: var(--site-line);
+  --tint: color-mix(in srgb, var(--site-text) 4%, transparent);
+  --tint-strong: color-mix(in srgb, var(--site-text) 8%, transparent);
+  --primary: var(--site-button-bg);
+  --primary-text: var(--site-button-fg);
   --accent: var(--site-focus);
   --focus: var(--site-focus);
   --ok: #2e7d4f;
@@ -91,8 +91,8 @@ body.site .icon { width: 18px; height: 18px; margin: 0; flex: none; }
 .site button:disabled { opacity: .5; cursor: default; }
 .site button:active:not(:disabled) { transform: scale(0.97); }
 
-/* Structured controls, media frames, and code panels carry a subtle 1px hairline; editorial surfaces stay borderless Warm Oat. */
-.site :is(.code-block, .live-example, .showcase-frame, .docs-search input, .docs-addon-filter, .api-filter input, .doc-copy-fallback, .recipe-pair img, .recipe-clip, .showcase-cook img, .community-grid img, .change-media, .doc-figure img, .doc-figure video, .recipe-code pre, .command-row, #doc-topic-menu > summary) {
+/* Structured controls and code panels carry a subtle 1px hairline; media thumbnails and editorial surfaces stay borderless. */
+.site :is(.code-block, .live-example, .showcase-frame, .docs-search input, .docs-addon-filter, .api-filter input, .doc-copy-fallback, .recipe-code pre, .command-row, #doc-topic-menu > summary) {
   border: var(--edge-width) solid var(--edge);
 }
 .site :is(.doc-callout, .doc-check, .doc-card, .doc-pagination a, .api-entry, .market-card, .docs-addon-card, .market-trust, .market-install, .recipe-card) {
@@ -150,7 +150,7 @@ body.site > main > section { scroll-margin-top: calc(var(--nav-height) + 24px); 
 
 .site .command-row { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: var(--panel-radius); }
 .site .command-row code { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
-.site .command-row code::before { content: '$ '; color: var(--accent); user-select: none; }
+.site .command-row code::before { content: '$ '; color: color-mix(in srgb, var(--code-fg) 54%, var(--code-bg)); user-select: none; }
 .site .command-row .hljs-built_in { font-weight: 600; }
 .site .command-row button { flex: none; }
 
@@ -170,7 +170,7 @@ body.site > main > section { scroll-margin-top: calc(var(--nav-height) + 24px); 
 .site .section-heading-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 
 /* Docs and changelog: the reading page keeps its own layout (documentation.css). */
-.documentation.site { --container: 1320px; --page: min(var(--container), calc(100% - var(--side-left) - var(--side-right))); }
+.documentation.site { --container: 1440px; --page: min(var(--container), calc(100% - var(--side-left) - var(--side-right))); }
 .documentation.site > main { width: var(--page); padding-top: 32px; }
 .site .table-scroll { overflow-x: auto; }
 .site table { width: 100%; border-collapse: collapse; }
