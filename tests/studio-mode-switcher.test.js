@@ -38,7 +38,8 @@ test('viewport Mode Switcher switches cleanly between Object, Edit, Paint, and D
   byDataset(root, 'modeChoice', 'paint').click();
   await dom.settle();
   assert.equal(root.dataset.meshEdit, 'false');
-  assert.equal(root.dataset.drawerOpen, 'true');
+  assert.equal(studio.controller.activeTab, 'paint');
+  assert.equal(root.dataset.drawerOpen, 'false');
   assert.equal(modeButton.querySelector('.crucible-studio-mode-label').textContent, 'Paint');
 
   byDataset(root, 'modeChoice', 'draw').click();

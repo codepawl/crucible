@@ -110,7 +110,7 @@ test('a low mesh without UVs and an unknown high geometry each name the bakeFrom
 });
 
 test('bakeFrom is checked at the recipe boundary with errors that say what to pass', () => {
-  assert.throws(() => build({ maps: ['normal', 'height'] }), /bakeFrom\.maps/);
+  assert.throws(() => build({ maps: ['normal', 'specular'] }), /bakeFrom\.maps/);
   assert.throws(() => build({ resolution: 4 }), /bakeFrom\.resolution/);
   assert.throws(() => build({ resolution: 1.5 }), /bakeFrom\.resolution/);
   assert.throws(() => build({ cage: -1 }), /bakeFrom\.cage/);

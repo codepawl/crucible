@@ -9,7 +9,7 @@ import { loadViewTransformForRendererOptions } from './view-transform-loading.js
 import { resolveSceneFileCascades } from './cascaded-shadows.js';
 import { mergePartLights, showcaseEnvironment, withSceneFileLights } from './dense-lods.js';
 import { applyWaterReflection, attachWaterReflection } from './water-reflection.js';
-import { applyFileSceneMaterialOverridesWithReplacements, needsWorldMaterialsForOverrides } from './file-scene-overrides.js';
+import { applyFileSceneMaterialOverridesWithReplacements, needsMaterialSnippetsForOverrides, needsWorldMaterialsForOverrides } from './file-scene-overrides.js';
 
 // The mirror redraws every second lit frame while the camera moves: about 1.3 ms off the orbiting port frame
 // (issue #504), and An saw no stutter in a side-by-side. A still camera keeps its picture either way.
@@ -127,7 +127,21 @@ let baseMap = null;
 let atmosphereState = createAtmosphereState('airport');
 let atmosphereRequest = 0;
 let continuousAnimation = false;
+let sceneHasAnimatedWater = false;
 let activeViewpoint = 'overview';
+const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-reduced-motion: reduce)')
+  : null;
+
+function hasAnimatedWater(parts) {
+  return parts.some(part => part.material?.tag === 'water' || Boolean(part.material?.snippet));
+}
+
+function shouldAnimateContinuously() {
+  if (document.hidden) return false;
+  if (continuousAnimation) return true;
+  return sceneHasAnimatedWater && !reducedMotionQuery?.matches;
+}
 
 function createIcon(pathMarkup) {
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -455,7 +469,7 @@ function draw(timestamp = performance.now()) {
   const pose = orbitController.step(deltaSeconds);
   syncOrbit();
   renderer.render({ ...scene.frame, time: timestamp / 1000, eye: pose.eye, target: pose.target });
-  if (pose.active || continuousAnimation) requestDraw();
+  if (pose.active || shouldAnimateContinuously()) requestDraw();
 }
 
 function requestDraw() {
@@ -496,9 +510,11 @@ function markPressedTab(id) {
 
 async function applyShowcaseMaterials(parts, materials) {
   if (materials === undefined) return parts;
-  const requiresWater = needsWorldMaterialsForOverrides(materials, parts);
-  const worldMaterialShader = requiresWater ? await import('./world-material-shader.js') : null;
-  return applyFileSceneMaterialOverridesWithReplacements(parts, materials, worldMaterialShader).parts;
+  const [worldMaterialShader, materialSnippet] = await Promise.all([
+    needsWorldMaterialsForOverrides(materials, parts) ? import('./world-material-shader.js') : null,
+    needsMaterialSnippetsForOverrides(materials) ? import('./material-snippet.js') : null,
+  ]);
+  return applyFileSceneMaterialOverridesWithReplacements(parts, materials, worldMaterialShader, materialSnippet?.normalizeMaterialSnippet ?? null).parts;
 }
 
 // Adds the other parts of a staged world once they have downloaded, then swaps the first frame's small sky for the full one.
@@ -524,6 +540,7 @@ async function finishWorld(world) {
     if (!isCurrent()) return;
     // The reflecting surface is found over the whole world, as in a one-piece load, so a part that arrives late can take the mirror.
     const reflection = description.waterReflection ? applyWaterReflection(allParts) : { parts: allParts, surface: null };
+    sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
     renderer.replaceParts(reflection.parts);
     detachReflection();
     attachWaterReflection(renderer, reflection.surface, WATER_REFLECTION_OPTIONS);
@@ -602,6 +619,7 @@ async function selectScene(id) {
     const stagedParts = await applyShowcaseMaterials(asset.parts, description.materials);
     if (request !== loadingRequest) return;
     const reflection = description.waterReflection ? applyWaterReflection(stagedParts) : { parts: stagedParts, surface: null };
+    sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
     const hasBlendedWater = reflection.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
     renderer = new CrucibleRenderer(canvas, reflection.parts, {
       ground: false, hdr: true, depth: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: 384,
@@ -700,6 +718,12 @@ resetButton.addEventListener('click', () => selectViewpoint('overview'));
 window.addEventListener('resize', () => {
   renderer?.resize();
   requestDraw();
+});
+document.addEventListener('visibilitychange', () => {
+  if (shouldAnimateContinuously()) {
+    lastFrameTimestamp = 0;
+    requestDraw();
+  }
 });
 
 renderTabs();

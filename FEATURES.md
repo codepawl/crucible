@@ -488,6 +488,24 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Source: `scripts/mcp-server.mjs:1016`
 - Drive: none: needs an MCP client (`npm run mcp`)
 
+## Library addons
+
+An addon that a program imports and that has no page, tool or command of its own. `src/addon-catalog.js` lists every built-in addon, and the `docs` page shows that list.
+
+### `gaussian-splat-hybrid`
+- Name: Meshes in a Gaussian splat scan (ground fit, light probe from the splats, shadow tint on the splats, depth composite)
+- Surface: Library
+- Reach: import `@codepawlhq/crucible/addons/gaussian-splat-hybrid`
+- Source: `src/gaussian-splat-hybrid.js`, `docs/gaussian-splat-hybrid.md`
+- Drive: none: not a page (`node --test tests/gaussian-splat-hybrid.test.js`)
+
+### `fur`
+- Name: Strand fur on a mesh (grow from a seed, step the guides, draw as shaded ribbons with the `hair` material tag)
+- Surface: Library
+- Reach: import `@codepawlhq/crucible/addons/mesh`, then `await loadFur()`
+- Source: `src/hair-fur.js`, `src/hair-ribbons.js`, `src/hair-shader.js`, `docs/physics.md`
+- Drive: none: not a page (`node --test tests/hair-fur.test.js`)
+
 ## Command line
 
 ### `crucible-mcp`

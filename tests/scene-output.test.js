@@ -16,7 +16,7 @@ test('an output record keeps its size, fills in 24 fps and refuses a size or rat
   assert.throws(() => normalizeSceneOutput({ width: 1280.5, height: 720 }), /output\.width/);
   assert.throws(() => normalizeSceneOutput({ width: 3840, height: 3840 }), /pixel limit\. Fix: lower width or height/);
   assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, fps: 120 }), /output\.fps must be a whole number from 1 to 60/);
-  assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, format: 'mp4' }), /no field "format"\. Fix: pass only width, height, fps and units/);
+  assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, format: 'mp4' }), /no field "format"\. Fix: pass only width, height, fps, units and variants/);
   assert.throws(() => normalizeSceneOutput([1280, 720]), /output must be an object like/);
 });
 
@@ -69,7 +69,7 @@ test('output.units accepts the five length units, stays absent when not given an
   assert.equal(Object.hasOwn(normalizeSceneOutput({ width: 1280, height: 720 }), 'units'), false);
   assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, units: 'km' }), /output\.units must be one of m, cm, mm, ft, in, got "km"/);
   assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, units: 5 }), /output\.units must be one of/);
-  assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, unit: 'mm' }), /pass only width, height, fps and units/);
+  assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, unit: 'mm' }), /pass only width, height, fps, units and variants/);
 });
 
 test('scene_apply set-output round-trips units through exportRecipe and replaces them', () => {

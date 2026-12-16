@@ -1171,7 +1171,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     },
     /** Polygon reports of imported parts, with the edit results and what was transferred to the edited geometry. */
     inspectMeshes(options = {}) {
-      knownKeys(options, ['geometries', 'print'], 'mesh inspection');
+      knownKeys(options, ['geometries', 'print', 'uvOverlap'], 'mesh inspection');
       const requested = options.geometries ?? records.slice(0, MAX_MESH_REPORTS).map(record => record.id);
       if (!Array.isArray(requested) || requested.length > MAX_MESH_REPORTS) {
         throw invalidField('geometries', Array.isArray(requested) ? `${requested.length} IDs` : requested, `an array of at most ${MAX_MESH_REPORTS} mesh IDs, such as ["mesh-0"]`);
@@ -1191,7 +1191,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
           return [0, 1, 2].map(axis => Number((matrix[offset + axis] / length).toFixed(3)));
         });
         return {
-          geometry: id, ...agentSceneModule('mesh').importedMeshReport(geometryOf(record), { print: options.print, placement: { matrix: partMatrices[index] } }),
+          geometry: id, ...agentSceneModule('mesh').importedMeshReport(geometryOf(record), { print: options.print, uvOverlap: options.uvOverlap, placement: { matrix: partMatrices[index] } }),
           ...(edited ? { transfer: edited.transfer } : {}),
           ...(bakedMaterials.has(id) ? { bakedDetail: bakedMaterials.get(id).bakedDetail } : {}),
           localToWorldScale: scale, localAxesInWorld,
@@ -1202,6 +1202,14 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     /** The surfaces a scene query walks: every part with its geometry, world matrix and material ID. */
     queryParts() {
       return records.map(record => ({ id: record.id, geometry: geometryOf(record), matrix: matrices[Number(record.id.slice(5))], material: record.material.id }));
+    },
+    /** Material IDs present on the imported asset, for resolving GLB export KHR_materials_variants. */
+    exportMaterialIds() {
+      return [...materialOutputs.keys()];
+    },
+    /** Compiled renderer material for `materialId`, or undefined if `materialId` is not an asset material. */
+    resolveExportMaterial(materialId) {
+      return materialOutputs.get(materialId);
     },
     checkpoint() {
       if (checkpoints.size >= MAX_CHECKPOINTS) {

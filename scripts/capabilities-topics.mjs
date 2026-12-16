@@ -138,7 +138,16 @@ function closestTopic(name, allNames) {
 }
 
 // Words an agent reaches for that stand for a topic under another name.
-const TOPIC_ALIASES = Object.freeze({ render: 'jobs', renders: 'jobs', renderjobs: 'jobs', v2: 'sceneV2', schemav2: 'sceneV2', place: 'constraints', anchors: 'constraints' });
+const TOPIC_ALIASES = Object.freeze({
+  render: 'jobs', renders: 'jobs', renderjobs: 'jobs',
+  v2: 'sceneV2', schemav2: 'sceneV2',
+  place: 'constraints', anchors: 'constraints',
+  uvoverlap: 'meshUv', uvoverlaps: 'meshUv',
+  variants: 'export', materialvariants: 'export',
+  bakesculpt: 'operators', bakesculpttolowmesh: 'operators',
+  orm: 'bakeFrom', highlowbake: 'bakeFrom',
+  retopo: 'meshRetopo', lods: 'meshLods',
+});
 
 function editDistance(first, second) {
   let previousRow = Array.from({ length: second.length + 1 }, (_, index) => index);

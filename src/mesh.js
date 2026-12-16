@@ -195,6 +195,11 @@ export function loadParticleExplode() {
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
 }
+/** Loads growFur, createFurSimulation, stepFur, poseFur, readFur, smoothStrands and buildStrandRibbons (fur that follows a moving or skinned surface, drawn as camera-facing ribbons with the `hair` material tag, whose shading this adds to the renderer) on first use. */
+export async function loadFur() {
+  const [fur, ribbons] = await Promise.all([import('./hair-fur.js'), import('./hair-ribbons.js')]);
+  return { ...fur, ...ribbons };
+}
 /** Loads solidifyMeshComplex and solveShellOffset (solidify for non-manifold input and sharp corners that keeps the wall thickness even) on first use. */
 export function loadSolidifyComplex() {
   return import('./mesh-solidify-complex.js');

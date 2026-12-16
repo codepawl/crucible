@@ -15,7 +15,7 @@ Developers who mount Studio in their own app or drive it from an agent: see [Emb
 | Shading buttons | Show the viewport as wireframe, solid, material or rendered |
 | Scene card | Select, hide and lock objects, and group them in collections |
 | Properties card | Change the selected object, the materials, the look and the camera |
-| Bottom tabs | Open the editor drawer: UV Editor, Paint, Nodes and more |
+| Bottom tabs | Open the editor drawer: UV Editor, Map Viewer, Nodes and more |
 | Timeline | Key and play motion in the Animation workspace |
 
 ## Open Studio
@@ -122,9 +122,9 @@ A stroke is one undo step named Paint stroke. A reload keeps it, and a GLB expor
 
 A stroke uses the brush shown under the tools: radius, strength, hardness and colour. One object holds up to 64 strokes of up to 32 points each. An object that shares its material with another gets its own copy on the first stroke.
 
-Under the tools, **Blend** sets how a stroke's colour meets what is under it (the same modes the library draws: normal, multiply, screen, overlay, add, subtract, darken, lighten and erase), and the **Mirror** toggles X, Y and Z repeat each stroke across the object's own planes (X alone draws it twice, all three eight times). A stroke stores both as open `blend` and `symmetry` fields, so undo and redo keep them and the viewport draws what `flattenPaintStrokes` writes; a stroke left on Normal with no mirror is stored and drawn as before. A mode other than Normal reads the object's plain colour as the colour under the stroke, so it needs a material colour and not an image or graph colour.
+Under the target switch, **Blend** sets how a stroke's colour meets what is under it (the same modes the library draws: normal, multiply, screen, overlay, add, subtract, darken, lighten and erase), the **Mirror** toggles X, Y and Z repeat each stroke across the object's own planes (X alone draws it twice, all three eight times), and **Project** picks how coverage meets the surface: **3D Brush** paints a 3D sphere around the path, **Surface** stays within the radius on front-facing surfaces without bleeding through thin walls, and **Camera** projects along the view direction onto front-facing surfaces. A stroke stores these as open `blend`, `symmetry`, `projection` and `direction` fields, so undo and redo keep them and the viewport draws what `flattenPaintStrokes` writes; a stroke left on Normal with no mirror and 3D Brush stores none of them. For texture paint, a mode other than Normal reads the object's plain colour as the colour under the stroke, so it needs a material colour and not an image or graph colour.
 
-With **Vertex colors**, the same drag colours the vertices under the brush. No UVs are needed.
+With **Vertex colors**, the same drag colours the vertices under the brush using the same **Blend**, **Mirror** and **Project** settings. No UVs are needed.
 
 - Each vertex within the radius takes the brush colour in proportion to the strength. It is full up to the hardness and fades to nothing at the radius.
 - A mesh with no vertex colors gets them on the first stroke, white where nothing was painted.
@@ -158,7 +158,7 @@ With nothing selected, the tab shows a dashed slot that asks you to select a sha
 
 ### Editor drawer
 
-Wide 2D, graph and timeline editors sit in a collapsible, resizable drawer along the bottom of the viewport. Its tabs are **Assets**, **UV Editor**, **Map Viewer**, **Paint**, **Nodes**, **Anim Pro**, **Grease Pencil** and **Sequencer**. `Ctrl+Space` maximizes the drawer while it is open.
+Wide 2D, graph and timeline editors sit in a collapsible, resizable drawer along the bottom of the viewport. Its tabs are **Assets**, **UV Editor**, **Map Viewer**, **Nodes**, **Anim Pro**, **Grease Pencil** and **Sequencer**. **Paint** sits in the right-hand Properties column so the viewport stays unobstructed while painting. `Ctrl+Space` maximizes the drawer while it is open.
 
 The **Map Viewer** lays out the selected part's base colour, roughness, metallic, normal, height, emission and paint mask maps in UV space.
 

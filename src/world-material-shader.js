@@ -1,3 +1,4 @@
+import { LOOP_SHADER_FUNCTIONS } from './seamless-loop.js';
 import { resolveWaterMaterial } from './water-presets.js';
 import { layerTextureSupport, registerShaderFeatureCode } from './shader-registry.js';
 import { causticsDeclarations, resolveWaterCaustics, waterCausticsUniform } from './water-caustics.js';
@@ -736,9 +737,12 @@ vec3 grassWind(vec3 worldPoint, vec2 leafUv, float seconds, float strength) {
   float headingSin = sin(windHeading);
   vec2 windDirection = vec2(0.94 * headingCos - 0.34 * headingSin, 0.94 * headingSin + 0.34 * headingCos);
   float along = dot(worldPoint.xz, windDirection);
-  float gust = 0.5 + 0.5 * sin(along * 0.32 - seconds * 1.7 + 2.0 * sin(worldPoint.x * 0.05 - worldPoint.z * 0.04 + seconds * 0.23));
+  // Seamless loop (src/seamless-loop.js): with loopSeconds > 0 each rate moves to whole turns per loop, so the sway repeats.
+  // The slow gust wander may round to no turns; it then stays a fixed pattern over the field.
+  float clock = loopClock(seconds, loopSeconds);
+  float gust = 0.5 + 0.5 * sin(along * 0.32 - clock * loopRate(1.7, loopSeconds, 1.0) + 2.0 * sin(worldPoint.x * 0.05 - worldPoint.z * 0.04 + clock * loopRate(0.23, loopSeconds, 0.0)));
   float push = (0.3 + 0.7 * gust * gust) * strength;
-  float flutter = sin(seconds * 4.7 + worldPoint.x * 2.3 + worldPoint.z * 1.9) * strength;
+  float flutter = sin(clock * loopRate(4.7, loopSeconds, 1.0) + worldPoint.x * 2.3 + worldPoint.z * 1.9) * strength;
   vec2 offset = windDirection * (push * 0.42 + flutter * 0.05) + vec2(-windDirection.y, windDirection.x) * flutter * 0.04;
   return vec3(offset.x, -push * 0.14, offset.y) * bendWeight;
 }
@@ -749,9 +753,10 @@ vec3 windOffset(vec3 localPosition, vec3 worldPoint, vec2 leafUv, float surfaceT
   if (surfaceTag != 4.0 && surfaceTag != 7.0) return vec3(0.0);
   float heightReach = min(max(localPosition.y + 0.5, 0.0), 2.5);
   float branchReach = 1.0 + 0.3 * min(length(localPosition.xz), 3.0);
-  float sway = sin(seconds * 1.2 + worldPoint.z * 0.31 + worldPoint.x * 0.17) * strength * 0.10 * heightReach * branchReach;
+  float clock = loopClock(seconds, loopSeconds);
+  float sway = sin(clock * loopRate(1.2, loopSeconds, 1.0) + worldPoint.z * 0.31 + worldPoint.x * 0.17) * strength * 0.10 * heightReach * branchReach;
   float tip = clamp(1.0 - leafUv.y, 0.0, 1.0);
-  float flutter = sin(seconds * 3.1 + worldPoint.x * 1.7 + worldPoint.z * 1.3 + localPosition.y * 2.0) * strength * 0.08 * tip;
+  float flutter = sin(clock * loopRate(3.1, loopSeconds, 1.0) + worldPoint.x * 1.7 + worldPoint.z * 1.3 + localPosition.y * 2.0) * strength * 0.08 * tip;
   vec2 heading = vec2(cos(windHeading), sin(windHeading));
   vec2 push = heading * (sway + flutter) + vec2(-heading.y, heading.x) * (flutter * 0.6);
   return vec3(push.x, 0.0, push.y);
@@ -759,6 +764,10 @@ vec3 windOffset(vec3 localPosition, vec3 worldPoint, vec2 leafUv, float surfaceT
 `,
   worldFunctions: `// Declared with the function that reads it: programs that carry the functions but no water declarations compile it too.
 uniform vec4 waterRipples;
+uniform float waterLoopSeconds;
+${LOOP_SHADER_FUNCTIONS}
+// The water mirror lookup (water-mirror-glsl.js) reads this to know that the loop functions and waterLoopSeconds are in scope.
+#define WATER_LOOP_FUNCTIONS
 float terrainHash(vec2 position) {
   vec3 seed = fract(vec3(position.xyx) * 0.1031);
   seed += dot(seed, seed.yzx + 33.33);
@@ -812,7 +821,10 @@ vec2 waterDetailSlope(vec2 position, vec2 positionDx, vec2 positionDy, out float
     float visible = waterWaveVisibility(footprint, wavenumber);
     float drift = terrainNoise(position * wavenumber * 0.09 + float(index) * 9.17).x - 0.5;
     float strength = 0.15 + 1.7 * terrainNoise(position * wavenumber * 0.06 + float(index) * 23.9 + 4.0).x;
-    float phase = dot(position, direction) * wavenumber + time * waterRipples.y * sqrt(9.81 * wavenumber) + float(index) * 1.7 + drift * 5.0;
+    float turned = time * waterRipples.y * sqrt(9.81 * wavenumber);
+    // Seamless loop (src/seamless-loop.js): each ripple's rate moves to whole turns per loop, so the ripples repeat.
+    if (waterLoopSeconds > 0.0) turned = loopClock(time, waterLoopSeconds) * loopRate(waterRipples.y * sqrt(9.81 * wavenumber), waterLoopSeconds, 1.0);
+    float phase = dot(position, direction) * wavenumber + turned + float(index) * 1.7 + drift * 5.0;
     float amplitude = 0.085 * pow(wavenumber / 2.1, -0.3) * strength * waterRipples.x;
     slope += direction * cos(phase) * amplitude * visible;
     lostVariance += 0.5 * amplitude * amplitude * (1.0 - visible * visible);
@@ -846,7 +858,8 @@ void mossMasks(vec3 normal, float amount, out float sharpMask, out float softMas
     vec2 positionDy = dFdy(worldPosition.xz);
     float swellVisibleX = waterWaveVisibility(abs(positionDx.x) + abs(positionDy.x), 1.4);
     float swellVisibleZ = waterWaveVisibility(abs(positionDx.y) + abs(positionDy.y), 1.8);
-    vec3 rippleTilt = vec3(-cos(worldPosition.x * 1.4 + time * 0.8) * 0.035 * swellVisibleX, 0.0, -cos(worldPosition.z * 1.8 - time) * 0.036 * swellVisibleZ);
+    float swellClock = loopClock(time, waterLoopSeconds);
+    vec3 rippleTilt = vec3(-cos(worldPosition.x * 1.4 + swellClock * loopRate(0.8, waterLoopSeconds, 1.0)) * 0.035 * swellVisibleX, 0.0, -cos(worldPosition.z * 1.8 - swellClock * loopRate(1.0, waterLoopSeconds, 1.0)) * 0.036 * swellVisibleZ);
     float radius = length(worldPosition.xz - waterRipple.xz);
     float age = time - rippleTime;
     float wave = sin(radius * 11.0 - age * 8.0) * exp(-abs(radius - age * 1.4) * 1.5) * exp(-age * 0.7) * step(0.0, age);
