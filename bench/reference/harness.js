@@ -1,7 +1,7 @@
 // Runs in the page: draws one reference scene, and describes it as plain data for Blender.
 import { useCompactColor } from '/src/compact-color.js';
 import { CrucibleRenderer } from '/src/renderer.js';
-import { REFERENCE_SCENES, KHRONOS_SCENES, KTX2_SCENES, loadBarnLampVariant, loadScannedObjectVariant, CLOTH_SCENES } from './scenes.js';
+import { REFERENCE_SCENES, TRACE_ONLY_SCENE_IDS, KHRONOS_SCENES, KTX2_SCENES, loadBarnLampVariant, loadScannedObjectVariant, CLOTH_SCENES } from './scenes.js';
 import { GRAND_SCENES } from './grand-scenes.js';
 import { LOOK_OPTIONS, GRAND_PICKS } from './look-options.js';
 import { DEFAULT_LOOK_SCENES } from './default-look-scenes.js';
@@ -424,7 +424,7 @@ window.renderReferenceScene = renderReferenceScene;
 window.loadBarnLampVariant = loadBarnLampVariant;
 window.loadScannedObjectVariant = loadScannedObjectVariant;
 window.renderReferencePathTraced = renderReferencePathTraced;
-window.referenceSceneIds = Object.keys(SCENES);
+window.referenceSceneIds = Object.keys(SCENES).filter(id => !TRACE_ONLY_SCENE_IDS.includes(id));
 
 async function loadTraceSceneFor(source) {
   if (typeof source === 'string') {

@@ -840,6 +840,10 @@ async function manyLights500Scene() {
   };
 }
 
+// Scenes with more lights than the rasterizer takes (src/light-limits.js). The Cycles parity harness builds them on its own,
+// so `npm run reference` leaves them out: they have no raster render, no Blender render and no score here.
+export const TRACE_ONLY_SCENE_IDS = ['many-lights-500'];
+
 export const REFERENCE_SCENES = {
   subsurface: () => subsurfaceScene(1),
   'subsurface-off': () => subsurfaceScene(0),
