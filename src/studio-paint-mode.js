@@ -71,6 +71,7 @@ export const PAINT_MODE_CSS = `
   padding: var(--studio-space-8);
 }
 .crucible-studio-paint {
+  container-type: inline-size;
   display: grid;
   gap: var(--studio-space-8);
 }
@@ -81,17 +82,25 @@ export const PAINT_MODE_CSS = `
   display: grid;
   gap: var(--studio-space-8);
 }
-.crucible-studio-paint-modes {
+.crucible-studio-paint-col {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--studio-space-4);
+  min-inline-size: 0;
+}
+.crucible-studio-paint-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--studio-space-4);
 }
 .crucible-studio button.crucible-studio-paint-mode-btn {
+  flex: 0 0 auto;
   min-inline-size: 0;
   min-block-size: 28px;
-  padding: var(--studio-space-4);
+  padding: var(--studio-space-4) var(--studio-space-12);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--studio-radius-control);
   font-size: 11px;
   font-weight: 500;
   color: var(--studio-muted);
@@ -105,11 +114,19 @@ export const PAINT_MODE_CSS = `
 }
 .crucible-studio-paint-card {
   display: grid;
+  align-content: start;
   gap: var(--studio-space-8);
   padding: var(--studio-space-8);
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
   background: color-mix(in srgb, var(--studio-text) 3%, transparent);
+  min-inline-size: 0;
+}
+.crucible-studio-paint-card-grid {
+  display: grid;
+  align-items: start;
+  gap: var(--studio-space-12);
+  min-inline-size: 0;
 }
 .crucible-studio-paint-heading {
   display: flex;
@@ -127,9 +144,9 @@ export const PAINT_MODE_CSS = `
 }
 .crucible-studio-paint-row {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-columns: 60px minmax(0, 1fr);
   align-items: center;
-  gap: var(--studio-space-8);
+  gap: var(--studio-space-4);
 }
 .crucible-studio-paint-label {
   font-size: 11.5px;
@@ -159,7 +176,7 @@ export const PAINT_MODE_CSS = `
   block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
   border: 1px solid var(--studio-border);
-  border-radius: 6px;
+  border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
   color: var(--studio-text);
   font-size: 11.5px;
@@ -169,7 +186,7 @@ export const PAINT_MODE_CSS = `
   block-size: 26px;
   padding: 0;
   border: 1px solid var(--studio-border);
-  border-radius: 6px;
+  border-radius: var(--studio-radius-control);
   background: transparent;
   cursor: pointer;
 }
@@ -177,7 +194,7 @@ export const PAINT_MODE_CSS = `
   display: block;
   inline-size: 100%;
   border: 1px solid var(--studio-border);
-  border-radius: 6px;
+  border-radius: var(--studio-radius-control);
   background: var(--studio-bg);
   cursor: crosshair;
   touch-action: none;
@@ -186,7 +203,8 @@ export const PAINT_MODE_CSS = `
   block-size: 96px;
 }
 .crucible-studio-paint-tex-canvas {
-  block-size: 204px;
+  inline-size: 128px;
+  block-size: 128px;
 }
 .crucible-studio-paint-actions {
   display: flex;
@@ -194,27 +212,33 @@ export const PAINT_MODE_CSS = `
   gap: var(--studio-space-4);
 }
 .crucible-studio button.crucible-studio-paint-btn {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-inline-size: 0;
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
   border: 1px solid var(--studio-border);
-  border-radius: 6px;
+  border-radius: var(--studio-radius-control);
   font-size: 11.5px;
   color: var(--studio-text);
   background: color-mix(in srgb, var(--studio-text) 5%, transparent);
+}
+.crucible-studio button.crucible-studio-paint-btn[data-paint-stroke-symmetry] {
+  flex: 0 0 auto;
+  min-inline-size: 32px;
+  text-align: center;
 }
 .crucible-studio button.crucible-studio-paint-btn[aria-pressed="true"] {
   background: color-mix(in srgb, var(--studio-accent) 18%, transparent);
   border-color: color-mix(in srgb, var(--studio-accent) 55%, var(--studio-border));
 }
 .crucible-studio button.crucible-studio-paint-ai-btn {
+  flex: 0 1 auto;
   justify-content: flex-start;
   min-inline-size: 0;
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
   border: 1px solid var(--studio-border);
-  border-radius: 6px;
+  border-radius: var(--studio-radius-control);
   font-size: 11.5px;
   color: var(--studio-text);
   background: color-mix(in srgb, var(--studio-accent) 8%, transparent);
@@ -226,6 +250,30 @@ export const PAINT_MODE_CSS = `
   font-family: var(--studio-font-mono);
   font-size: 11px;
   color: var(--studio-muted);
+}
+@container (min-width: 560px) {
+  .crucible-studio-paint > .crucible-studio-paint-sections {
+    grid-template-columns: minmax(210px, 240px) minmax(0, 1fr);
+    align-items: start;
+  }
+  .crucible-studio-paint > .crucible-studio-paint-sections > .crucible-studio-paint-modes {
+    grid-column: 1 / -1;
+  }
+  .crucible-studio-paint-card-grid--two {
+    grid-template-columns: minmax(210px, 260px) minmax(0, 1fr);
+  }
+  .crucible-studio-paint-card-grid--tex {
+    grid-template-columns: minmax(210px, 250px) minmax(0, 1fr);
+  }
+  .crucible-studio-paint-tex-only {
+    display: grid;
+    grid-template-columns: minmax(190px, 230px) auto;
+    align-items: start;
+    gap: var(--studio-space-12);
+  }
+  .crucible-studio-paint-compact {
+    max-inline-size: 320px;
+  }
 }
 `;
 
@@ -620,10 +668,15 @@ export function createPaintModePanel({ documentReference, controller, announce =
     'div',
     { className: 'crucible-studio-paint-card' },
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-heading' }, createIcon(documentReference, 'edit'), createElement(documentReference, 'span', { textContent: 'Brush' })),
-    radiusControl.row,
-    strengthControl.row,
-    falloffRow,
-    colorRow,
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-paint-col' },
+      radiusControl.row,
+      strengthControl.row,
+      falloffRow,
+      colorRow,
+    ),
   );
 
   function askPaintAi(prompt, extraContext) {
@@ -828,13 +881,22 @@ export function createPaintModePanel({ documentReference, controller, announce =
     'div',
     { className: 'crucible-studio-paint-card' },
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-heading' }, createIcon(documentReference, 'node'), createElement(documentReference, 'span', { textContent: 'Weight Paint' })),
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-row' }, createElement(documentReference, 'span', { className: 'crucible-studio-paint-label', textContent: 'Group' }), groupSelect),
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-control-group' }, newGroupInput, addGroupBtn),
-    weightBrushRow,
-    weightCanvas,
-    weightStats,
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, applyWeightBtn, normalizeWeightBtn),
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiAutoWeightsBtn, aiFixPinchBtn),
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-paint-card-grid crucible-studio-paint-card-grid--two' },
+      createElement(
+        documentReference,
+        'div',
+        { className: 'crucible-studio-paint-col' },
+        createElement(documentReference, 'div', { className: 'crucible-studio-paint-row' }, createElement(documentReference, 'span', { className: 'crucible-studio-paint-label', textContent: 'Group' }), groupSelect),
+        createElement(documentReference, 'div', { className: 'crucible-studio-paint-control-group' }, newGroupInput, addGroupBtn),
+        weightBrushRow,
+        createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, applyWeightBtn, normalizeWeightBtn),
+        createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiAutoWeightsBtn, aiFixPinchBtn),
+      ),
+      createElement(documentReference, 'div', { className: 'crucible-studio-paint-col' }, weightCanvas, weightStats),
+    ),
   );
 
   // --- 2. Vertex Paint section ---
@@ -906,10 +968,15 @@ export function createPaintModePanel({ documentReference, controller, announce =
     'div',
     { className: 'crucible-studio-paint-card', hidden: true },
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-heading' }, createIcon(documentReference, 'looks'), createElement(documentReference, 'span', { textContent: 'Vertex Paint' })),
-    alphaControl.row,
-    blendRow,
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, fillVertexColorBtn, bakeCurvatureBtn, bakeAoBtn),
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiDirtMaskBtn),
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-paint-col crucible-studio-paint-compact' },
+      alphaControl.row,
+      blendRow,
+      createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, fillVertexColorBtn, bakeCurvatureBtn, bakeAoBtn),
+      createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiDirtMaskBtn),
+    ),
   );
 
   // --- 3. Texture Paint section ---
@@ -1146,19 +1213,24 @@ export function createPaintModePanel({ documentReference, controller, announce =
     announce('Set the material tint to white');
     sync();
   });
-  const tintBlock = createElement(documentReference, 'div', { className: 'crucible-studio-paint-sections', hidden: true }, tintNote, createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, whiteTintBtn));
+  const tintBlock = createElement(documentReference, 'div', { className: 'crucible-studio-paint-col', hidden: true }, tintNote, createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, whiteTintBtn));
 
   const strokeModeRows = buildStrokeModeRows({ documentReference, createElement, brushState: state });
 
   const textureOnly = createElement(
     documentReference,
     'div',
-    { className: 'crucible-studio-paint-sections' },
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-row' }, createElement(documentReference, 'span', { className: 'crucible-studio-paint-label', textContent: 'Channel' }), channelSelect),
-    texToolRow,
+    { className: 'crucible-studio-paint-tex-only' },
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-paint-col' },
+      createElement(documentReference, 'div', { className: 'crucible-studio-paint-row' }, createElement(documentReference, 'span', { className: 'crucible-studio-paint-label', textContent: 'Channel' }), channelSelect),
+      texToolRow,
+      createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, bakeMapBtn, exportPngBtn),
+      createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiEdgeWearBtn),
+    ),
     texCanvas,
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, bakeMapBtn, exportPngBtn),
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiEdgeWearBtn),
   );
 
   const textureSection = createElement(
@@ -1166,11 +1238,21 @@ export function createPaintModePanel({ documentReference, controller, announce =
     'div',
     { className: 'crucible-studio-paint-card', hidden: true },
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-heading' }, createIcon(documentReference, 'material'), createElement(documentReference, 'span', { textContent: 'Texture Paint' })),
-    targetRow,
-    storedBrushNote,
-    tintBlock,
-    ...strokeModeRows,
-    textureOnly,
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-paint-card-grid crucible-studio-paint-card-grid--tex' },
+      createElement(
+        documentReference,
+        'div',
+        { className: 'crucible-studio-paint-col' },
+        targetRow,
+        ...strokeModeRows,
+        storedBrushNote,
+        tintBlock,
+      ),
+      textureOnly,
+    ),
   );
 
   function setPaintTarget(nextTarget) {
