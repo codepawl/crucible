@@ -489,22 +489,6 @@ function setFieldInvalid(input, errorNode, invalid) {
   if (errorNode) errorNode.classList?.toggle('is-visible', invalid);
 }
 
-function runDirectionalUpdate(root, direction, updateDom) {
-  const reducedMotion = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const startTransition = root.startViewTransition?.bind(root);
-  if (!reducedMotion && direction && typeof startTransition === 'function') {
-    try {
-      startTransition({ update: updateDom, types: [direction] });
-      return true;
-    } catch {
-      updateDom();
-      return false;
-    }
-  }
-  updateDom();
-  return false;
-}
-
 function makeCopyButton(getText, label, onCopied) {
   const button = createElement('button', 'wizard-copy');
   button.type = 'button';
@@ -642,10 +626,9 @@ export function initInstallWizard(root = document, options = {}) {
     clearTimeout(advanceTimer);
     state.initialAutoRoute = false;
     state.step = nextStep;
-    const usedViewTransition = runDirectionalUpdate(root, direction, () => {
-      render();
-    });
-    if (!usedViewTransition && direction && stage.firstChild?.classList) {
+    render();
+    const reducedMotion = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reducedMotion && direction && stage.firstChild?.classList) {
       stage.firstChild.classList.add(direction === 'backward' ? 'is-entering-backward' : 'is-entering-forward');
     }
   };

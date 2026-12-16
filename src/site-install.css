@@ -163,7 +163,7 @@ body.install-page {
 .wizard-viewport {
   position: relative;
   min-width: 0;
-  view-transition-name: wizard-step;
+  overflow-x: clip;
 }
 
 .wizard-step {
@@ -203,55 +203,6 @@ body.install-page {
   }
 }
 
-@keyframes wizard-vt-out-left {
-  to {
-    opacity: 0;
-    transform: translateX(-22px);
-  }
-}
-
-@keyframes wizard-vt-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(22px);
-  }
-}
-
-@keyframes wizard-vt-out-right {
-  to {
-    opacity: 0;
-    transform: translateX(22px);
-  }
-}
-
-@keyframes wizard-vt-in-left {
-  from {
-    opacity: 0;
-    transform: translateX(-22px);
-  }
-}
-
-::view-transition-group(wizard-step) {
-  animation-duration: 240ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-html:active-view-transition-type(forward)::view-transition-old(wizard-step) {
-  animation-name: wizard-vt-out-left;
-}
-
-html:active-view-transition-type(forward)::view-transition-new(wizard-step) {
-  animation-name: wizard-vt-in-right;
-}
-
-html:active-view-transition-type(backward)::view-transition-old(wizard-step) {
-  animation-name: wizard-vt-out-right;
-}
-
-html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
-  animation-name: wizard-vt-in-left;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .wizard-progress-fill {
     transition: none;
@@ -259,11 +210,6 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   .wizard-step.is-entering-forward,
   .wizard-step.is-entering-backward {
     animation: none;
-  }
-  ::view-transition-group(wizard-step),
-  ::view-transition-old(wizard-step),
-  ::view-transition-new(wizard-step) {
-    animation: none !important;
   }
 }
 
@@ -919,8 +865,8 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 }
 
 .wizard-command-block pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
+  overflow-x: auto;
 }
 
 .wizard-copy {
@@ -949,7 +895,7 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 
 .wizard-copy .done-mark {
   display: none;
-  color: var(--install-success);
+  color: #5fc48a;
 }
 
 .wizard-copy.copied .copy-mark {
