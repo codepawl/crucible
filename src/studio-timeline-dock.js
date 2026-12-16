@@ -866,7 +866,7 @@ export function createTimelineDock({
     playhead,
     stepFrame,
     handleStepKey(event, direction) {
-      const sculptingOrPainting = root.dataset.sculptMode === 'true' || Boolean(root.querySelector('.crucible-studio-drawer-tab[data-tab="paint"][aria-selected="true"]')) || root.dataset.meshEdit === 'true';
+      const sculptingOrPainting = root.dataset.sculptMode === 'true' || Boolean(root.querySelector('[data-tab="paint"][aria-selected="true"]')) || root.dataset.meshEdit === 'true';
       if (root.dataset.workspace !== 'animate' || sculptingOrPainting || typingInField(event.target)) {
         return;
       }

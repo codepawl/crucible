@@ -19,6 +19,8 @@ detach();               // or renderer.dispose()
 
 `detach()` frees the GPU copy and reads the packed data back, so the same `splats` can then attach to another renderer, for example one made at a new size, without packing them again. Splats attach to one renderer at a time. After `renderer.dispose()` or a lost context, call `createGaussianSplats` again.
 
+To stand a mesh in a scan with the light and the shadow of the place, see [Meshes in a splat scan](gaussian-splat-hybrid.md).
+
 ## Animated splats
 
 A pour stream, sparks or steam change every frame. Do not create and attach a new set each time: attach one and call `detach.update(change)` on it. It rewrites the changed values and re-uploads only the texture rows they sit in; no texture, buffer or splat set is created.
