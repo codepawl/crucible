@@ -8,9 +8,11 @@ import { WEIGHT_FALLOFF_TYPES } from './mesh-weight-modifiers.js';
 import { bakePaintMap, readPaintSettings } from './paint-map.js';
 import { hexToLinearRgb } from './studio-controller.js';
 import { resolveAgentAsk } from './studio-agent-context.js';
+import { planDirtyVertexColorEdits } from './studio-dirty-vertex-colors.js';
 import { planOwnMesh } from './studio-own-mesh.js';
 import { buildStrokeModeRows, defaultStrokeModes } from './studio-paint-stroke-modes.js';
 import { attachViewportPaint, createViewportPaint, paintStrokesOf } from './studio-paint-strokes.js';
+import { planSmearWeightEdits, sampleWeightBrush } from './studio-paint-weights.js';
 import { planWhiteTint, vertexColorNote, vertexStrokeCount } from './studio-vertex-paint-strokes.js';
 
 export const PAINT_TARGETS = Object.freeze([
@@ -39,6 +41,8 @@ export const WEIGHT_BRUSHES = Object.freeze([
   Object.freeze({ id: 'subtract', label: 'Subtract' }),
   Object.freeze({ id: 'smooth', label: 'Smooth' }),
   Object.freeze({ id: 'normalize', label: 'Normalize' }),
+  Object.freeze({ id: 'smear', label: 'Smear' }),
+  Object.freeze({ id: 'sample', label: 'Sample' }),
 ]);
 
 export const VERTEX_BLEND_MODES = Object.freeze([
@@ -455,7 +459,9 @@ export function createPaintModePanel({ documentReference, controller, announce =
   };
 
   let currentTarget = null;
+  let currentPart = null;
   let currentMesh = null;
+  let weightDrag = null;
   let isDrawingTexture = false;
   let activeTextureStrokePoints = [];
   let detachViewport = null;
@@ -558,7 +564,14 @@ export function createPaintModePanel({ documentReference, controller, announce =
   }
 
   const radiusControl = buildRangeRow('Radius', { min: 0.02, max: 2, step: 0.02, value: state.radius, format: value => value.toFixed(2) }, value => { state.radius = value; showStoredBrush(); });
-  const strengthControl = buildRangeRow('Strength', { min: 0.05, max: 1, step: 0.05, value: state.strength, format: value => `${Math.round(value * 100)}%` }, value => { state.strength = value; showStoredBrush(); });
+  const strengthControl = buildRangeRow('Strength', { min: 0, max: 1, step: 0.01, value: state.strength, format: value => `${Math.round(value * 100)}%` }, value => { state.strength = value; showStoredBrush(); });
+  function setBrushStrength(nextStrength) {
+    const clamped = clampUnit(nextStrength);
+    state.strength = clamped;
+    strengthControl.input.value = String(Math.round(clamped * 100) / 100);
+    strengthControl.readout.textContent = `${Math.round(clamped * 100)}%`;
+    showStoredBrush();
+  }
 
   const falloffSelect = createElement(
     documentReference,
@@ -700,6 +713,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
       });
       button.addEventListener('click', () => {
         state.weightBrush = brush.id;
+        weightDrag = null;
         for (const [id, candidate] of weightBrushButtons) {
           candidate.setAttribute('aria-pressed', id === brush.id ? 'true' : 'false');
         }
@@ -760,7 +774,64 @@ export function createPaintModePanel({ documentReference, controller, announce =
     }
   }
 
+  function canvasNormPoint(event) {
+    const rect = weightCanvas.getBoundingClientRect?.() ?? { left: 0, top: 0, width: weightCanvas.width, height: weightCanvas.height };
+    const normX = clampUnit(((event.clientX ?? 0) - rect.left) / Math.max(1, rect.width));
+    const normY = clampUnit(((event.clientY ?? 0) - rect.top) / Math.max(1, rect.height));
+    return [normX, normY];
+  }
+
+  function applySampleWeight(normPoint) {
+    if (!currentTarget || !currentMesh) {
+      announce('Select a mesh or shape first.');
+      return;
+    }
+    const outcome = sampleWeightBrush(currentMesh, state.selectedGroup || 'weights', normPoint);
+    if (!outcome.ok) {
+      announce(outcome.message);
+      return;
+    }
+    setBrushStrength(outcome.weight);
+    announce(outcome.message);
+  }
+
+  function applySmearStroke(normPoints) {
+    if (!currentTarget || !currentMesh) {
+      announce('Select a mesh or shape first.');
+      return;
+    }
+    try {
+      const recipe = controller.exportRecipe();
+      const own = planOwnMesh(recipe, currentTarget.nodeId);
+      const spec = recipe.geometries?.find(candidate => candidate.id === own.geometryId);
+      const outcome = planSmearWeightEdits({
+        partGeometry: currentPart?.geometry ?? null,
+        currentMesh,
+        group: state.selectedGroup || 'weights',
+        normPoints,
+        radius: state.radius,
+        strength: state.strength,
+        existingEditCount: spec?.edits?.length ?? 0,
+      });
+      if (!outcome.ok || outcome.edits.length === 0) {
+        if (outcome.message) announce(outcome.message);
+        return;
+      }
+      applyMeshPaintEdits(outcome.edits, outcome.message);
+    } catch (error) {
+      announce(error.message);
+    }
+  }
+
   function runWeightAction(brushMode, normPoint = null) {
+    if (brushMode === 'sample') {
+      applySampleWeight(normPoint);
+      return;
+    }
+    if (brushMode === 'smear') {
+      applySmearStroke(normPoint ? [normPoint] : null);
+      return;
+    }
     const group = state.selectedGroup || 'weights';
     const edits = [];
     const exists = currentMesh && vertexGroupNames(currentMesh).includes(group);
@@ -781,10 +852,35 @@ export function createPaintModePanel({ documentReference, controller, announce =
   }
 
   weightCanvas.addEventListener('pointerdown', event => {
-    const rect = weightCanvas.getBoundingClientRect?.() ?? { left: 0, top: 0, width: weightCanvas.width, height: weightCanvas.height };
-    const normX = clampUnit(((event.clientX ?? 0) - rect.left) / Math.max(1, rect.width));
-    const normY = clampUnit(((event.clientY ?? 0) - rect.top) / Math.max(1, rect.height));
-    runWeightAction(state.weightBrush, [normX, normY]);
+    const normPoint = canvasNormPoint(event);
+    if (state.weightBrush === 'smear') {
+      weightDrag = { points: [normPoint], pointerId: event.pointerId ?? null };
+      try {
+        weightCanvas.setPointerCapture?.(event.pointerId);
+      } catch {}
+      return;
+    }
+    runWeightAction(state.weightBrush, normPoint);
+  });
+  weightCanvas.addEventListener('pointermove', event => {
+    if (!weightDrag || state.weightBrush !== 'smear') return;
+    const normPoint = canvasNormPoint(event);
+    const previousPoint = weightDrag.points[weightDrag.points.length - 1];
+    if (Math.hypot(normPoint[0] - previousPoint[0], normPoint[1] - previousPoint[1]) > 1e-4) {
+      weightDrag.points.push(normPoint);
+    }
+  });
+  weightCanvas.addEventListener('pointerup', event => {
+    if (!weightDrag) return;
+    const points = weightDrag.points;
+    weightDrag = null;
+    try {
+      weightCanvas.releasePointerCapture?.(event.pointerId);
+    } catch {}
+    applySmearStroke(points);
+  });
+  weightCanvas.addEventListener('pointercancel', () => {
+    weightDrag = null;
   });
 
   const applyWeightBtn = createElement(documentReference, 'button', {
@@ -889,6 +985,17 @@ export function createPaintModePanel({ documentReference, controller, announce =
     ], 'Baked AO to vertex colors');
   });
 
+  const dirtyVertexColorsBtn = createElement(documentReference, 'button', {
+    type: 'button',
+    className: 'crucible-studio-paint-btn',
+    textContent: 'Dirty Vertex Colors',
+    dataset: { paintAction: 'dirty-vertex-colors' },
+  });
+  dirtyVertexColorsBtn.addEventListener('click', () => {
+    const edits = planDirtyVertexColorEdits({ vertexCount: currentMesh?.vertexCount ?? 0, strength: state.strength });
+    applyMeshPaintEdits(edits, 'Baked dirty vertex colors');
+  });
+
   const aiDirtMaskBtn = createElement(documentReference, 'button', {
     type: 'button',
     className: 'crucible-studio-paint-ai-btn',
@@ -904,7 +1011,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-heading' }, createIcon(documentReference, 'looks'), createElement(documentReference, 'span', { textContent: 'Vertex Paint' })),
     alphaControl.row,
     blendRow,
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, fillVertexColorBtn, bakeCurvatureBtn, bakeAoBtn),
+    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, fillVertexColorBtn, bakeCurvatureBtn, bakeAoBtn, dirtyVertexColorsBtn),
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiDirtMaskBtn),
   );
 
@@ -1190,6 +1297,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
       throw new RangeError(`Unknown paint mode "${String(nextMode)}".`);
     }
     state.mode = nextMode;
+    weightDrag = null;
     viewportPaint.cancel();
     for (const [id, button] of modeButtons) {
       button.setAttribute('aria-selected', id === nextMode ? 'true' : 'false');
@@ -1224,14 +1332,15 @@ export function createPaintModePanel({ documentReference, controller, announce =
     const spec = node?.geometry ? recipe.geometries?.find(candidate => candidate.id === node.geometry) : null;
     if (!node || !spec) {
       currentTarget = null;
+      currentPart = null;
       currentMesh = null;
       emptyMessage.hidden = false;
       container.hidden = true;
       return;
     }
     currentTarget = { nodeId: node.id, label: node.label || node.id, geometryId: spec.id };
-    const part = controller.scene?.parts?.find(candidate => candidate.name === nodeId) ?? null;
-    currentMesh = part?.geometry ? polygonMeshOf(part.geometry) : null;
+    currentPart = controller.scene?.parts?.find(candidate => candidate.name === nodeId) ?? null;
+    currentMesh = currentPart?.geometry ? polygonMeshOf(currentPart.geometry) : null;
     refreshGroupOptions(recipe);
     emptyMessage.hidden = true;
     container.hidden = false;
