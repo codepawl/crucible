@@ -52,8 +52,12 @@ test('applyFileSceneMaterials validates description.materials and entries', asyn
   }
   await assert.rejects(applyFileSceneMaterials(parts, { Water: null }), { name: 'TypeError', message: /"materials\.Water" must be a plain object/ });
   await assert.rejects(applyFileSceneMaterials(parts, { Water: [] }), { name: 'TypeError', message: /"materials\.Water" must be a plain object/ });
-  await assert.rejects(applyFileSceneMaterials(parts, { Water: { snippet: 'void main(){}' } }), { name: 'TypeError', message: /not a supported material override field/ });
+  await assert.rejects(applyFileSceneMaterials(parts, { Water: { snippet: 'void main(){}' } }), { name: 'TypeError', message: /materials\.Water\.snippet must be an object/ });
   await assert.rejects(applyFileSceneMaterials(parts, { Water: { map: { image: {} } } }), { name: 'TypeError', message: /not a supported material override field/ });
+  const { parts: withSnippet } = await applyFileSceneMaterials(parts, {
+    Water: { snippet: { fragment: 'void materialHook(inout vec3 color, inout float alpha, vec2 uv, vec3 worldPosition, float time) { color *= 0.9; }' } },
+  });
+  assert.equal(typeof withSnippet[0].material.snippet?.feature, 'string');
   await assert.rejects(applyFileSceneMaterials(parts, { Water: { tag: 'bogus' } }), { name: 'RangeError', message: /materials\.Water\.tag/ });
   await assert.rejects(applyFileSceneMaterials(parts, { Water: { roughness: 2 } }), { name: 'RangeError', message: /materials\.Water\.roughness/ });
 });
