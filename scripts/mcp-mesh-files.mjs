@@ -16,6 +16,7 @@ import { parseObj, parsePly, parseStl } from '../src/import-mesh.js';
 import { meshFromGeometry } from '../src/mesh-convert.js';
 import { lintMeshWithValues } from '../src/mesh-lint-values.js';
 import { checkPrintability } from '../src/mesh-print-check.js';
+import { findUvOverlaps } from '../src/mesh-uv-overlap.js';
 
 export const MESH_FILE_EXTENSIONS = Object.freeze(['obj', 'stl', 'ply', 'glb', 'gltf']);
 export const MESH_CONVERT_TARGETS = Object.freeze(['obj', 'stl', 'ply', '3mf', 'glb']);
@@ -363,22 +364,29 @@ function transformedPoint(positions, offset, matrix) {
 function mergeParts(parts) {
   const totalPositions = parts.reduce((sum, part) => sum + part.geometry.positions.length, 0);
   const totalIndices = parts.reduce((sum, part) => sum + part.geometry.indices.length, 0);
+  const allHaveUvs = parts.every(part => part.geometry.uvs instanceof Float32Array && part.geometry.uvs.length === (part.geometry.positions.length / 3) * 2);
   const positions = new Float32Array(totalPositions);
   const indices = new Uint32Array(totalIndices);
+  const uvs = allHaveUvs ? new Float32Array((totalPositions / 3) * 2) : undefined;
   let positionOffset = 0;
   let indexOffset = 0;
+  let uvOffset = 0;
   for (const { geometry, matrix } of parts) {
     const vertexBase = positionOffset / 3;
     for (let offset = 0; offset < geometry.positions.length; offset += 3) {
       positions.set(transformedPoint(geometry.positions, offset, matrix), positionOffset);
       positionOffset += 3;
     }
+    if (uvs) {
+      uvs.set(geometry.uvs, uvOffset);
+      uvOffset += geometry.uvs.length;
+    }
     for (const index of geometry.indices) {
       indices[indexOffset] = index + vertexBase;
       indexOffset += 1;
     }
   }
-  return { positions, indices };
+  return uvs ? { positions, indices, uvs } : { positions, indices };
 }
 
 function sizeOfUnion(objects) {
@@ -467,10 +475,14 @@ function validateInputExtension(extension, file) {
   }
 }
 
-/** Inspects a mesh file in --assets for soundness and optional 3D print readiness. */
-export async function inspectAssetMeshFile({ assetRoot, file, unit, up, print, maxBytes = AGENT_ASSET_LIMITS.maxBytes }) {
+/** Inspects a mesh file in --assets for soundness, optional 3D print readiness, and optional UV overlaps. */
+export async function inspectAssetMeshFile({ assetRoot, file, unit, up, print, uvOverlap, maxBytes = AGENT_ASSET_LIMITS.maxBytes }) {
   if (unit !== undefined) checkChoice('unit', unit, EXPORT_UNITS);
   if (up !== undefined) checkChoice('up', up, EXPORT_UP_AXES);
+  const wantUvOverlap = uvOverlap !== undefined && uvOverlap !== false;
+  if (wantUvOverlap && uvOverlap !== true && (uvOverlap === null || typeof uvOverlap !== 'object' || Array.isArray(uvOverlap))) {
+    throw new TypeError(`uvOverlap was ${String(uvOverlap)}; pass true or an options object such as { limit: 200, tolerance: 1e-5, udim: false }.`);
+  }
   const loaded = await readAssetMeshFile(assetRoot, file, { maxBytes });
   validateInputExtension(loaded.extension, loaded.file);
   const isGltf = loaded.extension === 'glb' || loaded.extension === 'gltf';
@@ -485,8 +497,15 @@ export async function inspectAssetMeshFile({ assetRoot, file, unit, up, print, m
       name: loaded.file,
     });
   const summary = inspectParts(lintParts);
+  const uvOverlapResult = wantUvOverlap
+    ? findUvOverlaps(meshFromGeometry(mergeParts(lintParts), { quads: false }), uvOverlap === true ? {} : uvOverlap)
+    : undefined;
   if (print === undefined) {
-    return { file: loaded.file, ...summary };
+    return {
+      file: loaded.file,
+      ...summary,
+      ...(uvOverlapResult === undefined ? {} : { uvOverlap: uvOverlapResult }),
+    };
   }
   const printUnit = isGltf ? 'm' : (unit ?? 'mm');
   const fileUp = isGltf ? 'y' : (up ?? 'y');
@@ -497,6 +516,7 @@ export async function inspectAssetMeshFile({ assetRoot, file, unit, up, print, m
   return {
     file: loaded.file,
     ...summary,
+    ...(uvOverlapResult === undefined ? {} : { uvOverlap: uvOverlapResult }),
     print: { ...printResult, unit: printUnit, fileUp, parts: printParts.length },
   };
 }
