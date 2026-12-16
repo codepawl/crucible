@@ -674,5 +674,6 @@ function updateAttachedSplats(renderer, attachment, entry, change) {
   splats.statistics.count = update.count;
   if (update.bounds) splats.bounds = update.bounds;
   else if (movesCentres) splats.bounds = boundsOfCentres(splats.centres, update.count);
-  splats.sorter.update({ positions: splats.centres, count: update.count, bounds: splats.bounds });
+  // A colour or a shape does not move a splat in depth, so the sorted order stays and the next frame need not sort again.
+  if (movesCentres || update.bounds) splats.sorter.update({ positions: splats.centres, count: update.count, bounds: splats.bounds });
 }

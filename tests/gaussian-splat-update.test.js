@@ -183,6 +183,31 @@ test('updated centres move the sort bounds so splats outside the old box still d
   assert.equal(sample.state.orderUploads.at(-1).length, 50);
 });
 
+test('a colour or shape update keeps the sorted order and moved centres sort again', () => {
+  const sample = attachSample(100, 100);
+  const next = splatData(100);
+  next.colors.fill(200);
+  sample.detach.update({ colors: next.colors });
+  sample.detach.update({ scales: next.scales, rotations: next.rotations });
+  sample.draw();
+  assert.equal(dataTexture(sample)[3], 0xc8c8c8c8);
+  assert.equal(sample.state.orderUploads.length, 1, 'the unchanged centres keep the order of the first draw');
+  sample.detach.update({ positions: next.positions });
+  sample.draw();
+  assert.equal(sample.state.orderUploads.length, 2, 'moved centres are sorted and uploaded again');
+});
+
+test('a new count or new bounds sorts again without new centres', () => {
+  const sample = attachSample(100, 100);
+  sample.detach.update({ count: 50 });
+  sample.draw();
+  assert.equal(sample.state.orderUploads.length, 2, 'a smaller set is sorted again');
+  assert.equal(sample.state.orderUploads.at(-1).length, 50);
+  sample.detach.update({ bounds: { minimum: [-1, -1, -5], maximum: [2, 1, -2] } });
+  sample.draw();
+  assert.equal(sample.state.orderUploads.length, 3, 'new bounds are sorted again');
+});
+
 test('unrotated, identity, zero-quaternion, and rotated updates pack exact covariances and zero-length updates upload no rows (#4141)', () => {
   const sample = attachSample(4, 4);
   const scales = new Float32Array([
