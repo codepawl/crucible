@@ -6,8 +6,13 @@ const MANUAL_URL = 'https://docs.blender.org/manual/en/latest/';
 const OUTPUT_PATH = new URL('../tests/fixtures/blender-manual-toc.json', import.meta.url);
 const DEFAULT_DEPTH = 3;
 const DEEPER_SECTIONS = [
+  { prefix: 'Modeling > Meshes > ', depth: 6 },
+  { prefix: 'Modeling > Geometry Nodes > ', depth: 5 },
   { prefix: 'Modeling > Modifiers > ', depth: 4 },
+  { prefix: 'Sculpting & Painting > ', depth: 5 },
   { prefix: 'Animation & Rigging > Constraints > ', depth: 4 },
+  { prefix: 'Rendering > Shader Nodes > ', depth: 5 },
+  { prefix: 'Compositing > ', depth: 5 },
 ];
 const PAGES_WITHOUT_FEATURES = new Set(['Introduction', 'Tips', 'Examples', 'Limitations']);
 const FIRST_SECTION = 'User Interface';

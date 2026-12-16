@@ -21,6 +21,16 @@ test('every page in the Blender manual has a ledger row', () => {
   assert.deepEqual(uncoveredManualPaths(manual.paths, manualRows), []);
 });
 
+test('the manual snapshot targets Blender 5.3 with deepened sections and explicit missing rows', () => {
+  assert.equal(manual.version, 'Blender 5.3');
+  assert.ok(manual.paths.some(path => path.startsWith('Modeling > Meshes > Editing > Mesh Operators > Transformation > ')));
+  assert.ok(manual.paths.some(path => path.startsWith('Modeling > Geometry Nodes > Mesh Nodes > Read > ')));
+  assert.ok(manual.paths.some(path => path.startsWith('Sculpting & Painting > Sculpting > Brushes > Brush Types > ')));
+  assert.ok(manual.paths.some(path => path.startsWith('Rendering > Shader Nodes > Input > Constant > ')));
+  assert.ok(manual.paths.some(path => path.startsWith('Compositing > Compositing Nodes > Color Nodes > Adjust > ')));
+  assert.ok(manualRows.some(row => row.status === 'missing'));
+});
+
 test('every ledger row names a real manual path, once', () => {
   const known = new Set(manual.paths);
   const seen = new Set();
