@@ -43,8 +43,16 @@ export const waterMirrorFunctionsGlsl = `float waterMirrorWeight(float roughness
 }
 vec3 waterMirrorColor(vec3 position, float roughness) {
   float eyeDistance = length(position - eye);
-  vec2 slope = vec2(sin(position.x * 0.31 + position.z * 0.17 + time * 0.4) + 0.6 * sin(position.x * 0.83 - position.z * 0.5 - time * 0.7),
-    sin(position.z * 0.27 - position.x * 0.11 + time * 0.5) + 0.6 * sin(position.z * 0.91 + position.x * 0.43 - time * 0.6)) * ${RIPPLE_SLOPE};
+  // Seamless loop (src/seamless-loop.js): a program that carries the loop functions moves the four shake rates to whole turns per loop.
+#ifdef WATER_LOOP_FUNCTIONS
+  float shakeClock = loopClock(time, waterLoopSeconds);
+  vec4 shakeRate = vec4(loopRate(0.4, waterLoopSeconds, 1.0), loopRate(0.7, waterLoopSeconds, 1.0), loopRate(0.5, waterLoopSeconds, 1.0), loopRate(0.6, waterLoopSeconds, 1.0));
+#else
+  float shakeClock = time;
+  vec4 shakeRate = vec4(0.4, 0.7, 0.5, 0.6);
+#endif
+  vec2 slope = vec2(sin(position.x * 0.31 + position.z * 0.17 + shakeClock * shakeRate.x) + 0.6 * sin(position.x * 0.83 - position.z * 0.5 - shakeClock * shakeRate.y),
+    sin(position.z * 0.27 - position.x * 0.11 + shakeClock * shakeRate.z) + 0.6 * sin(position.z * 0.91 + position.x * 0.43 - shakeClock * shakeRate.w)) * ${RIPPLE_SLOPE};
   vec3 shaken = position + vec3(slope.x, 0.0, slope.y) * (1.0 + eyeDistance * ${RIPPLE_REACH});
   if (waterMirrorSharpness > 0.5) shaken = position;
   vec4 mirrorClip = waterReflectionMatrix * vec4(shaken, 1.0);

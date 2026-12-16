@@ -101,11 +101,17 @@ export function meshEditSignature(realized) {
   return [...realized].map(([id, entry]) => `${id}:${entry.key}`).sort().join('|');
 }
 
-/** Validate `bakeFrom` on an imported asset material override: `{ source: true }` or `{ geometry: "mesh-N" }`. */
+/** Validate `bakeFrom` on an imported asset material override: `{ source: true }`, `{ geometry: "mesh-N" }`, or `{ geometries: ["mesh-N", ...] }`. */
 export function normalizeAssetBakeFrom(given, records, path) {
   const normalized = withFieldPrefix(path, () => agentSceneModule('bakeDetail').normalizeBakeFrom(given));
   if (normalized.geometry !== undefined && !records.some(record => record.id === normalized.geometry)) {
     throw invalidField(`${path}.bakeFrom.geometry`, normalized.geometry, `an imported mesh ID such as ${partIdList(records.slice(0, 3))}, or set source: true to bake an edited part from its own unedited source`);
+  }
+  if (normalized.geometries !== undefined) {
+    const missing = normalized.geometries.find(id => !records.some(record => record.id === id));
+    if (missing !== undefined) {
+      throw invalidField(`${path}.bakeFrom.geometries`, missing, `imported mesh IDs such as ${partIdList(records.slice(0, 3))}`);
+    }
   }
   return normalized;
 }
@@ -122,6 +128,7 @@ export function realizeBakedMaterials(records, editedParts, materialOverrides, m
   const bakedMaterials = new Map();
   if (bakeFromByMaterial.size === 0) return bakedMaterials;
   const sourceGeometries = new Map(records.map(record => [record.id, record.source.geometry]));
+  const sourceMaterials = new Map(records.map(record => [record.id, record.source.material]));
   const bakedCountByMaterial = new Map();
   const bakeDetail = agentSceneModule('bakeDetail');
   for (const record of records) {
@@ -129,14 +136,18 @@ export function realizeBakedMaterials(records, editedParts, materialOverrides, m
     if (!bakeFrom) continue;
     const edited = editedParts.get(record.id);
     if (bakeFrom.source && !edited) continue;
-    const highRecord = bakeFrom.source ? record : records.find(candidate => candidate.id === bakeFrom.geometry);
+    const highRecord = bakeFrom.source ? record : (bakeFrom.geometry ? records.find(candidate => candidate.id === bakeFrom.geometry) : null);
     const lowGeometry = edited?.geometry ?? record.source.geometry;
     const view = bakeDetail.bakedDetailView(
       materialOutputs.get(record.material.id),
       lowGeometry,
       record.id,
       sourceGeometries,
-      { bakeFrom, sourceGeometry: highRecord.source.geometry, sourceMaterial: highRecord.source.material },
+      {
+        bakeFrom,
+        ...(highRecord ? { sourceGeometry: highRecord.source.geometry, sourceMaterial: highRecord.source.material } : {}),
+        sourceMaterials,
+      },
     );
     bakedMaterials.set(record.id, view);
     bakedCountByMaterial.set(record.material.id, (bakedCountByMaterial.get(record.material.id) ?? 0) + 1);

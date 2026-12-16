@@ -187,8 +187,9 @@ test('GLB export takes no path or code and rejects unknown or unbounded fields b
   await client.callTool({ name: 'scene_create', arguments: { recipe: recipe() } });
   const { tools } = await client.listTools();
   const tool = tools.find(tool => tool.name === 'scene_export_glb');
-  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['clip', 'compression', 'fileName', 'format', 'maxTextureSize', 'motionTime', 'nodes', 'sessionId', 'unit', 'up']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['clip', 'compression', 'fileName', 'format', 'maxTextureSize', 'motionTime', 'nodes', 'sessionId', 'unit', 'up', 'variants']);
   assert.equal(tool.inputSchema.properties.nodes.maxItems, 256);
+  assert.equal(tool.inputSchema.properties.variants.maxItems, 16);
   assert.equal(tool.inputSchema.properties.maxTextureSize.maximum, 4096);
   const result = await client.callTool({ name: 'scene_export_glb', arguments: { sessionId, clip: 0, maxTextureSize: 512 } });
   assert.deepEqual(result.structuredContent.options, { clip: 0, maxTextureSize: 512 });
@@ -198,6 +199,7 @@ test('GLB export takes no path or code and rejects unknown or unbounded fields b
     { sessionId, path: 'C:/out.glb' }, { sessionId, filename: 'x.glb' }, { sessionId, code: 'console.log(1)' },
     { sessionId, clip: -1 }, { sessionId, clip: 256 }, { sessionId, maxTextureSize: 4097 }, { sessionId, motionTime: -1 },
     { sessionId, format: 'step' }, { sessionId, unit: 'km' }, { sessionId, up: 'x' }, { sessionId, nodes: [] }, { sessionId, nodes: Array.from({ length: 257 }, (_, index) => `n${index}`) },
+    { sessionId, variants: [] }, { sessionId, variants: Array.from({ length: 17 }, (_, index) => ({ name: `v${index}`, materials: { a: 'b' } })) },
     { sessionId: 'not-a-uuid' },
   ]) await rejected(client, 'scene_export_glb', invalid);
   assert.equal(calls(), before);

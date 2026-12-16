@@ -19,6 +19,8 @@ detach();               // or renderer.dispose()
 
 `detach()` frees the GPU copy and reads the packed data back, so the same `splats` can then attach to another renderer, for example one made at a new size, without packing them again. Splats attach to one renderer at a time. After `renderer.dispose()` or a lost context, call `createGaussianSplats` again.
 
+To stand a mesh in a scan with the light and the shadow of the place, see [Meshes in a splat scan](gaussian-splat-hybrid.md).
+
 ## Animated splats
 
 A pour stream, sparks or steam change every frame. Do not create and attach a new set each time: attach one and call `detach.update(change)` on it. It rewrites the changed values and re-uploads only the texture rows they sit in; no texture, buffer or splat set is created.
@@ -101,7 +103,7 @@ const geometry = pointCloudToMesh(cloud, { shape: 'octahedron', maxVertices: 250
 
 - Each splat is a screen-space quad shaped by its 3D covariance, projected through the camera as in the original paper. Colour is the stored colour, as 3DGS viewers show it, not converted from sRGB. The opacity falls off as a Gaussian toward the quad edge.
 - The splats draw after the opaque and translucent parts of the renderer, with the depth test against them and no depth write, so a part in front hides the splats behind it and splats never hide a part. The colour draw writes no depth; a soft scene then draws once more, colourless, writing depth for every pixel whose gaussian alpha is 0.5 or more (the nearest wins), so `depthAt`, `worldPointAt` and depth effects such as fog and depth of field see the splats instead of what is behind them. A splat is tested at its centre depth, so one that pokes through a surface is not clipped along the surface.
-- Splats blend back to front. The sort is on the CPU, on the main thread: a counting sort of the view depth into 65536 steps, then one upload of the order (4 bytes per visible splat). The sort is skipped when the view depth axis is the same as in the last frame: a still camera, or one that only moves sideways or up and down. Splats behind the camera are left out.
+- Splats blend back to front. The sort is on the CPU, on the main thread: a counting sort of the view depth into 65536 steps, then one upload of the order (4 bytes per visible splat). The sort is skipped when the view depth axis is the same as in the last frame: a still camera, or one that only moves sideways or up and down. An `update` of only colours or shapes keeps the sorted order too. An `update` that passes `positions`, changes `count` or passes `bounds` sorts again on the next frame. Splats behind the camera are left out.
 - `matrix` may rotate, translate and scale uniformly. Perspective cameras only. Splats are not drawn in render passes, benchmark mode or the water reflection image, and are not lit, shadowed or fogged.
 - `attachGaussianSplats` wraps `renderer.drawBlendBatches`, the step that runs once per frame after the parts and before the frame is resolved. The renderer has no other link to the addon. Attach several scenes and they draw farthest first by their bounds centre.
 

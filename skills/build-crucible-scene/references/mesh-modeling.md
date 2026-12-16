@@ -305,11 +305,14 @@ Other edits take the same shape, for example:
 - `extrude_verts` duplicates selected vertices by `offset` and joins each copy with a wire edge.
 - `intersect` splits faces along triangle-triangle crossings between selected and unselected faces (or self-intersections when `select` is omitted), tagging split faces `<name>.cut`.
 
-## Retopology, LODs and scene operators
+## Retopology, baking, LODs, export and scene operators
 
-- `retopo` rebuilds a dense mesh as clean quads near `targetFaces` (`mode`: `"sharp"`, `"soup"`, or `"quad_flow"` with `relaxIterations` and `creaseAngle`).
-- **Wrap-as-retopo**: `shrinkwrap` projects a clean low-poly quad cage onto a sculpted or detailed `target` (`mode`: `"nearest"` or `"project"`, `wrapMode`: `"on_surface"`), followed by `relax` or `retopo`.
+- **Retopo aids**: `retopo` rebuilds a dense mesh as clean quads near `targetFaces` (`mode`: `"sharp"`, `"soup"`, or `"quad_flow"` with `relaxIterations` and `creaseAngle`). For **wrap-as-retopo**, `shrinkwrap` projects a clean low-poly quad cage onto a sculpted or detailed `target` (`mode`: `"nearest"` or `"project"`, `wrapMode`: `"on_surface"`), followed by `relax` or `retopo`.
+- **UV overlap check before baking**: call `mesh_inspect` with `uvOverlap: true` (or `{ limit, tolerance, udim }`) to detect overlapping, stacked, degenerate, flipped or out-of-bounds UV triangles before running a bake.
+- **One-call sculpt-to-low bake (`bakeSculptToLowMesh`)**: run `scene_apply { "type": "operator", "name": "bake-sculpt-to-low", "node": "<high-node>", "targetFaces": 500, "resolution": 512 }` (or pass `lowGeometry`, `cage`, `rayDistance`, `bleed`, `rays`, `maps`, `hideHigh`). It decimates and unwraps (or uses `lowGeometry`), validates the work budget, attaches `bakeFrom`, creates the low node, and hides the high node by default.
+- **High-to-low normal / ORM / channel map bake**: set `material.bakeFrom: { "geometry": "<high-id>" | "geometries": ["<a-id>", "<b-id>"], "maps": ["normal", "orm", "albedo", ...], "resolution": 1024, "cage": 0.05, "bleed": 4 }`. Supported maps: `normal`, `ao`, `curvature`, `color` (source colour texture transfer), `orm` (one packed occlusion/roughness/metallic texture shared across `occlusionMap` and `metallicRoughnessMap`), `objectNormal`, `height`, `position`, `id`, `albedo`, `roughness`, `metallic`, `emission` (`scene_capabilities` topic `bakeFrom`).
 - **LODs**: set `lods: { "levels": [0.5, 0.25] }` on a `mesh` geometry so distance switching and `scene_export_glb` include coarser LOD meshes automatically.
+- **Export (GLB variants, OBJ, STL, PLY, 3MF)**: `scene_export_glb` writes GLB with optional `variants: [{ "name": "Red", "materials": { "<nodeId>": "<materialId | partName | pbrRecord>" } }]` (`KHR_materials_variants`, also read from `recipe.output.variants`) and `compression: "meshopt"`, or triangles-only `format: "obj" | "stl" | "ply" | "3mf"` with `unit`, `up` and `nodes` (`scene_capabilities` topic `export`).
 - **Batch operators**: `scene_apply { "type": "operator", "name": ... }` runs named scene and mesh operators (`scene_capabilities` topic `operators`).
 
 ## Organic shapes and decals

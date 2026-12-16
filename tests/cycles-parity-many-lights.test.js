@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createCamera } from '../src/path-tracer.js';
 import * as packModule from '../src/path-tracer-gpu-pack.js';
 import { MAX_TRACE_LIGHTS } from '../src/path-tracer-scene.js';
+import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from '../src/light-limits.js';
 import { loadReferenceScene } from '../bench/cycles-parity/scene-bridge.mjs';
 import { buildTraceSceneWithManyLights } from '../bench/cycles-parity/trace-scene-many-lights.mjs';
 import { cookModule, cookTest } from './support/cook.js';
@@ -26,6 +27,14 @@ test('many-lights-500 holds 500 lights placed from a fixed seed', async () => {
   assert.deepEqual(second.rawScene.environment.pointLights, pointLights);
   assert.deepEqual(second.rawScene.environment.spotLights, spotLights);
   assert.deepEqual(second.rawScene.parts.map(entry => [...entry.matrix]), first.rawScene.parts.map(entry => [...entry.matrix]));
+});
+
+test('many-lights-500 is listed as trace only, since it holds more lights than the rasterizer takes (#4232)', async () => {
+  const { pointLights, spotLights } = (await loadReferenceScene(SCENE_ID)).rawScene.environment;
+  const { REFERENCE_SCENES, TRACE_ONLY_SCENE_IDS } = await import('../bench/reference/scenes.js');
+  assert.ok(TRACE_ONLY_SCENE_IDS.includes(SCENE_ID), 'npm run reference would hand it to the rasterizer and stop');
+  assert.ok(pointLights.length > MAX_POINT_LIGHTS || spotLights.length > MAX_SPOT_LIGHTS);
+  for (const id of TRACE_ONLY_SCENE_IDS) assert.equal(typeof REFERENCE_SCENES[id], 'function', `${id} is not a reference scene`);
 });
 
 test('buildTraceSceneWithManyLights joins chunks beyond the trace light limit and leaves small scenes alone', async () => {

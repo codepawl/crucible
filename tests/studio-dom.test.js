@@ -225,26 +225,26 @@ test('arrow keys move focus along the toolbar and the tab list when the browser 
   const ignored = dispatch(ui.dom.document.activeElement, 'keydown', { key: 'a' });
   assert.equal(ignored.defaultPrevented, false);
 
-  // Arrow keys walk the Properties tab column top to bottom and wrap: Render first, Physics & Rig last.
+  // Arrow keys walk the Properties tab column top to bottom and wrap: Render first, Paint last.
   byDataset(ui.root, 'workspace', 'shading').click();
   ui.tab('modifiers').click();
   ui.tab('modifiers').focus();
   dispatch(ui.tab('modifiers'), 'keydown', { key: 'ArrowRight' });
   assert.ok(ui.dom.document.activeElement === ui.tab('camera'));
   assert.equal(ui.controller.activeTab, 'camera');
-  ui.tab('sim-rig').click();
-  ui.tab('sim-rig').focus();
-  dispatch(ui.tab('sim-rig'), 'keydown', { key: 'ArrowRight' });
+  ui.tab('paint').click();
+  ui.tab('paint').focus();
+  dispatch(ui.tab('paint'), 'keydown', { key: 'ArrowRight' });
   assert.equal(ui.controller.activeTab, 'render', 'the walk wraps around the column');
   dispatch(ui.tab('render'), 'keydown', { key: 'ArrowLeft' });
-  assert.equal(ui.controller.activeTab, 'sim-rig');
+  assert.equal(ui.controller.activeTab, 'paint');
 
   ui.dom.document.activeElement = null;
   const stray = dispatch(tabList, 'keydown', { key: 'ArrowRight' });
   assert.equal(stray.defaultPrevented, false);
   const outsideFocus = ui.dom.document.createEvent('focusin', { target: ui.root });
   tabList.dispatchEvent(outsideFocus);
-  assert.equal(ui.tab('sim-rig').tabIndex, 0);
+  assert.equal(ui.tab('paint').tabIndex, 0);
 });
 
 test('the outliner selects, hides, filters and renames nodes', testContext => {

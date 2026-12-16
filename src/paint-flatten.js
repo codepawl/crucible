@@ -1,4 +1,4 @@
-import { PAINT_LIMITS, readPaintStrokes, strokeCoverage } from './paint-map.js';
+import { PAINT_LIMITS, readPaintStrokes, strokeCoverage, triangleNormalOf } from './paint-map.js';
 import { rasterizeUvTriangles } from './material-vertex-group-map.js';
 import { blendOver, expandSymmetry } from './paint-stroke-modes.js';
 
@@ -56,10 +56,10 @@ function replayPlan(strokes) {
   return strokes.flatMap(expandSymmetry).map(stroke => ({ stroke, color: colorChannels(stroke.color), mode: stroke.blend ?? 'normal' }));
 }
 
-function texelAt(plan, base, point) {
+function texelAt(plan, base, point, normal) {
   const texel = base.slice();
   for (const { stroke, color, mode } of plan) {
-    const coverage = strokeCoverage(stroke, point);
+    const coverage = strokeCoverage(stroke, point, normal);
     if (coverage > 0) blendOver(texel, color, coverage, mode);
   }
   return texel;
@@ -88,16 +88,23 @@ export function flattenPaintStrokes(mesh, strokes, options = {}) {
     throw flattenError(`${plan.length} strokes (mirrored copies count) over ${side} by ${side} texels is ${work} steps, more than ${FLATTEN_LIMITS.maxWork}. Use a smaller image, fewer strokes or fewer symmetry axes.`);
   }
   const positions = mesh.positions;
+  const projected = plan.some(({ stroke }) => stroke.projection === 'surface' || stroke.projection === 'camera');
   const results = [];
   const point = [0, 0, 0];
+  let lastCorners;
+  let normal = null;
   const passes = [0, 1, 2, 3].map(channel => {
     let call = 0;
     return rasterizeUvTriangles(mesh, side, vertexCount, (corners, weightA, weightB, weightC) => {
       if (channel === 0) {
+        if (projected && corners !== lastCorners) {
+          lastCorners = corners;
+          normal = triangleNormalOf(positions, corners);
+        }
         for (let axis = 0; axis < 3; axis++) {
           point[axis] = weightA * positions[corners[0] * 3 + axis] + weightB * positions[corners[1] * 3 + axis] + weightC * positions[corners[2] * 3 + axis];
         }
-        results.push(texelAt(plan, baseColor, point));
+        results.push(texelAt(plan, baseColor, point, normal));
       }
       return results[call++][channel];
     });
@@ -109,4 +116,4 @@ export function flattenPaintStrokes(mesh, strokes, options = {}) {
   return Object.freeze({ width: side, height: side, data });
 }
 
-export { blendOver, PAINT_BLEND_MODES, PAINT_SYMMETRY_AXES } from './paint-stroke-modes.js';
+export { blendOver, PAINT_BLEND_MODES, PAINT_PROJECTIONS, PAINT_SYMMETRY_AXES } from './paint-stroke-modes.js';

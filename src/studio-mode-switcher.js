@@ -86,24 +86,31 @@ export function createModeSwitcherGroup({ createElement, createIconButton, creat
 }
 
 /** Coordinates Viewport Mode Switcher transitions across Object, Edit, Sculpt, Paint, and Grease Pencil modes. */
-export function createStudioModeActions({ getSculptActive, getMeshEditActive, getDrawerTab, enterMeshEdit, leaveMeshEdit, enterSculptMode, leaveSculptMode, selectInspectorTab, collapseDrawer, syncUi }) {
+export function createStudioModeActions({ getSculptActive, getMeshEditActive, getDrawerTab, getInspectorTab = () => null, enterMeshEdit, leaveMeshEdit, enterSculptMode, leaveSculptMode, selectInspectorTab, collapseDrawer, syncUi }) {
   return {
     getCurrentMode() {
       if (getSculptActive()) return 'sculpt';
       if (getMeshEditActive()) return 'edit';
       const drawerTab = getDrawerTab();
-      if (drawerTab === 'paint') return 'paint';
       if (drawerTab === 'greasePencil') return 'draw';
+      if (getInspectorTab() === 'paint' || drawerTab === 'paint') return 'paint';
       return 'object';
     },
     async onChooseMode(modeId) {
       if (modeId !== 'sculpt' && getSculptActive()) leaveSculptMode();
       if (modeId !== 'edit' && getMeshEditActive()) leaveMeshEdit();
-      if (modeId === 'object') collapseDrawer();
-      else if (modeId === 'edit') await enterMeshEdit();
+      if (modeId === 'object') {
+        collapseDrawer();
+        if (getInspectorTab() === 'paint') selectInspectorTab('node');
+      } else if (modeId === 'edit') await enterMeshEdit();
       else if (modeId === 'sculpt') await enterSculptMode();
-      else if (modeId === 'paint') selectInspectorTab('paint');
-      else if (modeId === 'draw') selectInspectorTab('greasePencil');
+      else if (modeId === 'paint') {
+        collapseDrawer();
+        selectInspectorTab('paint');
+      } else if (modeId === 'draw') {
+        if (getInspectorTab() === 'paint') selectInspectorTab('node');
+        selectInspectorTab('greasePencil');
+      }
       syncUi();
     },
   };
