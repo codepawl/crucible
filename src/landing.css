@@ -42,7 +42,8 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   min-height: 52px;
   border: 0;
   padding: 0;
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
   background: transparent;
   color: var(--fg);
   font: 400 16px/1.5 var(--body);
