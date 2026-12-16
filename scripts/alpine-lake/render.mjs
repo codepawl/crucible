@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync, readFileSync, statSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { lowerOwnPriority } from '../machine-lock.mjs';
+import { readJpegSize } from '../render-capture-size.mjs';
 
 const directory = 'artifacts/alpine-lake';
 const panorama = process.argv.includes('--moraine');
@@ -16,7 +17,19 @@ function loadPlate(name) {
   const path = directory + '/' + name + '.jpg';
   const limit = rock ? 64 : 16;
   if (statSync(path).size > limit * 1000000) throw new Error('Use a JPEG under ' + limit + ' MB for ' + path);
-  return 'data:image/jpeg;base64,' + readFileSync(path).toString('base64');
+  const bytes = readFileSync(path);
+  if (rock) {
+    let dimensions;
+    try {
+      dimensions = readJpegSize(bytes);
+    } catch (cause) {
+      throw new Error('Supply a valid 8K JPEG for ' + path, { cause });
+    }
+    if (dimensions.width !== 8192 || dimensions.height !== 8192) {
+      throw new Error('Supply an 8192 by 8192 JPEG for ' + path);
+    }
+  }
+  return 'data:image/jpeg;base64,' + bytes.toString('base64');
 }
 const sources = panorama ? ['moraine', 'ganges_river_pebbles', 'american_walnut_veneer'].map(loadPlate)
   : rock ? ['rock_face_03_diff_8k', 'rock_face_03_nor_gl_8k'].map(loadPlate) : [];
@@ -34,7 +47,8 @@ input{flex:1;accent-color:#72c9b7}
 button{color:inherit;background:#1a3938;border:0;padding:9px 16px;border-radius:6px;cursor:pointer}
 </style>
 <canvas width="1920" height="1080"></canvas>
-<footer><button>Pause</button><input aria-label="Time" type=range min=0 max=24.999 step=.001 value=0><output></output><button>Fullscreen</button></footer>
+<footer><button disabled>Pause</button><input disabled aria-label="Time" type=range min=0 max=24.999 step=.001 value=0><output>Loading…</output><button disabled>Fullscreen</button></footer>
+<small role="alert"></small>
 ${panorama ? '<small>' + credit + '</small>' : ''}
 <script>window.sources=${JSON.stringify(sources)};</script>
 <script>${bundle.outputFiles[0].text}</script>
@@ -66,7 +80,18 @@ slider.oninput=()=>{
  paint()
 }
 full.onclick=()=>document.querySelector('canvas').requestFullscreen()
-if(location.hash!=='#export')window.ready.then(()=>{last=performance.now();requestAnimationFrame(show)})
+if(location.hash!=='#export'){
+ window.ready.then(()=>{
+  play.disabled=false
+  slider.disabled=false
+  full.disabled=false
+  last=performance.now()
+  requestAnimationFrame(show)
+ }).catch(error=>{
+  document.querySelector('output').textContent='Load failed'
+  document.querySelector('[role=alert]').textContent=error.message+' Check the images or use the default lake viewer.'
+ })
+}
 </script></html>`;
 mkdirSync(directory, { recursive: true });
 writeFileSync(viewer, html);
