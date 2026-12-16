@@ -20,6 +20,7 @@ import bpy  # noqa: E402
 import numpy  # noqa: E402
 
 import scene_fixtures  # noqa: E402
+import cook_blender  # noqa: E402
 from cook_blender.scene_export import export_scene  # noqa: E402
 
 CHECKS_PASSED = []
@@ -286,8 +287,123 @@ def test_geometry_nodes_instances():
     check(len(host_geometries) >= 2 and len(triangle_counts) >= 2, f"two different Geometry Nodes instances keep their own geometry (geometries {len(host_geometries)}, sizes {sorted(triangle_counts)})")
 
 
+def test_bridge_send_and_receive_round_trip():
+    cook_blender.register()
+    try:
+        scene = scene_fixtures.clear_scene()
+        scene.name = "BridgeRoundTrip"
+        scene.unit_settings.length_unit = "CENTIMETERS"
+        props_col = bpy.data.collections.new("Props")
+        scene.collection.children.link(props_col)
+
+        stand_mesh = scene_fixtures.make_mesh("cube", "StandMesh")
+        widget_mesh = scene_fixtures.make_mesh("sphere", "WidgetMesh")
+        clay = scene_fixtures.make_principled_material("BridgeClay", (0.7, 0.3, 0.2), 0.35)
+        stand_mesh.materials.append(clay)
+        widget_mesh.materials.append(clay)
+
+        stand = bpy.data.objects.new("Stand", stand_mesh)
+        stand.location = (1.0, 2.0, 0.5)
+        props_col.objects.link(stand)
+
+        widget = bpy.data.objects.new("Widget", widget_mesh)
+        widget.parent = stand
+        widget.location = (0.0, 0.0, 1.0)
+        widget["tag"] = "hero"
+        widget["weight"] = 2.5
+        props_col.objects.link(widget)
+
+        ignored = bpy.data.objects.new("IgnoreMe", scene_fixtures.make_mesh("cube", "IgnoreMesh"))
+        ignored.location = (-4.0, 0.0, 0.0)
+        scene.collection.objects.link(ignored)
+
+        camera_data = bpy.data.cameras.new("Cam")
+        camera_obj = bpy.data.objects.new("Cam", camera_data)
+        camera_obj.location = (0.0, -5.0, 2.0)
+        camera_obj.rotation_euler = (math.radians(75.0), 0.0, 0.0)
+        scene.collection.objects.link(camera_obj)
+        scene.camera = camera_obj
+
+        bpy.ops.object.select_all(action="DESELECT")
+        stand.select_set(True)
+        widget.select_set(True)
+        bpy.context.view_layer.objects.active = stand
+        bpy.context.view_layer.update()
+
+        with tempfile.TemporaryDirectory() as exchange_dir:
+            scene.crucible_bridge.exchange_path = exchange_dir
+            scene.crucible_bridge.selected_only = True
+            scene.crucible_bridge.write_recipe = True
+            send_result = bpy.ops.crucible.send_to_crucible()
+            check(send_result == {"FINISHED"}, "send_to_crucible finishes cleanly")
+
+            glb_path = os.path.join(exchange_dir, "BridgeRoundTrip.glb")
+            json_path = os.path.join(exchange_dir, "BridgeRoundTrip.crucible.json")
+            check(os.path.isfile(glb_path) and os.path.getsize(glb_path) > 0, "send_to_crucible writes the GLB")
+            check(os.path.isfile(json_path), "send_to_crucible writes the inline .crucible.json recipe")
+
+            with open(json_path, "r", encoding="utf-8") as handle:
+                recipe = json.load(handle)
+            node_ids = {node["id"] for node in recipe["nodes"]}
+            check(node_ids == {"Stand", "Widget"}, f"selected_only excludes unselected objects (got {sorted(node_ids)})")
+            check(recipe["output"]["units"] == "cm", "recipe preserves Blender length unit")
+            check("camera" in recipe, "recipe carries the scene camera")
+            check(all("asset" not in node for node in recipe["nodes"]), "inline recipe never emits file-path asset.id entries")
+
+            # Receive GLB into a fresh scene and verify Z-up placement, custom properties, and collection placement.
+            scene = scene_fixtures.clear_scene()
+            bpy.ops.crucible.receive_from_crucible(filepath=glb_path)
+            received_stand = bpy.data.objects.get("Stand")
+            received_widget = bpy.data.objects.get("Widget")
+            check(received_stand is not None and received_widget is not None, "receive_from_crucible (.glb) imports both objects")
+            check(abs(received_stand.location.x - 1.0) < 1e-4 and abs(received_stand.location.y - 2.0) < 1e-4 and abs(received_stand.location.z - 0.5) < 1e-4, "receive_from_crucible (.glb) keeps Z-up coordinates without double rotation")
+            check(received_widget.get("tag") == "hero" and abs(float(received_widget.get("weight", 0.0)) - 2.5) < 1e-5, "receive_from_crucible (.glb) unpacks custom properties")
+            check("properties" not in received_widget, "receive_from_crucible (.glb) removes the synthetic properties wrapper")
+            props_received = bpy.data.collections.get("Props")
+            check(props_received is not None and "Stand" in props_received.objects and "Widget" in props_received.objects, "receive_from_crucible (.glb) preserves collection placement")
+
+            # Receive inline .crucible.json into a fresh scene and verify Y-up -> Z-up, parenting, units, camera, and properties.
+            scene = scene_fixtures.clear_scene()
+            bpy.ops.crucible.receive_from_crucible(filepath=json_path)
+            json_stand = bpy.data.objects.get("Stand")
+            json_widget = bpy.data.objects.get("Widget")
+            check(json_stand is not None and json_widget is not None, "receive_from_crucible (.crucible.json) builds inline objects")
+            check(json_widget.parent == json_stand, "receive_from_crucible (.crucible.json) preserves parent hierarchy")
+            check(abs(json_stand.location.x - 1.0) < 1e-4 and abs(json_stand.location.y - 2.0) < 1e-4 and abs(json_stand.location.z - 0.5) < 1e-4, "receive_from_crucible (.crucible.json) converts Y-up back to Blender Z-up")
+            check(json_widget.get("tag") == "hero" and abs(float(json_widget.get("weight", 0.0)) - 2.5) < 1e-5, "receive_from_crucible (.crucible.json) restores custom properties")
+            check(scene.unit_settings.length_unit == "CENTIMETERS", "receive_from_crucible (.crucible.json) restores scene units")
+            check(bpy.data.objects.get("CrucibleCamera") is not None, "receive_from_crucible (.crucible.json) creates the camera")
+
+            # Regression 1 & 2: operator kwargs override scene.crucible_bridge, and selected child without parent uses world TRS.
+            scene.crucible_bridge.selected_only = False
+            scene.crucible_bridge.write_recipe = False
+            bpy.ops.object.select_all(action="DESELECT")
+            json_widget.select_set(True)
+            bpy.context.view_layer.objects.active = json_widget
+            bpy.context.view_layer.update()
+            child_only_json = os.path.join(exchange_dir, "ChildOnly.crucible.json")
+            bpy.ops.crucible.send_to_crucible(filepath=child_only_json, selected_only=True, write_recipe=True)
+            check(os.path.isfile(child_only_json), "send_to_crucible honors write_recipe=True kwarg when scene toggle is False")
+            with open(child_only_json, "r", encoding="utf-8") as handle:
+                child_recipe = json.load(handle)
+            check(len(child_recipe["nodes"]) == 1 and child_recipe["nodes"][0]["id"] == "Widget", "send_to_crucible honors selected_only=True kwarg when scene toggle is False")
+            # Stand=(1,2,0.5) + Widget=(0,0,1) -> Z-up (1, 2, 1.5) -> Y-up [1, 1.5, -2]
+            widget_trans = child_recipe["nodes"][0]["translation"]
+            check(abs(widget_trans[0] - 1.0) < 1e-4 and abs(widget_trans[1] - 1.5) < 1e-4 and abs(widget_trans[2] - (-2.0)) < 1e-4, "selected child with omitted parent exports world transform in recipe")
+
+            # Regression 3: re-importing GLB into a scene with existing Stand/Widget (.001 suffix) preserves collection placement.
+            bpy.ops.crucible.receive_from_crucible(filepath=glb_path)
+            dup_widget = bpy.data.objects.get("Widget.001")
+            props_col_after = bpy.data.collections.get("Props")
+            check(dup_widget is not None, "re-importing GLB creates suffixed duplicate Widget.001")
+            check(props_col_after is not None and "Widget.001" in props_col_after.objects, "re-imported .001 duplicate preserves collection placement")
+            check(dup_widget.get("tag") == "hero", "re-imported .001 duplicate preserves custom properties")
+    finally:
+        cook_blender.unregister()
+
+
 def main():
-    for test in (test_small_scene, test_collection_instances, test_material_slots_and_notes, test_other_surface_shaders, test_lights_and_camera, test_portrait_camera_follows_sensor_fit_auto, test_hdri_world, test_world_without_a_background_uses_the_fallback, test_geometry_edge_cases, test_scene_notes_and_color_spaces, test_geometry_nodes_instances):
+    for test in (test_small_scene, test_collection_instances, test_material_slots_and_notes, test_other_surface_shaders, test_lights_and_camera, test_portrait_camera_follows_sensor_fit_auto, test_hdri_world, test_world_without_a_background_uses_the_fallback, test_geometry_edge_cases, test_scene_notes_and_color_spaces, test_geometry_nodes_instances, test_bridge_send_and_receive_round_trip):
         test()
     print(f"{len(CHECKS_PASSED)} checks passed", flush=True)
 
