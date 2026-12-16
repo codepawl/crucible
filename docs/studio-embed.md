@@ -81,6 +81,8 @@ globalThis.crucibleShell = {
 
 A host whose `agentChat` lacks `send`, `stop` or `subscribe` gets no card, and the console says which. The listener takes plain JSON events. A bad one shows as an error notice, and an unknown type or notice kind is skipped.
 
+When a host provides `agentChat` without `globalThis.crucibleShell.agentContext`, Studio connects a built-in chat-backed context host automatically. Viewport selection (gated by `aiAutoAttachSelection`), **Agent -> Ask… / Add to chat**, **AI Quick Actions**, the **Note** tool, and panel AI Assist buttons work through `agentChat`, showing a removable selection chip above the compose field and appending a single-line JSON context block on send. A host that also supplies `agentContext` still overrides the built-in adapter.
+
 | Event | Shows |
 | --- | --- |
 | `{ type: 'text', text }` | A piece of the reply, appended to the reply being written (up to 20,000 characters) |

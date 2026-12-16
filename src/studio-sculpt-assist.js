@@ -1,3 +1,4 @@
+import { resolveAgentAsk } from './studio-agent-context.js';
 import { expandSymmetryStrokes } from './sculpt-strokes.js';
 import { roundAmount } from './studio-mesh-tool.js';
 
@@ -174,7 +175,7 @@ export function dispatchSculptAssist({ prompt, nodeId = null, label = null, anno
     return { ok: false, dispatched: false, message };
   }
   const items = nodeId ? [{ kind: 'node', id: nodeId, label: (label && label.trim()) || nodeId }] : [];
-  const ask = globalThis.crucibleShell?.agentContext?.ask;
+  const ask = resolveAgentAsk();
   if (typeof ask === 'function') {
     ask({ prompt: trimmed, items });
     announce(`Sent sculpt assist: ${trimmed}`);

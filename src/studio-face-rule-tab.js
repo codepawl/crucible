@@ -1,8 +1,8 @@
 // The Face rule tab: with faces picked in Edit mode, "Describe for the agent" turns the pick into a selection rule that finds the
 // same faces again after the mesh is rebuilt, shows it as a sentence with whether it holds up, and attaches it to the next message
 // to the agent. Nothing here changes the recipe or the history. Outside Edit mode the tab is one dashed line that says how to start.
-import { AGENT_CONTEXT_LIMITS } from './studio-agent-context.js';
-import { setAgentAttachment, subscribeAgentAttachment } from './studio-agent-attachments.js';
+import { AGENT_CONTEXT_LIMITS, itemsSummary, selectedAgentItems } from './studio-agent-context.js';
+import { selectionMessageBlock, setAgentAttachment, subscribeAgentAttachment } from './studio-agent-attachments.js';
 import { hasStudioTab, registerStudioStyle, registerStudioTab } from './studio-registry.js';
 
 const TAB_ID = 'face-rule';
@@ -24,7 +24,8 @@ registerStudioStyle(`
 .crucible-studio-facerule-group { display: grid; gap: var(--studio-space-8); }
 .crucible-studio-facerule-actions { display: flex; flex-wrap: wrap; gap: var(--studio-space-8); }
 .crucible-studio-facerule-count { margin: 0; color: var(--studio-muted); }
-.crucible-studio-facerule-sentence { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.crucible-studio-facerule-sentence,
+.crucible-studio-facerule-selection-summary { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .crucible-studio-facerule-status {
   display: flex;
   align-items: center;
@@ -112,7 +113,7 @@ export function faceRuleItem(nodeId, result) {
   };
 }
 
-export function createFaceRulePanel({ documentReference, announce, builders, getMeshEditor }) {
+export function createFaceRulePanel({ documentReference, controller, announce, builders, getMeshEditor }) {
   const { createElement, createIcon, createIconButton } = builders;
   const element = createElement(documentReference, 'div', { className: 'crucible-studio-facerule' });
   const emptySlot = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-empty' });
@@ -121,6 +122,11 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
   const attachButton = button('crucible-studio-facerule-attach', 'Attach');
   attachButton.setAttribute('aria-label', 'Attach to next message');
   const copyButton = button('crucible-studio-facerule-copy', 'Copy rule');
+  const selectionSummaryLineText = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-selection-summary' });
+  const copySelectionButton = button('crucible-studio-facerule-copy-selection', 'Copy selection');
+  const selectionGroup = createElement(documentReference, 'div', { className: 'crucible-studio-facerule-group' },
+    selectionSummaryLineText,
+    createElement(documentReference, 'div', { className: 'crucible-studio-facerule-actions' }, copySelectionButton));
   const countLine = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-count' });
   const sentence = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-sentence', attributes: { 'aria-live': 'polite' } });
   const statusIcon = createIcon(documentReference, 'check');
@@ -137,7 +143,7 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
     sentence, status, ruleDisclosure,
     createElement(documentReference, 'div', { className: 'crucible-studio-facerule-actions' }, attachButton, copyButton));
   const pickGroup = createElement(documentReference, 'div', { className: 'crucible-studio-facerule-group' }, countLine, describeButton);
-  element.append(emptySlot, pickGroup, resultGroup, chip);
+  element.append(emptySlot, selectionGroup, pickGroup, resultGroup, chip);
 
   let shown = null;
   let attached = null;
@@ -160,8 +166,11 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
   function render() {
     const picked = pickedFaces();
     const showPick = !picked.refusal;
+    const selectedItems = controller ? selectedAgentItems(controller) : [];
     emptySlot.hidden = showPick;
     pickGroup.hidden = !showPick;
+    selectionGroup.hidden = showPick || selectedItems.length === 0;
+    if (!selectionGroup.hidden) selectionSummaryLineText.textContent = `Selected: ${itemsSummary(selectedItems)}`;
     if (picked.refusal) emptySlot.textContent = picked.refusal;
     if (showPick) {
       const count = picked.indices.length;
@@ -234,6 +243,18 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
     }
   }
 
+  async function copySelection() {
+    const selectedItems = controller ? selectedAgentItems(controller) : [];
+    if (selectedItems.length === 0) return;
+    const text = `Selected: ${itemsSummary(selectedItems)}\n${selectionMessageBlock(selectedItems)}`;
+    try {
+      await globalThis.navigator?.clipboard?.writeText(text);
+      announce('Copied the selection.');
+    } catch {
+      announce('Could not copy the selection.');
+    }
+  }
+
   // Sending a message takes the attachment, so the chip goes with it.
   const unsubscribe = subscribeAgentAttachment(pendingAttachment => {
     if (pendingAttachment === null && attached && usedChatPath) {
@@ -245,6 +266,7 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
   attachButton.addEventListener('click', attach);
   removeButton.addEventListener('click', remove);
   copyButton.addEventListener('click', () => { void copy(); });
+  copySelectionButton.addEventListener('click', () => { void copySelection(); });
   render();
 
   return { element, sync: render, describe, attach, remove, attachment: () => attached, dispose: () => { pending++; unsubscribe(); } };

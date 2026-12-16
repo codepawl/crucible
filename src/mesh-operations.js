@@ -138,6 +138,9 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   retopo: operation('targetFaces mode relaxIterations'),
   sculpt: operation('select strokes symmetry radial frame'),
   shrinkwrap: operation('select target translation rotation scale mode wrapMode direction offset maxDistance onMiss group'),
+  flip_edge: operation('edges'),
+  extrude_verts: operation('verts offset name'),
+  intersect: operation('select name'),
   ...MODIFIER_OPERATIONS,
 });
 

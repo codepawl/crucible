@@ -4,7 +4,9 @@
 import * as z from 'zod/v4';
 import { compactType, outlineSchema, unionBranches } from './schema-outline.mjs';
 import { AGENT_TOOL_EXAMPLES } from './tool-examples.mjs';
+import { OPERATOR_CAPABILITIES } from '../src/agent-operators.js';
 import { MODIFIER_OPERATIONS } from '../src/mesh-operations.js';
+import { meshOperationNotes } from '../src/mesh-option-notes.js';
 import { PATTERN_SELECTION_NOTES } from '../src/mesh-select-rules.js';
 
 const RUNTIME_SECTIONS = ['sceneLimits', 'preview', 'review', 'wedge', 'assets', 'packs', 'jobs', 'export', 'addons', 'setupHealth', 'unsupported'];
@@ -29,6 +31,7 @@ function sceneTopics(scene) {
     else topics.set(name, name === 'meshEdits' ? { ...value, selections: `${value.selections.replace(/ Wrapping rules:.*$/, '')} ${PATTERN_SELECTION_NOTES}` } : value);
   }
   topics.set('examples', AGENT_TOOL_EXAMPLES);
+  if (!topics.has('operators')) topics.set('operators', OPERATOR_CAPABILITIES);
   topics.set(FLAGS_TOPIC, flags);
   return topics;
 }
@@ -87,6 +90,15 @@ const MODIFIER_TOPICS = new Set(['meshEdit', 'meshStack']);
 
 function modifierPointer(topic) {
   return { modifierOps: Object.keys(MODIFIER_OPERATIONS), modifierUse: `${topic} also takes every op in modifierOps; topic meshModifiers.<op> gives its fields` };
+}
+
+function resolvedUnionBranch(branchName, schema) {
+  if (!branchName) return null;
+  const branches = unionBranches(inputJsonSchema(schema));
+  if (!branches) return null;
+  if (branches.has(branchName)) return branchName;
+  const prefixed = [...branches].filter(([name]) => name.startsWith(`${branchName}_`));
+  return prefixed.length === 1 ? prefixed[0][0] : null;
 }
 
 function outlineAnswer(topic, branchName, schema) {
@@ -238,6 +250,11 @@ function answerOneTopic(capabilities, topic, names, outlineSources) {
     if (branchName === undefined && MODIFIER_TOPICS.has(name) && notes && typeof notes === 'object' && Object.hasOwn(notes, 'operations')) {
       const { operations: _operations, ...restNotes } = notes;
       resolvedNotes = restNotes;
+    }
+    if (branchName !== undefined && MODIFIER_TOPICS.has(name)) {
+      const resolvedBranch = resolvedUnionBranch(branchName, source);
+      const opNotes = resolvedBranch ? meshOperationNotes(resolvedBranch) : null;
+      if (opNotes) resolvedNotes = { ...(resolvedNotes && typeof resolvedNotes === 'object' ? resolvedNotes : {}), ...opNotes };
     }
     return { topic: answeredTopic, ...(resolvedNotes === undefined ? {} : { notes: resolvedNotes }), fields: outlineAnswer(name, branchName, source) };
   }

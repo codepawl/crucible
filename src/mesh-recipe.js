@@ -22,6 +22,7 @@ import { normalizeMoveSelection, isElementMove, runElementMove } from './mesh-el
 import { loopCut, MAX_LOOP_CUTS } from './mesh-loopcut.js';
 import { CUT_OPERATIONS, normalizeCutEdit, runCutEdit, checkCutBudget } from './mesh-cut-edits.js';
 import { RESHAPE_OPERATIONS, normalizeReshapeEdit, runReshapeEdit, checkReshapeBudget } from './mesh-reshape-edits.js';
+import { BATCH_OPERATIONS, normalizeBatchEdit, checkBatchBudget, runBatchEdit } from './mesh-batch-ops.js';
 import { unwrapUv, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from './mesh-uv.js';
 import { projectUv, packUvIslands, UV_PROJECTION_MODES } from './mesh-uv-project.js';
 import { runKernel, KernelDeferred } from './kernel-offload.js';
@@ -667,6 +668,7 @@ export function normalizeMeshEdits(edits) {
     }
     if (CUT_OPERATIONS.includes(edit.op)) normalizeCutEdit(edit, normalized, index, { finiteNumber, vector });
     if (RESHAPE_OPERATIONS.includes(edit.op)) normalizeReshapeEdit(edit, normalized, index, { finiteNumber, vector });
+    if (BATCH_OPERATIONS.includes(edit.op)) normalizeBatchEdit(edit, normalized, index, { vector });
     if (isModifierOperation(edit.op)) normalizeModifierEdit(edit, normalized, index, { finiteNumber, checkedField });
     return normalized;
   });
@@ -683,6 +685,7 @@ function checkSubdivideBudget(mesh, edit, limits, index) {
 function checkArrayBudget(mesh, edit, limits, index) {
   checkCutBudget(mesh, edit, limits, index);
   checkReshapeBudget(mesh, edit, limits, index);
+  if (BATCH_OPERATIONS.includes(edit.op)) checkBatchBudget(mesh, edit, limits, index, editFailure);
   if (edit.op === 'sculpt') {
     try {
       checkSculptBudget(mesh, edit.strokes.length);
@@ -836,10 +839,12 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
     result.tags = tagSummary(outcome.mesh, edit.name);
     return { mesh: outcome.mesh, result };
   }
-  if (CUT_OPERATIONS.includes(edit.op) || RESHAPE_OPERATIONS.includes(edit.op)) {
+  if (CUT_OPERATIONS.includes(edit.op) || RESHAPE_OPERATIONS.includes(edit.op) || BATCH_OPERATIONS.includes(edit.op)) {
     let outcome;
     try {
-      outcome = CUT_OPERATIONS.includes(edit.op) ? runCutEdit(current, edit) : runReshapeEdit(current, edit, limits);
+      if (CUT_OPERATIONS.includes(edit.op)) outcome = runCutEdit(current, edit);
+      else if (RESHAPE_OPERATIONS.includes(edit.op)) outcome = runReshapeEdit(current, edit, limits);
+      else outcome = runBatchEdit(current, edit, limits);
     } catch (error) {
       throw editFailure(error, index, `${edit.op}`);
     }

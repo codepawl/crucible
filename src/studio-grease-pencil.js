@@ -1,6 +1,6 @@
 import { loadAgentSceneModules } from './agent-scene.js';
 import { DEFAULT_SCENE_OUTPUT } from './scene-output.js';
-import { selectedAgentItems } from './studio-agent-context.js';
+import { resolveAgentAsk, selectedAgentItems } from './studio-agent-context.js';
 import { registerStudioStyle } from './studio-registry.js';
 
 const STYLE_MARKER = 'crucible-studio-grease-pencil-styles';
@@ -213,7 +213,7 @@ function rgbCss(rgb, alpha = 1) {
 
 function askSketchAgent({ controller, prompt, announce, label }) {
   const items = selectedAgentItems(controller);
-  const askHost = globalThis.crucibleShell?.agentContext?.ask;
+  const askHost = resolveAgentAsk();
   if (typeof askHost === 'function') {
     askHost({ prompt, items });
     announce(`${label} sent to agent`);

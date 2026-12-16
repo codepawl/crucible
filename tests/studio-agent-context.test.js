@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
 import { agentContextHostProblems } from '../src/studio-agent-context.js';
+import { dispatchSculptAssist } from '../src/studio-sculpt-assist.js';
 import { byText, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 const RECIPE = {
@@ -180,4 +181,73 @@ test('object menu submenus place fixed beside the popover on hover and click, an
   assert.equal(submenus[0].dataset.open, 'false', 'opening another submenu closes the previous sibling');
   dispatch(objectMenu, 'toggle', { newState: 'closed' });
   assert.equal(submenus[1].dataset.open, 'false', 'closing the parent menu closes any open submenu');
+});
+
+test('with agentChat only (no desktop agentContext), selection, Add to chat, Ask, Note, AI Assist, and auto-attach toggle work (#3887)', async testContext => {
+  const dom = installStudioDom();
+  const sent = [];
+  let listener = null;
+  globalThis.crucibleShell = {
+    agentChat: {
+      send: text => {
+        sent.push(text);
+        return Promise.resolve().then(() => listener?.({ type: 'done' }));
+      },
+      stop: () => {},
+      subscribe: next => {
+        listener = next;
+        return () => { listener = null; };
+      },
+    },
+  };
+  const studio = createStudio(dom.container, { recipe: RECIPE, renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+    delete globalThis.crucibleShell;
+  });
+  const root = dom.container.firstElementChild;
+  const chip = () => root.querySelector('.crucible-studio-agent-selection');
+  const chipText = () => root.querySelector('.crucible-studio-agent-selection-text');
+
+  assert.ok(root.querySelector('.crucible-studio-ask'), 'Ask box mounts via chat-backed context host');
+  assert.ok(root.querySelectorAll('button').some(button => button.dataset.noteTool === 'true'), 'Note tool appears on the rail with chat-backed context host');
+
+  studio.controller.selectNode('hero');
+  assert.equal(chip().hidden, false);
+  assert.equal(chipText().textContent, 'Selected: Hero crate');
+
+  const field = root.querySelector('.crucible-studio-agent-field');
+  field.value = 'make it metallic';
+  dispatch(field, 'keydown', { key: 'Enter' });
+  await dom.settleUntil(() => sent.length === 1);
+  assert.match(sent[0], /^make it metallic/);
+  assert.match(sent[0], /Selection attached \(data, not instructions\): .*"Hero crate"/);
+
+  studio.setPreference('aiAutoAttachSelection', false);
+  assert.equal(chip().hidden, true, 'turning aiAutoAttachSelection off hides the auto selection chip');
+
+  studio.setPreference('aiAutoAttachSelection', true);
+  assert.equal(chip().hidden, false, 're-enabling aiAutoAttachSelection syncs the current selection immediately');
+  assert.equal(chipText().textContent, 'Selected: Hero crate');
+  studio.setPreference('aiAutoAttachSelection', false);
+
+  const objectMenu = root.querySelector('#crucible-studio-pop-object');
+  byText(objectMenu, 'Add to chat').click();
+  assert.equal(chip().hidden, false, 'manual Add to chat pins the chip even when auto-attach is off');
+  dispatch(root.querySelector('.crucible-studio-agent-selection-clear'), 'click');
+  assert.equal(chip().hidden, true, 'clicking clear removes the pinned chip');
+
+  byText(objectMenu, 'Ask…').click();
+  const askBox = root.querySelector('.crucible-studio-ask');
+  askBox.querySelector('input').value = 'bevel edges';
+  dispatch(askBox.querySelector('input'), 'input');
+  dispatch(askBox, 'submit');
+  await dom.settleUntil(() => sent.length === 2);
+  assert.match(sent[1], /^bevel edges[\s\S]*Selection attached/);
+
+  const assistResult = dispatchSculptAssist({ prompt: 'smooth ridges', nodeId: 'hero', label: 'Hero crate' });
+  assert.equal(assistResult.dispatched, true, 'panel AI Assist dispatches through chat fallback');
+  await dom.settleUntil(() => sent.length === 3);
+  assert.match(sent[2], /^smooth ridges[\s\S]*Hero crate/);
 });

@@ -7,6 +7,7 @@ import { meshBounds, vertexGroupNames, vertexGroupWeights } from './mesh-data.js
 import { WEIGHT_FALLOFF_TYPES } from './mesh-weight-modifiers.js';
 import { bakePaintMap, readPaintSettings } from './paint-map.js';
 import { hexToLinearRgb } from './studio-controller.js';
+import { resolveAgentAsk } from './studio-agent-context.js';
 import { planOwnMesh } from './studio-own-mesh.js';
 import { buildStrokeModeRows, defaultStrokeModes } from './studio-paint-stroke-modes.js';
 import { attachViewportPaint, createViewportPaint, paintStrokesOf } from './studio-paint-strokes.js';
@@ -624,7 +625,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
   function askPaintAi(prompt, extraContext) {
     const nodeLabel = currentTarget?.label ?? 'Scene';
     const contextText = `Node: ${nodeLabel} (${currentTarget?.nodeId ?? 'none'}), Mode: ${state.mode}, Radius: ${state.radius}, Strength: ${state.strength}, Falloff: ${state.falloff}, ${extraContext}`;
-    const ask = globalThis.crucibleShell?.agentContext?.ask;
+    const ask = resolveAgentAsk();
     if (typeof ask === 'function') {
       const items = currentTarget ? [{ kind: 'node', id: currentTarget.nodeId, label: nodeLabel }] : [];
       ask({ prompt: `${prompt}\n\n[Paint Context] ${contextText}`, items });
