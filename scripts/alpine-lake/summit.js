@@ -352,6 +352,7 @@ window.draw = (time, live = false) => {
       gl.uniform1f(location('enableDirSky'), debug.enableDirSky ?? 1);
       gl.uniform1f(location('enableSkyOcc'), debug.enableSkyOcc ?? 1);
       gl.uniform1f(location('enableSmoothTerrain'), debug.enableSmoothTerrain ?? 1);
+      gl.uniform1f(location('enablePbrMaterials'), debug.enablePbrMaterials ?? 1);
       if (program === water) {
         gl.uniform1i(location('reflection'), 0);
         gl.uniform1i(location('lakeDepth'), 1);

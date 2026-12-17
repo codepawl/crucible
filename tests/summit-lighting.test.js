@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -7,6 +9,7 @@ import {
   linearToSrgbChannel,
   srgbToLinearChannel,
   SUMMIT_LIGHTING,
+  SUMMIT_MATERIAL_PBR,
   SUMMIT_TEXTURE_COLOR_SPACES,
   sunElevationDegrees,
   textureColorSpace,
@@ -140,4 +143,27 @@ test('createReflectionTarget selects RGBA16F when probed and falls back to RGBA8
   const fallbackTarget = createReflectionTarget(brokenMipGl, 1920, 1080);
   assert.equal(fallbackTarget.formatName, 'RGBA8-RGBM');
   assert.equal(fallbackTarget.encoded, 1);
+});
+
+test('Summit material roughness, F0, and water absorption stay physically ordered', () => {
+  assert.ok(SUMMIT_MATERIAL_PBR.glassRoughness < SUMMIT_MATERIAL_PBR.mahoganyRoughness);
+  assert.ok(SUMMIT_MATERIAL_PBR.mahoganyRoughness < SUMMIT_MATERIAL_PBR.chromeRoughness);
+  assert.ok(SUMMIT_MATERIAL_PBR.chromeRoughness < SUMMIT_MATERIAL_PBR.leatherRoughness);
+  assert.ok(SUMMIT_MATERIAL_PBR.leatherRoughness < SUMMIT_MATERIAL_PBR.skinRoughness);
+  assert.ok(SUMMIT_MATERIAL_PBR.skinRoughness < SUMMIT_MATERIAL_PBR.vestRoughness);
+  assert.ok(SUMMIT_MATERIAL_PBR.vestRoughness < SUMMIT_MATERIAL_PBR.rubberRoughness);
+  assert.ok(SUMMIT_MATERIAL_PBR.rubberRoughness < SUMMIT_MATERIAL_PBR.fabricRoughness);
+  assert.ok(SUMMIT_MATERIAL_PBR.fabricRoughness < 1);
+  for (const channel of SUMMIT_MATERIAL_PBR.chromeF0) {
+    assert.ok(channel > 0.7 && channel < 1);
+  }
+  const [absorbRed, absorbGreen, absorbBlue] = SUMMIT_MATERIAL_PBR.waterAbsorption;
+  assert.ok(absorbRed > absorbBlue && absorbBlue > absorbGreen && absorbGreen > 0);
+});
+
+test('Summit shaders wire PBR material toggle, shoreline environment reflection, and shadow-aware foam', () => {
+  const shaderSource = readFileSync(resolve(process.cwd(), 'scripts/alpine-lake/summit-shaders.js'), 'utf8');
+  for (const token of ['enablePbrMaterials', 'boatEnv', 'ggxSunSpec', 'foamAmbient']) {
+    assert.ok(shaderSource.includes(token), `Missing shader token: ${token}`);
+  }
 });
