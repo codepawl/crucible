@@ -108,7 +108,7 @@ test('resolveBenchRoutePlan supports anthropic, openai, gemini (openai format), 
   const geminiPlan = await resolveBenchRoutePlan({ provider: 'gemini', environment: {} });
   assert.equal(geminiPlan.primaryProvider, 'gemini');
   assert.equal(geminiPlan.routes[0].format, 'openai');
-  assert.match(geminiPlan.routes[0].baseUrl, /generativelanguage\.googleapis\.com/);
+  assert.match(geminiPlan.routes[0].baseUrl, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/openai$/);
 
   const mockPlan = await resolveBenchRoutePlan({ provider: 'mock', environment: {} });
   assert.equal(mockPlan.primaryProvider, 'mock');
@@ -131,7 +131,7 @@ test('provider-runner executes offline multi-turn tool loops for anthropic, open
     const capturedCalls = [];
     let fetchTurn = 0;
     const anthropicFetch = async (url, init) => {
-      assert.match(url, /api\.anthropic\.com\/v1\/messages$/);
+      assert.match(url, /^https:\/\/api\.anthropic\.com\/v1\/messages$/);
       assert.equal(init.headers['x-api-key'], 'test-anthropic-key');
       const turn = fetchTurn++;
       if (turn === 0) {
@@ -199,7 +199,7 @@ test('provider-runner executes offline multi-turn tool loops for anthropic, open
   {
     let fetchTurn = 0;
     const openaiFetch = async (url, init) => {
-      assert.match(url, /api\.openai\.com\/v1\/responses$/);
+      assert.match(url, /^https:\/\/api\.openai\.com\/v1\/responses$/);
       assert.equal(init.headers.authorization, 'Bearer test-openai-key');
       const turn = fetchTurn++;
       if (turn === 0) {
@@ -251,7 +251,7 @@ test('provider-runner executes offline multi-turn tool loops for anthropic, open
   {
     let fetchTurn = 0;
     const geminiFetch = async (url, init) => {
-      assert.match(url, /generativelanguage\.googleapis\.com\/v1beta\/openai\/chat\/completions$/);
+      assert.match(url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/openai\/chat\/completions$/);
       assert.equal(init.headers.authorization, 'Bearer test-gemini-key');
       const turn = fetchTurn++;
       if (turn === 0) {

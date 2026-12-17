@@ -44,7 +44,7 @@ test('the recipe is the same bytes every time and the agent recipe accepts it', 
 
 test('the New scene picker lists it after Blank and the ready scenes, with a thumbnail that exists', () => {
   assert.deepEqual(chooserTemplateKeys(), ['empty', 'blockout', 'showcase', 'pedestal', 'courtyard', 'cube']);
-  assert.equal(existsSync(new URL(TEMPLATE_THUMBNAIL_URLS.cube.replace(/^file:\/\//, 'file://'))), true);
+  assert.equal(existsSync(new URL(TEMPLATE_THUMBNAIL_URLS.cube)), true);
 });
 
 test('a name that is not a template lists the Single cube id among the ones to pass', () => {
