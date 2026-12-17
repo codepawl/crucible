@@ -7,7 +7,7 @@ export function summitPrograms(gl) {
   const header = `#version 300 es
 precision highp float;
 uniform mat4 vp,inv,model;
-uniform sampler2D rock,pebbles,timber,rockNormal,waveMap,occlusion,skyOcclusion;
+uniform sampler2D rock,pebbles,timber,rockNormal,waveMap,occlusion,skyOcclusion,terrainNormalMap;
 uniform mat4 lightSpace;
 uniform float origin;
 uniform sampler2D localShadow;
@@ -16,7 +16,7 @@ uniform mat4 localLight;
 uniform vec3 stern;
 uniform vec3 eye,sun;
 uniform float time,dusk,mirror,debugFillScale,debugShadowFloor,exposure,reflectionEncoded;
-uniform float rockDecodeSrgb,pebblesDecodeSrgb,timberDecodeSrgb,enableDirSky,enableSkyOcc;
+uniform float rockDecodeSrgb,pebblesDecodeSrgb,timberDecodeSrgb,enableDirSky,enableSkyOcc,enableSmoothTerrain;
 uniform int debugMode;
 `;
   const shared =
@@ -130,6 +130,13 @@ void main(){
  vec3 ray=p-eye*vec3(1,mirror,1);
  vec3 d=normalize(ray);
  if(dot(normal,d)>0.)normal=-normal;
+ if(enableSmoothTerrain>.5 && col.x< -.5 && col.x> -1.5){
+  vec2 terrainUv=clamp((p.xz-vec2(-197.6,-243.2))/vec2(395.2,300.2),.001,.999);
+  vec3 smoothNormal=normalize(texture(terrainNormalMap,terrainUv).rgb*2.-1.);
+  if(dot(smoothNormal,d)>0.)smoothNormal=-smoothNormal;
+  float crease=smoothstep(.84,.96,dot(normal,smoothNormal))*smoothstep(.22,.55,abs(smoothNormal.y));
+  normal=normalize(mix(normal,smoothNormal,crease));
+ }
  vec3 c=col.x>=0.?srgbToLinear(col):col;
  float shadow=shade(p)*hullVisibility(p);
  float key=max(0.,dot(normal,sun));
@@ -154,17 +161,23 @@ void main(){
    key=max(0.,dot(bump,sun));
    float ridge=fb(vec2(p.x+p.z*.38,p.y*.4)*.48);
    float rockiness=n(p.xz*.44+p.y*.17);
-   c=mix(srgbToLinear(vec3(.24,.255,.276)),srgbToLinear(vec3(.65,.637,.62)),ridge)*(.34+grain*2.35);
-   float cracks=fb(uv*vec2(1.12,.22)+grain.r*.7);
-   rockCrevice=.35+.65*clamp(cracks*.75+strata.g*.95,0.,1.);
-   c*=.18+.18*rockiness+.52*cracks+2.1*strata.g+.035*sin(p.y*3.7+ridge*6.+p.x*.53+sin(p.z*.34)*1.3);
-   if(col.x> -1.5){
-    float meadow=smoothstep(.38,.8,normal.y)*smoothstep(.18,2.,p.y)*(1.-smoothstep(7.,19.,p.y));
-    c=mix(c,srgbToLinear(vec3(.115,.169,.081))*(.55+2.6*grain.g),meadow);
-    float snow=smoothstep(33.,48.,p.y+13.*ridge-10.*pow(grain.g,.45))*smoothstep(.14,.66,bump.y+.26*ridge);
-    c=mix(c,srgbToLinear(vec3(.641,.737,.824))*(.90+.45*grain.g),snow);
+   if(debugMode==7){
+    c=vec3(.42);
+    key=max(0.,dot(normal,sun));
+    rockCrevice=1.;
+   }else{
+    c=mix(srgbToLinear(vec3(.24,.255,.276)),srgbToLinear(vec3(.65,.637,.62)),ridge)*(.34+grain*2.35);
+    float cracks=fb(uv*vec2(1.12,.22)+grain.r*.7);
+    rockCrevice=.35+.65*clamp(cracks*.75+strata.g*.95,0.,1.);
+    c*=.18+.18*rockiness+.52*cracks+2.1*strata.g+.035*sin(p.y*3.7+ridge*6.+p.x*.53+sin(p.z*.34)*1.3);
+    if(col.x> -1.5){
+     float meadow=smoothstep(.38,.8,normal.y)*smoothstep(.18,2.,p.y)*(1.-smoothstep(7.,19.,p.y));
+     c=mix(c,srgbToLinear(vec3(.115,.169,.081))*(.55+2.6*grain.g),meadow);
+     float snow=smoothstep(33.,48.,p.y+13.*ridge-10.*pow(grain.g,.45))*smoothstep(.14,.66,bump.y+.26*ridge);
+     c=mix(c,srgbToLinear(vec3(.641,.737,.824))*(.90+.45*grain.g),snow);
+    }
+    c*=.61+.39*smoothstep(.0,.61,p.y);
    }
-   c*=.61+.39*smoothstep(.0,.61,p.y);
  }else if(col.x== -7.){
    vec2 skinUV=local.xy+vec2(.37,-.46)*local.z;
    float flush=n(skinUV*42.);
