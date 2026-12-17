@@ -306,7 +306,7 @@ an inverted part.
 
 Outside recipes, call `await loadMeshBooleans()` once, then `meshBoolean(mesh, cutter, operation, { cutTag })` or
 `applyMeshEdits(mesh, edits, { resolveCutter })`. The library loads `manifold-3d` as an optional peer dependency,
-like Rapier for physics: install `manifold-3d@3.5.4` next to `@codepawlhq/crucible` to use booleans, in the library and
+like Rapier for physics: install `manifold-3d@4.0.0` next to `@codepawlhq/crucible` to use booleans, in the library and
 in the MCP server alike. The MCP runtime serves Manifold's module and binary to its preview page from that
 installation, on the page's own origin; the page policy adds only WebAssembly compilation (`'wasm-unsafe-eval'`).
 Without the peer, a boolean edit fails with the install command and everything else keeps working. Keeping
