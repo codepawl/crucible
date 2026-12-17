@@ -1,4 +1,4 @@
-// The `textures` option of scene_export_glb (#4251): KTX2 re-encoding through toktx and the texture memory report.
+// The `textureCompression` option of scene_export_glb (#4251): KTX2 re-encoding through toktx and the texture memory report.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -54,22 +54,22 @@ test('the default leaves the exported bytes unchanged and reports the source tex
   assert.equal(result.bytes, glb);
   assert.deepEqual(result.textureMemory, { images: 1, estimatedGpuBytes: estimateTextureBytes(IMAGE_SIZE, IMAGE_SIZE) });
   assert.equal(result.textureMemory.estimatedGpuBytes, 349524);
-  assert.deepEqual(checkExportFormatOptions({ textures: 'source' }), { format: 'glb', textures: 'source' });
+  assert.deepEqual(checkExportFormatOptions({ textureCompression: 'none' }), { format: 'glb', textureCompression: 'none' });
   assert.deepEqual(checkExportFormatOptions({}), { format: 'glb' });
 });
 
 test('a GLB without images reports zero texture memory and is never re-encoded', async () => {
   const glb = Buffer.from(exportGlb([{ name: 'Plain', geometry: box(), matrix: mat4.create(), material: { color: [1, 0, 0], metallic: 0, roughness: 1 } }]));
-  const result = await applyExportTextures(glb, { textures: 'ktx2' });
+  const result = await applyExportTextures(glb, { textureCompression: 'ktx2' });
   assert.equal(result.bytes, glb);
   assert.deepEqual(result.textureMemory, { images: 0, estimatedGpuBytes: 0 });
 });
 
-test('textures with a mesh format fails and says it only applies to GLB', () => {
+test('textureCompression with a mesh format fails and says it only applies to GLB', () => {
   for (const format of ['obj', 'stl', 'ply', '3mf']) {
-    assert.throws(() => checkExportFormatOptions({ format, textures: 'ktx2' }), /textures applies to format glb only/);
+    assert.throws(() => checkExportFormatOptions({ format, textureCompression: 'ktx2' }), /textureCompression applies to format glb only/);
   }
-  assert.throws(() => checkExportFormatOptions({ textures: 'png' }), /use source, ktx2, ktx2-sharp/);
+  assert.throws(() => checkExportFormatOptions({ textureCompression: 'png' }), /use none, ktx2, ktx2-sharp/);
 });
 
 test('a toktx path that does not exist fails with the install advice', async () => {
@@ -89,11 +89,11 @@ test('a KTX2 image counts as BC7, a quarter of the RGBA8 estimate', () => {
   assert.equal(estimateTextureBytes(64, 64), 21844);
 });
 
-test('textures ktx2 and ktx2-sharp encode the image and report source against encoded memory', { skip: toktxPath ? false : 'toktx is not installed: set CRUCIBLE_TOKTX or put it in ~/.local/bin/ktx-software' }, async () => {
+test('textureCompression ktx2 and ktx2-sharp encode the image and report source against encoded memory', { skip: toktxPath ? false : 'toktx is not installed: set CRUCIBLE_TOKTX or put it in ~/.local/bin/ktx-software' }, async () => {
   const glb = await glbWithOnePng();
   const encoder = await prepareKtx2Encoder({ environment: { CRUCIBLE_TOKTX: toktxPath } });
-  for (const textures of ['ktx2', 'ktx2-sharp']) {
-    const result = await applyExportTextures(glb, { textures, encoder });
+  for (const textureCompression of ['ktx2', 'ktx2-sharp']) {
+    const result = await applyExportTextures(glb, { textureCompression, encoder });
     const { json } = readGlb(result.bytes);
     assert.equal(json.images[0].mimeType, 'image/ktx2');
     assert.ok(json.extensionsUsed.includes('KHR_texture_basisu'));

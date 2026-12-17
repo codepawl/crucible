@@ -344,7 +344,7 @@ On one four-map lamp asset, `bc7` took 16 MiB of texture memory against 85 MiB f
 
 ### Making KTX2 textures
 
-`scene_export_glb` runs the same encoder when you pass `textures: 'ktx2'` (or `'ktx2-sharp'` for the script's `--quality high`); see [GLB export](export-glb.md#mcp-tool). The script below does the same for a file on disk.
+`scene_export_glb` runs the same encoder when you pass `textureCompression: 'ktx2'` (or `'ktx2-sharp'` for the script's `--quality high`); see [GLB export](export-glb.md#mcp-tool). The script below does the same for a file on disk.
 
 `scripts/encode-glb-ktx2.mjs` re-encodes the textures of a GLB as KTX2 (`KHR_texture_basisu`) with `toktx` from [KTX-Software](https://github.com/KhronosGroup/KTX-Software/releases).
 
