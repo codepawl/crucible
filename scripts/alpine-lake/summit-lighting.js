@@ -9,6 +9,27 @@ export const SUMMIT_LIGHTING = Object.freeze({
   rgbmMaxRange: 8,
 });
 
+export const SUMMIT_MATERIAL_PBR = Object.freeze({
+  mahoganyRoughness: 0.11,
+  mahoganyF0: 0.045,
+  chromeRoughness: 0.12,
+  chromeF0: Object.freeze([0.88, 0.89, 0.9]),
+  glassRoughness: 0.045,
+  glassF0: 0.045,
+  skinRoughness: 0.56,
+  skinF0: 0.028,
+  fabricRoughness: 0.86,
+  fabricF0: 0.025,
+  vestRoughness: 0.58,
+  vestF0: 0.035,
+  leatherRoughness: 0.52,
+  leatherF0: 0.035,
+  rubberRoughness: 0.68,
+  rubberF0: 0.03,
+  waterAbsorption: Object.freeze([0.88, 0.28, 0.36]),
+  waterPebbleTint: Object.freeze([0.86, 1.18, 0.96]),
+});
+
 // Texture slots: 0=rock diffuse, 1=pebbles diffuse, 2=timber diffuse, 3=rock normal map.
 export const SUMMIT_TEXTURE_COLOR_SPACES = Object.freeze(['srgb', 'srgb', 'srgb', 'linear']);
 
