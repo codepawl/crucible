@@ -1,7 +1,11 @@
 // Runs in the page: draws a recipe from each fixed camera, the way the MCP preview draws a scene.
 import { createAgentScene, loadAllAgentSceneModules, loadMeshBooleans, needsMeshBooleans } from '/src/agent-scene.js';
+import { agentSceneModule, agentSceneModuleLoaded } from '/src/agent-scene-modules.js';
 import { agentEnvironmentMap, resolveAgentShadow } from '/src/agent-look.js';
-import { agentGroundPlacement, createAgentGround } from '/src/agent-ground.js';
+import { agentGroundPlacement, createAgentGround, FLOOR_COLOR } from '/src/agent-ground.js';
+import { skyOpenness } from '/src/closed-room.js';
+import { fogSkyVisibility } from '/src/fog-sky-visibility.js';
+import { groundBounceEnvironment } from '/src/ground-bounce.js';
 import { CrucibleRenderer } from '/src/renderer.js';
 
 const CLIPPED_CHANNEL = 250;
@@ -40,19 +44,26 @@ function pixelStatistics(canvas) {
   };
 }
 
+// The light the MCP preview draws with (scripts/agent-preview-browser.js litEnvironment): the setup's environment map, the
+// light the floor bounces and, in a sunlit room, the sun's bounce. Without the bounces the harness drew darker pictures than
+// scene_look showed the agent, and graded a look the agent never saw (#4280).
+function previewEnvironment(parts, environment, hasAutomaticGround) {
+  const lit = groundBounceEnvironment(parts, { ...environment, map: agentEnvironmentMap(environment) }, { automaticAlbedo: hasAutomaticGround ? FLOOR_COLOR : null });
+  return agentSceneModuleLoaded('floorSky') ? agentSceneModule('floorSky').withSunBounce(parts, lit) : lit;
+}
+
 async function renderLookViews(recipe, views, measure = false) {
   await loadAllAgentSceneModules();
   if (needsMeshBooleans(recipe)) await loadMeshBooleans();
   const scene = createAgentScene(recipe);
   if (recipe.motion) scene.sampleMotion(0);
   const canvas = document.querySelector('canvas');
-  // The MCP preview lights a recipe with the setup's environment map; without it the images would show a darker scene than agents get.
-  const environment = { ...scene.environment, map: agentEnvironmentMap(scene.environment) };
   const effects = scene.effects;
   const placement = agentGroundPlacement(scene.parts, scene.environment);
+  const environment = previewEnvironment(scene.parts, scene.environment, Boolean(placement));
   const renderer = new CrucibleRenderer(canvas, scene.parts, {
     ground: placement ? createAgentGround(placement) : false, hdr: true, depth: true, samples: 1, pixelRatio: 1, memoryBudgetMiB: 512,
-    world: environment.world, environment,
+    world: environment.world, environment, skyOpenness, fogSkyVisibility,
     shadowBounds: resolveAgentShadow(scene.shadow, environment.lightDirection),
   });
   const images = [];
