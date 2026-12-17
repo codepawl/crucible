@@ -3,6 +3,12 @@ import { GROOM_BRUSH_KINDS, GROOM_KIND_HINTS } from './studio-groom-strokes.js';
 
 const RADIUS_RANGE = Object.freeze({ min: '0.01', max: '1', step: '0.01' });
 const STRENGTH_RANGE = Object.freeze({ min: '0', max: '1', step: '0.05' });
+const SPACING_RANGE = Object.freeze({ min: '0', max: '0.25', step: '0.005' });
+const DENSITY_MODES = Object.freeze([
+  Object.freeze({ id: 'both', label: 'both' }),
+  Object.freeze({ id: 'add', label: 'add' }),
+  Object.freeze({ id: 'remove', label: 'remove' }),
+]);
 
 /** Rows to put in the hair card. `brush` is a groom brush; `onChange` redraws the panel when the toggle flips. */
 export function createGroomControls({ documentReference, builders, brush, onChange = () => {} }) {
@@ -34,16 +40,31 @@ export function createGroomControls({ documentReference, builders, brush, onChan
   kind.addEventListener('change', () => {
     brush.state.kind = kind.value;
     kind.title = GROOM_KIND_HINTS[kind.value];
+    onChange();
   });
-  const slider = (label, field, range) => {
-    const input = createElement(documentReference, 'input', { type: 'range', ...range, value: String(brush.state[field]), attributes: { 'aria-label': label } });
+  const densityModeSelect = createElement(
+    documentReference,
+    'select',
+    { attributes: { 'aria-label': 'Density mode', title: 'Whether the density brush fills gaps, thins crowded roots, or both' } },
+    ...DENSITY_MODES.map(entry => createElement(documentReference, 'option', { value: entry.id, textContent: entry.label })),
+  );
+  densityModeSelect.value = brush.state.densityMode ?? 'both';
+  densityModeSelect.addEventListener('change', () => {
+    brush.state.densityMode = densityModeSelect.value;
+  });
+  const slider = (label, field, range, title = undefined) => {
+    const attributes = title ? { 'aria-label': label, title } : { 'aria-label': label };
+    const input = createElement(documentReference, 'input', { type: 'range', ...range, value: String(brush.state[field] ?? 0), attributes });
     input.addEventListener('input', () => {
       brush.state[field] = Number(input.value);
     });
     return row(label, input);
   };
+  const densityControls = brush.state.kind === 'density'
+    ? [row('Density mode', densityModeSelect), slider('Spacing', 'densitySpacing', SPACING_RANGE, '0 computes spacing from Radius and Strength automatically')]
+    : [];
   return [
     createElement(documentReference, 'div', { className: 'crucible-studio-sim-actions' }, toggle),
-    ...(brush.state.armed ? [row('Brush', kind), slider('Radius', 'radius', RADIUS_RANGE), slider('Strength', 'strength', STRENGTH_RANGE)] : []),
+    ...(brush.state.armed ? [row('Brush', kind), slider('Radius', 'radius', RADIUS_RANGE), slider('Strength', 'strength', STRENGTH_RANGE), ...densityControls] : []),
   ];
 }
