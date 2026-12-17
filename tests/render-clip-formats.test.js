@@ -68,7 +68,7 @@ test('the mp4 encoder converts full-range jpeg frames to limited BT.709 and shar
   assert.deepEqual(frameEncoderArguments({ ...common, format: 'jpeg', clipFormat: 'mp4' }), expected);
   const highPng = frameEncoderArguments({ ...common, format: 'png', highQuality: true });
   assert.equal(highPng[highPng.indexOf('-crf') + 1], '15');
-  assert.equal(highPng.includes('-vf'), false);
+  assert.deepEqual(highPng.slice(highPng.indexOf('-vf'), highPng.indexOf('-vf') + 2), ['-vf', 'scale=out_range=tv:out_color_matrix=bt709']);
   const highGpu = frameEncoderArguments({ ...common, backend: 'gpu', format: 'png', highQuality: true });
   assert.equal(highGpu[highGpu.indexOf('-cq') + 1], '16');
   assert.equal(videoCaptureFormat({ quality: 'realtime-high' }), 'png');

@@ -50,8 +50,9 @@ export function frameEncoderArguments({ output, fps, format, backend, audioArgum
   if (clipFormat !== 'mp4') return otherClipArguments({ output, fps, format, clipFormat });
   const raw = format === 'rawvideo' ? rawFrameInputArguments({ width, height, fps }) : undefined;
   const encoded = format === 'h264';
-  const jpegRangeFilter = format === 'jpeg' ? ['-vf', 'scale=in_range=full:out_range=tv:out_color_matrix=bt709'] : [];
-  const filter = raw ? raw.filter : jpegRangeFilter;
+  const rangeFilter = format === 'jpeg' ? ['-vf', 'scale=in_range=full:out_range=tv:out_color_matrix=bt709']
+    : format === 'png' ? ['-vf', 'scale=out_range=tv:out_color_matrix=bt709'] : [];
+  const filter = raw ? raw.filter : rangeFilter;
   const codec = encoded
     ? ['-c:v', 'copy', '-bsf:v', `${PAGE_ENCODED_COLOUR_FILTER},${pageEncodedTimestampFilter(fps)}`, '-color_range', 'pc']
     : backend === 'gpu'
