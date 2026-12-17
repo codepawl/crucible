@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeAgentLook } from '../src/agent-look.js';
 import { encodeGifOutput, encodeWebmOutput, MAXIMUM_GIF_FPS, MAXIMUM_GIF_FRAME_PIXELS, muxWebmVideo } from '../src/export-clip-formats.js';
-import { normalizePathTracerOptions, renderPathTracedImage, toneMapToRgba8 } from '../src/path-tracer.js';
 import { viewTransformShader } from '../src/shaders.js';
 import '../src/view-transform-shader.js';
-import { capturePathTracedOutput, captureVideoOutput, VIDEO_CLIP_FORMATS } from '../src/studio-export-pipeline.js';
+import { captureVideoOutput, VIDEO_CLIP_FORMATS } from '../src/studio-export-pipeline.js';
 import { exportStudioImage } from '../src/studio-features-wiring.js';
 import { STUDIO_LOOK_PRESETS } from '../src/studio-look-gallery.js';
 import { createStudio } from '../src/studio.js';
@@ -132,63 +131,10 @@ test('Filmic contrast looks are deterministic, preserve mid grey and order contr
   }
 });
 
-test('path tracer accepts string contrast look names in options, toneMapToRgba8 and renderPathTracedImage', async () => {
+test('contrast look names resolve cleanly and reject unknown looks', () => {
   assert.equal(resolveNamedLook(null), null);
   assert.equal(resolveNamedLook('agx-high-contrast').size, 17);
   assert.throws(() => resolveNamedLook('unknown-contrast'), RangeError);
-  assert.throws(() => normalizePathTracerOptions({ look: 'unknown-contrast' }), /Path tracer look must be one of/);
-  assert.equal(normalizePathTracerOptions({ viewTransform: 'agx', look: 'agx-high-contrast' }).look, 'agx-high-contrast');
-
-  const ramp = new Float32Array([0.02, 0.02, 0.02, 1.5, 1.5, 1.5]);
-  const baseBytes = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'agx' });
-  const highBytes = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'agx', look: 'agx-high-contrast' });
-  const lowBytes = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'agx', look: 'agx-low-contrast' });
-  assert.ok(highBytes[0] < baseBytes[0] && baseBytes[0] < lowBytes[0], 'AgX shadow byte ordering in path tracer');
-  assert.ok(highBytes[4] > baseBytes[4] && baseBytes[4] > lowBytes[4], 'AgX highlight byte ordering in path tracer');
-
-  const filmicBase = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'filmic' });
-  const filmicHigh = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'filmic', look: 'filmic-very-high-contrast' });
-  assert.ok(filmicHigh[0] < filmicBase[0] && filmicHigh[4] > filmicBase[4], 'Filmic contrast ordering in path tracer');
-
-  const triangle = {
-    name: 'panel',
-    geometry: {
-      positions: new Float32Array([-2, -2, 0, 2, -2, 0, 0, 2, 0]),
-      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
-      uvs: new Float32Array([0, 0, 1, 0, 0.5, 1]),
-      indices: new Uint32Array([0, 1, 2]),
-    },
-    matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-    material: { tag: 'surface', color: [0.6, 0.6, 0.6], roughness: 0.7, metallic: 0 },
-  };
-  const scene = {
-    parts: [triangle],
-    environment: { lightDirection: [0, 0.5, 1], keyColor: [1, 1, 1], keyIntensity: 2.5 },
-    camera: { eye: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 50 },
-  };
-  const tracedPlain = await renderPathTracedImage(scene, { width: 16, height: 16, samples: 1, bounces: 1, denoise: false, viewTransform: 'agx' });
-  const tracedHigh = await renderPathTracedImage(scene, { width: 16, height: 16, samples: 1, bounces: 1, denoise: false, viewTransform: 'agx', look: 'agx-very-high-contrast' });
-  assert.deepEqual(tracedPlain.linear, tracedHigh.linear, 'look applies at tone map without altering linear radiance');
-  assert.notDeepEqual([...tracedPlain.rgba], [...tracedHigh.rgba]);
-
-  // capturePathTracedOutput forwards look through to path tracer
-  let forwardedLook = null;
-  await capturePathTracedOutput({
-    ...scene,
-    output: { width: 16, height: 16 },
-    samples: 1,
-    oidnDenoise: false,
-    viewTransform: 'filmic',
-    look: 'filmic-high-contrast',
-    loadPathTracer: async () => ({
-      renderPathTracedImage: async (_scene, options) => {
-        forwardedLook = options.look;
-        return tracedHigh;
-      },
-      toneMapToRgba8,
-    }),
-  });
-  assert.equal(forwardedLook, 'filmic-high-contrast');
 });
 
 test('Studio Looks gallery and Film Look preset selector pair AgX and Filmic contrast looks cleanly', async testContext => {

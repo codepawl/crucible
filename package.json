@@ -4,14 +4,13 @@
   "version": "0.27.0",
   "private": false,
   "type": "module",
-  "description": "3D engine that AI agents drive: a WebGL2 rasterizer, a path tracer on CPU and WebGL2 (Vulkan with an optional package, WebGPU opt-in), an MCP server, and PNG, MP4 and GLB export",
+  "description": "Lightweight WebGL2/WebGPU 3D engine (Glaze) that AI agents drive via MCP, with .cru v2 motion and MP4/GLB export",
   "keywords": [
     "crucible",
     "3d",
     "3d-engine",
     "webgl2",
     "webgpu",
-    "path-tracing",
     "mcp",
     "mcp-server",
     "ai-agents",
@@ -93,8 +92,7 @@
   "bin": {
     "crucible-mcp": "./bin/crucible-mcp.mjs",
     "crucible": "./bin/crucible.mjs",
-    "crucible-addon-check": "./bin/crucible-addon-check.mjs",
-    "crucible-oidn-fetch": "./bin/crucible-oidn-fetch.mjs"
+    "crucible-addon-check": "./bin/crucible-addon-check.mjs"
   },
   "engines": {
     "node": ">=20.19.0"
@@ -134,12 +132,8 @@
     "./addons/clutter": "./build/clutter.js",
     "./addons/light-bake": "./build/light-bake.js",
     "./addons/crucible-scene": "./build/crucible-scene.js",
-    "./addons/light-bake-gpu": "./build/light-bake-gpu.js",
     "./addons/ground-bounce": "./build/ground-bounce.js",
     "./addons/floor-sky-visibility": "./build/floor-sky-visibility.js",
-    "./addons/path-tracer": "./build/path-tracer.js",
-    "./addons/path-tracer-progressive": "./build/path-tracer-progressive.js",
-    "./addons/path-tracer-realtime": "./build/path-tracer-realtime.js",
     "./addons/texture-set": "./build/texture-set.js",
     "./addons/agent-scene": "./build/agent-scene.js",
     "./addons/agent-asset": "./build/agent-asset.js",
@@ -200,7 +194,6 @@
     "./addons/morph": "./build/morph.js",
     "./addons/skinning": "./build/skinning.js",
     "./addons/three-bridge": "./build/three-bridge.js",
-    "./addons/denoise-oidn": "./build/denoise-oidn.js",
     "./addons/studio": "./build/studio.js",
     "./addons/showcase": "./build/showcase.js",
     "./package.json": "./package.json"
@@ -225,11 +218,7 @@
     "test:mutation-check": "node scripts/test-mutation-check.mjs",
     "test:coverage": "node scripts/node-test.mjs --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-exclude=\"scripts/**\" --test-coverage-exclude=\"build/**\"",
     "coverage:gate": "node scripts/coverage-gate.mjs",
-    "cook:build": "node node_modules/@codepawlhq/cook/build.mjs",
-    "cook:check": "node scripts/cook-install-check.mjs",
-    "cook:fetch": "node node_modules/@codepawlhq/cook/fetch-addon.mjs",
     "preflight": "node scripts/preflight.mjs",
-    "render:file-cook": "node scripts/render-file-native.mjs",
     "smoke": "node scripts/smoke.mjs",
     "smoke:scenes": "node scripts/smoke-scenes.mjs",
     "smoke:line-art-nodes": "node scripts/smoke-line-art-nodes.mjs",
@@ -260,7 +249,6 @@
     "smoke:pass-mattes": "node scripts/smoke-pass-mattes.mjs",
     "smoke:wireframe-pass": "node scripts/smoke-wireframe-pass.mjs",
     "smoke:object-motion-blur": "node scripts/smoke-object-motion-blur.mjs",
-    "smoke:path-tracer": "node scripts/smoke-path-tracer.mjs",
     "smoke:film-timeline": "node scripts/smoke-film-timeline.mjs",
     "smoke:material-layers": "node scripts/smoke-material-layers.mjs",
     "smoke:agent-motion": "node scripts/smoke-agent-motion.mjs",
@@ -350,8 +338,6 @@
     }
   },
   "devDependencies": {
-    "@codepawlhq/crucible-denoise-oidn": "file:packages/denoise-oidn",
-    "@codepawlhq/cook": "git+https://github.com/codepawl/cook.git#3a1cebc44c94649ab6f10f6f92e69973fbd446ae",
     "@dimforge/rapier3d-compat": "0.21.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",

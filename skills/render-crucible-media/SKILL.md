@@ -31,7 +31,7 @@ submit call fails: tell the user which launch option is missing.
 
 | Task | Read |
 |---|---|
-| Image, stills, transparent sequences, video, looping clips, motion clock, shots, audio, encoder, passes, path tracer, quality tiers, grid volumes and texture sequences | `${CLAUDE_SKILL_DIR}/references/jobs.md` |
+| Grid volumes, passes, quality tiers and texture sequences | `${CLAUDE_SKILL_DIR}/references/jobs.md` |
 | Size, memory, GPU or CPU, time limits, verifying the file | `${CLAUDE_SKILL_DIR}/references/limits-and-checks.md` |
 | A job failed or the result looks wrong | `${CLAUDE_SKILL_DIR}/references/errors-and-recovery.md` |
 | Rendering in a source checkout with `scripts/render-media.mjs` (contributors only) | `${CLAUDE_SKILL_DIR}/references/rendering.md` |
@@ -39,7 +39,7 @@ submit call fails: tell the user which launch option is missing.
 ## Rules
 
 - Smallest output that meets the need: a `draft` still before a video, a 2 second slice before the full film.
-  Every film round starts as a small, low-quality preview with sound; full quality (`final`, or a larger size) only
+  Every film round starts as a small, low-quality preview with sound; full quality (`realtime-high`, or a larger size) only
   after sign-off. Never submit the final render first.
 - Time is deterministic. A frame depends on its time only, so a seek gives the same pixels as the frame in a video.
   Never record the screen.
@@ -55,12 +55,10 @@ submit call fails: tell the user which launch option is missing.
   Report `metrics.loop.seamStep` next to `normalStep.max` (`references/jobs.md`).
 - For compositing, `settings.transparent`, `settings.format` (`png16`, `exr`) and `settings.region` are off by default; a
   transparent frame sequence is one `stills` job with `stillCount`; video runs up to 60 fps (`references/jobs.md`).
-- Path tracing (`settings.renderer`, or `quality: "final"`) is offline and slow: judge a still first. A video job takes
-  it too, one trace per frame; passes, `transparent`, `format` and `region` need the rasterizer.
 - Do not stop another session's process. Heavy local exports run at below-normal priority, one job at a time.
-- A GLB for Blender is `scene_export_glb`, not a render job.
+- A GLB export uses `scene_export_glb`, not a render job.
 - A preview that shows a look change (shaders, lighting, materials, default render, post steps) goes through
-  `node scripts/check-preview.mjs <still or clip> [--reference <Cook or Cycles still>]` before you send it for review. It
+  `node scripts/check-preview.mjs <still or clip>` before you send it for review. It
   reports exposure, shimmer and the camera inside a wall, and exits 1 on a fail (`docs/check-preview.md`).
 
 ## Deliver

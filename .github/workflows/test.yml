@@ -60,14 +60,6 @@ jobs:
           else
             printf 'mode=full\nreason=not a pull request\ntests=\n' | tee -a "$GITHUB_OUTPUT"
           fi
-      - name: Find changes under packages/blender-addon/ and bench/cycles-parity/
-        id: addon
-        run: |
-          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ -n "$(git diff --name-only HEAD^1 HEAD -- packages/blender-addon/ bench/cycles-parity/ .github/workflows/test.yml)" ]; then
-            echo "addon=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "addon=false" >> "$GITHUB_OUTPUT"
-          fi
       # Runtime dependencies fail on high. Dev-only ones fail on critical, so an unpatched high advisory in build tooling
       # (picomatch through vite, #2009) does not block every pull request. Revisit when a patched release exists.
       - name: Audit runtime dependencies
@@ -236,74 +228,28 @@ jobs:
         env:
           MCP_SERVER_RUNTIME: bun
 
-  # The tests that load Cook through tests/support/cook.js must skip, not fail, when the package is absent. COOK_DISABLE=1
-  # also makes the library build use the stub packer, so this leg checks the build without Cook too.
-  unit-without-cook:
-    needs: plan
-    if: ${{ needs.plan.outputs.mode == 'full' && !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      COOK_DISABLE: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: npm run build:lib
-      - run: |
-          mapfile -t cook_tests < <(git grep -l "support/cook.js" -- tests)
-          node --test --import ./scripts/test-hang-guard.mjs --test-timeout=300000 "${cook_tests[@]}"
-
-  # The Blender add-on's Python tests that need no Blender (packages/blender-addon/tests/conftest.py leaves the bpy script out),
-  # and the cycles-parity bench tests that need no Blender, named one by one so a future test that needs Blender stays out.
-  # Only starts a runner when `plan` saw a change under packages/blender-addon/, bench/cycles-parity/ or this workflow, or on a push/release (#4150).
-  addon-python:
-    needs: plan
-    if: ${{ needs.plan.outputs.addon == 'true' && !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            packages/blender-addon
-            bench/cycles-parity
-      - name: Install numpy and pytest
-        run: |
-          python3 -m venv "$RUNNER_TEMP/addon-venv"
-          "$RUNNER_TEMP/addon-venv/bin/pip" install numpy pytest
-      - name: Run the add-on tests
-        run: '"$RUNNER_TEMP/addon-venv/bin/python" -m pytest packages/blender-addon/tests'
-      - name: Run the cycles-parity tests that need no Blender
-        working-directory: bench/cycles-parity
-        run: '"$RUNNER_TEMP/addon-venv/bin/python" -m unittest -v test_cycles_switches test_edge_width test_compare_depth test_run_classroom_parity'
-
   test:
     if: always() && !github.event.pull_request.draft
-    needs: [plan, size, addon-python, unit, unit-light, unit-without-cook, coverage, package, bun]
+    needs: [plan, size, unit, unit-light, coverage, package, bun]
     runs-on: ubuntu-latest
     steps:
       # A skipped size job is expected outside pull requests. In a light run the full-only jobs skip, and in a full run the
-      # light job skips. addon-python skips when plan found no addon or cycles-parity changes. Anything else that is not a
-      # success fails the check, and so does a skipped plan, which would otherwise make both unit jobs skip and let nothing run the tests.
+      # light job skips. Anything else that is not a success fails the check, and so does a skipped plan, which would
+      # otherwise make both unit jobs skip and let nothing run the tests.
       - name: Fail unless every job succeeded
         env:
           RESULTS: ${{ toJSON(needs) }}
           EVENT_NAME: ${{ github.event_name }}
           PLAN_MODE: ${{ needs.plan.outputs.mode }}
-          ADDON_RUN: ${{ needs.plan.outputs.addon }}
         run: |
           node <<'EOF'
             const needs = JSON.parse(process.env.RESULTS);
             const lightRun = process.env.PLAN_MODE === "light";
-            const fullOnlyJobs = ["unit", "coverage", "bun", "unit-without-cook"];
+            const fullOnlyJobs = ["unit", "coverage", "bun"];
             let failed = false;
             for (const [name, { result }] of Object.entries(needs)) {
               const skippedOutsidePullRequests = name === "size" && process.env.EVENT_NAME !== "pull_request";
-              const skippedAddon = name === "addon-python" && process.env.ADDON_RUN !== "true";
-              const skippedByPlan = (lightRun ? fullOnlyJobs.includes(name) : name === "unit-light") || skippedAddon;
+              const skippedByPlan = lightRun ? fullOnlyJobs.includes(name) : name === "unit-light";
               const expectedSkip = skippedOutsidePullRequests || (process.env.PLAN_MODE !== "" && skippedByPlan);
               const ok = result === "success" || (result === "skipped" && expectedSkip);
               console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${result}`);

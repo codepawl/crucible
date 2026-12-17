@@ -395,15 +395,6 @@ test('exportStudioImage and exportStudioModel cover raster, pathtraced, float, t
     options: { renderMode: 'raster', imageFormat: 'png' },
   });
 
-  await exportStudioImage({ ...common, options: { renderMode: 'pathtraced', pathTracerBackend: 'cpu', samples: 1, oidnDenoise: false } });
-  assert.equal(downloads.at(-1).fileName, 'demo-pathtraced.png');
-
-  await exportStudioImage({
-    ...common,
-    desktop: { savePng: async () => ({ canceled: true }) },
-    options: { renderMode: 'pathtraced', samples: 1, oidnDenoise: false },
-  });
-
   await exportStudioImage({ ...common, options: { imageFormat: 'png16' } });
   assert.equal(downloads.at(-1).fileName, 'demo.png');
 

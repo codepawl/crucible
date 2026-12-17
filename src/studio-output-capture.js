@@ -1,6 +1,6 @@
 // Draws one still at the scene's output size instead of the viewport's. The canvas is given that size for the one draw,
 // so the camera frames the output's shape, and then gets the viewport size back before the browser paints again.
-// Heavy render and export formats (path tracer, OIDN, 16-bit PNG, multi-layer EXR, turntable, video, OBJ/STL) load
+// Heavy render and export formats (16-bit PNG, multi-layer EXR, turntable, video, OBJ/STL) load
 // lazily through studio-export-pipeline.js so Studio startup stays light.
 
 /**
@@ -32,12 +32,6 @@ export function drawAtOutputSize({ canvas, controller, renderer, output, draw })
 
 async function loadExportPipeline() {
   return import('./studio-export-pipeline.js');
-}
-
-/** Lazily runs the path tracer (and OIDN denoiser with wavelet fallback) at the requested output dimensions. */
-export async function capturePathTracedOutput(options) {
-  const pipeline = await loadExportPipeline();
-  return pipeline.capturePathTracedOutput(options);
 }
 
 /** Lazily captures a 16-bit PNG or multi-layer EXR from a float framebuffer readback. */

@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { glslCommentStripperForVite } from '../scripts/strip-glsl-comments.mjs';
-import { cookOptionalForVite } from '../scripts/vite-cook-optional.mjs';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 export const MCP_BUILD_RUNNING = 'CRUCIBLE_MCP_BUILD_RUNNING';
@@ -33,7 +32,7 @@ function rebuildMcpAfterLibrary() {
 const legalBanner = '/*! Crucible, MIT License, Copyright (c) 2026 CodePawl. Bundled gl-matrix: Copyright (c) 2015-2025, Brandon Jones, Colin MacKenzie IV, MIT License. Complete license texts and third-party notices: LICENSE and THIRD-PARTY-NOTICES.md at the package root. */';
 
 export default defineConfig({
-  plugins: [cookOptionalForVite(), glslCommentStripperForVite(), rebuildMcpAfterLibrary()],
+  plugins: [glslCommentStripperForVite(), rebuildMcpAfterLibrary()],
   build: {
     copyPublicDir: false,
     rolldownOptions: {
@@ -81,13 +80,8 @@ export default defineConfig({
         'scene-pack': 'src/scene-pack.js',
         'scene-pack-poster': 'src/scene-pack-poster.js',
         'crucible-scene': 'src/crucible-scene.js',
-        'light-bake-gpu': 'src/light-bake-gpu.js',
         'ground-bounce': 'src/ground-bounce.js',
         'floor-sky-visibility': 'src/floor-sky-visibility.js',
-        'path-tracer': 'src/path-tracer.js',
-        'path-tracer-progressive': 'src/path-tracer-progressive.js',
-        'path-tracer-realtime': 'src/path-tracer-realtime.js',
-        'path-tracer-worker': 'src/path-tracer-worker.js',
         'kernel-worker': 'src/kernel-worker.js',
         'texture-set': 'src/texture-set.js',
         'agent-scene': 'src/agent-scene.js',
@@ -147,7 +141,6 @@ export default defineConfig({
         morph: 'src/morph.js',
         skinning: 'src/skinning.js',
         'three-bridge': 'src/three-bridge.js',
-        'denoise-oidn': 'src/denoise-oidn.js',
         studio: 'src/studio.js',
         showcase: 'src/showcase-viewer.js',
         // Page of the MCP preview. It imports the engine chunks above instead of bundling its own copy.

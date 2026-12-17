@@ -29,7 +29,6 @@ import {
   encodePng16Output,
   FLOAT_EXPORT_FORMATS,
   MESH_EXPORT_FORMATS,
-  resolveDenoiserChoice,
   toHalfFloatBits,
 } from '../src/studio-export-pipeline.js';
 import {
@@ -42,7 +41,6 @@ import {
 } from '../src/studio-import.js';
 import {
   captureFloatOutput,
-  capturePathTracedOutput,
   captureTurntableOutput,
   captureVideoOutput,
   drawAtOutputSize,
@@ -458,93 +456,6 @@ test('toHalfFloatBits, encodePng16Output and encodeMultiLayerExrOutput encode va
   assert.throws(() => encodeMultiLayerExrOutput({ width: 2, height: 1, layers: [] }), TypeError);
   assert.throws(() => encodeMultiLayerExrOutput({ width: 2, height: 1, layers: [{ name: '', pixels: floatPixels }] }), TypeError);
   assert.throws(() => encodeMultiLayerExrOutput({ width: 2, height: 1, layers: [{ name: 'bad', pixels: new Float32Array(2) }] }), RangeError);
-});
-
-test('resolveDenoiserChoice and capturePathTracedOutput run lazily with OIDN, wavelet fallback, error fallback and cancellation', async () => {
-  assert.deepEqual(await resolveDenoiserChoice({ oidnDenoise: false }), { denoise: 'none', denoiser: null, note: null });
-  const fallbackChoice = await resolveDenoiserChoice({ oidnDenoise: true, loadOidn: async () => null });
-  assert.equal(fallbackChoice.denoise, 'wavelet');
-  assert.match(fallbackChoice.note, /OIDN binary unavailable/);
-
-  const mockDenoiser = { denoiseWithOidn: async ({ color }) => new Float32Array(color) };
-  const oidnChoice = await resolveDenoiserChoice({ oidnDenoise: true, loadOidn: async () => mockDenoiser });
-  assert.equal(oidnChoice.denoise, 'oidn');
-
-  // Exercise default Node loader path (browser non-Node branch, missing OIDN, and found OIDN via env)
-  const browserChoice = await resolveDenoiserChoice({ oidnDenoise: true, nodeVersions: null });
-  assert.equal(browserChoice.denoise, 'wavelet');
-  const previousOidnEnv = process.env.OIDN_DENOISE_PATH;
-  try {
-    process.env.OIDN_DENOISE_PATH = '/nonexistent-oidn-binary-path';
-    const missingChoice = await resolveDenoiserChoice({ oidnDenoise: true });
-    assert.equal(missingChoice.denoise, 'wavelet');
-    process.env.OIDN_DENOISE_PATH = process.execPath;
-    const foundChoice = await resolveDenoiserChoice({ oidnDenoise: true });
-    assert.equal(foundChoice.denoise, 'oidn');
-  } finally {
-    if (previousOidnEnv === undefined) delete process.env.OIDN_DENOISE_PATH;
-    else process.env.OIDN_DENOISE_PATH = previousOidnEnv;
-  }
-
-  // Exercise real lazy import of src/path-tracer.js at tiny 16x16 resolution
-  const realTrace = await capturePathTracedOutput({
-    parts: [unitTrianglePart()],
-    environment: { lightDirection: [-1, 2, 1], keyColor: [1, 1, 1], keyIntensity: 1 },
-    camera: { eye: [0.3, 0.3, 2], target: [0.3, 0.3, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 },
-    output: { width: 16, height: 16 },
-    samples: 1,
-    bounces: 2,
-    oidnDenoise: false,
-  });
-  assert.equal(realTrace.width, 16);
-  assert.equal(realTrace.height, 16);
-  assert.equal(realTrace.rgba.length, 16 * 16 * 4);
-  assert.equal(realTrace.denoiserUsed, 'none');
-
-  // Mocked OIDN success path
-  const featureBuffer = new Float32Array(16 * 16 * 3).fill(0.5);
-  const fakePathTracer = {
-    renderPathTracedImage: async () => ({
-      linear: featureBuffer,
-      rgba: new Uint8ClampedArray(16 * 16 * 4),
-      features: { color: featureBuffer, albedo: featureBuffer, normal: featureBuffer },
-      report: { samples: 4 },
-    }),
-    toneMapToRgba8: () => new Uint8ClampedArray(16 * 16 * 4).fill(200),
-  };
-  const oidnResult = await capturePathTracedOutput({
-    parts: [unitTrianglePart()],
-    camera: { eye: [0, 0, 2], target: [0, 0, 0] },
-    output: { width: 16, height: 16 },
-    samples: 4,
-    oidnDenoise: true,
-    loadPathTracer: async () => fakePathTracer,
-    loadOidn: async () => mockDenoiser,
-  });
-  assert.equal(oidnResult.denoiserUsed, 'oidn');
-  assert.equal(oidnResult.rgba[0], 200);
-
-  // Mocked OIDN runtime failure falls back cleanly
-  const failingOidnResult = await capturePathTracedOutput({
-    parts: [unitTrianglePart()],
-    camera: { eye: [0, 0, 2], target: [0, 0, 0] },
-    output: { width: 16, height: 16 },
-    samples: 4,
-    oidnDenoise: true,
-    loadPathTracer: async () => fakePathTracer,
-    loadOidn: async () => ({ denoiseWithOidn: async () => { throw new Error('binary crashed'); } }),
-  });
-  assert.equal(failingOidnResult.denoiserUsed, 'wavelet');
-  assert.match(failingOidnResult.denoiserNote, /OIDN failed \(binary crashed\)/);
-
-  // Validation & cancellation
-  await assert.rejects(capturePathTracedOutput({ parts: [], camera: {}, output: { width: 16, height: 16 } }), TypeError);
-  await assert.rejects(capturePathTracedOutput({ parts: [unitTrianglePart()], camera: null, output: { width: 16, height: 16 } }), TypeError);
-  await assert.rejects(capturePathTracedOutput({ parts: [unitTrianglePart()], camera: {}, output: { width: 0, height: 16 } }), RangeError);
-  await assert.rejects(capturePathTracedOutput({ parts: [unitTrianglePart()], camera: {}, output: { width: 16, height: 16 }, samples: 0 }), RangeError);
-  const aborted = new AbortController();
-  aborted.abort();
-  await assert.rejects(capturePathTracedOutput({ parts: [unitTrianglePart()], camera: {}, output: { width: 16, height: 16 }, signal: aborted.signal }), /canceled/);
 });
 
 test('captureFloatOutput exports PNG 16-bit and Multi-layer EXR via lazy float-output', async () => {

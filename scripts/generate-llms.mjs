@@ -65,7 +65,7 @@ export function buildLlmsText(tools) {
   const toolLines = tools.map(tool => `- \`${tool.name}\`: ${summarize(tool.description ?? '')}`).join('\n');
   return `# Crucible
 
-> A 3D engine that AI agents drive. Glaze draws real-time scenes on WebGL2, and Cook path traces stills on the CPU or WebGL2, and on Vulkan with the optional Cook package. PNG, MP4 and GLB output comes from the same scene.
+> A 3D engine that AI agents drive. Glaze draws real-time scenes on WebGL2 and WebGPU. PNG, MP4 and GLB output comes from the same scene.
 
 Crucible has an MCP server (\`crucible-mcp\`, ${tools.length} tools) that builds, edits, looks at and renders scenes from JSON recipes.
 The same engine is a JavaScript library for pages and Node. The library API is in the guide below.
@@ -73,12 +73,9 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 
 ## Renderers
 
-- Glaze (\`CrucibleRenderer\`) is the real-time rasterizer. It runs on WebGL2 only.
-- Cook is the path tracer. Its backends are cpu (the default), gpu (WebGL2), webgpu (a software BVH in WGSL compute) and native (Vulkan ray queries, from the optional Cook package, \`@codepawlhq/cook\`).
-- An experimental real-time path tracer runs on WebGPU with a WebGL2 fallback. The MCP server does not expose it. MCP render jobs take the cpu, gpu and native backends of Cook.
+- Glaze (\`CrucibleRenderer\`) is the real-time rasterizer running on WebGL2 (with opt-in WebGPU).
 - In the MCP server, \`--backend gpu\` means hardware WebGL2 in Chrome, and \`--backend cpu\` means software rendering.
-- \`scene_render_submit\` takes \`settings.quality\` (draft, realtime, realtime-high, final) and falls back one tier when a tier cannot run; the tiers are in [Render quality](${page('mcp-reference.md')}#render-quality).
-- Planned, not shipped: Glaze on WebGPU, the real-time path tracer behind \`realtime-high\`, and refine at rest. The roadmap is [issue 890](https://github.com/codepawl/crucible/issues/890).
+- \`scene_render_submit\` takes \`settings.quality\` (draft, realtime, realtime-high) and falls back one tier when a tier cannot run; the tiers are in [Render quality](${page('mcp-reference.md')}#render-quality).
 
 ## Connect
 

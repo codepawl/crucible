@@ -8,7 +8,6 @@ import { withReflectionEnvironment } from '../src/reflection-environment.js';
 import { agentSceneModulesNeeded, loadAgentSceneModules } from '../src/agent-scene-modules.js';
 import { agentEnvironmentMap, normalizeAgentLook } from '../src/agent-look.js';
 import { registerCatalogEnvironment, catalogLookReferences } from '../src/look-catalog.js';
-import { pathTraceEnvironment } from '../src/path-trace-terms.js';
 import { prepareFileScene } from '../scripts/file-scene.mjs';
 
 const PALE_ID = 'a'.repeat(64);
@@ -89,11 +88,10 @@ test('reflectionHdri is validated with errors that say what to pass', () => {
   assert.throws(() => normalizeAgentLook({ environment: { reflectionHdri: SUNSET_ID, skybox: { front: 'c'.repeat(64) } } }), /remove "reflectionHdri", or remove "skybox"/);
 });
 
-test('the path trace keeps the lighting HDRI for every bounce, and the catalog loads both HDRIs', () => {
+test('catalogLookReferences collects both lighting and reflection HDRIs', () => {
   registerSkies();
-  const { environment } = normalizeAgentLook({ environment: { hdri: PALE_ID, reflectionHdri: SUNSET_ID } });
-  assert.equal(pathTraceEnvironment(environment).map.data[0], Math.fround(0.6));
-  assert.deepEqual(catalogLookReferences({ environment }).environments, [PALE_ID, SUNSET_ID].sort());
+  normalizeAgentLook({ environment: { hdri: PALE_ID, reflectionHdri: SUNSET_ID } });
+  assert.deepEqual(catalogLookReferences({ environment: { hdri: PALE_ID, reflectionHdri: SUNSET_ID } }).environments, [PALE_ID, SUNSET_ID].sort());
 });
 
 test('a scene file routes reflectionHdri like hdri and rejects anything else', async () => {

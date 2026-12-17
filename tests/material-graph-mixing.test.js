@@ -5,7 +5,6 @@ import { bakeMaterialPattern, normalizeMaterialPattern } from '../src/material-p
 import { compileMaterialGraph } from '../src/material-graph.js';
 import { AGENT_SCENE_CAPABILITIES } from '../src/agent-scene-capabilities.js';
 import { createAgentScene } from '../src/agent-scene.js';
-import { describeIgnoredFeatures } from '../src/path-tracer.js';
 
 const RUST = [0.45, 0.18, 0.06];
 const PAINT = [0.1, 0.35, 0.7];
@@ -92,7 +91,7 @@ test('a painted-over-rust material renders from one recipe', () => {
   assert.ok(checked > 100);
 });
 
-test('opacity blends the material, and the tracer cuts it out and says what it ignores', () => {
+test('opacity blends the material', () => {
   const recipe = {
     format: 'crucible.scene', schemaVersion: 1,
     materials: [{ id: 'veil', pattern: { type: 'graph', graph: { color: PAINT, opacity: { uv: 'u' }, transmission: 0.5 }, resolution: 256 } }],
@@ -102,20 +101,6 @@ test('opacity blends the material, and the tracer cuts it out and says what it i
   const { parts } = createAgentScene(recipe);
   assert.equal(parts[0].material.alphaMode, 'blend');
   assert.equal(parts[0].material.transmission, 1);
-  const notes = describeIgnoredFeatures(parts, {});
-  assert.ok(notes.some(note => /graph opacity output is traced as a cutout/.test(note)));
-  assert.ok(notes.some(note => /clearcoat and transmission masks are read by the CPU tracer/.test(note)));
-});
-
-test('describeIgnoredFeatures names a fresnel emission factor for the native cycles kernel only', () => {
-  const parts = [{ material: { emission: 1, emissionFresnel: 1.5 } }];
-  const fresnelNote = /emission fresnel is ignored by the native cycles kernel/;
-  assert.ok(!describeIgnoredFeatures(parts, {}).some(note => fresnelNote.test(note)));
-  assert.ok(!describeIgnoredFeatures(parts, {}, 'cpu').some(note => fresnelNote.test(note)));
-  assert.ok(!describeIgnoredFeatures(parts, {}, 'gpu').some(note => fresnelNote.test(note)));
-  assert.ok(!describeIgnoredFeatures(parts, {}, 'webgpu').some(note => fresnelNote.test(note)));
-  assert.ok(describeIgnoredFeatures(parts, {}, 'gpu', { kernelMaterials: true }).some(note => fresnelNote.test(note)));
-  assert.ok(!describeIgnoredFeatures([{ material: { emission: 1 } }], {}, 'gpu', { kernelMaterials: true }).some(note => fresnelNote.test(note)));
 });
 
 test('scene_capabilities lists the new outputs and mixing nodes', () => {
@@ -125,17 +110,4 @@ test('scene_capabilities lists the new outputs and mixing nodes', () => {
     assert.ok(operators.includes(name), name);
     assert.ok(nodes.mixing.includes(`"${name}"`), name);
   }
-});
-
-test('describeIgnoredFeatures names softFalloff on a point or spot light unless the native cycles kernel draws it', () => {
-  const softFalloffNote = /softFalloff is ignored/;
-  const softPoint = { pointLights: [{ position: [0, 2, 0], radius: 0.2, softFalloff: true }] };
-  const softSpot = { spotLights: [{ position: [0, 2, 0], direction: [0, -1, 0], radius: 0.2, softFalloff: true }] };
-  const spherePoint = { pointLights: [{ position: [0, 2, 0], radius: 0.2, softFalloff: false }, { position: [1, 2, 0], radius: 0.2 }] };
-  for (const backend of ['cpu', 'gpu', 'webgpu']) {
-    assert.ok(describeIgnoredFeatures([], softPoint, backend).some(note => softFalloffNote.test(note)));
-    assert.ok(describeIgnoredFeatures([], softSpot, backend).some(note => softFalloffNote.test(note)));
-  }
-  assert.ok(!describeIgnoredFeatures([], spherePoint).some(note => softFalloffNote.test(note)));
-  assert.ok(!describeIgnoredFeatures([], softPoint, 'cpu', { kernelMaterials: true }).some(note => softFalloffNote.test(note)));
 });

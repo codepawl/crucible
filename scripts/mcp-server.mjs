@@ -1264,9 +1264,8 @@ const renderSettings = z.strictObject({
   // No inline detail: the tool sits a few bytes under its schema ceiling. settingsFrom validates it and scene_capabilities jobs.loop documents it.
   loop: z.any().optional(),
   rendererTime: z.strictObject({ start: z.number().min(0).max(3600).optional(), rate: z.number().min(-16).max(16).optional() }).optional(),
-  renderer: z.looseObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional() }).meta({ description: 'Path tracer. More fields (samples, bounces, denoise, seed...): see jobs.' }).pipe(z.strictObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional(), samples: z.number().optional(), bounces: z.number().optional(), denoise: z.union([z.boolean(), z.enum(['wavelet', 'oidn', 'none'])]).optional(), seed: z.number().optional(), maxSeconds: z.number().optional(), noiseThreshold: z.number().optional(), caustics: z.enum(['off', 'light-tracing']).optional(), causticPhotons: z.number().optional() })).optional(),
-  quality: z.enum(['draft', 'realtime', 'realtime-high', 'final']).optional().describe('What the render is for; picks the renderer. Not with renderer or budget.'),
-  budget: z.strictObject({ secondsPerFrame: z.number().optional(), framesPerSecond: z.number().optional(), memoryMiB: z.number().optional() }).optional().describe('Pick renderer, samples and size to fit; not with renderer.'),
+  quality: z.enum(['draft', 'realtime', 'realtime-high']).optional().describe('What the render is for; picks Glaze raster quality. Not with budget.'),
+  budget: z.strictObject({ secondsPerFrame: z.number().optional(), framesPerSecond: z.number().optional(), memoryMiB: z.number().optional() }).optional().describe('Pick scale and quality tier to fit time or memory limits.'),
   timeline: z.strictObject({ start: z.number().min(0).max(60).optional() }).optional().describe('Play the recipe timeline from start; leave motion and animation out.'),
   audio: z.strictObject({ file: z.string().max(68), offset: z.number().min(0).max(3600).optional(), track: z.enum(['aac', 'pcm']).optional() }).optional().describe('Video only: a file in the --audio folder (.wav .mp3 .ogg .flac), mixed in from offset seconds.'),
   encoder: z.enum(VIDEO_ENCODERS).optional().describe('Video only: cpu (default) or nvenc.'),
@@ -1277,7 +1276,7 @@ const renderSettings = z.strictObject({
   format: z.enum([...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES]).optional().describe('image and stills: png (default), png16, exr (depth in metres), jpeg or webp (lit image only). video: mp4 (default), webm or gif.'),
   imageQuality: z.number().int().min(1).max(100).optional().describe('jpeg, webp; default 90.'),
   multilayer: z.boolean().optional().describe('format exr and passes: one EXR per frame holds every pass.'),
-  region: z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().min(16), height: z.number().int().min(16) }).optional().describe('Pixels kept from the top left. Not with renderer.'),
+  region: z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().min(16), height: z.number().int().min(16) }).optional().describe('Pixels kept from the top left.'),
 }).describe('Snapshot render: one still, eight evenly spaced stills, or H.264 MP4 (even dimensions). Defaults: 24 fps, one second. motion.start plays recipe tracks, animation an imported clip, both layer. Omitted motion holds time zero.');
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 // Changes nothing in the scene, but opens a page for the person and waits, so a repeat call asks again.

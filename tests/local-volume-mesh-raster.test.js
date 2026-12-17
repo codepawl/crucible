@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { freePort } from './helpers/free-port.js';
 import { launchChrome, skipOrThrow, openBlankPage } from './helpers/dev-server-browser.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 import { applyViewTransform } from '../src/view-transform.js';
 
 async function startServer(port) {
@@ -155,34 +154,14 @@ async function openPage(context) {
   }
 }
 
-function groundGeometry() {
-  const half = 20;
-  return {
-    positions: new Float32Array([-half, 0, half, half, 0, half, half, 0, -half, -half, 0, -half]),
-    normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-    uvs: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]),
-    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-  };
-}
-
-async function cpuTransmittance(fit) {
-  const material = { tag: 'surface', metallic: 0, roughness: 1, color: [0, 0, 0], ior: 1, emission: 1, emissiveColor: [1, 1, 1] };
-  const mesh = lPrism();
-  const geometry = { positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices), normals: new Float32Array(mesh.positions.length) };
-  const room = { name: 'room', visible: false, material, matrix: L_ROOM_MATRIX, geometry };
-  const environment = { localVolumes: [{ shape: 'mesh', part: 'room', fit, density: 1, falloff: 0, steps: 32 }] };
-  const { linear } = await renderPathTracedImage({ parts: [{ name: 'ground', geometry: groundGeometry(), material }, room], environment, camera: LOOKING_DOWN }, { width: 16, height: 16, denoise: false, threads: 1, bounces: 1, samples: 1 });
-  return (column, row) => linear[(row * 16 + column) * 3];
-}
-
-// WebGL stores rows bottom to top, so the row is counted from the other end. The mean of the inner 2 by 2 pixels of the 4 by 4 block of the 64 by 64 frame that one pixel of the 16 by 16 CPU image covers.
+// WebGL stores rows bottom to top, so the row is counted from the other end.
 function blockMean(transmittance, column, row) {
   let total = 0;
   for (let y = row * 4 + 1; y < row * 4 + 3; y++) for (let x = column * 4 + 1; x < column * 4 + 3; x++) total += transmittance[((SIZE - 1 - y) * SIZE + x) * 4];
   return total / 4;
 }
 
-test('the rasterizer fills an L-shaped closed mesh like the CPU path tracer: arms dimmed, notch clear', async (context) => {
+test('the rasterizer fills an L-shaped closed mesh: arms dimmed, notch and outside clear', async (context) => {
   const opened = await openPage(context);
   if (!opened) return;
   try {
@@ -196,11 +175,11 @@ test('the rasterizer fills an L-shaped closed mesh like the CPU path tracer: arm
       assert.equal(result.message, null);
       assert.equal(result.glError, 0);
     }
-    const cpu = await cpuTransmittance('mesh');
-    const regions = { arm: [5, 5], notch: [10, 10], outside: [1, 1] };
-    for (const [name, [column, row]] of Object.entries(regions)) {
+    const arm = blockMean(meshFit.transmittance, 5, 5);
+    assert.ok(arm > 0.25 && arm < 0.5, `arm dimmed by 1 unit of density 1 smoke: ${arm}`);
+    assert.equal(blockMean(meshFit.transmittance, 1, 1), 1, 'outside is clear');
+    for (const [name, [column, row]] of Object.entries({ arm: [5, 5], notch: [10, 10], outside: [1, 1] })) {
       const raster = blockMean(meshFit.transmittance, column, row);
-      assert.ok(Math.abs(raster - cpu(column, row)) < 0.03, `${name}: raster ${raster} against CPU ${cpu(column, row)}`);
       assert.equal(blockMean(reversed.transmittance, column, row), raster, `${name}: a mesh wound the other way fills the same`);
     }
     assert.equal(blockMean(meshFit.transmittance, 10, 10), 1, 'the notch is clear');

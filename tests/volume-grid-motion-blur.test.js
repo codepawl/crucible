@@ -7,7 +7,6 @@ import {
 } from '../src/volume-grid.js';
 import { resolveLocalVolumes, localVolumeGridMotionPoint, createLocalVolumeBuffers, packLocalVolumes } from '../src/local-volumes.js';
 import { bindLocalVolumeParts } from '../src/local-volume-parts.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 
 const SMALL_BAKE = { resolution: 16, frames: 3, fps: 24, substeps: 1, pressureIterations: 4 };
 
@@ -82,47 +81,6 @@ test('the shutter times of a ray are spread over 0 to 1 and repeat for the same 
   const mean = fractions.reduce((sum, fraction) => sum + fraction, 0) / fractions.length;
   assert.ok(Math.abs(mean - 0.5) < 0.02, `the steps cover the shutter evenly, mean ${mean}`);
   assert.deepEqual(fractions, Array.from({ length: 96 }, (_, step) => gridMotionTimeFraction(0.3, step)));
-});
-
-const IMAGE = { width: 16, height: 16, denoise: false, threads: 1, bounces: 1, samples: 8 };
-const LOOKING_DOWN = { eye: [0, 3, 0], target: [0, 0, 0], up: [0, 0, -1], fov: 40 };
-
-function ground() {
-  const half = 20;
-  const geometry = {
-    positions: new Float32Array([-half, 0, half, half, 0, half, half, 0, -half, -half, 0, -half]),
-    normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-    uvs: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]),
-    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-  };
-  return [{ name: 'ground', geometry, material: { tag: 'surface', metallic: 0, roughness: 1, color: [0, 0, 0], ior: 1, emission: 1, emissiveColor: [1, 1, 1] } }];
-}
-
-// The ground glows white, so a pixel is the transmittance of the gas above it. Row 8 of a 16 pixel image, one value per column.
-async function transmittanceRow(grid, volumeShutter) {
-  const environment = { localVolumes: [{ ...VOLUME, grid }], ...(volumeShutter === undefined ? {} : { volumeShutter }) };
-  const { linear } = await renderPathTracedImage({ parts: ground(), environment, camera: LOOKING_DOWN }, IMAGE);
-  return Array.from({ length: 16 }, (_, column) => linear[(8 * 16 + column) * 3]);
-}
-
-test('the CPU path tracer leaves a still grid and a closed shutter as they were, and smears a moving edge forward along its velocity', async () => {
-  registerBlock({ name: 'trace-moving', velocityX: 0.2 });
-  registerBlock({ name: 'trace-still', velocityX: 0 });
-  const sharp = await transmittanceRow('trace-moving');
-  assert.deepEqual(await transmittanceRow('trace-moving', 0), sharp, 'a shutter of 0 is the render without one');
-  assert.deepEqual(await transmittanceRow('trace-still', 1), await transmittanceRow('trace-still'), 'a grid that does not move is unchanged by the shutter');
-
-  const blurred = await transmittanceRow('trace-moving', 1);
-  const clearSide = Math.max(...sharp);
-  const edge = sharp.findIndex(value => value > clearSide * 0.99);
-  assert.ok(edge > 2 && edge < 14, `the sharp image has an edge between gas and clear air, found at column ${edge}`);
-  const gasSide = sharp.indexOf(Math.min(...sharp));
-  assert.ok(Math.abs(blurred[gasSide] - sharp[gasSide]) < 0.03, 'far from the edge the gas is as thick as it was');
-  assert.ok(Math.abs(blurred[15 - gasSide] - sharp[15 - gasSide]) < 0.03, 'and the clear side stays clear');
-  assert.ok(blurred[edge] < sharp[edge] - 0.05, `the clear air just ahead of the edge darkens as the gas moves into it: ${blurred[edge]} against ${sharp[edge]}`);
-  const rear = sharp.findIndex(value => value < clearSide * 0.9);
-  const middle = Math.floor((rear + edge) / 2);
-  assert.ok(Math.abs(blurred[middle] - sharp[middle]) < 0.03, 'in the middle of the gas, behind the edge, the gas is there for the whole shutter');
 });
 
 const MOTION_IDENTIFIERS = ['localGridShutter', 'localGridVelocityTexture', 'localGridMotionPosition'];

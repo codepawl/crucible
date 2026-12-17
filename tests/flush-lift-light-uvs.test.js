@@ -1,15 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveFlushParts } from '../src/coplanar-overlap.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 import { liftRankedTriangles } from '../src/flush-lift.js';
 
-// #1504: the demo room's window-top got NaN in lightUvs. The lightmap unwrap was fine; the path tracer's lift of ranked
-// triangles (flush-lift.js) grew the positions with copied vertices but left lightUvs at its old length, and the box
-// projection that follows read past its end.
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-const CAMERA = { eye: [0, 0, 4], target: [0, 0, 0], up: [0, 1, 0], fov: 30 };
-const OPTIONS = { width: 17, height: 17, samples: 1, bounces: 1, denoise: false, threads: 1 };
 
 function bakedQuadPart(name, color, material = {}) {
   const geometry = {
@@ -35,20 +29,4 @@ test('a lift copies lightUvs, skyVisibility and surfaceMasks with the vertices i
   assert.equal(lifted.surfaceMasks.length, vertexCount);
   assert.ok(lifted.lightUvs.every(Number.isFinite), 'every lightUvs value is finite');
   assert.deepEqual(Array.from(lifted.lightUvs.slice(8, 14)), [0, 0, 1, 0, 1, 1], 'a copied corner keeps the lightUvs of the vertex it came from');
-});
-
-test('a ranked, box-projected part with baked lightUvs reaches the path tracer with finite lightUvs', async () => {
-  const lower = bakedQuadPart('lower', [0.9, 0.1, 0.1]);
-  const upper = bakedQuadPart('upper', [0.1, 0.9, 0.1], { boxMapScale: 1 });
-  resolveFlushParts([lower, upper]);
-  await renderPathTracedImage({ parts: [lower, upper], environment: { keyColor: [1, 1, 1], lightDirection: [0, 0, 1] }, camera: CAMERA }, OPTIONS);
-});
-
-test('the path tracer refuses lightUvs that are not finite', async () => {
-  const part = bakedQuadPart('window-top', [0.5, 0.5, 0.5]);
-  part.geometry.lightUvs[3] = Number.NaN;
-  await assert.rejects(
-    renderPathTracedImage({ parts: [part], environment: { keyColor: [1, 1, 1], lightDirection: [0, 0, 1] }, camera: CAMERA }, OPTIONS),
-    /Part window-top lightUvs must be finite numbers/,
-  );
 });

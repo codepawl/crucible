@@ -112,12 +112,10 @@ test('the docs say three-compat is not on npm, three-bridge is built into crucib
   ];
   for (const [file, phrase] of notes) assert.ok(readText(file).includes(phrase), file);
   for (const file of ['docs/three-bridge.md', 'packages/three-bridge/README.md']) assert.ok(!readText(file).includes('not on npm'), file);
-  for (const name of ['denoise-oidn', 'roblox-import', 'three-bridge', 'three-compat']) {
+  for (const name of ['roblox-import', 'three-bridge', 'three-compat']) {
     const pack = JSON.parse(readText(`packages/${name}/package.json`));
     assert.equal(pack.repository.directory, `packages/${name}`);
   }
-  const denoise = JSON.parse(readText('packages/denoise-oidn/package.json'));
-  assert.equal(denoise.peerDependenciesMeta['@codepawlhq/cook'].optional, true);
 });
 
 test('an empty public folder is reported as missing files, not as zero problems', async () => {

@@ -8,7 +8,6 @@ import { freePort } from './helpers/free-port.js';
 import { launchChrome, skipOrThrow, openBlankPage } from './helpers/dev-server-browser.js';
 import { encodeVolumeGrid } from '../src/volume-grid.js';
 import { resolveLocalVolumes, createLocalVolumeBuffers, packLocalVolumes } from '../src/local-volumes.js';
-import { describeIgnoredFeatures } from '../src/path-tracer.js';
 import { createPostFragment, GRID_ONLY_STEP, GRID_DETAIL_STEP, NOISE_OCTAVES_STEP } from '../src/post.js';
 import '../src/fog-shader.js';
 import { createAgentScene } from '../src/agent-scene.js';
@@ -21,9 +20,7 @@ setExplosionBakeStore({
 });
 after(() => setExplosionBakeStore(null));
 
-const IGNORED_NOTE = /of a grid volume are ignored/;
-
-test('a grid volume keeps its noise fields, packs them like a box volume and says the tracers ignore them', () => {
+test('a grid volume keeps its noise fields and packs them into buffers', () => {
   const [volume] = resolveLocalVolumes([{ shape: 'grid', grid: 'smoke', center: [0, 1, 0], size: [3, 3, 3], noiseAmount: 0.7, noiseScale: 5, noiseOctaves: 3 }]);
   assert.deepEqual([volume.noiseAmount, volume.noiseScale, volume.noiseOctaves], [0.7, 5, 3]);
   assert.deepEqual(resolveLocalVolumes([volume])[0], volume, 'a resolved volume resolves again');
@@ -33,8 +30,6 @@ test('a grid volume keeps its noise fields, packs them like a box volume and say
   assert.equal(buffers.emission[3], 5);
   assert.equal(buffers.noiseOctaves, true, 'the shader variant with the fractal noise compiles in');
   assert.equal(buffers.gridDetail, true, 'and so does the detail in the grid march');
-  assert.ok(describeIgnoredFeatures([], { localVolumes: [volume] }, 'cpu').some(note => IGNORED_NOTE.test(note)));
-  assert.equal(describeIgnoredFeatures([], { localVolumes: [{ ...volume, noiseAmount: 0 }] }, 'cpu').some(note => IGNORED_NOTE.test(note)), false);
 });
 
 test('only a frame whose grid has noise compiles the detail into the grid march', () => {

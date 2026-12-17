@@ -60,7 +60,6 @@ test('a loop the job cannot render is refused with what to send instead', () => 
   const refused = [
     [{ kind: 'image', loop: { seconds: 6 } }, /loop needs kind video.*received kind image.*leave loop out/],
     [{ kind: 'stills', loop: { seconds: 6 } }, /loop needs kind video/],
-    [{ loop: { seconds: 6 }, renderer: { type: 'pathTracer' } }, /path tracer does not loop effects\. Leave renderer and quality final out/],
     [{ loop: { seconds: 6 }, rendererTime: { rate: 2 } }, /rate 1, got rendererTime\.rate 2/],
     [{ loop: { seconds: 0.2 } }, /loop\.seconds must be the loop length in seconds from 0\.5 to 60, got 0\.2\. Ask the person/],
     [{ loop: { seconds: 61 } }, /from 0\.5 to 60, got 61/],
@@ -213,7 +212,7 @@ test('the server refuses a loop it cannot render, with the reason', async () => 
     [{ kind: 'image', loop: { seconds: 2 } }, /loop needs kind video/],
     [{ loop: { period: 2 } }, /Unknown loop field: period/],
     [{ loop: 2 }, /loop must be an object such as \{ seconds: 6 \}/],
-    [{ loop: { seconds: 2 }, quality: 'final' }, /path tracer does not loop effects/],
+    [{ loop: { seconds: 2 }, quality: 'final' }, /expected one of "draft"\|"realtime"\|"realtime-high"/],
   ]) {
     const result = await submit(settings);
     assert.equal(result.isError, true, JSON.stringify(settings));

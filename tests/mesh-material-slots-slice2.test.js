@@ -6,11 +6,6 @@ import { meshEditSourceOf } from '../src/agent-mesh.js';
 import { exportGlb } from '../src/export.js';
 import { parseGltf } from '../src/gltf.js';
 import { MAX_MATERIAL_SLOTS } from '../src/mesh-operations.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
-import { buildTraceScene, isInstancedScene, resolveTexture } from '../src/path-tracer-scene.js';
-import { uploadScene } from '../src/path-tracer-webgpu.js';
-import * as gpuPack from '../src/path-tracer-gpu-pack.js';
-import { exportNativeSceneTables } from '../scripts/native-bake-page.js';
 import { createStudio, createStudioController } from '../src/studio.js';
 import { createMeshEditor } from '../src/studio-mesh-edit.js';
 import { createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
@@ -62,7 +57,7 @@ function pixelColor(rgba, width, pixelX, pixelY) {
   return [rgba[offset], rgba[offset + 1], rgba[offset + 2]];
 }
 
-test('joining red and blue objects preserves both materials across raster, CPU path tracer, WebGPU tables, native export, and glTF round-trip', async () => {
+test('joining red and blue objects preserves both materials across raster and glTF round-trip', async () => {
   const scene = createAgentScene(redBlueRecipe());
   scene.apply([{ type: 'join-meshes', node: 'leftBox', nodes: ['rightBox'] }], { expectedRevision: scene.revision });
 
@@ -71,80 +66,12 @@ test('joining red and blue objects preserves both materials across raster, CPU p
   assert.deepEqual(rasterParts.map(part => Array.from(part.material.color)), [[1, 0, 0], [0, 0, 1]]);
   assert.deepEqual(rasterParts.map(part => part.geometry.indices.length / 3), [12, 12]);
 
-  // CPU path tracer draws left side red and right side blue.
-  const width = 32;
-  const height = 24;
-  const traced = await renderPathTracedImage(
-    { parts: scene.parts, environment: { keyColor: [1, 1, 1], keyIntensity: 2, lightDirection: [0.1, 0.6, 1] }, camera: CAMERA },
-    { width, height, samples: 4, threads: 1, denoiser: 'none' },
-  );
-  const leftSample = pixelColor(traced.rgba, width, 10, 12);
-  const rightSample = pixelColor(traced.rgba, width, 21, 12);
-  assert.ok(leftSample[0] > leftSample[2] + 60, `expected left box red in CPU trace, got ${leftSample}`);
-  assert.ok(rightSample[2] > rightSample[0] + 60, `expected right box blue in CPU trace, got ${rightSample}`);
-
-  // WebGPU scene upload & instanced trace preserve both slot materials.
-  const device = recordingDevice();
-  const flatTraceScene = buildTraceScene(scene.parts, scene.environment);
-  const uploaded = uploadScene(device, flatTraceScene);
-  await uploaded.allocationCheck;
-  assert.equal(flatTraceScene.materials.length, 2);
-  assert.deepEqual(Array.from(flatTraceScene.materials[0].color), [1, 0, 0]);
-  assert.deepEqual(Array.from(flatTraceScene.materials[1].color), [0, 0, 1]);
-
-  // Native scene export (with two instances of the joined slotted mesh) preserves un-offset indices and per-slot materials.
-  const exportedRecipe = scene.exportRecipe();
-  exportedRecipe.nodes.push({ id: 'copyBox', geometry: exportedRecipe.nodes[0].geometry, material: 'red', translation: [0, 3, 0] });
-  const twoNodeScene = createAgentScene(exportedRecipe);
-  const instancedTrace = buildTraceScene(twoNodeScene.parts, twoNodeScene.environment, { instancing: true });
-  assert.equal(isInstancedScene(instancedTrace), true);
-  assert.equal(instancedTrace.instances.length, 4);
-  assert.ok(instancedTrace.instances.every(instance => instance.geometry.indices.byteOffset === 0));
-
-  const capturedNativeInputs = [];
-  const nativeExport = exportNativeSceneTables({
-    parts: twoNodeScene.parts,
-    environment: twoNodeScene.environment,
-    camera: { eye: CAMERA.eye, target: CAMERA.target, up: CAMERA.up, fov: CAMERA.fov, near: 0.1, far: 100 },
-    options: { width: 32, height: 24, samples: 4, bounces: 2 },
-    kernel: 'cycles',
-    instancing: true,
-    modules: {
-      buildTraceScene,
-      resolveTexture,
-      pack: gpuPack,
-      buildNativeInput: () => { throw new Error('unexpected v1 fallback'); },
-      buildFlattenedJobNativeInput: () => { throw new Error('unexpected flattened fallback'); },
-      buildJobNativeInput: (traceScene) => {
-        capturedNativeInputs.push(traceScene);
-        return {
-          triangleCount: 48,
-          instanceCount: traceScene.instances.length,
-          tables: { header: new Uint32Array([1]) },
-        };
-      },
-    },
-  });
-  assert.equal(nativeExport.wholeMaterials, true);
-  assert.equal(capturedNativeInputs.length, 1);
-  assert.deepEqual(capturedNativeInputs[0].materials.map(material => Array.from(material.color)), [[1, 0, 0], [0, 0, 1], [1, 0, 0], [0, 0, 1]]);
-
   // glTF round-trip preserves both materials.
   const glb = exportGlb(scene.parts);
   const parsed = await parseGltf(glb);
   assert.equal(parsed.parts.length, 2);
   const parsedColors = parsed.parts.map(part => Array.from(part.material.color).map(channel => Math.round(channel)).join());
   assert.deepEqual(parsedColors.sort(), ['0,0,1', '1,0,0']);
-});
-
-test('local mesh volumes work on slotted meshes without failing open-edge checks', () => {
-  const recipe = redBlueRecipe();
-  const scene = createAgentScene(recipe);
-  scene.apply([{ type: 'join-meshes', node: 'leftBox', nodes: ['rightBox'] }], { expectedRevision: scene.revision });
-  const traced = buildTraceScene(scene.parts, {
-    localVolumes: [{ shape: 'mesh', part: 'leftBox', fit: 'bounds', density: 0.2 }],
-  });
-  assert.equal(traced.localVolumes.length, 1);
 });
 
 test('joining meshes that already carry overlapping slot lists deduplicates and remaps slots cleanly', () => {

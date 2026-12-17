@@ -2,7 +2,6 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
-import { buildTraceScene } from '../src/path-tracer-scene.js';
 
 const close = (actual, expected, label) => {
   actual.forEach((value, axis) => assert.ok(Math.abs(value - expected[axis]) < 1e-4, `${label}: ${JSON.stringify(actual)} is not ${JSON.stringify(expected)}`));
@@ -76,9 +75,6 @@ test('a surface light takes the size, normal and place of one face of a scaled p
   close(back.direction, [0, 0, -1], 'back normal');
   assert.ok(Math.abs(back.width - 2) < 1e-5 && Math.abs(back.height - 1) < 1e-5);
   for (const light of [top, side, back]) assert.equal(light.face, undefined);
-  const trace = buildTraceScene(scene.parts, scene.environment);
-  close(Array.from(trace.lights.areas[0].normal), [0, 1, 0], 'path tracer normal');
-  assert.ok(Math.abs(trace.lights.areas[0].width - 2) < 1e-5);
 });
 
 test('a surface light rides a moving part and keeps the face size under rotation', () => {

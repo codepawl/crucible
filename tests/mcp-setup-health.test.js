@@ -16,7 +16,6 @@ test('assessMcpSetupHealth reports degraded only for warn items and keeps info-o
     totalMemoryBytes: EIGHT_GIB,
     assetsConfigured: true,
     jobsConfigured: true,
-    nativeCookAvailable: true,
   });
   assert.equal(healthy.status, 'ok');
   assert.deepEqual(healthy.warnings, []);
@@ -28,10 +27,9 @@ test('assessMcpSetupHealth reports degraded only for warn items and keeps info-o
     totalMemoryBytes: EIGHT_GIB,
     assetsConfigured: false,
     jobsConfigured: false,
-    nativeCookAvailable: false,
   });
   assert.equal(infoOnly.status, 'ok');
-  assert.equal(infoOnly.warnings.length, 3);
+  assert.equal(infoOnly.warnings.length, 2);
   assert.deepEqual(degradingSetupWarnings(infoOnly), []);
   assert.equal(setupHealthNoticeText(infoOnly), '');
 
@@ -61,7 +59,6 @@ test('info-only setup omits setupWarnings from instructions and first tool call 
     totalMemoryBytes: EIGHT_GIB,
     assetsConfigured: false,
     jobsConfigured: false,
-    nativeCookAvailable: false,
   });
   const server = createAgentMcpServer(
     {
@@ -86,7 +83,7 @@ test('info-only setup omits setupWarnings from instructions and first tool call 
     const topicAnswer = (await client.callTool({ name: 'scene_capabilities', arguments: { topic: 'setupHealth' } })).structuredContent;
     assert.equal(topicAnswer.topic, 'setupHealth');
     assert.equal(topicAnswer.value.status, 'ok');
-    assert.equal(topicAnswer.value.warnings.length, 3);
+    assert.equal(topicAnswer.value.warnings.length, 2);
   } finally {
     await client.close();
     await server.close();

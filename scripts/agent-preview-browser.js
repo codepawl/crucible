@@ -1,13 +1,4 @@
-import { exportNativeSceneTables, nativeTexelTracerIfAvailable, splitExportForChunks } from './native-bake-page.js';
-import { DELTA_MAXIMUM_BASELINE_BYTES, deltaPieces, planExportDelta } from './native-export-delta.js';
-
-// The byte tables of the last chunked native export, held until the job runner has read them (releaseNativeExport).
-let heldNativeExportTables = null;
-// The ranges of those tables the job runner still lacks (a delta against its baseline), or null when it reads them whole.
-let heldNativeExportRanges = null;
-// The tables of the last export a job asked to keep, so the next frame can send only what changed since (#1861).
-let nativeExportBaseline = null;
-let nativeExportCount = 0;
+// Lightweight Glaze preview page bridge.
 import { buildWithKernels, forEachDeferring, kernelWorkersAvailable, kernelStats, resetKernelStats } from '../src/kernel-offload.js';
 import { createAgentScene, applyCameraFields, loadAllAgentSceneModules, allAgentSceneModulesLoaded, needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader, needsPhysics, needsBuoyancy, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader } from '../src/agent-scene.js';
 import { CrucibleRenderer } from '../src/renderer.js';
@@ -23,7 +14,6 @@ import { createSceneBvhCache, runSceneGate } from '../packages/linter/index.mjs'
 import { listAddedControllerKinds, listAddedCameraRigKinds, listControllerKinds, listCameraRigKinds, unregisterControllerKind, unregisterCameraRigKind } from '../src/player.js';
 import { fitAgentShadow, resolveAgentShadow, agentEnvironmentMap } from '../src/agent-look.js';
 import { clayPartsFor } from '../src/clay-look.js';
-import { pathTraceEnvironment } from '../src/path-trace-terms.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
 import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
 import { referenceImageIds, withoutReferenceImages } from '../src/reference-images.js';
@@ -1036,23 +1026,14 @@ function useKernelWorkers() {
   return kernelWorkersAvailable() && globalThis.__crucibleKernelWorkers !== 'off';
 }
 
-// A recipe bake runs on the native tracer when the host offers it, on the GPU when the page has float render targets, and on
-// the CPU everywhere else.
-async function pageKernelsFor(recipe, backend) {
-  if (!recipe.bake || backend !== 'gpu') return undefined;
-  const { gpuBakeKernels } = await import('../src/agent-bake-gpu.js');
-  return gpuBakeKernels({ texelTracer: await nativeTexelTracerIfAvailable() });
-}
-
-async function buildSceneOffMainThread(recipe, options, backend) {
-  const pageKernels = await pageKernelsFor(recipe, backend);
+async function buildSceneOffMainThread(recipe, options) {
   // A pass that stops at a missing bake keeps the scene it built: the next pass reads the finished bakes from it.
   let built;
   return buildWithKernels(() => {
     built ??= createAgentScene(recipe, {}, options);
     forEachDeferring(built.parts, part => void part.material.map);
     return built;
-  }, { pageKernels });
+  });
 }
 
 function seekForExport(record, motionTime) {
@@ -1158,19 +1139,6 @@ function bytesToBase64(bytes) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
   }
   return btoa(binary);
-}
-
-// The feature images of the last denoise "oidn" trace, kept until finishPathTrace draws it.
-let tracedFeatures;
-let tracedExposure = 1;
-let tracedLocalToneMapping = null;
-
-function encodeTracedPng(rgba, width, height) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext('2d').putImageData(new ImageData(rgba, width, height), 0, 0);
-  return canvas.toDataURL('image/png').split(',')[1];
 }
 
 // The review grid outlives the private scenes drawn into it, because each branch in a review is its own scene.
@@ -1637,112 +1605,6 @@ window.__agentPreview = {
   readFloat({ sessionId, source, region }) {
     const record = requireSession(sessionId);
     return record.floatModule.readFrame(record, canvas, source, region);
-  },
-  // Offline path trace of the scene at one instant. The tracer loads here, on first use, and not with the preview.
-  async pathTrace({ sessionId, animation, motionTime, options }) {
-    const record = requireSession(sessionId);
-    if (record.asset && (animation !== undefined || motionTime !== undefined)) {
-      record.scene.sampleFrame({ ...(animation === undefined ? {} : { animation }),
-        ...(motionTime === undefined ? {} : { motionTime }) });
-    } else if (motionTime !== undefined) {
-      record.scene.sampleMotion(motionTime);
-    }
-    const { renderPathTracedImage } = await import('../src/path-tracer.js');
-    const environment = record.scene.environment;
-    tracedExposure = record.scene.effects.exposure;
-    tracedLocalToneMapping = record.scene.effects.localToneMapping ?? null;
-    const result = await renderPathTracedImage({
-      parts: drawnSceneParts(record.scene),
-      // The scene's motion blur shutter also blurs a grid volume that carries velocity (#1759), in the trace as in the rasterizer.
-      environment: { ...pathTraceEnvironment(environment), ...(record.scene.effects.motionBlur.shutter > 0 ? { volumeShutter: record.scene.effects.motionBlur.shutter } : {}) },
-      camera: record.scene.camera,
-    }, { ...options, exposure: tracedExposure, localToneMapping: tracedLocalToneMapping });
-    // An external denoiser (denoise "oidn") works on the traced features outside the page; finishPathTrace then draws its result.
-    if (result.report.denoiser === 'oidn') {
-      tracedFeatures = result.features;
-      const features = {};
-      for (const name of ['color', 'albedo', 'normal']) {
-        const values = result.features[name];
-        features[name] = bytesToBase64(new Uint8Array(values.buffer, values.byteOffset, values.byteLength));
-      }
-      return { features, report: result.report };
-    }
-    return { data: encodeTracedPng(result.rgba, result.width, result.height), report: result.report };
-  },
-  // The scene at one instant packed into the tables the native ray query tracer reads (renderer.backend "native"). The job
-  // runner traces them outside the page; each table comes back as base64 bytes. With `chunked` the answer holds a `chunks`
-  // manifest instead of the tables, which stay here for nativeExportBlob, so no one message bounds the scene.
-  async exportNativeScene({ sessionId, animation, motionTime, options, chunked = false, maximumTriangles, deltaBase, keepBaseline = false }) {
-    const record = requireSession(sessionId);
-    if (record.asset && (animation !== undefined || motionTime !== undefined)) {
-      record.scene.sampleFrame({ ...(animation === undefined ? {} : { animation }),
-        ...(motionTime === undefined ? {} : { motionTime }) });
-    } else if (motionTime !== undefined) {
-      record.scene.sampleMotion(motionTime);
-    }
-    const { instancing, kernel, ...packOptions } = options;
-    const [{ createCamera, describeIgnoredFeatures }, { buildTraceScene, resolveTexture }, pack, { buildNativeInput }, { buildJobNativeInput, buildFlattenedJobNativeInput }, gridVolumeInput] = await Promise.all([
-      import('../src/path-tracer.js'), import('../src/path-tracer-scene.js'), import('../src/path-tracer-gpu-pack.js'),
-      import('@codepawlhq/cook/pack-input'), import('@codepawlhq/cook/job-input'), import('@codepawlhq/cook/grid-volume-input'),
-    ]);
-    const environment = pathTraceEnvironment(record.scene.environment);
-    // The "cycles" kernel gets FORMAT-v2 tables with whole materials, and copies of one geometry stay instances; the legacy kernel reads flattened v1 triangles.
-    const camera = createCamera(record.scene.camera, options.width, options.height);
-    heldNativeExportTables = null;
-    heldNativeExportRanges = null;
-    const baseline = nativeExportBaseline;
-    nativeExportBaseline = null;
-    const packed = exportNativeSceneTables({ parts: drawnSceneParts(record.scene), environment, camera, options: packOptions, kernel, instancing: instancing === true,
-      transport: chunked ? 'chunks' : 'message', maximumTriangles,
-      modules: { buildTraceScene, resolveTexture, buildNativeInput, buildJobNativeInput, buildFlattenedJobNativeInput, pack, gridVolumeInput } });
-    let exported = packed;
-    if (chunked) {
-      const split = splitExportForChunks(packed);
-      heldNativeExportTables = split.tables;
-      exported = split.manifest;
-      // With the baseline the job runner holds, send the ranges that changed since it. Any other baseline (a reloaded page, a
-      // job that asked for none) sends every table whole, so a frame never depends on a copy that is not there.
-      if (deltaBase !== undefined && baseline && baseline.id === deltaBase) {
-        heldNativeExportRanges = planExportDelta(baseline.tables, split.tables);
-        exported = { ...exported, chunks: { ...exported.chunks, delta: { base: deltaBase, ranges: heldNativeExportRanges } } };
-      }
-      const keptBytes = Object.values(split.tables).reduce((total, bytes) => total + bytes.byteLength, 0);
-      if (keepBaseline && keptBytes <= DELTA_MAXIMUM_BASELINE_BYTES) {
-        nativeExportBaseline = { id: `export-${++nativeExportCount}`, tables: split.tables };
-        exported = { ...exported, exportId: nativeExportBaseline.id };
-      }
-    }
-    return { ...exported, ignored: describeIgnoredFeatures(record.scene.parts, environment, 'cpu', { kernelMaterials: exported.wholeMaterials, clipStart: camera.clipStart }) };
-  },
-  // The tables of the chunked export that exportNativeScene holds, back to back in manifest order, as one Blob. The job runner
-  // reads it over DevTools (IO.read), which costs about half of an evaluate that returns the bytes as base64 (#1861).
-  nativeExportBlob() {
-    if (!heldNativeExportTables) {
-      throw new Error('nativeExportBlob: no chunked native export is held. Call exportNativeScene with chunked: true first.');
-    }
-    return new Blob(heldNativeExportRanges ? deltaPieces(heldNativeExportTables, heldNativeExportRanges) : Object.values(heldNativeExportTables));
-  },
-  // Lets go of the held export once the job runner has every table.
-  releaseNativeExport() {
-    heldNativeExportTables = null;
-    heldNativeExportRanges = null;
-  },
-  // The PNG of linear pixels (three floats each, base64) that a denoiser outside the page returned, or of the wavelet
-  // filter over the kept features when none came back.
-  async finishPathTrace({ width, height, linear }) {
-    const { toneMapToRgba8 } = await import('../src/path-tracer.js');
-    let pixels;
-    if (linear) {
-      const binary = atob(linear);
-      const bytes = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-      pixels = new Float32Array(bytes.buffer);
-    } else {
-      const { denoiseRadiance } = await import('../src/path-tracer-denoise.js');
-      pixels = denoiseRadiance({ width, height, ...tracedFeatures });
-    }
-    tracedFeatures = undefined;
-    return { data: encodeTracedPng(toneMapToRgba8(pixels, width, height, { exposure: tracedExposure, localToneMapping: tracedLocalToneMapping }), width, height) };
   },
   async createWithAssets(input) {
     const pool = new Map();

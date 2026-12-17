@@ -1,5 +1,5 @@
 // scene_render_submit refuses a job that can never run, at submit and through the real MCP server on the CPU backend (SwiftShader):
-// a gpu path tracer backend on that runtime, and an ID matte naming a part or material the scene does not have. No job record is made.
+// an ID matte naming a part or material the scene does not have. No job record is made.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -53,11 +53,6 @@ async function refused(settings, expectedMessage) {
   assert.match(result.content[0].text, expectedMessage);
   assert.deepEqual(await jobFolders(), before, 'no job record is created');
 }
-
-test('a gpu path tracer backend is refused at submit on a cpu runtime', { timeout: 180000 }, async () => {
-  await refused({ renderer: { type: 'pathTracer', backend: 'gpu', samples: 1 } },
-    /renderer\.backend "gpu" needs a runtime on the GPU backend, and this one runs on SwiftShader\./);
-});
 
 test('a matte naming a part the scene lacks is refused at submit with the part names', { timeout: 180000 }, async () => {
   await refused({ mattes: [{ object: 'nope' }] }, /mattes\[0\]: no part named "nope" in this scene\. Pass one of: box/);

@@ -27,8 +27,6 @@ const EXR_NO_COMPRESSION = 0;
 const EXR_HALF_TYPE = 1;
 const EXR_FLOAT_TYPE = 2;
 const HALF_FLOAT_MAX = 65504;
-const MINIMUM_SAMPLES = 1;
-const MAXIMUM_SAMPLES = 1024;
 const MINIMUM_TURNTABLE_FRAMES = 2;
 const MAXIMUM_TURNTABLE_FRAMES = 120;
 const MINIMUM_TURNTABLE_ANGLE = 15;
@@ -38,14 +36,8 @@ const MAXIMUM_VIDEO_FPS = 60;
 const MINIMUM_VIDEO_DURATION = 0.1;
 const MAXIMUM_VIDEO_DURATION = 60;
 
-// Computed specifier keeps Node-only child_process/fs code in denoise-oidn.js out of browser bundles.
-const OIDN_MODULE_SPECIFIER = `./denoise-${'oidn.js'}`;
 const float32Scratch = new Float32Array(1);
 const uint32Scratch = new Uint32Array(float32Scratch.buffer);
-
-async function defaultLoadPathTracer() {
-  return import('./path-tracer.js');
-}
 
 async function defaultLoadFloatOutput() {
   return import('./float-output.js');
@@ -57,14 +49,6 @@ async function defaultLoadExportMesh() {
 
 async function defaultLoadClipFormats() {
   return import('./export-clip-formats.js');
-}
-
-async function defaultLoadOidn(nodeVersions = globalThis.process?.versions) {
-  if (!nodeVersions?.node) {
-    return null;
-  }
-  const oidnModule = await import(OIDN_MODULE_SPECIFIER);
-  return oidnModule.findOidnBinary() ? oidnModule : null;
 }
 
 function assertPositiveDimensions(width, height, label) {
@@ -329,113 +313,6 @@ export function encodeMultiLayerExrOutput({ width, height, layers, flipRows = tr
     cursor += scanlineBlocks[row].byteLength;
   }
   return concatenateByteArrays([header, offsetTable, ...scanlineBlocks]);
-}
-
-/**
- * Resolves the path tracer denoiser from the UI toggle: when `oidnDenoise` is true, tries OIDN and falls back cleanly
- * to the built-in wavelet denoiser when the native OIDN binary is unavailable.
- */
-export async function resolveDenoiserChoice({ oidnDenoise = true, loadOidn = defaultLoadOidn, nodeVersions } = {}) {
-  if (!oidnDenoise) {
-    return { denoise: 'none', denoiser: null, note: null };
-  }
-  const denoiser = await loadOidn(nodeVersions);
-  if (denoiser) {
-    return { denoise: 'oidn', denoiser, note: null };
-  }
-  return {
-    denoise: 'wavelet',
-    denoiser: null,
-    note: 'OIDN binary unavailable; fell back to built-in wavelet denoiser.',
-  };
-}
-
-/**
- * Lazily runs the path tracer at `output` dimensions with optional OIDN denoising (and automatic wavelet fallback).
- */
-export async function capturePathTracedOutput({
-  parts,
-  environment = {},
-  camera,
-  output,
-  samples = 64,
-  bounces = 8,
-  oidnDenoise = true,
-  backend,
-  viewTransform = 'aces',
-  look = null,
-  exposure = 1,
-  loadPathTracer = defaultLoadPathTracer,
-  loadOidn = defaultLoadOidn,
-  onProgress,
-  signal,
-}) {
-  if (!Array.isArray(parts) || parts.length === 0) {
-    throw new TypeError('Path traced capture requires a non-empty parts array.');
-  }
-  if (!camera || typeof camera !== 'object') {
-    throw new TypeError('Path traced capture requires a camera object.');
-  }
-  assertPositiveDimensions(output?.width, output?.height, 'Path traced capture');
-  if (!Number.isInteger(samples) || samples < MINIMUM_SAMPLES || samples > MAXIMUM_SAMPLES) {
-    throw new RangeError(`Path traced capture samples must be an integer from ${MINIMUM_SAMPLES} to ${MAXIMUM_SAMPLES}.`);
-  }
-  assertNotAborted(signal, 'Path traced capture');
-
-  const pathTracer = await loadPathTracer();
-  const choice = await resolveDenoiserChoice({ oidnDenoise, loadOidn });
-  assertNotAborted(signal, 'Path traced capture');
-
-  const renderableParts = parts.filter(part => drawFor(part, 'render') !== 'skip');
-  const traced = await pathTracer.renderPathTracedImage(
-    { parts: clayPartsFor(renderableParts, Boolean(environment?.clay)), environment, camera },
-    {
-      width: output.width,
-      height: output.height,
-      samples,
-      bounces,
-      denoise: choice.denoise,
-      ...(backend ? { backend } : {}),
-      viewTransform,
-      look,
-      exposure,
-      onProgress,
-      signal,
-    },
-  );
-  assertNotAborted(signal, 'Path traced capture');
-
-  let linear = traced.linear;
-  let rgba = traced.rgba;
-  let denoiserUsed = choice.denoise;
-  let denoiserNote = choice.note;
-
-  if (choice.denoise === 'oidn' && choice.denoiser && traced.features) {
-    try {
-      const denoisedRgb = await choice.denoiser.denoiseWithOidn({
-        width: output.width,
-        height: output.height,
-        color: traced.features.color,
-        albedo: traced.features.albedo,
-        normal: traced.features.normal,
-      });
-      linear = denoisedRgb;
-      rgba = pathTracer.toneMapToRgba8(denoisedRgb, output.width, output.height, { viewTransform, look, exposure });
-    } catch (error) {
-      denoiserUsed = 'wavelet';
-      denoiserNote = `OIDN failed (${error.message}); kept fallback output.`;
-    }
-  }
-
-  return {
-    width: output.width,
-    height: output.height,
-    rgba,
-    linear,
-    report: traced.report,
-    denoiserUsed,
-    denoiserNote,
-  };
 }
 
 /**

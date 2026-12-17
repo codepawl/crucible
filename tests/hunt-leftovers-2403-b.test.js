@@ -36,7 +36,6 @@ import { volumeGridFrameIndex } from '../src/volume-grid-sequence.js';
 import { runAnnotateSession } from '../scripts/annotate-session.mjs';
 import { buildPackIndex } from '../scripts/build-pack-index.mjs';
 import { parseChangelogSections } from '../scripts/changelog-fragments.mjs';
-import { parseArguments } from '../scripts/render-file-native-options.mjs';
 
 test('1. boundedNumber rejects Symbol with RangeError naming label before relational comparison', () => {
   assert.throws(
@@ -429,12 +428,6 @@ test('28. scripts handle dot-folders, missing paths, dated changelog headings, n
       },
     });
     assert.equal(sendStatus, 400);
-
-    const requiredArguments = ['--config', 'scene.json', '--out', 'out/frame'];
-    assert.throws(() => parseArguments([...requiredArguments, '--seed', '']), RangeError);
-    assert.throws(() => parseArguments([...requiredArguments, '--seed', '0x10']), RangeError);
-    assert.throws(() => parseArguments([...requiredArguments, '--time', '']), RangeError);
-    assert.throws(() => parseArguments([...requiredArguments, '--time', '0x10']), RangeError);
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }

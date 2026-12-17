@@ -88,27 +88,9 @@ test('runDoctorChecks separates info-level missing optional packages from warn-l
 
     const rendered = formatDoctorReport(report, [], { color: false });
     assert.match(rendered, /Crucible Doctor/);
-    assert.match(rendered, /\[INFO\] Optional decoders and native tracer/);
+    assert.match(rendered, /\[INFO\] Optional decoders and runtime packages/);
     assert.doesNotMatch(rendered, /\x1b\[/);
     assert.match(rendered, /Quick fix: npx crucible doctor --fix/);
-
-    const cookMissingBinary = await runDoctorChecks({
-      homeDirectory,
-      workingDirectory,
-      packageRoot,
-      nodeVersion: 'v22.12.0',
-      totalMemoryBytes: 16 * 1024 ** 3,
-      findBrowser: async () => '/usr/bin/google-chrome',
-      probeBrowserWebGl: async () => ({ ok: true, detail: 'Chrome 131' }),
-      resolvePackage: () => ({ installed: true, resolvedPath: 'ok', hasNativeBinary: false }),
-      probeMcp: HEALTHY_PROBE,
-      readStatus: () => null,
-      checkVersion: UP_TO_DATE_VERSION,
-      environment: {},
-    });
-    const cookCheck = cookMissingBinary.checks.find(check => check.id === 'optional-packages');
-    assert.equal(cookCheck.status, 'warn');
-    assert.match(cookCheck.fix, /cook fetch-addon/);
   });
 });
 

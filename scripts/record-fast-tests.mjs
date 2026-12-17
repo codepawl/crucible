@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isMainModule, listTestFiles, repositoryRoot } from './test-run.mjs';
-import { FAST_TESTS_PATH, usesNativeAddon, withoutBrowserTests } from './fast-tests.mjs';
+import { FAST_TESTS_PATH, withoutBrowserTests } from './fast-tests.mjs';
 
 export const RECORD_LIMIT_MS = 600;
 const PARALLEL_MEASUREMENTS = 3;
@@ -48,7 +48,7 @@ export function pickFastResults(results, limitMs = RECORD_LIMIT_MS) {
 }
 
 async function main() {
-  const testFiles = withoutBrowserTests(listTestFiles().filter(file => !usesNativeAddon(readFileSync(join(repositoryRoot, file), 'utf8'), file)));
+  const testFiles = withoutBrowserTests(listTestFiles());
   console.log(`Measuring ${testFiles.length} test files, ${PARALLEL_MEASUREMENTS} at a time.`);
   const fastTests = pickFastResults(await measureAll(testFiles));
   writeFileSync(join(repositoryRoot, FAST_TESTS_PATH), `${JSON.stringify(fastTests, null, 2)}\n`);

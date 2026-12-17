@@ -34,7 +34,7 @@ function neededJobs(jobBody) {
   return needsLine[1].replace(/[[\]]/g, '').split(',').map(name => name.trim()).filter(Boolean);
 }
 
-for (const workflowName of ['test.yml', 'cook-addon.yml']) {
+for (const workflowName of ['test.yml']) {
   test(`${workflowName} runs again when a draft is marked ready`, () => {
     assert.match(readWorkflow(workflowName), /pull_request:\n {4}(?:#.*\n {4})?types: \[opened, synchronize, reopened, ready_for_review\]/);
   });

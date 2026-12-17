@@ -62,7 +62,6 @@ export const ADDON_CATALOG = [
   { name: 'compact-color', area: 'look', summary: 'Store the HDR frame in 4 bytes a pixel.' },
 
   { name: 'light-bake', area: 'light', summary: 'Bounced light baked into one lightmap per part.', doc: true },
-  { name: 'light-bake-gpu', area: 'light', summary: 'Bake lightmap texels on the GPU path tracer.' },
   { name: 'ground-bounce', area: 'light', summary: 'Light that bounces off the ground onto the scene.' },
   { name: 'floor-sky-visibility', area: 'light', summary: 'Sky visibility and sunlit patches for a closed room.' },
   { name: 'light-linking', area: 'light', summary: 'Limit a light to the parts it lights.' },
@@ -71,10 +70,6 @@ export const ADDON_CATALOG = [
   { name: 'reflection-probes', area: 'light', summary: 'Trace the room around a point so glossy parts reflect it.' },
   { name: 'water-reflection', area: 'light', summary: 'Mirror reflection on lakes, rivers and polished floors.' },
 
-  { name: 'path-tracer', area: 'render', summary: 'Offline path-traced stills with denoising.', doc: true },
-  { name: 'denoise-oidn', area: 'render', summary: 'Native Intel Open Image Denoise (OIDN) wrapper for path-traced stills.' },
-  { name: 'path-tracer-progressive', area: 'render', summary: 'A progressive view of the GPU path tracer.' },
-  { name: 'path-tracer-realtime', area: 'render', summary: 'A real-time hybrid view of the GPU path tracer.' },
   { name: 'render-passes', area: 'render', summary: 'Depth, normals, object IDs and other render passes.' },
   { name: 'wireframe-pass', area: 'render', summary: 'Polygon edges drawn over the shaded surface, with or without repair colours.' },
   { name: 'coplanar-overlap', area: 'render', summary: 'Stop z-fighting between near-flush triangles.' },

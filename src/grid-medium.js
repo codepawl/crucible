@@ -1,5 +1,52 @@
 import { hashUnit } from './light-bake.js';
-import { henyeyGreensteinPhase, resolveTraceVolume, sampleHenyeyGreensteinCosine, volumeInterval } from './path-tracer-volume.js';
+import { resolveVolumeFog } from './volumetric.js';
+
+function resolveTraceVolume(volumeFog) {
+  if (!volumeFog) return null;
+  const resolved = resolveVolumeFog(volumeFog);
+  if (!(resolved.density > 0)) return null;
+  return {
+    density: resolved.density,
+    minimum: resolved.minimum,
+    maximum: resolved.maximum,
+    albedo: resolved.color,
+    anisotropy: resolved.anisotropy,
+    maxDistance: resolved.maxDistance,
+  };
+}
+
+function volumeInterval(volume, originX, originY, originZ, directionX, directionY, directionZ, limit, out) {
+  let entry = 0;
+  let exit = Math.min(limit, volume.maxDistance);
+  for (let axis = 0; axis < 3; axis++) {
+    const origin = axis === 0 ? originX : axis === 1 ? originY : originZ;
+    const direction = axis === 0 ? directionX : axis === 1 ? directionY : directionZ;
+    if (direction === 0) {
+      if (origin < volume.minimum[axis] || origin > volume.maximum[axis]) return false;
+      continue;
+    }
+    const first = (volume.minimum[axis] - origin) / direction;
+    const second = (volume.maximum[axis] - origin) / direction;
+    entry = Math.max(entry, Math.min(first, second));
+    exit = Math.min(exit, Math.max(first, second));
+  }
+  if (!(entry < exit)) return false;
+  out[0] = entry;
+  out[1] = exit;
+  return true;
+}
+
+function henyeyGreensteinPhase(anisotropy, cosine) {
+  const squared = anisotropy * anisotropy;
+  return (1 - squared) / (4 * Math.PI * (1 + squared - 2 * anisotropy * cosine) ** 1.5);
+}
+
+function sampleHenyeyGreensteinCosine(anisotropy, unit) {
+  if (Math.abs(anisotropy) < 1e-3) return 1 - 2 * unit;
+  const squared = anisotropy * anisotropy;
+  const ratio = (1 - squared) / (1 - anisotropy + 2 * anisotropy * unit);
+  return Math.max(-1, Math.min(1, (1 + squared - ratio * ratio) / (2 * anisotropy)));
+}
 
 // The fog a path of the irradiance grid crosses. It is optional and lives here, so a trace of a scene without fog runs the plain gatherer.
 

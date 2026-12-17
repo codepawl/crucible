@@ -13,7 +13,6 @@ import { bakeMovingPartTracks } from '../src/glb-export-motion.js';
 import { omittedFromGlb } from '../src/glb-export-omissions.js';
 import { compileRecipeToPack } from '../src/scene-pack-core.js';
 import { decodePack } from '../src/scene-pack-format.js';
-import { capturePathTracedOutput } from '../src/studio-export-pipeline.js';
 import { createStudio } from '../src/studio.js';
 import { parseGltf } from '../src/gltf.js';
 import { parseObj, parsePly, parseStl } from '../src/import-mesh.js';
@@ -131,7 +130,7 @@ test('exportObj, exportStl, exportPly, export3mf, and writeMeshExport filter out
   );
 });
 
-test('compileRecipeToPack, bakeMovingPartTracks, capturePathTracedOutput, and Studio export facts respect render: false', async testContext => {
+test('compileRecipeToPack, bakeMovingPartTracks, and Studio export facts respect render: false', async testContext => {
   const packRecipe = makeMixedRecipe();
   const packBytes = await compileRecipeToPack(packRecipe);
   const decoded = decodePack(packBytes);
@@ -152,23 +151,6 @@ test('compileRecipeToPack, bakeMovingPartTracks, capturePathTracedOutput, and St
   const tracks = bakeMovingPartTracks(scene, recipe.motion);
   assert.deepEqual([...new Set(tracks.map(track => track.target))], ['kept']);
   assert.deepEqual(omittedFromGlb(recipe, { skippedParts: 2 }).slice(0, 1), ['2 unrendered parts']);
-
-  let tracedNames = null;
-  await capturePathTracedOutput({
-    parts: scene.parts,
-    camera: scene.camera,
-    output: { width: 4, height: 4 },
-    samples: 1,
-    oidnDenoise: false,
-    loadOidn: async () => null,
-    loadPathTracer: async () => ({
-      async renderPathTracedImage({ parts }) {
-        tracedNames = parts.map(part => part.name);
-        return { linear: new Float32Array(4 * 4 * 4), rgba: new Uint8ClampedArray(4 * 4 * 4) };
-      },
-    }),
-  });
-  assert.deepEqual(tracedNames, ['kept']);
 
   const dom = installStudioDom();
   const studio = createStudio(dom.container, { recipe: makeAllUnrenderedRecipe(), renderer: createFakeRenderer() });

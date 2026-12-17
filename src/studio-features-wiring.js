@@ -1,5 +1,5 @@
 // Integration wiring for expanded Studio features: procedural generators, material PBR panel,
-// multi-format import/export, path-traced stills, interactive bake jobs, and desktop shell commands.
+// multi-format import/export, interactive bake jobs, and desktop shell commands.
 import { mat3, mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
 import { partsForTarget } from './part-display-draw.js';
@@ -13,7 +13,6 @@ import { createMaterialPbrPanel } from './studio-material-slots.js';
 import { mountObjectExtrasPanel } from './studio-object-extras-ui.js';
 import {
   captureFloatOutput,
-  capturePathTracedOutput,
   captureTurntableOutput,
   captureVideoOutput,
   exportMeshOutput,
@@ -482,40 +481,6 @@ export async function exportStudioImage({
     const baseName = activeFileName.replace(/(\.(scene\.)?json|\.cru)$/i, '') || 'crucible-render';
     const output = sceneOutputOf({ output: controller.scene.output });
     const renderer = getRenderer();
-
-    if (options.renderMode === 'pathtraced') {
-      const [{ encodePng }, traced] = await Promise.all([
-        import('./export-png.js'),
-        capturePathTracedOutput({
-          parts: controller.scene.parts,
-          environment: controller.scene.environment,
-          camera: controller.scene.camera,
-          output,
-          samples: options.samples,
-          oidnDenoise: options.oidnDenoise,
-          backend: options.pathTracerBackend,
-          viewTransform: controller.scene.environment?.viewTransform ?? 'aces',
-          look: controller.scene.environment?.look ?? null,
-          exposure: controller.scene.effects?.exposure ?? 1,
-        }),
-      ]);
-      const pngBytes = encodePng(traced.rgba, traced.width, traced.height);
-      const dataUrl = bytesToPngDataUrl(pngBytes);
-      const savedName = await saveBinaryExport({
-        bytes: pngBytes,
-        fileName: `${baseName}-pathtraced.png`,
-        mimeType: 'image/png',
-        desktop,
-        desktopSavePng: true,
-        dataUrl,
-        triggerBlobDownload,
-      });
-      if (!savedName) return;
-      const detail = [`${traced.width} × ${traced.height}`, `${traced.denoiserUsed}`, formatFileSize(pngBytes.byteLength)];
-      announce(`Saved ${savedName}`, undefined, 'success', { quiet: true });
-      reportExport('image', { fileName: savedName, detail });
-      return;
-    }
 
     if (options.imageFormat === 'png16' || options.imageFormat === 'exr') {
       const exrPasses = options.imageFormat === 'exr' && Array.isArray(options.exrPasses) ? options.exrPasses : [];
