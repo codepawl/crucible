@@ -28,6 +28,22 @@ node scripts/alpine-lake/render.mjs --rock-8k --movie
 
 Open `artifacts/alpine-lake/rock-8k.html` or `artifacts/alpine-lake/rock-8k.mp4`. The viewer embeds the maps. Both maps with mipmaps can use about 683 MiB of GPU memory. The movie stays at 1920 × 1080. Use the default viewer on smaller GPUs. The rock maps apply to 3D geometry and cannot be combined with `--moraine`.
 
+## Summit, the detailed launch
+
+Look past a leafy branch to the mountains, follow the driver's hands on the wheel at nine seconds, then watch the white water roll into pairs of eddies at 15 seconds. Summit uses the same fixed boat route with a separate 3D landscape and seven shots. It needs four local CC0 maps from Poly Haven. No panorama is used.
+
+Save the two Rock Face 03 JPEGs above and the 2048 × 2048 diffuse JPEGs for [Ganges River Pebbles](https://polyhaven.com/a/ganges_river_pebbles) and [American Walnut Veneer](https://polyhaven.com/a/american_walnut_veneer) as `ganges_river_pebbles.jpg` and `american_walnut_veneer.jpg` in `artifacts/alpine-lake/`.
+
+After switching revisions, check that the checkout contains `scripts/alpine-lake/summit.js` before running this command. Older renderers ignore both flags and can overwrite the default lake film.
+
+```sh
+node scripts/alpine-lake/render.mjs --summit --4k --movie
+```
+
+Open `artifacts/alpine-lake/summit-4k.mp4` or `artifacts/alpine-lake/summit-4k.html`. Omit `--movie` for the viewer alone. Omit `--4k` for 1920 × 1080 instead of 3840 × 2160. The viewer embeds the maps and needs WebGL 2 with 8192-pixel textures and enough memory for the meshes, shadow maps and mirrored scene. Use the default lake if the GPU cannot fit Summit.
+
+The launch moves at 3.25 metres per second. A 256 × 768 grid solves a damped surface wave equation under a moving hull. The renderer reuses the resulting steady wake in boat coordinates. The water shader bends the foam and surface slopes around counter-rotating cores that spread and decay with age. These are prescribed eddies. The solver does not resolve underwater propeller flow or feed thrust back to the boat. The wheel and hands share a seated pose, with a small independent roll of the torso and turn of the head.
+
 ## What to look for
 
 - At 2 seconds, compare the dark reflections near the banks with the open water. Notice the smoother patches between ripples.
