@@ -7,7 +7,7 @@ export function summitPrograms(gl) {
   const header = `#version 300 es
 precision highp float;
 uniform mat4 vp,inv,model;
-uniform sampler2D rock,pebbles,timber,rockNormal,waveMap,occlusion;
+uniform sampler2D rock,pebbles,timber,rockNormal,waveMap,occlusion,skyOcclusion;
 uniform mat4 lightSpace;
 uniform float origin;
 uniform sampler2D localShadow;
@@ -16,7 +16,7 @@ uniform mat4 localLight;
 uniform vec3 stern;
 uniform vec3 eye,sun;
 uniform float time,dusk,mirror,debugFillScale,debugShadowFloor,exposure,reflectionEncoded;
-uniform float rockDecodeSrgb,pebblesDecodeSrgb,timberDecodeSrgb;
+uniform float rockDecodeSrgb,pebblesDecodeSrgb,timberDecodeSrgb,enableDirSky,enableSkyOcc;
 uniform int debugMode;
 `;
   const shared =
@@ -136,6 +136,7 @@ void main(){
  float facing=1.-clamp(abs(dot(normal,d)),.0,1.);
  vec3 reflection=reflect(d,normal);
  float shine=pow(max(0.,dot(reflection,sun)),104.);
+ float rockCrevice=1.;
  bool cliff=col.x<-.5 && col.x> -2.5;
  if(cliff){
    vec2 uv=abs(normal.y)>.67?p.xz:abs(normal.z)>.55?p.xy:p.zy;
@@ -155,6 +156,7 @@ void main(){
    float rockiness=n(p.xz*.44+p.y*.17);
    c=mix(srgbToLinear(vec3(.24,.255,.276)),srgbToLinear(vec3(.65,.637,.62)),ridge)*(.34+grain*2.35);
    float cracks=fb(uv*vec2(1.12,.22)+grain.r*.7);
+   rockCrevice=.35+.65*clamp(cracks*.75+strata.g*.95,0.,1.);
    c*=.18+.18*rockiness+.52*cracks+2.1*strata.g+.035*sin(p.y*3.7+ridge*6.+p.x*.53+sin(p.z*.34)*1.3);
    if(col.x> -1.5){
     float meadow=smoothstep(.38,.8,normal.y)*smoothstep(.18,2.,p.y)*(1.-smoothstep(7.,19.,p.y));
@@ -222,10 +224,51 @@ void main(){
    c*=.72+.28*smoothstep(.33,.85,local.y);
  }
  float up=.5+.5*normal.y;
- float shadowFloor=mix(debugShadowFloor,.85,dusk);
+ float shadowFloor=enableSkyOcc>.5?mix(.94,.92,dusk):mix(debugShadowFloor,.85,dusk);
  float fillScale=mix(debugFillScale,1.,dusk);
- vec3 fill=mix(toLin22(vec3(.488,.535,.515)),toLin22(vec3(.68,.77,.88)),up)*mix(shadowFloor,1.,shadow)*(fillScale*fillScale)*mix(.80,.78,dusk);
- fill*=mix(vec3(1),toLin22(vec3(.77,.62,.78)),dusk);
+ vec3 fill;
+ if(enableDirSky>.5){
+  vec3 sunHoriz=normalize(vec3(sun.x,0.,sun.z));
+  vec3 normHoriz=normalize(vec3(normal.x,0.,normal.z)+vec3(1e-5));
+  float sunSide=.5+.5*dot(normHoriz,sunHoriz);
+  vec3 skyCool=mix(vec3(.22,.40,.72),vec3(.34,.22,.44),dusk);
+  vec3 skyWarm=mix(vec3(.52,.50,.46),vec3(.60,.33,.20),dusk);
+  vec3 skyAmbient=mix(skyCool,skyWarm,sunSide);
+  float lakeWeight=(1.-smoothstep(14.,40.,abs(p.x)))*(1.-smoothstep(.5,14.,p.y));
+  vec3 inlandBounce=mix(vec3(.11,.12,.10),vec3(.05,.04,.04),dusk);
+  vec3 lakeBounce=mix(vec3(.04,.16,.17),vec3(.09,.06,.04),dusk);
+  vec3 groundBounce=mix(inlandBounce,lakeBounce,lakeWeight);
+  fill=mix(groundBounce,skyAmbient,clamp(.30+.70*up,0.,1.))*mix(shadowFloor,1.,shadow)*(fillScale*fillScale)*mix(.88,.84,dusk);
+ }else{
+  fill=mix(toLin22(vec3(.488,.535,.515)),toLin22(vec3(.68,.77,.88)),up)*mix(shadowFloor,1.,shadow)*(fillScale*fillScale)*mix(.80,.78,dusk);
+  fill*=mix(vec3(1),toLin22(vec3(.77,.62,.78)),dusk);
+ }
+ if(enableSkyOcc>.5){
+  vec3 occData=texture(skyOcclusion,clamp((p.xz-vec2(-197.6,-243.2))/vec2(395.2,300.2),.002,.998)).rgb;
+  float valleySkyVis=mix(.58,1.,occData.r);
+  float creviceOcc=mix(.62,1.,occData.g);
+  float groundY=occData.b*36.-4.;
+  bool isLaunch=length(p-local)>.25;
+  float contactAO=1.;
+  if(isLaunch){
+   float inCockpit=(1.-smoothstep(.76,.88,abs(local.x)))*smoothstep(-.9,-.7,local.z)*(1.-smoothstep(1.25,1.45,local.z));
+   float floorAO=mix(1.,mix(.48,1.,smoothstep(.24,.58,local.y)),inCockpit);
+   float seatCreaseRear=exp(-pow((local.z-1.07)/.12,2.)-pow((local.y-.39)/.13,2.));
+   float seatCreaseFront=exp(-pow((local.z-.005)/.12,2.)-pow((local.y-.39)/.13,2.));
+   float seatAO=1.-.42*max(seatCreaseRear,seatCreaseFront)*(1.-smoothstep(.75,.86,abs(local.x)));
+   float wheelCrevice=exp(-dot(local-vec3(.375,.69,-.60),local-vec3(.375,.69,-.60))/.04);
+   float dashRecess=exp(-pow((local.z+.75)/.15,2.)-pow((local.y-.54)/.15,2.))*(1.-smoothstep(.72,.85,abs(local.x)));
+   float wheelAO=1.-.34*max(wheelCrevice,dashRecess);
+   contactAO=mix(floorAO*seatAO*wheelAO,1.,smoothstep(.96,1.06,local.y));
+  }else if(cliff){
+   contactAO=creviceOcc*mix(.80,1.,rockCrevice);
+  }else{
+   float aboveGround=max(0.,p.y-groundY);
+   bool isFoliage=col.g>col.r && col.b<col.g && col.g<.49;
+   contactAO=isFoliage?mix(.76,1.,smoothstep(0.,1.2,aboveGround)):mix(.54,1.,smoothstep(0.,1.4,aboveGround));
+  }
+  fill*=isLaunch?contactAO:(valleySkyVis*contactAO);
+ }
  vec3 warm=mix(vec3(2.35,1.85,1.15),vec3(2.75,.52,.10),dusk);
  if(debugMode==3 && mirror>0.){result=vec4(shadow,0.,0.,1.);return;}
  if(debugMode==4 && mirror>0.){result=vec4(vec3(shadow),1.);return;}
