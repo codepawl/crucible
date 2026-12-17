@@ -90,22 +90,39 @@ async function stillBytes(result) {
   return Promise.all(result.artifacts.map(artifact => readFile(artifact.path)));
 }
 
-async function createFracturedWall() {
+function wallBlocks() {
+  const blocks = [];
+  for (let row = 0; row < 3; row++) {
+    for (let column = 0; column < 4; column++) {
+      blocks.push({
+        id: `wall-block-${row}-${column}`,
+        geometry: 'slab',
+        material: 'brick',
+        translation: [-1.5 + column, 0.38 + row * 0.76, 0],
+        scale: [0.9, 0.75, 0.4],
+      });
+    }
+  }
+  return blocks;
+}
+
+async function createWallScene() {
+  const blocks = wallBlocks();
   const recipe = sceneWithGround([
-    { id: 'wall', geometry: 'slab', material: 'brick', translation: [0, 1.25, 0], scale: [4, 2.5, 0.4] },
-    { id: 'ball', geometry: 'ball', material: 'steel', translation: [0, 1.2, 5], scale: [0.5, 0.5, 0.5] },
+    ...blocks,
+    { id: 'ball', geometry: 'ball', material: 'steel', translation: [0, 1.1, 5], scale: [0.6, 0.6, 0.6] },
   ]);
   const { sessionId } = await call('scene_create', { recipe });
   const applied = await call('scene_apply', { sessionId, expectedRevision: 0, operations: [
     { type: 'set-physics', physics: { duration: 3, bodies: [
       { node: 'floor', type: 'fixed', shape: 'box' },
+      ...blocks.map(block => ({ node: block.id, shape: 'box', density: 4 })),
       { node: 'ball', shape: 'ball', density: 400, velocity: [0, 0.3, -18] },
     ] } },
-    { type: 'fracture-node', node: 'wall', seed: 7, cells: 64, strength: 1, impact: [0, 0, 0.2], impactRadius: 0.8 },
   ] });
   assert.ok(applied.revision > 0);
   const inspected = await call('scene_inspect', { sessionId });
-  assert.equal(inspected.physics.bodies.filter(body => body.node.startsWith('wall-frag-')).length, 64);
+  assert.equal(inspected.physics.bodies.filter(body => body.node.startsWith('wall-block-')).length, 12);
   return sessionId;
 }
 
@@ -131,8 +148,8 @@ test('a recipe with nothing that moves still errors and names physics as a sourc
   await call('scene_dispose', { sessionId });
 });
 
-test('a 64 piece fractured wall renders as stills with the ball breaking it', async () => {
-  const sessionId = await createFracturedWall();
+test('a stacked block wall renders as stills with the ball breaking it', async () => {
+  const sessionId = await createWallScene();
   const frames = await stillBytes(await submitJob(sessionId, 'stills', { motion: { start: 0 } }));
   assert.ok(!frames[0].equals(frames[7]), 'the wall changes over the film');
   assert.ok(!frames[2].equals(frames[4]));
@@ -191,7 +208,7 @@ function horizonRowAtLeftEdge(image) {
 }
 
 test('the horizon stays on the same row in a fixed-camera physics film', async () => {
-  const sessionId = await createFracturedWall();
+  const sessionId = await createWallScene();
   const frames = await stillBytes(await submitJob(sessionId, 'stills', { motion: { start: 0 } }));
   const rows = frames.map(frame => horizonRowAtLeftEdge(decodePng(frame)));
   assert.ok(Math.max(...rows) - Math.min(...rows) <= 1, `the horizon row at the left edge moved: ${rows.join(', ')}`);
@@ -200,8 +217,8 @@ test('the horizon stays on the same row in a fixed-camera physics film', async (
 
 const hasFfmpeg =spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
 
-test('a 64 piece fractured wall encodes as video for the length of the bake', { skip: !hasFfmpeg && 'ffmpeg is not installed' }, async () => {
-  const sessionId = await createFracturedWall();
+test('a stacked block wall encodes as video for the length of the bake', { skip: !hasFfmpeg && 'ffmpeg is not installed' }, async () => {
+  const sessionId = await createWallScene();
   const wide = clipPath !== undefined;
   const result = await submitJob(sessionId, 'video', wide ? { width: 640, height: 360, fps: 24, motion: { start: 0 } } : { motion: { start: 0 } });
   const frames = decodedFrames(result.artifacts[0].path, wide ? 640 : FRAME_WIDTH, wide ? 360 : FRAME_HEIGHT);
@@ -232,12 +249,13 @@ function markerCentroid(frame, width, height) {
   return { x: sumX / count, y: sumY / count, count };
 }
 
-test('a fixed camera stays locked while a fractured wall flies apart', { skip: !hasFfmpeg && 'ffmpeg is not installed' }, async () => {
+test('a fixed camera stays locked while a block wall flies apart', { skip: !hasFfmpeg && 'ffmpeg is not installed' }, async () => {
   const width = 320;
   const height = 180;
+  const blocks = wallBlocks();
   const recipe = sceneWithGround([
-    { id: 'wall', geometry: 'slab', material: 'brick', translation: [0, 1.25, 0], scale: [4, 2.5, 0.4] },
-    { id: 'ball', geometry: 'ball', material: 'steel', translation: [0, 1.2, 5], scale: [0.5, 0.5, 0.5] },
+    ...blocks,
+    { id: 'ball', geometry: 'ball', material: 'steel', translation: [0, 1.1, 5], scale: [0.6, 0.6, 0.6] },
     { id: 'marker', geometry: 'slab', material: 'green', translation: [1.5, 0.5, 3], scale: [0.6, 1, 0.6] },
   ]);
   recipe.materials.push({ id: 'green', color: [0.1, 0.9, 0.1] });
@@ -245,9 +263,9 @@ test('a fixed camera stays locked while a fractured wall flies apart', { skip: !
   await call('scene_apply', { sessionId, expectedRevision: 0, operations: [
     { type: 'set-physics', physics: { duration: 3, bodies: [
       { node: 'floor', type: 'fixed', shape: 'box' },
+      ...blocks.map(block => ({ node: block.id, shape: 'box', density: 4 })),
       { node: 'ball', shape: 'ball', density: 400, velocity: [0, 0.3, -18] },
     ] } },
-    { type: 'fracture-node', node: 'wall', seed: 7, cells: 64, strength: 1, impact: [0, 0, 0.2], impactRadius: 0.8 },
   ] });
   const result = await submitJob(sessionId, 'video', { width, height, fps: 6, motion: { start: 0 } });
   const frames = decodedFrames(result.artifacts[0].path, width, height);

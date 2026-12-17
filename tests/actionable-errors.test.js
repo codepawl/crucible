@@ -29,7 +29,6 @@ function badRecipe(change) {
 }
 
 const ASSET_ID = 'ca'.repeat(32);
-const DRIVE_PATH = [[0, 0, 0], [0, 0, 12], [6, 0, 22]];
 
 // Builds the decoded car asset, hands it to the check and releases it afterwards.
 async function withCar(check) {
@@ -110,13 +109,6 @@ const CASES = [
   ['physics joint to a node without a body', badRecipe(recipe => { delete recipe.motion; recipe.physics = { duration: 1, bodies: [{ node: 'body' }], joints: [{ type: 'fixed', bodyA: 'body', bodyB: 'ghost' }] }; }), 'physics.joints[0].bodyB', '"ghost"'],
   ['physics gravity with two numbers', badRecipe(recipe => { delete recipe.motion; recipe.physics = { duration: 1, gravity: [0, -9], bodies: [{ node: 'body' }] }; }), 'physics.gravity', '[0,-9]'],
   ['physics duration too long', badRecipe(recipe => { delete recipe.motion; recipe.physics = { duration: 99, bodies: [{ node: 'body' }] }; }), 'physics.duration', '99'],
-  ['drive wheel node missing', badAsset(recipe => { recipe.motion = { drive: { path: DRIVE_PATH, speed: 3, wheels: [{ node: 'Wheel_FL' }, { node: 'Nope' }] } }; }), 'motion.drive.wheels[1].node', '"Nope"'],
-  ['drive speed below zero', badAsset(recipe => { recipe.motion = { drive: { path: DRIVE_PATH, speed: -3 } }; }), 'motion.drive.speed', '-3'],
-  ['drive steering unknown', badAsset(recipe => { recipe.motion = { drive: { path: DRIVE_PATH, speed: 3, steering: 'both' } }; }), 'motion.drive.steering', '"both"'],
-  ['drive path with one point', badAsset(recipe => { recipe.motion = { drive: { path: [[0, 0, 0]], speed: 3 } }; }), 'motion.drive.path', '"1 points"'],
-  ['drive leg with a repeated point', badAsset(recipe => { recipe.motion = { drive: { legs: [{ path: DRIVE_PATH }, { path: [[1, 0, 0], [1, 0, 0]] }], speed: 3 } }; }), 'motion.drive.legs[1].path', '"1 distinct point"'],
-  ['drive leg with a bad point', badAsset(recipe => { recipe.motion = { drive: { legs: [{ path: DRIVE_PATH }, { path: [[0, 0, 0], [0, 'x', 5]] }], speed: 3 } }; }), 'motion.drive.legs[1].path[1]', '[0,"x",5]'],
-  ['drive tail light signal unknown', badAsset(recipe => { recipe.motion = { drive: { path: DRIVE_PATH, speed: 3, lights: { tailLights: [{ material: 'material-1', signal: 'fog' }] } } }; }), 'motion.drive.lights.tailLights[0].signal', '"fog"'],
   ['asset root scale zero', badAsset(recipe => { recipe.root = { scale: [0, 1, 1] }; }), 'root.scale', '[0,1,1]'],
   ['asset id not hexadecimal', badAsset(recipe => { recipe.assetId = 'zz'; }), 'assetId', '"zz"'],
   ['asset material override unknown id', badAsset(recipe => { recipe.materialOverrides = [{ id: 'material-99' }]; }), 'materialOverrides[0].id', '"material-99"'],
@@ -126,7 +118,6 @@ const CASES = [
   ['placed asset id not hexadecimal', badRecipe(recipe => { recipe.nodes[1].asset = { id: 'nothex' }; }), 'nodes[1].asset.id', '"nothex"'],
   ['placed asset clip index below zero', badRecipe(recipe => { recipe.nodes[1].asset = { id: ASSET_ID, clip: { index: -1 } }; }), 'nodes[1].asset.clip.index', '-1'],
   ['placed asset material tag unknown', badRecipe(recipe => { recipe.nodes[1].asset = { id: ASSET_ID, materials: [{ name: 'Paint', tag: 'water' }] }; }), 'nodes[1].asset.materials[0].tag', '"water"'],
-  ['placed asset drive forwardAxis unknown', badRecipe(recipe => { recipe.nodes[1].asset = { id: ASSET_ID, drive: { path: DRIVE_PATH, speed: 3, forwardAxis: '+y' } }; }), 'nodes[1].asset.drive.forwardAxis', '"+y"'],
   ['shrinkwrap finds no surface', badApply({ type: 'edit-mesh', geometry: 'block', edits: [{ op: 'shrinkwrap', target: { type: 'sphere', segments: 8 }, translation: [20, 0, 0], maxDistance: 1, onMiss: 'error' }] }), 'edits[0].onMiss', '"error"'],
   ['shrinkwrap mode unknown', badApply({ type: 'edit-mesh', geometry: 'block', edits: [{ op: 'shrinkwrap', target: { type: 'sphere', segments: 8 }, mode: 'wrap' }] }), 'edits[0].mode', '"wrap"'],
   ['shrinkwrap maxDistance below zero', badApply({ type: 'edit-mesh', geometry: 'block', edits: [{ op: 'shrinkwrap', target: { type: 'sphere', segments: 8 }, maxDistance: -1 }] }), 'edits[0].maxDistance', '-1'],
@@ -194,10 +185,6 @@ test('a schema error through the MCP layer names the field path and the value re
 const RAW_THROWS_LEFT = {
   'src/agent-physics.js': [
 ],
-  'src/agent-drive-schema.js': [
-],
-  'src/agent-drive.js': [
-],
   'src/agent-asset.js': [
     "'Asset recipe JSON exceeds 1 MiB. Reduce",
     "'Asset recipe JSON nesting exceeds 64 le",
@@ -226,29 +213,10 @@ const RAW_THROWS_LEFT = {
   ],
   'src/agent-scene-assets.js': [
     "'This recipe puts a graph on a placed as",
-    "'This recipe places a crowd, which loads",
     "'This recipe places catalog assets, whic",
     "`A scene places at most ${ASSET_PLACEMEN",
     "`Asset ${assetId.slice(0, 12)} copy ${co",
     "`Placed assets expand to ${generatedNode",
-    "'This recipe drives a placed asset, whic",
-  ],
-  'src/vehicle.js': [
-    "'findWheelCandidates needs an array of n",
-    "'parts must be a non-empty array of part",
-    "`Part ${index} needs a 16-value matrix.`",
-    "'graph must be a scene graph with nodes.",
-    "'asset must be a loadGltf result with no",
-    "'createVehicleRig needs exactly one of p",
-    "'groundHeight must return a finite numbe",
-    "'driveAlongPath needs a rig from createV",
-    "'Sample time must be finite.');",
-    "'groundHeight must be a function (x, z) ",
-    "'pose must come from drive.sample for th",
-    "`Tail light ${id} part needs a material ",
-    "'pose must come from drive.sample for th",
-    "`This rig was built from ${rig.kind}, no",
-    "`Imported node ${entry.label} has an aut",
   ],
   'src/mesh-shrinkwrap.js': [
 ],

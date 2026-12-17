@@ -232,20 +232,6 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Source: `bench/runtime/harness.html`, `bench/runtime/harness.js`
 - Drive: `node scripts/drive.mjs shot bench-runtime-harness`
 
-### `bench-runtime-loop-index`
-- Name: Runtime loop sample
-- Surface: Bench
-- Reach: `/bench/runtime-loop/index.html`
-- Source: `bench/runtime-loop/index.html`, `bench/runtime-loop/main.js`
-- Drive: `node scripts/drive.mjs shot bench-runtime-loop-index`
-
-### `bench-streaming-crossing-harness`
-- Name: streaming-crossing harness
-- Surface: Bench
-- Reach: `/bench/streaming-crossing/harness.html`
-- Source: `bench/streaming-crossing/harness.html`, `bench/streaming-crossing/harness.js`
-- Drive: `node scripts/drive.mjs shot bench-streaming-crossing-harness`
-
 ## MCP server tools (bin/crucible-mcp.mjs, package crucible-mcp)
 
 ### `scene_capabilities`

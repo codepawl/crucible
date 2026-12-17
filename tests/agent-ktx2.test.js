@@ -224,7 +224,7 @@ test('exportGlb preserves unchanged KTX2 image bytes from parseGltf without deco
   }
 });
 
-test('MCP runtime keeps KTX2 GPU-compressed in preview, walkmap and exportGlb while transcoding for exportWeb', { timeout: 180000 }, async context => {
+test('MCP runtime keeps KTX2 GPU-compressed in preview and exportGlb', { timeout: 180000 }, async context => {
   const root = await mkdtemp(join(tmpdir(), 'crucible-mcp-ktx2-'));
   context.after(() => rm(root, { recursive: true, force: true }));
   const assetsDir = join(root, 'assets');
@@ -267,21 +267,6 @@ test('MCP runtime keeps KTX2 GPU-compressed in preview, walkmap and exportGlb wh
     const pngInspect = await runtime.inspect({ sessionId: pngSession.sessionId, profile: true, profileFrames: 4 });
     assert.ok(ktx2Inspect.profile.textureBytes < pngInspect.profile.textureBytes,
       `Expected KTX2 VRAM (${ktx2Inspect.profile.textureBytes}) < PNG VRAM (${pngInspect.profile.textureBytes})`);
-
-    const walk = await runtime.walkMap({ assetId: ktx2Entry.assetId, min: [-2, -2], max: [2, 2], cellSize: 1 });
-    assert.ok(walk.rows > 0 && Array.isArray(walk.grid) && walk.grid.length === walk.rows);
-
-    const gameSession = await runtime.create({
-      recipe: {
-        format: 'crucible.scene', schemaVersion: 1,
-        geometries: [], materials: [],
-        nodes: [{ id: 'crate', asset: { id: ktx2Entry.assetId } }],
-        game: { player: { node: 'crate' }, physics: false },
-      },
-    });
-    const web = await runtime.exportWeb({ sessionId: gameSession.sessionId });
-    const copiedGlb = await readFile(join(web.directory, 'assets', `${ktx2Entry.assetId}.glb`));
-    assert.equal(usesKtx2(readGlb(copiedGlb).document), false);
   } finally {
     await runtime.close();
   }

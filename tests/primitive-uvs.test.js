@@ -193,8 +193,6 @@ test('the UV table in docs/agent-scene.md matches what each geometry type builds
     cloud: { seed: 1, puffs: 5, resolution: 16 },
     floorPlan: { part: 'floor', walls: [{ from: [0, 0], to: [4, 0] }, { from: [4, 0], to: [4, 3] }, { from: [4, 3], to: [0, 3] }, { from: [0, 3], to: [0, 0] }] },
     mesh: { base: { type: 'box', bevel: 0 } },
-    fragment: { source: 'base', cells: 4, index: 0 },
-    dented: { source: 'base', stiffness: 1000, maxDepth: 0.2, radius: 0.5, impacts: [{ point: [0, 0, 1], direction: [0, 0, -1], impulse: 100 }] },
   };
   const types = [...documented.always, ...documented.onDemand, ...documented.none];
   const measure = (type, material) => {

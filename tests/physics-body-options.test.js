@@ -183,17 +183,6 @@ test('every refusal says what to pass', async () => {
   }
 });
 
-test('the Jolt adapter refuses axis locks and limits a ball joint', async () => {
-  await assert.rejects(createPhysicsSystem(freeBody({ lockTranslation: [false, true, false] }), { adapter: joltAdapter }), /Jolt adapter does not lock/);
-  const ball = fixedPlusBody({ type: 'spherical', axis: [0, 0, 1], coneAngle: 0.4, twistMin: -0.2, twistMax: 0.2 }, {}, [0, -9.81, 0]);
-  const system = await createPhysicsSystem(ball, { adapter: joltAdapter });
-  for (let step = 0; step < 180; step++) system.fixedUpdate(STEP, { mode: 'fixed' });
-  const pose = system.getPose('bar');
-  const swing = Math.atan2(Math.hypot(pose.translation[1], pose.translation[2]), pose.translation[0]);
-  assert.ok(swing < 0.4 + 0.1, `the bar hangs inside the cone, got ${swing}`);
-  system.dispose();
-});
-
 function recipeWith(physics) {
   return {
     format: 'crucible.scene', schemaVersion: 1,

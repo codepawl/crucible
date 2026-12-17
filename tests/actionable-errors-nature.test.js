@@ -11,12 +11,12 @@ const GROUND = { id: 'ground', type: 'terrain', size: 60, resolution: 32, seed: 
 function natureRecipe() {
   return {
     format: 'crucible.scene', schemaVersion: 1,
-    geometries: [GROUND, { id: 'speck', type: 'box', bevel: 0 }, { id: 'sheet', type: 'grid', segments: 4 }],
-    materials: [{ id: 'grass', tag: 'grass', color: [0.2, 0.4, 0.1] }, { id: 'glow', color: [1, 0.5, 0.1], emission: 4 }, { id: 'fabric', color: [0.7, 0.2, 0.2], doubleSided: true }],
+    geometries: [GROUND, { id: 'speck', type: 'box', bevel: 0 }],
+    materials: [{ id: 'grass', tag: 'grass', color: [0.2, 0.4, 0.1] }, { id: 'glow', color: [1, 0.5, 0.1], emission: 4 }],
     nodes: [
       { id: 'hills', geometry: 'ground', material: 'grass' },
       { id: 'sparks', geometry: 'speck', material: 'glow' },
-      { id: 'flag', geometry: 'sheet', material: 'fabric', translation: [0, 2, 0] },
+      { id: 'marker', geometry: 'speck', material: 'glow', translation: [0, 2, 0] },
       { id: 'forest' },
     ],
   };
@@ -38,10 +38,6 @@ function particles(value) {
   return bad(recipe => { recipe.particles = value; });
 }
 
-function cloth(value) {
-  return bad(recipe => { recipe.cloth = value; });
-}
-
 function sequence(value) {
   return bad(recipe => { recipe.materials[1].map = { sequence: value }; });
 }
@@ -61,12 +57,6 @@ const CASES = [
   ['particle gravity with two numbers', particles({ systems: [{ node: 'sparks' }], gravity: [0, -9] }), 'particles.gravity', '[0,-9]', 'an array of 3 numbers'],
   ['particle lifetime range reversed', particles({ systems: [{ node: 'sparks', lifetime: [2, 1] }] }), 'particles.systems[0].lifetime', '[2,1]', '[minimum, maximum]'],
   ['particle field that does not exist', particles({ systems: [{ node: 'sparks', colour: 'red' }] }), 'particles.systems[0].colour', '"red"', 'no such field'],
-  ['cloth duration above ten', cloth({ duration: 11, sheets: [{ node: 'flag' }] }), 'cloth.duration', '11', 'from 0.1 to 10'],
-  ['cloth pin edge unknown', cloth({ duration: 2, sheets: [{ node: 'flag', pin: ['middle'] }] }), 'cloth.sheets[0].pin[0]', '"middle"', 'one of top, bottom'],
-  ['cloth sheet node that is a group', cloth({ duration: 2, sheets: [{ node: 'forest' }] }), 'cloth.sheets[0].node', '"forest"', 'a node that draws a geometry'],
-  ['cloth collider shape unknown', cloth({ duration: 2, sheets: [{ node: 'flag' }], colliders: [{ node: 'sparks', shape: 'cone' }] }), 'cloth.colliders[0].shape', '"cone"', 'one of ball, box'],
-  ['cloth capsule collider without an end node', cloth({ duration: 2, sheets: [{ node: 'flag' }], colliders: [{ attach: 'sparks', shape: 'capsule', radius: 0.1 }] }), 'cloth.colliders[0].to', 'undefined', 'the ID of the node'],
-  ['cloth pinTo without a pin', cloth({ duration: 2, sheets: [{ node: 'flag', pinTo: { node: 'sparks' } }] }), 'cloth.sheets[0].pinTo', '{"node":"sparks"}', 'also sets pin'],
   ['texture sequence fps above the limit', sequence({ frames: FRAME_IDS, fps: 600 }), 'materials[1].map.sequence.fps', '600', 'at most 60, such as 12'],
   ['texture sequence frame that is not an asset ID', sequence({ frames: [FRAME_IDS[0], 'not-an-id'] }), 'materials[1].map.sequence.frames[1]', '"not-an-id"', '64 hexadecimal characters'],
   ['texture sequence with one frame', sequence({ frames: [FRAME_IDS[0]], fps: 10 }), 'materials[1].map.sequence.frames', '"1 frames"', 'a list of 2 to 4096'],
@@ -84,7 +74,7 @@ for (const [name, trigger, path, received, expectation] of CASES) {
 }
 
 // The guard: these files hold the nature validators an agent reaches through recipes (vegetation, particles and hair,
-// cloth, image sequences). A throw in them reports through invalidField, which names the path, the value and what is
+// image sequences). A throw in them reports through invalidField, which names the path, the value and what is
 // accepted. A throw listed here stays raw on purpose: host wiring no recipe field can fix. A new raw throw fails this
 // test until it uses invalidField or is listed.
 const RAW_THROWS_LEFT = {
@@ -92,7 +82,6 @@ const RAW_THROWS_LEFT = {
     '`Node ${nodeId}: vegetation.scans.${species}.leaves.${field} image ${entry.leaves[field].slice(0, 12)} was not loaded. The host decodes catalog images before createAgentScene or apply.`',
   ],
   'src/agent-particles.js': [],
-  'src/agent-cloth.js': [],
   'src/agent-texture-sequence.js': [
     "`Material ${materialId}: image ${id.slice(0, 12)} was not loaded. The host decodes catalog images before createAgentScene or apply.`",
   ],

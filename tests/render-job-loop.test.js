@@ -199,7 +199,7 @@ async function render(settings) {
   for (let attempt = 0; attempt < 600; attempt++) {
     const status = (await client.callTool({ name: 'scene_render_status', arguments: { jobId } })).structuredContent;
     if (status.state === 'completed') break;
-    assert.ok(['queued', 'running'].includes(status.state), `${status.state}: ${status.reason}`);
+    assert.ok(['queued', 'running', 'finalizing'].includes(status.state), `${status.state}: ${status.reason}`);
     await delay(200);
   }
   const result = (await client.callTool({ name: 'scene_render_result', arguments: { jobId } })).structuredContent;

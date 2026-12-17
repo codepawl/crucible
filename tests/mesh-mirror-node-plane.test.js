@@ -249,15 +249,6 @@ for (const [kind, referrer] of Object.entries(REFERENCE_KINDS)) {
   });
 }
 
-test('a fragment or dented geometry whose source is a planeNode geometry is refused', () => {
-  const dent = { type: 'dented', source: 'half', stiffness: 1000, maxDepth: 0.2, radius: 0.5, impacts: [{ point: [0, 0, 1], direction: [0, 0, -1], impulse: 100 }] };
-  for (const referrer of [{ type: 'fragment', source: 'half', seed: 1, cells: 3, index: 0 }, dent]) {
-    const recipe = recipeWithReferrer({});
-    recipe.geometries[1] = { id: 'other', ...referrer };
-    assert.throws(() => createAgentScene(recipe), error => /"half"/.test(error.message) && /geometry "other"/.test(error.message) && REFERENCE_FIX.test(error.message), referrer.type);
-  }
-});
-
 test('a node that scatters instances on a planeNode geometry surface is refused', () => {
   const recipe = sceneRecipe([2, 0, 0]);
   recipe.geometries.push({ id: 'blade', type: 'box' });

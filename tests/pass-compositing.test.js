@@ -149,7 +149,6 @@ test('settings.mattes is validated and adds one file per matte and frame', () =>
   rejected([{ part: 'a' }], {}, /Unknown mattes\[0\] field: part/);
   rejected([{ object: 'a' }], { kind: 'video', fps: 24, duration: 1 }, /image or stills/);
   rejected([{ object: 'a' }], { format: 'exr' }, /8-bit PNG/);
-  rejected([{ object: 'a' }], { renderer: { type: 'pathTracer' } }, /cannot combine with renderer/);
 });
 
 test('a job with mattes publishes every matte file through the job store', async context => {

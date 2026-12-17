@@ -363,7 +363,7 @@ An image map (`map.sequence`, `colorMap` and the other texture set maps) reads U
 
 - UVs always: `sphere`, `grid`, `plane`, `circle`, `torus`, `line`, `lathe`, `extrude`, `tube`, `curve`, `sdf`, `text`, `terrain`, `cloud`, `floorPlan`.
 - UVs when an image map is on them: `box`, `cylinder`, `cone`. Each box face shows the whole image, upright from outside. The cylinder and cone wall wraps it once around, and each cap shows it as a disc. One wrap is what Blender and three.js give their cylinder and cone, so the picture is stretched around the whole wall. To tile the picture instead, set `uvScale` or `worldScale` on the material. An untextured box, cylinder or cone has no UV buffer.
-- No UVs: `icoSphere`, `mesh` (until a `uv_unwrap` node adds them), `fragment`, `dented`.
+- No UVs: `icoSphere`, `mesh` (until a `uv_unwrap` node adds them).
 
 `meshMap`, `vertexGroup`, `uv_pack` and a pattern with `mapping: "uv"` still need a mesh with UVs, so on a box they refuse as before. `box()`, `cylinder()` and `cone()` called as library functions return no `uvs`.
 

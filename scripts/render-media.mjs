@@ -361,12 +361,19 @@ async function assertAssetFileValid(assetPath) {
   }
 }
 
+function viteBypassLockArguments(rootDirectory) {
+  const packagePath = resolve(rootDirectory, 'node_modules/vite/package.json');
+  const version = existsSync(packagePath) ? JSON.parse(readFileSync(packagePath, 'utf8')).version : '';
+  const [major, minor] = version.split('.').map(Number);
+  return major > 8 || (major === 8 && minor >= 4) ? ['--bypass-lock'] : [];
+}
+
 async function startRenderRuntime({ backend }) {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const ffmpeg = resolveFfmpegExecutable();
   const chrome = resolveChromeExecutable();
   const serverPort = await freePort();
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--config', 'scripts/render-vite.config.mjs', '--host', '127.0.0.1', '--port', String(serverPort), '--strictPort'], { cwd: root, windowsHide: true, stdio: 'pipe' });
+  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--config', 'scripts/render-vite.config.mjs', '--host', '127.0.0.1', '--port', String(serverPort), '--strictPort', ...viteBypassLockArguments(root)], { cwd: root, windowsHide: true, stdio: 'pipe' });
   let browser;
   try {
     await new Promise((resolveStarted, reject) => {

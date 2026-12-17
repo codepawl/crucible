@@ -40,11 +40,10 @@ new ResizeObserver(() => {
 
 ## What you can build
 
-Each picture is a scene that Crucible or Cook draws. Open one to see what the engine does, then read its topic in these docs.
+Each picture is a scene that Crucible draws. Open one to see what the engine does, then read its topic in these docs.
 
 ```cards
 Container port | /showcase.html?scene=port | Quay cranes, container ship and live water reflections. | /previews/showcase-port.webp
-Path tracer | #cook-path-tracer | Physically based stills traced by Cook with real bounce light. | /previews/hero-teahouse.webp
 Hydroelectric dam | /showcase.html?scene=hydro | Concrete spillways, river gorge and live water reflections. | /previews/showcase-hydro.webp
 Airport ramp | /showcase.html?scene=airport | A widebody at the stand with ground service vehicles. | /previews/showcase-airport.webp
 ```

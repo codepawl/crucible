@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createAgentScene, loadAllAgentSceneModules } from '../src/agent-scene.js';
-import { assetCopyKey } from '../src/agent-scene-assets.js';
 import { createAgentAssetScene } from '../src/agent-asset.js';
 import { createBranchStore } from '../src/agent-branches.js';
 import { describeReceived } from '../src/field-error.js';
@@ -34,20 +33,6 @@ const withTracks = tracks => recipe => { recipe.motion.tracks = tracks; };
 const withRelations = relations => recipe => { recipe.nodes[1].relations = relations; };
 const attach = { kind: 'attach', to: 'body', side: '+x' };
 
-const ASSET_ID = 'ef'.repeat(32);
-const robotBytes = readFileSync(new URL('./fixtures/RobotExpressive.glb', import.meta.url));
-
-async function crowdScene(crowd) {
-  const parse = () => parseGltf(robotBytes.buffer.slice(robotBytes.byteOffset, robotBytes.byteOffset + robotBytes.byteLength), { maxVertices: 500000 });
-  const assets = new Map([[assetCopyKey(ASSET_ID, 0), await parse()], [assetCopyKey(ASSET_ID, 1), await parse()]]);
-  return createAgentScene({
-    format: 'crucible.scene', schemaVersion: 1,
-    geometries: [{ id: 'ground', type: 'box' }],
-    materials: [{ id: 'grass', color: [0.2, 0.5, 0.2] }],
-    nodes: [{ id: 'floor', geometry: 'ground', material: 'grass' }, { id: 'people', asset: { id: ASSET_ID, crowd } }],
-  }, {}, { assets });
-}
-
 const SOURCE_ID = 'ab'.repeat(32);
 const TARGET_ID = 'cd'.repeat(32);
 
@@ -62,18 +47,6 @@ async function layerScene(layers) {
 }
 
 const fromSource = extra => ({ from: { asset: SOURCE_ID, clip: 0 }, ...extra });
-
-function inspectPath(path) {
-  return () => {
-    const scene = createAgentScene({
-      format: 'crucible.scene', schemaVersion: 1,
-      geometries: [{ id: 'ground', type: 'box' }],
-      materials: [{ id: 'grass', color: [0.3, 0.6, 0.2] }],
-      nodes: [{ id: 'ground', geometry: 'ground', material: 'grass', scale: [40, 0.1, 40] }],
-    });
-    return scene.inspect({ path: { ground: 'ground', from: [-15, -15], to: [15, 15], ...path } });
-  };
-}
 
 function forkInput() {
   return { recipe: { nodes: [] }, baseRecipe: { nodes: [] }, operations: [], baseRevision: 0 };
@@ -105,18 +78,6 @@ const CASES = [
     for (let index = 0; index < 9; index++) store.fork(`b${index}`, forkInput());
   }, 'branch', '"b8"'],
 
-  // src/agent-navigation.js
-  ['path with both seconds and speed', inspectPath({ seconds: 2, speed: 1 }), 'path.speed', '1'],
-  ['path with an unknown field', inspectPath({ bogus: 1 }), 'path.bogus', '1'],
-  ['path avoid that is not a list', inspectPath({ avoid: 'rock' }), 'path.avoid', '"rock"'],
-  ['path radius out of range', inspectPath({ radius: 0 }), 'path.radius', '0'],
-
-  // src/agent-crowd.js
-  ['crowd with an unknown field', () => crowdScene({ count: 4, bogus: 1 }), 'crowd.bogus', '1'],
-  ['crowd count of zero', () => crowdScene({ count: 0 }), 'crowd.count', '0'],
-  ['crowd layout that does not exist', () => crowdScene({ count: 4, layout: 'ring' }), 'crowd.layout', '"ring"'],
-  ['crowd clip beyond the clip list', () => crowdScene({ count: 4, clip: 99 }), 'clip', '99'],
-
   // src/agent-clip-layers.js
   ['layer from an asset that is not loaded', () => layerScene([{ from: { asset: 'ee'.repeat(32), clip: 0 } }]), 'motion.layers[0].from.asset', describeReceived('ee'.repeat(32))],
   ['layer clip beyond the clip list', () => layerScene([fromSource({ from: { asset: SOURCE_ID, clip: 5 } })]), 'motion.layers[0].from.clip', '5'],
@@ -144,7 +105,7 @@ for (const [label, trigger, path, received] of CASES) {
   });
 }
 
-// The guard: these files hold validators an agent reaches through motion, relations, branches, path queries and crowds.
+// The guard: these files hold validators an agent reaches through motion, relations and branches.
 // A throw in them reports through invalidField, which names the path, the value and what is accepted. The throws listed
 // here stay raw on purpose (engine invariants no recipe field can fix). A new raw throw fails this test until it uses
 // invalidField or is listed.
@@ -155,8 +116,6 @@ const RAW_THROWS_LEFT = {
   'src/agent-clip-layers.js': [],
   'src/agent-relations.js': [],
   'src/agent-branches.js': [],
-  'src/agent-navigation.js': [],
-  'src/agent-crowd.js': [],
 };
 const THROW_PATTERN = /throw new (?:Range|Type)?Error\((.{0,40})/;
 

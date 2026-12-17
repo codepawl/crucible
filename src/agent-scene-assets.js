@@ -277,9 +277,9 @@ function describePlacedAssets(placed) {
 
 /**
  * Generate the geometries, materials and child nodes of every placement into a normalized recipe, in place.
- * `assets` maps assetCopyKey(id, copy) to a decoded parseGltf asset; `createAssetDrive` is the loaded drive module's builder. Returns what the scene keeps outside the recipe JSON.
+ * `assets` maps assetCopyKey(id, copy) to a decoded parseGltf asset. Returns what the scene keeps outside the recipe JSON.
  */
-export function expandAssetPlacements(recipe, assets, limits, outputCache = new Map(), createAssetDrive = null) {
+export function expandAssetPlacements(recipe, assets, limits, outputCache = new Map()) {
   const placed = recipe.nodes.filter(node => node.asset);
   const runtime = { placements: [], geometryParts: new Map(), materialOutputs: new Map(), partExtras: new Map(), animators: [] };
   if (!placed.length) return runtime;
@@ -404,16 +404,6 @@ function handledMaterialKey(handle, materialIndex, handleOwners, recipe, node) {
   }
   handleOwners.set(key, node.id);
   return key;
-}
-
-function createDrive(nodeId, fieldPath, createAssetDrive, asset, drive) {
-  if (!createAssetDrive) throw new Error('This recipe drives a placed asset, which needs the drive code: await loadAgentSceneModules(recipe) before createAgentScene or apply.');
-  try {
-    return createAssetDrive(asset, drive, { fieldPath });
-  } catch (error) {
-    if (typeof error?.fieldPath !== 'string') error.message = `Node ${nodeId} drive: ${error.message}`;
-    throw error;
-  }
 }
 
 /** The time inside a clip for a scene time: held at the first frame before `start`, then looped or held at the end. */

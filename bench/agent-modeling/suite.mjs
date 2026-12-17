@@ -23,7 +23,6 @@ export const BENCH_TASKS = [
   { id: 'shelf-faces', kind: 'scene', topics: ['relations'] },
   { id: 'desk-resize', kind: 'scene', topics: ['relations'] },
   { id: 'terrain-hole-walk', kind: 'scene', topics: ['terrain'] },
-  { id: 'explosion-blast', kind: 'scene', topics: ['explosion', 'particles', 'localVolumes'] },
   { id: 'look-pick', kind: 'look' },
   { id: 'look-metal', kind: 'look' },
   { id: 'look-fog', kind: 'look' },
@@ -69,9 +68,6 @@ export const KIND_REFERENCES = {
 export const TOPIC_REFERENCES = {
   placedAssets: ['game.md'],
   motionIk: ['film-and-animation.md'],
-  explosion: ['effects-and-feedback.md'],
-  particles: ['particles-and-vfx.md'],
-  localVolumes: ['particles-and-vfx.md'],
   askUser: ['effects-and-feedback.md'],
 };
 

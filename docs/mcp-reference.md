@@ -185,7 +185,7 @@ When setup has `warn`-level issues (`CPU_BACKEND`, `LOW_MEMORY`, `SKILLS_OUT_OF_
 | `modeling` | 18 | `mesh_stack`, `scene_fit_look`, `scene_release_checkpoint` |
 | `export` | 22 | `mesh_convert`, `scene_export_glb`, `scene_export_web` |
 | `render` | 24 | The `scene_render_*` job tools |
-| `full` | 27 | Everything, the default |
+| `full` | 26 | Everything, the default |
 
 | Rule | Detail |
 | --- | --- |

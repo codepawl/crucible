@@ -120,13 +120,6 @@ async function connect(context) {
   return { client, server, sessionId, calls: () => calls, closed: () => closed };
 }
 
-function dentedRecipe(impacts) {
-  return {
-    ...recipe(),
-    geometries: [{ id: 'cube', type: 'box', bevel: 0 }, { id: 'cube-dented', type: 'dented', source: 'cube', stiffness: 1000, maxDepth: 0.2, radius: 0.5, impacts }],
-  };
-}
-
 async function rejected(client, name, argumentsValue) {
   let result;
   try {
@@ -144,7 +137,7 @@ test('SDK advertises the complete strict JSON contract and truthful annotations'
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
     'mesh_convert', 'mesh_edit', 'mesh_inspect', 'mesh_stack', 'scene_apply', 'scene_ask_user', 'scene_asset_catalog', 'scene_capabilities', 'scene_checkpoint', 'scene_create', 'scene_create_asset', 'scene_dispose',
     'scene_export_glb', 'scene_export_recipe', 'scene_export_web', 'scene_fit_look', 'scene_inspect', 'scene_look', 'scene_review', 'scene_release_checkpoint', 'scene_restore',
-    'scene_render_cancel', 'scene_render_release', 'scene_render_result', 'scene_render_status', 'scene_render_submit', 'scene_walkmap',
+    'scene_render_cancel', 'scene_render_release', 'scene_render_result', 'scene_render_status', 'scene_render_submit',
   ].sort());
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, 'object');
@@ -163,10 +156,10 @@ test('SDK advertises the complete strict JSON contract and truthful annotations'
   assert.equal(recipeSchema.properties.materials.maxItems, 256);
   assert.equal(recipeSchema.properties.geometries.maxItems, 256);
   // The tool lists the common fields; the strict schema still validates and scene_capabilities serves the full outline.
-  assert.deepEqual(recipeSchema.properties.geometries.items.properties.type.enum, ['box', 'cylinder', 'sphere', 'torus', 'lathe', 'extrude', 'tube', 'curve', 'sdf', 'text', 'cloud', 'terrain', 'floorPlan', 'grid', 'plane', 'cone', 'icoSphere', 'circle', 'line', 'capsule', 'sweep', 'csg', 'array', 'fragment', 'dented', 'mesh']);
+  assert.deepEqual(recipeSchema.properties.geometries.items.properties.type.enum, ['box', 'cylinder', 'sphere', 'torus', 'lathe', 'extrude', 'tube', 'curve', 'sdf', 'text', 'cloud', 'terrain', 'floorPlan', 'grid', 'plane', 'cone', 'icoSphere', 'circle', 'line', 'capsule', 'sweep', 'csg', 'array', 'mesh']);
   assert.ok(recipeSchema.properties.environment.properties.setup);
   assert.equal(recipeSchema.properties.shadow.additionalProperties, false);
-  for (const topic of ['geometries', 'environment', 'effects', 'motion', 'physics', 'cloth', 'armatures', 'materialFields', 'meshEdit', 'meshStack']) {
+  for (const topic of ['geometries', 'environment', 'effects', 'motion', 'physics', 'armatures', 'materialFields', 'meshEdit', 'meshStack']) {
     const answer = (await client.callTool({ name: 'scene_capabilities', arguments: { topic } })).structuredContent;
     assert.ok(answer.fields, `${topic} has an outline of its fields`);
   }
@@ -210,7 +203,7 @@ test('review SDK exposes one image and rejects unknown or unbounded shot fields 
   await client.callTool({ name: 'scene_create', arguments: { recipe: recipe() } });
   const { tools } = await client.listTools();
   const tool = tools.find(tool => tool.name === 'scene_review');
-  assert.equal(tools.length, 27);
+  assert.equal(tools.length, 26);
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.inputSchema.properties.shots.maxItems, 4);
   assert.equal(tool.inputSchema.properties.wedge.properties.values.maxItems, 8);
@@ -239,7 +232,7 @@ test('branch names and labels are bounded in every tool schema and rejected befo
   await client.callTool({ name: 'scene_create', arguments: { recipe: recipe() } });
   const { tools } = await client.listTools();
   const schema = name => tools.find(tool => tool.name === name).inputSchema;
-  assert.equal(tools.length, 27, 'branches add fields, not tools');
+  assert.equal(tools.length, 26, 'branches add fields, not tools');
   const pattern = '^[a-z][a-z0-9_-]{0,23}$';
   assert.equal(schema('scene_apply').properties.branch.pattern, pattern);
   assert.equal(schema('scene_restore').properties.branch.pattern, pattern);
@@ -591,18 +584,6 @@ test('a failed scene_create says the scene was not created and what to do, so th
   const inspected = await client.callTool({ name: 'scene_inspect', arguments: { ids: ['mesh'] } });
   assert.equal(inspected.isError, true);
   assert.doesNotMatch(inspected.content[0].text, /No scene was created/);
-});
-
-test('scene_create accepts a dented geometry and rejects bad impacts before dispatch', async context => {
-  const { client, calls } = await connect(context);
-  const impact = { point: [0, 0, 1], direction: [0, 0, -1], impulse: 100 };
-  const accepted = await client.callTool({ name: 'scene_create', arguments: { recipe: dentedRecipe([impact]) } });
-  assert.notEqual(accepted.isError, true);
-  const before = calls();
-  await rejected(client, 'scene_create', { recipe: dentedRecipe(Array.from({ length: 9 }, () => impact)) });
-  await rejected(client, 'scene_create', { recipe: dentedRecipe([]) });
-  await rejected(client, 'scene_create', { recipe: dentedRecipe([{ ...impact, speed: 3 }]) });
-  assert.equal(calls(), before);
 });
 
 test('a spot light angle sent in degrees is refused with the unit and the radians value', async context => {

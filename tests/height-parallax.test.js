@@ -112,7 +112,7 @@ test('the height map sampler has a unit of its own, past every other registered 
     if (!/(?:TEXTURE0|activeTexture|sampler2D|sampler3D|sampler2DArray|samplerCube)/.test(source)) continue;
     for (const match of source.matchAll(/^(?:export )?const (\w+_UNIT) = (\d+);/gm)) declared.push([entry, match[1], Number(match[2])]);
   }
-  assert.ok(declared.length >= 20, 'the scan finds all fragment texture unit constants');
+  assert.ok(declared.length >= 19, 'the scan finds all fragment texture unit constants');
   for (const [entry, name, unit] of declared) {
     assert.ok(unit < HEIGHT_MAP_UNIT, `${name} (${entry}) is unit ${unit}; the height map unit ${HEIGHT_MAP_UNIT} must stay past it`);
   }

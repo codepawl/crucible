@@ -61,20 +61,6 @@ test('a particle emitter vertex group that the mesh lacks names the system that 
   assert.throws(() => createAgentScene(particleRecipe(missingGroup)), /particles\.systems\[1\]\.emitter\.group: got "rim"/);
 });
 
-test('a cloth pin group that the mesh lacks names the sheet that asked for it', () => {
-  const recipe = {
-    format: 'crucible.scene', schemaVersion: 1,
-    geometries: [{ id: 'sheet', type: 'mesh', base: { type: 'grid', segments: 4 } }],
-    materials: [{ id: 'fabric', doubleSided: true }],
-    nodes: [
-      { id: 'flag', geometry: 'sheet', material: 'fabric' },
-      { id: 'banner', geometry: 'sheet', material: 'fabric', translation: [2, 0, 0] },
-    ],
-    cloth: { duration: 1, sheets: [{ node: 'flag', pin: ['top'] }, { node: 'banner', pinGroup: 'hem' }] },
-  };
-  assert.throws(() => createAgentScene(recipe), /cloth\.sheets\[1\]\.pinGroup: got "hem"/);
-});
-
 test('a vegetation exclusion that mixes the box form with the circle form names both forms and its index', () => {
   const mixed = { ground: 'hills', exclude: [{ center: [0, 0], radius: 2 }, { min: [-3, -3], max: [3, 3], radius: 4 }] };
   assert.throws(() => createAgentScene(vegetationRecipe(mixed)), /vegetation\.scatter\.exclude\[1\]: got .*expected either the box form.*"min".*"max".*or the circle form.*"center".*"radius"/s);

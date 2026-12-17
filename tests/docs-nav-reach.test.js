@@ -58,7 +58,7 @@ test('every published contract guide is reachable from a learn page and every pr
   for (const document of publishedDocuments.filter(name => name.endsWith('.md'))) {
     assert.ok(learnText.includes(document), `${document} is published but linked by no docs/learn page`);
   }
-  for (const shippedFeature of ['clip-planes.md', 'meshlets.md', 'roblox-import.md']) {
+  for (const shippedFeature of ['clip-planes.md', 'meshlets.md']) {
     assert.ok(publishedDocuments.includes(shippedFeature), `${shippedFeature} is missing from publishedDocuments`);
   }
   const siteFiles = readdirSync(new URL('site/', projectRoot)).filter(file => file.endsWith('.html')).map(file => readFileSync(new URL(`site/${file}`, projectRoot), 'utf8'));

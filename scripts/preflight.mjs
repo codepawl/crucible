@@ -15,7 +15,6 @@ import { isScannedPath as isOutsideNameScannedPath } from './check-outside-names
 import { RELEASE_FIX, readReleaseProblem } from './check-release-changelog.mjs';
 import { isFragmentName } from './changelog-fragments.mjs';
 import { lockMachineForLocalTests } from './machine-lock.mjs';
-import { listTestFiles } from './test-run.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const logFolder = join(root, 'artifacts', 'preflight');
@@ -160,11 +159,11 @@ export function planChecks(changedPaths, { skipTests = false, release = false, b
     after: ['package links'],
     fix: 'Fix the build error in the log; the MCP tests need build/.',
   });
-  // The test files are named, as CI names them: left to find tests itself, node --test also runs scripts/test-*.mjs
-  // as tests, and the mutation check exits 1 when it is started with no test to run.
+  // The test files are named via glob, as CI lists them: left to find tests itself, node --test also runs
+  // scripts/test-*.mjs as tests, and passing all 1,100+ paths exceeds the Windows cmd.exe command line limit.
   checks.push({
     name: 'unit tests and coverage',
-    command: ['npm', 'run', 'test:coverage', '--', '--test-reporter=dot', '--test-reporter-destination=stdout', '--test-reporter=lcov', '--test-reporter-destination=coverage/lcov.info', ...listTestFiles()],
+    command: ['npm', 'run', 'test:coverage', '--', '--test-reporter=dot', '--test-reporter-destination=stdout', '--test-reporter=lcov', '--test-reporter-destination=coverage/lcov.info', 'tests/*.test.js'],
     skipped: testSkip,
     dependsOn: 'build library',
     fix: 'Run the failing file alone with node --test tests/<file>.test.js. Never weaken a test to make it pass.',
