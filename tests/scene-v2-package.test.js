@@ -270,6 +270,26 @@ test('validateV2OperationFields validates scene_apply v2 node/geometry fields wi
   assert.equal(badOp.findings.length, 2);
 });
 
+test('geo.js renames the three.js torus, cone and tapered cylinder fields agents guess to the canonical ones (#4279)', () => {
+  assert.deepEqual(normalizeGeoDescriptor({ type: 'torus', radius: 0.3, tube: 0.05 }), normalizeGeoDescriptor({ type: 'torus', radius: 0.3, tubeRadius: 0.05 }));
+  assert.deepEqual(normalizeGeoDescriptor({ type: 'cone', radius: 0.4, height: 1 }), normalizeGeoDescriptor({ type: 'cone', radiusBottom: 0.4, height: 1 }));
+  assert.deepEqual(normalizeGeoDescriptor({ type: 'cylinder', radiusTop: 0.2, radiusBottom: 0.2, height: 0.5, bevel: 0.01 }), normalizeGeoDescriptor({ type: 'cylinder', radius: 0.2, height: 0.5, bevel: 0.01 }));
+  assert.deepEqual(normalizeGeoDescriptor({ type: 'cylinder', radiusTop: 0.2, height: 0.5 }), normalizeGeoDescriptor({ type: 'cylinder', radius: 0.2, height: 0.5 }));
+  const cup = normalizeGeoDescriptor({ type: 'cylinder', radiusTop: 0.05, radiusBottom: 0.035, height: 0.08, segments: 32 });
+  assert.deepEqual(cup, normalizeGeoDescriptor({ type: 'cone', radiusTop: 0.05, radiusBottom: 0.035, height: 0.08, segments: 32 }));
+  assert.equal(cup.type, 'cone');
+
+  const doubled = validateGeoDescriptor({ type: 'torus', tube: 0.05, tubeRadius: 0.05 });
+  assert.equal(doubled.ok, false);
+  assert.match(doubled.error.message, /only tubeRadius/);
+  const mixedRadii = validateGeoDescriptor({ type: 'cylinder', radius: 0.2, radiusTop: 0.1 });
+  assert.equal(mixedRadii.ok, false);
+  assert.match(mixedRadii.error.message, /either radius, or radiusTop and radiusBottom/);
+  const bevelledTaper = validateGeoDescriptor({ type: 'cylinder', radiusTop: 0.1, radiusBottom: 0.2, bevel: 0.01 });
+  assert.equal(bevelledTaper.ok, false);
+  assert.match(bevelledTaper.error.message, /no bevel on a tapered cylinder/);
+});
+
 test('geo.js normalizes meter dimensions, blocks open CSG operands & deep/oversized CSG, bakes normals, and compiles via injected builders', () => {
   const boxFromSize = normalizeGeoDescriptor({ type: 'box', size: [2, 1, 0.5], bevel: 0.05 });
   const boxFromDims = normalizeGeoDescriptor({ type: 'box', width: 2, height: 1, depth: 0.5, bevel: 0.05 });

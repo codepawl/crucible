@@ -466,11 +466,52 @@ function normalizeArray(value, path, context) {
   return result;
 }
 
-function normalizeGeoInternal(value, path, context, allowId) {
-  rejectThreeObject(value, path);
-  if (!isPlainObject(value)) {
-    throw invalidField(path, value, 'a geo object with a type field, such as { "type": "box", "size": [1, 1, 1] }', TypeError);
+// Agents carry three.js names over (TorusGeometry tube, CylinderGeometry radiusTop/radiusBottom, ConeGeometry radius).
+// Each one maps to exactly one canonical field, so it is renamed here instead of costing the agent a rejected recipe (#4279).
+function renameThreeStyleField(value, alias, canonical, path) {
+  if (value[alias] === undefined) {
+    return value;
   }
+  if (value[canonical] !== undefined) {
+    throw invalidField(`${path}.${alias}`, value[alias], `only ${canonical}; ${alias} is the three.js name for the same field`);
+  }
+  const { [alias]: aliasValue, ...rest } = value;
+  return { ...rest, [canonical]: aliasValue };
+}
+
+// A three.js cylinder with two radii: equal radii are a cylinder, different radii are the cone frustum Crucible calls cone.
+function resolveTaperedCylinder(value, path) {
+  if (value.radiusTop === undefined && value.radiusBottom === undefined) {
+    return value;
+  }
+  if (value.radius !== undefined) {
+    throw invalidField(`${path}.radiusTop`, value.radiusTop ?? value.radiusBottom, 'either radius, or radiusTop and radiusBottom, not both');
+  }
+  const { radiusTop = value.radiusBottom, radiusBottom = value.radiusTop, ...rest } = value;
+  if (radiusTop === radiusBottom) {
+    return { ...rest, radius: radiusTop };
+  }
+  if (rest.bevel !== undefined || rest.bevelSegments !== undefined) {
+    throw invalidField(`${path}.bevel`, rest.bevel ?? rest.bevelSegments, 'no bevel on a tapered cylinder; it becomes a cone, which has none. Drop bevel or use equal radii');
+  }
+  return { ...rest, type: 'cone', radiusTop, radiusBottom };
+}
+
+function resolveThreeStyleFields(value, path) {
+  switch (value.type) {
+    case 'torus': return renameThreeStyleField(value, 'tube', 'tubeRadius', path);
+    case 'cone': return renameThreeStyleField(value, 'radius', 'radiusBottom', path);
+    case 'cylinder': return resolveTaperedCylinder(value, path);
+    default: return value;
+  }
+}
+
+function normalizeGeoInternal(input, path, context, allowId) {
+  rejectThreeObject(input, path);
+  if (!isPlainObject(input)) {
+    throw invalidField(path, input, 'a geo object with a type field, such as { "type": "box", "size": [1, 1, 1] }', TypeError);
+  }
+  const value = resolveThreeStyleFields(input, path);
   const type = value.type;
   if (typeof type !== 'string' || !V2_GEO_TYPES.includes(type)) {
     throw invalidField(`${path}.type`, type, `one of ${V2_GEO_TYPES.join(', ')}`, TypeError);
