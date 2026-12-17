@@ -112,6 +112,13 @@ Manifold's JavaScript and WASM code are not bundled into the Crucible library ar
 The MCP runtime serves them to its preview page from the installed peer dependency.
 Source and license: https://github.com/elalish/manifold.
 
+## Basis Universal (KTX2 encoder in `packages/ktx2-encode`, not in the core npm package)
+
+The optional `@codepawlhq/crucible-ktx2-encode` addon carries the single-threaded WebAssembly encoder build of Basis Universal
+in `packages/ktx2-encode/vendor/`, unchanged from commit `c9891ef68870d5e9e46b4ba73a9d7be960e2a019`, folder `webgl/encoder/build`.
+Basis Universal is distributed under the Apache License, Version 2.0. The complete license text is in `packages/ktx2-encode/vendor/LICENSE`.
+Source and license: https://github.com/BinomialLLC/basis_universal.
+
 ## Rapier 3D 0.21.0 (optional physics peer dependency)
 
 The physics addon loads `@dimforge/rapier3d-compat` as a separate dependency.

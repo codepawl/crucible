@@ -1,15 +1,18 @@
-// The `textureCompression` option of scene_export_glb: re-encodes the exported GLB's images as KTX2 with the same encoder as
-// scripts/encode-glb-ktx2.mjs (#2982, #4251), and reports the estimated GPU memory before and after.
+// The `textureCompression` option of scene_export_glb (#4251): re-encodes the exported GLB's images as KTX2 and reports the
+// estimated GPU memory before and after. Two encoders do the work. `toktx` with scripts/encode-glb-ktx2.mjs (#2982) is native
+// and threaded, and exists in a checkout only. The WebAssembly addon installs with npm and needs no tool.
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { estimateGlbTextureMemory } from '../src/glb-texture-memory.js';
+import { KTX2_WASM_ADVICE, encodeGlbKtx2WithWasm, loadKtx2WasmEncoder } from './agent-glb-ktx2-wasm.mjs';
 
 const DEFAULT_MAXIMUM_TEXTURE_SIZE = 2048;
 const QUALITY_OF_TEXTURES = Object.freeze({ ktx2: 'default', 'ktx2-sharp': 'high' });
 // Beside this file when run from a checkout, and two folders up when it is bundled into build/mcp/server.mjs.
 const ENCODER_LOCATIONS = ['./encode-glb-ktx2.mjs', '../../scripts/encode-glb-ktx2.mjs'];
+export const KTX2_ENCODER_NAMES = Object.freeze(['toktx', 'wasm']);
 
-const UNAVAILABLE_ENCODER = 'textureCompression \'ktx2\' and \'ktx2-sharp\' need scripts/encode-glb-ktx2.mjs and the sharp package, which are in a Crucible checkout (run npm ci there) and not in the published @codepawlhq/crucible package. Pass textureCompression: \'none\' (or omit it), or run node scripts/encode-glb-ktx2.mjs on the exported file.';
+const UNAVAILABLE_TOKTX_SCRIPT = 'The toktx encoder needs scripts/encode-glb-ktx2.mjs and the sharp package, which are in a Crucible checkout (run npm ci there) and not in the published @codepawlhq/crucible package.';
 
 async function loadEncoderModule() {
   for (const location of ENCODER_LOCATIONS) {
@@ -18,32 +21,69 @@ async function loadEncoderModule() {
     try {
       return await import(/* @vite-ignore */ url.href);
     } catch (error) {
-      throw new Error(`${UNAVAILABLE_ENCODER} (${error.message})`);
+      throw new Error(`${UNAVAILABLE_TOKTX_SCRIPT} (${error.message})`);
     }
   }
-  throw new Error(UNAVAILABLE_ENCODER);
+  throw new Error(UNAVAILABLE_TOKTX_SCRIPT);
+}
+
+async function prepareToktx(load, environment, homeFolder) {
+  const encoderModule = await load();
+  const toktxPath = encoderModule.findToktx(undefined, environment, homeFolder);
+  return { name: 'toktx', encoderModule, toktxPath };
+}
+
+async function prepareWasm(loadWasm) {
+  return { name: 'wasm', wasmEncoder: await loadWasm() };
+}
+
+function requireEncoderName(name) {
+  if (!KTX2_ENCODER_NAMES.includes(name)) throw new RangeError(`CRUCIBLE_KTX2_ENCODER is ${name}; use ${KTX2_ENCODER_NAMES.join(' or ')}, or unset it to pick the first one installed.`);
+  return name;
 }
 
 /**
- * Finds the encoder and `toktx` before the scene is touched, so a missing tool fails fast with the install advice.
- * `load`, `environment` and `homeFolder` are injectable so a test can point the lookup at a path that does not exist.
+ * Finds a KTX2 encoder before the scene is touched, so a missing one fails fast with the install advice. `toktx` comes first
+ * because it is several times faster; the WebAssembly addon is the fallback. `CRUCIBLE_KTX2_ENCODER` (`toktx` or `wasm`) picks
+ * one, and a `CRUCIBLE_TOKTX` path that does not exist is an error instead of a fallback. `load`, `loadWasm`, `environment` and
+ * `homeFolder` are injectable so a test can point the lookup at something that does not exist.
  */
-export async function prepareKtx2Encoder({ load = loadEncoderModule, environment, homeFolder } = {}) {
-  const encoderModule = await load();
-  const toktxPath = encoderModule.findToktx(undefined, environment, homeFolder);
-  return { encoderModule, toktxPath };
+export async function prepareKtx2Encoder({ load = loadEncoderModule, loadWasm = loadKtx2WasmEncoder, environment = process.env, homeFolder } = {}) {
+  const chosen = environment.CRUCIBLE_KTX2_ENCODER ? requireEncoderName(environment.CRUCIBLE_KTX2_ENCODER) : undefined;
+  if (chosen === 'wasm') return prepareWasm(loadWasm);
+  if (chosen === 'toktx' || environment.CRUCIBLE_TOKTX) return prepareToktx(load, environment, homeFolder);
+  let toktxProblem;
+  try {
+    return await prepareToktx(load, environment, homeFolder);
+  } catch (error) {
+    toktxProblem = error.message;
+  }
+  try {
+    return await prepareWasm(loadWasm);
+  } catch (error) {
+    throw new Error(`textureCompression 'ktx2' and 'ktx2-sharp' need a KTX2 encoder and none was found. ${KTX2_WASM_ADVICE} (${error.message}) In a Crucible checkout the native encoder also works: ${toktxProblem}`);
+  }
 }
 
-/** Returns `{ bytes, textureMemory }`: the GLB as exported (`textureCompression: 'none'`) or re-encoded as KTX2, with the memory estimate of the final file and, for KTX2, of the source images. */
+async function encodeWithToktx(glb, { encoderModule, toktxPath }, quality, maximumTextureSize) {
+  const encoded = await encoderModule.encodeGlbKtx2(glb, { maxTexture: maximumTextureSize, quality, encodeKtx2: encoderModule.createToktxEncoder(toktxPath) });
+  return { glb: encoded.glb, kept: [] };
+}
+
+/**
+ * Returns `{ bytes, textureMemory }`: the GLB as exported (`textureCompression: 'none'`) or re-encoded as KTX2. For KTX2 the
+ * memory report also carries the estimate of the source images, the encoder used and, when the WebAssembly encoder left an
+ * image unchanged, `kept` with the image index and the reason.
+ */
 export async function applyExportTextures(glb, { textureCompression = 'none', maximumTextureSize = DEFAULT_MAXIMUM_TEXTURE_SIZE, encoder } = {}) {
   const exported = estimateGlbTextureMemory(glb);
   if (textureCompression === 'none' || exported.images === 0) return { bytes: glb, textureMemory: exported };
-  const { encoderModule, toktxPath } = encoder;
-  const encoded = await encoderModule.encodeGlbKtx2(glb, {
-    maxTexture: maximumTextureSize,
-    quality: QUALITY_OF_TEXTURES[textureCompression],
-    encodeKtx2: encoderModule.createToktxEncoder(toktxPath),
-  });
+  const quality = QUALITY_OF_TEXTURES[textureCompression];
+  const encoded = encoder.name === 'wasm'
+    ? await encodeGlbKtx2WithWasm(glb, { quality, encoder: encoder.wasmEncoder })
+    : await encodeWithToktx(glb, encoder, quality, maximumTextureSize);
   const { estimatedGpuBytes } = estimateGlbTextureMemory(encoded.glb);
-  return { bytes: encoded.glb, textureMemory: { images: exported.images, estimatedGpuBytes, sourceEstimatedGpuBytes: exported.estimatedGpuBytes } };
+  const textureMemory = { images: exported.images, estimatedGpuBytes, sourceEstimatedGpuBytes: exported.estimatedGpuBytes, encoder: encoder.name };
+  if (encoded.kept.length > 0) textureMemory.kept = encoded.kept;
+  return { bytes: encoded.glb, textureMemory };
 }

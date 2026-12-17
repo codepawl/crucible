@@ -7,11 +7,13 @@ import { join } from 'node:path';
 import { mat4 } from 'gl-matrix';
 import sharp from 'sharp';
 import { applyExportTextures, prepareKtx2Encoder } from '../scripts/agent-glb-textures.mjs';
+import { transcodeKtx2Glb } from '../scripts/agent-ktx2.mjs';
 import { readGlb, writeGlb } from '../scripts/recode-glb-textures.mjs';
 import { estimateTextureBytes } from '../src/budget.js';
 import { exportGlb } from '../src/export.js';
 import { checkExportFormatOptions } from '../src/export-format-options.js';
 import { estimateGlbTextureMemory } from '../src/glb-texture-memory.js';
+import { readImageDimensions } from '../src/image-header.js';
 import { box } from '../src/geometry.js';
 
 const IMAGE_SIZE = 256;
@@ -75,7 +77,65 @@ test('textureCompression with a mesh format fails and says it only applies to GL
 test('a toktx path that does not exist fails with the install advice', async () => {
   const missing = join(homedir(), 'crucible-no-such-folder', 'toktx');
   await assert.rejects(prepareKtx2Encoder({ environment: { CRUCIBLE_TOKTX: missing } }), /does not exist\. Install toktx from KTX-Software/);
-  await assert.rejects(prepareKtx2Encoder({ environment: { PATH: '' }, homeFolder: join(homedir(), 'crucible-no-such-folder') }), /toktx was not found\. Install toktx/);
+  const noWasm = () => Promise.reject(new Error('The KTX2 WebAssembly encoder is not installed.'));
+  const nothingInstalled = prepareKtx2Encoder({ environment: { PATH: '' }, homeFolder: join(homedir(), 'crucible-no-such-folder'), loadWasm: noWasm });
+  await assert.rejects(nothingInstalled, /toktx was not found\. Install toktx/);
+  await assert.rejects(nothingInstalled, /npm install @codepawlhq\/crucible-ktx2-encode/);
+});
+
+test('without toktx the WebAssembly encoder is picked, and CRUCIBLE_KTX2_ENCODER names one', async () => {
+  const fakeWasm = { maximumSourcePixels: 16, encode: () => new Uint8Array(4) };
+  const loadWasm = () => Promise.resolve(fakeWasm);
+  const noToktx = { environment: { PATH: '' }, homeFolder: join(homedir(), 'crucible-no-such-folder'), loadWasm };
+  assert.deepEqual(await prepareKtx2Encoder(noToktx), { name: 'wasm', wasmEncoder: fakeWasm });
+  assert.deepEqual(await prepareKtx2Encoder({ environment: { CRUCIBLE_KTX2_ENCODER: 'wasm' }, loadWasm }), { name: 'wasm', wasmEncoder: fakeWasm });
+  await assert.rejects(prepareKtx2Encoder({ ...noToktx, environment: { PATH: '', CRUCIBLE_KTX2_ENCODER: 'toktx' } }), /toktx was not found\. Install toktx/);
+  await assert.rejects(prepareKtx2Encoder({ environment: { CRUCIBLE_KTX2_ENCODER: 'basis' } }), /CRUCIBLE_KTX2_ENCODER is basis; use toktx or wasm/);
+});
+
+test('the WebAssembly encoder writes KTX2 that the Basis transcoder reads back at the same size', async () => {
+  const glb = await glbWithOnePng();
+  const encoder = await prepareKtx2Encoder({ environment: { CRUCIBLE_KTX2_ENCODER: 'wasm' } });
+  const supercompression = {};
+  for (const textureCompression of ['ktx2', 'ktx2-sharp']) {
+    const result = await applyExportTextures(glb, { textureCompression, encoder });
+    const { json } = readGlb(result.bytes);
+    assert.equal(json.images[0].mimeType, 'image/ktx2');
+    assert.deepEqual(json.textures[0].extensions, { KHR_texture_basisu: { source: 0 } });
+    assert.ok(json.extensionsRequired.includes('KHR_texture_basisu'));
+    assert.deepEqual(result.textureMemory, { images: 1, estimatedGpuBytes: 87381, sourceEstimatedGpuBytes: 349524, encoder: 'wasm' });
+    const transcoded = await transcodeKtx2Glb(result.bytes);
+    const decoded = readGlb(transcoded.bytes);
+    const pngView = decoded.json.bufferViews[decoded.json.images[0].bufferView];
+    assert.equal(transcoded.images, 1);
+    assert.deepEqual(readImageDimensions(decoded.binary.subarray(pngView.byteOffset, pngView.byteOffset + pngView.byteLength)), { width: IMAGE_SIZE, height: IMAGE_SIZE });
+    const ktx2View = json.bufferViews[json.images[0].bufferView];
+    supercompression[textureCompression] = readGlb(result.bytes).binary.readUInt32LE(ktx2View.byteOffset + 44);
+  }
+  assert.deepEqual(supercompression, { ktx2: 1, 'ktx2-sharp': 2 }, 'base colour is ETC1S (BasisLZ) by default and UASTC with Zstandard when sharp');
+});
+
+test('the WebAssembly encoder keeps an image it cannot take and says why', async () => {
+  const glb = await glbWithOnePng();
+  const tooSmall = { name: 'wasm', wasmEncoder: { maximumSourcePixels: 1024, encode: () => assert.fail('an oversized image must not reach the encoder') } };
+  const result = await applyExportTextures(glb, { textureCompression: 'ktx2', encoder: tooSmall });
+  assert.deepEqual(result.bytes, glb);
+  assert.deepEqual(result.textureMemory.kept, [{ image: 0, reason: '256x256 is above the 1024 pixels the WebAssembly encoder takes; export with maxTextureSize 2048' }]);
+  assert.equal(result.textureMemory.estimatedGpuBytes, result.textureMemory.sourceEstimatedGpuBytes);
+});
+
+test('the addon refuses input it cannot encode with an error that says what to pass', async () => {
+  const { loadKtx2Encoder } = await import('../packages/ktx2-encode/index.mjs');
+  const encoder = await loadKtx2Encoder();
+  const png = new Uint8Array(await gradientPng());
+  const size = { width: IMAGE_SIZE, height: IMAGE_SIZE };
+  assert.throws(() => encoder.encode(png, { kind: 'albedo', format: 'png', ...size }), /kind is albedo; use colour, colourSharp, data, normal/);
+  assert.throws(() => encoder.encode(png, { kind: 'colour', format: 'webp', ...size }), /format is webp; use png or jpeg/);
+  assert.throws(() => encoder.encode(png, { kind: 'colour', format: 'png', width: 4096, height: 4096 }), /4096x4096, above the 12582912 pixels/);
+  assert.throws(() => encoder.encode(new Uint8Array([1, 2, 3, 4]), { kind: 'colour', format: 'png', ...size }), /PNG image could not be read/);
+  const ktx2 = encoder.encode(png, { kind: 'normal', format: 'png', ...size });
+  assert.deepEqual([...ktx2.subarray(0, 8)], [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb]);
+  assert.deepEqual([ktx2[20] | ktx2[21] << 8, ktx2[24] | ktx2[25] << 8, ktx2[40]], [IMAGE_SIZE, IMAGE_SIZE, 9], 'width, height and 9 mip levels');
 });
 
 test('a KTX2 image counts as BC7, a quarter of the RGBA8 estimate', () => {
@@ -97,6 +157,6 @@ test('textureCompression ktx2 and ktx2-sharp encode the image and report source 
     const { json } = readGlb(result.bytes);
     assert.equal(json.images[0].mimeType, 'image/ktx2');
     assert.ok(json.extensionsUsed.includes('KHR_texture_basisu'));
-    assert.deepEqual(result.textureMemory, { images: 1, estimatedGpuBytes: 87381, sourceEstimatedGpuBytes: 349524 });
+    assert.deepEqual(result.textureMemory, { images: 1, estimatedGpuBytes: 87381, sourceEstimatedGpuBytes: 349524, encoder: 'toktx' });
   }
 });
