@@ -263,12 +263,14 @@ test('the public showcase and sample GLBs load without a decoder option', async 
   assert.ok(asset.parts.length > 0);
 });
 
-test('the bundled Dark store showcase GLB loads without empty meshopt views', async () => {
+test('the bundled showcase GLBs load without empty meshopt views', async () => {
   globalThis.createImageBitmap ??= async () => ({ width: 4, height: 4, close() {} });
-  const bytes = await readFile(new URL('../public/showcase/darkstore/scene.glb', import.meta.url));
-  const asset = await parseGltf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), { maxTexturePixels: 67108864 });
-  assert.ok(asset.parts.length > 0);
-  assert.ok(!asset.warnings.some(warning => /count is 0 and no accessor reads it/.test(warning)));
+  for (const scene of ['hydro', 'port']) {
+    const bytes = await readFile(new URL(`../public/showcase/${scene}/scene.glb`, import.meta.url));
+    const asset = await parseGltf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), { maxTexturePixels: 67108864 });
+    assert.ok(asset.parts.length > 0, scene);
+    assert.ok(!asset.warnings.some(warning => /count is 0 and no accessor reads it/.test(warning)), scene);
+  }
 });
 
 /** One valid small view whose extension fields are then overridden, read with a decoder that counts its calls. */

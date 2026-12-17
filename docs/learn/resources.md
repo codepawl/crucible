@@ -6,9 +6,9 @@ Each example is a Crucible scene with its source in the repository.
 
 ```cards
 Container port | /showcase.html?scene=port | Quay cranes, container ship and live water reflections. | /previews/showcase-port.webp
-Monastery courtyard | /showcase.html | A stone courtyard lit by the sky alone, traced by Cook. | /previews/cook-monk.webp
-Bedtime monster | /showcase.html | A child in a bed swings a club at a white monster, traced by Cook. | /previews/cook-monster.webp
-Path tracer | #cook-path-tracer | Physically based stills traced by Cook with real bounce light. | /previews/cook-pabellon.webp
+Hydroelectric dam | /showcase.html?scene=hydro | Concrete spillways, river gorge and live water reflections. | /previews/showcase-hydro.webp
+Airport ramp | /showcase.html?scene=airport | A widebody at the stand with ground service vehicles. | /previews/showcase-airport.webp
+Path tracer | #cook-path-tracer | Physically based stills traced by Cook with real bounce light. | /previews/hero-teahouse.webp
 ```
 
 ## Guides for AI agents
