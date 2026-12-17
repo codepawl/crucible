@@ -1691,7 +1691,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (input.sessionId !== undefined || input.geometry !== undefined || input.geometries !== undefined) {
           return Promise.reject(new TypeError('mesh_inspect takes either a scene (sessionId, geometry, geometries) or a file in --assets, not both.'));
         }
-        return inspectAssetMeshFile({ assetRoot, file: input.file, unit: input.unit, up: input.up, print: input.print });
+        return inspectAssetMeshFile({ assetRoot, file: input.file, unit: input.unit, up: input.up, print: input.print, uvOverlap: input.uvOverlap });
       }
       if (input.unit !== undefined || input.up !== undefined) {
         return Promise.reject(new TypeError('unit and up apply only when inspecting a mesh file in --assets. Pass file, or omit unit and up.'));
@@ -2117,8 +2117,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return result;
       });
     },
-    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression }) {
-      const chosen = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression });
+    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression, variants }) {
+      const chosen = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression, variants });
       if (fileName !== undefined) checkExportFileName(fileName, MESH_EXPORT_FORMATS[chosen.format]?.extension ?? 'glb');
       return enqueue(async () => {
         await requirePreviewRenderer();

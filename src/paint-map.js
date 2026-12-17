@@ -1,6 +1,8 @@
 import { invalidField } from './field-error.js';
 import { rasterizeUvTriangles } from './material-vertex-group-map.js';
-import { blendOver, expandSymmetry, readBlendMode, readSymmetryAxes } from './paint-stroke-modes.js';
+import {
+  blendOver, expandSymmetry, facingFactor, readBlendMode, readStrokeProjection, readSymmetryAxes,
+} from './paint-stroke-modes.js';
 
 // Strokes painted into UV space for the material graph `paint` node (#3727):
 //
@@ -21,7 +23,7 @@ export const PAINT_LIMITS = Object.freeze({ maxStrokes: 64, maxPoints: 32, maxWo
 export const PAINT_OUTPUTS = Object.freeze(['mask', 'color']);
 export const PAINT_SPACES = Object.freeze(['object', 'world']);
 const PAINT_KEY_PREFIX = 'paint:';
-const STROKE_FIELDS = ['points', 'radius', 'strength', 'hardness', 'color', 'blend', 'symmetry'];
+const STROKE_FIELDS = ['points', 'radius', 'strength', 'hardness', 'color', 'blend', 'symmetry', 'projection', 'direction'];
 const NODE_FIELDS = ['strokes', 'output', 'space', 'base'];
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const PAINT_EXAMPLE = '{"paint":{"strokes":[{"points":[[0,1,0]],"radius":0.3,"color":"#ff3300"}],"output":"mask"}}';
@@ -63,6 +65,7 @@ function readStroke(stroke, index) {
   };
   if (stroke.blend !== undefined) read.blend = readBlendMode(stroke.blend, `paint ${label}`, paintError);
   if (stroke.symmetry !== undefined) read.symmetry = readSymmetryAxes(stroke.symmetry, `paint ${label}`, paintError);
+  Object.assign(read, readStrokeProjection(stroke, `paint ${label}`, paintError));
   return read;
 }
 
@@ -130,6 +133,10 @@ function placedPositions(positions, matrix) {
 }
 
 function strokeBounds(stroke) {
+  // Camera projection reaches front-facing surfaces at any depth along its ray, so it skips the 3D AABB cull.
+  if (stroke.projection === 'camera') {
+    return { low: [-Infinity, -Infinity, -Infinity], high: [Infinity, Infinity, Infinity] };
+  }
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];
   for (const point of stroke.points) {
@@ -150,17 +157,63 @@ function distanceToSegment(point, start, end) {
   return Math.hypot(offset[0] - share * along[0], offset[1] - share * along[1], offset[2] - share * along[2]);
 }
 
-export function strokeCoverage(stroke, point) {
+// Distance in the plane orthogonal to `direction`, so a camera-projected stroke acts like a beam along the view axis.
+function distanceToProjectedSegment(point, start, end, direction) {
+  const alongX = end[0] - start[0];
+  const alongY = end[1] - start[1];
+  const alongZ = end[2] - start[2];
+  const alongDepth = alongX * direction[0] + alongY * direction[1] + alongZ * direction[2];
+  const perpAlongX = alongX - alongDepth * direction[0];
+  const perpAlongY = alongY - alongDepth * direction[1];
+  const perpAlongZ = alongZ - alongDepth * direction[2];
+  const offsetX = point[0] - start[0];
+  const offsetY = point[1] - start[1];
+  const offsetZ = point[2] - start[2];
+  const offsetDepth = offsetX * direction[0] + offsetY * direction[1] + offsetZ * direction[2];
+  const perpOffsetX = offsetX - offsetDepth * direction[0];
+  const perpOffsetY = offsetY - offsetDepth * direction[1];
+  const perpOffsetZ = offsetZ - offsetDepth * direction[2];
+  const lengthSquared = perpAlongX * perpAlongX + perpAlongY * perpAlongY + perpAlongZ * perpAlongZ;
+  const dot = perpOffsetX * perpAlongX + perpOffsetY * perpAlongY + perpOffsetZ * perpAlongZ;
+  const share = lengthSquared > 0 ? Math.min(1, Math.max(0, dot / lengthSquared)) : 0;
+  return Math.hypot(perpOffsetX - share * perpAlongX, perpOffsetY - share * perpAlongY, perpOffsetZ - share * perpAlongZ);
+}
+
+/** Outward geometric normal of a triangle from its three corner positions, or null if degenerate. */
+export function triangleNormalOf(positions, corners) {
+  const ax = positions[corners[0] * 3];
+  const ay = positions[corners[0] * 3 + 1];
+  const az = positions[corners[0] * 3 + 2];
+  const edgeBx = positions[corners[1] * 3] - ax;
+  const edgeBy = positions[corners[1] * 3 + 1] - ay;
+  const edgeBz = positions[corners[1] * 3 + 2] - az;
+  const edgeCx = positions[corners[2] * 3] - ax;
+  const edgeCy = positions[corners[2] * 3 + 1] - ay;
+  const edgeCz = positions[corners[2] * 3 + 2] - az;
+  const nx = edgeBy * edgeCz - edgeBz * edgeCy;
+  const ny = edgeBz * edgeCx - edgeBx * edgeCz;
+  const nz = edgeBx * edgeCy - edgeBy * edgeCx;
+  const length = Math.hypot(nx, ny, nz);
+  return length > 1e-12 ? [nx / length, ny / length, nz / length] : null;
+}
+
+export function strokeCoverage(stroke, point, normal = null) {
+  const directional = stroke.projection === 'surface' || stroke.projection === 'camera';
+  const facing = directional ? facingFactor(normal, stroke.direction) : 1;
+  if (facing <= 0) return 0;
   const { points } = stroke;
-  let distance = distanceToSegment(point, points[0], points[0]);
+  const measure = stroke.projection === 'camera'
+    ? (start, end) => distanceToProjectedSegment(point, start, end, stroke.direction)
+    : (start, end) => distanceToSegment(point, start, end);
+  let distance = measure(points[0], points[0]);
   for (let index = 0; index + 1 < points.length; index++) {
-    distance = Math.min(distance, distanceToSegment(point, points[index], points[index + 1]));
+    distance = Math.min(distance, measure(points[index], points[index + 1]));
   }
   if (distance > stroke.radius) return 0;
   const reach = distance / stroke.radius;
-  if (reach <= stroke.hardness) return stroke.strength;
+  if (reach <= stroke.hardness) return stroke.strength * facing;
   const fade = (reach - stroke.hardness) / (1 - stroke.hardness);
-  return stroke.strength * (1 - fade * fade * (3 - 2 * fade));
+  return stroke.strength * facing * (1 - fade * fade * (3 - 2 * fade));
 }
 
 function colorChannels(hex) {
@@ -168,11 +221,11 @@ function colorChannels(hex) {
 }
 
 // Strokes over one another in order: the coverage is the union, the colour an un-premultiplied "over" blend.
-function paintTexel(strokes, colors, candidates, point) {
+function paintTexel(strokes, colors, candidates, point, normal) {
   let alpha = 0;
   const premultiplied = [0, 0, 0];
   for (const index of candidates) {
-    const coverage = strokeCoverage(strokes[index], point);
+    const coverage = strokeCoverage(strokes[index], point, normal);
     if (coverage <= 0) continue;
     for (let channel = 0; channel < 3; channel++) premultiplied[channel] = colors[index][channel] * coverage + premultiplied[channel] * (1 - coverage);
     alpha = coverage + alpha * (1 - coverage);
@@ -180,8 +233,8 @@ function paintTexel(strokes, colors, candidates, point) {
   return { alpha, color: alpha > 0 ? premultiplied.map(channel => channel / alpha) : premultiplied };
 }
 
-// The strokes whose reach overlaps the box of one triangle, so a texel only tests the strokes near its triangle.
-function strokesNearTriangle(bounds, positions, corners) {
+// The strokes whose reach overlaps the box of one triangle (and whose projection faces it), so a texel only tests relevant strokes.
+function strokesNearTriangle(scene, positions, corners, normal) {
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];
   for (const corner of corners) {
@@ -191,15 +244,17 @@ function strokesNearTriangle(bounds, positions, corners) {
     }
   }
   const near = [];
-  bounds.forEach((reach, index) => {
+  scene.bounds.forEach((reach, index) => {
+    const stroke = scene.strokes[index];
+    if ((stroke.projection === 'surface' || stroke.projection === 'camera') && facingFactor(normal, stroke.direction) <= 0) return;
     if ([0, 1, 2].every(axis => reach.low[axis] <= high[axis] && reach.high[axis] >= low[axis])) near.push(index);
   });
   return near;
 }
 
-function replayStrokes(scene, candidates, point, texel) {
+function replayStrokes(scene, candidates, point, texel, normal) {
   for (const index of candidates) {
-    const coverage = strokeCoverage(scene.strokes[index], point);
+    const coverage = strokeCoverage(scene.strokes[index], point, normal);
     if (coverage > 0) blendOver(texel, scene.colors[index], coverage, scene.strokes[index].blend ?? 'normal');
   }
   return texel;
@@ -208,12 +263,12 @@ function replayStrokes(scene, candidates, point, texel) {
 // The layer that reads this map mixes its base towards the colour by the coverage, so with a `base` the colour is the one
 // that mix must reach: base + (result over base - base) / coverage. Without that the coverage would apply twice at a soft
 // edge, and a first non-normal stroke would shrink the strokes before it.
-function blendedTexel(scene, candidates, point, base) {
-  const covered = replayStrokes(scene, candidates, point, [0, 0, 0, 0]);
+function blendedTexel(scene, candidates, point, base, normal) {
+  const covered = replayStrokes(scene, candidates, point, [0, 0, 0, 0], normal);
   if (!base) return covered;
   const baseColor = colorChannels(base);
   const alpha = covered[3];
-  const overBase = replayStrokes(scene, candidates, point, [...baseColor, 1]);
+  const overBase = replayStrokes(scene, candidates, point, [...baseColor, 1], normal);
   if (alpha >= 1) return overBase;
   const color = baseColor.map((channel, index) => (alpha <= 0 ? channel : Math.min(1, Math.max(0, channel + (overBase[index] - channel) / alpha))));
   return [...color, alpha];
@@ -223,11 +278,13 @@ function blendedTexel(scene, candidates, point, base) {
 function bakeChannel(mesh, scene, positions, resolution, channel, base) {
   let cullCorners;
   let candidates = [];
+  let normal = null;
   const point = [0, 0, 0];
   return rasterizeUvTriangles(mesh, resolution, positions.length / 3, (corners, weightA, weightB, weightC) => {
     if (corners !== cullCorners) {
       cullCorners = corners;
-      candidates = strokesNearTriangle(scene.bounds, positions, corners);
+      normal = scene.projected ? triangleNormalOf(positions, corners) : null;
+      candidates = strokesNearTriangle(scene, positions, corners, normal);
     }
     const blended = scene.blended;
     if (candidates.length === 0 && !(blended && base && channel >= 0)) return 0;
@@ -235,10 +292,10 @@ function bakeChannel(mesh, scene, positions, resolution, channel, base) {
       point[axis] = weightA * positions[corners[0] * 3 + axis] + weightB * positions[corners[1] * 3 + axis] + weightC * positions[corners[2] * 3 + axis];
     }
     if (blended) {
-      const texel = blendedTexel(scene, candidates, point, base);
+      const texel = blendedTexel(scene, candidates, point, base, normal);
       return channel < 0 ? texel[3] : texel[channel];
     }
-    const texel = paintTexel(scene.strokes, scene.colors, candidates, point);
+    const texel = paintTexel(scene.strokes, scene.colors, candidates, point, normal);
     return channel < 0 ? texel.alpha : texel.color[channel];
   });
 }
@@ -253,7 +310,8 @@ export function bakePaintMap(mesh, settings, resolution, matrix) {
   const positions = settings.space === 'world' && matrix ? placedPositions(mesh.positions, matrix) : mesh.positions;
   const strokes = settings.strokes.flatMap(expandSymmetry);
   const blended = Boolean(settings.base) || strokes.some(stroke => stroke.blend && stroke.blend !== 'normal');
-  const scene = { strokes, blended, bounds: strokes.map(strokeBounds), colors: strokes.map(stroke => colorChannels(stroke.color)) };
+  const projected = strokes.some(stroke => stroke.projection === 'surface' || stroke.projection === 'camera');
+  const scene = { strokes, blended, projected, bounds: strokes.map(strokeBounds), colors: strokes.map(stroke => colorChannels(stroke.color)) };
   if (settings.output === 'mask') return bakeChannel(mesh, scene, positions, resolution, -1);
   const channels = [0, 1, 2].map(channel => bakeChannel(mesh, scene, positions, resolution, channel, settings.base));
   const data = new Uint8ClampedArray(resolution * resolution * 4);

@@ -237,6 +237,9 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 .landing .calls li { padding: 8px 10px; border: 0; border-radius: var(--chip-round); background: var(--layer-oat); }
 .landing .calls li::before { content: '> '; color: var(--soft); }
 .landing .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.landing .ph-badge { display: inline-flex; width: fit-content; line-height: 0; border-radius: 10px; }
+.landing .ph-badge img { display: block; width: 210px; height: auto; }
+.landing .ph-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .landing .command { display: flex; align-items: stretch; width: 100%; max-width: 470px; border: 1px solid var(--code-border); border-radius: var(--card-round); background: var(--code-bg); color: var(--code-fg); overflow: hidden; }
 .landing .command code { flex: 1; min-width: 0; padding: 11px 12px; font: 500 13px/1.45 var(--mono); overflow-wrap: anywhere; user-select: all; }
 .landing .command code::before { content: '$ '; color: color-mix(in srgb, var(--code-fg) 54%, var(--code-bg)); user-select: none; }

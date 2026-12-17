@@ -1740,8 +1740,7 @@ as any equirectangular map does. The result reports `islands`. `uv_warp` transfo
 ### Edit a UV layout in code
 
 Seven library functions edit the corner `uv` a mesh already has. `loadUvEdits()` from `crucible/addons/mesh` loads them on first use, so the mesh entry stays small. They return a new mesh
-or new arrays and never change the mesh you pass. No recipe edit, stack node or MCP tool reaches them today, and
-`scene_capabilities` does not list them, so an agent cannot call them over MCP; Studio has no buttons for them yet.
+or new arrays and never change the mesh you pass. In Studio, the UV Editor tab uses `uvStretch` for its toggleable **Stretch** heatmap overlay and runs `uv_stitch` (`stitchUvs`) via the **Stitch** button while respecting pinned islands; `uv_stitch` can also appear in a mesh recipe (`{ op: 'uv_stitch', edges }` with explicit edge indices or an edge selection rule). Weld, rip, relax and minimize stretch remain library-only, and `scene_capabilities` does not list `uv_stitch` or those helpers yet, so an agent cannot call them over MCP.
 
 ```js
 import { loadUvEdits } from 'crucible/addons/mesh';

@@ -143,7 +143,9 @@ fade each along the beam. Point and spot lights also scatter in `volumeFog` (up 
 
 ## Editing materials and imports
 
-- `set-material` takes colour, `metallic`, `roughness`, `emission`, `emissiveColor`, `opacity`, `alphaMode`, `alphaCutoff`, `doubleSided`, `pattern`, `map`, `subsurface`, `snippet`, water fields and the layer fields. It rejects `tag` (the error lists the fields it takes). To change a tag, `add-material` a new one and `set-node` onto it.
+- `set-material` takes colour, `metallic`, `roughness`, `emission`, `emissiveColor`, `opacity`, `alphaMode`, `alphaCutoff`, `doubleSided`, `pattern`, `map`, `bakeFrom`, `subsurface`, `snippet`, water fields and the layer fields. It rejects `tag` (the error lists the fields it takes). To change a tag, `add-material` a new one and `set-node` onto it.
+- **High-to-low map bakes (`material.bakeFrom`)**: bake one (`geometry`) or up to 64 (`geometries`) high meshes (or `source: true` on an edited imported part) into `normal`, `ao`, `curvature`, `color`, `orm` (packed R=AO, G=roughness, B=metallic sharing one texture across `occlusionMap` and `metallicRoughnessMap`), `objectNormal`, `height`, `position`, `id`, `albedo`, `roughness`, `metallic` and `emission`. Check UVs first with `mesh_inspect { uvOverlap: true }`.
+- **glTF material variants (`KHR_materials_variants`)**: pass `variants: [{ "name": "Look A", "materials": { "<nodeId>": "<materialId>" } }]` to `scene_export_glb` (or store it under `recipe.output.variants`) to ship up to 16 named material swaps in one GLB.
 - A textured import (GLB placement): the `asset.materials` override multiplies its `color` into the texture, it does not replace the texture. To recolour, tint with `color` (a dark texture stays dark), or flatten with `asset.flatten.color`, which paints every material of the placement one colour and drops the textures; a named override still wins.
 - Flush faces are ranked automatically, so a flicker needs no fix. To choose which of two flush nodes wins (a sticker on a surface), set `decal: true` on the top one, or `depthLayer` 1 to 4 to stack several (see `light.md`).
 

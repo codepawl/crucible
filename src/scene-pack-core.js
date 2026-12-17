@@ -7,6 +7,7 @@ import { agentSceneModulesNeeded } from './agent-scene-modules.js';
 import { BUNDLED_ENVIRONMENT_NAMES, catalogEnvironmentSource } from './look-catalog.js';
 import { encodePack } from './scene-pack-format.js';
 import { encodePackOrRefuse } from './studio-pack-refusal.js';
+import { filterRenderableParts } from './export-render-filter.js';
 import { PACK_MAX_IMAGE_TEXELS, checkImageBudget, countImageTexels } from './scene-pack-limits.js';
 import { PACK_PATTERN_RESOLUTIONS, packedMaterial, recipeWithPatternResolution } from './scene-pack-patterns.js';
 import { packedSkyOf } from './scene-pack-sky.js';
@@ -140,17 +141,18 @@ export async function compileRecipeToPack(recipe, { maxLightmapTexels = PACK_MAX
   await ensureEnvironmentSky(recipe, registerSky);
   await loadAllAgentSceneModules();
   const scene = buildSceneWithinImageBudget(recipe, catalogImages, assets, maxImageTexels);
+  const exportableParts = filterRenderableParts(scene.parts, 'Web Pack');
   const environment = scene.environment;
-  if (recipe.bake) checkLightmapBudget(recipe, scene.parts, maxLightmapTexels);
-  checkImageBudget(scene.parts, maxImageTexels);
+  if (recipe.bake) checkLightmapBudget(recipe, exportableParts, maxLightmapTexels);
+  checkImageBudget(exportableParts, maxImageTexels);
   return encodePackOrRefuse(encodePack, {
     shaderModules: agentSceneModulesNeeded(recipe).filter(name => Object.hasOwn(PACK_SHADER_MODULES, name)),
     camera: scene.camera,
     environment,
     environmentMap: packedSkyOf(environment),
     effects: scene.effects,
-    shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, scene.parts), environment.lightDirection),
-    parts: scene.parts.map(part => ({ name: part.name, geometry: part.geometry, material: packedMaterial(part.material), matrix: part.matrix })),
+    shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, exportableParts), environment.lightDirection),
+    parts: exportableParts.map(part => ({ name: part.name, geometry: part.geometry, material: packedMaterial(part.material), matrix: part.matrix })),
   });
 }
 

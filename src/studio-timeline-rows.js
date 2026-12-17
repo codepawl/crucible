@@ -822,5 +822,13 @@ export function createTimelineRows({
     placePlayheads(duration);
   }
 
-  return { rowsElement, editorElement, setScope, getScope, getSelectedTrack, sync };
+  return {
+    rowsElement,
+    editorElement,
+    setScope,
+    getScope,
+    getSelectedTrack,
+    getSelectedKeys: () => [...selectedKeys.values()],
+    sync,
+  };
 }

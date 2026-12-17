@@ -121,6 +121,7 @@ export const ADDON_CATALOG = [
   { name: 'clutter', area: 'world', summary: 'Pebbles, twigs and leaves scattered in streamable tiles.', doc: true },
   { name: 'rain', area: 'world', summary: 'Camera-local falling rain streaks, ground splashes and wet surfaces.', doc: true },
   { name: 'gaussian-splats', area: 'world', summary: 'Gaussian splat scenes and objects.', doc: true },
+  { name: 'gaussian-splat-hybrid', area: 'world', summary: 'Stand a mesh in a splat scan: ground fit, light from the scan, shadow on the splats.', doc: true },
 ];
 
 function camelCase(name) {

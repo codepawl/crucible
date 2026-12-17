@@ -59,6 +59,9 @@ function docLearnIndex() {
 
 export default defineConfig({
   plugins: [serveLocalFolders(), docLearnIndex(), sitePages(), generatedFiles()],
+  // Test files start dev servers side by side in one project. Sharing node_modules/.vite, one server optimizing dependencies again
+  // made the others answer 504 Outdated Optimize Dep and left their pages loading (#4212), so each test server gets its own folder.
+  cacheDir: process.env.CRUCIBLE_VITE_CACHE_DIR || undefined,
   server: { headers, watch: { ignored: [createWatchIgnore(path.dirname(fileURLToPath(import.meta.url)))] } },
   // Scan only the project's own pages. Agent worktrees under .claude hold hundreds of copies of them and made the first page load take 13 s.
   // The browser denoiser page imports `denoiser`, which is installed by hand (bench/reference/denoise-browser.mjs). Scanning it

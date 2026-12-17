@@ -2,6 +2,7 @@
 // The formats carry triangles only: no lights, cameras, animation, skins, morph weights or textures.
 
 import { requireOneOf } from './export-checks.js';
+import { filterRenderableParts } from './export-render-filter.js';
 
 export const MAX_MESH_EXPORT_TRIANGLES = 1_000_000;
 const MAX_NAME_LENGTH = 64;
@@ -140,6 +141,7 @@ function worldTriangles(part, format, target) {
 /** Validated parts in world space for a writer in another module: `[{ world, triangles }]` with Float64 XYZ and corner indices, in the unit and up axis of `options`. */
 export function worldMeshParts(parts, format, options) {
   checkParts(parts, format);
+  parts = filterRenderableParts(parts, format);
   const target = exportTarget(options, format);
   return parts.map(part => worldTriangles(part, format, target));
 }
@@ -155,6 +157,7 @@ function faceNormal(world, first, second, third) {
 /** Returns a binary STL `ArrayBuffer` of every part's triangles in world space. `options.unit` ('m' default, 'cm', 'mm', 'in', 'ft') and `options.up` ('y' default, 'z') convert the output. */
 export function exportStl(parts, options = {}) {
   checkParts(parts, 'STL');
+  parts = filterRenderableParts(parts, 'STL');
   const target = exportTarget(options, 'STL');
   const prepared = parts.map(part => worldTriangles(part, 'STL', target));
   const triangleCount = prepared.reduce((total, entry) => total + entry.triangles.length / 3, 0);
@@ -230,6 +233,7 @@ function checkAttribute(part, name, expectedLength) {
 export function exportObj(parts, options = {}) {
   // Without a material library the materials are never read, so only the geometry is validated.
   checkParts(parts, 'OBJ', options.mtlFilename !== null);
+  parts = filterRenderableParts(parts, 'OBJ');
   const target = exportTarget(options, 'OBJ');
   const mtlFilename = options.mtlFilename === undefined ? 'model.mtl' : options.mtlFilename;
   const writesMaterialLibrary = mtlFilename !== null;
@@ -349,6 +353,7 @@ function writePlyVertices(view, startOffset, part, prepared, channels, target) {
  */
 export function exportPly(parts, options = {}) {
   checkParts(parts, 'PLY');
+  parts = filterRenderableParts(parts, 'PLY');
   const target = exportTarget(options, 'PLY');
   const channels = { hasNormals: plyChannelPresent(parts, 'normals'), hasColors: plyChannelPresent(parts, 'colors') };
   if (channels.hasNormals) parts.forEach(part => checkFinite(part.geometry.normals, 'geometry.normals'));

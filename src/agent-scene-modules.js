@@ -18,6 +18,8 @@ const MODULE_LOADERS = {
   applyTransform: () => import('./agent-apply-transform.js'),
   operators: () => import('./agent-operators.js'),
   bakeSimKeys: () => import('./agent-bake-sim-keys.js'),
+  bakeSculpt: () => import('./agent-bake-sculpt.js'),
+  exportVariants: () => import('./export-scene-variants.js'),
   locks: () => import('./agent-locks.js'),
   drive: () => import('./agent-drive.js'),
   physics: () => import('./agent-physics.js'),
@@ -107,7 +109,7 @@ const DEFAULT_STAGE_MARKERS = {
 
 // Each test errs on the side of loading: a false positive costs a chunk, a false negative a clear error.
 const MODULE_MARKERS = {
-  mesh: ['"type":"mesh"', '"type":"csg"', '"type":"array"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"', '"set-dimensions"', '"bake-sim-keys"'],
+  mesh: ['"type":"mesh"', '"type":"csg"', '"type":"array"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"', '"set-dimensions"', '"bake-sim-keys"', '"bake-sculpt-to-low"'],
   meshParts: ['"separate-faces"', '"join-meshes"', '"assign-face-material"'],
   applyTransform: ['"apply-transform"', '"set-origin"', '"set-dimensions"'],
   operators: ['"operator"'],
@@ -172,8 +174,8 @@ const MODULE_MARKERS = {
   lightParenting: [/"(?:pointLights|spotLights|areaLights)":\[(?:[^\[\]]|\[[^\]]*\])*?"(?:parent|face)"/],
   // The cascade module also loads light-shapes (soft area shadows, IES profiles), so these markers bring both.
   cascades: [/"(?:shadowCascades|sunAngularRadius|ies|hard)"|"areaLights":\[\{/],
-  assets: ['"asset":{', '"sequence":{', '"faceImages":', /"(?:colorMap|normalMap|roughnessMap|metallicMap|occlusionMap|heightMap|detailNormalMap|textureSet)":"|"bakeFrom":|"(?:detailNormalScale|detailUvScale|detailRoughnessStrength)":/],
-  bakeDetail: ['"bakeFrom":'],
+  assets: ['"asset":{', '"sequence":{', '"faceImages":', /"(?:colorMap|normalMap|roughnessMap|metallicMap|occlusionMap|heightMap|detailNormalMap|textureSet)":"|"bakeFrom":|"(?:detailNormalScale|detailUvScale|detailRoughnessStrength)":/, '"bake-sculpt-to-low"'],
+  bakeDetail: ['"bakeFrom":', '"bake-sculpt-to-low"'],
   vegetation: ['"vegetation":{', '"wind":{'],
   clutter: ['"clutter":['],
   grass: ['"grass":{'],
@@ -205,6 +207,8 @@ const MODULE_MARKERS = {
   postSteps: [/"(?:colorBalance|colorCorrection|sunRays|glare|lensDistortion|stylize|composite|localToneMapping|autoExposure)"|"keepHue":|"(?:distortion|flash)":[\[{]|"add-explosion"/],
   bloomPyramid: [/"bloom":\{/, /"bloomStrength":/],
   bakeSimKeys: ['"bake-sim-keys"'],
+  bakeSculpt: ['"bake-sculpt-to-low"'],
+  exportVariants: ['"variants":'],
 };
 
 function hasV2Csg(value, depth = 0) {
@@ -320,6 +324,7 @@ function v2RecipeModulesFallback(recipe) {
   if (recipe.pixelGrid != null) modules.add('pixelGrid');
   if (recipe.game != null) modules.add('game');
   if (recipe.collections !== undefined) modules.add('collections');
+  if (recipe.output?.variants !== undefined) modules.add('exportVariants');
   const environment = recipe.environment;
   if (environment && typeof environment === 'object') {
     if (environment.sky?.type === 'physical' || environment.sky?.type === 'gradient') modules.add('physicalSky');

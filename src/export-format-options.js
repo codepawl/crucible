@@ -3,6 +3,8 @@
 
 import { export3mf } from './export-3mf.js';
 import { exportObj, exportPly, exportStl, MAX_MESH_EXPORT_TRIANGLES } from './export-mesh.js';
+import { filterRenderableParts } from './export-render-filter.js';
+import { normalizeExportVariants } from './export-scene-variants.js';
 
 export const MAXIMUM_EXPORT_NODES = 256;
 export const EXPORT_UNITS = Object.freeze(['m', 'cm', 'mm', 'in', 'ft']);
@@ -48,8 +50,8 @@ export function defaultMeshExportUnit(format, recipe) {
   return recipe?.output?.units ?? 'm';
 }
 
-/** Validates the format options of one export request and returns `{ format, unit, up, nodes, compression }`; unit and up are set for the mesh formats only. */
-export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip, maxTextureSize, compression } = {}) {
+/** Validates the format options of one export request and returns `{ format, unit, up, nodes, compression, variants }`; unit and up are set for the mesh formats only. */
+export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip, maxTextureSize, compression, variants } = {}) {
   if (compression !== undefined && !EXPORT_COMPRESSIONS.includes(compression)) {
     throw new RangeError(`compression is ${compression}; use ${EXPORT_COMPRESSIONS.join(' or ')}.`);
   }
@@ -57,11 +59,19 @@ export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip
     for (const [name, value] of [['unit', unit], ['up', up], ['nodes', nodes]]) {
       if (value !== undefined) throw new RangeError(`${name} applies to format obj, stl or ply. Pass format: 'obj', 'stl' or 'ply' with it, or omit ${name} for a GLB.`);
     }
-    return compression === undefined ? { format } : { format, compression };
+    const normalizedVariants = variants === undefined ? undefined : normalizeExportVariants(variants);
+    return {
+      format,
+      ...(compression === undefined ? {} : { compression }),
+      ...(normalizedVariants === undefined ? {} : { variants: normalizedVariants }),
+    };
   }
   if (!Object.hasOwn(MESH_EXPORT_FORMATS, format)) throw new RangeError(`format is ${format}; use glb, obj, stl, ply or 3mf.`);
   if (compression === 'meshopt') {
     throw new RangeError('compression applies to format glb only. Omit compression, or pass format: \'glb\'.');
+  }
+  if (variants !== undefined) {
+    throw new RangeError('variants applies to format glb only (KHR_materials_variants). Omit variants, or pass format: \'glb\'.');
   }
   for (const [name, value] of [['clip', clip], ['maxTextureSize', maxTextureSize]]) {
     if (value !== undefined) throw new RangeError(`${name} applies to format glb only. Omit ${name}, or pass format: 'glb'.`);
@@ -151,8 +161,9 @@ function checkNamedNodesShown(parts, recipeNodes, nodeIds) {
   if (hidden.length) throw new RangeError(`Node ${hidden.slice(0, 5).join(', ')} is hidden, so it would not be written. Show it with visible: true, or leave it out of nodes.`);
 }
 
-function omittedFromMesh(hiddenCount, chosen) {
+function omittedFromMesh(hiddenCount, chosen, renderOffCount = 0) {
   const omitted = [];
+  if (renderOffCount) omitted.push(`${renderOffCount} unrendered part${renderOffCount === 1 ? '' : 's'}`);
   if (hiddenCount) omitted.push(`${hiddenCount} hidden part${hiddenCount === 1 ? '' : 's'}`);
   const deformed = chosen.filter(part => part.skin || part.morph).length;
   if (deformed) omitted.push(`${deformed} skinned or morphed part${deformed === 1 ? '' : 's'} written in the rest shape`);
@@ -163,7 +174,9 @@ function omittedFromMesh(hiddenCount, chosen) {
 export function writeMeshExport({ parts, recipeNodes, format, unit, up, nodes, maximumBytes }) {
   const named = nodes ? partsOfNodes(parts, recipeNodes, nodes) : parts;
   if (nodes) checkNamedNodesShown(named, recipeNodes, nodes);
-  const chosen = named.filter(part => !isHidden(part));
+  const renderable = filterRenderableParts(named, format.toUpperCase());
+  const renderOffCount = named.length - renderable.length;
+  const chosen = renderable.filter(part => !isHidden(part));
   if (chosen.length === 0) throw new RangeError('The scene has no visible geometry to export. Add a mesh node, or show a hidden one.');
   const triangles = triangleCountOf(chosen);
   if (triangles > MAX_MESH_EXPORT_TRIANGLES) {
@@ -173,5 +186,5 @@ export function writeMeshExport({ parts, recipeNodes, format, unit, up, nodes, m
   if (bytes.byteLength > maximumBytes) {
     throw new RangeError(`The ${format.toUpperCase()} file is ${bytes.byteLength} bytes, above the ${maximumBytes} byte limit. Pass nodes for fewer parts, or simplify the scene.`);
   }
-  return { bytes, triangles, parts: chosen.length, unit, up, omitted: omittedFromMesh(named.length - chosen.length, chosen) };
+  return { bytes, triangles, parts: chosen.length, unit, up, omitted: omittedFromMesh(renderable.length - chosen.length, chosen, renderOffCount) };
 }
