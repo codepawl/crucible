@@ -499,6 +499,13 @@ An addon that a program imports and that has no page, tool or command of its own
 - Source: `src/gaussian-splat-hybrid.js`, `docs/gaussian-splat-hybrid.md`
 - Drive: none: not a page (`node --test tests/gaussian-splat-hybrid.test.js`)
 
+### `fur`
+- Name: Strand fur on a mesh (grow from a seed, step the guides, draw as shaded ribbons with the `hair` material tag)
+- Surface: Library
+- Reach: import `@codepawlhq/crucible/addons/mesh`, then `await loadFur()`
+- Source: `src/hair-fur.js`, `src/hair-ribbons.js`, `src/hair-shader.js`, `docs/physics.md`
+- Drive: none: not a page (`node --test tests/hair-fur.test.js`)
+
 ## Command line
 
 ### `crucible-mcp`

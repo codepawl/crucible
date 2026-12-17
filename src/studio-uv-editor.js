@@ -10,6 +10,23 @@ import { planOwnMesh } from './studio-own-mesh.js';
 import { registerStudioStyle } from './studio-registry.js';
 import { DEFAULT_TEXTURE_SIZE, texelDensityOfFaces } from './mesh-uv-density.js';
 import { parsePinnedFaces, pinnedIslandIndices, propertiesWithPins } from './studio-uv-pins.js';
+import {
+  buildCornerTopology,
+  buildUvStitchEdits,
+  findStitchableSeamEdges,
+  sameUvCoordinate,
+  stretchColorForFace,
+  stretchSeverityForFace,
+  summarizeUvStretch,
+} from './studio-uv-stretch-stitch.js';
+
+export {
+  buildUvStitchEdits,
+  findStitchableSeamEdges,
+  stretchColorForFace,
+  stretchSeverityForFace,
+  summarizeUvStretch,
+};
 
 const UV_STYLE_ID = 'crucible-studio-uv-styles';
 const SAME_UV_EPSILON = 1e-5;
@@ -36,6 +53,10 @@ export const UV_ISLAND_ACTIONS = Object.freeze([
 export const UV_PIN_ACTIONS = Object.freeze([
   Object.freeze({ id: 'pin', label: 'Pin', title: 'Pin selected islands: flip, rotate and pack leave them alone' }),
   Object.freeze({ id: 'unpin', label: 'Unpin', title: 'Let selected islands move again' }),
+]);
+
+export const UV_EDIT_ACTIONS = Object.freeze([
+  Object.freeze({ id: 'stitch', label: 'Stitch', title: 'Stitch seam edges between unpinned islands' }),
 ]);
 
 export const UV_AI_PRESETS = Object.freeze([
@@ -169,6 +190,27 @@ export const UV_EDITOR_CSS = `
   border-color: color-mix(in srgb, var(--studio-warning) 55%, var(--studio-border));
   background: color-mix(in srgb, var(--studio-warning) 10%, transparent);
 }
+.crucible-studio-uv-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-space-8);
+  font-size: 10.5px;
+  color: var(--studio-muted);
+}
+.crucible-studio-uv-legend-bar {
+  flex: 1 1 auto;
+  min-inline-size: 24px;
+  block-size: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--studio-border);
+  background: linear-gradient(
+    to right,
+    var(--studio-ok),
+    color-mix(in srgb, var(--studio-ok) 35%, var(--studio-accent)),
+    var(--studio-accent),
+    var(--studio-warning)
+  );
+}
 .crucible-studio-uv-actions {
   display: flex;
   flex-wrap: wrap;
@@ -240,8 +282,7 @@ function ensureUvStyles(documentReference) {
 }
 
 function sameUvPoint(uvData, cornerA, cornerB) {
-  return Math.abs(uvData[cornerA * 2] - uvData[cornerB * 2]) <= SAME_UV_EPSILON
-    && Math.abs(uvData[cornerA * 2 + 1] - uvData[cornerB * 2 + 1]) <= SAME_UV_EPSILON;
+  return sameUvCoordinate(uvData, cornerA, cornerB, SAME_UV_EPSILON);
 }
 
 function triangleArea3d(mesh, vA, vB, vC) {
@@ -341,16 +382,7 @@ export function analyzeUvLayout(mesh) {
     return empty;
   }
 
-  const nextCorner = new Int32Array(mesh.cornerCount);
-  const faceOfCorner = new Uint32Array(mesh.cornerCount);
-  for (let face = 0; face < mesh.faceCount; face += 1) {
-    const start = mesh.faceOffsets[face];
-    const end = mesh.faceOffsets[face + 1];
-    for (let corner = start; corner < end; corner += 1) {
-      faceOfCorner[corner] = face;
-      nextCorner[corner] = corner + 1 < end ? corner + 1 : start;
-    }
-  }
+  const { nextCorner, faceOfCorner } = buildCornerTopology(mesh);
 
   const seamData = mesh.attributes.edge?.seam?.data ?? null;
   const table = edgeCornerTable(mesh);
@@ -534,11 +566,23 @@ export function pickUvIslandAtPoint(analysis, u, v) {
   return -1;
 }
 
-function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles, pinnedIslands = new Set()) {
+function isLightCanvasBackground(canvas) {
+  const computed = canvas.ownerDocument?.defaultView?.getComputedStyle?.(canvas);
+  const match = computed?.backgroundColor?.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (!match) return false;
+  const luminance = (0.2126 * Number(match[1]) + 0.7152 * Number(match[2]) + 0.0722 * Number(match[3])) / 255;
+  return luminance > 0.5;
+}
+
+function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles, pinnedIslands = new Set(), stretchReport = null) {
   const ctx = canvas.getContext?.('2d');
   if (!ctx) return;
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
+
+  const lightBg = isLightCanvasBackground(canvas);
+  const ink = lightBg ? '23, 22, 26' : '255, 255, 255';
+  const defaultEdgeStroke = lightBg ? 'rgba(23, 22, 26, 0.45)' : 'rgba(241, 240, 236, 0.55)';
 
   const [left, top] = uvToCanvas(0, 1, width, height, view);
   const [right, bottom] = uvToCanvas(1, 0, width, height, view);
@@ -551,16 +595,16 @@ function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles, pinned
     const cellH = squareHeight / cells;
     for (let row = 0; row < cells; row += 1) {
       for (let col = 0; col < cells; col += 1) {
-        ctx.fillStyle = (row + col) % 2 === 0 ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.02)';
+        ctx.fillStyle = (row + col) % 2 === 0 ? `rgba(${ink}, 0.08)` : `rgba(${ink}, 0.02)`;
         ctx.fillRect(left + col * cellW, top + row * cellH, cellW, cellH);
       }
     }
   } else {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+    ctx.fillStyle = `rgba(${ink}, 0.03)`;
     ctx.fillRect(left, top, squareWidth, squareHeight);
   }
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.strokeStyle = `rgba(${ink}, 0.14)`;
   ctx.lineWidth = 1;
   for (let step = 1; step < 4; step += 1) {
     const t = step / 4;
@@ -573,7 +617,7 @@ function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles, pinned
     ctx.lineTo(right, gy);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+  ctx.strokeStyle = `rgba(${ink}, 0.36)`;
   ctx.strokeRect(left, top, squareWidth, squareHeight);
 
   if (!analysis.hasUvs) return;
@@ -588,14 +632,25 @@ function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles, pinned
     ctx.lineTo(pts[2][0], pts[2][1]);
     ctx.closePath();
 
-    if (toggles.overlaps && triangle.overlapping) {
+    const stretchStyle = toggles.stretch && stretchReport
+      ? stretchColorForFace(stretchReport, triangle.face, selected)
+      : null;
+    if (stretchStyle) {
+      ctx.fillStyle = stretchStyle.fillStyle;
+    } else if (toggles.overlaps && triangle.overlapping) {
       ctx.fillStyle = 'rgba(220, 68, 68, 0.42)';
     } else {
       ctx.fillStyle = `hsla(${hue}, 72%, 58%, ${selected ? 0.46 : 0.2})`;
     }
     ctx.fill();
 
-    ctx.strokeStyle = selected ? `hsla(${hue}, 85%, 72%, 0.95)` : 'rgba(241, 240, 236, 0.55)';
+    if (selected) {
+      ctx.strokeStyle = `hsla(${hue}, 85%, 72%, 0.95)`;
+    } else if (stretchStyle?.flipped) {
+      ctx.strokeStyle = stretchStyle.strokeStyle;
+    } else {
+      ctx.strokeStyle = defaultEdgeStroke;
+    }
     ctx.lineWidth = selected ? 1.4 : 0.85;
     ctx.setLineDash?.(pinnedIslands.has(triangle.island) ? [3, 2] : []);
     ctx.stroke();
@@ -616,8 +671,11 @@ function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles, pinned
   }
 }
 
-/** Builds the mesh edits array for a UV action (`smart_box`, `angle_unwrap`, `planar`, `cylindrical`, `spherical`, `pack`, `normalize_density`, `flip_u`, `flip_v`, `rotate_90`). */
-export function buildUvActionEdits(actionId, analysis, selectedIslands = new Set(), pinnedIslands = new Set()) {
+/** Builds the mesh edits array for a UV action (`smart_box`, `angle_unwrap`, `planar`, `cylindrical`, `spherical`, `pack`, `normalize_density`, `flip_u`, `flip_v`, `rotate_90`, `stitch`). */
+export function buildUvActionEdits(actionId, analysis, selectedIslands = new Set(), pinnedIslands = new Set(), options = {}) {
+  if (actionId === 'stitch') {
+    return buildUvStitchEdits(options.mesh, analysis, selectedIslands, pinnedIslands);
+  }
   if (actionId === 'smart_box') {
     return [{ op: 'uv_project', mode: 'smart', angleLimit: 66, pack: true, margin: 0.02 }];
   }
@@ -690,21 +748,28 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
   const body = createElement(documentReference, 'div', { className: 'crucible-studio-uv-card', hidden: true });
 
   const viewState = { zoom: 1, panU: 0, panV: 0 };
-  const toggles = { checker: true, seams: true, overlaps: true };
+  const toggles = { checker: true, seams: true, overlaps: true, stretch: false };
   const selectedIslands = new Set();
   let activeIsland = -1;
   let pinnedIslands = new Set();
   let currentMesh = null;
   let currentNodeProperties = null;
   let currentAnalysis = analyzeUvLayout(null);
+  let currentStretchReport = null;
+  let cachedUvStretch = null;
+  let stretchLoadPromise = null;
+  let stretchRequestId = 0;
+  let disposed = false;
   let currentTarget = null;
   let dragState = null;
 
-  const makeChip = (label, pressed, onToggle) => {
+  const makeChip = (label, pressed, onToggle, { title, toggleId } = {}) => {
     const button = createElement(documentReference, 'button', {
       type: 'button',
       className: 'crucible-studio-uv-chip',
       textContent: label,
+      ...(title ? { title } : {}),
+      ...(toggleId ? { dataset: { uvToggle: toggleId } } : {}),
       attributes: { 'aria-pressed': pressed ? 'true' : 'false' },
     });
     button.addEventListener('click', () => {
@@ -713,6 +778,46 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     });
     return button;
   };
+
+  function loadUvStretchFunction() {
+    if (cachedUvStretch) return Promise.resolve(cachedUvStretch);
+    stretchLoadPromise ??= import('./mesh-uv-edit.js').then(module => {
+      cachedUvStretch = module.uvStretch;
+      return cachedUvStretch;
+    }).catch(error => {
+      stretchLoadPromise = null;
+      throw error;
+    });
+    return stretchLoadPromise;
+  }
+
+  function refreshStretchReport() {
+    if (!toggles.stretch || !currentMesh || !currentAnalysis.hasUvs) {
+      currentStretchReport = null;
+      return;
+    }
+    if (cachedUvStretch) {
+      currentStretchReport = summarizeUvStretch(currentMesh, cachedUvStretch);
+      return;
+    }
+    currentStretchReport = null;
+    const requestId = ++stretchRequestId;
+    const targetMesh = currentMesh;
+    loadUvStretchFunction().then(uvStretchFn => {
+      if (disposed || !toggles.stretch || requestId !== stretchRequestId || currentMesh !== targetMesh) return;
+      currentStretchReport = summarizeUvStretch(targetMesh, uvStretchFn);
+      updateBadges();
+      redraw();
+    }).catch(error => {
+      if (disposed) return;
+      toggles.stretch = false;
+      stretchBtn.setAttribute('aria-pressed', 'false');
+      currentStretchReport = null;
+      updateBadges();
+      redraw();
+      announce(error.message);
+    });
+  }
 
   const checkerBtn = makeChip('Checker', toggles.checker, () => {
     toggles.checker = !toggles.checker;
@@ -729,6 +834,13 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     redraw();
     return toggles.overlaps;
   });
+  const stretchBtn = makeChip('Stretch', toggles.stretch, () => {
+    toggles.stretch = !toggles.stretch;
+    refreshStretchReport();
+    updateBadges();
+    redraw();
+    return toggles.stretch;
+  }, { title: 'Color UV faces by area and angle stretch', toggleId: 'stretch' });
   const resetViewBtn = createElement(documentReference, 'button', {
     type: 'button',
     className: 'crucible-studio-uv-chip',
@@ -747,7 +859,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     'div',
     { className: 'crucible-studio-uv-head' },
     createElement(documentReference, 'span', { className: 'crucible-studio-uv-title' }, createIcon(documentReference, 'modifierUvUnwrap'), createElement(documentReference, 'span', { textContent: '2D UV Map' })),
-    createElement(documentReference, 'div', { className: 'crucible-studio-uv-toggles' }, checkerBtn, seamsBtn, overlapsBtn, resetViewBtn),
+    createElement(documentReference, 'div', { className: 'crucible-studio-uv-toggles' }, checkerBtn, seamsBtn, overlapsBtn, stretchBtn, resetViewBtn),
   );
 
   const canvas = createElement(documentReference, 'canvas', {
@@ -777,12 +889,33 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
 
   const seamBadge = createElement(documentReference, 'span', { className: 'crucible-studio-uv-badge', textContent: 'Seams: 0' });
   const overlapBadge = createElement(documentReference, 'span', { className: 'crucible-studio-uv-badge', textContent: 'Overlaps: 0' });
+  const flippedBadge = createElement(documentReference, 'span', { className: 'crucible-studio-uv-badge', textContent: 'Flipped: 0' });
   const selectionBadge = createElement(documentReference, 'span', { className: 'crucible-studio-uv-badge', textContent: 'All islands' });
-  const badgesRow = createElement(documentReference, 'div', { className: 'crucible-studio-uv-badges' }, seamBadge, overlapBadge, selectionBadge);
+  const badgesRow = createElement(documentReference, 'div', { className: 'crucible-studio-uv-badges' }, seamBadge, overlapBadge, flippedBadge, selectionBadge);
+
+  const legendLowLabel = createElement(documentReference, 'span', { textContent: 'Low 1.0' });
+  const legendBar = createElement(documentReference, 'span', { className: 'crucible-studio-uv-legend-bar' });
+  const legendHighLabel = createElement(documentReference, 'span', { textContent: 'High / Flipped' });
+  const stretchLegend = createElement(documentReference, 'div', { className: 'crucible-studio-uv-legend', hidden: true }, legendLowLabel, legendBar, legendHighLabel);
+
+  function syncCanvasSize() {
+    const rect = canvas.getBoundingClientRect?.();
+    if (!rect || rect.width < 32 || rect.height < 32) return;
+    const targetWidth = Math.round(rect.width);
+    const targetHeight = Math.round(rect.height);
+    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+    }
+  }
 
   function redraw() {
-    renderUvCanvas(canvas, currentAnalysis, viewState, selectedIslands, toggles, pinnedIslands);
+    syncCanvasSize();
+    renderUvCanvas(canvas, currentAnalysis, viewState, selectedIslands, toggles, pinnedIslands, currentStretchReport);
   }
+
+  const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => redraw()) : null;
+  resizeObserver?.observe(canvas);
 
   function selectionDensity() {
     if (!currentMesh || !currentAnalysis.hasUvs) return 0;
@@ -794,11 +927,38 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
   function updateBadges() {
     islandsStat.valueEl.textContent = String(currentAnalysis.islandCount);
     coverageStat.valueEl.textContent = `${currentAnalysis.coveragePercent}%`;
-    stretchStat.valueEl.textContent = String(currentAnalysis.stretchScore);
     densityStat.valueEl.textContent = String(Math.round(selectionDensity()));
     seamBadge.textContent = `Seams: ${currentAnalysis.seamCount}`;
     overlapBadge.textContent = `Overlaps: ${currentAnalysis.overlapCount}`;
     overlapBadge.dataset.alert = currentAnalysis.overlapCount > 0 ? 'true' : 'false';
+    const showStretch = toggles.stretch && currentAnalysis.hasUvs;
+    if (showStretch && currentStretchReport) {
+      const energyText = Number.isFinite(currentStretchReport.energy) ? currentStretchReport.energy.toFixed(2) : 'Inf';
+      const maxDistortion = Math.max(currentStretchReport.maxAreaStretch, currentStretchReport.maxAngleStretch);
+      stretchStat.valueEl.textContent = energyText;
+      stretchStat.box.title = `Stretch energy ${energyText} (1.00 ideal); max ${maxDistortion.toFixed(2)}x`;
+      flippedBadge.textContent = `Flipped: ${currentStretchReport.flippedCount}`;
+      flippedBadge.dataset.alert = currentStretchReport.flippedCount > 0 ? 'true' : 'false';
+      legendLowLabel.textContent = 'Low 1.0';
+      legendHighLabel.textContent = currentStretchReport.collapsedCount > 0
+        ? `Collapsed: ${currentStretchReport.collapsedCount}`
+        : `Peak ${maxDistortion.toFixed(1)}x`;
+      stretchLegend.hidden = false;
+    } else if (showStretch) {
+      stretchStat.valueEl.textContent = '...';
+      stretchStat.box.title = 'Loading UV stretch analyzer';
+      flippedBadge.textContent = `Flipped: ${currentAnalysis.flippedCount}`;
+      flippedBadge.dataset.alert = currentAnalysis.flippedCount > 0 ? 'true' : 'false';
+      legendLowLabel.textContent = 'Loading stretch...';
+      legendHighLabel.textContent = '';
+      stretchLegend.hidden = false;
+    } else {
+      stretchStat.valueEl.textContent = String(currentAnalysis.stretchScore);
+      stretchStat.box.title = '';
+      flippedBadge.textContent = `Flipped: ${currentAnalysis.flippedCount}`;
+      flippedBadge.dataset.alert = currentAnalysis.flippedCount > 0 ? 'true' : 'false';
+      stretchLegend.hidden = true;
+    }
     selectionBadge.textContent = selectedIslands.size > 0
       ? `${selectedIslands.size} of ${currentAnalysis.islandCount} selected`
       : currentAnalysis.hasUvs ? 'All islands' : 'No UVs';
@@ -903,9 +1063,30 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
       announce('Select a mesh or shape first.');
       return;
     }
-    const needsExistingUvs = ['pack', 'normalize_density', 'flip_u', 'flip_v', 'rotate_90'].includes(actionId);
+    const needsExistingUvs = ['pack', 'normalize_density', 'flip_u', 'flip_v', 'rotate_90', 'stitch'].includes(actionId);
     if (needsExistingUvs && !currentAnalysis.hasUvs) {
       announce('Mesh has no UVs yet. Run Smart Box or Angle Unwrap first.');
+      return;
+    }
+    if (actionId === 'stitch') {
+      const plan = findStitchableSeamEdges(currentMesh, currentAnalysis, selectedIslands, pinnedIslands);
+      if (plan.edges.length === 0) {
+        announce(plan.reason);
+        return;
+      }
+      try {
+        const recipe = controller.exportRecipe();
+        const own = planOwnMesh(recipe, currentTarget.nodeId);
+        const edits = buildUvStitchEdits(currentMesh, currentAnalysis, selectedIslands, pinnedIslands);
+        controller.applyImportOperations(
+          [...own.operations, { type: 'edit-mesh', geometry: own.geometryId, edits }],
+          { detail: { kind: 'topology', nodeId: currentTarget.nodeId } },
+        );
+        announce(plan.blockedByPin.length > 0 ? `Applied ${label} (kept pinned islands untouched)` : `Applied ${label}`);
+        sync();
+      } catch (error) {
+        announce(error.message);
+      }
       return;
     }
     const movesWholeMesh = ['pack', 'normalize_density'].includes(actionId) || UV_UNWRAP_ACTIONS.some(action => action.id === actionId);
@@ -966,6 +1147,29 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
       'div',
       { className: 'crucible-studio-uv-actions' },
       ...UV_ISLAND_ACTIONS.map(action => {
+        const button = createElement(documentReference, 'button', {
+          type: 'button',
+          className: 'crucible-studio-uv-action',
+          textContent: action.label,
+          title: action.title,
+          dataset: { uvAction: action.id },
+        });
+        button.addEventListener('click', () => runUvAction(action.id, action.label));
+        return button;
+      }),
+    ),
+  );
+
+  const editSection = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-uv-card' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-uv-title' }, createIcon(documentReference, 'link'), createElement(documentReference, 'span', { textContent: 'UV Edit' })),
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-uv-actions' },
+      ...UV_EDIT_ACTIONS.map(action => {
         const button = createElement(documentReference, 'button', {
           type: 'button',
           className: 'crucible-studio-uv-action',
@@ -1061,8 +1265,8 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     aiForm,
   );
 
-  body.append(canvasHead, canvasWrap, statsRow, badgesRow);
-  const container = createElement(documentReference, 'div', { className: 'crucible-studio-uv-sections' }, body, unwrapSection, islandSection, pinSection, aiSection);
+  body.append(canvasHead, canvasWrap, statsRow, badgesRow, stretchLegend);
+  const container = createElement(documentReference, 'div', { className: 'crucible-studio-uv-sections' }, body, unwrapSection, islandSection, editSection, pinSection, aiSection);
   element.append(emptyMessage, container);
 
   function sync() {
@@ -1073,6 +1277,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     if (!node || !spec) {
       currentTarget = null;
       currentAnalysis = analyzeUvLayout(null);
+      currentStretchReport = null;
       selectedIslands.clear();
       activeIsland = -1;
       pinnedIslands = new Set();
@@ -1100,6 +1305,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
       if (islandIndex >= currentAnalysis.islandCount) selectedIslands.delete(islandIndex);
     }
 
+    refreshStretchReport();
     emptyMessage.hidden = true;
     container.hidden = false;
     body.hidden = false;
@@ -1113,6 +1319,11 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     getAnalysis: () => currentAnalysis,
     getSelectedIslands: () => new Set(selectedIslands),
     getPinnedIslands: () => new Set(pinnedIslands),
-    dispose: () => {},
+    getStretchReport: () => currentStretchReport,
+    getToggles: () => ({ ...toggles }),
+    dispose: () => {
+      disposed = true;
+      resizeObserver?.disconnect();
+    },
   };
 }

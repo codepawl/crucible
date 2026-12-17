@@ -5,6 +5,7 @@
 import { createAnimationClip } from './animation.js';
 import { matrixFrame } from './export-skeleton.js';
 import { BAKED_NODE_PROPERTIES } from './glb-export-omissions.js';
+import { isPartSkippedInRender } from './export-render-filter.js';
 
 export const EXPORT_FRAME_RATE = 30;
 /** Keys per track: 30 seconds, the longest recipe motion, at 30 frames a second, plus the first. */
@@ -46,7 +47,7 @@ function sampleMovingParts(scene, times) {
     scene.sampleMotion(sampleTime);
     for (let partIndex = 0; partIndex < partCount; partIndex++) {
       const part = scene.parts[partIndex];
-      if (part.skin) continue;
+      if (part.skin || isPartSkippedInRender(part)) continue;
       if (frameIndex === 0) firstFrame[partIndex] = Float32Array.from(part.matrix);
       let frames = moving.get(partIndex);
       const differs = firstFrame[partIndex].some((value, index) => Math.abs(value - part.matrix[index]) > CHANNEL_TOLERANCE);
