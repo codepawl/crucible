@@ -95,6 +95,7 @@ import { createSharedGpuCard } from './agent-gpu-queue.mjs';
 import { isBrowserLoss, describeBrowserLoss } from './agent-browser-loss.mjs';
 import { sessionProblem, SCENE_STORE_LIMITS } from '../src/agent-errors.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
+import { applyExportTextures, prepareKtx2Encoder } from './agent-glb-textures.mjs';
 import { checkExportFileName, checkExportFormatOptions, MESH_EXPORT_FORMATS } from '../src/export-format-options.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { previewDeadlineMilliseconds } from './preview-deadline.mjs';
@@ -2129,17 +2130,22 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return result;
       });
     },
-    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression, variants }) {
-      const chosen = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression, variants });
+    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression, variants, textureCompression }) {
+      const { textureCompression: chosenTextures, ...chosen } = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression, variants, textureCompression });
       if (fileName !== undefined) checkExportFileName(fileName, MESH_EXPORT_FORMATS[chosen.format]?.extension ?? 'glb');
+      const wantsKtx2 = chosenTextures === 'ktx2' || chosenTextures === 'ktx2-sharp';
       return enqueue(async () => {
+        const encoder = wantsKtx2 ? await prepareKtx2Encoder() : undefined;
         await requirePreviewRenderer();
         await jobs();
         // A mesh export that names no unit gets the scene's own unit on the page, so the unit is sent as asked (#3844).
         const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen, ...(chosen.format === '3mf' ? {} : { unit }) });
         const { data, ...summary } = exported;
-        const file = await saveGlbExport(Buffer.from(data, 'base64'), MESH_EXPORT_FORMATS[chosen.format], fileName);
-        return { ...summary, ...file };
+        const exportedBytes = Buffer.from(data, 'base64');
+        const isGlb = chosen.format === 'glb';
+        const { bytes, textureMemory } = isGlb ? await applyExportTextures(exportedBytes, { textureCompression: chosenTextures, maximumTextureSize: maxTextureSize, encoder }) : { bytes: exportedBytes };
+        const file = await saveGlbExport(bytes, MESH_EXPORT_FORMATS[chosen.format], fileName);
+        return { ...summary, ...file, ...(textureMemory && { textureMemory }) };
       });
     },
     exportWeb({ sessionId, title, review = false, pack = false, poster }) {
