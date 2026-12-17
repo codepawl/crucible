@@ -1,4 +1,5 @@
 import { buildSummit } from './summit-banks.js';
+import { SUMMIT_LIGHTING } from './summit-lighting.js';
 import { summitPrograms } from './summit-shaders.js';
 
 import { mat4 } from 'gl-matrix';
@@ -271,7 +272,8 @@ window.draw = (time, live = false) => {
   mat4.rotateX(model, model, hullPose.pitch);
   mat4.rotateZ(model, model, hullPose.roll);
   const inverse = mat4.invert(mat4.create(), vp);
-  const sun = dusk > 0.8 ? [-0.19, 0.272, -1] : [0.226, 0.274, -1];
+  const debug = window.summitDebug ?? {};
+  const sun = dusk > 0.8 ? SUMMIT_LIGHTING.duskSun : debug.daySun ?? SUMMIT_LIGHTING.daySun;
   const direction = sun.map((value) => value / Math.hypot(...sun));
   const upper = mat4.clone(model);
   mat4.translate(upper, upper, [0, 0.5, -0.2]);
@@ -323,6 +325,9 @@ window.draw = (time, live = false) => {
       gl.uniform1f(location('time'), time);
       gl.uniform1f(location('mirror'), mirror);
       gl.uniform1f(location('dusk'), dusk);
+      gl.uniform1i(location('debugMode'), debug.mode ?? 0);
+      gl.uniform1f(location('debugFillScale'), debug.fillScale ?? SUMMIT_LIGHTING.dayFillScale);
+      gl.uniform1f(location('debugShadowFloor'), debug.shadowFloor ?? SUMMIT_LIGHTING.dayShadowFloor);
       if (program === water) {
         gl.uniform1i(location('lakeDepth'), 1);
         gl.uniform4fv(location('waves'), spectrum);

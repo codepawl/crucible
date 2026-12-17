@@ -15,7 +15,8 @@ uniform mat4 localLight;
 
 uniform vec3 stern;
 uniform vec3 eye,sun;
-uniform float time,dusk,mirror;
+uniform float time,dusk,mirror,debugFillScale,debugShadowFloor;
+uniform int debugMode;
 `;
   const shared =
     header +
@@ -195,11 +196,20 @@ void main(){
    c*=.72+.28*smoothstep(.33,.85,local.y);
  }
  float up=.5+.5*normal.y;
- vec3 fill=mix(vec3(.488,.535,.515),vec3(.68,.77,.88),up)*(.85+.15*shadow);
+ float shadowFloor=mix(debugShadowFloor,.85,dusk);
+ float fillScale=mix(debugFillScale,1.,dusk);
+ vec3 fill=mix(vec3(.488,.535,.515),vec3(.68,.77,.88),up)*mix(shadowFloor,1.,shadow)*fillScale;
  fill*=mix(vec3(1),vec3(.77,.62,.78),dusk);
  vec3 warm=mix(vec3(1.28,1.09,.80),vec3(1.45,.64,.29),dusk);
- if(col.x!= -4. && col.x!= -5.)c*=fill+warm*key*shadow;
- if(col.g>col.r&&col.b<col.g&&col.g<.49){
+ if(debugMode==3 && mirror>0.){result=vec4(shadow,0.,0.,1.);return;}
+ if(debugMode==4 && mirror>0.){result=vec4(vec3(shadow),1.);return;}
+ vec3 directTerm=warm*key*shadow;
+ if(col.x!= -4. && col.x!= -5.){
+  if(debugMode==1)c*=directTerm;
+  else if(debugMode==2)c*=fill;
+  else c*=fill+directTerm;
+ }
+ if(col.g>col.r&&col.b<col.g&&col.g<.49 && debugMode!=2){
     float transmission=pow(max(dot(d,sun),0.),5.);
     c+=vec3(.152,.152,.048)*transmission*shadow*(.25+.75*n(p.xy*10.+p.z));
  }
@@ -215,7 +225,7 @@ void main(){
  }
  float forward=pow(max(0.,dot(d,sun)),10.);
  air+=mix(vec3(.302,.253,.172),vec3(.55,.25,.083),dusk)*forward*(.12+direct);
- c=mix(c,air,mist)+glow(d)*mist*.28;
+ if(debugMode!=1 && debugMode!=2)c=mix(c,air,mist)+glow(d)*mist*.28;
    result=vec4(grade(c),col.x== -5.?.49:1.);
 }`,
   );
@@ -253,7 +263,7 @@ void main(){
  gl_FragDepth=1.;
  if(mirror<0.||d.y>=-.001){
   vec3 ray=d*vec3(1,mirror,1);
-  result=vec4(grade(sky(ray)),1);
+  result=debugMode==3&&mirror>0.?vec4(0.,1.,0.,1.):vec4(grade(sky(ray)),1);
   return;
  }
  float distanceToWater=-eye.y/d.y;
@@ -337,7 +347,7 @@ void main(){
   float glint=(2.26*exp(-delta*1250.)+.44*exp(-delta*147.)+.083*exp(-delta*16.))*direct;
   c+=(1.-.72*max(c.r,max(c.g,c.b)))*mix(vec3(1,.945,.78),vec3(1.,.58,.23),dusk)*glint;
   c=mix(c,vec3(.86,.937,.932)*(.76+.24*direct)*(1.-.28*dusk),clamp(foam*.94,0.,.94));
-  result=vec4(c,1.);
+  result=debugMode==3?vec4(0.,0.,1.,1.):debugMode==4?vec4(vec3(direct),1.):vec4(c,1.);
 }`,
   );
 
