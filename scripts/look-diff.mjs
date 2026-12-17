@@ -78,8 +78,12 @@ function resolveBaseCommit(base) {
   return git('merge-base', 'HEAD', 'origin/main');
 }
 
-function run(command, commandArguments, cwd) {
-  execFileSync(command, commandArguments, { cwd, stdio: ['ignore', 'ignore', 'inherit'] });
+function run(command, commandArguments, cwd, extraEnvironment) {
+  execFileSync(command, commandArguments, {
+    cwd,
+    env: extraEnvironment ? { ...process.env, ...extraEnvironment } : process.env,
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
 }
 
 // A detached worktree of the base sharing this checkout's node_modules when lockfiles match, else installing cleanly.
@@ -102,7 +106,7 @@ function prepareBaseCheckout(commit) {
   };
   try {
     if (!sameDeps) run('npm', ['ci', '--ignore-scripts', '--silent'], root);
-    run('npm', ['run', 'build:lib', '--silent'], root);
+    run('npm', ['run', 'build:lib', '--silent'], root, { COOK_DISABLE: '1' });
   } catch (error) {
     cleanup();
     throw error;

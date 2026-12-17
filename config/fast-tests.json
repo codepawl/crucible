@@ -294,8 +294,6 @@
   "tests/terrain.test.js": 433,
   "tests/texture-set.test.js": 122,
   "tests/texture-update.test.js": 149,
-  "tests/three-bridge.test.js": 159,
-  "tests/three-js-guide.test.js": 183,
   "tests/tinted-shadows.test.js": 128,
   "tests/tree-sky-levels.test.js": 530,
   "tests/triage-bot-hardening.test.js": 98,
