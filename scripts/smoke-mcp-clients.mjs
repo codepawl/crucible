@@ -19,7 +19,7 @@ const serverScript = resolve('scripts/mcp-server.mjs');
 const pythonClientScript = resolve('scripts/smoke-mcp-python-client.py');
 // The clients run from an empty folder so they cannot pick up this repo's files.
 const workFolder = mkdtempSync(join(tmpdir(), 'crucible-mcp-clients-'));
-const recipePath = join(workFolder, 'recipe.json');
+const recipePath = join(workFolder, 'recipe.cru');
 writeFileSync(recipePath, JSON.stringify(createAgentPreviewFixture()));
 const results = [];
 
