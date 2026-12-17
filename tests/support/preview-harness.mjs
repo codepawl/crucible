@@ -122,7 +122,12 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
     CrucibleRenderer: FaultInjectedRenderer, skyOpenness: () => 1, fogSkyVisibility: () => null,
     // The fault-injected renderer has no floor part; the automatic floor is covered by agent-ground.test.js and the live smokes.
     referenceImageParts: () => [], referencePartsKey: () => "", withoutReferenceImages: recipe => recipe,
-    agentGroundPlacement: () => null, createAgentGround: () => null, placeAgentGround: () => {}, FLOOR_COLOR: [0.22, 0.22, 0.21], groundBounceEnvironment: (parts, environment) => environment,
+    agentGroundPlacement: () => null, createAgentGround: () => null, placeAgentGround: () => {},
+    // The sky map and the sun bounce without the floor bounce, which needs a floor part (src/agent-lit-environment.js, ground-bounce.test.js).
+    agentLitEnvironment: (parts, environment) => {
+      const lit = { ...environment, map: agentEnvironmentMap(environment) };
+      return agentSceneModuleLoaded('floorSky') ? agentSceneModule('floorSky').withSunBounce(parts, lit) : lit;
+    },
     // The optional addons only plug stages into a real renderer; the fault-injected one needs none.
     installCameraEffects: renderer => renderer, effectsWithFStop, installRenderPasses: renderer => renderer, installCoplanarDiagnostics: renderer => renderer,
     installMeshBlend: renderer => Object.assign(renderer, { meshBlend: { radii: new Map() } }), normalizeBlend,

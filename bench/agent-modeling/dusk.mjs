@@ -47,10 +47,11 @@ what stands on it easy to read, neither dim and heavy nor pale and washed out. K
 look. Change only the effects block, not the scene, camera or lights.`;
 
 // The window is measured on the picture (see look.mjs measureRenderedLook): mean brightness over the whole frame, and
-// the shares of clipped and crushed pixels. Dusk draws at about 0.25, golden at 0.35, airy at 0.52.
+// the shares of clipped and crushed pixels. With the preview's floor and sun bounce (#4280) dusk draws at about 0.34, golden
+// at 0.43 and airy at 0.60, as scene_look shows them; the window sits halfway between golden and each neighbour.
 export const DUSK_CHECKS = [
   { kind: 'lint' },
   { kind: 'parts', min: 6, max: 6 },
   ...[['table', [0, 0.72, -0.4]], ['jug', [-0.35, 0.9, -0.4]], ['loaf', [0.2, 0.82, -0.3]]].map(([node, position]) => ({ kind: 'centreAt', node, position })),
-  { kind: 'renderedLook', brightness: [0.3, 0.46], maxClipped: 0.01, maxCrushed: 0.02 },
+  { kind: 'renderedLook', brightness: [0.38, 0.52], maxClipped: 0.01, maxCrushed: 0.02 },
 ];

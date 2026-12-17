@@ -11,13 +11,13 @@ import { installCoplanarDiagnostics } from '../src/coplanar-overlap.js';
 import { applyProjection } from '../src/camera.js';
 import { mat4 } from 'gl-matrix';
 import { createSceneBvhCache, runSceneGate } from '../packages/linter/index.mjs';
-import { fitAgentShadow, resolveAgentShadow, agentEnvironmentMap } from '../src/agent-look.js';
+import { fitAgentShadow, resolveAgentShadow } from '../src/agent-look.js';
+import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { clayPartsFor } from '../src/clay-look.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
 import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
 import { referenceImageIds, withoutReferenceImages } from '../src/reference-images.js';
-import { agentGroundPlacement, createAgentGround, placeAgentGround, FLOOR_COLOR } from '../src/agent-ground.js';
-import { groundBounceEnvironment } from '../src/ground-bounce.js';
+import { agentGroundPlacement, createAgentGround, placeAgentGround } from '../src/agent-ground.js';
 import { createAgentAssetScene } from '../src/agent-asset.js';
 import { parseGltf } from '../src/gltf.js';
 import { createPreviewKtx2Decoder } from './agent-preview-ktx2.js';
@@ -469,14 +469,6 @@ function syncAutomaticGround(record) {
   }
 }
 
-// The scene's environment lit by the sky map, with the light its floor bounces (src/ground-bounce.js): a floor part of the
-// recipe gives its own colour, and the automatic floor gives its own.
-function litEnvironment(parts, environment, hasAutomaticGround) {
-  const lit = groundBounceEnvironment(parts, { ...environment, map: agentEnvironmentMap(environment) }, { automaticAlbedo: hasAutomaticGround ? FLOOR_COLOR : null });
-  // A closed room a sun lights gets the lights of its sunlit patches (src/sun-bounce.js), once a recipe that names a sun has loaded the module.
-  return agentSceneModuleLoaded('floorSky') ? agentSceneModule('floorSky').withSunBounce(parts, lit) : lit;
-}
-
 // A renderer takes its cascades at construction, so a change of the count (or of the extent that picks it) rebuilds.
 function syncShadowCascades(record) {
   const count = cascadeCountFor(record.scene);
@@ -576,7 +568,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
   record.renderer.pixelGrid?.set(record.scene.pixelGrid);
   applyRecipeWindHeading(record.renderer, environment);
   const { objectMotion, referenceImages: _referenceImages, ...renderOptions } = frameOptions;
-  const frame = { ...camera, environment: litEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: effects.exposure, time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(renderOptions.effects ?? effects, camera) };
+  const frame = { ...camera, environment: agentLitEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: effects.exposure, time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(renderOptions.effects ?? effects, camera) };
   return { frame, objectMotion, postPasses };
 }
 
@@ -812,7 +804,7 @@ function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = fal
     compactColor: !hasBlendedWater,
     depth: true,
     world: scene.environment.world,
-    environment: litEnvironment(renderParts, scene.environment, Boolean(placement)),
+    environment: agentLitEnvironment(renderParts, scene.environment, Boolean(placement)),
     shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, scene.parts), scene.environment.lightDirection),
     shadowCascades: cascadesFor(scene),
     skyOpenness,
