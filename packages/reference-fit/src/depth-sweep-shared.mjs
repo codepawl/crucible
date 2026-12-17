@@ -102,39 +102,41 @@ export function boxSum(image, size, radius) {
   return output;
 }
 
-// Mask pixels the model misses start from the depth of the nearest covered pixel.
+// Mask pixels the model misses start from the depth of a nearby covered pixel. A breadth-first spread from every
+// covered pixel over the 8 neighbours visits each pixel once, so the cost stays linear in the image even when the
+// model covers almost nothing; it stands in for the exact nearest pixel, which only seeds the sweep's search.
 function fillFromNearest(prior, mask, size) {
   const filled = Float32Array.from(prior);
-  for (let row = 0; row < size; row++) {
-    for (let column = 0; column < size; column++) {
-      const index = row * size + column;
-      if (mask[index] && !Number.isFinite(prior[index])) filled[index] = nearestFiniteDepth(prior, size, row, column);
-    }
+  const pixelCount = size * size;
+  const queue = new Int32Array(pixelCount);
+  const reached = new Uint8Array(pixelCount);
+  let tail = 0;
+  for (let index = 0; index < pixelCount; index++) {
+    if (!Number.isFinite(prior[index])) continue;
+    reached[index] = 1;
+    queue[tail++] = index;
   }
-  return filled;
-}
-
-function nearestFiniteDepth(prior, size, row, column) {
-  let bestDistance = Infinity;
-  let bestDepth = NaN;
-  for (let radius = 1; radius < size && radius * radius <= bestDistance; radius++) {
-    for (let deltaRow = -radius; deltaRow <= radius; deltaRow++) {
-      const y = row + deltaRow;
-      if (y < 0 || y >= size) continue;
-      const stride = Math.abs(deltaRow) === radius ? 1 : 2 * radius;
-      for (let deltaColumn = -radius; deltaColumn <= radius; deltaColumn += stride) {
+  for (let head = 0; head < tail; head++) {
+    const index = queue[head];
+    const row = Math.floor(index / size);
+    const column = index - row * size;
+    for (let deltaRow = -1; deltaRow <= 1; deltaRow++) {
+      for (let deltaColumn = -1; deltaColumn <= 1; deltaColumn++) {
+        const y = row + deltaRow;
         const x = column + deltaColumn;
-        if (x < 0 || x >= size) continue;
-        const candidate = prior[y * size + x];
-        const distance = deltaColumn * deltaColumn + deltaRow * deltaRow;
-        if (Number.isFinite(candidate) && distance < bestDistance) {
-          bestDistance = distance;
-          bestDepth = candidate;
-        }
+        if (y < 0 || y >= size || x < 0 || x >= size) continue;
+        const neighbour = y * size + x;
+        if (reached[neighbour]) continue;
+        reached[neighbour] = 1;
+        filled[neighbour] = filled[index];
+        queue[tail++] = neighbour;
       }
     }
   }
-  return bestDepth;
+  for (let index = 0; index < pixelCount; index++) {
+    if (!mask[index] && !Number.isFinite(prior[index])) filled[index] = prior[index];
+  }
+  return filled;
 }
 
 /** Local mean and variance of the reference photo over the matching window, two numbers per pixel. */

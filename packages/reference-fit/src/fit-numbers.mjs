@@ -61,7 +61,26 @@ function expandToParameterCount(value, count, label, fallback) {
   if (list.length !== count) {
     throw new Error(`${label} has ${list.length} numbers but parameters has ${count}; pass one per parameter.`);
   }
+  const badIndex = list.findIndex(entry => typeof entry !== 'number' || Number.isNaN(entry));
+  if (badIndex !== -1) {
+    throw new Error(`${label}[${badIndex}] is ${list[badIndex]}; pass a number, or Infinity with the sign for no limit.`);
+  }
   return list;
+}
+
+function checkedBounds(lower, upper) {
+  const crossedIndex = lower.findIndex((value, index) => value > upper[index]);
+  if (crossedIndex !== -1) {
+    throw new Error(`lower[${crossedIndex}] is ${lower[crossedIndex]}, above upper[${crossedIndex}] ${upper[crossedIndex]}; pass lower at or below upper.`);
+  }
+}
+
+function checkedMinimumStep(value) {
+  if (value === undefined) return DEFAULT_MINIMUM_STEP;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new Error(`minimumStep is ${value}; pass a positive finite number such as ${DEFAULT_MINIMUM_STEP}.`);
+  }
+  return value;
 }
 
 function validateOptions(options) {
@@ -150,10 +169,11 @@ function clamp(value, lower, upper) {
 export function fitNumbers(options) {
   const { count, stepList } = validateOptions(options);
   const { renderMasks, targetMasks, depth, evaluations: budget } = options;
-  const minimumStep = options.minimumStep ?? DEFAULT_MINIMUM_STEP;
+  const minimumStep = checkedMinimumStep(options.minimumStep);
   const lower = expandToParameterCount(options.lower, count, 'lower', -Infinity);
   const upper = expandToParameterCount(options.upper, count, 'upper', Infinity);
-  const current = Array.from(options.parameters);
+  checkedBounds(lower, upper);
+  const current = Array.from(options.parameters, (value, index) => clamp(value, lower[index], upper[index]));
   let evaluationsUsed = 0;
 
   function evaluate(candidate) {
@@ -187,9 +207,13 @@ export function fitNumbers(options) {
 
   while (evaluationsUsed < budget) {
     let improved = false;
+    const evaluationsBeforePass = evaluationsUsed;
     for (let index = 0; index < count && evaluationsUsed < budget; index++) {
       if (tryParameter(index)) improved = true;
     }
+    // A pass where every step lands back on the same value (pinned bounds, or a step below float precision) renders
+    // nothing, so it can never use up the budget: stop there.
+    if (evaluationsUsed === evaluationsBeforePass) break;
     if (!improved && stepList.every(step => step < minimumStep)) break;
   }
   return { parameters: current, score: best, initialScore, history, evaluations: evaluationsUsed };

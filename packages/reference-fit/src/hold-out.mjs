@@ -24,7 +24,11 @@ export async function holdOutCheck(options) {
     throw new Error('fit must return an object with a renderMask(view) function that draws the fitted model for a view; got ' + typeof fitted?.renderMask + '.');
   }
   const left = views[heldOutView];
-  const heldOutIou = maskIou(left.targetMask, fitted.renderMask(left));
+  const heldOutMask = fitted.renderMask(left);
+  if (!ArrayBuffer.isView(heldOutMask) || heldOutMask.length !== left.targetMask.length) {
+    throw new Error(`renderMask(view) must return a typed array of ${left.targetMask.length} pixels, the size of the view's targetMask, synchronously; got ${heldOutMask?.constructor?.name ?? heldOutMask}.`);
+  }
+  const heldOutIou = maskIou(left.targetMask, heldOutMask);
   return { heldOutIou, passed: heldOutIou >= threshold, threshold, fittedViewCount: trainingViews.length };
 }
 

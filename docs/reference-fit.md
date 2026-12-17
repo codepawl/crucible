@@ -2,7 +2,7 @@
 
 An agent that rebuilds an object from reference photos drifts, and it says it is done while the model is still far off. The `@codepawlhq/crucible-reference-fit` addon gives three checks that fix most of that. All three run in a browser or in Node with no model and no server.
 
-Measured on synthetic renders and on real multi-view photos, with a structured-light scan as the ground truth:
+These numbers come from the experiment behind this package (issue #4294), on synthetic renders and on real multi-view photos with a structured-light scan as the ground truth. The tests here check the same behaviour on small synthetic scenes:
 
 | Step | What it fixes | Measured |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ The WebGL2 depth check matched the reference implementation with a median depth 
 
 ## The three steps
 
-Install the package beside `@codepawlhq/crucible`: `npm install @codepawlhq/crucible-reference-fit`. Every function takes one options object and throws an error that says what to pass.
+Install the package beside `@codepawlhq/crucible`: `npm install @codepawlhq/crucible-reference-fit`. The main functions take one options object (`maskIou` and `depthError` take their arrays directly) and throw an error that says what to pass.
 
 ### 1. Fit the numbers
 

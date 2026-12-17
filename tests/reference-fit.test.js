@@ -267,3 +267,54 @@ test('depthCheckSummary rounds the four numbers it reports', () => {
   const summary = depthCheckSummary([1, 2, 4, 10], 8);
   assert.deepEqual(summary, { keptFraction: 0.5, medianMoveMm: 3, meanMoveMm: 4.25, within3MmOfUsable: 0.25 });
 });
+
+test('fitNumbers stops when every step lands on the same value instead of looping', () => {
+  let renders = 0;
+  const fit = fitNumbers({
+    parameters: [1],
+    steps: 0.1,
+    lower: [1],
+    upper: [1],
+    renderMasks: () => {
+      renders++;
+      return { masks: [TARGET_RENDERINGS[0].mask] };
+    },
+    targetMasks: [TARGET_RENDERINGS[0].mask],
+    evaluations: 5,
+  });
+  assert.equal(renders, 1);
+  assert.deepEqual(fit.parameters, [1]);
+});
+
+test('fitNumbers rejects a minimumStep, bound or bound pair that could never end the fit', () => {
+  assert.throws(() => fitNumbers(ellipsoidFitOptions({ minimumStep: 0 })), /minimumStep is 0; pass a positive finite number/);
+  assert.throws(() => fitNumbers(ellipsoidFitOptions({ minimumStep: Number.NaN })), /minimumStep is NaN/);
+  assert.throws(() => fitNumbers(ellipsoidFitOptions({ lower: [Number.NaN, -2, -2, 0.05, 0.05, 0.05] })), /lower\[0\] is NaN/);
+  assert.throws(() => fitNumbers(ellipsoidFitOptions({ lower: [3, -2, -2, 0.05, 0.05, 0.05] })), /lower\[0\] is 3, above upper\[0\] 2/);
+});
+
+test('fitNumbers starts inside the bounds', () => {
+  const firstValues = [];
+  fitNumbers(ellipsoidFitOptions({
+    parameters: [5, 0, 0, 0.6, 0.7, 0.45],
+    evaluations: 3,
+    renderMasks: parameters => {
+      firstValues.push(parameters[0]);
+      return renderEllipsoidViews(parameters);
+    },
+  }));
+  assert.equal(firstValues[0], 2);
+});
+
+test('holdOutCheck says what renderMask must return', async () => {
+  const views = holdOutViews();
+  await assert.rejects(holdOutCheck({ fit: () => ({ renderMask: () => null }), views, heldOutView: 0 }), /renderMask\(view\) must return a typed array/);
+});
+
+test('sweepDepthCpu stays fast when the model misses a photo entirely', () => {
+  const scene = buildTexturedPlaneScene();
+  const emptyPrior = new Float32Array(scene.priorDepths[1].length).fill(Number.NaN);
+  const started = performance.now();
+  sweepDepthCpu(sweepOptions(scene, { priorDepths: [scene.priorDepths[0], emptyPrior, scene.priorDepths[2]], searchMm: 2 }));
+  assert.ok(performance.now() - started < 20000, 'an empty prior must not make the nearest-depth fill quadratic in the image');
+});
