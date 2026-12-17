@@ -1,0 +1,35 @@
+{
+  "name": "@codepawlhq/crucible-ktx2-encode",
+  "version": "0.1.0",
+  "description": "Optional KTX2 texture encoder for Crucible on the Basis Universal WebAssembly build. No native tool to install.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./encoder": "./src/encoder.mjs",
+    "./vendor/basis_encoder.cjs": "./vendor/basis_encoder.cjs",
+    "./vendor/basis_encoder.wasm": "./vendor/basis_encoder.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "src",
+    "vendor",
+    "README.md"
+  ],
+  "keywords": [
+    "crucible-addon",
+    "ktx2",
+    "basis-universal",
+    "texture-compression"
+  ],
+  "license": "MIT AND Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codepawl/crucible.git",
+    "directory": "packages/ktx2-encode"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}
