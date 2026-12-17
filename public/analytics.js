@@ -11,4 +11,15 @@
   beaconScript.src = 'https://static.cloudflareinsights.com/beacon.min.js';
   beaconScript.setAttribute('data-cf-beacon', JSON.stringify({ token: siteId }));
   (document.body || document.head).appendChild(beaconScript);
+
+  const gpcEnabled = navigator.globalPrivacyControl === true;
+  if (navigator.doNotTrack === '1' || gpcEnabled) {
+    return;
+  }
+
+  const pulseBootScript = document.createElement('script');
+  pulseBootScript.defer = true;
+  pulseBootScript.crossOrigin = 'anonymous';
+  pulseBootScript.src = 'https://codepawl.com/pulse/boot.js';
+  (document.body || document.head).appendChild(pulseBootScript);
 })();
