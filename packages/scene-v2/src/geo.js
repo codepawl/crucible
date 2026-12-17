@@ -466,7 +466,7 @@ function normalizeArray(value, path, context) {
   return result;
 }
 
-// Agents carry three.js names over (TorusGeometry tube, CylinderGeometry radiusTop/radiusBottom, ConeGeometry radius).
+// Agents carry three.js names over (TorusGeometry tube, CylinderGeometry radiusTop/radiusBottom/radialSegments, ConeGeometry radius).
 // Each one maps to exactly one canonical field, so it is renamed here instead of costing the agent a rejected recipe (#4279).
 function renameThreeStyleField(value, alias, canonical, path) {
   if (value[alias] === undefined) {
@@ -500,8 +500,8 @@ function resolveTaperedCylinder(value, path) {
 function resolveThreeStyleFields(value, path) {
   switch (value.type) {
     case 'torus': return renameThreeStyleField(value, 'tube', 'tubeRadius', path);
-    case 'cone': return renameThreeStyleField(value, 'radius', 'radiusBottom', path);
-    case 'cylinder': return resolveTaperedCylinder(value, path);
+    case 'cone': return renameThreeStyleField(renameThreeStyleField(value, 'radius', 'radiusBottom', path), 'radialSegments', 'segments', path);
+    case 'cylinder': return resolveTaperedCylinder(renameThreeStyleField(value, 'radialSegments', 'segments', path), path);
     default: return value;
   }
 }

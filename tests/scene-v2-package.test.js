@@ -273,6 +273,8 @@ test('validateV2OperationFields validates scene_apply v2 node/geometry fields wi
 test('geo.js renames the three.js torus, cone and tapered cylinder fields agents guess to the canonical ones (#4279)', () => {
   assert.deepEqual(normalizeGeoDescriptor({ type: 'torus', radius: 0.3, tube: 0.05 }), normalizeGeoDescriptor({ type: 'torus', radius: 0.3, tubeRadius: 0.05 }));
   assert.deepEqual(normalizeGeoDescriptor({ type: 'cone', radius: 0.4, height: 1 }), normalizeGeoDescriptor({ type: 'cone', radiusBottom: 0.4, height: 1 }));
+  assert.deepEqual(normalizeGeoDescriptor({ type: 'cone', radius: 0.4, height: 1, radialSegments: 12 }), normalizeGeoDescriptor({ type: 'cone', radiusBottom: 0.4, height: 1, segments: 12 }));
+  assert.deepEqual(normalizeGeoDescriptor({ type: 'cylinder', radiusTop: 0.05, radiusBottom: 0.03, height: 0.1, radialSegments: 24 }), normalizeGeoDescriptor({ type: 'cone', radiusTop: 0.05, radiusBottom: 0.03, height: 0.1, segments: 24 }));
   assert.deepEqual(normalizeGeoDescriptor({ type: 'cylinder', radiusTop: 0.2, radiusBottom: 0.2, height: 0.5, bevel: 0.01 }), normalizeGeoDescriptor({ type: 'cylinder', radius: 0.2, height: 0.5, bevel: 0.01 }));
   assert.deepEqual(normalizeGeoDescriptor({ type: 'cylinder', radiusTop: 0.2, height: 0.5 }), normalizeGeoDescriptor({ type: 'cylinder', radius: 0.2, height: 0.5 }));
   const cup = normalizeGeoDescriptor({ type: 'cylinder', radiusTop: 0.05, radiusBottom: 0.035, height: 0.08, segments: 32 });

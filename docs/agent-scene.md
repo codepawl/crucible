@@ -639,7 +639,7 @@ All dimensions in `geo` are in metres and baked directly into vertex positions w
 
 Passthrough v1 types (`lathe`, `extrude`, `tube`, `curve`, `sdf`, `text`, `terrain`, `cloud`, `floorPlan`, `mesh`, `fragment`, `dented`) also work in `schemaVersion: 2`.
 
-Three three.js spellings are accepted and renamed to the fields above, because agents reach for them first: `torus` `tube` becomes `tubeRadius`, `cone` `radius` becomes `radiusBottom`, and a `cylinder` with `radiusTop` and `radiusBottom` becomes a `cylinder` of that `radius` when the two match, or the matching `cone` frustum when they differ. Passing both spellings of one field, or a `bevel` on a tapered cylinder, still fails with an error that names what to keep.
+These three.js spellings are accepted and renamed to the fields above, because agents reach for them first: `torus` `tube` becomes `tubeRadius`, `cone` `radius` becomes `radiusBottom`, `cylinder` and `cone` `radialSegments` becomes `segments`, and a `cylinder` with `radiusTop` and `radiusBottom` becomes a `cylinder` of that `radius` when the two match, or the matching `cone` frustum when they differ. Passing both spellings of one field, or a `bevel` on a tapered cylinder, still fails with an error that names what to keep.
 
 ### Euler rotations, semantic anchors and `place` constraints
 
