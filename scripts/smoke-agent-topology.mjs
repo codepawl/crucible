@@ -154,10 +154,10 @@ try {
   assert.match(edited.renderError, /Memory budget cannot hold|staged replacement/);
   const recovered = await runtime.look({ sessionId, width: 128, height: 128 });
   assert.equal(recovered.metadata.revision, 1);
-  assert.equal(recovered.metadata.geometryBuffers, 11);
+  assert.equal(recovered.metadata.geometryBuffers, 12);
   assert.equal(recovered.metadata.width, 128);
   assert.ok(recovered.metadata.estimatedBytes < 32 * 1048576);
-  assert.equal((await runtime.inspect({ sessionId })).counts.parts, 72);
+  assert.equal((await runtime.inspect({ sessionId })).counts.parts, 75);
   console.log(JSON.stringify({ stagingRecovery: true, revision: 1, preview: [128, 128], budgetMiB: 32 }));
 } finally {
   await runtime.close();

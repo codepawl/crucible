@@ -69,12 +69,12 @@ try {
   ] })).structuredContent;
   assert.equal(created.renderSucceeded, true);
   const createdCounts = (await call('scene_inspect', { sessionId })).structuredContent;
-  assert.equal(createdCounts.counts.parts, 72);
-  assert.equal(createdCounts.counts.geometries, 10);
+  assert.equal(createdCounts.counts.parts, 75);
+  assert.equal(createdCounts.counts.geometries, 11);
   assert.equal(created.revision, 1);
   assertRendererMatchesBackend(created.render.graphics, backend);
   const meshes = (await call('mesh_inspect', { sessionId })).structuredContent;
-  assert.equal(meshes.meshes.length, 10);
+  assert.equal(meshes.meshes.length, 11);
   assert.ok(meshes.meshes.every(mesh => mesh.counts.faces > 0 && Array.isArray(mesh.problems)));
   const before = await look(sessionId, 'before');
   const checkpoint = (await call('scene_checkpoint', { sessionId })).structuredContent;
@@ -119,7 +119,7 @@ try {
     { type: 'add-node', node: { id: 'ornament', geometry: 'ornament', material: 'ruby', translation: [0.95, 0.45, 0.95], scale: [0.28, 0.28, 0.28] } },
   ] })).structuredContent;
   assert.equal(enlarged.renderSucceeded, true);
-  assert.equal((await call('scene_inspect', { sessionId })).structuredContent.counts.parts, 73);
+  assert.equal((await call('scene_inspect', { sessionId })).structuredContent.counts.parts, 76);
   assert.equal(enlarged.render.geometryBuffers, before.metadata.geometryBuffers + 1);
   const topology = await look(sessionId, 'topology');
   assert.notDeepEqual(topology.bytes, before.bytes);
