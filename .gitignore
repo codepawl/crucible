@@ -22,7 +22,7 @@ artifacts/
 build-browser/
 
 .claude/worktrees/
-bench/gaussian-splats/data/
+bench/agent-modeling/results/
 
 # Optional denoiser binaries fetched by packages/denoise-oidn/fetch-oidn.mjs
 packages/denoise-oidn/vendor/

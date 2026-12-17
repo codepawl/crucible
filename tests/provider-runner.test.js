@@ -10,6 +10,7 @@ import {
   buildProviderToolDefinitions,
   compareAblations,
   defaultOutputPath,
+  estimateTokenCostUsd,
   parseProviderBenchArguments,
   resolveBenchRoutePlan,
   runProviderBench,
@@ -27,8 +28,6 @@ import {
   gradeV2Task,
   v2TaskById,
 } from '../bench/agent-modeling/v2-tasks.mjs';
-import { buildRunMcpConfig, parseRunArguments } from '../bench/agent-modeling/run.mjs';
-import { buildRunModelArguments, parseBenchArguments } from '../bench/agent-modeling/bench.mjs';
 
 const repository = resolve(import.meta.dirname, '..');
 
@@ -581,36 +580,7 @@ test('scoreRunResult measures fixRounds, linter findings, compiler codes, topolo
   assert.equal(summary.tokens.totalTokens, 560);
 });
 
-test('run.mjs, bench.mjs, and provider-runner.mjs CLI parsing forward --v2 and --nbv and validate flags', () => {
-  const runParsed = parseRunArguments(['--v2', 'off', '--nbv', 'off', '--linter', 'off', '--backend', 'cpu']);
-  assert.equal(runParsed.options.v2, 'off');
-  assert.equal(runParsed.options.nbv, 'off');
-  const mcpConfig = buildRunMcpConfig(runParsed.options, null, {});
-  const mcpArgs = mcpConfig.mcpServers.crucible.args;
-  assert.equal(mcpArgs[mcpArgs.indexOf('--v2') + 1], 'off');
-  assert.equal(mcpArgs[mcpArgs.indexOf('--nbv') + 1], 'off');
-  assert.equal(mcpArgs[mcpArgs.indexOf('--linter') + 1], 'off');
-  assert.throws(() => parseRunArguments(['--v2', 'maybe']), /--v2 must be on or off/);
-  assert.throws(() => parseRunArguments(['--nbv', 'nope']), /--nbv must be on or off/);
-
-  const benchParsed = parseBenchArguments(['--models', 'haiku', '--v2', 'off', '--nbv', 'on', '--dry-run']);
-  assert.equal(benchParsed.options.v2, 'off');
-  assert.equal(benchParsed.options.nbv, 'on');
-  const forwarded = buildRunModelArguments({
-    options: benchParsed.options,
-    model: 'haiku',
-    taskIds: ['crate'],
-    runs: 1,
-    skillMode: 'none',
-    benchName: 'test-ablation',
-    runName: 'bench-test-ablation-haiku',
-    promptNote: null,
-  });
-  assert.equal(forwarded[forwarded.indexOf('--v2') + 1], 'off');
-  assert.equal(forwarded[forwarded.indexOf('--nbv') + 1], 'on');
-  assert.throws(() => parseBenchArguments(['--v2', 'invalid']), /--v2 must be on or off/);
-  assert.throws(() => parseBenchArguments(['--nbv', 'invalid']), /--nbv must be on or off/);
-
+test('provider-runner.mjs CLI parsing forwards --v2 and --nbv and validates flags', () => {
   const providerParsed = parseProviderBenchArguments([
     '--provider', 'gemini',
     '--linter', 'off',
@@ -720,4 +690,65 @@ test('runProviderTask wires --assets with robot.glb for asset tasks, merges askU
     capturedAskUserOptions[0].environment[ASK_USER_FIXTURE_VARIABLE],
     join(repository, 'bench', 'agent-modeling', 'ask-user-pin.json'),
   );
+});
+
+test('provider-runner supports --concurrency with deterministic record ordering and validates bounds', async () => {
+  assert.throws(() => parseProviderBenchArguments(['--concurrency', '0']), /--concurrency must be an integer/);
+  assert.throws(() => parseProviderBenchArguments(['--concurrency', '9']), /--concurrency must be an integer/);
+
+  let activeWorkers = 0;
+  let peakWorkers = 0;
+  const tasks = ['v2-desk-stack', 'v2-shelf-keep-inside', 'v2-room-occlusion', 'v2-csg-bracket-attach'];
+  const result = await runProviderBench(
+    ['--provider', 'mock', '--suite', 'v2', '--concurrency', '3', '--backend', 'cpu'],
+    {
+      mcpClientFactory: async () => createFakeMcpClientFactory(V2_REFERENCES['v2-desk-stack'])(),
+      mockTurnHandler: async ({ task, turn }) => {
+        if (turn === 0) {
+          activeWorkers += 1;
+          peakWorkers = Math.max(peakWorkers, activeWorkers);
+          await new Promise(resolveDelay => setTimeout(resolveDelay, 15));
+          activeWorkers -= 1;
+          return {
+            content: [{ type: 'tool_use', id: `c_${task.id}`, name: 'scene_export_recipe', input: {} }],
+            usage: { inputTokens: 100, outputTokens: 20 },
+          };
+        }
+        return { content: [{ type: 'text', text: 'Done.' }], usage: { inputTokens: 10, outputTokens: 5 } };
+      },
+      writeResults: false,
+    },
+  );
+
+  assert.equal(result.concurrency, 3);
+  assert.ok(peakWorkers >= 2, `expected parallel execution, peakWorkers=${peakWorkers}`);
+  assert.deepEqual(result.records.map(record => record.task), tasks);
+});
+
+test('provider-runner enforces --max-cost-usd cap and estimates token costs by model family', async () => {
+  assert.throws(() => parseProviderBenchArguments(['--max-cost-usd', '0']), /--max-cost-usd must be a finite number above 0/);
+  assert.throws(() => parseProviderBenchArguments(['--max-cost-usd=-1']), /--max-cost-usd must be a finite number above 0/);
+  assert.throws(() => parseProviderBenchArguments(['--max-cost-usd', 'nope']), /--max-cost-usd must be a finite number above 0/);
+
+  assert.equal(estimateTokenCostUsd({ model: 'claude-haiku-5-5', inputTokens: 1_000_000, outputTokens: 100_000 }), 1.5);
+  assert.equal(estimateTokenCostUsd({ model: 'claude-sonnet-5-5', inputTokens: 1_000_000, outputTokens: 100_000 }), 4.5);
+
+  const result = await runProviderBench(
+    ['--provider', 'mock', '--model', 'claude-sonnet-5-5', '--suite', 'v2', '--concurrency', '1', '--max-cost-usd', '0.5', '--backend', 'cpu'],
+    {
+      mcpClientFactory: createFakeMcpClientFactory(V2_REFERENCES['v2-desk-stack']),
+      mockTurnHandler: ({ turn }) => (
+        turn === 0
+          ? { content: [{ type: 'tool_use', id: 'cap1', name: 'scene_export_recipe', input: {} }], usage: { inputTokens: 200_000, outputTokens: 10_000 } }
+          : { content: [{ type: 'text', text: 'Done.' }], usage: { inputTokens: 100, outputTokens: 50 } }
+      ),
+      writeResults: false,
+    },
+  );
+
+  assert.equal(result.stoppedByCostCap, true);
+  assert.equal(result.summary.stoppedByCostCap, true);
+  assert.equal(result.maxCostUsd, 0.5);
+  assert.equal(result.records.length, 1);
+  assert.ok(result.summary.tokens.estimatedCostUsd >= 0.5);
 });

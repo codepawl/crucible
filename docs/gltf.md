@@ -417,7 +417,7 @@ Starting on `shaderFeatureRepresentatives` matters. A scene whose first parts la
 | `preloadTextures(parts)` | Uploads textures larger than `maximumBytes` (1 MiB by default) a band of rows at a time, with `checkpoint` (an async function that yields, `createSlicer()` by default) after each band. Call it before `replaceParts`. |
 | `replaceParts(prefix, { retainedUnchanged: true })` | For a world that arrives in growing prefixes. Only parts appended since the last call are grouped and checked. A prefix that changes, reorders or removes earlier parts groups the whole list. |
 
-Two live renderers on one canvas context are not supported, because disposing one deletes the in-flight programs of the other. `node bench/incremental-grouping/run.mjs` times prefix grouping for 100,000 parts.
+Two live renderers on one canvas context are not supported, because disposing one deletes the in-flight programs of the other.
 
 ## Scene files
 

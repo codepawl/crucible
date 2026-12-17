@@ -152,7 +152,7 @@ addEventListener('pagehide', () => renderer?.dispose());
 
 ## Textures and KTX2
 
-Reuse decoded textures and never decode the same image twice. A texture is stored as RGBA8 with a mip chain, which is a third more than the base level, so a 2K map takes about 22 MB. A KTX2 file keeps the texture GPU-compressed. When your KTX2 loader transcodes to BC7, BC1, BC3, ASTC 4x4 or ETC2, the renderer uploads each mip with `compressedTexSubImage2D`, and a 2K map takes about a quarter of the memory of RGBA8 (change 304). `ktx2WorkerConfigFor(context)` from `crucible/addons/gltf` gives the loader the formats that the context accepts, and the loader falls back to RGBA8 where the GPU takes none. Large glTF texture sets are scaled down at load when they pass `maxTexturePixels`: 40 maps of 1024 px load as 512 px with the default options. `bench/ktx2/measure.mjs` measures the upload with a Khronos sample asset; run it yourself for numbers on your GPU.
+Reuse decoded textures and never decode the same image twice. A texture is stored as RGBA8 with a mip chain, which is a third more than the base level, so a 2K map takes about 22 MB. A KTX2 file keeps the texture GPU-compressed. When your KTX2 loader transcodes to BC7, BC1, BC3, ASTC 4x4 or ETC2, the renderer uploads each mip with `compressedTexSubImage2D`, and a 2K map takes about a quarter of the memory of RGBA8 (change 304). `ktx2WorkerConfigFor(context)` from `crucible/addons/gltf` gives the loader the formats that the context accepts, and the loader falls back to RGBA8 where the GPU takes none. Large glTF texture sets are scaled down at load when they pass `maxTexturePixels`: 40 maps of 1024 px load as 512 px with the default options.
 
 ## Adaptive quality
 

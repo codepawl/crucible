@@ -151,25 +151,7 @@ These checks need a GPU or a person's eyes, so they do not run on a pull request
 
 ### Tool schema and skill changes
 
-A change to an MCP tool, its schema or a skill under `skills/` also needs the agent bench. A longer schema can lower how often an agent succeeds. Run Haiku alone, because it reacts first, and compare it with the baseline:
-
-```sh
-node bench/agent-modeling/bench.mjs --models haiku --runs 3 --label <branch> --backend cpu
-node bench/agent-modeling/compare-bench.mjs bench/agent-modeling/results/bench-baseline.json bench/agent-modeling/results/bench-<branch>.json
-```
-
-Paste the table into the pull request. The bench runs through a Claude Code login. Without one, write "I have no Claude Code login; a maintainer runs the bench." in the pull request and a maintainer runs it. If the tool schemas did not change, write "The tool schemas are unchanged." Only `skills/` and `scripts/mcp-server.mjs` trigger this check. [bench/agent-modeling/README.md](bench/agent-modeling/README.md) has the details.
-
-**Bench what changed, not everything again and again.** A change to one topic (relations, particles, an explosion, the terrain) runs only the tasks that exercise it, by kind or by topic, and compares on those tasks alone:
-
-```sh
-node bench/agent-modeling/bench.mjs --suggest origin/main     # prints the command for this branch's diff
-node bench/agent-modeling/bench.mjs --kinds light --topics relations --models haiku --runs 3 --label <branch> --backend cpu
-```
-
-Name the task ids you ran in the pull request (`--dry-run` lists them). Skipped baseline tasks are listed by `compare-bench.mjs` and never count as failures. The full bench runs for a change every task reads (the tool schemas and server instructions in `scripts/mcp-server.mjs`, or `skills/build-crucible-scene/SKILL.md`), and once before each release cut.
-
-**A skill change is benched in skill mode `references`.** By default the bench agent sees no skill, so an edit to a skill file could not change a result. Under `skills/build-crucible-scene/`, run with `--skill-mode references`: the agent's system prompt then holds `SKILL.md` plus the reference files its task kind points to (`KIND_REFERENCES` in `bench/agent-modeling/suite.mjs`: light tasks get `light.md`, look tasks `look.md`, and so on), and `--suggest` adds the flag and picks the kinds that load the reference you changed. The stored `bench-baseline.json` has no skill, so compare base and head instead: run the same command on `origin/main` (label `base`) and on your branch, then `compare-bench.mjs bench-base.json bench-<branch>.json`. `compare-bench.mjs` refuses two files made in different skill modes.
+`npm run tool-cost`, `npm run check:tool-schemas` and the `smoke:mcp*` scripts gate pull requests that touch MCP tool schemas or `skills/`. Pull requests do not need an LLM agent bench run. When you want to run an on-demand A/B experiment on a new agent feature or skill change, use `npm run bench:agent` (`bench/agent-modeling/provider-runner.mjs`). [bench/agent-modeling/README.md](bench/agent-modeling/README.md) has the flags.
 
 ### Look changes
 
@@ -240,7 +222,6 @@ The `PR metadata` workflow checks each pull request against this guide. It posts
 
 - The description links an issue and says how you checked.
 - Shipped code has a change note.
-- Tool and skill changes have a bench table.
 - The description holds no local path.
 
 Docs-only, CI-only and test-only pull requests skip everything except the local path check.
