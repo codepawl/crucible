@@ -70,9 +70,9 @@
   padding-inline: max(var(--side-left), calc((100% - var(--nav-container)) / 2)) max(var(--side-right), calc((100% - var(--nav-container)) / 2));
   background: var(--site-bg);
 }
-.themed .brand { display: inline-flex; align-items: center; gap: 8px; font: 700 22px/1 var(--wordmark); letter-spacing: -0.035em; text-transform: lowercase; text-decoration: none; }
+.themed .brand { display: inline-flex; align-items: center; gap: 7px; font: 700 22px/1 var(--wordmark); letter-spacing: -0.035em; text-transform: lowercase; text-decoration: none; }
 .themed .brand picture { display: inline-flex; flex: none; }
-.themed .brand img { width: 28px; height: 28px; display: block; }
+.themed .brand img { width: 20px; height: 20px; display: block; }
 .themed .version { margin-inline-start: -8px; font: 500 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--soft); transform: translateY(4px); }
 .themed .nav-links { margin-inline-start: auto; display: flex; align-items: center; gap: 22px; font-size: 14.5px; }
 .themed .nav-links a { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
