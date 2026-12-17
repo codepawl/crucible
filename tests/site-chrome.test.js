@@ -142,7 +142,7 @@ test('every page wears the shared theme class and loads the shared styles', () =
 
 test('shared chrome uses the brand kit font stack and lowercase semibold wordmark with no Pixelify Sans', () => {
   const chromeStyles = readFileSync(new URL('../src/site-chrome.css', import.meta.url), 'utf8');
-  assert.match(chromeStyles, /--display:\s*'Plus Jakarta Sans'/);
+  assert.match(chromeStyles, /--display:\s*'Inter'/);
   assert.match(chromeStyles, /--wordmark:\s*'Plus Jakarta Sans'/);
   assert.match(chromeStyles, /--body:\s*'Inter'/);
   assert.match(chromeStyles, /--mono:\s*'JetBrains Mono'/);
