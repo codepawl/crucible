@@ -40,7 +40,7 @@ html:has(.pricing-page) {
 
 /* Centered calm hero */
 .pricing-hero {
-  padding: clamp(56px, 8vw, 104px) var(--side-right) clamp(36px, 5vw, 56px) var(--side-left);
+  padding: clamp(64px, 9vw, 112px) var(--side-right) clamp(44px, 6vw, 68px) var(--side-left);
 }
 
 .pricing-hero-inner {
@@ -77,32 +77,40 @@ html:has(.pricing-page) {
   margin: 0 auto;
 }
 
-/* 3 equal-height Warm Oat & elevated Layer 2 tiers */
+/* 3 equal-height OpenAI/ChatGPT action-first pricing cards: 4% neutral ground vs crisp elevated Spark */
 .pricing-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
+  gap: 20px;
   align-items: stretch;
 }
 
 .tier-card {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
   padding: clamp(28px, 3vw, 34px);
-  border: 0;
+  border: 1px solid var(--site-line);
   border-radius: var(--plate-round);
-  background: var(--site-surface);
+  background: var(--site-canvas-soft);
 }
 
 .tier-card.is-featured {
   background: var(--site-surface-elevated);
-  border: 1px solid var(--site-focus);
+  border-color: var(--site-line-strong);
+  box-shadow: 0 2px 6px rgba(17, 17, 20, 0.04), 0 14px 32px rgba(17, 17, 20, 0.06);
 }
 
 .tier-head {
   display: grid;
-  gap: 12px;
+  gap: 10px;
+}
+
+.tier-summary {
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--soft);
+  text-wrap: pretty;
 }
 
 .tier-name {
@@ -146,22 +154,18 @@ html:has(.pricing-page) {
 }
 
 .tier-check {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   flex: none;
-  margin-top: 1px;
-  color: var(--soft);
-}
-
-.tier-card.is-featured .tier-check {
+  margin-top: 2px;
   color: var(--fg);
 }
 
 .tier-cta {
-  margin-top: auto;
   width: 100%;
-  min-height: 42px;
-  padding: 0 18px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
   font-size: 14.5px;
 }
 

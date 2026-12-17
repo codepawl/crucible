@@ -21,7 +21,7 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   text-align: center;
 }
 .landing .prompt-hero h1 {
-  margin: 0 0 28px;
+  margin: 0 0 36px;
   font: var(--heading-weight) clamp(36px, 4.4vw, 48px)/1.12 var(--display);
   letter-spacing: var(--display-tracking);
   text-wrap: balance;
@@ -31,7 +31,7 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   gap: 12px;
   padding: 18px 18px 14px 20px;
   border: 1px solid var(--edge);
-  border-radius: 20px;
+  border-radius: var(--plate-round);
   background: var(--site-canvas-soft);
   text-align: left;
   transition: border-color 140ms ease;
