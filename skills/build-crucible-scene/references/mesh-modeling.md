@@ -49,12 +49,14 @@ Tag rules worth knowing: caps keep the tags their faces had (an inset on `right`
 Outside MCP, the same recipe runs in Node:
 
 ```js
-import { createAgentScene } from '@codepawlhq/crucible/addons/agent-scene';
-const scene = createAgentScene({
-  format: 'crucible.scene', schemaVersion: 1,
+import { createAgentScene, loadAgentSceneModules } from '@codepawlhq/crucible/addons/agent-scene';
+const recipe = {
+  format: 'crucible.scene', schemaVersion: 2,
   geometries: [mesh], materials: [{ id: 'paint', color: [0.6, 0.6, 0.6] }],
   nodes: [{ id: 'part', geometry: mesh.id, material: 'paint' }],
-});
+};
+await loadAgentSceneModules(recipe);
+const scene = createAgentScene(recipe);
 const [report] = scene.inspectMeshes().meshes; // { ok, counts, faces, parts, tags, bounds, problems, edits, stack }
 ```
 

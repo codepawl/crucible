@@ -24,7 +24,7 @@ An app mounts Studio with `createStudio(container, options)` (see [Mount the Stu
 
 1. Run `npm run dev`.
 2. Open `/bench/studio/index.html`.
-3. Drop a `.cru` or `scene.json` file on the window, or choose **File > Open**.
+3. Drop a `.cru` scene file (legacy `.json` / `.scene.json` stay supported) on the window, or choose **File > Open**.
 
 ## The screen
 

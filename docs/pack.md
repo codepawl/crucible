@@ -7,8 +7,10 @@ This is slice 1 of #2178. It packs a still scene. Scroll, hover and view trigger
 ## Pack a scene
 
 ```sh
-npx crucible pack scene.json --out dist/scene
+npx crucible pack scene.cru --out dist/scene
 ```
+
+Legacy `.json` scene files stay supported too.
 
 It writes into `dist/scene`:
 

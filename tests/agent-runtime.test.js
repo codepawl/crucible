@@ -54,7 +54,7 @@ runTest('runtime reports real scene capabilities without launching a browser and
   const runtime = createAgentRuntime({ backend: 'cpu', memory: 64 });
   const capabilities = await runtime.capabilities();
   assert.equal(capabilities.phase, 'idle');
-  assert.equal(capabilities.scene.schemaVersion, 1);
+  assert.equal(capabilities.scene.schemaVersion, 2);
   assert.equal(capabilities.preview.maximumActiveScenes, 4);
   assert.equal(capabilities.preview.memoryBudgetMiB, 64);
   assert.equal(capabilities.preview.backend, 'cpu');

@@ -338,12 +338,13 @@ def test_bridge_send_and_receive_round_trip():
             check(send_result == {"FINISHED"}, "send_to_crucible finishes cleanly")
 
             glb_path = os.path.join(exchange_dir, "BridgeRoundTrip.glb")
-            json_path = os.path.join(exchange_dir, "BridgeRoundTrip.crucible.json")
+            recipe_path = os.path.join(exchange_dir, "BridgeRoundTrip.cru")
             check(os.path.isfile(glb_path) and os.path.getsize(glb_path) > 0, "send_to_crucible writes the GLB")
-            check(os.path.isfile(json_path), "send_to_crucible writes the inline .crucible.json recipe")
+            check(os.path.isfile(recipe_path), "send_to_crucible writes the inline .cru recipe")
 
-            with open(json_path, "r", encoding="utf-8") as handle:
+            with open(recipe_path, "r", encoding="utf-8") as handle:
                 recipe = json.load(handle)
+            check(recipe["schemaVersion"] == 2, "send_to_crucible writes schemaVersion 2")
             node_ids = {node["id"] for node in recipe["nodes"]}
             check(node_ids == {"Stand", "Widget"}, f"selected_only excludes unselected objects (got {sorted(node_ids)})")
             check(recipe["output"]["units"] == "cm", "recipe preserves Blender length unit")
@@ -362,17 +363,17 @@ def test_bridge_send_and_receive_round_trip():
             props_received = bpy.data.collections.get("Props")
             check(props_received is not None and "Stand" in props_received.objects and "Widget" in props_received.objects, "receive_from_crucible (.glb) preserves collection placement")
 
-            # Receive inline .crucible.json into a fresh scene and verify Y-up -> Z-up, parenting, units, camera, and properties.
+            # Receive inline .cru into a fresh scene and verify Y-up -> Z-up, parenting, units, camera, and properties.
             scene = scene_fixtures.clear_scene()
-            bpy.ops.crucible.receive_from_crucible(filepath=json_path)
+            bpy.ops.crucible.receive_from_crucible(filepath=recipe_path)
             json_stand = bpy.data.objects.get("Stand")
             json_widget = bpy.data.objects.get("Widget")
-            check(json_stand is not None and json_widget is not None, "receive_from_crucible (.crucible.json) builds inline objects")
-            check(json_widget.parent == json_stand, "receive_from_crucible (.crucible.json) preserves parent hierarchy")
-            check(abs(json_stand.location.x - 1.0) < 1e-4 and abs(json_stand.location.y - 2.0) < 1e-4 and abs(json_stand.location.z - 0.5) < 1e-4, "receive_from_crucible (.crucible.json) converts Y-up back to Blender Z-up")
-            check(json_widget.get("tag") == "hero" and abs(float(json_widget.get("weight", 0.0)) - 2.5) < 1e-5, "receive_from_crucible (.crucible.json) restores custom properties")
-            check(scene.unit_settings.length_unit == "CENTIMETERS", "receive_from_crucible (.crucible.json) restores scene units")
-            check(bpy.data.objects.get("CrucibleCamera") is not None, "receive_from_crucible (.crucible.json) creates the camera")
+            check(json_stand is not None and json_widget is not None, "receive_from_crucible (.cru) builds inline objects")
+            check(json_widget.parent == json_stand, "receive_from_crucible (.cru) preserves parent hierarchy")
+            check(abs(json_stand.location.x - 1.0) < 1e-4 and abs(json_stand.location.y - 2.0) < 1e-4 and abs(json_stand.location.z - 0.5) < 1e-4, "receive_from_crucible (.cru) converts Y-up back to Blender Z-up")
+            check(json_widget.get("tag") == "hero" and abs(float(json_widget.get("weight", 0.0)) - 2.5) < 1e-5, "receive_from_crucible (.cru) restores custom properties")
+            check(scene.unit_settings.length_unit == "CENTIMETERS", "receive_from_crucible (.cru) restores scene units")
+            check(bpy.data.objects.get("CrucibleCamera") is not None, "receive_from_crucible (.cru) creates the camera")
 
             # Regression 1 & 2: operator kwargs override scene.crucible_bridge, and selected child without parent uses world TRS.
             scene.crucible_bridge.selected_only = False

@@ -35,7 +35,7 @@ function refuse(message) {
 /** The checks that need no compile: they name the recipe field and what to pass instead. */
 export function validatePackRecipe(recipe) {
   if (recipe === null || typeof recipe !== 'object' || Array.isArray(recipe)) {
-    refuse('recipe: got something that is not an object; pass a scene.json written for format crucible.scene.');
+    refuse('recipe: got something that is not an object; pass a .cru scene (or .json recipe) written for format crucible.scene.');
   }
   if (recipe.format !== RECIPE_FORMAT) {
     refuse(`recipe.format: got ${JSON.stringify(recipe.format)}; expected "${RECIPE_FORMAT}". Pass a scene recipe, not a glTF or a pack.`);

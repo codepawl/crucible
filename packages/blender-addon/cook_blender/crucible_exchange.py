@@ -1,4 +1,4 @@
-"""Pure-Python Crucible exchange helpers: coordinates, glTF extras, and crucible.scene v1 recipe conversion.
+"""Pure-Python Crucible exchange helpers: coordinates, glTF extras, and crucible.scene v2 recipe conversion.
 
 This module intentionally imports no `bpy` or `mathutils`, so pytest can verify every conversion,
 path security guard, GLB chunk helper, and primitive mesh builder without Blender.
@@ -12,7 +12,7 @@ import struct
 from . import blender_conversions as conversions
 
 CRUCIBLE_SCENE_FORMAT = "crucible.scene"
-CRUCIBLE_SCENE_SCHEMA_VERSION = 1
+CRUCIBLE_SCENE_SCHEMA_VERSION = 2
 SUPPORTED_RECIPE_VERSIONS = (1, 2)
 
 GLB_MAGIC = 0x46546C67
@@ -48,7 +48,8 @@ MAXIMUM_OUTPUT_FPS = 60
 MINIMUM_OUTPUT_SIDE = 64
 
 VALID_GLTF_EXTENSIONS = (".glb", ".gltf")
-VALID_EXCHANGE_EXTENSIONS = (".glb", ".gltf", ".json")
+VALID_RECIPE_EXTENSIONS = (".cru", ".json")
+VALID_EXCHANGE_EXTENSIONS = (".glb", ".gltf", ".cru", ".json")
 
 
 # ---- Coordinates and transforms ----
@@ -334,7 +335,7 @@ def resolve_exchange_file(base_directory, relative_path, allowed_extensions=VALI
 
 
 def build_send_paths(target_path, scene_name="scene", write_recipe=True):
-    """Computes (glb_path, json_path_or_none) from an exchange folder or explicit file path."""
+    """Computes (glb_path, recipe_path_or_none) from an exchange folder or explicit file path."""
     if not isinstance(target_path, str) or not target_path.strip():
         raise ValueError("No exchange folder or file path is set. Set Exchange path in the Crucible panel or Add-on Preferences.")
     if "\x00" in target_path:
@@ -344,10 +345,13 @@ def build_send_paths(target_path, scene_name="scene", write_recipe=True):
 
     if os.path.isdir(cleaned) or target_path.strip().endswith(("/", "\\")):
         glb_path = os.path.join(cleaned, f"{stem}.glb")
-        json_path = os.path.join(cleaned, f"{stem}.crucible.json") if write_recipe else None
-        return glb_path, json_path
+        recipe_path = os.path.join(cleaned, f"{stem}.cru") if write_recipe else None
+        return glb_path, recipe_path
 
     lowered = cleaned.lower()
+    if lowered.endswith(".cru"):
+        base = cleaned[: -len(".cru")]
+        return f"{base}.glb", (cleaned if write_recipe else None)
     if lowered.endswith(".crucible.json"):
         base = cleaned[: -len(".crucible.json")]
         return f"{base}.glb", (cleaned if write_recipe else None)
@@ -356,16 +360,16 @@ def build_send_paths(target_path, scene_name="scene", write_recipe=True):
         return f"{base}.glb", (cleaned if write_recipe else None)
     if lowered.endswith(".glb"):
         base = cleaned[: -len(".glb")]
-        return cleaned, (f"{base}.crucible.json" if write_recipe else None)
+        return cleaned, (f"{base}.cru" if write_recipe else None)
     if lowered.endswith(".gltf"):
         base = cleaned[: -len(".gltf")]
-        return f"{base}.glb", (f"{base}.crucible.json" if write_recipe else None)
+        return f"{base}.glb", (f"{base}.cru" if write_recipe else None)
 
-    return f"{cleaned}.glb", (f"{cleaned}.crucible.json" if write_recipe else None)
+    return f"{cleaned}.glb", (f"{cleaned}.cru" if write_recipe else None)
 
 
 def resolve_receive_file(target_path, scene_name="scene"):
-    """Finds the .glb, .gltf, or .json file to receive from an exchange folder or explicit file path."""
+    """Finds the .glb, .gltf, .cru, or .json file to receive from an exchange folder or explicit file path."""
     if not isinstance(target_path, str) or not target_path.strip():
         raise ValueError("No exchange folder or file path is set. Set Exchange path in the Crucible panel or Add-on Preferences.")
     if "\x00" in target_path:
@@ -376,8 +380,10 @@ def resolve_receive_file(target_path, scene_name="scene"):
         stem = sanitize_filename_stem(scene_name, fallback="scene")
         preferred = [
             os.path.join(cleaned, f"{stem}.glb"),
+            os.path.join(cleaned, f"{stem}.cru"),
             os.path.join(cleaned, f"{stem}.crucible.json"),
             os.path.join(cleaned, "scene.glb"),
+            os.path.join(cleaned, "scene.cru"),
             os.path.join(cleaned, "scene.crucible.json"),
             os.path.join(cleaned, "scene.json"),
         ]
@@ -391,13 +397,13 @@ def resolve_receive_file(target_path, scene_name="scene"):
         )
         if entries:
             return entries[0]
-        raise ValueError(f"No .glb, .gltf, or .json file found in exchange folder '{cleaned}'. Send a scene first or choose a file.")
+        raise ValueError(f"No .glb, .gltf, .cru, or .json file found in exchange folder '{cleaned}'. Send a scene first or choose a file.")
 
     if not os.path.isfile(cleaned):
         raise ValueError(f"Exchange file '{cleaned}' does not exist. Check the Exchange path or send a scene first.")
     extension = os.path.splitext(cleaned)[1].lower()
     if extension not in VALID_EXCHANGE_EXTENSIONS:
-        raise ValueError(f"Unsupported exchange file '{cleaned}' ({extension or 'no extension'}). Expected .glb, .gltf, or .json.")
+        raise ValueError(f"Unsupported exchange file '{cleaned}' ({extension or 'no extension'}). Expected .glb, .gltf, .cru, or .json.")
     return cleaned
 
 
@@ -632,10 +638,10 @@ def read_glb_bridge_metadata(glb_path):
     }
 
 
-# ---- crucible.scene v1 recipe builder (Blender -> Crucible) ----
+# ---- crucible.scene v2 recipe builder (Blender -> Crucible) ----
 
 def _inline_box_geometry_from_bounds(geometry_id, local_bounds):
-    """Builds a self-contained inline crucible.scene box/mesh geometry from Blender local bounds [(min), (max)]."""
+    """Builds a self-contained inline crucible.scene v2 box/mesh geometry from Blender local bounds [(min), (max)]."""
     if not local_bounds or len(local_bounds) != 2:
         return {"id": geometry_id, "type": "box", "bevel": 0}
     min_b, max_b = local_bounds
@@ -646,14 +652,15 @@ def _inline_box_geometry_from_bounds(geometry_id, local_bounds):
 
     is_unit = all(abs(axis_size - 1.0) <= 1e-5 for axis_size in size_y)
     is_centered = all(abs(coord) <= 1e-5 for coord in center_y)
-    if is_unit and is_centered:
-        return {"id": geometry_id, "type": "box", "bevel": 0}
+    if is_centered:
+        if is_unit:
+            return {"id": geometry_id, "type": "box", "bevel": 0}
+        return {"id": geometry_id, "type": "box", "width": size_y[0], "height": size_y[1], "depth": size_y[2], "bevel": 0}
 
     edits = []
     if not is_unit:
         edits.append({"op": "transform_selection", "select": {"all": True}, "scale": size_y})
-    if not is_centered:
-        edits.append({"op": "translate", "select": {"all": True}, "offset": center_y})
+    edits.append({"op": "translate", "select": {"all": True}, "offset": center_y})
     return {
         "id": geometry_id,
         "type": "mesh",
@@ -675,7 +682,7 @@ def _unique_id(preferred, used_ids, fallback="item"):
 
 
 def build_crucible_recipe(snapshot):
-    """Builds a self-contained inline crucible.scene v1 recipe dict from a pure-Python scene snapshot.
+    """Builds a self-contained inline crucible.scene v2 recipe dict from a pure-Python scene snapshot.
 
     Never emits file-path `asset.id` references; every geometry is an inline primitive or mesh record.
     """

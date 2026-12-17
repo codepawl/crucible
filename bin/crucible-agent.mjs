@@ -59,7 +59,7 @@ export const NOTICE_TEXT_MAX_LENGTH = 300;
 export const OMITTED_IMAGE_PLACEHOLDER = '[Previous preview image omitted to save context tokens]';
 export const MODEL_ALIASES = MANAGED_MODEL_ALIASES;
 
-export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet] [--debug]`;
+export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.cru>] [--out <out.cru>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet] [--debug]`;
 
 const AGENT_VALUE_FLAGS = new Set([
   '--scene',
@@ -255,7 +255,7 @@ export function parseAgentArguments(argumentList) {
     throw new TypeError('Pass a prompt string or --prompt-file <path>, such as: crucible agent "Create a studio-lit ceramic mug".');
   }
   options.modelId = resolveModelId(options.model);
-  options.outPath = resolve(options.out ?? options.scene ?? 'scene.json');
+  options.outPath = resolve(options.out ?? options.scene ?? 'scene.cru');
   options.renderPath = options.render ? resolve(options.render) : null;
   options.exportGlbPath = options.exportGlb ? resolve(options.exportGlb) : null;
   options.exportWebPath = options.exportWeb ? resolve(options.exportWeb) : null;

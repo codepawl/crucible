@@ -6,12 +6,11 @@
 export const AGENT_TOOL_EXAMPLES = Object.freeze({
   scene_create: Object.freeze({
     recipe: {
-      format: 'crucible.scene', schemaVersion: 1,
-      geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+      format: 'crucible.scene', schemaVersion: 2,
       materials: [{ id: 'wood', color: [0.55, 0.36, 0.2], roughness: 0.8 }, { id: 'stone', color: [0.5, 0.5, 0.52] }],
       nodes: [
-        { id: 'floor', geometry: 'cube', material: 'stone', translation: [0, -0.05, 0], scale: [8, 0.1, 8] },
-        { id: 'crate', geometry: 'cube', material: 'wood', translation: [0, 0.5, 0] },
+        { id: 'floor', geo: { type: 'box', width: 8, height: 0.1, depth: 8, bevel: 0 }, material: 'stone', translation: [0, -0.05, 0] },
+        { id: 'crate', geo: { type: 'box', width: 1, height: 1, depth: 1, bevel: 0 }, material: 'wood', translation: [0, 0.5, 0] },
       ],
       camera: { eye: [3, 2, 4], target: [0, 0.5, 0], fov: 45 },
     },
@@ -21,7 +20,7 @@ export const AGENT_TOOL_EXAMPLES = Object.freeze({
     operations: [
       { type: 'set-node', id: 'crate', translation: [1, 0.5, 0] },
       { type: 'set-material', id: 'wood', color: [0.7, 0.2, 0.1], roughness: 0.5 },
-      { type: 'add-node', node: { id: 'crate2', geometry: 'cube', material: 'wood', translation: [-1.2, 0.5, 0], scale: [1, 0.6, 1] } },
+      { type: 'add-node', node: { id: 'crate2', geo: { type: 'box', width: 1, height: 0.6, depth: 1, bevel: 0 }, material: 'wood', translation: [-1.2, 0.3, 0] } },
       { type: 'set-camera', eye: [4, 3, 5], target: [0, 0.5, 0] },
     ],
   }),
