@@ -91,8 +91,8 @@ export function smoothStrands(points, strandCount, pointsPerStrand, subdivisions
 /** Triangle indices of the ribbons: two triangles per segment. They depend only on the layout, so build them once. */
 export function ribbonIndices(strandCount, pointsPerStrand) {
   const segments = pointsPerStrand - 1;
-  const vertexCount = strandCount * pointsPerStrand * 2;
-  const indices = vertexCount > 65535 ? new Uint32Array(strandCount * segments * 6) : new Uint16Array(strandCount * segments * 6);
+  // Always 32-bit: the WebGL2 backend draws every geometry with UNSIGNED_INT indices.
+  const indices = new Uint32Array(strandCount * segments * 6);
   let cursor = 0;
   for (let strand = 0; strand < strandCount; strand++) {
     for (let segment = 0; segment < segments; segment++) {
