@@ -1,4 +1,5 @@
 import { loadAgentSceneModules, loadMeshBooleans, meshBooleansLoaded } from './agent-scene-modules.js';
+import { nodeGeometrySpec } from './studio-own-mesh.js';
 import { resolveAgentAsk } from './studio-agent-context.js';
 import { hexToLinearRgb, linearRgbToHex } from './studio-controller.js';
 import {
@@ -774,7 +775,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
           }, { geometries: [{ type: 'mesh', base: { type: 'box' }, stack: [] }] });
           const nextRecipe = controller.exportRecipe();
           const nextNode = nextRecipe.nodes.find(item => item.id === selectedNode.id);
-          const nextSpec = nextRecipe.geometries.find(item => item.id === nextNode?.geometry);
+          const nextSpec = nodeGeometrySpec(nextRecipe, nextNode);
           syncedKeys.geometry = JSON.stringify({ id: selectedNode.id, spec: nextSpec, material: nextNode?.material });
           setStatus(true, 'Synced');
         };
@@ -1050,7 +1051,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
       setStatus(Boolean(material), material ? 'Synced' : 'No material');
     } else if (activeDomain === 'geometry') {
       targetLabel.textContent = selectedNode ? `Object: ${selectedNode.label || selectedNode.id}` : 'No object selected';
-      const spec = selectedNode ? recipe.geometries.find(item => item.id === selectedNode.geometry) : null;
+      const spec = nodeGeometrySpec(recipe, selectedNode);
       const key = JSON.stringify({ id: selectedNode?.id ?? null, spec, material: selectedNode?.material ?? null });
       if (syncedKeys.geometry !== key) {
         syncedKeys.geometry = key;

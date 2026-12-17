@@ -3,6 +3,7 @@
 // edit from a list of points. A point is `{ position, handleIn, handleOut }` in the node's own space, the form the Pen writes.
 import { mat4, vec3 } from 'gl-matrix';
 import { spanSamples } from './studio-pen-curve.js';
+import { nodeGeometrySpec } from './studio-own-mesh.js';
 
 export const CURVE_EDIT_MAX_POINTS = 256;
 export const CURVE_EDIT_POINT_RADIUS_PIXELS = 10;
@@ -208,7 +209,7 @@ export function nodeSpaceOf(node) {
 export function editableCurveOf(recipe, nodeId) {
   const node = (recipe?.nodes ?? []).find(candidate => candidate.id === nodeId);
   if (!node) throw new RangeError(`No node "${nodeId}" is in the scene. Select a curve part first.`);
-  const geometry = (recipe.geometries ?? []).find(candidate => candidate.id === node.geometry);
+  const geometry = nodeGeometrySpec(recipe, node);
   if (geometry?.type !== 'curve') throw new RangeError(`"${nodeId}" is not a curve. Select a curve part, or draw one with the Pen.`);
   if (!Array.isArray(geometry.points) || geometry.points.length === 0) {
     throw new RangeError(`The curve of "${nodeId}" is built from splines or a path, which the editor does not move. Draw a new curve with the Pen to edit its points.`);
@@ -222,7 +223,7 @@ export function editableCurveOf(recipe, nodeId) {
 }
 
 function uniqueGeometryId(recipe, wanted) {
-  const taken = new Set(recipe.geometries.map(geometry => geometry.id));
+  const taken = new Set((recipe.geometries ?? []).map(geometry => geometry.id));
   let candidate = wanted;
   for (let suffix = 2; taken.has(candidate); suffix += 1) candidate = `${wanted}-${suffix}`;
   return candidate;
@@ -239,6 +240,7 @@ export function curveStoreOperations(recipe, nodeId, { points, closed }) {
   if (points.length < OPEN_LEAST_POINTS) throw new RangeError(`A curve needs at least ${OPEN_LEAST_POINTS} points; received ${points.length}.`);
   const stored = points.map(point => ({ position: roundVector(point.position), handleIn: roundVector(point.handleIn), handleOut: roundVector(point.handleOut) }));
   const changed = { ...geometry, points: stored, closed };
+  if (node.geo !== undefined && node.geo !== null) return [{ type: 'set-node', id: node.id, geo: changed }];
   const sharing = recipe.nodes.filter(candidate => candidate.geometry === geometry.id).length > 1;
   if (!sharing) return [{ type: 'remove-geometry', id: geometry.id }, { type: 'add-geometry', geometry: changed }];
   const copyId = uniqueGeometryId(recipe, `${geometry.id}-${node.id}`);

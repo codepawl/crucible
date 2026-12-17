@@ -1,5 +1,5 @@
 import { createPropertyLine } from './studio-property-panel.js';
-import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
+import { CONVERTIBLE_PRIMITIVES, nodeGeometrySpec, planOwnMesh } from './studio-own-mesh.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
 import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
@@ -102,9 +102,9 @@ function titleOf(node, id) {
 function stackTargetOf(recipe, nodeId) {
   if (!nodeId) return { refusal: NO_SELECTION };
   const node = recipe.nodes.find(candidate => candidate.id === nodeId);
-  const spec = recipe.geometries?.find(candidate => candidate.id === node?.geometry);
+  const spec = nodeGeometrySpec(recipe, node);
   if (!spec || (spec.type !== 'mesh' && !CONVERTIBLE_PRIMITIVES.has(spec.type))) return { refusal: NO_MESH };
-  return { nodeId, geometryId: spec.id, stack: spec.type === 'mesh' ? spec.stack ?? [] : [] };
+  return { nodeId, geometryId: spec.id ?? node.geometry ?? null, stack: spec.type === 'mesh' ? spec.stack ?? [] : [] };
 }
 
 /** Why the node cannot carry modifiers (not a mesh or a shape that becomes one, or nothing selected), or null when it can. */

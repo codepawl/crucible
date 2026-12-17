@@ -1,6 +1,7 @@
 // Pure multi-object transform, copy-paste, batch property edit and mixed-field helpers for Studio.
 import { mat3, mat4, quat, vec3 } from 'gl-matrix';
 import { MIXED_PROPERTY_LABEL, summarizeSharedPropertyValues } from './studio-properties.js';
+import { nodeGeometrySpec, nodeHasGeometry } from './studio-own-mesh.js';
 import { registerStudioStyle } from './studio-registry.js';
 
 export const MIXED_SELECT_VALUE = '__mixed__';
@@ -457,7 +458,7 @@ export function batchAssignMaterialOperations(recipe, nodeIds, materialId) {
   const nodesById = new Map(recipe.nodes.map(node => [node.id, node]));
   const targets = [...new Set(nodeIds)]
     .map(nodeId => nodesById.get(nodeId))
-    .filter(node => node && node.geometry !== undefined);
+    .filter(node => nodeHasGeometry(node));
   if (targets.length === 0) {
     throw new RangeError(`Node "${String(nodeIds[0])}" has no geometry to paint.`);
   }
@@ -525,15 +526,16 @@ function uniqueGeometryId(takenIds, wanted) {
 export function batchShapeChangeOperations(recipe, nodeIds, fieldId, value, { shapeFieldsOf, checkedShapeValue }) {
   const uniqueNodeIds = [...new Set(nodeIds)];
   const nodesById = new Map(recipe.nodes.map(node => [node.id, node]));
-  const geometriesById = new Map(recipe.geometries.map(geometry => [geometry.id, geometry]));
+  const geometriesById = new Map((recipe.geometries ?? []).map(geometry => [geometry.id, geometry]));
   const selectedSet = new Set(uniqueNodeIds);
-  const takenGeometryIds = new Set(recipe.geometries.map(geometry => geometry.id));
+  const takenGeometryIds = new Set((recipe.geometries ?? []).map(geometry => geometry.id));
   const groupedByGeometryId = new Map();
+  const inlineNodeIds = [];
   let validatedValue = null;
 
   for (const nodeId of uniqueNodeIds) {
     const node = nodesById.get(nodeId);
-    const geometry = node?.geometry === undefined ? null : geometriesById.get(node.geometry);
+    const geometry = nodeGeometrySpec(recipe, node);
     const fields = shapeFieldsOf(geometry);
     const field = fields?.find(candidate => candidate.id === fieldId);
     if (!field) {
@@ -542,12 +544,20 @@ export function batchShapeChangeOperations(recipe, nodeIds, fieldId, value, { sh
     if (validatedValue === null) {
       validatedValue = checkedShapeValue(field, value);
     }
-    const list = groupedByGeometryId.get(geometry.id) ?? [];
-    list.push(nodeId);
-    groupedByGeometryId.set(geometry.id, list);
+    if (node.geo !== undefined && node.geo !== null) {
+      inlineNodeIds.push(nodeId);
+    } else {
+      const list = groupedByGeometryId.get(geometry.id) ?? [];
+      list.push(nodeId);
+      groupedByGeometryId.set(geometry.id, list);
+    }
   }
 
   const operations = [];
+  for (const nodeId of inlineNodeIds) {
+    const node = nodesById.get(nodeId);
+    operations.push({ type: 'set-node', id: nodeId, geo: { ...node.geo, [fieldId]: validatedValue } });
+  }
   for (const [geometryId, memberNodeIds] of groupedByGeometryId.entries()) {
     const geometry = geometriesById.get(geometryId);
     const changed = { ...geometry, [fieldId]: validatedValue };
@@ -613,7 +623,7 @@ export function summarizeNodeSelection(recipe, selectedNodeIds, activeNodeId, {
   const scale = summarizeVectorComponents(poses.map(entry => entry.pose?.scale), [1, 1, 1], VALUE_TOLERANCE);
 
   const lockFor = property => poses.some(entry => entry.animated.includes(property));
-  const geometryNodes = orderedNodes.filter(node => node.geometry !== undefined);
+  const geometryNodes = orderedNodes.filter(node => nodeHasGeometry(node));
   const assignedSummary = summarizeSharedPropertyValues(geometryNodes.map(node => node.material ?? ''));
   const materialsById = new Map(recipe.materials.map(material => [material.id, material]));
   const distinctMaterials = [];
@@ -669,11 +679,7 @@ export function summarizeShapeSelection(recipe, selectedNodeIds, activeNodeId, {
     return null;
   }
   const nodesById = new Map(recipe.nodes.map(node => [node.id, node]));
-  const geometriesById = new Map(recipe.geometries.map(geometry => [geometry.id, geometry]));
-  const geometries = uniqueIds.map(nodeId => {
-    const node = nodesById.get(nodeId);
-    return node?.geometry === undefined ? null : (geometriesById.get(node.geometry) ?? null);
-  });
+  const geometries = uniqueIds.map(nodeId => nodeGeometrySpec(recipe, nodesById.get(nodeId)));
   if (uniqueIds.length === 1) {
     const geometry = geometries[0];
     const fields = shapeFieldsOf(geometry);

@@ -3,6 +3,7 @@
 import { createPropertyLine, createSwitchLine } from './studio-property-panel.js';
 import { registerStudioStyle } from './studio-registry.js';
 import { syncSelectMixedOption } from './studio-multi-edit.js';
+import { nodeGeometrySpec, nodeHasGeometry } from './studio-own-mesh.js';
 
 const LEVEL_FACES = Object.freeze(['bottom', 'center', 'top']);
 const RELATION_KINDS = Object.freeze(['attach', 'flush', 'align', 'centered', 'gap', 'level', 'connect']);
@@ -428,7 +429,7 @@ export function mountObjectExtrasPanel({
 
   async function applyBillboardState(enabled, screenHeight, alwaysOnTop) {
     const { recipe, primary } = activeSelection();
-    if (!primary || !primary.geometry) return;
+    if (!primary || !nodeHasGeometry(primary)) return;
     try {
       if (!enabled) {
         if (typeof controller.loadRecipe === 'function') {
@@ -521,8 +522,8 @@ export function mountObjectExtrasPanel({
   function sync() {
     const { recipe, nodes, primary } = activeSelection();
     syncDisplayControls(nodes);
-    const hasMesh = nodes.some(node => node.geometry !== undefined);
-    const hasMeshOrAsset = nodes.some(node => node.geometry !== undefined || node.asset !== undefined);
+    const hasMesh = nodes.some(node => nodeHasGeometry(node));
+    const hasMeshOrAsset = nodes.some(node => nodeHasGeometry(node) || node.asset !== undefined);
     holdoutSwitch.button.disabled = !hasMeshOrAsset;
     shadowCatcherSwitch.button.disabled = !hasMeshOrAsset;
     shadowOnlySwitch.button.disabled = !hasMeshOrAsset;
@@ -535,7 +536,7 @@ export function mountObjectExtrasPanel({
     setSwitchChecked(decalSwitch.button, primary?.decal === true);
     depthLayerSelect.value = String(primary?.depthLayer ?? 0);
 
-    const geometry = primary?.geometry ? recipe.geometries?.find(item => item.id === primary.geometry) : null;
+    const geometry = nodeGeometrySpec(recipe, primary);
     const isPlaneBillboardEligible = Boolean(geometry && (geometry.type === 'plane' || geometry.type === 'grid'));
     setLineVisible(billboardSwitch.line, isPlaneBillboardEligible);
     const billboardActive = Boolean(primary?.billboard);

@@ -2,7 +2,7 @@
 // (mesh-vertex-brush.js), written through the scene's operations so it is one undo step and saved with the recipe. The
 // colours live on the mesh as its corner attribute "color", the one a vertex_color edit, a GLB export and the renderer use.
 import { MAX_MESH_EDITS } from './mesh-operations.js';
-import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
+import { CONVERTIBLE_PRIMITIVES, nodeGeometrySpec, planOwnMesh } from './studio-own-mesh.js';
 import { hexToLinearRgb } from './studio-controller.js';
 
 const COLOR_PRECISION = 10000;
@@ -14,7 +14,7 @@ function refusal(message) {
 
 function geometryOfNode(recipe, nodeId) {
   const node = recipe.nodes.find(candidate => candidate.id === nodeId);
-  const geometry = recipe.geometries.find(candidate => candidate.id === node?.geometry);
+  const geometry = nodeGeometrySpec(recipe, node);
   return { node, geometry };
 }
 

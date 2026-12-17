@@ -1,3 +1,6 @@
+import { nodeGeometrySpec, nodeHasGeometry } from './studio-own-mesh.js';
+export { nodeHasGeometry };
+
 export const STUDIO_TOOLS = Object.freeze(['select', 'translate', 'rotate', 'scale']);
 export const STUDIO_TABS = Object.freeze(['node', 'modifiers', 'look', 'camera', 'export']);
 // The shapes of the add menu, in the groups it shows them in and in the order of Blender's Add menu: the basic meshes, then
@@ -34,12 +37,13 @@ export const STUDIO_MATERIAL_PRESETS = Object.freeze({
   'matte-slate': Object.freeze({ label: 'Slate', color: [0.1, 0.12, 0.15], roughness: 0.86, metallic: 0.04, clearcoat: 0, opacity: 1, emission: 0 }),
 });
 
-export function primitiveGeometrySpec(primitiveType) {
+export function primitiveGeometrySpec(primitiveType, schemaVersion = 1) {
+  const isV2 = schemaVersion === 2;
   switch (primitiveType) {
     case 'box':
       return {
         labelPrefix: 'Box',
-        geometry: { type: 'box', bevel: 0 },
+        geometry: isV2 ? { type: 'box', width: 1, height: 1, depth: 1, bevel: 0 } : { type: 'box', bevel: 0 },
         translation: [0, 0.5, 0],
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
@@ -47,58 +51,58 @@ export function primitiveGeometrySpec(primitiveType) {
     case 'sphere':
       return {
         labelPrefix: 'Sphere',
-        geometry: { type: 'sphere', segments: 36, rings: 24 },
+        geometry: isV2 ? { type: 'sphere', radius: 0.5, segments: 36, rings: 24 } : { type: 'sphere', segments: 36, rings: 24 },
         translation: [0, 0.5, 0],
         rotation: [0, 0, 0, 1],
-        scale: [0.5, 0.5, 0.5],
+        scale: isV2 ? [1, 1, 1] : [0.5, 0.5, 0.5],
       };
     case 'cylinder':
       return {
         labelPrefix: 'Cylinder',
-        geometry: { type: 'cylinder', segments: 48, bevel: 0 },
+        geometry: isV2 ? { type: 'cylinder', radius: 0.5, height: 1, segments: 48, bevel: 0 } : { type: 'cylinder', segments: 48, bevel: 0 },
         translation: [0, 0.5, 0],
         rotation: [0, 0, 0, 1],
-        scale: [0.5, 1, 0.5],
+        scale: isV2 ? [1, 1, 1] : [0.5, 1, 0.5],
       };
     case 'cone':
       return {
         labelPrefix: 'Cone',
-        geometry: { type: 'cone', radiusTop: 0, radiusBottom: 1, segments: 48 },
+        geometry: isV2 ? { type: 'cone', radiusTop: 0, radiusBottom: 0.55, height: 1, segments: 48 } : { type: 'cone', radiusTop: 0, radiusBottom: 1, segments: 48 },
         translation: [0, 0.5, 0],
         rotation: [0, 0, 0, 1],
-        scale: [0.55, 1, 0.55],
+        scale: isV2 ? [1, 1, 1] : [0.55, 1, 0.55],
       };
     case 'torus':
       return {
         labelPrefix: 'Torus',
-        geometry: { type: 'torus', tubeRadius: 0.24, segments: 56, sides: 24 },
+        geometry: isV2 ? { type: 'torus', radius: 0.7, tubeRadius: 0.168, segments: 56, sides: 24 } : { type: 'torus', tubeRadius: 0.24, segments: 56, sides: 24 },
         translation: [0, 0.72, 0],
         rotation: [0, 0, 0, 1],
-        scale: [0.7, 0.7, 0.7],
+        scale: isV2 ? [1, 1, 1] : [0.7, 0.7, 0.7],
       };
     case 'plane':
       return {
         labelPrefix: 'Plane',
-        geometry: { type: 'plane', segments: 8 },
+        geometry: isV2 ? { type: 'plane', width: 4, depth: 4, segments: 8 } : { type: 'plane', segments: 8 },
         translation: [0, 0.02, 0],
-        rotation: [-0.7071, 0, 0, 0.7071],
-        scale: [4, 4, 1],
+        rotation: isV2 ? [0, 0, 0, 1] : [-0.7071, 0, 0, 0.7071],
+        scale: isV2 ? [1, 1, 1] : [4, 4, 1],
       };
     case 'icoSphere':
       return {
         labelPrefix: 'Icosphere',
-        geometry: { type: 'icoSphere', subdivisions: 2 },
+        geometry: isV2 ? { type: 'icoSphere', radius: 0.5, subdivisions: 2 } : { type: 'icoSphere', subdivisions: 2 },
         translation: [0, 0.5, 0],
         rotation: [0, 0, 0, 1],
-        scale: [0.5, 0.5, 0.5],
+        scale: isV2 ? [1, 1, 1] : [0.5, 0.5, 0.5],
       };
     case 'disc':
       return {
         labelPrefix: 'Circle',
-        geometry: { type: 'circle', segments: 64 },
+        geometry: isV2 ? { type: 'circle', radius: 0.5, segments: 64 } : { type: 'circle', segments: 64 },
         translation: [0, 0.02, 0],
         rotation: [-0.7071, 0, 0, 0.7071],
-        scale: [0.5, 0.5, 1],
+        scale: isV2 ? [1, 1, 1] : [0.5, 0.5, 1],
       };
     case 'text':
       return {
@@ -320,17 +324,17 @@ export function buildGeneratorAddOperations(recipe, generatorType, { materialId 
     return { nodeId: explosionId, label: spec.label, geometryId: null, operations };
   }
 
+  const isV2 = recipe?.schemaVersion === 2;
   const node = {
     id: nodeId,
     label: spec.label,
     translation: [...spec.translation],
-    rotation: [...spec.rotation],
-    scale: [...spec.scale],
+    rotation: isV2 && generatorType === 'water' ? [0, 0, 0, 1] : [...spec.rotation],
+    scale: isV2 && generatorType === 'water' ? [1, 1, 1] : [...spec.scale],
   };
 
   if (spec.grass) {
-    const geometriesById = new Map((recipe?.geometries ?? []).map(geometry => [geometry.id, geometry]));
-    let terrainNode = (recipe?.nodes ?? []).find(candidate => geometriesById.get(candidate.geometry)?.type === 'terrain');
+    let terrainNode = (recipe?.nodes ?? []).find(candidate => nodeGeometrySpec(recipe, candidate)?.type === 'terrain');
     if (!terrainNode) {
       const groundGeometryId = nextUniqueId(takenGeometryIds, 'geo-terrain');
       takenGeometryIds.add(groundGeometryId);
@@ -353,7 +357,10 @@ export function buildGeneratorAddOperations(recipe, generatorType, { materialId 
 
   if (spec.geometry) {
     geometryId = nextUniqueId(takenGeometryIds, `geo-${baseSlug}`);
-    operations.push({ type: 'add-geometry', geometry: { id: geometryId, ...spec.geometry } });
+    const geometryRecord = isV2 && generatorType === 'water'
+      ? { type: 'plane', width: 8, depth: 8, segments: 32 }
+      : spec.geometry;
+    operations.push({ type: 'add-geometry', geometry: { id: geometryId, ...geometryRecord } });
     let resolvedMaterialId = null;
     if (spec.materialSpec) {
       resolvedMaterialId = nextUniqueId(takenMaterialIds, baseSlug);
@@ -395,11 +402,11 @@ export function buildTemplateRecipe(templateName = 'blockout') {
   if (templateName === 'blockout') {
     return {
       format: 'crucible.scene',
-      schemaVersion: 1,
+      schemaVersion: 2,
       geometries: [
-        { id: 'block', type: 'box', bevel: 0 },
-        { id: 'ball', type: 'sphere', segments: 48, rings: 24 },
-        { id: 'spike', type: 'cone', radiusTop: 0, radiusBottom: 0.5, segments: 48 },
+        { id: 'block', type: 'box', width: 1, height: 1, depth: 1, bevel: 0 },
+        { id: 'ball', type: 'sphere', radius: 1, segments: 48, rings: 24 },
+        { id: 'spike', type: 'cone', radiusTop: 0, radiusBottom: 0.5, height: 1, segments: 48 },
       ],
       materials: [
         { id: 'clay', tag: 'surface', color: [0.62, 0.62, 0.64], roughness: 0.7, metallic: 0 },
@@ -417,12 +424,12 @@ export function buildTemplateRecipe(templateName = 'blockout') {
   if (templateName === 'pedestal') {
     return {
       format: 'crucible.scene',
-      schemaVersion: 1,
+      schemaVersion: 2,
       geometries: [
-        { id: 'floor', type: 'box', bevel: 0 },
-        { id: 'plinth', type: 'cylinder', segments: 64, bevel: 0.03 },
-        { id: 'sculpture', type: 'icoSphere', subdivisions: 3 },
-        { id: 'halo', type: 'torus', tubeRadius: 0.1, segments: 64, sides: 24 },
+        { id: 'floor', type: 'box', width: 1, height: 1, depth: 1, bevel: 0 },
+        { id: 'plinth', type: 'cylinder', radius: 1, height: 1, segments: 64, bevel: 0.03 },
+        { id: 'sculpture', type: 'icoSphere', radius: 1, subdivisions: 3 },
+        { id: 'halo', type: 'torus', radius: 1, tubeRadius: 0.1, segments: 64, sides: 24 },
       ],
       materials: [
         { id: 'floor-mat', tag: 'surface', color: [0.09, 0.1, 0.12], roughness: 0.9, metallic: 0.02 },
@@ -444,11 +451,11 @@ export function buildTemplateRecipe(templateName = 'blockout') {
   if (templateName === 'courtyard') {
     return {
       format: 'crucible.scene',
-      schemaVersion: 1,
+      schemaVersion: 2,
       geometries: [
-        { id: 'ground-box', type: 'box', bevel: 0 },
-        { id: 'arch-box', type: 'box', bevel: 0.03 },
-        { id: 'dome', type: 'sphere', segments: 36, rings: 20 },
+        { id: 'ground-box', type: 'box', width: 1, height: 1, depth: 1, bevel: 0 },
+        { id: 'arch-box', type: 'box', width: 1, height: 1, depth: 1, bevel: 0.03 },
+        { id: 'dome', type: 'sphere', radius: 1, segments: 36, rings: 20 },
       ],
       materials: [
         { id: 'travertine', tag: 'surface', color: [0.62, 0.56, 0.46], roughness: 0.72, metallic: 0 },
@@ -470,9 +477,9 @@ export function buildTemplateRecipe(templateName = 'blockout') {
   if (templateName === 'empty') {
     return {
       format: 'crucible.scene',
-      schemaVersion: 1,
+      schemaVersion: 2,
       geometries: [
-        { id: 'floor', type: 'box', bevel: 0 },
+        { id: 'floor', type: 'box', width: 1, height: 1, depth: 1, bevel: 0 },
       ],
       materials: [
         { id: 'floor-mat', tag: 'surface', color: [0.11, 0.13, 0.15], roughness: 0.88, metallic: 0.04 },
@@ -490,7 +497,7 @@ export function buildTemplateRecipe(templateName = 'blockout') {
     const blank = buildTemplateRecipe('empty');
     return {
       ...blank,
-      geometries: [...blank.geometries, { id: 'block', type: 'box', bevel: 0 }],
+      geometries: [...blank.geometries, { id: 'block', type: 'box', width: 1, height: 1, depth: 1, bevel: 0 }],
       materials: [...blank.materials, { id: 'clay', tag: 'surface', color: [0.62, 0.62, 0.64], roughness: 0.7, metallic: 0 }],
       nodes: [...blank.nodes, { id: 'cube', label: 'Cube', geometry: 'block', material: 'clay', translation: [0, 0.5, 0] }],
       camera: { eye: [3.2, 2.2, 3.6], target: [0, 0.5, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 120 },
@@ -498,13 +505,13 @@ export function buildTemplateRecipe(templateName = 'blockout') {
   }
   return {
     format: 'crucible.scene',
-    schemaVersion: 1,
+    schemaVersion: 2,
     geometries: [
-      { id: 'floor', type: 'box', bevel: 0 },
-      { id: 'plinth', type: 'cone', radiusTop: 1.2, radiusBottom: 1.35, segments: 48 },
-      { id: 'ring', type: 'torus', tubeRadius: 0.14, segments: 64, sides: 28 },
-      { id: 'core', type: 'sphere', segments: 48, rings: 24 },
-      { id: 'beacon', type: 'box', bevel: 0.05 },
+      { id: 'floor', type: 'box', width: 1, height: 1, depth: 1, bevel: 0 },
+      { id: 'plinth', type: 'cone', radiusTop: 1.2, radiusBottom: 1.35, height: 1, segments: 48 },
+      { id: 'ring', type: 'torus', radius: 1, tubeRadius: 0.14, segments: 64, sides: 28 },
+      { id: 'core', type: 'sphere', radius: 1, segments: 48, rings: 24 },
+      { id: 'beacon', type: 'box', width: 1, height: 1, depth: 1, bevel: 0.05 },
     ],
     materials: [
       { id: 'slate', tag: 'surface', color: [0.07, 0.08, 0.1], roughness: 0.85, metallic: 0.05 },

@@ -1,3 +1,5 @@
+import { CONVERTIBLE_PRIMITIVES, nodeGeometrySpec, planOwnMesh } from './studio-own-mesh.js';
+
 // The Apply and Set origin menus of Studio: fold the selected object's location, rotation and scale into its geometry, and move
 // the point it turns and scales about. Each choice is one recipe operation (`apply-transform`, `set-origin`) sent as one scene
 // change, so one undo step brings the object back. The operations check the object and say what to do when they refuse it.
@@ -21,7 +23,7 @@ const SHAPE_BECAME_MESH = 'The shape is now a mesh, so it no longer has shape se
 
 function geometryOf(recipe, nodeId) {
   const node = recipe.nodes.find(candidate => candidate.id === nodeId);
-  return recipe.geometries.find(candidate => candidate.id === node?.geometry) ?? null;
+  return nodeGeometrySpec(recipe, node);
 }
 
 const AT_REST = Object.freeze({ location: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
@@ -54,7 +56,17 @@ export function createApplyMenus({ createMenuPopover, createMenuItem, controller
       return false;
     }
     try {
-      controller.applyImportOperations([{ ...operation, node: nodeId }], { detail: { kind: 'topology', nodeId } });
+      const recipe = controller.exportRecipe();
+      const node = recipe.nodes.find(candidate => candidate.id === nodeId);
+      const spec = nodeGeometrySpec(recipe, node);
+      const needsV2MeshPrep = Boolean(
+        spec
+        && !(spec.stack?.length > 0)
+        && (spec.type === 'mesh' || CONVERTIBLE_PRIMITIVES.has(spec.type))
+        && (node?.geo !== undefined || (recipe.schemaVersion === 2 && spec.type !== 'mesh')),
+      );
+      const prepOperations = needsV2MeshPrep ? planOwnMesh(recipe, nodeId).operations : [];
+      controller.applyImportOperations([...prepOperations, { ...operation, node: nodeId }], { detail: { kind: 'topology', nodeId } });
     } catch (error) {
       announceError(error.message);
       return false;

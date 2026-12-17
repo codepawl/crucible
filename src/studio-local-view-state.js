@@ -27,7 +27,7 @@ export function enterLocalView(nodes, selectedIds, camera) {
 }
 
 function countDrawnNodes(nodes, members) {
-  const drawn = nodes.filter(node => members.has(node.id) && node.geometry !== undefined).length;
+  const drawn = nodes.filter(node => members.has(node.id) && (node.geometry !== undefined || (node.geo !== undefined && node.geo !== null))).length;
   return drawn > 0 ? drawn : members.size;
 }
 

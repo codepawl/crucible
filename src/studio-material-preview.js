@@ -49,10 +49,9 @@ function injectPreviewStyle(documentReference) {
 function sphereRecipe(material, recipe) {
   return {
     format: 'crucible.scene',
-    schemaVersion: 1,
-    geometries: [{ id: 'material-preview-sphere', type: 'sphere' }],
+    schemaVersion: 2,
     materials: [material],
-    nodes: [{ id: 'material-preview', geometry: 'material-preview-sphere', material: material.id }],
+    nodes: [{ id: 'material-preview', geo: { type: 'sphere', radius: 1 }, material: material.id }],
     camera: PREVIEW_CAMERA,
     environment: recipe.environment ?? {},
     effects: recipe.effects ?? {},
@@ -157,9 +156,10 @@ export function createMaterialPreview({
 
   async function draw(material, key, ticket) {
     const recipe = controller.exportRecipe();
-    await prepare({ materials: [material] });
+    const previewRecipe = sphereRecipe(material, recipe);
+    await prepare(previewRecipe);
     if (ticket !== generation || disposed || !pageShown()) return;
-    const scene = createAgentScene(sphereRecipe(material, recipe));
+    const scene = createAgentScene(previewRecipe);
     const isFirstFrame = !renderer;
     const activeRenderer = ensureRenderer(scene, material);
     if (!isFirstFrame) activeRenderer.replaceParts(scene.parts);

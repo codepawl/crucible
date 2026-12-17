@@ -6,7 +6,7 @@ import { polygonMeshOf } from './agent-mesh.js';
 import { faceNormals } from './mesh-normals.js';
 import { resolveAgentAsk } from './studio-agent-context.js';
 import { edgeCornerTable, UnionFind } from './mesh-topology.js';
-import { planOwnMesh } from './studio-own-mesh.js';
+import { nodeGeometrySpec, planOwnMesh } from './studio-own-mesh.js';
 import { registerStudioStyle } from './studio-registry.js';
 import { DEFAULT_TEXTURE_SIZE, texelDensityOfFaces } from './mesh-uv-density.js';
 import { parsePinnedFaces, pinnedIslandIndices, propertiesWithPins } from './studio-uv-pins.js';
@@ -1273,7 +1273,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     const nodeId = controller.selectedNodeId;
     const recipe = controller.exportRecipe();
     const node = nodeId ? recipe.nodes.find(candidate => candidate.id === nodeId) : null;
-    const spec = node?.geometry ? recipe.geometries?.find(candidate => candidate.id === node.geometry) : null;
+    const spec = nodeGeometrySpec(recipe, node);
     if (!node || !spec) {
       currentTarget = null;
       currentAnalysis = analyzeUvLayout(null);
@@ -1288,7 +1288,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
       return;
     }
     const previousNode = currentTarget?.nodeId;
-    currentTarget = { nodeId: node.id, label: node.label || node.id, geometryId: spec.id };
+    currentTarget = { nodeId: node.id, label: node.label || node.id, geometryId: spec.id ?? node.geometry ?? null };
     if (previousNode !== currentTarget.nodeId) {
       selectedIslands.clear();
       activeIsland = -1;

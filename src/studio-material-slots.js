@@ -1,6 +1,7 @@
 // Studio helpers for joining objects with different materials into one slotted mesh and assigning face materials in edit mode.
 import { createEmptySelectState } from './studio-empty-select.js';
 import { MIXED_SELECT_VALUE, syncSelectMixedOption } from './studio-multi-edit.js';
+import { nodeGeometrySpec } from './studio-own-mesh.js';
 export {
   MATERIAL_TEXTURE_MAP_SLOTS,
   PROCEDURAL_PRESET_LABELS,
@@ -38,16 +39,20 @@ export function planJoinOperations(recipe, activeId, otherIds, meshGeometryOfPri
   const operations = [];
   const takenIds = new Set((recipe.geometries ?? []).map(geometry => geometry.id));
   const nodesById = new Map((recipe.nodes ?? []).map(node => [node.id, node]));
-  const geometriesById = new Map((recipe.geometries ?? []).map(geometry => [geometry.id, geometry]));
+  const schemaVersion = recipe.schemaVersion ?? 1;
   for (const nodeId of [activeId, ...otherIds]) {
     const node = nodesById.get(nodeId);
-    const geometry = geometriesById.get(node?.geometry);
-    if (!geometry || geometry.type === 'mesh') continue;
-    const converted = meshGeometryOfPrimitive(geometry);
+    const geometry = nodeGeometrySpec(recipe, node);
+    if (!geometry) continue;
+    const hasInlineGeo = node.geo !== undefined && node.geo !== null;
+    if (geometry.type === 'mesh' && !hasInlineGeo) continue;
+    const converted = geometry.type === 'mesh' ? structuredClone(geometry) : meshGeometryOfPrimitive(geometry, { schemaVersion });
     if (!converted) continue;
-    const meshId = freeGeometryId(takenIds, geometry.id);
+    const meshId = freeGeometryId(takenIds, hasInlineGeo ? nodeId : geometry.id);
     operations.push({ type: 'add-geometry', geometry: { ...converted, id: meshId } });
-    operations.push({ type: 'set-node', id: nodeId, geometry: meshId });
+    operations.push(hasInlineGeo
+      ? { type: 'set-node', id: nodeId, geo: null, geometry: meshId }
+      : { type: 'set-node', id: nodeId, geometry: meshId });
   }
   operations.push({ type: 'join-meshes', node: activeId, nodes: otherIds });
   return operations;
@@ -56,7 +61,7 @@ export function planJoinOperations(recipe, activeId, otherIds, meshGeometryOfPri
 /** Summarizes the material slots used by `faces` on the edited mesh in Studio edit mode. */
 export function selectedFaceSlotsState(recipe, nodeId, mesh, faces) {
   const node = recipe.nodes.find(candidate => candidate.id === nodeId) ?? null;
-  const geometry = recipe.geometries?.find(candidate => candidate.id === node?.geometry) ?? null;
+  const geometry = nodeGeometrySpec(recipe, node);
   const slots = geometry?.slots ? [...geometry.slots] : (node?.material ? [node.material] : []);
   const faceSlots = mesh.attributes.face.material_slot?.data;
   const usedSlots = new Set(faces.map(face => (faceSlots ? faceSlots[face] : 0)));

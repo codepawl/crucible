@@ -2,6 +2,7 @@
 // playhead, and a click puts one there or takes it away. Supports node pose rows (`translation`, `rotation`, `scale`),
 // `visible`, and additional engine channels (`light`, `camera`, `material`, `morph`).
 import { channelKeyAt, POSE_PROPERTIES, propertyKeyAt } from './studio-property-keys.js';
+import { nodeGeometrySpec } from './studio-own-mesh.js';
 
 export const PROPERTY_LABELS = Object.freeze({
   translation: 'position',
@@ -113,7 +114,7 @@ function defaultTargetResolver(property) {
   }
   return (controller, recipe) => {
     const node = recipe.nodes?.find(candidate => candidate.id === controller.selectedNodeId);
-    const geometry = recipe.geometries?.find(candidate => candidate.id === node?.geometry);
+    const geometry = nodeGeometrySpec(recipe, node);
     const firstKey = geometry?.shapeKeys?.[0]?.name ?? null;
     return firstKey ? { kind: 'morph', id: firstKey, property: preset.property } : null;
   };

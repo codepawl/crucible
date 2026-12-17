@@ -6,6 +6,7 @@
 // authority; tests/studio-shape-settings.test.js applies each bound to the real validator, so a drift fails there.
 
 import { MIXED_PROPERTY_LABEL, batchShapeChangeOperations, summarizeShapeSelection } from './studio-multi-edit.js';
+import { nodeGeometrySpec } from './studio-own-mesh.js';
 
 const WHOLE = true;
 
@@ -97,7 +98,7 @@ export function checkedShapeValue(field, typed) {
 
 function shapeSettingsOfNode(recipe, nodeId) {
   const node = recipe.nodes.find(candidate => candidate.id === nodeId);
-  const geometry = node?.geometry === undefined ? null : recipe.geometries.find(candidate => candidate.id === node.geometry);
+  const geometry = nodeGeometrySpec(recipe, node);
   return { node, geometry };
 }
 
@@ -115,7 +116,7 @@ export function shapeSectionOf(recipe, nodeId) {
 }
 
 function uniqueGeometryId(recipe, wanted) {
-  const taken = new Set(recipe.geometries.map(geometry => geometry.id));
+  const taken = new Set((recipe.geometries ?? []).map(geometry => geometry.id));
   let candidate = wanted;
   for (let suffix = 2; taken.has(candidate); suffix += 1) {
     candidate = `${wanted}-${suffix}`;
@@ -128,13 +129,16 @@ function uniqueGeometryId(recipe, wanted) {
  * id; a geometry other nodes use gets a copy for this node, so the others keep their shape.
  */
 export function shapeChangeOperations(recipe, nodeId, fieldId, value) {
-  const { geometry } = shapeSettingsOfNode(recipe, nodeId);
+  const { node, geometry } = shapeSettingsOfNode(recipe, nodeId);
   const fields = shapeFieldsOf(geometry);
   const field = fields?.find(candidate => candidate.id === fieldId);
   if (!field) {
     throw new RangeError(`Node "${nodeId}" has no shape setting "${fieldId}". Select a basic shape (box, cylinder, sphere, cone, ico sphere, circle, torus or plane) and use one of its fields.`);
   }
   const changed = { ...geometry, [fieldId]: checkedShapeValue(field, value) };
+  if (node?.geo !== undefined && node.geo !== null) {
+    return [{ type: 'set-node', id: nodeId, geo: changed }];
+  }
   const sharing = recipe.nodes.filter(candidate => candidate.geometry === geometry.id).length > 1;
   if (!sharing) {
     return [{ type: 'remove-geometry', id: geometry.id }, { type: 'add-geometry', geometry: changed }];

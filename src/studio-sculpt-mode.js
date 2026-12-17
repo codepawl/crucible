@@ -10,7 +10,7 @@ import { sculptMesh } from './mesh-sculpt.js';
 import { createRadialState, sanitizeRadialSettings } from './studio-sculpt-radial.js';
 import { MAX_LOG_ENTRIES, roundAmount } from './studio-mesh-tool.js';
 import { previewNormalsOf } from './studio-modifier-cage.js';
-import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
+import { CONVERTIBLE_PRIMITIVES, nodeGeometrySpec, planOwnMesh } from './studio-own-mesh.js';
 import {
   dispatchSculptAssist,
   dyntopoRefineEdges,
@@ -220,7 +220,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
 
   function geometrySpecOf(recipe, nodeId) {
     const node = recipe.nodes.find(candidate => candidate.id === nodeId);
-    return recipe.geometries?.find(candidate => candidate.id === node?.geometry) ?? null;
+    return nodeGeometrySpec(recipe, node);
   }
 
   function conversionOf(nodeId = controller.selectedNodeId) {
@@ -264,7 +264,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       announce(NEEDS_A_MESH);
       return { ok: false, message: NEEDS_A_MESH };
     }
-    if (spec.type !== 'mesh') {
+    if (spec.type !== 'mesh' || !spec.id) {
       const { operations } = planOwnMesh(recipe, nodeId);
       if (operations.length > 0) controller.applyImportOperations(operations, { detail: { kind: 'topology', nodeId } });
     }

@@ -1,7 +1,7 @@
 import { LINE_ART_DEFAULTS, LINE_COLOR_MODES } from './line-art.js';
 import { BUNDLED_CUBE_LOOK_NAMES } from './look-catalog.js';
 import { compileMaterialGraph } from './material-graph.js';
-import { planOwnMesh } from './studio-own-mesh.js';
+import { nodeGeometrySpec, planOwnMesh } from './studio-own-mesh.js';
 import { COLUMN_WIDTH, NODE_CATALOG, NODE_DOMAINS, ROW_HEIGHT, SOCKET_TYPES } from './studio-node-editor-catalog.js';
 
 export function clamp(value, minimum, maximum) {
@@ -707,7 +707,7 @@ export function decompileMaterialToGraph(material = {}) {
 /** Decompiles a scene node and its modifier stack into a Geometry node graph. */
 export function decompileNodeToGeometryGraph(recipe, nodeId) {
   const node = recipe?.nodes?.find(item => item.id === nodeId) ?? null;
-  const spec = node ? recipe?.geometries?.find(item => item.id === node.geometry) : null;
+  const spec = nodeGeometrySpec(recipe, node);
   const input = createNodeInstance('geometry', 'group_input', { x: 24, y: 40 }, {}, 'group_input-1');
   const output = createNodeInstance('geometry', 'group_output', { x: 520, y: 40 }, {}, 'group_output-1');
   let graph = makeGraph('geometry', [input, output], []);
@@ -888,7 +888,7 @@ export function compileGeometryGraphToOperations(graph, recipe, nodeId) {
       baseSpec.width = primitiveReplacement.size;
       baseSpec.depth = primitiveReplacement.size;
     }
-    const existingOwn = recipe.geometries.find(item => item.id === own.geometryId);
+    const existingOwn = (recipe.geometries ?? []).find(item => item.id === own.geometryId);
     const updatedMesh = { id: own.geometryId, type: 'mesh', base: baseSpec, stack };
     if (existingOwn && !own.operations.some(op => op.type === 'add-geometry')) {
       operations.push({ type: 'remove-geometry', id: own.geometryId }, { type: 'add-geometry', geometry: updatedMesh });

@@ -1,6 +1,6 @@
 // The first paint stroke on an object that has no UVs (#4119): the object is unwrapped in the same scene change as the stroke,
 // so a primitive can be painted at once and one undo removes the stroke and the unwrap together.
-import { CONVERTIBLE_PRIMITIVES, planOwnMesh, uniqueGeometryId } from './studio-own-mesh.js';
+import { CONVERTIBLE_PRIMITIVES, nodeGeometrySpec, planOwnMesh } from './studio-own-mesh.js';
 
 // The unwrap the UV tab calls Angle Unwrap: it works for any mesh, cuts its own seams and gives the same UVs for the same mesh.
 export const AUTO_UNWRAP_EDIT = Object.freeze({ op: 'uv_unwrap', method: 'angle_based', seams: Object.freeze({ angle: 60 }), margin: 0.02 });
@@ -17,14 +17,10 @@ export function noUvsRefusal(reason, fix = 'Add UVs first (UV tab, or a uv_proje
 // A shape becomes the mesh of its own description with its bevel kept, so the surface the stroke was dragged on does not move.
 function planUnwrapGeometry(recipe, nodeId) {
   const node = recipe.nodes.find(candidate => candidate.id === nodeId);
-  const spec = recipe.geometries.find(candidate => candidate.id === node.geometry);
+  const spec = nodeGeometrySpec(recipe, node);
+  if (!spec) throw new RangeError(`Node "${nodeId}" has no geometry to unwrap.`);
   if (!CONVERTIBLE_PRIMITIVES.has(spec.type)) return planOwnMesh(recipe, nodeId);
-  const { id: _id, ...base } = structuredClone(spec);
-  const ownId = uniqueGeometryId(recipe, `${spec.id}-mesh`);
-  const shared = recipe.nodes.some(candidate => candidate.id !== nodeId && candidate.geometry === spec.id);
-  const operations = [{ type: 'add-geometry', geometry: { id: ownId, type: 'mesh', base } }, { type: 'set-node', id: nodeId, geometry: ownId }];
-  if (!shared) operations.push({ type: 'remove-geometry', id: spec.id });
-  return { operations, geometryId: ownId };
+  return planOwnMesh(recipe, nodeId, { keepBevel: true });
 }
 
 /**

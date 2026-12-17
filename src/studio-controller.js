@@ -15,7 +15,7 @@ import { operationsBetweenRecipes, sameRecipeValue } from './studio-history-diff
 import { EDIT_LABEL_FALLBACK, GIZMO_EDIT_LABELS, nameEditOperations, nameEditTarget, nodeLabelIn } from './studio-edit-names.js';
 import { MAX_POINT_LIGHTS, MAX_AREA_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
 import { registeredStudioTabIds } from './studio-registry.js';
-import { STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, STUDIO_TABS, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, primitiveGeometrySpec } from './studio-templates.js';
+import { STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, STUDIO_TABS, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, nodeHasGeometry, primitiveGeometrySpec } from './studio-templates.js';
 import {
   OWN_VERTEX_LIMIT,
   SNAP_TARGET_IDS,
@@ -384,7 +384,7 @@ export function createStudioController({
   let selectedNodeIds = [];
   const viewState = createViewState();
   let selectionVersion = 0;
-  const firstNodeId = currentScene.exportRecipe().nodes.find(node => node.geometry !== undefined)?.id
+  const firstNodeId = currentScene.exportRecipe().nodes.find(node => nodeHasGeometry(node))?.id
     ?? currentScene.exportRecipe().nodes[0]?.id
     ?? null;
   commitNodeSelection(firstNodeId === null ? [] : [firstNodeId], firstNodeId);
@@ -2135,9 +2135,9 @@ export function createStudioController({
   }
 
   function addPrimitive(primitiveType, options = {}) {
-    const spec = primitiveGeometrySpec(primitiveType);
     const recipe = currentScene.exportRecipe();
-    const geometryIds = new Set(recipe.geometries.map(item => item.id));
+    const spec = primitiveGeometrySpec(primitiveType, recipe.schemaVersion ?? 1);
+    const geometryIds = new Set((recipe.geometries ?? []).map(item => item.id));
     const nodeIds = new Set(recipe.nodes.map(item => item.id));
     const materialIds = new Set(recipe.materials.map(item => item.id));
     const baseName = primitiveType.toLowerCase();
@@ -2552,7 +2552,7 @@ export function createStudioController({
     const operations = [{ type: 'add-material', material: materialRecord }];
     const targets = Array.isArray(assignToNodeIds) ? assignToNodeIds : (assignToNodeId ? [assignToNodeId] : []);
     for (const nodeId of targets) {
-      if (recipe.nodes.some(node => node.id === nodeId && node.geometry !== undefined)) {
+      if (recipe.nodes.some(node => node.id === nodeId && nodeHasGeometry(node))) {
         operations.push({ type: 'set-node', id: nodeId, material: materialId });
       }
     }

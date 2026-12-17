@@ -10,7 +10,7 @@ import { blendChannel } from './paint-stroke-modes.js';
 import { hexToLinearRgb } from './studio-controller.js';
 import { resolveAgentAsk } from './studio-agent-context.js';
 import { planDirtyVertexColorEdits } from './studio-dirty-vertex-colors.js';
-import { planOwnMesh } from './studio-own-mesh.js';
+import { nodeGeometrySpec, planOwnMesh } from './studio-own-mesh.js';
 import { buildStrokeModeRows, defaultStrokeModes } from './studio-paint-stroke-modes.js';
 import { attachViewportPaint, createViewportPaint, paintStrokesOf } from './studio-paint-strokes.js';
 import { planSmearWeightEdits, sampleWeightBrush } from './studio-paint-weights.js';
@@ -845,7 +845,8 @@ export function createPaintModePanel({ documentReference, controller, announce =
     try {
       const recipe = controller.exportRecipe();
       const own = planOwnMesh(recipe, currentTarget.nodeId);
-      const spec = recipe.geometries?.find(candidate => candidate.id === own.geometryId);
+      const targetNode = recipe.nodes.find(candidate => candidate.id === currentTarget.nodeId);
+      const spec = recipe.geometries?.find(candidate => candidate.id === own.geometryId) ?? nodeGeometrySpec(recipe, targetNode);
       const outcome = planSmearWeightEdits({
         partGeometry: currentPart?.geometry ?? null,
         currentMesh,
@@ -1402,7 +1403,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     const nodeId = controller.selectedNodeId;
     const recipe = controller.exportRecipe();
     const node = nodeId ? recipe.nodes.find(candidate => candidate.id === nodeId) : null;
-    const spec = node?.geometry ? recipe.geometries?.find(candidate => candidate.id === node.geometry) : null;
+    const spec = nodeGeometrySpec(recipe, node);
     if (!node || !spec) {
       currentTarget = null;
       currentPart = null;
@@ -1411,7 +1412,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
       container.hidden = true;
       return;
     }
-    currentTarget = { nodeId: node.id, label: node.label || node.id, geometryId: spec.id };
+    currentTarget = { nodeId: node.id, label: node.label || node.id, geometryId: spec.id ?? node.geometry ?? null };
     currentPart = controller.scene?.parts?.find(candidate => candidate.name === nodeId) ?? null;
     currentMesh = currentPart?.geometry ? polygonMeshOf(currentPart.geometry) : null;
     refreshGroupOptions(recipe);

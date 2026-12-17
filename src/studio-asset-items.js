@@ -134,8 +134,8 @@ function liftedBy(translation, point) {
 }
 
 function shapeOperations(item, recipe, point) {
-  const spec = primitiveGeometrySpec(item.primitive);
-  const geometryId = freeIdentifier(new Set(recipe.geometries.map(entry => entry.id)), `geo-${item.primitive.toLowerCase()}`);
+  const spec = primitiveGeometrySpec(item.primitive, recipe?.schemaVersion ?? 1);
+  const geometryId = freeIdentifier(new Set((recipe.geometries ?? []).map(entry => entry.id)), `geo-${item.primitive.toLowerCase()}`);
   const materialId = freeIdentifier(new Set(recipe.materials.map(entry => entry.id)), 'mat');
   const nodeId = freeIdentifier(new Set(recipe.nodes.map(entry => entry.id)), item.primitive.toLowerCase());
   return {

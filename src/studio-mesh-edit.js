@@ -16,7 +16,7 @@ import { proportionalCirclePath } from './studio-proportional.js';
 import { MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
 import { MAX_LOG_ENTRIES } from './studio-mesh-tool.js';
 import { createMeshDragTools } from './studio-mesh-transform-tool.js';
-import { CONVERTIBLE_PRIMITIVES, meshGeometryOfPrimitive, planOwnMesh } from './studio-own-mesh.js';
+import { CONVERTIBLE_PRIMITIVES, meshGeometryOfPrimitive, nodeGeometrySpec, planOwnMesh } from './studio-own-mesh.js';
 import { evaluateModifierPreview, modifierPreviewState, previewNormalsOf, previewPartForCage } from './studio-modifier-cage.js';
 import { buildEditSnapSources } from './studio-snapping.js';
 import { createBevelLoopTools } from './studio-mesh-bevel-loop.js';
@@ -227,7 +227,7 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
 
   function geometrySpecOf(recipe, nodeId) {
     const node = recipe.nodes.find(candidate => candidate.id === nodeId);
-    return recipe.geometries?.find(candidate => candidate.id === node?.geometry) ?? null;
+    return nodeGeometrySpec(recipe, node);
   }
 
   // What a person can do instead is in each sentence: edit mode runs on a mesh, or on a shape of the Add menu that turns into one.
@@ -292,7 +292,8 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
 
   // The mesh the node would become on Tab, or null: Studio loads the code that builds it before it calls enter().
   function conversionOf(nodeId) {
-    return meshGeometryOfPrimitive(geometrySpecOf(controller.exportRecipe(), nodeId));
+    const recipe = controller.exportRecipe();
+    return meshGeometryOfPrimitive(geometrySpecOf(recipe, nodeId), { schemaVersion: recipe.schemaVersion ?? 1 });
   }
 
   function enter() {

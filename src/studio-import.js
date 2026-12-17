@@ -6,6 +6,7 @@ import { TEXTURE_MAP_FIELD_BY_ROLE, TEXTURE_MAP_FIELDS } from './texture-set-fie
 import { classifyTextureMapName } from './texture-set-names.js';
 import { TEXTURE_SEQUENCE_LIMITS } from './texture-sequence-limits.js';
 import { DEFAULT_MESH_IMPORT_UNIT, DEFAULT_MESH_IMPORT_UP, detectMeshFormat, measureMeshParts, meshFileToGlb, plyHasFaces, readMeshFile } from './studio-mesh-files.js';
+import { nodeGeometrySpec, nodeHasGeometry } from './studio-own-mesh.js';
 
 // Brings files from disk into the scene: a GLB placed at the origin (an OBJ, STL or PLY with faces becomes one after the person picks
 // its unit and up axis), a Gaussian splat (.ply or .spz), a Radiance .hdr sky,
@@ -234,7 +235,7 @@ export function resolveRequestedMapSlot(mapSlot, fileName) {
 function selectedMaterialOrProblem(controller, fileName) {
   const recipe = controller.exportRecipe();
   const node = recipe.nodes.find(candidate => candidate.id === controller.selectedNodeId);
-  if (!node || node.geometry === undefined) {
+  if (!node || !nodeHasGeometry(node)) {
     return { problem: `Select the object that should wear ${fileName} first, then import it again.` };
   }
   const material = recipe.materials.find(candidate => candidate.id === node.material);
@@ -273,14 +274,13 @@ const GEOMETRY_TYPES_THAT_GAIN_UVS = ['box', 'cylinder', 'cone'];
 
 function unmappedUsersProblem(controller, recipe, material, fileName) {
   const labelsByNodeId = new Map(recipe.nodes.map(node => [node.id, node.label ?? node.id]));
-  const geometryIdsByNodeId = new Map(recipe.nodes.map(node => [node.id, node.geometry]));
-  const typesByGeometryId = new Map(recipe.geometries.map(definition => [definition.id, definition.type]));
+  const typesByNodeId = new Map(recipe.nodes.map(node => [node.id, nodeGeometrySpec(recipe, node)?.type]));
   const unmappedLabels = [];
   for (const part of controller.scene?.parts ?? []) {
     if (part.material?.id !== material.id) continue;
     const geometry = part.geometry ?? {};
     if (geometry.uvs || geometry.lightUvs || part.material.boxMapScale) continue;
-    if (GEOMETRY_TYPES_THAT_GAIN_UVS.includes(typesByGeometryId.get(geometryIdsByNodeId.get(part.name)))) continue;
+    if (GEOMETRY_TYPES_THAT_GAIN_UVS.includes(typesByNodeId.get(part.name))) continue;
     const label = labelsByNodeId.get(part.name) ?? part.name;
     if (!unmappedLabels.includes(label)) unmappedLabels.push(label);
   }

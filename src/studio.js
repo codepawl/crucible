@@ -86,7 +86,7 @@ import { createSelectedPartsReader, createThroughPicker, partsDrawingEdges, sele
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { holdAgentEditToLocks } from './studio-agent-locks.js';
 import { AGENT_CURSOR_DISMISSED_EVENT, assertAgentName, createAgentCursorHandle, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
-import { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, primitiveGeometrySpec, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe } from './studio-templates.js';
+import { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, nodeHasGeometry, primitiveGeometrySpec, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe } from './studio-templates.js';
 import { createStudioController, hasAnimatedData, linearRgbToHex, quaternionToEulerDegrees, roundValue } from './studio-controller.js';
 import { createPartSyncTracker } from './studio-live-parts.js';
 import './studio-look-gallery.js';
@@ -157,10 +157,8 @@ const TREE_ICON_BY_GEOMETRY = Object.freeze({
 // The icon a scene row shows: the shape of the object's geometry, a stack for a group, a cube for any other mesh.
 
 function treeIconName(node, geometriesById) {
-  if (!node.geometry) {
-    return 'group';
-  }
-  return TREE_ICON_BY_GEOMETRY[geometriesById.get(node.geometry)?.type] ?? 'node';
+  if (!nodeHasGeometry(node)) return 'group';
+  return TREE_ICON_BY_GEOMETRY[node.geo?.type ?? geometriesById.get(node.geometry)?.type] ?? 'node';
 }
 
 function injectStudioStyles(documentReference) {
@@ -1619,7 +1617,7 @@ export function createStudio(container, {
   const addPrimitiveFromMenu = async primitiveType => {
     addPopover.hidePopover?.();
     try {
-      await loadAgentSceneModules({ geometries: [primitiveGeometrySpec(primitiveType).geometry] });
+      await loadAgentSceneModules({ geometries: [primitiveGeometrySpec(primitiveType, controller.exportRecipe().schemaVersion ?? 1).geometry] });
       const created = controller.addPrimitive(primitiveType);
       announceSuccess(`Added ${created.label}`);
       outlinerRows.get(`node:${created.id}`)?.element.scrollIntoView?.({ block: 'nearest' });
@@ -1684,7 +1682,7 @@ export function createStudio(container, {
   const copyPromptButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Copy a prompt for the agent' });
   function agentPromptText() {
     const target = activeFilePath ?? activeFileName;
-    return `Edit Crucible scene "${target}" (format crucible.scene v1, currently at revision ${controller.scene.revision}, selected node: ${controller.selectedNodeId ?? 'none'}). Save JSON updates directly back to this path.`;
+    return `Edit Crucible scene "${target}" (format crucible.scene v${controller.exportRecipe().schemaVersion ?? 2}, currently at revision ${controller.scene.revision}, selected node: ${controller.selectedNodeId ?? 'none'}). Save JSON updates directly back to this path.`;
   }
 
   /** Copies the prompt; when the browser refuses, shows it in the recipe dialog instead. Resolves true only when it was copied. */
@@ -2335,7 +2333,7 @@ export function createStudio(container, {
   const activeMaterialIds = () => {
     const targets = new Set(selectedTargets());
     const nodes = controller.exportRecipe().nodes;
-    const ids = [...new Set(nodes.filter(node => targets.has(node.id) && node.geometry !== undefined && node.material).map(node => node.material))];
+    const ids = [...new Set(nodes.filter(node => targets.has(node.id) && nodeHasGeometry(node) && node.material).map(node => node.material))];
     if (ids.length > 0) return ids;
     const fallback = materialSelect.value && materialSelect.value !== MIXED_SELECT_VALUE ? materialSelect.value : null;
     return fallback ? [fallback] : [];
@@ -4314,7 +4312,7 @@ export function createStudio(container, {
   function renderOutliner(recipe) {
     const queryText = outlinerSearch.value.trim().toLowerCase();
     const materialColors = new Map(recipe.materials.map(material => [material.id, linearRgbToHex(material.color)]));
-    const geometriesById = new Map(recipe.geometries.map(geometry => [geometry.id, geometry]));
+    const geometriesById = new Map((recipe.geometries ?? []).map(geometry => [geometry.id, geometry]));
     const ordered = depthSortedNodes(recipe.nodes).filter(({ node }) => {
       if (!queryText) return true;
       return (node.label ?? node.id).toLowerCase().includes(queryText) || node.id.toLowerCase().includes(queryText);
