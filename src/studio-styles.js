@@ -616,24 +616,16 @@ export const STUDIO_CSS = `
   color: var(--studio-text);
 }
 .crucible-studio-brand svg {
-  width: 26px;
-  height: 26px;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
-/* The mark's own colours, from the brand kit. On a dark panel the kit makes the body one step lighter. */
-.crucible-studio-mark-body { fill: #393842; }
-.crucible-studio-mark-shadow { fill: #2a282d; }
-.crucible-studio[data-theme="dark"] .crucible-studio-mark-body { fill: #4f4e5a; }
-.crucible-studio[data-theme="dark"] .crucible-studio-mark-shadow { fill: #3b3a44; }
+/* Monochrome Concept A Crucible mark from the brand kit. */
+.crucible-studio-mark-body { fill: #0d0d0d; }
+.crucible-studio[data-theme="dark"] .crucible-studio-mark-body { fill: #ffffff; }
 @media (prefers-color-scheme: dark) {
-  .crucible-studio:not([data-theme]) .crucible-studio-mark-body { fill: #4f4e5a; }
-  .crucible-studio:not([data-theme]) .crucible-studio-mark-shadow { fill: #3b3a44; }
+  .crucible-studio:not([data-theme]) .crucible-studio-mark-body { fill: #ffffff; }
 }
-.crucible-studio-mark-molten-deep { fill: #df5829; }
-.crucible-studio-mark-molten { fill: #fc9132; }
-.crucible-studio-mark-face-shadow { fill: #c8c7ce; }
-.crucible-studio-mark-face { fill: #fefefd; }
-.crucible-studio-mark-eye { fill: #111114; }
 .crucible-studio button.crucible-studio-filepill { display: inline-flex; align-items: center; gap: 0; max-inline-size: 220px; padding: 0 4px 0 0; background: transparent; cursor: default; font-family: var(--studio-font-heading); font-weight: 600; font-size: 13px; letter-spacing: -0.01em; line-height: 22px; overflow: hidden; }
 .crucible-studio-filepill-name { flex: 0 1 auto; min-inline-size: 0; padding: 4px 0 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .crucible-studio-filepill-suffix { flex: none; padding-block: 4px; white-space: pre; cursor: default; pointer-events: none; color: var(--studio-name-suffix-color); }

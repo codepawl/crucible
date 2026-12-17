@@ -3346,7 +3346,7 @@ test('the top left shows the Crucible mark from the brand kit', testContext => {
   const ui = mountStudio(testContext);
   const mark = ui.root.querySelector('.crucible-studio-brand').querySelector('svg');
   const layers = mark.children.map(path => path.getAttribute('class'));
-  assert.deepEqual(layers, ['body', 'shadow', 'molten-deep', 'molten', 'face-shadow', 'face', 'eye'].map(layer => 'crucible-studio-mark-' + layer));
+  assert.deepEqual(layers, ['body', 'body'].map(layer => 'crucible-studio-mark-' + layer));
   const kit = readFileSync(new URL('../public/brand/crucible-mark.svg', import.meta.url), 'utf8');
   assert.ok(kit.includes('viewBox="' + mark.getAttribute('viewBox') + '"'));
   for (const path of mark.children) {

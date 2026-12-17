@@ -59,13 +59,7 @@ const CLAMP_TO_EDGE = 33071;
 const LINEAR_MIPMAP_LINEAR = 9987;
 const LINEAR_FILTER = 9729;
 const MARK_LAYER_COLORS = Object.freeze({
-  body: '#393842',
-  shadow: '#2a282d',
-  'molten-deep': '#df5829',
-  molten: '#fc9132',
-  'face-shadow': '#c8c7ce',
-  face: '#fefefd',
-  eye: '#111114',
+  body: 'currentColor',
 });
 
 function resolveTheme(themeName) {
@@ -287,7 +281,7 @@ export function buildShowcaseViews(bounds, overrides = {}, { aspect = 1.35 } = {
 
 export function buildCrucibleMarkSvg(size = 16) {
   const paths = CRUCIBLE_MARK_LAYERS
-    .map(([layer, definition]) => `<path fill="${MARK_LAYER_COLORS[layer] ?? '#2a282d'}" d="${definition}"/>`)
+    .map(([layer, definition]) => `<path fill="${MARK_LAYER_COLORS[layer] ?? 'currentColor'}" fill-rule="evenodd" d="${definition}"/>`)
     .join('');
   return `<svg width="${size}" height="${size}" viewBox="${CRUCIBLE_MARK_VIEW_BOX}" aria-hidden="true">${paths}</svg>`;
 }

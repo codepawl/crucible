@@ -124,6 +124,7 @@ test('showcase viewer theme, CAD grid floor, lighting, bounds, views, and mark S
 
   const svg = buildCrucibleMarkSvg(16);
   assert.match(svg, /<svg/);
-  assert.match(svg, /#393842/);
-  assert.match(svg, /#df5829/);
+  assert.match(svg, /viewBox="0 0 64 64"/);
+  assert.match(svg, /fill="currentColor"/);
+  assert.match(svg, /fill-rule="evenodd"/);
 });
