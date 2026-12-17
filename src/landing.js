@@ -463,41 +463,43 @@ async function startScene() {
   }
 }
 
-window.addEventListener('scroll', readScroll, { passive: true });
-window.addEventListener('resize', () => {
-  calloutDirty = true;
-  readScroll();
-  if (!foundry) return;
-  foundry.resize();
-  drawAt(shownProgress, performance.now() / 1000);
-});
-new IntersectionObserver((entries) => {
-  storyVisible = entries[0].isIntersecting;
-  if (storyVisible) scheduleLoop();
-  else stopLoop();
-}).observe(story);
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopLoop();
-  else scheduleLoop();
-});
+if (story && canvas) {
+  window.addEventListener('scroll', readScroll, { passive: true });
+  window.addEventListener('resize', () => {
+    calloutDirty = true;
+    readScroll();
+    if (!foundry) return;
+    foundry.resize();
+    drawAt(shownProgress, performance.now() / 1000);
+  });
+  new IntersectionObserver((entries) => {
+    storyVisible = entries[0].isIntersecting;
+    if (storyVisible) scheduleLoop();
+    else stopLoop();
+  }).observe(story);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopLoop();
+    else scheduleLoop();
+  });
 
-showBeat(0);
-foundry = await startScene();
-if (foundry) {
-  readScroll();
-  shownProgress = targetProgress;
-  drawAt(shownProgress, performance.now() / 1000);
-  story.classList.add('scene-live');
-  scheduleLoop();
-} else {
-  showStaticStory();
+  showBeat(0);
+  foundry = await startScene();
+  if (foundry) {
+    readScroll();
+    shownProgress = targetProgress;
+    drawAt(shownProgress, performance.now() / 1000);
+    story.classList.add('scene-live');
+    scheduleLoop();
+  } else {
+    showStaticStory();
+  }
+  // For the checks (scripts/check-landing.mjs): jump to a progress and draw at once, and read what the scene reports.
+  window.foundryPage = {
+    engine: foundry,
+    seek(progress, seconds = 1.3) { targetProgress = progress; shownProgress = progress; drawAt(progress, seconds); },
+    settled: () => shownProgress === targetProgress,
+    // For the fallback stills: the scene alone, centred, without the hero offset or the notes.
+    plain(value) { plainView = value; },
+  };
 }
-// For the checks (scripts/check-landing.mjs): jump to a progress and draw at once, and read what the scene reports.
-window.foundryPage = {
-  engine: foundry,
-  seek(progress, seconds = 1.3) { targetProgress = progress; shownProgress = progress; drawAt(progress, seconds); },
-  settled: () => shownProgress === targetProgress,
-  // For the fallback stills: the scene alone, centred, without the hero offset or the notes.
-  plain(value) { plainView = value; },
-};
 window.pageReady = true;

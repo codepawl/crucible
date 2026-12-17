@@ -29,7 +29,7 @@ test('the home page publishes Schema.org JSON-LD and canonical Open Graph metada
   assert.equal(software.codeRepository, 'https://github.com/codepawl/crucible');
   assert.equal(software.publisher?.['@id'], 'https://codepawl.com/#organization');
   assert.ok(software.sameAs?.includes('https://www.npmjs.com/package/@codepawlhq/crucible'));
-  assert.match(homePage, /<p>Stop prompting 3D blind\. Shape live worlds with your AI<\/p>/);
+  assert.match(homePage, /<h1 id="composer-title">What will you build in 3D\?<\/h1>/);
 });
 
 test('sitemap.xml includes the home URL and a lastmod timestamp on every entry', () => {

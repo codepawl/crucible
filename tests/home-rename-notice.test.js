@@ -6,15 +6,9 @@ const homePage = readFileSync(new URL('../site/index.html', import.meta.url), 'u
 const landingScript = readFileSync(new URL('../src/landing.js', import.meta.url), 'utf8');
 const landingStyles = readFileSync(new URL('../src/landing.css', import.meta.url), 'utf8');
 
-test('the home hero keeps one concise headline, subhead, and install command and leaves the rename note in the footer', () => {
-  const beatZeroMatch = homePage.match(/<div class="beat on" data-beat="0">([\s\S]*?)<div class="beat" data-beat="1">/);
-  assert.ok(beatZeroMatch, 'beat 0 is present on the landing page');
-  const beatZero = beatZeroMatch[1];
-
-  assert.match(beatZero, /<h1>Cook crisp 3D with your AI<\/h1>/);
-  assert.doesNotMatch(beatZero, /class="explain"/);
-  assert.doesNotMatch(beatZero, /class="rename-note"/);
-  assert.equal((beatZero.match(/<div class="command">/g) ?? []).length, 1);
+test('the home hero keeps the prompt composer headline and leaves the rename note in the footer', () => {
+  assert.match(homePage, /<h1 id="composer-title">What will you build in 3D\?<\/h1>/);
+  assert.doesNotMatch(homePage, /class="rename-note"/);
   assert.match(homePage, /<footer[\s\S]*formerly 67js/);
 });
 
