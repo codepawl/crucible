@@ -31,7 +31,7 @@ A contract is the exact rule set of one module: inputs, limits, memory and error
 - Worlds: [terrain](/terrain.md), [vegetation](/vegetation.md), [grass](/grass.md), [clutter](/clutter.md).
 - Motion: [animation curves](/animation-curves.md), [mixer](/animation-mixer.md), [skinning](/skinning.md), [morph targets](/morph-targets.md), [retargeting](/retarget.md), [skeleton pose](/skeleton-pose.md), [prop grip](/prop-grip.md), [camera paths](/camera-path.md), [physics](/physics.md), [film physics](/film-physics.md), [looping clips](https://github.com/codepawl/crucible/blob/main/docs/seamless-loop.md).
 - Files: [glTF import](/gltf.md), [glTF morphs](/gltf-morph.md), [GLB export](/export-glb.md), [floor plan to walls](/floor-plan.md), [data-only packs](/packs.md).
-- Web delivery and tools: [scene queries](/scene-query.md), [audio](/audio.md), [web bundle](/pack.md), [addons from other people](/addons.md).
+- Web delivery and tools: [scene queries](/scene-query.md), [audio](/audio.md), [web bundle](/pack.md), [addons from other people](/addons.md), [fit a model to reference photos](/reference-fit.md).
 - Product showcase: [showcase viewer and `crucible init`](/showcase.md).
 
 ## Project
