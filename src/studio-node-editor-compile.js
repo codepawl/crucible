@@ -224,6 +224,15 @@ function hasIncomingLinks(graph, nodeId) {
 // Domain 1: Shader Nodes <-> Material + Material Graph
 // ============================================================================================================
 
+function optionalScalarParam(raw) {
+  const value = Number(raw ?? 0);
+  return Number.isFinite(value) && value !== 0 ? roundNumber(value, 4) : undefined;
+}
+
+function withColorSocket(expr, socketId) {
+  return socketId === 'color' ? { ramp: { value: expr, stops: [[0, [0, 0, 0]], [1, [1, 1, 1]]] } } : expr;
+}
+
 function compileShaderExpression(graph, nodeId, socketId, visited = new Set()) {
   if (visited.has(nodeId)) {
     throw new RangeError('Shader graph contains a cycle.');
@@ -259,35 +268,70 @@ function compileShaderExpression(graph, nodeId, socketId, visited = new Set()) {
     }
     case 'noise_texture': {
       const at = inputExpr('vector', null);
+      const distortion = clamp(Number(params.distortion ?? 0), 0, 10);
+      const wValue = optionalScalarParam(params.w);
       const expr = {
         noise: {
           scale: Math.max(1, Math.min(64, Math.round(Number(params.scale ?? 6)))),
           octaves: Math.max(1, Math.min(6, Math.round(Number(params.octaves ?? 4)))),
           seed: Math.max(0, Math.round(Number(params.seed ?? 0))),
           kind: params.kind ?? 'fbm',
+          ...(distortion > 0 ? { distortion: roundNumber(distortion, 4) } : {}),
+          ...(wValue !== undefined ? { w: wValue } : {}),
           ...(at ? { at } : {}),
         },
       };
-      if (socketId === 'color') {
-        return { ramp: { value: expr, stops: [[0, [0, 0, 0]], [1, [1, 1, 1]]] } };
-      }
-      return expr;
+      return withColorSocket(expr, socketId);
     }
     case 'voronoi_texture': {
       const at = inputExpr('vector', null);
+      const metric = params.metric ?? 'euclidean';
+      const wValue = optionalScalarParam(params.w);
       const expr = {
         voronoi: {
           scale: Math.max(1, Math.min(64, Math.round(Number(params.scale ?? 6)))),
           seed: Math.max(0, Math.round(Number(params.seed ?? 0))),
           output: params.output ?? 'distance',
           jitter: clamp(Number(params.jitter ?? 1), 0, 1),
+          ...(metric !== 'euclidean' ? { metric } : {}),
+          ...(metric === 'minkowski' ? { exponent: clamp(Number(params.exponent ?? 3), 1, 16) } : {}),
+          ...(wValue !== undefined ? { w: wValue } : {}),
           ...(at ? { at } : {}),
         },
       };
-      if (socketId === 'color') {
-        return { ramp: { value: expr, stops: [[0, [0, 0, 0]], [1, [1, 1, 1]]] } };
-      }
-      return expr;
+      return withColorSocket(expr, socketId);
+    }
+    case 'magic_texture': {
+      const at = inputExpr('vector', null);
+      const wValue = optionalScalarParam(params.w);
+      const expr = {
+        magic: {
+          scale: clamp(Number(params.scale ?? 4), 0.01, 1000),
+          seed: Math.max(0, Math.round(Number(params.seed ?? 0))),
+          depth: Math.max(0, Math.min(10, Math.round(Number(params.depth ?? 2)))),
+          distortion: clamp(Number(params.distortion ?? 1), 0, 10),
+          ...(wValue !== undefined ? { w: wValue } : {}),
+          ...(at ? { at } : {}),
+        },
+      };
+      return withColorSocket(expr, socketId);
+    }
+    case 'gabor_texture': {
+      const at = inputExpr('vector', null);
+      const wValue = optionalScalarParam(params.w);
+      const expr = {
+        gabor: {
+          scale: clamp(Number(params.scale ?? 4), 0.01, 1000),
+          seed: Math.max(0, Math.round(Number(params.seed ?? 0))),
+          impulses: Math.max(1, Math.min(4, Math.round(Number(params.impulses ?? 2)))),
+          bandwidth: clamp(Number(params.bandwidth ?? 1), 0.25, 4),
+          frequency: clamp(Number(params.frequency ?? 2), 0, 8),
+          direction: clamp(Number(params.direction ?? 0), -1000, 1000),
+          ...(wValue !== undefined ? { w: wValue } : {}),
+          ...(at ? { at } : {}),
+        },
+      };
+      return withColorSocket(expr, socketId);
     }
     case 'image_texture': {
       const asset = String(params.asset ?? '').trim().toLowerCase();
@@ -463,33 +507,97 @@ function decompileExprToShaderGraph(graph, expr, targetNodeId, targetSocketId) {
     }
     return current;
   }
+  const addTextureNode = (nodeType, params, outputSocket, atExpr) => {
+    const added = addNodeToGraph(current, nodeType, { x: 0, y: 0 }, params);
+    current = added.graph;
+    connectOutput(added.node.id, outputSocket);
+    if (atExpr) current = decompileExprToShaderGraph(current, atExpr, added.node.id, 'vector');
+    return current;
+  };
   if (expr.noise) {
-    const added = addNodeToGraph(current, 'noise_texture', { x: 0, y: 0 }, {
+    return addTextureNode('noise_texture', {
       scale: expr.noise.scale ?? 6,
       octaves: expr.noise.octaves ?? 4,
       seed: expr.noise.seed ?? 0,
-      kind: expr.noise.kind ?? 'fbm',
-    });
-    current = added.graph;
-    connectOutput(added.node.id, 'fac');
-    if (expr.noise.at) {
-      current = decompileExprToShaderGraph(current, expr.noise.at, added.node.id, 'vector');
-    }
-    return current;
+      kind: expr.noise.kind ?? expr.noise.fractal ?? 'fbm',
+      distortion: expr.noise.distortion ?? 0,
+      w: typeof expr.noise.w === 'number' ? expr.noise.w : 0,
+    }, 'fac', expr.noise.at);
   }
   if (expr.voronoi) {
-    const added = addNodeToGraph(current, 'voronoi_texture', { x: 0, y: 0 }, {
+    return addTextureNode('voronoi_texture', {
       scale: expr.voronoi.scale ?? 6,
       seed: expr.voronoi.seed ?? 0,
       output: expr.voronoi.output ?? 'distance',
+      metric: expr.voronoi.metric ?? 'euclidean',
+      exponent: expr.voronoi.exponent ?? 3,
       jitter: expr.voronoi.jitter ?? 1,
-    });
-    current = added.graph;
-    connectOutput(added.node.id, 'distance');
-    if (expr.voronoi.at) {
-      current = decompileExprToShaderGraph(current, expr.voronoi.at, added.node.id, 'vector');
+      w: typeof expr.voronoi.w === 'number' ? expr.voronoi.w : 0,
+    }, 'distance', expr.voronoi.at);
+  }
+  if (expr.magic) {
+    return addTextureNode('magic_texture', {
+      scale: expr.magic.scale ?? 4,
+      seed: expr.magic.seed ?? 0,
+      depth: expr.magic.depth ?? 2,
+      distortion: expr.magic.distortion ?? 1,
+      w: typeof expr.magic.w === 'number' ? expr.magic.w : 0,
+    }, 'fac', expr.magic.at);
+  }
+  if (expr.gabor) {
+    return addTextureNode('gabor_texture', {
+      scale: expr.gabor.scale ?? 4,
+      seed: expr.gabor.seed ?? 0,
+      impulses: expr.gabor.impulses ?? 2,
+      bandwidth: expr.gabor.bandwidth ?? 1,
+      frequency: expr.gabor.frequency ?? 2,
+      direction: expr.gabor.direction ?? 0,
+      w: typeof expr.gabor.w === 'number' ? expr.gabor.w : 0,
+    }, 'fac', expr.gabor.at);
+  }
+  if (expr.texture) {
+    const tex = expr.texture;
+    if (tex.type === 'fractal') {
+      return addTextureNode('noise_texture', {
+        scale: tex.scale ?? 4,
+        octaves: tex.octaves ?? 4,
+        seed: tex.seed ?? 0,
+        kind: tex.fractal ?? 'fbm',
+        distortion: tex.distortion ?? 0,
+        w: typeof tex.w === 'number' ? tex.w : 0,
+      }, 'fac', tex.at);
     }
-    return current;
+    if (tex.type === 'cells') {
+      return addTextureNode('voronoi_texture', {
+        scale: tex.scale ?? 4,
+        seed: tex.seed ?? 0,
+        output: tex.output === 'f1' ? 'distance' : (tex.output ?? 'distance'),
+        metric: tex.metric ?? 'euclidean',
+        exponent: tex.exponent ?? 3,
+        jitter: tex.jitter ?? 1,
+        w: typeof tex.w === 'number' ? tex.w : 0,
+      }, 'distance', tex.at);
+    }
+    if (tex.type === 'magic') {
+      return addTextureNode('magic_texture', {
+        scale: tex.scale ?? 4,
+        seed: tex.seed ?? 0,
+        depth: tex.depth ?? 2,
+        distortion: tex.distortion ?? 1,
+        w: 0,
+      }, 'fac', tex.at);
+    }
+    if (tex.type === 'gabor') {
+      return addTextureNode('gabor_texture', {
+        scale: tex.scale ?? 4,
+        seed: tex.seed ?? 0,
+        impulses: tex.impulses ?? 2,
+        bandwidth: tex.bandwidth ?? 1,
+        frequency: tex.frequency ?? 2,
+        direction: tex.direction ?? 0,
+        w: 0,
+      }, 'fac', tex.at);
+    }
   }
   if (expr.image) {
     const added = addNodeToGraph(current, 'image_texture', { x: 0, y: 0 }, {
