@@ -1,5 +1,5 @@
 import { buildSummit } from './summit-banks.js';
-import { SUMMIT_LIGHTING } from './summit-lighting.js';
+import { createReflectionTarget, SUMMIT_LIGHTING, uploadSummitTexture } from './summit-lighting.js';
 import { summitPrograms } from './summit-shaders.js';
 
 import { mat4 } from 'gl-matrix';
@@ -45,24 +45,14 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
 gl.activeTexture(gl.TEXTURE0);
 // Render mirrored geometry first, then filter that image at the water fragment�s viewing distance.
-const tex = gl.createTexture();
-gl.bindTexture(gl.TEXTURE_2D, tex);
-gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-const fb = gl.createFramebuffer();
-gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-gl.bindRenderbuffer(gl.RENDERBUFFER, gl.createRenderbuffer());
-gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, canvas.width, canvas.height);
-gl.framebufferRenderbuffer(
-  gl.FRAMEBUFFER,
-  gl.DEPTH_ATTACHMENT,
-  gl.RENDERBUFFER,
-  gl.getParameter(gl.RENDERBUFFER_BINDING),
-);
-if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-  throw new Error('Cannot allocate the reflection buffer. Free GPU memory and reload the viewer.');
-}
+const reflectionTarget = createReflectionTarget(gl, canvas.width, canvas.height);
+let rgbmFallbackTarget = null;
+const textureDecodeInHardware = [true, true, true, true];
+window.summitColorInfo = {
+  reflectionFormat: reflectionTarget.formatName,
+  reflectionEncoded: reflectionTarget.encoded,
+  hardwareSrgbTextures: [true, true, true],
+};
 gl.enable(gl.DEPTH_TEST);
 gl.depthFunc(gl.LEQUAL);
 const passes = [water, solid].map((program) => {
@@ -82,19 +72,9 @@ window.ready = (async () => {
       throw Error('Summit needs a GPU with 8192 pixel textures.');
 
     gl.activeTexture(gl.TEXTURE2 + index);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    const filter = gl.getExtension('EXT_texture_filter_anisotropic');
-    if (filter)
-      gl.texParameterf(
-        gl.TEXTURE_2D,
-        filter.TEXTURE_MAX_ANISOTROPY_EXT,
-        Math.min(8, gl.getParameter(filter.MAX_TEXTURE_MAX_ANISOTROPY_EXT)),
-      );
-    if (gl.getError() !== gl.NO_ERROR || gl.isContextLost())
-      throw Error('Could not upload Summit textures. Free GPU memory or use the default lake.');
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const uploaded = uploadSummitTexture(gl, index, image);
+    textureDecodeInHardware[index] = uploaded.decodedInHardware;
+    if (index < 3) window.summitColorInfo.hardwareSrgbTextures[index] = uploaded.decodedInHardware;
   }
   gl.activeTexture(gl.TEXTURE0);
 })();
@@ -121,9 +101,19 @@ void main(){
     `
 in float opacity;
 out vec4 shade;
+vec3 srgbToLinearSpray(vec3 s){
+ vec3 c=max(s,vec3(0.));
+ return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));
+}
+vec3 linearToSrgbSpray(vec3 l){
+ vec3 c=max(l,vec3(0.));
+ return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
+}
 void main(){
  float r=length(gl_PointCoord-.5);
- shade=vec4(vec3(.88,.963,1.)*(1.-dusk*.27),opacity*(1.-smoothstep(.14,.5,r)));
+ vec3 sprayLinear=srgbToLinearSpray(vec3(.88,.963,1.))*mix(1.,.28,dusk)*exposure;
+ vec3 mapped=clamp((sprayLinear*(2.51*sprayLinear+.03))/(sprayLinear*(2.43*sprayLinear+.59)+.14),0.,1.);
+ shade=vec4(linearToSrgbSpray(mapped),opacity*(1.-smoothstep(.14,.5,r)));
 }`,
 );
 const lightSpace = mat4.create();
@@ -299,9 +289,15 @@ window.draw = (time, live = false) => {
   ]);
   const trail = wake.flat();
   const eddyField = launchEddies(time);
+  const activeReflection = debug.forceRgbmFallback
+    ? (rgbmFallbackTarget ??= createReflectionTarget(gl, canvas.width, canvas.height, { forceRgbmFallback: true }))
+    : reflectionTarget;
+  const exposure = debug.exposure ?? SUMMIT_LIGHTING.exposure;
+  window.summitColorInfo.activeReflectionFormat = activeReflection.formatName;
+  window.summitColorInfo.activeExposure = exposure;
   for (const mirror of [-1, 1]) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, mirror < 0 ? fb : null);
-    gl.bindTexture(gl.TEXTURE_2D, mirror < 0 ? null : tex);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, mirror < 0 ? activeReflection.framebuffer : null);
+    gl.bindTexture(gl.TEXTURE_2D, mirror < 0 ? null : activeReflection.texture);
     if (mirror > 0) gl.generateMipmap(gl.TEXTURE_2D);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     for (const { program, location } of passes) {
@@ -328,7 +324,13 @@ window.draw = (time, live = false) => {
       gl.uniform1i(location('debugMode'), debug.mode ?? 0);
       gl.uniform1f(location('debugFillScale'), debug.fillScale ?? SUMMIT_LIGHTING.dayFillScale);
       gl.uniform1f(location('debugShadowFloor'), debug.shadowFloor ?? SUMMIT_LIGHTING.dayShadowFloor);
+      gl.uniform1f(location('exposure'), exposure);
+      gl.uniform1f(location('reflectionEncoded'), activeReflection.encoded);
+      gl.uniform1f(location('rockDecodeSrgb'), textureDecodeInHardware[0] ? 0 : 1);
+      gl.uniform1f(location('pebblesDecodeSrgb'), textureDecodeInHardware[1] ? 0 : 1);
+      gl.uniform1f(location('timberDecodeSrgb'), textureDecodeInHardware[2] ? 0 : 1);
       if (program === water) {
+        gl.uniform1i(location('reflection'), 0);
         gl.uniform1i(location('lakeDepth'), 1);
         gl.uniform4fv(location('waves'), spectrum);
         gl.uniform4fv(location('wake'), trail);
@@ -359,10 +361,12 @@ window.draw = (time, live = false) => {
       }
     }
   }
-  if (visible) {
+  const debugMode = debug.mode ?? 0;
+  if (visible && debugMode !== 5 && debugMode !== 6) {
     gl.useProgram(spray);
     gl.uniform1f(gl.getUniformLocation(spray, 'time'), time);
     gl.uniform1f(gl.getUniformLocation(spray, 'dusk'), dusk);
+    gl.uniform1f(gl.getUniformLocation(spray, 'exposure'), exposure);
     gl.uniform3fv(gl.getUniformLocation(spray, 'stern'), [0, 0, z]);
     gl.uniformMatrix4fv(gl.getUniformLocation(spray, 'vp'), false, vp);
     gl.bindVertexArray(null);
