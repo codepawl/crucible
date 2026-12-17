@@ -70,7 +70,7 @@
   padding-inline: max(var(--side-left), calc((100% - var(--nav-container)) / 2)) max(var(--side-right), calc((100% - var(--nav-container)) / 2));
   background: var(--site-bg);
 }
-.themed .brand { display: inline-flex; align-items: center; gap: 7px; font: 700 22px/1 var(--wordmark); letter-spacing: -0.035em; text-transform: lowercase; text-decoration: none; }
+.themed .brand { display: inline-flex; align-items: center; gap: 7px; font: 600 22px/1 var(--wordmark); letter-spacing: -0.035em; text-transform: lowercase; text-decoration: none; }
 .themed .brand picture { display: inline-flex; flex: none; }
 .themed .brand img { width: 20px; height: 20px; display: block; }
 .themed .version { margin-inline-start: -8px; font: 500 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--soft); transform: translateY(4px); }
