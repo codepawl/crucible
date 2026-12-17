@@ -22,10 +22,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.workflow == 'Test' && github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
-  # Decides how much to run and runs the cheap gates that need no build or test runner: npm audit, protected files, the change
-  # note and the Blender add-on path check (#4150). A pull request that changes only docs, change notes, markdown, site/landing
-  # pages or the Studio UI runs "light": the affected test files in one job instead of eight shards, the coverage gate, the bun
-  # smoke and the Cook-less leg. Every other run, and every push to main and release, runs "full". The rules are in scripts/ci-plan.mjs.
+  # Decides how much to run and runs the cheap gates that need no build or test runner: npm audit, protected files and the
+  # change note (#4150). A pull request that changes only docs, change notes, markdown or site/landing pages runs "light": the
+  # affected test files in one job instead of eight shards, the coverage gate and the bun smoke. Every other run, and every push
+  # to main and release, runs "full". The rules are in scripts/ci-plan.mjs.
   plan:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -33,7 +33,6 @@ jobs:
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       tests: ${{ steps.plan.outputs.tests }}
-      addon: ${{ steps.addon.outputs.addon }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

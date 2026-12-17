@@ -257,60 +257,11 @@ Bytes per frame, two bytes per voxel per channel (measured on the "Ground Explos
 
 The 3D texture on the GPU is RGBA16F, 8 bytes per voxel whatever the channels: 16.8 MB at 128 cubed, 134 MB at 256 cubed.
 
-### Baking a gas sim
-
-`src/gas-sim.js` bakes an explosion from a real grid simulation instead of a noise shape, into the grid files above: no dependency, plain JS, the same options and seed give the same bytes. It is the solver of Stam's "Stable Fluids" (semi-Lagrangian advection, pressure projection), with the smoke buoyancy and vorticity confinement of Fedkiw, Stam and Jensen, MacCormack advection with its limiter (Selle et al.), and a fuel that burns where it is hot into flame, heat and smoke.
-
-It is not a package export or an MCP tool yet, so it runs from a checkout of the repository, where `src/gas-sim.js` exports `bakeGasSimToGrids` and `GAS_SIM_TEMPERATURE_UNIT`:
-
-```js
-const frames = bakeGasSimToGrids({ resolution: 64, frames: 72, fps: 24, seed: 3 }, 'blast');
-// { shape: 'grid', frames, fps: 24, center: [0, 4, 0], size: [8, 8, 8], temperatureScale: GAS_SIM_TEMPERATURE_UNIT, blackbodyIntensity: 0.3 }
-```
-
-`bakeGasSim(options)` returns `{ frames: [{ density, temperature, flame }], resolution, size, fps }` as Float32Arrays; `bakeGasSimToGrids(options, namePrefix)` encodes and registers each frame as `<namePrefix>_0000.67vg` and returns the names for `frames`. The defaults are a 3 s ground blast: a 0.9 m burst on the floor of a 64 cubed grid of 0.125 m cells (an 8 m box), 72 frames at 24 fps, 2 solver steps per frame. The floor is a wall, the sides and the top are open, y is up.
-
-| Option | Range | Default |
-| --- | --- | --- |
-| `resolution` | one integer or `[x, y, z]`, each 8 to 96 | `64` |
-| `frames`, `fps`, `substeps` | 1 to 240, 1 to 120, 1 to 8 | `72`, `24`, `2` |
-| `seed` | integer 0 to 4294967295; shapes the burst | `1` |
-| `maxSeconds` | 0.1 to 3600; the bake throws when the wall clock passes it | `120` |
-| `cellSize` | metres, 0.005 to 2 | `0.125` |
-| `advection` | `maccormack` or `semi-lagrangian` | `maccormack` |
-| `pressureIterations`, `vorticity` | 4 to 100 red-black sweeps, confinement 0 to 40 | `20`, `8` |
-| `burstPosition`, `burstRadius`, `burstFuel`, `burstSmoke`, `burstTemperature`, `burstSpeed`, `burstSeconds`, `turbulence` | the source: metres from the corner, metres, fuel and smoke at the core, kelvin, m/s, seconds, 0 to 1 | middle of the floor, `0.9`, `1`, `0.8`, `2400`, `6`, `0.2`, `0.35` |
-| `temperatureLift`, `densityWeight`, `ambientTemperature`, `cooling`, `dissipation`, `flameDecay`, `burnRate`, `ignitionTemperature`, `heatRelease`, `smokeYield` | the physics, each bounded; see `NUMBER_OPTIONS` in the source | tuned for a ground blast |
-| `detail` | noise upres of the smoke density in every baked frame, 0 to 1: the density is multiplied by `1 + 4 * detail * noise` (two octaves of value noise about 5 and 2.5 cells wide, rising with the frame), so thin smoke breaks into puffs and gaps smaller than the grid resolves and empty cells stay empty. The solver never reads it back, and `0` leaves the bake byte for byte as it was. Flame, temperature and velocity are not touched, and `add-explosion` bakes with `0.75` (`EXPLOSION_GRID_DETAIL` in `src/explosion-grids.js`) | `0` |
-
-Every option is checked, and an error names the field, its range and what to pass. The `temperature` channel holds the kelvin above the ambient air in units of `GAS_SIM_TEMPERATURE_UNIT` (1000 K): pass it as `temperatureScale`, and cold air reads 0 so the blackbody adds no glow there. `flame` is 0 to 1 per cell. A bake of 64 cubed with three channels is 1.5 MiB a frame, so 72 frames are 108 MiB of the 256 MiB sequence limit; `bakeGasSim` and `bakeGasSimToGrids` refuse a bake that would pass it before it starts. Smoke and fuel are conserved: each solver step scales the advected field back to its total before the step, less what the step carries out through the open sides and the top, so with no source and no dissipation the smoke mass stays within 2% over 72 frames at 32 cubed, and dissipation lowers it by exactly its own factor. Burning adds smoke and `dissipation` removes it as separate terms. Heat and flame are not mass and are advected without that correction.
-
 ### Motion blur of a grid volume
 
-Object motion blur moves rigid parts by their transform, which does nothing for gas that moves inside a still box. A grid that carries the gas velocity blurs along it instead, and a fireball or smoke column smears along its expansion the way a Cycles render with motion blur does. It is off unless you ask twice: bake with `velocity: true` (`bakeGasSim` and `bakeGasSimToGrids` then add `velocityX`, `velocityY` and `velocityZ` to every frame, in metres per second) and set the scene's `effects.motionBlur.shutter` above 0, in seconds. A grid without those channels, and a scene with a shutter of 0, draw exactly as before: the blur is a separate shader variant, so a frame with the shutter off compiles the same grid march source as without the feature, binds no velocity texture and draws the same pixels (`tests/volume-grid-motion-blur.test.js` compares the generated source); old `.67vg` files load as they did. The three channels go together (a file with only some is refused) and cost three more half floats a voxel: a 64 cubed frame is 3 MiB with them, so a 72 frame sequence is 216 MiB of the 256 MiB limit.
+Object motion blur moves rigid parts by their transform, which does nothing for gas that moves inside a still box. A grid that carries the `velocityX`, `velocityY`, and `velocityZ` channels (in metres per second) blurs along them when `effects.motionBlur.shutter` is above `0` seconds. A grid without those channels, and a scene with a shutter of 0, draw as before (`tests/volume-grid-motion-blur.test.js` compares the generated source). All three velocity channels go together (a partial set is refused) and cost three more half floats per voxel.
 
-```js
-const frames = bakeGasSimToGrids({ resolution: 64, frames: 72, fps: 24, velocity: true }, 'blast');
-// environment.localVolumes: [{ shape: 'grid', frames, fps: 24, temperatureScale: GAS_SIM_TEMPERATURE_UNIT, ... }], effects: { motionBlur: { shutter: 0.04 } }
-```
-
-The frame's grid is the gas as the shutter opens, and the gas moves on by its velocity. Each march step reads the grid back along the velocity at its own time in the shutter, so a point sees the gas that is on its way in over the shutter. One time per step, spread over the ray by the golden ratio, means the blur costs one extra velocity tap per step and no extra density taps; a ray of 96 steps covers the shutter in 96 times. The CPU path tracer draws the same blur from `environment.volumeShutter` (the shutter in seconds; the preview and render jobs set it from the scene's `effects.motionBlur.shutter`), at each sample's own jitter. The shadow a grid casts on surfaces (`castShadow`) blurs the same way: each of its 16 taps reads the grid at its own time in the shutter, spread by the golden ratio from the pixel's jitter, so a blurred blast casts a smeared shadow and not a sharp one. The tap noise shows as a fine dither at a long shutter (0.25 s); at one frame the change is below a pixel. The sun's depth through the gas, which lights the gas itself, still reads the sharp grid. A frame with the shutter off compiles the shadow taps it always had (a test pins the source, and the three #1735 stills render pixel for pixel the same as before). The WebGPU path tracer does not draw grid volumes at all (it throws and names backend `"cpu"`, above), so there is nothing there to blur; backend `"cpu"` draws the blur.
-
-Two cheaper ideas were reasoned through and not built: blending the previous and the current grid frame cross-fades two sharp copies, which leaves a ghost, not a smear, once the move passes a feature's width, and it needs two frames resident; marching a few shutter-time offsets needs a grid read per offset (3 or 4 times the march). Reading the grid back along the velocity matches what Cycles does with a velocity grid: on the 64 cubed blast of #1735 with a shutter of one frame (1/24 s) the change it makes to the image correlates with Cycles' change at 0.96 on the early frame and 0.94 at the peak (measured, luminance change after a 7 pixel box blur, 32 samples of Cycles), and it adds one tap per step. `scripts/cycles-volume-reference.py` takes `"motionBlur": { "shutter": 0.0417, "fps": 24 }` and `grid-to-vdb.py` writes the three velocity grids Blender reads, so the two renders share a shutter. Measured there: Cycles moves the frame's gas on over the shutter whatever shutter position is set.
-
-### Cycles reference for grid volumes
-
-To put a number on the gap between Glaze, Cook and a production renderer, the same grid is rendered in Blender Cycles with Principled Volume from one JSON spec (the spec format is at the top of `scripts/cycles-volume-reference.py`; Glaze and Cook renders of the same scene read the same fields). Three scripts, no dependency beyond Blender 5.x, whose Python ships `openvdb`:
-
-```sh
-blender -b --factory-startup --python scripts/grid-to-vdb.py -- tests/fixtures/explosion-32.67vg out/
-blender -b --factory-startup --python scripts/cycles-volume-reference.py -- spec.json out/frame
-node scripts/compare-volume-render.mjs out/frame.png candidate.png
-```
-
-`grid-to-vdb.py` writes `density`, `temperature` and `flame` FloatGrids with the voxel size that makes the world size equal the header `size` (or `--size`), the box centred on the VDB origin and each voxel centred half a voxel in, as `sampleVolumeGrid` reads texels; Crucible (x, y, z) becomes Blender (x, -z, y). The render script moves the box to `volume.center`, scales it to `volume.size`, builds the camera from `eye`, `target`, `up` and a vertical `fov`, adds the sun (`direction` points toward the sun, `strength * color` is the irradiance) and an optional floor, renders with no denoising, and writes `.exr` (linear), `.png` (Standard view transform) and a `.json` sidecar with the spec, Blender version, samples, device and render seconds. Principled Volume's density is the grid density times `density`, its absorption colour is `(1 - absorption)^2` (measured: extinction is density times `1 - sqrt(colour)`), the flame channel drives Emission Strength (per unit length, not scaled by density, as in Crucible) and the temperature channel drives Blackbody Intensity. Cycles' blackbody is physical and normalised where Crucible's is Tanner Helland's fit with a `(kelvin / 1500)^4` gain, so a grid with temperature will differ in brightness by design.
-
-`compare-volume-render.mjs reference.png candidate.png [--mask mask.png] [--threshold 0.05]` prints JSON: RMSE and relative RMSE in linear light, and the mean absolute luminance difference inside the volume (a mask image, or the reference pixels above the threshold) against outside it. It always exits 0.
+Each march step reads the grid back along the velocity at its own time in the shutter, spread over the ray by the golden ratio, adding one velocity tap per step without extra density taps. The shadow a grid casts on surfaces (`castShadow`) blurs the same way across its 16 taps.
 
 **Linear output addon.** The shader code for `linearOutput` (below) is an addon, exported as `./addons/linear-output-shader`: `import '@codepawlhq/crucible/addons/linear-output-shader'` before the first frame drawn with `linearOutput: true`, or `render()` throws and names that import. Nothing else loads it, so a renderer that never draws a linear frame does not carry it. The import has no functions to call: it only makes the `linearOutput` option available, so put it in the code that sets the option.
 

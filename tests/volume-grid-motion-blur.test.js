@@ -1,27 +1,11 @@
 // Motion blur of grid volumes (#1759): the gas velocity baked with a grid, the shutter that opens the blur, and the same smear in the rasterizer's and the CPU tracer's march.
-import test from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bakeGasSim } from '../src/gas-sim.js';
 import {
   decodeVolumeGrid, encodeVolumeGrid, registerVolumeGrid, hasGridVelocity, gridUnitVelocity, gridMotionTimeFraction, VOLUME_GRID_VELOCITY_CHANNELS,
 } from '../src/volume-grid.js';
 import { resolveLocalVolumes, localVolumeGridMotionPoint, createLocalVolumeBuffers, packLocalVolumes } from '../src/local-volumes.js';
 import { bindLocalVolumeParts } from '../src/local-volume-parts.js';
-
-const SMALL_BAKE = { resolution: 16, frames: 3, fps: 24, substeps: 1, pressureIterations: 4 };
-
-test('a gas bake writes the velocity channels only when asked, and every other channel is the same either way', () => {
-  const plain = bakeGasSim(SMALL_BAKE);
-  const withVelocity = bakeGasSim({ ...SMALL_BAKE, velocity: true });
-  assert.deepEqual(Object.keys(plain.frames[0]), ['density', 'temperature', 'flame']);
-  assert.deepEqual(Object.keys(withVelocity.frames[0]), ['density', 'temperature', 'flame', ...VOLUME_GRID_VELOCITY_CHANNELS]);
-  plain.frames.forEach((frame, index) => {
-    for (const name of ['density', 'temperature', 'flame']) assert.deepEqual(withVelocity.frames[index][name], frame[name], `${name} of frame ${index} does not depend on velocity`);
-  });
-  const speed = Math.max(...withVelocity.frames[1].velocityY.map(Math.abs));
-  assert.ok(speed > 0.1 && speed < 100, `the burst moves the gas at metres per second, got ${speed}`);
-  assert.throws(() => bakeGasSim({ ...SMALL_BAKE, velocity: 'yes' }), /velocity must be true or false/);
-});
 
 test('a grid file with velocity round-trips, an old file without it still loads, and a half set of channels is refused', () => {
   const voxels = 8;
