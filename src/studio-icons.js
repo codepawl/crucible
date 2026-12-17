@@ -85,6 +85,7 @@ export const STUDIO_ICON_PATHS = Object.freeze({
   saveAs: 'M12 4v10M8 10l4 4 4-4M5 17v2h14v-2',
   code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
   image: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M15.5 8.5h.01',
+  imageOff: 'M3 3l18 18M9 4h10a1 1 0 0 1 1 1v10M4 9v10a1 1 0 0 0 1 1h10M4 16l4.5-4.5 2.5 2.5',
   globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z',
   keyboard: 'M4 7h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14h8',
   // The agent is the crucible pot of the brand mark in strokes: rim, body, two eyes. Keep it tall, so it reads at 14 px.

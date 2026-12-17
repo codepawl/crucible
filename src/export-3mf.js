@@ -2,6 +2,7 @@
 // 3MF parts: [Content_Types].xml, _rels/.rels and 3D/3dmodel.model (one object per part, millimetres, Z up). It writes triangles only.
 
 import { formatNumber, worldMeshParts } from './export-mesh.js';
+import { filterRenderableParts } from './export-render-filter.js';
 
 const MAX_NAME_CHARACTERS = 64;
 const CORE_NAMESPACE = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
@@ -202,6 +203,7 @@ const RELATIONSHIPS_XML = `${XML_DECLARATION}<Relationships xmlns="http://schema
  * The file is always in millimetres with Z up (the scene's Y up is turned a quarter turn), so `options` takes nothing.
  */
 export function export3mf(parts) {
+  parts = filterRenderableParts(parts, '3MF');
   const prepared = worldMeshParts(parts, '3MF', { unit: 'mm', up: 'z' })
     .map((part, index) => withoutDegenerateTriangles(part, objectName(parts[index], index), index));
   return writeStoredZip([

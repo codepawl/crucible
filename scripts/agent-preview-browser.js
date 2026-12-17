@@ -35,6 +35,7 @@ import { createPreviewKtx2Decoder } from './agent-preview-ktx2.js';
 import { assetCopyKey, recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { clipDisplayName, resolveClipIndex } from '../src/clip-name.js';
 import { exportGlb } from '../src/export.js';
+import { filterGlbRenderOptions } from '../src/export-glb-render.js';
 import { omittedFromGlb } from '../src/glb-export-omissions.js';
 import { addSceneLightsToGlb } from '../src/export-sun-light.js';
 import { bakeMovingPartTracks, hasBakedNodeTracks, motionClip } from '../src/glb-export-motion.js';
@@ -1120,8 +1121,17 @@ function clipExport(record, clipReference) {
   const sourceClip = clipFromGltfAnimation(animation);
   const name = clipDisplayName(animation, clipIndex);
   const clip = { ...sourceClip, name, tracks: [...sourceClip.tracks, ...weightTracksFromGltfAnimation(animation)] };
-  // Edited parts export their edited geometry on the source part's own matrix, skin and morph.
-  const parts = asset.parts.map((part, index) => scene.parts[index].geometry === part.geometry ? part : { ...part, geometry: scene.parts[index].geometry });
+  // Edited parts export their edited geometry on the source part's own matrix, skin and morph, plus current render flags.
+  const parts = asset.parts.map((part, index) => {
+    const scenePart = scene.parts[index];
+    const base = scenePart.geometry === part.geometry ? part : { ...part, geometry: scenePart.geometry };
+    if (scenePart.properties === undefined && scenePart.collectionRender === undefined) return base;
+    return {
+      ...base,
+      ...(scenePart.properties ? { properties: scenePart.properties } : {}),
+      ...(scenePart.collectionRender === false ? { collectionRender: false } : {}),
+    };
+  });
   const { sun, areaLights } = sceneLightsOf(recipe);
   return { sun, areaLights, parts, options: { nodes: scene.exportNodes(), clips: [clip] }, written: { boneIds: asset.nodes.map(node => node.id), areaLights: true } };
 }
@@ -2216,11 +2226,13 @@ window.__agentPreview = {
         resolveMaterial: (materialId, part) => record.scene.resolveExportMaterial?.(materialId, part),
         materialIds: record.scene.exportMaterialIds?.() ?? [],
       });
-    const exportOptions = {
+    const filtered = filterGlbRenderOptions(parts, {
       ...options,
       ...(maxTextureSize === undefined ? {} : { maxTextureSize }),
       ...(resolvedVariants === undefined ? {} : { variants: resolvedVariants }),
-    };
+    });
+    const skippedParts = parts.length - filtered.parts.length;
+    const exportOptions = filtered.options;
     let exported;
     if (compression === 'meshopt') {
       const [{ exportGlbWithMeshopt }, encoderModule] = await Promise.all([
@@ -2230,19 +2242,20 @@ window.__agentPreview = {
       const encoder = encoderModule.MeshoptEncoder ?? encoderModule.default?.MeshoptEncoder;
       if (!encoder) throw new Error('MeshoptEncoder is unavailable in the preview browser.');
       await encoder.ready;
-      exported = await exportGlbWithMeshopt(parts, { ...exportOptions, encoder });
+      exported = await exportGlbWithMeshopt(filtered.parts, { ...exportOptions, encoder });
     } else {
-      exported = exportGlb(parts, exportOptions);
+      exported = exportGlb(filtered.parts, exportOptions);
     }
     const binary = addSceneLightsToGlb(exported, { sun, areaLights });
     if (binary.byteLength > maximumBytes) {
       throw new RangeError(`The GLB is ${binary.byteLength} bytes, above the ${maximumBytes} byte limit. Lower maxTextureSize or simplify the scene.`);
     }
+    const exportedVariants = exportOptions.variants;
     return {
       sessionId, revision: record.scene.revision, bytes: binary.byteLength,
-      parts: parts.length, clips: options.clips?.length ?? 0,
-      ...(resolvedVariants ? { variants: resolvedVariants.map(variant => variant.name) } : {}),
-      omitted: omittedFromGlb(recipe, written), data: bytesToBase64(new Uint8Array(binary)),
+      parts: filtered.parts.length, clips: exportOptions.clips?.length ?? 0,
+      ...(exportedVariants ? { variants: exportedVariants.map(variant => variant.name) } : {}),
+      omitted: omittedFromGlb(recipe, { ...written, skippedParts }), data: bytesToBase64(new Uint8Array(binary)),
     };
   },
   async exportPack({ sessionId, poster = true }) {
