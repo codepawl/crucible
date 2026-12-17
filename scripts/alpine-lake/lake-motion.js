@@ -1,3 +1,4 @@
+import {LAUNCH_SPEED} from '../../src/launch-wake.js'
 import { oceanSurfaceAt } from '../../src/ocean-waves.js';
 import { createNoiseHeight } from '../../src/terrain.js';
 import { wakeTrail } from '../../src/ocean-wake.js';
@@ -27,7 +28,7 @@ export function height(x, z) {
     mountain * (19 + ridge(x, z) * 0.85 + rockFolds(x, z))
   );
 }
-const sternAt = (t) => ({ x: 0, z: 22 - 3.25 * t, speed: 3.25 });
+const sternAt = (t) => ({ x: 0, z: 22 - LAUNCH_SPEED * t, speed: LAUNCH_SPEED });
 export function sampleLake(time, panorama = false) {
   if (!Number.isFinite(time) || time < 0 || time > 25) throw new RangeError('Pass a lake time from 0 to 25 seconds.');
 
@@ -59,7 +60,7 @@ export function sampleLake(time, panorama = false) {
   const wake = wakeTrail({
     sample: sternAt,
     time,
-    lifetime: ((18 / 3.25) * 36) / 32,
+    lifetime: ((18 / LAUNCH_SPEED) * 36) / 32,
     width: 1.73,
     strength: 1,
     count: 36,
