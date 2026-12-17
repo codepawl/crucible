@@ -46,7 +46,7 @@ graph.set('speed', 3.1);   // from game logic, any time
 graph.trigger('wave');
 ```
 
-A runnable sample is `bench/animation-graph/index.html` (`npm run dev`, then open `/bench/animation-graph/`): the CC0 RobotExpressive blends Idle, Walking and Running by speed. W walks, Shift runs, `?speed=3.5` pins the speed. The in-place clips get a root travel track at the stride pace, the graph extracts it and a character controller moves by it; the readout shows the root speed and the distance travelled.
+With in-place clips (for example RobotExpressive Idle, Walking and Running), add a root travel track at the stride pace: the graph extracts it and a character controller moves by it.
 
 With the [player](player.md), copy its state into parameters in a system placed between the controller and the graph:
 
@@ -177,7 +177,7 @@ follower.goTo([16, 0]); // a navmesh route; follower.follow(points) takes any li
 
 Each step it moves by the root motion of the last graph step, turned by its yaw as the [player](player.md) does, then steers to the next waypoint at `turnRate` and picks the speed for the next step: `cruiseSpeed` on a straight, lower toward a sharp corner (`cornerSlowDistance`), and in proportion to the distance inside `slowRadius` of the goal, never below `minimumSpeed`. A large heading error cuts the speed, so a sharp turn happens nearly in place. A corner counts as reached within `cornerRadius` or once passed, so the NPC rounds it on the outside. With a `navmesh`, a step into unwalkable ground slides along its edge (counted in `state.blockedSteps`). `status` becomes `"arrived"` within `arrivalRadius` of the last point and the parameter drops to 0. If the navmesh lets it move nowhere for `stuckSeconds` (2) in a row, `status` becomes `"stuck"` and the parameter drops to 0, so game code can pick a new goal; `stop()` returns to idle. `state.yaw` follows the player convention (0 faces -Z), so a glTF model needs `yaw + PI` about Y.
 
-At most 256 waypoints and speeds up to 100. Errors name the option or point and what to pass. `bench/animation-graph/npc.html` shows the RobotExpressive walking a route around a wall.
+At most 256 waypoints and speeds up to 100. Errors name the option or point and what to pass.
 
 ## Limits and errors
 

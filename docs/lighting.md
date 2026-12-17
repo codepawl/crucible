@@ -338,9 +338,9 @@ A low sun has an elevation above 0 and at most 15 degrees. Suppose it lights a s
 | `standard` | The sRGB curve with no tone mapping, so a channel above 1 clips. Pick it to match a Cycles render that uses Standard. Keep emission within 1 where you can. |
 | `filmic` | The Filmic transform at its base contrast, since 0.27.0. Pick it for scenes graded under Filmic. A single channel far above 16 is not desaturated toward white. |
 
-`environment.look` adds a graded look after the curve: `warm`, `cool`, `contrast` or `faded`. In code, `new CrucibleRenderer(canvas, parts, { viewTransform: 'agx', look })` takes a look from `parseCube(text)`. That is a 3D `.cube` file, up to size 65, from `@codepawlhq/crucible/addons/view-transform`. Recipes and MCP never take a file path.
+`environment.look` adds a graded look after the curve: `warm`, `cool`, `contrast` or `faded`, the six AgX contrast looks (`agx-very-low-contrast`, `agx-low-contrast`, `agx-medium-low-contrast`, `agx-medium-high-contrast`, `agx-high-contrast`, `agx-very-high-contrast`, with plain `agx` as base contrast), or the six Filmic contrast looks (`filmic-very-low-contrast`, `filmic-low-contrast`, `filmic-medium-low-contrast`, `filmic-medium-high-contrast`, `filmic-high-contrast`, `filmic-very-high-contrast`, with plain `filmic` as medium contrast). In code, `new CrucibleRenderer(canvas, parts, { viewTransform: 'agx', look })` takes either a built-in look name or a parsed `.cube` look from `parseCube(text)`. That is a 3D `.cube` file, up to size 65, from `@codepawlhq/crucible/addons/view-transform`. Recipes and MCP never take a file path.
 
-A recipe loads the curves through `loadAgentSceneModules`. The default curve costs nothing extra. The path tracer takes the same `viewTransform` and `look` options. The look is not applied to Gaussian splats.
+A recipe loads the curves through `loadAgentSceneModules`. The default curve costs nothing extra. The path tracer takes the same `viewTransform` and `look` options (either a built-in look name or a parsed `.cube` look). The look is not applied to Gaussian splats.
 
 ## Light linking
 

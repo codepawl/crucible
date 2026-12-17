@@ -15,7 +15,7 @@ const WATER_MATERIAL_FIELDS = Object.freeze([
 const SAFE_MATERIAL_FIELDS = new Set([
   'tag', 'color', 'metallic', 'roughness', 'emission', 'emissiveColor',
   'opacity', 'alphaMode', 'alphaCutoff', 'doubleSided', 'depthTest',
-  'normalScale', 'occlusionStrength', 'toonColors',
+  'normalScale', 'occlusionStrength', 'toonColors', 'snippet',
   ...MATERIAL_LAYER_FIELDS,
   ...WATER_MATERIAL_FIELDS,
 ]);
@@ -107,6 +107,9 @@ function validateMaterialOverride(materialName, override) {
     }
     override.toonColors.forEach((color, index) => vectorOfLength(color, 3, `${prefix}.toonColors[${index}]`));
   }
+  if (override.snippet !== undefined && override.snippet !== null && !isPlainObject(override.snippet)) {
+    throw new TypeError(`${prefix}.snippet must be an object with a fragment string, or null.`);
+  }
 }
 
 // Procedural tags and unlit only draw a subset of PBR maps; drop incompatible source maps when an override switches tag.
@@ -135,10 +138,22 @@ function needsWaterShader(sourceMaterial, override) {
     || WATER_MATERIAL_FIELDS.some(field => override?.[field] !== undefined);
 }
 
-function mergeMaterialOverride(sourceMaterial, override, worldMaterials) {
+function resolveOverrideKey(part, overrides) {
+  const materialName = part.material?.name;
+  if (typeof materialName === 'string' && Object.hasOwn(overrides, materialName)) {
+    return materialName;
+  }
+  const partName = part.name;
+  if (typeof partName === 'string' && Object.hasOwn(overrides, partName)) {
+    return partName;
+  }
+  return null;
+}
+
+function mergeMaterialOverride(sourceMaterial, override, worldMaterials, normalizeSnippet) {
   const merged = { ...sourceMaterial };
   for (const field of Object.keys(override)) {
-    if (WATER_MATERIAL_FIELDS.includes(field)) {
+    if (WATER_MATERIAL_FIELDS.includes(field) || field === 'snippet') {
       continue;
     }
     const value = override[field];
@@ -153,6 +168,14 @@ function mergeMaterialOverride(sourceMaterial, override, worldMaterials) {
   }
   stripIncompatibleMaps(merged);
   validateMaterialLayers(merged);
+  if (override.snippet === null) {
+    delete merged.snippet;
+  } else if (override.snippet !== undefined) {
+    if (typeof normalizeSnippet !== 'function') {
+      throw new Error('material snippet overrides require material-snippet.js (normalizeMaterialSnippet).');
+    }
+    merged.snippet = normalizeSnippet(override.snippet, { hasMap: Boolean(merged.map || merged.pattern) });
+  }
   if (needsWaterShader(sourceMaterial, override)) {
     if (!worldMaterials?.copyWaterFields) {
       throw new Error('water material overrides require world-material-shader.js (copyWaterFields).');
@@ -172,33 +195,45 @@ function mergeMaterialOverride(sourceMaterial, override, worldMaterials) {
 }
 
 /**
+ * Returns true when any override in `overrides` carries a GLSL material snippet that needs `material-snippet.js`.
+ */
+export function needsMaterialSnippetsForOverrides(overrides) {
+  if (overrides === undefined || overrides === null) return false;
+  if (!isPlainObject(overrides)) {
+    throw new TypeError('scene.json "materials" must be a plain object keyed by glTF material or part name, such as { "Water": { "tag": "water" } }.');
+  }
+  return Object.values(overrides).some(entry => Boolean(entry && entry.snippet !== undefined && entry.snippet !== null));
+}
+
+/**
  * Returns true when any override in `overrides` (or a matched water source part when `parts` is passed) needs `world-material-shader.js`.
  */
 export function needsWorldMaterialsForOverrides(overrides, parts = null) {
   if (overrides === undefined || overrides === null) return false;
   if (!isPlainObject(overrides)) {
-    throw new TypeError('scene.json "materials" must be a plain object keyed by glTF material name, such as { "Water": { "tag": "water" } }.');
+    throw new TypeError('scene.json "materials" must be a plain object keyed by glTF material or part name, such as { "Water": { "tag": "water" } }.');
   }
   if (Object.values(overrides).some(entry => Boolean(entry && (WORLD_MATERIAL_TAGS.has(entry.tag) || WATER_MATERIAL_FIELDS.some(field => entry[field] !== undefined))))) {
     return true;
   }
   if (!Array.isArray(parts)) return false;
   return parts.some(part => {
-    const materialName = part.material?.name;
-    return typeof materialName === 'string' && Object.hasOwn(overrides, materialName) && needsWaterShader(part.material, overrides[materialName]);
+    const overrideKey = resolveOverrideKey(part, overrides);
+    return overrideKey !== null && needsWaterShader(part.material, overrides[overrideKey]);
   });
 }
 
 /**
  * Applies named `materials` overrides from a `scene.json` onto decoded glTF parts before water reflection runs.
+ * Matches `part.material.name` first and falls back to `part.name` when a glTF exports unnamed materials.
  * Returns `{ parts, replaced }` where `replaced` maps each overridden input part to its updated copy, preserving shared material identity.
  */
-export function applyFileSceneMaterialOverridesWithReplacements(parts, overrides, worldMaterials = null) {
+export function applyFileSceneMaterialOverridesWithReplacements(parts, overrides, worldMaterials = null, normalizeSnippet = null) {
   if (overrides === undefined) {
     return { parts, replaced: new Map() };
   }
   if (!isPlainObject(overrides)) {
-    throw new TypeError('scene.json "materials" must be a plain object keyed by glTF material name, such as { "Water": { "tag": "water" } }.');
+    throw new TypeError('scene.json "materials" must be a plain object keyed by glTF material or part name, such as { "Water": { "tag": "water" } }.');
   }
   for (const [materialName, override] of Object.entries(overrides)) {
     validateMaterialOverride(materialName, override);
@@ -209,14 +244,19 @@ export function applyFileSceneMaterialOverridesWithReplacements(parts, overrides
   const mergedBySource = new Map();
   const replaced = new Map();
   const updatedParts = parts.map((part) => {
-    const materialName = part.material?.name;
-    if (typeof materialName !== 'string' || !Object.hasOwn(overrides, materialName)) {
+    const overrideKey = resolveOverrideKey(part, overrides);
+    if (overrideKey === null) {
       return part;
     }
-    let mergedMaterial = mergedBySource.get(part.material);
+    let variants = mergedBySource.get(part.material);
+    if (!variants) {
+      variants = new Map();
+      mergedBySource.set(part.material, variants);
+    }
+    let mergedMaterial = variants.get(overrideKey);
     if (!mergedMaterial) {
-      mergedMaterial = mergeMaterialOverride(part.material, overrides[materialName], worldMaterials);
-      mergedBySource.set(part.material, mergedMaterial);
+      mergedMaterial = mergeMaterialOverride(part.material, overrides[overrideKey], worldMaterials, normalizeSnippet);
+      variants.set(overrideKey, mergedMaterial);
     }
     const updatedPart = Object.freeze({ ...part, material: mergedMaterial });
     replaced.set(part, updatedPart);
@@ -228,9 +268,9 @@ export function applyFileSceneMaterialOverridesWithReplacements(parts, overrides
 /**
  * Applies named `materials` overrides from a `scene.json` onto decoded glTF parts before water reflection runs.
  */
-export function applyFileSceneMaterialOverrides(parts, overrides, worldMaterials = null) {
+export function applyFileSceneMaterialOverrides(parts, overrides, worldMaterials = null, normalizeSnippet = null) {
   if (overrides === undefined || overrides === null) return parts;
-  const { parts: updatedParts } = applyFileSceneMaterialOverridesWithReplacements(parts, overrides, worldMaterials);
+  const { parts: updatedParts } = applyFileSceneMaterialOverridesWithReplacements(parts, overrides, worldMaterials, normalizeSnippet);
   return updatedParts === parts ? parts : Object.freeze(updatedParts);
 }
 

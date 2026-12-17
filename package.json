@@ -288,7 +288,7 @@
     "smoke:agent-review": "node scripts/smoke-agent-review.mjs",
     "smoke:agent-branches": "node scripts/smoke-agent-branches.mjs",
     "parity": "node scripts/parity-report.mjs",
-    "bench:agent": "node bench/agent-modeling/bench.mjs",
+    "bench:agent": "node bench/agent-modeling/provider-runner.mjs",
     "bench:scene-frames": "node bench/scene-frames/check-default-cameras.mjs",
     "reference": "node bench/reference/run.mjs",
     "reference:line-art": "node bench/reference/line-art.mjs",

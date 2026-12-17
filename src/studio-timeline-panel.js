@@ -4,6 +4,14 @@
 import { CONSTRAINT_TYPE_NAMES } from './motion-constraint-types.js';
 import { DEFAULT_SCENE_OUTPUT } from './scene-output.js';
 import { createKeyMarkers } from './studio-timeline-keys.js';
+import {
+  BLEND_NEIGHBOUR_PERCENT_RANGE,
+  BREAKDOWN_PERCENT_RANGE,
+  DEFAULT_BLEND_NEIGHBOUR_PERCENT,
+  DEFAULT_BREAKDOWN_PERCENT,
+  DEFAULT_PUSH_RELAX_PERCENT,
+  PUSH_RELAX_PERCENT_RANGE,
+} from './studio-in-between-key.js';
 import { createTimelineRows } from './studio-timeline-rows.js';
 import { createPropertyKeyButtons } from './studio-property-key-buttons.js';
 import {
@@ -296,6 +304,200 @@ export function createTimelinePanel({
     textContent: 'Add in-between',
     attributes: { 'aria-label': 'Add an in-between key at the playhead' },
   });
+
+  function formatSliderPercent(percent, signed) {
+    return `${signed && percent > 0 ? `+${percent}` : percent}%`;
+  }
+
+  function createInBetweenSlider({ label, range, defaultValue, sliderLabel, applyLabel, signed = false, onApply }) {
+    const output = createElement(documentReference, 'output', {
+      textContent: formatSliderPercent(defaultValue, signed),
+    });
+    const slider = createElement(documentReference, 'input', {
+      type: 'range',
+      min: String(range[0]),
+      max: String(range[1]),
+      step: '5',
+      value: String(defaultValue),
+      attributes: { 'aria-label': sliderLabel },
+    });
+    const syncReadout = () => {
+      const percent = Number(slider.value);
+      output.textContent = formatSliderPercent(Number.isFinite(percent) ? percent : defaultValue, signed);
+    };
+    slider.addEventListener('input', syncReadout);
+    slider.addEventListener('change', syncReadout);
+    const applyButton = createElement(documentReference, 'button', {
+      type: 'button',
+      className: 'crucible-studio-timeline-toggle',
+      textContent: 'Apply',
+      attributes: { 'aria-label': applyLabel },
+    });
+    applyButton.addEventListener('click', () => {
+      const percent = Number(slider.value);
+      if (!Number.isFinite(percent)) {
+        announce(`Choose a percent from ${range[0]} to ${range[1]}.`);
+        return;
+      }
+      onApply(percent);
+    });
+    const group = createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-timeline-slider-group' },
+      createElement(
+        documentReference,
+        'div',
+        { className: 'crucible-studio-timeline-slider-head' },
+        createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: label }),
+        output,
+      ),
+      createElement(documentReference, 'div', { className: 'crucible-studio-timeline-slider-row' }, slider, applyButton),
+    );
+    return { group, slider, output, applyButton };
+  }
+
+  function resolveTimelineKeyTarget(selectedKeys = []) {
+    const selectedTrack = rows.getSelectedTrack?.();
+    if (selectedKeys.length > 0) {
+      const targetId = selectedTrack ? selectedTrack.id : (controller.selectedNodeId ?? selectedKeys[0].id);
+      const targetKind = selectedTrack ? (selectedTrack.kind ?? 'node') : (selectedKeys[0].kind ?? 'node');
+      const scoped = selectedKeys.filter(key => (
+        (key.id ?? null) === (targetId ?? null)
+        && (key.kind ?? 'node') === targetKind
+        && (!selectedTrack || key.property === selectedTrack.property)
+      ));
+      const keysToUse = scoped.length > 0
+        ? scoped
+        : selectedKeys.filter(key => (key.id ?? null) === (targetId ?? null) && (key.kind ?? 'node') === targetKind);
+      const uniqueProperties = [...new Set(keysToUse.map(key => key.property))];
+      return {
+        targetId,
+        options: {
+          kind: targetKind,
+          ...(uniqueProperties.length === 1 ? { property: uniqueProperties[0] } : {}),
+          times: keysToUse.map(key => key.time),
+        },
+      };
+    }
+    if (selectedTrack) {
+      return {
+        targetId: selectedTrack.id,
+        options: { kind: selectedTrack.kind ?? 'node', property: selectedTrack.property },
+      };
+    }
+    if (controller.selectedNodeId) {
+      return { targetId: controller.selectedNodeId, options: { kind: 'node' } };
+    }
+    return null;
+  }
+
+  const breakdownSlider = createInBetweenSlider({
+    label: 'Breakdown',
+    range: BREAKDOWN_PERCENT_RANGE,
+    defaultValue: DEFAULT_BREAKDOWN_PERCENT,
+    sliderLabel: 'Breakdown percent',
+    applyLabel: 'Apply breakdown key',
+    onApply: percent => {
+      const selectedTrack = rows.getSelectedTrack?.();
+      const hasTarget = Boolean(selectedTrack || controller.selectedNodeId);
+      if (!hasTarget) {
+        announce('Select a part or track to place a breakdown key.');
+        return;
+      }
+      const targetId = selectedTrack ? selectedTrack.id : controller.selectedNodeId;
+      const targetKind = selectedTrack ? (selectedTrack.kind ?? 'node') : 'node';
+      run(() => {
+        const factor = percent / 100;
+        const options = selectedTrack ? { kind: targetKind, property: selectedTrack.property } : { kind: 'node' };
+        try {
+          controller.breakdownNodeKeys(targetId, controller.motionTime, factor, options);
+        } catch (error) {
+          if (selectedTrack && targetKind === 'node' && controller.selectedNodeId === selectedTrack.id && /for breakdown/i.test(error.message)) {
+            controller.breakdownNodeKeys(controller.selectedNodeId, controller.motionTime, factor, { kind: 'node' });
+          } else {
+            throw error;
+          }
+        }
+        announce(`Applied breakdown at ${controller.motionTime.toFixed(2)} s (${percent}%)`);
+      });
+    },
+  });
+
+  const pushRelaxSlider = createInBetweenSlider({
+    label: 'Push / Relax',
+    range: PUSH_RELAX_PERCENT_RANGE,
+    defaultValue: DEFAULT_PUSH_RELAX_PERCENT,
+    sliderLabel: 'Push or relax percent',
+    applyLabel: 'Apply push or relax to keys',
+    signed: true,
+    onApply: percent => {
+      const target = resolveTimelineKeyTarget(rows.getSelectedKeys?.() ?? []);
+      if (!target) {
+        announce('Select a part or track to push or relax keys.');
+        return;
+      }
+      run(() => {
+        controller.pushRelaxNodeKeys(target.targetId, percent / 100, target.options);
+        announce(`Applied ${percent < 0 ? 'relax' : 'push'} (${formatSliderPercent(percent, true)})`);
+      });
+    },
+  });
+
+  const blendNeighbourSlider = createInBetweenSlider({
+    label: 'Blend neighbour',
+    range: BLEND_NEIGHBOUR_PERCENT_RANGE,
+    defaultValue: DEFAULT_BLEND_NEIGHBOUR_PERCENT,
+    sliderLabel: 'Blend to neighbour percent',
+    applyLabel: 'Apply blend to neighbour key',
+    signed: true,
+    onApply: percent => {
+      const target = resolveTimelineKeyTarget(rows.getSelectedKeys?.() ?? []);
+      if (!target) {
+        announce('Select a part or track to blend keys toward neighbour.');
+        return;
+      }
+      run(() => {
+        controller.blendNodeKeysToNeighbour(target.targetId, percent / 100, target.options);
+        announce(`Applied blend to neighbour (${formatSliderPercent(percent, true)})`);
+      });
+    },
+  });
+
+  const inBetweenSlidersPanel = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-timeline-inbetween-panel', attributes: { 'aria-label': 'In-between key sliders' } },
+    breakdownSlider.group,
+    pushRelaxSlider.group,
+    blendNeighbourSlider.group,
+  );
+  const inBetweenSlidersToggle = createElement(documentReference, 'button', {
+    type: 'button',
+    className: 'crucible-studio-timeline-toggle crucible-studio-timeline-sliders-toggle',
+    textContent: 'Sliders',
+    attributes: { 'aria-label': 'Toggle in-between key sliders', 'aria-expanded': 'false' },
+  });
+  inBetweenSlidersToggle.addEventListener('click', () => {
+    const nextOpen = inBetweenSlidersPanel.dataset.open !== 'true';
+    inBetweenSlidersPanel.dataset.open = nextOpen ? 'true' : 'false';
+    inBetweenSlidersToggle.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  });
+  inBetweenSlidersPanel.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && inBetweenSlidersPanel.dataset.open === 'true') {
+      event.stopPropagation();
+      inBetweenSlidersPanel.dataset.open = 'false';
+      inBetweenSlidersToggle.setAttribute('aria-expanded', 'false');
+      inBetweenSlidersToggle.focus?.();
+    }
+  });
+  const inBetweenSlidersWrap = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-timeline-inbetween-wrap' },
+    inBetweenSlidersToggle,
+    inBetweenSlidersPanel,
+  );
   const drawerToggleButton = createElement(documentReference, 'button', {
     type: 'button',
     className: 'crucible-studio-timeline-toggle crucible-studio-timeline-drawer-toggle',
@@ -327,6 +529,7 @@ export function createTimelinePanel({
     ),
     inBetweenKeyButton,
     drawerToggleButton,
+    inBetweenSlidersWrap,
   );
 
   // Collapsible Motion & Constraints drawer: NLA Clip Layers, 23 Node Constraints, 6 F-Curve Modifiers.

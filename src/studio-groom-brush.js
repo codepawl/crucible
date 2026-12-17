@@ -82,7 +82,7 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     const ray = controller.screenRay?.(pixelX, pixelY);
     const hair = partNamed(controller, nodeId);
     if (!ray || !hair?.geometry?.positions) return null;
-    return pickGroomCentre({ ray, hair, scalp: partNamed(controller, system.surface), radius: state.radius, onSurface: state.kind === 'add' || state.kind === 'slide' });
+    return pickGroomCentre({ ray, hair, scalp: partNamed(controller, system.surface), radius: state.radius, onSurface: state.kind === 'add' || state.kind === 'slide' || state.kind === 'density' });
   }
 
   function pointAt(pixelX, pixelY) {

@@ -1,5 +1,6 @@
 import { validateMorphGeometry, validateMorphPose } from './morph.js';
 import { rejectThreeObject } from './field-error.js';
+import { filterGlbRenderOptions } from './export-glb-render.js';
 import { gltfExtensionsFromLayers, LAYER_TEXTURE_SLOTS } from './gltf-layers.js';
 import { validateSkinGeometry } from './skinning.js';
 import { boxProjectedGeometry, columnLengths } from './export-box-uv.js';
@@ -311,6 +312,7 @@ export function exportGlb(parts, options = {}) {
   validateOptions(options);
   rejectThreeObject(options.camera, 'GLB export camera');
   rejectThreeObject(options.lights, 'GLB export lights');
+  ({ parts, options } = filterGlbRenderOptions(parts, options));
   const validatedGeometries = new Set();
   const morphMetadata = new Map();
   for (const part of parts) {

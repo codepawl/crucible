@@ -3,6 +3,21 @@ import { expandNodeGroups } from './material-graph-groups.js';
 import { paintMapKey, readPaintSettings } from './paint-map.js';
 import { EMISSION_FRESNEL_IOR_RANGE } from './material-layers.js';
 import { clampUnit, smoothStep, wrapCell, hashCell, cellularNoise, smoothCellularDistance, linearToSrgbByte, createImage, normalMapFromHeightFunction } from './material-texture-kit.js';
+import {
+  CELL_METRICS,
+  FRACTAL_KINDS,
+  MAX_GABOR_IMPULSES,
+  MAX_MAGIC_DEPTH,
+  MAX_TEXTURE_DISTORTION,
+  MAX_TEXTURE_OCTAVES,
+  MAX_TEXTURE_SCALE,
+  cellularSearch,
+  cellsValue,
+  fractalValue,
+  gaborValue,
+  magicValue,
+  readProceduralTextureOptions,
+} from './procedural-textures.js';
 
 // A bounded material node graph. Like a field expression (src/mesh-fields.js), a graph is data and never code: it is
 // walked as plain objects against a fixed table of operators, checked against its limits before any pixel is
@@ -43,6 +58,14 @@ const PIXEL_COST = 250;
 const COST_DENOMINATOR = 100;
 const VORONOI_COST = 750;
 const NOISE_COST_PER_OCTAVE = 190;
+const FRACTAL_COST_PER_OCTAVE = 500;
+const FRACTAL_DISTORTION_COST = 1500;
+const CELLS_3D_COST = 4400;
+const CELLS_4D_COST = 24600;
+const MAGIC_BASE_COST = 360;
+const MAGIC_DEPTH_COST = 165;
+const GABOR_BASE_COST = 700;
+const GABOR_IMPULSE_COST = 670;
 
 function graphError(message) {
   return new TypeError(`Material graph: ${message}`);
@@ -191,16 +214,40 @@ function compileWarp(warp, state, depth) {
 function compilePosition(settings, state, depth) {
   let positionU = u => u;
   let positionV = (u, v) => v;
+  let positionZ = () => 0;
   if (settings.at !== undefined) {
     const position = compileNode(settings.at, state, depth + 1, '"at"');
     if (position.kind !== 'vector') throw graphError('"at" needs a vector such as {"uv":"both"}.');
-    [positionU, positionV] = position.parts;
+    [positionU, positionV, positionZ] = position.parts;
   }
-  if (settings.warp === undefined) return [positionU, positionV];
+  if (settings.warp === undefined) return [positionU, positionV, positionZ];
   const { shiftU, shiftV } = compileWarp(settings.warp, state, depth);
   const unwarpedU = positionU;
   const unwarpedV = positionV;
-  return [(u, v) => unwarpedU(u, v) + shiftU(u, v), (u, v) => unwarpedV(u, v) + shiftV(u, v)];
+  return [(u, v) => unwarpedU(u, v) + shiftU(u, v), (u, v) => unwarpedV(u, v) + shiftV(u, v), positionZ];
+}
+
+function compileWOption(raw, state, depth, label) {
+  if (raw === undefined) return { evaluate: () => 0, active: false };
+  if (typeof raw === 'number') {
+    if (!finiteLiteral(raw)) throw graphError(`${label} w must be a finite number or a number expression, got ${describeValue(raw)}.`);
+    return { evaluate: () => raw, active: raw !== 0 };
+  }
+  const compiled = compileScalarInput(raw, state, depth, `${label} "w"`);
+  return { evaluate: compiled.evaluate, active: true };
+}
+
+function positiveScale(raw, label) {
+  const scale = raw ?? 4;
+  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0 || scale > MAX_TEXTURE_SCALE) {
+    throw graphError(`${label} scale must be above 0 and at most ${MAX_TEXTURE_SCALE}, got ${describeValue(scale)}; pass e.g. 4.`);
+  }
+  return scale;
+}
+
+function fractalCost(octaves, fourD, distortion) {
+  const multiplier = fourD ? 1.25 : 1;
+  return Math.round((octaves * FRACTAL_COST_PER_OCTAVE + (distortion > 0 ? FRACTAL_DISTORTION_COST : 0)) * multiplier);
 }
 
 function textureSettings(node, name, allowed) {
@@ -218,9 +265,11 @@ const rotateLeft = (value, bits) => (value << bits) | (value >>> (32 - bits));
 const PERLIN_OUTPUT_SCALE = 0.6616;
 const NOISE_GAIN = 0.5;
 const NOISE_LACUNARITY = 2;
-const NOISE_KINDS = ['fbm', 'ridged', 'billow'];
+const NOISE_KINDS = ['fbm', 'ridged', 'billow', ...FRACTAL_KINDS.filter(kind => kind !== 'fbm' && kind !== 'ridged')];
+const LEGACY_NOISE_KINDS = new Set(['fbm', 'ridged', 'billow']);
 const LACUNARITY_RANGE = [1, 4];
 const GAIN_RANGE = [0, 1];
+const MUSGRAVE_GAIN_RANGE = [0, 8];
 
 function hashLatticeCorner(cellX, cellY) {
   let a = (HASH_START + cellX) >>> 0;
@@ -316,46 +365,140 @@ const SEED_SHIFT_Y = 104729;
 const SEED_SHIFT_RANGE = 1024;
 
 function compileNoise(node, state, depth) {
-  const settings = textureSettings(node, 'noise', ['scale', 'seed', 'octaves', 'kind', 'lacunarity', 'gain', 'tile', ...POSITION_FIELDS]);
+  const settings = textureSettings(node, 'noise', [
+    'scale', 'seed', 'octaves', 'kind', 'fractal', 'lacunarity', 'gain', 'roughness', 'offset', 'distortion', 'w', 'tile',
+    ...POSITION_FIELDS,
+  ]);
   const scale = fineScale(settings.scale ?? 4, 'noise scale', state);
   const seed = integerInRange(settings.seed ?? 0, 0, MAX_SEED, 'noise seed');
-  const octaves = integerInRange(settings.octaves ?? 4, 1, NOISE_OCTAVE_LIMIT, 'noise octaves');
-  const kind = oneOf(settings.kind ?? 'fbm', NOISE_KINDS, 'noise kind');
+  if (settings.kind !== undefined && settings.fractal !== undefined && settings.kind !== settings.fractal) {
+    throw graphError('noise cannot set different values for "kind" and "fractal".');
+  }
+  const kind = oneOf(settings.kind ?? settings.fractal ?? 'fbm', NOISE_KINDS, 'noise kind');
   const lacunarity = numberInRange(settings.lacunarity ?? NOISE_LACUNARITY, ...LACUNARITY_RANGE, 'noise lacunarity');
-  const gain = numberInRange(settings.gain ?? NOISE_GAIN, ...GAIN_RANGE, 'noise gain');
   if (settings.tile !== undefined && typeof settings.tile !== 'boolean') throw graphError('noise tile must be true or false.');
-  const tileCells = settings.tile === false ? 0 : scale;
-  const shiftX = (seed * SEED_SHIFT_X) % SEED_SHIFT_RANGE;
-  const shiftY = (seed * SEED_SHIFT_Y) % SEED_SHIFT_RANGE;
-  state.cost += octaves * NOISE_COST_PER_OCTAVE;
-  const [positionU, positionV] = compilePosition(settings, state, depth);
-  const options = { kind, lacunarity, gain };
-  return scalarValue((u, v) => blenderNoise(positionU(u, v) * scale + shiftX, positionV(u, v) * scale + shiftY, octaves, tileCells, options));
+  const usesExtendedFractal = settings.fractal !== undefined
+    || settings.roughness !== undefined
+    || settings.offset !== undefined
+    || settings.distortion !== undefined
+    || settings.w !== undefined
+    || !LEGACY_NOISE_KINDS.has(kind);
+  if (!usesExtendedFractal) {
+    const octaves = integerInRange(settings.octaves ?? 4, 1, NOISE_OCTAVE_LIMIT, 'noise octaves');
+    const gain = numberInRange(settings.gain ?? NOISE_GAIN, ...GAIN_RANGE, 'noise gain');
+    const tileCells = settings.tile === false ? 0 : scale;
+    const shiftX = (seed * SEED_SHIFT_X) % SEED_SHIFT_RANGE;
+    const shiftY = (seed * SEED_SHIFT_Y) % SEED_SHIFT_RANGE;
+    state.cost += octaves * NOISE_COST_PER_OCTAVE;
+    const [positionU, positionV] = compilePosition(settings, state, depth);
+    const options = { kind, lacunarity, gain };
+    return scalarValue((u, v) => blenderNoise(positionU(u, v) * scale + shiftX, positionV(u, v) * scale + shiftY, octaves, tileCells, options));
+  }
+  const octaves = integerInRange(settings.octaves ?? 4, 1, MAX_TEXTURE_OCTAVES, 'noise octaves');
+  const shape = {
+    octaves,
+    roughness: numberInRange(settings.roughness ?? 0.5, 0, 2, 'noise roughness'),
+    lacunarity,
+    offset: numberInRange(settings.offset ?? (kind === 'hetero' ? 0.5 : 1), 0, 4, 'noise offset'),
+    gain: numberInRange(settings.gain ?? (kind === 'ridged' ? 2 : 1), ...MUSGRAVE_GAIN_RANGE, 'noise gain'),
+    distortion: numberInRange(settings.distortion ?? 0, 0, MAX_TEXTURE_DISTORTION, 'noise distortion'),
+  };
+  const w = compileWOption(settings.w, state, depth, 'noise');
+  state.cost += fractalCost(octaves, w.active, shape.distortion);
+  const [positionU, positionV, positionZ] = compilePosition(settings, state, depth);
+  return scalarValue((u, v) => fractalValue(kind, positionU(u, v) * scale, positionV(u, v) * scale, positionZ(u, v) * scale, w.evaluate(u, v), seed, shape));
 }
 
 // distance is F1, the distance to the nearest point; edge and f2MinusF1 are F2 - F1, which is 0 on the line between two
 // cells, so the cracks of mud, cobbles and leather; f2 is the distance to the second nearest point; smoothF1 is F1 with
-// the hard minimum smoothed (Blender's Smooth F1), so cells melt into organic blobs; cell is one random value per cell.
+// the hard minimum smoothed (Smooth F1), so cells melt into organic blobs; cell is one random value per cell.
 const VORONOI_OUTPUTS = ['distance', 'edge', 'cell', 'f2', 'f2MinusF1', 'smoothF1'];
 const VORONOI_SMOOTH_COST = 2375;
 
 function compileVoronoi(node, state, depth) {
-  const settings = textureSettings(node, 'voronoi', ['scale', 'seed', 'output', 'jitter', 'smoothness', ...POSITION_FIELDS]);
+  const settings = textureSettings(node, 'voronoi', ['scale', 'seed', 'output', 'jitter', 'smoothness', 'metric', 'exponent', 'w', ...POSITION_FIELDS]);
   const scale = fineScale(settings.scale ?? 4, 'voronoi scale', state);
   const seed = integerInRange(settings.seed ?? 0, 0, MAX_SEED, 'voronoi seed');
   const output = oneOf(settings.output ?? 'distance', VORONOI_OUTPUTS, 'voronoi output');
   const jitter = numberInRange(settings.jitter ?? 1, 0, 1, 'voronoi jitter');
   if (settings.smoothness !== undefined && output !== 'smoothF1') throw graphError('voronoi smoothness only applies to output "smoothF1"; remove it or set output to "smoothF1".');
   const smoothness = numberInRange(settings.smoothness ?? 1, 0, 1, 'voronoi smoothness');
-  state.cost += output === 'smoothF1' ? VORONOI_SMOOTH_COST : VORONOI_COST;
-  const [positionU, positionV] = compilePosition(settings, state, depth);
-  return scalarValue((u, v) => {
-    if (output === 'smoothF1') return clampUnit(smoothCellularDistance(positionU(u, v), positionV(u, v), scale, seed, jitter, smoothness));
-    const { nearest, second, cell } = cellularNoise(positionU(u, v), positionV(u, v), scale, seed, jitter);
-    if (output === 'cell') return cell / 4294967296;
-    if (output === 'f2') return clampUnit(second);
-    return clampUnit(output === 'distance' ? nearest : second - nearest);
-  });
+  const metric = oneOf(settings.metric ?? 'euclidean', CELL_METRICS, 'voronoi metric');
+  if (settings.exponent !== undefined && metric !== 'minkowski') throw graphError('voronoi exponent only applies to metric "minkowski"; remove it or set metric to "minkowski".');
+  const exponent = numberInRange(settings.exponent ?? 3, 1, 16, 'voronoi exponent');
+  const usesExtendedCells = settings.metric !== undefined || settings.exponent !== undefined || settings.w !== undefined;
+  if (!usesExtendedCells) {
+    state.cost += output === 'smoothF1' ? VORONOI_SMOOTH_COST : VORONOI_COST;
+    const [positionU, positionV] = compilePosition(settings, state, depth);
+    return scalarValue((u, v) => {
+      if (output === 'smoothF1') return clampUnit(smoothCellularDistance(positionU(u, v), positionV(u, v), scale, seed, jitter, smoothness));
+      const { nearest, second, cell } = cellularNoise(positionU(u, v), positionV(u, v), scale, seed, jitter);
+      if (output === 'cell') return cell / 4294967296;
+      if (output === 'f2') return clampUnit(second);
+      return clampUnit(output === 'distance' ? nearest : second - nearest);
+    });
+  }
+  const w = compileWOption(settings.w, state, depth, 'voronoi');
+  state.cost += w.active ? CELLS_4D_COST : CELLS_3D_COST;
+  const [positionU, positionV, positionZ] = compilePosition(settings, state, depth);
+  const cellOutput = output === 'distance' ? 'f1' : output === 'edge' ? 'f2MinusF1' : output;
+  const options = { metric, exponent, jitter, smoothness, fourD: w.active };
+  return scalarValue((u, v) => cellsValue(
+    cellOutput,
+    cellularSearch([positionU(u, v) * scale, positionV(u, v) * scale, positionZ(u, v) * scale], w.evaluate(u, v), seed, options),
+  ));
+}
+
+function compileMagic(node, state, depth) {
+  const settings = textureSettings(node, 'magic', ['scale', 'seed', 'depth', 'distortion', 'w', ...POSITION_FIELDS]);
+  const scale = positiveScale(settings.scale, 'magic');
+  const seed = integerInRange(settings.seed ?? 0, 0, MAX_SEED, 'magic seed');
+  const magicDepth = integerInRange(settings.depth ?? 2, 0, MAX_MAGIC_DEPTH, 'magic depth');
+  const distortion = numberInRange(settings.distortion ?? 1, 0, MAX_TEXTURE_DISTORTION, 'magic distortion');
+  const w = compileWOption(settings.w, state, depth, 'magic');
+  state.cost += MAGIC_BASE_COST + magicDepth * MAGIC_DEPTH_COST;
+  const [positionU, positionV, positionZ] = compilePosition(settings, state, depth);
+  return scalarValue((u, v) => magicValue(positionU(u, v) * scale, positionV(u, v) * scale, positionZ(u, v) * scale + w.evaluate(u, v), seed, magicDepth, distortion));
+}
+
+function compileGabor(node, state, depth) {
+  const settings = textureSettings(node, 'gabor', ['scale', 'seed', 'impulses', 'bandwidth', 'frequency', 'direction', 'w', ...POSITION_FIELDS]);
+  const scale = positiveScale(settings.scale, 'gabor');
+  const seed = integerInRange(settings.seed ?? 0, 0, MAX_SEED, 'gabor seed');
+  const options = {
+    impulses: integerInRange(settings.impulses ?? 2, 1, MAX_GABOR_IMPULSES, 'gabor impulses'),
+    bandwidth: numberInRange(settings.bandwidth ?? 1, 0.25, 4, 'gabor bandwidth'),
+    frequency: numberInRange(settings.frequency ?? 2, 0, 8, 'gabor frequency'),
+    direction: numberInRange(settings.direction ?? 0, -1000, 1000, 'gabor direction'),
+  };
+  const w = compileWOption(settings.w, state, depth, 'gabor');
+  state.cost += GABOR_BASE_COST + options.impulses * GABOR_IMPULSE_COST;
+  const [positionU, positionV, positionZ] = compilePosition(settings, state, depth);
+  return scalarValue((u, v) => gaborValue(positionU(u, v) * scale, positionV(u, v) * scale, positionZ(u, v) * scale + w.evaluate(u, v), seed, options));
+}
+
+function compileTexture(node, state, depth) {
+  const settings = node.texture;
+  if (Object.keys(node).length !== 1) throw graphError('texture takes { type, scale, seed, at, warp, ... } and nothing else.');
+  const parsed = readProceduralTextureOptions(settings, graphError, { extraCommonKeys: ['warp'] });
+  const w = compileWOption(settings.w, state, depth, 'texture');
+  const [positionU, positionV, positionZ] = compilePosition(settings, state, depth);
+  const { scale, seed } = parsed;
+  if (parsed.type === 'fractal') {
+    state.cost += fractalCost(parsed.shape.octaves, w.active, parsed.shape.distortion);
+    return scalarValue((u, v) => fractalValue(parsed.kind, positionU(u, v) * scale, positionV(u, v) * scale, positionZ(u, v) * scale, w.evaluate(u, v), seed, parsed.shape));
+  }
+  if (parsed.type === 'cells') {
+    state.cost += w.active ? CELLS_4D_COST : CELLS_3D_COST;
+    const options = { ...parsed.options, fourD: w.active };
+    return scalarValue((u, v) => cellsValue(parsed.output, cellularSearch([positionU(u, v) * scale, positionV(u, v) * scale, positionZ(u, v) * scale], w.evaluate(u, v), seed, options)));
+  }
+  if (parsed.type === 'magic') {
+    state.cost += MAGIC_BASE_COST + parsed.depth * MAGIC_DEPTH_COST;
+    return scalarValue((u, v) => magicValue(positionU(u, v) * scale, positionV(u, v) * scale, positionZ(u, v) * scale, seed, parsed.depth, parsed.distortion));
+  }
+  state.cost += GABOR_BASE_COST + parsed.options.impulses * GABOR_IMPULSE_COST;
+  return scalarValue((u, v) => gaborValue(positionU(u, v) * scale, positionV(u, v) * scale, positionZ(u, v) * scale, seed, parsed.options));
 }
 
 const WAVE_DIRECTIONS = ['u', 'v', 'diagonal'];
@@ -959,6 +1102,7 @@ const TEXTURE_COMPILERS = new Map([
   ['paint', compilePaint],
   ['base', compileBase],
   ['image', compileImage], ['noise', compileNoise], ['whiteNoise', compileWhiteNoise], ['brick', compileBrick], ['voronoi', compileVoronoi], ['wave', compileWave], ['checker', compileChecker], ['gradient', compileGradient],
+  ['texture', compileTexture], ['magic', compileMagic], ['gabor', compileGabor],
 ]);
 
 // Shared subgraphs (#3147). A node that appears more than once in a graph (the same snow mask gating colour, roughness and

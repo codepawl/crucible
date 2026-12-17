@@ -15,6 +15,7 @@ const fixture = createAgentPreviewFixture();
 const harness = `<!doctype html><html><head><style>html,body{margin:0;height:100%;background:#182126}canvas{width:100vw;height:100vh;display:block}</style></head><body><canvas></canvas><script type="module">
 import {createAgentScene,loadAllAgentSceneModules} from '/src/agent-scene.js';
 import {CrucibleRenderer} from '/src/renderer.js';
+import '/src/replace-textured-parts.js';
 await loadAllAgentSceneModules();
 const recipe=${JSON.stringify(fixture)};
 const session=createAgentScene({...recipe,geometries:[],materials:[],nodes:[]});
@@ -64,7 +65,7 @@ try {
   const port = server.httpServer.address().port;
   const args = ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-renderer-backgrounding', '--disable-audio-output'];
   if (backend === 'cpu') args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
-  browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args });
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -76,10 +77,10 @@ try {
     draw();
     const before = pixels();
     const checkpoint = session.checkpoint();
-    const geometryBuffers = renderer.geometryBuffers.get(session.parts.find(part => part.name === 'fin-0').geometry);
+    const geometryBuffers = renderer.geometryBuffers.get(session.parts.find(part => part.name === 'swatch-0').geometry);
     const originalBuffers = [...geometryBuffers.values()];
     const firstCounters = { ...counters };
-    session.apply([{ type: 'add-node', node: { id: 'extra-fin', geometry: 'fin', material: 'brass', translation: [-0.9, 0.8, 0.1], scale: [0.5, 0.5, 0.5] } }], { expectedRevision: session.revision });
+    session.apply([{ type: 'add-node', node: { id: 'extra-swatch', geometry: 'swatch', material: 'ceramic', translation: [0.12, 0.176, 0.48], scale: [1, 1, 1] } }], { expectedRevision: session.revision });
     renderer.replaceParts(session.parts);
     draw();
     const after = pixels();
@@ -104,7 +105,7 @@ try {
     try {
       renderer.replaceParts([...session.parts, staged]);
     } catch (error) {
-      budgetRejected = /staged replacement/.test(error.message);
+      budgetRejected = /Memory budget cannot hold|staged replacement/.test(error.message);
     }
     renderer.memoryBudgetMiB = previousBudget;
     const noFailedAllocations = counters.buffers === allocationCount;
@@ -144,16 +145,16 @@ try {
   await runtime.look({ sessionId, width: 1024, height: 1024 });
   const edited = await runtime.apply({ sessionId, expectedRevision: 0, operations: [
     ...fixture.geometries.map(geometry => ({ type: 'add-geometry', geometry })),
-    ...fixture.materials.map(material => ({ type: 'add-material', material })),
+    ...fixture.materials.map(({ pattern: _pattern, ...material }) => ({ type: 'add-material', material })),
     ...fixture.nodes.map(node => ({ type: 'add-node', node })),
   ] });
   assert.equal(edited.committed, true);
   assert.equal(edited.revision, 1);
   assert.equal(edited.renderSucceeded, false);
-  assert.match(edited.renderError, /staged replacement/);
+  assert.match(edited.renderError, /Memory budget cannot hold|staged replacement/);
   const recovered = await runtime.look({ sessionId, width: 128, height: 128 });
   assert.equal(recovered.metadata.revision, 1);
-  assert.equal(recovered.metadata.geometryBuffers, 7);
+  assert.equal(recovered.metadata.geometryBuffers, 6);
   assert.equal(recovered.metadata.width, 128);
   assert.ok(recovered.metadata.estimatedBytes < 32 * 1048576);
   assert.equal((await runtime.inspect({ sessionId })).counts.parts, 19);

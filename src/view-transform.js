@@ -203,6 +203,75 @@ function lookFromFunction(size, grade) {
 }
 
 const smooth = value => value * value * (3 - 2 * value);
+
+// Inverse of AGX_CONSTANTS.outset (column-major), taking display-linear Rec.709 back to AgX post-sigmoid linear space.
+// Rows sum to 1 and all entries are non-negative, so display RGB in [0, 1] stays inside [0, 1].
+const AGX_OUTSET_INVERSE = [
+  [0.59149, 0.1114, 0.10021],
+  [0.33345, 0.82923, 0.21033],
+  [0.07505, 0.05937, 0.68946],
+];
+
+/**
+ * AgX contrast look parameters in AgX log space (OCIO GradingPrimary log style pivoted at 0.18 mid grey).
+ * Base Contrast is plain `agx` with no look (`contrast: 1, saturation: 1`).
+ */
+export const AGX_CONTRAST_LOOK_PARAMETERS = /* @__PURE__ */ Object.freeze({
+  'agx-very-low-contrast': /* @__PURE__ */ Object.freeze({ contrast: 0.7, saturation: 1.15 }),
+  'agx-low-contrast': /* @__PURE__ */ Object.freeze({ contrast: 0.8, saturation: 1.1 }),
+  'agx-medium-low-contrast': /* @__PURE__ */ Object.freeze({ contrast: 0.9, saturation: 1.05 }),
+  'agx-medium-high-contrast': /* @__PURE__ */ Object.freeze({ contrast: 1.2, saturation: 1 }),
+  'agx-high-contrast': /* @__PURE__ */ Object.freeze({ contrast: 1.4, saturation: 0.95 }),
+  'agx-very-high-contrast': /* @__PURE__ */ Object.freeze({ contrast: 1.57, saturation: 0.9 }),
+});
+
+/**
+ * Filmic contrast look transfer curves at 17 even display-encoded (power 1 / 2.2) steps from 0 to 1,
+ * matching the reference Filmic 1D contrast LUTs relative to Filmic Medium Contrast (the base `filmic` curve).
+ */
+export const FILMIC_CONTRAST_LOOK_SAMPLES = /* @__PURE__ */ Object.freeze({
+  'filmic-very-low-contrast': /* @__PURE__ */ Object.freeze([0, 0.10425, 0.19453, 0.25864, 0.31273, 0.36184, 0.40835, 0.45371, 0.4987, 0.54026, 0.58339, 0.6291, 0.67867, 0.734, 0.7983, 0.87828, 1]),
+  'filmic-low-contrast': /* @__PURE__ */ Object.freeze([0, 0.08778, 0.17076, 0.23633, 0.29418, 0.34787, 0.39923, 0.4494, 0.49912, 0.54726, 0.59648, 0.64752, 0.70133, 0.75924, 0.82332, 0.89782, 1]),
+  'filmic-medium-low-contrast': /* @__PURE__ */ Object.freeze([0, 0.0734, 0.14602, 0.21108, 0.27202, 0.33053, 0.38756, 0.44375, 0.49955, 0.55477, 0.61047, 0.66712, 0.72523, 0.78546, 0.84888, 0.91748, 1]),
+  'filmic-medium-high-contrast': /* @__PURE__ */ Object.freeze([0, 0.04879, 0.10067, 0.15789, 0.22103, 0.28816, 0.35786, 0.42899, 0.50058, 0.57229, 0.64273, 0.71116, 0.77692, 0.83936, 0.89784, 0.95164, 1]),
+  'filmic-high-contrast': /* @__PURE__ */ Object.freeze([0, 0.03764, 0.08219, 0.13207, 0.19325, 0.26315, 0.33936, 0.41948, 0.50122, 0.58325, 0.66262, 0.73756, 0.80662, 0.86862, 0.92255, 0.96731, 1]),
+  'filmic-very-high-contrast': /* @__PURE__ */ Object.freeze([0, 0.02533, 0.06377, 0.1033, 0.15917, 0.23044, 0.31422, 0.40636, 0.50209, 0.59761, 0.68734, 0.76799, 0.83757, 0.89519, 0.9409, 0.97531, 1]),
+});
+
+let agxCurveBounds = null;
+
+function agxInverseCurve(value) {
+  if (!agxCurveBounds) agxCurveBounds = [agxCurve(0), agxCurve(1)];
+  if (value <= agxCurveBounds[0]) return 0;
+  if (value >= agxCurveBounds[1]) return 1;
+  const { pivot, slope, toe, shoulder } = AGX_CONSTANTS;
+  const offset = value - pivot[1];
+  const side = offset >= 0 ? shoulder : toe;
+  const normalized = Math.min(Math.abs(offset) / side.scale, 0.999999);
+  const powered = normalized ** side.power;
+  const scaled = (powered / (1 - powered)) ** (1 / side.power);
+  const delta = (scaled * side.scale) / slope;
+  return offset >= 0 ? pivot[0] + delta : pivot[0] - delta;
+}
+
+function agxContrastGrade(color, { contrast, saturation }) {
+  const { outset, pivot, encodingPower } = AGX_CONSTANTS;
+  const linear = color.map(channel => clampUnit(channel) ** 2.2);
+  const logRgb = multiply(AGX_OUTSET_INVERSE, linear).map(channel => agxInverseCurve(Math.max(0, channel) ** (1 / encodingPower)));
+  const contrasted = logRgb.map(channel => pivot[0] + contrast * (channel - pivot[0]));
+  const luma = contrasted[0] * 0.2126 + contrasted[1] * 0.7152 + contrasted[2] * 0.0722;
+  const gradedLog = contrasted.map(channel => clampUnit(luma + saturation * (channel - luma)));
+  const outLinear = gradedLog.map(channel => Math.max(0, agxCurve(channel)) ** encodingPower);
+  return multiply(outset, outLinear).map(channel => clampUnit(channel) ** (1 / 2.2));
+}
+
+function sampleOneDimensionalCurve(samples, value) {
+  const position = clampUnit(value) * (samples.length - 1);
+  const index = Math.min(samples.length - 2, Math.floor(position));
+  const fraction = position - index;
+  return samples[index] + (samples[index + 1] - samples[index]) * fraction;
+}
+
 const NAMED_LOOK_GRADES = {
   warm: ([red, green, blue]) => [red * 1.06 + 0.01, green, blue * 0.92],
   cool: ([red, green, blue]) => [red * 0.93, green, blue * 1.07 + 0.01],
@@ -213,10 +282,30 @@ const NAMED_LOOK_GRADES = {
   },
 };
 
+function gradeForNamedLook(name) {
+  if (Object.hasOwn(NAMED_LOOK_GRADES, name)) return NAMED_LOOK_GRADES[name];
+  if (Object.hasOwn(AGX_CONTRAST_LOOK_PARAMETERS, name)) return color => agxContrastGrade(color, AGX_CONTRAST_LOOK_PARAMETERS[name]);
+  if (Object.hasOwn(FILMIC_CONTRAST_LOOK_SAMPLES, name)) return color => color.map(channel => sampleOneDimensionalCurve(FILMIC_CONTRAST_LOOK_SAMPLES[name], channel));
+  throw new RangeError(`look must be one of ${LOOK_NAMES.join(', ')}.`);
+}
+
+let cachedNamedLooks = null;
+
 /** One of the LOOK_NAMES, as a 17-point look. */
 export function namedLook(name) {
-  if (!LOOK_NAMES.includes(name)) throw new RangeError(`look must be one of ${LOOK_NAMES.join(', ')}.`);
-  return lookFromFunction(17, NAMED_LOOK_GRADES[name]);
+  return lookFromFunction(17, gradeForNamedLook(name));
+}
+
+/** Resolves a look input (null/undefined, a built-in look name, or a parsed `{ size, data }` LUT) once for repeated sampling. */
+export function resolveNamedLook(look) {
+  if (look == null) return null;
+  if (typeof look === 'string') {
+    if (!LOOK_NAMES.includes(look)) throw new RangeError(`look must be one of ${LOOK_NAMES.join(', ')}.`);
+    if (!cachedNamedLooks) cachedNamedLooks = new Map();
+    if (!cachedNamedLooks.has(look)) cachedNamedLooks.set(look, namedLook(look));
+    return cachedNamedLooks.get(look);
+  }
+  return look;
 }
 
 /** Trilinear lookup of a display-encoded colour, as the GPU filters the 3D texture. */
@@ -241,5 +330,6 @@ export function sampleLook(look, rgb) {
 /** Linear radiance to the display-encoded colour in 0 to 1 that the rasterizer's frame holds for it. */
 export function displayColor(rgb, { viewTransform = 'aces', look = null } = {}) {
   const encoded = applyViewTransform(viewTransform, rgb).map(channel => channel ** (1 / 2.2));
-  return look ? sampleLook(look, encoded) : encoded;
+  const resolvedLook = resolveNamedLook(look);
+  return resolvedLook ? sampleLook(resolvedLook, encoded) : encoded;
 }

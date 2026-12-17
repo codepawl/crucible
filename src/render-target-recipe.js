@@ -1,4 +1,5 @@
 import { drawFor } from './part-display-draw.js';
+import { inheritedFlagOwner, nodeUnrenderedCollectionId, unrenderedCollectionIds } from './scene-collections.js';
 
 // The recipe a final render (a render job) draws: each node with properties.render false (src/part-display.js) becomes an empty
 // transform node, so the scene is built as if that part were deleted. Ground placement, auto framing, the shadow and cascade
@@ -38,22 +39,43 @@ function referencesTo(value, skippedIds, path = '', found = []) {
   return found;
 }
 
-function refuseReferencedNodes(recipe, skippedNodes) {
+function refuseReferencedNodes(recipe, skippedNodes, reasonById) {
   const skippedIds = new Set(skippedNodes.map(node => node.id));
   const own = skippedNodes.filter(node => node.relations).map(node => ({ id: node.id, path: `nodes.${node.id}.relations` }));
   const others = referencesTo({ ...recipe, nodes: recipe.nodes.map(node => (skippedIds.has(node.id) ? { id: node.id } : node)) }, skippedIds);
   const [first] = [...own, ...others];
   if (!first) return;
+  const owner = reasonById.get(first.id);
+  if (owner) {
+    throw new RangeError(`Node "${first.id}" is skipped in renders by collection "${owner.id}", and ${first.path} still needs its mesh, so the final render cannot leave it out. Remove that reference, hide the collection with visible: false, or set render back to true on "${owner.id}", then submit again.`);
+  }
   throw new RangeError(`Node "${first.id}" has render: false, and ${first.path} still needs its mesh, so the final render cannot leave it out. Remove that reference, or hide the node with visible: false, or set render back to true, then submit again.`);
 }
 
-/** The recipe to build for a final render: the same object when no node has render false. */
+/** The recipe to build for a final render: the same object when no node or collection has render false. */
 export function recipeForFinalRender(recipe) {
   const nodes = recipe?.nodes;
-  if (!Array.isArray(nodes) || !nodes.some(isSkippedInRender)) return recipe;
-  refuseReferencedNodes(recipe, nodes.filter(isSkippedInRender));
-  const skippedIds = new Set(nodes.filter(isSkippedInRender).map(node => node.id));
-  const result = { ...recipe, nodes: nodes.map(node => (skippedIds.has(node.id) ? emptyNode(node) : node)) };
-  if (recipe.motion) result.motion = withoutSurfaceTracks(recipe.motion, skippedIds);
+  if (!Array.isArray(nodes)) return recipe;
+  const unrenderedIds = unrenderedCollectionIds(recipe.collections);
+  const hasOwnSkip = nodes.some(isSkippedInRender);
+  if (!hasOwnSkip && unrenderedIds.size === 0) return recipe;
+  const nodesById = unrenderedIds.size > 0 ? new Map(nodes.map(node => [node.id, node])) : undefined;
+  const reasonById = new Map();
+  const skippedNodes = [];
+  for (const node of nodes) {
+    if (isSkippedInRender(node)) {
+      reasonById.set(node.id, null);
+      skippedNodes.push(node);
+      continue;
+    }
+    const collectionId = nodeUnrenderedCollectionId(node, unrenderedIds, nodesById);
+    if (!collectionId) continue;
+    reasonById.set(node.id, inheritedFlagOwner(recipe.collections, collectionId, 'render') ?? { id: collectionId });
+    skippedNodes.push(node);
+  }
+  if (skippedNodes.length === 0) return recipe;
+  refuseReferencedNodes(recipe, skippedNodes, reasonById);
+  const result = { ...recipe, nodes: nodes.map(node => (reasonById.has(node.id) ? emptyNode(node) : node)) };
+  if (recipe.motion) result.motion = withoutSurfaceTracks(recipe.motion, new Set(reasonById.keys()));
   return result;
 }

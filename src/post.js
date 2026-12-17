@@ -1,3 +1,4 @@
+import { LOOP_SHADER_FUNCTIONS } from './seamless-loop.js';
 import { registeredFeatureCode, requireFeatureCode } from './shader-registry.js';
 
 export { fullscreenVertex } from './gl-program.js';
@@ -117,11 +118,26 @@ uniform vec3 sunDirection;
 uniform mat4 inverseViewProjection;
 uniform vec3 eye;
 uniform float time;
+uniform float loopSeconds;
 uniform float daylight;
 uniform float hdrEnabled;
 out vec4 outputColor;
 float noise(vec2 position) {
   return sin(position.x * 2.1 + sin(position.y * 1.3)) * 0.5 + sin(position.y * 2.8 - position.x * 0.8) * 0.3;
+}
+${LOOP_SHADER_FUNCTIONS}
+// noise() with its two waves pushed along x by a phase each, which is what a drift along x does to them.
+float driftedNoise(vec2 position, float first, float second) {
+  return sin(position.x * 2.1 + first + sin(position.y * 1.3)) * 0.5 + sin(position.y * 2.8 - position.x * 0.8 - second) * 0.3;
+}
+// Seamless loop (src/seamless-loop.js): the drift of 0.006 per second turns each of the four cloud waves at its own rate, and
+// each rate moves to whole turns per loop. A wave that turns less than half a turn in one loop stands still.
+float loopedCloudCover(vec3 direction) {
+  vec2 cloudPosition = direction.xz / max(0.08, direction.y) * 0.5;
+  float clock = loopClock(time, loopSeconds);
+  float cover = driftedNoise(cloudPosition, clock * loopRate(0.006 * 2.1, loopSeconds, 0.0), clock * loopRate(0.006 * 0.8, loopSeconds, 0.0));
+  cover += driftedNoise(cloudPosition * 2.4, clock * loopRate(0.006 * 2.4 * 2.1, loopSeconds, 0.0), clock * loopRate(0.006 * 2.4 * 0.8, loopSeconds, 0.0)) * 0.25;
+  return smoothstep(0.1, 0.55, cover);
 }
 void main() {
   vec4 world = inverseViewProjection * vec4(textureCoordinate * 2.0 - 1.0, 1.0, 1.0);
@@ -133,6 +149,7 @@ void main() {
   color += vec3(0.30, 0.22, 0.12) * pow(sun, 8.0) * daylight;
   vec2 cloudPosition = direction.xz / max(0.08, direction.y) * 0.5 + vec2(time * 0.006, 0.0);
   float cloud = smoothstep(0.1, 0.55, noise(cloudPosition) + noise(cloudPosition * 2.4) * 0.25);
+  if (loopSeconds > 0.0) cloud = loopedCloudCover(direction);
   cloud *= smoothstep(0.02, 0.22, direction.y) * (1.0 - smoothstep(0.5, 0.95, direction.y));
   color = mix(color, mix(skyBottom, vec3(0.94, 0.93, 0.85), 0.7), cloud * 0.28 * daylight);
   outputColor = vec4(hdrEnabled > 0.5 ? pow(max(color, vec3(0)), vec3(2.2)) : color, 1.0);

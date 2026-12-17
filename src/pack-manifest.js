@@ -26,7 +26,7 @@ export const PACK_CONTENT_KINDS = Object.freeze({
   looks: Object.freeze(['.cube']),
   environments: Object.freeze(['.hdr']),
   materials: Object.freeze(['.json']),
-  recipes: Object.freeze(['.json']),
+  recipes: Object.freeze(['.cru', '.json']),
 });
 export const PACK_PREVIEW_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.webp']);
 

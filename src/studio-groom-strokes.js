@@ -5,7 +5,7 @@ import { mat4 } from 'gl-matrix';
 import { GROOM_LIMITS } from './hair-groom.js';
 import { rayTriangleDistance, transformPoint } from './studio-sculpt-mode.js';
 
-export const GROOM_BRUSH_KINDS = Object.freeze(['comb', 'cut', 'length', 'puff', 'smooth', 'pinch', 'add', 'slide'])
+export const GROOM_BRUSH_KINDS = Object.freeze(['comb', 'cut', 'length', 'puff', 'smooth', 'pinch', 'add', 'slide', 'snakeHook', 'density']);
 export const GROOM_KIND_HINTS = Object.freeze({
   comb: 'Turn strands toward the way you drag',
   cut: 'Shorten strands under the brush',
@@ -15,6 +15,8 @@ export const GROOM_KIND_HINTS = Object.freeze({
   pinch: 'Draw strands toward the brush centre',
   add: 'Grow new strands on the skin under the brush',
   slide: 'Move strand roots along the skin, keeping their shape',
+  snakeHook: 'Drag strand tips along the stroke while keeping segment lengths',
+  density: 'Add or thin strands under the brush to match a target spacing',
 });
 const DIRECTED_KINDS = ['comb', 'slide'];
 export const ADD_STRANDS_PER_DAB = 6;
@@ -49,7 +51,7 @@ export function addStrandsPerDab({ strandCount, surfaceArea, radius }) {
 };
 export const GROOM_FALLOFFS = Object.freeze(['smooth', 'linear', 'constant']);
 export const GROOM_STROKE_CAP = GROOM_LIMITS.maxStrokes;
-export const DEFAULT_GROOM_BRUSH = Object.freeze({ kind: 'comb', radius: 0.12, strength: 0.6, falloff: 'smooth' });
+export const DEFAULT_GROOM_BRUSH = Object.freeze({ kind: 'comb', radius: 0.12, strength: 0.6, falloff: 'smooth', densityMode: 'both', densitySpacing: 0 });
 
 const DAB_SPACING_RATIO = 0.5;
 const MAX_DRAG_DABS = 256;
@@ -79,8 +81,11 @@ export function addGroomDabPoint(drag, point, radius) {
   const distance = Math.hypot(...offset);
   if (distance < drag.spacing * radius * DAB_SPACING_RATIO || distance === 0) return;
   const direction = offset.map(value => value / distance);
-  if (!last.direction) last.direction = direction;
-  drag.dabs.push({ centre: point, direction });
+  if (!last.direction) {
+    last.direction = direction;
+    last.drag = offset;
+  }
+  drag.dabs.push({ centre: point, direction, drag: offset });
   if (drag.dabs.length <= MAX_DRAG_DABS) return;
   drag.dabs = drag.dabs.filter((_, index) => index % 2 === 0 || index === drag.dabs.length - 1);
   drag.spacing *= 2;
@@ -98,34 +103,78 @@ function surfaceSpaceOf(surfaceMatrix) {
   const inverse = mat4.invert(mat4.create(), surfaceMatrix);
   if (!inverse) throw new RangeError('The hair surface has a flat transform (a scale of 0), so strokes have no space to be stored in. Give the surface a non-zero scale, then groom again.');
   const radiusScale = Math.cbrt(Math.abs(mat4.determinant(surfaceMatrix))) || 1;
-  const direction = vector => {
-    const turned = [
-      inverse[0] * vector[0] + inverse[4] * vector[1] + inverse[8] * vector[2],
-      inverse[1] * vector[0] + inverse[5] * vector[1] + inverse[9] * vector[2],
-      inverse[2] * vector[0] + inverse[6] * vector[1] + inverse[10] * vector[2],
-    ];
+  const vector = value => [
+    inverse[0] * value[0] + inverse[4] * value[1] + inverse[8] * value[2],
+    inverse[1] * value[0] + inverse[5] * value[1] + inverse[9] * value[2],
+    inverse[2] * value[0] + inverse[6] * value[1] + inverse[10] * value[2],
+  ];
+  const direction = value => {
+    const turned = vector(value);
     const length = Math.hypot(...turned) || 1;
-    return turned.map(value => value / length);
+    return turned.map(component => component / length);
   };
-  return { point: world => transformPoint(inverse, ...world), direction, radius: world => world / radiusScale };
+  return { point: world => transformPoint(inverse, ...world), direction, vector, radius: world => world / radiusScale };
 }
 
-/** The `groom` strokes for dabs dragged in world space, stored in the surface node's space. A comb or slide dab with no drag direction is dropped; an add dab's seed follows the strokes already stored, so the same drag on the same hair grows the same strands. */
+function densitySpacingOf(brush) {
+  if (Number.isFinite(brush.densitySpacing) && brush.densitySpacing > 0) return brush.densitySpacing;
+  const strength = Math.min(1, Math.max(0, brush.strength ?? 0.6));
+  const mode = brush.densityMode ?? 'both';
+  if (mode === 'remove') return Math.max(MIN_RADIUS, brush.radius * (0.2 + 0.7 * strength));
+  return Math.max(MIN_RADIUS, brush.radius * (0.65 - 0.48 * strength));
+}
+
+/** The `groom` strokes for dabs dragged in world space, stored in the surface node's space. A comb, slide or snakeHook dab with no drag direction is dropped; an add or density dab's seed follows the strokes already stored, so the same drag on the same hair grows the same strands. */
 export function groomStrokesOf(dabs, brush, surfaceMatrix, seedBase = 0, addCount = ADD_STRANDS_PER_DAB) {
   const space = surfaceSpaceOf(surfaceMatrix);
   const radius = Math.max(MIN_RADIUS, roundTo(space.radius(brush.radius)));
   const strength = Math.min(1, Math.max(0, Math.round(brush.strength * 100) / 100));
+  const densityMode = brush.densityMode ?? 'both';
+  const densitySpacing = brush.kind === 'density' ? Math.max(MIN_RADIUS, roundTo(space.radius(densitySpacingOf(brush)))) : 0;
+  const densityMaxAdded = densityMode === 'remove' ? 0 : Math.min(MAX_ADD_STRANDS_PER_DAB, Math.max(8, addCount * 2));
   return dabs
-    .filter(dab => !DIRECTED_KINDS.includes(brush.kind) || dab.direction)
-    .map((dab, index) => ({
-      type: brush.kind,
-      center: space.point(dab.centre).map(roundTo),
-      radius,
-      strength,
-      falloff: brush.falloff,
-      ...(DIRECTED_KINDS.includes(brush.kind) && { direction: space.direction(dab.direction).map(roundTo) }),
-      ...(brush.kind === 'add' && { count: addCount, seed: (seedBase + index + 1) % SEED_RANGE }),
-    }));
+    .filter(dab => {
+      if (brush.kind === 'snakeHook') return (dab.drag && Math.hypot(...dab.drag) > 0) || Boolean(dab.direction);
+      return !DIRECTED_KINDS.includes(brush.kind) || dab.direction;
+    })
+    .map((dab, index) => {
+      const center = space.point(dab.centre).map(roundTo);
+      if (brush.kind === 'density') {
+        return {
+          type: 'density',
+          center,
+          radius,
+          spacing: densitySpacing,
+          mode: densityMode,
+          seed: (seedBase + index + 1) % SEED_RANGE,
+          maxAdded: densityMaxAdded,
+        };
+      }
+      if (brush.kind === 'snakeHook') {
+        const rawDrag = dab.drag ?? dab.direction.map(component => component * brush.radius);
+        let localDrag = space.vector(rawDrag).map(roundTo);
+        if (!Math.hypot(...localDrag)) {
+          localDrag = space.direction(rawDrag).map(component => roundTo(component * Math.max(MIN_RADIUS * 2, radius * 0.25)));
+        }
+        return {
+          type: 'snakeHook',
+          center,
+          radius,
+          drag: localDrag,
+          strength,
+          falloff: brush.falloff,
+        };
+      }
+      return {
+        type: brush.kind,
+        center,
+        radius,
+        strength,
+        falloff: brush.falloff,
+        ...(DIRECTED_KINDS.includes(brush.kind) && { direction: space.direction(dab.direction).map(roundTo) }),
+        ...(brush.kind === 'add' && { count: addCount, seed: (seedBase + index + 1) % SEED_RANGE }),
+      };
+    });
 }
 
 function hairSystemIndex(recipe, nodeId) {

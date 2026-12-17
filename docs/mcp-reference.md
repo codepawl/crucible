@@ -298,7 +298,7 @@ Known gaps, checked by `npm run check:tool-schemas`:
 | `scene_restore` | `sessionId`, `expectedRevision`, and a `checkpointId`, a `revision` or a `branch` | Updated revision and render status |
 | `scene_release_checkpoint` | `sessionId`, `checkpointId` | Release confirmation |
 | `scene_export_recipe` | `sessionId` | Canonical recipe and revision |
-| `scene_export_glb` | `sessionId`, optional `clip` (index or name), `motionTime`, `maxTextureSize`, `format` (`glb`, `obj`, `stl`, `ply`, `3mf`) {since 0.28.0}, `compression` (`none`, `meshopt`), `unit`, `up`, `nodes` {since 0.28.0}, `variants` (`KHR_materials_variants`), `fileName` {since 0.28.0} | A GLB (or OBJ/STL/PLY/3MF) file under `<jobs>/exports/` with a server-chosen name, or `fileName`: path, bytes, SHA-256. See [GLB export](export-glb.md) |
+| `scene_export_glb` | `sessionId`, optional `clip` (index or name), `motionTime`, `maxTextureSize`, `format` (`glb`, `obj`, `stl`, `ply`, `3mf`) {since 0.28.0}, `compression` (`none`, `meshopt`), `textureCompression` (`none`, `ktx2`, `ktx2-sharp`) {since 0.28.0}, `unit`, `up`, `nodes` {since 0.28.0}, `variants` (`KHR_materials_variants`), `fileName` {since 0.28.0} | A GLB (or OBJ/STL/PLY/3MF) file under `<jobs>/exports/` with a server-chosen name, or `fileName`: path, bytes, SHA-256, and for a GLB `textureMemory`. See [GLB export](export-glb.md) |
 | `scene_export_web` | `sessionId`, optional `title`, `review`, `pack`, `poster` {since 0.28.0} | A static web build folder under `<jobs>/exports/`: path of `index.html`, file count, bytes. Needs a `game` set with `set-game`, unless `pack` (runtime-only `<crucible-scene>` bundle) or `review` is true. See [Game](game.md), [Pack](https://crucible.codepawl.com/pack.md) and [Review link](#review-link) |
 | `scene_dispose` | `sessionId` | Disposal confirmation |
 | `scene_render_submit` | `sessionId`, `expectedRevision`, `settings` | Snapshot job ID and queued record |
@@ -428,11 +428,12 @@ So check exposure with `scene_look` or a raster job before tracing. On a daylit 
 
 ### Recipe basics
 
-The recipe uses `format: 'crucible.scene'` and `schemaVersion: 1`.
+The recipe uses `format: 'crucible.scene'` and `schemaVersion: 2` by default (`schemaVersion: 1` stays supported for existing scenes), typically saved as `.cru` (`.json` stays supported).
 
 | Topic | Detail |
 | --- | --- |
-| Primitive sizes | They come from the node scale. A `box` is a unit cube, and `cylinder` and `sphere` have radius 1, so scale x and z (cylinder) or scale (sphere) is the radius, never the diameter |
+| Inline meter geometry (v2) | `schemaVersion: 2` prefers inline `node.geo` with real metre sizes (`box` `width`/`height`/`depth`, `cylinder` `radius`/`height`, `sphere` `radius`, `capsule`, `plane` in XZ), Euler degree `rotation`, semantic `anchors` {since 0.28.0} and `place` {since 0.28.0} constraints (`scene_capabilities` topics `sceneV2` and `constraints`) |
+| Legacy unit primitives (v1) | In `schemaVersion: 1`, sizes come from the node scale: `box` is a unit cube, and `cylinder` and `sphere` have radius 1, so scale x and z (cylinder) or scale (sphere) is the radius, never the diameter |
 | Hex prism | A 6-segment cylinder has its corners on X (2 x scale apart) and its flats on Z (1.732 x scale apart). For a hex part W wide across the flats, scale x and z by W / 1.732 |
 | Geometry types | `box`, `cylinder`, `sphere`, `torus`, `lathe`, `extrude`, `tube`, `curve`, `sdf`, `text`, `grid`, `terrain`, and `mesh` |
 | `curve` and `text` fields | `scene_capabilities` (`curveText.details`) lists them, so they are not repeated in every tool schema. Text uses the bundled font only, and the MCP accepts no font file or URL |

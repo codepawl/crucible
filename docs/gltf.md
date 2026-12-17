@@ -344,6 +344,8 @@ On one four-map lamp asset, `bc7` took 16 MiB of texture memory against 85 MiB f
 
 ### Making KTX2 textures
 
+`scene_export_glb` runs the same encoder when you pass `textureCompression: 'ktx2'` (or `'ktx2-sharp'` for the script's `--quality high`); see [GLB export](export-glb.md#mcp-tool). The script below does the same for a file on disk. To read the texture memory of a loaded scene as the renderer counts it, call `scene_inspect` with `profile: true` and read `profile.textureBytes`.
+
 `scripts/encode-glb-ktx2.mjs` re-encodes the textures of a GLB as KTX2 (`KHR_texture_basisu`) with `toktx` from [KTX-Software](https://github.com/KhronosGroup/KTX-Software/releases).
 
 ```sh
@@ -417,7 +419,7 @@ Starting on `shaderFeatureRepresentatives` matters. A scene whose first parts la
 | `preloadTextures(parts)` | Uploads textures larger than `maximumBytes` (1 MiB by default) a band of rows at a time, with `checkpoint` (an async function that yields, `createSlicer()` by default) after each band. Call it before `replaceParts`. |
 | `replaceParts(prefix, { retainedUnchanged: true })` | For a world that arrives in growing prefixes. Only parts appended since the last call are grouped and checked. A prefix that changes, reorders or removes earlier parts groups the whole list. |
 
-Two live renderers on one canvas context are not supported, because disposing one deletes the in-flight programs of the other. `node bench/incremental-grouping/run.mjs` times prefix grouping for 100,000 parts.
+Two live renderers on one canvas context are not supported, because disposing one deletes the in-flight programs of the other.
 
 ## Scene files
 

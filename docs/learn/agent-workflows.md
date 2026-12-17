@@ -50,7 +50,7 @@ The client sends `initialize`. The server answers with its name, version and ins
 ```json
 {
   "format": "crucible.scene",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "phase": "idle",
   "availableIn": "0.20.0",
   "how": "Call scene_capabilities with topic set to a name below. ...",

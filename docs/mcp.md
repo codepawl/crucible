@@ -22,7 +22,7 @@ Tool results hold JSON text and structured metadata. The image bytes appear only
 2. `scene_create` takes a [scene recipe](agent-scene.md#recipe-contract) and returns the session ID, the revision and a render status.
 3. `scene_checkpoint` saves a state before an experiment. `scene_apply` edits with the current `expectedRevision`.
 4. `scene_look` returns the picture. `scene_restore` goes back when the experiment fails.
-5. `scene_export_recipe` keeps the recipe, and `scene_dispose` closes the scene.
+5. `scene_export_recipe` keeps the recipe (save as `.cru`; `.json` remains supported), and `scene_dispose` closes the scene.
 
 The [reference](mcp-reference.md#workflow) lists all eleven steps and what each call returns.
 

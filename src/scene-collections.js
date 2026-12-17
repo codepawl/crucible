@@ -7,7 +7,7 @@ import { invalidField } from './field-error.js';
 export const MAXIMUM_COLLECTIONS = 32;
 export const MAXIMUM_NODE_COLLECTIONS = 4;
 export const MAXIMUM_COLLECTION_DEPTH = 8;
-const COLLECTION_FIELDS = ['id', 'label', 'visible', 'parent'];
+const COLLECTION_FIELDS = ['id', 'label', 'visible', 'render', 'parent'];
 const MAXIMUM_PRINTED_CHAIN = 10;
 const MAXIMUM_ID_LENGTH = 64;
 const MAXIMUM_LABEL_LENGTH = 128;
@@ -47,6 +47,10 @@ function normalizeCollection(record, index) {
   if (record.visible !== undefined) {
     if (typeof record.visible !== 'boolean') throw invalidField(`${field}.visible`, record.visible, 'true or false', TypeError);
     result.visible = record.visible;
+  }
+  if (record.render !== undefined) {
+    if (typeof record.render !== 'boolean') throw invalidField(`${field}.render`, record.render, 'true or false', TypeError);
+    result.render = record.render;
   }
   if (record.parent !== undefined && record.parent !== null) result.parent = collectionId(record.parent, `${field}.parent`);
   return result;
@@ -106,17 +110,73 @@ function checkCollectionParents(records, known) {
   }
 }
 
-/** IDs of the collections hidden by their own flag or by a hidden ancestor, for a list that normalizeCollections checked. */
-export function hiddenCollectionIds(collections) {
+function inheritedFlagOffIds(collections, flag) {
+  if (!Array.isArray(collections) || collections.length === 0) return new Set();
   const byId = new Map(collections.map(record => [record.id, record]));
-  const hidden = new Set();
+  const off = new Set();
   for (const record of collections) {
-    for (let cursor = record; cursor; cursor = byId.get(cursor.parent)) {
-      if (cursor.visible === false) {
-        hidden.add(record.id);
+    const visited = new Set();
+    for (let cursor = record; cursor && !visited.has(cursor.id); cursor = byId.get(cursor.parent)) {
+      visited.add(cursor.id);
+      if (cursor[flag] === false) {
+        off.add(record.id);
         break;
       }
     }
   }
-  return hidden;
+  return off;
+}
+
+/** First collection along the parent chain whose flag is false (either the collection itself or an ancestor). */
+export function inheritedFlagOwner(collections, targetId, flag) {
+  if (!Array.isArray(collections) || collections.length === 0 || !targetId) return undefined;
+  const byId = new Map(collections.map(record => [record.id, record]));
+  const visited = new Set();
+  for (let cursor = byId.get(targetId); cursor && !visited.has(cursor.id); cursor = byId.get(cursor.parent)) {
+    visited.add(cursor.id);
+    if (cursor[flag] === false) return cursor;
+  }
+  return undefined;
+}
+
+/** IDs of the collections hidden by their own flag or by a hidden ancestor, for a list that normalizeCollections checked. */
+export function hiddenCollectionIds(collections) {
+  return inheritedFlagOffIds(collections, 'visible');
+}
+
+/** IDs of the collections skipped in final render by their own render flag or by an unrendered ancestor. */
+export function unrenderedCollectionIds(collections) {
+  return inheritedFlagOffIds(collections, 'render');
+}
+
+/** First unrendered collection ID assigned to a node (or its asset placement), if any. */
+export function nodeUnrenderedCollectionId(node, unrenderedIds, nodesById = undefined) {
+  if (!node || !unrenderedIds || unrenderedIds.size === 0) return undefined;
+  if (Array.isArray(node.collections)) {
+    for (const memberId of node.collections) {
+      if (unrenderedIds.has(memberId)) return memberId;
+    }
+  }
+  const placementId = node.assetPart?.placement;
+  if (placementId && nodesById) {
+    const placement = nodesById.get(placementId);
+    if (Array.isArray(placement?.collections)) {
+      for (const memberId of placement.collections) {
+        if (unrenderedIds.has(memberId)) return memberId;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Set of node IDs in `recipe` assigned to any collection whose effective `render` flag is false. */
+export function unrenderedNodeIds(recipe) {
+  const unrenderedIds = unrenderedCollectionIds(recipe?.collections ?? []);
+  const nodeIds = new Set();
+  if (unrenderedIds.size === 0 || !Array.isArray(recipe?.nodes)) return nodeIds;
+  const nodesById = new Map(recipe.nodes.map(node => [node.id, node]));
+  for (const node of recipe.nodes) {
+    if (nodeUnrenderedCollectionId(node, unrenderedIds, nodesById)) nodeIds.add(node.id);
+  }
+  return nodeIds;
 }

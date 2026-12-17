@@ -17,14 +17,15 @@ Start the server with `npx --package @codepawlhq/crucible crucible-mcp --backend
    `motion`) or `examples.scene_apply` for a complete call of a hard tool. Tool schemas list only common fields, so read the topic before a feature you have not used.
    Ask for every topic you need in one list call, not one call per topic.
    In a list, a wrong name does not fail the call: the valid topics answer and the wrong ones come back in `unknown` with suggestions.
-2. `scene_create` with a `recipe`: `{ "format": "crucible.scene", "schemaVersion": 1, "geometries": [], "materials": [], "nodes": [] }`
-   plus optional `camera`, `environment`, `effects`, `shadow`, `motion`, `bake`, `timeline`.
+2. `scene_create` with a `recipe`: `{ "format": "crucible.scene", "schemaVersion": 2, "nodes": [...] }` using inline
+   meter-baked `geo`, Euler degrees, semantic anchors and `place` constraints (`schemaVersion: 1` stays supported for existing scenes),
+   plus optional `materials`, `camera`, `environment`, `effects`, `shadow`, `motion`, `bake`, `timeline`.
 3. `scene_inspect`: node IDs, bounds, `diagnostics`, current `revision`.
 4. `scene_look`: the PNG. Add `labels: true` to match node names to the image. Judge the image, not the lint.
    Never submit a render job for a scene you have not looked at (`scene_look`, or `scene_review` for several angles).
 5. `scene_apply` with the current `expectedRevision` and a small `operations` batch. A stale revision fails whole.
 6. `scene_checkpoint` before a risky batch, `scene_restore` to undo, `scene_release_checkpoint` after. Without a checkpoint, `scene_restore` with `revision` goes back to one of the last 4 earlier revisions.
-7. `scene_export_recipe` keeps the result. `scene_dispose` a scene you finished with.
+7. `scene_export_recipe` keeps the result (save as `.cru`; `.json` stays supported). `scene_dispose` a scene you finished with.
 
 Beside the loop: `mesh_inspect`, `mesh_edit` and `mesh_stack` edit polygon meshes (see the modeling row below), and `scene_apply { "type": "operator", ... }` runs scene/mesh batch operators (`scene_capabilities` topic `operators`). `scene_walkmap` returns a grid of walkable and blocked cells for placing characters and paths. `scene_ask_user` lets the person pin notes (or lasso a region) on the view when a change is hard to put in words; `scene_export_web` with `review: true` does the same on a phone. Shared materials, lassos and `reviewFile` are in `effects-and-feedback.md`.
 
@@ -53,8 +54,7 @@ Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `
   `sunset` warm low light. Do not hand-tune key, fill and ambient first.
 - The preview draws a floor with a contact shadow under the lowest geometry. `environment.ground: false` removes it,
   so never add a floor node only for the shadow.
-- Sizes: `box` is a unit cube; `cylinder` and `sphere` have radius 1, so node scale x/z (cylinder) or scale (sphere) is the
-  radius, not the diameter. A 6-segment cylinder has flats on Z (1.732 x scale apart) and corners on X.
+- Sizes: in `schemaVersion: 2`, inline `geo` takes real metres directly (`box` `width`/`height`/`depth`, `cylinder` `radius`/`height`, `sphere` `radius`, `capsule`, `plane` in XZ) and Euler degrees, so keep node `scale` at `[1, 1, 1]`. In `schemaVersion: 1`, `box` is a unit cube and `cylinder`/`sphere` have radius 1 (node `scale` sets radius; a 6-segment cylinder has flats 1.732 x scale apart on Z).
 - Stack parts from numbers: write each part's bottom and top Y first, adding the Y of the surface it stands on (a height "above
   the slab" is measured from the slab's top, not from Y = 0). After building, compare `scene_inspect` bounds with the task's numbers.
 - A real-world object (vehicle, tree, furniture, character, prop): look in `scene_asset_catalog` first and place the GLB with the `asset`
@@ -64,8 +64,7 @@ Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `
   camera for a skinned GLB: since #1976 the auto-frame and the floor use its posed bounds.
 - Reuse one geometry ID for repeated parts and move them with node transforms.
 - To place a part by a face height ("upper surface at 0.5"), use `relations: [{ "kind": "level", "at": "top", "y": 0.5 }]` (`bottom` or `center` too) instead of adding half the thickness to a centre; Y is where that face lands, in world metres.
-- Put parts against each other with node `relations` (`attach`, `gap`, `flush`, `align`, `centered`) so one `set-node`
-  resizes the body and the handle follows.
+- Put parts against each other with `schemaVersion: 2` `place` constraints (`scene_capabilities` topic `constraints`) or v1 node `relations` (`attach`, `gap`, `flush`, `align`, `centered`) so one `set-node` resizes the body and attached parts follow.
 - Surfaces without UVs: material `pattern` (wood, bricks, marble, metal, fabric). Glass: `transmission` with a nonzero
   `thickness`. Details are in `scene_capabilities`.
 - Hide a node with `visible: false`; `castShadow`, `receiveShadow`, `holdout` and `shadowCatcher` are node flags too; a window pane takes `rayVisibility: 'glass'` so the path tracer lets sun and sky through

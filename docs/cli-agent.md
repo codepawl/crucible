@@ -27,16 +27,16 @@ For headless CI, set `CRUCIBLE_AGENT_TOKEN` instead of signing in with a browser
 
 ## Run the agent
 
-Pass a prompt in quotes to create a new scene and save `scene.json`.
+Pass a prompt in quotes to create a new scene and save `scene.cru`.
 
 ```sh
-npx crucible agent "Create a studio-lit ceramic mug" --out mug.json
+npx crucible agent "Create a studio-lit ceramic mug" --out mug.cru
 ```
 
-Pass `--scene` to open an existing recipe before the first turn.
+Pass `--scene` to open an existing `.cru` (or legacy `.json`) recipe before the first turn.
 
 ```sh
-npx crucible agent "Add warm rim lighting" --scene mug.json --out mug-lit.json
+npx crucible agent "Add warm rim lighting" --scene mug.cru --out mug-lit.cru
 ```
 
 ## Pluggable AI routing & custom providers
@@ -92,8 +92,8 @@ The built-in `openai` provider speaks OpenAI's Responses API (`--api-format open
 | Flag | What it does |
 | --- | --- |
 | `--prompt-file <path\|->` | Read prompt instructions from a UTF-8 file (or `-` for stdin, up to 64 KiB) instead of an inline argument. |
-| `--scene <in.json>` | Load an existing scene recipe before the first turn. |
-| `--out <out.json>` | Write updated recipes here. Defaults to `--scene`, or `scene.json`. |
+| `--scene <in.cru>` | Load an existing `.cru` or `.json` scene recipe before the first turn. |
+| `--out <out.cru>` | Write updated recipes here. Defaults to `--scene`, or `scene.cru`. |
 | `--provider <name>` | Select a built-in or custom provider (`crucible` by default). |
 | `--model <name>` | Use `haiku`, `sonnet`, `opus`, or an explicit model ID (`haiku` by default on `crucible`). |
 | `--base-url <url>` | Override or set an `https://` (or loopback `http://`) AI API base URL. |
@@ -281,7 +281,8 @@ crucible inspect open-box.obj
 #   warning  4 boundary-edge: Open surface. Run fill_holes to cap each boundary loop, or add solidify if the part must be closed.
 ```
 
-- The input is an OBJ, STL, PLY, GLB or glTF file, picked by its extension. 3MF input is not supported yet. Crucible refuses a glTF that points at a file or an address outside itself. Export a GLB so the file is read alone. Lengths, areas and volumes use the unit of the file.
+- The input is an OBJ, STL, PLY, GLB, glTF mesh or a `crucible.scene` (`.cru` or `.json`) file, picked by its extension. 3MF input is not supported yet. Crucible refuses a glTF that points at a file or an address outside itself. Export a GLB so the file is read alone. Lengths, areas and volumes use the unit of the file.
+- For `.cru` and `.json` scene files, the geometry linter gate runs by default (`--linter off` skips it). Example: `crucible inspect scene.cru --json --max-problems 5`.
 - An error makes the exit code 1: a non-manifold edge, inconsistent winding, an inside-out part, a zero-area face. A warning, such as an open surface (`boundary-edge`) or a loose vertex, is listed but leaves the exit code 0. `--strict` makes warnings fail too, so a script can demand a closed surface. The split is the one `mesh_inspect` draws, where `ok` is false only for errors.
 - A file with several objects gets one total at the top and one verdict with its problems for each object. The exit code follows the worst of them.
 - `--max-problems <n>` (default 20) caps the listed problems and warnings and says how many more there are.

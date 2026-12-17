@@ -354,12 +354,13 @@ class BridgeOpsCallSiteTests(unittest.TestCase):
         self.assertTrue(kwargs["export_yup"])
         self.assertTrue(kwargs["export_apply"])
         self.assertTrue(kwargs["use_selection"])
-        recipe_path = os.path.join(self.directory.name, "BridgeScene.crucible.json")
+        recipe_path = os.path.join(self.directory.name, "BridgeScene.cru")
         self.assertTrue(os.path.isfile(recipe_path))
         with open(recipe_path, "r", encoding="utf-8") as handle:
             import json
             recipe = json.load(handle)
         self.assertEqual(recipe["format"], "crucible.scene")
+        self.assertEqual(recipe["schemaVersion"], 2)
         self.assertEqual(recipe["nodes"][0]["properties"], {"tag": "hero"})
 
     def test_receive_glb_unpacks_extras_without_double_rotation(self):
@@ -418,56 +419,57 @@ class BridgeOpsCallSiteTests(unittest.TestCase):
         self.assertIn("..", op.reports[-1][1])
         fake_bpy.ops.import_scene.gltf.assert_not_called()
 
-    def test_receive_json_inline_creates_objects_with_yup_to_zup_and_properties(self):
+    def test_receive_cru_and_legacy_json_inline_creates_objects_with_yup_to_zup_and_properties(self):
         import json
 
-        recipe_path = os.path.join(self.directory.name, "inline.crucible.json")
-        with open(recipe_path, "w", encoding="utf-8") as handle:
-            json.dump({
-                "format": "crucible.scene",
-                "schemaVersion": 1,
-                "geometries": [{"id": "box_geo", "type": "box", "bevel": 0}],
-                "materials": [{"id": "clay", "color": [0.8, 0.2, 0.1], "metallic": 0.0, "roughness": 0.4}],
-                "collections": [{"id": "props", "label": "Props", "visible": True}],
-                "nodes": [{
-                    "id": "Crate",
-                    "translation": [1.0, 3.0, -2.0],
-                    "rotation": [0.0, 0.0, 0.0, 1.0],
-                    "scale": [1.0, 2.0, 1.0],
-                    "geometry": "box_geo",
-                    "material": "clay",
-                    "collections": ["props"],
-                    "properties": {"tag": "crate"},
-                }],
-            }, handle)
+        for filename, schema_version in (("inline.cru", 2), ("inline.crucible.json", 1)):
+            recipe_path = os.path.join(self.directory.name, filename)
+            with open(recipe_path, "w", encoding="utf-8") as handle:
+                json.dump({
+                    "format": "crucible.scene",
+                    "schemaVersion": schema_version,
+                    "geometries": [{"id": "box_geo", "type": "box", "bevel": 0}],
+                    "materials": [{"id": "clay", "color": [0.8, 0.2, 0.1], "metallic": 0.0, "roughness": 0.4}],
+                    "collections": [{"id": "props", "label": "Props", "visible": True}],
+                    "nodes": [{
+                        "id": "Crate",
+                        "translation": [1.0, 3.0, -2.0],
+                        "rotation": [0.0, 0.0, 0.0, 1.0],
+                        "scale": [1.0, 2.0, 1.0],
+                        "geometry": "box_geo",
+                        "material": "clay",
+                        "collections": ["props"],
+                        "properties": {"tag": "crate"},
+                    }],
+                }, handle)
 
-        fake_bpy = sys.modules["bpy"]
-        created_objects = []
-        created_collection = mock.MagicMock()
-        created_collection.name = "Props"
-        created_collection.objects = FakeCollectionObjects()
-        created_collection.children = FakeCollectionObjects()
-        fake_bpy.data.collections.get.return_value = None
-        fake_bpy.data.collections.new.return_value = created_collection
-        fake_bpy.data.meshes.new.side_effect = lambda name: mock.MagicMock(name=name, materials=[])
-        fake_bpy.data.materials.new.side_effect = lambda name: mock.MagicMock(name=name, node_tree=None)
+            fake_bpy = sys.modules["bpy"]
+            created_objects = []
+            created_collection = mock.MagicMock()
+            created_collection.name = "Props"
+            created_collection.objects = FakeCollectionObjects()
+            created_collection.children = FakeCollectionObjects()
+            fake_bpy.data.collections.get.return_value = None
+            fake_bpy.data.collections.new.return_value = created_collection
+            fake_bpy.data.meshes.new.side_effect = lambda name: mock.MagicMock(name=name, materials=[])
+            fake_bpy.data.materials.new.side_effect = lambda name: mock.MagicMock(name=name, node_tree=None)
 
-        def new_object(name, data):
-            created_object = FakeBlenderObject(name)
-            created_object.data = data
-            created_objects.append(created_object)
-            return created_object
+            def new_object(name, data):
+                created_object = FakeBlenderObject(name)
+                created_object.data = data
+                created_objects.append(created_object)
+                return created_object
 
-        fake_bpy.data.objects = FakeDataCollection(new_object)
-        context = self._make_context()
-        op = self.bridge_ops.COOK_OT_receive_from_crucible()
-        op.filepath = recipe_path
-        result = op.execute(context)
-        self.assertEqual(result, {"FINISHED"})
-        self.assertEqual(len(created_objects), 1)
-        self.assertEqual(created_objects[0].location, (1.0, 2.0, 3.0))
-        self.assertEqual(created_objects[0]["tag"], "crate")
-        self.assertIn(created_objects[0], created_collection.objects)
+            fake_bpy.data.objects = FakeDataCollection(new_object)
+            context = self._make_context()
+            operator = self.bridge_ops.COOK_OT_receive_from_crucible()
+            operator.filepath = recipe_path
+            result = operator.execute(context)
+            self.assertEqual(result, {"FINISHED"}, filename)
+            self.assertEqual(len(created_objects), 1, filename)
+            self.assertEqual(created_objects[0].location, (1.0, 2.0, 3.0), filename)
+            self.assertEqual(created_objects[0]["tag"], "crate", filename)
+            self.assertIn(created_objects[0], created_collection.objects, filename)
 
     def test_selected_child_without_parent_exports_world_trs_and_distinct_modifier_keys(self):
         parent = FakeBlenderObject("Parent", location=(10.0, 0.0, 0.0))

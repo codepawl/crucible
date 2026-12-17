@@ -199,9 +199,11 @@ async function isAnswering(origin) {
 
 export async function startDevServer() {
   const viteEntry = join(projectRoot, 'node_modules/vite/bin/vite.js');
+  const serverEntry = join(projectRoot, 'tests/helpers/vite-dev-server.mjs');
   if (!existsSync(viteEntry)) throw new Error('vite is not installed here. Run `npm ci`, or pass --origin <url> of a running server.');
   const port = await findFreePort();
-  const child = spawn(process.execPath, [viteEntry, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: projectRoot, stdio: 'ignore' });
+  // The test entry gives this server its own dependency cache, so a test file starting one beside it cannot make it answer 504 (#4212).
+  const child = spawn(process.execPath, [serverEntry, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: projectRoot, stdio: 'ignore' });
   process.once('exit', () => child.kill());
   const origin = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + SERVER_START_TIMEOUT_MS;
@@ -361,6 +363,61 @@ export async function launchBrowser() {
   return chromium.launch(options).catch(() => chromium.launch({ ...options, channel: 'chrome' }));
 }
 
+const FIRST_READY_TIMEOUT_MS = 60000;
+const RELOAD_READY_TIMEOUT_MS = 90000;
+const MAX_REPORTED_PROBLEMS = 8;
+
+// Errors, failed requests and error responses of the page, kept so a timeout can say why Studio never became ready.
+export function recordPageProblems(page) {
+  const problems = [];
+  const keep = text => {
+    if (problems.length < MAX_REPORTED_PROBLEMS) problems.push(text.split('\n')[0].slice(0, 300));
+  };
+  page.on('pageerror', error => keep(`page error: ${error.message}`));
+  page.on('console', message => {
+    if (message.type() === 'error') keep(`console error: ${message.text()}`);
+  });
+  page.on('requestfailed', request => keep(`request failed: ${request.url()} (${request.failure()?.errorText})`));
+  page.on('response', response => {
+    if (response.status() >= 400) keep(`HTTP ${response.status()}: ${response.url()}`);
+  });
+  return problems;
+}
+
+async function describeStudioState(page) {
+  return page.evaluate(() => ({
+    studioPage: Boolean(window.__studioPage),
+    renderer: Boolean(window.__studioPage?.renderer),
+    loading: document.getElementById('studio-loading')?.dataset.state ?? null,
+  })).catch(error => ({ unreadable: String(error.message).split('\n')[0] }));
+}
+
+// A dev server that starts with an empty dependency cache can optimize new dependencies while the first page loads and
+// answer its module requests with 504 Outdated Optimize Dep, which leaves Studio on its loading screen for good (#4212).
+// One reload after a first wait loads the page against the optimized dependencies. A second timeout reports what the page saw.
+export async function waitForStudioReady(page, problems) {
+  try {
+    await page.waitForFunction(READY_EXPRESSION, null, { timeout: FIRST_READY_TIMEOUT_MS });
+    return;
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error;
+  }
+  const firstState = await describeStudioState(page);
+  const firstProblems = problems.splice(0);
+  console.warn(`Studio was not ready ${FIRST_READY_TIMEOUT_MS / 1000} s after load, reloading once: ${JSON.stringify({ state: firstState, problems: firstProblems })}`);
+  await page.reload({ waitUntil: 'load', timeout: 120000 });
+  try {
+    await page.waitForFunction(READY_EXPRESSION, null, { timeout: RELOAD_READY_TIMEOUT_MS });
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error;
+    const report = {
+      firstLoad: { state: firstState, problems: firstProblems },
+      afterReload: { state: await describeStudioState(page), problems },
+    };
+    throw new Error(`Studio was not ready ${FIRST_READY_TIMEOUT_MS / 1000} s after load nor ${RELOAD_READY_TIMEOUT_MS / 1000} s after one reload: ${JSON.stringify(report)}`);
+  }
+}
+
 export async function openStudio(browser, origin, theme, extraCss = '', { viewport = VIEWPORT, draft = false, savedDraft = null, chatHost = false } = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
   await context.addInitScript(FAKE_POINTER_LOCK_SCRIPT);
@@ -370,8 +427,9 @@ export async function openStudio(browser, origin, theme, extraCss = '', { viewpo
   if (draft) await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [DRAFT_STORAGE_KEY, SEEDED_DRAFT]);
   if (savedDraft) await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [DRAFT_KEY, JSON.stringify(savedDraft)]);
   const page = await context.newPage();
+  const problems = recordPageProblems(page);
   await page.goto(origin + STUDIO_PAGE, { waitUntil: 'load', timeout: 120000 });
-  await page.waitForFunction(READY_EXPRESSION, null, { timeout: 120000 });
+  await waitForStudioReady(page, problems);
   // Wait for the staged panel load-in animation (studio-load-in.js, up to 800 ms) to finish before measuring layout insets.
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-studio-load-in'), null, { timeout: 10000 });
   if (extraCss) await page.addStyleTag({ content: extraCss });

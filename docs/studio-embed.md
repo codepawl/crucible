@@ -130,7 +130,7 @@ const { createStudioAgentBridge } = await import(bridgeUrl.href);
 
 globalThis.crucibleShell = {
   agentChat: createStudioAgentBridge({
-    scenePath: '/path/to/scene.json',
+    scenePath: '/path/to/scene.cru',
     onSceneUpdated: ({ outPath, text }) => studio.loadExternalTextFile(text, { filePath: outPath, agent: true }),
   }),
 };
@@ -244,7 +244,7 @@ Refused, each with a sentence that says what to do:
 - a GLB that needs Draco or KTX2
 - a GLB or glTF JSON that points at separate `.bin` or image files (export one self-contained `.glb`)
 - an image with nothing selected, or whose material takes a pattern or a map sequence
-- any other file type (a scene.json still opens with Open or a drop)
+- any other file type (a `.cru` or `.json` scene still opens with Open or a drop)
 
 Without `store`, or without `crypto.subtle`, the Import row is hidden.
 

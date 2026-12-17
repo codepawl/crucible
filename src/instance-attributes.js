@@ -167,7 +167,7 @@ function valueSource(spec, { size, set, label, uniform, perInstance = false }) {
     return () => [spec, spec, spec];
   }
   const list = Array.isArray(spec) || ArrayBuffer.isView(spec) ? spec : null;
-  if (!list) throw new TypeError(`${label} takes a number, a list of ${size} numbers, { values } with one entry per instance, or a function of (index, position); got ${JSON.stringify(spec)}.`);
+  if (!list) throw new TypeError(`${label} takes a number, a list of ${size} numbers, { values } with one entry per instance, or a function of (index, position); got ${spec === null ? 'null' : typeof spec}.`);
   if (list.length === size && !perInstance) {
     numberList(list, size, label);
     return () => list;

@@ -62,6 +62,56 @@ Creation and edits author tracks through scene recipes and `set-motion`, before 
 Static recipes remain static unless a shader uses renderer time.
 Imported clips retain separate absolute sampling through `settings.animation`.
 
+## Looping video {since 0.28.0}
+
+A video job with `settings.loop` renders a clip whose last frame flows into its first. A player can repeat the file and show no jump.
+The job sets [`frame.loop`](https://crucible.codepawl.com/seamless-loop.md) on every frame, so wind, water, fog, rain and sky clouds repeat with the loop.
+
+```json
+{
+  "expectedRevision": 0,
+  "settings": {
+    "kind": "video", "width": 1280, "height": 720, "fps": 24,
+    "loop": { "seconds": 6, "effects": ["wind", "water", "fog"] }
+  }
+}
+```
+
+The loop length and the effects that loop are the person's choices. Ask for both before you submit, and offer two or three lengths to choose from.
+A short loop changes the speed of each effect more than a long one, and a loop of a few seconds holds slow drifts still.
+[Looping clips](https://crucible.codepawl.com/seamless-loop.md) lists what each length does to each effect.
+
+| Field | Meaning |
+| --- | --- |
+| `loop.seconds` | The length of one loop, 0.5 to 60 s. It snaps to a whole number of frames: 3.02 s at 24 fps becomes 3 s. |
+| `loop.effects` | The effects that loop, from `wind`, `water`, `fog`, `rain` and `sky`. Without it, all five loop. |
+| `duration` | The length of the file. It snaps to a whole number of loops and defaults to one loop. |
+
+The job renders `loops × seconds × fps` frames. The frame at the end is frame 0 again, so the job does not render it.
+A job of 6 s at 24 fps writes frames 0 to 143.
+The answer of `scene_render_submit` shows the snapped `loop.seconds`, `duration` and `frameCount`, so read them before you report the length.
+
+The result carries the proof in `metrics.loop`:
+
+```json
+{ "seconds": 6, "cycles": 1, "frames": 144, "seamStep": 0.237, "normalStep": { "median": 0.258, "max": 0.303 } }
+```
+
+A step is the mean change of a pixel between two frames, in 8-bit levels. The job measures it on a copy of the frame whose longer side is 128 pixels.
+`normalStep` is the step between neighbouring frames, and `seamStep` is the step from the last frame back to the first.
+A `seamStep` at or below `normalStep.max` means the seam moves no more than any other frame.
+
+A `seamStep` well above it means something in view does not loop.
+The job adds a `loop-seam` warning to `metrics.diagnostics` when the seam is more than 1.25 times `normalStep.max`.
+In one clean loop the seam can be the largest step by a small margin, so the warning leaves that room.
+Ocean waves, a flickering light, recipe motion, physics and a moving camera do not loop.
+Tell the person the two numbers, and ask what to hold still or leave out when the seam is the larger one.
+
+A job refuses `loop` with a `kind` other than `video`, with `renderer` or `quality: "final"` (the path tracers do not loop the effects) and with `timeline`.
+It also refuses a `rendererTime.rate` other than 1. Each error names what to send in place of the refused setting.
+A job with no `loop` measures nothing and renders as before.
+A looped job took 5 to 8 ms more a frame at 960 by 540 on an RTX 3060. That covers the frame readback and the looped effects.
+
 ## Timeline, audio and encoder
 
 A recipe `timeline` plays shots one after another over the recipe's motion clock. It is small on purpose: the video sequence

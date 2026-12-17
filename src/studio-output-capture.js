@@ -52,7 +52,33 @@ export async function captureTurntableOutput(options) {
   return pipeline.captureTurntableOutput(options);
 }
 
-/** Lazily captures frames across a timeline span for MP4 video export. */
+/** Reads top-to-bottom RGBA bytes from a rendered canvas (via a reusable 2D scratch canvas or WebGL readPixels). */
+export function readCanvasRgba(canvas, renderer, documentReference, scratchHolder = {}) {
+  const width = canvas.width;
+  const height = canvas.height;
+  if (!scratchHolder.canvas) scratchHolder.canvas = documentReference.createElement('canvas');
+  scratchHolder.canvas.width = width;
+  scratchHolder.canvas.height = height;
+  const context2d = scratchHolder.canvas.getContext?.('2d', { willReadFrequently: true });
+  if (context2d && typeof context2d.drawImage === 'function' && typeof context2d.getImageData === 'function') {
+    context2d.drawImage(canvas, 0, 0, width, height);
+    return { width, height, rgba: new Uint8Array(context2d.getImageData(0, 0, width, height).data) };
+  }
+  const gl = renderer?.context;
+  if (gl && typeof gl.readPixels === 'function') {
+    const flipped = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, flipped);
+    const rgba = new Uint8Array(width * height * 4);
+    const rowBytes = width * 4;
+    for (let row = 0; row < height; row += 1) {
+      rgba.set(flipped.subarray((height - 1 - row) * rowBytes, (height - row) * rowBytes), row * rowBytes);
+    }
+    return { width, height, rgba };
+  }
+  return { width, height, dataUrl: canvas.toDataURL('image/png') };
+}
+
+/** Lazily captures frames across a timeline span for MP4, WebM or GIF clip export. */
 export async function captureVideoOutput(options) {
   const pipeline = await loadExportPipeline();
   return pipeline.captureVideoOutput(options);

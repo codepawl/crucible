@@ -4,10 +4,11 @@ import { createAgentScene, loadAgentSceneModules, loadMeshBooleans, meshBooleans
 import { agentEnvironmentMap, fitAgentShadow, resolveAgentShadow } from './agent-look.js';
 import { agentSceneModulesNeeded } from './agent-scene-modules.js';
 import { LIGHTING_SETUP_NAMES } from './lighting-setup-names.js';
-import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
+import { createFilmLookRows } from './studio-look-gallery.js';
 import { CrucibleRenderer, studioFloorHeight } from './renderer.js';
 import { ProgramNotReady, isLinkComplete, setPreparing } from './gl-program.js';
 import { exportGlb } from './export.js';
+import { filterRenderableParts, isPartSkippedInRender } from './export-render-filter.js';
 import { dataUrlByteLength, formatFileSize, lastPathName } from './studio-export.js';
 import { encodePack } from './scene-pack-format.js';
 import { checkImageBudget } from './scene-pack-limits.js';
@@ -46,7 +47,7 @@ import { createPanelRail } from './studio-panel-rail.js';
 import { createInputMethodGuard, watchCanvasFocusSource } from './studio-keyboard-guards.js';
 import { attachNumberScrub } from './studio-number-scrub.js';
 import { attachRangeSliders } from './studio-range-slider.js';
-import { drawAtOutputSize } from './studio-output-capture.js';
+import { drawAtOutputSize, readCanvasRgba } from './studio-output-capture.js';
 import { placeFrameGuide } from './studio-frame-guide.js';
 import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
@@ -73,7 +74,7 @@ import { isModifierKey, isPopoverOpen, longestTransitionMilliseconds, popoverOpe
 import { placePopoverVertically } from './studio-popover-placement.js';
 import { SNAP_TARGETS } from './studio-snapping.js';
 import { createOutlinerParentDrag } from './studio-parenting.js';
-import { createNodeRowButtons, lockKeyOf, lockOwnersOf } from './studio-lock-toggle.js';
+import { createNodeRowButtons, nodeRowKeyOf, rowButtonsContextOf } from './studio-lock-toggle.js';
 import { editIconName } from './studio-edit-names.js';
 import { createPostPassNotice, createPostPassPlanner, installPostPasses, sceneHasPostPasses } from './studio-post-passes.js';
 import { createViewportShadingControls } from './studio-viewport-shading.js';
@@ -92,10 +93,7 @@ import './studio-look-gallery.js';
 import { createFaceMaterialPanel, planJoinOperations } from './studio-material-slots.js';
 import { createMaterialSwatches } from './studio-material-swatches.js';
 import { createEmptySelectState } from './studio-empty-select.js';
-import {
-  BASE_STUDIO_WORKSPACES,
-  createWorkspaceTabController,
-} from './studio-workspace-tabs.js';
+import { BASE_STUDIO_WORKSPACES, createWorkspaceTabController } from './studio-workspace-tabs.js';
 import { createWorkspaceBar } from './studio-workspace-bar.js';
 import { createEditorDrawer, createInspectorTabShell } from './studio-editor-drawer.js';
 import { createStudioModeActions } from './studio-mode-switcher.js';
@@ -1945,7 +1943,7 @@ export function createStudio(container, {
   const activeOutlineMask = createSelectionMask();
   const statusRegion = createElement(documentReference, 'p', { className: 'crucible-studio-status', attributes: { role: 'status' } });
   const hintBar = createElement(documentReference, 'div', { className: 'crucible-studio-hintbar' });
-  const dropOverlay = createElement(documentReference, 'div', { className: 'crucible-studio-drop-overlay', textContent: canImport ? 'Drop a scene.json, BVH, GLB, HDR or image' : 'Drop a scene.json to open it' });
+  const dropOverlay = createElement(documentReference, 'div', { className: 'crucible-studio-drop-overlay', textContent: canImport ? 'Drop a .cru scene, BVH, GLB, HDR or image' : 'Drop a .cru scene to open it' });
 
   // The box keeps its text through its exit so the fade has something to show; screen readers get the text at once.
   function clearStatus() {
@@ -2163,7 +2161,7 @@ export function createStudio(container, {
     preferences: () => ({ ...preferences, lengthUnit: sceneLengthUnit(controller.scene.output, preferences.lengthUnit) }), setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
     proportional: { isAvailable: () => Boolean(meshEditor?.active), isEnabled: () => Boolean(meshEditor?.proportional?.enabled), toggle: toggleProportional },
     proportionalMenuButton, proportionalPopoverId: PROPORTIONAL_POPOVER_ID,
-    modeSwitcher: createStudioModeActions({ getSculptActive: () => Boolean(sculptMode?.active), getMeshEditActive: () => Boolean(meshEditor?.active), getDrawerTab: () => editorDrawer?.activeTab() ?? null, enterMeshEdit: () => enterMeshEdit(), leaveMeshEdit: () => leaveMeshEdit(), enterSculptMode: () => enterSculptMode(), leaveSculptMode: () => leaveSculptMode(), selectInspectorTab: id => selectInspectorTab(id), collapseDrawer: () => editorDrawer?.collapse(), syncUi: () => syncUi() }),
+    modeSwitcher: createStudioModeActions({ getSculptActive: () => Boolean(sculptMode?.active), getMeshEditActive: () => Boolean(meshEditor?.active), getDrawerTab: () => editorDrawer?.activeTab() ?? null, getInspectorTab: () => controller.activeTab, enterMeshEdit: () => enterMeshEdit(), leaveMeshEdit: () => leaveMeshEdit(), enterSculptMode: () => enterSculptMode(), leaveSculptMode: () => leaveSculptMode(), selectInspectorTab: id => selectInspectorTab(id), collapseDrawer: () => editorDrawer?.collapse(), syncUi: () => syncUi() }),
   });
   const readoutCamera = createElement(documentReference, 'span');
   const readoutSelection = createElement(documentReference, 'span', { className: 'crucible-studio-readout-selection' });
@@ -2451,15 +2449,9 @@ export function createStudio(container, {
   const outputPanel = createLookPanel(() => 'output', { opensFirstGroup: true });
   // The world groups describe the whole scene, so a selected light's panel takes the World tab alone.
   const scenePanels = [worldPanel];
-  const viewTransformSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'View transform' } }, ...VIEW_TRANSFORM_NAMES.map(name => createElement(documentReference, 'option', { value: name, textContent: choiceDisplayLabel(name) })));
-  viewTransformSelect.addEventListener('change', async () => {
-    const viewTransform = viewTransformSelect.value;
-    await loadAgentSceneModules({ environment: { viewTransform } });
-    controller.updateLook({ environment: { viewTransform } });
-  });
-
-  // The color look is the first row of the Film group.
-  const effectsPanel = createLookPanel(() => 'effects', { leadingRows: { film: createPropertyLine(documentReference, createElement, 'Color look', viewTransformSelect) } });
+  // The color look is the first row of the Film group, followed by the contrast/grade look preset.
+  const filmLookControls = createFilmLookRows({ documentReference, createElement, createPropertyLine, controller, loadAgentSceneModules });
+  const effectsPanel = createLookPanel(() => 'effects', { leadingRows: { film: filmLookControls.rows } });
   // The World tab holds the light rig and the world, Effects the film look, Render the shadows and the quality.
   const rowsBody = (...children) => createElement(documentReference, 'div', { className: 'crucible-studio-panel-body crucible-studio-panel-rows' }, ...children);
   const lookPanelBody = rowsBody(createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row crucible-studio-setup-row-chips', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons), lightPanel.element, worldPanel.element);
@@ -3175,22 +3167,23 @@ export function createStudio(container, {
     return capturingStill || viewingShot();
   }
 
-  function capturePngDataUrl() {
-    // Nothing draws while the context is gone, so a still taken then would be a blank picture.
+  const clipScratchHolder = {};
+  function captureShotWith(readFrame) {
     if (contextLost) throw new Error(CONTEXT_LOST_MESSAGE);
-    // A still has the light and flush ranks a fresh build has, so any pending bake or flush finishes first.
     controller.settleBake();
     controller.scene.settleFlush?.();
     bakeMark.show(controller.bakePending);
     capturingStill = true;
     try {
       renderPass();
-      return canvas.toDataURL('image/png');
+      return readFrame();
     } finally {
       capturingStill = false;
       requestFrame();
     }
   }
+  const capturePngDataUrl = () => captureShotWith(() => canvas.toDataURL('image/png'));
+  const captureRgbaFrame = () => captureShotWith(() => readCanvasRgba(canvas, renderer, documentReference, clipScratchHolder));
 
   function setGridVisible(visible) {
     const changed = gridVisible !== Boolean(visible);
@@ -3248,15 +3241,16 @@ export function createStudio(container, {
         stripped.push(PACK_UNSUPPORTED_MODULES[moduleName]);
       }
     }
-    checkImageBudget(stillScene.parts);
+    const packParts = filterRenderableParts(stillScene.parts, 'Web Pack');
+    checkImageBudget(packParts);
     const packBytes = encodePackOrRefuse(encodePack, {
       shaderModules,
       camera: stillScene.camera,
       environment,
       environmentMap: packedSkyOf(environment),
       effects: stillScene.effects,
-      shadowBounds: resolveAgentShadow(fitAgentShadow(stillScene.shadow, stillScene.parts), environment.lightDirection),
-      parts: stillScene.parts.map(part => ({
+      shadowBounds: resolveAgentShadow(fitAgentShadow(stillScene.shadow, packParts), environment.lightDirection),
+      parts: packParts.map(part => ({
         name: part.name,
         geometry: part.geometry,
         material: part.material,
@@ -3269,7 +3263,7 @@ export function createStudio(container, {
   }
 
   // `agent` says whether an AI agent made this edit: true, false, or { name }. Left out, a reload of the watched file counts as one.
-  async function loadExternalTextFile(text, { filePath = null, fileName = 'scene.json', recordUndo = true, agent } = {}) {
+  async function loadExternalTextFile(text, { filePath = null, fileName = 'scene.cru', recordUndo = true, agent } = {}) {
     const parsed = JSON.parse(text);
     const madeByAgent = agent ?? (filePath !== null && filePath === activeFilePath);
     const agentLabel = assertAgentName(madeByAgent?.name ?? defaultAgentName);
@@ -3646,7 +3640,7 @@ export function createStudio(container, {
     return drawAtOutputSize({ canvas, controller, renderer, output, draw: () => ({ dataUrl: capturePngDataUrl(), width: canvas.width, height: canvas.height }) });
   }
 
-  const exportImageContext = options => ({ options, activeFileName, desktop, controller, canvas, getRenderer: () => renderer, captureOutputStill, capturePngDataUrl, reportExport, reportExportFailure, announce, triggerBlobDownload, dataUrlByteLength });
+  const exportImageContext = options => ({ options, activeFileName, desktop, controller, canvas, getRenderer: () => renderer, captureOutputStill, capturePngDataUrl, captureRgbaFrame, reportExport, reportExportFailure, announce, triggerBlobDownload, dataUrlByteLength });
   exportPanel.onAction('image', (_event, options) => exportStudioImage(exportImageContext(options)));
   exportPanel.onAction('model', (_event, options) => exportStudioModel({ options, activeFileName, desktop, controller, exportGlbBytes, reportExport, reportExportFailure, announce, triggerBlobDownload }));
 
@@ -4327,7 +4321,7 @@ export function createStudio(container, {
     });
     const sceneObjects = controller.listSceneObjects().filter(object => !queryText || object.label.toLowerCase().includes(queryText) || object.key.includes(queryText));
     const selectedNodeIdSet = new Set(controller.selectedNodeIds);
-    const lockContext = { nodeById: new Map(recipe.nodes.map(node => [node.id, node])), owners: lockOwnersOf(recipe.nodes) };
+    const lockContext = rowButtonsContextOf(recipe);
     const wantedRows = [
       ...sceneObjects.map(object => ({
         rowKey: `object:${object.key}`,
@@ -4340,7 +4334,7 @@ export function createStudio(container, {
         const iconName = treeIconName(node, geometriesById);
         return {
           rowKey: `node:${node.id}`,
-          contentKey: `${depth}:${node.label ?? ''}:${node.visible ?? true}:${iconName}:${lockKeyOf(node, lockContext)}`,
+          contentKey: `${depth}:${node.label ?? ''}:${node.visible ?? true}:${iconName}:${nodeRowKeyOf(node, lockContext)}`,
           selected: selectedNodeIdSet.has(node.id),
           active: node.id === controller.selectedNodeId,
           fill: node.material && materialColors.has(node.material) ? materialColors.get(node.material) : '',
@@ -4573,7 +4567,7 @@ export function createStudio(container, {
     const environment = recipe.environment ?? {};
     const activeSetup = environment.setup ?? 'daylight';
     setupButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.setup === activeSetup ? 'true' : 'false'));
-    viewTransformSelect.value = environment.viewTransform ?? 'aces';
+    filmLookControls.sync(environment);
 
     const camera = controller.viewCamera;
     const isOrthographic = camera.projection === 'orthographic';
@@ -4653,17 +4647,18 @@ export function createStudio(container, {
       exportPanel.clearResults();
       exportResultSceneKey = null;
     }
-    const partCount = scene.parts.length;
+    const renderableParts = scene.parts.filter(part => !isPartSkippedInRender(part));
+    const partCount = renderableParts.length;
     const noParts = partCount === 0;
     for (const kindId of ['model', 'pack']) exportPanel.setBlocked(kindId, noParts);
     if (noParts) {
-      const reason = [{ icon: 'warning', text: 'No parts to save' }];
+      const reason = [{ icon: 'warning', text: scene.parts.length ? 'No parts set to render' : 'No parts to save' }];
       exportPanel.showFacts('model', reason);
       exportPanel.showFacts('pack', reason);
       return;
     }
     const partsFact = { text: `${partCount} ${partCount === 1 ? 'part' : 'parts'}` };
-    const triangleCount = Math.round(scene.parts.reduce((count, part) => count + (part.geometry?.indices?.length ?? 0) / 3, 0));
+    const triangleCount = Math.round(renderableParts.reduce((count, part) => count + (part.geometry?.indices?.length ?? 0) / 3, 0));
     exportPanel.showFacts('model', [partsFact, { text: `${triangleCount.toLocaleString('en-US')} triangles` }]);
     try {
       const { stripped } = buildPackReadyRecipe(controller.exportRecipe());

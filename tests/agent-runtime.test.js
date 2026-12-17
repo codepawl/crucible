@@ -54,7 +54,7 @@ runTest('runtime reports real scene capabilities without launching a browser and
   const runtime = createAgentRuntime({ backend: 'cpu', memory: 64 });
   const capabilities = await runtime.capabilities();
   assert.equal(capabilities.phase, 'idle');
-  assert.equal(capabilities.scene.schemaVersion, 1);
+  assert.equal(capabilities.scene.schemaVersion, 2);
   assert.equal(capabilities.preview.maximumActiveScenes, 4);
   assert.equal(capabilities.preview.memoryBudgetMiB, 64);
   assert.equal(capabilities.preview.backend, 'cpu');
@@ -186,7 +186,7 @@ async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = fa
       if (method === 'create') return { sessionId: input.sessionId, revision: 0, ...(jobRender && this.privateTarget ? { render: jobRender } : {}) };
       if (method === 'inspect' && inspection) return inspection;
       if (method === 'exportRecipe') return { recipe: exportedRecipe, revision: 1 };
-      if (method === 'exportGlb') return { data: Buffer.from('glb bytes').toString('base64') };
+      if (method === 'exportGlb') return { data: emptyGlb().toString('base64') };
       if (method === 'snapshot') {
         if (input.expectedRevision !== sourceRevision) throw new Error('Stale revision for render snapshot.');
         return { sourceRevision, recipe };
@@ -1387,6 +1387,18 @@ runTest('the preview server accepts only its own loopback host', () => {
   assert.equal(isPreviewHost('127.0.0.1:4101', 4100), false);
   assert.equal(isPreviewHost(undefined, 4100), false);
 });
+
+// The smallest file the export path reads as a GLB: a header and a JSON chunk with no images (#4251 reads the image list).
+function emptyGlb() {
+  const json = Buffer.from('{"asset":{"version":"2.0"}}   ');
+  const header = Buffer.alloc(20);
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(20 + json.length, 8);
+  header.writeUInt32LE(json.length, 12);
+  header.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([header, json]);
+}
 
 async function webExportHarness({ exportedRecipe, failCopy = () => false, seedJobsDirectory, extraOverrides = {} } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'crucible-web-runtime-'));

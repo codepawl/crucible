@@ -93,7 +93,7 @@ test('an empty or template-only "How I checked it" is a contributor fix', () => 
 
 test('shipped code without changes/<issue>.md is a contributor fix, and a size note does not count', () => {
   assert.deepEqual(fixIds({ pr: pullRequest(), files: [file('src/scene.js')] }), ['missing-change-note']);
-  assert.deepEqual(fixIds({ pr: pullRequest(), files: [file('skills/a/SKILL.md'), file('changes/12.size.md')] }), ['missing-change-note', 'missing-bench-table']);
+  assert.deepEqual(fixIds({ pr: pullRequest(), files: [file('skills/a/SKILL.md'), file('changes/12.size.md')] }), ['missing-change-note']);
   assert.deepEqual(fixIds({ pr: pullRequest(), files: [file('packages/x/index.js'), file('changes/12-edges.md')] }), []);
 });
 
@@ -112,39 +112,15 @@ test('a local path in the body is a contributor fix, for every kind of path', ()
   assert.deepEqual(fixIds({ pr: pullRequest({ body: placeholder }), files: shippedFiles }), []);
 });
 
-test('a tool schema or skill change needs a bench table, or a note that there is no Claude Code login', () => {
-  const files = [file('scripts/mcp-server.mjs'), file('changes/12.md')];
-  assert.deepEqual(fixIds({ pr: pullRequest(), files }), ['missing-bench-table']);
-  const table = `${goodBody}\n| task | before | after |\n| --- | --- | --- |\n| haiku bench | 20/28 | 22/28 |\n`;
-  assert.deepEqual(fixIds({ pr: pullRequest({ body: table }), files }), []);
-  const optOut = `${goodBody}\nI have no Claude Code login, so a maintainer can run the bench.\n`;
-  const result = checkPullRequest({ pr: pullRequest({ body: optOut }), files });
-  assert.deepEqual(result.contributorFixes, []);
-  assert.ok(result.maintainerTodos.some(todo => todo.includes('agent bench')));
-  assert.deepEqual(fixIds({ pr: pullRequest(), files: [file('skills/x/SKILL.md'), file('changes/12.md')] }), ['missing-bench-table']);
-});
-
-test('natural ways to say there is no bench run are accepted', () => {
-  const files = [file('scripts/mcp-server.mjs'), file('changes/12.md')];
-  const sentences = [
-    'I have no Claude Code login; a maintainer runs the bench.',
-    'I do not have a Claude Code login, please run the bench.',
-    "I don't have a Claude Code login.",
-    'I cannot run the bench, a maintainer can run it.',
-    "I can't run the bench.",
-    'No access to Claude Code.',
-    'A maintainer can run the bench for me.',
-    'The tool schemas are unchanged.',
-  ];
-  for (const sentence of sentences) {
-    const body = [goodBody, sentence, ''].join("\n");
-    assert.deepEqual(fixIds({ pr: pullRequest({ body }), files }), [], sentence);
-  }
-});
-
-test('detail text in src/agent-scene-capabilities.js alone needs no bench table', () => {
-  const files = [file('src/agent-scene-capabilities.js'), file('changes/12.md')];
-  assert.deepEqual(fixIds({ pr: pullRequest(), files }), []);
+test('tool schema and skill changes need no agent bench table in the pull request', () => {
+  const mcpResult = checkPullRequest({ pr: pullRequest(), files: [file('scripts/mcp-server.mjs'), file('changes/12.md')] });
+  assert.deepEqual(mcpResult.contributorFixes, []);
+  assert.deepEqual(mcpResult.maintainerTodos, []);
+  const skillResult = checkPullRequest({ pr: pullRequest(), files: [file('skills/x/SKILL.md'), file('changes/12.md')] });
+  assert.deepEqual(skillResult.contributorFixes, []);
+  assert.deepEqual(skillResult.maintainerTodos, []);
+  const capabilitiesResult = checkPullRequest({ pr: pullRequest(), files: [file('src/agent-scene-capabilities.js'), file('changes/12.md')] });
+  assert.deepEqual(capabilitiesResult.contributorFixes, []);
 });
 
 test('a section named Ran, or a fenced block, counts as how I checked it', () => {

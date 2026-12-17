@@ -157,20 +157,6 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Source: `bench/agent-modeling/look-harness.html`, `bench/agent-modeling/look-harness.js`
 - Drive: `node scripts/drive.mjs shot bench-agent-modeling-look-harness`
 
-### `bench-animation-graph-index`
-- Name: Animation graph sample
-- Surface: Bench
-- Reach: `/bench/animation-graph/index.html`
-- Source: `bench/animation-graph/index.html`, `bench/animation-graph/main.js`
-- Drive: `node scripts/drive.mjs shot bench-animation-graph-index`
-
-### `bench-animation-graph-npc`
-- Name: NPC path sample
-- Surface: Bench
-- Reach: `/bench/animation-graph/npc.html`
-- Source: `bench/animation-graph/npc.html`, `bench/animation-graph/npc.js`
-- Drive: `node scripts/drive.mjs shot bench-animation-graph-npc`
-
 ### `bench-crowd-harness`
 - Name: crowd harness
 - Surface: Bench
@@ -184,20 +170,6 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Reach: `/bench/flicker/index.html`
 - Source: `bench/flicker/index.html`, `bench/flicker/viewer.js`
 - Drive: `node scripts/drive.mjs shot bench-flicker-index`
-
-### `bench-gaussian-splats-harness`
-- Name: Crucible Gaussian splat benchmark
-- Surface: Bench
-- Reach: `/bench/gaussian-splats/harness.html`
-- Source: `bench/gaussian-splats/harness.html`, `bench/gaussian-splats/harness.js`
-- Drive: `node scripts/drive.mjs shot bench-gaussian-splats-harness`
-
-### `bench-gaussian-splats-three`
-- Name: three.js Gaussian splat benchmark
-- Surface: Bench
-- Reach: `/bench/gaussian-splats/three.html`
-- Source: `bench/gaussian-splats/three.html`, `bench/gaussian-splats/three-harness.js`
-- Drive: `node scripts/drive.mjs shot bench-gaussian-splats-three`
 
 ### `bench-glaze-passes-harness`
 - Name: Glaze pass timing
@@ -289,13 +261,6 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Reach: `/bench/streaming-crossing/harness.html`
 - Source: `bench/streaming-crossing/harness.html`, `bench/streaming-crossing/harness.js`
 - Drive: `node scripts/drive.mjs shot bench-streaming-crossing-harness`
-
-### `bench-webgpu-tracer-harness`
-- Name: webgpu-tracer harness
-- Surface: Bench
-- Reach: `/bench/webgpu-tracer/harness.html`
-- Source: `bench/webgpu-tracer/harness.html`, `bench/webgpu-tracer/harness.js`
-- Drive: `node scripts/drive.mjs shot bench-webgpu-tracer-harness`
 
 ## MCP server tools (bin/crucible-mcp.mjs, package crucible-mcp)
 
@@ -498,6 +463,13 @@ An addon that a program imports and that has no page, tool or command of its own
 - Reach: import `@codepawlhq/crucible/addons/gaussian-splat-hybrid`
 - Source: `src/gaussian-splat-hybrid.js`, `docs/gaussian-splat-hybrid.md`
 - Drive: none: not a page (`node --test tests/gaussian-splat-hybrid.test.js`)
+
+### `fur`
+- Name: Strand fur on a mesh (grow from a seed, step the guides on the CPU or the GPU, draw as shaded ribbons with the `hair` material tag)
+- Surface: Library
+- Reach: import `@codepawlhq/crucible/addons/mesh`, then `await loadFur()`
+- Source: `src/hair-fur.js`, `src/hair-ribbons.js`, `src/hair-shader.js`, `src/hair-gpu.js`, `src/hair-gpu-solver.js`, `src/hair-gpu-context.js`, `docs/physics.md`
+- Drive: none: not a page (`node --test tests/hair-fur.test.js tests/hair-gpu.test.js tests/hair-gpu-solver.test.js`)
 
 ## Command line
 

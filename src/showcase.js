@@ -9,7 +9,7 @@ import { loadViewTransformForRendererOptions } from './view-transform-loading.js
 import { resolveSceneFileCascades } from './cascaded-shadows.js';
 import { mergePartLights, showcaseEnvironment, withSceneFileLights } from './dense-lods.js';
 import { applyWaterReflection, attachWaterReflection } from './water-reflection.js';
-import { applyFileSceneMaterialOverridesWithReplacements, needsWorldMaterialsForOverrides } from './file-scene-overrides.js';
+import { applyFileSceneMaterialOverridesWithReplacements, needsMaterialSnippetsForOverrides, needsWorldMaterialsForOverrides } from './file-scene-overrides.js';
 
 // The mirror redraws every second lit frame while the camera moves: about 1.3 ms off the orbiting port frame
 // (issue #504), and An saw no stutter in a side-by-side. A still camera keeps its picture either way.
@@ -134,7 +134,7 @@ const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchM
   : null;
 
 function hasAnimatedWater(parts) {
-  return parts.some(part => part.material?.tag === 'water');
+  return parts.some(part => part.material?.tag === 'water' || Boolean(part.material?.snippet));
 }
 
 function shouldAnimateContinuously() {
@@ -510,9 +510,11 @@ function markPressedTab(id) {
 
 async function applyShowcaseMaterials(parts, materials) {
   if (materials === undefined) return parts;
-  const requiresWater = needsWorldMaterialsForOverrides(materials, parts);
-  const worldMaterialShader = requiresWater ? await import('./world-material-shader.js') : null;
-  return applyFileSceneMaterialOverridesWithReplacements(parts, materials, worldMaterialShader).parts;
+  const [worldMaterialShader, materialSnippet] = await Promise.all([
+    needsWorldMaterialsForOverrides(materials, parts) ? import('./world-material-shader.js') : null,
+    needsMaterialSnippetsForOverrides(materials) ? import('./material-snippet.js') : null,
+  ]);
+  return applyFileSceneMaterialOverridesWithReplacements(parts, materials, worldMaterialShader, materialSnippet?.normalizeMaterialSnippet ?? null).parts;
 }
 
 // Adds the other parts of a staged world once they have downloaded, then swaps the first frame's small sky for the full one.

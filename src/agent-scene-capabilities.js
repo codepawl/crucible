@@ -68,8 +68,11 @@ export const CURVE_TEXT_DETAILS = Object.freeze({
 export const MATERIAL_GRAPH_NODES = Object.freeze({
   outputs: 'color (linear RGB; a number is grey), roughness, metallic, emission (defaults to 1), height (normal map), opacity (alpha), clearcoat, transmission (masks), aov (linear RGB or scalar).',
   textures: Object.freeze({
-    noise: '{"noise":{"scale":8,"seed":1,"octaves":4,"kind":"fbm"|"ridged"|"billow","lacunarity":2,"gain":0.5}} kind: fbm soft clouds (default), ridged sharp crests for rock, mountains and veins, billow rounded hills; lacunarity 1-4 is the frequency step per octave, gain 0-1 the amplitude step (Blender Roughness).',
-    voronoi: '{"voronoi":{"scale":6,"jitter":1,"output":"distance"|"edge"|"cell"|"f2"|"f2MinusF1"|"smoothF1","smoothness":1}} distance is F1 (nearest point); f2MinusF1 (same as edge) is 0 on the line between cells: cracks, cobble joints, dry mud; f2 the second nearest point; smoothF1 is F1 with soft seams for organic blobs and scales (smoothness 0-1, only with smoothF1); cell a random value per cell. jitter 0-1 is how far points stray from cell centres: 0 a regular grid, 1 the default.',
+    noise: '{"noise":{"scale":8,"seed":1,"octaves":4,"kind":"fbm"|"ridged"|"billow"|"multifractal"|"hybrid"|"hetero","lacunarity":2,"gain":0.5,"roughness":0.5,"offset":1,"distortion":0,"w":0}} fbm/ridged/billow (2D periodic by default), or 3D/4D fractal modes (fractal alias, w, distortion). lacunarity 1-4; gain 0-1 (0-8 for fractal modes).',
+    voronoi: '{"voronoi":{"scale":6,"jitter":1,"output":"distance"|"edge"|"cell"|"f2"|"f2MinusF1"|"smoothF1","smoothness":1,"metric":"euclidean"|"manhattan"|"chebyshev"|"minkowski","exponent":3,"w":0}} distance/f2/f2MinusF1/edge/smoothF1/cell; metric and w use 3D/4D cells.',
+    magic: '{"magic":{"scale":4,"seed":0,"depth":2,"distortion":1,"w":0}} iterated sine interference (0..1).',
+    gabor: '{"gabor":{"scale":4,"seed":0,"impulses":2,"bandwidth":1,"frequency":2,"direction":0,"w":0}} sparse convolution noise (0..1).',
+    texture: '{"texture":{"type":"fractal"|"cells"|"magic"|"gabor","scale":4,"seed":0,...}} 3D/4D procedural textures matching field expressions.',
     wave: '{"wave":{"frequency":4,"direction":"u"|"v"|"diagonal","shape":"sine"|"saw"|"triangle"}}',
     checker: '{"checker":{"count":8}} (even)',
     gradient: '{"gradient":{"type":"u"|"v"|"radial"}}',
@@ -276,7 +279,7 @@ export const MESH_BOOLEAN_NOTES = Object.freeze({
 });
 
 export const AGENT_SCENE_CAPABILITIES = Object.freeze({
-  format: 'crucible.scene', schemaVersion: 1,
+  format: 'crucible.scene', schemaVersion: 2,
   geometryTypes: Object.freeze(['box', 'cylinder', 'sphere', 'cone', 'icoSphere', 'torus', 'lathe', 'extrude', 'tube', 'curve', 'sdf', 'text', 'grid', 'plane', 'circle', 'line', 'terrain', 'cloud', 'mesh', 'fragment', 'dented', 'floorPlan']),
   camera: 'eye, target, up, near, far, then fov (vertical degrees) or focalLength (mm, with sensorWidth mm, 36; not both). projection orthographic with orthoScale (view height in m, default 4). shift [x, y] moves the frame by a fraction of its size. fStop (0.7-64) turns on depth of field focused on target; 1.4 or lower is full blur; focusDistance (m along the view axis, with fStop; default the distance to target) moves the focus plane without moving target (not the effects.focusDistance of the blur effect). effects.depthOfField.blur must stay 0. set-camera fStop null turns depth of field off (clears focusDistance); focusDistance null clears only it. roll is in radians. Orthographic/shifted cameras use the rasterizer.',
   clearing: 'null clears an optional field back to not set in set-camera (projection, orthoScale, focalLength, sensorWidth, shift, fStop, focusDistance), set-environment (ground, hdri, reflectionHdri, sunBounce, specularAntiAliasing, wetness, puddles, shadowCascades, objectReflections, floorSkyTrace, resolveCoplanar, sky, look, viewTransform and the other fields a fresh scene leaves out) and set-effects (optional post steps); clearing a field that is not set changes nothing. A field every scene has (camera eye, target, up, fov, near, far; keyIntensity, exposure, ...) cannot be cleared: null errors with the default to pass. set-effects merges bloom, depthOfField and motionBlur field by field like volumeFog; null on the group returns it to its defaults, null on motionBlur.objects removes it. fogDensity null is a value (no override).',

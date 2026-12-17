@@ -28,11 +28,18 @@ export function vertexStrokeCount(recipe, nodeId) {
   return (geometry?.edits ?? []).filter(isBrushEdit).length;
 }
 
-/** The brush edit a drag is stored as: the stroke's points and brush, with the colour in linear RGB. */
+/** The brush edit a drag is stored as: the stroke's points, brush and optional modes, with the colour in linear RGB. */
 export function vertexBrushEdit(stroke) {
   const color = hexToLinearRgb(stroke.color).map(channel => Math.round(channel * COLOR_PRECISION) / COLOR_PRECISION);
-  const { points, radius, strength, hardness } = stroke;
-  return { op: 'vertex_color', brush: { points, radius, strength, hardness, color } };
+  const { points, radius, strength, hardness, blend, symmetry, projection, direction } = stroke;
+  const brush = { points, radius, strength, hardness, color };
+  if (blend && blend !== 'normal') brush.blend = blend;
+  if (symmetry?.length) brush.symmetry = symmetry;
+  if (projection === 'surface' || projection === 'camera') {
+    brush.projection = projection;
+    if (direction) brush.direction = direction;
+  }
+  return { op: 'vertex_color', brush };
 }
 
 /**

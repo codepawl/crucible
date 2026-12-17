@@ -2,6 +2,7 @@
 // Kept outside src/export.js and src/index.js so entry:core grows by 0 B.
 import { mat4 } from 'gl-matrix';
 import { rejectThreeObject } from './field-error.js';
+import { filterGlbRenderOptions } from './export-glb-render.js';
 import { gltfExtensionsFromLayers, LAYER_TEXTURE_SLOTS } from './gltf-layers.js';
 import { validateMorphGeometry, validateMorphPose } from './morph.js';
 import { validateSkinGeometry } from './skinning.js';
@@ -857,6 +858,7 @@ export async function exportGlbWithMeshopt(parts, options = {}) {
   validateOptions(options);
   rejectThreeObject(options.camera, 'GLB export camera');
   rejectThreeObject(options.lights, 'GLB export lights');
+  ({ parts, options } = filterGlbRenderOptions(parts, options));
   const quantize = options.quantize === true;
   const reorder = options.reorder !== false;
   const validatedGeometries = new Set();
