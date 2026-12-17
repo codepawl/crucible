@@ -104,6 +104,8 @@ test('setAttribute refuses bad input with a message that says what to pass', () 
   assert.throws(set({ name: 'bad name' }), /1 to 48 letters/);
   assert.throws(set({ name: 'uv' }), /built-in/);
   assert.throws(set({ name: '__proto__' }), /1 to 48|built-in|reserved/);
+  assert.throws(set({ name: 'constructor' }), /reserved/);
+  assert.throws(set({ name: 'prototype' }), /reserved/);
   assert.throws(set({ value: undefined }), /either values/);
   assert.throws(set({ values: [1, 2, 3, 4], value: 1 }), /not both/);
   assert.throws(set({ value: undefined, values: [1, 2] }), /needs 4 values/);

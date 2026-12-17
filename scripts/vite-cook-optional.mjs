@@ -8,8 +8,7 @@ const MISSING_STUB_PATH = fileURLToPath(new URL('./cook-missing.js', import.meta
 
 function isResolvable(specifier) {
   try {
-    import.meta.resolve(specifier);
-    return true;
+    return typeof import.meta.resolve(specifier) === 'string';
   } catch {
     return false;
   }

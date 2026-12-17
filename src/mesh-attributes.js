@@ -25,6 +25,7 @@ const BUILT_IN_PREFIXES = [TAG_PREFIX, GROUP_PREFIX, VECTOR_PREFIX];
 const LUMINANCE = Object.freeze([0.2126, 0.7152, 0.0722]);
 const INT_MINIMUM = -2147483648;
 const INT_MAXIMUM = 2147483647;
+const FORBIDDEN_ATTRIBUTE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function isBuiltInAttributeName(name) {
   return BUILT_IN_NAMES.has(name) || BUILT_IN_PREFIXES.some(prefix => name.startsWith(prefix));
@@ -95,13 +96,22 @@ function withAttributes(mesh, attributes) {
 }
 
 function withAttribute(mesh, domain, name, attribute) {
-  const attributes = Object.fromEntries(DOMAINS.map(each => [each, { ...mesh.attributes[each] }]));
+  if (FORBIDDEN_ATTRIBUTE_KEYS.has(name)) {
+    throw new RangeError(`${name} is a reserved attribute name.`);
+  }
+  const attributes = Object.create(null);
+  for (const each of DOMAINS) {
+    attributes[each] = Object.assign(Object.create(null), mesh.attributes[each]);
+  }
   if (attribute) attributes[domain][name] = attribute;
   else delete attributes[domain][name];
   return withAttributes(mesh, attributes);
 }
 
 function requireUserName(name, verb) {
+  if (FORBIDDEN_ATTRIBUTE_KEYS.has(name)) {
+    throw new RangeError(`${name} is a reserved attribute name.`);
+  }
   if (!isValidAttributeName(name)) {
     throw new TypeError(`${verb} needs a name of 1 to 48 letters, digits, dots, dashes or underscores that starts with a letter or digit; got ${JSON.stringify(name)}.`);
   }
