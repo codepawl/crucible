@@ -253,8 +253,14 @@ test('cold-recipes, scene references, Studio templates, and tool-cost sampleReci
   assert.equal(templates.taxonomy.SCALE_ANOMALY ?? 0, 0);
   assert.equal(templates.taxonomy.FLOATING ?? 0, 0);
 
-  const baselineRun = JSON.parse(readFileSync(join(ROOT, 'bench/agent-modeling/results/bench-baseline.json'), 'utf8'));
-  const metrics = summarizeRunMetrics(baselineRun);
+  const syntheticBaseline = {
+    bench: 'baseline',
+    recordsByModel: {
+      haiku: [{ task: 'crate', pass: true, toolCalls: 4, inputTokens: 1000, outputTokens: 200 }],
+      sonnet: [{ task: 'crate', pass: true, toolCalls: 3, inputTokens: 900, outputTokens: 150 }],
+    },
+  };
+  const metrics = summarizeRunMetrics(syntheticBaseline);
   assert.equal(metrics.linter, 'off');
   assert.ok(metrics.tasks > 0);
   assert.ok(metrics.byModel.haiku && metrics.byModel.sonnet);
