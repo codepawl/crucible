@@ -2,6 +2,7 @@ import { createNoiseHeight } from '../../src/terrain.js';
 import { seededRandom } from '../../src/seeded-random.js';
 import { icoSphere } from '../../src/geometry.js';
 import { buildLaunch } from './summit-launch.js';
+import { buildValleySkyOcclusion } from './summit-occlusion.js';
 const { sin, cos, abs, min, max } = Math;
 export function buildSummit(gl) {
   let seed = 0;
@@ -82,20 +83,24 @@ export function buildSummit(gl) {
     return max(base, bottom) + massif + min(distance * 0.15, 8);
   }
   const depthSamples = new Uint8Array(521 * 396);
-  let prev;
+  const heightGrid = new Float32Array(521 * 396);
+  let previousRow;
   for (let j = -320; j <= 75; j++) {
     const row = [];
     for (let i = -260; i <= 260; i++) {
       const x = i * 0.76,
         z = j * 0.76;
       const point = [x, height(x, z), z];
-      depthSamples[(j + 320) * 521 + i + 260] = min(255, max(0, Math.round(-point[1] * 28)));
-      if (prev && row.length && Math.max(point[1], prev[row.length][1], row.at(-1)[1]) > -1.8)
-        quad(prev[row.length - 1], prev[row.length], point, row.at(-1), [-1, 0, 0]);
+      const cellIndex = (j + 320) * 521 + i + 260;
+      heightGrid[cellIndex] = point[1];
+      depthSamples[cellIndex] = min(255, max(0, Math.round(-point[1] * 28)));
+      if (previousRow && row.length && Math.max(point[1], previousRow[row.length][1], row.at(-1)[1]) > -1.8)
+        quad(previousRow[row.length - 1], previousRow[row.length], point, row.at(-1), [-1, 0, 0]);
       row.push(point);
     }
-    prev = row;
+    previousRow = row;
   }
+  const skyOcclusion = buildValleySkyOcclusion(heightGrid);
   const land = uploadMesh();
   for (let i = 0; i < 2150; i++) {
     const z = 45 - random() * 169,
@@ -324,5 +329,5 @@ export function buildSummit(gl) {
   }
   const alder = uploadMesh();
 
-  return { land, rocks, shoreline, forest, depthSamples, boat, body, head, windshield };
+  return { land, rocks, shoreline, forest, depthSamples, skyOcclusion, boat, body, head, windshield };
 }

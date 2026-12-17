@@ -16,7 +16,7 @@ const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias:
 if (!gl) throw new Error('Enable WebGL 2 to play the lake film.');
 gl.disable(gl.DITHER);
 const { sin, abs } = Math;
-const { land, rocks, shoreline, forest, depthSamples, boat, body, head, windshield } = buildSummit(gl);
+const { land, rocks, shoreline, forest, depthSamples, skyOcclusion, boat, body, head, windshield } = buildSummit(gl);
 const { header, water, solid } = summitPrograms(gl);
 // Retain the strongest components of the Crucible spectrum for the fragment pass.
 const waves = oceanWaves({ windSpeed: 3.5, direction: 52, size: 17, seed: 729, resolution: 15 })
@@ -43,7 +43,17 @@ gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 521, 396, 0, gl.RED, gl.UNSIGNED_BYTE, depthSamples);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
+gl.activeTexture(gl.TEXTURE9);
+gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, skyOcclusion.width, skyOcclusion.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, skyOcclusion.data);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
 gl.activeTexture(gl.TEXTURE0);
+window.summitOcclusionInfo = {
+  buildMs: skyOcclusion.buildMs,
+  skyOcclusionBytes: skyOcclusion.data.byteLength,
+};
 // Render mirrored geometry first, then filter that image at the water fragment�s viewing distance.
 const reflectionTarget = createReflectionTarget(gl, canvas.width, canvas.height);
 let rgbmFallbackTarget = null;
@@ -308,6 +318,7 @@ window.draw = (time, live = false) => {
       gl.uniform1f(location('origin'), wakePhysics.origin);
       gl.uniform1i(location('occlusion'), 7);
       gl.uniform1i(location('localShadow'), 8);
+      gl.uniform1i(location('skyOcclusion'), 9);
       gl.uniformMatrix4fv(location('localLight'), false, localLight);
       gl.uniformMatrix4fv(location('lightSpace'), false, lightSpace);
       gl.uniform1i(location('pebbles'), 3);
@@ -329,6 +340,8 @@ window.draw = (time, live = false) => {
       gl.uniform1f(location('rockDecodeSrgb'), textureDecodeInHardware[0] ? 0 : 1);
       gl.uniform1f(location('pebblesDecodeSrgb'), textureDecodeInHardware[1] ? 0 : 1);
       gl.uniform1f(location('timberDecodeSrgb'), textureDecodeInHardware[2] ? 0 : 1);
+      gl.uniform1f(location('enableDirSky'), debug.enableDirSky ?? 1);
+      gl.uniform1f(location('enableSkyOcc'), debug.enableSkyOcc ?? 1);
       if (program === water) {
         gl.uniform1i(location('reflection'), 0);
         gl.uniform1i(location('lakeDepth'), 1);
