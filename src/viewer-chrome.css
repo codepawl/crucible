@@ -15,7 +15,7 @@
 .viewer .hint a { color: var(--fg); text-underline-offset: 4px; }
 .viewer button, .viewer select, .viewer .button { user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
-.viewer button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 14px; border: var(--edge-width) solid var(--edge); border-radius: var(--round); background: var(--site-bg); color: var(--fg); font: 600 14px/1 var(--body); white-space: nowrap; cursor: pointer; transition: transform 140ms var(--ease-out); }
+.viewer button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border: var(--edge-width) solid var(--edge); border-radius: 999px; background: var(--site-bg); color: var(--fg); font: 600 14px/1 var(--body); white-space: nowrap; cursor: pointer; transition: transform 140ms var(--ease-out), background-color 180ms var(--ease-out); }
 .viewer button:hover:not(:disabled) { background: var(--card); }
 .viewer button:active:not(:disabled) { transform: scale(0.97); }
 .viewer button[aria-pressed='true'], .viewer button.primary { border-color: var(--button-bg); background: var(--button-bg); color: var(--button-fg); }
@@ -29,6 +29,15 @@
 .viewer canvas:focus-visible { outline-offset: -5px; }
 
 .viewer .panel { padding: 16px; border: var(--edge-width) solid var(--edge); border-radius: var(--round); background: var(--card); }
+.viewer .tools .panel,
+.viewer .dock .panel {
+  border: 0;
+  border-radius: var(--card-round);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 0 0 1px var(--glass-border), var(--glass-shadow);
+}
 .viewer .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .viewer .tools { position: absolute; top: var(--panel-gap); right: var(--panel-gap); z-index: 2; display: flex; gap: 8px; }
 .viewer .dock { position: absolute; left: var(--panel-gap); right: var(--panel-gap); bottom: var(--panel-gap); z-index: 2; }
@@ -53,16 +62,33 @@
   white-space: nowrap;
 }
 .viewer-brand-badge:hover { color: var(--fg); border-color: var(--fg); text-decoration: none; }
-.viewer-brand-badge.is-dark { border-color: #2f2d34; background: #201f24; color: #a6a4ad; }
-.viewer-brand-badge.is-dark:hover { color: #f8f7f1; border-color: #f8f7f1; }
+.viewer-brand-badge.is-dark { border-color: var(--code-border); background: var(--code-bg); color: var(--site-muted); }
+.viewer-brand-badge.is-dark:hover { color: var(--code-fg); border-color: var(--code-fg); }
 .viewer-brand-badge img { width: 14px; height: 14px; display: block; flex: none; }
 .viewer-brand-badge picture { display: inline-flex; flex: none; }
 .export-mode, .export-view { display: block; height: auto; overflow: visible; }
 
 /* Selects draw a pixel chevron in the text colour instead of the browser's own arrow. */
-.viewer select { -webkit-appearance: none; -moz-appearance: none; appearance: none; padding-right: 30px; background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 5px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%232a282d' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
+.viewer select { -webkit-appearance: none; -moz-appearance: none; appearance: none; padding-right: 30px; background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 5px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%230d0d0d' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
 @media (prefers-color-scheme: dark) {
-  .viewer select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%23f1f0ec' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
+  .viewer select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%23ffffff' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .viewer .tools .panel,
+  .viewer .dock .panel {
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: inset 0 0 0 1px var(--edge);
+  }
+}
+@media (prefers-contrast: more) {
+  .viewer .tools .panel,
+  .viewer .dock .panel,
+  .viewer button,
+  .viewer select {
+    box-shadow: inset 0 0 0 1.5px var(--site-line-strong);
+  }
 }
 /* A disabled control keeps its shape, drops to the muted token and gets a dashed edge. */
 .viewer button:disabled, .viewer select:disabled { opacity: 1; border-style: dashed; border-color: var(--soft); background-color: transparent; color: var(--soft); cursor: default; }
