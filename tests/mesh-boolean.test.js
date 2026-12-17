@@ -151,7 +151,9 @@ test('meshBoolean names the argument when the mesh, cutter or cutTag is unusable
   assert.throws(() => meshBoolean(cube(), cube(), 'union', { cutTag: '' }), /meshBoolean: cutTag was ""/);
 });
 
-test('meshBoolean turns a solver failure on extreme sizes into an error that says what to check', () => {
+test('meshBoolean handles extreme tiny cutters cleanly under manifold-3d 4.0.0', () => {
   const tiny = transformMesh(meshFromGeometry(box(0, 1)), { translation: [0.5, 0, 0], rotation: [0, 0, 0, 1], scale: [1e-30, 1e-30, 1e-30] });
-  assert.throws(() => meshBoolean(meshFromGeometry(box(0, 1)), tiny, 'difference'), error => error instanceof RangeError && /The difference failed in the solver.*extremely small or large/.test(error.message));
+  const { mesh } = meshBoolean(meshFromGeometry(box(0, 1)), tiny, 'difference');
+  assert.equal(lintMesh(mesh).ok, true);
+  assert.ok(Math.abs(signedVolume(mesh) - 1) < 1e-5);
 });
