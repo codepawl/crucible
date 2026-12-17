@@ -702,10 +702,13 @@ A row runs in the current mode and replaces the selection. Hold **Shift** to add
   - It takes only what faces the camera.
 - **Extrude (E) and inset (I).** The faces follow the pointer while the key is down.
   - An extrude sets the distance along the faces' average normal.
-  - An inset sets the rim thickness from the distance to where you pressed the key.
+  - An inset sets the rim thickness from the distance to where you pressed the key. While holding **I**, press **I** again to switch between Region and Individual mode, **B** for Boundary, **O** for Outset, **R** for Relative, **E** for Even, and turn the wheel or press **+** / **-** to adjust Depth. The **Inset** section of the Object panel holds the same options alongside an **Inset faces** button.
   - A click or **Enter** confirms. One undo takes it back. **Esc** or a right click writes nothing.
   - The pick must be whole faces. Anything else shows a notice that says to press 3 and click the faces.
   - A band whose normals cancel out, such as a cylinder's side faces, cannot extrude as one region.
+- **Vertex groups and custom normals (Object panel).** While Edit mode is on, the Object panel opens three collapsible sections at the top: **Inset**, **Vertex groups** and **Custom normals**.
+  - **Vertex groups** lists every group on the mesh with its weighted vertex count, a lock toggle and a delete button. Type a name to create or rename a group, set the weight (0 to 1), and use **Assign**, **Remove**, **Select** and **Deselect** on the current vertex, edge or face selection. Locking a group blocks edits to it until unlocked.
+  - **Custom normals** exposes per-corner normal tools on the selection (or the whole mesh when nothing is selected): **From faces**, **Average** (corner angle, face area or plain), **Point at** (toward or away from a target point), **Weighted**, **Smooth**, **Copy** / **Paste** and **Reset**. The right-click **Mesh tools** menu also opens a **Custom normals…** submenu. Every change writes one edit-log entry and one undo step.
 - **Proportional editing (O).** The button at the foot of the edit mode group lights while it is on.
   - A move also takes nearby vertices along, by a curve that fades to nothing at a radius. A circle shows the radius.
   - Turn the wheel while you hold a move to widen or narrow it (0.01 to 100, 0.5 to start).

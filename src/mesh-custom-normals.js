@@ -1,4 +1,5 @@
 import { createMeshData } from './mesh-data.js';
+import { registerCustomNormalOps } from './mesh-custom-normals-hooks.js';
 import { cornerNormals, faceNormals } from './mesh-normals.js';
 import { cornerCycles, cornerFaces } from './mesh-topology.js';
 // The recipe default of 30 degrees lives in agent-scene-capabilities.js, which this lazy module must not pull in; a test keeps them equal.
@@ -281,6 +282,16 @@ export function pasteNormal(mesh, selection, normal, { smoothAngle = MESH_SMOOTH
   return finish(mesh, current, mask, { selectedCorners: count, changedCorners: count, fallbackCorners: 0, degenerateFaces: 0 });
 }
 
+registerCustomNormalOps({
+  averageNormals,
+  flipNormals,
+  pasteNormal,
+  pointNormalsAt,
+  resetNormals,
+  setNormalsFromFaces,
+  smoothNormals,
+});
+
 /** Every selected normal points at `target` (or straight away from it with `away: true`). A corner exactly at the target keeps its automatic normal. */
 export function pointNormalsAt(mesh, selection, target, { away = false, smoothAngle = MESH_SMOOTH_ANGLE_DEFAULT } = {}) {
   assertMesh(mesh, 'pointNormalsAt');
@@ -371,3 +382,13 @@ export function flipNormals(mesh, selection, { smoothAngle = MESH_SMOOTH_ANGLE_D
   }
   return finish(mesh, current, mask, { selectedCorners: count, changedCorners: count, fallbackCorners: 0, degenerateFaces: 0 });
 }
+
+registerCustomNormalOps({
+  averageNormals,
+  flipNormals,
+  pasteNormal,
+  pointNormalsAt,
+  resetNormals,
+  setNormalsFromFaces,
+  smoothNormals,
+});

@@ -72,6 +72,15 @@ export function createMeshMenus({
       'seeThrough',
     )),
   );
+  const meshCustomNormalsPopover = createMenuPopover(
+    'crucible-studio-pop-mesh-custom-normals',
+    createMenuItem('Set from faces', '', () => applyEdit(editor => editor.applyCustomNormal({ action: 'set_from_faces' })), 'meshFace'),
+    createMenuItem('Average (corner angle)', '', () => applyEdit(editor => editor.applyCustomNormal({ action: 'average', weight: 'angle' })), 'modifierSmoothByAngle'),
+    createMenuItem('Average (face area)', '', () => applyEdit(editor => editor.applyCustomNormal({ action: 'average', weight: 'area' })), 'modifierSmoothByAngle'),
+    createMenuItem('Weighted normals', '', () => applyEdit(editor => editor.applyCustomNormal({ action: 'weighted' })), 'modifierSmoothByAngle'),
+    createMenuItem('Smooth normals', '', () => applyEdit(editor => editor.applyCustomNormal({ action: 'smooth' })), 'modifierSmoothByAngle'),
+    createMenuItem('Reset custom normals', '', () => applyEdit(editor => editor.applyCustomNormal({ action: 'reset' })), 'reset'),
+  );
 
   // Select by: the cascading menu of Add Modifier, one row per group that opens its rules beside it, with search on top. A rule row
   // dims, with its reason as the tooltip, when the mode or the selection does not fit.
@@ -181,6 +190,7 @@ export function createMeshMenus({
     createMenuItem('Mark sharp', '', () => applyEdit(editor => editor.toggleEdgeMark('sharp')), 'tierSharp'),
     createMenuItem('Recalculate normals', 'mesh.recalcNormals', () => applyEdit(editor => editor.recalcNormals()), 'reset'),
     createMenuItem('Flip normals', '', () => applyEdit(editor => editor.flipNormals()), 'modifierSmoothByAngle'),
+    createMenuItem('Custom normals…', '', () => openSubmenu(meshCustomNormalsPopover), 'modifierSmoothByAngle'),
     createMenuItem('Symmetrize…', '', () => openSubmenu(meshSymmetrizePopover), 'seeThrough'),
     mergeRow,
     createMenuItem('Separate…', 'mesh.separate', () => openSubmenu(separatePopover), 'duplicate'),
@@ -193,7 +203,7 @@ export function createMeshMenus({
     }
   });
 
-  const popovers = [separatePopover, meshDeletePopover, meshMergePopover, meshSymmetrizePopover, selectByPopover, meshToolsPopover];
+  const popovers = [separatePopover, meshDeletePopover, meshMergePopover, meshSymmetrizePopover, meshCustomNormalsPopover, selectByPopover, meshToolsPopover];
   const isOpen = () => popovers.some(popover => {
     try {
       return popover.matches(':popover-open');
@@ -207,6 +217,7 @@ export function createMeshMenus({
     meshDeletePopover,
     meshMergePopover,
     meshSymmetrizePopover,
+    meshCustomNormalsPopover,
     selectByPopover,
     meshToolsPopover,
     popovers,
