@@ -15,25 +15,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const RELEASED_FIELDS_PATH = join(REPOSITORY_ROOT, 'bench', 'guide-fields', 'released.json');
-export const GUIDE_PATHS = Object.freeze(['docs/game.md', 'docs/mcp.md', 'docs/mcp-reference.md']);
+export const GUIDE_PATHS = Object.freeze(['docs/mcp.md', 'docs/mcp-reference.md']);
 export const SINCE_MARK = /\{since (\d+\.\d+\.\d+)\}/;
 
 const MAXIMUM_SCHEMA_DEPTH = 8;
-
-/** The game setup fields as dotted paths: `camera`, `player.animation`, `npcs[].path`. Read from the source text so an old checkout works too. */
-export function collectGameFields(root = REPOSITORY_ROOT) {
-  const source = readFileSync(join(root, 'src', 'game-setup.js'), 'utf8');
-  const namesOf = constantName => {
-    const match = source.match(new RegExp(`const ${constantName} = \\[([^\\]]*)\\]`));
-    if (!match) throw new Error(`src/game-setup.js has no ${constantName} list; update scripts/guide-fields.mjs.`);
-    return [...match[1].matchAll(/'([^']+)'/g)].map(entry => entry[1]);
-  };
-  return [
-    ...namesOf('SETUP_FIELDS'),
-    ...namesOf('PLAYER_FIELDS').map(name => `player.${name}`),
-    ...namesOf('NPC_FIELDS').map(name => `npcs[].${name}`),
-  ];
-}
 
 function walkSchema(schema, path, found, depth) {
   if (!schema || typeof schema !== 'object' || depth > MAXIMUM_SCHEMA_DEPTH) return;
@@ -73,9 +58,9 @@ export async function collectToolFields() {
   }
 }
 
-export async function collectFields(root = REPOSITORY_ROOT) {
+export async function collectFields() {
   return {
-    game: collectGameFields(root).sort(),
+    game: [],
     tools: (await collectToolFields()).sort(),
   };
 }

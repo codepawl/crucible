@@ -7,8 +7,6 @@ import { readFileSync } from 'node:fs';
 import { encodeVolumeGrid, decodeVolumeGrid, registerVolumeGrid, setVolumeGridLoader, findVolumeGrid, volumeGridFloats, sampleVolumeGrid, bakedGridEmission, GRID_BORDER_VOXELS, HALF_FLOAT_MAXIMUM, blackbodyRadiance, halfToFloat, floatToHalf, VOLUME_GRID_MAX_AXIS, VOLUME_GRID_MAX_BYTES } from '../src/volume-grid.js';
 import { resolveLocalVolumes, createLocalVolumeBuffers, packLocalVolumes, localVolumeProfile } from '../src/local-volumes.js';
 import { bindLocalVolumeParts } from '../src/local-volume-parts.js';
-import { createLocalVolumeCrossing } from '../src/path-tracer-volume.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 import { normalizeAgentLook } from '../src/agent-look.js';
 import { loadAgentSceneModules, agentSceneModulesNeeded } from '../src/agent-scene-modules.js';
 
@@ -159,51 +157,6 @@ test('only one grid volume is packed, and its row tells the shader the temperatu
   assert.throws(() => packLocalVolumes(bindLocalVolumeParts(resolveLocalVolumes([grid, grid]), []), createLocalVolumeBuffers()), /At most one volume.*shape "grid"/);
 });
 
-const LOOKING_DOWN = { eye: [0, 3, 0], target: [0, 0, 0], up: [0, 0, -1], fov: 40 };
-const IMAGE = { width: 16, height: 16, denoise: false, threads: 1, bounces: 1, samples: 1 };
-const CENTER_PIXEL = (8 * 16 + 8) * 3;
-
-function ground(emission) {
-  const half = 20;
-  const geometry = {
-    positions: new Float32Array([-half, 0, half, half, 0, half, half, 0, -half, -half, 0, -half]),
-    normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-    uvs: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]),
-    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-  };
-  return [{ name: 'ground', geometry, material: { tag: 'surface', metallic: 0, roughness: 1, color: [0, 0, 0], ior: 1, emission, emissiveColor: [1, 1, 1] } }];
-}
-
-async function centerRadiance(parts, localVolumes) {
-  const { linear } = await renderPathTracedImage({ parts, environment: { localVolumes }, camera: LOOKING_DOWN }, IMAGE);
-  return Array.from(linear.slice(CENTER_PIXEL, CENTER_PIXEL + 3));
-}
-
-test('the path tracer attenuates by the grid density and adds the flame and the blackbody glow', async () => {
-  const resolution = [4, 128, 4]; // 128 voxels deep, and 4 wide so the middle sees four voxels each way, so the half voxel ramp at the faces (#1752) is under the tolerance
-  registerVolumeGrid('slab-density', decodeVolumeGrid(encodeVolumeGrid({ resolution, channels: uniformGrid(resolution, { density: 1 }) })));
-  registerVolumeGrid('slab-flame', decodeVolumeGrid(encodeVolumeGrid({ resolution, channels: uniformGrid(resolution, { density: 0, flame: 1, temperature: 3000 }) })));
-  const slab = { shape: 'grid', center: [0, 1.5, 0], size: [20, 1, 20], steps: 128 };
-  const [dimmed] = await centerRadiance(ground(1), [{ ...slab, grid: 'slab-density', density: 1 }]);
-  assert.ok(Math.abs(dimmed - Math.exp(-1)) < 2e-3, `transmitted ${dimmed}`);
-  const [flameRed, flameGreen] = await centerRadiance(ground(0), [{ ...slab, grid: 'slab-flame', emission: [0.5, 0.25, 0], emissionStrength: 2 }]);
-  assert.ok(Math.abs(flameRed - 1) < 2e-3, `red ${flameRed}`);
-  assert.ok(Math.abs(flameGreen - 0.5) < 2e-3, `green ${flameGreen}`);
-  const glow = await centerRadiance(ground(0), [{ ...slab, grid: 'slab-flame', emissionStrength: 1, blackbodyIntensity: 1, temperatureScale: 0.5 }]);
-  // The emission ramps to 0 across the faces (#1752), so the glow is the integral of the baked blackbody down the slab, not one value.
-  const slabGrid = findVolumeGrid('slab-flame');
-  const baked = bakedGridEmission(slabGrid, 0.5);
-  const floats = volumeGridFloats(slabGrid);
-  const radiance = [0, 0, 0, 0, 0, 0];
-  const expected = [0, 0, 0];
-  const samples = 4096;
-  for (let sample = 0; sample < samples; sample++) {
-    sampleVolumeGrid(floats, resolution, 0.5, (sample + 0.5) / samples, 0.5, radiance, baked);
-    for (let channel = 0; channel < 3; channel++) expected[channel] += radiance[3 + channel] / samples;
-  }
-  expected.forEach((value, channel) => assert.ok(Math.abs(glow[channel] - value) <= 2e-3 * value, `blackbody channel ${channel} ${glow[channel]}, expected ${value}`));
-});
-
 test('a grid volume is zero outside its box and takes the profile from the density', () => {
   const resolution = [2, 2, 2];
   registerVolumeGrid('profile-test', decodeVolumeGrid(encodeVolumeGrid({ resolution, channels: uniformGrid(resolution, { density: 0.5 }) })));
@@ -221,10 +174,7 @@ test('the checked in 32 cube explosion frame decodes to a plausible fireball', (
   assert.ok(floats.flame && Math.max(...floats.flame) > 0.5, 'the frame carries a flame channel');
 });
 
-// Local volumes without a grid keep their bytes: these fingerprints were taken on main before the grid code and must not move.
-// The box and the sphere overlap along the ray, so the crossing fingerprint was retaken when overlapping volumes began to march together (#1722).
-// It was retaken again when each step began to weight its glow by the exact step integral (#1894).
-test('volumes without a grid pack, profile and trace to the same bytes as before', () => {
+test('volumes without a grid pack and profile to the same bytes as before', () => {
   const volumes = resolveLocalVolumes([
     { shape: 'box', center: [0, 1, 0], size: [2, 2, 2], density: 2, falloff: 0.4, noiseAmount: 0.5, noiseScale: 2, emission: [1, 0.4, 0.1], emissionStrength: 3, scatter: 0.5, steps: 12 },
     { shape: 'sphere', center: [1, 1, 0], radius: 0.8, density: 1.5, absorption: [0.3, 0.6, 1], steps: 20 },
@@ -234,18 +184,9 @@ test('volumes without a grid pack, profile and trace to the same bytes as before
   for (const name of ['centers', 'extents', 'absorption', 'emission', 'steps', 'axes']) packed.update(Buffer.from(buffers[name].buffer));
   const profiles = [];
   for (let index = 0; index < 40; index++) profiles.push(localVolumeProfile(volumes[index % 2], (index % 7) * 0.3 - 1, (index % 5) * 0.4, (index % 3) * 0.5 - 0.5));
-  const crossing = createLocalVolumeCrossing(volumes, { ambient: [0.2, 0.3, 0.4], sun: { direction: [0.3, 0.8, 0.5], color: [1, 0.9, 0.8] }, sunVisibility: () => 1 });
-  const results = [];
-  for (const jitter of [0.1, 0.5, 0.9]) {
-    const throughput = [1, 1, 1];
-    const emitted = [0, 0, 0];
-    crossing(-3, 1, 0.1, 1, 0, 0, 10, jitter, throughput, emitted);
-    results.push(...throughput, ...emitted);
-  }
   const fingerprint = values => createHash('sha256').update(Buffer.from(new Float64Array(values).buffer)).digest('hex').slice(0, 16);
   assert.equal(packed.digest('hex').slice(0, 16), '622e0fbca427f116');
   assert.equal(fingerprint(profiles), '0039eaf64dc4fe26');
-  assert.equal(fingerprint(results), '3ccaa9894a0a331a');
 });
 
 test('the MCP grid folder loads name.67vg files and nothing that looks like a path', async () => {

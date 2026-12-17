@@ -5,7 +5,6 @@ import { createAgentScene, loadAllAgentSceneModules } from '../src/agent-scene.j
 import { primitiveUvs } from '../src/agent-scene-assets.js';
 import { box, cone, cylinder } from '../src/geometry.js';
 import { exportGlb } from '../src/export.js';
-import { buildTraceScene } from '../src/path-tracer-scene.js';
 
 await loadAllAgentSceneModules();
 
@@ -162,14 +161,12 @@ test('meshMap on a box still refuses, since a box has no UVs of its own', () => 
   }), /meshMap.*a mesh with UVs/);
 });
 
-test('a textured box exports to GLB with TEXCOORD_0 and builds a path traced scene with its UVs', () => {
+test('a textured box exports to GLB with TEXCOORD_0', () => {
   const scene = sceneWith({ geometries: [THREE_PRIMITIVES[0]], nodes: [THREE_NODES('skin')[0]] });
   const binary = Buffer.from(exportGlb(scene.parts));
   const jsonLength = binary.readUInt32LE(12);
   const document = JSON.parse(binary.subarray(20, 20 + jsonLength).toString('utf8'));
   assert.ok(document.meshes[0].primitives[0].attributes.TEXCOORD_0 !== undefined);
-  const traced = buildTraceScene(scene.parts, scene.environment);
-  assert.ok(traced.uvs.some(value => value !== 0), 'the packed trace world carries the box UVs');
 });
 
 test('the UV table in docs/agent-scene.md matches what each geometry type builds', () => {
@@ -196,8 +193,6 @@ test('the UV table in docs/agent-scene.md matches what each geometry type builds
     cloud: { seed: 1, puffs: 5, resolution: 16 },
     floorPlan: { part: 'floor', walls: [{ from: [0, 0], to: [4, 0] }, { from: [4, 0], to: [4, 3] }, { from: [4, 3], to: [0, 3] }, { from: [0, 3], to: [0, 0] }] },
     mesh: { base: { type: 'box', bevel: 0 } },
-    fragment: { source: 'base', cells: 4, index: 0 },
-    dented: { source: 'base', stiffness: 1000, maxDepth: 0.2, radius: 0.5, impacts: [{ point: [0, 0, 1], direction: [0, 0, -1], impulse: 100 }] },
   };
   const types = [...documented.always, ...documented.onDemand, ...documented.none];
   const measure = (type, material) => {

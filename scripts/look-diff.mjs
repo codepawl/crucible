@@ -78,17 +78,26 @@ function resolveBaseCommit(base) {
   return git('merge-base', 'HEAD', 'origin/main');
 }
 
-function run(command, commandArguments, cwd) {
-  execFileSync(command, commandArguments, { cwd, stdio: ['ignore', 'ignore', 'inherit'] });
+function run(command, commandArguments, cwd, extraEnvironment) {
+  execFileSync(command, commandArguments, {
+    cwd,
+    env: extraEnvironment ? { ...process.env, ...extraEnvironment } : process.env,
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
 }
 
-// A detached worktree of the base sharing this checkout's node_modules, built the way CI builds the branch.
+// A detached worktree of the base sharing this checkout's node_modules when lockfiles match, else installing cleanly.
 function prepareBaseCheckout(commit) {
   const root = join(REPOSITORY_ROOT, '.claude', 'worktrees', `look-diff-base-${commit.slice(0, 9)}-${process.pid}`);
   git('worktree', 'add', '--detach', root, commit);
-  symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+  const headLock = join(REPOSITORY_ROOT, 'package-lock.json');
+  const baseLock = join(root, 'package-lock.json');
+  const sameDeps = existsSync(headLock) && existsSync(baseLock) && readFileSync(headLock, 'utf8') === readFileSync(baseLock, 'utf8');
+  if (sameDeps) {
+    symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+  }
   const cleanup = () => {
-    rmSync(join(root, 'node_modules'), { force: true });
+    rmSync(join(root, 'node_modules'), { recursive: !sameDeps, force: true });
     try {
       git('worktree', 'remove', '--force', root);
     } catch (error) {
@@ -96,7 +105,8 @@ function prepareBaseCheckout(commit) {
     }
   };
   try {
-    run('npm', ['run', 'build:lib', '--silent'], root);
+    if (!sameDeps) run('npm', ['ci', '--ignore-scripts', '--silent'], root);
+    run('npm', ['run', 'build:lib', '--silent'], root, { COOK_DISABLE: '1' });
   } catch (error) {
     cleanup();
     throw error;

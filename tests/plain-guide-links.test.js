@@ -3,10 +3,10 @@ import test from 'node:test';
 import { absoluteDocsLinks, plainGuide } from '../scripts/plain-guide.mjs';
 
 test('a ../ link from a learn page becomes an absolute GitHub link', () => {
-  const result = absoluteDocsLinks('See the [bridge](../three-bridge.md) and [site](https://example.com/a.md).');
+  const result = absoluteDocsLinks('See the [glTF contract](../gltf.md) and [site](https://example.com/a.md).');
   assert.equal(
     result,
-    'See the [bridge](https://github.com/codepawl/crucible/blob/main/docs/three-bridge.md) and [site](https://example.com/a.md).',
+    'See the [glTF contract](https://github.com/codepawl/crucible/blob/main/docs/gltf.md) and [site](https://example.com/a.md).',
   );
 });
 

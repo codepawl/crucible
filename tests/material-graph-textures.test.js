@@ -9,13 +9,6 @@ import '../src/field-textures.js';
 import { bakeMaterialGraph, checkMaterialGraphWork, compileMaterialGraph, normalizeMaterialGraph } from '../src/material-graph.js';
 import { MATERIAL_GRAPH_OPERATORS } from '../src/material-name-lists.js';
 import { bakeMaterialPattern, normalizeMaterialPattern } from '../src/material-patterns.js';
-import { NODE_CATALOG } from '../src/studio-node-editor-catalog.js';
-import {
-  compileShaderGraphToMaterial,
-  connectSockets,
-  createNodeInstance,
-  decompileMaterialToGraph,
-} from '../src/studio-node-editor-compile.js';
 
 const POINTS = [
   [0.13, 0.27, 0.41],
@@ -199,70 +192,6 @@ test('deterministic work-cost accounting and boundary validation cover all new t
   assert.throws(() => compileMaterialGraph({ roughness: { noise: { kind: 'fbm', fractal: 'ridged' } } }), /cannot set different values/);
   assert.throws(() => compileMaterialGraph({ roughness: { voronoi: { metric: 'manhattan', exponent: 3 } } }), /exponent only applies to metric "minkowski"/);
   assert.throws(() => compileMaterialGraph({ roughness: { voronoi: { metric: 'taxicab' } } }), /voronoi metric must be one of euclidean, manhattan, chebyshev, minkowski/);
-});
-
-test('Studio shader nodes support magic_texture, gabor_texture, and extended noise/voronoi round-trips', () => {
-  assert.ok(NODE_CATALOG.shader.magic_texture);
-  assert.ok(NODE_CATALOG.shader.gabor_texture);
-  assert.ok(NODE_CATALOG.shader.noise_texture.params.find(param => param.id === 'kind').choices.includes('hetero'));
-  assert.ok(NODE_CATALOG.shader.noise_texture.params.find(param => param.id === 'distortion'));
-  assert.ok(NODE_CATALOG.shader.noise_texture.params.find(param => param.id === 'w'));
-  assert.ok(NODE_CATALOG.shader.voronoi_texture.params.find(param => param.id === 'metric').choices.includes('manhattan'));
-  assert.ok(NODE_CATALOG.shader.voronoi_texture.params.find(param => param.id === 'exponent'));
-  assert.ok(NODE_CATALOG.shader.voronoi_texture.params.find(param => param.id === 'w'));
-
-  const bsdf = createNodeInstance('shader', 'principled_bsdf', { x: 400, y: 40 }, {}, 'principled_bsdf-1');
-  const out = createNodeInstance('shader', 'material_output', { x: 640, y: 40 }, {}, 'material_output-1');
-  const uv = createNodeInstance('shader', 'uv_coord', { x: 0, y: 40 }, { space: 'uv' }, 'uv_coord-1');
-  const magic = createNodeInstance('shader', 'magic_texture', { x: 180, y: 0 }, { scale: 5, seed: 2, depth: 4, distortion: 2.2, w: 0.3 }, 'magic_texture-1');
-  const gabor = createNodeInstance('shader', 'gabor_texture', { x: 180, y: 180 }, { scale: 7, seed: 3, impulses: 3, bandwidth: 1.5, frequency: 3, direction: 0.8, w: 0.2 }, 'gabor_texture-1');
-  const noise = createNodeInstance('shader', 'noise_texture', { x: 180, y: 360 }, { scale: 5, octaves: 4, seed: 1, kind: 'hetero', distortion: 0.6, w: 0.4 }, 'noise_texture-1');
-  const voronoi = createNodeInstance('shader', 'voronoi_texture', { x: 180, y: 540 }, { scale: 6, seed: 2, output: 'f2MinusF1', metric: 'minkowski', exponent: 3.5, jitter: 0.9, w: 0.1 }, 'voronoi_texture-1');
-
-  let graph = { domain: 'shader', nodes: [uv, magic, gabor, noise, voronoi, bsdf, out], links: [] };
-  graph = connectSockets(graph, uv.id, 'uv', magic.id, 'vector');
-  graph = connectSockets(graph, magic.id, 'color', bsdf.id, 'baseColor');
-  graph = connectSockets(graph, gabor.id, 'fac', bsdf.id, 'roughness');
-  graph = connectSockets(graph, noise.id, 'fac', bsdf.id, 'metallic');
-  graph = connectSockets(graph, voronoi.id, 'distance', bsdf.id, 'clearcoat');
-  graph = connectSockets(graph, bsdf.id, 'bsdf', out.id, 'surface');
-
-  const { materialPatch, compiledGraph } = compileShaderGraphToMaterial(graph);
-  assert.ok(compiledGraph.color.ramp.value.magic);
-  assert.equal(compiledGraph.color.ramp.value.magic.depth, 4);
-  assert.equal(compiledGraph.color.ramp.value.magic.w, 0.3);
-  assert.equal(compiledGraph.roughness.gabor.impulses, 3);
-  assert.equal(compiledGraph.roughness.gabor.direction, 0.8);
-  assert.equal(compiledGraph.metallic.noise.kind, 'hetero');
-  assert.equal(compiledGraph.metallic.noise.distortion, 0.6);
-  assert.equal(compiledGraph.clearcoat.voronoi.metric, 'minkowski');
-  assert.equal(compiledGraph.clearcoat.voronoi.exponent, 3.5);
-
-  const decompiled = decompileMaterialToGraph(materialPatch);
-  assert.ok(decompiled.nodes.some(node => node.type === 'magic_texture' && node.params.depth === 4 && node.params.w === 0.3));
-  assert.ok(decompiled.nodes.some(node => node.type === 'gabor_texture' && node.params.impulses === 3 && node.params.w === 0.2));
-  assert.ok(decompiled.nodes.some(node => node.type === 'noise_texture' && node.params.kind === 'hetero' && node.params.distortion === 0.6));
-  assert.ok(decompiled.nodes.some(node => node.type === 'voronoi_texture' && node.params.metric === 'minkowski' && node.params.exponent === 3.5));
-
-  const recompiled = compileShaderGraphToMaterial(decompiled, materialPatch);
-  assert.deepEqual(recompiled.compiledGraph, compiledGraph);
-
-  // Decompiling `{ texture: ... }` graphs creates matching Studio shader nodes too.
-  const texGraph = decompileMaterialToGraph({
-    pattern: {
-      type: 'graph',
-      graph: {
-        color: { texture: { type: 'magic', scale: 4, depth: 3, distortion: 1.5 } },
-        roughness: { texture: { type: 'gabor', scale: 5, impulses: 3 } },
-        metallic: { texture: { type: 'fractal', fractal: 'ridged', scale: 6, distortion: 0.4, w: 0.2 } },
-        clearcoat: { texture: { type: 'cells', scale: 4, metric: 'manhattan', output: 'f1' } },
-      },
-    },
-  });
-  assert.ok(texGraph.nodes.some(node => node.type === 'magic_texture' && node.params.depth === 3));
-  assert.ok(texGraph.nodes.some(node => node.type === 'gabor_texture' && node.params.impulses === 3));
-  assert.ok(texGraph.nodes.some(node => node.type === 'noise_texture' && node.params.kind === 'ridged' && node.params.distortion === 0.4));
-  assert.ok(texGraph.nodes.some(node => node.type === 'voronoi_texture' && node.params.metric === 'manhattan'));
 });
 
 test('createAgentScene bakes distinct pixels and valid GLBs for fractal, cells, magic, and gabor materials', () => {

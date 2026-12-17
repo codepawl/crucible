@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { FAST_TESTS_PATH, GUARD_TEST_PATTERN, readFastTests, selectFastTests, usesNativeAddon } from '../scripts/fast-tests.mjs';
+import { FAST_TESTS_PATH, GUARD_TEST_PATTERN, readFastTests, selectFastTests } from '../scripts/fast-tests.mjs';
 import { createBrowserDetector } from '../scripts/browser-tests.mjs';
 import * as recorder from '../scripts/record-fast-tests.mjs';
 
@@ -33,12 +33,6 @@ test('the budget keeps the fastest files and drops the rest', () => {
   const { files, recordedMilliseconds } = selectFastTests(timings, existing, { thresholdMs: 500, budgetMs: 200 });
   assert.deepEqual(files, ['tests/a.test.js', 'tests/c.test.js']);
   assert.equal(recordedMilliseconds, 150);
-});
-
-test('a test that loads the native Cook helper is recognised', () => {
-  assert.equal(usesNativeAddon("import { x } from './support/cook.js';"), true);
-  assert.equal(usesNativeAddon("const note = './support/cook.js';"), false);
-  assert.equal(usesNativeAddon("import { x } from './support/scene.js';"), false);
 });
 
 test('the recorder keeps only passing files under the limit, sorted', () => {

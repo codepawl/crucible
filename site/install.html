@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" /><meta name="theme-color" content="#111114" media="(prefers-color-scheme: dark)" />
   <link rel="preload" href="/fonts/plus-jakarta-sans-latin-3.woff2" as="font" type="font/woff2" crossorigin /><link rel="preload" href="/fonts/inter-latin-6.woff2" as="font" type="font/woff2" crossorigin />
-  <meta name="description" content="Install Crucible desktop app (early access) or connect the Crucible MCP server and npm package to your AI agent." />
+  <meta name="description" content="Open Crucible Studio in the browser or set up the Crucible MCP server and npm package." />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Crucible" />
   <meta property="og:title" content="Install Crucible" />
-  <meta property="og:description" content="Get the Crucible desktop app or set up the Crucible MCP server and npm package in a few steps." />
+  <meta property="og:description" content="Open Crucible Studio in the browser or set up the Crucible MCP server and npm package." />
   <meta property="og:url" content="https://crucible.codepawl.com/install" />
   <meta property="og:image" content="https://crucible.codepawl.com/og.jpg" />
   <meta property="og:image:width" content="1200" />
@@ -43,8 +43,8 @@
 <!-- /site-chrome:header -->
 
   <main class="install-stage" id="install-wizard">
-    <div class="install-top">
-      <a class="install-signin" data-wizard-signin href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2Finstall%3Fmode%3Ddesktop">Already approved? Sign in</a>
+    <div class="install-top" hidden>
+      <a class="install-signin" data-wizard-signin href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2Finstall">Sign in</a>
     </div>
 
     <div class="install-sheet">
@@ -56,16 +56,16 @@
 
       <div class="wizard-viewport" data-wizard-stage>
         <div class="wizard-step">
-          <p class="wizard-loading">Checking your access…</p>
+          <p class="wizard-loading">Loading setup…</p>
         </div>
       </div>
 
       <noscript>
         <div class="wizard-step wizard-noscript">
-          <h1>Install Crucible</h1>
-          <p class="wizard-lede">Turn on JavaScript for the interactive setup, or sign in if you already applied for early access.</p>
+          <h1>Use Crucible</h1>
+          <p class="wizard-lede">Open Crucible Studio in the browser or enable JavaScript for interactive MCP and npm commands.</p>
           <div class="wizard-actions">
-            <a class="button" href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2Finstall%3Fmode%3Ddesktop">Sign in</a>
+            <a class="button" href="https://studio.codepawl.com">Open Crucible Studio</a>
             <a class="button quiet" href="/">Back to Crucible</a>
           </div>
         </div>

@@ -5,7 +5,6 @@ import { CrucibleRenderer } from './renderer.js';
 import { createNatureWorld } from './nature.js';
 import { installMeshBlend } from './mesh-blend.js';
 import { attachOrbitControls, createOrbitController } from './site-controls.js';
-import { createFlagAnimation } from './nature-flag.js';
 import { readQueryNumber } from './query-number.js';
 
 const renderParameters = new URLSearchParams(location.search);
@@ -29,7 +28,6 @@ const state = {
 };
 let world = createNatureWorld();
 let renderer;
-let flagAnimation = null;
 let scheduledFrame = 0;
 let lastFrameTime = 0;
 let noticeTimer;
@@ -92,7 +90,6 @@ function environment() {
 }
 
 function renderFrame() {
-  flagAnimation?.update(state.time, state.wind);
   renderer?.render({ ...camera(), time: state.time, wind: state.wind, waterRipple: state.waterRipple, rippleTime: state.rippleTime, environment: environment(), effects: { saturation: 1.06, contrast: 1.03, temperature: (1 - state.daylight) * 0.1, vignette: 0.07, bloom: { strength: 0.1, threshold: 1.2, radius: 1.3 } } });
 }
 
@@ -138,7 +135,6 @@ function initializeRenderer() {
     samples: readQueryNumber(renderParameters, 'samples', 4, { minimum: 1, integer: true }),
   });
   if (softening) installMeshBlend(renderer);
-  flagAnimation = softening ? createFlagAnimation(renderer, world.flag) : null;
   updateStatistics();
   renderFrame();
   invalidate();

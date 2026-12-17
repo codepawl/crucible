@@ -2,29 +2,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  desktopDownloadHref,
-  desktopDownloadLabel,
-  desktopSignInUrl,
-  detectDesktopPlatform,
-  formatBytesMb,
+  STUDIO_URL,
+  USE_CASE_LIMIT,
   initInstallWizard,
-  isTrustedCodePawlOrigin,
-  landingReturnUrl,
   legacyInstallRedirectUrl,
   modeFromLocation,
-  parseDesktopRelease,
-  parseEarlyAccessStatus,
   promptFromSearch,
-  recommendedDesktopDownload,
   refFromSearch,
-  statusHintFromSearch,
+  studioLaunchUrl,
 } from '../src/site-desktop-install.js';
 import { GRANT_GATE_ORIGIN, handleSiteRequest } from '../scripts/site-worker.mjs';
 import { ANALYTICS_SCRIPT_TAG, FONT_PRELOAD_META, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
 
-const manifest = JSON.parse(readFileSync(new URL('../public/desktop-release.json', import.meta.url), 'utf8'));
-
-test('public/_headers CSP allows accounts.codepawl.com and Turnstile for the Desktop app early-access gate', () => {
+test('public/_headers CSP and analytics script are configured without third-party PostHog keys', () => {
   const headers = readFileSync(new URL('../public/_headers', import.meta.url), 'utf8');
   const csp = headers.match(/Content-Security-Policy:\s*(.+)/)?.[1] ?? '';
   const directives = new Map(
@@ -33,122 +23,80 @@ test('public/_headers CSP allows accounts.codepawl.com and Turnstile for the Des
       return [tokens[0], new Set(tokens.slice(1))];
     }),
   );
-  assert.ok(directives.get('connect-src')?.has('https://accounts.codepawl.com'));
-  assert.ok(directives.get('connect-src')?.has('https://challenges.cloudflare.com'));
   assert.ok(directives.get('connect-src')?.has('https://codepawl.com'));
-  assert.ok(directives.get('script-src')?.has('https://challenges.cloudflare.com'));
   assert.ok(directives.get('script-src')?.has('https://codepawl.com'));
-  assert.ok(directives.get('frame-src')?.has('https://challenges.cloudflare.com'));
+  assert.ok(!headers.includes('/desktop-release.json'));
 
   const analyticsScript = readFileSync(new URL('../public/analytics.js', import.meta.url), 'utf8');
   assert.ok(analyticsScript.includes('https://codepawl.com/pulse/boot.js'));
   assert.ok(!analyticsScript.includes('phc_'));
 });
 
-test('desktopDownloadHref builds direct /get/ links when earlyAccessOpen is true', () => {
-  const sample = manifest.downloads[0];
-  const direct = desktopDownloadHref(
-    { ...sample, version: manifest.version },
-    'https://crucible.codepawl.com/install?mode=desktop&ref=producthunt',
-    'producthunt',
-    undefined,
-    true,
+test('URL helper functions sanitize ref/prompt, preserve studio/mcp modes, and build studio.codepawl.com links', () => {
+  assert.equal(refFromSearch('?ref=X-Launch-1'), 'x-launch-1');
+  assert.equal(refFromSearch('?ref=bad/value'), undefined);
+
+  assert.equal(promptFromSearch('?prompt=  make   a   windmill  '), 'make a windmill');
+  assert.equal(promptFromSearch(`?prompt=${'a'.repeat(USE_CASE_LIMIT + 50)}`)?.length, USE_CASE_LIMIT);
+  assert.equal(promptFromSearch('?prompt=%20%20'), undefined);
+
+  assert.equal(studioLaunchUrl(undefined, undefined), `${STUDIO_URL}/`);
+  assert.equal(
+    studioLaunchUrl('A cozy ramen shop', 'hero'),
+    `${STUDIO_URL}/?prompt=A+cozy+ramen+shop&ref=hero`,
   );
-  assert.equal(direct, `https://studio.codepawl.com/get/${manifest.version}/${sample.file}?ref=producthunt`);
-});
 
-test('public/desktop-release.json parses cleanly and lists all five installers without an R2 URL', () => {
-  const parsed = parseDesktopRelease(manifest);
-  assert.ok(parsed);
-  assert.equal(parsed.version, '0.2.2');
-  assert.equal(parsed.downloads.length, 5);
-  for (const entry of manifest.downloads) {
-    assert.equal('url' in entry, false);
-    assert.equal(typeof entry.file, 'string');
-  }
-});
-
-test('modeFromLocation and legacyInstallRedirectUrl route /#install links cleanly to /install', () => {
-  assert.equal(modeFromLocation('', ''), undefined);
+  assert.equal(modeFromLocation('?mode=studio', ''), 'studio');
+  assert.equal(modeFromLocation('?mode=desktop', ''), 'studio');
   assert.equal(modeFromLocation('?mode=mcp', ''), 'mcp');
   assert.equal(modeFromLocation('', '#mcp'), 'mcp');
-  assert.equal(modeFromLocation('?mode=desktop', '#mcp'), 'desktop');
-  assert.equal(modeFromLocation('?early-access=pending', ''), 'desktop');
+  assert.equal(modeFromLocation('', '#desktop'), 'studio');
+  assert.equal(modeFromLocation('', ''), undefined);
 
-  assert.equal(legacyInstallRedirectUrl({ pathname: '/', search: '', hash: '' }), null);
-  assert.equal(legacyInstallRedirectUrl({ pathname: '/docs.html', search: '', hash: '#install' }), null);
-  assert.equal(legacyInstallRedirectUrl({ pathname: '/', search: '', hash: '#install' }), '/install');
-  assert.equal(legacyInstallRedirectUrl({ pathname: '/', search: '', hash: '#mcp' }), '/install?mode=mcp');
   assert.equal(
-    legacyInstallRedirectUrl({ pathname: '/', search: '?early-access=pending&ref=X-Launch', hash: '#install' }),
-    '/install?early-access=pending&ref=x-launch',
+    legacyInstallRedirectUrl({ pathname: '/', search: '?mode=studio&prompt=hello&ref=site', hash: '' }),
+    '/install?mode=studio&ref=site&prompt=hello',
   );
   assert.equal(
-    legacyInstallRedirectUrl({ pathname: '/', search: '?mode=desktop&ref=trailer', hash: '#install' }),
-    '/install?mode=desktop&ref=trailer',
+    legacyInstallRedirectUrl({ pathname: '/index.html', search: '', hash: '#mcp' }),
+    '/install?mode=mcp',
+  );
+  assert.equal(
+    legacyInstallRedirectUrl({ pathname: '/', search: '?mode=desktop', hash: '' }),
+    '/install?mode=studio',
+  );
+  assert.equal(
+    legacyInstallRedirectUrl({ pathname: '/install', search: '?mode=mcp', hash: '' }),
+    null,
   );
 });
 
-test('platform detection and recommended download match desktop OSes and ignore phones', () => {
-  const parsed = parseDesktopRelease(manifest);
-  assert.equal(detectDesktopPlatform({ platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' }), 'macos');
-  assert.equal(detectDesktopPlatform({ platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' }), 'windows');
-  assert.equal(detectDesktopPlatform({ platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' }), 'linux');
-  assert.equal(detectDesktopPlatform({ platform: 'iPhone', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)' }), undefined);
-
-  assert.equal(recommendedDesktopDownload(parsed.downloads, { platform: 'MacIntel' })?.file, 'crucible-studio-0.2.2-mac-arm64.dmg');
-  assert.equal(recommendedDesktopDownload(parsed.downloads, { platform: 'Win32' })?.file, 'crucible-studio-0.2.2-win-x64.exe');
-  assert.equal(recommendedDesktopDownload(parsed.downloads, { platform: 'Linux x86_64' })?.file, 'crucible-studio-0.2.2-linux-x86_64.AppImage');
-  assert.equal(desktopDownloadLabel(parsed.downloads[0]), 'Windows, x64');
-  assert.equal(formatBytesMb(parsed.downloads[0].bytes), '238 MB');
-});
-
-test('early access status, ref and return_to URLs point back to crucible.codepawl.com/install', () => {
-  assert.equal(parseEarlyAccessStatus('approved'), 'approved');
-  assert.equal(parseEarlyAccessStatus('bogus'), undefined);
-  assert.equal(statusHintFromSearch('?early-access=pending'), 'pending');
-  assert.equal(refFromSearch('?ref=Trailer-2026'), 'trailer-2026');
-  assert.equal(refFromSearch('?ref=bad ref!'), undefined);
-
-  const parsed = parseDesktopRelease(manifest);
-  assert.equal(
-    landingReturnUrl('https://crucible.codepawl.com/install?early-access=none', 'trailer'),
-    'https://crucible.codepawl.com/install?mode=desktop&ref=trailer',
-  );
-  const href = desktopDownloadHref(parsed.downloads[0], 'https://crucible.codepawl.com/install', 'trailer');
-  const url = new URL(href);
-  assert.equal(url.origin, 'https://accounts.codepawl.com');
-  assert.equal(url.pathname, '/download/crucible-studio/0.2.2/crucible-studio-0.2.2-win-x64.exe');
-  assert.equal(url.searchParams.get('return_to'), 'https://crucible.codepawl.com/install?mode=desktop&ref=trailer');
-  assert.equal(url.searchParams.get('ref'), 'trailer');
-
-  const signIn = new URL(desktopSignInUrl('https://crucible.codepawl.com/install', 'trailer'));
-  assert.equal(signIn.pathname, '/sign-in');
-  assert.equal(signIn.searchParams.get('return_to'), 'https://crucible.codepawl.com/install?mode=desktop&ref=trailer');
-
-  assert.equal(isTrustedCodePawlOrigin('https://crucible.codepawl.com'), true);
-  assert.equal(isTrustedCodePawlOrigin('https://codepawl.com'), true);
-  assert.equal(isTrustedCodePawlOrigin('http://127.0.0.1:4179'), false);
-  assert.equal(isTrustedCodePawlOrigin('https://evilcodepawl.com'), false);
-});
-
-test('site/install.html shares the site top bar and footer and site/index.html links to /install', () => {
+test('site/install.html, site/index.html, site/pricing.html, and site/downloads.html share chrome and drop desktop installer / waitlist copy', () => {
   const installHtml = readFileSync(new URL('../site/install.html', import.meta.url), 'utf8');
-  assert.ok(installHtml.includes('<header class="nav">'), 'install page carries the shared top site navbar');
-  assert.ok(installHtml.includes('<footer class="footer">'), 'install page carries the shared site footer');
-  assert.ok(installHtml.includes(THEME_COLOR_META), 'install page carries THEME_COLOR_META');
-  assert.ok(installHtml.includes(FONT_PRELOAD_META), 'install page carries font preloads');
-  assert.ok(installHtml.includes(ANALYTICS_SCRIPT_TAG), 'install page carries analytics tag');
-  assert.ok(installHtml.includes('data-wizard-stage'), 'install page mounts the interactive wizard stage');
-  assert.ok(installHtml.includes('/src/site-install.js'), 'install page loads site-install.js');
-
   const homeHtml = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
-  assert.ok(homeHtml.includes('href="/install?mode=desktop"'), 'home page links Desktop app directly to /install');
-  assert.ok(homeHtml.includes('href="/install?mode=mcp"'), 'home page links MCP & npm directly to /install');
-  assert.ok(!homeHtml.includes('hidden="until-found"'), 'home page has no overlapping until-found install panel');
-  for (const [, href] of homeHtml.matchAll(/href="([^"]+)"/g)) {
-    assert.notEqual(new URL(href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com');
+  const pricingHtml = readFileSync(new URL('../site/pricing.html', import.meta.url), 'utf8');
+  const downloadsHtml = readFileSync(new URL('../site/downloads.html', import.meta.url), 'utf8');
+
+  for (const [label, html] of [
+    ['install.html', installHtml],
+    ['index.html', homeHtml],
+    ['pricing.html', pricingHtml],
+  ]) {
+    assert.ok(html.includes(THEME_COLOR_META), `${label} should include theme-color meta`);
+    assert.ok(html.includes(FONT_PRELOAD_META), `${label} should preload Inter font`);
+    assert.ok(html.includes(ANALYTICS_SCRIPT_TAG), `${label} should load /analytics.js`);
+    assert.ok(!/early access/i.test(html), `${label} must not mention early access waitlist`);
+    assert.ok(!/desktop app/i.test(html), `${label} must not advertise a desktop app`);
+    assert.ok(!/no desktop|no download|no waitlist/i.test(html), `${label} must not include defensive negative copy`);
   }
+
+  assert.ok(installHtml.includes('data-wizard-stage'));
+  assert.ok(installHtml.includes('src="/src/site-install.js"'));
+  assert.ok(homeHtml.includes('href="/install?mode=studio"'));
+  assert.ok(!homeHtml.includes('https://studio.codepawl.com/'));
+  assert.ok(pricingHtml.includes('href="/install?mode=studio"'));
+  assert.ok(downloadsHtml.includes('url=/install"'));
+  assert.ok(!downloadsHtml.includes('/install#desktop'));
 });
 
 test('site-worker forwards valid /get/* callbacks to the grant gate and serves static assets otherwise', async () => {
@@ -296,6 +244,7 @@ function createFakeElement(tag) {
       const selectors = selector.split(',').map((part) => part.trim());
       const matches = [];
       const matchesOne = (node, part) => {
+        if (part.startsWith('.')) return node.classList.contains(part.slice(1));
         if (part.startsWith('[') && part.endsWith(']')) {
           const inner = part.slice(1, -1);
           const [rawKey, rawValue] = inner.split('=');
@@ -304,9 +253,8 @@ function createFakeElement(tag) {
             const prop = rawKey.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
             return cleanValue === undefined ? prop in node.dataset : node.dataset[prop] === cleanValue;
           }
-          return cleanValue === undefined ? attributes.has(rawKey) : node.getAttribute(rawKey) === cleanValue;
+          return cleanValue === undefined ? node.getAttribute(rawKey) !== null : node.getAttribute(rawKey) === cleanValue;
         }
-        if (part === 'input[type="email"]') return node.tagName === 'INPUT' && node.type === 'email';
         return node.tagName === part.toUpperCase();
       };
       const visit = (node) => {
@@ -358,187 +306,93 @@ async function flushMicrotasks() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-test('initInstallWizard steps through choose -> os -> useCase -> email and submits early access', async () => {
+test('initInstallWizard renders choose step with Studio link, prompt banner, and hides retired chrome', async () => {
   const restore = installFakeDom();
-  const posted = [];
-  const fetcher = async (url, init) => {
-    if (url === './desktop-release.json') return { ok: true, json: async () => manifest };
-    if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible' }) };
-    if (url.endsWith('/api/session')) return { ok: true, json: async () => ({ signedIn: false }) };
-    if (url.endsWith('/api/early-access/config')) return { ok: true, json: async () => ({ turnstileSiteKey: null }) };
-    if (url.endsWith('/api/early-access')) {
-      posted.push(JSON.parse(init.body));
-      return { ok: true, status: 200, json: async () => ({ ok: true }) };
-    }
-    throw new Error(`Unexpected fetch: ${url}`);
-  };
-
-  try {
-    const { root, stage } = createWizardRoot();
-    const wizard = initInstallWizard(root, {
-      fetch: fetcher,
-      navigator: { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' },
-      location: { href: 'https://crucible.codepawl.com/install?ref=x-launch', origin: 'https://crucible.codepawl.com', search: '?ref=x-launch', hash: '' },
-    });
-    await flushMicrotasks();
-
-    assert.equal(wizard.getStep(), 'choose');
-    stage.querySelector('[data-choose="desktop"]').dispatch('click');
-    assert.equal(wizard.getStep(), 'os');
-
-    stage.querySelector('[data-next="useCase"]').dispatch('click');
-    assert.equal(wizard.getStep(), 'useCase');
-
-    // Empty submit stays on useCase and marks aria-invalid
-    stage.querySelector('form').dispatch('submit');
-    assert.equal(wizard.getStep(), 'useCase');
-    const textarea = stage.querySelector('textarea');
-    assert.equal(textarea.getAttribute('aria-invalid'), 'true');
-
-    textarea.value = 'Architectural lighting previews';
-    stage.querySelector('form').dispatch('submit');
-    assert.equal(wizard.getStep(), 'email');
-
-    // Invalid email stays on email step
-    const emailInput = stage.querySelector('input[type="email"]');
-    emailInput.value = 'not-an-email';
-    stage.querySelector('form').dispatch('submit');
-    assert.equal(wizard.getStep(), 'email');
-    assert.equal(emailInput.getAttribute('aria-invalid'), 'true');
-
-    // Valid email posts to accounts and advances to pending
-    emailInput.value = 'builder@example.com';
-    stage.querySelector('form').dispatch('submit');
-    await flushMicrotasks();
-
-    assert.equal(wizard.getStep(), 'pending');
-    assert.deepEqual(posted, [
-      {
-        email: 'builder@example.com',
-        useCase: 'Architectural lighting previews',
-        platform: 'windows',
-        ref: 'x-launch',
-      },
-    ]);
-  } finally {
-    restore();
-  }
-});
-
-test('initInstallWizard routes approved accounts straight to downloads and supports MCP mode', async () => {
-  const restore = installFakeDom();
-  const fetcher = async (url) => {
-    if (url === './desktop-release.json') return { ok: true, json: async () => manifest };
-    if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible' }) };
-    if (url.endsWith('/api/session')) {
-      return { ok: true, json: async () => ({ signedIn: true, user: { email: 'a***@example.com', earlyAccess: 'approved' } }) };
-    }
-    if (url.endsWith('/api/early-access/config')) return { ok: true, json: async () => ({ turnstileSiteKey: null }) };
-    throw new Error(`Unexpected fetch: ${url}`);
-  };
-
-  try {
-    const { root, stage, signInHeader } = createWizardRoot();
-    const wizard = initInstallWizard(root, {
-      fetch: fetcher,
-      navigator: { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' },
-      location: { href: 'https://crucible.codepawl.com/install', origin: 'https://crucible.codepawl.com', search: '', hash: '' },
-    });
-    await flushMicrotasks();
-
-    assert.equal(wizard.getStep(), 'downloads');
-    assert.equal(signInHeader.hidden, true);
-    const links = stage.querySelectorAll('a').map((anchor) => anchor.href);
-    assert.ok(links.some((href) => href.includes('/download/crucible-studio/0.2.2/crucible-studio-0.2.2-mac-arm64.dmg')));
-
-    const allDivs = stage.querySelectorAll('div');
-    const controls = allDivs.find((node) => node.classList.contains('desktop-download-controls'));
-    const pickerToggle = stage.querySelector('[data-picker-toggle="downloads"]');
-    const pickerPanel = allDivs.find((node) => node.id === 'desktop-picker-panel');
-    assert.ok(controls && pickerToggle && pickerPanel);
-    assert.equal(controls.querySelectorAll('div').some((node) => node.id === 'desktop-picker-panel'), false);
-    assert.equal(pickerToggle.getAttribute('aria-expanded'), 'false');
-    assert.equal(pickerPanel.hidden, true);
-    assert.equal(controls.querySelector('a').textContent, 'Download for macOS');
-    assert.equal(controls.querySelector('a').querySelector('svg'), null);
-    assert.ok(pickerToggle.querySelector('svg'));
-    assert.equal(pickerPanel.querySelectorAll('a').every((item) => item.querySelectorAll('svg').length === 2), true);
-
-    pickerToggle.dispatch('click');
-    assert.equal(pickerToggle.getAttribute('aria-expanded'), 'true');
-    assert.equal(pickerPanel.hidden, false);
-
-    pickerPanel.dispatch('keydown', { key: 'Escape' });
-    assert.equal(pickerToggle.getAttribute('aria-expanded'), 'false');
-    assert.equal(pickerPanel.hidden, true);
-
-    wizard.goTo('mcp', 'forward');
-    assert.equal(wizard.getStep(), 'mcp');
-    const pnpmButton = stage.querySelector('[data-package-manager="pnpm"]');
-    pnpmButton.dispatch('click');
-    assert.equal(pnpmButton.getAttribute('aria-pressed'), 'true');
-    assert.ok(stage.querySelector('code').textContent.startsWith('pnpm add'));
-  } finally {
-    restore();
-  }
-});
-
-test('install wizard renders the ?prompt= handoff banner and copies the queued 3D prompt', async () => {
-  assert.equal(promptFromSearch(''), undefined);
-  assert.equal(promptFromSearch('?prompt=%20%20'), undefined);
-  assert.equal(
-    promptFromSearch('?mode=desktop&prompt=Build%20a%20sunlit%20%20forest%20cabin'),
-    'Build a sunlit forest cabin',
-  );
-  assert.equal(
-    legacyInstallRedirectUrl({ pathname: '/', search: '?mode=desktop&prompt=Exploded%20microscope', hash: '' }),
-    '/install?mode=desktop&prompt=Exploded+microscope',
-  );
-
-  const restore = installFakeDom();
-  const copied = [];
   const previousNavigator = globalThis.navigator;
+  const copied = [];
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
-    value: {
-      clipboard: {
-        writeText: async (text) => {
-          copied.push(text);
-        },
-      },
-    },
+    value: { clipboard: { writeText: async (text) => copied.push(text) } },
   });
 
+  const fetcher = async (url) => {
+    if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible' }) };
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+
   try {
-    const { root, promptSlot, announcer } = createWizardRoot();
-    const fetcher = async (url) => {
-      if (url === './desktop-release.json') return { ok: true, json: async () => manifest };
-      if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible' }) };
-      if (url.endsWith('/api/session')) return { ok: true, json: async () => ({ signedIn: false }) };
-      if (url.endsWith('/api/early-access/config')) return { ok: true, json: async () => ({ turnstileSiteKey: null }) };
-      throw new Error(`Unexpected fetch: ${url}`);
-    };
-    initInstallWizard(root, {
+    const { root, stage, progress, signInHeader, promptSlot, announcer } = createWizardRoot();
+    const wizard = initInstallWizard(root, {
       fetch: fetcher,
-      navigator: { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' },
       location: {
-        href: 'https://crucible.codepawl.com/install?mode=mcp&prompt=Build%20a%20sunlit%20forest%20cabin',
+        href: 'https://crucible.codepawl.com/install?mode=studio&prompt=Glowing+lighthouse&ref=landing',
         origin: 'https://crucible.codepawl.com',
-        search: '?mode=mcp&prompt=Build%20a%20sunlit%20forest%20cabin',
+        search: '?mode=studio&prompt=Glowing+lighthouse&ref=landing',
         hash: '',
       },
     });
     await flushMicrotasks();
 
+    assert.equal(wizard.getStep(), 'choose');
+    assert.equal(signInHeader.hidden, true);
+    assert.equal(progress.hidden, true);
     assert.equal(promptSlot.hidden, false);
-    const promptCopyButton = promptSlot.querySelector('[data-copy-prompt]');
-    assert.ok(promptCopyButton, 'queued prompt banner mounts a Copy prompt button');
-    promptCopyButton.dispatch('click');
+
+    const studioLink = stage.querySelector('[data-choose="studio"]');
+    assert.equal(studioLink.href, `${STUDIO_URL}/?prompt=Glowing+lighthouse&ref=landing`);
+
+    promptSlot.querySelector('[data-copy-prompt]').dispatch('click');
+    await flushMicrotasks();
+    assert.deepEqual(copied, ['Glowing lighthouse']);
+    assert.equal(announcer.textContent, 'Copied prompt to clipboard.');
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator });
+    restore();
+  }
+});
+
+test('initInstallWizard opens MCP & npm setup, switches package managers, copies commands, and goes back', async () => {
+  const restore = installFakeDom();
+  const previousNavigator = globalThis.navigator;
+  const copied = [];
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { clipboard: { writeText: async (text) => copied.push(text) } },
+  });
+
+  const fetcher = async (url) => {
+    if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible@0.2.0' }) };
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+
+  try {
+    const { root, stage, announcer } = createWizardRoot();
+    const wizard = initInstallWizard(root, {
+      fetch: fetcher,
+      location: { href: 'https://crucible.codepawl.com/install?mode=mcp', origin: 'https://crucible.codepawl.com', search: '?mode=mcp', hash: '' },
+    });
     await flushMicrotasks();
 
-    assert.deepEqual(copied, ['Build a sunlit forest cabin']);
-    assert.equal(promptCopyButton.classList.contains('copied'), true);
-    assert.equal(announcer.textContent, 'Copied prompt to clipboard.');
+    assert.equal(wizard.getStep(), 'mcp');
+    assert.equal(stage.querySelector('code').textContent, 'npm install @codepawlhq/crucible@0.2.0');
+
+    stage.querySelector('[data-package-manager="bun"]').dispatch('click');
+    assert.equal(stage.querySelector('code').textContent, 'bun add @codepawlhq/crucible@0.2.0');
+    assert.equal(stage.querySelector('[data-package-manager="bun"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(stage.querySelector('[data-package-manager="npm"]').getAttribute('aria-pressed'), 'false');
+
+    const copyButtons = stage.querySelectorAll('.wizard-copy');
+    assert.equal(copyButtons.length, 3);
+    copyButtons[0].dispatch('click');
+    await flushMicrotasks();
+    assert.equal(copied[0], 'bun add @codepawlhq/crucible@0.2.0');
+    assert.equal(announcer.textContent, 'Copied to clipboard.');
+
+    stage.querySelector('.wizard-back').dispatch('click');
+    assert.equal(wizard.getStep(), 'choose');
+
+    stage.querySelector('[data-choose="mcp"]').dispatch('click');
+    assert.equal(wizard.getStep(), 'mcp');
   } finally {
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator });
     restore();

@@ -21,13 +21,8 @@ const MODULE_LOADERS = {
   bakeSculpt: () => import('./agent-bake-sculpt.js'),
   exportVariants: () => import('./export-scene-variants.js'),
   locks: () => import('./agent-locks.js'),
-  drive: () => import('./agent-drive.js'),
   physics: () => import('./agent-physics.js'),
-  fracture: () => import('./agent-fracture.js'),
   meshParts: () => import('./agent-mesh-parts.js'),
-  explosion: () => import('./agent-explosion.js'),
-  vehicleDamage: () => import('./vehicle-damage.js'),
-  cloth: () => import('./agent-cloth.js'),
   particles: () => import('./agent-particles.js'),
   textPanel: () => import('./text-panel.js'),
   textBillboard: () => import('./text-billboard.js'),
@@ -54,7 +49,6 @@ const MODULE_LOADERS = {
   worldMaterials: () => import('./world-material-shader.js'),
   terrain: () => import('./agent-terrain.js'),
   floorPlan: () => import('./agent-floor-plan.js'),
-  navigation: () => import('./agent-navigation.js'),
   measure: () => import('./agent-measure.js'),
   lightLinking: () => import('./light-linking.js'),
   lightParenting: () => import('./light-parenting.js'),
@@ -64,7 +58,6 @@ const MODULE_LOADERS = {
   vegetation: () => import('./agent-vegetation.js'),
   clutter: () => import('./agent-clutter.js'),
   grass: () => import('./agent-grass.js'),
-  crowd: () => import('./agent-crowd.js'),
   lineArt: () => import('./line-art.js'),
   rain: () => import('./rain.js'),
   wetnessPuddles: () => import('./wetness-puddles.js'),
@@ -78,7 +71,6 @@ const MODULE_LOADERS = {
   userPass: () => import('./user-pass.js'),
   pixelGrid: () => import('./pixel-grid.js'),
   collections: () => import('./scene-collections.js'),
-  game: () => import('./game-setup.js'),
   objectMotionBlur: () => import('./object-motion-blur.js'),
   postSteps: () => import('./post-steps.js'),
   materialSnippet: () => import('./material-snippet.js'),
@@ -118,20 +110,15 @@ const MODULE_MARKERS = {
   modeling: ['"type":"sweep"', '"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
   toCurve: ['"op":"to_curve"'],
   text: ['"type":"text"'],
-  motion: ['"motion":{', '"bake-motion"', '"bake-sim-keys"', '"add-explosion"'],
+  motion: ['"motion":{', '"bake-motion"', '"bake-sim-keys"'],
   motionBake: ['"bake-motion"'],
   motionTrackRemoval: ['"removeTracks"'],
   dualQuaternionSkinning: ['"preserveVolume":true'],
   springs: ['"springs":{'],
   face: ['"face":{'],
   settle: ['"type":"settle"'],
-  drive: ['"drive":{'],
-  physics: ['"physics":{', '"fracture-node"', '"add-explosion"'],
-  fracture: ['"type":"fragment"', '"fracture-node"', '"add-explosion"'],
-  explosion: ['"add-explosion"'],
-  vehicleDamage: ['"type":"dented"'],
-  cloth: ['"cloth":{'],
-  particles: ['"particles":{', '"add-explosion"'],
+  physics: ['"physics":{'],
+  particles: ['"particles":{'],
   textPanel: ['"text":{'],
   textBillboard: ['"billboard":{'],
   bake: ['"bake":{'],
@@ -158,15 +145,13 @@ const MODULE_MARKERS = {
   detailNormalShader: ['"detailNormalMap"'],
   surfaceCover: ['"surfaceCover"'],
   // Any mention loads it, because an edit can set the density through a path or the environment of an operation.
-  fogShader: ['volumeFog', 'localVolumes', '"add-explosion"'],
+  fogShader: ['volumeFog', 'localVolumes'],
   // A volume that casts a shadow draws the emission of the parts it covers apart from the dimmed light (#1360); loaded up front, the first frame already has it.
   volumeEmissionMask: ['"castShadow":true'],
   worldMaterials: ['"tag":"water"', '"waterPreset"', '"absorption"', '"turbidity"', '"caustics"', '"waterRamp"', '"vegetation":{', '"tag":"foliage"', '"tag":"grass"', '"tag":"terrain"', '"tag":"fire"', '"tag":"smoke"', '"moss"'],
   terrain: ['"type":"terrain"'],
   floorPlan: ['"type":"floorPlan"'],
   proceduralPrimitives: ['"type":"foliageCard"', '"colors":[', '"wave":{'],
-  // No recipe text asks for it, only the path option of scene_inspect does, so a host loads it with loadAllAgentSceneModules.
-  navigation: [],
   // Same for the measure option of scene_inspect.
   measure: [],
   lightLinking: ['"affects"', '"keyAffects"'],
@@ -179,7 +164,6 @@ const MODULE_MARKERS = {
   vegetation: ['"vegetation":{', '"wind":{'],
   clutter: ['"clutter":['],
   grass: ['"grass":{'],
-  crowd: ['"crowd":{'],
   lineArt: ['"lines":{', '"toon'],
   rain: ['"rain":{'],
   wetnessPuddles: [/"from":"(?:cavity|mask)"/],
@@ -198,13 +182,12 @@ const MODULE_MARKERS = {
   userPass: ['"postPasses"', '"postPassesAntialias"'],
   pixelGrid: ['"pixelGrid":{'],
   collections: ['"collections":', '"set-collections"'],
-  game: ['"game":{', '"set-game"'],
   materialSnippet: ['"snippet":{'],
   volumeGrid: ['"shape":"grid"'],
   volumeRamp: ['"emissionRamp"'],
   // Only a motionBlur object that sets a non-zero `objects` loads it; the common `"shutter":0` look does not.
   objectMotionBlur: [/"motionBlur":\{[^}]*"objects":(?!0[,}])/],
-  postSteps: [/"(?:colorBalance|colorCorrection|sunRays|glare|lensDistortion|stylize|composite|localToneMapping|autoExposure)"|"keepHue":|"(?:distortion|flash)":[\[{]|"add-explosion"/],
+  postSteps: [/"(?:colorBalance|colorCorrection|sunRays|glare|lensDistortion|stylize|composite|localToneMapping|autoExposure)"|"keepHue":|"(?:distortion|flash)":[\[{]/],
   bloomPyramid: [/"bloom":\{/, /"bloomStrength":/],
   bakeSimKeys: ['"bake-sim-keys"'],
   bakeSculpt: ['"bake-sculpt-to-low"'],
@@ -235,7 +218,7 @@ export function needsMeshBooleans(value) {
 /** True when a recipe or an operation list carries a physics section or a settle operation, so the host loads the solver first. */
 export function needsPhysics(value) {
   const text = JSON.stringify(value ?? null);
-  return text.includes('"physics":{') || text.includes('"fracture-node"') || text.includes('"type":"settle"') || (text.includes('"add-explosion"') && text.includes('"debris"'));
+  return text.includes('"physics":{') || text.includes('"type":"settle"');
 }
 
 /** True when a recipe has a body with a float field, so the host passes { buoyancy: true } to loadPhysicsEngine. */
@@ -273,8 +256,6 @@ function collectV2GeoModules(geo, modules, depth = 0) {
   } else if (type === 'text') modules.add('text');
   else if (type === 'terrain') modules.add('terrain');
   else if (type === 'floorPlan') modules.add('floorPlan');
-  else if (type === 'fragment') modules.add('fracture');
-  else if (type === 'dented') modules.add('vehicleDamage');
 }
 
 function v2RecipeModulesFallback(recipe) {
@@ -316,13 +297,11 @@ function v2RecipeModulesFallback(recipe) {
   }
   if (recipe.motion != null) modules.add('motion');
   if (recipe.physics != null) modules.add('physics');
-  if (recipe.cloth != null) modules.add('cloth');
   if (recipe.particles != null) modules.add('particles');
   if (recipe.timeline != null) modules.add('timeline');
   if (recipe.bake != null) { modules.add('bake'); modules.add('bakeDeferred'); }
   if (recipe.postPasses !== undefined || recipe.postPassesAntialias !== undefined) modules.add('userPass');
   if (recipe.pixelGrid != null) modules.add('pixelGrid');
-  if (recipe.game != null) modules.add('game');
   if (recipe.collections !== undefined) modules.add('collections');
   if (recipe.output?.variants !== undefined) modules.add('exportVariants');
   const environment = recipe.environment;

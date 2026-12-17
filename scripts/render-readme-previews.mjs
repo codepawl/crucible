@@ -1,27 +1,23 @@
 // Rebuilds the pictures at the top of README.md (public/previews/*.webp) from the current code, so they show today's look.
-//   node scripts/render-readme-previews.mjs [name ...] [--preview <dir>] [--pairs <dir>] [--skip-cook]   (--help lists the options)
+//   node scripts/render-readme-previews.mjs [name ...] [--preview <dir>] [--pairs <dir>]   (--help lists the options)
 // The table of the pictures is scripts/readme-previews-plan.mjs. Rendering reuses scripts/render-media.mjs (site pages and
-// showcase scenes), scripts/render-file-native.mjs (Cook, for the Blender demo scenes) and the MCP render job tools (clips built from
-// the recipes in scripts/readme-previews/). Needs Google Chrome and FFmpeg; Cook previews also need Blender (BLENDER, or `blender` on
-// the PATH) and the Cook native addon. The Blender demo files are downloaded into the cache folder, never into the repository.
-import { copyFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+// showcase scenes) and the MCP render job tools (clips built from the recipes in scripts/readme-previews/).
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import sharp from 'sharp';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { DEMO_SOURCES, PREVIEW_COOK_SAMPLES, USAGE, drawSize, needsCook, parseArguments, renderSize, selectPreviews } from './readme-previews-plan.mjs';
-
-import { applyBlenderWorld, readBlenderWorld } from './blender-world-sky.mjs';
+import { USAGE, drawSize, parseArguments, renderSize, selectPreviews } from './readme-previews-plan.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const publishedFolder = join(root, 'public', 'previews');
-const SKY_FILE = join(root, 'public', 'showcase', 'airport', 'sky.hdr');
 const PREVIEW_WEBP_QUALITY = 40;
+const PREVIEW_RECIPE_SAMPLES = 8;
 const CLIP_QUALITY_LADDER = [95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35];
 
 function ffmpegPath() {
@@ -39,99 +35,12 @@ function runNode(scriptAndArguments, label) {
   run(process.execPath, scriptAndArguments, label);
 }
 
-// ---------- Blender demo scenes (Cook) ----------
-
-const DEMO_MAXIMUM_BYTES = 512 * 1024 * 1024;
-
-export function demoDownloadArguments(sourceName, cacheFolder, destination) {
-  const source = DEMO_SOURCES[sourceName];
-  let parsed;
-  try {
-    parsed = new URL(source?.url ?? '');
-  } catch {
-    throw new Error(`Untrusted demo source for ${sourceName}.`);
-  }
-  if (parsed.protocol !== 'https:' || parsed.hostname !== 'download.blender.org') {
-    throw new Error(`Untrusted demo source for ${sourceName}.`);
-  }
-  const safeRoot = `${resolve(cacheFolder)}${sep}`;
-  const safeTarget = resolve(destination);
-  if (!safeTarget.startsWith(safeRoot)) {
-    throw new Error(`Refusing to write outside cache folder: ${safeTarget}`);
-  }
-  return ['--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https', '--max-filesize', String(DEMO_MAXIMUM_BYTES), '--output', safeTarget, parsed.href];
-}
-
-function downloadDemoArchive(sourceName, cacheFolder, destination) {
-  const argumentList = demoDownloadArguments(sourceName, cacheFolder, destination);
-  const result = spawnSync('curl', argumentList, { cwd: root, encoding: 'utf8' });
-  if (result.error) throw new Error(`Download of ${sourceName} failed: could not start curl (${result.error.message}).`);
-  if (result.status !== 0) throw new Error(`Download of ${sourceName} failed (curl exit ${result.status}): ${result.stderr || 'unknown error'}`);
-}
-
-async function findBlendFile(folder) {
-  for (const entry of await readdir(folder, { withFileTypes: true, recursive: true })) {
-    if (entry.isFile() && entry.name.endsWith('.blend')) return join(entry.parentPath, entry.name);
-  }
-  throw new Error(`No .blend file found in ${folder}.`);
-}
-
-function unzip(archive, folder) {
-  // Git Bash puts its GNU tar first on the PATH, and that tar reads "C:" in a path as a remote host; Windows ships bsdtar, which unzips.
-  const windowsTar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
-  const [command, argumentList] = process.platform === 'win32' ? [windowsTar, ['-xf', archive, '-C', folder]] : ['unzip', ['-oq', archive, '-d', folder]];
-  run(command, argumentList, `unzip ${archive}`);
-}
-
-/** Downloads the demo file once and converts it to scene.glb with scripts/blender-demo-to-glb.py; returns the folder that holds scene.glb. */
-async function prepareDemoGlb(sourceName, cacheFolder) {
-  const source = DEMO_SOURCES[sourceName];
-  const sourceFolder = join(cacheFolder, sourceName);
-  if (existsSync(join(sourceFolder, 'scene.glb'))) return sourceFolder;
-  await mkdir(sourceFolder, { recursive: true });
-  const downloaded = join(sourceFolder, source.zipped ? `${sourceName}.zip` : `${sourceName}.blend`);
-  if (!existsSync(downloaded)) downloadDemoArchive(sourceName, cacheFolder, downloaded);
-  if (source.zipped) {
-    await mkdir(join(sourceFolder, 'unzipped'), { recursive: true });
-    unzip(downloaded, join(sourceFolder, 'unzipped'));
-  }
-  const blendFile = source.zipped ? await findBlendFile(join(sourceFolder, 'unzipped')) : downloaded;
-  run(process.env.BLENDER ?? 'blender', ['-b', blendFile, '-t', '6', '--disable-autoexec', '--python', join(root, 'scripts', 'blender-demo-to-glb.py'), '--', sourceFolder], `Blender export of ${sourceName}`);
-  return sourceFolder;
-}
-
-export function demoSceneDescription(preview) {
-  return {
-    id: preview.source, glb: 'scene.glb', hdri: 'sky.hdr',
-    hdriOptions: { intensity: 1, showBackground: true, backgroundBlur: 0 },
-    gltfOptions: { maxTexturePixels: 134217728 },
-    exposure: 1, eye: preview.eye, target: preview.target,
-    renderer: { ground: false, world: false, hdr: true, samples: 8, pixelRatio: 1, memoryBudgetMiB: 3072 },
-    frame: { fov: preview.fov, near: 0.05, far: 2000, exposure: 1, effects: { saturation: 1.05, contrast: 1.05, vignette: 0.15 } },
-  };
-}
-
-async function renderCookStill(preview, size, options, workFolder, outputPng) {
-  const cacheFolder = resolve(options.cache ?? join(homedir(), '.cache', 'crucible-readme-previews'));
-  const demoFolder = await prepareDemoGlb(preview.source, cacheFolder);
-  // A demo whose world is an analytic sky has its own baked sky.hdr and world.json from the export (#2761); the others get the airport sky.
-  const world = readBlenderWorld(demoFolder);
-  if (!world) await copyFile(SKY_FILE, join(demoFolder, 'sky.hdr'));
-  const sceneFile = join(demoFolder, `${preview.name}.scene.json`);
-  await writeFile(sceneFile, JSON.stringify(applyBlenderWorld(demoSceneDescription(preview), world), null, 2));
-  const prefix = join(workFolder, preview.name);
-  const samples = options.preview ? PREVIEW_COOK_SAMPLES : preview.samples;
-  runNode(['scripts/render-file-native.mjs', '--config', sceneFile, '--out', prefix, '--width', String(size.width), '--height', String(size.height),
-    '--samples', String(samples), '--bounces', String(preview.bounces), '--denoise', 'oidn'], `Cook render of ${preview.name}`);
-  await copyFile(`${prefix}.png`, outputPng);
-}
-
 // ---------- Clips from recipes (MCP render job tools) ----------
 
 async function renderRecipeClip(preview, size, options, outputMp4) {
   if (!existsSync(join(root, 'build', 'mcp', 'server.mjs'))) throw new Error('The MCP server is not built. Run "npm run build" and "node scripts/build-mcp.mjs" first.');
   const recipeModule = await import(pathToFileURL(join(root, 'scripts', 'readme-previews', `${preview.recipe}.recipe.mjs`)).href);
-  const samples = options.preview ? PREVIEW_COOK_SAMPLES / 2 : preview.samples;
+  const samples = options.preview ? PREVIEW_RECIPE_SAMPLES : preview.samples;
   const settings = recipeModule.renderSettings({ width: size.width, height: size.height, fps: preview.renderFps, seconds: preview.renderSeconds, samples });
   const jobsFolder = await mkdtemp(join(tmpdir(), 'readme-previews-jobs-'));
   const transport = new StdioClientTransport({ command: process.execPath, args: [join(root, 'bin', 'crucible-mcp.mjs'), '--jobs', jobsFolder], stderr: 'ignore' });
@@ -246,8 +155,7 @@ async function renderPreview(preview, options, workFolder) {
   const drawnSize = drawSize(preview, previewMode);
   const destination = join(options.preview ? resolve(options.preview) : publishedFolder, `${preview.name}.webp`);
   const intermediate = join(workFolder, `${preview.name}.${preview.kind === 'clip' ? 'mp4' : 'png'}`);
-  if (preview.renderer === 'cook-file') await renderCookStill(preview, size, options, workFolder, intermediate);
-  else if (preview.renderer === 'recipe') await renderRecipeClip(preview, drawnSize, options, intermediate);
+  if (preview.renderer === 'recipe') await renderRecipeClip(preview, drawnSize, options, intermediate);
   else renderMedia(preview, drawnSize, intermediate);
   if (preview.kind === 'clip') await writeClip(intermediate, destination, preview, size, previewMode);
   else await writeStill(intermediate, destination, preview, size, previewMode ? PREVIEW_WEBP_QUALITY : preview.quality);
@@ -273,7 +181,7 @@ async function main() {
     try {
       await renderPreview(preview, options, workFolder);
     } catch (error) {
-      failures.push(`${preview.name}${needsCook(preview) ? ' (Cook)' : ''}: ${error.message}`);
+      failures.push(`${preview.name}: ${error.message}`);
       console.error(`${preview.name} failed: ${error.message}`);
     }
   }

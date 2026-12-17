@@ -1,4 +1,4 @@
-/* Dedicated centered install and early-access onboarding wizard (site/install.html). */
+/* Dedicated centered install and setup page (site/install.html). */
 
 body.install-page {
   --install-card: var(--site-sidebar);

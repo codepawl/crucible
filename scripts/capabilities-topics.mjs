@@ -222,7 +222,7 @@ function indexAnswer(capabilities, names) {
   return {
     format: capabilities.scene.format, schemaVersion: capabilities.scene.schemaVersion,
     phase: capabilities.phase, availableIn: capabilities.availableIn,
-    how: `Call scene_capabilities with topic set to a name below, or to a list of up to ${MAX_TOPICS_PER_CALL} names to read several at once. Tools list common fields; each name in topics.schemas gives the full field list of a recipe part, and the group names scene, runtime and schemas list their topics (meshEdit and meshStack also take <name>.<op>, geometries takes geometries.<type>). examples.<tool> is one complete call.`,
+    how: `Pass a topic or a list of up to ${MAX_TOPICS_PER_CALL} names; each name in topics.schemas gives the full field list (meshEdit/meshStack take <name>.<op>, geometries takes geometries.<type>, examples.<tool> shows a call).`,
     topics: names,
   };
 }

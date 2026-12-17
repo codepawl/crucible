@@ -10,8 +10,6 @@ import {
   readNodePosition,
   webAudioBackend,
 } from '../src/audio.js';
-import { createInput } from '../src/input.js';
-import { createRuntime } from '../src/runtime.js';
 
 function createParameter(initial = 0) {
   return {
@@ -244,29 +242,6 @@ test('animation markers fire once when the clip time crosses them, including acr
   assert.equal(audio.activeVoices().length, 2);
 });
 
-test('input actions trigger sounds from the runtime, one per press', () => {
-  const input = createInput({ actions: { jump: ['script/jump'] } });
-  const { audio } = createFixture({ input });
-  audio.defineSound('hop', { buffer });
-  audio.bindAction('jump', 'hop', { pitch: 1.5 });
-  const runtime = createRuntime({ render() {} }, {
-    mode: 'fixed',
-    fixedRate: 60,
-    systems: [input, audio],
-    scheduler: { request: () => 1, cancel() {} },
-    clock: () => 0,
-    visibility: { hidden: false, subscribe: () => () => {} },
-  });
-  runtime.start();
-  input.press('script/jump');
-  runtime.step(17);
-  assert.equal(audio.activeVoices().length, 1);
-  assert.equal(audio.activeVoices()[0].pitch, 1.5);
-  runtime.step(17);
-  assert.equal(audio.activeVoices().length, 1, 'a held key does not retrigger');
-  runtime.dispose();
-});
-
 test('buses scale the measured level and the master bus scales every bus', () => {
   const { audio } = createFixture();
   audio.defineSound('tune', { buffer, bus: 'music', volume: 0.8 });
@@ -394,34 +369,6 @@ test('a different backend plugs in behind the same calls', () => {
   assert.ok(calls.includes('voice:voice'));
   assert.ok(calls.includes('bus:music'));
 });
-
-function createActionRuntime(mode, input, audio) {
-  return createRuntime({ render() {} }, {
-    mode,
-    fixedRate: 60,
-    systems: [input, audio],
-    scheduler: { request: () => 1, cancel() {} },
-    clock: () => 0,
-    visibility: { hidden: false, subscribe: () => () => {} },
-  });
-}
-
-for (const mode of ['variable', 'both']) {
-  test(`input actions trigger sounds once per press in runtime mode ${mode}`, () => {
-    const input = createInput({ actions: { jump: ['script/jump'] } });
-    const { audio } = createFixture({ input });
-    audio.defineSound('hop', { buffer });
-    audio.bindAction('jump', 'hop');
-    const runtime = createActionRuntime(mode, input, audio);
-    runtime.start();
-    input.press('script/jump');
-    runtime.step(17);
-    assert.equal(audio.activeVoices().length, 1);
-    runtime.step(17);
-    assert.equal(audio.activeVoices().length, 1, 'a held key does not retrigger');
-    runtime.dispose();
-  });
-}
 
 test('a node that starts returning null stops its voice without throwing, and the others keep playing', () => {
   const { audio } = createFixture();

@@ -51,7 +51,7 @@ test('jpeg and webp jobs name .jpg and .webp files with their MIME types', async
   assert.equal('imageQuality' in webp.status.settings, false);
 });
 
-test('jpeg and webp refuse alpha, passes, mattes, video and the path tracer, and imageQuality stays 1 to 100', async context => {
+test('jpeg and webp refuse alpha, passes, mattes and video, and imageQuality stays 1 to 100', async context => {
   const controller = await withController(context, writeNamedArtifacts);
   const refuse = (settings, pattern) => assert.rejects(controller.submit(submission({ kind: 'image', width: 64, height: 64, ...settings })), pattern);
   await refuse({ format: 'jpeg', transparent: true }, /has no alpha/);
@@ -61,7 +61,6 @@ test('jpeg and webp refuse alpha, passes, mattes, video and the path tracer, and
   await refuse({ format: 'png', imageQuality: 50 }, /imageQuality needs format jpeg or webp/);
   await refuse({ imageQuality: 50 }, /imageQuality needs format jpeg or webp/);
   await refuse({ kind: 'video', format: 'webp' }, /format needs kind image or stills/);
-  await refuse({ format: 'jpeg', renderer: { type: 'pathTracer' } }, /format cannot combine/);
   await refuse({ format: 'webp', mattes: [{ object: 'a' }] }, /mattes are 8-bit PNG/);
 });
 

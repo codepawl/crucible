@@ -1,5 +1,4 @@
-// Server side of the query-only load path: the GLB a catalog file holds, without its images and texture references, so the
-// preview page parses geometry only. The page owns the parser and the budget (QUERY_ASSET_LIMITS in agent-walkmap.js).
+// Server side of the query-only load path: the GLB a catalog file holds, without its images and texture references.
 const JSON_CHUNK = 0x4e4f534a;
 const TEXTURE_KEY = /Texture$/;
 

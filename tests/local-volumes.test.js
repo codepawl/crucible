@@ -7,7 +7,6 @@ import { spawn } from 'node:child_process';
 import { freePort } from './helpers/free-port.js';
 import { launchChrome, skipOrThrow, openBlankPage } from './helpers/dev-server-browser.js';
 import { resolveLocalVolumes, createLocalVolumeBuffers, packLocalVolumes, localVolumeProfile, MAX_LOCAL_VOLUMES } from '../src/local-volumes.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 import { createPostFragment, POST_STEPS } from '../src/post.js';
 import { normalizeAgentLook } from '../src/agent-look.js';
 import { agentSceneModulesNeeded } from '../src/agent-scene-modules.js';
@@ -154,47 +153,5 @@ test('absorption darkens, emission glows, and a scene without volumes draws the 
   } finally {
     await browser?.close();
     server.kill();
-  }
-});
-
-const LOOKING_DOWN = { eye: [0, 3, 0], target: [0, 0, 0], up: [0, 0, -1], fov: 40 };
-const IMAGE = { width: 16, height: 16, denoise: false, threads: 1, bounces: 1, samples: 1 };
-const CENTER_PIXEL = (8 * 16 + 8) * 3;
-
-function ground(emission) {
-  const half = 20;
-  const geometry = {
-    positions: new Float32Array([-half, 0, half, half, 0, half, half, 0, -half, -half, 0, -half]),
-    normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-    uvs: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]),
-    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-  };
-  return [{ name: 'ground', geometry, material: { tag: 'surface', metallic: 0, roughness: 1, color: [0, 0, 0], ior: 1, emission, emissiveColor: [1, 1, 1] } }];
-}
-
-async function centerRadiance(parts, environment) {
-  const { linear } = await renderPathTracedImage({ parts, environment, camera: LOOKING_DOWN }, IMAGE);
-  return Array.from(linear.slice(CENTER_PIXEL, CENTER_PIXEL + 3));
-}
-
-test('the path tracer attenuates by exp(-density * thickness) and adds emission times thickness', async () => {
-  const slab = { shape: 'box', center: [0, 1.5, 0], size: [20, 1, 20], falloff: 0, steps: 8 };
-  const [clear] = await centerRadiance(ground(1), {});
-  const [dimmed] = await centerRadiance(ground(1), { localVolumes: [{ ...slab, density: 1 }] });
-  assert.equal(clear, 1);
-  assert.ok(Math.abs(dimmed - Math.exp(-1)) < 2e-3, `transmitted ${dimmed}`);
-  const [glowRed, glowGreen] = await centerRadiance(ground(0), { localVolumes: [{ ...slab, density: 0, emission: [0.5, 0.25, 0], emissionStrength: 2 }] });
-  assert.ok(Math.abs(glowRed - 1) < 2e-3, `red ${glowRed}`);
-  assert.ok(Math.abs(glowGreen - 0.5) < 2e-3, `green ${glowGreen}`);
-  const [nothing] = await centerRadiance(ground(1), { localVolumes: [] });
-  assert.equal(nothing, clear);
-});
-
-test('the path tracer refuses local volumes on the WebGL backend instead of dropping them (webgpu draws boxes and spheres, #1048)', async () => {
-  for (const backend of ['gpu']) {
-    await assert.rejects(
-      renderPathTracedImage({ parts: ground(1), environment: { localVolumes: [{ shape: 'sphere', center: [0, 1, 0], radius: 1 }] }, camera: LOOKING_DOWN }, { ...IMAGE, backend }),
-      new RegExp(`environment\\.localVolumes is traced by the CPU path tracer only; backend "${backend}" cannot draw them`),
-    );
   }
 });

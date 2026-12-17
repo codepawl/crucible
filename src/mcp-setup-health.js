@@ -19,7 +19,6 @@ export function assessMcpSetupHealth({
   totalMemoryBytes = EIGHT_GIBIBYTES,
   assetsConfigured = true,
   jobsConfigured = true,
-  nativeCookAvailable = null,
   softwareWebGl = false,
   skillSyncMismatch = null,
 } = {}) {
@@ -28,7 +27,7 @@ export function assessMcpSetupHealth({
     warnings.push({
       code: 'CPU_BACKEND',
       severity: 'warn',
-      impact: 'MCP preview and jobs run on SwiftShader CPU emulation instead of hardware GPU, which is slow and skips native path tracing.',
+      impact: 'MCP preview and jobs run on SwiftShader CPU emulation instead of hardware GPU, which is slow.',
       fix: 'Restart crucible-mcp with --backend gpu (default) or verify Chrome GPU support with `npx crucible doctor`.',
     });
   } else if (softwareWebGl) {
@@ -61,14 +60,6 @@ export function assessMcpSetupHealth({
       severity: 'info',
       impact: 'No `--jobs` directory is configured, so `scene_render_submit`, `scene_export_glb`, and `scene_export_web` are unavailable.',
       fix: 'Pass `--jobs <absolute-folder>` (or run `npx crucible doctor --fix`) to enable renders and exports.',
-    });
-  }
-  if (nativeCookAvailable === false && backend === 'gpu') {
-    warnings.push({
-      code: 'NATIVE_COOK_UNAVAILABLE',
-      severity: 'info',
-      impact: 'Optional `@codepawlhq/cook` native path tracer is unavailable; final renders use GPU/WebGPU or CPU fallback.',
-      fix: 'Install `@codepawlhq/cook` in the MCP environment if native Vulkan path tracing is needed (optional when `--packs` or WebGPU suffices).',
     });
   }
   if (typeof skillSyncMismatch === 'string' && skillSyncMismatch.length > 0) {

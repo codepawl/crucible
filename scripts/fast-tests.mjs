@@ -5,7 +5,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createBrowserDetector, readRepositorySource } from './browser-tests.mjs';
-import { importsFile } from './import-specifiers.mjs';
 import { isMainModule, listTestFiles, repositoryRoot, runTestFiles } from './test-run.mjs';
 
 export const DEFAULT_THRESHOLD_MS = 1000;
@@ -43,11 +42,6 @@ export function selectFastTests(timings, existingFiles, { thresholdMs = DEFAULT_
   return { files: [...new Set([...files, ...guardFiles])].sort(), recordedMilliseconds, browserTests };
 }
 
-// The native Cook tests are recorded at 0 ms on CI, where they skip for lack of a GPU or the built addon, but they run for real here.
-export function usesNativeAddon(sourceText, importerPath = 'tests/example.test.js') {
-  return importsFile(sourceText, importerPath, 'tests/support/cook.js');
-}
-
 // Keeps the files that start no browser, so neither the recorder nor the pass runs Chrome beside hundreds of other files (#3139).
 export function withoutBrowserTests(testFiles, readSource = readRepositorySource()) {
   const browserReason = createBrowserDetector(readSource);
@@ -81,7 +75,7 @@ function main(arguments_) {
   }
   const thresholdMs = numberAfter(arguments_, '--threshold-ms', DEFAULT_THRESHOLD_MS);
   const budgetMs = numberAfter(arguments_, '--budget-ms', DEFAULT_BUDGET_MS);
-  const { files, recordedMilliseconds, browserTests } = selectFastTests(timings, listTestFiles().filter(file => !usesNativeAddon(readFileSync(join(repositoryRoot, file), 'utf8'), file)), { thresholdMs, budgetMs, fullPassTimings: readFullPassTimings(), readSource: readRepositorySource() });
+  const { files, recordedMilliseconds, browserTests } = selectFastTests(timings, listTestFiles(), { thresholdMs, budgetMs, fullPassTimings: readFullPassTimings(), readSource: readRepositorySource() });
   for (const { file, reason } of browserTests) console.log(`Not running ${file} in the fast pass: it ${reason}. Browser tests run in the full pass (npm test) and on CI.`);
   if (files.length === 0) {
     console.log(`No test file is recorded under ${thresholdMs} ms in ${FAST_TESTS_PATH}; nothing to run.`);

@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { DEMO_SOURCES, KEPT_README_PICTURES, PREVIEWS, PREVIEW_STILL_WIDTH, needsCook, parseArguments, previewNamesInReadme, drawSize, renderSize, selectPreviews } from '../scripts/readme-previews-plan.mjs';
-import { demoDownloadArguments } from '../scripts/render-readme-previews.mjs';
+import { KEPT_README_PICTURES, PREVIEWS, PREVIEW_STILL_WIDTH, parseArguments, previewNamesInReadme, drawSize, renderSize, selectPreviews } from '../scripts/readme-previews-plan.mjs';
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
@@ -22,22 +20,18 @@ test('every recipe preview has its recipe file and every clip states its frame b
 });
 
 test('parseArguments reads names and options and rejects what it cannot use', () => {
-  const options = parseArguments(['showcase-port', 'showcase-hydro', '--preview', 'out', '--pairs', 'pairs', '--skip-cook']);
+  const options = parseArguments(['showcase-port', 'showcase-hydro', '--preview', 'out', '--pairs', 'pairs']);
   assert.deepEqual(options.names, ['showcase-port', 'showcase-hydro']);
   assert.equal(options.preview, 'out');
   assert.equal(options.pairs, 'pairs');
-  assert.equal(options.skipCook, true);
   assert.throws(() => parseArguments(['not-a-preview']), /Unknown preview "not-a-preview"\. Pass one of: showcase-hydro/);
   assert.throws(() => parseArguments(['--preview']), /--preview needs a folder/);
   assert.throws(() => parseArguments(['--fast']), /Unknown option --fast/);
 });
 
-test('selectPreviews keeps table order and --skip-cook drops any Cook previews', () => {
+test('selectPreviews keeps table order and requested subset', () => {
   assert.equal(selectPreviews(parseArguments([])).length, PREVIEWS.length);
   assert.deepEqual(selectPreviews(parseArguments(['showcase-port', 'showcase-hydro'])).map(preview => preview.name), ['showcase-hydro', 'showcase-port']);
-  const withoutCook = selectPreviews(parseArguments(['--skip-cook']));
-  assert.ok(withoutCook.every(preview => !needsCook(preview)));
-  assert.equal(withoutCook.length, PREVIEWS.filter(preview => !needsCook(preview)).length);
 });
 
 test('renderSize keeps the published size, and shrinks wide stills in preview mode', () => {
@@ -54,18 +48,4 @@ test('drawSize draws media stills at twice the published size in full-quality mo
   assert.deepEqual(drawSize(byName('showcase-port'), true), { width: PREVIEW_STILL_WIDTH, height: 360 });
   assert.deepEqual(drawSize(byName('showcase-hydro'), false), { width: 2560, height: 1440 });
   assert.deepEqual(drawSize(byName('showcase-airport'), false), { width: 2560, height: 1440 });
-});
-
-test('demoDownloadArguments builds bounded https curl arguments and rejects unknown sources or traversal', () => {
-  const cacheFolder = resolve('artifacts', 'test-demo-cache');
-  const destination = join(cacheFolder, 'classroom', 'classroom.zip');
-  const args = demoDownloadArguments('classroom', cacheFolder, destination);
-  assert.ok(args.includes('--fail'));
-  assert.ok(args.includes('=https'));
-  assert.ok(args.includes('--max-filesize'));
-  assert.equal(args[args.indexOf('--output') + 1], resolve(destination));
-  assert.equal(args.at(-1), DEMO_SOURCES.classroom.url);
-
-  assert.throws(() => demoDownloadArguments('unknown', cacheFolder, destination), /Untrusted demo source/);
-  assert.throws(() => demoDownloadArguments('classroom', cacheFolder, join(cacheFolder, '..', 'escape.zip')), /Refusing to write outside cache folder/);
 });

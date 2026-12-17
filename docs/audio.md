@@ -1,22 +1,16 @@
 # Audio: spatial sound for a live game
 
-`crucible/addons/audio` plays sounds tied to what happens in the world: a ball hits the floor, a clip reaches a footstep marker, the player presses a key, a vehicle drives past. It is a [runtime](runtime.md) system on Web Audio. It loads only when imported and adds no dependency.
+`crucible/addons/audio` plays sounds on Web Audio and syncs event volumes, pitch, and markers. It loads only when imported and adds no dependency.
 
 ```js
-import { createRuntime } from 'crucible/addons/runtime';
-import { createInput } from 'crucible/addons/input';
 import { createAudio } from 'crucible/addons/audio';
 
 const audio = createAudio({
-  input,                                   // from createInput; optional
   listener: () => cameraFrame,             // { eye, target, up }: the listener follows the camera
 });
 await audio.load('thud', '/sounds/thud.ogg', { spatial: { referenceDistance: 2 } });
 await audio.load('hop', '/sounds/hop.ogg');
 audio.bindEvent('contact', 'thud', { volume: data => Math.min(1, data.impulse / 20) });
-audio.bindAction('jump', 'hop');
-
-createRuntime(renderer, { systems: [input, audio, game] }).start(); // audio after input
 ```
 
 Browsers keep audio silent until the page has had a user gesture. The audio starts on the first `pointerdown`, `keydown` or `touchend`; call `audio.unlock()` yourself if your own button starts the game.
@@ -40,7 +34,7 @@ A sound without `spatial` is flat, like music or a menu click. `spatial: true` o
 
 | Source | Call | Event fired |
 | --- | --- | --- |
-| Input action | `bindAction('jump', 'hop')`; the system checks `input.wasPressed` each fixed step, or each frame when the runtime mode is `'variable'` | `input:jump`, once per press |
+| Input action | `bindAction('jump', 'hop')`; checks `input.wasPressed` on tick | `input:jump`, once per press |
 | Physics contacts | `emitContacts(scene.contactEvents, { position })` | `contact` or `sensor` for each started event, plus `contact:<collider>` for both colliders |
 | Animation markers | `emitMarkers(markers, previousTime, currentTime, { loop, duration, data })` | `marker:<name>` for each `{ time, name }` crossed |
 
@@ -58,10 +52,8 @@ Every sound plays on a bus: `music`, `effects` (the default) or `voice`; `create
 
 ## Another backend
 
-The system talks only to a backend object: `init`, `dispose`, `unlock`, `decode`, `createBus`, `setBusVolume`, `setListener` and `startVoice(options)` which returns `{ update(change), stop() }`. `createAudio({ backend })` takes any such object, so a native or middleware backend can replace Web Audio without touching game code. `webAudioBackend({ createContext, gestureTarget, fetch })` is the default; tests pass a fake `AudioContext` through `createContext`.
+The system talks only to a backend object: `init`, `dispose`, `unlock`, `decode`, `createBus`, `setBusVolume`, `setListener` and `startVoice(options)` which returns `{ update(change), stop() }`. `createAudio({ backend })` takes any such object, so a native or middleware backend can replace Web Audio. `webAudioBackend({ createContext, gestureTarget, fetch })` is the default; tests pass a fake `AudioContext` through `createContext`.
 
 ## Limits
 
 256 sounds, 256 bindings, 16 buses, 64 voices, 512 markers per call (`AUDIO_LIMITS`). Errors name the field and say what to pass.
-
-A runnable sample is `bench/runtime-loop/index.html`: the ball's bounce is a contact sound (louder when it lands harder), the cube ticks at each half turn from an animation marker, and Space plays a hop through an input action.

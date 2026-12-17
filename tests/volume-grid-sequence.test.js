@@ -5,12 +5,8 @@ import { encodeVolumeGrid, registerVolumeGrid } from '../src/volume-grid.js';
 import { findVolumeGridSequence, volumeGridFrameIndex, volumeGridBytes, VOLUME_GRID_SEQUENCE_MAX_BYTES, VOLUME_GRID_SEQUENCE_MAX_FRAMES } from '../src/volume-grid-sequence.js';
 import { resolveLocalVolumes } from '../src/local-volumes.js';
 import { bindLocalVolumeParts } from '../src/local-volume-parts.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 
 const RESOLUTION = [2, 2, 2];
-const IMAGE = { width: 16, height: 16, denoise: false, threads: 1, bounces: 1, samples: 1 };
-const LOOKING_DOWN = { eye: [0, 3, 0], target: [0, 0, 0], up: [0, 0, -1], fov: 40 };
-const CENTER_PIXEL = (8 * 16 + 8) * 3;
 
 function registerUniformFrame(name, density, resolution = RESOLUTION) {
   const voxels = resolution[0] * resolution[1] * resolution[2];
@@ -77,36 +73,4 @@ test('binding picks the frame for the time, and the same time binds the same gri
   assert.equal(boundAt(1.5), boundAt(1.5));
   assert.equal(boundAt(2), boundAt(0), 'the loop returns to frame 0');
   assert.equal(bindLocalVolumeParts(resolved, [])[0].gridData, boundAt(0), 'without a time the first frame binds');
-});
-
-function ground() {
-  const half = 20;
-  const geometry = {
-    positions: new Float32Array([-half, 0, half, half, 0, half, half, 0, -half, -half, 0, -half]),
-    normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-    uvs: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]),
-    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-  };
-  return [{ name: 'ground', geometry, material: { tag: 'surface', metallic: 0, roughness: 1, color: [0, 0, 0], ior: 1, emission: 1, emissiveColor: [1, 1, 1] } }];
-}
-
-async function tracedAt(volumeTime) {
-  const localVolumes = [{ shape: 'grid', frames: ['trace-0', 'trace-1', 'trace-2'], fps: 2, loop: false, center: [0, 1.5, 0], size: [20, 1, 20], steps: 128 }];
-  const { linear } = await renderPathTracedImage({ parts: ground(), environment: { localVolumes, volumeTime }, camera: LOOKING_DOWN }, IMAGE);
-  return Array.from(linear);
-}
-
-test('the CPU path tracer draws the frame its time selects, the same pixels every time, and holds the last frame', async () => {
-  const deep = [4, 128, 4]; // 128 voxels deep, so the half voxel ramp at the faces (#1752) stays under the tolerance
-  registerUniformFrame('trace-0', 0, deep);
-  registerUniformFrame('trace-1', 1, deep);
-  registerUniformFrame('trace-2', 2, deep);
-  const first = await tracedAt(0);
-  const second = await tracedAt(0.5);
-  const third = await tracedAt(1);
-  assert.ok(Math.abs(first[CENTER_PIXEL] - 1) < 2e-3, `frame 0 is clear: ${first[CENTER_PIXEL]}`);
-  assert.ok(Math.abs(second[CENTER_PIXEL] - Math.exp(-1)) < 2e-3, `frame 1 transmits e^-1: ${second[CENTER_PIXEL]}`);
-  assert.ok(Math.abs(third[CENTER_PIXEL] - Math.exp(-2)) < 2e-3, `frame 2 transmits e^-2: ${third[CENTER_PIXEL]}`);
-  assert.deepEqual(await tracedAt(0.5), second, 'one time, one image');
-  assert.deepEqual(await tracedAt(9), third, 'past the end the last frame stays');
 });

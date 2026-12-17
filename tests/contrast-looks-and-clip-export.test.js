@@ -3,13 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeAgentLook } from '../src/agent-look.js';
 import { encodeGifOutput, encodeWebmOutput, MAXIMUM_GIF_FPS, MAXIMUM_GIF_FRAME_PIXELS, muxWebmVideo } from '../src/export-clip-formats.js';
-import { normalizePathTracerOptions, renderPathTracedImage, toneMapToRgba8 } from '../src/path-tracer.js';
 import { viewTransformShader } from '../src/shaders.js';
 import '../src/view-transform-shader.js';
-import { capturePathTracedOutput, captureVideoOutput, VIDEO_CLIP_FORMATS } from '../src/studio-export-pipeline.js';
-import { exportStudioImage } from '../src/studio-features-wiring.js';
-import { STUDIO_LOOK_PRESETS } from '../src/studio-look-gallery.js';
-import { createStudio } from '../src/studio.js';
 import {
   AGX_CONTRAST_LOOK_PARAMETERS,
   applyViewTransform,
@@ -19,7 +14,6 @@ import {
   resolveNamedLook,
 } from '../src/view-transform.js';
 import { AGX_CONTRAST_LOOK_NAMES, FILMIC_CONTRAST_LOOK_NAMES, LOOK_NAMES } from '../src/view-transform-names.js';
-import { createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 function makeRgbaFrame(width, height, seedOffset = 0) {
   const rgba = new Uint8Array(width * height * 4);
@@ -132,131 +126,14 @@ test('Filmic contrast looks are deterministic, preserve mid grey and order contr
   }
 });
 
-test('path tracer accepts string contrast look names in options, toneMapToRgba8 and renderPathTracedImage', async () => {
+test('contrast look names resolve cleanly and reject unknown looks', () => {
   assert.equal(resolveNamedLook(null), null);
   assert.equal(resolveNamedLook('agx-high-contrast').size, 17);
   assert.throws(() => resolveNamedLook('unknown-contrast'), RangeError);
-  assert.throws(() => normalizePathTracerOptions({ look: 'unknown-contrast' }), /Path tracer look must be one of/);
-  assert.equal(normalizePathTracerOptions({ viewTransform: 'agx', look: 'agx-high-contrast' }).look, 'agx-high-contrast');
-
-  const ramp = new Float32Array([0.02, 0.02, 0.02, 1.5, 1.5, 1.5]);
-  const baseBytes = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'agx' });
-  const highBytes = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'agx', look: 'agx-high-contrast' });
-  const lowBytes = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'agx', look: 'agx-low-contrast' });
-  assert.ok(highBytes[0] < baseBytes[0] && baseBytes[0] < lowBytes[0], 'AgX shadow byte ordering in path tracer');
-  assert.ok(highBytes[4] > baseBytes[4] && baseBytes[4] > lowBytes[4], 'AgX highlight byte ordering in path tracer');
-
-  const filmicBase = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'filmic' });
-  const filmicHigh = toneMapToRgba8(ramp, 2, 1, { viewTransform: 'filmic', look: 'filmic-very-high-contrast' });
-  assert.ok(filmicHigh[0] < filmicBase[0] && filmicHigh[4] > filmicBase[4], 'Filmic contrast ordering in path tracer');
-
-  const triangle = {
-    name: 'panel',
-    geometry: {
-      positions: new Float32Array([-2, -2, 0, 2, -2, 0, 0, 2, 0]),
-      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
-      uvs: new Float32Array([0, 0, 1, 0, 0.5, 1]),
-      indices: new Uint32Array([0, 1, 2]),
-    },
-    matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-    material: { tag: 'surface', color: [0.6, 0.6, 0.6], roughness: 0.7, metallic: 0 },
-  };
-  const scene = {
-    parts: [triangle],
-    environment: { lightDirection: [0, 0.5, 1], keyColor: [1, 1, 1], keyIntensity: 2.5 },
-    camera: { eye: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 50 },
-  };
-  const tracedPlain = await renderPathTracedImage(scene, { width: 16, height: 16, samples: 1, bounces: 1, denoise: false, viewTransform: 'agx' });
-  const tracedHigh = await renderPathTracedImage(scene, { width: 16, height: 16, samples: 1, bounces: 1, denoise: false, viewTransform: 'agx', look: 'agx-very-high-contrast' });
-  assert.deepEqual(tracedPlain.linear, tracedHigh.linear, 'look applies at tone map without altering linear radiance');
-  assert.notDeepEqual([...tracedPlain.rgba], [...tracedHigh.rgba]);
-
-  // capturePathTracedOutput forwards look through to path tracer
-  let forwardedLook = null;
-  await capturePathTracedOutput({
-    ...scene,
-    output: { width: 16, height: 16 },
-    samples: 1,
-    oidnDenoise: false,
-    viewTransform: 'filmic',
-    look: 'filmic-high-contrast',
-    loadPathTracer: async () => ({
-      renderPathTracedImage: async (_scene, options) => {
-        forwardedLook = options.look;
-        return tracedHigh;
-      },
-      toneMapToRgba8,
-    }),
-  });
-  assert.equal(forwardedLook, 'filmic-high-contrast');
-});
-
-test('Studio Looks gallery and Film Look preset selector pair AgX and Filmic contrast looks cleanly', async testContext => {
-  for (const name of AGX_CONTRAST_LOOK_NAMES) {
-    const preset = STUDIO_LOOK_PRESETS.find(item => item.id === name);
-    assert.equal(preset?.viewTransform, 'agx');
-    assert.equal(preset?.look, name);
-  }
-  for (const name of FILMIC_CONTRAST_LOOK_NAMES) {
-    const preset = STUDIO_LOOK_PRESETS.find(item => item.id === name);
-    assert.equal(preset?.viewTransform, 'filmic');
-    assert.equal(preset?.look, name);
-  }
-
-  const dom = installStudioDom();
-  const studio = createStudio(dom.container, {
-    recipe: {
-      format: 'crucible.scene',
-      schemaVersion: 1,
-      geometries: [{ id: 'cube', type: 'box' }],
-      materials: [{ id: 'paint', tag: 'surface', color: [0.8, 0.3, 0.2], roughness: 0.4, metallic: 0 }],
-      nodes: [{ id: 'hero', geometry: 'cube', material: 'paint', translation: [0, 0.5, 0] }],
-      camera: { eye: [0, 2, 5], target: [0, 0.5, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 },
-      environment: { setup: 'studio' },
-    },
-    createRenderer: () => createFakeRenderer(),
-  });
-  testContext.after(() => {
-    studio.dispose();
-    dom.uninstall();
-  });
-
-  studio.setWorkspace('look', 'effects');
-  const viewTransformSelect = dom.container.descendants().find(element => element.getAttribute?.('aria-label') === 'View transform');
-  const lookPresetSelect = dom.container.descendants().find(element => element.getAttribute?.('aria-label') === 'Look preset');
-  assert.ok(viewTransformSelect);
-  assert.ok(lookPresetSelect);
-
-  lookPresetSelect.value = 'agx-high-contrast';
-  dispatch(lookPresetSelect, 'change');
-  await dom.settle();
-  assert.equal(studio.exportRecipe().environment.viewTransform, 'agx');
-  assert.equal(studio.exportRecipe().environment.look, 'agx-high-contrast');
-
-  // Switching to Filmic drops the incompatible AgX contrast look
-  viewTransformSelect.value = 'filmic';
-  dispatch(viewTransformSelect, 'change');
-  await dom.settle();
-  assert.equal(studio.exportRecipe().environment.viewTransform, 'filmic');
-  assert.equal(studio.exportRecipe().environment.look, undefined);
-  assert.equal(lookPresetSelect.value, '');
-
-  // Picking a Filmic contrast look pairs viewTransform: 'filmic'
-  lookPresetSelect.value = 'filmic-very-high-contrast';
-  dispatch(lookPresetSelect, 'change');
-  await dom.settle();
-  assert.equal(studio.exportRecipe().environment.viewTransform, 'filmic');
-  assert.equal(studio.exportRecipe().environment.look, 'filmic-very-high-contrast');
-
-  // Clearing back to None clears environment.look
-  lookPresetSelect.value = '';
-  dispatch(lookPresetSelect, 'change');
-  await dom.settle();
-  assert.equal(studio.exportRecipe().environment.look, undefined);
 });
 
 // ============================================================================
-// 2. Studio WebM & GIF clip export
+// 2. GIF & WebM clip encoding
 // ============================================================================
 
 test('encodeGifOutput writes deterministic GIF89a bytes with global palette, looping extension and LZW reset', () => {
@@ -388,90 +265,4 @@ test('muxWebmVideo and encodeWebmOutput write valid EBML/WebM containers for VP9
     encodeWebmOutput({ frames: [makeRgbaFrame(8, 8, 0)], width: 8, height: 8, fps: 10, VideoEncoderClass: UnsupportedEncoder, VideoFrameClass: FakeVideoFrame }),
     /no supported WebCodecs VP9 or VP8/,
   );
-});
-
-test('captureVideoOutput and exportStudioImage export GIF and WebM clips end-to-end and restore scene time', async () => {
-  assert.deepEqual(VIDEO_CLIP_FORMATS, ['mp4', 'webm', 'gif']);
-  const canvas = { width: 16, height: 12, style: { width: '16px', height: '12px' } };
-  const renderer = { pixelRatio: 1, resize() {} };
-  const times = [];
-  const controller = {
-    viewportWidth: 16,
-    viewportHeight: 12,
-    time: 2.5,
-    scene: { output: { width: 16, height: 12 }, environment: {}, effects: {}, parts: [], camera: {} },
-    setViewportSize() {},
-    setTime(seconds) { times.push(seconds); },
-  };
-
-  const gifResult = await captureVideoOutput({
-    canvas,
-    controller,
-    renderer,
-    output: { width: 16, height: 12 },
-    format: 'gif',
-    fps: 10,
-    durationSeconds: 0.3,
-    captureFrame: index => ({ rgba: makeRgbaFrame(16, 12, index) }),
-  });
-  assert.equal(gifResult.format, 'gif');
-  assert.equal(gifResult.mimeType, 'image/gif');
-  assert.equal(gifResult.frameCount, 3);
-  assert.equal(new TextDecoder('latin1').decode(gifResult.bytes.subarray(0, 6)), 'GIF89a');
-  assert.equal(times.at(-1), 2.5, 'scene time is restored');
-
-  await assert.rejects(
-    captureVideoOutput({ canvas, controller, renderer, output: { width: 16, height: 12 }, format: 'avi', fps: 10, durationSeconds: 1, captureFrame: () => {} }),
-    /Video format must be one of mp4, webm, gif/,
-  );
-  await assert.rejects(
-    captureVideoOutput({ canvas, controller, renderer, output: { width: 16, height: 12 }, format: 'gif', fps: 60, durationSeconds: 1, captureFrame: () => {} }),
-    /GIF export requires integer FPS/,
-  );
-
-  // Studio wiring saves real .gif and .webm downloads with matching MIME types
-  const downloads = [];
-  const reports = [];
-  const baseWiring = {
-    activeFileName: 'lighthouse.scene.json',
-    desktop: null,
-    controller,
-    canvas,
-    getRenderer: () => renderer,
-    captureOutputStill: () => { throw new Error('not used for clip'); },
-    capturePngDataUrl: () => 'data:image/png;base64,AAAA',
-    captureRgbaFrame: () => ({ width: 16, height: 12, rgba: makeRgbaFrame(16, 12, 1) }),
-    reportExport: (kind, payload) => reports.push({ kind, ...payload }),
-    reportExportFailure: (_kind, error) => { throw error; },
-    announce: () => {},
-    triggerBlobDownload: (bytes, fileName, mimeType) => downloads.push({ bytes, fileName, mimeType }),
-    dataUrlByteLength: () => 0,
-  };
-
-  await exportStudioImage({ ...baseWiring, options: { renderMode: 'raster', imageFormat: 'gif', videoFps: 10, videoDuration: 1 } });
-  assert.equal(downloads.at(-1).fileName, 'lighthouse.gif');
-  assert.equal(downloads.at(-1).mimeType, 'image/gif');
-  assert.equal(new TextDecoder('latin1').decode(downloads.at(-1).bytes.subarray(0, 6)), 'GIF89a');
-
-  await exportStudioImage({
-    ...baseWiring,
-    options: {
-      renderMode: 'raster',
-      imageFormat: 'webm',
-      videoFps: 10,
-      videoDuration: 1,
-      encodeVideo: async ({ frames, width, height, fps }) => ({
-        bytes: muxWebmVideo({
-          chunks: frames.map((entry, index) => ({ data: new Uint8Array([0x82, index + 1]), timestampUs: Math.round(entry.timeSeconds * 1e6), keyFrame: index === 0 })),
-          width,
-          height,
-          fps,
-        }),
-      }),
-    },
-  });
-  assert.equal(downloads.at(-1).fileName, 'lighthouse.webm');
-  assert.equal(downloads.at(-1).mimeType, 'video/webm');
-  assert.deepEqual([...downloads.at(-1).bytes.subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3]);
-  assert.equal(reports.at(-1).fileName, 'lighthouse.webm');
 });

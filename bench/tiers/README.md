@@ -2,7 +2,7 @@
 
 Each row says what ran. The tier names are working names from the render roadmap (#890): `draft`, `realtime`, `realtime-high`, `final`. `realtime-high` is Glaze at 8 samples with a finer level of detail; this suite does not measure it yet, and its cached global illumination (#902) is not planned.
 
-Depends on #921 (`bench/cycles-parity`, [`docs/cycles-parity.md`](../../docs/cycles-parity.md)): the Cycles script, the native trace script, `compare.py` and `measure-gpu-run.py` are reused. The Cook against Cycles numbers on one scene are in that document; this suite repeats them with the other Cook backends beside them.
+Depends on the reference scene harness (`render-glaze` and `measure-quality`): compare Glaze tiers and runtime metrics across the reference scenes.
 
 The `quality` setting that picks a tier is now in the MCP render tools; `measure-quality.mjs` measures the four tiers through it and the table is in [`docs/mcp.md`](../../docs/mcp.md) under "Render quality". This suite is internal to the repository for regression checks.
 
@@ -41,7 +41,7 @@ One scene, as the first step. The other five scenes of `bench/reference/scenes.j
 | final | Offline images | Cook gpu (WebGL2) | 74.4 ms a sample (57.3 to 79.2) plus 4.8 to 7.9 s compile | same Cycles | same | +496 MiB |
 | final | Offline images | Cook cpu (JS, 8 threads) | 786 ms a sample (561 to 1,022) | same Cycles | same | not a card job |
 
-Footnote. RTX 3060 12 GB (driver 621.14), Intel i7-14700KF, Windows 11, Chrome 157.0.8103.50 headless on D3D11 (ANGLE), Node 24.19.0, Blender 5.3.0, three.js not run. 960 by 540, measured 2026-11-11. The card was shared with other sessions' jobs in every run (utilisation 17 to 100 percent before and during runs), so ranges are wide; medians of three runs, interleaved. The Cook numbers will change when the new kernel lands: [`docs/cycles-parity.md`](../../docs/cycles-parity.md) holds the Cook against Cycles comparison and its conditions.
+Footnote. RTX 3060 12 GB (driver 621.14), Intel i7-14700KF, Windows 11, Chrome 157.0.8103.50 headless on D3D11 (ANGLE), Node 24.19.0. 960 by 540, measured 2026-11-11. The card was shared with other sessions' jobs in every run (utilisation 17 to 100 percent before and during runs), so ranges are wide; medians of three runs, interleaved.
 
 ### Cook against Cycles at equal error and at equal time
 

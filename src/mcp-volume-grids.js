@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { setVolumeGridLoader, VOLUME_GRID_MAX_BYTES } from './volume-grid.js';
 import { VOLUME_GRID_SEQUENCE_MAX_BYTES, VOLUME_GRID_SEQUENCE_MAX_FRAMES } from './volume-grid-sequence.js';
 import { AGENT_ASSET_LIMITS } from './agent-asset-limits.js';
-import { explosionGridByteLength, explosionGridBytes, explosionGridNamesFor } from './explosion-grids.js';
 
 // Lets a recipe name a grid volume's file (`grid: "blast.67vg"`) in the MCP server: the name is looked up in one folder, never as a path, so a
 // recipe cannot read anywhere else. The folder is the server's working directory unless this variable names another.
@@ -22,8 +21,7 @@ export function readVolumeGridFile(name, directory) {
   try {
     descriptor = openSync(path, 'r');
   } catch {
-    // The grids add-explosion names are baked from the name when no such file exists, so its recipe works in any session (#1050).
-    return explosionGridBytes(name);
+    return null;
   }
   try {
     // The size comes from the open file, so the file checked is the file read.
@@ -57,11 +55,6 @@ export function volumeGridUses(value) {
       node.forEach(child => visit(child, depth + 1));
       return;
     }
-    if (node.type === 'add-explosion') {
-      // The fireball grid of an add-explosion is made while the page applies it, so its files go to the page with the call (#1050).
-      const names = explosionGridNamesFor(node);
-      if (names) uses.push({ names, label: 'add-explosion' });
-    }
     if (Array.isArray(node.localVolumes)) {
       node.localVolumes.forEach((volume, index) => {
         if (!volume || typeof volume !== 'object' || volume.shape !== 'grid') return;
@@ -93,9 +86,7 @@ export function volumeGridFileBytes(value, directory) {
       try {
         size = statSync(resolve(gridRoot(directory), name)).size;
       } catch {
-        // No file: a grid that add-explosion bakes counts at its known size without baking it (#1903); any other missing name is
-        // named by readVolumeGridFiles in its own error.
-        size = explosionGridByteLength(name) ?? 0;
+        size = 0;
       }
       sizes.set(name, size);
       total += size;

@@ -4,7 +4,6 @@ import { createAgentScene, loadAgentSceneModules, agentSceneModulesNeeded } from
 import { effectiveShadowCascades } from '../src/cascaded-shadows.js';
 import { bakeLightmaps } from '../src/light-bake.js';
 import { box } from '../src/geometry.js';
-import { describeIgnoredFeatures } from '../src/path-tracer.js';
 import { AGENT_SCENE_CAPABILITIES } from '../src/agent-scene-capabilities.js';
 import { SUN_BIT, POINT_FIRST_BIT } from '../src/light-linking.js';
 
@@ -123,11 +122,6 @@ test('cascades turn on by themselves only where one map is coarse, and an explic
 test('scene_capabilities says recipes reach linking and cascades', () => {
   assert.ok(AGENT_SCENE_CAPABILITIES.lightLinking.fields.includes('environment.keyAffects'));
   assert.deepEqual([...AGENT_SCENE_CAPABILITIES.shadowCascades.counts], [0, 1, 2, 3, 4]);
-});
-
-test('the path tracer traces linking, so its report does not list it', async () => {
-  const scene = await sceneFrom(sceneRecipe({ keyAffects: ['left'] }));
-  assert.ok(!describeIgnoredFeatures(scene.parts, {}).some(note => /Light linking/.test(note)));
 });
 
 function bakeRoom() {

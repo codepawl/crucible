@@ -27,7 +27,7 @@ Start the server with `npx --package @codepawlhq/crucible crucible-mcp --backend
 6. `scene_checkpoint` before a risky batch, `scene_restore` to undo, `scene_release_checkpoint` after. Without a checkpoint, `scene_restore` with `revision` goes back to one of the last 4 earlier revisions.
 7. `scene_export_recipe` keeps the result (save as `.cru`; `.json` stays supported). `scene_dispose` a scene you finished with.
 
-Beside the loop: `mesh_inspect`, `mesh_edit` and `mesh_stack` edit polygon meshes (see the modeling row below), and `scene_apply { "type": "operator", ... }` runs scene/mesh batch operators (`scene_capabilities` topic `operators`). `scene_walkmap` returns a grid of walkable and blocked cells for placing characters and paths. `scene_ask_user` lets the person pin notes (or lasso a region) on the view when a change is hard to put in words; `scene_export_web` with `review: true` does the same on a phone. Shared materials, lassos and `reviewFile` are in `effects-and-feedback.md`.
+Look at it (`scene_look`, `scene_review`, `scene_fit_look`), save or undo (`scene_checkpoint`, `scene_restore`), or inspect (`scene_inspect`, `mesh_inspect`). Beside the loop: `mesh_edit` and `mesh_stack` edit polygon meshes (see the modeling row below), and `scene_apply { "type": "operator", ... }` runs scene/mesh batch operators (`scene_capabilities` topic `operators`). `scene_ask_user` lets the person pin notes (or lasso a region) on the view when a change is hard to put in words; `scene_export_web` with `review: true` does the same on a phone. Shared materials, lassos and `reviewFile` are in `effects-and-feedback.md`.
 
 `sessionId` may be left out: the last used scene is meant. With two scenes open, pass it on every call. The server keeps 4 scenes and closes the least recently used (`evictedSessions` in the create result), and 16 checkpoints per scene, oldest first (`evictedCheckpointIds`).
 Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `branch` per shot), keep one with `scene_restore`.
@@ -43,8 +43,7 @@ Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `
 | Lens, focal length, depth of field, shift, orthographic | `${CLAUDE_SKILL_DIR}/references/camera.md` |
 | Motion tracks (camera, nodes, lights, sun, sky, effects), shots, timeline | `${CLAUDE_SKILL_DIR}/references/film-and-animation.md` |
 | A call failed, a diagnostic appeared, the picture is wrong | `${CLAUDE_SKILL_DIR}/references/errors-and-recovery.md` |
-| Explosion, `material.retro`, vehicle damage, pins and lasso from the person, review page, splat palette | `${CLAUDE_SKILL_DIR}/references/effects-and-feedback.md` |
-| A playable game: animate a placed, retargeted character (idle, walk, run), web export | `${CLAUDE_SKILL_DIR}/references/game.md` |
+| Explosion, `material.retro`, pins and lasso from the person, review page, splat palette | `${CLAUDE_SKILL_DIR}/references/effects-and-feedback.md` |
 | Polygon modeling: extrude, inset, bevel, booleans, mirror, array, retopo, LODs, bake, UV check | `${CLAUDE_SKILL_DIR}/references/mesh-modeling.md` |
 | Scene code against the npm library, not MCP | `${CLAUDE_SKILL_DIR}/references/scene-contract.md` |
 
@@ -67,24 +66,21 @@ Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `
 - Put parts against each other with `schemaVersion: 2` `place` constraints (`scene_capabilities` topic `constraints`) or v1 node `relations` (`attach`, `gap`, `flush`, `align`, `centered`) so one `set-node` resizes the body and attached parts follow.
 - Surfaces without UVs: material `pattern` (wood, bricks, marble, metal, fabric). Glass: `transmission` with a nonzero
   `thickness`. Details are in `scene_capabilities`.
-- Hide a node with `visible: false`; `castShadow`, `receiveShadow`, `holdout` and `shadowCatcher` are node flags too; a window pane takes `rayVisibility: 'glass'` so the path tracer lets sun and sky through
+- Hide a node with `visible: false`; `castShadow`, `receiveShadow`, `holdout` and `shadowCatcher` are node flags too
   (the last two need a transparent canvas, so they matter for exported composites, not `scene_look`).
 - Characters and creatures: recipe `armatures` plus `skin` per mesh node, `motion.ik`, imported GLBs through the
-  `asset` node field and `scene_asset_catalog`. Physics, cloth, particles and hair are recipe sections.
+  `asset` node field and `scene_asset_catalog`. Physics, particles and hair are recipe sections.
   `scene_inspect` reports their results; read those instead of guessing from a picture.
 - A catalog GLB ID is the file's SHA-256 and changes on a re-export. Place by name instead: `asset: { "name": "sheep_body.glb" }`
   (`assetName` in `scene_create_asset`); pass `id` or `name`, not both.
 - A folder of more than 256 numbered images appears once under `sequences` in `scene_asset_catalog`. Use
   `map: { sequence: { catalog: "frame_####.png", fps } }` on a material, not a `frames` list.
-- Third-party controller or camera kinds exist only when the server owner started it with `--addons` and `--allow-addon`:
-  read `scene_capabilities` topic `addons` for the names, then set `game.player.controller` or `game.camera` to one.
-  You cannot load an addon from a tool.
-- Export (`scene_export_glb`, needs `--jobs`): GLB (supports `compression: "meshopt"` and `variants` for `KHR_materials_variants`, or `output.variants`), or mesh-only `format: "obj" | "stl" | "ply" | "3mf"` with `unit`, `up`, and `nodes`.
+- Export (`scene_export_glb`, needs `--jobs`): GLB (supports `compression: "meshopt"` and `variants` for `KHR_materials_variants`, or `output.variants`), or mesh-only `format: "obj" | "stl" | "ply"` with `unit`, `up`, and `nodes`.
 - Pre-bake & detail bake: check UV overlaps with `mesh_inspect { uvOverlap: true }`, bake high-to-low normal/ORM/channel maps with `material.bakeFrom`, or run one-call decimate + unwrap + bake via `scene_apply { "type": "operator", "name": "bake-sculpt-to-low", "node": ... }`.
 
 ## Finish
 
 Deliver the recipe, one `scene_look` image and any limit you hit. Say what you measured (counts, bounds, seconds)
-apart from what you judged by eye. Do not claim Blender parity or general speed over three.js. Build scenes with these tools, not with a bare three.js script.
+apart from what you judged by eye. Build scenes with these tools, not with a bare script.
 Changes, including unreleased and breaking ones: `https://crucible.codepawl.com/changelog.json`.
 A Crucible bug: `gh issue create -R codepawl/crucible` with the steps, the recipe and a still; no local paths.

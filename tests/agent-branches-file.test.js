@@ -96,8 +96,10 @@ test('a name over 24 characters, a symlink and a FIFO are ignored, and notices n
     await writeFile(join(folder, 'real.json'), JSON.stringify({ format: 'crucible.branches', schemaVersion: 1, branches: [{ name: 'a', recipe }] }));
     await symlink(join(folder, 'real.json'), linkPath);
     assert.match((await readBranchesFile(linkPath)).notice, /not a regular file/);
-    const fifoPath = join(folder, 'fifo.branches.json');
-    execFileSync('mkfifo', [fifoPath]);
-    assert.match((await readBranchesFile(fifoPath)).notice, /not a regular file/);
+    if (process.platform !== 'win32') {
+      const fifoPath = join(folder, 'fifo.branches.json');
+      execFileSync('mkfifo', [fifoPath]);
+      assert.match((await readBranchesFile(fifoPath)).notice, /not a regular file/);
+    }
   });
 });

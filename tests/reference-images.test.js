@@ -153,14 +153,11 @@ test('a preview shows the drawing; a final render and a GLB export are byte-iden
   assert.deepEqual(await glbOf(withReference.sessionId), await glbOf(without.sessionId), 'an export never holds a reference image');
 });
 
-test('a path-traced render, a video and a web export carry no reference image and match the scene without it', { timeout: 900000 }, async () => {
+test('a video and exported recipe carry no reference image and match the scene without it', { timeout: 900000 }, async () => {
   const imageId = (await call('scene_asset_catalog', {})).structuredContent.assets.find(asset => (asset.name ?? asset.filename) === 'drawing.png');
   const reference = [{ id: 'side-drawing', image: imageId.id ?? imageId.assetId, view: 'side', size: 2 }];
   const withReference = (await call('scene_create', { recipe: sceneRecipe(reference) })).structuredContent;
   const without = (await call('scene_create', { recipe: sceneRecipe() })).structuredContent;
-  const pathTraced = {};
-  const small = { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer', samples: 4, bounces: 1, seed: 1, backend: 'cpu', maxSeconds: 60 } };
-  assert.deepEqual(await finalRenderBytes(withReference.sessionId, pathTraced, small), await finalRenderBytes(without.sessionId, pathTraced, small), 'a path-traced render never reads a reference image');
   const clip = { kind: 'video', width: 64, height: 64, fps: 2, duration: 1 };
   // The video leg needs the encoder, which the unit runners do not install.
   if (spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0) {

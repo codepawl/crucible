@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseGltf } from '../src/gltf.js';
-import { demoSceneDescription } from '../scripts/render-readme-previews.mjs';
 
 function pngHeaderUri(width, height) {
   const header = new Uint8Array(24);
@@ -130,15 +129,4 @@ test('maxTexturePixels emits no budget warnings when textures fit within the bud
   assert.deepEqual(asset.scaledTextures, []);
   assert.deepEqual(asset.warnings, []);
   asset.dispose();
-});
-
-test('demo preview scene description allows exported demo textures above 36.3M pixels without halving', () => {
-  const description = demoSceneDescription({
-    source: 'monk',
-    name: 'cook-monk',
-    eye: [20, 0.9, -9.5],
-    target: [20, 0.9, -19.5],
-    fov: 55,
-  });
-  assert.ok(description.gltfOptions.maxTexturePixels >= 67_108_864, `expected >= 64M pixels, got ${description.gltfOptions.maxTexturePixels}`);
 });

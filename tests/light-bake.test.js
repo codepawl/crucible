@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { box } from '../src/geometry.js';
 import { exportGlb } from '../src/export.js';
-import { BAKE_LIMITS, MAX_BAKE_POINT_LIGHTS, MAX_BAKE_SPOT_LIGHTS, MAX_BAKE_AREA_LIGHTS, bakeLightmaps, normalizeBakeOptions, planLightmaps, MAX_BAKE_PARTS, MAX_GPU_BAKE_PARTS } from '../src/light-bake.js';
-import { bakeLightmapsAsync } from '../src/light-bake-gpu.js';
+import { BAKE_LIMITS, MAX_BAKE_POINT_LIGHTS, MAX_BAKE_SPOT_LIGHTS, MAX_BAKE_AREA_LIGHTS, bakeLightmaps, normalizeBakeOptions, planLightmaps, MAX_BAKE_PARTS } from '../src/light-bake.js';
 
 const cube = box(0, 1);
 
@@ -278,31 +277,13 @@ test('the default bounces follow most of the light that a closed room keeps, whi
   assert.equal(BAKE_LIMITS.bounces.fallback, 3);
 });
 
-test('the backend option is cpu, gpu or webgpu, and the synchronous bake refuses the GPU ones', async () => {
+test('the backend option is cpu or gpu for synchronous validation and cpu limit applies', () => {
   assert.equal(normalizeBakeOptions({ backend: 'gpu' }).backend, 'gpu');
   assert.equal(normalizeBakeOptions({ backend: 'webgpu' }).backend, 'webgpu');
-  assert.throws(() => bakeLightmaps(smallRoom(), lamp, { ...fastOptions, backend: 'webgpu' }), { name: 'TypeError', message: /"webgpu".*light-bake-gpu/ });
   for (const bad of ['WebGPU', 'GPU', 1]) assert.throws(() => normalizeBakeOptions({ backend: bad }), { name: 'TypeError', message: /backend/ }, String(bad));
-  assert.throws(() => bakeLightmaps(smallRoom(), lamp, { ...fastOptions, backend: 'gpu' }), { name: 'TypeError', message: /light-bake-gpu/ });
-  const asynchronous = await bakeLightmapsAsync(smallRoom(), lamp, fastOptions);
-  const synchronous = bakeLightmaps(smallRoom(), lamp, fastOptions);
-  assert.equal(asynchronous.report.backend, 'cpu');
-  assert.deepEqual(Array.from(lightmapBytes(asynchronous.parts[0])), Array.from(lightmapBytes(synchronous.parts[0])));
-});
-
-test('a GPU bake needs a page with WebGL2 and does not take light linking or a sky-only run', async () => {
-  await assert.rejects(bakeLightmapsAsync(smallRoom(), lamp, { ...fastOptions, backend: 'gpu' }), /WebGL2/);
-  await assert.rejects(bakeLightmapsAsync(smallRoom(), lamp, { ...fastOptions, backend: 'gpu', skyOnly: true }), /CPU backend only/);
-  const linked = { pointLights: [{ ...lamp.pointLights[0], affects: ['floor'] }], keyColor: [0, 0, 0] };
-  await assert.rejects(bakeLightmapsAsync(smallRoom(), linked, { ...fastOptions, backend: 'gpu' }), /light linking/);
-});
-
-test('the GPU backend takes up to 1024 parts where the CPU bake takes 256', () => {
+  assert.throws(() => bakeLightmaps(smallRoom(), lamp, { ...fastOptions, backend: 'gpu' }), { name: 'TypeError', message: /use "cpu"/ });
   const crowd = Array.from({ length: MAX_BAKE_PARTS + 1 }, (_, index) => placed(`part-${index}`, [index, 0, 0], [0.5, 0.5, 0.5]));
   assert.throws(() => planLightmaps(crowd, lamp, fastOptions), { name: 'RangeError', message: /1 to 256 parts/ });
-  assert.equal(planLightmaps(crowd, lamp, { ...fastOptions, backend: 'gpu' }).entries.length, crowd.length);
-  const tooMany = Array.from({ length: MAX_GPU_BAKE_PARTS + 1 }, (_, index) => placed(`part-${index}`, [index, 0, 0], [0.5, 0.5, 0.5]));
-  assert.throws(() => planLightmaps(tooMany, lamp, { ...fastOptions, backend: 'gpu' }), { name: 'RangeError', message: /1 to 1024 parts/ });
 });
 
 test('a light map that the export skips because the part has an emissive map needs no lightUvs', () => {

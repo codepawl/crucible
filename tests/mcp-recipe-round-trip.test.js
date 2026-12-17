@@ -94,19 +94,6 @@ test('an exported one-box recipe is accepted by scene_create unchanged', async (
   });
 });
 
-test('an exported recipe with fracture joints is accepted by scene_create', async () => {
-  await withRoundTripClient(async client => {
-    await assertAccepted(client, fractureRecipe());
-    const fractured = await applyOperations(client, [{ type: 'fracture-node', node: 'crate', cells: 4, strength: 10, seed: 1 }]);
-    assert.equal(fractured.isError, false, fractured.text);
-    const recipe = await exportedRecipe(client);
-    const joint = recipe.physics.joints[0];
-    assert.equal(typeof joint.name, 'string');
-    assert.equal(joint.breakImpulse, 10);
-    await assertAccepted(client, recipe);
-  });
-});
-
 test('scene_create accepts physics events, fields and ragdoll', async () => {
   await withRoundTripClient(async client => {
     const withEvents = fractureRecipe();

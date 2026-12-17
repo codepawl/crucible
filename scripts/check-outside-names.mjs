@@ -59,7 +59,6 @@ function isAllowedOccurrence(name, lineText, matchEnd) {
 // Whole files kept out of the scan, with the reason. Their job is to name the tool.
 export const EXCLUDED_PATHS = Object.freeze({
   'docs/studio-blender-parity.md': 'the compatibility map of Studio against that program, kept on purpose',
-  'docs/blender-addon.md': 'the guide of the add-on for that program, whose name is the subject',
 });
 
 const WHOLE_LINE_PATH = /^(docs|changes|skills)\/|^README\.md$/;

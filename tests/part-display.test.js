@@ -2,14 +2,10 @@ import './support/load-agent-scene-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
-import { createStudioController } from '../src/studio.js';
 import { createSceneQuery } from '../src/scene-query.js';
 import { setPartsLocked } from '../src/agent-locks.js';
 import { setPartsDisplay, displayOf, isSelectable, rendersInFinal } from '../src/part-display.js';
 import { boundsSegments, edgeDisplayOf, partsForTarget, describePartDraw, drawFor } from '../src/part-display-draw.js';
-import { nodeIdsInRectangle } from '../src/studio-box-select.js';
-import { createThroughPicker } from '../src/studio-shading-parts.js';
-import { createViewportHover } from '../src/studio-viewport-hover.js';
 
 function recipe() {
   return {
@@ -78,20 +74,6 @@ test('a final render ignores wire and bounds and skips only a part with render f
   assert.equal(partsForTarget(parts, 'viewport')[0], partsForTarget(parts, 'viewport')[0], 'a stand-in is kept, as the renderer knows a part by identity');
 });
 
-function controllerWith(edit) {
-  const scene = createAgentScene(recipe());
-  if (edit) edit(scene);
-  return createStudioController({ scene, viewportWidth: 800, viewportHeight: 600 });
-}
-
-test('a click skips a part that is not selectable and hits what is behind it', () => {
-  const controller = controllerWith(scene => setPartsDisplay(scene, { parts: ['hero'], selectable: false }));
-  const point = controller.projectWorldPoint([0, 0.5, 0]);
-  assert.equal(controller.pickAt(point.x, point.y).id, 'ground');
-  const plain = controllerWith();
-  assert.equal(plain.pickAt(point.x, point.y).id, 'hero');
-});
-
 test('the scene query ignores the parts a caller names', () => {
   const quad = { positions: Float32Array.of(-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1), indices: Uint32Array.of(0, 2, 1, 0, 3, 2) };
   const matrix = height => Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, height, 0, 1);
@@ -99,18 +81,6 @@ test('the scene query ignores the parts a caller names', () => {
   const ray = { origin: [0, 5, 0], direction: [0, -1, 0] };
   assert.equal(query.raycast(ray).id, 'high');
   assert.equal(query.raycast({ ...ray, ignorePart: part => part.id === 'high' }).id, 'low');
-});
-
-test('select all, invert and box select leave out a part that is not selectable', () => {
-  const controller = controllerWith(scene => setPartsDisplay(scene, { parts: ['orb'], selectable: false }));
-  assert.deepEqual([...controller.selectAll()].sort(), ['ground', 'hero']);
-  controller.selectNodes(['hero']);
-  assert.deepEqual([...controller.invertSelection()], ['ground']);
-  const everywhere = { left: -1e5, right: 1e5, top: -1e5, bottom: 1e5 };
-  assert.ok(!nodeIdsInRectangle(controller, everywhere).includes('orb'));
-  assert.ok(nodeIdsInRectangle(controller, everywhere).includes('hero'));
-  controller.selectNodes(['orb']);
-  assert.deepEqual([...controller.selectedNodeIds], ['orb'], 'a named node stays reachable, as from the Scene list');
 });
 
 test('the operator sets fields on many parts in one undo step', () => {
@@ -163,31 +133,4 @@ test('the fields round trip through save and load', () => {
   const node = nodeOf(loaded, 'hero');
   assert.deepEqual([displayOf(node), isSelectable(node), rendersInFinal(node)], ['wire', false, false]);
   assert.equal(loaded.parts.find(part => part.name === 'hero').properties.display, 'wire', 'the drawn part carries the fields');
-});
-
-test('the see-through pick passes a part that is not selectable, on the first click and on a click again', () => {
-  const controller = controllerWith(scene => setPartsDisplay(scene, { parts: ['hero'], selectable: false }));
-  const point = controller.projectWorldPoint([0, 0.5, 0]);
-  const through = createThroughPicker();
-  assert.equal(controller.pickAt(point.x, point.y, { through }).id, 'ground');
-  assert.equal(controller.pickAt(point.x, point.y, { through }).id, 'ground', 'there is nothing behind the ground to step to');
-  const plain = controllerWith();
-  assert.equal(plain.pickAt(point.x, point.y, { through: createThroughPicker() }).id, 'hero');
-});
-
-function hoverOver(controller, point) {
-  const handlers = {};
-  const viewportElement = { ownerDocument: null, addEventListener: (name, handler) => { handlers[name] = handler; }, removeEventListener() {} };
-  controller.selectNodes(['orb']);
-  const hover = createViewportHover({ controller, viewportElement, localCoordinates: () => point, canHover: () => true });
-  handlers.pointermove({});
-  return hover.hoveredNodeId;
-}
-
-test('hover highlights what is behind a part that is not selectable, not the part', () => {
-  const blocked = controllerWith(scene => setPartsDisplay(scene, { parts: ['hero'], selectable: false }));
-  const point = blocked.projectWorldPoint([0, 0.5, 0]);
-  assert.equal(hoverOver(blocked, point), 'ground');
-  assert.equal(hoverOver(controllerWith(), point), 'hero');
-  assert.equal(blocked.surfaceHitsAt([[point.x, point.y]])[0].id, 'hero', 'tools that measure still see the surface');
 });

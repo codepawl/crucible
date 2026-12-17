@@ -45,17 +45,17 @@ The [reference](mcp-reference.md#workflow) lists all eleven steps and what each 
 }
 ```
 
-`npx crucible doctor` checks Node, Chrome, folders and the client configs. The [reference](mcp-reference.md#requirements-and-launch) has the install routes, the optional `vegetation-scans` pack and the setup check. It also lists [what was tried on which client](mcp-reference.md#other-clients-and-models): for the MCP Inspector CLI it reads "Lists all 27 tools through `tools/list`".
+`npx crucible doctor` checks Node, Chrome, folders and the client configs. The [reference](mcp-reference.md#requirements-and-launch) has the install routes, the optional `vegetation-scans` pack and the setup check. It also lists [what was tried on which client](mcp-reference.md#other-clients-and-models): for the MCP Inspector CLI it reads "Lists all 26 tools through `tools/list`".
 
 ## The tools by job
 
-The server has 27 tools. The [Tools](mcp-reference.md#tools) table in the reference lists every argument.
+The server has 26 tools. The [Tools](mcp-reference.md#tools) table in the reference lists every argument.
 
 | Job | Tools | What they do |
 | --- | --- | --- |
 | Learn the limits | `scene_capabilities` | List topics, limits and field names |
 | Start a scene | `scene_create`, `scene_create_asset`, `scene_asset_catalog` | Build from a recipe or a GLB, list assets |
-| Read the scene | `scene_inspect`, `mesh_inspect`, `scene_walkmap` | Return node records, mesh lint, UV overlap checks and walkable cells |
+| Read the scene | `scene_inspect`, `mesh_inspect` | Return node records, mesh lint and UV overlap checks |
 | Edit the scene | `scene_apply`, `mesh_edit`, `mesh_stack` | Change nodes, mesh topology and modifiers |
 | Look at it | `scene_look`, `scene_review`, `scene_fit_look` | Render a view, compare cameras, fit a reference |
 | Ask the person | `scene_ask_user` | Collect pins, colours and views from a person |
@@ -82,7 +82,7 @@ Only the person who starts the server sets these. No tool argument can set one. 
 | `--warm-preview` | `on`, `off` | `off` | Starts Chrome with the server ([startup and schemas](mcp-reference.md#startup-and-schemas)) |
 | `--branches`, `--relations`, `--findings` | `on`, `off` | `on` | Hides a feature from the tools ([startup and schemas](mcp-reference.md#startup-and-schemas)) |
 | `--schema-compat` | `auto`, `off`, `gemini`, `openai-strict`, `vscode` | `auto` | Adapts `tools/list` schemas to a client |
-| `--tools` | a preset or a comma-separated list | all 27 tools | Lists only the chosen tools ([tool presets](mcp-reference.md#tool-presets)) |
+| `--tools` | a preset or a comma-separated list | all 26 tools | Lists only the chosen tools ([tool presets](mcp-reference.md#tool-presets)) |
 | `--gpu-queue`, `--gpu-queue-wait` | command, 1 to 3600 seconds | off, 600 | Shares the GPU through a queue ([paths and the GPU queue](mcp-reference.md#paths-and-the-gpu-queue)) |
 | `--addons`, `--allow-addon` | absolute folder, package name (up to 16) | none | Allows [third-party addons](addons.md#the-mcp-server-and-addons) |
 | `--version`, `--check-update`, `--help` | none | none | Print the version, ask the registry, list options |
@@ -134,7 +134,7 @@ Every error an agent can reach names what failed and what to do next ([tool erro
 
 ## Releases
 
-This guide follows `main`, and the npm release can be older. A field, tool or behavior that the last release lacks carries a tag such as `{since 0.25.0}`. It needs that release or a later one, and an older server refuses it by name. `npx -y -p @codepawlhq/crucible crucible-mcp --version` prints the installed version. `npm run check:guide-fields` fails when this guide, the [reference](mcp-reference.md) or the [game guide](game.md) names a newer field without the tag.
+This guide follows `main`, and the npm release can be older. A field, tool or behavior that the last release lacks carries a tag such as `{since 0.25.0}`. It needs that release or a later one, and an older server refuses it by name. `npx -y -p @codepawlhq/crucible crucible-mcp --version` prints the installed version. `npm run check:guide-fields` fails when this guide or the [reference](mcp-reference.md) names a newer field without the tag.
 
 | Release | Adds |
 | --- | --- |

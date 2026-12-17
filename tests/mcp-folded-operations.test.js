@@ -76,10 +76,7 @@ test('a folded operation reaches the backend and applies', async context => {
 test('the backend still rejects bad fields of a folded operation and names the fix', async context => {
   const client = await connectedClient(context, sceneRuntime());
   const cases = [
-    [{ type: 'fracture-node', node: 'wall', cells: 500, strength: 1, seed: 1 }, /cells: got 500; expected a whole number of pieces from 2 to 64/],
-    [{ type: 'fracture-node', node: 'wall', cell: 8, strength: 1, seed: 1 }, /Unknown or unsupported operation field: cell\. Allowed fields: type, node, cells/],
     [{ type: 'bake-motion', nodes: Array.from({ length: 40 }, (_, index) => `part${index}`) }, /nodes: got "40 IDs"; expected a list of 1 to 32 node IDs/],
-    [{ type: 'set-game', gam: {} }, /operation\.gam: got \{\}; expected one of the fields type, game; remove gam/],
     [{ type: 'set-shadow', shadow: { resolutoin: 2048 } }, /shadow\.resolutoin: got 2048; expected one of the fields target, extent/],
     [{ type: 'remove-material', ids: 'brick' }, /operation\.ids: got "brick"; expected one of the fields type, id; remove ids/],
   ];

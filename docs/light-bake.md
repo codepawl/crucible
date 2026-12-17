@@ -98,52 +98,7 @@ A bake that passes its time limit fails with a message that suggests half of wha
 
 When a bake is scaled down, `bake.used` shows what ran and `bake.reduced` is `true`. A house-sized scene gets some baked light instead of none. A scene is refused only when it cannot fit at the floor of 16 samples, 1 bounce and texelsPerUnit 1. The message says how many texels it needs against the 1,000,000 a bake takes, and asks for fewer parts or lights.
 
-A node that hosts cloth is skipped like a hair host, because the cloth simulation replaces its geometry every frame. The renderer also refuses a light map on geometry without `lightUvs`. Baked parts read every other material field live, so motion tracks on colour still work. The lightmap itself is fixed at the rest pose.
-
-## GPU backend
-
-```js
-import { bakeLightmapsAsync } from 'crucible/addons/light-bake-gpu';
-
-const { parts: bakedParts, report } = await bakeLightmapsAsync(parts, lighting, { backend: 'gpu', samples: 512, bounces: 2 });
-```
-
-`bakeLightmapsAsync` takes the same arguments and options as `bakeLightmaps` and resolves with the same `{ parts, report }`. The synchronous `bakeLightmaps` throws a `TypeError` for `gpu` and names this addon.
-
-| `backend` | What it is |
-| --- | --- |
-| `cpu` | The default and the reference. |
-| `gpu` | WebGL2. Named as for the path tracer's `backend`. |
-| `webgpu` | The same bake as WGSL compute. It needs `navigator.gpu` instead of WebGL2 and gives the same light as `gpu` to within float rounding. |
-
-On a 28,784 texel room at 512 samples, the WebGPU bake takes 0.54 s against 0.76 s on WebGL2. Its kernel compiles in 0.39 s against 9.1 s.
-
-The GPU backend is its own addon, so the CPU bake and the core bundle do not carry it. Its requirements and limits:
-
-- It needs a page with WebGL2 and float render targets (`EXT_color_buffer_float`, `EXT_float_blend`), or it throws.
-- It takes up to 1,024 parts, with the CPU bake's texel and ray limits.
-- It takes no light with `affects`, because the kernel has no light linking, and no `skyOnly`.
-- `report` adds `gpu` and `gpuCompileSeconds`, and the kernel compiles once per page.
-
-The GPU result is not byte identical to the CPU one. The CPU bake treats every part as a diffuse surface, while the kernel also follows specular lobes, clear coat and glass. On a room of diffuse surfaces the two agree to about 1 percent. A rough dielectric adds about 3 percent of light on the GPU and a glossy floor about 5.
-
-Use the CPU backend for a lightmap with no light from specular surfaces. Use the GPU backend when rooms hold glossy floors, metal or clear coat, because it scores nearer to a path tracer.
-
-### Recipe bakes choose the backend themselves
-
-A recipe `bake` built in a runtime on the GPU backend traces first on the native ray query tracer. That runtime is the MCP server's default, `scene_inspect` and render jobs. It needs [Cook](https://github.com/codepawl/cook/blob/main/README.md) installed and built. Then `bake.backend` is `native`.
-
-A failed native bake falls back to the page's GPU kernel with `bake.backendNote`.
-
-The native bake is the fastest. On a 28,784 texel room at 256 samples it took 0.26 s. WebGPU took 0.30 s and WebGL2 0.42 s. It also traces fog and subsurface scattering as the native render job does.
-
-Without Cook the bake traces on the GPU when the page has WebGL2 with `EXT_color_buffer_float` and `EXT_float_blend`. Otherwise it traces on the CPU worker. These cases use the CPU:
-
-- SwiftShader runtimes (`--backend cpu`).
-- A recipe whose lights use `affects`.
-- A GPU bake that fails.
-
-`scene_inspect` reports `bake.backend` (`cpu` or `gpu`). The CPU path is unchanged, so the same recipe gives the same bytes there. The irradiance grid and probes still trace on the CPU.
+The renderer refuses a light map on geometry without `lightUvs`. Baked parts read every other material field live, so motion tracks on colour still work. The lightmap itself is fixed at the rest pose.
 
 ## How a part draws it
 
@@ -170,14 +125,11 @@ These parts are skipped, with the reason in `report.skipped`:
 - A part with a map or layer map (clearcoat, anisotropy, sheen) that reads the second UV set (`TEXCOORD_1`).
 - A material tag that draws its own look (water, fire, foliage).
 - Skinned or morphing parts.
-- A cloth sheet.
 - A node that hosts a hair or particle system.
 
 Skipped parts still block and reflect light.
 
 GLB export writes `lightUvs` as `TEXCOORD_1` and the light map as the emissive texture on `texCoord` 1. glTF has no light map slot, so the export is an approximation for viewers, not for reference renders. Export throws a `RangeError` naming `geometry.lightUvs` when a part has a `lightMap` or a map with `uvChannel: 1` but no `lightUvs`.
-
-The path tracer ignores `lightMap` and `emissiveMap` on purpose. It traces indirect light itself, so reading a baked map would count the same light twice.
 
 ## Sky visibility alone
 

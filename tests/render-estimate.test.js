@@ -8,7 +8,7 @@ import { conciseJobResult } from '../scripts/mcp-response-format.mjs';
 import { planRenderSize } from '../src/budget.js';
 import { MAXIMUM_MEMORY_MIB } from '../src/agent-scene-capabilities.js';
 import {
-  CORRECTION_BOUND, HISTORY_LIMIT, addKernelCompile, correctionFromHistory, estimateOutputBytes, estimateRenderJob, historyWithJob, jobKind, outputByteBudgetProblem, parseHistory, renderReport, sceneSizeFrom,
+  CORRECTION_BOUND, HISTORY_LIMIT, correctionFromHistory, estimateOutputBytes, estimateRenderJob, historyWithJob, jobKind, outputByteBudgetProblem, parseHistory, renderReport, sceneSizeFrom,
 } from '../scripts/agent-render-estimate.mjs';
 
 const recipe = { format: 'crucible.scene', materials: [{ id: 'wood', map: 'planks' }, { id: 'steel', normalMap: 'dents' }, { id: 'plain' }] };
@@ -63,16 +63,6 @@ test('more triangles, more frames and bigger frames cost more time', () => {
   assert.ok(estimate(large, settingsFor({ kind: 'video', width: 1920, height: 1080, fps: 24, duration: 5 })).seconds > estimate(large, settingsFor({ kind: 'video', width: 480, height: 270, fps: 24, duration: 5 })).seconds);
 });
 
-test('the path tracer is capped by maxSeconds and the first GPU trace pays for its kernel', () => {
-  const size = sceneSizeFrom(inspection({ nodeCount: 20, trianglesEach: 1000 }), recipe);
-  const longTrace = settingsFor({ width: 640, height: 360, renderer: { type: 'pathTracer', backend: 'cpu', samples: 1024, bounces: 8, maxSeconds: 5 } });
-  assert.ok(estimateRenderJob({ size, settings: longTrace, backend: 'gpu' }).seconds < 5 + 5);
-  const gpuTrace = settingsFor({ width: 256, height: 144, renderer: { type: 'pathTracer', backend: 'gpu', samples: 32, bounces: 3, maxSeconds: 30 } });
-  const cold = estimateRenderJob({ size, settings: gpuTrace, backend: 'gpu', gpuTracerWarm: false });
-  const warm = estimateRenderJob({ size, settings: gpuTrace, backend: 'gpu', gpuTracerWarm: true });
-  assert.ok(cold.seconds - warm.seconds > 5);
-});
-
 function historyEntry(ratio, kind = 'raster-image-gpu') {
   return { kind, estimatedSeconds: 2, measuredSeconds: 2 * ratio, estimatedPeakMemoryMiB: 200, measuredPeakMemoryMiB: 200 * ratio };
 }
@@ -114,17 +104,14 @@ test('a damaged history file counts as no history', () => {
 });
 
 test('the report puts the estimate, the measurement and what fell back in one record', () => {
-  const settings = settingsFor({ width: 1920, height: 1080, renderer: { type: 'pathTracer', backend: 'native', samples: 64 } });
+  const settings = settingsFor({ width: 1920, height: 1080 });
   const metrics = {
     elapsedSeconds: 12.345, peakNodeBytes: 300 * 1024 ** 2, peakBrowserHeap: 100 * 1024 ** 2, requestedWidth: 1920, requestedHeight: 1080, width: 1280, height: 720, requiredMemoryMiB: 250, memoryBudgetMiB: 192,
-    pathTracer: { averageSamples: 48, backendNote: 'No native tracer was found. The gpu backend ran instead.', denoiserNote: 'OIDN is not installed; the wavelet denoiser ran.' },
   };
   const report = renderReport({ estimate: { seconds: 10, peakMemoryMiB: 350, basis: 'scene size' }, settings, metrics });
   assert.deepEqual(report.measured, { seconds: 12.35, peakMemoryMiB: 400, frames: 1, secondsPerFrame: 12.345 });
   assert.equal(report.secondsRatio, 1.23);
-  assert.equal(report.samplesDrawn, 48);
-  assert.equal(report.samplesRequested, 64);
-  assert.equal(report.fallbacks.length, 3);
+  assert.equal(report.fallbacks.length, 1);
   assert.match(report.fallbacks[0], /1920x1080 to 1280x720/);
   assert.match(report.fallbacks[0], /needs a render budget of 250 MiB; this server runs with --memory 192. Restart it with --memory 250 or more/);
   assert.deepEqual(renderReport({ settings: settingsFor({}), metrics: { elapsedSeconds: 1 } }).fallbacks, []);
@@ -177,13 +164,12 @@ test('placed asset files and motion sampling add time that triangle counts alone
 });
 
 test('the concise result keeps seconds, the estimate ratio and fallbacks, and drops the rest of the report', () => {
-  const settings = settingsFor({ renderer: { type: 'pathTracer', backend: 'native', samples: 64 } });
-  const metrics = { elapsedSeconds: 3, peakNodeBytes: 2 ** 28, peakBrowserHeap: 2 ** 26, pathTracer: { averageSamples: 64, backendNote: 'The gpu backend ran instead.' } };
+  const settings = settingsFor({ width: 1920, height: 1080 });
+  const metrics = { elapsedSeconds: 3, peakNodeBytes: 2 ** 28, peakBrowserHeap: 2 ** 26, requestedWidth: 1920, requestedHeight: 1080, width: 1280, height: 720 };
   const report = renderReport({ estimate: { seconds: 2.5, peakMemoryMiB: 300, basis: 'scene size' }, settings, metrics });
-  const result = { jobId: 'x', sourceRevision: 1, artifacts: [{ filename: 'render.png', sha256: 'y' }], metrics: { pathTracer: metrics.pathTracer, report } };
+  const result = { jobId: 'x', sourceRevision: 1, artifacts: [{ filename: 'render.png', sha256: 'y' }], metrics: { report } };
   const concise = conciseJobResult(result);
-  assert.deepEqual(concise.metrics.report, { seconds: 3, secondsRatio: 1.2, fallbacks: ['The gpu backend ran instead.'] });
-  assert.ok(JSON.stringify(concise.metrics.report).length < 120);
+  assert.deepEqual(concise.metrics.report, { seconds: 3, secondsRatio: 1.2, fallbacks: ['The memory budget reduced the frame from 1920x1080 to 1280x720.'] });
   const quiet = conciseJobResult({ ...result, metrics: { report: renderReport({ settings: settingsFor({}), metrics: { elapsedSeconds: 1 } }) } });
   assert.deepEqual(quiet.metrics.report, { seconds: 1 });
 });
@@ -269,30 +255,4 @@ test('estimateRenderJob reports outputMiB and outputByteBudgetProblem catches ov
   const partialResult = conciseJobResult({ jobId: 'job-1', state: 'failed', reason: 'Job exceeds its combined output byte budget.', sourceRevision: 1, artifacts: [{ filename: 'frame-0.png', sha256: 'z' }] });
   assert.equal(partialResult.state, 'failed');
   assert.match(partialResult.reason, /combined output byte budget/);
-});
-
-test('a film whose first frame compiled kernels says so after its last frame, apart from trace time (#1949)', () => {
-  const frames = [{ compileSeconds: 7.04, pipelineCache: 'cold' }, { compileSeconds: 0 }, {}, { compileSeconds: 0.002, pipelineCache: 'warm' }];
-  const kernelCompile = frames.reduce(addKernelCompile, undefined);
-  assert.equal(kernelCompile.frames, 2);
-  assert.equal(kernelCompile.pipelineCache, 'cold');
-  const settings = settingsFor({ renderer: { type: 'pathTracer', backend: 'native', samples: 16 } });
-  const metrics = { elapsedSeconds: 9, pathTracer: frames.at(-1), kernelCompile };
-  const estimate = { modelSeconds: 2, modelPeakMemoryMiB: 200, seconds: 2, peakMemoryMiB: 200, basis: 'scene size' };
-  const report = renderReport({ estimate, settings, metrics });
-  assert.equal(report.kernelCompile.seconds, 7);
-  assert.equal(report.kernelCompile.pipelineCache, 'cold');
-  assert.match(report.kernelCompile.note, /^First render of this scene variant: 7\.0 s of the job compiled kernels/);
-  assert.match(report.kernelCompile.note, /on-disk pipeline cache/);
-  const concise = conciseJobResult({ jobId: 'x', sourceRevision: 1, artifacts: [], metrics: { report } });
-  assert.equal(concise.metrics.report.kernelCompile, report.kernelCompile.note);
-  // The estimate history learns the render without the one-time compile.
-  assert.equal(historyWithJob([], { settings, backend: 'gpu', estimate, report })[0].measuredSeconds, 2);
-});
-
-test('a job whose compile stayed under a second, or that compiled nothing, carries no compile note', () => {
-  const settings = settingsFor({});
-  assert.equal(addKernelCompile(undefined, { compileSeconds: 0 }), undefined);
-  assert.equal(renderReport({ settings, metrics: { elapsedSeconds: 1, kernelCompile: { seconds: 0.4, frames: 1 } } }).kernelCompile, undefined);
-  assert.equal('kernelCompile' in renderReport({ settings, metrics: { elapsedSeconds: 1 } }), false);
 });

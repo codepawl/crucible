@@ -112,67 +112,6 @@ Each instance has `position`, `yawRadians`, a `timeOffset` in the clip duration,
 column-major `matrix`. `clipTime(index, seconds)` gives the instance's clip time and `sample(seconds)` returns every instance's tracks
 (buffers are reused on the next call).
 
-### GPU crowds
-
-The plain path (a skin pose per instance) is one batch and one palette upload per instance, about 0.26 ms of JavaScript per instance on the author's
-GPU, so about 50 instances fit 60 fps. `crucible/addons/crowd-skinning` draws a crowd of one character and clip as instanced batches instead:
-
-```js
-import { createCrowd } from 'crucible/addons/retarget';
-import { createCrowdRig, bakeCrowdPalette, createCrowdParts } from 'crucible/addons/crowd-skinning'; // import it before the CrucibleRenderer is made
-
-const rig = createCrowdRig(asset.parts);                       // one geometry per material, a joint per rigid part and skin joint
-const palette = bakeCrowdPalette(rig, seconds => pose.apply(seconds), { duration, frameRate: 30 });
-const crowd = createCrowd({ count: 500, clip, seed: 7 });
-const set = createCrowdParts({ rig, palette, instances: crowd.instances });
-const renderer = new CrucibleRenderer(canvas, set.parts, options);
-// each frame:
-set.setTimes(index => crowd.clipTime(index, seconds));
-renderer.updateParts(set.parts);
-```
-
-`bakeCrowdPalette` poses the character at evenly spaced frames and keeps every joint matrix in one table, uploaded as one float texture. `pose`
-is anything that poses the parts the rig was made from, such as `createAssetPose(asset, ...)` or `createSkinClipPlayer`. Each instance stores two
-frame offsets and a blend (in the assembly offset of its parts), so the vertex shader reads the matrices of that instance's own clip time and
-blends the two nearest frames (linear in the matrices, 30 frames a second by default). The pose is a pure function of the clip time, so a frame at
-any seek time equals the one reached by playing. `crowdVertexAt(palette, geometry, vertex, seconds)` is the same maths on the CPU.
-
-- **Draw calls** are the number of materials times the levels in view, plus the shadow pass, not the number of instances. All instances of a
-  material share a part geometry, `lods` and palette, which is what makes them one batch.
-- **Culling** uses `palette.bounds`, a sphere in the space of the instance matrix that covers every vertex in every pose of the clip. Instances
-  outside the frustum are not drawn, and an instance far enough away uses a coarser level.
-- **Levels** come from `createCrowdLods(geometry, { cells })` (on by default in `createCrowdParts`, `lods: false` turns them off): vertices that
-  share a grid cell and a dominant joint merge, and keep the joints and weights of one of them, so every level skins with the same palette.
-- **Maps and morph targets.** `createCrowdRig` keeps UVs, so materials with maps draw on a crowd (the joints and weights travel packed in the colour
-  attribute, 12 bits of joint and weight each). `createCrowdRig(parts, { morphs: true })` keeps a part with morph targets as its own rig part:
-  it draws with the weights it has when the rig is made, the same for every instance, at full detail (no levels, and no culling of that part).
-  Without the option morph targets are not applied.
-- **Far pose rate.** `createCrowdParts({ ..., farPose: { distance, rate } })` and `setTimes(times, eye)`: an instance more than `distance` from
-  `eye` holds each pose for `1 / rate` seconds. The pose is still a pure function of the clip time and the eye, so a seek equals playing.
-- Limits: at most 4096 joints in a rig; an `assemblyAmount` does not move a crowd; a clip is baked once, so another clip is another palette and
-  another batch.
-
-### Crowds of one glTF clip
-
-An imported skinned glTF does not need a retarget pose. `createCrowdPartsFromGltf(asset, instances, { clip })` bakes the clip with the asset's own
-`applyAnimation` (`createCrowdRigFromGltf(asset, clip)` returns the rig and palette alone) and shares one geometry, one material set and one palette
-between every instance, so a crowd costs one draw per material and no pose work per instance:
-
-```js
-import { createCrowdPartsFromGltf } from 'crucible/addons/crowd-skinning';
-
-const set = createCrowdPartsFromGltf(asset, [{ matrix, phase: 0.3 }, ...], { clip: asset.animations.findIndex(c => c.name === 'Run') });
-const renderer = new CrucibleRenderer(canvas, set.parts, options);
-// each frame:
-set.setTime(seconds);               // every instance plays at seconds + its phase
-renderer.updateParts(set.parts);
-```
-
-`instances` takes 1 to 100000 entries of `{ matrix, phase? }`. Each palette frame equals the joint matrices `applyAnimation` poses at that time, so
-a frame at a baked clip time draws what the per-asset path draws; between baked frames (30 a second by default, `frameRate`) joints blend linearly.
-Rigid node animation bakes as joints. Limits: a clip that animates morph weights throws (draw that asset one asset per instance); morph targets the
-clip leaves alone are ignored. The asset is left posed at the last baked time, so draw the crowd, not `asset.parts`.
-
 ### Recipe crowds
 
 An agent asks for a crowd in a recipe (`scene_create`, `scene_apply`) with the `crowd` field of an asset placement:

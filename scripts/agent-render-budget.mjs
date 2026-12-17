@@ -3,7 +3,7 @@
 // would cost, so the same scene, budget and history always give the same pick.
 
 /** What scene_capabilities topic jobs says about the budget. The details are in docs/mcp.md. */
-export const RENDER_BUDGET_NOTE = 'settings.budget { secondsPerFrame | framesPerSecond, memoryMiB? } replaces hand-picked renderer settings: width and height become the largest frame, and the job takes the best candidate whose estimate fits (path tracer at 256, 64 or 16 samples, then raster at scale 1, 0.75, 0.5, 0.25). secondsPerFrame counts the whole job divided by its frames; framesPerSecond is a render-speed budget (not settings.fps, the video rate) and counts only the per-frame cost, leaving startup and scene build out. A pick is expected to use at most 85% of the time. submit returns budget { picked, fits, reason, considered }, and picked.tier names the quality tier (final, realtime-high or realtime, draft); when nothing fits the cheapest candidate runs and fits is false.';
+export const RENDER_BUDGET_NOTE = 'settings.budget { secondsPerFrame | framesPerSecond, memoryMiB? } picks the Glaze raster scale (1, 0.75, 0.5, 0.25) whose estimate fits. secondsPerFrame counts the whole job divided by its frames; framesPerSecond is a render-speed budget (not settings.fps, the video rate) and counts only the per-frame cost, leaving startup and scene build out. A pick is expected to use at most 85% of the time. submit returns budget { picked, fits, reason, considered }, and picked.tier names the quality tier (realtime-high or realtime, draft); when nothing fits the cheapest candidate runs and fits is false.';
 
 export const BUDGET_LIMITS = Object.freeze({
   secondsPerFrame: Object.freeze({ minimum: 0.001, maximum: 3600 }),
@@ -11,14 +11,12 @@ export const BUDGET_LIMITS = Object.freeze({
   memoryMiB: Object.freeze({ minimum: 64, maximum: 65536 }),
 });
 
-/** Quality order, best first. A path tracer candidate keeps the frame size; a raster candidate shrinks it. */
-export const PATH_TRACER_SAMPLE_STEPS = Object.freeze([256, 64, 16]);
+/** Quality order, best first. Each Glaze raster candidate scales the frame dimensions. */
 export const RASTER_SCALE_STEPS = Object.freeze([1, 0.75, 0.5, 0.25]);
 
 /** A candidate must be expected to finish within this share of the time budget, because the estimate is only good to a few tens of percent. */
 export const TIME_HEADROOM = 0.85;
 const MINIMUM_SIDE = 64;
-const TRACER_BLOCKERS = ['passes', 'mattes', 'transparent', 'region', 'multilayer'];
 
 function limitedNumber(value, name) {
   const { minimum, maximum } = BUDGET_LIMITS[name];
@@ -54,21 +52,15 @@ function scaledSize(base, scale) {
 }
 
 /** Raw job settings (what the caller would have written by hand) for each candidate, best first, with a label. */
-export function budgetCandidates(base, tracerBackend) {
+export function budgetCandidates(base, backend) {
   const candidates = [];
-  const tracerAllowed = !TRACER_BLOCKERS.some(name => base[name]) && !(base.format && base.format !== 'png');
-  if (tracerAllowed) {
-    for (const samples of PATH_TRACER_SAMPLE_STEPS) {
-      candidates.push({ tier: 'final', label: `path tracer, ${samples} samples, full size`, settings: { ...base, quality: 'final', renderer: { type: 'pathTracer', backend: tracerBackend, samples, denoise: true } } });
-    }
-  }
   // A region is placed in pixels of the full frame, so a region job keeps the full size.
   for (const scale of base.region ? [1] : RASTER_SCALE_STEPS) {
     const { width, height } = scaledSize(base, scale);
     const previous = candidates[candidates.length - 1]?.settings;
-    if (previous && !previous.renderer && previous.width === width && previous.height === height) continue;
+    if (previous && previous.width === width && previous.height === height) continue;
     // Full size raster is Glaze at its best for the device; a smaller frame is the draft tier. The estimate cannot tell realtime from realtime-high, so realtime is never picked here.
-    const tier = scale === 1 ? (tracerBackend === 'cpu' ? 'realtime' : 'realtime-high') : 'draft';
+    const tier = scale === 1 ? (backend === 'cpu' ? 'realtime' : 'realtime-high') : 'draft';
     candidates.push({ tier, label: `raster, ${scale === 1 ? 'full size' : `${scale} scale`}`, settings: { ...base, width, height, quality: tier } });
   }
   return candidates;
@@ -82,10 +74,10 @@ function cost(estimate) {
  * Chooses among the candidates. `estimateOf(rawSettings)` returns an estimate for a candidate; `frameCount` turns its seconds into seconds per frame. The result holds the settings to
  * submit and the report of the choice: what was picked, whether it fits, why, and what each candidate was expected to cost.
  */
-export function chooseBudgetSettings({ base, budget, tracerBackend, frameCount, estimateOf, serverMemoryMiB }) {
+export function chooseBudgetSettings({ base, budget, backend, tracerBackend, frameCount, estimateOf, serverMemoryMiB }) {
   const failures = [];
   const considered = [];
-  for (const candidate of budgetCandidates(base, tracerBackend)) {
+  for (const candidate of budgetCandidates(base, backend ?? tracerBackend)) {
     try {
       const estimate = estimateOf(candidate.settings);
       // A frame rate budget is about render speed, so it leaves the one-time startup and scene build out.
@@ -116,7 +108,7 @@ export function chooseBudgetSettings({ base, budget, tracerBackend, frameCount, 
     settings,
     report: {
       requested,
-      picked: { tier: picked.tier, label, width: settings.width, height: settings.height, renderer: settings.renderer ? { backend: settings.renderer.backend, samples: settings.renderer.samples, denoise: settings.renderer.denoise } : 'raster', expected: { ...cost(picked.estimate), secondsPerFrame: picked.secondsPerFrame } },
+      picked: { tier: picked.tier, label, width: settings.width, height: settings.height, renderer: 'raster', expected: { ...cost(picked.estimate), secondsPerFrame: picked.secondsPerFrame } },
       fits: Boolean(fitting),
       reason: fitting ? reasonForFit(picked, considered, budget) : reasonForMiss(picked, budget, frameCount),
       ...(warnings.length ? { warnings } : {}),

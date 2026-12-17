@@ -21,7 +21,6 @@ test('the dev server answers a page address from site/', () => {
 
 test('addresses that are not site pages are left alone', () => {
   assert.equal(rewrittenAddress('/nope.html'), '/nope.html');
-  assert.equal(rewrittenAddress('/bench/runtime-loop/index.html'), '/bench/runtime-loop/index.html');
   assert.equal(rewrittenAddress('/src/file-scene.js'), '/src/file-scene.js');
 });
 

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseGltf } from '../src/gltf.js';
-import * as splatsEntry from '../src/gaussian-splats.js';
 import { readGltfPointClouds } from '../src/gltf-points.js';
 
 const FLOAT = 5126;
@@ -97,10 +96,6 @@ test('indices pick which points are kept', async () => {
   const indices = colorPart(new Uint16Array([1, 1]), { componentType: UNSIGNED_SHORT, type: 'SCALAR' });
   const [entry] = await readGltfPointClouds(pointsGlb({ extraParts: [indices], primitive: { indices: 1 } }));
   assert.deepEqual([...entry.cloud.positions], [1, 2, 3, 1, 2, 3]);
-});
-
-test('the gaussian splats entry exports the reader', () => {
-  assert.equal(splatsEntry.readGltfPointClouds, readGltfPointClouds);
 });
 
 test('a file with triangles and points loads its triangles exactly as without the points', async () => {

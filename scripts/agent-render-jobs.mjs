@@ -13,7 +13,6 @@ import { estimateFrameBytes } from '../src/budget.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { recipeMoves } from '../src/motion-hint.js';
 import { normalizeFilmTimeline, filmTimelineDuration, videoFrameCount } from '../src/film-timeline.js';
-import { OIDN_DEFAULT_SAMPLES, PATH_TRACER_CAUSTIC_MODES, PATH_TRACER_CAUSTIC_PHOTON_LIMITS, PATH_TRACER_DENOISERS, PATH_TRACER_JOB_LIMITS } from '../src/path-tracer-capabilities.js';
 import { AGENT_ASSET_LIMITS, describeAssetBytes } from '../src/agent-asset-limits.js';
 import { estimateOutputBytes } from './agent-render-estimate.mjs';
 import { iconArtifactNames, normalizeIconSettings } from '../src/icon-sheet.js';
@@ -51,9 +50,6 @@ export const MAXIMUM_JOB_OUTPUT_BYTES = 128 * 1024 ** 2;
 export const MAXIMUM_JOB_FRAME_BYTES = 12 * 1024 ** 2;
 const DEFAULT_LIMITS = Object.freeze({ maxRecords: 32, maxStoreBytes: 512 * 1024 ** 2, maxOutputBytes: MAXIMUM_JOB_OUTPUT_BYTES, maxFrameBytes: MAXIMUM_JOB_FRAME_BYTES, deadlineMs: MAXIMUM_JOB_DEADLINE_MS, queueWaitMs: MAXIMUM_QUEUE_WAIT_MS, cleanupMs: 5000 });
 
-/** Time the page needs to start, draw the scene and encode the PNG around a path trace that runs for its whole maxSeconds. */
-const PATH_TRACE_OVERHEAD_MS = 60 * 1000;
-
 const ICON_FRAME_ALLOWANCE_MS = 4000;
 const ICON_BREAKDOWN_ALLOWANCE_MS = 6000;
 
@@ -68,15 +64,13 @@ function iconDeadlineMs({ frameCount, scale, angles, breakdown, items }) {
 }
 
 /**
- * 60 s plus 2 s per frame, scaled up for frames larger than 1024x576, never above the ceiling. A path trace may run for
- * its own maxSeconds on every frame, so its deadline also reaches that plus the overhead and the trace stops itself first.
+ * 60 s plus 2 s per frame, scaled up for frames larger than 1024x576, never above the ceiling.
  */
-export function jobDeadlineMs({ kind, frameCount, width, height, renderer, scale, angles, breakdown, items }, maximumMs = MAXIMUM_JOB_DEADLINE_MS) {
+export function jobDeadlineMs({ kind, frameCount, width, height, scale, angles, breakdown, items }, maximumMs = MAXIMUM_JOB_DEADLINE_MS) {
   if (kind === 'icons') return Math.min(maximumMs, iconDeadlineMs({ frameCount, scale, angles, breakdown, items }));
   const sizeScale = Math.max(1, (width * height) / REFERENCE_FRAME_PIXELS);
   const frameDeadline = Math.ceil(BASE_DEADLINE_MS + frameCount * FRAME_ALLOWANCE_MS * sizeScale);
-  const traceDeadline = renderer?.type === 'pathTracer' ? Math.ceil(renderer.maxSeconds * 1000 * frameCount) + PATH_TRACE_OVERHEAD_MS : 0;
-  return Math.min(maximumMs, Math.max(frameDeadline, traceDeadline));
+  return Math.min(maximumMs, frameDeadline);
 }
 /** A job that has rendered frames is held to this multiple of the time its measured frame cost projects for the whole job. */
 const MEASURED_DEADLINE_HEADROOM = 1.5;
@@ -195,7 +189,7 @@ export function normalizeJobSettings(input, clips, recipe) {
 
 function settingsFrom(input, clips = [], recipe) {
   if (input?.kind === 'icons') return normalizeIconSettings(input);
-  objectKeys(input, ['kind', 'width', 'height', 'fps', 'duration', 'animation', 'motion', 'rendererTime', 'passes', 'renderer', 'timeline', 'audio', 'encoder', 'transparent', 'format', 'imageQuality', 'multilayer', 'region', 'quality', 'stillCount', 'mattes', 'loop'], 'settings');
+  objectKeys(input, ['kind', 'width', 'height', 'fps', 'duration', 'animation', 'motion', 'rendererTime', 'passes', 'timeline', 'audio', 'encoder', 'transparent', 'format', 'imageQuality', 'multilayer', 'region', 'quality', 'stillCount', 'mattes', 'loop'], 'settings');
   if (!['image', 'stills', 'video'].includes(input.kind)) throw new TypeError('kind must be image, stills, video or icons.');
   rejectImageClockFields(input);
   const largeFrame = input.kind === 'image';
@@ -230,10 +224,9 @@ function settingsFrom(input, clips = [], recipe) {
   if (framesAsked !== undefined) result.stillCount = framesAsked;
   if (looped) result.loop = looped.loop;
   if (input.passes !== undefined) result.passes = passesFrom(input.passes, input.kind);
-  if (input.renderer !== undefined) result.renderer = rendererFrom(input.renderer, input.passes);
   if (input.mattes !== undefined) result.mattes = mattesFrom(input);
   Object.assign(result, outputOptionsFrom(input, result));
-  if (input.quality !== undefined) result.quality = qualityFrom(input.quality, result.renderer);
+  if (input.quality !== undefined) result.quality = parseQuality(input.quality);
   const lastSampleTime = input.kind === 'image' ? 0 : input.kind === 'stills' ? duration : (frameCount - 1) / fps;
   if (timelineStart !== undefined) {
     if (input.motion !== undefined || input.animation !== undefined) throw new TypeError('A timeline owns the motion clock; leave motion and animation out.');
@@ -409,20 +402,17 @@ function compressedImageOptions(input) {
 }
 
 /** The optional transparent, format and region settings, kept only when they differ from the defaults so old records read the same. */
-function outputOptionsFrom(input, { kind, width, height, fps, frameCount, renderer, passes }) {
+function outputOptionsFrom(input, { kind, width, height, fps, frameCount, passes }) {
   const options = {};
-  const tracerNote = 'The path tracer writes an opaque 8-bit PNG of the whole frame.';
   if (input.transparent !== undefined) {
     if (typeof input.transparent !== 'boolean') throw new TypeError('transparent must be boolean.');
     if (input.transparent && kind === 'video') throw new RangeError('H.264 video has no alpha: transparent needs kind image or stills.');
-    if (input.transparent && renderer) throw new RangeError(`transparent cannot combine with renderer. ${tracerNote}`);
     if (input.transparent) options.transparent = true;
   }
   if (input.format !== undefined) {
     if (![...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES].includes(input.format)) throw new TypeError(`format must be one of ${[...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES].join(', ')}.`);
     if (kind !== 'video' && CLIP_FORMAT_NAMES.includes(input.format)) throw new RangeError(`format ${input.format} is a clip format and needs kind video. For ${kind}, pass ${RENDER_OUTPUT_FORMATS.join(', ')}.`);
     if (input.format !== 'png' && kind === 'video' && !CLIP_FORMAT_NAMES.includes(input.format)) throw new RangeError('A video is H.264 mp4, webm or gif: format needs kind image or stills for the picture formats.');
-    if (input.format !== 'png' && renderer && !(kind === 'video' && CLIP_FORMAT_NAMES.includes(input.format))) throw new RangeError(`format cannot combine with renderer. ${tracerNote}`);
     if (COMPRESSED_IMAGE_FORMATS[input.format]) refuseWhatCompressedFormatsLose(input, { passes });
     const clipFormat = kind === 'video' ? clipFormatFrom(input, { fps, frameCount, width, height }) : undefined;
     if (clipFormat) options.format = clipFormat;
@@ -436,7 +426,6 @@ function outputOptionsFrom(input, { kind, width, height, fps, frameCount, render
   }
   if (input.region !== undefined) {
     objectKeys(input.region, ['x', 'y', 'width', 'height'], 'region');
-    if (renderer) throw new RangeError(`region cannot combine with renderer. ${tracerNote}`);
     const region = {
       x: boundedNumber(input.region.x, 0, width - 1, 'region x', true),
       y: boundedNumber(input.region.y, 0, height - 1, 'region y', true),
@@ -448,53 +437,6 @@ function outputOptionsFrom(input, { kind, width, height, fps, frameCount, render
     options.region = region;
   }
   return options;
-}
-
-const PATH_TRACER_BACKENDS = ['cpu', 'gpu', 'native'];
-const FRACTIONAL_RENDERER_FIELDS = new Set(['maxSeconds', 'noiseThreshold']);
-
-// quality final is the path tracer and the other tiers are the raster renderer; scene_render_submit fills in the renderer for final.
-function qualityFrom(quality, renderer) {
-  parseQuality(quality);
-  if (quality === 'final' && !renderer) throw new TypeError('quality final needs the path tracer: submit it with scene_render_submit, which adds renderer, or give settings.renderer.');
-  if (quality !== 'final' && renderer) throw new TypeError(`quality ${quality} is the raster renderer and cannot combine with renderer.`);
-  return quality;
-}
-
-function rendererFrom(renderer, passes) {
-  objectKeys(renderer, ['type', 'backend', 'samples', 'bounces', 'denoise', 'seed', 'maxSeconds', 'noiseThreshold', 'caustics', 'causticPhotons'], 'renderer');
-  if (renderer.type !== 'pathTracer') throw new TypeError('renderer.type must be pathTracer.');
-  if (passes !== undefined) throw new RangeError('The path tracer writes the lit image only and has no object ID, depth or normal pass: leave passes out, or leave renderer out to render the passes on the raster renderer.');
-  const denoise = renderer.denoise ?? true;
-  if (typeof denoise !== 'boolean' && !PATH_TRACER_DENOISERS.includes(denoise)) throw new TypeError(`renderer.denoise must be a boolean or one of ${PATH_TRACER_DENOISERS.join(', ')}.`);
-  const backend = renderer.backend ?? 'cpu';
-  if (!PATH_TRACER_BACKENDS.includes(backend)) throw new TypeError('renderer.backend must be cpu, gpu or native.');
-  if (renderer.caustics !== undefined && !PATH_TRACER_CAUSTIC_MODES.includes(renderer.caustics)) {
-    throw new TypeError(`renderer.caustics must be one of ${PATH_TRACER_CAUSTIC_MODES.join(', ')}.`);
-  }
-  if (renderer.causticPhotons !== undefined && renderer.caustics !== 'light-tracing') {
-    throw new RangeError('renderer.causticPhotons only applies with renderer.caustics "light-tracing"; set caustics to "light-tracing" or remove causticPhotons.');
-  }
-  const result = { type: 'pathTracer', backend, denoise };
-  for (const name of Object.keys(PATH_TRACER_JOB_LIMITS)) {
-    const { minimum, maximum, default: fallback } = PATH_TRACER_JOB_LIMITS[name];
-    const defaultValue = name === 'samples' && denoise === 'oidn' ? OIDN_DEFAULT_SAMPLES : fallback;
-    result[name] = boundedNumber(renderer[name] ?? defaultValue, minimum, maximum, `renderer ${name}`, !FRACTIONAL_RENDERER_FIELDS.has(name));
-  }
-  if (renderer.caustics === 'light-tracing') {
-    if (backend !== 'native') {
-      throw new RangeError('renderer.caustics "light-tracing" requires renderer.backend "native"; set backend to "native" or remove caustics.');
-    }
-    if (result.noiseThreshold > 0) {
-      throw new RangeError('renderer.caustics "light-tracing" splats photons across the image and cannot use adaptive stopping; set noiseThreshold to 0 or remove caustics.');
-    }
-    result.caustics = 'light-tracing';
-    const { minimum, maximum, default: defaultPhotons } = PATH_TRACER_CAUSTIC_PHOTON_LIMITS;
-    result.causticPhotons = boundedNumber(renderer.causticPhotons ?? defaultPhotons, minimum, maximum, 'renderer causticPhotons');
-  } else if (renderer.caustics !== undefined) {
-    result.caustics = renderer.caustics;
-  }
-  return result;
 }
 
 function timelineStartFrom(input, recipe) {
@@ -528,16 +470,10 @@ function passesFrom(passes, kind) {
 const MAXIMUM_MATTES = 8;
 const MAXIMUM_MATTE_NAME_LENGTH = 120;
 
-/** Refuses a path tracer backend this runtime cannot provide. The runner calls it for each frame and submit calls it first, so a doomed job is never queued. */
-export function requireTracerBackendAvailable(renderer, runtimeBackend) {
-  if (renderer?.backend === 'gpu' && runtimeBackend === 'cpu') throw new Error('renderer.backend "gpu" needs a runtime on the GPU backend, and this one runs on SwiftShader.');
-}
-
 /** The ID mattes of a job: each names one object (part) or one material, and writes one gray PNG per frame. */
 function mattesFrom(input) {
-  const { mattes, kind, renderer, format, multilayer } = input;
+  const { mattes, kind, format, multilayer } = input;
   if (kind === 'video') throw new RangeError('mattes need kind image or stills; a video holds the lit image only.');
-  if (renderer !== undefined) throw new RangeError('mattes cannot combine with renderer: the path tracer has no object ID or Cryptomatte pass. Leave renderer out.');
   if (format !== undefined && format !== 'png') throw new RangeError('mattes are 8-bit PNG files: leave format out or use png.');
   if (multilayer) throw new RangeError('mattes cannot combine with multilayer. Leave multilayer out.');
   if (!Array.isArray(mattes) || mattes.length < 1 || mattes.length > MAXIMUM_MATTES) throw new TypeError(`mattes must list 1 to ${MAXIMUM_MATTES} entries, each { object: "<part name>" } or { material: "<material name>" }.`);

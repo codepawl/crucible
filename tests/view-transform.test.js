@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { toneMapToRgba8 } from '../src/path-tracer.js';
 import { normalizeAgentLook } from '../src/agent-look.js';
 import '../src/liquid-shader.js';
 import { fragmentShader, liquidFragmentSource, viewTransformShader } from '../src/shaders.js';
@@ -58,16 +57,10 @@ function acesFromGlsl(source) {
   return x => Math.min(1, Math.max(0, (x * (numeratorQuadratic * x + numeratorLinear)) / (x * (denominatorQuadratic * x + denominatorLinear) + denominatorConstant)));
 }
 
-test('the rasterizer shaders and the path tracer apply the same default curve', () => {
+test('the rasterizer shaders match the ACES reference curve', () => {
   for (const source of [fragmentShader, liquidFragmentShader, environmentBackgroundFragment, postFragment]) {
     const shaderCurve = acesFromGlsl(source);
     for (const value of [0, 0.01, 0.18, 0.5, 1, 2, 8, 100]) assert.equal(shaderCurve(value), acesChannel(value));
-  }
-  const ramp = new Float32Array([0, 0.18, 1, 4, 0.02, 0.5, 8, 0.3, 0.001]);
-  const pixels = toneMapToRgba8(ramp, 3, 1);
-  for (let index = 0; index < 9; index++) {
-    const channel = index % 3;
-    assert.equal(pixels[Math.floor(index / 3) * 4 + channel], Math.round(acesChannel(ramp[index]) ** (1 / 2.2) * 255));
   }
 });
 
@@ -114,7 +107,7 @@ const IDENTITY_CUBE = (size) => {
   return `# identity\nTITLE "identity"\nLUT_3D_SIZE ${size}\n${rows.join('\n')}\n`;
 };
 
-test('a .cube look parses, samples as the identity, and reaches the path tracer image', () => {
+test('a .cube look parses and samples as the identity or inverted', () => {
   const identity = parseCube(IDENTITY_CUBE(4));
   assert.equal(identity.size, 4);
   for (const color of [[0, 0, 0], [0.2, 0.7, 0.4], [1, 1, 1], [0.33, 0.01, 0.99]]) {
@@ -122,10 +115,6 @@ test('a .cube look parses, samples as the identity, and reaches the path tracer 
   }
   const inverted = parseCube(IDENTITY_CUBE(2).replace(/^[01] [01] [01]$/gm, row => row.split(' ').map(value => 1 - Number(value)).join(' ')));
   assert.deepEqual(sampleLook(inverted, [0, 0, 0]).map(Math.round), [1, 1, 1]);
-  const linear = new Float32Array([0.18, 0.18, 0.18]);
-  const plain = toneMapToRgba8(linear, 1, 1);
-  assert.deepEqual([...toneMapToRgba8(linear, 1, 1, { look: identity }).slice(0, 3)], [...plain.slice(0, 3)]);
-  assert.notDeepEqual([...toneMapToRgba8(linear, 1, 1, { look: inverted }).slice(0, 3)], [...plain.slice(0, 3)]);
 });
 
 test('cube text is bounded and 1D looks are refused', () => {

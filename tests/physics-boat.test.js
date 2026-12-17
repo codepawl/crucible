@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bakePhysicsScene, loadPhysicsEngine } from '../src/physics.js';
-import { createPhysicsSystem } from '../src/physics-runtime.js';
 
 const SEA = { windSpeed: 4.5, choppiness: 0.4, size: 30, seed: 5, resolution: 5 };
 const FRAMES_PER_SECOND = 60;
@@ -82,16 +81,6 @@ test('the bake is identical across runs and keyframes are interpolated', () => {
   assert.notEqual(digest(bake(boat, 5), 5), digest(bake(other, 5), 5));
 });
 
-test('a live system takes throttle and rudder from setBoatControls and turns like the bake', async () => {
-  const system = await createPhysicsSystem(boatDefinition());
-  system.setBoatControls('boat', { throttle: 1, rudder: 1 });
-  for (let step = 0; step < 2.5 * FRAMES_PER_SECOND; step++) system.fixedUpdate(1 / FRAMES_PER_SECOND, { mode: 'fixed' });
-  const { translation, rotation } = system.getPose('boat');
-  assert.ok(translation[2] < -3, `moved ${translation[2]} m forward`);
-  assert.ok(headingOf([...translation, ...rotation]) > 0.5, 'right rudder turns the live hull to the right');
-  system.dispose();
-});
-
 test('boat fields fail with the field name and what to pass', () => {
   const field = boat => () => bake(boat, 0.1);
   assert.throws(field({ thrust: -1 }), /body boat\.float\.boat\.thrust must be a number from 0 to 100, such as 4/);
@@ -102,14 +91,4 @@ test('boat fields fail with the field name and what to pass', () => {
   assert.throws(field({ controls: [{ time: 1 }, { time: 1 }] }), /controls\[1\]\.time must be above the previous keyframe time 1/);
   assert.throws(field({ controls: Array.from({ length: 257 }, (_, index) => ({ time: index })) }), /at most 256 keyframes/);
   assert.throws(field({ wake: { width: 0 } }), /boat\.wake\.width must be a number from 0\.05 to 100/);
-});
-
-test('setBoatControls names the body and the range when it cannot apply', async () => {
-  const plain = await createPhysicsSystem({ ocean: SEA, bodies: [{ name: 'crate', translation: [0, 1, 0], float: {} }], colliders: [{ name: 'crate', body: 'crate', shape: 'cuboid', halfExtents: [0.5, 0.5, 0.5], density: 400 }] });
-  assert.throws(() => plain.setBoatControls('crate', { throttle: 1 }), /"crate" has none\. Add float: \{ boat: \{\} \}/);
-  plain.dispose();
-  const system = await createPhysicsSystem(boatDefinition());
-  assert.throws(() => system.setBoatControls('boat', { throttle: 2 }), /setBoatControls\("boat"\) throttle must be a number from -1 to 1/);
-  assert.throws(() => system.setBoatControls('ship', {}), /names no body: "ship"/);
-  system.dispose();
 });

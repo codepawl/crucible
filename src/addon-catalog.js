@@ -8,7 +8,6 @@ export const ADDON_AREAS = [
   { id: 'light', label: 'Light' },
   { id: 'render', label: 'Render' },
   { id: 'motion', label: 'Motion' },
-  { id: 'game', label: 'Game' },
   { id: 'world', label: 'World' },
 ];
 
@@ -16,7 +15,6 @@ export const PACKAGE_NAME = '@codepawlhq/crucible';
 
 export const ADDON_CATALOG = [
   { name: 'model', area: 'modeling', summary: 'Load the sample microscope as explodable parts.' },
-  { name: 'studio', area: 'modeling', summary: 'A visual editor that works on the same scene recipe as agents.', doc: true },
   { name: 'modeling', area: 'modeling', summary: 'Lathe, sweep and other agent modeling geometry.', doc: true },
   { name: 'mesh', area: 'modeling', summary: 'Polygon mesh core: half-edge edit mesh, normals and lint.', doc: true },
   { name: 'mesh-query', area: 'modeling', summary: 'Ray, closest-point and distance queries on meshes.', doc: true },
@@ -27,9 +25,7 @@ export const ADDON_CATALOG = [
   { name: 'surface', area: 'modeling', summary: 'Patches that conform to the surface of another part.', doc: true },
   { name: 'surface-attachment', area: 'modeling', summary: 'Stick a part to a triangle that follows a deforming mesh.', doc: true },
   { name: 'shrinkwrap', area: 'modeling', summary: 'Wrap one mesh onto the surface of another.', doc: true },
-  { name: 'fracture', area: 'modeling', summary: 'Voronoi fracture of a closed convex mesh, with glue between pieces.' },
   { name: 'import-mesh', area: 'modeling', summary: 'Read OBJ, STL and PLY files into parts for exportGlb, in any unit and up axis.' },
-  { name: 'export-3mf', area: 'modeling', summary: 'Export parts to a 3MF file for slicers: one object per part, millimetres, Z up.' },
   { name: 'export-mesh', area: 'modeling', summary: 'Export parts to OBJ with MTL, binary STL or binary PLY, in any unit and up axis.' },
   { name: 'gltf', area: 'modeling', summary: 'Load glTF and GLB assets, including very large scenes.', doc: true },
   { name: 'agent-asset', area: 'modeling', summary: 'Authoring state and measurements for assets an agent builds.', doc: true },
@@ -39,7 +35,6 @@ export const ADDON_CATALOG = [
   { name: 'replace-textured-parts', area: 'modeling', summary: 'Add and remove textured parts on a live renderer.' },
   { name: 'texture-update', area: 'modeling', summary: 'Push new pixels from a canvas, video or simulation into a texture.' },
   { name: 'texture-set', area: 'modeling', summary: 'Load a scanned material set: color, normal, roughness, height.' },
-  { name: 'three-bridge', area: 'modeling', summary: 'Convert between live three.js object trees and Crucible parts.', doc: true },
 
   { name: 'material-layer-shaders', area: 'look', summary: 'Anisotropy and iridescence material layers.' },
   { name: 'subsurface-shader', area: 'look', summary: 'Subsurface scattering for skin, wax and leaves.' },
@@ -62,7 +57,6 @@ export const ADDON_CATALOG = [
   { name: 'compact-color', area: 'look', summary: 'Store the HDR frame in 4 bytes a pixel.' },
 
   { name: 'light-bake', area: 'light', summary: 'Bounced light baked into one lightmap per part.', doc: true },
-  { name: 'light-bake-gpu', area: 'light', summary: 'Bake lightmap texels on the GPU path tracer.' },
   { name: 'ground-bounce', area: 'light', summary: 'Light that bounces off the ground onto the scene.' },
   { name: 'floor-sky-visibility', area: 'light', summary: 'Sky visibility and sunlit patches for a closed room.' },
   { name: 'light-linking', area: 'light', summary: 'Limit a light to the parts it lights.' },
@@ -71,10 +65,6 @@ export const ADDON_CATALOG = [
   { name: 'reflection-probes', area: 'light', summary: 'Trace the room around a point so glossy parts reflect it.' },
   { name: 'water-reflection', area: 'light', summary: 'Mirror reflection on lakes, rivers and polished floors.' },
 
-  { name: 'path-tracer', area: 'render', summary: 'Offline path-traced stills with denoising.', doc: true },
-  { name: 'denoise-oidn', area: 'render', summary: 'Native Intel Open Image Denoise (OIDN) wrapper for path-traced stills.' },
-  { name: 'path-tracer-progressive', area: 'render', summary: 'A progressive view of the GPU path tracer.' },
-  { name: 'path-tracer-realtime', area: 'render', summary: 'A real-time hybrid view of the GPU path tracer.' },
   { name: 'render-passes', area: 'render', summary: 'Depth, normals, object IDs and other render passes.' },
   { name: 'wireframe-pass', area: 'render', summary: 'Polygon edges drawn over the shaded surface, with or without repair colours.' },
   { name: 'coplanar-overlap', area: 'render', summary: 'Stop z-fighting between near-flush triangles.' },
@@ -92,26 +82,11 @@ export const ADDON_CATALOG = [
   { name: 'skeleton-pose', area: 'motion', summary: 'Layered skeletal poses with inverse kinematics.', doc: true },
   { name: 'prop-grip', area: 'motion', summary: 'Attach handheld props to character grip sockets with auto finger curl.', doc: true },
   { name: 'retarget', area: 'motion', summary: 'Retarget a clip between humanoid skeletons.', doc: true },
-  { name: 'crowd-skinning', area: 'motion', summary: 'GPU crowds from one character and one clip.' },
-  { name: 'cloth', area: 'motion', summary: 'Position-based cloth recorded offline as frames.' },
-  { name: 'spume', area: 'motion', summary: 'Play back a liquid bake from Spume.', doc: true },
   { name: 'physics', area: 'motion', summary: 'Rigid bodies with Rapier, recorded for film.', doc: true },
   { name: 'settle', area: 'motion', summary: 'Drop props onto colliders and keep where they rest.' },
-  { name: 'vehicle', area: 'motion', summary: 'Vehicle body, wheels and suspension.', doc: true },
 
-  { name: 'runtime', area: 'game', summary: 'Live game loop that runs ordered systems.', doc: true },
-  { name: 'game', area: 'game', summary: 'Play the game section of a scene recipe in a page.', doc: true },
-  { name: 'game-rules', area: 'game', summary: 'Game logic as JSON: variables, triggers and actions.', doc: true },
-  { name: 'input', area: 'game', summary: 'Input sources, named actions and axes.', doc: true },
-  { name: 'player', area: 'game', summary: 'Character controllers and camera rigs.', doc: true },
-  { name: 'animation-graph', area: 'game', summary: 'Animation states, blend spaces and layers for live play.', doc: true },
-  { name: 'physics-runtime', area: 'game', summary: 'Live physics: bodies, joints, queries and contact events.', doc: true },
-  { name: 'physics-jolt', area: 'game', summary: 'The Jolt engine adapter for live physics.' },
-  { name: 'audio', area: 'game', summary: 'Spatial audio played from events.', doc: true },
-  { name: 'netcode', area: 'game', summary: 'Multiplayer state sync with an authority.', doc: true },
-  { name: 'streaming', area: 'game', summary: 'Load, swap and free assets by distance while playing.', doc: true },
-  { name: 'navmesh', area: 'game', summary: 'Walkable grid and smooth paths over triangle geometry.' },
-  { name: 'scene-query', area: 'game', summary: 'Ask a scene what is walkable, blocked or in the way.', doc: true },
+  { name: 'audio', area: 'motion', summary: 'Spatial audio played from events.', doc: true },
+  { name: 'scene-query', area: 'render', summary: 'Ask a scene what is reachable, blocked or in the way.', doc: true },
 
   { name: 'nature', area: 'world', summary: 'Whole nature worlds with createNatureWorld.' },
   { name: 'terrain', area: 'world', summary: 'Chunked terrain with level of detail and exact heights.', doc: true },
@@ -120,8 +95,6 @@ export const ADDON_CATALOG = [
   { name: 'grass', area: 'world', summary: 'Grass fields made of real blades.', doc: true },
   { name: 'clutter', area: 'world', summary: 'Pebbles, twigs and leaves scattered in streamable tiles.', doc: true },
   { name: 'rain', area: 'world', summary: 'Camera-local falling rain streaks, ground splashes and wet surfaces.', doc: true },
-  { name: 'gaussian-splats', area: 'world', summary: 'Gaussian splat scenes and objects.', doc: true },
-  { name: 'gaussian-splat-hybrid', area: 'world', summary: 'Stand a mesh in a splat scan: ground fit, light from the scan, shadow on the splats.', doc: true },
 ];
 
 function camelCase(name) {

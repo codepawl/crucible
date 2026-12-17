@@ -143,7 +143,7 @@ function renderPromptResult(rawPrompt) {
 
   const installLink = document.createElement('a');
   installLink.className = 'button';
-  installLink.href = `/install?mode=desktop&prompt=${encodedPrompt}`;
+  installLink.href = `/install?mode=studio&prompt=${encodedPrompt}`;
   installLink.textContent = 'Open in Crucible Studio';
 
   const copyButton = document.createElement('button');

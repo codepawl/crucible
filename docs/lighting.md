@@ -120,9 +120,9 @@ At most 16 lights are supported per frame. Each light supplies `position`, withi
 | `radius` | 0.05 | Limits near-source attenuation, 0.001 to 1,000,000. |
 | `range` | 0 (unlimited) | Fades the light to zero, 0 or 0.001 to 1,000,000. |
 | `castShadow` | false | Draws a local shadow, see [Local shadows](#local-shadows). |
-| `softFalloff` | false | Point and spot lights. Makes a light with a radius an oriented disk facing the shaded point, as the Cycles soft falloff option does. |
+| `softFalloff` | false | Point and spot lights. Stored light falloff flag on point and spot records. |
 
-Only the native `cycles` path tracer draws `softFalloff`. Every other renderer keeps the sphere ([Cycles parity](https://github.com/codepawl/crucible/blob/main/docs/cycles-parity.md#soft-falloff-lights-1060)).
+Glaze draws the light as a sphere.
 
 The light uses inverse-square falloff outside its radius. Doubling distance gives a quarter of the light. The radius stops the near-source singularity and does not make an area emitter or soften shadows. A positive `range` fades the light with `(max(1 - (distance / range)^4, 0))^2`. A shadow casting light draws its shadow out to its range, but never less than 0.1 m.
 

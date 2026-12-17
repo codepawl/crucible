@@ -40,7 +40,7 @@ test('the starter addon passes when it is allowlisted and installed inside the f
   assert.deepEqual(skipped, []);
   assert.equal(addons[0].name, 'crucible-addon-starter');
   assert.equal(addons[0].entry, 'src/index.js');
-  assert.deepEqual(addons[0].extensionPoints, ['registerController']);
+  assert.deepEqual(addons[0].extensionPoints, ['userPass']);
 });
 
 test('an addon that is installed but not listed is never loaded or served', () => {
@@ -129,8 +129,8 @@ test('a file inside an addon that links outside the package is not served', cont
 test('startup options are checked and the import map covers the addon entries', () => {
   assert.throws(() => resolveAddons({ names: ['x'], version: VERSION }), /--allow-addon needs --addons/);
   assert.throws(() => resolveAddons({ folder: 'relative', names: [], version: VERSION }), /absolute path/);
-  const { imports } = addonImportMap({ '.': './build/crucible.module.js', './addons/player': './build/player.js', './standalone': './build/x.js' });
-  assert.deepEqual(imports, { '@codepawlhq/crucible': '/crucible.module.js', '@codepawlhq/crucible/addons/player': '/player.js' });
+  const { imports } = addonImportMap({ '.': './build/crucible.module.js', './addons/user-pass': './build/user-pass.js', './standalone': './build/x.js' });
+  assert.deepEqual(imports, { '@codepawlhq/crucible': '/crucible.module.js', '@codepawlhq/crucible/addons/user-pass': '/user-pass.js' });
 });
 
 test('the server parser takes --allow-addon more than once and keeps the error style', async () => {
@@ -142,13 +142,12 @@ function textOf(result) {
   return (result.content ?? []).map(part => part.text ?? '').join('\n');
 }
 
-function recipeWithController(controller) {
+function plainRecipe() {
   return {
     format: 'crucible.scene', schemaVersion: 1,
     geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
     materials: [{ id: 'blue', color: [0.1, 0.3, 0.8] }],
     nodes: [{ id: 'creature', geometry: 'cube', material: 'blue' }],
-    game: { player: { node: 'creature', controller } },
   };
 }
 
@@ -164,37 +163,10 @@ async function connect(context, folder, names) {
   return client;
 }
 
-test('the allowlisted starter loads in the page and its hover controller works through scene_create', { skip: !hasBuild && 'run npm run build first', timeout: 120000 }, async context => {
-  const client = await connect(context, installStarter(), ['crucible-addon-starter']);
-  const refused = await client.callTool({ name: 'scene_create', arguments: { recipe: recipeWithController('boat') } });
-  assert.equal(refused.isError, true);
-  assert.match(textOf(refused), /Use one of: .*character.*vehicle.*hover/);
-  const created = await client.callTool({ name: 'scene_create', arguments: { recipe: recipeWithController('hover') } });
-  assert.notEqual(created.isError, true, textOf(created));
-  const exported = await client.callTool({ name: 'scene_export_recipe', arguments: {} });
-  assert.equal(exported.structuredContent.recipe.game.player.controller, 'hover');
-  const topic = await client.callTool({ name: 'scene_capabilities', arguments: { topic: 'addons' } });
-  const report = topic.structuredContent?.value ?? JSON.parse(textOf(topic)).value;
-  assert.equal(report.loaded[0].name, 'crucible-addon-starter');
-  assert.deepEqual(report.loaded[0].registered.controllers, ['hover']);
-  assert.deepEqual(report.skipped, []);
-});
-
-test('an addon that registers a point it did not declare is refused and its kind taken back', { skip: !hasBuild && 'run npm run build first', timeout: 120000 }, async context => {
-  const folder = installStarter(pack => { pack['crucible'].extensionPoints = ['userPass']; });
-  const client = await connect(context, folder, ['crucible-addon-starter']);
-  const created = await client.callTool({ name: 'scene_create', arguments: { recipe: recipeWithController('hover') } });
-  assert.equal(created.isError, true);
-  const topic = await client.callTool({ name: 'scene_capabilities', arguments: { topic: 'addons' } });
-  const report = topic.structuredContent?.value ?? JSON.parse(textOf(topic)).value;
-  assert.deepEqual(report.loaded, []);
-  assert.match(report.skipped[0].reason, /registered registerController \(hover\) but .* does not declare it/);
-});
-
 test('no tool argument can name an addon path or load one', { skip: !hasBuild && 'run npm run build first', timeout: 120000 }, async context => {
   const client = await connect(context, installStarter(), []);
   for (const [name, args] of [
-    ['scene_create', { recipe: recipeWithController('hover'), addons: ['crucible-addon-starter'] }],
+    ['scene_create', { recipe: plainRecipe(), addons: ['crucible-addon-starter'] }],
     ['scene_capabilities', { topic: 'addons', addon: '/tmp/evil.js' }],
   ]) {
     let failed = false;
@@ -206,7 +178,4 @@ test('no tool argument can name an addon path or load one', { skip: !hasBuild &&
     }
     assert.ok(failed, `${name} must reject an addon argument`);
   }
-  const created = await client.callTool({ name: 'scene_create', arguments: { recipe: recipeWithController('hover') } });
-  assert.equal(created.isError, true, 'a kind from an addon that was not allowed must not exist');
-  assert.match(textOf(created), /Use one of: character, vehicle/);
 });

@@ -221,7 +221,7 @@ test('runSceneGate ranks errors above warnings, caps at Top-5, and honors node-l
   assert.equal(nestedGate.counts.suppressed, 1);
 });
 
-test('cold-recipes, scene references, Studio templates, and tool-cost sampleRecipe pass compiler gate with zero false positives', async () => {
+test('cold-recipes, scene references, and tool-cost sampleRecipe pass compiler gate with zero false positives', async () => {
   await loadAllAgentSceneModules();
   await loadMeshBooleans();
   await loadPhysicsEngine();
@@ -243,15 +243,8 @@ test('cold-recipes, scene references, Studio templates, and tool-cost sampleReci
   assert.equal(sceneRefs.zeroFindingCount, sceneRefs.total, 'all 12 scene references are 100% clean');
 
   const refs = gradeSuiteBaseline(suites.references);
-  assert.equal(refs.compilerPass, refs.total, 'all 55 benchmark references pass compiler gate');
+  assert.equal(refs.compilerPass, refs.total, `all ${refs.total} benchmark references pass compiler gate`);
   assert.equal(refs.taxonomy.SCALE_ANOMALY ?? 0, 0);
-
-  const templates = gradeSuiteBaseline(suites.templates);
-  assert.equal(templates.compilerPass, templates.total);
-  assert.equal(templates.zeroFindingCount, templates.total, 'all 6 Studio templates are 100% clean');
-  assert.equal(templates.taxonomy.PENETRATION ?? 0, 0);
-  assert.equal(templates.taxonomy.SCALE_ANOMALY ?? 0, 0);
-  assert.equal(templates.taxonomy.FLOATING ?? 0, 0);
 
   const syntheticBaseline = {
     bench: 'baseline',

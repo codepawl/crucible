@@ -7,7 +7,28 @@ import { depthLayerOf, MAXIMUM_FLUSH_RANK, setFlushOrder } from './depth-layer.j
 import { clipFlushOverlapsSteps, FLUSH_CUT_MINIMUM_AREA, FLUSH_CUT_STRIDE, sameNumbers } from './flush-clip.js';
 import { findFlushPairsSteps, float32Step, worldBounds } from './flush-search.js';
 import { drainSteps } from './flush-search-runner.js';
-import { invertAffine } from './path-tracer-reprojection.js';
+
+/** The inverse of a column major matrix whose last row is 0 0 0 1 (rotation, scale and translation), or null when it is singular. */
+function invertAffine(matrix) {
+  const [r0c0, r1c0, r2c0, , r0c1, r1c1, r2c1, , r0c2, r1c2, r2c2, , x, y, z] = matrix;
+  const cofactorA = r1c1 * r2c2 - r1c2 * r2c1;
+  const cofactorB = r1c2 * r2c0 - r1c0 * r2c2;
+  const cofactorC = r1c0 * r2c1 - r1c1 * r2c0;
+  const determinant = r0c0 * cofactorA + r0c1 * cofactorB + r0c2 * cofactorC;
+  if (!(Math.abs(determinant) > 1e-12)) return null;
+  const inverse3 = [
+    cofactorA, r0c2 * r2c1 - r0c1 * r2c2, r0c1 * r1c2 - r0c2 * r1c1,
+    cofactorB, r0c0 * r2c2 - r0c2 * r2c0, r0c2 * r1c0 - r0c0 * r1c2,
+    cofactorC, r0c1 * r2c0 - r0c0 * r2c1, r0c0 * r1c1 - r0c1 * r1c0,
+  ].map(value => value / determinant);
+  const translation = [0, 1, 2].map(row => -(inverse3[row * 3] * x + inverse3[row * 3 + 1] * y + inverse3[row * 3 + 2] * z));
+  return [
+    inverse3[0], inverse3[3], inverse3[6], 0,
+    inverse3[1], inverse3[4], inverse3[7], 0,
+    inverse3[2], inverse3[5], inverse3[8], 0,
+    translation[0], translation[1], translation[2], 1,
+  ];
+}
 
 // A 2 cm slab 400 m wide is a ground, not a collapse (issue #1216): only an axis a millionth of the longest one is scaled to nothing.
 const COLLAPSED_AXIS_SHARE = 1e-6;

@@ -641,106 +641,6 @@ test('asset digests bind immutable bytes and still/video settings produce only t
   await controller.close();
 });
 
-test('a path tracer job names its denoiser, and oidn defaults to 16 samples instead of 64', async context => {
-  const root = await temporary(context);
-  const assetBytes = Buffer.from('bounded embedded GLB fixture');
-  const assetId = createHash('sha256').update(assetBytes).digest('hex');
-  const snapshot = { recipe: { format: 'crucible.asset', assetId }, assetBytes, clips: [{ duration: 5 }] };
-  const controller = await createAgentRenderJobs({ root, limits, async run({ directory }) {
-    await writeFile(join(directory, 'render.png.partial'), Buffer.alloc(32, 1));
-    return { artifacts: [{ temporary: 'render.png.partial', filename: 'render.png', mimeType: 'image/png' }], metrics: {} };
-  } });
-  const submitWith = renderer => controller.submit({ sourceRevision: 1, snapshot, settings: { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer', ...renderer } } });
-  const expectations = [[{}, true, 64], [{ denoise: 'oidn' }, 'oidn', 16], [{ denoise: 'oidn', samples: 8 }, 'oidn', 8], [{ denoise: 'wavelet' }, 'wavelet', 64], [{ denoise: false }, false, 64]];
-  for (const [renderer, denoise, samples] of expectations) {
-    const job = await submitWith(renderer);
-    await terminal(controller, job.jobId);
-    const settings = controller.status(job.jobId).settings.renderer;
-    assert.equal(settings.denoise, denoise);
-    assert.equal(settings.samples, samples);
-  }
-  await assert.rejects(submitWith({ denoise: 'bm3d' }), /denoise must be/);
-  await controller.close();
-});
-
-test('a path tracer job draws every sample unless it passes a noise threshold, which stays within 0 to 0.1', async context => {
-  const root = await temporary(context);
-  const assetBytes = Buffer.from('bounded embedded GLB fixture');
-  const assetId = createHash('sha256').update(assetBytes).digest('hex');
-  const snapshot = { recipe: { format: 'crucible.asset', assetId }, assetBytes, clips: [{ duration: 5 }] };
-  const controller = await createAgentRenderJobs({ root, limits, async run({ directory }) {
-    await writeFile(join(directory, 'render.png.partial'), Buffer.alloc(32, 1));
-    return { artifacts: [{ temporary: 'render.png.partial', filename: 'render.png', mimeType: 'image/png' }], metrics: {} };
-  } });
-  const submitWith = renderer => controller.submit({ sourceRevision: 1, snapshot, settings: { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer', ...renderer } } });
-  const defaulted = await submitWith({});
-  await terminal(controller, defaulted.jobId);
-  assert.equal(controller.status(defaulted.jobId).settings.renderer.noiseThreshold, 0);
-  const adaptive = await submitWith({ noiseThreshold: 0.03 });
-  await terminal(controller, adaptive.jobId);
-  assert.equal(controller.status(adaptive.jobId).settings.renderer.noiseThreshold, 0.03);
-  for (const noiseThreshold of [-0.01, 0.11, Number.NaN]) await assert.rejects(submitWith({ noiseThreshold }), /noiseThreshold/);
-  await controller.close();
-});
-
-test('a path tracer job runs on the cpu unless it asks for the gpu, and film jobs may trace every frame', async context => {
-  const root = await temporary(context);
-  const assetBytes = Buffer.from('bounded embedded GLB fixture');
-  const assetId = createHash('sha256').update(assetBytes).digest('hex');
-  const snapshot = { recipe: { format: 'crucible.asset', assetId }, assetBytes, clips: [{ duration: 5 }] };
-  const controller = await createAgentRenderJobs({ root, limits, async run({ directory }) {
-    await writeFile(join(directory, 'render.png.partial'), Buffer.alloc(32, 1));
-    return { artifacts: [{ temporary: 'render.png.partial', filename: 'render.png', mimeType: 'image/png' }], metrics: {} };
-  } });
-  const submitWith = (renderer, kind = 'image') => controller.submit({ sourceRevision: 1, snapshot, settings: { kind, width: 64, height: 64, ...(kind === 'image' ? {} : { duration: 1, fps: 2 }), renderer: { type: 'pathTracer', ...renderer } } });
-  const defaulted = await submitWith({});
-  await terminal(controller, defaulted.jobId);
-  assert.equal(controller.status(defaulted.jobId).settings.renderer.backend, 'cpu');
-  const onGpu = await submitWith({ backend: 'gpu' });
-  await terminal(controller, onGpu.jobId);
-  assert.equal(controller.status(onGpu.jobId).settings.renderer.backend, 'gpu');
-  const onNative = await submitWith({ backend: 'native' });
-  await terminal(controller, onNative.jobId);
-  assert.equal(controller.status(onNative.jobId).settings.renderer.backend, 'native');
-  await assert.rejects(submitWith({ backend: 'metal' }), /backend must be cpu, gpu or native/);
-  const film = await submitWith({ backend: 'gpu', samples: 16 }, 'video');
-  assert.equal(controller.status(film.jobId).settings.renderer.samples, 16);
-  await terminal(controller, film.jobId);
-  await controller.close();
-});
-
-test('light-tracing caustics validate backend, adaptive threshold and photon bounds (#1715)', async context => {
-  const root = await temporary(context);
-  const assetBytes = Buffer.from('bounded embedded GLB fixture');
-  const assetId = createHash('sha256').update(assetBytes).digest('hex');
-  const snapshot = { recipe: { format: 'crucible.asset', assetId }, assetBytes, clips: [{ duration: 5 }] };
-  const controller = await createAgentRenderJobs({ root, limits, async run({ directory }) {
-    await writeFile(join(directory, 'render.png.partial'), Buffer.alloc(32, 1));
-    return { artifacts: [{ temporary: 'render.png.partial', filename: 'render.png', mimeType: 'image/png' }], metrics: {} };
-  } });
-  const submitWith = renderer => controller.submit({ sourceRevision: 1, snapshot, settings: { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer', ...renderer } } });
-
-  const defaulted = await submitWith({});
-  await terminal(controller, defaulted.jobId);
-  assert.equal(controller.status(defaulted.jobId).settings.renderer.caustics, undefined);
-
-  const causticsDefaultPhotons = await submitWith({ backend: 'native', caustics: 'light-tracing' });
-  await terminal(controller, causticsDefaultPhotons.jobId);
-  assert.equal(controller.status(causticsDefaultPhotons.jobId).settings.renderer.caustics, 'light-tracing');
-  assert.equal(controller.status(causticsDefaultPhotons.jobId).settings.renderer.causticPhotons, 1);
-
-  const causticsCustomPhotons = await submitWith({ backend: 'native', caustics: 'light-tracing', causticPhotons: 16 });
-  await terminal(controller, causticsCustomPhotons.jobId);
-  assert.equal(controller.status(causticsCustomPhotons.jobId).settings.renderer.causticPhotons, 16);
-
-  await assert.rejects(submitWith({ caustics: 'photon-map' }), /caustics must be one of/);
-  await assert.rejects(submitWith({ backend: 'native', causticPhotons: 4 }), /causticPhotons only applies with renderer\.caustics "light-tracing"/);
-  await assert.rejects(submitWith({ backend: 'gpu', caustics: 'light-tracing' }), /requires renderer\.backend "native"/);
-  await assert.rejects(submitWith({ backend: 'native', caustics: 'light-tracing', noiseThreshold: 0.02 }), /set noiseThreshold to 0/);
-  await assert.rejects(submitWith({ backend: 'native', caustics: 'light-tracing', causticPhotons: 65 }), /causticPhotons/);
-  await controller.close();
-});
-
 test('the elapsed deadline starts when rendering starts, so queue wait does not count against it (#1256)', async context => {
   const root = await temporary(context);
   // Mocked timers make the clocks deterministic: no wall-clock stall on a shared runner can expire the deadline.
@@ -795,13 +695,6 @@ test('rendering that outlasts the elapsed deadline after the clock started still
   assert.equal(failed.state, 'failed');
   assert.match(failed.reason, /elapsed deadline/);
   await controller.close();
-});
-
-test('the deadline of a traced film covers every frame', () => {
-  const renderer = { type: 'pathTracer', maxSeconds: 10 };
-  const single = jobDeadlineMs({ frameCount: 1, width: 64, height: 64, renderer });
-  const film = jobDeadlineMs({ frameCount: 5, width: 64, height: 64, renderer });
-  assert.equal(film - single, 4 * 10 * 1000);
 });
 
 test('a job runs against the scene it was submitted for', async context => {

@@ -4,18 +4,15 @@ import { registerSimKeyBaker } from './agent-operators.js';
 import { AGENT_SCENE_DEFAULT_LIMITS } from './agent-scene-capabilities.js';
 import { stringsIn } from './recipe-unused-entries.js';
 import { generateOperationGeometry } from './agent-scene-geometry.js';
-import { bakeAgentCloth } from './agent-cloth.js';
 import { bakeAgentPhysics, physicsBakeKey, physicsEngineLoaded } from './agent-physics.js';
 import { compileAgentMotion, oceanTimeGeometry } from './agent-motion.js';
 import { emitterBakeSetup, normalizeAgentParticles } from './agent-particles.js';
 import { applyParticleInfluence, particleChildren } from './particle-children.js';
 import { particleOrientationMatrix, particleStateAt } from './particles.js';
-import { BAKE_KEY_LIMITS, bakeInstancesToKeys, bakePointsToKeys } from './bake-sim-keys.js';
+import { BAKE_KEY_LIMITS, bakeInstancesToKeys } from './bake-sim-keys.js';
 import { MAX_KEYS_PER_TRACK } from './motion-validation.js';
-import { MAX_STORED_MORPH_TARGETS } from './shader-registry.js';
 
-// The bake-sim-keys scene operator (#3881): samples a live cloth/soft-body sheet into mesh bakedMorphs + morph tracks,
-// or an emitter particle system into <node>-p<i> nodes + translation/rotation/scale/visible tracks, then drops the live source.
+// The bake-sim-keys scene operator (#3881): samples an emitter particle system into <node>-p<i> nodes + translation/rotation/scale/visible tracks, then drops the live source.
 
 const MAX_TRACKS = 128;
 const MAX_TOTAL_KEYFRAMES = 2048;
@@ -131,86 +128,6 @@ function generateAllGeometries(recipe, limits) {
     geometries.set(geometry.id, generateOperationGeometry(recipe, geometry.id, limits));
   }
   return geometries;
-}
-
-function unshareAndConvertSheetGeometry(draft, sheetNode) {
-  const original = draft.geometries.find(entry => entry.id === sheetNode.geometry);
-  const shared = draft.nodes.some(node => node !== sheetNode && node.geometry === original.id);
-  const takenIds = new Set(draft.geometries.map(entry => entry.id));
-  if (original.type === 'mesh') {
-    if (!shared) return original;
-    const copy = structuredClone(original);
-    copy.id = uniqueId(takenIds, `${original.id}-${sheetNode.id}`);
-    draft.geometries.push(copy);
-    sheetNode.geometry = copy.id;
-    return copy;
-  }
-  const { id, ...baseFields } = structuredClone(original);
-  const meshDefinition = { id: shared ? uniqueId(takenIds, `${id}-${sheetNode.id}`) : id, type: 'mesh', base: baseFields };
-  if (shared) {
-    draft.geometries.push(meshDefinition);
-    sheetNode.geometry = meshDefinition.id;
-  } else {
-    draft.geometries[draft.geometries.indexOf(original)] = meshDefinition;
-  }
-  return meshDefinition;
-}
-
-function shiftMorphTracks(tracks, start, end) {
-  return tracks.map(track => ({
-    kind: 'morph',
-    id: track.target,
-    property: 'weight',
-    interpolation: 'LINEAR',
-    keyframes: track.keyframes.map(keyframe => ({
-      time: Math.min(end, roundTime(start + keyframe.time)),
-      value: keyframe.value,
-    })),
-  }));
-}
-
-function bakeClothSheet(recipe, fields, limits) {
-  const draft = structuredClone(recipe);
-  const sheetIndex = draft.cloth.sheets.findIndex(sheet => sheet.node === fields.node);
-  const sheetNode = draft.nodes.find(node => node.id === fields.node);
-  const options = parseCommonFields(fields, draft.cloth.duration);
-  const sheetGeometry = unshareAndConvertSheetGeometry(draft, sheetNode);
-  const geometries = generateAllGeometries(draft, limits);
-  const restPositions = geometries.get(sheetGeometry.id).positions;
-  const motionSampler = draft.motion ? compileAgentMotion(draft.motion, draft, { normalized: false, geometries }) : null;
-  const clothBake = bakeAgentCloth(draft.cloth, draft, geometries, motionSampler);
-  const frames = options.times.map(time => {
-    const sampled = clothBake.sample(time);
-    return sampled ? Float32Array.from(sampled.get(fields.node).positions) : Float32Array.from(restPositions);
-  });
-  const morphPrefix = uniqueMorphPrefix(draft, fields.node);
-  const baked = bakePointsToKeys(frames, { framesPerSecond: options.effectiveFps, tolerance: options.tolerance, target: morphPrefix });
-  const newMorphs = [];
-  const newTracks = [];
-  if (options.start > 0) {
-    const startName = `${morphPrefix}.start`;
-    newMorphs.push({ name: startName, deltas: Array.from(frames[0], (value, index) => Math.fround(value - restPositions[index])) });
-    newTracks.push({ kind: 'morph', id: startName, property: 'weight', interpolation: 'STEP', keyframes: [{ time: 0, value: 0 }, { time: options.start, value: 1 }] });
-  }
-  for (let index = 0; index < baked.morphTargets.length; index++) {
-    newMorphs.push({ name: `${morphPrefix}.morph${index}`, deltas: Array.from(baked.morphTargets[index].positions) });
-  }
-  newTracks.push(...shiftMorphTracks(baked.tracks, options.start, options.end));
-  const existingMorphCount = (sheetGeometry.shapeKeys?.length ?? 0) + (sheetGeometry.bakedMorphs?.length ?? 0);
-  if (existingMorphCount + newMorphs.length > MAX_STORED_MORPH_TARGETS) {
-    throw new RangeError(`bake-sim-keys needs ${existingMorphCount + newMorphs.length} morph targets on ${sheetGeometry.id}, exceeding the ${MAX_STORED_MORPH_TARGETS} morph target limit. Raise tolerance or shorten the range.`);
-  }
-  const addedKeys = checkTrackAndKeyframeBudget(draft, newTracks, `cloth sheet ${fields.node}`);
-  sheetGeometry.bakedMorphs = [...(sheetGeometry.bakedMorphs ?? []), ...newMorphs];
-  const motion = draft.motion
-    ? { ...draft.motion, duration: Math.max(draft.motion.duration ?? 0, options.end, 0.1), tracks: [...(draft.motion.tracks ?? []), ...newTracks] }
-    : { duration: Math.max(options.end, 0.1), loop: false, tracks: newTracks };
-  draft.motion = motion;
-  draft.cloth.sheets.splice(sheetIndex, 1);
-  if (draft.cloth.sheets.length === 0) delete draft.cloth;
-  Object.assign(recipe, draft);
-  if (!draft.cloth) delete recipe.cloth;
-  return { summary: `baked cloth sheet ${fields.node} to ${newMorphs.length} morph targets and ${newTracks.length} tracks (${addedKeys} keyframes)` };
 }
 
 function matrixToQuaternion(rowMajorMatrix) {
@@ -517,32 +434,27 @@ function bakeParticleEmitter(recipe, fields, limits) {
 
 function resolveTarget(recipe, nodeId) {
   if (typeof nodeId !== 'string' || !nodeId) {
-    throw invalidField('bake-sim-keys.node', nodeId, 'the ID of a cloth sheet or emitter particle node', TypeError);
+    throw invalidField('bake-sim-keys.node', nodeId, 'the ID of an emitter particle node', TypeError);
   }
   const node = (recipe.nodes ?? []).find(entry => entry.id === nodeId);
   if (!node || node.assetPart) {
     throw invalidField('bake-sim-keys.node', nodeId, 'the ID of an existing node in the scene');
   }
-  if (recipe.cloth?.sheets?.some(sheet => sheet.node === nodeId)) {
-    return 'cloth';
-  }
   const system = recipe.particles?.systems?.find(entry => entry.node === nodeId);
   if (system) {
     const type = system.type ?? 'emitter';
     if (type !== 'emitter') {
-      throw invalidField('bake-sim-keys.node', nodeId, `an emitter particle system or cloth sheet (${type} systems cannot be baked to keys)`);
+      throw invalidField('bake-sim-keys.node', nodeId, `an emitter particle system (${type} systems cannot be baked to keys)`);
     }
     return 'emitter';
   }
-  throw invalidField('bake-sim-keys.node', nodeId, 'a node in cloth.sheets or an emitter in particles.systems');
+  throw invalidField('bake-sim-keys.node', nodeId, 'an emitter in particles.systems');
 }
 
 function runBakeSimKeys(recipe, fields, context) {
-  const targetKind = resolveTarget(recipe, fields.node);
+  resolveTarget(recipe, fields.node);
   const limits = context.history?.limits ?? AGENT_SCENE_DEFAULT_LIMITS;
-  return targetKind === 'cloth'
-    ? bakeClothSheet(recipe, fields, limits)
-    : bakeParticleEmitter(recipe, fields, limits);
+  return bakeParticleEmitter(recipe, fields, limits);
 }
 
 export { runBakeSimKeys };

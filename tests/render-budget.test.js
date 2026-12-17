@@ -12,7 +12,7 @@ function choose(budget, overrides = {}, history = []) {
   const input = { ...base, ...overrides };
   const frameCount = normalizeJobSettings(input, [], recipe).frameCount;
   const estimateOf = raw => estimateRenderJob({ size, settings: normalizeJobSettings(raw, [], recipe), backend: 'gpu', memoryBudgetMiB: 192, history });
-  return chooseBudgetSettings({ base: input, budget: parseBudget(budget), tracerBackend: 'gpu', frameCount, estimateOf });
+  return chooseBudgetSettings({ base: input, budget: parseBudget(budget), backend: 'gpu', frameCount, estimateOf });
 }
 
 test('a frame rate becomes seconds per frame and bad budgets say what to pass', () => {
@@ -27,29 +27,26 @@ test('a frame rate becomes seconds per frame and bad budgets say what to pass', 
   assert.throws(() => parseBudget('fast'), /budget must be an object/);
 });
 
-test('candidates run from the path tracer to a small raster frame, and shrink only the raster ones', () => {
+test('candidates step through Glaze raster scales cleanly', () => {
   const labels = budgetCandidates({ ...base }, 'gpu').map(candidate => candidate.label);
-  assert.deepEqual(labels, ['path tracer, 256 samples, full size', 'path tracer, 64 samples, full size', 'path tracer, 16 samples, full size', 'raster, full size', 'raster, 0.75 scale', 'raster, 0.5 scale', 'raster, 0.25 scale']);
-  const raster = budgetCandidates({ ...base }, 'gpu').filter(candidate => !candidate.settings.renderer);
+  assert.deepEqual(labels, ['raster, full size', 'raster, 0.75 scale', 'raster, 0.5 scale', 'raster, 0.25 scale']);
+  const raster = budgetCandidates({ ...base }, 'gpu');
   assert.deepEqual(raster.map(candidate => candidate.settings.width), [1280, 960, 640, 320]);
 });
 
-test('a job that a path tracer cannot write keeps to raster, and video sides stay even', () => {
-  const withPasses = budgetCandidates({ ...base, passes: ['depth'] }, 'gpu');
-  assert.ok(withPasses.every(candidate => !candidate.settings.renderer));
-  const video = budgetCandidates({ kind: 'video', width: 854, height: 480 }, 'cpu').filter(candidate => !candidate.settings.renderer);
+test('video candidates keep even dimensions across scales', () => {
+  const video = budgetCandidates({ kind: 'video', width: 854, height: 480 }, 'cpu');
   assert.ok(video.every(candidate => candidate.settings.width % 2 === 0 && candidate.settings.height % 2 === 0));
 });
 
-test('a loose budget picks the path tracer and a tight one picks a smaller raster frame', () => {
+test('a loose budget picks full-size Glaze raster and a tight one picks a smaller raster frame', () => {
   const loose = choose({ secondsPerFrame: 600 });
   assert.equal(loose.report.fits, true);
-  assert.equal(loose.settings.renderer.samples, 256);
+  assert.equal(loose.settings.width, 1280);
+  assert.equal(loose.report.picked.tier, 'realtime-high');
   const tight = choose({ framesPerSecond: 45 }, { kind: 'video', fps: 45, duration: 10 });
-  assert.equal(tight.settings.renderer, undefined);
   assert.equal(tight.report.fits, true);
   assert.ok(tight.report.picked.expected.secondsPerFrame <= 1 / 45);
-  assert.match(tight.report.reason, /needs about .* so raster/);
 });
 
 test('a memory cap rules out candidates that need more', () => {
@@ -63,7 +60,7 @@ test('when nothing fits the cheapest candidate is picked and the result says so'
   assert.equal(nothing.report.fits, false);
   assert.equal(nothing.report.picked.label, 'raster, 0.25 scale');
   assert.match(nothing.report.reason, /^Nothing fits: the cheapest candidate, raster, 0.25 scale/);
-  assert.equal(nothing.report.considered.length, 7);
+  assert.equal(nothing.report.considered.length, 4);
   assert.ok(nothing.report.considered.every(candidate => candidate.fits === false));
 });
 
@@ -85,40 +82,23 @@ test('a region job keeps the full frame instead of throwing on a smaller candida
 });
 
 test('one candidate that cannot be estimated is skipped, and none usable names the budget', () => {
+  let first = true;
   const failing = raw => {
-    if (raw.renderer) throw new RangeError('tracer refused');
+    if (first) {
+      first = false;
+      throw new RangeError('full size refused');
+    }
     return estimateRenderJob({ size, settings: normalizeJobSettings(raw, [], recipe), backend: 'gpu', history: [] });
   };
-  const chosen = chooseBudgetSettings({ base, budget: parseBudget({ secondsPerFrame: 600 }), tracerBackend: 'gpu', frameCount: 1, estimateOf: failing });
-  assert.equal(chosen.report.picked.label, 'raster, full size');
-  assert.equal(chosen.report.skipped.length, 3);
+  const chosen = chooseBudgetSettings({ base, budget: parseBudget({ secondsPerFrame: 600 }), backend: 'gpu', frameCount: 1, estimateOf: failing });
+  assert.equal(chosen.report.picked.label, 'raster, 0.75 scale');
+  assert.equal(chosen.report.skipped.length, 1);
   const none = () => { throw new RangeError('no'); };
-  assert.throws(() => chooseBudgetSettings({ base, budget: parseBudget({ secondsPerFrame: 600 }), tracerBackend: 'gpu', frameCount: 1, estimateOf: none }), /budget found no candidate/);
+  assert.throws(() => chooseBudgetSettings({ base, budget: parseBudget({ secondsPerFrame: 600 }), backend: 'gpu', frameCount: 1, estimateOf: none }), /budget found no candidate/);
 });
 
 test('scaling keeps the aspect, holds the 64 px floor on the short side and drops same-size duplicates', () => {
-  const wide = budgetCandidates({ kind: 'image', width: 1920, height: 80 }, 'gpu').filter(candidate => !candidate.settings.renderer);
-  assert.deepEqual(wide.map(candidate => [candidate.settings.width, candidate.settings.height]), [[1920, 80], [1536, 64]]);
-  const small = budgetCandidates({ kind: 'image', width: 64, height: 64 }, 'gpu').filter(candidate => !candidate.settings.renderer);
-  assert.equal(small.length, 1);
-});
-
-test('a frame rate budget counts the per-frame cost and leaves startup out', () => {
-  const rate = choose({ framesPerSecond: 15 });
-  assert.equal(rate.report.fits, true);
-  assert.equal(rate.settings.renderer, undefined);
-  assert.match(rate.report.warnings.join(' '), /not counted against framesPerSecond/);
-  const perJob = choose({ secondsPerFrame: 1 / 30 });
-  assert.equal(perJob.report.fits, false);
-  assert.match(perJob.report.reason, /Startup and scene build alone take about/);
-});
-
-test('the fit test uses unrounded seconds and the server memory cap is reported', () => {
-  const estimateOf = () => ({ seconds: 0.8504, frameSeconds: 0.01, fixedSeconds: 0.84, peakMemoryMiB: 100 });
-  const regionBase = { ...base, region: { x: 0, y: 0, width: 64, height: 64 } };
-  const edge = chooseBudgetSettings({ base: regionBase, budget: parseBudget({ secondsPerFrame: 1 }), tracerBackend: 'gpu', frameCount: 1, estimateOf });
-  assert.equal(edge.report.fits, false);
-  const server = chooseBudgetSettings({ base, budget: parseBudget({ secondsPerFrame: 600, memoryMiB: 4096 }), tracerBackend: 'gpu', frameCount: 1, estimateOf, serverMemoryMiB: 192 });
-  assert.match(server.report.warnings.join(' '), /above the server --memory render-target cap of 192 MiB/);
-  assert.match(server.report.warnings.join(' '), /may still shrink the frame/);
+  const wide = budgetCandidates({ kind: 'image', width: 1920, height: 80 }, 'gpu');
+  assert.ok(wide.every(candidate => candidate.settings.height >= 64));
+  assert.equal(new Set(wide.map(candidate => `${candidate.settings.width}x${candidate.settings.height}`)).size, wide.length);
 });

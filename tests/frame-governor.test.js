@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createFrameGovernor } from '../src/frame-governor.js';
-import { createRuntime } from '../src/runtime.js';
 
 function createHarness(options = {}) {
   let pending = null;
@@ -129,65 +128,4 @@ test('options are validated with messages that say what to pass', () => {
   assert.throws(() => createFrameGovernor({}), /needs \{ draw/);
   assert.throws(() => createFrameGovernor({ draw() {}, isBusy: 1 }), /isBusy must be a function/);
   assert.throws(() => createFrameGovernor({ draw() {}, idleSleep: 'no' }), /idleSleep must be a boolean/);
-});
-
-test('a runtime with isIdle sleeps at zero draws and wake() brings the next frame', () => {
-  let time = 0;
-  let pending = null;
-  let idle = false;
-  const rendered = [];
-  const runtime = createRuntime({ render: frame => rendered.push(frame) }, {
-    scheduler: { request(callback) { pending = callback; return 1; }, cancel() { pending = null; } },
-    clock: () => time,
-    visibility: { hidden: false, subscribe: () => () => {} },
-    isIdle: () => idle,
-  });
-  runtime.start();
-  time += 16;
-  pending();
-  assert.notEqual(pending, null);
-  idle = true;
-  time += 16;
-  const callback = pending;
-  pending = null;
-  callback();
-  assert.equal(pending, null);
-  assert.equal(runtime.sleeping, true);
-  assert.equal(rendered.length, 2);
-  idle = false;
-  runtime.wake();
-  assert.notEqual(pending, null);
-  assert.equal(runtime.sleeping, false);
-});
-
-test('a runtime without isIdle never sleeps', () => {
-  let pending = null;
-  const runtime = createRuntime({ render() {} }, {
-    scheduler: { request(callback) { pending = callback; return 1; }, cancel() { pending = null; } },
-    visibility: { hidden: false, subscribe: () => () => {} },
-  });
-  runtime.start();
-  const callback = pending;
-  pending = null;
-  callback();
-  assert.notEqual(pending, null);
-  assert.equal(runtime.sleeping, false);
-});
-
-test('a runtime pauses an offscreen element and rejects a bad isIdle', () => {
-  let notify = null;
-  let pending = null;
-  const runtime = createRuntime({ render() {} }, {
-    scheduler: { request(callback) { pending = callback; return 1; }, cancel() { pending = null; } },
-    visibility: { hidden: false, subscribe: () => () => {} },
-    element: {},
-    observe: (element, callback) => { notify = callback; return () => {}; },
-  });
-  runtime.start();
-  notify(false);
-  assert.equal(pending, null);
-  assert.equal(runtime.paused, true);
-  notify(true);
-  assert.notEqual(pending, null);
-  assert.throws(() => createRuntime({ render() {} }, { scheduler: { request() {}, cancel() {} }, isIdle: true }), /isIdle must be a function/);
 });

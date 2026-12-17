@@ -27,7 +27,7 @@
 
 <p align="center">
   <a href="https://crucible.codepawl.com">Website</a>
-  <a href="https://crucible.codepawl.com/install">Crucible Studio</a>
+  <a href="https://studio.codepawl.com">Crucible Studio</a>
   <a href="https://crucible.codepawl.com/docs">Docs</a>
   <a href="https://crucible.codepawl.com/showcase">Showcase</a>
   <a href="https://crucible.codepawl.com/llms.txt">Guide for agents</a>
@@ -44,17 +44,17 @@
 
 <p align="center">
   <a href="https://crucible.codepawl.com/showcase?scene=hydro"><img src="https://crucible.codepawl.com/previews/feature-hydro-sweep.webp" alt="Camera sweep across the hydroelectric arch dam showcase with AgX tone mapping and ray-marched volumetric spillway mist" width="32%"></a>
-  <a href="https://crucible.codepawl.com/install"><img src="https://crucible.codepawl.com/previews/feature-lighthouse-beam.webp" alt="A coastal lighthouse sweeping a volumetric searchlight beam through rolling sea fog over moonlit water in Crucible Studio" width="32%"></a>
+  <a href="https://studio.codepawl.com"><img src="https://crucible.codepawl.com/previews/feature-lighthouse-beam.webp" alt="A coastal lighthouse sweeping a volumetric searchlight beam through rolling sea fog over moonlit water in Crucible Studio" width="32%"></a>
   <a href="https://crucible.codepawl.com/showcase?scene=port"><img src="https://crucible.codepawl.com/previews/feature-port-sweep.webp" alt="Sunset camera sweep over the container port showcase with quay cranes, ship stacks and water reflections" width="32%"></a>
 </p>
 
-Crucible is a realtime 3D engine for the web with an MCP server for AI agents. The agent builds a live scene and draws it with Glaze (the realtime rasterizer) or Cook (the path tracer). It reviews the result from several angles and exports a PNG or an MP4. You keep the creative choices. A scene is one JSON recipe of geometries, materials and nodes that you can export and edit again.
+Crucible is a realtime 3D engine for the web with an MCP server for AI agents and an open `.cru` scene and video format. The agent builds a live scene, directs multi-shot 3D and 2D motion, and draws it with Glaze (the realtime rasterizer). It reviews the result from several angles and exports a PNG, MP4 or GLB. You keep the creative choices. A scene is one JSON recipe of geometries, materials and nodes that you can export and edit again.
 
 ## Three ways in
 
 | Way in | For | Start |
 | --- | --- | --- |
-| [Crucible Studio](https://crucible.codepawl.com/install) | Designers who shape a scene by hand next to an agent | Request early access for the desktop app at [crucible.codepawl.com/install](https://crucible.codepawl.com/install) |
+| [Crucible Studio](https://studio.codepawl.com) | Creators directing 3D and 2D AI video with a timeline and live preview | Open Beta on the web at [studio.codepawl.com](https://studio.codepawl.com) |
 | MCP server | Agents such as Claude Code, Codex, Cursor, Gemini CLI and OpenCode | `npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192` |
 | Library | Web pages and apps that embed a renderer | `npm i @codepawlhq/crucible` |
 
@@ -151,29 +151,21 @@ npm run render -- --kind image --scene nature --backend gpu --preset high --outp
 
 [Images and films](https://github.com/codepawl/crucible/blob/main/docs/learn/images-and-films.md) shows the result and every option.
 
-## Renderers
+## Renderer
 
 | Name | What it is | Runs on |
 | --- | --- | --- |
 | Glaze | The realtime rasterizer | WebGL2 |
-| Cook | The path tracer, one still per job | CPU (default), WebGL2, Vulkan ray queries through the optional `@codepawlhq/cook` package, and WebGPU (opt-in, library only) |
-| Realtime path tracer | Hybrid tracer with a radiance cache and a temporal denoiser. Experimental, not in the MCP server | WebGPU, with a WebGL2 fallback |
-| Light bake | Baked lightmaps | CPU, WebGL2 and WebGPU |
-
-MCP render jobs take the Cook backends `cpu`, `gpu` and `native` only. [Render engines](https://github.com/codepawl/crucible/blob/main/docs/render-engines.md) explains the native backend.
 
 ## Quality tiers
 
-`scene_render_submit` takes `settings.quality` to pick a tier ([Render quality](docs/mcp-reference.md#render-quality)). The tier names are working names from [issue 890](https://github.com/codepawl/crucible/issues/890).
+`scene_render_submit` takes `settings.quality` to pick a tier ([Render quality](docs/mcp-reference.md#render-quality)).
 
-| Tier | For | Runs on | Measured, six scenes at 960x540 |
-| --- | --- | --- | --- |
-| draft | A quick look while editing | Glaze, 0.5 render scale, 1 sample | 0.54 to 1.04 ms a frame |
-| realtime | Interactive use | Glaze, default settings | 0.77 to 0.98 ms a frame |
-| realtime-high | Better interactive frames | Glaze, 8 samples, finer level of detail | Not measured yet |
-| final | Finished stills | Cook native, 256 samples | 0.71 to 1.32 s a still, FLIP 0.019 to 0.080 against Cycles |
-
-Medians over 3 interleaved runs on an RTX 3060 12 GB, measured 2026-11-11. FLIP is the error against a Cycles 4096-sample reference, and lower is better. The per-scene tables are in [bench/tiers](https://github.com/codepawl/crucible/blob/main/bench/tiers/results/matrix-960.table.md), and [docs/cycles-parity.md](https://github.com/codepawl/crucible/blob/main/docs/cycles-parity.md) has the method.
+| Tier | For | Runs on |
+| --- | --- | --- |
+| draft | A quick look while editing | Glaze, 0.5 render scale, 1 sample |
+| realtime | Interactive use | Glaze, default settings |
+| realtime-high | Better interactive frames | Glaze, 8 samples, finer level of detail |
 
 ## Addons
 
@@ -181,13 +173,11 @@ Each addon is a separate import, so a page loads only what it uses. For example,
 
 | Area | Addons | Guide |
 | --- | --- | --- |
-| Lighting | `hdri`, `light-bake`, `path-tracer` | [Image-based lighting](docs/lighting.md), [path-traced stills](https://crucible.codepawl.com/path-tracer.md) |
+| Lighting | `hdri`, `light-bake` | [Image-based lighting](docs/lighting.md) |
 | Terrain and plants | `terrain`, `texture-set`, `vegetation`, `grass`, `clutter` | [Terrain](https://crucible.codepawl.com/terrain.md), [trees](https://crucible.codepawl.com/vegetation.md) |
-| Characters | `gltf`, `retarget`, `skeleton-pose`, `animation-graph` | [glTF import](docs/gltf.md), [pose layers with IK](docs/skeleton-pose.md), [animation graph](docs/animation-graph.md) |
-| Liquid and vehicles | `spume`, `vehicle` | [Liquid](https://crucible.codepawl.com/spume.md), [vehicles](https://crucible.codepawl.com/vehicle.md) |
+| Characters | `gltf`, `retarget`, `skeleton-pose` | [glTF import](docs/gltf.md), [pose layers with IK](docs/skeleton-pose.md) |
 | Modeling | `mesh`, `modeling`, `sculpt` | [Mesh editing](docs/mesh.md), [modeling](docs/modeling.md) |
-| Physics | `physics`, `physics-runtime`, `physics-jolt` | [Physics](docs/physics.md), [live physics](docs/physics-runtime.md) |
-| Live games | `runtime`, `input`, `streaming`, `netcode`, `audio`, `player`, `game-rules`, `game` | [Game loop](docs/runtime.md), [input](docs/input.md), [game](docs/game.md) |
+| Physics and audio | `physics`, `audio` | [Physics](docs/physics.md), [audio](docs/audio.md) |
 | Post passes | `user-pass` | [Full-screen GLSL passes](docs/user-passes.md) |
 | Showcase and agents | `showcase`, `agent-scene`, `agent-asset` | [Showcase viewer](docs/showcase.md), [scene sessions](docs/agent-scene.md) |
 
@@ -196,7 +186,6 @@ The [documentation page](https://crucible.codepawl.com/docs) lists every guide.
 ## Performance
 
 - On `lit-box`, Crucible is 85,009 bytes gzip and three.js is 133,797 (1.57 times smaller), from `npm run size` on 2026-12-15. The 50,000 byte goal is not met yet. [bench/size/README.md](https://github.com/codepawl/crucible/blob/main/bench/size/README.md) has every scene.
-- Cook native draws a sample 3.8 to 6.2 times faster than Cycles 5.3 OptiX. It needs more samples for the same noise. [docs/cycles-parity.md](https://github.com/codepawl/crucible/blob/main/docs/cycles-parity.md) has the method.
 
 [docs/verification.md](docs/verification.md) has older results and their limits. They compare matching scenes on the same hardware. They do not show a general speed advantage over three.js or visual parity with a reference renderer.
 

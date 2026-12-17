@@ -35,7 +35,7 @@ export function globToRegex(glob) {
 const ruleFiles = readdirSync(rulesFolder).filter(name => name.endsWith('.md'));
 
 test('there are area rules to check', () => {
-  assert.ok(ruleFiles.length >= 3, `expected at least 3 rule files in .claude/rules, found ${ruleFiles.length}`);
+  assert.ok(ruleFiles.length >= 2, `expected at least 2 rule files in .claude/rules, found ${ruleFiles.length}`);
 });
 
 test('the glob matcher keeps a single star inside one folder', () => {

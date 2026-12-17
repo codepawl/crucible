@@ -20,7 +20,6 @@ const CORE_PRESET_TOOLS = Object.freeze([
 const MODELING_PRESET_TOOLS = Object.freeze([
   ...CORE_PRESET_TOOLS,
   'mesh_stack',
-  'scene_walkmap',
   'scene_fit_look',
   'scene_release_checkpoint',
 ]);

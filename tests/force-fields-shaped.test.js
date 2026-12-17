@@ -123,9 +123,7 @@ test('springs on one list add up: the limit holds for the sum of their effective
   }
 });
 
-test('the cloth bake that reached 2.7e30 is refused, and so is a physics scene whose springs add past its step', async () => {
-  const strong = [{ type: 'harmonic', strength: 10, stiffness: 3600, damping: 60 }];
-  assert.throws(() => createAgentScene(sceneWithFields([], strong)), /effective damping \(strength 10 \* damping 60 = 600\) must be at most 240 for a 0.004167 s step/);
+test('a physics scene whose springs add past its step is refused', async () => {
   const definition = fields => ({
     bodies: [{ name: 'box', translation: [1, 0, 0] }],
     colliders: [{ name: 'box', body: 'box', shape: 'cuboid', halfExtents: [0.1, 0.1, 0.1], mass: 1 }],
@@ -139,16 +137,14 @@ test('the cloth bake that reached 2.7e30 is refused, and so is a physics scene w
   await assert.rejects(createPhysicsScene(definition([{ type: 'harmonic', stiffness: 500 }, { type: 'harmonic', stiffness: 500 }]), { frameCount: 61, timestep: 1 / 30 }), /2 harmonic fields add up to an effective stiffness of 1000, over the limit 900 for a 0.03333 s step/);
 });
 
-function recipeWith(particleFields, clothFields) {
-  return () => createAgentScene(sceneWithFields(particleFields, clothFields));
+function recipeWith(particleFields) {
+  return () => createAgentScene(sceneWithFields(particleFields));
 }
 
 test('every solver checks the spring against its own step', () => {
   const spring = stiffness => [{ type: 'harmonic', stiffness }];
-  assert.doesNotThrow(recipeWith(spring(14400), []), 'particles step at 1/120 s');
-  assert.throws(recipeWith(spring(14401), []), /effective stiffness .* must be at most 14400 for a 0.008333 s step/);
-  assert.doesNotThrow(recipeWith([], spring(57600)), 'cloth substeps at 1/240 s');
-  assert.throws(recipeWith([], spring(57601)), /must be at most 57600 for a 0.004167 s step/);
+  assert.doesNotThrow(recipeWith(spring(14400)), 'particles step at 1/120 s');
+  assert.throws(recipeWith(spring(14401)), /effective stiffness .* must be at most 14400 for a 0.008333 s step/);
   const hair = stiffness => () => createAgentScene({
     format: 'crucible.scene', schemaVersion: 1,
     geometries: [{ id: 'head', type: 'sphere', segments: 12, rings: 8 }, { id: 'strands', type: 'box' }],
@@ -375,17 +371,15 @@ test('a particle run with every new field gives the same bytes twice', () => {
   assert.ok(!Buffer.from(first.buffer).equals(Buffer.from(run([]).buffer)), 'the fields change the path');
 });
 
-function sceneWithFields(particleFields, clothFields) {
+function sceneWithFields(particleFields) {
   return {
     format: 'crucible.scene', schemaVersion: 1,
-    geometries: [{ id: 'speck', type: 'box', bevel: 0 }, { id: 'sheet', type: 'grid', segments: 6 }],
+    geometries: [{ id: 'speck', type: 'box', bevel: 0 }],
     materials: [{ id: 'paint', color: [1, 1, 1], doubleSided: true }],
     nodes: [
       { id: 'sparks', geometry: 'speck', material: 'paint' },
-      { id: 'flag', geometry: 'sheet', material: 'paint', translation: [0, 2, 0] },
     ],
     particles: { gravity: [0, 0, 0], fields: particleFields, systems: [{ node: 'sparks', seed: 2, count: 20, lifetime: 3, speed: 1, size: 0.05 }] },
-    cloth: { duration: 1, fields: clothFields, sheets: [{ node: 'flag', pin: ['top'] }] },
   };
 }
 
@@ -393,22 +387,22 @@ function positionsOf(scene, name) {
   return Array.from(scene.parts.find(part => part.name === name).geometry.positions);
 }
 
-test('a recipe takes the new types for particles and cloth and repeats frame for frame', () => {
+test('a recipe takes the new types for particles and repeats frame for frame', () => {
   const fields = [
     { type: 'harmonic', stiffness: 4, position: [0, 2, 0] },
     { type: 'guide', curve: [[-1, 0, 0], [1, 2, 0]], strength: 2, along: 1 },
     { type: 'texture', mode: 'curl', strength: 3, rate: 1 },
   ];
-  const first = createAgentScene(sceneWithFields(fields, fields));
-  const second = createAgentScene(sceneWithFields(fields, fields));
-  const still = createAgentScene(sceneWithFields([], []));
+  const first = createAgentScene(sceneWithFields(fields));
+  const second = createAgentScene(sceneWithFields(fields));
+  const still = createAgentScene(sceneWithFields([]));
   for (const scene of [first, second, still]) scene.sampleMotion(0.9);
-  for (const name of ['sparks', 'flag']) {
+  for (const name of ['sparks']) {
     assert.notDeepEqual(positionsOf(first, name), positionsOf(still, name), `${name} is moved`);
     assert.deepEqual(positionsOf(second, name), positionsOf(first, name), `${name} repeats`);
     assert.ok(positionsOf(first, name).every(Number.isFinite));
   }
-  assert.throws(() => createAgentScene(sceneWithFields([{ type: 'guide' }], [])), /curve must be a list/);
+  assert.throws(() => createAgentScene(sceneWithFields([{ type: 'guide' }])), /curve must be a list/);
 });
 
 test('hair leans under a spring and moves over time under a scrolling pattern', () => {

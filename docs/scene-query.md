@@ -52,10 +52,7 @@ Check against a Blender sample of the Bistro scene, a 1 m grid of 12,629 cells i
 The cells that differ sit on rays that graze an edge.
 Measured on a machine under load: about 8 s for the first 12,630 cells including building 155 BVHs of 2.8 million triangles, 3.6 s with the indexes cached.
 
-## MCP tool
-
-`scene_walkmap` runs the same query on the active scene and returns text rows an agent can read.
-Rows follow z, columns follow x.
+Runs against geometry arrays and triangle meshes without starting a runtime loop.
 
 ```json
 { "min": [-62, -88], "max": [111, 97], "cellSize": 1, "clearance": 2.4 }

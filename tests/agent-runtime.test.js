@@ -10,30 +10,25 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readVolumeGridFiles } from '../src/mcp-volume-grids.js';
-import { writeWebBuild } from '../scripts/web-export.mjs';
 import { EXPORT_DIRECTORY_NAME, RENDER_HISTORY_FILE, normalizeJobSettings } from '../scripts/agent-render-jobs.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { createContext, Script } from 'node:vm';
 import { VEGETATION_CAPABILITY_NOTE } from '../src/agent-vegetation-notes.js';
-import { CROWD_CAPABILITY_NOTE } from '../src/agent-crowd-notes.js';
 import { SETTLE_CAPABILITY_NOTE } from '../src/settle-notes.js';
 import { RENDER_ESTIMATE_NOTE, estimateRenderJob, historyWithJob, parseHistory, renderReport, sceneSizeFrom } from '../scripts/agent-render-estimate.mjs';
 import { RENDER_BUDGET_NOTE, chooseBudgetSettings, parseBudget } from '../scripts/agent-render-budget.mjs';
 import { RENDER_QUALITY_NOTE, applyQuality, tierReport } from '../scripts/agent-render-quality.mjs';
-import { GAME_CAPABILITIES } from '../src/game-setup-notes.js';
 import { USER_PASS_CAPABILITIES } from '../src/user-pass.js';
 import { MESH_BLEND_CAPABILITIES } from '../src/mesh-blend.js';
 import { MATERIAL_SNIPPET_CAPABILITIES } from '../src/material-snippet.js';
 import { estimateFrameBytes } from '../src/budget.js';
 import { AGENT_SCENE_CAPABILITIES, AGENT_SCENE_DEFAULT_LIMITS, RENDER_PASS_NAMES, RENDER_PASS_DEPTH_RANGE, VIDEO_ENCODERS, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, MAXIMUM_MEMORY_MIB, BAKE_WORKER_MAXIMUM_SECONDS } from '../src/agent-scene-capabilities.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
-import { gameAssetIds } from '../src/game-assets.js';
 import { sequenceFrameIds } from '../src/agent-texture-sequence.js';
 import { catalogLookReferences, BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES } from '../src/look-catalog.js';
 import { TEXTURE_SEQUENCE_CAPABILITIES } from '../src/texture-sequence-limits.js';
 import { AGENT_ASSET_LIMITS, assertCombinedAssetBytes } from '../src/agent-asset-limits.js';
-import { PATH_TRACER_CAPABILITIES } from '../src/path-tracer-capabilities.js';
 import { audioInputArguments, createAudioLibrary, measureStreamSeconds } from '../scripts/job-audio.mjs';
 import { filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
 import { normalizeReview, REVIEW_LIMITS } from '../scripts/agent-review.mjs';
@@ -524,38 +519,10 @@ async function submitWithInspection(inspection, settings, backend) {
   } finally { await runtime.close(); }
 }
 
-runTest('submitJob refuses a path trace over the cpu triangle cap with the count, creates no job and stays ready (#1325)', async () => {
-  const rejected = await submitWithInspection(NON_INDEXED_INSPECTION(1700000), { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer' } });
-  assert.match(rejected.attempt?.message ?? '', /about 850000 triangles and the cpu path tracer takes at most 400000/);
-  assert.match(rejected.attempt.message, /this runtime has no GPU backend/);
-  assert.equal(rejected.submitted.length, 0);
-  assert.equal(rejected.phase, 'ready');
-});
-
-runTest('submitJob accepts the same oversized scene as a raster job, with backend gpu, and a non-indexed scene under the cap (#1325)', async () => {
+runTest('submitJob accepts an oversized scene as a Glaze raster job (#1325)', async () => {
   const raster = await submitWithInspection(NON_INDEXED_INSPECTION(1700000), { kind: 'image', width: 64, height: 64 });
   assert.equal(raster.attempt, undefined);
   assert.equal(raster.submitted.length, 1);
-  const gpu = await submitWithInspection(NON_INDEXED_INSPECTION(1700000), { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer', backend: 'gpu' } }, 'gpu');
-  assert.equal(gpu.attempt, undefined);
-  assert.equal(gpu.submitted.length, 1);
-  // 1,150,000 vertices without indices are about 383,000 real triangles; the estimate says 575,000, inside the safety margin.
-  const borderline = await submitWithInspection(NON_INDEXED_INSPECTION(1150000), { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer' } });
-  assert.equal(borderline.attempt, undefined);
-  assert.equal(borderline.submitted.length, 1);
-});
-
-runTest('submitJob refuses a scene of plain nodes whose exact count is over the cap even inside the safety margin (#1325)', async () => {
-  // 455,168 listed triangles are exact; the vertex-based estimate (3 vertices each, halved) says 682,752, under the 800,000 margin.
-  const exactNodes = Array.from({ length: 4 }, (_, index) => ({ id: `node-${index}`, triangles: 113792 }));
-  const inspection = { counts: { parts: 4, vertices: 455168 * 3, materials: 1 }, nodes: exactNodes, look: {} };
-  const rejected = await submitWithInspection(inspection, { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer' } });
-  assert.match(rejected.attempt?.message ?? '', /this scene has 455168 triangles and the cpu path tracer takes at most 400000/);
-  assert.equal(rejected.submitted.length, 0);
-  assert.equal(rejected.phase, 'ready');
-  const underCap = { ...inspection, nodes: exactNodes.map(node => ({ ...node, triangles: 90000 })) };
-  const accepted = await submitWithInspection(underCap, { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer' } });
-  assert.equal(accepted.attempt, undefined);
 });
 
 runTest('submitJob refuses stills estimated over the combined output byte budget before rendering (#2199)', async () => {
@@ -1400,40 +1367,42 @@ function emptyGlb() {
   return Buffer.concat([header, json]);
 }
 
-async function webExportHarness({ exportedRecipe, failCopy = () => false, seedJobsDirectory, extraOverrides = {} } = {}) {
+async function webExportHarness({ exportedRecipe, seedJobsDirectory, extraOverrides = {} } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'crucible-web-runtime-'));
   const buildDirectory = join(root, 'build');
   await mkdir(join(buildDirectory, 'mcp'), { recursive: true });
-  await writeFile(join(buildDirectory, 'game.js'), 'export {};');
   const jobsDirectory = join(root, 'jobs');
   await mkdir(jobsDirectory);
   await seedJobsDirectory?.(jobsDirectory);
-  const failingWriteWebBuild = async options => {
-    if (failCopy()) {
-      await mkdir(join(options.outputDirectory, 'engine'), { recursive: true });
-      throw new Error('Injected copy failure');
-    }
-    return writeWebBuild(options);
-  };
   const harness = await reviewRuntimeHarness({
     exportedRecipe,
     runtimeOptions: { jobs: jobsDirectory, previewUrl: pathToFileURL(join(buildDirectory, 'mcp', 'preview.js')) },
-    contextOverrides: { writeWebBuild: failingWriteWebBuild, ...extraOverrides },
+    contextOverrides: extraOverrides,
   });
   const keptBuilds = async () => (await readdir(join(jobsDirectory, EXPORT_DIRECTORY_NAME))).filter(name => name.startsWith('web-'));
   after(() => harness.runtime.close());
   return { ...harness, keptBuilds };
 }
 
-const PLAYABLE_RECIPE = { format: 'crucible.scene', schemaVersion: 1, geometries: [], materials: [], nodes: [], game: { player: { node: 'creature' }, physics: false } };
+const PROCEDURAL_RECIPE = { format: 'crucible.scene', schemaVersion: 1, geometries: [], materials: [], nodes: [] };
 
-runTest('exportWeb keeps only the newest four builds and returns a real entry page', async () => {
-  const { runtime, sessionId, keptBuilds } = await webExportHarness({ exportedRecipe: PLAYABLE_RECIPE });
-  const entries = [];
-  for (let index = 0; index < 5; index++) entries.push((await runtime.exportWeb({ sessionId })).entry);
+runTest('exportWeb keeps only the newest four builds and evicts earlier GLBs (#1246)', async () => {
+  let earlier;
+  const { runtime, sessionId, keptBuilds } = await webExportHarness({
+    exportedRecipe: PROCEDURAL_RECIPE,
+    seedJobsDirectory: async directory => { earlier = await leaveEarlierExports(directory, { glbCount: 8, webBuildCount: 4 }); },
+  });
+  const glbEarlier = earlier.filter(path => path.endsWith('.glb'));
+  const webEarlier = earlier.filter(path => !path.endsWith('.glb'));
+  await runtime.exportWeb({ sessionId, review: true });
   assert.equal((await keptBuilds()).length, 4);
-  await assert.rejects(stat(entries[0]), { code: 'ENOENT' });
-  for (const entry of entries.slice(1)) assert.ok((await stat(entry)).isFile());
+  await assert.rejects(stat(webEarlier[0]), { code: 'ENOENT' });
+  assert.ok((await stat(webEarlier[1])).isDirectory());
+  await runtime.exportGlb({ sessionId });
+  const keptGlbs = (await readdir(join(dirname(webEarlier[0])))).filter(name => name.endsWith('.glb'));
+  assert.equal(keptGlbs.length, 8);
+  await assert.rejects(stat(glbEarlier[0]), { code: 'ENOENT' });
+  assert.ok((await stat(glbEarlier[1])).isFile());
 });
 
 // Files and folders an earlier server run left in the exports folder, oldest first (modified one minute apart).
@@ -1454,53 +1423,10 @@ async function leaveEarlierExports(jobsDirectory, { glbCount, webBuildCount }) {
   return names.map(name => join(exportsDirectory, name));
 }
 
-runTest('exports left by an earlier run count toward the newest four web builds and eight GLBs (#1246)', async () => {
-  let earlier;
-  const { runtime, sessionId, keptBuilds } = await webExportHarness({ exportedRecipe: PLAYABLE_RECIPE,
-    seedJobsDirectory: async directory => { earlier = await leaveEarlierExports(directory, { glbCount: 8, webBuildCount: 4 }); } });
-  const glbEarlier = earlier.filter(path => path.endsWith('.glb'));
-  const webEarlier = earlier.filter(path => !path.endsWith('.glb'));
-  await runtime.exportWeb({ sessionId });
-  assert.equal((await keptBuilds()).length, 4);
-  await assert.rejects(stat(webEarlier[0]), { code: 'ENOENT' });
-  assert.ok((await stat(webEarlier[1])).isDirectory());
-  await runtime.exportGlb({ sessionId });
-  const keptGlbs = (await readdir(join(dirname(webEarlier[0])))).filter(name => name.endsWith('.glb'));
-  assert.equal(keptGlbs.length, 8);
-  await assert.rejects(stat(glbEarlier[0]), { code: 'ENOENT' });
-  assert.ok((await stat(glbEarlier[1])).isFile());
-});
-
-runTest('a half-written web export is removed and never evicts or uses up a kept build', async () => {
-  let breakCopy = false;
-  const { runtime, sessionId, keptBuilds } = await webExportHarness({ exportedRecipe: PLAYABLE_RECIPE, failCopy: () => breakCopy });
-  const goodEntries = [];
-  for (let index = 0; index < 4; index++) goodEntries.push((await runtime.exportWeb({ sessionId })).entry);
-  breakCopy = true;
-  for (let attempt = 0; attempt < 5; attempt++) await assert.rejects(runtime.exportWeb({ sessionId }), /Injected copy failure/);
-  assert.equal((await keptBuilds()).length, 4);
-  for (const entry of goodEntries) assert.ok((await stat(entry)).isFile());
-});
-
-runTest('exportWeb refuses a scene without a game or with physics, and earlier builds stay', async () => {
-  const { runtime, sessionId, keptBuilds } = await webExportHarness({ exportedRecipe: PLAYABLE_RECIPE });
-  await runtime.exportWeb({ sessionId });
-  const refused = [
-    [{ ...PLAYABLE_RECIPE, game: undefined }, /no game/],
-    [{ ...PLAYABLE_RECIPE, game: { ...PLAYABLE_RECIPE.game, physics: true } }, /game\.physics is true/],
-  ];
-  for (const [recipe, message] of refused) {
-    const refusing = await webExportHarness({ exportedRecipe: recipe });
-    for (let attempt = 0; attempt < 5; attempt++) await assert.rejects(refusing.runtime.exportWeb({ sessionId: refusing.sessionId }), message);
-    assert.equal((await refusing.keptBuilds().catch(() => [])).length, 0);
-  }
-  assert.equal((await keptBuilds()).length, 1);
-});
-
 runTest('exportWeb needs a jobs folder', async () => {
-  const harness = await reviewRuntimeHarness({ exportedRecipe: PLAYABLE_RECIPE });
+  const harness = await reviewRuntimeHarness({ exportedRecipe: PROCEDURAL_RECIPE });
   after(() => harness.runtime.close());
-  await assert.rejects(harness.runtime.exportWeb({ sessionId: harness.sessionId }), /--jobs/);
+  await assert.rejects(harness.runtime.exportWeb({ sessionId: harness.sessionId, review: true }), /--jobs/);
 });
 
 // A queue that grants one unit at a time and records every request, grant and release, like a wrapper that never runs light
@@ -1605,7 +1531,7 @@ runTest('without --gpu-queue the job store gets no card hook', async () => {
 });
 
 runTest('a review page export, marks saved in the page and read back equal the local scene_ask_user answer (#924)', async () => {
-  const { runtime, sessionId } = await webExportHarness({ exportedRecipe: PLAYABLE_RECIPE });
+  const { runtime, sessionId } = await webExportHarness({ exportedRecipe: PROCEDURAL_RECIPE });
   const exported = await runtime.exportWeb({ sessionId, title: 'Kitchen', review: true });
   assert.equal(exported.review, true);
   assert.ok((await stat(join(dirname(exported.entry), 'frame.png'))).isFile());
@@ -1618,7 +1544,7 @@ runTest('a review page export, marks saved in the page and read back equal the l
   const fromReview = await runtime.askUser({ sessionId, reviewFile });
 
   const savedMarks = JSON.parse(reviewFile).marks;
-  const local = await webExportHarness({ exportedRecipe: PLAYABLE_RECIPE,
+  const local = await webExportHarness({ exportedRecipe: PROCEDURAL_RECIPE,
     extraOverrides: { runAnnotateSession: async () => ({ outcome: 'sent', marks: savedMarks, image: ANNOTATE_PNG }) } });
   const fromLocal = await local.runtime.askUser({ sessionId: local.sessionId });
 
@@ -1630,7 +1556,7 @@ runTest('a review page export, marks saved in the page and read back equal the l
 });
 
 runTest('a review file is refused when it is forged, for another scene, empty or too long (#924)', async () => {
-  const { runtime, sessionId } = await webExportHarness({ exportedRecipe: PLAYABLE_RECIPE });
+  const { runtime, sessionId } = await webExportHarness({ exportedRecipe: PROCEDURAL_RECIPE });
   const exported = await runtime.exportWeb({ sessionId, review: true });
   const page = openReviewPage(await readFile(exported.entry, 'utf8'));
   page.tap(100, 100);
@@ -1644,7 +1570,7 @@ runTest('a review file is refused when it is forged, for another scene, empty or
 });
 
 runTest('a review file is read once, is forgotten when its scene is disposed, and keeps the page limit of 16 marks (#924)', async () => {
-  const { runtime, sessionId } = await webExportHarness({ exportedRecipe: PLAYABLE_RECIPE });
+  const { runtime, sessionId } = await webExportHarness({ exportedRecipe: PROCEDURAL_RECIPE });
   const exported = await runtime.exportWeb({ sessionId, review: true });
   const page = openReviewPage(await readFile(exported.entry, 'utf8'));
   page.tap(384, 256);

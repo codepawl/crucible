@@ -1,7 +1,6 @@
 import { normalizeEmissionMask } from './emission-mask.js';
 import { invalidField } from './field-error.js';
 import { mat4 } from 'gl-matrix';
-import { normalizeDrive } from './agent-drive-schema.js';
 
 // Placing decoded glTF assets inside a procedural recipe scene. A node with an `asset` field is a group: the scene
 // turns each mesh part of the asset into a generated child node, so terrain, lights, procedural meshes and any number of
@@ -17,13 +16,6 @@ export * from './primitive-uvs.js';
 
 export const ASSET_PLACEMENT_LIMITS = Object.freeze({ maxPlacements: 512, maxAssets: 32, maxAnimatedPlacements: 16, maxOverrides: 32 });
 
-// The crowd code registers itself here when it loads, so this file (which the MCP host imports) never pulls it in.
-let crowdModule = null;
-
-export function registerCrowdModule(module) {
-  crowdModule = module;
-}
-
 // The graph code for placed parts registers itself here when it loads, for the same reason.
 let assetGraphModule = null;
 
@@ -36,13 +28,8 @@ function assetGraphCode() {
   return assetGraphModule;
 }
 
-function crowdCode() {
-  if (!crowdModule) throw new Error('This recipe places a crowd, which loads on demand: await loadAgentSceneModules(recipe) before createAgentScene or apply.');
-  return crowdModule;
-}
-
 const ASSET_ID = /^[a-f0-9]{64}$/;
-const PLACEMENT_FIELDS = ['id', 'materials', 'flatten', 'pattern', 'clip', 'drive', 'crowd'];
+const PLACEMENT_FIELDS = ['id', 'materials', 'flatten', 'pattern', 'clip'];
 const FLATTEN_FIELDS = ['color', 'unlit'];
 const CLIP_FIELDS = ['index', 'start', 'speed', 'loop'];
 // `clip.index: 'all'` plays every clip of the asset on one timeline (the same word the pose animation takes in gltf.js).
@@ -160,8 +147,8 @@ export function normalizeAssetPlacement(value) {
   }
   if (value.flatten !== undefined) result.flatten = normalizeFlatten(value.flatten);
   if (value.pattern !== undefined) {
-    if (value.flatten !== undefined || value.crowd !== undefined) {
-      throw invalidField('asset.pattern', value.pattern, `a placement without ${value.flatten !== undefined ? 'flatten, which drops the textures a graph reads' : 'crowd, whose copies share one material'}; drop one of them`);
+    if (value.flatten !== undefined) {
+      throw invalidField('asset.pattern', value.pattern, 'a placement without flatten, which drops the textures a graph reads; drop one of them');
     }
     result.pattern = assetGraphCode().normalizeAssetPattern(value.pattern, 'asset.pattern');
   }
@@ -176,27 +163,7 @@ export function normalizeAssetPlacement(value) {
     if (typeof loop !== 'boolean') throw invalidField('asset.clip.loop', loop, 'true or false', TypeError);
     result.clip = { index, start, speed, loop };
   }
-  if (value.crowd !== undefined) {
-    if (value.clip !== undefined || value.drive !== undefined) throw invalidField('asset.crowd', value.crowd, 'only one of clip, drive or crowd; drop the others, such as keeping just the crowd', TypeError);
-    if (result.materials?.some(override => override.pattern)) throw invalidField('asset.materials', 'a pattern on a crowd', 'a crowd without material patterns: its copies share one material');
-    result.crowd = crowdCode().normalizeCrowd(value.crowd);
-  }
-  if (value.drive !== undefined) {
-    if (value.clip !== undefined) throw invalidField('asset.drive', value.drive, 'a drive or a clip, not both; drop one, such as keeping just the drive', TypeError);
-    result.drive = normalizeDrive(value.drive, 'asset.drive');
-    if (result.drive.lights?.tailLights) {
-      throw invalidField('asset.drive.lights.tailLights', value.drive.lights.tailLights, 'no tail lights on a placed asset, since placed assets share their materials; tail lights glow only in an asset recipe (motion.drive), such as motion.drive.lights.tailLights');
-    }
-  }
   return result;
-}
-
-/** The nodes a game recipe animates itself: a placed asset there is posed by the game's animation graph, frame by frame. */
-export function gamePosedNodeIds(game) {
-  const ids = new Set();
-  if (game?.player?.animation && game.player.node) ids.add(game.player.node);
-  for (const npc of Array.isArray(game?.npcs) ? game.npcs : []) if (npc?.animation && npc.node) ids.add(npc.node);
-  return ids;
 }
 
 /** Calls `visit` with the `asset` object of every node in a recipe or an edit list, however deep the node sits. */
@@ -230,13 +197,10 @@ export function recipeAssetNeeds(value) {
   const placements = [];
   collectPlacements(value, placements);
   const needs = new Map();
-  const posedNodes = gamePosedNodeIds(value?.game);
-  const nodes = Array.isArray(value?.nodes) ? value.nodes : [];
-  const posedPlacements = nodes.filter(node => node && typeof node === 'object' && node.asset && posedNodes.has(node.id)).map(node => node.asset);
   for (const placement of placements) {
     const id = placement.id.toLowerCase();
     const need = needs.get(id) ?? { id, copies: 1 };
-    if (placement.clip || placement.drive || placement.crowd || posedPlacements.includes(placement)) need.copies++;
+    if (placement.clip) need.copies++;
     needs.set(id, need);
   }
   return [...needs.values()];
@@ -313,9 +277,9 @@ function describePlacedAssets(placed) {
 
 /**
  * Generate the geometries, materials and child nodes of every placement into a normalized recipe, in place.
- * `assets` maps assetCopyKey(id, copy) to a decoded parseGltf asset; `createAssetDrive` is the loaded drive module's builder. Returns what the scene keeps outside the recipe JSON.
+ * `assets` maps assetCopyKey(id, copy) to a decoded parseGltf asset. Returns what the scene keeps outside the recipe JSON.
  */
-export function expandAssetPlacements(recipe, assets, limits, outputCache = new Map(), createAssetDrive = null) {
+export function expandAssetPlacements(recipe, assets, limits, outputCache = new Map()) {
   const placed = recipe.nodes.filter(node => node.asset);
   const runtime = { placements: [], geometryParts: new Map(), materialOutputs: new Map(), partExtras: new Map(), animators: [] };
   if (!placed.length) return runtime;
@@ -323,8 +287,7 @@ export function expandAssetPlacements(recipe, assets, limits, outputCache = new 
     throw new Error('This recipe places catalog assets, which a host loads and decodes first. Pass them as the assets option of createAgentScene; MCP does this for scene_create.');
   }
   const distinct = new Set(placed.map(node => node.asset.id));
-  const posedNodes = gamePosedNodeIds(recipe.game);
-  const isAnimated = node => Boolean(node.asset.clip || node.asset.drive || node.asset.crowd || posedNodes.has(node.id));
+  const isAnimated = node => Boolean(node.asset.clip);
   const animated = placed.filter(isAnimated);
   if (placed.length > ASSET_PLACEMENT_LIMITS.maxPlacements || distinct.size > ASSET_PLACEMENT_LIMITS.maxAssets ||
       animated.length > ASSET_PLACEMENT_LIMITS.maxAnimatedPlacements) {
@@ -336,11 +299,10 @@ export function expandAssetPlacements(recipe, assets, limits, outputCache = new 
   const handleOwners = new Map();
   const generatedNodes = [];
   for (const node of placed) {
-    const { id: assetId, materials: overrides = [], flatten, clip, drive, crowd } = node.asset;
+    const { id: assetId, materials: overrides = [], flatten, clip } = node.asset;
     const flattened = flattenChanges(flatten);
-    const posed = posedNodes.has(node.id);
     let copy = 0;
-    if (clip || drive || crowd || posed) {
+    if (clip) {
       copy = (copyCounter.get(assetId) ?? 0) + 1;
       copyCounter.set(assetId, copy);
     }
@@ -351,13 +313,6 @@ export function expandAssetPlacements(recipe, assets, limits, outputCache = new 
     if (clip && !playedClips(asset, clip).length) {
       const range = asset.animations.length ? `a clip index from 0 to ${asset.animations.length - 1}, or "${ALL_CLIPS}"` : 'no clip index, since the asset has no clips; drop the clip field';
       throw invalidField(`nodes[${recipe.nodes.indexOf(node)}].asset.clip.index`, clip.index, `${range}, since asset ${assetId.slice(0, 12)} has ${asset.animations.length} clips; scene_inspect lists them under assets`);
-    }
-    if (crowd) {
-      const expanded = crowdCode().expandCrowd(recipe, node, asset, copy, outputCache, runtime, limits);
-      generatedNodes.push(...expanded.nodes);
-      runtime.placements.push(expanded.record);
-      runtime.animators.push(expanded.record);
-      continue;
     }
     const materialNames = new Set(asset.parts.map(part => part.material.name).filter(Boolean));
     for (const override of overrides) {
@@ -411,9 +366,9 @@ export function expandAssetPlacements(recipe, assets, limits, outputCache = new 
         ...(part.castShadow !== undefined && node.castShadow === undefined ? { castShadow: part.castShadow } : {}),
       });
     });
-    const record = { node: node.id, assetId, copy, asset, partNodeIds, clip: clip ?? null, pose: posed ? { nodeOverrides: [], morphWeights: undefined } : null, drive: drive ? createDrive(node.id, `nodes[${recipe.nodes.indexOf(node)}].asset.drive`, createAssetDrive, asset, drive) : null, drivePose: null };
+    const record = { node: node.id, assetId, copy, asset, partNodeIds, clip: clip ?? null };
     runtime.placements.push(record);
-    if (clip || drive || posed) runtime.animators.push(record);
+    if (clip) runtime.animators.push(record);
   }
   if (recipe.nodes.length + generatedNodes.length > limits.maxNodes) {
     throw new RangeError(`Placed assets expand to ${generatedNodes.length} part nodes, which with the ${recipe.nodes.length} authored nodes exceeds maxNodes ${limits.maxNodes}. Place fewer copies or simpler assets.`);
@@ -449,16 +404,6 @@ function handledMaterialKey(handle, materialIndex, handleOwners, recipe, node) {
   }
   handleOwners.set(key, node.id);
   return key;
-}
-
-function createDrive(nodeId, fieldPath, createAssetDrive, asset, drive) {
-  if (!createAssetDrive) throw new Error('This recipe drives a placed asset, which needs the drive code: await loadAgentSceneModules(recipe) before createAgentScene or apply.');
-  try {
-    return createAssetDrive(asset, drive, { fieldPath });
-  } catch (error) {
-    if (typeof error?.fieldPath !== 'string') error.message = `Node ${nodeId} drive: ${error.message}`;
-    throw error;
-  }
 }
 
 /** The time inside a clip for a scene time: held at the first frame before `start`, then looped or held at the end. */
@@ -528,16 +473,8 @@ export function stageAssetClips(runtime, graph, time) {
   try {
     for (const record of runtime.animators) {
       let transaction;
-      if (record.crowd) {
-        transactions.push(record.crowd.stage(time ?? 0, graph.getNode(record.node)?.worldMatrix));
-        continue;
-      }
       if (record.pose) {
         transaction = record.asset.stagePose({ animation: null, nodeOverrides: record.pose.nodeOverrides, morphWeights: record.pose.morphWeights });
-      } else if (record.drive) {
-        const driven = record.drive.sample(time ?? 0);
-        record.drivePose = driven.pose;
-        transaction = record.asset.stagePose({ nodeOverrides: driven.nodeOverrides });
       } else {
         const duration = clipDuration(record.asset, record.clip);
         transaction = record.asset.stagePose({ animation: { clip: record.clip.index, time: clipTimeAt(record.clip, duration, time) }, nodeOverrides: [] });
@@ -563,7 +500,6 @@ export function stageAssetClips(runtime, graph, time) {
 /** What scene_inspect reports for each placement: the asset id, its world bounds, its clips and material names. */
 export function describeAssetPlacements(runtime, graph, geometryBounds) {
   return runtime.placements.map(record => {
-    if (record.crowd) return record.crowd.describe();
     const minimum = [Infinity, Infinity, Infinity];
     const maximum = [-Infinity, -Infinity, -Infinity];
     for (const id of record.partNodeIds) {

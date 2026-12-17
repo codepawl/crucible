@@ -1338,7 +1338,7 @@ export function traceLightmaps(plan, tracedSettings) {
  */
 export function* traceLightmapsSteps(plan, tracedSettings) {
   const settings = { ...plan.settings, ...tracedSettings };
-  if (settings.backend !== 'cpu') throw new TypeError(`Light bake backend "${settings.backend}" is asynchronous: use bakeLightmapsAsync from light-bake-gpu.js.`);
+  if (settings.backend !== 'cpu') throw new TypeError(`Light bake backend "${settings.backend}" is not supported; use "cpu".`);
   const sizes = checkedBakeSize(plan, settings);
   const rasterized = yield* rasterizeEntriesSteps(plan, settings);
   const gathered = yield* gatherOnCpuSteps(plan, settings, rasterized);

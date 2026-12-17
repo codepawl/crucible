@@ -21,7 +21,7 @@ const RULE_PRIORITY = Object.freeze({
 const TOP_LEVEL_FIELDS = new Set([
   'format', 'schemaVersion', 'geometries', 'materials', 'nodes',
   'armatures', 'camera', 'environment', 'effects', 'shadow',
-  'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake',
+  'motion', 'physics', 'timeline', 'particles', 'bake',
   'postPasses', 'postPassesAntialias', 'pixelGrid', 'game', 'output', 'collections',
 ]);
 
@@ -955,12 +955,6 @@ function collectGeoModules(geo, modules) {
     case 'floorPlan':
       modules.add('floorPlan');
       return;
-    case 'fragment':
-      modules.add('fracture');
-      return;
-    case 'dented':
-      modules.add('vehicleDamage');
-      return;
     default:
       return;
   }
@@ -1033,7 +1027,6 @@ export function v2ModulesNeeded(recipe) {
   }
   if (recipe.motion !== undefined && recipe.motion !== null) modules.add('motion');
   if (recipe.physics !== undefined && recipe.physics !== null) modules.add('physics');
-  if (recipe.cloth !== undefined && recipe.cloth !== null) modules.add('cloth');
   if (recipe.particles !== undefined && recipe.particles !== null) modules.add('particles');
   if (recipe.timeline !== undefined && recipe.timeline !== null) modules.add('timeline');
   if (recipe.bake !== undefined && recipe.bake !== null) {
@@ -1042,7 +1035,6 @@ export function v2ModulesNeeded(recipe) {
   }
   if (recipe.postPasses !== undefined || recipe.postPassesAntialias !== undefined) modules.add('userPass');
   if (recipe.pixelGrid !== undefined && recipe.pixelGrid !== null) modules.add('pixelGrid');
-  if (recipe.game !== undefined && recipe.game !== null) modules.add('game');
   if (recipe.collections !== undefined) modules.add('collections');
 
   const environment = recipe.environment;

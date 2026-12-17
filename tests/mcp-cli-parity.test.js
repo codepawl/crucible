@@ -13,7 +13,6 @@ import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
 import { createAgentRuntime } from '../scripts/agent-runtime.mjs';
 import { checkedAssetMeshPath, convertAssetMeshFile, inspectAssetMeshFile } from '../scripts/mcp-mesh-files.mjs';
 import { packIndexHtml, packRuntimeModuleNames, writePackWebBuild } from '../scripts/web-pack-export.mjs';
-import { export3mf } from '../src/export-3mf.js';
 import { exportObj, exportPly, exportStl } from '../src/export-mesh.js';
 import { exportGlb } from '../src/export.js';
 import { box } from '../src/geometry.js';
@@ -115,7 +114,7 @@ test('checkedAssetMeshPath rejects URLs, absolute paths, drive letters, backslas
   }
 });
 
-test('mesh_inspect reads OBJ, STL, PLY, GLB and embedded glTF files strictly inside --assets and runs 3D print checks', async context => {
+test('mesh_inspect reads OBJ, STL, PLY, GLB and embedded glTF files strictly inside --assets', async context => {
   const { assets, outside } = await createTempFolders(context);
   const cube20mm = boxPart(0.02, 0.02, 0.02, 'cube20');
   await mkdir(join(assets, 'sub'), { recursive: true });
@@ -126,7 +125,6 @@ test('mesh_inspect reads OBJ, STL, PLY, GLB and embedded glTF files strictly ins
   await writeFile(join(assets, 'box.glb'), Buffer.from(exportGlb([boxPart(0.02, 0.02, 0.02, 'glbbox')])));
   await writeFile(join(assets, 'embedded.gltf'), embeddedGltfJson());
   await writeFile(join(assets, 'open.obj'), openQuadObj());
-  await writeFile(join(assets, 'model.3mf'), Buffer.from(export3mf([cube20mm])));
   await writeFile(join(assets, 'external.gltf'), JSON.stringify({
     asset: { version: '2.0' },
     buffers: [{ uri: '../outside/secret.bin', byteLength: 4 }],
@@ -149,49 +147,25 @@ test('mesh_inspect reads OBJ, STL, PLY, GLB and embedded glTF files strictly ins
   assert.equal(plyReport.values.faces, 6);
   assert.equal(plyReport.values.quads, 6);
 
-  const glbReport = await inspectAssetMeshFile({ assetRoot: assets, file: 'box.glb', print: { bed: [100, 100, 100] } });
+  const glbReport = await inspectAssetMeshFile({ assetRoot: assets, file: 'box.glb' });
   assert.equal(glbReport.ok, true);
-  assert.equal(glbReport.print.ok, true);
-  assert.equal(glbReport.print.unit, 'm');
-  assert.equal(glbReport.print.fitsBed, true);
-  assert.deepEqual(glbReport.print.size, [20, 20, 20]);
+  assert.equal(glbReport.values.faces, 6);
 
   const gltfReport = await inspectAssetMeshFile({ assetRoot: assets, file: 'embedded.gltf' });
   assert.equal(gltfReport.ok, true);
   assert.equal(gltfReport.values.faces, 6);
   assert.equal(gltfReport.values.quads, 6);
 
-  // STL print check defaults to mm (matching `crucible check-print`), so a 20x20x20 mm STL passes a 220x220x250 bed.
-  const stlPrint = await inspectAssetMeshFile({
+  const stlReport = await inspectAssetMeshFile({
     assetRoot: assets,
     file: 'cube20.stl',
-    print: { minWall: 1.0, maxOverhang: 45, bed: [220, 220, 250] },
-  });
-  assert.equal(stlPrint.ok, true);
-  assert.equal(stlPrint.print.ok, true);
-  assert.equal(stlPrint.print.closed, true);
-  assert.equal(stlPrint.print.fitsBed, true);
-  assert.equal(stlPrint.print.unit, 'mm');
-  assert.deepEqual(stlPrint.print.size, [20, 20, 20]);
-  assert.equal(stlPrint.print.volumeCm3, 8);
-
-  const zUpPrint = await inspectAssetMeshFile({
-    assetRoot: assets,
-    file: 'cube20-zup.stl',
     unit: 'mm',
-    up: 'z',
-    print: { bed: [10, 10, 10] },
+    up: 'y',
   });
-  assert.equal(zUpPrint.print.ok, false);
-  assert.equal(zUpPrint.print.fileUp, 'z');
-  assert.equal(zUpPrint.print.fitsBed, false);
-  assert.ok(zUpPrint.print.fails.includes('bed'));
+  assert.equal(stlReport.ok, true);
 
-  const openPrint = await inspectAssetMeshFile({ assetRoot: assets, file: 'open.obj', print: {} });
-  assert.ok(openPrint.warnings > 0);
-  assert.equal(openPrint.print.ok, false);
-  assert.equal(openPrint.print.closed, false);
-  assert.ok(openPrint.print.fails.includes('closed'));
+  const openReport = await inspectAssetMeshFile({ assetRoot: assets, file: 'open.obj' });
+  assert.ok(openReport.warnings > 0);
 
   // Security & validation checks:
   await assert.rejects(inspectAssetMeshFile({ assetRoot: undefined, file: 'cube.obj' }), /--assets/);
@@ -202,7 +176,6 @@ test('mesh_inspect reads OBJ, STL, PLY, GLB and embedded glTF files strictly ins
   await assert.rejects(inspectAssetMeshFile({ assetRoot: assets, file: 'link-dir/secret.obj' }), /outside|symbolic links/);
   await assert.rejects(inspectAssetMeshFile({ assetRoot: assets, file: 'sub' }), /regular files/);
   await assert.rejects(inspectAssetMeshFile({ assetRoot: assets, file: 'external.gltf' }), /outside file/);
-  await assert.rejects(inspectAssetMeshFile({ assetRoot: assets, file: 'model.3mf' }), /3MF input is not supported/);
   await assert.rejects(inspectAssetMeshFile({ assetRoot: assets, file: 'box.glb', unit: 'mm' }), /do not apply to GLB/);
 });
 
@@ -218,13 +191,11 @@ test('mesh_inspect via MCP works with file even while another scene session is a
   const client = await connectServer(context, proxyRuntime);
   context.after(() => runtime.close());
 
-  const inspected = await client.callTool({ name: 'mesh_inspect', arguments: { file: 'part.stl', print: { bed: [50, 50, 50] } } });
+  const inspected = await client.callTool({ name: 'mesh_inspect', arguments: { file: 'part.stl' } });
   assert.equal(inspected.isError, undefined, inspected.content[0]?.text);
   const body = JSON.parse(inspected.content[0].text);
   assert.equal(body.file, 'part.stl');
   assert.equal(body.ok, true);
-  assert.equal(body.print.ok, true);
-  assert.equal(body.print.fitsBed, true);
 
   const mixed = await client.callTool({ name: 'mesh_inspect', arguments: { sessionId: activeSession, file: 'part.stl' } });
   assert.equal(mixed.isError, true);
@@ -235,13 +206,12 @@ test('mesh_inspect via MCP works with file even while another scene session is a
   assert.match(badUnit.content[0].text, /apply only when inspecting a mesh file/);
 });
 
-test('mesh_convert converts between OBJ, STL, PLY, 3MF and GLB into --jobs/exports with unit/up conversion and strict bounds', async context => {
+test('mesh_convert converts between OBJ, STL, PLY and GLB into --jobs/exports with unit/up conversion and strict bounds', async context => {
   const { assets, jobs, outside } = await createTempFolders(context);
   await writeFile(join(assets, 'box.obj'), exportObj([boxPart(1, 2, 3, 'box')], { mtlFilename: null }).obj);
   await writeFile(join(assets, 'mm-zup.stl'), Buffer.from(exportStl([boxPart(0.01, 0.02, 0.03, 'mmbox')], { unit: 'mm', up: 'z' })));
   await writeFile(join(assets, 'shape.ply'), Buffer.from(exportPly([boxPart(1, 1, 1, 'ply')], { unit: 'm', up: 'y' })));
   await writeFile(join(assets, 'model.glb'), Buffer.from(exportGlb([boxPart(0.02, 0.02, 0.02, 'glb')])));
-  await writeFile(join(assets, 'bad.3mf'), Buffer.from(export3mf([boxPart(0.02, 0.02, 0.02)])));
   await writeFile(join(outside, 'secret.obj'), exportObj([boxPart()], { mtlFilename: null }).obj);
   await symlink(join(outside, 'secret.obj'), join(assets, 'escape.obj'));
 
@@ -290,17 +260,7 @@ test('mesh_convert converts between OBJ, STL, PLY, 3MF and GLB into --jobs/expor
     const glbBytes = await readFile(glbResult.path);
     assert.equal(glbBytes.subarray(0, 4).toString('latin1'), 'glTF');
 
-    // 4) OBJ -> 3MF (mm, Z-up)
-    const threeMfCall = await client.callTool({ name: 'mesh_convert', arguments: { file: 'box.obj', format: '3mf' } });
-    assert.equal(threeMfCall.isError, undefined, threeMfCall.content[0]?.text);
-    const threeMfResult = JSON.parse(threeMfCall.content[0].text);
-    assert.equal(threeMfResult.format, '3mf');
-    assert.equal(threeMfResult.unit, 'mm');
-    assert.equal(threeMfResult.up, 'z');
-    const threeMfBytes = await readFile(threeMfResult.path);
-    assert.equal(threeMfBytes.subarray(0, 2).toString('latin1'), 'PK');
-
-    // 5) GLB -> PLY
+    // 4) GLB -> PLY
     const plyCall = await client.callTool({ name: 'mesh_convert', arguments: { file: 'model.glb', format: 'ply', unit: 'mm' } });
     assert.equal(plyCall.isError, undefined, plyCall.content[0]?.text);
     const plyResult = JSON.parse(plyCall.content[0].text);
@@ -316,10 +276,8 @@ test('mesh_convert converts between OBJ, STL, PLY, 3MF and GLB into --jobs/expor
       [{ file: 'escape.obj', format: 'stl' }, /regular files|symbolic links/],
       [{ file: 'box.obj', format: 'stl', fileName: '../escape.stl' }, /path separator/],
       [{ file: 'box.obj', format: 'stl', fileName: 'CON.stl' }, /reserved/],
-      [{ file: 'box.obj', format: '3mf', unit: 'm' }, /do not apply to format 3mf/],
       [{ file: 'box.obj', format: 'glb', up: 'z' }, /do not apply to format glb/],
       [{ file: 'model.glb', format: 'stl', fromUnit: 'mm' }, /do not apply to GLB/],
-      [{ file: 'bad.3mf', format: 'stl' }, /3MF input is not supported/],
     ]) {
       const refused = await client.callTool({ name: 'mesh_convert', arguments: args });
       assert.equal(refused.isError, true, `expected error for ${JSON.stringify(args)}`);
@@ -426,9 +384,9 @@ test('scene_export_web schema and runtime handle pack: true, poster: false, and 
   assert.deepEqual(calls[0], { sessionId, pack: true, poster: false, title: 'Lamp' });
 });
 
-test('CLI parity fixes: crucible usage lists 3mf and FEATURES.md documents crucible-doctor and mesh_convert', async () => {
+test('CLI parity fixes: crucible usage lists formats and FEATURES.md documents crucible-doctor and mesh_convert', async () => {
   const usage = usageText({ noPromo: true });
-  assert.match(usage, /crucible convert <input> --to obj\|stl\|ply\|3mf\|glb/);
+  assert.match(usage, /crucible convert <input> --to obj\|stl\|ply\|glb/);
 
   const features = await readFile(new URL('../FEATURES.md', import.meta.url), 'utf8');
   assert.match(features, /^### `crucible-doctor`$/m);

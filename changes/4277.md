@@ -1,0 +1,1 @@
+- Focus Crucible on Glaze realtime 3D rendering, `.cru` v2 multi-shot 3D+2D video, and bounded AI agent tools.

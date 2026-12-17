@@ -8,7 +8,6 @@ import { flipNormalGreen, repackMetallicRoughness, sequenceFrameIds, textureMapI
 import { namesCatalogTextureMaps, resolveTextureSetNames } from '../src/agent-asset-names.js';
 import { classifyTextureMapName, groupTextureSetFiles } from '../src/texture-set-names.js';
 import { createAgentAssetCatalog, fingerprintAssetDirectory } from '../scripts/agent-asset-catalog.mjs';
-import { describeIgnoredFeatures } from '../src/path-tracer.js';
 
 await loadAllAgentSceneModules();
 
@@ -212,10 +211,4 @@ test('a material without the new fields is built exactly as before', () => {
   assert.deepEqual((scene.inspect().diagnostics ?? []).filter(problem => problem.kind === 'ignored-material-field'), []);
   const plain = sceneWith({});
   assert.deepEqual([plain.parts[0].material.roughness, ...plain.parts[0].material.color], [0.5, 0.5, 0.5, 0.5]);
-});
-
-test('a path trace reports the height map as ignored', () => {
-  const parts = [{ name: 'rock', material: { heightMap: { image: frame(1, 1, [0, 0, 0, 255]) } } }];
-  assert.ok(describeIgnoredFeatures(parts, {}, 'cpu').includes('heightMap is ignored.'));
-  assert.ok(!describeIgnoredFeatures([{ name: 'rock', material: {} }], {}, 'cpu').includes('heightMap is ignored.'));
 });

@@ -51,12 +51,12 @@ test('the starter template passes the contract for the current Crucible version'
   assert.deepEqual(warnings, []);
 });
 
-test('the starter registers its controller kind against the local Crucible source', async () => {
-  const { registerHoverController } = await import(pathToFileURL(join(starterFolder, 'src', 'index.js')).href);
-  const { createController } = await import('../src/player.js');
-  assert.equal(registerHoverController('starter-hover'), 'starter-hover');
-  const controller = createController('starter-hover', { hoverHeight: 3 });
-  assert.deepEqual(controller.state.position, [0, 3, 0]);
+test('the starter builds a normalized user pass against the local Crucible source', async () => {
+  const { createTintPass } = await import(pathToFileURL(join(starterFolder, 'src', 'index.js')).href);
+  const passes = createTintPass(0.35);
+  assert.equal(passes.length, 1);
+  assert.equal(passes[0].name, 'starter-tint');
+  assert.equal(passes[0].uniforms.strength.value, 0.35);
 });
 
 test('the starter own tests pass against the local Crucible source', () => {
