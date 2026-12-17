@@ -74,7 +74,7 @@ import { ICON_CAPABILITIES } from '../src/icon-sheet.js';
 import { assessMcpSetupHealth } from '../src/mcp-setup-health.js';
 import { renderJobMattes, requireMatteTargets } from './job-mattes.mjs';
 import { encodeRenderOutput, encodeMultilayerExr } from './render-output-encoders.mjs';
-import { createFrameEncoder } from './frame-encoder.mjs';
+import { createFrameEncoder, videoCaptureFormat } from './frame-encoder.mjs';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
 import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds } from './job-audio.mjs';
@@ -1274,11 +1274,13 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
             { width, height, fps: settings.fps, quantizer: DEFAULT_PAGE_ENCODER_QUANTIZER });
           pageEncodes = pageEncoder.supported;
         }
+        const highQualityVideo = settings.quality === 'realtime-high';
+        const frameFormat = videoCaptureFormat({ pageEncodes, renderer: settings.renderer, quality: settings.quality });
         encoder = createFrameEncoder({ executable: ffmpeg, output: join(directory, `${clipFile}.partial`),
-          fps: settings.fps, format: pageEncodes ? 'h264' : settings.renderer ? 'png' : 'jpeg', width: outputWidth, height: outputHeight, signal, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, backend: settings.encoder === 'nvenc' ? 'gpu' : 'cpu',
+          fps: settings.fps, format: frameFormat, width: outputWidth, height: outputHeight, signal, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, backend: settings.encoder === 'nvenc' ? 'gpu' : 'cpu',
           audioArguments: settings.audio ? audioInputArguments(audio.path, settings.audio.offset) : [],
           audioCodec: settings.audio?.track === 'pcm' ? 'pcm' : 'aac', frameCount: settings.frameCount,
-          clipFormat });
+          clipFormat, highQuality: highQualityVideo });
         if (pageEncodes) frameReceiver.onChunk(chunk => encoder.writeChunk(chunk));
         metrics.videoEncoder = pageEncodes ? 'browser-h264' : settings.encoder === 'nvenc' ? 'h264_nvenc' : 'libx264';
       }
@@ -1429,10 +1431,12 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
             return undefined;
           }
           const captureStarted = performance.now();
+          const videoCapture = videoCaptureFormat({ renderer: settings.renderer, quality: settings.quality });
+          const screenshotFormat = settings.kind === 'video' ? videoCapture : (compressedFormat ? format : 'png');
           const captured = await session.send('Page.captureScreenshot', { fromSurface: true,
-            format: settings.kind === 'video' ? 'jpeg' : (compressedFormat ? format : 'png'),
+            format: screenshotFormat,
             clip: captureClip({ region, width, height }), captureBeyondViewport: true,
-            ...(settings.kind === 'video' ? { quality: 95 } : compressedFormat ? { quality: settings.imageQuality ?? IMAGE_QUALITY_RANGE.default } : { optimizeForSpeed: true }) });
+            ...(screenshotFormat === 'jpeg' && settings.kind === 'video' ? { quality: 95 } : compressedFormat ? { quality: settings.imageQuality ?? IMAGE_QUALITY_RANGE.default } : { optimizeForSpeed: true }) });
           const captureBytes = Buffer.from(captured.data, 'base64');
           if (settings.kind !== 'video') assertCapturedImageSize({ bytes: captureBytes, width: outputWidth, height: outputHeight, format: compressedFormat ? format : 'png' });
           metrics.captureSeconds += (performance.now() - captureStarted) / 1000;
