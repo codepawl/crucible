@@ -121,7 +121,6 @@ export default defineConfig({
         rain: 'src/rain.js',
         morph: 'src/morph.js',
         skinning: 'src/skinning.js',
-        'three-bridge': 'src/three-bridge.js',
         showcase: 'src/showcase-viewer.js',
         // Page of the MCP preview. It imports the engine chunks above instead of bundling its own copy.
         'mcp/preview': 'scripts/agent-preview-browser.js',

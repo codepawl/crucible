@@ -60,11 +60,7 @@ A Crucible scene has three pieces. You make them in this order.
 
 To move something, change the part and call `renderer.updateParts(parts)`. Then draw the next frame. The renderer keeps the uploaded geometry, so a frame costs little.
 
-## Crucible and three.js
-
-Crucible does not copy the three.js API. If you know three.js, [If you know three.js](#if-you-know-three-js) maps its common calls to Crucible. The optional `three-compat` addon builds Crucible parts from the common three.js names. It supports a subset, so code that uses other names needs changes.
-
-You build scenes in code, or an AI agent builds them through the MCP server. Studio, an optional addon, edits the same scene recipe with a mouse. The [Studio guide](https://github.com/codepawl/crucible/blob/main/docs/studio.md) describes it.
+You build scenes in code, or an AI agent builds them through the MCP server. The [Crucible Studio](https://studio.codepawl.com) web workspace edits the same scene recipe visually.
 
 ## How these docs are organized
 

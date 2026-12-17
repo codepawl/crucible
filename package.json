@@ -162,7 +162,6 @@
     "./addons/rain": "./build/rain.js",
     "./addons/morph": "./build/morph.js",
     "./addons/skinning": "./build/skinning.js",
-    "./addons/three-bridge": "./build/three-bridge.js",
     "./addons/showcase": "./build/showcase.js",
     "./package.json": "./package.json"
   },

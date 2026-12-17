@@ -8,7 +8,6 @@ export const ADDON_AREAS = [
   { id: 'light', label: 'Light' },
   { id: 'render', label: 'Render' },
   { id: 'motion', label: 'Motion' },
-  { id: 'game', label: 'Game' },
   { id: 'world', label: 'World' },
 ];
 
@@ -36,7 +35,6 @@ export const ADDON_CATALOG = [
   { name: 'replace-textured-parts', area: 'modeling', summary: 'Add and remove textured parts on a live renderer.' },
   { name: 'texture-update', area: 'modeling', summary: 'Push new pixels from a canvas, video or simulation into a texture.' },
   { name: 'texture-set', area: 'modeling', summary: 'Load a scanned material set: color, normal, roughness, height.' },
-  { name: 'three-bridge', area: 'modeling', summary: 'Convert between live three.js object trees and Crucible parts.', doc: true },
 
   { name: 'material-layer-shaders', area: 'look', summary: 'Anisotropy and iridescence material layers.' },
   { name: 'subsurface-shader', area: 'look', summary: 'Subsurface scattering for skin, wax and leaves.' },

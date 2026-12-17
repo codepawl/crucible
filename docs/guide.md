@@ -121,8 +121,6 @@ Addons are separate imports, so the core stays small.
 | `crucible/addons/canvas2d` | 2D recipes |
 | `crucible/addons/gltf` | Optional asset decoding |
 
-The [three.js bridge](https://github.com/codepawl/crucible/blob/main/docs/three-bridge.md) imports a three.js object tree as parts and exports parts back to three.js objects and GLB.
-
 ### Built-in addons
 
 Every built-in addon ships inside `@codepawlhq/crucible/addons/*`, so you only pay the bundle cost of what you import.

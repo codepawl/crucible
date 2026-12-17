@@ -102,22 +102,6 @@ test('the learn pages carry no release URL that the site stops serving', () => {
   assert.match(readText('docs/learn/install.md'), /releases\/<version>\/crucible\.module\.js/);
 });
 
-test('the docs say three-compat is not on npm, three-bridge is built into crucible, and each package names its repository folder', () => {
-  const notes = [
-    ['docs/learn/if-you-know-three-js.md', 'not on npm yet'],
-    ['public/llms.txt', 'not on npm yet'],
-    ['docs/three-bridge.md', '@codepawlhq/crucible/addons/three-bridge'],
-    ['packages/three-bridge/README.md', '@codepawlhq/crucible/addons/three-bridge'],
-    ['packages/three-compat/README.md', 'not on npm yet'],
-  ];
-  for (const [file, phrase] of notes) assert.ok(readText(file).includes(phrase), file);
-  for (const file of ['docs/three-bridge.md', 'packages/three-bridge/README.md']) assert.ok(!readText(file).includes('not on npm'), file);
-  for (const name of ['three-bridge', 'three-compat']) {
-    const pack = JSON.parse(readText(`packages/${name}/package.json`));
-    assert.equal(pack.repository.directory, `packages/${name}`);
-  }
-});
-
 test('an empty public folder is reported as missing files, not as zero problems', async () => {
   const { findMissingPublishedFiles } = await import('../scripts/check-published-site.mjs');
   withFixture({ 'public/release.json': '{}' }, (folder) => {
