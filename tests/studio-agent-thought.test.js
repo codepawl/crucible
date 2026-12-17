@@ -758,7 +758,7 @@ test('the Crucible pot is the one built-in mascot and is built from the brand ma
   assert.equal(presence.setAgentKind('crucible'), true);
   const [pot] = markSlot.children;
   assert.equal(pot.tagName, 'svg');
-  assert.equal(pot.children.length, 7, 'one path per layer of the brand mark');
+  assert.equal(pot.children.length, 2, 'one path per layer of the brand mark');
   assert.match(pot.children[0].attributes.class, /^crucible-studio-mark-/);
   for (const kind of ['claude-code', 'codex', 'opencode', 'gemini', 'cursor']) {
     assert.equal(hasOwnAgentMascot(kind), false, `${kind} ships no third-party art`);

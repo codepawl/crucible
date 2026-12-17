@@ -26,24 +26,37 @@ topicMenu.open = desktopTopics.matches;
 desktopTopics.addEventListener('change', () => { topicMenu.open = desktopTopics.matches; });
 
 const iconPaths = {
-  start: '<path d="m9 5 10 7-10 7V5Z"/>',
-  cube: '<path d="m12 3 9 5v8l-9 5-9-5V8l9-5Z M3 8l9 5 9-5 M12 13v8"/>',
-  world: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
-  motion: '<path d="M5 5h14v14H5z M9 9l6 3-6 3V9Z"/>',
-  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="8" r="1"/>',
-  book: '<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14"/>',
-  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v12h5"/>',
-  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
-  chevron: '<path d="m6 9 6 6 6-6"/>',
-  tip: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/>',
-  note: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>',
-  warning: '<path d="M12 3 2 21h20L12 3Zm0 7v5m0 3v.01"/>',
-  check: '<path d="m5 12 5 5 9-10"/>',
-  terminal: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+  start: '<path d="M10 2.5a.6.6 0 0 1 .57.42l1.45 4.46 4.46 1.45a.6.6 0 0 1 0 1.14l-4.46 1.45-1.45 4.46a.6.6 0 0 1-1.14 0l-1.45-4.46-4.46-1.45a.6.6 0 0 1 0-1.14l4.46-1.45 1.45-4.46A.6.6 0 0 1 10 2.5Zm0 2.53-.92 2.83a.6.6 0 0 1-.39.39L5.86 9.17l2.83.92c.18.06.33.21.39.39l.92 2.83.92-2.83a.6.6 0 0 1 .39-.39l2.83-.92-2.83-.92a.6.6 0 0 1-.39-.39L10 5.03Z"/>',
+  cube: '<path d="M10 2.3a.6.6 0 0 1 .29.07l6.6 3.7a.6.6 0 0 1 .31.53v6.8a.6.6 0 0 1-.31.53l-6.6 3.7a.6.6 0 0 1-.58 0l-6.6-3.7a.6.6 0 0 1-.31-.53V6.6a.6.6 0 0 1 .31-.53l6.6-3.7a.6.6 0 0 1 .29-.07Zm0 1.29L4.63 6.6 10 9.61l5.37-3.01L10 3.59ZM4 7.62v5.43l5.4 3.03v-5.43L4 7.62Zm12 0-5.4 3.03v5.43l5.4-3.03V7.62Z"/>',
+  world: '<path d="M10 2.5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15Zm0 1.2a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6ZM3.9 9.4h12.2v1.2H3.9V9.4Z"/>',
+  motion: '<path d="M3 6a.6.6 0 0 1 .6-.6h4.5a2.2 2.2 0 0 1 4.1 0h4.2a.6.6 0 1 1 0 1.2h-4.2a2.2 2.2 0 0 1-4.1 0H3.6A.6.6 0 0 1 3 6Zm7.15-1a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM3 14a.6.6 0 0 1 .6-.6h2.2a2.2 2.2 0 0 1 4.1 0h6.5a.6.6 0 1 1 0 1.2H9.9a2.2 2.2 0 0 1-4.1 0H3.6a.6.6 0 0 1-.6-.6Zm4.85-1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/>',
+  image: '<path d="M3.8 3.6A1.8 1.8 0 0 0 2 5.4v9.2a1.8 1.8 0 0 0 1.8 1.8h12.4a1.8 1.8 0 0 0 1.8-1.8V5.4a1.8 1.8 0 0 0-1.8-1.8H3.8Zm0 1.2h12.4a.6.6 0 0 1 .6.6v6.95l-3.08-3.07a.6.6 0 0 0-.84 0l-2.38 2.37-2.68-2.67a.6.6 0 0 0-.84 0L3.2 12.75V5.4a.6.6 0 0 1 .6-.6Zm-.6 9.65 4.2-4.2 2.68 2.68a.6.6 0 0 0 .84 0l2.38-2.38 3.5 3.5v.55a.6.6 0 0 1-.6.6H3.8a.6.6 0 0 1-.6-.6v-.15ZM13.6 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/>',
+  book: '<path d="M5 3.2A2.2 2.2 0 0 0 2.8 5.4v9.8a2 2 0 0 0 2 2H16.6a.6.6 0 1 0 0-1.2H4.8a.8.8 0 1 1 0-1.6h11.8a.6.6 0 0 0 .6-.6V3.8a.6.6 0 0 0-.6-.6H5Zm0 1.2h11v8.8H4.8c-.3 0-.58.07-.8.2V5.4a1 1 0 0 1 1-1Z"/>',
+  copy: '<path d="M7.5 3.5A1.5 1.5 0 0 1 9 2h6.5A1.5 1.5 0 0 1 17 3.5V12a1.5 1.5 0 0 1-1.5 1.5H14v-1.2h1.5a.3.3 0 0 0 .3-.3V3.5a.3.3 0 0 0-.3-.3H9a.3.3 0 0 0-.3.3V5H7.5V3.5ZM4.5 6.5A1.5 1.5 0 0 0 3 8v8.5A1.5 1.5 0 0 0 4.5 18H11a1.5 1.5 0 0 0 1.5-1.5V8A1.5 1.5 0 0 0 11 6.5H4.5Zm0 1.2H11a.3.3 0 0 1 .3.3v8.5a.3.3 0 0 1-.3.3H4.5a.3.3 0 0 1-.3-.3V8a.3.3 0 0 1 .3-.3Z"/>',
+  arrow: '<path d="M11.15 4.65a.5.5 0 0 1 .7 0l5 5a.5.5 0 0 1 0 .7l-5 5a.5.5 0 0 1-.7-.7L15.29 10.5H3.5a.5.5 0 0 1 0-1h11.79l-4.14-4.15a.5.5 0 0 1 0-.7Z"/>',
+  chevron: '<path d="M14.13 7.16a.6.6 0 0 1 .85-.04c.24.22.26.6.04.85l-4.58 5.04a.6.6 0 0 1-.88 0L4.98 7.97a.6.6 0 1 1 .88-.81L10 11.71l4.13-4.55Z"/>',
+  tip: '<path d="M10 2.5a.6.6 0 0 1 .57.42l1.45 4.46 4.46 1.45a.6.6 0 0 1 0 1.14l-4.46 1.45-1.45 4.46a.6.6 0 0 1-1.14 0l-1.45-4.46-4.46-1.45a.6.6 0 0 1 0-1.14l4.46-1.45 1.45-4.46A.6.6 0 0 1 10 2.5Z"/>',
+  note: '<path d="M10 2.5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15Zm0 1.2a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6Zm0 5.1c.33 0 .6.27.6.6v4.1a.6.6 0 1 1-1.2 0V9.4c0-.33.27-.6.6-.6Zm0-2.4a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5Z"/>',
+  warning: '<path d="M10 2.4c.1 0 .2.02.3.06l6 2.5a.6.6 0 0 1 .37.55v4.3c0 3.7-2.48 6.46-6.44 7.76a.6.6 0 0 1-.46 0C5.81 16.27 3.33 13.5 3.33 9.81v-4.3a.6.6 0 0 1 .37-.55l6-2.5c.1-.04.2-.06.3-.06Zm0 1.26L4.53 5.94v3.87c0 3.06 2 5.38 5.47 6.57 3.47-1.19 5.47-3.51 5.47-6.57V5.94L10 3.66Z"/>',
+  check: '<path d="M16.18 5.28a.6.6 0 0 1 .04.85l-7.5 8.25a.6.6 0 0 1-.87.02L3.78 10.4a.6.6 0 1 1 .84-.86l3.63 3.57 7.08-7.79a.6.6 0 0 1 .85-.04Z"/>',
+  terminal: '<path d="M3.5 4A1.5 1.5 0 0 0 2 5.5v9A1.5 1.5 0 0 0 3.5 16h13a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 16.5 4h-13Zm0 1.2h13a.3.3 0 0 1 .3.3v9a.3.3 0 0 1-.3.3h-13a.3.3 0 0 1-.3-.3v-9a.3.3 0 0 1 .3-.3Zm2.33 2.38a.6.6 0 0 1 .85 0l2.2 2.2a.6.6 0 0 1 0 .84l-2.2 2.2a.6.6 0 1 1-.85-.84L7.6 10.2 5.83 8.42a.6.6 0 0 1 0-.84ZM10.4 12.2a.6.6 0 0 1 .6-.6h3a.6.6 0 1 1 0 1.2h-3a.6.6 0 0 1-.6-.6Z"/>',
 };
 
+const DOC_DOODLES = {
+  openDocs: '<svg class="doodle-svg doc-section-doodle" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="doodle-wash" stroke="none" d="M14 22c7-8 23-9 34-3 9 5 11 18 3 26-9 8-25 8-34 0-6-5-7-17-3-23Z"/><path d="M13 21.5c6.5-2.2 13-1.8 19 1.6 6-3.4 12.5-3.8 19-1.6.5 8.8.4 17.6-.4 26-6.2-2.2-12.5-1.8-18.6 1.5-6.1-3.3-12.4-3.7-18.6-1.5-.8-8.4-.9-17.2-.4-26Z"/><path d="M32 23.1c-.1 8.4-.1 17 0 25.8"/><path d="M18.5 30.2c3.2-.5 6.4-.3 9.2.6M36.5 30.8c2.8-.9 6-1.1 9.2-.6"/></svg>',
+  liveAgent: '<svg class="doodle-svg doc-section-doodle" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="doodle-wash" stroke="none" d="M19 17c10-6 24-3 29 7 5 10 1 23-10 27-11 4-22-2-25-12-3-9 0-17 6-22Z"/><path d="M16 18.5c7.8 2.8 16.2 6.4 23.6 10.6-4.2 1.8-7.4 3.4-9.6 4.7-1.2 2.9-2.8 6.4-4.7 10.5-3.4-8.4-6.4-16.8-9.3-25.8Z"/><path d="M34 39c4.5 2.4 9.2 4.2 14.5 4.8"/><path d="M44.5 18.5c1.8-1.8 3.6-3.3 5.5-4.5M47.5 25c2.2-.3 4.3-.4 6.5-.2"/></svg>',
+  viewport3d: '<svg class="doodle-svg doc-section-doodle" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="doodle-wash" stroke="none" d="M18 21c9-8 24-7 30 3 6 10 2 24-9 28-11 4-23-2-26-12-3-8 0-14 5-19Z"/><path d="M32.2 13.5 49 22.4c.4 8.2.2 15.4-.6 21.2L31.6 52 15.4 43.2c-.5-6.6-.4-13.9.4-20.8l16.4-8.9Z"/><path d="M15.8 22.8c5.5 3.1 11 5.9 16.4 8.4 5.6-2.8 11.2-5.7 16.6-8.6"/><path d="M32.2 31.2c-.2 7-.4 14-.5 20.6"/></svg>',
+};
+
+function doodleForTopic(topicId) {
+  if (topicId === 'introduction' || topicId === 'install') return DOC_DOODLES.openDocs;
+  if (topicId.includes('agent') || topicId.includes('mcp')) return DOC_DOODLES.liveAgent;
+  if (topicId === 'first-scene' || topicId === 'parts-and-geometry') return DOC_DOODLES.viewport3d;
+  return '';
+}
+
 function icon(name) {
-  return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${iconPaths[name]}</svg>`;
+  return `<svg class="icon" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">${iconPaths[name]}</svg>`;
 }
 
 function escapeHtml(value) {
@@ -418,6 +431,12 @@ async function openTopic(focus = false) {
     if (block.startsWith('```')) renderFence(block, section);
     else for (const paragraph of block.trim().split(/\n\s*\n/)) if (paragraph.trim()) renderParagraph(paragraph.trim(), section);
   }
+  const topicDoodle = doodleForTopic(currentTopic.id);
+  if (topicDoodle) {
+    const doodleHost = document.createElement('div');
+    doodleHost.innerHTML = topicDoodle;
+    section.prepend(doodleHost.firstElementChild);
+  }
   article.replaceChildren(section);
   const index = topics.indexOf(currentTopic);
   const pagination = document.createElement('nav');
@@ -444,7 +463,8 @@ async function openTopic(focus = false) {
     if (requestedSection) document.getElementById(requestedSection)?.scrollIntoView();
   }, { once: true });
   if (requestedSection) {
-    requestAnimationFrame(() => document.getElementById(requestedSection)?.scrollIntoView());
+    if (document.hidden) document.getElementById(requestedSection)?.scrollIntoView();
+    else requestAnimationFrame(() => document.getElementById(requestedSection)?.scrollIntoView());
   } else if (focus) {
     article.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });

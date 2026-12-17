@@ -3,7 +3,7 @@ import './brand-fonts.css';
 import './site-chrome.css';
 import './landing.css';
 import { highlightElement } from './code-highlight.js';
-import { observeCodeBlocks } from './site-code.js';
+import { copyTextWithFeedback, createCopyIcon, observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
 import { legacyInstallRedirectUrl } from './site-desktop-install.js';
 
@@ -13,7 +13,15 @@ if (legacyInstallTarget) {
 }
 
 const PACKAGE_COMMANDS = { npm: 'npm install', pnpm: 'pnpm add', yarn: 'yarn add', bun: 'bun add' };
-const BAYER_MATRIX = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const MCP_SETUP_COMMAND = 'npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192';
+const SHUFFLE_PROMPTS = [
+  'Build a sunlit forest cabin with volumetric god rays, pine trees, and morning mist',
+  'Create an exploded cutaway of a vintage brass microscope on a clean studio backdrop',
+  'Retopologize a scanned sculpture into clean quads, unwrap UV islands, and bake normal maps',
+  'Set up a 6-second turntable render of a matte ceramic coffee dripper with soft rim lighting',
+  'Stage a sunlit container port with quay cranes, harbor water reflections, and AgX film look',
+  'Light a concrete courtyard at golden hour with baked bounce light and subtle foliage sway',
+];
 // The hero region the scene keeps clear for the words: on a wide screen the right part, on a tall one the top.
 const HERO_REGION_WIDE = { centreX: 0.72, centreY: 0.5, widthShare: 0.56, heightShare: 1 };
 const HERO_REGION_TALL = { centreX: 0.5, centreY: 0.22, widthShare: 1, heightShare: 0.44 };
@@ -106,70 +114,79 @@ async function copyText(button) {
 for (const button of document.querySelectorAll('.copy')) button.addEventListener('click', () => copyText(button));
 observeCodeBlocks(page);
 
-// ---- Photos: each starts as a 1-bit ordered dither of its own pixels and develops into the full render when it scrolls in ----
+// ---- Interactive 3D Prompt Composer ----
 
-function readPaletteColour(name) {
-  const probe = document.createElement('canvas');
-  probe.width = probe.height = 1;
-  const context = probe.getContext('2d', { willReadFrequently: true });
-  context.fillStyle = getComputedStyle(page).getPropertyValue(name).trim();
-  context.fillRect(0, 0, 1, 1);
-  return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
-}
+const promptForm = document.getElementById('prompt-form');
+const promptInput = document.getElementById('prompt-input');
+const promptResult = document.getElementById('prompt-result');
 
-function ditherPhoto(image) {
-  const holder = image.parentElement;
-  const width = Math.max(40, Math.round(holder.clientWidth / 3));
-  const height = Math.max(24, Math.round(holder.clientHeight / 3));
-  const overlay = document.createElement('canvas');
-  overlay.width = width;
-  overlay.height = height;
-  const context = overlay.getContext('2d', { willReadFrequently: true });
-  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
-  context.drawImage(image, (width - image.naturalWidth * scale) / 2, (height - image.naturalHeight * scale) / 2, image.naturalWidth * scale, image.naturalHeight * scale);
-  let source;
-  try { source = context.getImageData(0, 0, width, height); } catch { return; }
-  const paper = readPaletteColour('--bg');
-  const ink = readPaletteColour('--fg');
-  const molten = readPaletteColour('--accent');
-  const shown = context.createImageData(width, height);
-  const paint = (developed) => {
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const offset = (y * width + x) * 4;
-        const threshold = (BAYER_MATRIX[(y % 4) * 4 + (x % 4)] + 0.5) / 16;
-        const [red, green, blue] = [source.data[offset], source.data[offset + 1], source.data[offset + 2]];
-        const tone = (0.299 * red + 0.587 * green + 0.114 * blue) / 255;
-        const hot = red > 150 && red - blue > 90 && green > 60 && green < red;
-        let colour = Math.min(1, tone * 1.5) > threshold ? paper : ink;
-        if (hot && tone > threshold * 0.6) colour = molten;
-        if (developed > threshold) colour = [red, green, blue];
-        shown.data.set([colour[0], colour[1], colour[2], 255], offset);
-      }
-    }
-    context.putImageData(shown, 0, 0);
-  };
-  paint(0);
-  holder.append(overlay);
-  new IntersectionObserver((entries, observer) => {
-    if (!entries[0].isIntersecting) return;
-    observer.disconnect();
-    const started = performance.now();
-    const develop = (now) => {
-      const amount = Math.min(1, (now - started - 300) / 900);
-      paint(Math.max(0, amount));
-      if (amount < 1) requestAnimationFrame(develop);
-      else overlay.remove();
-    };
-    requestAnimationFrame(develop);
-  }, { threshold: 0.6 }).observe(holder);
-}
-
-if (!reducedMotion) {
-  for (const image of document.querySelectorAll('img[data-dither]')) {
-    if (image.complete && image.naturalWidth) ditherPhoto(image);
-    else image.addEventListener('load', () => ditherPhoto(image), { once: true });
+function renderPromptResult(rawPrompt) {
+  if (!promptResult) return;
+  const cleanPrompt = rawPrompt.trim();
+  if (!cleanPrompt) {
+    promptResult.hidden = true;
+    promptInput?.focus();
+    return;
   }
+
+  const encodedPrompt = encodeURIComponent(cleanPrompt);
+  const head = document.createElement('div');
+  head.className = 'prompt-result-head';
+  head.textContent = 'Ready for Crucible';
+
+  const quote = document.createElement('p');
+  quote.className = 'prompt-result-quote';
+  quote.textContent = cleanPrompt;
+
+  const actions = document.createElement('div');
+  actions.className = 'prompt-result-actions';
+
+  const installLink = document.createElement('a');
+  installLink.className = 'button';
+  installLink.href = `/install?mode=desktop&prompt=${encodedPrompt}`;
+  installLink.textContent = 'Open in Crucible Studio';
+
+  const copyButton = document.createElement('button');
+  copyButton.type = 'button';
+  copyButton.className = 'button quiet';
+  copyButton.append(createCopyIcon(), document.createTextNode('Copy prompt'));
+  copyButton.addEventListener('click', () => {
+    void copyTextWithFeedback(copyButton, cleanPrompt, 'Copied');
+  });
+
+  const mcpPayload = `${MCP_SETUP_COMMAND}\n\nPrompt: ${cleanPrompt}`;
+  const copyMcpButton = document.createElement('button');
+  copyMcpButton.type = 'button';
+  copyMcpButton.className = 'button quiet';
+  copyMcpButton.append(createCopyIcon(), document.createTextNode('Copy MCP command'));
+  copyMcpButton.addEventListener('click', () => {
+    void copyTextWithFeedback(copyMcpButton, mcpPayload, 'Copied MCP');
+  });
+
+  actions.append(installLink, copyButton, copyMcpButton);
+  promptResult.replaceChildren(head, quote, actions);
+  promptResult.hidden = false;
+}
+
+if (promptForm && promptInput) {
+  for (const starter of document.querySelectorAll('.starter-btn')) {
+    starter.addEventListener('click', () => {
+      const promptText = starter.dataset.prompt ?? '';
+      promptInput.value = promptText;
+      renderPromptResult(promptText);
+    });
+  }
+  promptInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      if (event.isComposing || event.keyCode === 229) return;
+      renderPromptResult(promptInput.value);
+    }
+  });
+  promptForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    renderPromptResult(promptInput.value);
+  });
 }
 
 // ---- The story: beats, scroll progress and the live scene ----
@@ -339,22 +356,36 @@ function readScroll() {
   if (cue) cue.classList.toggle('gone', targetProgress > 0.015);
 }
 
+let rafHandle = 0;
+
+function scheduleLoop() {
+  if (!foundry || rafHandle || document.hidden || !storyVisible) return;
+  lastTime = performance.now();
+  rafHandle = requestAnimationFrame(loop);
+}
+
+function stopLoop() {
+  if (!rafHandle) return;
+  cancelAnimationFrame(rafHandle);
+  rafHandle = 0;
+}
+
 function loop(now) {
+  rafHandle = 0;
+  if (document.hidden || !storyVisible) return;
   const elapsed = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
   shownProgress += (targetProgress - shownProgress) * (1 - Math.exp(-elapsed * 9));
   if (Math.abs(targetProgress - shownProgress) < 0.0004) shownProgress = targetProgress;
-  if (storyVisible) {
-    const idleOnSoftware = foundry.softwareRenderer && shownProgress === targetProgress && shownProgress === lastDrawnProgress;
-    if (!idleOnSoftware) {
-      drawAt(shownProgress, now / 1000);
-      lastIdleDraw = now;
-    } else if (shownProgress >= 0.82 && now - lastIdleDraw >= 66) {
-      drawAt(shownProgress, now / 1000);
-      lastIdleDraw = now;
-    }
+  const idleOnSoftware = foundry.softwareRenderer && shownProgress === targetProgress && shownProgress === lastDrawnProgress;
+  if (!idleOnSoftware) {
+    drawAt(shownProgress, now / 1000);
+    lastIdleDraw = now;
+  } else if (shownProgress >= 0.82 && now - lastIdleDraw >= 66) {
+    drawAt(shownProgress, now / 1000);
+    lastIdleDraw = now;
   }
-  requestAnimationFrame(loop);
+  rafHandle = requestAnimationFrame(loop);
 }
 
 // The story as five still stages: for reduced motion, a light connection, and when the engine cannot load.
@@ -374,33 +405,43 @@ async function startScene() {
   }
 }
 
-window.addEventListener('scroll', readScroll, { passive: true });
-window.addEventListener('resize', () => {
-  calloutDirty = true;
-  readScroll();
-  if (!foundry) return;
-  foundry.resize();
-  drawAt(shownProgress, performance.now() / 1000);
-});
-new IntersectionObserver((entries) => { storyVisible = entries[0].isIntersecting; }).observe(story);
+if (story && canvas) {
+  window.addEventListener('scroll', readScroll, { passive: true });
+  window.addEventListener('resize', () => {
+    calloutDirty = true;
+    readScroll();
+    if (!foundry) return;
+    foundry.resize();
+    drawAt(shownProgress, performance.now() / 1000);
+  });
+  new IntersectionObserver((entries) => {
+    storyVisible = entries[0].isIntersecting;
+    if (storyVisible) scheduleLoop();
+    else stopLoop();
+  }).observe(story);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopLoop();
+    else scheduleLoop();
+  });
 
-showBeat(0);
-foundry = await startScene();
-if (foundry) {
-  readScroll();
-  shownProgress = targetProgress;
-  drawAt(shownProgress, performance.now() / 1000);
-  story.classList.add('scene-live');
-  requestAnimationFrame(loop);
-} else {
-  showStaticStory();
+  showBeat(0);
+  foundry = await startScene();
+  if (foundry) {
+    readScroll();
+    shownProgress = targetProgress;
+    drawAt(shownProgress, performance.now() / 1000);
+    story.classList.add('scene-live');
+    scheduleLoop();
+  } else {
+    showStaticStory();
+  }
+  // For the checks (scripts/check-landing.mjs): jump to a progress and draw at once, and read what the scene reports.
+  window.foundryPage = {
+    engine: foundry,
+    seek(progress, seconds = 1.3) { targetProgress = progress; shownProgress = progress; drawAt(progress, seconds); },
+    settled: () => shownProgress === targetProgress,
+    // For the fallback stills: the scene alone, centred, without the hero offset or the notes.
+    plain(value) { plainView = value; },
+  };
 }
-// For the checks (scripts/check-landing.mjs): jump to a progress and draw at once, and read what the scene reports.
-window.foundryPage = {
-  engine: foundry,
-  seek(progress, seconds = 1.3) { targetProgress = progress; shownProgress = progress; drawAt(progress, seconds); },
-  settled: () => shownProgress === targetProgress,
-  // For the fallback stills: the scene alone, centred, without the hero offset or the notes.
-  plain(value) { plainView = value; },
-};
 window.pageReady = true;

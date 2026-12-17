@@ -14,6 +14,7 @@ import {
   modeFromLocation,
   parseDesktopRelease,
   parseEarlyAccessStatus,
+  promptFromSearch,
   recommendedDesktopDownload,
   refFromSearch,
   statusHintFromSearch,
@@ -131,10 +132,10 @@ test('early access status, ref and return_to URLs point back to crucible.codepaw
   assert.equal(isTrustedCodePawlOrigin('https://evilcodepawl.com'), false);
 });
 
-test('site/install.html is a standalone centered onboarding page and site/index.html links to /install', () => {
+test('site/install.html shares the site top bar and footer and site/index.html links to /install', () => {
   const installHtml = readFileSync(new URL('../site/install.html', import.meta.url), 'utf8');
-  assert.ok(!installHtml.includes('<header class="nav">'), 'install page omits the top site navbar');
-  assert.ok(!installHtml.includes('<footer class="footer">'), 'install page omits the site footer');
+  assert.ok(installHtml.includes('<header class="nav">'), 'install page carries the shared top site navbar');
+  assert.ok(installHtml.includes('<footer class="footer">'), 'install page carries the shared site footer');
   assert.ok(installHtml.includes(THEME_COLOR_META), 'install page carries THEME_COLOR_META');
   assert.ok(installHtml.includes(FONT_PRELOAD_META), 'install page carries font preloads');
   assert.ok(installHtml.includes(ANALYTICS_SCRIPT_TAG), 'install page carries analytics tag');
@@ -184,6 +185,20 @@ test('site-worker forwards valid /get/* callbacks to the grant gate and serves s
 
   const home = await handleSiteRequest(new Request('https://crucible.codepawl.com/'), env);
   assert.equal(home.status, 200);
+  assert.equal(assetCalls, 1);
+
+  for (const [legacyPath, expectedLocation] of [
+    ['/downloads', 'https://crucible.codepawl.com/install#desktop'],
+    ['/downloads.html', 'https://crucible.codepawl.com/install#desktop'],
+    ['/getting-started', 'https://crucible.codepawl.com/docs#install'],
+    ['/getting-started.html', 'https://crucible.codepawl.com/docs#install'],
+    ['/modeling', 'https://crucible.codepawl.com/docs#procedural-modeling'],
+    ['/modeling.html', 'https://crucible.codepawl.com/docs#procedural-modeling'],
+  ]) {
+    const legacyRedirect = await handleSiteRequest(new Request(`https://crucible.codepawl.com${legacyPath}`), env);
+    assert.equal(legacyRedirect.status, 301, legacyPath);
+    assert.equal(legacyRedirect.headers.get('location'), expectedLocation, legacyPath);
+  }
   assert.equal(assetCalls, 1);
 });
 
@@ -320,8 +335,11 @@ function createWizardRoot() {
   signInHeader.dataset.wizardSignin = '';
   const announcer = createFakeElement('div');
   announcer.dataset.wizardAnnouncer = '';
-  root.append(signInHeader, progress, stage, announcer);
-  return { root, stage, progress, progressFill, signInHeader, announcer };
+  const promptSlot = createFakeElement('aside');
+  promptSlot.dataset.wizardPrompt = '';
+  promptSlot.hidden = true;
+  root.append(signInHeader, promptSlot, progress, stage, announcer);
+  return { root, stage, progress, progressFill, signInHeader, announcer, promptSlot };
 }
 
 function installFakeDom() {
@@ -441,7 +459,8 @@ test('initInstallWizard routes approved accounts straight to downloads and suppo
     assert.equal(controls.querySelectorAll('div').some((node) => node.id === 'desktop-picker-panel'), false);
     assert.equal(pickerToggle.getAttribute('aria-expanded'), 'false');
     assert.equal(pickerPanel.hidden, true);
-    assert.ok(controls.querySelector('a').querySelector('svg'));
+    assert.equal(controls.querySelector('a').textContent, 'Download for macOS');
+    assert.equal(controls.querySelector('a').querySelector('svg'), null);
     assert.ok(pickerToggle.querySelector('svg'));
     assert.equal(pickerPanel.querySelectorAll('a').every((item) => item.querySelectorAll('svg').length === 2), true);
 
@@ -460,6 +479,68 @@ test('initInstallWizard routes approved accounts straight to downloads and suppo
     assert.equal(pnpmButton.getAttribute('aria-pressed'), 'true');
     assert.ok(stage.querySelector('code').textContent.startsWith('pnpm add'));
   } finally {
+    restore();
+  }
+});
+
+test('install wizard renders the ?prompt= handoff banner and copies the queued 3D prompt', async () => {
+  assert.equal(promptFromSearch(''), undefined);
+  assert.equal(promptFromSearch('?prompt=%20%20'), undefined);
+  assert.equal(
+    promptFromSearch('?mode=desktop&prompt=Build%20a%20sunlit%20%20forest%20cabin'),
+    'Build a sunlit forest cabin',
+  );
+  assert.equal(
+    legacyInstallRedirectUrl({ pathname: '/', search: '?mode=desktop&prompt=Exploded%20microscope', hash: '' }),
+    '/install?mode=desktop&prompt=Exploded+microscope',
+  );
+
+  const restore = installFakeDom();
+  const copied = [];
+  const previousNavigator = globalThis.navigator;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: async (text) => {
+          copied.push(text);
+        },
+      },
+    },
+  });
+
+  try {
+    const { root, promptSlot, announcer } = createWizardRoot();
+    const fetcher = async (url) => {
+      if (url === './desktop-release.json') return { ok: true, json: async () => manifest };
+      if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible' }) };
+      if (url.endsWith('/api/session')) return { ok: true, json: async () => ({ signedIn: false }) };
+      if (url.endsWith('/api/early-access/config')) return { ok: true, json: async () => ({ turnstileSiteKey: null }) };
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+    initInstallWizard(root, {
+      fetch: fetcher,
+      navigator: { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' },
+      location: {
+        href: 'https://crucible.codepawl.com/install?mode=mcp&prompt=Build%20a%20sunlit%20forest%20cabin',
+        origin: 'https://crucible.codepawl.com',
+        search: '?mode=mcp&prompt=Build%20a%20sunlit%20forest%20cabin',
+        hash: '',
+      },
+    });
+    await flushMicrotasks();
+
+    assert.equal(promptSlot.hidden, false);
+    const promptCopyButton = promptSlot.querySelector('[data-copy-prompt]');
+    assert.ok(promptCopyButton, 'queued prompt banner mounts a Copy prompt button');
+    promptCopyButton.dispatch('click');
+    await flushMicrotasks();
+
+    assert.deepEqual(copied, ['Build a sunlit forest cabin']);
+    assert.equal(promptCopyButton.classList.contains('copied'), true);
+    assert.equal(announcer.textContent, 'Copied prompt to clipboard.');
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator });
     restore();
   }
 });

@@ -1,20 +1,24 @@
 @import './viewer-chrome.css';
 /* Film page: the canvas fills the space under the top bar, the transport sits in its own strip below it. */
 .film-stage { display: flex; flex-direction: column; }
-.film-screen { position: relative; flex: 1; min-height: 0; background: var(--card); overflow: hidden; }
+.film-screen { position: relative; flex: 1; min-height: 0; background: var(--layer-charcoal); overflow: hidden; }
 #film-canvas { width: 100%; height: 100%; }
 .film-flash { position: absolute; inset: 0; background: white; opacity: 0; pointer-events: none; }
-.film-title { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; opacity: 0; pointer-events: none; color: #f3f1eb; }
+.film-title { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; opacity: 0; pointer-events: none; color: var(--code-fg); }
 .film-title h1 { padding-left: .24em; font-size: clamp(28px, 8vw, 106px); font-weight: 500; letter-spacing: .24em; }
 .film-title p { margin-top: 18px; font-size: clamp(14px, 1.6vw, 21px); letter-spacing: .12em; }
 .film-error { position: absolute; top: var(--panel-gap); left: var(--panel-gap); right: var(--panel-gap); }
-.transport { padding: 12px var(--side-right) 16px var(--side-left); display: grid; gap: 10px; }
+.transport { padding: 12px var(--side-right) 16px var(--side-left); display: grid; gap: 10px; background: var(--layer-charcoal); color: #f8f7f1; }
+.transport button:not(.primary), .transport a.quiet { border-color: #2f2d34; background: #201f24; color: #f8f7f1; }
+.transport .film-caption { color: #a6a4ad; }
+.transport .film-caption a { color: #f8f7f1; }
 .transport-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .play-button { min-width: 140px; }
 .film-name { margin-left: auto; font: var(--heading-weight) 18px/1 var(--display); }
 .scrubber { display: flex; align-items: center; gap: 12px; }
 #film-time { flex: 1; min-width: 0; height: 28px; }
 #film-clock { white-space: nowrap; }
+.film-footer-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .film-caption { font: 500 12px/1.5 var(--mono); color: var(--soft); }
 .film-caption a { color: var(--fg); text-underline-offset: 4px; }
 .export-mode .player-interface { display: none !important; }

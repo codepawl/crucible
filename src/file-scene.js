@@ -225,6 +225,15 @@ async function start() {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const query = new URLSearchParams(location.search);
+  if (query.get('export') === '1' || navigator.webdriver) {
+    document.body.classList.add('export-mode');
+  }
+  let hiddenPaused = false;
+  document.addEventListener('visibilitychange', () => {
+    hiddenPaused = document.hidden;
+    if (hiddenPaused) window.__scene?.pause?.();
+  });
   start().catch(error => {
     window.__fileSceneError = error.message;
     throw error;

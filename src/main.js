@@ -222,6 +222,10 @@ document.querySelector('#save-model').addEventListener('click', () => {
   }, 'image/png');
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopTour(); });
+const controlsDrawer = document.querySelector('.controls-drawer');
+if (controlsDrawer && matchMedia('(max-width: 700px)').matches) {
+  controlsDrawer.open = false;
+}
 reducedMotion.addEventListener('change', event => {
   if (!event.matches) return;
   stopTour();

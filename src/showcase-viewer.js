@@ -59,13 +59,7 @@ const CLAMP_TO_EDGE = 33071;
 const LINEAR_MIPMAP_LINEAR = 9987;
 const LINEAR_FILTER = 9729;
 const MARK_LAYER_COLORS = Object.freeze({
-  body: '#393842',
-  shadow: '#2a282d',
-  'molten-deep': '#df5829',
-  molten: '#fc9132',
-  'face-shadow': '#c8c7ce',
-  face: '#fefefd',
-  eye: '#111114',
+  body: 'currentColor',
 });
 
 function resolveTheme(themeName) {
@@ -287,7 +281,7 @@ export function buildShowcaseViews(bounds, overrides = {}, { aspect = 1.35 } = {
 
 export function buildCrucibleMarkSvg(size = 16) {
   const paths = CRUCIBLE_MARK_LAYERS
-    .map(([layer, definition]) => `<path fill="${MARK_LAYER_COLORS[layer] ?? '#2a282d'}" d="${definition}"/>`)
+    .map(([layer, definition]) => `<path fill="${MARK_LAYER_COLORS[layer] ?? 'currentColor'}" fill-rule="evenodd" d="${definition}"/>`)
     .join('');
   return `<svg width="${size}" height="${size}" viewBox="${CRUCIBLE_MARK_VIEW_BOX}" aria-hidden="true">${paths}</svg>`;
 }
@@ -357,10 +351,9 @@ const SHOWCASE_STYLES = `
   bottom: 18px;
   transform: translateX(-50%);
   padding: 6px 10px;
-  border-radius: 999px;
+  border-radius: 10px;
   border: 1px solid var(--cs-border);
   background: var(--cs-surface);
-  backdrop-filter: blur(12px);
   max-width: calc(100% - 32px);
   flex-wrap: wrap;
   justify-content: center;
@@ -369,10 +362,9 @@ const SHOWCASE_STYLES = `
   right: 16px;
   bottom: 18px;
   padding: 6px 11px;
-  border-radius: 999px;
+  border-radius: 8px;
   border: 1px solid var(--cs-border);
   background: var(--cs-surface);
-  backdrop-filter: blur(12px);
   color: var(--cs-text);
   text-decoration: none;
   font-size: 12px;
@@ -385,10 +377,9 @@ const SHOWCASE_STYLES = `
 .cs-title {
   margin: 0;
   padding: 7px 13px;
-  border-radius: 999px;
+  border-radius: 10px;
   border: 1px solid var(--cs-border);
   background: var(--cs-surface);
-  backdrop-filter: blur(12px);
   font-size: 13px;
   font-weight: 600;
   line-height: 1.2;
@@ -397,14 +388,13 @@ const SHOWCASE_STYLES = `
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  height: 36px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: 8px;
   border: 1px solid var(--cs-border);
   background: var(--cs-surface);
-  backdrop-filter: blur(12px);
   color: var(--cs-text);
-  font: 500 12.5px/1 Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font: 500 12.5px/1 'Inter', system-ui, -apple-system, sans-serif;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -599,7 +589,7 @@ export async function createShowcaseViewer(options = {}) {
   attribution.href = 'https://crucible.codepawl.com';
   attribution.target = '_blank';
   attribution.rel = 'noopener noreferrer';
-  attribution.innerHTML = `${buildCrucibleMarkSvg(15)}<span>Built with Crucible</span>`;
+  attribution.innerHTML = `${buildCrucibleMarkSvg(15)}<span>Built with Crucible by CodePawl</span>`;
 
   shell.append(canvas, status, topLeft, topRight, dock, attribution);
   container.replaceChildren(shell);
@@ -683,16 +673,47 @@ export async function createShowcaseViewer(options = {}) {
       return pose.active || animationActive;
     }
 
+    let canvasVisible = true;
+    const isHidden = () => Boolean(doc.hidden) || !canvasVisible;
+
     function requestDraw() {
-      if (disposed || scheduledFrame) return;
+      if (disposed || scheduledFrame || isHidden()) return;
       scheduledFrame = globalThis.requestAnimationFrame(timestamp => {
         scheduledFrame = 0;
-        if (disposed) return;
+        if (disposed || isHidden()) return;
         const deltaSeconds = lastTimestamp ? Math.min(0.05, Math.max(0.001, (timestamp - lastTimestamp) / 1000)) : 0.016;
         lastTimestamp = timestamp;
         const keepRunning = renderFrame(deltaSeconds);
-        if (keepRunning) requestDraw();
+        if (keepRunning && !isHidden()) requestDraw();
       });
+    }
+
+    const onVisibilityChange = () => {
+      if (doc.hidden) {
+        if (scheduledFrame) {
+          globalThis.cancelAnimationFrame?.(scheduledFrame);
+          scheduledFrame = 0;
+        }
+      } else if (canvasVisible && !disposed) {
+        lastTimestamp = 0;
+        requestDraw();
+      }
+    };
+    doc.addEventListener?.('visibilitychange', onVisibilityChange);
+
+    let visibilityObserver = null;
+    if (typeof globalThis.IntersectionObserver === 'function' && container) {
+      visibilityObserver = new globalThis.IntersectionObserver(entries => {
+        canvasVisible = entries.some(entry => entry.isIntersecting);
+        if (canvasVisible && !doc.hidden && !disposed) {
+          lastTimestamp = 0;
+          requestDraw();
+        } else if (!canvasVisible && scheduledFrame) {
+          globalThis.cancelAnimationFrame?.(scheduledFrame);
+          scheduledFrame = 0;
+        }
+      }, { threshold: 0.01 });
+      visibilityObserver.observe(container);
     }
 
     const viewButtons = new Map();
@@ -829,6 +850,8 @@ export async function createShowcaseViewer(options = {}) {
       if (disposed) return;
       disposed = true;
       if (scheduledFrame) globalThis.cancelAnimationFrame?.(scheduledFrame);
+      doc.removeEventListener?.('visibilitychange', onVisibilityChange);
+      visibilityObserver?.disconnect();
       resizeObserver?.disconnect();
       detachControls.dispose();
       renderer?.dispose();

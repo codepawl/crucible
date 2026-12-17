@@ -2,7 +2,7 @@
 <html lang="en" data-theme="crucible">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="theme-color" content="#f8f7f1" media="(prefers-color-scheme: light)" /><meta name="theme-color" content="#17161a" media="(prefers-color-scheme: dark)" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" /><meta name="theme-color" content="#111114" media="(prefers-color-scheme: dark)" />
     <link rel="preload" href="/fonts/plus-jakarta-sans-latin-3.woff2" as="font" type="font/woff2" crossorigin /><link rel="preload" href="/fonts/inter-latin-6.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="description" content="Crucible: Cook crisp 3D with your AI. Stop prompting 3D blind. Shape live worlds with your AI. Install with npm i @codepawlhq/crucible." />
     <meta property="og:type" content="website" />
@@ -81,117 +81,135 @@
 <a class="skip-link" href="#content">Skip to content</a>
 <!-- site-chrome:header -->
 <header class="nav">
-  <a class="brand" href="/" aria-label="Crucible home"><picture><source media="(prefers-color-scheme: dark)" srcset="/brand/crucible-mark-64-dark.webp"><img src="/brand/crucible-mark-64.webp" alt="" width="28" height="28" decoding="async"></picture>Crucible</a>
+  <a class="brand" href="/" aria-label="Crucible home"><picture><source media="(prefers-color-scheme: dark)" srcset="/brand/crucible-mark-64-dark.webp"><img src="/brand/crucible-mark-64.webp" alt="" width="20" height="20" decoding="async"></picture>Crucible</a>
   <span class="version" data-release-version>Loading release</span>
   <nav class="nav-links" aria-label="Site">
-    <a href="/docs.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>Docs</a>
-    <a class="wide" href="/recipes.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>Recipes</a>
-    <a class="wide" href="/showcase.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="9.5" r="1.2"/></svg>Showcase</a>
-    <a class="wide" href="/marketplace.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>Marketplace</a>
-    <a class="wide" href="/changelog.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Changelog</a>
-    <a href="https://github.com/codepawl/crucible" aria-label="GitHub"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span class="wide">GitHub</span></a>
-    <a class="button" href="/install"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>Install</a>
+    <a href="/docs">Docs</a>
+    <a class="wide" href="/recipes">Recipes</a>
+    <a class="wide" href="/showcase">Showcase</a>
+    <a class="wide" href="/marketplace">Marketplace</a>
+    <a class="wide" href="/pricing">Pricing</a>
+    <a class="wide" href="/changelog">Changelog</a>
+    <a href="https://github.com/codepawl/crucible">GitHub</a>
+    <a class="button" href="/install">Install</a>
   </nav>
 </header>
 <!-- /site-chrome:header -->
 
 <main id="content">
 <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
-  <symbol id="ic-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
-  <symbol id="ic-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-  <symbol id="ic-npm" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 9v6M12 9v6M16 9v6M8 9h8"/></symbol>
-  <symbol id="ic-pnpm" viewBox="0 0 24 24"><rect x="4" y="4" width="5" height="5" rx="1"/><rect x="10" y="4" width="5" height="5" rx="1"/><rect x="16" y="4" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="16" y="10" width="5" height="5" rx="1"/><rect x="4" y="16" width="5" height="5" rx="1"/><rect x="10" y="16" width="5" height="5" rx="1"/><rect x="16" y="16" width="5" height="5" rx="1"/></symbol>
-  <symbol id="ic-yarn" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5 9c4 0 10 4 14 2M6 15c5-1 8-6 12-5M9 4c1 5 4 11 2 16"/></symbol>
-  <symbol id="ic-bun" viewBox="0 0 24 24"><path d="M4 13a8 8 0 0 1 16 0c0 3.5-3.6 6-8 6s-8-2.5-8-6Z"/><circle cx="9.5" cy="12" r="1"/><circle cx="14.5" cy="12" r="1"/></symbol>
-  <symbol id="ic-flame" viewBox="0 0 24 24"><path d="M12 3c2.5 3.2 6 5.5 6 10a6 6 0 1 1-12 0c0-2.8 1.5-5 3-6.5.2 1.8 1.4 2.8 2.5 2.5C11 6.5 11.4 4.8 12 3Z"/></symbol>
-  <symbol id="ic-down" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></symbol>
-  <symbol id="ic-mcp" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
-  <symbol id="ic-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
-  <symbol id="ic-desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
-  <symbol id="ic-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
-  <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2M20 12h2m-14.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41"/></symbol>
-  <symbol id="ic-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
-  <symbol id="ic-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
-  <symbol id="ic-sparkles" viewBox="0 0 24 24"><path d="m12 3-1.8 4.8L5.5 9.5l4.7 1.7L12 16l1.8-4.8 4.7-1.7-4.7-1.7L12 3Z"/><path d="M19 15v4M17 17h4M5 16v3M3.5 17.5h3"/></symbol>
-  <symbol id="ic-award" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9l4-6Z"/><path d="M2 9h20"/></symbol>
-  <symbol id="ic-docs" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
-  <symbol id="ic-changelog" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
-  <symbol id="ic-github" viewBox="0 0 24 24"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></symbol>
-  <symbol id="ic-recipes" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></symbol>
-  <symbol id="ic-heart" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></symbol>
+  <symbol id="ic-copy" viewBox="0 0 20 20"><path fill="currentColor" d="M7.5 3.5A1.5 1.5 0 0 1 9 2h6.5A1.5 1.5 0 0 1 17 3.5V12a1.5 1.5 0 0 1-1.5 1.5H14v-1.2h1.5a.3.3 0 0 0 .3-.3V3.5a.3.3 0 0 0-.3-.3H9a.3.3 0 0 0-.3.3V5H7.5V3.5ZM4.5 6.5A1.5 1.5 0 0 0 3 8v8.5A1.5 1.5 0 0 0 4.5 18H11a1.5 1.5 0 0 0 1.5-1.5V8A1.5 1.5 0 0 0 11 6.5H4.5Zm0 1.2H11a.3.3 0 0 1 .3.3v8.5a.3.3 0 0 1-.3.3H4.5a.3.3 0 0 1-.3-.3V8a.3.3 0 0 1 .3-.3Z"/></symbol>
+  <symbol id="ic-check" viewBox="0 0 20 20"><path fill="currentColor" d="M16.18 5.28a.6.6 0 0 1 .04.85l-7.5 8.25a.6.6 0 0 1-.87.02L3.78 10.4a.6.6 0 1 1 .84-.86l3.63 3.57 7.08-7.79a.6.6 0 0 1 .85-.04Z"/></symbol>
+  <symbol id="ic-down" viewBox="0 0 20 20"><path fill="currentColor" d="M14.13 7.16a.6.6 0 0 1 .85-.04c.24.22.26.6.04.85l-4.58 5.04a.6.6 0 0 1-.88 0L4.98 7.97a.6.6 0 1 1 .88-.81L10 11.71l4.13-4.55Z"/></symbol>
+  <symbol id="ic-up" viewBox="0 0 20 20"><path fill="currentColor" d="M10 3.5a.6.6 0 0 1 .42.18l5 5a.6.6 0 1 1-.84.84L10.6 5.55V16a.6.6 0 1 1-1.2 0V5.55L5.42 9.52a.6.6 0 1 1-.84-.84l5-5A.6.6 0 0 1 10 3.5Z"/></symbol>
 </svg>
-  <section class="story" id="story" aria-label="Crucible introduction">
-    <div class="pin">
-      <div class="words">
-        <div class="beat on" data-beat="0">
-          <h1>Cook crisp 3D with your AI</h1>
-          <p>Stop prompting 3D blind. Shape live worlds with your AI</p>
-          <div class="command"><code>npm i @codepawlhq/crucible</code><button class="copy" type="button" aria-label="Copy the npm command"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-          <div class="actions">
-            <a class="button" href="/install?mode=desktop">Desktop app</a>
-            <a class="button quiet" href="/install?mode=mcp">MCP &amp; npm</a>
-            <a class="button quiet" href="/docs.html#getting-started">Docs</a>
-          </div>
-          <a class="ph-badge" href="https://www.producthunt.com/products/crucible-studio?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-crucible-studio" target="_blank" rel="noopener noreferrer">
-            <picture>
-              <source media="(prefers-color-scheme: dark)" srcset="/brand/producthunt-badge-dark.svg" />
-              <img src="/brand/producthunt-badge-neutral.svg" alt="Crucible Studio on Product Hunt" width="250" height="54" decoding="async" />
-            </picture>
-          </a>
-          <a class="cue" id="cue" href="#story"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-flame"/></svg>Scroll to pour<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-down"/></svg></a>
-          <img class="still" src="/previews/foundry-splats-0.webp" width="640" height="582" alt="A crucible with a pour spout, full of molten metal" loading="lazy">
-        </div>
-        <div class="beat" data-beat="1">
-          <h2>Pour</h2>
-          <p>An agent gets a live scene to edit.</p>
-          <p class="explain">It starts from a recipe, one JSON file of geometries, materials and nodes, and changes it in small batches.</p>
-          <ul class="calls" aria-label="MCP tools"><li>scene_create</li><li>scene_apply</li></ul>
-          <img class="still" src="/previews/foundry-splats-1.webp" width="640" height="582" alt="The crucible tilts and molten metal leaves the spout" loading="lazy">
-        </div>
-        <div class="beat" data-beat="2">
-          <h2>Fill</h2>
-          <p>It draws the scene with Glaze or Cook.</p>
-          <p class="explain">scene_look returns a PNG, so the agent sees what it built. Render jobs export stills and video.</p>
-          <ul class="calls" aria-label="MCP tools"><li>scene_look</li><li>scene_render_submit</li></ul>
-          <img class="still" src="/previews/foundry-splats-2.webp" width="640" height="582" alt="The stream fills an icosahedron mould" loading="lazy">
-        </div>
-        <div class="beat" data-beat="3">
-          <h2>Cool</h2>
-          <p>It reviews the result.</p>
-          <p class="explain">scene_review shows several angles at once, and scene_inspect reports bounds and diagnostics.</p>
-          <ul class="calls" aria-label="MCP tools"><li>scene_review</li><li>scene_inspect</li></ul>
-          <img class="still" src="/previews/foundry-splats-3.webp" width="640" height="582" alt="The cast cools from orange to dark metal" loading="lazy">
-        </div>
-        <div class="beat" data-beat="4">
-          <h2>Cast</h2>
-          <p>Out comes a PNG or an MP4. Install it and pour your own.</p>
-          <p class="explain">The scene stays a recipe you can export and edit again.</p>
-          <div class="command"><code>npm i @codepawlhq/crucible</code><button class="copy" type="button" aria-label="Copy the npm command"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-          <div class="actions"><a class="button" href="/install">Install</a></div>
-          <img class="still" src="/previews/foundry-splats-4.webp" width="640" height="582" alt="The mould opens and the cast icosahedron turns" loading="lazy">
-        </div>
+  <section class="prompt-hero" id="composer" aria-labelledby="composer-title">
+    <div class="prompt-hero-inner">
+      <h1 id="composer-title">What will you build in 3D?</h1>
+      <form class="composer-card" id="prompt-form">
+        <textarea
+          id="prompt-input"
+          class="composer-textarea"
+          rows="1"
+          placeholder="Describe a 3D scene, lighting setup, or mesh edit..."
+          aria-label="Describe a 3D scene, lighting setup, or mesh edit"
+        ></textarea>
+        <button type="submit" class="composer-send" aria-label="Prepare 3D prompt">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-up"/></svg>
+        </button>
+      </form>
+      <div class="prompt-starters" role="group" aria-label="Starter prompts">
+        <button type="button" class="starter-btn" data-prompt="Build a sunlit forest cabin with volumetric god rays, pine trees, and morning mist">Sunlit forest cabin</button>
+        <button type="button" class="starter-btn" data-prompt="Create an exploded cutaway of a vintage brass microscope on a clean studio backdrop">Exploded microscope</button>
+        <button type="button" class="starter-btn" data-prompt="Retopologize a scanned sculpture into clean quads, unwrap UV islands, and bake normal maps">Clean quad retopo + UV</button>
+        <button type="button" class="starter-btn" data-prompt="Set up a 6-second turntable render of a matte ceramic coffee dripper with soft rim lighting">Studio product turntable</button>
       </div>
-      <div class="scene">
-        <div class="frame"><img class="poster" src="/previews/foundry-splats-0.webp" width="640" height="582" alt="" aria-hidden="true" fetchpriority="high" decoding="async"><canvas id="foundry" role="img" aria-label="A crucible pours molten metal into an icosahedron mould as the page scrolls, rendered live by Crucible"></canvas><div class="callouts" aria-hidden="true"><svg class="leader" id="leader" aria-hidden="true"><polyline points="0,0"></polyline><rect width="6" height="6"></rect></svg><div class="callout" data-anchor="pour" data-aside data-from="0.12" data-to="0.31"><h2>Pour</h2><p>An agent gets a live scene to edit.</p><p class="tools">scene_create, scene_apply</p></div><div class="callout" data-anchor="fill" data-from="0.39" data-to="0.59"><h2>Fill</h2><p>It draws the scene with Glaze or Cook.</p><p class="tools">scene_look, scene_render_submit</p></div><div class="callout" data-anchor="cool" data-from="0.61" data-to="0.78"><h2>Cool</h2><p>It reviews the result from several angles.</p><p class="tools">scene_review, scene_inspect</p></div><div class="callout" data-anchor="cast" data-from="0.9" data-to="1"><h2>Cast</h2><p>Out comes a PNG or an MP4.</p></div></div></div>
-        <div class="hud">
-          <a class="skip" href="#code">Skip the story<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-down"/></svg></a>
+      <div class="prompt-result" id="prompt-result" role="status" aria-live="polite" hidden></div>
+    </div>
+  </section>
+
+  <section class="section mosaic-section" aria-label="Featured Crucible renders">
+    <div class="inner">
+      <div class="mosaic">
+        <a class="media-tile" href="/showcase">
+          <div class="media-frame hero-ratio">
+            <img src="/docs-media/vegetation-forest.webp" width="960" height="720" alt="Sunlit forest rendered in Crucible" fetchpriority="high" decoding="async">
+          </div>
+          <h2 class="tile-title big">Live worlds rendered straight from your prompt</h2>
+          <div class="tile-meta"><span>Showcase</span><span>WebGL2 and Cook path tracer</span></div>
+        </a>
+        <div class="mosaic-stack">
+          <a class="media-tile" href="/docs">
+            <div class="media-frame side-ratio">
+              <img src="/docs-media/gltf-microscope.webp" width="960" height="600" alt="Vintage microscope glTF cutaway rendered in Crucible" loading="lazy">
+            </div>
+            <h2 class="tile-title">Inspect, dissect, and relight glTF assemblies</h2>
+            <div class="tile-meta"><span>Docs</span><span>Scene queries and addons</span></div>
+          </a>
+          <a class="media-tile" href="/recipes">
+            <div class="media-frame side-ratio">
+              <img src="/docs-media/agent-scene-look.webp" width="960" height="600" alt="Studio look development and lighting rendered in Crucible" loading="lazy">
+            </div>
+            <h2 class="tile-title">Agent-driven lighting, AgX color, and look presets</h2>
+            <div class="tile-meta"><span>Recipes</span><span>HDRI and view transforms</span></div>
+          </a>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="section" id="install" aria-labelledby="install-title">
+  <section class="section" aria-labelledby="gallery-strip-title">
     <div class="inner">
+      <div class="heading-row">
+        <h2 id="gallery-strip-title">Built with Crucible</h2>
+        <nav aria-label="Explore links"><a href="/docs">Docs</a><a href="/recipes">Recipes</a><a href="/showcase">Showcase</a></nav>
+      </div>
+      <div class="strip-grid">
+        <a class="media-tile" href="/docs">
+          <div class="media-frame strip-ratio">
+            <img src="/docs-media/first-scene-material.webp" width="960" height="720" alt="Clean quad geometry and physically based metallic material rendered in Crucible" loading="lazy">
+          </div>
+          <h3 class="tile-title">Clean quad retopo and semantic UV packing</h3>
+          <div class="tile-meta"><span>Docs</span><span>Geometry tools</span></div>
+        </a>
+        <a class="media-tile" href="/recipes">
+          <div class="media-frame strip-ratio">
+            <img src="/docs-media/material-layers-after.webp" width="960" height="720" alt="Layered PBR material shading in Crucible" loading="lazy">
+          </div>
+          <h3 class="tile-title">Layered PBR materials with GPU light baking</h3>
+          <div class="tile-meta"><span>Recipes</span><span>Shading and materials</span></div>
+        </a>
+        <a class="media-tile" href="/showcase">
+          <div class="media-frame strip-ratio">
+            <img src="/docs-media/terrain-splat.webp" width="960" height="720" alt="Procedural terrain splatting in Crucible" loading="lazy">
+          </div>
+          <h3 class="tile-title">Procedural terrain, biome splatting, and instanced foliage</h3>
+          <div class="tile-meta"><span>Showcase</span><span>Live WebGL2 worlds</span></div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="install" aria-labelledby="install-title">
+    <div class="inner oat-band">
       <div class="install-head">
         <div>
           <h2 id="install-title">Install</h2>
           <p class="lede">Get the Crucible desktop app (early access) or connect the MCP server and npm package to your AI agent.</p>
         </div>
         <div class="actions">
-          <a class="button" href="/install?mode=desktop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-desktop"/></svg>Desktop app</a>
-          <a class="button quiet" href="/install?mode=mcp"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-mcp"/></svg>MCP &amp; npm</a>
+          <a class="button" href="/install?mode=desktop">Desktop app</a>
+          <a class="button quiet" href="/install?mode=mcp">MCP &amp; npm</a>
         </div>
       </div>
+      <div class="managers" role="group" aria-label="Package manager">
+        <button type="button" data-package-manager="npm" aria-pressed="true"><span class="package-logo package-logo-npm" aria-hidden="true"></span>npm</button>
+        <button type="button" data-package-manager="pnpm" aria-pressed="false"><span class="package-logo package-logo-pnpm" aria-hidden="true"></span>pnpm</button>
+        <button type="button" data-package-manager="yarn" aria-pressed="false"><span class="package-logo package-logo-yarn" aria-hidden="true"></span>yarn</button>
+        <button type="button" data-package-manager="bun" aria-pressed="false"><span class="package-logo package-logo-bun" aria-hidden="true"></span>bun</button>
+      </div>
+      <div class="command"><code id="package-command">npm install @codepawlhq/crucible</code><button class="copy" type="button" aria-label="Copy the install command"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
+      <div class="release-feedback" hidden><span data-release-status></span><button type="button" data-release-retry hidden>Retry</button></div>
     </div>
   </section>
 
@@ -199,7 +217,7 @@
     <div class="inner">
       <div class="heading-row">
         <h2 id="trailer-title">Crucible Studio in 60 seconds</h2>
-        <nav aria-label="Trailer links"><a href="/install?mode=desktop">Request early access</a><a href="https://codepawl.com/pricing">Plans and pricing</a></nav>
+        <nav aria-label="Trailer links"><a href="/install?mode=desktop">Request early access</a><a href="/pricing">Plans and pricing</a></nav>
       </div>
       <figure class="shot trailer-shot">
         <video controls playsinline preload="metadata" poster="/previews/crucible-studio-trailer-poster.jpg" width="1280" height="720">
@@ -211,11 +229,15 @@
   </section>
 
   <section class="section" id="code" aria-labelledby="code-title">
-    <div class="inner">
-      <h2 id="code-title">A scene in a few lines</h2>
-      <p class="lede">Load a glTF model and an HDRI, then render.</p>
+    <div class="inner oat-band">
+      <div class="editorial-head">
+        <div>
+          <h2 id="code-title">A scene in a few lines</h2>
+          <p class="lede">Load a glTF model and an HDRI, then render.</p>
+        </div>
+      </div>
       <div class="split">
-        <div class="code-wrap"><pre class="code-block" data-language="javascript">import { Glaze } from '@codepawlhq/crucible';
+        <div class="code-wrap"><pre class="code-block" data-language="javascript" data-highlight-lines="6-10">import { Glaze } from '@codepawlhq/crucible';
 import { loadGltf } from '@codepawlhq/crucible/addons/gltf';
 import { loadHdri } from '@codepawlhq/crucible/addons/hdri';
 const { parts } = await loadGltf('/airport.glb');
@@ -225,8 +247,8 @@ const renderer = new Glaze(canvas, parts, {
   ground: false,
   environment: { map },
 });
-renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class="copy" type="button" aria-label="Copy the code example"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-        <figure class="shot"><img data-dither src="/previews/showcase-hydro.webp" width="960" height="540" alt="A hydroelectric dam releasing four spillways into a reflective alpine river, rendered by Crucible from a GLB and an HDRI" loading="lazy"></figure>
+renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class="copy" type="button" aria-label="Copy the code example"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
+        <figure class="shot"><img src="/previews/showcase-hydro.webp" width="960" height="540" alt="A hydroelectric dam releasing four spillways into a reflective alpine river, rendered by Crucible from a GLB and an HDRI" loading="lazy"></figure>
       </div>
     </div>
   </section>
@@ -235,29 +257,29 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
     <div class="inner">
       <div class="heading-row">
         <h2 id="showcase-title">Showcase</h2>
-        <nav aria-label="Showcase links"><a href="https://codepawl.com/pricing#licensing">SDK &amp; licensing</a><a href="/showcase.html#community">Submit your work</a><a href="/showcase.html">Open the live scenes</a></nav>
+        <nav aria-label="Showcase links"><a href="https://codepawl.com/licensing">SDK &amp; licensing</a><a href="/showcase#community">Submit your work</a><a href="/showcase">Open the live scenes</a></nav>
       </div>
       <div class="gallery">
-        <a class="work" href="/showcase.html?scene=airport"><span class="shot"><img data-dither src="/previews/showcase-airport.webp" width="960" height="540" alt="Airport ramp, rendered by Crucible" loading="lazy"></span><span><b>Airport ramp</b>A widebody at the stand with its service trucks</span></a>
-        <a class="work" href="/showcase.html?scene=hydro"><span class="shot"><img data-dither src="/previews/showcase-hydro.webp" width="960" height="540" alt="Hydroelectric dam, rendered by Crucible" loading="lazy"></span><span><b>Hydroelectric dam</b>Spillways, depth refraction and live reflections in a river gorge</span></a>
-        <a class="work" href="/showcase.html?scene=port"><span class="shot"><img data-dither src="/previews/showcase-port.webp" width="960" height="540" alt="Container port, rendered by Crucible" loading="lazy"></span><span><b>Container port</b>A ship at berth under the quay cranes</span></a>
+        <a class="media-tile" href="/showcase?scene=airport"><span class="media-frame strip-ratio"><img src="/previews/showcase-airport.webp" width="960" height="540" alt="Airport ramp, rendered by Crucible" loading="lazy"></span><span class="tile-title">Airport ramp</span><span class="tile-meta"><span>A widebody at the stand with its service trucks</span></span></a>
+        <a class="media-tile" href="/showcase?scene=hydro"><span class="media-frame strip-ratio"><img src="/previews/showcase-hydro.webp" width="960" height="540" alt="Hydroelectric dam, rendered by Crucible" loading="lazy"></span><span class="tile-title">Hydroelectric dam</span><span class="tile-meta"><span>Spillways, depth refraction and live reflections in a river gorge</span></span></a>
+        <a class="media-tile" href="/showcase?scene=port"><span class="media-frame strip-ratio"><img src="/previews/showcase-port.webp" width="960" height="540" alt="Container port, rendered by Crucible" loading="lazy"></span><span class="tile-title">Container port</span><span class="tile-meta"><span>A ship at berth under the quay cranes</span></span></a>
       </div>
     </div>
   </section>
 
   <section class="section" id="agents" aria-labelledby="agents-title">
-    <div class="inner">
+    <div class="inner oat-band">
       <h2 id="agents-title">Built for agents</h2>
       <div class="split">
         <div class="stack">
           <p>An agent gets a live scene to edit, draws it with Glaze or Cook, and reviews the result.</p>
-          <div class="command"><code>npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192</code><button class="copy" type="button" aria-label="Copy the MCP server command"><svg class="icon copy-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
+          <div class="command"><code>npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192</code><button class="copy" type="button" aria-label="Copy the MCP server command"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
           <div class="meter" role="img" aria-label="Measured gzip bundle size on lit-box: Crucible 58.8 kB, three.js 133.8 kB">
             <span><span>Crucible (lit-box)</span><span>58.8 kB gzip, 2.28× smaller</span></span><i class="ours" style="--share: 44%"></i>
             <span><span>three.js (lit-box)</span><span>133.8 kB gzip</span></span><i style="--share: 100%"></i>
           </div>
         </div>
-        <figure class="shot"><img data-dither src="/previews/hero-teahouse.webp" width="1280" height="720" alt="A timber teahouse beside a reflection pond, rendered by Crucible" loading="lazy"></figure>
+        <figure class="shot"><img src="/previews/hero-teahouse.webp" width="1280" height="720" alt="A timber teahouse beside a reflection pond, rendered by Crucible" loading="lazy"></figure>
       </div>
     </div>
   </section>
@@ -268,29 +290,39 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
         <h2>Documentation</h2>
         <p class="lede">Guides for the engine, the MCP server and the addons.</p>
         <nav class="links" aria-label="Documentation">
-          <a href="/docs.html#getting-started"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-docs"/></svg>Getting started</a>
-          <a href="/docs.html#models-and-ai-agents"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-mcp"/></svg>Models and agents</a>
-          <a href="/docs.html#performance-and-memory"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-gauge"/></svg>Performance and memory</a>
-          <a href="#install" data-select-install="desktop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-desktop"/></svg>Desktop app</a>
-          <a href="/changelog.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-changelog"/></svg>Changelog</a>
+          <a href="/docs#getting-started">Getting started</a>
+          <a href="/docs#models-and-ai-agents">Models and agents</a>
+          <a href="/docs#performance-and-memory">Performance and memory</a>
+          <a href="/install?mode=desktop">Desktop app</a>
+          <a href="/changelog">Changelog</a>
         </nav>
       </div>
       <div class="stack" id="help">
         <h2>Help</h2>
         <p class="lede">Report a bug or ask a question on GitHub.</p>
         <nav class="links" aria-label="Help">
-          <a href="https://github.com/codepawl/crucible/discussions"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>GitHub Discussions</a>
-          <a href="https://github.com/codepawl/crucible/issues"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-github"/></svg>GitHub issues</a>
-          <a href="https://github.com/codepawl/crucible/issues/new?template=feedback.yml"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-github"/></svg>Feedback survey</a>
-          <a href="/docs.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-docs"/></svg>Docs</a>
-          <a href="/recipes.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-recipes"/></svg>Recipes</a>
-          <a href="https://codepawl.com/pricing#licensing"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-award"/></svg>SDK &amp; licensing</a>
+          <a href="https://github.com/codepawl/crucible/discussions">GitHub Discussions</a>
+          <a href="https://github.com/codepawl/crucible/issues">GitHub issues</a>
+          <a href="https://github.com/codepawl/crucible/issues/new?template=feedback.yml">Feedback survey</a>
+          <a href="/docs">Docs</a>
+          <a href="/recipes">Recipes</a>
+          <a href="https://codepawl.com/licensing">SDK &amp; licensing</a>
         </nav>
       </div>
       <div class="stack" id="sponsors">
         <h2>Sponsors</h2>
         <p>Crucible is free and MIT licensed. Sponsors pay for GPU time, test hardware and the hours that go into it. Company sponsors get their logo here from $100 a month.</p>
-        <a class="button" href="https://github.com/sponsors/codepawl"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-heart"/></svg>Sponsor on GitHub</a>
+        <a class="button" href="https://github.com/sponsors/codepawl">Sponsor on GitHub</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="cta-band-title">
+    <div class="inner closing-cta">
+      <h2 id="cta-band-title">Get started with Crucible</h2>
+      <div class="closing-actions">
+        <a class="button" href="/install">Install Crucible</a>
+        <a class="button quiet" href="/docs">Read docs</a>
       </div>
     </div>
   </section>
@@ -299,32 +331,51 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
 <!-- site-chrome:footer -->
 <footer class="footer">
   <div class="inner">
-    <p><a class="brand" href="/" aria-label="Crucible home"><picture><source media="(prefers-color-scheme: dark)" srcset="/brand/crucible-mark-64-dark.webp"><img src="/brand/crucible-mark-64.webp" alt="" width="28" height="28" decoding="async"></picture>Crucible</a></p>
-    <p>by <a href="https://codepawl.com">CodePawl</a>, formerly 67js</p>
-    <nav aria-label="Site pages">
-      <a href="/docs.html">Docs</a>
-      <a href="/recipes.html">Recipes</a>
-      <a href="/showcase.html">Showcase</a>
-      <a href="/marketplace.html">Marketplace</a>
-      <a href="/changelog.html">Changelog</a>
-    </nav>
-    <nav aria-label="Project links">
-      <a href="https://github.com/codepawl/crucible"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>GitHub</a>
-      <a href="https://github.com/codepawl/crucible/discussions"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Discussions</a>
-      <a href="https://www.npmjs.com/package/@codepawlhq/crucible"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 9v6M12 9v6M16 9v6M8 9h8"/></svg>npm</a>
-      <a data-release-commit href="https://github.com/codepawl/crucible">Release commit</a>
-      <a href="/license.txt">MIT license</a>
-      <a href="/logo.svg" download>Logo SVG</a>
-      <a href="https://github.com/sponsors/codepawl">Sponsor</a>
-    </nav>
-    <nav aria-label="Social links">
-      <a href="https://x.com/anxuanng">X (@anxuanng)</a>
-      <a href="https://x.com/codepawl">X (@codepawl)</a>
-      <a href="https://www.threads.com/@codepawl">Threads</a>
-      <a href="https://www.youtube.com/@codepawlhq">YouTube</a>
-      <a href="https://huggingface.co/codepawl">Hugging Face</a>
-      <a href="https://www.linkedin.com/company/codepawl/">LinkedIn</a>
-    </nav>
+    <div class="footer-grid">
+      <nav class="footer-col" aria-label="Crucible">
+        <span class="footer-title">Crucible</span>
+        <a href="/docs">Docs</a>
+        <a href="/recipes">Recipes</a>
+        <a href="/showcase">Showcase</a>
+        <a href="/marketplace">Marketplace</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/changelog">Changelog</a>
+      </nav>
+      <nav class="footer-col" aria-label="CodePawl">
+        <span class="footer-title">CodePawl</span>
+        <a href="https://codepawl.com/">Overview</a>
+        <a href="https://codepawl.com/open-source">Open source</a>
+        <a href="https://codepawl.com/licensing">Licensing</a>
+        <a href="https://codepawl.com/updates">Updates</a>
+        <a href="/install">Install</a>
+      </nav>
+      <nav class="footer-col" aria-label="Developers">
+        <span class="footer-title">Developers</span>
+        <a href="https://github.com/codepawl/crucible">GitHub</a>
+        <a href="https://github.com/codepawl/crucible/discussions">Discussions</a>
+        <a href="https://www.npmjs.com/package/@codepawlhq/crucible">npm</a>
+        <a data-release-commit href="https://github.com/codepawl/crucible">Release commit</a>
+        <a href="https://github.com/sponsors/codepawl">Sponsor</a>
+      </nav>
+      <nav class="footer-col" aria-label="Legal">
+        <span class="footer-title">Legal</span>
+        <a href="/license.txt">MIT license</a>
+        <a download href="/logo.svg">Logo SVG</a>
+        <a href="https://codepawl.com/privacy">Privacy</a>
+        <a href="https://codepawl.com/terms">Terms</a>
+        <a href="https://codepawl.com/security">Security</a>
+      </nav>
+    </div>
+    <div class="footer-colophon">
+      <nav class="footer-social" aria-label="Social">
+        <a href="https://x.com/codepawl" aria-label="X (@codepawl)" title="X (@codepawl)"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></a>
+        <a href="https://www.threads.com/@codepawl" aria-label="Threads" title="Threads"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.186 24h-.007c-3.581-.024-6.334-1.205-8.184-3.509C2.35 18.44 1.5 15.586 1.472 12.01v-.017c.03-3.579.879-6.43 2.525-8.482C5.845 1.205 8.6.024 12.18 0h.014c2.746.02 5.043.725 6.826 2.098 1.677 1.29 2.858 3.13 3.509 5.467l-2.04.569c-1.104-3.96-3.898-5.984-8.304-6.015-2.91.022-5.11.936-6.54 2.717C4.307 6.504 3.616 8.914 3.589 12c.027 3.086.718 5.496 2.057 7.164 1.43 1.783 3.631 2.698 6.54 2.717 2.623-.02 4.358-.631 5.8-2.045 1.647-1.613 1.618-3.593 1.09-4.798-.31-.71-.873-1.3-1.634-1.75-.192 1.352-.622 2.446-1.284 3.272-.886 1.102-2.14 1.704-3.73 1.79-1.202.065-2.361-.218-3.259-.801-1.063-.689-1.685-1.74-1.752-2.964-.065-1.19.408-2.285 1.33-3.082.88-.76 2.119-1.207 3.583-1.291a13.853 13.853 0 0 1 3.02.142c-.126-.742-.375-1.332-.75-1.757-.513-.586-1.308-.883-2.359-.89h-.029c-.844 0-1.992.232-2.721 1.32L7.734 7.847c.98-1.454 2.568-2.256 4.478-2.256h.044c3.194.02 5.097 1.975 5.287 5.388.108.046.216.094.321.142 1.49.7 2.58 1.761 3.154 3.07.797 1.82.871 4.79-1.548 7.158-1.85 1.81-4.094 2.628-7.277 2.65Zm1.003-11.69c-.242 0-.487.007-.739.021-1.836.103-2.98.946-2.916 2.143.067 1.256 1.452 1.839 2.784 1.767 1.224-.065 2.818-.543 3.086-3.71a10.5 10.5 0 0 0-2.215-.221z"/></svg></a>
+        <a href="https://www.youtube.com/@codepawlhq" aria-label="YouTube" title="YouTube"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg></a>
+        <a href="https://github.com/codepawl/crucible" aria-label="GitHub" title="GitHub"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a>
+        <a href="https://www.linkedin.com/company/codepawl/" aria-label="LinkedIn" title="LinkedIn"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg></a>
+      </nav>
+      <p class="footer-note">CodePawl © 2026, formerly 67js</p>
+    </div>
   </div>
 </footer>
 <!-- /site-chrome:footer -->

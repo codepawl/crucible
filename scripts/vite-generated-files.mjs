@@ -28,7 +28,7 @@ export function devRelease({ packageJson, commit }) {
     module: `/releases/${version}/crucible.module.js`,
     registryPublished: false,
     registryVersion: null,
-    api: './docs.html#renderer-reference',
+    api: './docs#renderer-reference',
     changelog: '/changelog.md',
     changelogData: '/changelog.json',
     devPreview: true,

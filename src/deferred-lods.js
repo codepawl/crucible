@@ -14,14 +14,20 @@ export const DEFERRED_SLICE_MILLISECONDS = 8;
 export function scheduleAfterFirstFrame(callback) {
   let cancelled = false;
   let idleHandle = null;
-  const frameHandle = requestAnimationFrame(() => {
+  let frameHandle = 0;
+  const runIdle = () => {
     if (cancelled) return;
     if (typeof requestIdleCallback === 'function') idleHandle = requestIdleCallback(callback, { timeout: 2000 });
     else idleHandle = setTimeout(callback, 0);
-  });
+  };
+  if (typeof document !== 'undefined' && document.hidden) {
+    idleHandle = setTimeout(callback, 0);
+  } else {
+    frameHandle = requestAnimationFrame(runIdle);
+  }
   return () => {
     cancelled = true;
-    cancelAnimationFrame(frameHandle);
+    if (frameHandle) cancelAnimationFrame(frameHandle);
     if (idleHandle === null) return;
     if (typeof cancelIdleCallback === 'function') cancelIdleCallback(idleHandle);
     clearTimeout(idleHandle);

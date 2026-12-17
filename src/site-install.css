@@ -6,81 +6,39 @@ body.install-page {
   --install-error-soft: color-mix(in srgb, var(--install-error) 10%, var(--site-bg));
   --install-success: var(--site-success);
   --install-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --dither-dot-step: 8px;
-  --dither-ink: var(--accent);
   position: relative;
   min-height: 100dvh;
   margin: 0;
-  display: grid;
-  place-items: center;
-  padding: clamp(24px, 5vw, 56px) 20px;
+  display: flex;
+  flex-direction: column;
   background: var(--site-bg);
   color: var(--fg);
   font: 400 16px/1.55 var(--body);
 }
 
-/* Subtle CodePawl ordered 8px halftone wash at the top of the viewport. */
-body.install-page::before {
-  content: '';
-  position: fixed;
-  inset: 0 0 auto 0;
-  height: 240px;
-  pointer-events: none;
-  z-index: 0;
-  background-image:
-    radial-gradient(circle, color-mix(in srgb, var(--dither-ink) 20%, transparent) 1.25px, transparent 1.35px),
-    radial-gradient(circle, color-mix(in srgb, var(--dither-ink) 12%, transparent) 1.25px, transparent 1.35px);
-  background-size: var(--dither-dot-step) var(--dither-dot-step);
-  background-position: 0 0, calc(var(--dither-dot-step) / 2) calc(var(--dither-dot-step) / 2);
-  -webkit-mask-image: linear-gradient(to bottom, var(--fg) 0%, color-mix(in srgb, var(--fg) 35%, transparent) 45%, transparent 100%);
-  mask-image: linear-gradient(to bottom, var(--fg) 0%, color-mix(in srgb, var(--fg) 35%, transparent) 45%, transparent 100%);
-}
-
 .install-stage {
   position: relative;
-  z-index: 1;
-  width: min(720px, 100%);
+  flex: 1;
+  width: min(860px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: clamp(28px, 5vw, 56px) 0 clamp(40px, 6vw, 72px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 20px;
 }
 
 .install-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
 }
 
-.install-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font: 700 22px/1 var(--wordmark);
-  letter-spacing: -0.035em;
-  text-transform: lowercase;
-  text-decoration: none;
-  color: var(--fg);
+.install-top:has([hidden]) {
+  display: none;
 }
 
-.install-brand picture {
-  display: inline-flex;
-  flex: none;
-}
-
-.install-brand img {
-  width: 28px;
-  height: 28px;
-  display: block;
-}
-
-.install-top-links {
-  display: inline-flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.install-nav-link,
 .install-signin {
   display: inline-flex;
   align-items: center;
@@ -96,7 +54,6 @@ body.install-page::before {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .install-nav-link:hover,
   .install-signin:hover {
     color: var(--fg);
     text-decoration: underline;
@@ -104,43 +61,91 @@ body.install-page::before {
   }
 }
 
-/* Framed architectural wizard plate with the CodePawl ordered halftone band along its top edge. */
+/* Open editorial canvas without nested box borders. */
 .install-sheet {
   position: relative;
-  overflow: hidden;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 24px;
-  padding: clamp(28px, 4.5vw, 48px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.install-prompt-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 20px;
+  padding: 16px 20px;
   border: 1px solid var(--edge);
   border-radius: var(--plate-round);
-  background: var(--install-card);
+  background: var(--site-canvas-soft);
 }
 
-.install-sheet > * {
-  position: relative;
-  z-index: 1;
+.install-prompt-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
 }
 
-.install-sheet::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 112px;
-  pointer-events: none;
-  z-index: 0;
-  background-image:
-    radial-gradient(circle, color-mix(in srgb, var(--dither-ink) 32%, transparent) 1.25px, transparent 1.35px),
-    radial-gradient(circle, color-mix(in srgb, var(--dither-ink) 18%, transparent) 1.25px, transparent 1.35px);
-  background-size: var(--dither-dot-step) var(--dither-dot-step);
-  background-position: 0 0, calc(var(--dither-dot-step) / 2) calc(var(--dither-dot-step) / 2);
-  -webkit-mask-image: linear-gradient(to bottom, var(--fg) 0%, color-mix(in srgb, var(--fg) 35%, transparent) 42%, transparent 100%);
-  mask-image: linear-gradient(to bottom, var(--fg) 0%, color-mix(in srgb, var(--fg) 35%, transparent) 42%, transparent 100%);
+.install-prompt-label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--soft);
+}
+
+.install-prompt-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.48;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.install-prompt-copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--round);
+  background: var(--site-bg);
+  color: var(--fg);
+  font: 500 13.5px/1 var(--body);
+  cursor: pointer;
+  transition: border-color 140ms var(--install-ease), transform 140ms var(--install-ease);
+}
+
+.install-prompt-copy .done-mark {
+  display: none;
+  color: var(--install-success);
+}
+
+.install-prompt-copy.copied .copy-mark {
+  display: none;
+}
+
+.install-prompt-copy.copied .done-mark {
+  display: inline-block;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .install-prompt-copy:hover {
+    border-color: var(--fg);
+  }
+}
+
+.install-prompt-copy:active {
+  transform: scale(0.97);
 }
 
 .wizard-progress {
   height: 3px;
-  border-radius: 999px;
+  border-radius: 3px;
   background: var(--edge);
   overflow: hidden;
 }
@@ -149,7 +154,7 @@ body.install-page::before {
   display: block;
   width: 100%;
   height: 100%;
-  background: var(--accent);
+  background: var(--fg);
   transform-origin: left center;
   transform: scaleX(0);
   transition: transform 280ms var(--install-ease);
@@ -158,7 +163,7 @@ body.install-page::before {
 .wizard-viewport {
   position: relative;
   min-width: 0;
-  view-transition-name: wizard-step;
+  overflow-x: clip;
 }
 
 .wizard-step {
@@ -198,55 +203,6 @@ body.install-page::before {
   }
 }
 
-@keyframes wizard-vt-out-left {
-  to {
-    opacity: 0;
-    transform: translateX(-22px);
-  }
-}
-
-@keyframes wizard-vt-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(22px);
-  }
-}
-
-@keyframes wizard-vt-out-right {
-  to {
-    opacity: 0;
-    transform: translateX(22px);
-  }
-}
-
-@keyframes wizard-vt-in-left {
-  from {
-    opacity: 0;
-    transform: translateX(-22px);
-  }
-}
-
-::view-transition-group(wizard-step) {
-  animation-duration: 240ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-html:active-view-transition-type(forward)::view-transition-old(wizard-step) {
-  animation-name: wizard-vt-out-left;
-}
-
-html:active-view-transition-type(forward)::view-transition-new(wizard-step) {
-  animation-name: wizard-vt-in-right;
-}
-
-html:active-view-transition-type(backward)::view-transition-old(wizard-step) {
-  animation-name: wizard-vt-out-right;
-}
-
-html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
-  animation-name: wizard-vt-in-left;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .wizard-progress-fill {
     transition: none;
@@ -254,11 +210,6 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   .wizard-step.is-entering-forward,
   .wizard-step.is-entering-backward {
     animation: none;
-  }
-  ::view-transition-group(wizard-step),
-  ::view-transition-old(wizard-step),
-  ::view-transition-new(wizard-step) {
-    animation: none !important;
   }
 }
 
@@ -297,7 +248,7 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 }
 
 .wizard-title-icon.is-accent {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 .wizard-head h1 {
@@ -322,10 +273,33 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   color: var(--soft);
 }
 
-/* Primary choice cards (Choose mode, Choose OS). */
+/* Borderless Warm Oat choice paths (Choose mode, Choose OS). */
 .wizard-choices {
   display: grid;
-  gap: 10px;
+  gap: 14px;
+}
+
+.install-paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.install-paths .wizard-choice {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 28px;
+}
+
+.install-paths .wizard-choice-footer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg);
 }
 
 .wizard-choices-grid {
@@ -337,30 +311,29 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   align-items: center;
   gap: 16px;
   width: 100%;
-  padding: 18px 20px;
-  border: 1px solid var(--edge);
-  border-radius: var(--card-round);
-  background: var(--site-bg);
+  padding: 20px 22px;
+  border: 0;
+  border-radius: var(--plate-round);
+  background: var(--layer-oat);
   color: var(--fg);
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms var(--install-ease), transform 140ms var(--install-ease);
+  transition: box-shadow 140ms var(--install-ease), transform 140ms var(--install-ease);
 }
 
 .wizard-choice[aria-pressed="true"],
 .wizard-choice.is-selected {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--fg);
 }
 
 .wizard-choice[aria-pressed="true"] .wizard-choice-icon,
 .wizard-choice.is-selected .wizard-choice-icon {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .wizard-choice:hover {
-    border-color: var(--fg);
+    box-shadow: inset 0 0 0 1px var(--fg);
   }
   .wizard-choice:hover .wizard-choice-icon,
   .wizard-choice:hover .wizard-choice-arrow {
@@ -470,7 +443,7 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   padding: 12px 14px;
   border: 1px solid var(--edge);
   border-radius: var(--round);
-  background: var(--site-bg);
+  background: var(--install-card);
   color: var(--fg);
   font: 400 16px/1.5 var(--body);
   transition: border-color 140ms var(--install-ease);
@@ -552,28 +525,28 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   justify-content: flex-start;
 }
 
-.install-page .button {
+.install-stage .button {
   min-height: 42px;
   padding: 0 20px;
   border-radius: var(--round);
   font-size: 14.5px;
 }
 
-.install-page .button.quiet {
+.install-stage .button.quiet {
   border-color: var(--edge);
   background: transparent;
   color: var(--fg);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .install-page .button.quiet:hover {
+  .install-stage .button.quiet:hover {
     border-color: var(--fg);
     background: var(--card);
     opacity: 1;
   }
 }
 
-.install-page .button:disabled {
+.install-stage .button:disabled {
   opacity: 0.55;
   cursor: progress;
 }
@@ -801,22 +774,47 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 .wizard-manager {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--edge);
   border-radius: var(--round);
-  background: var(--install-card);
+  background: transparent;
   color: var(--soft);
   font: 500 13.5px/1 var(--body);
   cursor: pointer;
-  transition: border-color 140ms var(--install-ease), color 140ms var(--install-ease);
+  transition: border-color 140ms var(--install-ease), color 140ms var(--install-ease), background-color 140ms var(--install-ease);
 }
 
 .wizard-manager[aria-pressed="true"] {
   border-color: var(--fg);
+  background: var(--layer-oat);
   color: var(--fg);
   font-weight: 600;
+}
+
+.install-page .package-logo {
+  display: inline-block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+.install-page .package-logo-npm { mask-image: url('/logos/npm.svg'); }
+.install-page .package-logo-pnpm { mask-image: url('/logos/pnpm.svg'); }
+.install-page .package-logo-yarn { mask-image: url('/logos/yarn.svg'); }
+.install-page .package-logo-bun { mask-image: url('/logos/bun.svg'); }
+
+.wizard-command pre .code-line {
+  display: block;
+  opacity: 1;
+  padding-inline: 14px;
+  margin-inline: -14px;
+}
+
+.wizard-command pre .code-line.is-active-line {
+  background: var(--code-active-line);
 }
 
 .wizard-code-group {
@@ -866,6 +864,11 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   align-items: flex-start;
 }
 
+.wizard-command-block pre {
+  white-space: pre;
+  overflow-x: auto;
+}
+
 .wizard-copy {
   flex: none;
   display: inline-grid;
@@ -892,7 +895,7 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
 
 .wizard-copy .done-mark {
   display: none;
-  color: var(--install-success);
+  color: #5fc48a;
 }
 
 .wizard-copy.copied .copy-mark {
@@ -915,7 +918,20 @@ html:active-view-transition-type(backward)::view-transition-new(wizard-step) {
   white-space: nowrap !important;
 }
 
+@media (max-width: 680px) {
+  .install-paths {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .install-prompt-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 @media (max-width: 520px) {
+  .install-stage {
+    width: calc(100% - 32px);
+  }
   .wizard-choices-grid {
     grid-template-columns: minmax(0, 1fr);
   }

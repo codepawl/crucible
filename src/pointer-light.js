@@ -16,6 +16,7 @@ if (finePointer.matches && !reducedMotion.matches) {
 
   const paint = () => {
     pendingFrame = 0;
+    if (document.hidden) return;
     root.style.setProperty('--pointer-x', `${latestX}px`);
     root.style.setProperty('--pointer-y', `${latestY}px`);
   };
@@ -23,6 +24,13 @@ if (finePointer.matches && !reducedMotion.matches) {
   window.addEventListener('pointermove', event => {
     latestX = event.clientX;
     latestY = event.clientY;
-    if (!pendingFrame) pendingFrame = requestAnimationFrame(paint);
+    if (!pendingFrame && !document.hidden) pendingFrame = requestAnimationFrame(paint);
   }, { passive: true });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && pendingFrame) {
+      cancelAnimationFrame(pendingFrame);
+      pendingFrame = 0;
+    }
+  });
 }

@@ -94,7 +94,7 @@ const release = {
   registryVersion,
   integrity,
   packageBytes: archive.length,
-  api: './docs.html#renderer-reference',
+  api: './docs#renderer-reference',
   changelog: '/changelog.md',
   changelogData: '/changelog.json',
 };

@@ -94,6 +94,8 @@ export default defineConfig({
         changelog: 'site/changelog.html',
         showcase: 'site/showcase.html',
         marketplace: 'site/marketplace.html',
+        pricing: 'site/pricing.html',
+        file: 'site/file.html',
       },
     },
   },
