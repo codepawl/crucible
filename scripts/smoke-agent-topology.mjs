@@ -77,10 +77,10 @@ try {
     draw();
     const before = pixels();
     const checkpoint = session.checkpoint();
-    const geometryBuffers = renderer.geometryBuffers.get(session.parts.find(part => part.name === 'pillar-0').geometry);
+    const geometryBuffers = renderer.geometryBuffers.get(session.parts.find(part => part.name === 'swatch-0').geometry);
     const originalBuffers = [...geometryBuffers.values()];
     const firstCounters = { ...counters };
-    session.apply([{ type: 'add-node', node: { id: 'extra-pillar', geometry: 'pillar', material: 'cedar', translation: [-1.25, 0.85, 1.15], scale: [0.16, 1.25, 0.16] } }], { expectedRevision: session.revision });
+    session.apply([{ type: 'add-node', node: { id: 'extra-swatch', geometry: 'swatch', material: 'ceramic', translation: [0.12, 0.176, 0.48], scale: [1, 1, 1] } }], { expectedRevision: session.revision });
     renderer.replaceParts(session.parts);
     draw();
     const after = pixels();
@@ -154,10 +154,10 @@ try {
   assert.match(edited.renderError, /Memory budget cannot hold|staged replacement/);
   const recovered = await runtime.look({ sessionId, width: 128, height: 128 });
   assert.equal(recovered.metadata.revision, 1);
-  assert.equal(recovered.metadata.geometryBuffers, 12);
+  assert.equal(recovered.metadata.geometryBuffers, 6);
   assert.equal(recovered.metadata.width, 128);
   assert.ok(recovered.metadata.estimatedBytes < 32 * 1048576);
-  assert.equal((await runtime.inspect({ sessionId })).counts.parts, 75);
+  assert.equal((await runtime.inspect({ sessionId })).counts.parts, 19);
   console.log(JSON.stringify({ stagingRecovery: true, revision: 1, preview: [128, 128], budgetMiB: 32 }));
 } finally {
   await runtime.close();

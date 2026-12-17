@@ -69,20 +69,20 @@ try {
   ] })).structuredContent;
   assert.equal(created.renderSucceeded, true);
   const createdCounts = (await call('scene_inspect', { sessionId })).structuredContent;
-  assert.equal(createdCounts.counts.parts, 75);
-  assert.equal(createdCounts.counts.geometries, 11);
+  assert.equal(createdCounts.counts.parts, 19);
+  assert.equal(createdCounts.counts.geometries, 6);
   assert.equal(created.revision, 1);
   assertRendererMatchesBackend(created.render.graphics, backend);
   const meshes = (await call('mesh_inspect', { sessionId })).structuredContent;
-  assert.equal(meshes.meshes.length, 11);
+  assert.equal(meshes.meshes.length, 6);
   assert.ok(meshes.meshes.every(mesh => mesh.counts.faces > 0 && Array.isArray(mesh.problems)));
   const before = await look(sessionId, 'before');
   const checkpoint = (await call('scene_checkpoint', { sessionId })).structuredContent;
   const edited = (await call('scene_apply', {
     sessionId, expectedRevision: 1,
     operations: [
-      { type: 'set-node', id: 'teahouse', translation: [0.18, 0, 0] },
-      { type: 'set-node', id: 'shoji', scale: [1.62, 0.84, 1.15], translation: [0, 1.22, -0.35] },
+      { type: 'set-node', id: 'rig', translation: [0.18, 0, 0] },
+      { type: 'set-node', id: 'core', scale: [0.08, 0.42, 0.36], translation: [-0.73, 0.72, -0.06] },
       { type: 'set-material', id: 'light', color: [0.9, 0.28, 0.04], emissiveColor: [0.9, 0.28, 0.04] },
       { type: 'set-environment', environment: { lightDirection: [0, 1, 0], keyColor: [1, 2, 4], pointLights: [{ position: [1, 1, 1], color: [1, 0.2, 0.05], intensity: 4 }], volumeFog: { density: 0.04 } } },
       { type: 'set-effects', effects: { exposure: 0.8, bloom: { strength: 0.2 } } },
@@ -100,10 +100,10 @@ try {
   const after = await look(sessionId, 'after');
   assert.notDeepEqual(after.bytes, before.bytes);
   const stale = await client.callTool({ name: 'scene_apply', arguments: {
-    sessionId, expectedRevision: 0, operations: [{ type: 'set-node', id: 'teahouse', translation: [20, 0, 0] }],
+    sessionId, expectedRevision: 0, operations: [{ type: 'set-node', id: 'rig', translation: [20, 0, 0] }],
   } });
   assert.equal(stale.isError, true);
-  const inspection = (await call('scene_inspect', { sessionId, ids: ['teahouse', 'shoji'], includeBounds: true })).structuredContent;
+  const inspection = (await call('scene_inspect', { sessionId, ids: ['rig', 'core'], includeBounds: true })).structuredContent;
   assert.equal(inspection.revision, 2);
   assert.equal(inspection.nodes.length, 2);
   assert.ok(inspection.nodes[1].bounds);
@@ -112,14 +112,14 @@ try {
   assert.equal(restoredStatus.renderSucceeded, true);
   const restored = await look(sessionId, 'restored');
   assert.deepEqual(restored.bytes, before.bytes);
-  // The ornament stays inside the pond basin's footprint: a wider scene stops the base counting as the floor, and the automatic floor disc adds a geometry buffer of its own.
+  // The ornament stays inside the plinth's footprint: a wider scene stops the base counting as the floor, and the automatic floor disc adds a geometry buffer of its own.
   const enlarged = (await call('scene_apply', { sessionId, expectedRevision: 3, operations: [
     { type: 'add-geometry', geometry: { id: 'ornament', type: 'sphere', segments: 24, rings: 16 } },
     { type: 'add-material', material: { id: 'ruby', color: [0.8, 0.04, 0.06], metallic: 0.6, roughness: 0.2 } },
-    { type: 'add-node', node: { id: 'ornament', geometry: 'ornament', material: 'ruby', translation: [0.95, 0.45, 0.95], scale: [0.28, 0.28, 0.28] } },
+    { type: 'add-node', node: { id: 'ornament', geometry: 'ornament', material: 'ruby', translation: [0.10, 0.36, 0.62], scale: [0.24, 0.24, 0.24] } },
   ] })).structuredContent;
   assert.equal(enlarged.renderSucceeded, true);
-  assert.equal((await call('scene_inspect', { sessionId })).structuredContent.counts.parts, 76);
+  assert.equal((await call('scene_inspect', { sessionId })).structuredContent.counts.parts, 20);
   assert.equal(enlarged.render.geometryBuffers, before.metadata.geometryBuffers + 1);
   const topology = await look(sessionId, 'topology');
   assert.notDeepEqual(topology.bytes, before.bytes);
@@ -128,7 +128,7 @@ try {
   assert.deepEqual(topologyRestored.bytes, before.bytes);
   assert.equal(topologyRestored.metadata.geometryBuffers, before.metadata.geometryBuffers);
   const removed = (await call('scene_apply', { sessionId, expectedRevision: 5, operations: [
-    { type: 'remove-node', id: 'teahouse', recursive: true },
+    { type: 'remove-node', id: 'rig', recursive: true },
     ...fixture.geometries.map(geometry => ({ type: 'remove-geometry', id: geometry.id })),
     ...fixture.materials.map(material => ({ type: 'remove-material', id: material.id })),
   ] })).structuredContent;
@@ -140,11 +140,11 @@ try {
   await call('scene_release_checkpoint', { sessionId, checkpointId: checkpoint.checkpointId });
   const exported = (await call('scene_export_recipe', { sessionId })).structuredContent;
   assert.equal(exported.revision, 7);
-  assert.deepEqual(exported.recipe.nodes.find(node => node.id === 'teahouse').translation, [0, 0, 0]);
+  assert.deepEqual(exported.recipe.nodes.find(node => node.id === 'rig').translation, [0, 0, 0]);
   await writeFile(`artifacts/mcp-${backend}-${era}-recipe.json`, JSON.stringify(exported.recipe, null, 2));
   const portrait = await look(sessionId, 'portrait', 540, 960);
   await call('scene_apply', { sessionId, expectedRevision: 7, operations: [
-    { type: 'set-camera', eye: [0, 9.5, 0], target: [0, 1.1, -0.35], up: [0, 0, -1] },
+    { type: 'set-camera', eye: [0, 5.5, 0], target: [0, 0.5, 0], up: [0, 0, -1] },
   ] });
   await look(sessionId, 'top', 540, 960);
   const disposed = (await call('scene_dispose', { sessionId })).structuredContent;
