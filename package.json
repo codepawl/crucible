@@ -163,6 +163,10 @@
     "./addons/morph": "./build/morph.js",
     "./addons/skinning": "./build/skinning.js",
     "./addons/showcase": "./build/showcase.js",
+    "./addons/cru-v2-video": "./build/cru-v2-video.js",
+    "./addons/canvas2d-overlay": "./build/canvas2d-overlay.js",
+    "./addons/video-audio": "./build/video-audio.js",
+    "./addons/mp4-muxer": "./build/mp4-muxer.js",
     "./package.json": "./package.json"
   },
   "scripts": {
