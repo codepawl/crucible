@@ -21,12 +21,10 @@ const MODULE_LOADERS = {
   bakeSculpt: () => import('./agent-bake-sculpt.js'),
   exportVariants: () => import('./export-scene-variants.js'),
   locks: () => import('./agent-locks.js'),
-  drive: () => import('./agent-drive.js'),
   physics: () => import('./agent-physics.js'),
   fracture: () => import('./agent-fracture.js'),
   meshParts: () => import('./agent-mesh-parts.js'),
   explosion: () => import('./agent-explosion.js'),
-  vehicleDamage: () => import('./vehicle-damage.js'),
   cloth: () => import('./agent-cloth.js'),
   particles: () => import('./agent-particles.js'),
   textPanel: () => import('./text-panel.js'),
@@ -54,7 +52,6 @@ const MODULE_LOADERS = {
   worldMaterials: () => import('./world-material-shader.js'),
   terrain: () => import('./agent-terrain.js'),
   floorPlan: () => import('./agent-floor-plan.js'),
-  navigation: () => import('./agent-navigation.js'),
   measure: () => import('./agent-measure.js'),
   lightLinking: () => import('./light-linking.js'),
   lightParenting: () => import('./light-parenting.js'),
@@ -64,7 +61,6 @@ const MODULE_LOADERS = {
   vegetation: () => import('./agent-vegetation.js'),
   clutter: () => import('./agent-clutter.js'),
   grass: () => import('./agent-grass.js'),
-  crowd: () => import('./agent-crowd.js'),
   lineArt: () => import('./line-art.js'),
   rain: () => import('./rain.js'),
   wetnessPuddles: () => import('./wetness-puddles.js'),
@@ -78,7 +74,6 @@ const MODULE_LOADERS = {
   userPass: () => import('./user-pass.js'),
   pixelGrid: () => import('./pixel-grid.js'),
   collections: () => import('./scene-collections.js'),
-  game: () => import('./game-setup.js'),
   objectMotionBlur: () => import('./object-motion-blur.js'),
   postSteps: () => import('./post-steps.js'),
   materialSnippet: () => import('./material-snippet.js'),
@@ -125,11 +120,9 @@ const MODULE_MARKERS = {
   springs: ['"springs":{'],
   face: ['"face":{'],
   settle: ['"type":"settle"'],
-  drive: ['"drive":{'],
   physics: ['"physics":{', '"fracture-node"', '"add-explosion"'],
   fracture: ['"type":"fragment"', '"fracture-node"', '"add-explosion"'],
   explosion: ['"add-explosion"'],
-  vehicleDamage: ['"type":"dented"'],
   cloth: ['"cloth":{'],
   particles: ['"particles":{', '"add-explosion"'],
   textPanel: ['"text":{'],
@@ -165,8 +158,6 @@ const MODULE_MARKERS = {
   terrain: ['"type":"terrain"'],
   floorPlan: ['"type":"floorPlan"'],
   proceduralPrimitives: ['"type":"foliageCard"', '"colors":[', '"wave":{'],
-  // No recipe text asks for it, only the path option of scene_inspect does, so a host loads it with loadAllAgentSceneModules.
-  navigation: [],
   // Same for the measure option of scene_inspect.
   measure: [],
   lightLinking: ['"affects"', '"keyAffects"'],
@@ -179,7 +170,6 @@ const MODULE_MARKERS = {
   vegetation: ['"vegetation":{', '"wind":{'],
   clutter: ['"clutter":['],
   grass: ['"grass":{'],
-  crowd: ['"crowd":{'],
   lineArt: ['"lines":{', '"toon'],
   rain: ['"rain":{'],
   wetnessPuddles: [/"from":"(?:cavity|mask)"/],
@@ -198,7 +188,6 @@ const MODULE_MARKERS = {
   userPass: ['"postPasses"', '"postPassesAntialias"'],
   pixelGrid: ['"pixelGrid":{'],
   collections: ['"collections":', '"set-collections"'],
-  game: ['"game":{', '"set-game"'],
   materialSnippet: ['"snippet":{'],
   volumeGrid: ['"shape":"grid"'],
   volumeRamp: ['"emissionRamp"'],
@@ -274,7 +263,6 @@ function collectV2GeoModules(geo, modules, depth = 0) {
   else if (type === 'terrain') modules.add('terrain');
   else if (type === 'floorPlan') modules.add('floorPlan');
   else if (type === 'fragment') modules.add('fracture');
-  else if (type === 'dented') modules.add('vehicleDamage');
 }
 
 function v2RecipeModulesFallback(recipe) {
@@ -322,7 +310,6 @@ function v2RecipeModulesFallback(recipe) {
   if (recipe.bake != null) { modules.add('bake'); modules.add('bakeDeferred'); }
   if (recipe.postPasses !== undefined || recipe.postPassesAntialias !== undefined) modules.add('userPass');
   if (recipe.pixelGrid != null) modules.add('pixelGrid');
-  if (recipe.game != null) modules.add('game');
   if (recipe.collections !== undefined) modules.add('collections');
   if (recipe.output?.variants !== undefined) modules.add('exportVariants');
   const environment = recipe.environment;

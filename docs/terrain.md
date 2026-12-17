@@ -174,29 +174,6 @@ const geometry = createHeightfieldGeometry({ ...lines, heights: Float32Array.fro
 
 Load images as `createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })` and pass the bitmap as a texture `image`. It decodes off the main thread and uploads faster than an `Image`.
 
-## Navigation
-
-`addons/navmesh` finds walking routes over any triangle ground, so a character can go around holes, steep slopes and obstacles. It is pure JavaScript and gives the same path for the same input.
-
-```js
-import { createTerrain } from 'crucible/addons/terrain';
-import { createNavmesh } from 'crucible/addons/navmesh';
-// One chunk covers the whole ground, so its geometry is the walkable surface. A terrain of many chunks has one geometry per chunk.
-const walkable = createTerrain({ size: 40, chunks: 1, resolution: 64, levels: 1, seed: 11 });
-const { positions, indices } = walkable.parts[0].geometry; // world space, Y up
-const navmesh = createNavmesh({ positions, indices, agentRadius: 0.3, maxSlopeDegrees: 40, obstacles: [{ min: [4, 4], max: [6, 6] }] });
-const { points, length, searchNodes } = navmesh.findPath([-15, -15], [15, 15], { spacing: 1.5 });
-```
-
-- Grid: one cell per `cellSize` metres (default the agent radius, at least 0.05 m). A cell with no triangle (a hole) or inside an `obstacles` footprint is blocked. Blocked cells also block the cells within `agentRadius`. A step that climbs faster than `maxSlopeDegrees` is not allowed.
-- Features thinner than a cell can be missed, so keep `cellSize` under the thinnest wall that matters.
-- Search: A* over eight neighbours, then line-of-sight string pulling. `points` are `[x, y, z]`, resampled every `spacing` metres. At most 200 points are returned, so split a route with more than 200 corners into legs.
-- Budgets: `maxCells` (250,000) and `maxSearchNodes` (200,000) throw a `RangeError` that says what to raise.
-- A start or goal in a hole, outside the ground or near an obstacle throws with the reason. So does a goal cut off by holes.
-- Routes come from a grid. There are no stairs or bridges over one another, and no moving obstacles.
-
-In an agent scene, `scene_inspect` takes `path: { ground, from: [x, z], to: [x, z], avoid, radius, maxSlope, cellSize, seconds, speed, lift, spacing }`. It returns keyframes for a node translation track (`LINEAR`) and changes nothing. `ground` is a node ID, and `avoid` lists node IDs whose box footprints block. Details are in `scene_capabilities` under `navigation`.
-
 ## Recipe terrain
 
 The `terrain` geometry of a recipe calls `createTerrain` with these fields. A field you leave out keeps its default, so an older recipe draws the same heights.

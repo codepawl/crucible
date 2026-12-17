@@ -1,8 +1,8 @@
-# Effects and feedback: explosions, retro look, vehicle damage, asking the person
+# Effects and feedback: explosions, retro look, asking the person
 
 <!-- skill-navigation:start -->
-This is the [effects and feedback](#effects-and-feedback-explosions-retro-look-vehicle-damage-asking-the-person) reference. Read the section for the task:
-[Explosion](#explosion), [Retro look](#retro-look), [Vehicle damage](#vehicle-damage), [Ask the person with pins and lasso](#ask-the-person-with-pins-and-lasso),
+This is the [effects and feedback](#effects-and-feedback-explosions-retro-look-asking-the-person) reference. Read the section for the task:
+[Explosion](#explosion), [Retro look](#retro-look), [Ask the person with pins and lasso](#ask-the-person-with-pins-and-lasso),
 [Review page for a phone](#review-page-for-a-phone) or [Splat palette and dither](#splat-palette-and-dither). Field ranges are always in `scene_capabilities`.
 <!-- skill-navigation:end -->
 
@@ -37,25 +37,6 @@ The path tracer ignores it and shadows come from the unsnapped mesh. The topic i
 ] }
 ```
 
-
-## Vehicle damage
-
-Reachable over MCP (`scene_capabilities` topic `vehicleDamage`, `docs/vehicle.md`): a `dented` geometry, which pushes `source` in around
-each impact (`impacts` 1 to 8 of `{ point, direction, impulse }` in N s; `stiffness` 2000, `maxDepth` 0.25 m, `radius` 0.4 m by default),
-and a part that tears off as a physics body on a `fixed` joint with `breakImpulse`. A dent keeps the vertex count and the source cannot
-be a fragment or another dent.
-
-```json
-{ "expectedRevision": 3, "operations": [
-  { "type": "add-geometry", "geometry": { "id": "body-dented", "type": "dented", "source": "cube", "stiffness": 40000, "maxDepth": 0.3, "radius": 0.5,
-    "impacts": [ { "point": [0, 0.5, 0.5], "direction": [0, 0, -1], "impulse": 9000 } ] } },
-  { "type": "set-node", "id": "body", "geometry": "body-dented" }
-] }
-```
-
-Not reachable over MCP: `detachedPartFlight` (a loose part's flight in a kinematic drive, `part.size` the box extents so no corner
-crosses the wall) and `hingedDoorSwing`. They are library helpers of `@codepawlhq/crucible/addons/vehicle`; no `scene_apply`
-operation calls them, so do not write one. Read `docs/vehicle.md` only when you write scene code.
 
 ## Ask the person with pins and lasso
 

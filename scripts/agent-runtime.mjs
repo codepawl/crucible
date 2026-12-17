@@ -18,12 +18,10 @@ import { COLLECTIONS_CAPABILITY_NOTE } from '../src/scene-collection-notes.js';
 import { TREE_GROWTH_CAPABILITIES, VEGETATION_CAPABILITY_NOTE } from '../src/agent-vegetation-notes.js';
 import { CLUTTER_CAPABILITY_NOTE } from '../src/agent-clutter-notes.js';
 import { GRASS_CAPABILITY_NOTE } from '../src/agent-grass-notes.js';
-import { CROWD_CAPABILITY_NOTE } from '../src/agent-crowd-notes.js';
 import { SETTLE_CAPABILITY_NOTE } from '../src/settle-notes.js';
 import { FOLDED_APPLY_OPERATION_NOTES } from '../src/apply-operation-notes.js';
 import { OPERATOR_CAPABILITIES } from '../src/agent-operators.js';
 import { USER_PASS_CAPABILITIES } from '../src/user-pass.js';
-import { GAME_CAPABILITIES } from '../src/game-setup-notes.js';
 import { MESH_BLEND_CAPABILITIES } from '../src/mesh-blend.js';
 import { MATERIAL_SNIPPET_CAPABILITIES } from '../src/material-snippet.js';
 import { AGENT_SCENE_CAPABILITIES, AGENT_SCENE_DEFAULT_LIMITS, RENDER_PASS_NAMES, RENDER_PASS_DEPTH_RANGE, VIDEO_ENCODERS, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, maximumMemoryMiB, memoryRangeError, agentMemoryBudgetMessage, BAKE_WORKER_MAXIMUM_SECONDS, MAXIMUM_SQUARE_JOB_SIDE, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE, MAXIMUM_STILLS_FRAMES } from '../src/agent-scene-capabilities.js';
@@ -51,11 +49,9 @@ import { readVolumeGridFiles, volumeGridFileBytes } from '../src/mcp-volume-grid
 import { catalogLookReferences, BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES } from '../src/look-catalog.js';
 import { FACE_IMAGE_CAPABILITIES, TEXTURE_SEQUENCE_CAPABILITIES, TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
 import { TEXTURE_SET_CAPABILITIES } from '../src/texture-set-names.js';
-import { writeWebBuild } from './web-export.mjs';
 import { writePackWebBuild } from './web-pack-export.mjs';
 import { convertAssetMeshFile, inspectAssetMeshFile } from './mcp-mesh-files.mjs';
 import { KTX2_WORKER_CSP, KTX2_WORKER_SOURCE } from './agent-preview-ktx2-worker.mjs';
-import { gameAssetIds, gameImageIds } from '../src/game-assets.js';
 import { resolveJobRoot } from './agent-job-root.mjs';
 import { createAgentRenderJobs, EXPORT_DIRECTORY_NAME, HIGH_PRECISION_FRAME_FACTOR, MAXIMUM_JOB_FRAME_BYTES, MAXIMUM_JOB_OUTPUT_BYTES, RENDER_HISTORY_FILE, normalizeJobSettings, sampleMotionTimeWarp, frameByteLimitFor, oversizeFrameBudgetError } from './agent-render-jobs.mjs';
 import { RENDER_QUALITY_NOTE, applyQuality, tierReport } from './agent-render-quality.mjs';
@@ -126,7 +122,7 @@ const HIGH_PRECISION_FORMATS = new Set(['png16', 'exr']);
 // Idempotent read-only preview calls tolerate one extra grace window when a shared GPU stalls past the first deadline
 // instead of immediately discarding every open scene (#3462).
 const SCENE_CHANGING_PREVIEW_METHODS = new Set(['apply', 'restore', 'setMeshStack', 'editMesh']);
-const READ_ONLY_PREVIEW_METHODS = new Set(['inspect', 'inspectMeshes', 'walkMap', 'look', 'exportRecipe', 'snapshot', 'branchRecipe', 'matteTargets', 'wedgeRecipes']);
+const READ_ONLY_PREVIEW_METHODS = new Set(['inspect', 'inspectMeshes', 'look', 'exportRecipe', 'snapshot', 'branchRecipe', 'matteTargets', 'wedgeRecipes']);
 // A browser stuck in a long shader compile may never answer the close request; teardown waits this long, then goes on (#2200).
 const BROWSER_CLOSE_TIMEOUT_MS = 5000;
 const RECOVERY_HINT = 'The scenes in this runtime are lost. Call scene_create (or scene_create_asset) to start a fresh runtime; no server restart is needed.';
@@ -674,19 +670,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     return { ...(needs.length ? { assetData: Object.fromEntries(entries) } : {}), ...(await sequenceFrameData(value)), ...(await lookFileData(value)), ...volumeGridData(value) };
   }
 
-  /**
-   * A set-game that animates a node the scene already places needs one more decoded copy of that asset, which the operations alone do not
-   * name. Returns the scene's nodes with the new game, which the page and the byte loader read the asset needs from, or undefined.
-   */
-  async function gameAssetNeeds({ sessionId, operations }) {
-    const setGame = (operations ?? []).findLast(operation => operation.type === 'set-game');
-    if (!setGame?.game) return undefined;
-    const { recipe } = await invoke('exportRecipe', { sessionId });
-    const candidate = { nodes: recipe.nodes, game: setGame.game };
-    return recipeAssetNeeds(candidate).some(need => need.copies > 1) ? { recipe: candidate } : undefined;
-  }
-
-  /** The HDRI and .cube files a recipe names: shipped ones by name from assets/looks, the others by catalog ID. The page decodes them. */
   async function lookFileData(value) {
     const { environments, looks } = catalogLookReferences(value);
     // Derived from previewUrl (build/mcp/preview.js in the repo and the package), not from import.meta.url: the bundler
@@ -1449,7 +1432,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     async capabilities() {
       const deviceTiers = () => tierReport({ backend });
       return {
-        scene: { ...AGENT_SCENE_CAPABILITIES, sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, game: GAME_CAPABILITIES, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, crowd: CROWD_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
+        scene: { ...AGENT_SCENE_CAPABILITIES, sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
         sceneLimits: SCENE_LIMITS,
         preview: { backend, memoryBudgetMiB: memory, maximumWidth: 1024, maximumHeight: 1024, maximumImageBytes: MAXIMUM_IMAGE_BYTES, maximumActiveScenes: SCENE_STORE_LIMITS.maxOpenScenes, maximumOpenSceneBytes: SCENE_STORE_LIMITS.maxOpenSceneBytes, maximumQueuedCalls: MAXIMUM_QUEUED_CALLS, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS },
         review: { ...REVIEW_LIMITS, backend, memoryBudgetMiB: memory, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS,
@@ -1576,20 +1559,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         ...saved,
       };
     },
-    walkMap({ assetId, ...input }) {
-      if (assetId === undefined) return enqueue(() => invoke('walkMap', input));
-      if (input.sessionId !== undefined) return Promise.reject(new TypeError('scene_walkmap takes a sessionId or an assetId, not both.'));
-      // Query-only: the preview page parses the textureless geometry and queries it, with no scene and no render, so it may
-      // pass the render vertex cap. The page keeps one scene and asks for the file only when it does not hold it.
-      return enqueue(async () => {
-        await boot();
-        const request = { ...input, assetId };
-        const cached = await evaluate('queryOnlyWalkMap', request, page, QUERY_ONLY_TIMEOUT_MS);
-        if (!cached.needsData) return cached;
-        const stripped = geometryOnlyGlb(await (await catalog()).read(assetId));
-        return evaluate('queryOnlyWalkMap', { ...request, data: stripped.toString('base64') }, page, QUERY_ONLY_TIMEOUT_MS);
-      });
-    },
     setMeshStack(input) {
       return enqueue(async () => {
         await requirePreviewRenderer();
@@ -1618,10 +1587,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const hadBake = bakedSessionIds.has(input.sessionId);
         const rebakes = hadBake || bakeAfter === true;
         const motions = (input.operations ?? []).filter(operation => operation.type === 'set-motion').map(operation => operation.motion);
-        const gameAssets = await gameAssetNeeds(input);
-        const placedValue = gameAssets?.recipe ?? input.operations;
-        await assertSceneAssetsFitAfterEdit(input.sessionId, placedValue);
-        const applyInput = { ...input, ...(await motionSources(motions, placedValue)), ...(await placedAssetData(placedValue, { transcodeKtx2: rebakes })), ...(gameAssets ? { assetNeeds: gameAssets.recipe } : {}) };
+        await assertSceneAssetsFitAfterEdit(input.sessionId, input.operations);
+        const applyInput = { ...input, ...(await motionSources(motions, input.operations)), ...(await placedAssetData(input.operations, { transcodeKtx2: rebakes })) };
         const applyTimeout = callTimeoutMs({ bakes: rebakes, addsGridVolume: operationsAddGridVolume(input.operations), assetBytes: payloadAssetBytes(applyInput) });
         const applied = await invoke('apply', applyInput, applyTimeout);
         if (bakeAfter ?? hadBake) bakedSessionIds.add(input.sessionId);
@@ -2033,32 +2000,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           };
         });
       }
-      return enqueue(async () => {
-        await requirePreviewRenderer();
-        await jobs();
-        const { recipe, revision } = withSnapshotSkyColors(await invoke('exportRecipe', { sessionId }));
-        // Same name rule as GLB exports: the server picks the folder, and only the newest few are kept.
-        const directory = join(jobRoot, EXPORT_DIRECTORY_NAME);
-        await mkdir(directory, { recursive: true, mode: 0o700 });
-        await seedKeptExports(directory);
-        const outputDirectory = join(directory, `web-${randomUUID()}`);
-        let summary;
-        try {
-          const assets = new Map();
-          for (const id of gameAssetIds(recipe)) assets.set(id, await (await catalog()).read(id, { transcodeKtx2: true }));
-          // The catalog images the materials read (graph image nodes, map sequences) travel with the page, which decodes them before the scene is created.
-          const images = new Map();
-          for (const id of gameImageIds(recipe)) images.set(id, await (await catalog()).read(id));
-          summary = await writeWebBuild({ recipe, buildDirectory: fileURLToPath(new URL('../', previewUrl)), outputDirectory, title, assets, images });
-        } catch (error) {
-          // A refused or half-written build never uses up a retention slot or evicts a good one.
-          await rm(outputDirectory, { recursive: true, force: true });
-          throw error;
-        }
-        savedWebBuildPaths.push(outputDirectory);
-        while (savedWebBuildPaths.length > MAXIMUM_KEPT_WEB_BUILDS) await rm(savedWebBuildPaths.shift(), { recursive: true, force: true });
-        return { sessionId, revision, ...summary, entry: join(outputDirectory, 'index.html'), host: 'Serve the folder with any static file server; no server code runs.' };
-      });
+      return Promise.reject(new TypeError('scene_export_web takes pack: true for a runtime-only <crucible-scene> bundle or review: true for a review page.'));
     },
     submitJob({ sessionId, expectedRevision, settings }) {
       return enqueue(async () => {

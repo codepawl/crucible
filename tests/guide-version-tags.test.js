@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { collectFields, findUnmarkedFields, mentions, newerFields, readGuides, readReleasedFields } from '../scripts/guide-fields.mjs';
 import { withVersionHint } from '../scripts/mcp-server.mjs';
 
-const released = { release: '0.20.0', game: ['player', 'player.node', 'npcs'], tools: ['scene_apply operations', 'scene_render_submit settings.id'] };
+const released = { release: '0.20.0', game: [], tools: ['scene_apply operations', 'scene_render_submit settings.id'] };
 
 test('the guides tag every field that is newer than the last release', async () => {
   const releasedFields = readReleasedFields();
@@ -12,22 +12,21 @@ test('the guides tag every field that is newer than the last release', async () 
   assert.deepEqual(problems, [], `Add {since X.Y.Z} beside each field, or run: node scripts/guide-fields.mjs snapshot (after a release).`);
 });
 
-test('the snapshot of the last release lists the game and tool fields', () => {
+test('the snapshot of the last release lists the tool fields', () => {
   const releasedFields = readReleasedFields();
-  assert.ok(releasedFields.game.includes('player.animation'));
-  assert.ok(releasedFields.game.includes('npcs[].path'));
+  assert.ok(Array.isArray(releasedFields.game));
   assert.ok(releasedFields.tools.some(entry => entry.startsWith('scene_render_submit settings.')));
 });
 
 test('newerFields keeps only what the release lacks', () => {
-  const current = { game: ['player', 'player.node', 'player.brake', 'npcs'], tools: ['scene_apply operations', 'scene_render_submit settings.id', 'scene_render_submit settings.tonemap'] };
-  assert.deepEqual(newerFields(current, released), { game: ['player.brake'], tools: ['scene_render_submit settings.tonemap'] });
+  const current = { game: [], tools: ['scene_apply operations', 'scene_render_submit settings.id', 'scene_render_submit settings.tonemap'] };
+  assert.deepEqual(newerFields(current, released), { game: [], tools: ['scene_render_submit settings.tonemap'] });
 });
 
-test('an unmarked newer game field in a table row is reported, a tagged one is not', () => {
-  const newer = { game: ['player.brake'], tools: [] };
-  const unmarked = { 'docs/game.md': '| `player.brake` | 1 | Stopping force |' };
-  const tagged = { 'docs/game.md': '| `player.brake` {since 0.21.0} | 1 | Stopping force |' };
+test('an unmarked newer tool field in a table row is reported, a tagged one is not', () => {
+  const newer = { game: [], tools: ['scene_apply operations.sample'] };
+  const unmarked = { 'docs/mcp.md': '| `sample` | 1 | Sample count |' };
+  const tagged = { 'docs/mcp.md': '| `sample` {since 0.21.0} | 1 | Sample count |' };
   assert.equal(findUnmarkedFields({ guides: unmarked, newer, released }).length, 1);
   assert.deepEqual(findUnmarkedFields({ guides: tagged, newer, released }), []);
 });

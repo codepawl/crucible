@@ -4,8 +4,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhysicsScene, createRapierWorld, prepareLivePhysics, requireRapier } from '../src/physics.js';
 import { createAgentScene, loadPhysicsEngine } from '../src/agent-scene.js';
-import { createPhysicsSystem } from '../src/physics-runtime.js';
-import { joltAdapter } from '../src/physics-jolt.js';
 
 await loadPhysicsEngine();
 
@@ -341,21 +339,4 @@ test('a collider margin holds a resting body that far above the floor', async ()
   const bare = await restHeight(0);
   const skinned = await restHeight(0.05);
   assert.ok(Math.abs(skinned - bare - 0.05) < 0.005, `a 0.05 margin lifts the rest height by about 0.05, got ${skinned - bare}`);
-});
-
-test('the Jolt adapter takes gravityScale and canSleep but refuses substeps and margin', async () => {
-  await assert.rejects(createPhysicsSystem({ ...freeBody(), substeps: 2 }, { adapter: joltAdapter }), /Jolt adapter steps once per tick/);
-  await assert.rejects(createPhysicsSystem(freeBody({}, { margin: 0.1 }), { adapter: joltAdapter }), /Jolt adapter has no contact skin/);
-  async function heightAfterOneSecond(extra) {
-    const system = await createPhysicsSystem(fallingBody(extra), { adapter: joltAdapter });
-    for (let step = 0; step < 60; step++) system.fixedUpdate(STEP, { mode: 'fixed' });
-    const height = system.getPose('body').translation[1];
-    system.dispose();
-    return height;
-  }
-  assert.equal(await heightAfterOneSecond({ gravityScale: 0 }), 100);
-  const drop = 100 - await heightAfterOneSecond({});
-  const doubleDrop = 100 - await heightAfterOneSecond({ gravityScale: 2 });
-  assert.ok(Math.abs(doubleDrop / drop - 2) < 1e-3, `Jolt drops twice as far with scale 2, got ${doubleDrop} against ${drop}`);
-  assert.ok(Number.isFinite(await heightAfterOneSecond({ canSleep: false })));
 });

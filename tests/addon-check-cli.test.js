@@ -21,7 +21,7 @@ function validPackage(overrides = {}) {
     keywords: ['crucible-addon'],
     exports: { '.': './index.mjs' },
     peerDependencies: { '@codepawlhq/crucible': '>=0.19.0 <1.0.0' },
-    crucible: { range: '>=0.19.0 <1.0.0', extensionPoints: ['registerController'], bundleBytes: 1000 },
+    crucible: { range: '>=0.19.0 <1.0.0', extensionPoints: ['userPass'], bundleBytes: 1000 },
     ...overrides,
   };
 }
@@ -54,7 +54,7 @@ test('a missing entry named by an object exports is an error and the loader skip
 });
 
 test('an entry above bundleBytes in an object exports fails the check and the loader', () => {
-  const pack = validPackage({ crucible: { range: '>=0.19.0 <1.0.0', extensionPoints: ['registerController'], bundleBytes: 10 } });
+  const pack = validPackage({ crucible: { range: '>=0.19.0 <1.0.0', extensionPoints: ['userPass'], bundleBytes: 10 } });
   withAddon(pack, `// ${'x'.repeat(50000)}\n`, (folder, root) => {
     assert.match(checkAddon(folder).errors.join('\n'), /bundleBytes/);
     assert.equal(runCheck(folder).status, 1);
@@ -97,7 +97,7 @@ test('unsatisfiable ranges are rejected for the manifest and the peer dependency
   assert.equal(rangeIsSatisfiable('^0.19.0'), true);
   const pack = validPackage({
     peerDependencies: { '@codepawlhq/crucible': '>=1.0.0 <0.5.0' },
-    crucible: { range: '>=1.0.0 <0.5.0', extensionPoints: ['registerController'], bundleBytes: 1000 },
+    crucible: { range: '>=1.0.0 <0.5.0', extensionPoints: ['userPass'], bundleBytes: 1000 },
   });
   withAddon(pack, DEFAULT_ENTRY, folder => {
     const text = checkAddon(folder).errors.join('\n');
@@ -108,7 +108,7 @@ test('unsatisfiable ranges are rejected for the manifest and the peer dependency
 
 test('--version works as --version X and --version=X, and a trailing bare --version exits 2', () => {
   const pack = validPackage({
-    crucible: { range: '>=0.19.0 <0.20.0', extensionPoints: ['registerController'], bundleBytes: 1000 },
+    crucible: { range: '>=0.19.0 <0.20.0', extensionPoints: ['userPass'], bundleBytes: 1000 },
   });
   withAddon(pack, DEFAULT_ENTRY, folder => {
     assert.equal(runCheck(folder, '--version', '0.20.0').status, 1);

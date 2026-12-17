@@ -134,18 +134,16 @@ requestAnimationFrame(frame);
 addEventListener('pagehide', () => renderer.dispose());
 ```
 
-Every walker plays the same clip at its own time and rate, so the legs are never in step. The pose code touches every instance each frame, which is the cost the GPU crowd path removes. A real character is retargeted with `retargetClip` and baked with `crowd-skinning`, as in the next section.
+Every walker plays the same clip at its own time and rate, so the legs are never in step.
 
 ## Retarget a real clip
 
 1. Build rigs with `createRigFromSkin(asset.skins[0])`. Name families (Mixamo, VRM, Unreal, Rigify, Quaternius) map through `mapHumanoidBones`. Fix a miss with `targetOverrides`.
 2. Call `retargetClip(sourceRig, targetRig, clip, { rootMotion })`.
 3. Play it with `createSkinClipPlayer(skin, clip).apply(seconds)`, then `renderer.updateParts(parts)`.
-4. For a crowd, `createCrowd({ count, clip, seed })` gives placement, time offsets and playback rates. For dozens or hundreds of animated instances, bake the clip once with `crucible/addons/crowd-skinning`, so they draw as a few instanced batches. The plain path needs one skin pose per instance.
 
 ```js
-import { mapHumanoidBones, createRigFromSkin, retargetClip, createSkinClipPlayer, createCrowd } from 'crucible/addons/retarget';
-import { createCrowdRig, bakeCrowdPalette, createCrowdParts } from 'crucible/addons/crowd-skinning'; // import it before the CrucibleRenderer is made
+import { mapHumanoidBones, createRigFromSkin, retargetClip, createSkinClipPlayer } from 'crucible/addons/retarget';
 
 const source = createRigFromSkin(mixamoAsset.skins[0]);
 const target = createRigFromSkin(characterAsset.skins[0], { rootMatrix: armatureWorldMatrix });
@@ -153,15 +151,9 @@ const target = createRigFromSkin(characterAsset.skins[0], { rootMatrix: armature
 const clip = retargetClip(source, target, clipFromGltfAnimation(mixamoAsset.animations[0]), { rootMotion: false });
 console.log(mapHumanoidBones(jointNames, { overrides: { leftLowerLeg: 'shinbone_left' } }));
 
-const rig = createCrowdRig(asset.parts);
 const player = createSkinClipPlayer(characterAsset.skins[0], clip);
-const palette = bakeCrowdPalette(rig, seconds => player.apply(seconds), { duration: clip.duration, frameRate: 30 });
-const crowd = createCrowd({ count: 500, clip, seed: 7 });
-const set = createCrowdParts({ rig, palette, instances: crowd.instances });
-const renderer = new CrucibleRenderer(canvas, set.parts, options);
-// each frame:
-set.setTimes(index => crowd.clipTime(index, seconds));
-renderer.updateParts(set.parts);
+player.apply(seconds);
+renderer.updateParts(characterAsset.parts);
 ```
 
 ## Options
@@ -174,9 +166,6 @@ renderer.updateParts(set.parts);
 | | `scale` | Default `1`. Extra multiplier on the hips translation. |
 | | `frameRate` | Default `30`. Resampling rate; output keyframes are linear. |
 | | `sourceOverrides`, `targetOverrides` | Bone fixes, as in `mapHumanoidBones`. |
-| `createCrowd({ count, clip, seed, layout, spacing, columns, size, rateJitter, randomYaw })` | `layout` | `'grid'` (centred, `columns` wide) or `'scatter'` (rejection sampling with at least `0.75 * spacing` where room allows). |
-
-Each crowd instance has `position`, `yawRadians`, a `timeOffset` in the clip duration, a `playbackRate` within `1 ± rateJitter` and a column-major `matrix`. `clipTime(index, seconds)` gives the instance's clip time and `sample(seconds)` returns every instance's tracks.
 
 Canonical bone names are in `HUMANOID_BONES`: `hips`, `spine`, `chest`, `upperChest`, `neck`, `head`, then per side `leftShoulder`, `leftUpperArm`, `leftLowerArm`, `leftHand`, `leftUpperLeg`, `leftLowerLeg`, `leftFoot`, `leftToes`, plus optional fingers. `REQUIRED_HUMANOID_BONES` (hips, spine, head, both arms with hands, both legs with feet) must all be mapped, or a `RangeError` lists the `missingBones`.
 
@@ -190,7 +179,7 @@ Canonical bone names are in `HUMANOID_BONES`: `hips`, `spine`, `chest`, `upperCh
 
 ## Cost and limits
 
-`npm run benchmark:crowd` draws the CC0 RobotExpressive (19 parts, 3 materials, 187 joints, 29 baked frames, 7,214 vertices) walking at 1280 by 720, no multisampling, with a ground and one shadow map. On an RTX 3060, one run each, 10 frames, update and render included, 500 instances took a median of 5.75 ms (best 4.51) with joints and weights in two attributes, and 8.27 ms (best 6.44) with them packed in one attribute for maps and morph targets. The second run shared the card with other jobs, so read the two as a range of about 5 to 8 ms (docs/retarget.md). The plain path cost about 0.26 ms of JavaScript per instance on a synthetic 3,000-vertex chain, so about 50 instances fit 60 fps.
+The plain path cost about 0.26 ms of JavaScript per instance on a synthetic 3,000-vertex chain, so about 50 instances fit 60 fps.
 
 - Both rigs face the same direction with +Y up, and both rest poses must be the bind pose.
 - The clip is resampled at `frameRate`, so cubic-spline and step curves are baked to linear keys. Source scale and non-hips translation tracks are ignored.
@@ -202,6 +191,3 @@ The [retarget contract](https://github.com/codepawl/crucible/blob/main/docs/reta
 
 - Mapping a rig with a missing required bone and not reading `missingBones`.
 - A source that faces the other way. Rotate its root first.
-- Hundreds of instances on the plain path. Bake with `crowd-skinning` instead.
-- Importing `crowd-skinning` after the renderer is created. Import it first.
-- A shared seed for every crowd, so all crowds look the same.

@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import packageMetadata from '../package.json' with { type: 'json' };
 import { createAgentScene, loadAllAgentSceneModules } from '../src/agent-scene.js';
 import { sequenceFrameIds } from '../src/agent-texture-sequence.js';
-import { gameImageIds } from '../src/game-assets.js';
 import { VEGETATION_SCANS_PACK, fillVegetationScans, needsVegetationScans, vegetationScansFromPack } from '../src/agent-vegetation-scans.js';
 import { loadPack } from '../scripts/agent-packs.mjs';
 import { createAgentRuntime } from '../scripts/agent-runtime.mjs';
@@ -81,11 +80,10 @@ test('a season recolours a scanned card instead of swapping in the procedural sp
   assert.equal(partNamed(scene, 'foliage').material.map.image.width, 16, 'still the scanned card');
 });
 
-test('the scan images travel with the recipe, so previews and web exports load them (#2986)', () => {
+test('the scan images travel with the recipe (#2986)', () => {
   const recipe = oakRecipe({ scans: { broadleaf: BROADLEAF_SCANS } });
   const expected = [1, 2, 3, 4, 5, 6].map(imageId).sort();
   assert.deepEqual(sequenceFrameIds(recipe).sort(), expected);
-  assert.deepEqual(gameImageIds(recipe).sort(), expected);
 });
 
 test('bad scans fail with a message that names the field and the fix (#2986)', () => {

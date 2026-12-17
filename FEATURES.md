@@ -299,13 +299,6 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Source: `scripts/mcp-server.mjs:963`
 - Drive: none: needs an MCP client (`npm run mcp`)
 
-### `scene_walkmap`
-- Name: Walkable map on a grid: rows of 
-- Surface: MCP
-- Reach: MCP tool `scene_walkmap`
-- Source: `scripts/mcp-server.mjs:964`
-- Drive: none: needs an MCP client (`npm run mcp`)
-
 ### `mesh_inspect`
 - Name: Check scene geometries or a mesh file in --assets (OBJ, STL, PLY, GLB, glTF) for polygon counts, parts, tags, bounds, lint problems with fixes, and optional 3D print check
 - Surface: MCP

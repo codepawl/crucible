@@ -184,7 +184,7 @@ When setup has `warn`-level issues (`CPU_BACKEND`, `LOW_MEMORY`, `SKILLS_OUT_OF_
 | Preset | Tools | Adds |
 | --- | --- | --- |
 | `core` | 15 | Authoring, look and asset tools |
-| `modeling` | 19 | `mesh_stack`, `scene_walkmap`, `scene_fit_look`, `scene_release_checkpoint` |
+| `modeling` | 18 | `mesh_stack`, `scene_fit_look`, `scene_release_checkpoint` |
 | `export` | 22 | `mesh_convert`, `scene_export_glb`, `scene_export_web` |
 | `render` | 24 | The `scene_render_*` job tools |
 | `full` | 27 | Everything, the default |
@@ -285,7 +285,6 @@ Known gaps, checked by `npm run check:tool-schemas`:
 | `scene_create_asset` | `recipe` using `crucible.asset`, optional `checkMesh: true` | Imported scene ID, revision, inspection and render status. With `checkMesh`, also `assetWarnings` |
 | `scene_inspect` | `sessionId`, optional `ids`, `limit`, `includeBounds`, `measure` {since 0.28.0}, `profile`, `profileFrames` | Compact node records and revision. `profile: true` adds ms per frame, draw calls, triangles, texture bytes and the heaviest nodes |
 | `scene_apply` | `sessionId`, `expectedRevision`, `operations` | Updated revision, render status, results and diff |
-| `scene_walkmap` | `sessionId` or `assetId` (query a big catalog GLB), `min`, `max`, optional `cellSize`, `clearance`, `keepOut`, `streetY`, `includeCells` | Grid rows of `.` walkable, `x` blocked and `#` no surface, with counts. Ground height and headroom per cell with `includeCells`. See [scene-query.md](scene-query.md) |
 | `mesh_inspect` | `sessionId`, optional `geometries` (up to 16 IDs), or `file` in `--assets` (`obj`, `stl`, `ply`, `glb`, `gltf`) with optional `unit`, `up`, `print` {since 0.28.0}, and `uvOverlap` | Per geometry or asset mesh file: polygon counts, face sizes, parts, face tags, bounds, lint problems with fixes, optional 3D print check, and optional pre-bake UV overlap check |
 | `mesh_convert` | `file` in `--assets` (`obj`, `stl`, `ply`, `glb`, `gltf`), `format` (`obj`, `stl`, `ply`, `3mf`, `glb`), optional `unit`, `up`, `fromUnit`, `fromUp`, `fileName` {since 0.28.0} | Converts a mesh file from `--assets` into `<jobs>/exports/`: path, format, triangles, parts, size, unit, up, bytes and SHA-256 |
 | `mesh_edit` | `sessionId`, `expectedRevision`, `geometry`, `edits`, optional `replace` | Updated revision, render status and the mesh report with per-edit results |
@@ -299,7 +298,7 @@ Known gaps, checked by `npm run check:tool-schemas`:
 | `scene_release_checkpoint` | `sessionId`, `checkpointId` | Release confirmation |
 | `scene_export_recipe` | `sessionId` | Canonical recipe and revision |
 | `scene_export_glb` | `sessionId`, optional `clip` (index or name), `motionTime`, `maxTextureSize`, `format` (`glb`, `obj`, `stl`, `ply`, `3mf`) {since 0.28.0}, `compression` (`none`, `meshopt`), `textureCompression` (`none`, `ktx2`, `ktx2-sharp`) {since 0.28.0}, `unit`, `up`, `nodes` {since 0.28.0}, `variants` (`KHR_materials_variants`), `fileName` {since 0.28.0} | A GLB (or OBJ/STL/PLY/3MF) file under `<jobs>/exports/` with a server-chosen name, or `fileName`: path, bytes, SHA-256, and for a GLB `textureMemory`. See [GLB export](export-glb.md) |
-| `scene_export_web` | `sessionId`, optional `title`, `review`, `pack`, `poster` {since 0.28.0} | A static web build folder under `<jobs>/exports/`: path of `index.html`, file count, bytes. Needs a `game` set with `set-game`, unless `pack` (runtime-only `<crucible-scene>` bundle) or `review` is true. See [Game](game.md), [Pack](https://crucible.codepawl.com/pack.md) and [Review link](#review-link) |
+| `scene_export_web` | `sessionId`, optional `title`, `review`, `pack`, `poster` {since 0.28.0} | A static web build folder under `<jobs>/exports/`: path of `index.html`, file count, bytes. Use `pack` (runtime-only `<crucible-scene>` bundle) or `review`. See [Pack](https://crucible.codepawl.com/pack.md) and [Review link](#review-link) |
 | `scene_dispose` | `sessionId` | Disposal confirmation |
 | `scene_render_submit` | `sessionId`, `expectedRevision`, `settings` | Snapshot job ID and queued record |
 | `scene_render_status` | `jobId`, optional `response_format` | State and durable frame progress |
@@ -742,7 +741,7 @@ The agent cannot add a note of its own, because the server only collects the fai
 | Opening a browser page (the preview, a render job or a review page) and waiting for its preview to be ready | Up to 60 seconds on a busy machine. An error that says the preview page did not load in 60 s means retry or run fewer jobs at once |
 | Browser evaluations | A 30-second base deadline, doubled when `--gpu-queue` or streamed texture sequences are active |
 | `scene_create`, `scene_create_asset` and `scene_apply` | 1.5 more seconds per MiB of catalog assets, sequence frames, sources or grids sent to the page, at most 90 more |
-| Idempotent read-only preview calls (`scene_inspect`, `mesh_inspect`, `scene_walkmap`, `scene_look`, `scene_export_recipe`) | One extra grace window before dropping sessions if a shared GPU stalls past the first deadline |
+| Idempotent read-only preview calls (`scene_inspect`, `mesh_inspect`, `scene_look`, `scene_export_recipe`) | One extra grace window before dropping sessions if a shared GPU stalls past the first deadline |
 
 The extra time covers the page decoding each file, scaling its images and uploading them before the first draw. A 12 MiB hero asset took 2 s on a free GPU and 13 to 70 s on a loaded one. It has an 8K base colour and two 4K maps. When a call still times out, the error names the three largest placed files, says to shrink their textures, and closes the preview browser.
 

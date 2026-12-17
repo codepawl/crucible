@@ -1,19 +1,16 @@
 # Crucible
 
-> A 3D engine that AI agents drive. Glaze draws real-time scenes on WebGL2, and Cook path traces stills on the CPU or WebGL2, and on Vulkan with the optional Cook package. PNG, MP4 and GLB output comes from the same scene.
+> A 3D engine that AI agents drive. Glaze draws real-time scenes on WebGL2 and WebGPU. PNG, MP4 and GLB output comes from the same scene.
 
-Crucible has an MCP server (`crucible-mcp`, 27 tools) that builds, edits, looks at and renders scenes from JSON recipes.
+Crucible has an MCP server (`crucible-mcp`, 26 tools) that builds, edits, looks at and renders scenes from JSON recipes.
 The same engine is a JavaScript library for pages and Node. The library API is in the guide below.
 Scenes are plain data with stable IDs, so an agent can edit by ID and check each change with a rendered image.
 
 ## Renderers
 
-- Glaze (`CrucibleRenderer`) is the real-time rasterizer. It runs on WebGL2 only.
-- Cook is the path tracer. Its backends are cpu (the default), gpu (WebGL2), webgpu (a software BVH in WGSL compute) and native (Vulkan ray queries, from the optional Cook package, `@codepawlhq/cook`).
-- An experimental real-time path tracer runs on WebGPU with a WebGL2 fallback. The MCP server does not expose it. MCP render jobs take the cpu, gpu and native backends of Cook.
+- Glaze (`CrucibleRenderer`) is the real-time rasterizer running on WebGL2 (with opt-in WebGPU).
 - In the MCP server, `--backend gpu` means hardware WebGL2 in Chrome, and `--backend cpu` means software rendering.
-- `scene_render_submit` takes `settings.quality` (draft, realtime, realtime-high, final) and falls back one tier when a tier cannot run; the tiers are in [Render quality](https://crucible.codepawl.com/mcp-reference.md#render-quality).
-- Planned, not shipped: Glaze on WebGPU, the real-time path tracer behind `realtime-high`, and refine at rest. The roadmap is [issue 890](https://github.com/codepawl/crucible/issues/890).
+- `scene_render_submit` takes `settings.quality` (draft, realtime, realtime-high) and falls back one tier when a tier cannot run; the tiers are in [Render quality](https://crucible.codepawl.com/mcp-reference.md#render-quality).
 
 ## Connect
 
@@ -45,7 +42,6 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 - Render a still or a video: `scene_render_submit`, poll `scene_render_status`, read `scene_render_result`, then `scene_render_release`. [Docs](https://crucible.codepawl.com/agent-render-jobs.md)
 - Export a model: `scene_export_glb`, or `scene_export_recipe` for the JSON recipe. [Docs](https://crucible.codepawl.com/export-glb.md)
 - Scaffold a product showcase viewer: `crucible init my-showcase` and `@codepawlhq/crucible/addons/showcase`. [Docs](https://crucible.codepawl.com/showcase.md)
-- Make a playable game: `scene_apply` with `set-game` (topic `game` in `scene_capabilities`), then `scene_export_web` for a static folder. [Docs](https://crucible.codepawl.com/game.md)
 - Recover from an error: `scene_restore` to a `scene_checkpoint`, or `scene_inspect` for the current revision and retry; every error names its next step. [Docs](https://crucible.codepawl.com/mcp.md)
 
 ## All tools
@@ -55,7 +51,6 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 - `scene_asset_catalog`: List content-bound GLB, BVH motion capture, image, HDRI and look IDs from the asset directory and installed packs.
 - `scene_create_asset`: Create the active scene from a catalog GLB and editable asset recipe.
 - `scene_inspect`: Read revision, counts and selected nodes.
-- `scene_walkmap`: Walkable map on a grid: rows of . walkable, x blocked, # no surface.
 - `mesh_inspect`: Inspect scene geometries or an --assets mesh file (obj/stl/ply/glb/gltf): counts, parts, tags, bounds, lint, optional 3D print check...
 - `mesh_convert`: Convert an OBJ, STL, PLY, GLB or glTF file in --assets to OBJ, STL, PLY, 3MF or GLB in --jobs/exports (needs --assets and --jobs).
 - `mesh_edit`: Append edits to a mesh geometry or imported part (or replace edits), atomically: extrude, inset, bevel, boolean, sculpt, shrinkwrap,...

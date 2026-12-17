@@ -517,7 +517,6 @@ const GEOMETRY_FIELDS = {
   terrain: ['size', 'resolution', 'seed', 'amplitude', 'holes', 'featureSize', 'octaves', 'warp', 'ridged', 'mountainAmplitude', 'mountainMask', 'chunks', 'levels', 'paths', 'material'],
   cloud: ['seed', 'puffs', 'width', 'height', 'flatBase', 'resolution', 'levels', 'upBias', 'unionSoftness'],
   fragment: ['source', 'seed', 'cells', 'index', 'impact', 'impactRadius'],
-  dented: ['source', 'impacts', 'stiffness', 'maxDepth', 'radius'],
   floorPlan: ['walls', 'openings', 'stairs', 'height', 'thickness', 'part'],
 };
 setGeometryFields(GEOMETRY_FIELDS);
@@ -745,7 +744,6 @@ function normalizeSharedSections(recipe, limits, alreadyCopied) {
   if (recipe.nodes.some(node => node.billboard)) agentSceneModule('textBillboard').checkBillboardMaterials(recipe);
   for (const [section, moduleName, normalizer, extra] of [
     ['pixelGrid', 'pixelGrid', 'normalizePixelGrid'],
-    ['game', 'game', 'normalizeGameSetup', recipe.nodes],
   ]) {
     if (!Object.hasOwn(recipe, section)) continue;
     if (recipe[section] === null) delete recipe[section];
@@ -771,7 +769,7 @@ function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
     return agentSceneModule('sceneV2').normalizeV2Recipe(input, limits, V2_NORMALIZE_HELPERS, { alreadyCopied });
   }
   let recipe = alreadyCopied ? input : copiedJson(input, limits.maxRecipeBytes);
-  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'collections', 'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'game', 'output'], 'recipe');
+  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'collections', 'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'output'], 'recipe');
   if (recipe.format !== 'crucible.scene' || recipe.schemaVersion !== 1) {
     throw invalidField(recipe.format !== 'crucible.scene' ? 'format' : 'schemaVersion', recipe.format !== 'crucible.scene' ? recipe.format : recipe.schemaVersion, recipe.format !== 'crucible.scene' ? '"crucible.scene"' : '1 or 2');
   }
@@ -1324,9 +1322,6 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     return { geometry, worldMatrix: state.graph.getNode(id).worldMatrix };
   }
 
-  // The route is computed over the authored pose of the ground and of the nodes to avoid, like the bounds in scene_inspect.
-  const pathQuery = query => agentSceneModule('navigation').resolvePathQuery(query, drawnNodeGeometry, boundsFor);
-
   function ownedGeometryRecords() {
     const records = new Set(state?.geometryRecords.values() ?? []);
     const snapshots = [...checkpoints.values(), ...revisionHistory.map(entry => entry.snapshot)];
@@ -1368,7 +1363,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     const v2 = inputRecipe?.schemaVersion === 2 ? agentSceneModule('sceneV2') : null;
     const recipe = normalizeRecipe(inputRecipe, limits, { alreadyCopied: inputIsOwnedJson });
     const placedRuntime = recipe.nodes.some(node => node.asset)
-      ? agentSceneModule('assets').expandAssetPlacements(recipe, options.assets, limits, assetOutputCache, recipe.nodes.some(node => node.asset?.drive) ? agentSceneModule('drive').createAssetDrive : null)
+      ? agentSceneModule('assets').expandAssetPlacements(recipe, options.assets, limits, assetOutputCache)
       : NO_ASSETS;
     // Grown vegetation travels the placed-asset channel; its module returns the placed runtime with its own parts added.
     const plantedRuntime = recipe.nodes.some(node => node.vegetation)
@@ -2116,17 +2111,6 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       sceneBvhCache?.invalidate();
       return state.motionTime;
     },
-    /**
-     * Set the pose a game's animation graph computed for a placed asset: `nodeOverrides` (and optional `morphWeights`) as
-     * `asset.stagePose` takes them. The next `sampleMotion` draws it. Only the player and NPC nodes of the game section are posable.
-     */
-    setAssetPose(nodeId, { nodeOverrides = [], morphWeights } = {}) {
-      const record = state.assetRuntime.animators.find(candidate => candidate.node === nodeId && candidate.pose);
-      if (!record) {
-        throw invalidField('nodeId', nodeId, 'a placed asset node that game.player.animation or game.npcs[].animation animates; other placed assets play their asset.clip or asset.drive');
-      }
-      record.pose = { nodeOverrides, morphWeights };
-    },
     // After sampleMotion, the lights, sun and sky the motion tracks set at that time; the recipe keeps its authored values.
     get environment() {
       const environment = structuredClone(agentEnvironmentKey(state.recipe.environment));
@@ -2473,7 +2457,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           ...(state.recipe.effects.autoExposure ? { autoExposure: { ...state.recipe.effects.autoExposure, chosen: null } } : {}),
         },
         nodes, truncated: selected.length > nodes.length,
-        ...(options.path === undefined ? {} : { path: pathQuery(options.path) }), ...(options.measure === undefined ? {} : { measure: agentSceneModule('measure').measureQuery({ recipe: state.recipe, geometries: state.geometries, graph: state.graph }, options.measure) }),
+        ...(options.measure === undefined ? {} : { measure: agentSceneModule('measure').measureQuery({ recipe: state.recipe, geometries: state.geometries, graph: state.graph }, options.measure) }),
       };
     },
     /** Polygon counts, parts, face tags and lint problems for recipe geometries (all, or the given IDs). */

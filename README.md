@@ -183,11 +183,10 @@ Each addon is a separate import, so a page loads only what it uses. For example,
 | --- | --- | --- |
 | Lighting | `hdri`, `light-bake`, `path-tracer` | [Image-based lighting](docs/lighting.md), [path-traced stills](https://crucible.codepawl.com/path-tracer.md) |
 | Terrain and plants | `terrain`, `texture-set`, `vegetation`, `grass`, `clutter` | [Terrain](https://crucible.codepawl.com/terrain.md), [trees](https://crucible.codepawl.com/vegetation.md) |
-| Characters | `gltf`, `retarget`, `skeleton-pose`, `animation-graph` | [glTF import](docs/gltf.md), [pose layers with IK](docs/skeleton-pose.md), [animation graph](docs/animation-graph.md) |
-| Liquid and vehicles | `spume`, `vehicle` | [Liquid](https://crucible.codepawl.com/spume.md), [vehicles](https://crucible.codepawl.com/vehicle.md) |
+| Characters | `gltf`, `retarget`, `skeleton-pose` | [glTF import](docs/gltf.md), [pose layers with IK](docs/skeleton-pose.md) |
+| Liquid | `spume` | [Liquid](https://crucible.codepawl.com/spume.md) |
 | Modeling | `mesh`, `modeling`, `sculpt` | [Mesh editing](docs/mesh.md), [modeling](docs/modeling.md) |
-| Physics | `physics`, `physics-runtime`, `physics-jolt` | [Physics](docs/physics.md), [live physics](docs/physics-runtime.md) |
-| Live games | `runtime`, `input`, `streaming`, `netcode`, `audio`, `player`, `game-rules`, `game` | [Game loop](docs/runtime.md), [input](docs/input.md), [game](docs/game.md) |
+| Physics and audio | `physics`, `audio` | [Physics](docs/physics.md), [audio](docs/audio.md) |
 | Post passes | `user-pass` | [Full-screen GLSL passes](docs/user-passes.md) |
 | Showcase and agents | `showcase`, `agent-scene`, `agent-asset` | [Showcase viewer](docs/showcase.md), [scene sessions](docs/agent-scene.md) |
 
@@ -196,7 +195,6 @@ The [documentation page](https://crucible.codepawl.com/docs) lists every guide.
 ## Performance
 
 - On `lit-box`, Crucible is 85,009 bytes gzip and three.js is 133,797 (1.57 times smaller), from `npm run size` on 2026-12-15. The 50,000 byte goal is not met yet. [bench/size/README.md](https://github.com/codepawl/crucible/blob/main/bench/size/README.md) has every scene.
-- Cook native draws a sample 3.8 to 6.2 times faster than Cycles 5.3 OptiX. It needs more samples for the same noise. [docs/cycles-parity.md](https://github.com/codepawl/crucible/blob/main/docs/cycles-parity.md) has the method.
 
 [docs/verification.md](docs/verification.md) has older results and their limits. They compare matching scenes on the same hardware. They do not show a general speed advantage over three.js or visual parity with a reference renderer.
 

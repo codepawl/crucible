@@ -151,8 +151,6 @@ export function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
     }
     case 'fragment':
       return fragmentEstimate(value, scope);
-    case 'dented':
-      return agentSceneModule('vehicleDamage').dentedVertexEstimate(value, scope.definitions, source => geometryEstimate(source, { definitions: scope.definitions, chain: [] }));
     case 'mesh': {
       const base = value.base;
       if (!base || typeof base !== 'object' || Array.isArray(base) || base.type === 'mesh' || Object.hasOwn(base, 'id')) {
@@ -445,13 +443,6 @@ function generateBaseGeometry(value, maxVertices, scope) {
         geometrySignature(source, scope.definitions),
         () => generateGeometry(source, maxVertices, { ...scope, chain: [] }),
       );
-    }
-    case 'dented': {
-      if (!scope) {
-        throw invalidField('type', 'dented', 'a geometry inside a recipe, where its source geometry is found by ID');
-      }
-      const { source, id, type, ...dent } = value;
-      return agentSceneModule('vehicleDamage').dentGeometry(generateGeometry(scope.definitions.get(source), maxVertices, { ...scope, chain: [] }), dent);
     }
     case 'mesh': {
       const cutterScope = meshCutterScope(value, scope);

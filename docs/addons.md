@@ -41,17 +41,13 @@ These are the ways code can extend Crucible today, and the only names the `exten
 
 | Name | What the addon calls | Import |
 | --- | --- | --- |
-| `registerController` | `registerController(kind, factory)`: a controller kind (a boat, a ball) | `crucible/addons/player` |
-| `registerCameraRig` | `registerCameraRig(kind, factory)`: a camera rig kind | `crucible/addons/player` |
 | `userPass` | a GLSL `userPass(vec2 uv)` fragment set on `renderer.userPasses` ([user passes](user-passes.md)) | `crucible/addons/user-pass` |
-| `streamingLoader` | `registerLoader(format, loader)` on a streaming instance ([streaming](streaming.md)) | `crucible/addons/streaming` |
-| `runtimeSystem` | `runtime.addSystem(system)` ([runtime](runtime.md)) | `crucible/addons/runtime` |
 
 Kinds and formats cannot be replaced once registered, so pick a name that is unlikely to clash, such as a prefix with your package name.
 
 ## Write one
 
-Copy [templates/addon-starter](https://github.com/codepawl/crucible/tree/main/templates/addon-starter). It registers a `hover` controller kind, has a test written with `node:test`, and passes the check below. Export a function that registers, rather than registering on import, so the host decides when.
+Copy [templates/addon-starter](https://github.com/codepawl/crucible/tree/main/templates/addon-starter). Export a function that registers, rather than registering on import, so the host decides when.
 
 The entry module also exports `registerAddon()`, which a host calls once to register the addon's kinds (the starter shows it).
 

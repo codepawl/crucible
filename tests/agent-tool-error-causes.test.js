@@ -7,8 +7,6 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { createAgentMcpServer, readableErrorMessage } from '../scripts/mcp-server.mjs';
 import { AGENT_SCENE_CAPABILITIES } from '../src/agent-scene.js';
 import { createAgentAssetScene } from '../src/agent-asset.js';
-import { createNavmesh } from '../src/navmesh.js';
-import { createTerrain } from '../src/terrain.js';
 import { parseGltf } from '../src/gltf.js';
 
 // Failed scene_capabilities and scene_inspect calls of a Haiku bench run (issue 761): each test sends the input the agent sent.
@@ -82,17 +80,7 @@ test('includeBounds with kind hierarchy is accepted and says where bounds are', 
   assert.match(report.note, /without kind/);
 });
 
-test('an unwalkable start names the nearest walkable point and loses the page stack', () => {
-  const terrain = createTerrain({ size: 40, chunks: 1, levels: 1, resolution: 64, holes: [], height: () => 0 });
-  const { positions, indices } = terrain.parts[0].geometry;
-  const navmesh = createNavmesh({ positions, indices, obstacles: [{ min: [-17, -17], max: [-13, -13] }] });
-  let thrown;
-  try {
-    navmesh.findPath([-15, -15], [15, 15]);
-  } catch (error) {
-    thrown = error;
-  }
-  assert.match(thrown.message, /Start \[-15, -15\] is not walkable.*nearest walkable point is \[-?\d+\.\d+, -?\d+\.\d+\]/);
-  const pageError = new Error(`page.evaluate: RangeError: ${thrown.message}\n    at Object.L [as findPath] (http://127.0.0.1:52976/navmesh.js:140:34)`);
+test('readableErrorMessage drops internal page stack locations', () => {
+  const pageError = new Error('page.evaluate: RangeError: invalid bounds\n    at Object.L [as findPath] (http://127.0.0.1:52976/preview.js:140:34)');
   assert.doesNotMatch(readableErrorMessage(pageError), /http|\bat Object/);
 });

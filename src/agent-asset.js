@@ -40,7 +40,6 @@ export const AGENT_ASSET_CAPABILITIES = Object.freeze({
     'set-camera', 'set-environment', 'set-effects', 'set-shadow',
     'set-root', 'set-animation', 'set-material', 'set-asset-node', 'set-motion', 'set-physics', 'edit-mesh',
   ]),
-  motionDrive: 'drive {path | legs [{path, direction forward|reverse, pause}], cruiseSpeed | speed, wheels auto | [{id,node,side,axle,radius}], lights {headlights, tailLights [{material,signal brake|reverse,off,on}]}}: a car along a path; duration may be left out. scene_inspect motionDrive reports wheels, rejectedNames and light signals; docs/vehicle.md has every field',
   ragdoll: 'physics {duration, floor?, ragdoll {}}: joints fall limp onto a floor at world height floor (default 0)',
   boundsKind: 'authored-base-world',
 });
@@ -588,16 +587,6 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     return copiedJson(result);
   }
 
-  /** The drive of motion.drive for this asset. Built once per distinct entry: the rig and the speed profile cost a simulation. */
-  const builtDrives = new Map();
-  function buildDrive(drive) {
-    const key = JSON.stringify(drive);
-    if (!builtDrives.has(key)) {
-      builtDrives.set(key, agentSceneModule('drive').createAssetDrive(asset, drive, { materialIds: new Set(materialRecords.keys()) }));
-    }
-    return builtDrives.get(key);
-  }
-
   function motionRecipe(candidate) {
     const baselines = new Map([...materialRecords].map(([id, record]) => [id, { id, ...record.baseline }]));
     for (const override of candidate.materialOverrides) {
@@ -607,7 +596,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     return {
       nodes: [...sourceNodes.values()].filter(node => node.editable),
       materials: [...baselines.values()], camera: candidate.camera,
-      buildDrive, normalizeDrive: (input, path) => agentSceneModule('drive').normalizeDrive(input, path), ikHierarchy: [...sourceNodes.values()], clipLayerContext, morphTargets: [...morphTargetIndex.keys()],
+      ikHierarchy: [...sourceNodes.values()], clipLayerContext, morphTargets: [...morphTargetIndex.keys()],
       ikRootMatrix: Array.from(mat4.fromRotationTranslationScale(mat4.create(), root.rotation, root.translation, [root.scale[0], root.scale[0], root.scale[0]])),
     };
   }
@@ -900,13 +889,6 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     };
   }
 
-  /** scene_inspect's motionDrive: the wheels found, the names rejected and the light signals at the current motion time. */
-  function motionDriveReport() {
-    if (!recipe.motion?.drive) return {};
-    const drive = buildDrive(recipe.motion.drive);
-    return { motionDrive: drive.describe(motionTime === null ? undefined : drive.sample(motionTime).pose) };
-  }
-
   function motionIkReport() {
     if (!recipe.motion?.ik?.length) return {};
     const sweeper = agentMotion.compileAgentMotion(recipe.motion, motionRecipe(recipe));
@@ -1116,7 +1098,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
           return sourceNodes.get(id);
         });
         const nodes = structuredClone(selected.slice(offset, offset + limit));
-        return { revision, topologyRevision, assetId: canonicalAssetId, kind: 'hierarchy', ...motionIkReport(), ...motionDriveReport(), ...motionLayerReport(), ...diagnosticsReport(),
+        return { revision, topologyRevision, assetId: canonicalAssetId, kind: 'hierarchy', ...motionIkReport(), ...motionLayerReport(), ...diagnosticsReport(),
           counts: { nodes: sourceNodes.size, joints: [...sourceNodes.values()].filter(node => node.joint).length },
           nodes, offset, truncated: offset + nodes.length < selected.length,
           ...(options.includeBounds ? { note: 'Hierarchy lists no bounds; inspect without kind, with ids of nodes or meshes, to get them.' } : {}),

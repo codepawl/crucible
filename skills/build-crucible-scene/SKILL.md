@@ -27,7 +27,7 @@ Start the server with `npx --package @codepawlhq/crucible crucible-mcp --backend
 6. `scene_checkpoint` before a risky batch, `scene_restore` to undo, `scene_release_checkpoint` after. Without a checkpoint, `scene_restore` with `revision` goes back to one of the last 4 earlier revisions.
 7. `scene_export_recipe` keeps the result (save as `.cru`; `.json` stays supported). `scene_dispose` a scene you finished with.
 
-Beside the loop: `mesh_inspect`, `mesh_edit` and `mesh_stack` edit polygon meshes (see the modeling row below), and `scene_apply { "type": "operator", ... }` runs scene/mesh batch operators (`scene_capabilities` topic `operators`). `scene_walkmap` returns a grid of walkable and blocked cells for placing characters and paths. `scene_ask_user` lets the person pin notes (or lasso a region) on the view when a change is hard to put in words; `scene_export_web` with `review: true` does the same on a phone. Shared materials, lassos and `reviewFile` are in `effects-and-feedback.md`.
+Look at it (`scene_look`, `scene_review`, `scene_fit_look`), save or undo (`scene_checkpoint`, `scene_restore`), or inspect (`scene_inspect`, `mesh_inspect`). Beside the loop: `mesh_edit` and `mesh_stack` edit polygon meshes (see the modeling row below), and `scene_apply { "type": "operator", ... }` runs scene/mesh batch operators (`scene_capabilities` topic `operators`). `scene_ask_user` lets the person pin notes (or lasso a region) on the view when a change is hard to put in words; `scene_export_web` with `review: true` does the same on a phone. Shared materials, lassos and `reviewFile` are in `effects-and-feedback.md`.
 
 `sessionId` may be left out: the last used scene is meant. With two scenes open, pass it on every call. The server keeps 4 scenes and closes the least recently used (`evictedSessions` in the create result), and 16 checkpoints per scene, oldest first (`evictedCheckpointIds`).
 Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `branch` per shot), keep one with `scene_restore`.
@@ -43,8 +43,7 @@ Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `
 | Lens, focal length, depth of field, shift, orthographic | `${CLAUDE_SKILL_DIR}/references/camera.md` |
 | Motion tracks (camera, nodes, lights, sun, sky, effects), shots, timeline | `${CLAUDE_SKILL_DIR}/references/film-and-animation.md` |
 | A call failed, a diagnostic appeared, the picture is wrong | `${CLAUDE_SKILL_DIR}/references/errors-and-recovery.md` |
-| Explosion, `material.retro`, vehicle damage, pins and lasso from the person, review page, splat palette | `${CLAUDE_SKILL_DIR}/references/effects-and-feedback.md` |
-| A playable game: animate a placed, retargeted character (idle, walk, run), web export | `${CLAUDE_SKILL_DIR}/references/game.md` |
+| Explosion, `material.retro`, pins and lasso from the person, review page, splat palette | `${CLAUDE_SKILL_DIR}/references/effects-and-feedback.md` |
 | Polygon modeling: extrude, inset, bevel, booleans, mirror, array, retopo, LODs, bake, UV check | `${CLAUDE_SKILL_DIR}/references/mesh-modeling.md` |
 | Scene code against the npm library, not MCP | `${CLAUDE_SKILL_DIR}/references/scene-contract.md` |
 

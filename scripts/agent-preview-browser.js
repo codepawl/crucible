@@ -11,7 +11,6 @@ import { installCoplanarDiagnostics } from '../src/coplanar-overlap.js';
 import { applyProjection } from '../src/camera.js';
 import { mat4 } from 'gl-matrix';
 import { createSceneBvhCache, runSceneGate } from '../packages/linter/index.mjs';
-import { listAddedControllerKinds, listAddedCameraRigKinds, listControllerKinds, listCameraRigKinds, unregisterControllerKind, unregisterCameraRigKind } from '../src/player.js';
 import { fitAgentShadow, resolveAgentShadow, agentEnvironmentMap } from '../src/agent-look.js';
 import { clayPartsFor } from '../src/clay-look.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
@@ -64,7 +63,7 @@ import { BRANCH_LIMITS, createBranchStore } from '../src/agent-branches.js';
 import { wedgeOperation } from '../src/agent-wedge.js';
 import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-asset-limits.js';
 import { describeMarks, validateMarks } from '../src/agent-annotate.js';
-import { sceneQueryFor, partMaterialsFor, summarizeWalkMap, walkOptionsFor, createQueryOnlyCache } from './agent-walkmap.js';
+import { createSceneQuery } from '../src/scene-query.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
 
@@ -1341,23 +1340,39 @@ function computeLastApplyDiff(record, diff, afterRecipe, operations) {
   };
 }
 
-// Kinds an addon registers are checked against what its package.json declared; one it did not declare is taken back.
-const addonKindRegistries = () => [
-  { point: 'registerController', field: 'controllers', list: listControllerKinds, remove: unregisterControllerKind },
-  { point: 'registerCameraRig', field: 'cameraRigs', list: listCameraRigKinds, remove: unregisterCameraRigKind },
-];
-
-function takeBackKinds(before, registries) {
-  for (const registry of registries) {
-    for (const kind of registry.list()) if (!before[registry.field].includes(kind)) registry.remove(kind);
+function matrixChecksum(parts) {
+  let total = 0;
+  for (const part of parts) {
+    for (let index = 0; index < 16; index++) total += part.matrix[index] * (index + 1);
   }
+  return total;
+}
+
+function queryPartsOf(scene) {
+  if (typeof scene.queryParts === 'function') return scene.queryParts();
+  return scene.parts.map(part => ({ id: part.name, geometry: part.geometry, matrix: part.matrix, material: part.material?.id }));
+}
+
+function partMaterialsFor(record) {
+  const materials = {};
+  for (const part of queryPartsOf(record.scene)) {
+    if (part.material !== undefined && part.material !== null) materials[part.id] = part.material;
+  }
+  return materials;
+}
+
+function sceneQueryFor(record) {
+  const parts = queryPartsOf(record.scene);
+  const key = `${record.scene.revision}:${parts.length}:${matrixChecksum(parts)}`;
+  if (record.sceneQueryKey !== key) {
+    record.sceneQuery?.dispose();
+    record.sceneQuery = createSceneQuery(parts);
+    record.sceneQueryKey = key;
+  }
+  return record.sceneQuery;
 }
 
 async function loadAddonModule({ url, name, extensionPoints }) {
-  const { setAddedGameKinds } = await import('../src/game-setup.js');
-  setAddedGameKinds(() => ({ controllers: listAddedControllerKinds(), cameraRigs: listAddedCameraRigKinds() }));
-  const kindRegistries = addonKindRegistries();
-  const before = Object.fromEntries(kindRegistries.map(registry => [registry.field, registry.list()]));
   try {
     const entry = await import(/* @vite-ignore */ url);
     if (typeof entry.registerAddon !== 'function') {
@@ -1365,17 +1380,9 @@ async function loadAddonModule({ url, name, extensionPoints }) {
     }
     entry.registerAddon();
   } catch (error) {
-    takeBackKinds(before, kindRegistries);
     throw error;
   }
-  const added = Object.fromEntries(kindRegistries.map(registry => [registry.field, registry.list().filter(kind => !before[registry.field].includes(kind))]));
-  const undeclared = kindRegistries.filter(registry => added[registry.field].length > 0 && !extensionPoints.includes(registry.point));
-  if (undeclared.length > 0) {
-    takeBackKinds(before, kindRegistries);
-    const used = undeclared.map(registry => `${registry.point} (${added[registry.field].join(', ')})`).join(', ');
-    throw new RangeError(`${name} registered ${used} but its package.json "crucible".extensionPoints does not declare it. Add the point to extensionPoints, or stop registering it.`);
-  }
-  return added;
+  return {};
 }
 
 window.__agentPreview = {
@@ -1677,18 +1684,6 @@ window.__agentPreview = {
     }
     if (!allAgentSceneModulesLoaded()) return loadAllAgentSceneModules().then(() => this.inspectMeshes({ sessionId, ...options }));
     return { sessionId, ...scene.inspectMeshes(options) };
-  },
-  async queryOnlyWalkMap({ data, ...input }) {
-    queryOnly ??= createQueryOnlyCache(parseGltf);
-    return queryOnly.walkMap({ ...input, bytes: data === undefined ? undefined : bytesFromBase64(data) });
-  },
-  async walkMap({ sessionId, clearance = 2, groundRange, keepOut, streetY, includeCells = false, ...options }) {
-    const record = requireSession(sessionId);
-    if (!allAgentSceneModulesLoaded()) await loadAllAgentSceneModules();
-    const started = performance.now();
-    const query = sceneQueryFor(record);
-    const map = query.walkMap(walkOptionsFor(options, keepOut, streetY));
-    return { sessionId, revision: record.scene.revision, ...summarizeWalkMap(map, { clearance, groundRange, keepOut, includeCells }), skippedParts: query.skipped.length, milliseconds: Math.round(performance.now() - started) };
   },
   apply(input) {
     registerLookData(input.lookData);

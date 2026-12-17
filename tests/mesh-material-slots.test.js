@@ -165,12 +165,8 @@ function withoutSlotsList() {
   return recipe;
 }
 
-test('a node with material slots is one body for physics, one entry of world bounds, and refuses a skin', async () => {
+test('a node with material slots is one entry of world bounds and refuses a skin', () => {
   const scene = createAgentScene(slottedRecipe());
-  const { bodyGeometriesOf } = await import('../src/game-physics.js');
-  const recipe = scene.exportRecipe();
-  const bodyGeometry = bodyGeometriesOf(recipe, scene.parts).get('block');
-  assert.equal(bodyGeometry.indices.length / 3, 12, 'the collider reads every slot, not the last one');
   assert.equal(scene.worldBounds().filter(entry => entry.name === 'block').length, 1);
   const skinned = slottedRecipe();
   skinned.armatures = [{ id: 'rig', bones: [{ name: 'root', parent: null, head: [0, 0, 0], tail: [0, 0.5, 0] }] }];

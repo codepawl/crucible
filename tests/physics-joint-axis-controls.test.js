@@ -4,8 +4,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhysicsScene } from '../src/physics.js';
 import { loadPhysicsEngine } from '../src/agent-scene.js';
-import { createPhysicsSystem } from '../src/physics-runtime.js';
-import { joltAdapter } from '../src/physics-jolt.js';
 
 await loadPhysicsEngine();
 
@@ -126,13 +124,6 @@ test('bad axisControls name the value and what to pass', async () => {
   const wrongType = genericScene(undefined);
   wrongType.joints[0] = { ...wrongType.joints[0], type: 'revolute', free: undefined, axisControls: { angX: { limits: [-1, 1] } } };
   await assert.rejects(bake(wrongType), /axisControls requires a generic joint/);
-});
-
-test('the Jolt adapter refuses axisControls with a message that says to use Rapier', async () => {
-  await assert.rejects(
-    createPhysicsSystem(genericScene({ angX: { limits: [-0.3, 1] } }), { adapter: joltAdapter }),
-    /Jolt adapter does not build per-axis limits.*use the Rapier adapter/,
-  );
 });
 
 const RECORDED_GENERIC_DIGEST = 'e9014b6902ee2c9ff447f8718a432a31e8eb0579ec636ade18fadf11a7306faf';

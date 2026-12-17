@@ -1,7 +1,7 @@
 {
   "name": "crucible-addon-starter",
   "version": "0.1.0",
-  "description": "A starter for a Crucible addon: registers a hover controller kind.",
+  "description": "A starter for a Crucible addon: validates and exports a tint user GLSL pass.",
   "type": "module",
   "main": "./src/index.js",
   "exports": "./src/index.js",
@@ -13,7 +13,7 @@
   },
   "crucible": {
     "range": ">=0.19.0 <1.0.0",
-    "extensionPoints": ["registerController"],
+    "extensionPoints": ["userPass"],
     "bundleBytes": 2048
   },
   "peerDependencies": {
