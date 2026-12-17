@@ -55,7 +55,7 @@ try {
   await server.listen();
   const args = ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-renderer-backgrounding', '--disable-audio-output'];
   if (backend === 'cpu') args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
-  browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args });
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args });
   for (const hdr of [true, false]) {
     const label = hdr ? 'hdr' : 'sdr';
     await writeFile(`artifacts/view-transform-${label}.html`, harness(hdr));

@@ -64,7 +64,7 @@ try {
   const port = server.httpServer.address().port;
   const args = ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-renderer-backgrounding', '--disable-audio-output'];
   if (backend === 'cpu') args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
-  browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args });
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -76,10 +76,10 @@ try {
     draw();
     const before = pixels();
     const checkpoint = session.checkpoint();
-    const geometryBuffers = renderer.geometryBuffers.get(session.parts.find(part => part.name === 'fin-0').geometry);
+    const geometryBuffers = renderer.geometryBuffers.get(session.parts.find(part => part.name === 'pillar-0').geometry);
     const originalBuffers = [...geometryBuffers.values()];
     const firstCounters = { ...counters };
-    session.apply([{ type: 'add-node', node: { id: 'extra-fin', geometry: 'fin', material: 'brass', translation: [-0.9, 0.8, 0.1], scale: [0.5, 0.5, 0.5] } }], { expectedRevision: session.revision });
+    session.apply([{ type: 'add-node', node: { id: 'extra-pillar', geometry: 'pillar', material: 'brass', translation: [-1.15, 0.78, 0.95], scale: [0.14, 1.15, 0.14] } }], { expectedRevision: session.revision });
     renderer.replaceParts(session.parts);
     draw();
     const after = pixels();
@@ -104,7 +104,7 @@ try {
     try {
       renderer.replaceParts([...session.parts, staged]);
     } catch (error) {
-      budgetRejected = /staged replacement/.test(error.message);
+      budgetRejected = /Memory budget cannot hold|staged replacement/.test(error.message);
     }
     renderer.memoryBudgetMiB = previousBudget;
     const noFailedAllocations = counters.buffers === allocationCount;
@@ -150,13 +150,13 @@ try {
   assert.equal(edited.committed, true);
   assert.equal(edited.revision, 1);
   assert.equal(edited.renderSucceeded, false);
-  assert.match(edited.renderError, /staged replacement/);
+  assert.match(edited.renderError, /Memory budget cannot hold|staged replacement/);
   const recovered = await runtime.look({ sessionId, width: 128, height: 128 });
   assert.equal(recovered.metadata.revision, 1);
   assert.equal(recovered.metadata.geometryBuffers, 7);
   assert.equal(recovered.metadata.width, 128);
   assert.ok(recovered.metadata.estimatedBytes < 32 * 1048576);
-  assert.equal((await runtime.inspect({ sessionId })).counts.parts, 19);
+  assert.equal((await runtime.inspect({ sessionId })).counts.parts, 44);
   console.log(JSON.stringify({ stagingRecovery: true, revision: 1, preview: [128, 128], budgetMiB: 32 }));
 } finally {
   await runtime.close();

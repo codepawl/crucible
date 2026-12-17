@@ -14,7 +14,7 @@ import { createScratchDirectory } from './scratch-directory.mjs';
 setPriority(0, constants.priority.PRIORITY_BELOW_NORMAL);
 const WIDTH = 320;
 const HEIGHT = 240;
-const HERO = 'glow';
+const HERO = 'shoji';
 const directory = await createScratchDirectory('crucible-mcp-compositing-');
 const cli = resolve(process.argv[2] ?? 'bin/crucible-mcp.mjs');
 let diagnostics = '';
