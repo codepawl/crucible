@@ -355,9 +355,9 @@ test('smoothStrands rounds a strand through its own points', () => {
   assert.throws(() => smoothStrands(corner, 1, 4, 9), /Strand subdivisions must be a whole number from 1 to 8; found 9/);
 });
 
-test('loadFur gives the fur and ribbon functions', async () => {
+test('loadFur gives the fur, ribbon and GPU functions', async () => {
   const fur = await loadFur();
-  for (const name of ['growFur', 'createFurSimulation', 'stepFur', 'poseFur', 'readFur', 'smoothStrands', 'buildStrandRibbons']) assert.equal(typeof fur[name], 'function', name);
+  for (const name of ['growFur', 'createFurSimulation', 'stepFur', 'poseFur', 'readFur', 'smoothStrands', 'buildStrandRibbons', 'createFurRibbons', 'createFurSolver', 'furShareAtDistance']) assert.equal(typeof fur[name], 'function', name);
 });
 
 function combedTips(options) {
