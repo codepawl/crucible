@@ -51,6 +51,13 @@ Open tube ends have no caps. Paths can intersect themselves. A bad radius, `clos
 
 Segments range from 3 to 2048. Radial segments range from 3 to 128.
 
+### Routing pipes, hoses and wires
+
+Route every pipe, hose, conduit or electrical cable as **one continuous `tube` (or `curve`)** instead of chaining separate straight `cylinder` rods that meet or intersect at sharp 90-degree corners.
+
+- Replace each sharp corner waypoint with a circular fillet arc whose bend radius is at least `3 * radius` (6 to 12 evenly spaced points along the arc, plus straight tangent samples just before and after the arc so the Catmull-Rom spline stays straight along straight runs and never overshoots or folds inside the bend).
+- Seat open ends inside terminal collars, glands or ferrules where the run enters a housing or connector, and animate any flow indicator along that same rounded centerline path.
+
 ## Curve
 
 `curve(points, { closed = false, radius = 0.05, taper, profile, resolution = 12, radialSegments = 8, maxVertices })`
