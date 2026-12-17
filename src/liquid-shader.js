@@ -17,7 +17,7 @@ import { waterMirrorFunctionsGlsl, waterMirrorUniformsGlsl } from './water-mirro
 export const liquidFragmentShader = `#version 300 es
 precision highp float;
 in vec3 worldPosition;
-in vec3 worldNormal;
+centroid in vec3 worldNormal;
 flat in vec3 baseColor;
 flat in vec4 surface;
 flat in vec4 instanceEmission;

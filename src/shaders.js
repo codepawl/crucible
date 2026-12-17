@@ -94,6 +94,7 @@ export const FLUSH_MINIMUM_DISTANCE = 0.5;
 const NORMAL_MAP_SPECULAR_CODE = {
   declarations: 'float normalMapSpecularFade = 1.0;\n',
   illuminateSpecular: '  specular *= normalMapSpecularFade;\n',
+  environmentSpecular: '  skyReflection *= normalMapSpecularFade;\n',
   worldSurface: `  if (specularAntiAliasing > 0.0) {
     vec3 fadeNormalX = dFdx(normal);
     vec3 fadeNormalY = dFdy(normal);
@@ -109,7 +110,7 @@ const TANGENT_ABSENT = { normalDeclaration: 'layout(location=1) in vec3 normal;\
 // basis). A direction transforms with the model and joint matrices, not with the normal matrix, and its handedness flips with a mirrored model.
 const TANGENT_VERTEX_CODE = {
   normalDeclaration: 'layout(location=1) in vec4 normalAndTangentCode;\n',
-  varying: 'out vec4 worldTangent;\n',
+  varying: 'centroid out vec4 worldTangent;\n',
   mainStart: '  vec3 normal = normalAndTangentCode.xyz;\n',
   transform: `  worldTangent = vec4(0.0);
   if (abs(normalAndTangentCode.w) > ${TANGENT_CODE_MINIMUM}) {
@@ -130,7 +131,7 @@ const TANGENT_VERTEX_CODE = {
 // one leaves worldTangent at zero, so a draw that mixes geometries with and without tangents still shades each correctly.
 function tangentFragmentCode(normalUv) {
   return {
-  declarations: 'in vec4 worldTangent;\n',
+  declarations: 'centroid in vec4 worldTangent;\n',
   tangentFrame: `// A glTF frame: bitangent = cross(normal, tangent) * handedness. The back face of a double-sided surface flips tangent and bitangent with the normal.
 vec3 suppliedMappedNormal(vec3 normal) {
   vec3 tangent = worldTangent.xyz - normal * dot(normal, worldTangent.xyz);
@@ -183,7 +184,8 @@ uniform float wind;
 uniform float explosionProgress;
 uniform vec3 explosionCenter;
 uniform float assemblyAmount;
-out vec3 worldPosition, worldNormal;
+out vec3 worldPosition;
+centroid out vec3 worldNormal;
 ${tangent.varying}#ifdef INSTANCED
 flat out vec3 baseColor;
 flat out vec4 surface;
@@ -205,7 +207,7 @@ out vec2 vertexWear;
 out vec4 shadowPosition;
 #endif
 out vec2 textureUV, lightmapUV;
-${retro.head ?? ''}out vec3 boxPosition, boxNormal;
+${retro.head ?? ''}centroid out vec3 boxPosition, boxNormal;
 ${skinningShader(features)}
 ${morphingShader(features)}
 ${windShader(features)}
@@ -442,7 +444,8 @@ function buildFragmentShader(featureDefines, featureCode) {
   return `#version 300 es
 ${featureDefines}
 precision highp float;
-in vec3 worldPosition, worldNormal;
+in vec3 worldPosition;
+centroid in vec3 worldNormal;
 #ifdef INSTANCED
 flat in vec3 baseColor;
 flat in vec4 surface;
@@ -556,7 +559,7 @@ uniform float hasOcclusionMap;
 uniform float hasEmissiveMap;
 uniform vec2 normalScale;
 uniform float occlusionStrength;
-in vec3 boxPosition, boxNormal;
+centroid in vec3 boxPosition, boxNormal;
 uniform float boxMapScale;
 uniform int boxMapAxis;
 // Dielectric reflectance at normal incidence (rgb) and grazing F90 (w), clear coat (strength, roughness) and sheen (colour, roughness)
@@ -727,22 +730,6 @@ vec4 sampleBox(sampler2D source) {
   return texture(source, coordinates.zy) * weights.x + texture(source, coordinates.xz) * weights.y + texture(source, coordinates.xy) * weights.z;
 }
 
-// Whiteout blend of the three tangent-space normals, done in object space and then moved to world space.
-vec3 boxMappedNormal(vec3 normal) {
-  vec3 coordinates = boxAxisSwap(boxPosition) * boxMapScale;
-  vec3 objectNormal = boxAxisSwap(normalize(boxNormal));
-  vec3 weights = boxWeights(objectNormal);
-  vec3 sampleX = texture(normalMap, coordinates.zy).xyz * 2.0 - 1.0;
-  vec3 sampleY = texture(normalMap, coordinates.xz).xyz * 2.0 - 1.0;
-  vec3 sampleZ = texture(normalMap, coordinates.xy).xyz * 2.0 - 1.0;
-  vec3 blendX = vec3(sampleX.xy * normalScale + objectNormal.zy, abs(sampleX.z) * objectNormal.x);
-  vec3 blendY = vec3(sampleY.xy * normalScale + objectNormal.xz, abs(sampleY.z) * objectNormal.y);
-  vec3 blendZ = vec3(sampleZ.xy * normalScale + objectNormal.xy, abs(sampleZ.z) * objectNormal.z);
-  vec3 blended = blendX.zyx * weights.x + blendY.xzy * weights.y + blendZ * weights.z;
-  vec3 world = normalize(boxNormalMatrix * boxAxisSwap(blended));
-  return dot(world, normal) < 0.0 ? -world : world;
-}
-
 // Toksvig variance: a normal map mip averages texels that disagree, so the filtered normal is shorter than 1.
 // The shortfall is the detail the pixel can no longer resolve, and it widens the highlight instead of sparkling.
 float normalMapVariance = 0.0;
@@ -754,6 +741,30 @@ float mappedNormalVariance(vec4 normalTexel) {
   normalMapSpread = normalTexel.w > ${UNBAKED_ALPHA_THRESHOLD} ? 0.0 : normalTexel.w * normalTexel.w;
   float storedLength = clamp(length(normalTexel.xyz * 2.0 - 1.0), 0.05, 1.0);
   return (1.0 - storedLength) / storedLength;
+}
+
+vec3 boxMappedNormal(vec3 normal) {
+  vec3 coordinates = boxAxisSwap(boxPosition) * boxMapScale;
+  vec3 objectNormal = boxAxisSwap(normalize(boxNormal));
+  vec3 weights = boxWeights(objectNormal);
+  vec4 texelX = texture(normalMap, coordinates.zy);
+  vec4 texelY = texture(normalMap, coordinates.xz);
+  vec4 texelZ = texture(normalMap, coordinates.xy);
+  float vX = mappedNormalVariance(texelX), sX = normalMapSpread;
+  float vY = mappedNormalVariance(texelY), sY = normalMapSpread;
+  float vZ = mappedNormalVariance(texelZ), sZ = normalMapSpread;
+  normalMapVariance = vX * weights.x + vY * weights.y + vZ * weights.z;
+  normalMapSpread = sX * weights.x + sY * weights.y + sZ * weights.z;
+  vec3 sampleX = texelX.xyz * 2.0 - 1.0;
+  vec3 sampleY = texelY.xyz * 2.0 - 1.0;
+  vec3 sampleZ = texelZ.xyz * 2.0 - 1.0;
+  vec3 blendX = vec3(sampleX.xy * normalScale + objectNormal.zy, abs(sampleX.z) * objectNormal.x);
+  vec3 blendY = vec3(sampleY.xy * normalScale + objectNormal.xz, abs(sampleY.z) * objectNormal.y);
+  vec3 blendZ = vec3(sampleZ.xy * normalScale + objectNormal.xy, abs(sampleZ.z) * objectNormal.z);
+  vec3 blended = blendX.zyx * weights.x + blendY.xzy * weights.y + blendZ * weights.z;
+  vec3 world = boxNormalMatrix * boxAxisSwap(blended);
+  world = dot(world, world) > 1e-12 ? normalize(world) : normal;
+  return dot(world, normal) < 0.0 ? -world : world;
 }
 ${featureCode("tangentFrame")}
 vec3 mappedNormal(vec3 normal) {
@@ -790,7 +801,9 @@ ${featureCode("suppliedTangent")}  vec3 positionX = dFdx(worldPosition);
 // Cycles' ensure_valid_reflection bends such a normal toward the geometric one until the reflection just clears the surface.
 // A normal that already reflects above the surface comes back unchanged.
 vec3 ensureValidReflection(vec3 geometricNormal, vec3 viewDirection, vec3 normal) {
-  // A tangent-space z below zero (a colour photo read as a normal) points into the surface: fold it out, keeping its tilt.
+  float geometricView = dot(geometricNormal, viewDirection);
+  if (geometricView <= 0.0) return geometricNormal;
+  normal = normalize(mix(geometricNormal, normal, smoothstep(0.0, 0.22, geometricView)));
   float normalHeight = dot(normal, geometricNormal);
   if (normalHeight < 0.0) normal -= 2.0 * normalHeight * geometricNormal;
   vec3 reflected = 2.0 * dot(normal, viewDirection) * normal - viewDirection;
@@ -1054,7 +1067,7 @@ ${featureCode("areaRadiance")}      radiance += illuminate(normal, viewDirection
   }
   // Leaf and grass cards keep a faint sheen; full sky reflection washed grazing cards grey-blue.
   float skyReflection = canopyShaded ? 0.3 : 1.0;
-  vec3 reflected = reflect(-viewDirection, specularNormal);
+${featureCode("environmentSpecular")}  vec3 reflected = reflect(-viewDirection, specularNormal);
 ${featureCode("probeReflection")}${featureCode("irradianceGridOcclusion")}  if (ENVIRONMENT_ENABLED) {
     // color * (1 - ambientMix) leaves the reflections alone and takes that share off the environment's diffuse light.
     radiance += environmentLighting(normal, specularNormal, baseReflectance, viewDirection, reflected, color * (1.0 - ambientMix), metallic, roughness, occlusion, ambientIntensity, skyReflection);
