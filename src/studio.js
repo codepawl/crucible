@@ -8,6 +8,7 @@ import { createFilmLookRows } from './studio-look-gallery.js';
 import { CrucibleRenderer, studioFloorHeight } from './renderer.js';
 import { ProgramNotReady, isLinkComplete, setPreparing } from './gl-program.js';
 import { exportGlb } from './export.js';
+import { filterRenderableParts, isPartSkippedInRender } from './export-render-filter.js';
 import { dataUrlByteLength, formatFileSize, lastPathName } from './studio-export.js';
 import { encodePack } from './scene-pack-format.js';
 import { checkImageBudget } from './scene-pack-limits.js';
@@ -73,7 +74,7 @@ import { isModifierKey, isPopoverOpen, longestTransitionMilliseconds, popoverOpe
 import { placePopoverVertically } from './studio-popover-placement.js';
 import { SNAP_TARGETS } from './studio-snapping.js';
 import { createOutlinerParentDrag } from './studio-parenting.js';
-import { createNodeRowButtons, lockKeyOf, lockOwnersOf } from './studio-lock-toggle.js';
+import { createNodeRowButtons, nodeRowKeyOf, rowButtonsContextOf } from './studio-lock-toggle.js';
 import { editIconName } from './studio-edit-names.js';
 import { createPostPassNotice, createPostPassPlanner, installPostPasses, sceneHasPostPasses } from './studio-post-passes.js';
 import { createViewportShadingControls } from './studio-viewport-shading.js';
@@ -92,10 +93,7 @@ import './studio-look-gallery.js';
 import { createFaceMaterialPanel, planJoinOperations } from './studio-material-slots.js';
 import { createMaterialSwatches } from './studio-material-swatches.js';
 import { createEmptySelectState } from './studio-empty-select.js';
-import {
-  BASE_STUDIO_WORKSPACES,
-  createWorkspaceTabController,
-} from './studio-workspace-tabs.js';
+import { BASE_STUDIO_WORKSPACES, createWorkspaceTabController } from './studio-workspace-tabs.js';
 import { createWorkspaceBar } from './studio-workspace-bar.js';
 import { createEditorDrawer, createInspectorTabShell } from './studio-editor-drawer.js';
 import { createStudioModeActions } from './studio-mode-switcher.js';
@@ -2162,7 +2160,7 @@ export function createStudio(container, {
     preferences: () => ({ ...preferences, lengthUnit: sceneLengthUnit(controller.scene.output, preferences.lengthUnit) }), setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
     proportional: { isAvailable: () => Boolean(meshEditor?.active), isEnabled: () => Boolean(meshEditor?.proportional?.enabled), toggle: toggleProportional },
     proportionalMenuButton, proportionalPopoverId: PROPORTIONAL_POPOVER_ID,
-    modeSwitcher: createStudioModeActions({ getSculptActive: () => Boolean(sculptMode?.active), getMeshEditActive: () => Boolean(meshEditor?.active), getDrawerTab: () => editorDrawer?.activeTab() ?? null, enterMeshEdit: () => enterMeshEdit(), leaveMeshEdit: () => leaveMeshEdit(), enterSculptMode: () => enterSculptMode(), leaveSculptMode: () => leaveSculptMode(), selectInspectorTab: id => selectInspectorTab(id), collapseDrawer: () => editorDrawer?.collapse(), syncUi: () => syncUi() }),
+    modeSwitcher: createStudioModeActions({ getSculptActive: () => Boolean(sculptMode?.active), getMeshEditActive: () => Boolean(meshEditor?.active), getDrawerTab: () => editorDrawer?.activeTab() ?? null, getInspectorTab: () => controller.activeTab, enterMeshEdit: () => enterMeshEdit(), leaveMeshEdit: () => leaveMeshEdit(), enterSculptMode: () => enterSculptMode(), leaveSculptMode: () => leaveSculptMode(), selectInspectorTab: id => selectInspectorTab(id), collapseDrawer: () => editorDrawer?.collapse(), syncUi: () => syncUi() }),
   });
   const readoutCamera = createElement(documentReference, 'span');
   const readoutSelection = createElement(documentReference, 'span', { className: 'crucible-studio-readout-selection' });
@@ -3242,15 +3240,16 @@ export function createStudio(container, {
         stripped.push(PACK_UNSUPPORTED_MODULES[moduleName]);
       }
     }
-    checkImageBudget(stillScene.parts);
+    const packParts = filterRenderableParts(stillScene.parts, 'Web Pack');
+    checkImageBudget(packParts);
     const packBytes = encodePackOrRefuse(encodePack, {
       shaderModules,
       camera: stillScene.camera,
       environment,
       environmentMap: packedSkyOf(environment),
       effects: stillScene.effects,
-      shadowBounds: resolveAgentShadow(fitAgentShadow(stillScene.shadow, stillScene.parts), environment.lightDirection),
-      parts: stillScene.parts.map(part => ({
+      shadowBounds: resolveAgentShadow(fitAgentShadow(stillScene.shadow, packParts), environment.lightDirection),
+      parts: packParts.map(part => ({
         name: part.name,
         geometry: part.geometry,
         material: part.material,
@@ -4321,7 +4320,7 @@ export function createStudio(container, {
     });
     const sceneObjects = controller.listSceneObjects().filter(object => !queryText || object.label.toLowerCase().includes(queryText) || object.key.includes(queryText));
     const selectedNodeIdSet = new Set(controller.selectedNodeIds);
-    const lockContext = { nodeById: new Map(recipe.nodes.map(node => [node.id, node])), owners: lockOwnersOf(recipe.nodes) };
+    const lockContext = rowButtonsContextOf(recipe);
     const wantedRows = [
       ...sceneObjects.map(object => ({
         rowKey: `object:${object.key}`,
@@ -4334,7 +4333,7 @@ export function createStudio(container, {
         const iconName = treeIconName(node, geometriesById);
         return {
           rowKey: `node:${node.id}`,
-          contentKey: `${depth}:${node.label ?? ''}:${node.visible ?? true}:${iconName}:${lockKeyOf(node, lockContext)}`,
+          contentKey: `${depth}:${node.label ?? ''}:${node.visible ?? true}:${iconName}:${nodeRowKeyOf(node, lockContext)}`,
           selected: selectedNodeIdSet.has(node.id),
           active: node.id === controller.selectedNodeId,
           fill: node.material && materialColors.has(node.material) ? materialColors.get(node.material) : '',
@@ -4646,17 +4645,18 @@ export function createStudio(container, {
       exportPanel.clearResults();
       exportResultSceneKey = null;
     }
-    const partCount = scene.parts.length;
+    const renderableParts = scene.parts.filter(part => !isPartSkippedInRender(part));
+    const partCount = renderableParts.length;
     const noParts = partCount === 0;
     for (const kindId of ['model', 'pack']) exportPanel.setBlocked(kindId, noParts);
     if (noParts) {
-      const reason = [{ icon: 'warning', text: 'No parts to save' }];
+      const reason = [{ icon: 'warning', text: scene.parts.length ? 'No parts set to render' : 'No parts to save' }];
       exportPanel.showFacts('model', reason);
       exportPanel.showFacts('pack', reason);
       return;
     }
     const partsFact = { text: `${partCount} ${partCount === 1 ? 'part' : 'parts'}` };
-    const triangleCount = Math.round(scene.parts.reduce((count, part) => count + (part.geometry?.indices?.length ?? 0) / 3, 0));
+    const triangleCount = Math.round(renderableParts.reduce((count, part) => count + (part.geometry?.indices?.length ?? 0) / 3, 0));
     exportPanel.showFacts('model', [partsFact, { text: `${triangleCount.toLocaleString('en-US')} triangles` }]);
     try {
       const { stripped } = buildPackReadyRecipe(controller.exportRecipe());

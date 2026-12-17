@@ -17,6 +17,7 @@ import {
   collectFileSceneWarnings,
   DEFAULT_MEMORY_BUDGET_MIB,
   needsLightShapesForEnvironment,
+  needsMaterialSnippetsForOverrides,
   needsWorldMaterialsForOverrides,
   reportFileSceneWarnings,
   resolveFileSceneGltfOptions,
@@ -42,9 +43,11 @@ export async function applyFileSceneMaterials(parts, materials) {
   if (materials === undefined) {
     return { parts, replaced: new Map() };
   }
-  const requiresWater = needsWorldMaterialsForOverrides(materials, parts);
-  const worldMaterialShader = requiresWater ? await import('./world-material-shader.js') : null;
-  return applyFileSceneMaterialOverridesWithReplacements(parts, materials, worldMaterialShader);
+  const [worldMaterialShader, materialSnippet] = await Promise.all([
+    needsWorldMaterialsForOverrides(materials, parts) ? import('./world-material-shader.js') : null,
+    needsMaterialSnippetsForOverrides(materials) ? import('./material-snippet.js') : null,
+  ]);
+  return applyFileSceneMaterialOverridesWithReplacements(parts, materials, worldMaterialShader, materialSnippet?.normalizeMaterialSnippet ?? null);
 }
 
 // Loads the "glbRest" files with the first file's shared textures and joins every file's parts in the order the showcase page

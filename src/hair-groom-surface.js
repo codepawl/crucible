@@ -25,9 +25,13 @@ export function falloffWeight(stroke, point) {
   return stroke.strength * shaped;
 }
 
-/** How many strands the `add` strokes of a list grow in total (before any are refused for finding no surface). */
+/** How many strands the `add` and `density` strokes of a list can grow in total (before any are refused for finding no surface). */
 export function addedStrandCount(strokes = []) {
-  return strokes.reduce((sum, stroke) => sum + (stroke.type === 'add' ? stroke.count : 0), 0);
+  return strokes.reduce((sum, stroke) => {
+    if (stroke.type === 'add') return sum + stroke.count;
+    if (stroke.type === 'density' && stroke.mode !== 'remove') return sum + (stroke.maxAdded ?? 64);
+    return sum;
+  }, 0);
 }
 
 /** The strand moves the `slide` strokes of a list ask for: each slide stroke tests every strand once. */

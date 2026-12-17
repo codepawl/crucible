@@ -8,6 +8,7 @@ import { RENDER_PASS_NAMES, RENDER_OUTPUT_FORMATS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, clipFormatFrom } from './render-clip-formats.mjs';
 import { COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE } from './render-compressed-formats.mjs';
 import { parseQuality } from './agent-render-quality.mjs';
+import { loopJobSettings } from './render-job-loop.js';
 import { estimateFrameBytes } from '../src/budget.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { recipeMoves } from '../src/motion-hint.js';
@@ -194,7 +195,7 @@ export function normalizeJobSettings(input, clips, recipe) {
 
 function settingsFrom(input, clips = [], recipe) {
   if (input?.kind === 'icons') return normalizeIconSettings(input);
-  objectKeys(input, ['kind', 'width', 'height', 'fps', 'duration', 'animation', 'motion', 'rendererTime', 'passes', 'renderer', 'timeline', 'audio', 'encoder', 'transparent', 'format', 'imageQuality', 'multilayer', 'region', 'quality', 'stillCount', 'mattes'], 'settings');
+  objectKeys(input, ['kind', 'width', 'height', 'fps', 'duration', 'animation', 'motion', 'rendererTime', 'passes', 'renderer', 'timeline', 'audio', 'encoder', 'transparent', 'format', 'imageQuality', 'multilayer', 'region', 'quality', 'stillCount', 'mattes', 'loop'], 'settings');
   if (!['image', 'stills', 'video'].includes(input.kind)) throw new TypeError('kind must be image, stills, video or icons.');
   rejectImageClockFields(input);
   const largeFrame = input.kind === 'image';
@@ -217,14 +218,17 @@ function settingsFrom(input, clips = [], recipe) {
   const clipDefault = placedClipDefaultDuration(input, clips, recipe, bakeSeconds);
   const defaultDuration = timelineStart === undefined || input.kind === 'image' ? bakeDefault ?? clipDefault ?? 1 : filmTimelineDuration(recipe.timeline) - timelineStart;
   const framesAsked = stillsFrameCountFrom(input);
+  // A looped clip lasts whole loops and leaves out the frame that would repeat frame 0.
+  const looped = input.loop === undefined ? undefined : loopJobSettings(input, { fps, maximumSeconds: MAXIMUM_VIDEO_SECONDS });
   // A stills job that sets frames samples the motion clock every 1 / fps seconds, like a video; its duration is the span of those samples.
-  const duration = framesAsked === undefined
+  const duration = looped ? looped.duration : framesAsked === undefined
     ? boundedNumber(input.duration ?? defaultDuration, 0.1, MAXIMUM_VIDEO_SECONDS, 'duration')
     : stillsSequenceDuration(input, framesAsked, fps);
-  const frameCount = input.kind === 'image' ? 1 : input.kind === 'stills' ? framesAsked ?? 8 : videoFrameCount(fps, duration);
+  const frameCount = looped ? looped.frameCount : input.kind === 'image' ? 1 : input.kind === 'stills' ? framesAsked ?? 8 : videoFrameCount(fps, duration);
   if (frameCount > MAXIMUM_JOB_FRAMES) throw new RangeError(`Job exceeds ${MAXIMUM_JOB_FRAMES} frames. Lower fps or duration.`);
   const result = { kind: input.kind, width, height, fps, duration, frameCount };
   if (framesAsked !== undefined) result.stillCount = framesAsked;
+  if (looped) result.loop = looped.loop;
   if (input.passes !== undefined) result.passes = passesFrom(input.passes, input.kind);
   if (input.renderer !== undefined) result.renderer = rendererFrom(input.renderer, input.passes);
   if (input.mattes !== undefined) result.mattes = mattesFrom(input);

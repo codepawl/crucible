@@ -35,6 +35,7 @@ import { createPreviewKtx2Decoder } from './agent-preview-ktx2.js';
 import { assetCopyKey, recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { clipDisplayName, resolveClipIndex } from '../src/clip-name.js';
 import { exportGlb } from '../src/export.js';
+import { filterGlbRenderOptions } from '../src/export-glb-render.js';
 import { omittedFromGlb } from '../src/glb-export-omissions.js';
 import { addSceneLightsToGlb } from '../src/export-sun-light.js';
 import { bakeMovingPartTracks, hasBakedNodeTracks, motionClip } from '../src/glb-export-motion.js';
@@ -46,6 +47,7 @@ import { resolveSceneExportVariants } from '../src/export-scene-variants.js';
 import { compileRecipeToPack } from '../src/scene-pack-core.js';
 import { sampleMotionAtZeroForGround } from './motion-ground-sample.js';
 import { updatePartVertices } from '../src/update-part-vertices.js';
+import { createLoopStepMeter, loopProbeSize } from './render-job-loop.js';
 import { isLiveGeometry, isReindexedGeometry } from '../src/live-geometry.js';
 import { rasterOptionsFor } from './agent-render-quality.mjs';
 import { hasPatternTextures } from './agent-preview-textures.js';
@@ -216,6 +218,19 @@ function sampleFrameShares() {
   const context = exposureProbe.getContext('2d', { willReadFrequently: true });
   context.drawImage(canvas, 0, 0, EXPOSURE_PROBE_SIZE, EXPOSURE_PROBE_SIZE);
   return lumaShares(context.getImageData(0, 0, EXPOSURE_PROBE_SIZE, EXPOSURE_PROBE_SIZE).data);
+}
+
+let loopProbe;
+
+/** How far the frame just drawn moved from the frame before and from the first of its clip, on a small copy; call it in the draw's task. */
+function sampleLoopSteps(meter) {
+  const size = loopProbeSize(canvas.width, canvas.height);
+  loopProbe ??= document.createElement('canvas');
+  if (loopProbe.width !== size.width || loopProbe.height !== size.height) Object.assign(loopProbe, size);
+  const context = loopProbe.getContext('2d', { willReadFrequently: true });
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(canvas, 0, 0, size.width, size.height);
+  return meter.add(context.getImageData(0, 0, size.width, size.height).data);
 }
 
 function shadowBoxesFor(record, boxes) {
@@ -1120,8 +1135,17 @@ function clipExport(record, clipReference) {
   const sourceClip = clipFromGltfAnimation(animation);
   const name = clipDisplayName(animation, clipIndex);
   const clip = { ...sourceClip, name, tracks: [...sourceClip.tracks, ...weightTracksFromGltfAnimation(animation)] };
-  // Edited parts export their edited geometry on the source part's own matrix, skin and morph.
-  const parts = asset.parts.map((part, index) => scene.parts[index].geometry === part.geometry ? part : { ...part, geometry: scene.parts[index].geometry });
+  // Edited parts export their edited geometry on the source part's own matrix, skin and morph, plus current render flags.
+  const parts = asset.parts.map((part, index) => {
+    const scenePart = scene.parts[index];
+    const base = scenePart.geometry === part.geometry ? part : { ...part, geometry: scenePart.geometry };
+    if (scenePart.properties === undefined && scenePart.collectionRender === undefined) return base;
+    return {
+      ...base,
+      ...(scenePart.properties ? { properties: scenePart.properties } : {}),
+      ...(scenePart.collectionRender === false ? { collectionRender: false } : {}),
+    };
+  });
   const { sun, areaLights } = sceneLightsOf(recipe);
   return { sun, areaLights, parts, options: { nodes: scene.exportNodes(), clips: [clip] }, written: { boneIds: asset.nodes.map(node => node.id), areaLights: true } };
 }
@@ -1564,7 +1588,7 @@ window.__agentPreview = {
   },
   // `pass` draws one render pass instead of the lit image. Object ID frames also list the part behind each ID.
   // `camera` overrides camera fields and `depthOfField` the blur and focus distance (a timeline shot); `brightness` scales exposure for a dip through black.
-  frame({ sessionId, animation, motionTime, rendererTime = 0, pass, passDepthRange, passFloat = false, floatOutput = false, camera: cameraOverrides, depthOfField: depthOfFieldOverrides, brightness = 1, diagnose = false }) {
+  frame({ sessionId, animation, motionTime, rendererTime = 0, pass, passDepthRange, passFloat = false, floatOutput = false, camera: cameraOverrides, depthOfField: depthOfFieldOverrides, brightness = 1, loop, loopStart = false, diagnose = false }) {
     const record = requireSession(sessionId);
     if (!Number.isFinite(brightness) || brightness < 0 || brightness > 1) throw new RangeError('Invalid frame brightness.');
     if (!Number.isFinite(rendererTime) || rendererTime < 0 || rendererTime > 3600) throw new RangeError('Invalid render time.');
@@ -1585,11 +1609,16 @@ window.__agentPreview = {
       : undefined;
     const outputFramebuffer = floatOutput && !pass ? record.floatModule.outputFor(record, canvas).framebuffer : undefined;
     const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, passFloat, previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
-      ...(brightness === 1 ? {} : { exposure }), ...(shotEffects ? { effects: shotEffects } : {}) });
+      ...(brightness === 1 ? {} : { exposure }), ...(shotEffects ? { effects: shotEffects } : {}), ...(loop ? { loop } : {}) });
     const wireframe = pass === 'wireframe' ? record.wireframeModule.withWireframe(record.renderer, drawFrame) : drawFrame();
     // The first lit frame of a job is checked; a pass or a fade has no exposure to judge.
     const checkLitFrame = diagnose && !pass && !floatOutput && brightness === 1;
     const info = renderInfo(record.renderer, pass ? [] : viewProblems(record, shotCamera ?? record.scene.camera, checkLitFrame ? record.scene.effects.exposure : undefined));
+    if (loop && !pass) {
+      // Read in the draw's own task, before the browser presents the canvas and clears its drawing buffer.
+      if (loopStart || !record.loopMeter) record.loopMeter = createLoopStepMeter();
+      info.loopSteps = sampleLoopSteps(record.loopMeter);
+    }
     return pass === 'wireframe' ? { ...info, wireframe }
       : pass === 'objectId' ? { ...info, objectNames: record.renderer.passSupport.objectNames(), objectNodes: record.renderer.passSupport.objectNodes() }
       : pass === 'cryptomatte' ? { ...info, cryptomatte: record.renderer.passSupport.cryptomatteManifest() }
@@ -2216,11 +2245,13 @@ window.__agentPreview = {
         resolveMaterial: (materialId, part) => record.scene.resolveExportMaterial?.(materialId, part),
         materialIds: record.scene.exportMaterialIds?.() ?? [],
       });
-    const exportOptions = {
+    const filtered = filterGlbRenderOptions(parts, {
       ...options,
       ...(maxTextureSize === undefined ? {} : { maxTextureSize }),
       ...(resolvedVariants === undefined ? {} : { variants: resolvedVariants }),
-    };
+    });
+    const skippedParts = parts.length - filtered.parts.length;
+    const exportOptions = filtered.options;
     let exported;
     if (compression === 'meshopt') {
       const [{ exportGlbWithMeshopt }, encoderModule] = await Promise.all([
@@ -2230,19 +2261,20 @@ window.__agentPreview = {
       const encoder = encoderModule.MeshoptEncoder ?? encoderModule.default?.MeshoptEncoder;
       if (!encoder) throw new Error('MeshoptEncoder is unavailable in the preview browser.');
       await encoder.ready;
-      exported = await exportGlbWithMeshopt(parts, { ...exportOptions, encoder });
+      exported = await exportGlbWithMeshopt(filtered.parts, { ...exportOptions, encoder });
     } else {
-      exported = exportGlb(parts, exportOptions);
+      exported = exportGlb(filtered.parts, exportOptions);
     }
     const binary = addSceneLightsToGlb(exported, { sun, areaLights });
     if (binary.byteLength > maximumBytes) {
       throw new RangeError(`The GLB is ${binary.byteLength} bytes, above the ${maximumBytes} byte limit. Lower maxTextureSize or simplify the scene.`);
     }
+    const exportedVariants = exportOptions.variants;
     return {
       sessionId, revision: record.scene.revision, bytes: binary.byteLength,
-      parts: parts.length, clips: options.clips?.length ?? 0,
-      ...(resolvedVariants ? { variants: resolvedVariants.map(variant => variant.name) } : {}),
-      omitted: omittedFromGlb(recipe, written), data: bytesToBase64(new Uint8Array(binary)),
+      parts: filtered.parts.length, clips: exportOptions.clips?.length ?? 0,
+      ...(exportedVariants ? { variants: exportedVariants.map(variant => variant.name) } : {}),
+      omitted: omittedFromGlb(recipe, { ...written, skippedParts }), data: bytesToBase64(new Uint8Array(binary)),
     };
   },
   async exportPack({ sessionId, poster = true }) {

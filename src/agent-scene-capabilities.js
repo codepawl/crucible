@@ -68,8 +68,11 @@ export const CURVE_TEXT_DETAILS = Object.freeze({
 export const MATERIAL_GRAPH_NODES = Object.freeze({
   outputs: 'color (linear RGB; a number is grey), roughness, metallic, emission (defaults to 1), height (normal map), opacity (alpha), clearcoat, transmission (masks), aov (linear RGB or scalar).',
   textures: Object.freeze({
-    noise: '{"noise":{"scale":8,"seed":1,"octaves":4,"kind":"fbm"|"ridged"|"billow","lacunarity":2,"gain":0.5}} kind: fbm soft clouds (default), ridged sharp crests for rock, mountains and veins, billow rounded hills; lacunarity 1-4 is the frequency step per octave, gain 0-1 the amplitude step (Blender Roughness).',
-    voronoi: '{"voronoi":{"scale":6,"jitter":1,"output":"distance"|"edge"|"cell"|"f2"|"f2MinusF1"|"smoothF1","smoothness":1}} distance is F1 (nearest point); f2MinusF1 (same as edge) is 0 on the line between cells: cracks, cobble joints, dry mud; f2 the second nearest point; smoothF1 is F1 with soft seams for organic blobs and scales (smoothness 0-1, only with smoothF1); cell a random value per cell. jitter 0-1 is how far points stray from cell centres: 0 a regular grid, 1 the default.',
+    noise: '{"noise":{"scale":8,"seed":1,"octaves":4,"kind":"fbm"|"ridged"|"billow"|"multifractal"|"hybrid"|"hetero","lacunarity":2,"gain":0.5,"roughness":0.5,"offset":1,"distortion":0,"w":0}} fbm/ridged/billow (2D periodic by default), or 3D/4D fractal modes (fractal alias, w, distortion). lacunarity 1-4; gain 0-1 (0-8 for fractal modes).',
+    voronoi: '{"voronoi":{"scale":6,"jitter":1,"output":"distance"|"edge"|"cell"|"f2"|"f2MinusF1"|"smoothF1","smoothness":1,"metric":"euclidean"|"manhattan"|"chebyshev"|"minkowski","exponent":3,"w":0}} distance/f2/f2MinusF1/edge/smoothF1/cell; metric and w use 3D/4D cells.',
+    magic: '{"magic":{"scale":4,"seed":0,"depth":2,"distortion":1,"w":0}} iterated sine interference (0..1).',
+    gabor: '{"gabor":{"scale":4,"seed":0,"impulses":2,"bandwidth":1,"frequency":2,"direction":0,"w":0}} sparse convolution noise (0..1).',
+    texture: '{"texture":{"type":"fractal"|"cells"|"magic"|"gabor","scale":4,"seed":0,...}} 3D/4D procedural textures matching field expressions.',
     wave: '{"wave":{"frequency":4,"direction":"u"|"v"|"diagonal","shape":"sine"|"saw"|"triangle"}}',
     checker: '{"checker":{"count":8}} (even)',
     gradient: '{"gradient":{"type":"u"|"v"|"radial"}}',

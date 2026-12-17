@@ -2,6 +2,7 @@
 // multi-format import/export, path-traced stills, interactive bake jobs, and desktop shell commands.
 import { mat3, mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
+import { partsForTarget } from './part-display-draw.js';
 import { mountCollectionsPanel } from './studio-collections-panel.js';
 import { formatFileSize, MESH_EXPORT_FORMAT_IDS, VIDEO_CLIP_EXPORT_FORMATS } from './studio-export.js';
 import { mountMaterialExtrasPanel } from './studio-material-extras-ui.js';
@@ -524,7 +525,7 @@ export async function exportStudioImage({
         installRenderPasses(renderer);
         renderPass = passName => renderer.draw({
           camera: controller.viewCamera ?? controller.scene.camera,
-          parts: controller.scene.parts,
+          parts: partsForTarget(controller.scene.parts, 'render'),
           environment: controller.scene.environment,
           pass: passName,
           passFloat: true,

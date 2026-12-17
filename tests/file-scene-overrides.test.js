@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as worldMaterials from '../src/world-material-shader.js';
-import { applyFileSceneMaterialOverrides, logGltfWarnings, needsLightShapesForEnvironment, needsWorldMaterialsForOverrides } from '../src/file-scene-overrides.js';
+import { normalizeMaterialSnippet } from '../src/material-snippet.js';
+import {
+  applyFileSceneMaterialOverrides,
+  logGltfWarnings,
+  needsLightShapesForEnvironment,
+  needsMaterialSnippetsForOverrides,
+  needsWorldMaterialsForOverrides,
+} from '../src/file-scene-overrides.js';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('needsWorldMaterialsForOverrides checks entries and validates type', () => {
   assert.equal(needsWorldMaterialsForOverrides(undefined), false);
@@ -75,4 +87,46 @@ test('needsLightShapesForEnvironment detects shadowed area lights and IES profil
   assert.equal(needsLightShapesForEnvironment({ areaLights: [{ ies: 'wide-flood' }] }), true);
   assert.equal(needsLightShapesForEnvironment({ spotLights: [{ ies: 'downlight' }] }), true);
   assert.equal(needsLightShapesForEnvironment({ pointLights: [{ ies: 'batwing' }] }), true);
+});
+
+test('applyFileSceneMaterialOverrides falls back to part.name when glTF materials are unnamed', () => {
+  const sharedUnnamed = Object.freeze({ tag: 'gltf', color: [0.2, 0.4, 0.6], opacity: 1 });
+  const tailrace = Object.freeze({ name: 'tailrace_water', material: sharedUnnamed });
+  const reservoir = Object.freeze({ name: 'reservoir_water', material: sharedUnnamed });
+  const secondTailrace = Object.freeze({ name: 'tailrace_water', material: sharedUnnamed });
+  const result = applyFileSceneMaterialOverrides(
+    [tailrace, reservoir, secondTailrace],
+    {
+      tailrace_water: { tag: 'water', opacity: 0.24, ripples: { strength: 0.6, speed: 1, windDirection: 90 } },
+      reservoir_water: { tag: 'water', opacity: 0.34, ripples: { strength: 0.3, speed: 0.5, windDirection: 90 } },
+    },
+    worldMaterials,
+  );
+  assert.equal(result[0].material.tag, 'water');
+  assert.equal(result[0].material.opacity, 0.24);
+  assert.equal(result[1].material.tag, 'water');
+  assert.equal(result[1].material.opacity, 0.34);
+  assert.notEqual(result[0].material, result[1].material);
+  assert.equal(result[0].material, result[2].material);
+});
+
+test('applyFileSceneMaterialOverrides normalizes material snippets and matches hydro scene.json', () => {
+  const hydroConfig = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/showcase/hydro/scene.json'), 'utf8'));
+  assert.equal(needsWorldMaterialsForOverrides(hydroConfig.materials), true);
+  assert.equal(needsMaterialSnippetsForOverrides(hydroConfig.materials), true);
+  const parts = [
+    Object.freeze({ name: 'tailrace_water', material: Object.freeze({ tag: 'gltf', color: [0.02, 0.06, 0.09], alphaMode: 'blend', opacity: 0.24 }) }),
+    Object.freeze({ name: 'reservoir_water', material: Object.freeze({ tag: 'gltf', color: [0.01, 0.05, 0.08], alphaMode: 'blend', opacity: 0.34 }) }),
+    Object.freeze({ name: 'spillway_water', material: Object.freeze({ tag: 'gltf', color: [1, 1, 1], alphaMode: 'opaque', opacity: 1 }) }),
+    Object.freeze({ name: 'plunge_foam', material: Object.freeze({ tag: 'gltf', color: [0.9, 0.95, 0.98], alphaMode: 'blend', opacity: 0.92 }) }),
+  ];
+  assert.throws(() => applyFileSceneMaterialOverrides(parts, hydroConfig.materials, worldMaterials), /material-snippet\.js/);
+  const updated = applyFileSceneMaterialOverrides(parts, hydroConfig.materials, worldMaterials, normalizeMaterialSnippet);
+  assert.equal(updated[0].material.tag, 'water');
+  assert.equal(updated[0].material.ripples.windDirection, 90);
+  assert.equal(updated[1].material.tag, 'water');
+  assert.equal(updated[1].material.ripples.windDirection, 90);
+  assert.equal(typeof updated[2].material.snippet?.feature, 'string');
+  assert.equal(typeof updated[3].material.snippet?.feature, 'string');
+  assert.notEqual(updated[2].material.snippet.feature, updated[3].material.snippet.feature);
 });

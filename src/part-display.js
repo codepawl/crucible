@@ -1,4 +1,5 @@
 import { invalidField } from './field-error.js';
+import { nodeUnrenderedCollectionId, unrenderedCollectionIds } from './scene-collections.js';
 
 // Per-part display and pick state (#3895), stored as three node properties so every recipe reader, saver and undo step
 // already carries them:
@@ -16,7 +17,12 @@ const FIELDS = ['parts', 'display', 'selectable', 'render'];
 
 export const displayOf = node => (DISPLAY_MODES.includes(node.properties?.display) ? node.properties.display : 'solid');
 export const isSelectable = node => node.properties?.selectable !== false;
-export const rendersInFinal = node => node.properties?.render !== false;
+export const rendersInFinal = (node, collectionsOrUnrendered = undefined, nodesById = undefined) => {
+  if (node?.properties?.render === false || node?.collectionRender === false) return false;
+  if (!collectionsOrUnrendered) return true;
+  const unrendered = collectionsOrUnrendered instanceof Set ? collectionsOrUnrendered : unrenderedCollectionIds(collectionsOrUnrendered);
+  return !nodeUnrenderedCollectionId(node, unrendered, nodesById);
+};
 
 function checkedParts(recipe, parts) {
   if (!Array.isArray(parts) || parts.length === 0 || parts.length > MAXIMUM_PARTS || parts.some(id => typeof id !== 'string')) {

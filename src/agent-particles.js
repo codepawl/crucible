@@ -1156,6 +1156,7 @@ function worldShaping(system, matrix) {
   const linear = mat3.fromMat4(mat3.create(), matrix);
   const point = value => [...vec3.transformMat4(vec3.create(), value, matrix)];
   const direction = value => [...vec3.normalize(vec3.create(), vec3.transformMat3(vec3.create(), value, linear))];
+  const vector = value => [...vec3.transformMat3(vec3.create(), value, linear)];
   const radiusScale = Math.cbrt(Math.abs(mat4.determinant(matrix))) || 1;
   return {
     guides: system.guides?.map(guide => guide.map(point)),
@@ -1165,6 +1166,8 @@ function worldShaping(system, matrix) {
       center: point(stroke.center),
       radius: stroke.radius * radiusScale,
       ...(stroke.direction && { direction: direction(stroke.direction) }),
+      ...(stroke.drag && { drag: vector(stroke.drag) }),
+      ...(stroke.spacing !== undefined && { spacing: Math.max(0.0001, stroke.spacing * radiusScale) }),
     })),
   };
 }
@@ -1196,7 +1199,8 @@ function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow,
     sway: system.sway ? { amplitude: system.sway, rate: system.swayRate, direction: horizontalDirection(forces.wind) } : undefined,
   };
   const surface = surfaceTriangles(world.positions, world.normals, surfaceGeometry.indices);
-  const shaping = { ...worldShaping(system, nodeMatrix(surfaceNode)), surface };
+  const densitySurface = { positions: world.positions, triangles: surfaceGeometry.indices };
+  const shaping = { ...worldShaping(system, nodeMatrix(surfaceNode)), surface, densitySurface };
   checkSlideWork(shaping.groom, seededRoots.count + addedStrandCount(system.groom), systemPath);
   if (system.skinned && shaping.groom?.some(stroke => stroke.type === 'slide')) {
     throw invalidField(`${systemPath}.groom`, 'a slide stroke on a skinned system', 'no slide strokes while skinned is true (slid roots would not follow the skin), or leave skinned out');

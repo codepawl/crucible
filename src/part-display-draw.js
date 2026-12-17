@@ -20,7 +20,7 @@ export function boundsSegments(positions) {
 
 /** One of 'solid', 'wire', 'bounds' or 'skip': what the target draws for a part. */
 export function drawFor(part, target) {
-  if (target === 'render') return part.properties?.render === false ? 'skip' : 'solid';
+  if (target === 'render') return part.properties?.render === false || part.collectionRender === false ? 'skip' : 'solid';
   const display = part.properties?.display;
   return display === 'wire' || display === 'bounds' ? display : 'solid';
 }

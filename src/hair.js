@@ -3,7 +3,7 @@
 
 import { createGenerator, cross, normalized } from './particles.js';
 import { addFieldAcceleration } from './force-fields.js';
-import { groomStrands } from './hair-groom.js';
+import { groomStrands, shapeGroomedStrands } from './hair-groom.js';
 
 export const HAIR_LIMITS = Object.freeze({ maxSegments: 8, ringSides: 3, taperAtTip: 0.15 });
 
@@ -163,8 +163,12 @@ function controlledPoints(strands, index, settings, time) {
  */
 export function shapeStrands(strands, settings, shaping) {
   if (!shaping.guides && !shaping.clump && !shaping.groom?.length) return strands;
+  const rest = restControls(strands, settings);
+  if (shaping.groom?.some(stroke => stroke.type === 'density')) {
+    return shapeGroomedStrands(strands, rest, settings.segments, shaping);
+  }
   const rootDirections = Array.from({ length: strands.count }, (_, index) => [...strands.directions.subarray(index * 3, index * 3 + 3)]);
-  return { ...strands, controls: groomStrands(restControls(strands, settings), rootDirections, settings.segments, { ...shaping, introducedBy: strands.introducedBy }) };
+  return { ...strands, controls: groomStrands(rest, rootDirections, settings.segments, { ...shaping, introducedBy: strands.introducedBy }) };
 }
 
 /** The polyline of every strand at rest (no sway, no fields), in world space. */
