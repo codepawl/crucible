@@ -75,8 +75,8 @@ export function createAgentPreviewFixture() {
       {
         id: 'ring',
         type: 'tube',
-        path: circlePath(0.355, 48),
-        radius: 0.036,
+        path: circlePath(0.295, 48),
+        radius: 0.028,
         segments: 64,
         radialSegments: 16,
         closed: true,
@@ -164,9 +164,9 @@ export function createAgentPreviewFixture() {
       { id: 'core', parent: 'rig', geometry: 'slab', material: 'light', translation: [-0.75, 0.69, -0.06], scale: [0.055, 0.48, 0.42] },
       { id: 'drum-mount', parent: 'rig', geometry: 'slab', material: 'anodized', translation: [-0.30, 0.43, -0.06], scale: [0.24, 0.14, 0.24] },
       { id: 'drum', parent: 'rig', geometry: 'drum', material: 'anodized', translation: [-0.30, 0.495, -0.06], scale: [1, 1, 1] },
-      { id: 'brass-ring', parent: 'rig', geometry: 'ring', material: 'brass', translation: [-0.30, 0.725, -0.06], rotation: [18, -32, 12], scale: [1, 1, 1] },
+      { id: 'brass-ring', parent: 'rig', geometry: 'ring', material: 'brass', translation: [-0.30, 0.675, -0.06], rotation: [66, -20, 16], scale: [1, 1, 1] },
       { id: 'collar-0', parent: 'rig', geometry: 'slab', material: 'brass', translation: [-0.30, 0.378, -0.06], scale: [0.28, 0.040, 0.28] },
-      { id: 'collar-1', parent: 'rig', geometry: 'slab', material: 'brass', translation: [-0.36, 1.12, -0.06], scale: [0.16, 0.052, 0.16] },
+      { id: 'collar-1', parent: 'rig', geometry: 'slab', material: 'brass', translation: [-0.30, 0.675, -0.06], rotation: [66, -20, 16], scale: [0.59, 0.034, 0.034] },
       // Material calibration swatch tray + 4 uniform turned swatches sharing geometry "swatch"
       { id: 'swatch-tray', parent: 'rig', geometry: 'slab', material: 'anodized', translation: [0.78, 0.168, 0.08], scale: [0.92, 0.024, 1.06] },
       { id: 'swatch-0', parent: 'rig', geometry: 'swatch', material: 'graphite', translation: [0.56, 0.176, -0.16], scale: [1, 1, 1] },
