@@ -1,7 +1,6 @@
-// The options scene_export_glb takes beyond GLB: OBJ, STL, PLY or 3MF with a unit and up axis, optionally for some nodes only.
+// The options scene_export_glb takes beyond GLB: OBJ, STL or PLY with a unit and up axis, optionally for some nodes only.
 // The checks run before the scene is touched, so a bad request fails with what to pass instead.
 
-import { export3mf } from './export-3mf.js';
 import { exportObj, exportPly, exportStl, MAX_MESH_EXPORT_TRIANGLES } from './export-mesh.js';
 import { filterRenderableParts } from './export-render-filter.js';
 import { normalizeExportVariants } from './export-scene-variants.js';
@@ -19,7 +18,6 @@ export const MESH_EXPORT_FORMATS = Object.freeze({
   obj: Object.freeze({ extension: 'obj', mimeType: 'model/obj', write: (parts, options) => textEncoder.encode(exportObj(parts, { ...options, mtlFilename: null }).obj) }),
   stl: Object.freeze({ extension: 'stl', mimeType: 'model/stl', write: (parts, options) => new Uint8Array(exportStl(parts, options)) }),
   ply: Object.freeze({ extension: 'ply', mimeType: 'application/octet-stream', write: (parts, options) => new Uint8Array(exportPly(parts, options)) }),
-  '3mf': Object.freeze({ extension: '3mf', mimeType: 'model/3mf', write: parts => export3mf(parts) }),
 });
 
 export const MAXIMUM_EXPORT_FILE_NAME_LENGTH = 64;
@@ -45,9 +43,8 @@ export function checkExportFileName(fileName, extension = 'glb') {
   return finalName;
 }
 
-/** The unit a mesh export writes when the caller names none: the recipe's `output.units`, else metres. 3MF is always millimetres. */
+/** The unit a mesh export writes when the caller names none: the recipe's `output.units`, else metres. */
 export function defaultMeshExportUnit(format, recipe) {
-  if (format === '3mf') return 'mm';
   return recipe?.output?.units ?? 'm';
 }
 
@@ -71,7 +68,7 @@ export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip
       ...(normalizedVariants === undefined ? {} : { variants: normalizedVariants }),
     };
   }
-  if (!Object.hasOwn(MESH_EXPORT_FORMATS, format)) throw new RangeError(`format is ${format}; use glb, obj, stl, ply or 3mf.`);
+  if (!Object.hasOwn(MESH_EXPORT_FORMATS, format)) throw new RangeError(`format is ${format}; use glb, obj, stl or ply.`);
   if (compression === 'meshopt') {
     throw new RangeError('compression applies to format glb only. Omit compression, or pass format: \'glb\'.');
   }
@@ -80,12 +77,6 @@ export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip
   }
   for (const [name, value] of [['clip', clip], ['maxTextureSize', maxTextureSize], ['textureCompression', textureCompression]]) {
     if (value !== undefined) throw new RangeError(`${name} applies to format glb only. Omit ${name}, or pass format: 'glb'.`);
-  }
-  if (format === '3mf') {
-    for (const [name, value] of [['unit', unit], ['up', up]]) {
-      if (value !== undefined) throw new RangeError(`${name} does not apply to format 3mf: the file is always in millimetres with Z up. Omit ${name}, or pass format: 'obj', 'stl' or 'ply' to choose it.`);
-    }
-    return { format, unit: 'mm', up: 'z', nodes };
   }
   const resolvedUnit = unit ?? 'm';
   const resolvedUp = up ?? 'y';

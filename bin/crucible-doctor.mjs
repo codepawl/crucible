@@ -27,7 +27,7 @@ import packageMetadata from '../package.json' with { type: 'json' };
 const execFileAsync = promisify(execFile);
 const MINIMUM_NODE_VERSION = Object.freeze([20, 19, 0]);
 const REQUIRED_SKILL_NAMES = Object.freeze(['build-crucible-scene', 'render-crucible-media']);
-const OPTIONAL_PACKAGES = Object.freeze(['draco3d', 'three', '@codepawlhq/cook', 'playwright-core']);
+const OPTIONAL_PACKAGES = Object.freeze(['draco3d', 'three', 'playwright-core']);
 const AI_KEY_ENV_NAMES = Object.freeze([
   ...new Set([
     'CRUCIBLE_AGENT_TOKEN',
@@ -163,20 +163,11 @@ async function defaultProbeBrowserVersion(executablePath) {
   }
 }
 
-function defaultResolvePackage(packageName, baseDirectory, environment = process.env) {
+function defaultResolvePackage(packageName, baseDirectory) {
   const requireFromBase = createRequire(join(baseDirectory, 'package.json'));
   try {
     const resolvedPath = requireFromBase.resolve(packageName);
-    let hasNativeBinary = null;
-    if (packageName === '@codepawlhq/cook') {
-      const cookPackageDirectory = dirname(requireFromBase.resolve('@codepawlhq/cook/package.json'));
-      const overridePath = environment.COOK_ADDON_PATH;
-      hasNativeBinary = Boolean(overridePath && existsSync(overridePath))
-        || existsSync(join(cookPackageDirectory, 'build', 'render-native.node'))
-        || existsSync(join(cookPackageDirectory, 'build', 'Release'))
-        || existsSync(join(cookPackageDirectory, 'native'));
-    }
-    return { installed: true, resolvedPath, hasNativeBinary };
+    return { installed: true, resolvedPath, hasNativeBinary: null };
   } catch {
     return { installed: false, resolvedPath: null, hasNativeBinary: false };
   }
@@ -657,34 +648,21 @@ function checkMemoryPrerequisite({ discoveredEntries, totalMemoryBytes, recommen
 
 function checkOptionalPackagesPrerequisite({ resolvePackage, packageRoot, environment }) {
   const missingOptional = [];
-  const brokenOptional = [];
   const present = [];
   for (const packageName of OPTIONAL_PACKAGES) {
     const info = resolvePackage(packageName, packageRoot, environment);
     if (!info.installed) {
       missingOptional.push(packageName);
-    } else if (packageName === '@codepawlhq/cook' && info.hasNativeBinary === false) {
-      brokenOptional.push('@codepawlhq/cook (native binary missing)');
     } else {
       present.push(packageName);
     }
-  }
-  if (brokenOptional.length > 0) {
-    return {
-      id: 'optional-packages',
-      status: 'warn',
-      title: 'Optional decoders and native tracer',
-      detail: `${brokenOptional.join(', ')}${present.length > 0 ? ` (installed: ${present.join(', ')})` : ''}`,
-      impact: 'Native GPU path tracing cannot run without the compiled Cook native binary.',
-      fix: 'Run `npx cook fetch-addon` (or `npm run cook:fetch`) to install the native binary.',
-    };
   }
   if (missingOptional.length > 0) {
     return {
       id: 'optional-packages',
       status: 'info',
-      title: 'Optional decoders and native tracer',
-      detail: `${present.length > 0 ? `Installed: ${present.join(', ')}. ` : ''}Optional not installed: ${missingOptional.join(', ')} (only needed for Draco/KTX2/Cook).`,
+      title: 'Optional decoders and runtime packages',
+      detail: `${present.length > 0 ? `Installed: ${present.join(', ')}. ` : ''}Optional not installed: ${missingOptional.join(', ')} (only needed for Draco/KTX2/Playwright).`,
       impact: null,
       fix: null,
     };
@@ -692,7 +670,7 @@ function checkOptionalPackagesPrerequisite({ resolvePackage, packageRoot, enviro
   return {
     id: 'optional-packages',
     status: 'ok',
-    title: 'Optional decoders and native tracer',
+    title: 'Optional decoders and runtime packages',
     detail: present.join(', '),
     impact: null,
     fix: null,

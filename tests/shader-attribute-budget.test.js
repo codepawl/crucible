@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import '../src/skinning.js';
 import '../src/morph.js';
-import '../src/crowd-skinning.js';
 import { createVertexShader, SHADER_FEATURES } from '../src/shaders.js';
 import { GUARANTEED_VERTEX_ATTRIBUTE_SLOTS, assertVertexAttributeBudget, countVertexAttributeSlots } from './support/shader-attribute-budget.js';
 
-const DEFORMATION_VARIANTS = [[], ['skin'], ['morph'], ['crowd'], ['skin', 'morph', 'crowd']];
+const DEFORMATION_VARIANTS = [[], ['skin'], ['morph'], ['skin', 'morph']];
 
 test('the instanced main vertex shader stays within 16 attribute slots on Safari, which counts gl_InstanceID (#2042)', () => {
   for (const extra of DEFORMATION_VARIANTS) {

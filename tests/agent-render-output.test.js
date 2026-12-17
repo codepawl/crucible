@@ -55,14 +55,13 @@ test('defaults leave transparent, format and region out of the settings, so a pl
   assert.equal('transparent' in explicit.status.settings || 'format' in explicit.status.settings, false);
 });
 
-test('transparent is kept for an image job and refused for video and the path tracer', async context => {
+test('transparent is kept for an image job and refused for video', async context => {
   const seen = [];
   const controller = await withController(context, recordingRunner(seen));
   const { status } = await finished(controller, { kind: 'image', width: 64, height: 64, transparent: true });
   assert.equal(status.state, 'completed');
   assert.equal(status.settings.transparent, true);
   await assert.rejects(controller.submit(submission({ kind: 'video', width: 64, height: 64, transparent: true })), /no alpha/);
-  await assert.rejects(controller.submit(submission({ kind: 'image', width: 64, height: 64, transparent: true, renderer: { type: 'pathTracer' } })), /transparent cannot combine/);
   await assert.rejects(controller.submit(submission({ kind: 'image', width: 64, height: 64, transparent: 1 })), /transparent must be boolean/);
 });
 
@@ -78,7 +77,6 @@ test('png16 and exr jobs name their files and MIME types, and pass files follow 
   assert.ok(png16.result.artifacts.every(artifact => artifact.mimeType === 'image/png' && artifact.filename.endsWith('.png')));
   await assert.rejects(controller.submit(submission({ kind: 'image', width: 64, height: 64, format: 'tiff' })), /format must be one of png, png16, exr/);
   await assert.rejects(controller.submit(submission({ kind: 'video', width: 64, height: 64, format: 'exr' })), /format needs kind image or stills/);
-  await assert.rejects(controller.submit(submission({ kind: 'image', width: 64, height: 64, format: 'exr', renderer: { type: 'pathTracer' } })), /format cannot combine/);
 });
 
 test('a high-precision frame may be four times the 8-bit frame limit', async context => {
@@ -102,7 +100,6 @@ test('a region must lie inside the frame, and a video region keeps even sides', 
   await assert.rejects(controller.submit(submission({ kind: 'image', width: 64, height: 64, region: { x: 0, y: 0, width: 8, height: 32 } })), /region width/);
   await assert.rejects(controller.submit(submission({ kind: 'image', width: 64, height: 64, region: { x: 0, y: 0, width: 32, height: 32, extra: 1 } })), /Unknown region field/);
   await assert.rejects(controller.submit(submission({ kind: 'video', width: 64, height: 64, region: { x: 0, y: 0, width: 31, height: 32 } })), /even width and height/);
-  await assert.rejects(controller.submit(submission({ kind: 'image', width: 64, height: 64, region, renderer: { type: 'pathTracer' } })), /region cannot combine/);
   const video = await finished(controller, { kind: 'video', width: 64, height: 64, region });
   assert.deepEqual(video.status.settings.region, region);
 });

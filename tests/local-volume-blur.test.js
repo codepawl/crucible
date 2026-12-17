@@ -8,12 +8,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freePort } from './helpers/free-port.js';
 import { launchChrome, skipOrThrow, openBlankPage } from './helpers/dev-server-browser.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 import { applyViewTransform } from '../src/view-transform.js';
 import { resolveLocalVolumes, createLocalVolumeBuffers, packLocalVolumes, LOCAL_VOLUME_BLUR_PIXELS } from '../src/local-volumes.js';
 
 const SIZE = 128;
-const CPU_SIZE = 32;
 const LOOKING_DOWN = { eye: [0, 8, 0], target: [0, 0, 0], up: [0, 0, -1], fov: 30 };
 const SLAB = { shape: 'box', center: [0, 1.5, 0], size: [1.2, 1, 1.2], falloff: 0, scatter: 0 };
 
@@ -100,45 +98,7 @@ function lightOf(displayed) {
   return low;
 }
 
-async function cpuTransmittance(volume) {
-  const material = { tag: 'surface', metallic: 0, roughness: 1, color: [0, 0, 0], ior: 1, emission: 1, emissiveColor: [1, 1, 1] };
-  const half = 20;
-  const geometry = {
-    positions: new Float32Array([-half, 0, half, half, 0, half, half, 0, -half, -half, 0, -half]),
-    normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-    uvs: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]),
-    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-  };
-  const { linear } = await renderPathTracedImage(
-    { parts: [{ name: 'ground', geometry, material }], environment: { localVolumes: [volume] }, camera: LOOKING_DOWN },
-    { width: CPU_SIZE, height: CPU_SIZE, denoise: false, threads: 1, bounces: 1, samples: 4 },
-  );
-  const result = new Float64Array(CPU_SIZE * CPU_SIZE);
-  for (let pixel = 0; pixel < result.length; pixel++) result[pixel] = linear[pixel * 3];
-  return result;
-}
-
 const centerOf = image => image[(SIZE / 2) * SIZE + SIZE / 2];
-
-function worstRegionDifference(raster, plain, cpu) {
-  const cells = SIZE / 8;
-  const scale = CPU_SIZE / SIZE;
-  let worst = 0;
-  for (let cellRow = 0; cellRow < cells; cellRow++) {
-    for (let cellColumn = 0; cellColumn < cells; cellColumn++) {
-      let rasterTotal = 0;
-      let cpuTotal = 0;
-      for (let y = cellRow * 8; y < cellRow * 8 + 8; y++) {
-        for (let x = cellColumn * 8; x < cellColumn * 8 + 8; x++) {
-          rasterTotal += lightOf(raster[y * SIZE + x]) / lightOf(plain[y * SIZE + x]);
-          cpuTotal += cpu[Math.floor(y * scale) * CPU_SIZE + Math.floor(x * scale)];
-        }
-      }
-      worst = Math.max(worst, Math.abs(rasterTotal - cpuTotal) / 64);
-    }
-  }
-  return worst;
-}
 
 // The steepest step between neighbouring pixels along the centre row, over the whole range of the row: how sharp the black bar's edge is.
 function edgeSharpness(image) {
@@ -154,7 +114,7 @@ function edgeSharpness(image) {
   return steepest / (high - low);
 }
 
-test('density is extinction per metre: a slab of density d and thickness t lets exp(-d t) through, in the rasterizer and the CPU path tracer', async (context) => {
+test('density is extinction per metre: a slab of density d and thickness t lets exp(-d t) through in the rasterizer', async (context) => {
   let chromium;
   try {
     ({ chromium } = await import('playwright'));
@@ -184,11 +144,7 @@ test('density is extinction per metre: a slab of density d and thickness t lets 
       const raster = await drawRaster(page, [], [volume]);
       const rasterLight = lightOf(centerOf(raster)) / lightOf(centerOf(plain));
       assert.ok(Math.abs(rasterLight - expected) < 0.01, `${name}: raster let ${rasterLight} through, Beer-Lambert says ${expected}`);
-      const cpu = await cpuTransmittance(volume);
-      const cpuLight = cpu[(CPU_SIZE / 2) * CPU_SIZE + CPU_SIZE / 2];
-      assert.ok(Math.abs(cpuLight - expected) < 0.01, `${name}: CPU let ${cpuLight} through, Beer-Lambert says ${expected}`);
-      numbers[name] = { density, expected: +expected.toFixed(4), raster: +rasterLight.toFixed(4), cpu: +cpuLight.toFixed(4), worstRegionRasterAgainstCpu: +worstRegionDifference(raster, plain, cpu).toFixed(4) };
-      assert.ok(numbers[name].worstRegionRasterAgainstCpu < 0.01, `${name}: worst 8 by 8 region ${numbers[name].worstRegionRasterAgainstCpu}`);
+      numbers[name] = { density, expected: +expected.toFixed(4), raster: +rasterLight.toFixed(4) };
     }
     assert.ok(numbers.thick.raster < 0.05, 'a thick smoke leaves under 5 percent of the background');
 

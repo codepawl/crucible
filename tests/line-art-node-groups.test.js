@@ -16,7 +16,7 @@ function loadRobot() {
   return parseGltf(robotBytes.buffer.slice(robotBytes.byteOffset, robotBytes.byteOffset + robotBytes.byteLength), { maxVertices: 500000 });
 }
 
-test('naming a crowd reaches every person part under one node', async () => {
+test('naming an asset node reaches every part under one node', async () => {
   const assetId = 'ef'.repeat(32);
   const robot = await loadRobot();
   const walking = robot.animations.findIndex(animation => animation.name === 'Walking');
@@ -27,7 +27,7 @@ test('naming a crowd reaches every person part under one node', async () => {
     camera: { eye: [0, 3, 14], target: [0, 1, 0] },
     nodes: [
       { id: 'floor', geometry: 'ground', material: 'grass', scale: [40, 0.1, 40] },
-      { id: 'people', asset: { id: assetId, crowd: { clip: walking, count: 40, seed: 5, spacing: 2 } } },
+      { id: 'people', asset: { id: assetId, clip: { index: walking } } },
     ],
     environment: { lines: { nodes: { people: { lines: false } } } },
   };
@@ -38,7 +38,7 @@ test('naming a crowd reaches every person part under one node', async () => {
   const nodes = renderer.passSupport.objectNodes();
   assert.deepEqual(Object.keys(nodes).sort(), ['floor', 'people']);
   assert.equal(nodes.people.length, scene.parts.length - nodes.floor.length);
-  assert.ok(nodes.people.length >= 40);
+  assert.ok(nodes.people.length > 1);
 });
 
 test('the job metrics list the IDs of each node and flag a cut list', () => {

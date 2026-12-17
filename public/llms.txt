@@ -1,19 +1,16 @@
 # Crucible
 
-> A 3D engine that AI agents drive. Glaze draws real-time scenes on WebGL2, and Cook path traces stills on the CPU or WebGL2, and on Vulkan with the optional Cook package. PNG, MP4 and GLB output comes from the same scene.
+> A 3D engine that AI agents drive. Glaze draws real-time scenes on WebGL2 and WebGPU. PNG, MP4 and GLB output comes from the same scene.
 
-Crucible has an MCP server (`crucible-mcp`, 27 tools) that builds, edits, looks at and renders scenes from JSON recipes.
+Crucible has an MCP server (`crucible-mcp`, 26 tools) that builds, edits, looks at and renders scenes from JSON recipes.
 The same engine is a JavaScript library for pages and Node. The library API is in the guide below.
 Scenes are plain data with stable IDs, so an agent can edit by ID and check each change with a rendered image.
 
 ## Renderers
 
-- Glaze (`CrucibleRenderer`) is the real-time rasterizer. It runs on WebGL2 only.
-- Cook is the path tracer. Its backends are cpu (the default), gpu (WebGL2), webgpu (a software BVH in WGSL compute) and native (Vulkan ray queries, from the optional Cook package, `@codepawlhq/cook`).
-- An experimental real-time path tracer runs on WebGPU with a WebGL2 fallback. The MCP server does not expose it. MCP render jobs take the cpu, gpu and native backends of Cook.
+- Glaze (`CrucibleRenderer`) is the real-time rasterizer running on WebGL2 (with opt-in WebGPU).
 - In the MCP server, `--backend gpu` means hardware WebGL2 in Chrome, and `--backend cpu` means software rendering.
-- `scene_render_submit` takes `settings.quality` (draft, realtime, realtime-high, final) and falls back one tier when a tier cannot run; the tiers are in [Render quality](https://crucible.codepawl.com/mcp-reference.md#render-quality).
-- Planned, not shipped: Glaze on WebGPU, the real-time path tracer behind `realtime-high`, and refine at rest. The roadmap is [issue 890](https://github.com/codepawl/crucible/issues/890).
+- `scene_render_submit` takes `settings.quality` (draft, realtime, realtime-high) and falls back one tier when a tier cannot run; the tiers are in [Render quality](https://crucible.codepawl.com/mcp-reference.md#render-quality).
 
 ## Connect
 
@@ -45,44 +42,38 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 - Render a still or a video: `scene_render_submit`, poll `scene_render_status`, read `scene_render_result`, then `scene_render_release`. [Docs](https://crucible.codepawl.com/agent-render-jobs.md)
 - Export a model: `scene_export_glb`, or `scene_export_recipe` for the JSON recipe. [Docs](https://crucible.codepawl.com/export-glb.md)
 - Scaffold a product showcase viewer: `crucible init my-showcase` and `@codepawlhq/crucible/addons/showcase`. [Docs](https://crucible.codepawl.com/showcase.md)
-- Make a playable game: `scene_apply` with `set-game` (topic `game` in `scene_capabilities`), then `scene_export_web` for a static folder. [Docs](https://crucible.codepawl.com/game.md)
 - Recover from an error: `scene_restore` to a `scene_checkpoint`, or `scene_inspect` for the current revision and retry; every error names its next step. [Docs](https://crucible.codepawl.com/mcp.md)
 
 ## All tools
 
-- `scene_capabilities`: Index of supported recipe features and runtime budgets; pass topic for the detail of one.
-- `scene_create`: Create a render scene from a JSON recipe; the result has its sessionId.
-- `scene_asset_catalog`: List content-bound GLB, BVH motion capture, image, HDRI and look IDs from the asset directory and installed packs.
-- `scene_create_asset`: Create the active scene from a catalog GLB and editable asset recipe.
-- `scene_inspect`: Read revision, counts and selected nodes.
-- `scene_walkmap`: Walkable map on a grid: rows of . walkable, x blocked, # no surface.
-- `mesh_inspect`: Inspect scene geometries or an --assets mesh file (obj/stl/ply/glb/gltf): counts, parts, tags, bounds, lint, optional 3D print check...
-- `mesh_convert`: Convert an OBJ, STL, PLY, GLB or glTF file in --assets to OBJ, STL, PLY, 3MF or GLB in --jobs/exports (needs --assets and --jobs).
-- `mesh_edit`: Append edits to a mesh geometry or imported part (or replace edits), atomically: extrude, inset, bevel, boolean, sculpt, shrinkwrap,...
-- `mesh_stack`: Set non-destructive modifier stack on a mesh geometry (scene_capabilities meshModifiers), evaluated after edits; apply moves the first n...
-- `scene_apply`: Atomically edit transforms, look, camera, materials, motion, or imported asset animation/nodes.
+- `scene_capabilities`: Index of supported recipe features and runtime budgets; pass topic for detail.
+- `scene_create`: Create a scene from a JSON recipe; returns sessionId.
+- `scene_asset_catalog`: List GLB, BVH, image, HDRI, and look IDs in --assets and packs; topic packs.
+- `scene_create_asset`: Create a scene from a catalog GLB and editable asset recipe; returns sessionId.
+- `scene_inspect`: Read revision, counts, selected nodes, bounds/measure, physics report, and performance metrics.
+- `mesh_inspect`: Inspect scene geometries or an --assets mesh file (counts, parts, tags, bounds, lint, uvOverlap).
+- `mesh_convert`: Convert an --assets mesh (obj/stl/ply/glb/gltf) to obj/stl/ply/glb in --jobs/exports.
+- `mesh_edit`: Append or replace atomic edits on a mesh geometry or imported part (extrude, bevel, boolean, sculpt, UV, retopo).
+- `mesh_stack`: Set non-destructive modifier stack on a mesh geometry (topic meshModifiers); apply bakes first n into edits.
+- `scene_apply`: Atomically edit nodes, look, camera, materials, or motion; returns new revision and changed IDs.
 - `scene_look`: Render PNG; topics lookViews, nbv, overlays.
-- `scene_fit_look`: Fit look parameters to reference colours: least squares over OKLab means of labelled regions, rendering candidates in the preview.
-- `scene_ask_user`: Open the view in the browser so the person marks points, lassos, colours, views or transforms with notes; waits for Send.
+- `scene_fit_look`: Fit look parameters to target OKLab colors on labelled regions and return scene_apply ops; topic fitLook.
+- `scene_ask_user`: Open the scene in browser for user marks/notes (pins, lassos, color, view, transform) and wait for Send.
 - `scene_review`: Compare 1-4 shots in one PNG grid (read-only); topics review, nbv, overlays, wedge.
-- `scene_checkpoint`: Save a private recipe snapshot.
-- `scene_restore`: Restore a checkpoint atomically using the current revision.
+- `scene_checkpoint`: Save a private scene checkpoint (up to 16 per scene).
+- `scene_restore`: Atomically restore by checkpointId, revision, or branch (keeping one).
 - `scene_release_checkpoint`: Release one checkpoint slot.
-- `scene_export_recipe`: Read a detached canonical JSON recipe for reproduction.
-- `scene_export_glb`: Export scene to --jobs (GLB, OBJ, STL, PLY, 3MF; returns path, bytes, SHA-256).
-- `scene_export_web`: Write a static web bundle in --jobs/exports (keeps newest 4, procedural scenes only).
-- `scene_dispose`: Dispose the active scene and its checkpoints, releasing renderer resources.
-- `scene_render_submit`: Start one asynchronous snapshot job in the configured private job store.
-- `scene_render_status`: Read render job state and durable frame progress.
-- `scene_render_cancel`: Request cancellation of one job.
-- `scene_render_result`: Read completed local output paths, MIME types, byte counts, SHA-256 digests and measured render metrics.
-- `scene_render_release`: Delete the owned files and record for a terminal job, freeing store quota.
+- `scene_export_recipe`: Export canonical JSON scene recipe.
+- `scene_export_glb`: Export scene to --jobs (glb/obj/stl/ply; returns path, bytes, SHA-256); topic export.
+- `scene_export_web`: Write static <crucible-scene> web bundle or review page in --jobs/exports.
+- `scene_dispose`: Dispose scene and release renderer resources.
+- `scene_render_submit`: Submit async snapshot render job at current revision.
+- `scene_render_status`: Read render job state and frame progress.
+- `scene_render_cancel`: Request cancellation of an active render job.
+- `scene_render_result`: Read completed render artifact paths, hashes, metrics, and attached PNG frames up to 8 (images: false for paths only, or indexes).
+- `scene_render_release`: Delete files and record for a terminal render job.
 
 Call `scene_capabilities` for field detail. This list is generated from the server's tool registry by `scripts/generate-llms.mjs`.
-
-## If you know three.js
-
-Models write three.js from memory. The section "If you know three.js" of the [complete guide](https://crucible.codepawl.com/guide.md) maps each common three.js idiom to the Crucible call. The optional addon `@codepawlhq/crucible-three-compat` (folder `packages/three-compat`, not on npm yet: import it from a source checkout) accepts the common three.js shapes (`Scene`, `Mesh`, `MeshStandardMaterial`, `PerspectiveCamera`, the light classes, `GLTFLoader`, `setAnimationLoop`) and builds Crucible parts from them. It throws an error that names the Crucible call when you use a name it does not support.
 
 ## Docs
 
@@ -90,6 +81,6 @@ Models write three.js from memory. The section "If you know three.js" of the [co
 - [MCP server](https://crucible.codepawl.com/mcp.md), [MCP reference](https://crucible.codepawl.com/mcp-reference.md), [scene recipes](https://crucible.codepawl.com/agent-scene.md), [look and lighting](https://crucible.codepawl.com/agent-look.md), [motion](https://crucible.codepawl.com/agent-motion.md), [review](https://crucible.codepawl.com/agent-review.md), [render jobs](https://crucible.codepawl.com/agent-render-jobs.md), [imported assets](https://crucible.codepawl.com/agent-asset.md).
 - [GLB contract](https://crucible.codepawl.com/gltf.md): supported assets and conversion limits.
 - [Product showcase viewer](https://crucible.codepawl.com/showcase.md): `crucible init`, Prototype and Studio themes, CAD grid floor and orbit controls.
-- [Pricing](https://crucible.codepawl.com/pricing): free desktop app and MCP server, optional Spark ($12/month) and Fuel ($5+ pay-as-you-go) built-in AI credits, and commercial SDK licensing.
+- [Pricing](https://crucible.codepawl.com/pricing): free Crucible Studio on the web and MCP server, optional Spark ($12/month) and Fuel ($5+ pay-as-you-go) built-in AI credits, and commercial SDK licensing.
 - [Release metadata](https://crucible.codepawl.com/release.json): package name, version, install command and commit.
 - [Changelog data](https://crucible.codepawl.com/changelog.json): every release and the unreleased changes with issue numbers and breaking flags. Read it before relying on a feature the docs describe.

@@ -3,12 +3,11 @@
 // (kept in the jobs folder, never sent anywhere) can move it, within a fixed bound.
 
 import { MAXIMUM_MEMORY_MIB } from '../src/agent-scene-capabilities.js';
-import { MAX_TRACE_TRIANGLES } from '../src/path-tracer-scene.js';
 
 const MIB = 1024 ** 2;
 
 /** What scene_capabilities topic jobs says about the estimate and the report. The details are in docs/mcp.md. */
-export const RENDER_ESTIMATE_NOTE = 'scene_render_submit returns estimate { seconds, peakMemoryMiB, outputMiB, basis } for this device before the job runs (from the scene size, the settings and the last 16 jobs here; about 2x either way). scene_render_result metrics.report holds measured time and peak memory, the ratio to the estimate, samplesDrawn for the path tracer, and fallbacks (what ran differently and why).';
+export const RENDER_ESTIMATE_NOTE = 'scene_render_submit returns estimate { seconds, peakMemoryMiB, outputMiB, basis } for this device before the job runs (from the scene size, the settings and the last 16 jobs here; about 2x either way). scene_render_result metrics.report holds measured time and peak memory, the ratio to the estimate, and fallbacks (what ran differently and why).';
 
 /** Jobs kept in the history, newest last. Older ones are dropped. */
 export const HISTORY_LIMIT = 16;
@@ -19,8 +18,7 @@ const MINIMUM_HISTORY_RUNS = 2;
 
 /**
  * Seconds and bytes per unit of work, fitted to jobs measured with scripts/measure-render-estimate.mjs. A frame costs a fixed
- * part, a part per pixel and a part per triangle; the scene is built once per job, which dominates large scenes. The path
- * tracer's trace cost is per pixel, sample and bounce, and its acceleration structure costs per triangle.
+ * part, a part per pixel and a part per triangle; the scene is built once per job, which dominates large scenes.
  */
 export const COST_MODEL = Object.freeze({
   startupSeconds: 0.25,
@@ -42,16 +40,10 @@ export const COST_MODEL = Object.freeze({
   passFactor: 0.6,
   imageCaptureSeconds: 0.02,
   videoEncodeSeconds: 0.005,
-  pathTracerSecondsPerSampleBounce: Object.freeze({ cpu: 5e-7, gpu: 1e-7, native: 1e-7 }),
-  // The first GPU path trace in a runtime compiles its kernel; measured at about 10 s, and later traces do not pay it.
-  gpuTracerColdStartSeconds: 9.5,
-  pathTracerBuildSecondsPerTriangle: 3.7e-6,
-  pathTracerOutputSeconds: 0.03,
   nodeBaseMiB: 185,
   extraMiBPerPart: 1,
   extraMiBPerThousandTriangles: 0.3,
   maximumSceneExtraMiB: 250,
-  pathTracerExtraMiB: 30,
   miBPerTexture: 4,
   nodeBytesPerPixel: 24,
   pngBytesPerPixel: 0.65,
@@ -131,48 +123,6 @@ function round(value, digits) {
   return Math.round(value * scale) / scale;
 }
 
-// A kernel compile shorter than this is lost beside a trace; the native tracer's per-frame note uses the same line.
-export const NOTEWORTHY_COMPILE_SECONDS = 1;
-
-/**
- * Adds one traced frame's kernel compile to the job's total. The path tracer report in the metrics describes only the last
- * frame, so without this a film whose first frame compiled for seconds ended with no trace of it (#1949).
- */
-export function addKernelCompile(total, frameReport) {
-  const seconds = frameReport?.compileSeconds;
-  if (!(seconds > 0)) return total;
-  const nextCache = total?.pipelineCache === 'cold'
-    ? 'cold'
-    : frameReport.pipelineCache ?? total?.pipelineCache;
-  return {
-    seconds: (total?.seconds ?? 0) + seconds,
-    frames: (total?.frames ?? 0) + 1,
-    ...(nextCache ? { pipelineCache: nextCache } : {}),
-  };
-}
-
-function kernelCompileFrom(metrics) {
-  const compile = metrics.kernelCompile;
-  if (!(compile?.seconds >= NOTEWORTHY_COMPILE_SECONDS)) return undefined;
-  const seconds = round(compile.seconds, 1);
-  const note = compile.pipelineCache === 'cold'
-    ? `First render of this scene variant: ${seconds.toFixed(1)} s of the job compiled kernels, which is not trace time and is counted in secondsRatio. Later runs reuse them from Cook's on-disk pipeline cache.`
-    : `First render of this scene variant: ${seconds.toFixed(1)} s of the job compiled kernels, which is not trace time and is counted in secondsRatio. A later job of the same variant in this server reuses them.`;
-  return {
-    seconds,
-    frames: compile.frames,
-    ...(compile.pipelineCache ? { pipelineCache: compile.pipelineCache } : {}),
-    note,
-  };
-}
-
-function pathTracerFrameSeconds({ size, settings, backend }) {
-  const renderer = settings.renderer;
-  const secondsPerSampleBounce = COST_MODEL.pathTracerSecondsPerSampleBounce[renderer.backend ?? backend] ?? COST_MODEL.pathTracerSecondsPerSampleBounce.cpu;
-  const traceSeconds = settings.width * settings.height * renderer.samples * renderer.bounces * secondsPerSampleBounce;
-  return Math.min(renderer.maxSeconds, traceSeconds) + size.triangles * COST_MODEL.pathTracerBuildSecondsPerTriangle + COST_MODEL.pathTracerOutputSeconds;
-}
-
 function rasterFrameSeconds({ size, settings }) {
   const drawSeconds = COST_MODEL.drawFrameSeconds + settings.width * settings.height * COST_MODEL.drawSecondsPerPixel
     + size.triangles * COST_MODEL.drawSecondsPerTriangle + size.assetParts * COST_MODEL.drawSecondsPerAssetPart + size.lights * COST_MODEL.drawSecondsPerLight
@@ -184,12 +134,12 @@ function rasterFrameSeconds({ size, settings }) {
 function peakMemoryMiB({ size, settings }) {
   const sceneMiB = Math.min(COST_MODEL.maximumSceneExtraMiB, size.parts * COST_MODEL.extraMiBPerPart + (size.triangles / 1000) * COST_MODEL.extraMiBPerThousandTriangles);
   return COST_MODEL.nodeBaseMiB + sceneMiB + (size.textures - (size.assetTextures ?? 0)) * COST_MODEL.miBPerTexture + (size.assetTextureMiB ?? 0)
-    + (settings.renderer ? COST_MODEL.pathTracerExtraMiB : 0) + (settings.width * settings.height * COST_MODEL.nodeBytesPerPixel) / MIB;
+    + (settings.width * settings.height * COST_MODEL.nodeBytesPerPixel) / MIB;
 }
 
 /** The kind of job a history entry and a new job share: same output kind and same way of rendering. */
 export function jobKind(settings, backend) {
-  return `${settings.renderer ? `pathTracer-${settings.renderer.backend ?? backend}` : 'raster'}-${settings.kind === 'video' ? 'video' : 'image'}-${backend}`;
+  return `raster-${settings.kind === 'video' ? 'video' : 'image'}-${backend}`;
 }
 
 function medianOf(values) {
@@ -223,15 +173,14 @@ function basisOf(correction, kind) {
 }
 
 /**
- * Expected time and peak memory of a job. `settings` is the normalized job settings (width, height, kind, frameCount, passes,
- * renderer). The raw size-only numbers are `modelSeconds` and `modelPeakMemoryMiB`; the headline numbers apply the history.
+ * Expected time and peak memory of a job. `settings` is the normalized job settings (width, height, kind, frameCount, passes).
+ * The raw size-only numbers are `modelSeconds` and `modelPeakMemoryMiB`; the headline numbers apply the history.
  */
-export function estimateRenderJob({ size, settings, backend, memoryBudgetMiB, history = [], gpuTracerWarm = true }) {
+export function estimateRenderJob({ size, settings, backend, memoryBudgetMiB, history = [] }) {
   const motionSampleSeconds = settings.motion ? (size.nodes ?? 0) * COST_MODEL.motionSampleSecondsPerNode : 0;
-  const frameSeconds = (settings.renderer ? pathTracerFrameSeconds({ size, settings, backend }) : rasterFrameSeconds({ size, settings })) + motionSampleSeconds;
-  const coldStartSeconds = settings.renderer?.backend === 'gpu' && !gpuTracerWarm ? COST_MODEL.gpuTracerColdStartSeconds : 0;
+  const frameSeconds = rasterFrameSeconds({ size, settings }) + motionSampleSeconds;
   const setupSeconds = size.triangles * COST_MODEL.setupSecondsPerTriangle + size.assetParts * COST_MODEL.setupSecondsPerAssetPart + (size.assetMiB ?? 0) * COST_MODEL.setupSecondsPerAssetMiB;
-  const modelSeconds = COST_MODEL.startupSeconds + coldStartSeconds + setupSeconds + frameSeconds * settings.frameCount;
+  const modelSeconds = COST_MODEL.startupSeconds + setupSeconds + frameSeconds * settings.frameCount;
   const modelPeakMemoryMiB = peakMemoryMiB({ size, settings });
   const correction = correctionFromHistory(history, jobKind(settings, backend));
   const estimate = {
@@ -272,12 +221,10 @@ function fallbacksFrom(settings, metrics) {
     const neededBudget = metrics.requiredMemoryMiB ? memoryAdvice(metrics) : '';
     fallbacks.push(`The memory budget reduced the frame from ${metrics.requestedWidth}x${metrics.requestedHeight} to ${metrics.width}x${metrics.height}.${neededBudget}`);
   }
-  if (metrics.pathTracer?.backendNote) fallbacks.push(metrics.pathTracer.backendNote);
-  if (metrics.pathTracer?.denoiserNote) fallbacks.push(metrics.pathTracer.denoiserNote);
   return fallbacks;
 }
 
-/** The one record of a finished job: estimate beside what was measured, the samples drawn and what fell back. */
+/** The one record of a finished job: estimate beside what was measured and what fell back. */
 export function renderReport({ estimate, settings, metrics }) {
   const measuredSeconds = metrics.elapsedSeconds;
   const measuredPeakMemoryMiB = Math.round(((metrics.peakNodeBytes ?? 0) + (metrics.peakBrowserHeap ?? 0)) / MIB);
@@ -290,32 +237,7 @@ export function renderReport({ estimate, settings, metrics }) {
     report.secondsRatio = round(measuredSeconds / estimate.seconds, 2);
   }
   if (frameWasReduced(metrics)) report.frameReduced = true;
-  const kernelCompile = kernelCompileFrom(metrics);
-  if (kernelCompile) report.kernelCompile = kernelCompile;
-  const traced = metrics.pathTracer;
-  if (traced) {
-    // The path tracer's report describes the last frame; the samples asked for are in the job's settings.
-    if (traced.averageSamples !== undefined) report.samplesDrawn = traced.averageSamples;
-    if (settings.renderer) report.samplesRequested = settings.renderer.samples;
-    report.noise = noiseFrom(traced);
-  }
   return report;
-}
-
-/**
- * Path traced frames only. `relative` is the root mean square noise of a pixel over the frame's mean luminance, measured before
- * any denoiser ran (see estimateRelativeNoise). The 0.03 line sits between a 4 sample and a 16 sample trace of the same lit test
- * scene (0.038 and 0.020), where the grain stops being visible at full size.
- */
-export const NOISY_RELATIVE_NOISE = 0.03;
-
-function noiseFrom(traced) {
-  const relative = traced.estimatedNoise;
-  if (!Number.isFinite(relative)) return { relative: null, verdict: 'not measured: it needs at least 2 samples per pixel and a frame that is not black.' };
-  const rounded = round(relative, 4);
-  if (relative < NOISY_RELATIVE_NOISE) return { relative: rounded, verdict: 'clean enough: no change needed.' };
-  const advice = traced.denoised ? 'raise renderer.samples' : 'raise renderer.samples or set renderer.denoise';
-  return { relative: rounded, verdict: `noisy: ${advice}.` };
 }
 
 /**
@@ -339,8 +261,7 @@ export function historyWithJob(history, { settings, backend, estimate, report, r
   const entry = {
     kind: jobKind(settings, backend),
     estimatedSeconds: model.seconds,
-    // A compile is paid once per scene variant and process; the estimate is for the render, so the history learns without it.
-    measuredSeconds: Math.max(0.01, round(report.measured.seconds - (report.kernelCompile?.seconds ?? 0), 2)),
+    measuredSeconds: Math.max(0.01, round(report.measured.seconds, 2)),
     estimatedPeakMemoryMiB: model.peakMemoryMiB,
     measuredPeakMemoryMiB: report.measured.peakMemoryMiB,
   };
@@ -357,34 +278,6 @@ export function parseHistory(text) {
   } catch {
     return [];
   }
-}
-
-/**
- * The estimate of `sceneSizeFrom` counts triangles as vertices / 2, which is up to 1.5 times the real count of non-indexed geometry
- * (vertices / 3), and it does not subtract the parts the tracer skips. So the submit check refuses only above this multiple of the
- * cap; a scene between the cap and the margin goes through to the exact check made when the trace starts.
- */
-export const TRIANGLE_ESTIMATE_SAFETY_FACTOR = 2;
-
-/**
- * The message of a path traced job the CPU tracer would refuse after it started, or undefined. The CPU tracer (the default
- * backend) flattens the scene and takes at most MAX_TRACE_TRIANGLES triangles in total; the count here is the estimate of
- * `sceneSizeFrom`. Only its generated and truncated part is approximate, so the safety margin applies to that part alone: a scene
- * whose listed nodes (exact counts) are over the cap is refused at once, and otherwise only an estimate clearly over the margin
- * is, with "about" in the message. The gpu and native backends have
- * other bounds, checked when the trace starts. `canChooseBackend` is false when the caller cannot set renderer.backend (a runtime on
- * SwiftShader, or a budget or quality job that picks the renderer), so the advice then names only ways that work.
- */
-export function pathTraceTriangleProblem(size, renderer, { canChooseBackend = true, picksRenderer = false } = {}) {
-  if (!renderer || (renderer.backend !== undefined && renderer.backend !== 'cpu')) return undefined;
-  const listedTriangles = size.listedTriangles ?? 0;
-  const exactlyOverCap = listedTriangles > MAX_TRACE_TRIANGLES;
-  if (!exactlyOverCap && size.triangles <= MAX_TRACE_TRIANGLES * TRIANGLE_ESTIMATE_SAFETY_FACTOR) return undefined;
-  const count = exactlyOverCap ? `${listedTriangles} triangles` : `about ${size.triangles} triangles`;
-  const base = `settings.renderer: this scene has ${count} and the cpu path tracer takes at most ${MAX_TRACE_TRIANGLES} in total.`;
-  if (picksRenderer) return `${base} Simplify or drop meshes, or leave budget and quality out and pick the renderer yourself.`;
-  if (!canChooseBackend) return `${base} Simplify or drop meshes; this runtime has no GPU backend.`;
-  return `${base} Simplify or drop meshes, or set renderer.backend to "gpu" or "native", which hold more.`;
 }
 
 /** Error message when a job's estimated outputs pass the combined output byte budget, or undefined. */

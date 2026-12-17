@@ -22,7 +22,6 @@ import { agentSceneModulesNeeded } from '../src/agent-scene-modules.js';
 import { groupParts, shaderFeaturesOfParts, CrucibleRenderer } from '../src/renderer.js';
 import { materialLayerState } from '../src/material-layers.js';
 import { MaterialSnapshot } from '../src/material-snapshot.js';
-import { describeIgnoredFeatures } from '../src/path-tracer.js';
 
 await loadAllAgentSceneModules();
 
@@ -306,9 +305,6 @@ test('groupParts, MaterialSnapshot, updateParts, bindDetailNormal, createAgentSc
   mockRenderer.updateParts([trackedPart]);
   trackedPart.material.detailNormalMap = LINEAR_DESCRIPTOR;
   assert.throws(() => mockRenderer.updateParts([trackedPart]), /Height map or detail normal changes/);
-
-  const ignored = describeIgnoredFeatures(scene.parts, {}, 'cpu');
-  assert.ok(ignored.includes('detailNormalMap is ignored.'), `expected path tracer to report detailNormalMap ignored, got ${JSON.stringify(ignored)}`);
 });
 
 test('heightMap + detailNormalMap compose cleanly, detail-only batches pass empty height state, and dispose frees detail textures', () => {

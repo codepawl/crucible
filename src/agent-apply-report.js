@@ -139,9 +139,6 @@ function describeOperation(working, operation, maxText, after) {
   if (type === 'fracture-node') {
     return { changed: `fractured ${operation.node} into ${operation.cells} pieces with glue` };
   }
-  if (type === 'add-explosion') {
-    return { changed: `blast ${operation.id}: flash, ring, fireball, smoke, sparks, dust, rubble, scorch${operation.debris ? `, ${operation.debris.node} thrown apart` : ''}` };
-  }
   if (type === 'apply-transform') {
     return { changed: `applied ${Array.isArray(operation.parts) ? operation.parts.join(', ') : 'location, rotation, scale'} of ${operation.node} into its geometry` };
   }

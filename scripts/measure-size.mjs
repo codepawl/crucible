@@ -17,6 +17,7 @@ import { DEFAULT_BASE_REF, baseRefExists, measureBase, readAcceptedBundles } fro
 
 const BUDGETS_PATH = 'bench/size/budgets.json';
 const BASELINE_PATH = 'bench/size/baseline.json';
+// Keep jolt-physics external while origin/main still bundles src/physics-jolt.js during base measurement.
 const EXTERNAL_PACKAGES = ['manifold-3d', '@dimforge/rapier3d-compat', 'jolt-physics', 'meshoptimizer', 'node:*'];
 const CORE_ENTRY = 'core';
 

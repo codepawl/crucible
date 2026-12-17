@@ -8,7 +8,6 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAgentScene, loadAllAgentSceneModules, loadMeshBooleans, loadPhysicsEngine } from '../../src/agent-scene.js';
 import { createSceneBvhCache, runSceneGate } from '../../packages/linter/index.mjs';
-import { STUDIO_TEMPLATES, buildTemplateRecipe } from '../../src/studio-templates.js';
 import { REFERENCES } from './references.mjs';
 import { SCENE_REFERENCES } from './scenes.mjs';
 import { countFixRounds, isMcpRender, isMcpWrite } from './fix-rounds.mjs';
@@ -38,9 +37,9 @@ export function gradeRecipeWithLinter(recipe, options = {}) {
   };
 }
 
-/** Collect cold-recipes, benchmark references, scene references, and Studio template recipes. */
+/** Collect cold-recipes, benchmark references, and scene references. */
 export function collectSuiteRecipes() {
-  const suites = { cold: [], references: [], sceneReferences: [], templates: [] };
+  const suites = { cold: [], references: [], sceneReferences: [] };
   for (const filename of readdirSync(coldDirectory).filter(name => name.endsWith('.json')).sort()) {
     const recipe = JSON.parse(readFileSync(join(coldDirectory, filename), 'utf8'));
     suites.cold.push({ id: filename.replace(/\.recipe\.json$/, ''), recipe });
@@ -56,9 +55,6 @@ export function collectSuiteRecipes() {
     if (recipe?.format === 'crucible.scene') {
       suites.sceneReferences.push({ id, recipe });
     }
-  }
-  for (const id of Object.keys(STUDIO_TEMPLATES)) {
-    suites.templates.push({ id, recipe: buildTemplateRecipe(id) });
   }
   return suites;
 }
@@ -179,7 +175,6 @@ async function main() {
     cold: gradeSuiteBaseline(suites.cold),
     references: gradeSuiteBaseline(suites.references),
     sceneReferences: gradeSuiteBaseline(suites.sceneReferences),
-    templates: gradeSuiteBaseline(suites.templates),
     ...(resultsPath ? { runMetrics: summarizeRunMetrics(JSON.parse(readFileSync(resolve(resultsPath), 'utf8'))) } : {}),
   };
 

@@ -5,9 +5,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { createAgentScene } from '../src/agent-scene.js';
 import { agentSceneModulesNeeded, loadAgentSceneModules } from '../src/agent-scene-modules.js';
 import { AGENT_SCENE_CAPABILITIES } from '../src/agent-scene-capabilities.js';
-import { RAIN_DEFAULTS, resolveRain } from '../src/rain.js';
-import { describeIgnoredFeatures } from '../src/path-tracer.js';
-import { buildTraceScene } from '../src/path-tracer-scene.js';
+import { RAIN_DEFAULTS } from '../src/rain.js';
 import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
 import { previewHarness } from './support/preview-harness.mjs';
 
@@ -66,18 +64,12 @@ test('rain.wetness pairs with environment.puddles to flag wet ground mirror part
   assert.equal(roadPart.material.waterReflection, true);
 });
 
-test('scene_capabilities and path tracer metadata handle environment.rain', () => {
+test('scene_capabilities handles environment.rain', () => {
   assert.equal(AGENT_SCENE_CAPABILITIES.rain.field, 'environment.rain');
   assert.equal(AGENT_SCENE_CAPABILITIES.rain.note, 'docs/rain.md');
   for (const field of ['intensity', 'intensityCurve', 'density', 'splashes', 'wetness', 'seed']) {
     assert.ok(AGENT_SCENE_CAPABILITIES.rain.fields.includes(field), `${field} documented in capabilities`);
   }
-
-  const parts = [{ name: 'road', geometry: { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1]), normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), indices: new Uint16Array([0, 1, 2]) }, matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [0.2, 0.2, 0.2], roughness: 0.8 } }];
-  const environment = { rain: resolveRain({ intensity: 0.7 }) };
-  assert.doesNotThrow(() => buildTraceScene(parts, environment));
-  const ignored = describeIgnoredFeatures(parts, environment);
-  assert.ok(ignored.some(note => /environment\.rain is ignored/.test(note)));
 });
 
 test('MCP schema accepts environment.rain and null clearing and exposes rain capability outline', async () => {

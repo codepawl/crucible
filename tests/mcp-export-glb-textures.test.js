@@ -68,7 +68,7 @@ test('a GLB without images reports zero texture memory and is never re-encoded',
 });
 
 test('textureCompression with a mesh format fails and says it only applies to GLB', () => {
-  for (const format of ['obj', 'stl', 'ply', '3mf']) {
+  for (const format of ['obj', 'stl', 'ply']) {
     assert.throws(() => checkExportFormatOptions({ format, textureCompression: 'ktx2' }), /textureCompression applies to format glb only/);
   }
   assert.throws(() => checkExportFormatOptions({ textureCompression: 'png' }), /use none, ktx2, ktx2-sharp/);

@@ -489,7 +489,6 @@ const SIMPLE_TOOL_STEP_LABELS = Object.freeze({
   scene_inspect: 'Inspected scene',
   scene_capabilities: 'Checked capabilities',
   scene_asset_catalog: 'Checked asset catalog',
-  scene_walkmap: 'Checked walkmap',
   scene_checkpoint: 'Saved checkpoint',
   scene_restore: 'Restored checkpoint',
   scene_release_checkpoint: 'Released checkpoint',

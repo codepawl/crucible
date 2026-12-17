@@ -446,12 +446,12 @@ test('ablation flags (--linter, --v2, --nbv) forward to serverArgs and compareAb
   assert.equal(comparison.deltas[0].fixRoundsDelta, 1);
 });
 
-test('v2-tasks.mjs preserves 33 v1 BENCH_TASKS and grades reference and defective v2 recipes accurately', async () => {
-  assert.equal(BENCH_TASKS.length, 33);
+test('v2-tasks.mjs preserves 32 v1 BENCH_TASKS and grades reference and defective v2 recipes accurately', async () => {
+  assert.equal(BENCH_TASKS.length, 32);
   assert.equal(V2_BENCH_TASKS.length, V2_TASKS.length);
-  assert.equal(selectSuiteTasks({ suite: 'v1' }).length, 33);
+  assert.equal(selectSuiteTasks({ suite: 'v1' }).length, 32);
   assert.equal(selectSuiteTasks({ suite: 'v2' }).length, V2_TASKS.length);
-  assert.equal(selectSuiteTasks({ suite: 'all' }).length, 33 + V2_TASKS.length);
+  assert.equal(selectSuiteTasks({ suite: 'all' }).length, 32 + V2_TASKS.length);
 
   for (const task of V2_TASKS) {
     const reference = V2_REFERENCES[task.id];

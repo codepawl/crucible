@@ -5,8 +5,6 @@ import { createLightingState, updateLightingState, NO_SHADOW_TILE } from '../src
 import { effectiveShadowCascades } from '../src/cascaded-shadows.js';
 import { normalizeAgentLook } from '../src/agent-look.js';
 import { loadAgentSceneModules } from '../src/agent-scene-modules.js';
-import { buildTraceScene, SUN_ANGULAR_RADIUS } from '../src/path-tracer-scene.js';
-import { box } from '../src/geometry.js';
 
 const areaLight = { position: [0, 3, 0], direction: [0, -1, 0], width: 1, height: 1 };
 
@@ -82,16 +80,6 @@ test('a recipe look carries the sun angle, area shadows and profiles, and refuse
   assert.equal(Object.hasOwn(normalizeAgentLook().environment, 'sunAngularRadius'), false);
 });
 
-test('the path tracer reads the same sun disk and profile samples as the raster', () => {
-  const parts = [{ geometry: box(0, 1), matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [1, 1, 1] } }];
-  const lit = buildTraceScene(parts, { keyColor: [1, 1, 1], spotLights: [{ position: [0, 2, 0], direction: [0, -1, 0], angle: 0.5, intensity: 1, ies: 'downlight' }] });
-  assert.equal(lit.lights.sun.angularRadius, SUN_ANGULAR_RADIUS);
-  assert.deepEqual(lit.lights.spots[0].profile, Array.from(profileSamples('downlight')));
-  const soft = buildTraceScene(parts, { keyColor: [1, 1, 1], sunAngularRadius: 0.05, areaLights: [areaLight] });
-  assert.equal(soft.lights.sun.angularRadius, 0.05);
-  assert.equal(soft.lights.areas[0].profile, null);
-});
-
 test('a profile whose axis value is tiny against its peak stays finite', () => {
   for (const axis of [5e-324, 1e-300, 1e-30]) {
     const samples = profileSamples(resolveIesProfile({ angles: [0, 90], candela: [axis, 1e7] }));
@@ -102,19 +90,6 @@ test('a profile whose axis value is tiny against its peak stays finite', () => {
 test('an IES file with a fractional angle count says so instead of blaming the candela', () => {
   const text = ['TILT=NONE', '1 1000 1 2.5 1 1 2 0 0 0', '1 1 100', '0 90', '0', '100 50 7'].join('\n');
   assert.throws(() => parseIesPhotometry(text), /whole numbers/);
-});
-
-test('a GPU light bake of a spot cone too narrow to change its cosine keeps a finite edge', async () => {
-  const { bakeLightmapsAsync } = await import('../src/light-bake-gpu.js');
-  const floor = { name: 'floor', geometry: box(0, 1), matrix: new Float32Array([4, 0, 0, 0, 0, 0.1, 0, 0, 0, 0, 4, 0, 0, 0, 0, 1]), material: { tag: 'surface', color: [0.7, 0.7, 0.7], metallic: 0, roughness: 0.8, emission: 0 } };
-  let spotBlend;
-  const texelTracer = async (scene, texels) => {
-    spotBlend = scene.lights.spots[0].blend;
-    return { radiance: new Float32Array(texels.count * 3), escaped: new Float32Array(texels.count), gpu: 'fake', compileSeconds: 0 };
-  };
-  const spot = { position: [0, 2, 0], direction: [0, -1, 0], intensity: 4, angle: 1e-9, penumbra: 0.5 };
-  await bakeLightmapsAsync([floor], { spotLights: [spot], keyColor: [0, 0, 0] }, { samples: 2, bounces: 1, texelsPerUnit: 2, maxResolution: 8, backend: 'native', texelTracer });
-  assert.ok(Number.isFinite(spotBlend), `blend ${spotBlend}`);
 });
 
 test('the atlas error counts point, spot and area lights and names the field to turn off (#2092)', () => {

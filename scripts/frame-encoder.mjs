@@ -38,10 +38,10 @@ export function pageEncodedTimestampFilter(fps) {
  */
 export const PAGE_ENCODED_COLOUR_FILTER = 'h264_metadata=video_full_range_flag=1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1';
 
-/** Chooses the video frame pipe format: GPU page H.264, lossless PNG for path traced and realtime-high jobs, else JPEG. */
-export function videoCaptureFormat({ pageEncodes = false, renderer = undefined, quality = undefined } = {}) {
+/** Chooses the video frame pipe format: GPU page H.264, lossless PNG for realtime-high jobs, else JPEG. */
+export function videoCaptureFormat({ pageEncodes = false, quality = undefined } = {}) {
   if (pageEncodes) return 'h264';
-  if (renderer || quality === 'realtime-high') return 'png';
+  if (quality === 'realtime-high') return 'png';
   return 'jpeg';
 }
 

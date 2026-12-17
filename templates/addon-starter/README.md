@@ -1,6 +1,6 @@
 # Crucible addon starter
 
-A minimal Crucible addon. It registers a `hover` controller kind through `registerController`.
+A minimal Crucible addon. It validates and exports a tint `userPass` post-processing pass.
 
 1. Copy this folder, then rename the package in `package.json`.
 2. `npm install`, then `npm test`.

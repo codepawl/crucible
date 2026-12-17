@@ -3,7 +3,7 @@ import { createAgentScene } from '../../src/agent-scene.js';
 import { buildWithKernels } from '../../src/kernel-offload.js';
 import { answerKernelRequest } from '../../src/kernel-registry.js';
 
-// A scene that reaches every offloaded kernel: uv_unwrap, light bake, cloth and a pattern texture.
+// A scene that reaches every offloaded kernel: uv_unwrap, light bake and a pattern texture.
 export function kernelRoom() {
   const box = (id, translation, scale, material) => ({ id, geometry: 'box', material, translation, scale });
   return {
@@ -11,7 +11,6 @@ export function kernelRoom() {
     geometries: [
       { id: 'box', type: 'box' },
       { id: 'crate', type: 'mesh', base: { type: 'box', bevel: 0 }, stack: [{ op: 'uv_unwrap' }] },
-      { id: 'banner', type: 'grid', segments: 6 },
     ],
     materials: [
       { id: 'white', color: [0.8, 0.8, 0.8], roughness: 0.9 },
@@ -24,12 +23,10 @@ export function kernelRoom() {
       box('back', [0, 1.5, -2.05], [4.2, 3.2, 0.1], 'white'),
       box('bulb', [0.9, 2.5, 0.6], [0.2, 0.2, 0.2], 'lamp'),
       { id: 'crate', geometry: 'crate', material: 'wood', translation: [-0.7, 0.4, -0.4] },
-      { id: 'flag', geometry: 'banner', material: 'white', translation: [0.5, 2, 0] },
     ],
     camera: { eye: [0, 1.5, 1.9], target: [0, 1.4, -2], fov: 70, near: 0.05, far: 20 },
     environment: { pointLights: [{ position: [0, 2.7, 0], intensity: 14, radius: 0.1 }], keyIntensity: 0, fillIntensity: 0 },
     bake: { preset: 'draft', samples: 8, texelsPerUnit: 2 },
-    cloth: { duration: 0.5, sheets: [{ node: 'flag', pin: ['top'] }] },
   };
 }
 
@@ -71,13 +68,11 @@ export function digestOf(value) {
 
 const TEXTURE_FIELDS = ['map', 'normalMap', 'metallicRoughnessMap', 'emissiveMap', 'lightMap'];
 
-/** Hash of everything a render reads from the scene: geometry and textures at rest, then geometry with the cloth in motion. */
+/** Hash of everything a render reads from the scene: geometry, textures and bake state. */
 export function sceneDigest(scene) {
   const atRest = scene.parts.map(part => [part.geometry, TEXTURE_FIELDS.map(field => part.material[field])]);
-  scene.sampleMotion(0.4);
-  const inMotion = scene.parts.map(part => part.geometry);
   const { seconds, ...bakeReport } = scene.inspect().bake;
-  return digestOf({ atRest, inMotion, bakeReport });
+  return digestOf({ atRest, bakeReport });
 }
 
 /** Builds the room cold, in this process, either plainly or through `buildWithKernels` with an in-process worker. */

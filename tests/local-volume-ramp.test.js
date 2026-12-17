@@ -11,14 +11,10 @@ import { join } from 'node:path';
 import { freePort } from './helpers/free-port.js';
 import { launchChrome, skipOrThrow, openBlankPage } from './helpers/dev-server-browser.js';
 import { createAgentScene } from '../src/agent-scene.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 import { applyViewTransform } from '../src/view-transform.js';
 import { resolveLocalVolumes, createLocalVolumeBuffers, packLocalVolumes } from '../src/local-volumes.js';
 import { LOCAL_VOLUME_RAMP_STOPS } from '../src/local-volume-ramp.js';
 import { blackbodyChromaticity, blackbodyRampColor, bakeEmissionRamp, sampleBakedRamp } from '../src/local-volume-ramp-bake.js';
-import { createLocalVolumeCrossing } from '../src/path-tracer-volume.js';
-import { assertWebGpuLocalVolumes, webGpuVolumeFeatures } from '../src/path-tracer-webgpu-local-volumes.js';
-import { encodeVolumeGrid, decodeVolumeGrid } from '../src/volume-grid.js';
 
 // Mitchell Charity, "What color is a blackbody?", bbr_color.txt (version 2001-Jun-22), http://www.vendian.org/mncharity/dir3/blackbody/:
 // the CIE 1931 2 degree rows, columns R G B (linear sRGB, normalised so the largest is 1, out of gamut channels clipped to 0).
@@ -123,73 +119,6 @@ test('packing a ramp writes the source code, the stop count, the range and the c
   assert.deepEqual(Array.from(buffers.rampSetup.slice(0, 4)), [0, 0, 0, 0]);
 });
 
-// A ray straight through a volume, as the CPU path tracer marches it.
-function crossAt(volume, origin, direction, length = 10) {
-  const crossing = createLocalVolumeCrossing(resolveLocalVolumes([volume]), null);
-  const throughput = new Float64Array([1, 1, 1]);
-  const emitted = new Float64Array(3);
-  crossing(origin[0], origin[1], origin[2], direction[0], direction[1], direction[2], length, 0.5, throughput, emitted);
-  return Array.from(emitted);
-}
-
-const FIREBALL = { shape: 'sphere', center: [0, 0, 0], radius: 1, falloff: 1, absorption: [0, 0, 0], steps: 32, emissionRamp: { kelvin: [1000, 3000] } };
-
-test('the CPU path tracer grades a sphere from a white core to an orange edge', () => {
-  const core = crossAt(FIREBALL, [0, 0, 5], [0, 0, -1]);
-  const edge = crossAt(FIREBALL, [0.85, 0, 5], [0, 0, -1]);
-  assert.ok(core.every(value => value > 0) && edge[0] > 0 && edge[1] > 0, `core ${core}, edge ${edge}`);
-  const coreBlueShare = core[2] / core[0];
-  const edgeBlueShare = edge[2] / edge[0];
-  assert.ok(coreBlueShare > 0.1, `core blue over red ${coreBlueShare}`);
-  assert.ok(edgeBlueShare < coreBlueShare * 0.5, `edge blue over red ${edgeBlueShare} against core ${coreBlueShare}`);
-  assert.ok(core[0] > edge[0] * 3, `core red ${core[0]} against edge red ${edge[0]}`);
-});
-
-test('the exposure scales the light and exposure 0 gives none', () => {
-  const base = crossAt(FIREBALL, [0, 0, 5], [0, 0, -1]);
-  const doubled = crossAt({ ...FIREBALL, emissionRamp: { kelvin: [1000, 3000], exposure: 2 } }, [0, 0, 5], [0, 0, -1]);
-  base.forEach((value, channel) => assert.ok(Math.abs(doubled[channel] - 2 * value) < 1e-9));
-  assert.deepEqual(crossAt({ ...FIREBALL, emissionRamp: { kelvin: [1000, 3000], exposure: 0 } }, [0, 0, 5], [0, 0, -1]), [0, 0, 0]);
-});
-
-test('the ramp adds to the constant emission and a volume without it emits exactly emission times strength times the profile length', () => {
-  const plain = { shape: 'sphere', center: [0, 0, 0], radius: 1, falloff: 0, absorption: [0, 0, 0], emission: [0.2, 0.1, 0.05], emissionStrength: 2, steps: 16 };
-  const emitted = crossAt(plain, [0, 0, 5], [0, 0, -1]);
-  [0.2, 0.1, 0.05].forEach((channel, index) => assert.ok(Math.abs(emitted[index] - channel * 2 * 2) < 1e-9, `channel ${index}: ${emitted[index]}`));
-  const withRamp = crossAt({ ...plain, emissionRamp: { stops: [[0, 0, 0], [1, 1, 1]] } }, [0, 0, 5], [0, 0, -1]);
-  withRamp.forEach((value, index) => assert.ok(value > emitted[index] + 0.5));
-});
-
-function gridBytes(channels) {
-  // 32 voxels a side, so the ramp to empty across the faces and the cubic temperature (#1752) stay within a few percent of the flame channel.
-  const voxels = 32 * 32 * 32;
-  return decodeVolumeGrid(encodeVolumeGrid({ resolution: [32, 32, 32], channels: Object.fromEntries(Object.entries(channels).map(([name, value]) => [name, new Float32Array(voxels).fill(value)])) }));
-}
-
-function gridVolume(grid, rampFields) {
-  const [resolved] = resolveLocalVolumes([{ shape: 'grid', grid: 'ramp-test', center: [0, 0, 0], size: [2, 2, 2], density: 1, absorption: [0, 0, 0], emissionRamp: { stops: [[0, 0, 0], [1, 1, 1]], ...rampFields } }]);
-  return { ...resolved, gridData: grid };
-}
-
-test('a grid volume reads its ramp from the channel named by source, and no light where that channel is 0', () => {
-  const hot = gridVolume(gridBytes({ density: 0.5, temperature: 1, flame: 0 }), { source: 'temperature' });
-  const cold = gridVolume(gridBytes({ density: 0.5, temperature: 0, flame: 1 }), { source: 'temperature' });
-  const flame = gridVolume(gridBytes({ density: 0.5, temperature: 0, flame: 1 }), { source: 'flame' });
-  const lightOf = volume => {
-    const crossing = createLocalVolumeCrossing([volume], null);
-    const throughput = new Float64Array([1, 1, 1]);
-    const emitted = new Float64Array(3);
-    crossing(0, 0, 5, 0, 0, -1, 10, 0.5, throughput, emitted);
-    return Array.from(emitted);
-  };
-  assert.ok(lightOf(hot)[0] > 1, `a hot cell glows: ${lightOf(hot)}`);
-  assert.deepEqual(lightOf(cold), [0, 0, 0]);
-  const [flameLight, hotLight] = [lightOf(flame)[0], lightOf(hot)[0]];
-  assert.ok(Math.abs(flameLight - hotLight) < 0.03 * flameLight, `the temperature ramp ${hotLight} matches the flame ramp ${flameLight} to the cubic filter`);
-});
-
-// ---- The rasterizer against the CPU path tracer ----
-
 async function startServer(port) {
   const server = spawn(process.execPath, ['tests/helpers/vite-dev-server.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   await new Promise((resolve, reject) => {
@@ -209,8 +138,6 @@ async function startServer(port) {
 }
 
 const SIZE = 64;
-const CPU_SIZE = 32;
-const CPU_SAMPLES = 8;
 const CELL = 8;
 const CAMERA = { eye: [0, 0, 6], target: [0, 0, 0], up: [0, 1, 0], fov: 40 };
 const COMPARED_SPHERE = { shape: 'sphere', center: [0, 0, 0], radius: 1.6, falloff: 0.9, absorption: [0, 0, 0], steps: 32, emissionRamp: { kelvin: [1000, 3000], exposure: 0.6 } };
@@ -264,18 +191,6 @@ function rasterLight(frame) {
   return result;
 }
 
-// A path trace needs one part; this black triangle sits far behind the sphere, out of the frame, and adds no light.
-const FAR_TRIANGLE = { positions: new Float32Array([-1, -1, -50, 1, -1, -50, 0, 1, -50]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), uvs: new Float32Array([0, 0, 1, 0, 0.5, 1]), indices: new Uint32Array([0, 1, 2]) };
-const BLACK_MATERIAL = { tag: 'surface', metallic: 0, roughness: 1, color: [0, 0, 0], ior: 1, emission: 0 };
-
-async function cpuLight(volumes) {
-  const { linear } = await renderPathTracedImage(
-    { parts: [{ name: 'far-plane', geometry: FAR_TRIANGLE, material: BLACK_MATERIAL }], environment: { localVolumes: volumes }, camera: CAMERA },
-    { width: CPU_SIZE, height: CPU_SIZE, denoise: false, threads: 1, bounces: 1, samples: CPU_SAMPLES },
-  );
-  return linear;
-}
-
 // The mean over a square cell of an image of `size` pixels, the cell given in the units of a 64 pixel frame, for one channel.
 function cellMean(values, size, column, row, channel) {
   const scale = size / SIZE;
@@ -290,7 +205,7 @@ function cellMean(values, size, column, row, channel) {
   return total / count;
 }
 
-test('the rasterizer and the CPU path tracer draw the same graded fireball, and exposure 0 draws the plain scene', async context => {
+test('the rasterizer draws a graded fireball, and exposure 0 draws the plain scene', async context => {
   let chromium;
   try {
     ({ chromium } = await import('playwright'));
@@ -316,42 +231,12 @@ test('the rasterizer and the CPU path tracer draw the same graded fireball, and 
     const [graded, off, empty] = frames.map(rasterLight);
     assert.deepEqual(Array.from(off), Array.from(empty), 'a ramp at exposure 0 draws the scene with no volume');
     const added = graded.map((value, index) => value - empty[index]);
-    const cpu = await cpuLight([COMPARED_SPHERE]);
-    let squaredError = 0;
-    let squaredMean = 0;
-    let largestCell = 0;
-    const rows = [];
-    for (let row = 0; row < SIZE / CELL; row++) {
-      for (let column = 0; column < SIZE / CELL; column++) {
-        for (let channel = 0; channel < 3; channel++) {
-          const raster = cellMean(added, SIZE, column, row, channel);
-          const traced = cellMean(cpu, CPU_SIZE, column, row, channel);
-          squaredError += (raster - traced) ** 2;
-          squaredMean += traced ** 2;
-          largestCell = Math.max(largestCell, Math.abs(raster - traced));
-          rows.push({ column, row, channel, raster, traced });
-        }
-      }
-    }
-    const relativeRmse = Math.sqrt(squaredError / squaredMean);
-    if (process.env.LOCAL_VOLUME_RAMP_ARTIFACTS) {
-      mkdirSync(process.env.LOCAL_VOLUME_RAMP_ARTIFACTS, { recursive: true });
-      writeFileSync(join(process.env.LOCAL_VOLUME_RAMP_ARTIFACTS, 'ramp-raster-vs-cpu.json'), JSON.stringify({ relativeRmse, largestCell, rows }, null, 1));
-    }
     const centerCell = (SIZE / CELL / 2) | 0;
     assert.ok(cellMean(added, SIZE, centerCell, centerCell, 2) / cellMean(added, SIZE, centerCell, centerCell, 0) > 0.08, 'the core is whiter than the edge');
-    assert.ok(relativeRmse < 0.03, `relative RMSE between the rasterizer and the path tracer ${relativeRmse}, largest cell ${largestCell}`);
   } finally {
     await browser?.close();
     server.kill();
   }
-});
-
-test('the WebGPU path tracer draws a ramp (#1785): it accepts it and compiles the ramp light in only for a scene that has one', () => {
-  const [volume] = resolveLocalVolumes([{ shape: 'sphere', center: [0, 0, 0], radius: 1, emissionRamp: { kelvin: [1000, 3000] } }]);
-  assert.doesNotThrow(() => assertWebGpuLocalVolumes({ localVolumes: [volume] }));
-  assert.equal(webGpuVolumeFeatures([volume]).hasEmissionRamp, true);
-  assert.equal(webGpuVolumeFeatures([{ ...volume, emissionRamp: undefined }]).hasEmissionRamp, false);
 });
 
 test('a scene recipe resolves emissionRamp through the on-demand module and an edit with a bad ramp throws at build time', () => {

@@ -20,10 +20,10 @@ test('a registry error other than 404 stops the release instead of republishing'
   await assert.rejects(() => addonsToPublish(['packages/new'], { fetchImplementation, readText }), /@scope\/new@0\.1\.0 failed: HTTP 503/);
 });
 
-test('denoise-oidn and three-bridge are folded into built-in addons instead of separate addon publishes', async () => {
+test('addon packages are folded into built-in exports instead of separate addon publishes', async () => {
   assert.deepEqual(PUBLISHED_ADDONS, []);
   const core = JSON.parse(await readFile('package.json', 'utf8'));
-  assert.equal(core.exports['./addons/denoise-oidn'], './build/denoise-oidn.js');
-  assert.equal(core.exports['./addons/three-bridge'], './build/three-bridge.js');
-  assert.equal(core.bin['crucible-oidn-fetch'], './bin/crucible-oidn-fetch.mjs');
+  assert.equal(core.exports['./addons/denoise-oidn'], undefined);
+  assert.equal(core.exports['./addons/three-bridge'], undefined);
+  assert.equal(core.bin['crucible-oidn-fetch'], undefined);
 });

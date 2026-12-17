@@ -1,11 +1,10 @@
-// Pure-Node mesh file inspection, 3D print check, and format conversion for MCP tools.
+// Pure-Node mesh file inspection and format conversion for MCP tools.
 // Reads strictly from the configured --assets folder; never fetches remote URLs or follows symlinks.
 import { lstat, open, realpath } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { decompressDracoGlb, usesDraco } from './agent-draco.mjs';
 import { sameFile } from './file-identity.mjs';
 import { AGENT_ASSET_LIMITS, assetBytesLimitMessage } from '../src/agent-asset-limits.js';
-import { export3mf } from '../src/export-3mf.js';
 import { EXPORT_UNITS, EXPORT_UP_AXES, MESH_EXPORT_FORMATS } from '../src/export-format-options.js';
 import { MAX_MESH_EXPORT_TRIANGLES } from '../src/export-mesh.js';
 import { exportGlb } from '../src/export.js';
@@ -15,11 +14,10 @@ import { validateDocumentReferences } from '../src/gltf-references.js';
 import { parseObj, parsePly, parseStl } from '../src/import-mesh.js';
 import { meshFromGeometry } from '../src/mesh-convert.js';
 import { lintMeshWithValues } from '../src/mesh-lint-values.js';
-import { checkPrintability } from '../src/mesh-print-check.js';
 import { findUvOverlaps } from '../src/mesh-uv-overlap.js';
 
 export const MESH_FILE_EXTENSIONS = Object.freeze(['obj', 'stl', 'ply', 'glb', 'gltf']);
-export const MESH_CONVERT_TARGETS = Object.freeze(['obj', 'stl', 'ply', '3mf', 'glb']);
+export const MESH_CONVERT_TARGETS = Object.freeze(['obj', 'stl', 'ply', 'glb']);
 
 const UNIT_METERS = Object.freeze({ m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048 });
 const GLB_HEADER_BYTES = 12;
@@ -467,16 +465,13 @@ function meshStatistics(parts, unit, up) {
 }
 
 function validateInputExtension(extension, file) {
-  if (extension === '3mf') {
-    throw new RangeError(`${file}: 3MF input is not supported yet; pass an OBJ, STL, PLY, GLB or glTF file.`);
-  }
   if (!MESH_FILE_EXTENSIONS.includes(extension)) {
     throw new RangeError(`${file}: "${extension ? `.${extension}` : 'no extension'}" is not a mesh format; pass an OBJ, STL, PLY, GLB or glTF file.`);
   }
 }
 
-/** Inspects a mesh file in --assets for soundness, optional 3D print readiness, and optional UV overlaps. */
-export async function inspectAssetMeshFile({ assetRoot, file, unit, up, print, uvOverlap, maxBytes = AGENT_ASSET_LIMITS.maxBytes }) {
+/** Inspects a mesh file in --assets for soundness and optional UV overlaps. */
+export async function inspectAssetMeshFile({ assetRoot, file, unit, up, uvOverlap, maxBytes = AGENT_ASSET_LIMITS.maxBytes }) {
   if (unit !== undefined) checkChoice('unit', unit, EXPORT_UNITS);
   if (up !== undefined) checkChoice('up', up, EXPORT_UP_AXES);
   const wantUvOverlap = uvOverlap !== undefined && uvOverlap !== false;
@@ -492,36 +487,22 @@ export async function inspectAssetMeshFile({ assetRoot, file, unit, up, print, u
   const lintParts = isGltf
     ? await parseGltfMeshParts(loaded.bytes, loaded.file)
     : parsePlainMeshParts(loaded.extension, loaded.bytes, {
-      unit: print !== undefined ? 'm' : (unit ?? 'm'),
-      up: print !== undefined ? 'y' : (up ?? 'y'),
+      unit: unit ?? 'm',
+      up: up ?? 'y',
       name: loaded.file,
     });
   const summary = inspectParts(lintParts);
   const uvOverlapResult = wantUvOverlap
     ? findUvOverlaps(meshFromGeometry(mergeParts(lintParts), { quads: false }), uvOverlap === true ? {} : uvOverlap)
     : undefined;
-  if (print === undefined) {
-    return {
-      file: loaded.file,
-      ...summary,
-      ...(uvOverlapResult === undefined ? {} : { uvOverlap: uvOverlapResult }),
-    };
-  }
-  const printUnit = isGltf ? 'm' : (unit ?? 'mm');
-  const fileUp = isGltf ? 'y' : (up ?? 'y');
-  const printParts = isGltf
-    ? lintParts
-    : parsePlainMeshParts(loaded.extension, loaded.bytes, { unit: printUnit, up: fileUp, name: loaded.file });
-  const printResult = checkPrintability(mergeParts(printParts), print);
   return {
     file: loaded.file,
     ...summary,
     ...(uvOverlapResult === undefined ? {} : { uvOverlap: uvOverlapResult }),
-    print: { ...printResult, unit: printUnit, fileUp, parts: printParts.length },
   };
 }
 
-/** Converts a mesh file in --assets to OBJ, STL, PLY, 3MF or GLB bytes ready to be saved in --jobs/exports. */
+/** Converts a mesh file in --assets to OBJ, STL, PLY or GLB bytes ready to be saved in --jobs/exports. */
 export async function convertAssetMeshFile({
   assetRoot,
   file,
@@ -538,9 +519,6 @@ export async function convertAssetMeshFile({
   if (up !== undefined) checkChoice('up', up, EXPORT_UP_AXES);
   if (fromUnit !== undefined) checkChoice('fromUnit', fromUnit, EXPORT_UNITS);
   if (fromUp !== undefined) checkChoice('fromUp', fromUp, EXPORT_UP_AXES);
-  if (format === '3mf' && (unit !== undefined || up !== undefined)) {
-    throw new RangeError('unit and up do not apply to format 3mf: 3MF is always in millimetres with Z up. Omit unit and up, or convert to obj, stl or ply.');
-  }
   if (format === 'glb' && (unit !== undefined || up !== undefined)) {
     throw new RangeError('unit and up do not apply to format glb: GLB is always in metres with Y up. Omit unit and up, or convert to obj, stl or ply.');
   }
@@ -561,16 +539,13 @@ export async function convertAssetMeshFile({
   if (totalTriangles > MAX_MESH_EXPORT_TRIANGLES) {
     throw new RangeError(`${loaded.file}: has ${totalTriangles} triangles, above the ${MAX_MESH_EXPORT_TRIANGLES} limit. Simplify the mesh before converting.`);
   }
-  const outputUnit = format === 'glb' ? 'm' : format === '3mf' ? 'mm' : (unit ?? 'm');
-  const outputUp = format === 'glb' ? 'y' : format === '3mf' ? 'z' : (up ?? 'y');
+  const outputUnit = format === 'glb' ? 'm' : (unit ?? 'm');
+  const outputUp = format === 'glb' ? 'y' : (up ?? 'y');
   let outputBytes;
   let mimeType;
   if (format === 'glb') {
     outputBytes = Buffer.from(exportGlb(parts));
     mimeType = DEFAULT_GLB_MIME;
-  } else if (format === '3mf') {
-    outputBytes = Buffer.from(export3mf(parts));
-    mimeType = MESH_EXPORT_FORMATS['3mf'].mimeType;
   } else {
     outputBytes = Buffer.from(MESH_EXPORT_FORMATS[format].write(parts, { unit: outputUnit, up: outputUp }));
     mimeType = MESH_EXPORT_FORMATS[format].mimeType;

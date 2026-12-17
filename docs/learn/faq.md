@@ -18,7 +18,7 @@ It is not faster in general. On 2026-11-04, three.js drew the faster full frame 
 
 ## Why JavaScript, and why not Vulkan or DirectX?
 
-Crucible draws real-time frames in the browser on WebGL2, so a page or an agent can show a scene with no install. For offline rendering, the optional Cook package (`@codepawlhq/cook`) adds a native Vulkan ray-query path tracer ([path tracer guide](#cook-path-tracer)).
+Crucible draws real-time frames in the browser on WebGL2, so a page or an agent can show a scene with no install.
 
 ## What is the benefit over asking an agent to "make it in three.js"?
 

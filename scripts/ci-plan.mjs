@@ -26,7 +26,6 @@ const REPO_METADATA_FILES = new Set([
 const SITE_PUBLIC_FOLDERS = ['public/previews/', 'public/docs-media/', 'public/media/'];
 const SITE_PUBLIC_FILES = new Set([
   'public/_headers',
-  'public/desktop-release.json',
   'public/og.jpg',
   'public/robots.txt',
   'public/sitemap.xml',

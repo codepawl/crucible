@@ -7,7 +7,6 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freePort } from './helpers/free-port.js';
 import { launchChrome, skipOrThrow, openBlankPage } from './helpers/dev-server-browser.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 import { encodePng } from '../src/export-png.js';
 import { encodeVolumeGrid, registerVolumeGrid } from '../src/volume-grid.js';
 
@@ -99,20 +98,7 @@ function writeStill(path, before, after) {
   writeFileSync(path, encodePng(pixels, SIZE * panels.length, SIZE));
 }
 
-async function cpuFrame(volume) {
-  const floor = {
-    name: 'ground',
-    geometry: { positions: new Float32Array([-20, 0, 20, 20, 0, 20, 20, 0, -20, -20, 0, -20]), normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), uvs: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) },
-    material: { tag: 'surface', metallic: 0, roughness: 1, color: [0.8, 0.8, 0.8], ior: 1.5 },
-  };
-  const { linear } = await renderPathTracedImage(
-    { parts: [floor], environment: { lightDirection: SUN_TOWARD, keyColor: [3, 3, 3], localVolumes: [volume] }, camera: CAMERA },
-    { width: SIZE, height: SIZE, denoise: false, threads: 1, bounces: 1, samples: 16, seed: 3 },
-  );
-  return linear;
-}
-
-test('the rasterizer darkens the floor under a smoke box as the CPU path tracer does, and castShadow false takes it away', async context => {
+test('the rasterizer darkens the floor under a smoke box, and castShadow false takes it away', async context => {
   let chromium;
   try {
     ({ chromium } = await import('playwright'));
@@ -138,25 +124,20 @@ test('the rasterizer darkens the floor under a smoke box as the CPU path tracer 
     assert.deepEqual(Array.from(byDefault), Array.from(open), 'a volume without castShadow draws the same frame as castShadow false');
     const rasterRatio = columnMean(shadowed, UNDER_COLUMN, 4) / columnMean(open, UNDER_COLUMN, 4);
     const rasterOpenRatio = columnMean(shadowed, OPEN_COLUMN, 4) / columnMean(open, OPEN_COLUMN, 4);
-    const cpuShadowed = await cpuFrame(SMOKE);
-    const cpuOpen = await cpuFrame({ ...SMOKE, castShadow: false });
-    const cpuRatio = columnMean(cpuShadowed, UNDER_COLUMN, 3) / columnMean(cpuOpen, UNDER_COLUMN, 3);
-    context.diagnostic(`floor under the smoke keeps ${rasterRatio.toFixed(3)} of its light in the rasterizer and ${cpuRatio.toFixed(3)} in the CPU tracer; the open floor keeps ${rasterOpenRatio.toFixed(3)}`);
     if (process.env.SURFACE_SHADOW_ARTIFACTS) {
       mkdirSync(process.env.SURFACE_SHADOW_ARTIFACTS, { recursive: true });
       writeStill(join(process.env.SURFACE_SHADOW_ARTIFACTS, 'surface-shadow-before-after.png'), open, shadowed);
-      writeFileSync(join(process.env.SURFACE_SHADOW_ARTIFACTS, 'surface-shadow.json'), JSON.stringify({ rasterRatio, cpuRatio, rasterOpenRatio }, null, 2));
+      writeFileSync(join(process.env.SURFACE_SHADOW_ARTIFACTS, 'surface-shadow.json'), JSON.stringify({ rasterRatio, rasterOpenRatio }, null, 2));
     }
     assert.ok(rasterOpenRatio > 0.99, `the floor the sun reaches past the smoke keeps its light: ${rasterOpenRatio}`);
     assert.ok(rasterRatio < 0.8, `the floor under the smoke is darker: ${rasterRatio}`);
-    assert.ok(Math.abs(rasterRatio - cpuRatio) < 0.25, `rasterizer ${rasterRatio} against CPU tracer ${cpuRatio}`);
   } finally {
     await browser?.close();
     server.kill();
   }
 });
 
-test('the rasterizer darkens the floor under a smoke grid as the CPU path tracer does, and castShadow false takes it away', async context => {
+test('the rasterizer darkens the floor under a smoke grid, and castShadow false takes it away', async context => {
   let chromium;
   try {
     ({ chromium } = await import('playwright'));
@@ -182,18 +163,13 @@ test('the rasterizer darkens the floor under a smoke grid as the CPU path tracer
     assert.deepEqual(Array.from(byDefault), Array.from(open), 'a volume without castShadow draws the same frame as castShadow false');
     const rasterRatio = columnMean(shadowed, UNDER_COLUMN, 4) / columnMean(open, UNDER_COLUMN, 4);
     const rasterOpenRatio = columnMean(shadowed, OPEN_COLUMN, 4) / columnMean(open, OPEN_COLUMN, 4);
-    const cpuShadowed = await cpuFrame(GRID_SMOKE);
-    const cpuOpen = await cpuFrame({ ...GRID_SMOKE, castShadow: false });
-    const cpuRatio = columnMean(cpuShadowed, UNDER_COLUMN, 3) / columnMean(cpuOpen, UNDER_COLUMN, 3);
-    context.diagnostic(`floor under the smoke keeps ${rasterRatio.toFixed(3)} of its light in the rasterizer and ${cpuRatio.toFixed(3)} in the CPU tracer; the open floor keeps ${rasterOpenRatio.toFixed(3)}`);
     if (process.env.SURFACE_SHADOW_ARTIFACTS) {
       mkdirSync(process.env.SURFACE_SHADOW_ARTIFACTS, { recursive: true });
       writeStill(join(process.env.SURFACE_SHADOW_ARTIFACTS, 'surface-shadow-grid-before-after.png'), open, shadowed);
-      writeFileSync(join(process.env.SURFACE_SHADOW_ARTIFACTS, 'surface-shadow-grid.json'), JSON.stringify({ rasterRatio, cpuRatio, rasterOpenRatio }, null, 2));
+      writeFileSync(join(process.env.SURFACE_SHADOW_ARTIFACTS, 'surface-shadow-grid.json'), JSON.stringify({ rasterRatio, rasterOpenRatio }, null, 2));
     }
     assert.ok(rasterOpenRatio > 0.99, `the floor the sun reaches past the grid smoke keeps its light: ${rasterOpenRatio}`);
     assert.ok(rasterRatio < 0.6, `the floor under the smoke is darker: ${rasterRatio}`);
-    assert.ok(Math.abs(rasterRatio - cpuRatio) < 0.25, `rasterizer ${rasterRatio} against CPU tracer ${cpuRatio}`);
   } finally {
     await browser?.close();
     server.kill();

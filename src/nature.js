@@ -26,7 +26,7 @@ const TRUNK_BLEND = Object.freeze({ radius: 0.12 });
 
 export const FLAG_SIZE = Object.freeze({ width: 1.2, height: 0.75, segments: 12 });
 
-// A flat sheet in world space, hanging from the pole at `topRight` and streaming toward -x over the bridge. nature-flag.js moves its vertices every frame.
+// A flat flag mesh in world space attached to the pole at `topRight`.
 function createFlagPart(topRight) {
   const sheet = grid(FLAG_SIZE.segments);
   for (let vertex = 0; vertex < sheet.positions.length; vertex += 3) {

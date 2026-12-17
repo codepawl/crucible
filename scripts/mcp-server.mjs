@@ -41,9 +41,6 @@ import { degradingSetupWarnings, setupHealthNoticeText } from '../src/mcp-setup-
 import { SCHEMA_COMPAT_PROFILES, detectSchemaCompatProfile, normalizeToolsList } from './mcp-schema-compat.mjs';
 import { recordMcpErrorSync, recordMcpStatus } from '../bin/crucible-mcp-status.mjs';
 import { installVolumeGridFiles } from '../src/mcp-volume-grids.js';
-import { setExplosionBakeStore } from '../src/explosion-grids.js';
-import { bakeCacheDirectory, createExplosionBakeCache } from '../src/explosion-bake-cache.js';
-import { installNativeGasSimAccelerator } from '../src/gas-sim-native.js';
 import { installNativeMeshKernelAccelerators } from '../src/mesh-kernel-native.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, MAX_AREA_LIGHTS } from '../src/light-limits.js';
 import { MINIMUM_SPOT_ANGLE, MAXIMUM_SPOT_ANGLE, spotAngleExpectation } from '../src/spot-angle-advice.js';
@@ -63,7 +60,7 @@ const finite = z.number().min(-3.4028234663852886e38).max(3.4028234663852886e38)
 const positive = finite.positive();
 const nonnegative = finite.nonnegative();
 const unit = z.number().min(0).max(1);
-const identifier = z.string().min(1).max(128).regex(/\S/).describe('Stable resource or node ID, not blank.').meta({ id: 'Identifier' });
+const identifier = z.string().min(1).max(128).regex(/\S/).describe('Resource or node ID.').meta({ id: 'Identifier' });
 const vector3 = z.tuple([finite, finite, finite]).meta({ id: 'Vector3' });
 const color = z.tuple([unit, unit, unit]).meta({ id: 'Color' });
 const quaternion = z.tuple([finite, finite, finite, finite]).meta({ id: 'Quaternion' });
@@ -99,11 +96,11 @@ function refuseOversizedOpenField(value, context) {
 }
 export const openRecord = z.record(z.string(), z.unknown()).superRefine(refuseOversizedOpenField);
 export const openValue = z.unknown().superRefine(refuseOversizedOpenField);
-const relationList = z.array(openRecord).max(8).describe('Node relations; scene_capabilities relations. [] clears.').meta({ id: 'Relations' });
+const relationList = z.array(openRecord).max(8).describe('Node relations (scene_capabilities relations); [] clears.').meta({ id: 'Relations' });
 // Left open here and checked by normalizeNodePorts; fields and limits live in scene_capabilities relations.
 const nodePortsMap = openValue;
-const placedAsset = openRecord.describe('Catalog GLB at group node; scene_capabilities placedAssets.').meta({ id: 'PlacedAsset' });
-const placedVegetation = openRecord.describe('Trees at group node; scene_capabilities vegetation.').meta({ id: 'PlacedVegetation' });
+const placedAsset = openRecord.describe('Catalog GLB at group node; topic placedAssets.').meta({ id: 'PlacedAsset' });
+const placedVegetation = openRecord.describe('Trees at group node; topic vegetation.').meta({ id: 'PlacedVegetation' });
 const placedClutter = openValue;
 const placedGrass = openValue;
 // Left open here and checked by the scene (normalizeRayVisibility), whose errors say what to pass; the shape is in scene_capabilities renderFlags.
@@ -111,8 +108,8 @@ const rayVisibility = openValue;
 const nodeFields = {
   relations: relationList.optional(),
   ports: nodePortsMap.optional(),
-  geo: openRecord.optional().describe('v2 inline meter geo; scene_capabilities sceneV2.'),
-  place: openValue.optional().describe('v2 constraints; scene_capabilities constraints.'),
+  geo: openRecord.optional().describe('v2 inline meter geo; topic sceneV2.'),
+  place: openValue.optional().describe('v2 constraints; topic constraints.'),
   anchors: nodePortsMap.optional(),
   lint_ignore: openValue.optional(),
   asset: placedAsset.optional(),
@@ -121,23 +118,23 @@ const nodeFields = {
   grass: placedGrass.optional(),
   skin: listed('skin', skinSpec, 'Bind mesh to armature: {armature, maxInfluences, maxDistance}.', coreOf(skinSpec.shape, ['armature'])).optional(),
   decal: z.boolean().optional(),
-  billboard: openRecord.optional().describe('Camera-facing plane; scene_capabilities billboard.'),
-  faceImages: z.array(openRecord).max(6).nullable().optional().describe('scene_capabilities faceImages.'),
+  billboard: openRecord.optional().describe('Camera-facing plane; topic billboard.'),
+  faceImages: z.array(openRecord).max(6).nullable().optional().describe('topic faceImages.'),
   depthLayer: z.number().int().min(0).max(4).optional(),
-  visible: z.boolean().optional().describe('Hide node/children; flags: scene_capabilities renderFlags.'),
+  visible: z.boolean().optional().describe('Hide node/children; topic renderFlags.'),
   castShadow: z.boolean().optional(),
   receiveShadow: z.boolean().optional(),
   holdout: z.boolean().optional(),
   shadowCatcher: z.boolean().optional(),
   shadowOnly: z.boolean().optional(),
   rayVisibility: rayVisibility.optional(),
-  blend: z.strictObject({ radius: z.number().min(0.005).max(2) }).optional().describe('Soft seam radius in m; docs/mesh-blend.md.'),
+  blend: z.strictObject({ radius: z.number().min(0.005).max(2) }).optional().describe('Seam blend radius (m).'),
   label: z.string().max(256).optional(),
   properties: openRecord.nullable().optional(),
   collections: z.array(z.string()).max(4).optional(),
-  parent: identifier.nullable().optional().describe('Parent node ID or null for root.'),
-  translation: vector3.optional().describe('Local XYZ in m, Y up.'),
-  rotation: z.union([eulerRotation, quaternionRotation]).optional().describe('Euler deg [rx,ry,rz] (v2) or XYZW quat.'),
+  parent: identifier.nullable().optional().describe('Parent ID or null for root.'),
+  translation: vector3.optional().describe('Local XYZ (m, Y up).'),
+  rotation: z.union([eulerRotation, quaternionRotation]).optional().describe('Euler deg [rx,ry,rz] or XYZW quat.'),
   scale: z.tuple([positive, positive, positive]).optional(),
   pivot: vector3.optional(),
 };
@@ -155,7 +152,7 @@ const instanceSpec = z.strictObject({
   alignToNormal: z.boolean().optional().describe('Surface or curve: turn up to the normal or direction.'),
   scale: z.tuple([z.number().min(0.001).max(1000), z.number().min(0.001).max(1000)]).optional().describe('Random uniform scale range [min, max].'),
 }).describe('One of grid, scatter, surface or curve. Expands at scene_create into a group node plus one child node per point (<id>.0, <id>.1, ...) that share geometry and material and draw as one instanced batch. At most 2048 candidate points.');
-const nodeRecord = z.strictObject({ armature: identifier.optional().describe('Generated by armature; read-only.'), id: identifier, geometry: identifier.optional(), material: identifier.optional(), instances: listed('instances', instanceSpec, 'Repeat geometry/material at points (scene_create only); scene_capabilities instancing.').optional(), ...nodeFields });
+const nodeRecord = z.strictObject({ armature: identifier.optional().describe('Generated; read-only.'), id: identifier, geometry: identifier.optional(), material: identifier.optional(), instances: listed('instances', instanceSpec, 'Instance at points (scene_create); topic instancing.').optional(), ...nodeFields });
 const materialGraph = openRecord.describe('Node graph as plain JSON, never code. Outputs, nodes, inputs and limits are in scene_capabilities materialGraph.');
 const materialPattern = z.strictObject({
   type: z.enum([...MATERIAL_PATTERN_TYPES, 'graph']).describe('Surface look: a preset, or graph for your own node graph (give graph). Directional presets (wood, planks, metal) run along axis.'),
@@ -316,7 +313,7 @@ const materialFields = {
 };
 const materialTag = z.enum(['surface', 'unlit', 'liquid', 'foam', 'foliage', 'grass', 'water']).optional().describe('Surface kind; liquid, foam, foliage, grass and water change how it renders: see scene_capabilities materialTags and water.');
 const materialCore = coreOf(materialFields, ['color', 'metallic', 'roughness', 'emission', 'opacity']);
-const materialMore = 'More fields: tag, alphaMode, doubleSided, emissiveColor, map, pattern, subsurface, wear, surfaceCover, retro, waterPreset, clearcoat, transmission, ior, sheen, specular, anisotropy, iridescence, toon; see scene_capabilities materialFields.';
+const materialMore = 'Also: tag, alphaMode, doubleSided, emissiveColor, map, pattern, subsurface, wear, surfaceCover, retro, waterPreset, clearcoat, transmission, ior, sheen, specular, anisotropy, iridescence, toon (topic materialFields).';
 const materialListed = (strictSchema, description, extraCore) => listed('materialFields', strictSchema, `${description} ${materialMore}`, { ...extraCore, ...materialCore });
 const liquidOptics = z.strictObject({
   thickness: z.number().min(0).max(100).optional().describe('Metres of liquid where it faces the camera.'),
@@ -330,12 +327,12 @@ const cameraFields = {
   eye: vector3.optional(),
   target: vector3.optional(),
   up: vector3.optional(),
-  fov: finite.gt(0).lt(180).optional().describe('Vertical perspective field of view in degrees. Not with focalLength.'),
+  fov: finite.gt(0).lt(180).optional().describe('Vertical FOV in deg; omit with focalLength.'),
   near: positive.optional(),
   far: positive.optional(),
   projection: z.enum(['perspective', 'orthographic']).optional(),
   orthoScale: positive.optional(),
-  focalLength: positive.max(10000).optional().describe('Lens in mm, instead of fov.'),
+  focalLength: positive.max(10000).optional().describe('Lens (mm) instead of fov.'),
   sensorWidth: positive.max(1000).optional(),
   shift: z.tuple([z.number().min(-1).max(1), z.number().min(-1).max(1)]).optional(),
   fStop: z.number().min(0.7).max(64).optional(),
@@ -459,7 +456,7 @@ const environment = z.strictObject({
     intensity: bounded(0, 1e5).optional().describe('Candela head on.'),
     castShadow: z.boolean().optional(),
     ies: iesProfile,
-    portal: z.boolean().optional().describe('Window: emits nothing, Cook samples the sky through it; raster ignores it.'),
+    portal: z.boolean().optional().describe('Window portal flag (ignored by raster).'),
     affects,
   })).max(MAX_AREA_LIGHTS).optional().describe('Replaces the list; [] clears.'),
   skyTop: color.optional(),
@@ -486,7 +483,7 @@ const environment = z.strictObject({
   wind: z.strictObject({ strength: bounded(0, 4).optional(), direction: bounded(-360, 360).optional().describe('Degrees: 0 toward +x, 90 toward +z.') }).optional().describe('Sway of foliage and grass materials; strength defaults to 0.3.'),
 });
 // Every tool lists the same short environment; the full schema is served by scene_capabilities topic environment.
-const environmentListed = listed('environment', environment, 'Lighting, sky, HDRI, fog, look, viewTransform, pointLights, spotLights, areaLights, volumeFog, wind, water/rain; see scene_capabilities environment.', coreOf(environment.shape, ['setup', 'world', 'ground', 'lightDirection', 'environmentIntensity']));
+const environmentListed = listed('environment', environment, 'Lighting, sky, HDRI, fog, look, viewTransform, local lights, wind, water/rain; scene_capabilities environment.', coreOf(environment.shape, ['setup', 'world', 'ground', 'lightDirection', 'environmentIntensity']));
 // Named post steps are checked by the engine and listed in docs/agent-look.md; every tool that takes a recipe repeats this schema.
 const looseField = openValue.optional();
 const effects = z.strictObject({
@@ -520,7 +517,7 @@ const effects = z.strictObject({
   colorCorrection: looseField,
   autoExposure: looseField,
 });
-const effectsListed = listed('effects', effects, 'Post effects: exposure, saturation, contrast, temperature, vignette, grain, dither, ambientOcclusion, bloom, depthOfField, motionBlur, colorBalance, glare, autoExposure; see scene_capabilities effects.', coreOf(effects.shape, ['exposure']));
+const effectsListed = listed('effects', effects, 'Post effects: exposure, saturation, contrast, AO, bloom, DoF, motionBlur, colorBalance (topic effects).', coreOf(effects.shape, ['exposure']));
 const shadow = z.strictObject({
   target: boundedVector(-1e6, 1e6).optional(),
   extent: bounded(0.01, 1e5).optional(),
@@ -528,7 +525,7 @@ const shadow = z.strictObject({
   near: bounded(0.001, 1e6).optional(),
   far: bounded(0.001, 1e6).optional(),
   hard: z.boolean().optional(),
-}).describe('Directional shadow coverage. Backend checks Float32 view/projection consistency.');
+}).describe('Directional sun shadow coverage.');
 // Curve and text sit in the geometry list only, not in mesh bases or cutters. Value types and limits are checked by the
 // engine and listed in scene_capabilities curveText, because every tool that takes a recipe repeats this schema.
 function curveAndTextGeometries(id) {
@@ -759,8 +756,8 @@ const missingFromEngine = editOperationNames.filter(name => !engineOperationName
 if (missingFromSchema.length > 0 || missingFromEngine.length > 0) {
   throw new Error(`mesh_edit schema and MESH_EDIT_OPERATIONS differ: schema lacks [${missingFromSchema.join(', ')}], engine lacks [${missingFromEngine.join(', ')}]. Add the op to both.`);
 }
-const meshStack = z.array(listed('meshStack', stackNodeUnion, 'Stack node { op, ...fields }; fields per op: scene_capabilities meshStack.', { op: z.enum(stackOperationNames) })).max(16);
-const meshEdits = z.array(listed('meshEdit', meshEditUnion, 'Edit { op, ...fields }, applied in order; fields per op: scene_capabilities meshEdit, or meshEdit.<op> for one op.', { op: z.enum(editOperationNames) })).max(MAX_MESH_EDITS);
+const meshStack = z.array(listed('meshStack', stackNodeUnion, 'Modifier stack { op, ...fields }; topic meshStack.', { op: z.enum(stackOperationNames) })).max(16);
+const meshEdits = z.array(listed('meshEdit', meshEditUnion, 'Mesh edit { op, ...fields }; topics meshEdit or meshEdit.<op>.', { op: z.enum(editOperationNames) })).max(MAX_MESH_EDITS);
 // The full edit and stack schemas live in mesh_edit and mesh_stack. Repeating them in every recipe cost about 45 KB
 // per tool; the backend still validates each item and names the valid ops when one is wrong.
 const recipeMeshEdits = z.array(openRecord).max(MAX_MESH_EDITS);
@@ -768,22 +765,20 @@ const recipeMeshStack = z.array(openRecord).max(16);
 function buildGeometrySchema(includeV2) {
   const v2PlaneFields = includeV2 ? { width: positive.optional(), depth: positive.optional(), height: positive.optional(), size: z.union([positive, z.tuple([positive, positive])]).optional() } : {};
   const v2Branches = includeV2 ? [
-    z.strictObject({ id: identifier, type: z.literal('capsule'), radius: positive.optional(), height: positive.optional(), segments, rings: detail(2, 512) }).describe('v2 capsule along Y, height >= 2 * radius.'),
-    z.strictObject({ id: identifier, type: z.literal('sweep'), points: z.array(vector3).min(2).max(1024), profile: z.array(point2).min(3).max(256).optional(), closed: z.boolean().optional(), kind: z.enum(['bezier', 'poly']).optional(), radius: positive.optional(), taper: z.array(openValue).optional(), twist: finite.optional(), resolution: detail(1, 128), radialSegments: detail(3, 128) }).describe('v2 curve sweep along points; scene_capabilities sceneV2.'),
-    z.strictObject({ id: identifier, type: z.literal('csg'), operation: z.enum(['union', 'difference', 'intersect']), base: openRecord, cutter: openRecord, cutterTransform: openRecord.optional(), name: editName }).describe('v2 closed-operand boolean CSG; scene_capabilities sceneV2.'),
-    z.strictObject({ id: identifier, type: z.literal('array'), item: openRecord, count: detail(1, 256), offset: vector3.optional(), relativeOffset: vector3.optional(), grid: openRecord.optional(), curve: openRecord.optional(), seed: detail(0, 2147483647), merge: nonnegative.optional(), realize: z.boolean().optional() }).describe('v2 array of item geo; scene_capabilities sceneV2.'),
+    z.strictObject({ id: identifier, type: z.literal('capsule'), radius: positive.optional(), height: positive.optional(), segments, rings: detail(2, 512) }).describe('v2 capsule along Y (height >= 2 * radius).'),
+    z.strictObject({ id: identifier, type: z.literal('sweep'), points: z.array(vector3).min(2).max(1024), profile: z.array(point2).min(3).max(256).optional(), closed: z.boolean().optional(), kind: z.enum(['bezier', 'poly']).optional(), radius: positive.optional(), taper: z.array(openValue).optional(), twist: finite.optional(), resolution: detail(1, 128), radialSegments: detail(3, 128) }).describe('v2 sweep along points; topic sceneV2.'),
+    z.strictObject({ id: identifier, type: z.literal('csg'), operation: z.enum(['union', 'difference', 'intersect']), base: openRecord, cutter: openRecord, cutterTransform: openRecord.optional(), name: editName }).describe('v2 boolean CSG; topic sceneV2.'),
+    z.strictObject({ id: identifier, type: z.literal('array'), item: openRecord, count: detail(1, 256), offset: vector3.optional(), relativeOffset: vector3.optional(), grid: openRecord.optional(), curve: openRecord.optional(), seed: detail(0, 2147483647), merge: nonnegative.optional(), realize: z.boolean().optional() }).describe('v2 array geo; topic sceneV2.'),
   ] : [];
   return z.discriminatedUnion('type', [
     ...primitiveGeometries(true, includeV2),
-    z.strictObject({ id: identifier, type: z.enum(['grid', 'plane']), ...v2PlaneFields, segments: detail(1, 64) }).describe('Unit sheet in XY facing +Z; plane = grid in v1, XZ facing +Y in v2.'),
-    z.strictObject({ id: identifier, type: z.literal('cone'), radiusTop: finite.optional(), radiusBottom: finite.optional(), ...(includeV2 ? { height: positive.optional() } : {}), segments }).describe('Along Y, height 1; radiusTop 0 is a point, radiusBottom 1.'),
+    z.strictObject({ id: identifier, type: z.enum(['grid', 'plane']), ...v2PlaneFields, segments: detail(1, 64) }).describe('Unit sheet (XY +Z in v1; XZ +Y in v2).'),
+    z.strictObject({ id: identifier, type: z.literal('cone'), radiusTop: finite.optional(), radiusBottom: finite.optional(), ...(includeV2 ? { height: positive.optional() } : {}), segments }).describe('Y-aligned cone (height 1).'),
     z.strictObject({ id: identifier, type: z.literal('icoSphere'), ...(includeV2 ? { radius: positive.optional() } : {}), subdivisions: detail(0, 7) }),
-    z.strictObject({ id: identifier, type: z.literal('circle'), ...(includeV2 ? { radius: positive.optional() } : {}), segments, innerRadius: finite.optional() }).describe('Unit disc facing +Z; innerRadius makes a ring.'),
+    z.strictObject({ id: identifier, type: z.literal('circle'), ...(includeV2 ? { radius: positive.optional() } : {}), segments, innerRadius: finite.optional() }).describe('Disc facing +Z; innerRadius makes a ring.'),
     z.strictObject({ id: identifier, type: z.literal('line'), from: vector3, to: vector3, radius: finite.optional(), radialSegments: detail(3, 128) }),
     ...v2Branches,
-    z.strictObject({ id: identifier, type: z.literal('fragment'), source: identifier, index: z.number().int().min(0).max(63), cells: z.number().int().min(2).max(64), seed: detail(0, 4294967295), impact: vector3.optional(), impactRadius: positive.optional() }).describe('Piece of a fractured geometry; made by fracture-node.'),
-    z.strictObject({ id: identifier, type: z.literal('dented'), source: identifier, impacts: z.array(z.strictObject({ point: vector3, direction: vector3, impulse: z.number().min(0).max(1e9) })).min(1).max(8), stiffness: z.number().min(1e-6).max(1e9).optional(), maxDepth: z.number().min(1e-6).max(2).optional(), radius: z.number().min(1e-6).max(100).optional() }).describe('Source pushed in at hits; see scene_capabilities vehicleDamage.'),
-    z.strictObject({ id: identifier, type: z.literal('mesh'), base: z.discriminatedUnion('type', [...primitiveGeometries(false, false), z.strictObject({ type: z.enum(['grid', 'plane']), segments: detail(1, 64) })]).describe('Starting shape, converted to welded quads with axis face tags.'), edits: recipeMeshEdits.optional().describe('Replayable edit log, applied in order. Each item has the shape of one mesh_edit edit; read that tool for every op and field.'), stack: recipeMeshStack.optional().describe('Non-destructive modifier stack evaluated after the edits. Each item has the shape of one mesh_stack node; read that tool for the ops.'), lods: openRecord.optional().describe('Coarser LOD ratios { levels: [0.5, 0.25] } for distance switching and GLB export.'), smoothAngle: bounded(0, 180).optional().describe('Edges bending more than this many degrees render hard. Defaults to 30.'), shapeKeys: recipeMeshEdits.optional().describe('Named morph targets, at most 16: { name, offsets | edits, value }. See scene_capabilities meshShapeKeys.'), slots: z.array(identifier).min(1).max(16).optional().describe('Material IDs for the slots, at most 16. A material_slot edit points faces at a slot by index; each slot draws with its material instead of the node material.') }),
+    z.strictObject({ id: identifier, type: z.literal('mesh'), base: z.discriminatedUnion('type', [...primitiveGeometries(false, false), z.strictObject({ type: z.enum(['grid', 'plane']), segments: detail(1, 64) })]).describe('Base quad mesh.'), edits: recipeMeshEdits.optional().describe('Ordered edit log (see mesh_edit).'), stack: recipeMeshStack.optional().describe('Modifier stack after edits (see mesh_stack).'), lods: openRecord.optional().describe('LOD levels { levels: [0.5, 0.25] }.'), smoothAngle: bounded(0, 180).optional().describe('Hard edge threshold deg (30 default).'), shapeKeys: recipeMeshEdits.optional().describe('Morph targets { name, offsets | edits, value }; topic meshShapeKeys.'), slots: z.array(identifier).min(1).max(16).optional().describe('Per-face material IDs (up to 16).') }),
   ]);
 }
 const v1Geometry = buildGeometrySchema(false);
@@ -1036,27 +1031,10 @@ const physics =z.strictObject({
   ragdoll: openRecord.optional().describe('{ armature, density, friction, restitution, layer }: one body per bone of a recipe armature.'),
   ocean: openRecord.optional().describe('Sea for floating bodies: geometry is a mesh geometry whose stack has an ocean node (axis y) whose waves they ride; level is the world height of the calm sea (leave it out to follow the drawn sea; a different value adds a warning to the scene_inspect physics report); waterDensity 1000 kg/m3. The sea clock at physics time 0 is the ocean node time, so drive an oceanTime track at 1 s per s to keep the drawn sea in step.'),
 }).describe('Rigid bodies recorded offline with Rapier (optional peer) at 60 fps and seeked by motionTime. scene_inspect reports contacts and resting state. A node cannot have a body and a motion translation or rotation track.');
-const looseRecord = openRecord.meta({ id: 'LooseRecord' });
-const clothSheet = z.strictObject({
-  node: identifier.describe('Root mesh node.'),
-  pin: z.array(z.enum(['top', 'bottom', 'left', 'right', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'])).max(8).optional(),
-  pinGroup: z.string().max(48).optional(),
-  pinTo: looseRecord.optional(),
-  stiffnessGroup: z.string().max(48).optional(), softBody: looseRecord.optional(), selfCollision: z.boolean().optional(),
-  stiffness: unit.optional(), bend: unit.optional(), bendModel: z.enum(['distance', 'dihedral']).optional(), bendYield: z.number().min(0).max(Math.PI).optional(), bendSet: unit.optional(), density: positive.optional(), damping: nonnegative.optional(), friction: unit.optional(), staticFriction: unit.optional(), thickness: nonnegative.optional(),
-});
-const cloth = z.strictObject({
-  duration: z.number().min(0.1).max(10),
-  gravity: vector3.optional(),
-  wind: vector3.optional(),
-  sheets: z.array(clothSheet).min(1).max(8),
-  colliders: z.array(looseRecord).max(80).optional().describe('Fields: scene_capabilities cloth.'),
-  fields: z.array(looseRecord).max(8).optional().describe('Force fields: scene_capabilities particles.'),
-}).describe('Baked at 60 fps, seeked by motionTime. Units, defaults: scene_capabilities cloth.');
 // The full motion schema (tracks, ik, constraints, drivers) is in scene_create's recipe. scene_apply and asset recipes
 // take the same object, validated by the backend, without repeating about 35 KB of schema in each tool.
 const packName = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(64);
-const recipeMotionReference = openRecord.describe('Same shape as scene_create recipe.motion (duration, loop, tracks, ik, constraints, drivers), plus layers/from clip retargeting on imported assets, drive, footLock, and morph tracks (scene_capabilities motion, motionDrive).');
+const recipeMotionReference = openRecord.describe('Same shape as scene_create recipe.motion (duration, loop, tracks, ik, constraints, drivers), plus layers/from clip retargeting on imported assets, footLock, and morph tracks (scene_capabilities motion).');
 const boneRecord = z.strictObject({
   name: z.string().min(1).max(64).describe('Unique within the armature. Humanoid rigs use the canonical names (hips, spine, chest, neck, head, leftUpperArm, leftLowerArm, leftHand, leftUpperLeg, leftLowerLeg, leftFoot, leftToes, and right...) so retarget works.'),
   parent: z.string().min(1).max(64).nullable().optional().describe('Parent bone name, or null for a root bone.'),
@@ -1079,16 +1057,14 @@ const armature = z.strictObject({
 const armaturesReference = z.array(openRecord).max(16).describe('The same array as recipe.armatures in scene_create: id, parent, preset, fit, bones. Read that tool for the fields.');
 const timelineReference = openRecord.describe('Shots in order, up to 60 s; fields in scene_capabilities filmTimeline.');
 const geometryTypes = geometry.options.flatMap(option => option.shape.type.options ?? [option.shape.type.value]);
-const geometryListed = listed('geometries', geometry, 'Geometry {id, type, ...}; scene_capabilities geometries & sceneV2 (v2 meter geo; v1 unit solids, bevel 0 for crisp edges).', { id: identifier, type: z.enum(geometryTypes) });
+const geometryListed = listed('geometries', geometry, 'Geometry {id, type, ...}; topics geometries & sceneV2.', { id: identifier, type: z.enum(geometryTypes) });
 const v1GeometryTypes = v1Geometry.options.flatMap(option => option.shape.type.options ?? [option.shape.type.value]);
 const v1GeometryListed = z.looseObject({ id: identifier, type: z.enum(v1GeometryTypes) })
-  .describe('Geometry {id, type, ...}; scene_capabilities geometries (unit solids, bevel 0 for crisp edges).')
+  .describe('Geometry {id, type, ...}; topic geometries.')
   .pipe(v1Geometry);
-const motionListed = listed('motion', motion, 'One absolute-time clip: duration in s, loop, tracks [{kind, id, property, interpolation, keyframes [{time, value, easing}]}], ik, constraints, drivers; see scene_capabilities motion.', coreOf(motion.shape, ['duration', 'loop']));
-const physicsListed = listed('physics', physics, 'Rigid bodies recorded offline with Rapier: duration, gravity, bodies [{node, type, shape, mass, ...}], joints; see scene_capabilities physics.', coreOf(physics.shape, ['duration']));
-const clothListed = listed('cloth', cloth, 'Baked cloth sheets: duration, gravity, wind, sheets [{node, pin, pinTo, ...}], colliders; see scene_capabilities cloth.', coreOf(cloth.shape, ['duration']));
-const armatureListed = listed('armatures', armature, 'A skeleton { id, parent, preset humanoid|quadruped, fit, bones [{name, parent, head, tail}], prefix, translation, rotation }; see scene_capabilities armatures.', { id: identifier });
-const gameReference = openRecord.describe('Playable setup as plain JSON, never code: {player:{node}, camera, input, physics, ground, rules}. Fields and an example: scene_capabilities game.');
+const motionListed = listed('motion', motion, 'Clip: duration, loop, tracks, ik, constraints, drivers (topic motion).', coreOf(motion.shape, ['duration', 'loop']));
+const physicsListed = listed('physics', physics, 'Offline Rapier bodies/joints: duration, gravity, bodies, joints (topic physics).', coreOf(physics.shape, ['duration']));
+const armatureListed = listed('armatures', armature, 'Skeleton {id, parent, preset, fit, bones}; topic armatures.', { id: identifier });
 const v1RecipeGeometryCheck = z.superRefine((recipeValue, context) => {
   if (!recipeValue || recipeValue.schemaVersion !== 1 || !Array.isArray(recipeValue.geometries)) {
     return;
@@ -1116,17 +1092,15 @@ const recipeBase = z.strictObject({
   shadow: shadow.optional(),
   motion: motionListed.nullable().optional(),
   physics: physicsListed.nullable().optional(),
-  cloth: clothListed.nullable().optional(),
   timeline: timelineReference.nullable().optional(),
-  particles: openRecord.nullable().optional().describe('Particle emitters and hair, seeked by motionTime. Fields: scene_capabilities particles.'),
-  bake: openRecord.nullable().optional().describe('Bounced light baked at build time. Fields: scene_capabilities bake.'),
-  postPasses: z.array(openRecord).nullable().optional().describe('Full-screen GLSL passes, [{name, fragment, uniforms, scale}]. Rules: scene_capabilities postPasses.'),
+  particles: openRecord.nullable().optional().describe('Particle emitters and hair; topic particles.'),
+  bake: openRecord.nullable().optional().describe('Baked lightmaps; topic bake.'),
+  postPasses: z.array(openRecord).nullable().optional().describe('GLSL post passes; topic postPasses.'),
   postPassesAntialias: z.enum(['fxaa', 'off']).optional(),
-  pixelGrid: openRecord.nullable().optional().describe('{width,height,pad}: low-res pixel-art render.'),
-  game: gameReference.nullable().optional(),
-  output: openRecord.nullable().optional().describe('{width,height,fps,units m|cm|mm|ft|in}: job default.'),
-  collections: z.array(openRecord).nullable().optional().describe('Node sets to hide together. Topic collections.'),
-}).describe('Bounded scene recipe; the backend validates it.');
+  pixelGrid: openRecord.nullable().optional().describe('{width,height,pad} pixel-art pass.'),
+  output: openRecord.nullable().optional().describe('{width,height,fps,units} job defaults.'),
+  collections: z.array(openRecord).nullable().optional().describe('Node groups; topic collections.'),
+}).describe('Bounded scene recipe.');
 const recipe = recipeBase.check(v1RecipeGeometryCheck);
 const assetRecipe = z.strictObject({
   format: z.literal('crucible.asset'),
@@ -1226,15 +1200,15 @@ const reviewShotNbvField = z.union([
 ]).optional();
 const branchName = z.string().regex(BRANCH_NAME_PATTERN).describe('Branch name, up to 24 characters.');
 const labelsFlag = z.boolean().optional();
-const sessionFields = { sessionId: z.uuid('sessionId is not a valid UUID. Leave it out to use the last used scene.').optional().describe('Leave out: the last used scene.') };
-const checkpointFields = { ...sessionFields, checkpointId: z.uuid().describe('Checkpoint UUID returned by scene_checkpoint for this session.') };
-const expectedRevision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).describe('Current revision returned by create, inspect, apply or restore. Stale edits fail atomically.');
-const jobFields = { jobId: z.uuid().describe('Render job UUID returned by scene_render_submit or capabilities jobs.records.') };
+const sessionFields = { sessionId: z.uuid('sessionId is not a valid UUID. Leave it out to use the last used scene.').optional().describe('Omit for last used scene.') };
+const checkpointFields = { ...sessionFields, checkpointId: z.uuid().describe('Checkpoint UUID.') };
+const expectedRevision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).describe('Current scene revision.');
+const jobFields = { jobId: z.uuid().describe('Render job UUID.') };
 const jobWithFormatFields = { ...jobFields, response_format: responseFormatField };
 const INLINE_IMAGE_LIMIT = 8;
 const jobResultFields = {
   ...jobWithFormatFields,
-  images: z.union([z.boolean(), z.array(z.number().int().min(0)).max(INLINE_IMAGE_LIMIT)]).optional().describe('false: paths only; indexes: those frames.'),
+  images: z.union([z.boolean(), z.array(z.number().int().min(0)).max(INLINE_IMAGE_LIMIT)]).optional().describe('false for paths only, or frame indexes.'),
 };
 // Job tools take jobId alone; an agent that carries sessionId over from the scene tools gets told to drop it.
 function jobKeysHint(toolName, acceptedKeys) {
@@ -1247,10 +1221,10 @@ const renderSettings = z.strictObject({
   kind: z.enum(['image', 'stills', 'video', 'icons']),
   width: z.number().int().min(64).max(MAXIMUM_JOB_SIDE).optional(),
   height: z.number().int().min(64).max(MAXIMUM_JOB_SIDE).optional(),
-  items: z.array(z.string().max(260)).min(1).max(256).optional().describe('icons: catalog GLB names or asset ids. See scene_capabilities jobs.icons.'),
+  items: z.array(z.string().max(260)).min(1).max(256).optional().describe('icons: GLB names/asset IDs (topic jobs.icons).'),
   size: z.union([z.literal(64), z.literal(128), z.literal(256), z.literal(512)]).optional(),
-  style: z.enum(['clean', 'toon', 'sketch']).optional().describe('icons: clean (default), toon or sketch.'),
-  viewpoint: z.union([z.literal('three-quarter'), z.strictObject({ azimuth: z.number().optional(), elevation: z.number().optional() })]).optional().describe('icons: three-quarter or azimuth/elevation degrees.'),
+  style: z.enum(['clean', 'toon', 'sketch']).optional().describe('Icon style (clean default).'),
+  viewpoint: z.union([z.literal('three-quarter'), z.strictObject({ azimuth: z.number().optional(), elevation: z.number().optional() })]).optional().describe('three-quarter or azimuth/elevation deg.'),
   scale: z.enum(['fit', 'relative']).optional(),
   padding: z.number().optional(),
   angles: z.number().optional(),
@@ -1264,21 +1238,20 @@ const renderSettings = z.strictObject({
   // No inline detail: the tool sits a few bytes under its schema ceiling. settingsFrom validates it and scene_capabilities jobs.loop documents it.
   loop: z.any().optional(),
   rendererTime: z.strictObject({ start: z.number().min(0).max(3600).optional(), rate: z.number().min(-16).max(16).optional() }).optional(),
-  renderer: z.looseObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional() }).meta({ description: 'Path tracer. More fields (samples, bounces, denoise, seed...): see jobs.' }).pipe(z.strictObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional(), samples: z.number().optional(), bounces: z.number().optional(), denoise: z.union([z.boolean(), z.enum(['wavelet', 'oidn', 'none'])]).optional(), seed: z.number().optional(), maxSeconds: z.number().optional(), noiseThreshold: z.number().optional(), caustics: z.enum(['off', 'light-tracing']).optional(), causticPhotons: z.number().optional() })).optional(),
-  quality: z.enum(['draft', 'realtime', 'realtime-high', 'final']).optional().describe('What the render is for; picks the renderer. Not with renderer or budget.'),
-  budget: z.strictObject({ secondsPerFrame: z.number().optional(), framesPerSecond: z.number().optional(), memoryMiB: z.number().optional() }).optional().describe('Pick renderer, samples and size to fit; not with renderer.'),
-  timeline: z.strictObject({ start: z.number().min(0).max(60).optional() }).optional().describe('Play the recipe timeline from start; leave motion and animation out.'),
-  audio: z.strictObject({ file: z.string().max(68), offset: z.number().min(0).max(3600).optional(), track: z.enum(['aac', 'pcm']).optional() }).optional().describe('Video only: a file in the --audio folder (.wav .mp3 .ogg .flac), mixed in from offset seconds.'),
-  encoder: z.enum(VIDEO_ENCODERS).optional().describe('Video only: cpu (default) or nvenc.'),
-  passes: z.array(z.enum(RENDER_PASS_NAMES)).min(1).max(RENDER_PASS_NAMES.length).optional().describe('image, stills: also a raw PNG per pass; opaque geometry only.'),
-  mattes: z.array(z.strictObject({ object: z.string().max(120).optional(), material: z.string().max(120).optional() })).max(8).optional().describe('One ID matte PNG per part or material; see jobs.'),
+  quality: z.enum(['draft', 'realtime', 'realtime-high']).optional().describe('Glaze render quality; omit with budget.'),
+  budget: z.strictObject({ secondsPerFrame: z.number().optional(), framesPerSecond: z.number().optional(), memoryMiB: z.number().optional() }).optional().describe('Auto-fit scale and quality to limits.'),
+  timeline: z.strictObject({ start: z.number().min(0).max(60).optional() }).optional().describe('Play recipe timeline from start (no motion/animation).'),
+  audio: z.strictObject({ file: z.string().max(68), offset: z.number().min(0).max(3600).optional(), track: z.enum(['aac', 'pcm']).optional() }).optional().describe('Video audio file in --audio (.wav/.mp3/.ogg/.flac).'),
+  encoder: z.enum(VIDEO_ENCODERS).optional().describe('cpu (default) or nvenc.'),
+  passes: z.array(z.enum(RENDER_PASS_NAMES)).min(1).max(RENDER_PASS_NAMES.length).optional().describe('Raw render pass PNGs (opaque geometry).'),
+  mattes: z.array(z.strictObject({ object: z.string().max(120).optional(), material: z.string().max(120).optional() })).max(8).optional().describe('Per-object/material ID mattes (topic jobs).'),
   stillCount: z.number().int().min(2).max(MAXIMUM_STILLS_FRAMES).optional(),
-  transparent: z.boolean().optional().describe('image and stills: lit image with alpha; no sky, ground or volume fog.'),
-  format: z.enum([...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES]).optional().describe('image and stills: png (default), png16, exr (depth in metres), jpeg or webp (lit image only). video: mp4 (default), webm or gif.'),
-  imageQuality: z.number().int().min(1).max(100).optional().describe('jpeg, webp; default 90.'),
-  multilayer: z.boolean().optional().describe('format exr and passes: one EXR per frame holds every pass.'),
-  region: z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().min(16), height: z.number().int().min(16) }).optional().describe('Pixels kept from the top left. Not with renderer.'),
-}).describe('Snapshot render: one still, eight evenly spaced stills, or H.264 MP4 (even dimensions). Defaults: 24 fps, one second. motion.start plays recipe tracks, animation an imported clip, both layer. Omitted motion holds time zero.');
+  transparent: z.boolean().optional().describe('Transparent background (image/stills).'),
+  format: z.enum([...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES]).optional().describe('png (default), png16, exr, jpeg, webp, mp4 (default), webm, gif.'),
+  imageQuality: z.number().int().min(1).max(100).optional().describe('JPEG/WebP quality (90 default).'),
+  multilayer: z.boolean().optional().describe('Pack EXR passes into one multilayer file.'),
+  region: z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().min(16), height: z.number().int().min(16) }).optional().describe('Crop rectangle from top-left.'),
+}).describe('Render job: image, stills, or video (24 fps, 1 s default).');
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 // Changes nothing in the scene, but opens a page for the person and waits, so a repeat call asks again.
 const askUser = { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -1288,9 +1261,9 @@ const destroy = { readOnlyHint: false, destructiveHint: true, idempotentHint: fa
 
 const TOOL_TITLES = {
   scene_capabilities: 'Scene capabilities', scene_create: 'Create scene', scene_asset_catalog: 'Asset catalog', scene_create_asset: 'Create scene from asset',
-  scene_inspect: 'Inspect scene', scene_walkmap: 'Walkable map', mesh_inspect: 'Inspect meshes', mesh_edit: 'Edit mesh', mesh_stack: 'Set mesh modifiers', mesh_convert: 'Convert mesh file',
+  scene_inspect: 'Inspect scene', mesh_inspect: 'Inspect meshes', mesh_edit: 'Edit mesh', mesh_stack: 'Set mesh modifiers', mesh_convert: 'Convert mesh file',
   scene_apply: 'Apply scene edits', scene_look: 'Look at scene', scene_fit_look: 'Fit the look to reference regions', scene_ask_user: 'Ask the user to mark the scene', scene_ask_user_submit: 'Send marks from the inline view', scene_review: 'Review camera samples', scene_checkpoint: 'Save checkpoint',
-  scene_restore: 'Restore checkpoint', scene_release_checkpoint: 'Release checkpoint', scene_export_recipe: 'Export recipe', scene_export_glb: 'Export GLB', scene_export_web: 'Export web game',
+  scene_restore: 'Restore checkpoint', scene_release_checkpoint: 'Release checkpoint', scene_export_recipe: 'Export recipe', scene_export_glb: 'Export GLB', scene_export_web: 'Export web scene',
   scene_dispose: 'Dispose scene', scene_render_submit: 'Submit render job', scene_render_status: 'Render job status', scene_render_cancel: 'Cancel render job',
   scene_render_result: 'Render job result', scene_render_release: 'Release render job',
 };
@@ -1561,8 +1534,8 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
     ? (relations ? operation : operationWithoutRelations)
     : (relations ? operationWithoutV2 : operationWithoutRelationsAndV2);
   const serverOutlineSources = v2 ? outlineSources : new Map([...outlineSources, ['geometries', v1Geometry]]);
-  const capabilitiesTopic = z.union([z.string().min(1).max(64), z.array(z.string()).max(MAX_TOPICS_PER_CALL)]).optional().describe('A name, name.branch (meshEdit.bevel) or a list of up to 8. Omit for the index.');
-  register('scene_capabilities', 'Index of supported recipe features and runtime budgets; pass topic for the detail of one. Read it before authoring. Does not launch a browser.', z.strictObject({ topic: capabilitiesTopic, response_format: responseFormatField }), readOnly, async ({ topic, response_format }) => {
+  const capabilitiesTopic = z.union([z.string().min(1).max(64), z.array(z.string()).max(MAX_TOPICS_PER_CALL)]).optional().describe('Topic, name.branch, or list of up to 8; omit for index.');
+  register('scene_capabilities', 'Index of supported recipe features and runtime budgets; pass topic for detail.', z.strictObject({ topic: capabilitiesTopic, response_format: responseFormatField }), readOnly, async ({ topic, response_format }) => {
     let capabilities = await runtime.capabilities();
     if (!relations) capabilities = withoutRelationsAdvice(capabilities);
     if (!v2) capabilities = withoutV2Advice(capabilities);
@@ -1596,7 +1569,7 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
       structuredContent: payload,
     };
   };
-  register('scene_create', 'Create a render scene from a JSON recipe; the result has its sessionId. Several scenes stay open; past the cap the least recently used one is closed.', z.strictObject({ recipe: activeRecipeSchema }), { ...edit, destructiveHint: false }, async argumentsValue => {
+  register('scene_create', 'Create a scene from a JSON recipe; returns sessionId.', z.strictObject({ recipe: activeRecipeSchema }), { ...edit, destructiveHint: false }, async argumentsValue => {
     if (argumentsValue.recipe?.schemaVersion === 2) {
       const preflight = compileSceneV2(argumentsValue.recipe);
       if (!preflight.ok) {
@@ -1613,15 +1586,14 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
     }
     return jsonResult(created);
   });
-  register('scene_asset_catalog', 'List content-bound GLB, BVH motion capture, image, HDRI and look IDs from the asset directory and installed packs. pack with recipe or material reads that item. No paths or downloads; scene_capabilities packs.', z.strictObject({ pack: packName.optional(), recipe: packName.optional(), material: packName.optional() }), readOnly, async argumentsValue => jsonResult(await runtime.assetCatalog(argumentsValue)));
-  register('scene_create_asset', 'Create the active scene from a catalog GLB and editable asset recipe. Preserves supported maps, skins, morphs and clips. The result has its sessionId.', z.strictObject({ recipe: assetRecipe, checkMesh: z.boolean().optional() }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.createAsset(argumentsValue)));
-  register('scene_inspect', 'Read revision, counts and selected nodes. For a recipe with physics, the result lists body final positions, resting times, contacts and sensor enter/leave events. Bounds describe authored geometry rather than shader displacement.', z.strictObject({ ...sessionFields, ids: z.array(identifier).max(4096).optional().describe('Selected node IDs; an imported node means its parts and those below. Omit to inspect scene order.'), kind: z.enum(['meshes', 'hierarchy']).optional().describe('Imported assets only: hierarchy exposes stable source-node IDs and joints.'), offset: z.number().int().min(0).max(4096).optional().describe('Imported assets only: pagination offset.'), limit: z.number().int().min(1).max(4096).optional().describe('Maximum returned node records. Defaults to 64.'), includeBounds: z.boolean().optional().describe('Include world geometry bounds. Defaults to false.'), path: z.record(z.string(), z.unknown()).optional().describe('Walking route over a ground node, around holes: fields in scene_capabilities navigation.'), measure: z.record(z.string(), z.unknown()).optional().describe('Distance, angle or size in metres: scene_capabilities measure.'), profile: z.boolean().optional().describe('Add ms per frame, draw calls, triangles, texture bytes; scene_capabilities profile.'), profileFrames: z.number().int().min(1).max(120).optional().describe('Frames to time, default 30.') }), readOnly, async argumentsValue => jsonResult(await runtime.inspect(argumentsValue)));
-  register('scene_walkmap', 'Walkable map on a grid: rows of . walkable, x blocked, # no surface. keepOut (m) avoids obstacles. assetId: query a big catalog GLB, no render.', z.strictObject({ ...sessionFields, assetId: z.string().regex(/^[a-f0-9]{64}$/).optional(), min: z.tuple([z.number(), z.number()]), max: z.tuple([z.number(), z.number()]), cellSize: z.number().min(0.05).default(1), clearance: z.number().min(0).default(2), keepOut: z.number().min(0).optional(), streetY: z.number().optional(), includeCells: z.boolean().optional() }), readOnly, async argumentsValue => jsonResult(await runtime.walkMap(argumentsValue)));
-  register('mesh_inspect', 'Inspect scene geometries or an --assets mesh file (obj/stl/ply/glb/gltf): counts, parts, tags, bounds, lint, optional 3D print check (print) and pre-bake UV overlap check (uvOverlap). Read-only.', z.strictObject({ ...sessionFields, geometry: identifier.optional(), geometries: z.array(identifier).min(1).max(16).optional(), file: z.string().min(1).max(256).optional().describe('Relative path in --assets.'), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), print: openRecord.optional().describe('Topic print.'), uvOverlap: z.union([z.boolean(), openRecord]).optional().describe('Topic meshUv.') }), readOnly, async ({ geometry: geometryId, geometries, ...rest }) => jsonResult(await runtime.inspectMeshes({ ...rest, ...(geometries || geometryId ? { geometries: [...(geometries ?? []), ...(geometryId ? [geometryId] : [])] } : {}) })));
-  register('mesh_convert', 'Convert an OBJ, STL, PLY, GLB or glTF file in --assets to OBJ, STL, PLY, 3MF or GLB in --jobs/exports (needs --assets and --jobs). GLB is m/Y-up; 3MF is mm/Z-up.', z.strictObject({ file: z.string().min(1).max(256).describe('Relative mesh path in --assets.'), format: z.enum(['obj', 'stl', 'ply', '3mf', 'glb']), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), fromUnit: z.enum(EXPORT_UNITS).optional(), fromUp: z.enum(EXPORT_UP_AXES).optional(), fileName: z.string().max(64).optional().describe('Bare name in --jobs/exports; overwrites.') }), edit, async argumentsValue => jsonResult(await runtime.convertMesh(argumentsValue)));
-  register('mesh_edit', 'Append edits to a mesh geometry or imported part (or replace edits), atomically: extrude, inset, bevel, boolean, sculpt, shrinkwrap, fields, UV unwrap, retopo. Returns revision, status, and mesh report.', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('ID of a geometry with type mesh, or an imported part such as mesh-0.'), edits: meshEdits.min(1), replace: z.boolean().optional().describe('Replace the whole edit log instead of appending.') }), edit, async argumentsValue => jsonResult(await runtime.editMesh(argumentsValue)));
-  register('mesh_stack', 'Set non-destructive modifier stack on a mesh geometry (scene_capabilities meshModifiers), evaluated after edits; apply moves the first n nodes into edits. Atomic. Returns revision, status, and mesh report.', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('ID of a geometry with type mesh.'), stack: meshStack.optional().describe('The whole new stack. Omit to keep the current stack (for example with apply).'), apply: z.number().int().min(0).max(16).optional() }), edit, async argumentsValue => jsonResult(await runtime.setMeshStack(argumentsValue)));
-  register('scene_apply', 'Atomically edit transforms, look, camera, materials, motion, or imported asset animation/nodes. Increments revision once and returns per-op results plus changed IDs (call scene_inspect for node list).', z.strictObject({ ...sessionFields, expectedRevision, operations: z.array(activeOperationSchema).min(1).max(256).describe('Node/material/camera/root/animation commands use flat fields. Motion, look patches and add commands contain nested records. Backend validates each scene mode before publication.'), ...branchField }), edit, async argumentsValue => {
+  register('scene_asset_catalog', 'List GLB, BVH, image, HDRI, and look IDs in --assets and packs; topic packs.', z.strictObject({ pack: packName.optional(), recipe: packName.optional(), material: packName.optional() }), readOnly, async argumentsValue => jsonResult(await runtime.assetCatalog(argumentsValue)));
+  register('scene_create_asset', 'Create a scene from a catalog GLB and editable asset recipe; returns sessionId.', z.strictObject({ recipe: assetRecipe, checkMesh: z.boolean().optional() }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.createAsset(argumentsValue)));
+  register('scene_inspect', 'Read revision, counts, selected nodes, bounds/measure, physics report, and performance metrics.', z.strictObject({ ...sessionFields, ids: z.array(identifier).max(4096).optional().describe('Node IDs to inspect (omit for scene order).'), kind: z.enum(['meshes', 'hierarchy']).optional().describe('Asset hierarchy/joints or meshes.'), offset: z.number().int().min(0).max(4096).optional(), limit: z.number().int().min(1).max(4096).optional().describe('Max nodes returned (64 default).'), includeBounds: z.boolean().optional(), measure: z.record(z.string(), z.unknown()).optional().describe('Distance/angle/size in m (topic measure).'), profile: z.boolean().optional().describe('Timing, draw calls, triangles, bytes (topic profile).'), profileFrames: z.number().int().min(1).max(120).optional() }), readOnly, async argumentsValue => jsonResult(await runtime.inspect(argumentsValue)));
+  register('mesh_inspect', 'Inspect scene geometries or an --assets mesh file (counts, parts, tags, bounds, lint, uvOverlap).', z.strictObject({ ...sessionFields, geometry: identifier.optional(), geometries: z.array(identifier).min(1).max(16).optional(), file: z.string().min(1).max(256).optional().describe('Relative path in --assets.'), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), uvOverlap: z.union([z.boolean(), openRecord]).optional().describe('Topic meshUv.') }), readOnly, async ({ geometry: geometryId, geometries, ...rest }) => jsonResult(await runtime.inspectMeshes({ ...rest, ...(geometries || geometryId ? { geometries: [...(geometries ?? []), ...(geometryId ? [geometryId] : [])] } : {}) })));
+  register('mesh_convert', 'Convert an --assets mesh (obj/stl/ply/glb/gltf) to obj/stl/ply/glb in --jobs/exports.', z.strictObject({ file: z.string().min(1).max(256).describe('Relative path in --assets.'), format: z.enum(['obj', 'stl', 'ply', 'glb']), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), fromUnit: z.enum(EXPORT_UNITS).optional(), fromUp: z.enum(EXPORT_UP_AXES).optional(), fileName: z.string().max(64).optional().describe('Output base name.') }), edit, async argumentsValue => jsonResult(await runtime.convertMesh(argumentsValue)));
+  register('mesh_edit', 'Append or replace atomic edits on a mesh geometry or imported part (extrude, bevel, boolean, sculpt, UV, retopo).', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('Mesh geometry ID or imported part ID.'), edits: meshEdits.min(1), replace: z.boolean().optional().describe('Replace edit log instead of appending.') }), edit, async argumentsValue => jsonResult(await runtime.editMesh(argumentsValue)));
+  register('mesh_stack', 'Set non-destructive modifier stack on a mesh geometry (topic meshModifiers); apply bakes first n into edits.', z.strictObject({ ...sessionFields, expectedRevision, geometry: identifier.describe('Mesh geometry ID.'), stack: meshStack.optional().describe('New stack; omit to keep current.'), apply: z.number().int().min(0).max(16).optional() }), edit, async argumentsValue => jsonResult(await runtime.setMeshStack(argumentsValue)));
+  register('scene_apply', 'Atomically edit nodes, look, camera, materials, or motion; returns new revision and changed IDs.', z.strictObject({ ...sessionFields, expectedRevision, operations: z.array(activeOperationSchema).min(1).max(256).describe('Operations batch.'), ...branchField }), edit, async argumentsValue => {
     const collectedFindings = [];
     let errors = 0;
     let warnings = 0;
@@ -1667,12 +1639,12 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   });
   const fitVector = z.tuple([z.number(), z.number(), z.number()]);
   const fitRect = z.tuple([z.number(), z.number(), z.number(), z.number()]);
-  register('scene_fit_look', 'Fit look parameters to reference colours: least squares over OKLab means of labelled regions, rendering candidates in the preview. Returns scene_apply operations and error per region before and after. The look is restored but the revision advances: use the returned one. Details: scene_capabilities topic fitLook.', z.strictObject({ ...sessionFields,
+  register('scene_fit_look', 'Fit look parameters to target OKLab colors on labelled regions and return scene_apply ops; topic fitLook.', z.strictObject({ ...sessionFields,
     shots: z.array(z.strictObject({ id: z.string().max(48), camera: z.strictObject({ eye: fitVector.optional(), target: fitVector.optional(), fov: z.number().optional() }).optional() })).min(1).max(4),
     regions: z.array(z.strictObject({ label: z.string().max(48), shot: z.string().max(48), rect: fitRect, exclude: z.array(fitRect).max(4).optional(), lab: fitVector, holdout: z.boolean().optional() })).min(1).max(32),
     free: z.array(z.strictObject({ parameter: z.enum(FIT_PARAMETER_NAMES), min: z.number().optional(), max: z.number().optional(), start: z.number().optional() })).min(1).max(8),
     maxIterations: z.number().int().min(1).max(8).optional(), width: z.number().int().min(64).max(512).optional(), height: z.number().int().min(64).max(512).optional() }), edit, async argumentsValue => jsonResult(await runtime.fitLook(argumentsValue)));
-  const askUserTool = register('scene_ask_user', 'Open the view in the browser so the person marks points, lassos, colours, views or transforms with notes; waits for Send. Use for a change hard to say in words. Returns marks (partId, point, normal, color/hex, deltas, camera, time) and marked PNG. materialSharedWith: own material first. reviewFile: saved review text.', z.strictObject({ ...sessionFields, reviewFile: z.string().max(16384).optional().describe('Text of the file a scene_export_web review page saved.'), prompt: z.string().max(200).optional().describe('Line shown above the picture.'), motionTime: z.number().min(0).max(3600).optional(), maxMarks: z.number().int().min(1).max(16).default(16), timeoutSeconds: z.number().int().min(10).max(900).default(300) }), askUser, async argumentsValue => {
+  const askUserTool = register('scene_ask_user', 'Open the scene in browser for user marks/notes (pins, lassos, color, view, transform) and wait for Send.', z.strictObject({ ...sessionFields, reviewFile: z.string().max(16384).optional().describe('Saved scene_export_web review text.'), prompt: z.string().max(200).optional().describe('Prompt shown to user.'), motionTime: z.number().min(0).max(3600).optional(), maxMarks: z.number().int().min(1).max(16).default(16), timeoutSeconds: z.number().int().min(10).max(900).default(300) }), askUser, async argumentsValue => {
     const { content, image, viewMeta } = await runtime.askUser(clientShowsApps ? { ...argumentsValue, inline: true } : argumentsValue);
     return { content: [...(image ? [{ type: 'image', data: image, mimeType: 'image/png' }] : []), { type: 'text', text: JSON.stringify(content) }], ...(viewMeta ? { _meta: { 'crucible/annotate': viewMeta } } : {}) };
   });
@@ -1747,30 +1719,30 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
     const shown = chosenFormat('scene_review', response_format) === 'concise' ? conciseReview(metadata) : metadata;
     return { content: [{ type: 'image', data, mimeType }, { type: 'text', text: JSON.stringify(shown) }], structuredContent: shown };
   });
-  register('scene_checkpoint', 'Save a private recipe snapshot. Up to 16 are kept per scene; past that the oldest is evicted.', z.strictObject(sessionFields), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.checkpoint(argumentsValue)));
-  register('scene_restore', 'Restore a checkpoint atomically using the current revision. The checkpoint remains available and revision increments. Pass exactly one of checkpointId, revision or branch. With revision (last 4 kept), undo with no checkpoint. With branch, keep that branch (one revision) and drop all branches.', z.strictObject({ ...sessionFields, checkpointId: restoreCheckpointId, revision: z.number().int().min(0).optional(), ...restoreBranchField, expectedRevision }), edit, async argumentsValue => jsonResult(await runtime.restore(argumentsValue)));
-  register('scene_release_checkpoint', 'Release one checkpoint slot. Released or foreign checkpoints fail.', z.strictObject(checkpointFields), destroy, async argumentsValue => jsonResult(await runtime.releaseCheckpoint(argumentsValue)));
-  register('scene_export_recipe', 'Read a detached canonical JSON recipe for reproduction.', z.strictObject(sessionFields), readOnly, async argumentsValue => jsonResult(await runtime.exportRecipe(argumentsValue)));
-  register('scene_export_glb', 'Export scene to --jobs (GLB, OBJ, STL, PLY, 3MF; returns path, bytes, SHA-256). GLB carries pose, textures, skins, morphs, IK, camera, lights, clip (motionTime: one pose), meshopt, KHR_materials_variants (variants). Mesh formats write triangles (unit/up/nodes). Topic export.', z.strictObject({ ...sessionFields, format: z.enum(['glb', 'obj', 'stl', 'ply', '3mf']).optional(), compression: z.enum(['none', 'meshopt']).optional(), textureCompression: z.enum(EXPORT_TEXTURE_COMPRESSIONS).optional(), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), nodes: z.array(z.string().min(1).max(128)).min(1).max(MAXIMUM_EXPORT_NODES).optional(), variants: z.array(openRecord).min(1).max(16).optional().describe('KHR_materials_variants: topic export.'), clip: z.union([z.number().int().min(0).max(255), z.string().min(1).max(256)]).optional().describe('Asset clip index or name.'), motionTime: z.number().min(0).max(3600).optional().describe('Export one pose at this time.'), maxTextureSize: z.number().int().min(1).max(4096).optional().describe('Max texture px (2048).'), fileName: z.string().max(64).optional().describe('Bare name; overwrites.') }), edit, async argumentsValue => jsonResult(await runtime.exportGlb(argumentsValue)));
-  register('scene_export_web', 'Write a static web bundle in --jobs/exports (keeps newest 4, procedural scenes only). Default: playable game (needs set-game). pack: true writes a runtime-only <crucible-scene> bundle (scene.pack, crucible-scene.js, index.html, optional poster). review: true writes a phone review page; read its file with scene_ask_user reviewFile.', z.strictObject({ ...sessionFields, title: z.string().max(64).optional().describe('Page title.'), review: z.boolean().optional(), pack: z.boolean().optional(), poster: z.boolean().optional() }), edit, async argumentsValue => jsonResult(await runtime.exportWeb(argumentsValue)));
-  register('scene_dispose', 'Dispose the active scene and its checkpoints, releasing renderer resources.', z.strictObject(sessionFields), destroy, async argumentsValue => {
+  register('scene_checkpoint', 'Save a private scene checkpoint (up to 16 per scene).', z.strictObject(sessionFields), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.checkpoint(argumentsValue)));
+  register('scene_restore', 'Atomically restore by checkpointId, revision, or branch (keeping one).', z.strictObject({ ...sessionFields, checkpointId: restoreCheckpointId, revision: z.number().int().min(0).optional(), ...restoreBranchField, expectedRevision }), edit, async argumentsValue => jsonResult(await runtime.restore(argumentsValue)));
+  register('scene_release_checkpoint', 'Release one checkpoint slot.', z.strictObject(checkpointFields), destroy, async argumentsValue => jsonResult(await runtime.releaseCheckpoint(argumentsValue)));
+  register('scene_export_recipe', 'Export canonical JSON scene recipe.', z.strictObject(sessionFields), readOnly, async argumentsValue => jsonResult(await runtime.exportRecipe(argumentsValue)));
+  register('scene_export_glb', 'Export scene to --jobs (glb/obj/stl/ply; returns path, bytes, SHA-256); topic export.', z.strictObject({ ...sessionFields, format: z.enum(['glb', 'obj', 'stl', 'ply']).optional(), compression: z.enum(['none', 'meshopt']).optional(), textureCompression: z.enum(EXPORT_TEXTURE_COMPRESSIONS).optional(), unit: z.enum(EXPORT_UNITS).optional(), up: z.enum(EXPORT_UP_AXES).optional(), nodes: z.array(z.string().min(1).max(128)).min(1).max(MAXIMUM_EXPORT_NODES).optional(), variants: z.array(openRecord).min(1).max(16).optional().describe('KHR_materials_variants (topic export).'), clip: z.union([z.number().int().min(0).max(255), z.string().min(1).max(256)]).optional().describe('Asset clip index or name.'), motionTime: z.number().min(0).max(3600).optional().describe('Sample pose time.'), maxTextureSize: z.number().int().min(1).max(4096).optional().describe('Max texture px (2048).'), fileName: z.string().max(64).optional().describe('Output base name.') }), edit, async argumentsValue => jsonResult(await runtime.exportGlb(argumentsValue)));
+  register('scene_export_web', 'Write static <crucible-scene> web bundle or review page in --jobs/exports.', z.strictObject({ ...sessionFields, title: z.string().max(64).optional().describe('Page title.'), review: z.boolean().optional(), pack: z.boolean().optional(), poster: z.boolean().optional() }), edit, async argumentsValue => jsonResult(await runtime.exportWeb(argumentsValue)));
+  register('scene_dispose', 'Dispose scene and release renderer resources.', z.strictObject(sessionFields), destroy, async argumentsValue => {
     const disposed = await runtime.dispose(argumentsValue);
     if (argumentsValue.sessionId) {
       sessionSchemaVersions.delete(argumentsValue.sessionId);
     }
     return jsonResult(disposed);
   });
-  register('scene_render_submit', 'Start one asynchronous snapshot job in the configured private job store. Requires the current revision. Temporarily leases the preview renderer; does not change source revision or checkpoints.', z.strictObject({ ...sessionFields, expectedRevision, settings: renderSettings }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.submitJob(argumentsValue)));
-  register('scene_render_status', 'Read render job state and durable frame progress. Terminal states are completed, cancelled, failed and interrupted.', z.strictObject(jobWithFormatFields, { error: jobKeysHint('scene_render_status', Object.keys(jobWithFormatFields)) }), readOnly, async ({ response_format, ...jobInput }) => {
+  register('scene_render_submit', 'Submit async snapshot render job at current revision.', z.strictObject({ ...sessionFields, expectedRevision, settings: renderSettings }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.submitJob(argumentsValue)));
+  register('scene_render_status', 'Read render job state and frame progress.', z.strictObject(jobWithFormatFields, { error: jobKeysHint('scene_render_status', Object.keys(jobWithFormatFields)) }), readOnly, async ({ response_format, ...jobInput }) => {
     const record = await runtime.jobStatus(jobInput);
     return jsonResult(chosenFormat('scene_render_status', response_format) === 'concise' ? conciseJobStatus(record) : record);
   });
-  register('scene_render_cancel', 'Request cancellation of one job. Poll status until terminal before using the preview again.', z.strictObject(jobFields, { error: jobKeysHint('scene_render_cancel', Object.keys(jobFields)) }), { ...edit, idempotentHint: true }, async argumentsValue => jsonResult(await runtime.cancelJob(argumentsValue)));
-  register('scene_render_result', 'Read completed local output paths, MIME types, byte counts, SHA-256 digests and measured render metrics. Attaches each PNG of a job of up to 8 (images: false for paths only, or indexes of frames) and a resource link per file; video stays on disk.', z.strictObject(jobResultFields, { error: jobKeysHint('scene_render_result', Object.keys(jobResultFields)) }), readOnly, async ({ response_format, images, ...jobInput }) => {
+  register('scene_render_cancel', 'Request cancellation of an active render job.', z.strictObject(jobFields, { error: jobKeysHint('scene_render_cancel', Object.keys(jobFields)) }), { ...edit, idempotentHint: true }, async argumentsValue => jsonResult(await runtime.cancelJob(argumentsValue)));
+  register('scene_render_result', 'Read completed render artifact paths, hashes, metrics, and attached PNG frames up to 8 (images: false for paths only, or indexes).', z.strictObject(jobResultFields, { error: jobKeysHint('scene_render_result', Object.keys(jobResultFields)) }), readOnly, async ({ response_format, images, ...jobInput }) => {
     const result = await runtime.jobResult(jobInput);
     return renderResultContent(result, chosenFormat('scene_render_result', response_format) === 'concise' ? conciseJobResult(result) : result, { images });
   });
-  register('scene_render_release', 'Delete the owned files and record for a terminal job, freeing store quota. Active jobs must be cancelled first.', z.strictObject(jobFields, { error: jobKeysHint('scene_render_release', Object.keys(jobFields)) }), destroy, async argumentsValue => jsonResult(await runtime.releaseJob(argumentsValue)));
+  register('scene_render_release', 'Delete files and record for a terminal render job.', z.strictObject(jobFields, { error: jobKeysHint('scene_render_release', Object.keys(jobFields)) }), destroy, async argumentsValue => jsonResult(await runtime.releaseJob(argumentsValue)));
   // Removed after registration so every schema is still built the same way and the default list stays byte-identical.
   for (const [name, registeredTool] of registeredTools) {
     const selected = INTERNAL_TOOLS.has(name) ? isToolSelected('scene_ask_user') : isToolSelected(name);
@@ -1850,10 +1822,6 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   const { createAgentRuntime, validateLaunchPaths } = await import('./agent-runtime.mjs');
   validateLaunchPaths(options);
   setPriority(0, constants.priority.PRIORITY_BELOW_NORMAL);
-  // Add-explosion bakes take about 5 s a process; a cache folder lets the next process read them instead (#1768).
-  const bakeCache = bakeCacheDirectory();
-  if (bakeCache) setExplosionBakeStore(createExplosionBakeCache(bakeCache));
-  installNativeGasSimAccelerator();
   installNativeMeshKernelAccelerators();
   // Not awaited: the check fills in while the client connects and never delays or fails the start.
   const updateCheck = startUpdateCheck({ currentVersion: version });

@@ -2,7 +2,8 @@
 // Keeps zero imports of src/agent-scene.js so the MCP server bundle stays free of scene compiler code.
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { WEB_EXPORT_LIMITS } from './web-export.mjs';
+
+export const WEB_EXPORT_LIMITS = Object.freeze({ maxEngineBytes: 12 * 1024 * 1024, maxEngineFiles: 400, maxTitleLength: 64 });
 
 export const PACK_FILE_NAME = 'scene.pack';
 export const PACK_RUNTIME_FILE_NAME = 'crucible-scene.js';

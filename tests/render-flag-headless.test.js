@@ -110,16 +110,6 @@ test('render true and a scene with no flag render the same bytes', { timeout: 30
   for (const name of Object.keys(unset)) assert.equal(maximumDifference(unset[name], explicit[name]), 0, name);
 });
 
-test('the path tracer leaves the part out too', { timeout: 300000 }, async () => {
-  const tracer = { renderer: { type: 'pathTracer', backend: 'cpu', samples: 4, bounces: 2, denoise: false, seed: 1, maxSeconds: 60 } };
-  const hiddenFromRender = await renderOf(flagged(false), tracer);
-  const removed = await renderOf(withoutHidden(), tracer);
-  const shown = await renderOf(flagged(undefined), tracer);
-  const name = Object.keys(removed)[0];
-  assert.equal(maximumDifference(hiddenFromRender[name], removed[name]), 0, 'same seed, same pixels as the scene without the part');
-  assert.ok(maximumDifference(shown[name], removed[name]) > 0, 'the part is in the trace when render is not set');
-});
-
 test('a preview is the viewport target and still shows a part with render false, and a job afterwards still skips it', { timeout: 300000 }, async () => {
   const hiddenLook = await lookOf(flagged(false));
   const shownLook = await lookOf(flagged(undefined));

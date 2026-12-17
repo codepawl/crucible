@@ -31,17 +31,21 @@ export function runTestFiles(testFiles, { folder = repositoryRoot, quiet = false
   const stamp = timestampForFileName();
   const logPath = join(logFolder, `${stamp}.tap`);
   const failuresPath = join(logFolder, `${stamp}.failures.json`);
+  const targetFiles = process.platform === 'win32' && testFiles.join(' ').length > 24000 && testFiles.length === listTestFiles(folder).length
+    ? ['tests/*.test.js']
+    : testFiles;
   const result = spawnSync(process.execPath, [
     '--test', ...testConcurrencyArguments([]), '--import', hangGuardUrl, '--test-timeout=300000',
     `--test-reporter=${reporterUrl}`, '--test-reporter-destination=stdout',
     '--test-reporter=tap', `--test-reporter-destination=${logPath}`,
-    ...testFiles,
+    ...targetFiles,
   ], {
     cwd: folder,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
     env: { ...withoutTestContext(process.env), CRUCIBLE_TEST_LOG: logPath, CRUCIBLE_TEST_FAILURES_JSON: failuresPath },
   });
+  if (result.error) throw result.error;
   if (!quiet) process.stdout.write(result.stdout ?? '');
   if (result.stderr) process.stderr.write(result.stderr);
   let failures = [];

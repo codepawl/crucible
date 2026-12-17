@@ -550,34 +550,23 @@ function ikKeyframeCount(ik) {
 }
 
 /** Normalize bounded authored data without storing bindings or sampled poses. */
-/** The canonical drive entry and the drive built from it, which proves the wheels, path and speeds are usable. */
-function normalizedDrive(input, recipe) {
-  if (!recipe.normalizeDrive) {
-    throw invalidField('motion.drive', input, 'a field left out in a scene recipe, since it moves an imported asset recipe; for an asset placed in a scene, give the placement a drive: { asset: { id, drive } }');
-  }
-  const canonical = recipe.normalizeDrive(input, 'motion.drive');
-  return { canonical, built: recipe.buildDrive(canonical) };
-}
-
 export function normalizeAgentMotion(input, recipe) {
   if (input === null || input === undefined) {
     return null;
   }
-  knownKeys(input, ['duration', 'loop', 'tracks', 'ik', 'constraints', 'drivers', 'properties', 'layers', 'footLock', 'drive', 'springs', 'face'], 'motion');
-  const drive = input.drive === undefined ? null : normalizedDrive(input.drive, recipe);
-  // A drive knows how long its path takes, so the motion may leave the duration out.
-  const duration = bounded(input.duration === undefined && drive ? Math.ceil(drive.built.duration * 1000) / 1000 : input.duration, 0.1, 30, 'motion.duration');
+  knownKeys(input, ['duration', 'loop', 'tracks', 'ik', 'constraints', 'drivers', 'properties', 'layers', 'footLock', 'springs', 'face'], 'motion');
+  const duration = bounded(input.duration, 0.1, 30, 'motion.duration');
   const loop = input.loop === undefined ? false : input.loop;
   if (typeof loop !== 'boolean') {
     throw invalidField('motion.loop', loop, 'true or false', TypeError);
   }
   const inputTracks = input.tracks ?? [];
   denseArray(inputTracks, 128, 'Motion tracks');
-  if (!inputTracks.length && !input.layers?.length && !input.ik?.length && !input.springs && !input.constraints?.length && !input.drivers?.length && !input.face && !drive) {
+  if (!inputTracks.length && !input.layers?.length && !input.ik?.length && !input.springs && !input.constraints?.length && !input.drivers?.length && !input.face) {
     const placedClipHint = (recipe.nodes ?? []).some(node => node.asset?.clip)
       ? '. A placed asset.clip needs no motion: leave motion out, and a render job plays the clip with settings.motion { "start": 0 } or settings.animation'
       : '';
-    throw invalidField('motion', input, `at least one track or driver (or an IK solver, constraint, layer, spring or drive), such as { "duration": 1, "tracks": [...] } or { "duration": 1, "drivers": [...] }; use null to clear it${placedClipHint}`);
+    throw invalidField('motion', input, `at least one track or driver (or an IK solver, constraint, layer or spring), such as { "duration": 1, "tracks": [...] } or { "duration": 1, "drivers": [...] }; use null to clear it${placedClipHint}`);
   }
   const nodes = new Set((recipe.nodes ?? []).map(node => node.id));
   // A material track may also name the id of an asset.materials override, which gives a placed asset's material a handle.
@@ -662,9 +651,6 @@ export function normalizeAgentMotion(input, recipe) {
     return result;
   });
   const result = { duration, loop, tracks };
-  if (drive) {
-    result.drive = drive.canonical;
-  }
   if (input.layers !== undefined) {
     result.layers = normalizeClipLayers(input.layers, recipe.clipLayerContext);
   }
@@ -1048,14 +1034,6 @@ export function compileAgentMotion(input, recipe, { normalized = false, geometri
     if (target.component === undefined) patch[target.property] = 0;
     else patch.color ??= new Float64Array(drivenLightColor(recipe, target.id));
   }
-  const driveSampler = motion.drive ? recipe.buildDrive(motion.drive) : null;
-  if (driveSampler) {
-    // The drive touches the same nodes and tail-light materials at every time, so its patches are allocated once.
-    for (const { id } of driveSampler.sample(0).nodeOverrides) {
-      output.nodes.set(id, { translation: new Float64Array(3), rotation: new Float64Array(4), scale: new Float64Array(3) });
-    }
-    for (const { material } of motion.drive.lights?.tailLights ?? []) output.materials.set(material, { emission: 0 });
-  }
   const baselines = new Map((recipe.materials ?? []).map(material => [material.id, structuredClone(material)]));
   const cameraTracks = playingTracks.filter(track => track.kind === 'camera');
   const cameraInput = {
@@ -1094,7 +1072,6 @@ export function compileAgentMotion(input, recipe, { normalized = false, geometri
   sweepTrackValues(sampler, bindings, cameraPath, stagedCamera, motion.duration);
   return Object.freeze({
     ikUsesStagedPose,
-    driveSampler,
     /**
      * Solve IK, then drivers and constraints, over a pose an asset staged for this time ({ id, translation, rotation,
      * scale } per node). Returns the node overrides to add: rotations for IK nodes, whole transforms for constrained ones.
@@ -1159,7 +1136,6 @@ export function compileAgentMotion(input, recipe, { normalized = false, geometri
           materialSamples.get(track.id)[track.property] = value;
         }
       }
-      const driven = driveSampler?.sample(time);
       if (!ikUsesStagedPose) ikEvaluator?.solve(time);
       const evaluated = constraintEvaluator?.evaluate(time, ikUsesStagedPose ? trackBases() : poseBases());
       const drivenValues = [];
@@ -1197,13 +1173,6 @@ export function compileAgentMotion(input, recipe, { normalized = false, geometri
           nodePatch.scale.set(frame.scale);
         }
       }
-      for (const override of driven?.nodeOverrides ?? []) {
-        const nodePatch = output.nodes.get(override.id);
-        nodePatch.translation.set(override.translation);
-        nodePatch.rotation.set(override.rotation);
-        nodePatch.scale.set(override.scale);
-      }
-      for (const { material, emission } of driven?.emissions ?? []) output.materials.get(material).emission = emission;
       for (const { target, value } of drivenValues) {
         const materialPatch = output.materials.get(target.id);
         if (typeof value === 'number') materialPatch[target.property] = value;

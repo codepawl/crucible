@@ -110,27 +110,3 @@ test('vertex colors of a recipe mesh reach the part and export as COLOR_0 in a G
   const document = glbJson(exportGlb(scene.parts));
   assert.ok(document.meshes[0].primitives[0].attributes.COLOR_0 !== undefined, 'the GLB carries COLOR_0');
 });
-
-test('cloth holds the vertices of a pin group', () => {
-  const recipe = {
-    format: 'crucible.scene', schemaVersion: 1,
-    geometries: [{
-      id: 'sheet', type: 'mesh', base: { type: 'grid', segments: 6 },
-      edits: [{ op: 'vertex_group', name: 'hem', gradient: { axis: 'x', range: [-0.5, -0.4], weights: [1, 0] } }],
-    }],
-    materials: [{ id: 'fabric', doubleSided: true }],
-    nodes: [{ id: 'flag', geometry: 'sheet', material: 'fabric', translation: [0, 2, 0] }],
-    cloth: { duration: 1, sheets: [{ node: 'flag', pinGroup: 'hem' }] },
-  };
-  const scene = createAgentScene(recipe);
-  scene.sampleMotion(1);
-  const positions = scene.parts[0].geometry.positions;
-  let heldLeft = 0;
-  let sagging = 0;
-  for (let vertex = 0; vertex < positions.length / 3; vertex++) {
-    if (positions[vertex * 3] < -0.49) heldLeft++;
-    if (positions[vertex * 3] > 0.3 && positions[vertex * 3 + 1] < -0.2) sagging++;
-  }
-  assert.ok(heldLeft > 0);
-  assert.ok(sagging > 0, 'the free side falls under gravity');
-});

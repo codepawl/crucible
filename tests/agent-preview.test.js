@@ -374,7 +374,7 @@ test('an asset scene answers an edit with the findings inspect reports', async (
   assert.deepEqual(scene.editDiagnostics(), diagnostics?.length ? { diagnostics } : {});
 });
 
-test('raster look, frame and inspect report low-sun shadow cascade warnings, while path-tracer findings and castShadow: false scenery skip them', () => {
+test('raster look, frame and inspect report low-sun shadow cascade warnings, while findings and castShadow: false scenery skip them', () => {
   const { preview } = previewHarness();
   const sessionId = 'low-sun-cascades';
   const lowSunRadians = 8 * Math.PI / 180;
@@ -403,8 +403,8 @@ test('raster look, frame and inspect report low-sun shadow cascade warnings, whi
   const framed = preview.frame({ sessionId, diagnose: true });
   assert.ok(framed.diagnostics?.some(problem => problem.kind === 'low-sun-shadow-cascades'), 'raster frame() reports low-sun-shadow-cascades');
 
-  const pathTraced = preview.findings({ sessionId });
-  assert.equal(pathTraced.diagnostics?.some(problem => problem.kind === 'low-sun-shadow-cascades') ?? false, false, 'path-tracer findings() omits low-sun-shadow-cascades');
+  const findingsResult = preview.findings({ sessionId });
+  assert.equal(findingsResult.diagnostics?.some(problem => problem.kind === 'low-sun-shadow-cascades') ?? false, false, 'findings() omits low-sun-shadow-cascades');
 
   preview.apply({ sessionId, expectedRevision: 0, operations: [{ type: 'set-node', id: 'far-scenery', castShadow: false }] });
   assert.equal(preview.inspect({ sessionId }).diagnostics?.some(problem => problem.kind === 'low-sun-shadow-cascades') ?? false, false);

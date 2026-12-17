@@ -23,7 +23,7 @@ const inlineBuild = coldBuild('inline');
 test('the same recipe builds to the same bytes on one thread and with kernels on a worker', () => {
   const workerBuild = coldBuild('worker');
   assert.equal(workerBuild.digest, inlineBuild.digest);
-  for (const kernel of ['uvUnwrap', 'lightBake', 'cloth', 'pattern']) {
+  for (const kernel of ['uvUnwrap', 'lightBake', 'pattern']) {
     assert.ok(workerBuild.requestedKernels.includes(kernel), `the ${kernel} kernel ran on the worker`);
   }
   assert.deepEqual(inlineBuild.requestedKernels, []);
@@ -105,11 +105,11 @@ test('cancelling stops the build and ends the worker', async () => {
 
 test('kernel keys follow the bytes of the input and refuse data that cannot be cloned', () => {
   const positions = new Float32Array([1, 2, 3]);
-  assert.equal(kernelKey('cloth', [positions, { a: 1 }]), kernelKey('cloth', [new Float32Array([1, 2, 3]), { a: 1 }]));
-  assert.notEqual(kernelKey('cloth', [positions]), kernelKey('cloth', [new Float32Array([1, 2, 4])]));
-  assert.notEqual(kernelKey('cloth', [positions]), kernelKey('pattern', [positions]));
-  assert.equal(kernelKey('cloth', [() => 1]), null);
-  assert.equal(kernelKey('cloth', [new Map()]), null);
+  assert.equal(kernelKey('uvUnwrap', [positions, { a: 1 }]), kernelKey('uvUnwrap', [new Float32Array([1, 2, 3]), { a: 1 }]));
+  assert.notEqual(kernelKey('uvUnwrap', [positions]), kernelKey('uvUnwrap', [new Float32Array([1, 2, 4])]));
+  assert.notEqual(kernelKey('uvUnwrap', [positions]), kernelKey('pattern', [positions]));
+  assert.equal(kernelKey('uvUnwrap', [() => 1]), null);
+  assert.equal(kernelKey('uvUnwrap', [new Map()]), null);
 });
 
 test('without a session a kernel computes inline', () => {
@@ -117,15 +117,15 @@ test('without a session a kernel computes inline', () => {
 });
 
 test('kernel keys differ for inputs whose text only looks alike', () => {
-  assert.notEqual(kernelKey('cloth', [{ 'a=string:1': 1 }]), kernelKey('cloth', [{ a: '1=number:1' }]));
-  assert.notEqual(kernelKey('cloth', [{ a: '1;b=string:2', c: 3 }]), kernelKey('cloth', [{ a: '1', b: '2' }]));
+  assert.notEqual(kernelKey('uvUnwrap', [{ 'a=string:1': 1 }]), kernelKey('uvUnwrap', [{ a: '1=number:1' }]));
+  assert.notEqual(kernelKey('uvUnwrap', [{ a: '1;b=string:2', c: 3 }]), kernelKey('uvUnwrap', [{ a: '1', b: '2' }]));
 });
 
 test('a self-referencing kernel input has no key and the build computes it inline', async () => {
   const loop = {};
   loop.self = loop;
-  assert.equal(kernelKey('cloth', [loop]), null);
-  const build = buildWithKernels(() => runKernel('cloth', [loop], () => 'inline'), { createWorker: () => createInProcessWorker(), available: true });
+  assert.equal(kernelKey('uvUnwrap', [loop]), null);
+  const build = buildWithKernels(() => runKernel('uvUnwrap', [loop], () => 'inline'), { createWorker: () => createInProcessWorker(), available: true });
   assert.equal(await build, 'inline');
 });
 

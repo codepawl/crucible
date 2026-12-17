@@ -15,7 +15,7 @@ const LIGHT_EXAMPLES = [
   ['site/index.html'],
   ['src/landing.js', 'src/landing.css', 'src/landing-scene.js', 'src/landing-story.js'],
   ['src/site-desktop-install.js', 'src/site-install.css', 'src/site-tokens.css', 'src/site.css'],
-  ['public/previews/crucible-studio-trailer.mp4', 'public/_headers', 'public/sitemap.xml', 'public/desktop-release.json'],
+  ['public/previews/crucible-studio-trailer.mp4', 'public/_headers', 'public/sitemap.xml'],
   ['tests/landing-story.test.js', 'tests/site-chrome.test.js'],
   ['src/studio-icons.js'],
   ['src/studio.js', 'tests/studio-icons.test.js', 'changes/12.md'],
@@ -74,11 +74,11 @@ test('an empty list runs full', () => {
 });
 
 test('the command line prints the mode and the tests that mention a changed file', () => {
-  const result = spawnSync(process.execPath, ['scripts/ci-plan.mjs', 'tests/studio-keymap.test.js', 'docs/studio.md'], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['scripts/ci-plan.mjs', 'tests/studio-shadow-fit.test.js', 'docs/mcp.md'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const lines = Object.fromEntries(result.stdout.trim().split('\n').map(line => line.split(/=(.*)/s).slice(0, 2)));
   assert.equal(lines.mode, LIGHT_MODE);
-  assert.ok(lines.tests.split(' ').includes('tests/studio-keymap.test.js'), lines.tests);
+  assert.ok(lines.tests.split(' ').includes('tests/studio-shadow-fit.test.js'), lines.tests);
 });
 
 test('the command line prints no tests in full mode', () => {

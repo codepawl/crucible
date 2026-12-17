@@ -15,7 +15,6 @@ import { isScannedPath as isOutsideNameScannedPath } from './check-outside-names
 import { RELEASE_FIX, readReleaseProblem } from './check-release-changelog.mjs';
 import { isFragmentName } from './changelog-fragments.mjs';
 import { lockMachineForLocalTests } from './machine-lock.mjs';
-import { listTestFiles } from './test-run.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const logFolder = join(root, 'artifacts', 'preflight');
@@ -30,12 +29,11 @@ export const PROTECTED_FILES = Object.freeze({
 });
 
 const userFacingPattern = /^(src|bin|packages|skills)\//;
-const shippedCodePattern = /^(src|bin|packages)\/|^package(-lock)?\.json$|^(config\/)?vite\.lib\.config\.js$|^scripts\/(build-mcp|vite-cook-optional)\.mjs$/;
+const shippedCodePattern = /^(src|bin|packages)\/|^package(-lock)?\.json$|^(config\/)?vite\.lib\.config\.js$|^scripts\/build-mcp\.mjs$/;
 const toolCodePattern = /^(src\/agent-|src\/mcp|bin\/)|^scripts\/(build-mcp|measure-tool-cost|check-tool-cost|mcp-server|mcp-(input|union)-errors|capabilities-topics|tool-examples)/;
 const linkedTextPattern = /\.(md|html)$/;
 // Files whose change can break a link inside the npm package: a shipped doc, or the "files" list that decides what ships.
 const packageDocPattern = /^(docs|skills)\/|^(README|ROADMAP)\.md$|^package\.json$|^assets\/looks\//;
-const blenderAddonPattern = /^packages\/blender-addon\//;
 
 // Checks a GPU or a person's eyes must run. CONTRIBUTING.md lists them; these patterns only point out the ones that may apply.
 const MANUAL_CHECKS = Object.freeze([
@@ -147,13 +145,6 @@ export function planChecks(changedPaths, { skipTests = false, release = false, b
     fix: 'Fix the module or import error in the log; npm run deploy runs the same build.',
   });
 
-  checks.push({
-    name: 'add-on python tests',
-    command: ['uv', 'run', '--no-project', '--with', 'numpy', '--with', 'pytest', 'python', '-m', 'pytest', 'packages/blender-addon/tests'],
-    skipped: paths.some(path => blenderAddonPattern.test(path)) ? null : 'no file under packages/blender-addon/ changed',
-    fix: 'Run the command above and fix the failing test; the add-on tests need no Blender.',
-  });
-
   const testSkip = skipTests ? 'skipped with --skip-tests' : null;
   checks.push({
     name: 'affected tests',
@@ -168,11 +159,11 @@ export function planChecks(changedPaths, { skipTests = false, release = false, b
     after: ['package links'],
     fix: 'Fix the build error in the log; the MCP tests need build/.',
   });
-  // The test files are named, as CI names them: left to find tests itself, node --test also runs scripts/test-*.mjs
-  // as tests, and the mutation check exits 1 when it is started with no test to run.
+  // The test files are named via glob, as CI lists them: left to find tests itself, node --test also runs
+  // scripts/test-*.mjs as tests, and passing all 1,100+ paths exceeds the Windows cmd.exe command line limit.
   checks.push({
     name: 'unit tests and coverage',
-    command: ['npm', 'run', 'test:coverage', '--', '--test-reporter=dot', '--test-reporter-destination=stdout', '--test-reporter=lcov', '--test-reporter-destination=coverage/lcov.info', ...listTestFiles()],
+    command: ['npm', 'run', 'test:coverage', '--', '--test-reporter=dot', '--test-reporter-destination=stdout', '--test-reporter=lcov', '--test-reporter-destination=coverage/lcov.info', 'tests/*.test.js'],
     skipped: testSkip,
     dependsOn: 'build library',
     fix: 'Run the failing file alone with node --test tests/<file>.test.js. Never weaken a test to make it pass.',

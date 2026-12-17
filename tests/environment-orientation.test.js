@@ -6,7 +6,6 @@ import { spawn } from 'node:child_process';
 import { alignEnvironmentRows } from '../src/environment-orientation.js';
 import { loadHdri, parseRadianceHdr } from '../src/hdri.js';
 import { catalogEnvironmentSource, registerCatalogEnvironment } from '../src/look-catalog.js';
-import { environmentRadiance } from '../src/path-tracer-shading.js';
 import { freePort } from './helpers/free-port.js';
 import { launchChrome, skipOrThrow, openBlankPage } from './helpers/dev-server-browser.js';
 
@@ -27,13 +26,6 @@ function spotHdrBytes() {
   return Buffer.concat([header, pixels]);
 }
 
-function cpuRadianceToward(map, direction) {
-  const environment = { width: map.width, height: map.height, channels: map.channels ?? map.data.length / (map.width * map.height), data: map.data, intensity: 1, cosine: Math.cos(map.rotation ?? 0), sine: Math.sin(map.rotation ?? 0) };
-  const out = new Float64Array(3);
-  environmentRadiance(environment, direction[0], direction[1], direction[2], out);
-  return out[0];
-}
-
 test('alignEnvironmentRows turns every row a quarter of the width and keeps every value', () => {
   const data = new Float32Array(8 * 2 * 3);
   data.set([1, 2, 3], (0 * 8 + 2) * 3);
@@ -42,25 +34,6 @@ test('alignEnvironmentRows turns every row a quarter of the width and keeps ever
   assert.deepEqual(Array.from(turned.data.subarray((0 * 8 + 4) * 3, (0 * 8 + 4) * 3 + 3)), [1, 2, 3]);
   assert.deepEqual(Array.from(turned.data.subarray((1 * 8 + 1) * 3, (1 * 8 + 1) * 3 + 3)), [4, 5, 6]);
   assert.equal(turned.data.reduce((sum, value) => sum + value, 0), data.reduce((sum, value) => sum + value, 0));
-});
-
-test('a loaded HDRI shows its column 0.25 toward -Z in the CPU tracer and none of the other axes', async () => {
-  const map = await loadHdri('spot.hdr', { fetchImplementation: async () => new Response(spotHdrBytes()) });
-  const towardMinusZ = cpuRadianceToward(map, [0, 0, -1]);
-  assert.ok(towardMinusZ > 1, `the spot reads ${towardMinusZ} toward -Z`);
-  for (const direction of [[0, 0, 1], [1, 0, 0], [-1, 0, 0]]) {
-    assert.ok(cpuRadianceToward(map, direction) < 0.1, `no spot toward ${direction}`);
-  }
-});
-
-test('a catalog HDRI is turned the same way, and environmentRotation + PI / 2 gives the old direction back', () => {
-  registerCatalogEnvironment('sky-clouds', parseRadianceHdr(spotHdrBytes()));
-  const map = { ...catalogEnvironmentSource('sky-clouds'), rotation: 0 };
-  assert.ok(cpuRadianceToward(map, [0, 0, -1]) > 1);
-  // Before #1371 the file's column 0.25 faced -X at rotation 0. A rotation of PI / 2 turns the new maps back to that.
-  const oldLook = { ...map, rotation: Math.PI / 2 };
-  assert.ok(cpuRadianceToward(oldLook, [-1, 0, 0]) > 1, 'the spot is toward -X again');
-  assert.ok(cpuRadianceToward(oldLook, [0, 0, -1]) < 0.1);
 });
 
 test('the raster shows the spot toward -Z at rotation 0', async (context) => {

@@ -49,7 +49,7 @@ test('an entry that names a folder is not a file the addon can load', async () =
     writeFileSync(join(folder, 'package.json'), JSON.stringify({
       name: 'fixture-addon', license: 'MIT', keywords: ['crucible-addon'], exports: { '.': './dist' },
       peerDependencies: { '@codepawlhq/crucible': '>=0.19.0 <1.0.0' },
-      crucible: { range: '>=0.19.0 <1.0.0', extensionPoints: ['registerController'], bundleBytes: 1000 },
+      crucible: { range: '>=0.19.0 <1.0.0', extensionPoints: ['userPass'], bundleBytes: 1000 },
     }));
     const { errors } = checkAddon(folder);
     assert.ok(errors.some(message => /folder, not a file/.test(message)), errors.join('\n'));

@@ -99,25 +99,6 @@ test('the export-glb example builds its matrix without a mat4 helper and names t
   assert.match(text, /import \{ clipFromGltfAnimation \} from 'crucible\/addons\/skeleton-pose'/);
 });
 
-test('the navmesh example in the terrain guide finds a path as written', async () => {
-  const section = readText('docs/terrain.md').split('## Navigation')[1];
-  const code = section.match(/```js\n([\s\S]*?)```/)[1];
-  const rewritten = code.replace(/from '(crucible\/addons\/[\w-]+)'/g, (_, specifier) => {
-    const source = sourceOfSubpath(packageSubpath(specifier));
-    return `from '${pathToFileURL(join(projectRoot, source)).href}'`;
-  });
-  const folder = mkdtempSync(join(tmpdir(), 'crucible-doc-'));
-  try {
-    const file = join(folder, 'example.mjs');
-    writeFileSync(file, `${rewritten}\nexport { points, length };\n`);
-    const result = await import(pathToFileURL(file).href);
-    assert.ok(result.points.length > 1, `no path came back; ran from ${relative(projectRoot, file)}`);
-    assert.ok(result.length > 0);
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-});
-
 test('the MCP limits table agrees with the scene cap stated in the same guide', () => {
   const text = readText('docs/mcp.md');
   assert.match(text, /keeps up to 4 scenes open, within 96 MiB/);

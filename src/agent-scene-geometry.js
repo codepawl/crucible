@@ -149,10 +149,6 @@ export function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
       const beveled = (value.bevel ?? 0) > 0 || (value.bevelThickness ?? value.bevel ?? 0) > 0;
       return 6 * (count + holes.length * 2 - 2) + 6 * count * (detail('steps', 1, 1, 256) + (beveled ? detail('bevelSegments', 3, 1, 32) * 2 : 0));
     }
-    case 'fragment':
-      return fragmentEstimate(value, scope);
-    case 'dented':
-      return agentSceneModule('vehicleDamage').dentedVertexEstimate(value, scope.definitions, source => geometryEstimate(source, { definitions: scope.definitions, chain: [] }));
     case 'mesh': {
       const base = value.base;
       if (!base || typeof base !== 'object' || Array.isArray(base) || base.type === 'mesh' || Object.hasOwn(base, 'id')) {
@@ -218,31 +214,6 @@ export function normalizeGeometryDefinition(value) {
     }
   }
   return definition;
-}
-
-// One Voronoi piece of the geometry named by `source`. Its size is only bounded by the source, so it is checked against maxVertices once built.
-function fragmentEstimate(value, scope) {
-  if (typeof value.source !== 'string') {
-    throw invalidField('source', value.source, 'the ID of a convex geometry in geometries, such as "wall"', TypeError);
-  }
-  const cells = integer(value.cells, 2, 64, 'cells');
-  integer(value.index, 0, cells - 1, 'index');
-  integer(value.seed ?? 1, 0, 4294967295, 'seed');
-  if (value.impact !== undefined) {
-    vector(value.impact, 3, 'impact');
-  }
-  if (value.impactRadius !== undefined && !(value.impactRadius > 0)) {
-    throw invalidField('impactRadius', value.impactRadius, 'a distance above 0 in the source local space, such as 0.5');
-  }
-  if (!scope.definitions) {
-    return 16 * cells;
-  }
-  const source = scope.definitions.get(value.source);
-  if (!source || source.type === 'fragment') {
-    const reason = source ? 'a geometry that is not itself a fragment' : `the ID of a geometry in geometries, one of ${[...scope.definitions.keys()].slice(0, 8).join(', ') || 'none yet'}`;
-    throw invalidField(`geometries.${value.id}.source`, value.source, reason);
-  }
-  return geometryEstimate(source, { definitions: scope.definitions, chain: [] }) + 16 * cells;
 }
 
 function isCutterReference(cutter) {
@@ -338,15 +309,6 @@ export function checkedCutterDependencies(meshDefinition, definitions) {
 
 /** Cache identity of a geometry record: its own fields plus the cutter geometries it depends on. */
 export function geometrySignature(definition, definitions, heightSources) {
-  if (definition.type === 'fragment') {
-    // The pieces depend on the source record, so editing the source changes the key. Estimating first rejects a missing or fragment source.
-    geometryEstimate(definition, { definitions, chain: [] });
-    return `${JSON.stringify(definition)}|source|${geometrySignature(definitions.get(definition.source), definitions, heightSources)}`;
-  }
-  if (definition.type === 'dented') {
-    geometryEstimate(definition, { definitions, chain: [] });
-    return `${JSON.stringify(definition)}|source|${geometrySignature(definitions.get(definition.source), definitions, heightSources)}`;
-  }
   const dependencies = definition.type === 'mesh' ? checkedCutterDependencies(definition, definitions) : '';
   const heights = definition.type === 'mesh' ? heightDependencies(definition, heightSources) : '';
   return `${JSON.stringify(definition)}${dependencies ? `|cutters|${dependencies}` : ''}${heights ? `|heights|${heights}` : ''}`;
@@ -435,24 +397,6 @@ function generateBaseGeometry(value, maxVertices, scope) {
       return agentSceneModule('modeling').cloudGeometry(value, maxVertices);
     case 'foliageCard':
       return agentSceneModule('proceduralPrimitives').generateFoliageCardGeometry(value);
-    case 'fragment': {
-      if (!scope) {
-        throw invalidField('type', 'fragment', 'a geometry inside a recipe, where its source geometry is found by ID');
-      }
-      const source = scope.definitions.get(value.source);
-      return agentSceneModule('fracture').fragmentGeometry(
-        value,
-        geometrySignature(source, scope.definitions),
-        () => generateGeometry(source, maxVertices, { ...scope, chain: [] }),
-      );
-    }
-    case 'dented': {
-      if (!scope) {
-        throw invalidField('type', 'dented', 'a geometry inside a recipe, where its source geometry is found by ID');
-      }
-      const { source, id, type, ...dent } = value;
-      return agentSceneModule('vehicleDamage').dentGeometry(generateGeometry(scope.definitions.get(source), maxVertices, { ...scope, chain: [] }), dent);
-    }
     case 'mesh': {
       const cutterScope = meshCutterScope(value, scope);
       const dependencies = scope ? checkedCutterDependencies(value, scope.definitions) : '';

@@ -4,7 +4,6 @@ import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { compileMaterialGraph, bakeMaterialGraph } from '../src/material-graph.js';
 import { fresnelSchlick, materialLayerState } from '../src/material-layers.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 import { createFragmentShader } from '../src/shaders.js';
 import '../src/material-layer-shaders.js';
 
@@ -70,33 +69,4 @@ test('a recipe material exposes the factor, the renderer state carries it and th
   assert.match(shader, /uniform float materialEmissionFresnel/);
   assert.match(shader, /emission \*= emissionNormalIncidence \+ \(1\.0 - emissionNormalIncidence\) \* pow\(1\.0 - clamp\(dot\(normal, viewDirection\), 0\.0, 1\.0\), 5\.0\)/);
   assert.doesNotMatch(createFragmentShader([]), /materialEmissionFresnel/);
-});
-
-function groundParts(emissionFresnel) {
-  const half = 20;
-  const geometry = {
-    positions: new Float32Array([-half, 0, half, half, 0, half, half, 0, -half, -half, 0, -half]),
-    normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-    uvs: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]),
-    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-  };
-  return [{ name: 'ground', geometry, material: { tag: 'surface', metallic: 0, roughness: 1, color: [0, 0, 0], emission: 2, emissiveColor: [1, 1, 1], emissionFresnel } }];
-}
-
-async function centerRadiance(eye, emissionFresnel) {
-  const camera = { eye, target: [0, 0, 0], up: [0, 0, -1], fov: 4 };
-  const { linear } = await renderPathTracedImage({ parts: groundParts(emissionFresnel), environment: {}, camera }, { width: 16, height: 16, denoise: false, threads: 1, bounces: 1, samples: 1 });
-  return linear[(8 * 16 + 8) * 3];
-}
-
-test('the CPU path tracer scales emission by the reference curve at the view angle', async () => {
-  const straightDown = await centerRadiance([0, 3, 0], 1.5);
-  assert.ok(Math.abs(straightDown - 2 * 0.04) < 1e-5, `facing ${straightDown}`);
-  const slanted = await centerRadiance([4, 4, 0], 1.5);
-  const expected = 2 * fresnelSchlick(Math.SQRT1_2, 1.5);
-  assert.ok(Math.abs(slanted - expected) < 5e-3, `45 degrees ${slanted} against ${expected}`);
-  const grazing = await centerRadiance([40, 1, 0], 2);
-  assert.ok(grazing > 2 * 0.5, `grazing ${grazing}`);
-  const unchanged = await centerRadiance([0, 3, 0], undefined);
-  assert.equal(unchanged, 2);
 });

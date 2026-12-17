@@ -5,7 +5,7 @@ import { previewCallTimeoutMs, recipeHasGridVolume, operationsAddGridVolume, pay
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, totalmem } from 'node:os';
-import { sampleBrowserHeap, memoryGuardLimits, exceedsMemoryGuard, memoryGuardMessage, createNativeMemoryAllowance } from './agent-memory-guard.mjs';
+import { sampleBrowserHeap, memoryGuardLimits, exceedsMemoryGuard, memoryGuardMessage } from './agent-memory-guard.mjs';
 import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -18,12 +18,10 @@ import { COLLECTIONS_CAPABILITY_NOTE } from '../src/scene-collection-notes.js';
 import { TREE_GROWTH_CAPABILITIES, VEGETATION_CAPABILITY_NOTE } from '../src/agent-vegetation-notes.js';
 import { CLUTTER_CAPABILITY_NOTE } from '../src/agent-clutter-notes.js';
 import { GRASS_CAPABILITY_NOTE } from '../src/agent-grass-notes.js';
-import { CROWD_CAPABILITY_NOTE } from '../src/agent-crowd-notes.js';
 import { SETTLE_CAPABILITY_NOTE } from '../src/settle-notes.js';
 import { FOLDED_APPLY_OPERATION_NOTES } from '../src/apply-operation-notes.js';
 import { OPERATOR_CAPABILITIES } from '../src/agent-operators.js';
 import { USER_PASS_CAPABILITIES } from '../src/user-pass.js';
-import { GAME_CAPABILITIES } from '../src/game-setup-notes.js';
 import { MESH_BLEND_CAPABILITIES } from '../src/mesh-blend.js';
 import { MATERIAL_SNIPPET_CAPABILITIES } from '../src/material-snippet.js';
 import { AGENT_SCENE_CAPABILITIES, AGENT_SCENE_DEFAULT_LIMITS, RENDER_PASS_NAMES, RENDER_PASS_DEPTH_RANGE, VIDEO_ENCODERS, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, maximumMemoryMiB, memoryRangeError, agentMemoryBudgetMessage, BAKE_WORKER_MAXIMUM_SECONDS, MAXIMUM_SQUARE_JOB_SIDE, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE, MAXIMUM_STILLS_FRAMES } from '../src/agent-scene-capabilities.js';
@@ -32,13 +30,6 @@ import { NBV_CAPABILITIES } from '../src/agent-nbv-notes.js';
 import { OVERLAYS_CAPABILITIES } from '../src/agent-overlays-notes.js';
 import { normalizeOverlays } from '../src/agent-overlays.js';
 import { invalidField } from '../src/field-error.js';
-import { PATH_TRACER_CAPABILITIES } from '../src/path-tracer-capabilities.js';
-import { chooseDenoiser, finishWithOidn } from './agent-path-trace-denoise.mjs';
-import { createNativeSequence } from './agent-native-sequence.mjs';
-import { chooseNativeTemporal, createTemporalAccumulator, temporalFrameSeed } from './agent-native-temporal.mjs';
-import { readNativeCapacity } from './native-capacity.mjs';
-import { backendFallbackForFrame, explainFailureAfterFallback } from '../src/agent-backend-fallback.js';
-import { chooseNativeInstancing, chooseNativeKernel, chooseTraceBackend, createNativeTracerLocator, fetchNativeExport, isNativeTimeLimitError, traceFrameNative, traceTexelsNative } from './agent-native-trace.mjs';
 import { addonCapabilities, addonFileFor, addonImportMap } from './mcp-addons.mjs';
 import { createAgentAssetCatalog, fingerprintAssetDirectory } from './agent-asset-catalog.mjs';
 import { launchWithShaderCache, shaderCacheDirectory } from './agent-shader-cache.mjs';
@@ -58,16 +49,14 @@ import { readVolumeGridFiles, volumeGridFileBytes } from '../src/mcp-volume-grid
 import { catalogLookReferences, BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES } from '../src/look-catalog.js';
 import { FACE_IMAGE_CAPABILITIES, TEXTURE_SEQUENCE_CAPABILITIES, TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
 import { TEXTURE_SET_CAPABILITIES } from '../src/texture-set-names.js';
-import { writeWebBuild } from './web-export.mjs';
 import { writePackWebBuild } from './web-pack-export.mjs';
 import { convertAssetMeshFile, inspectAssetMeshFile } from './mcp-mesh-files.mjs';
 import { KTX2_WORKER_CSP, KTX2_WORKER_SOURCE } from './agent-preview-ktx2-worker.mjs';
-import { gameAssetIds, gameImageIds } from '../src/game-assets.js';
 import { resolveJobRoot } from './agent-job-root.mjs';
-import { createAgentRenderJobs, EXPORT_DIRECTORY_NAME, HIGH_PRECISION_FRAME_FACTOR, MAXIMUM_JOB_FRAME_BYTES, MAXIMUM_JOB_OUTPUT_BYTES, RENDER_HISTORY_FILE, normalizeJobSettings, sampleMotionTimeWarp, frameByteLimitFor, oversizeFrameBudgetError, requireTracerBackendAvailable } from './agent-render-jobs.mjs';
+import { createAgentRenderJobs, EXPORT_DIRECTORY_NAME, HIGH_PRECISION_FRAME_FACTOR, MAXIMUM_JOB_FRAME_BYTES, MAXIMUM_JOB_OUTPUT_BYTES, RENDER_HISTORY_FILE, normalizeJobSettings, sampleMotionTimeWarp, frameByteLimitFor, oversizeFrameBudgetError } from './agent-render-jobs.mjs';
 import { RENDER_QUALITY_NOTE, applyQuality, tierReport } from './agent-render-quality.mjs';
 import { RENDER_BUDGET_NOTE, chooseBudgetSettings, parseBudget } from './agent-render-budget.mjs';
-import { RENDER_ESTIMATE_NOTE, addKernelCompile, estimateRenderJob, historyWithJob, outputByteBudgetProblem, parseHistory, pathTraceTriangleProblem, renderReport, sceneSizeFrom } from './agent-render-estimate.mjs';
+import { RENDER_ESTIMATE_NOTE, estimateRenderJob, historyWithJob, outputByteBudgetProblem, parseHistory, renderReport, sceneSizeFrom } from './agent-render-estimate.mjs';
 import { objectIdMetrics } from './agent-object-id-metrics.mjs';
 import { renderIconsInPage } from './agent-icon-page.mjs';
 import { ICON_CAPABILITIES } from '../src/icon-sheet.js';
@@ -89,7 +78,7 @@ import { writeReviewBuild } from './review-page.mjs';
 import { normalizeReview, reviewDeadlineMessage, REVIEW_LIMITS } from './agent-review.mjs';
 import { normalizeWedge } from './agent-wedge.mjs';
 import { WEDGE_LIMITS } from '../src/agent-wedge.js';
-import { mergeFrameDiagnostics, pathTracerFindingsLimit, pathTracerReflectionHdriWarning, pathTracerSkippedPassesWarning } from '../src/frame-checks.js';
+import { mergeFrameDiagnostics } from '../src/frame-checks.js';
 import { BRANCH_LIMITS, validateBranchName } from '../src/agent-branches.js';
 import { createSharedGpuCard } from './agent-gpu-queue.mjs';
 import { isBrowserLoss, describeBrowserLoss } from './agent-browser-loss.mjs';
@@ -119,15 +108,13 @@ function lookStepScale(encodedBytes) {
   return Math.min(LOOK_LARGEST_STEP_SCALE, Math.max(LOOK_SMALLEST_STEP_SCALE, aimed));
 }
 const MAXIMUM_MOTION_SOURCES = 4;
-// A path trace shares the machine with the person using it, so it takes half of the eight-thread ceiling.
-const PATH_TRACER_THREADS = 8;
 const MAXIMUM_QUEUED_CALLS = 16;
 const MAXIMUM_REMEMBERED_EVICTIONS = 32;
 const MAXIMUM_GLB_BYTES = 32 * 1024 * 1024;
 const MAXIMUM_KEPT_GLBS = 8;
 const MAXIMUM_KEPT_WEB_BUILDS = 4;
 // Server-chosen UUID names and caller-chosen names (checkExportFileName) both match, so both count toward the kept files.
-const EXPORTED_MODEL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\.(glb|obj|stl|ply|3mf)$/;
+const EXPORTED_MODEL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\.(glb|obj|stl|ply)$/;
 const EXPORTED_WEB_BUILD_NAME = /^web-[0-9a-f-]{36}$/;
 // 30 seconds unless a test harness that starts the server asks for longer (#2741).
 const EVALUATION_TIMEOUT_MS = previewDeadlineMilliseconds();
@@ -135,7 +122,7 @@ const HIGH_PRECISION_FORMATS = new Set(['png16', 'exr']);
 // Idempotent read-only preview calls tolerate one extra grace window when a shared GPU stalls past the first deadline
 // instead of immediately discarding every open scene (#3462).
 const SCENE_CHANGING_PREVIEW_METHODS = new Set(['apply', 'restore', 'setMeshStack', 'editMesh']);
-const READ_ONLY_PREVIEW_METHODS = new Set(['inspect', 'inspectMeshes', 'walkMap', 'look', 'exportRecipe', 'snapshot', 'branchRecipe', 'matteTargets', 'wedgeRecipes']);
+const READ_ONLY_PREVIEW_METHODS = new Set(['inspect', 'inspectMeshes', 'look', 'exportRecipe', 'snapshot', 'branchRecipe', 'matteTargets', 'wedgeRecipes']);
 // A browser stuck in a long shader compile may never answer the close request; teardown waits this long, then goes on (#2200).
 const BROWSER_CLOSE_TIMEOUT_MS = 5000;
 const RECOVERY_HINT = 'The scenes in this runtime are lost. Call scene_create (or scene_create_asset) to start a fresh runtime; no server restart is needed.';
@@ -206,9 +193,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     throw new RangeError(`--nbv must be on or off, got "${nbvOption}".`);
   }
   const nbvEnabled = nbvEnabledOption !== undefined ? Boolean(nbvEnabledOption) : nbvOption !== 'off' && nbvOption !== false;
-  let nativeTracerLocator;
-  // Raised by the first native frame and kept for the life of the process: the in-process OIDN device stays loaded.
-  const nativeMemoryAllowance = createNativeMemoryAllowance();
   const maximumMemory = maximumMemoryMiB(totalMemoryBytes);
   if (!Number.isInteger(memory) || memory < 32 || memory > maximumMemory) {
     throw memoryRangeError(memory, maximumMemory);
@@ -265,9 +249,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   let jobsPromise;
   // Set by submitJob for the one job that may run; runJob takes it. Kept in the job folder, the history never leaves the machine.
   let estimateForNextJob;
-  let gpuTracerWarm = false;
   let softwareWebGlFallback = false;
-  let cachedNativeCookAvailable;
   let cachedSkillSyncMismatch;
   function resolveBundledPackageRoot() {
     let candidate = dirname(fileURLToPath(import.meta.url));
@@ -278,28 +260,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       candidate = parent;
     }
     return null;
-  }
-  function detectNativeCookAvailable() {
-    if (cachedNativeCookAvailable !== undefined) return cachedNativeCookAvailable;
-    if (process.env.COOK_DISABLE === '1' || process.env.JS67_NATIVE_TRACER === 'off') {
-      cachedNativeCookAvailable = false;
-      return cachedNativeCookAvailable;
-    }
-    const overridePath = process.env.COOK_ADDON_PATH;
-    if (overridePath) {
-      cachedNativeCookAvailable = existsSync(overridePath);
-      return cachedNativeCookAvailable;
-    }
-    try {
-      const requireFromHere = createRequire(import.meta.url);
-      const cookDirectory = dirname(requireFromHere.resolve('@codepawlhq/cook/package.json'));
-      cachedNativeCookAvailable = existsSync(join(cookDirectory, 'build', 'render-native.node'))
-        || existsSync(join(cookDirectory, 'build', 'Release'))
-        || existsSync(join(cookDirectory, 'native'));
-    } catch {
-      cachedNativeCookAvailable = false;
-    }
-    return cachedNativeCookAvailable;
   }
   function detectSkillSyncMismatch() {
     if (cachedSkillSyncMismatch !== undefined) return cachedSkillSyncMismatch;
@@ -354,7 +314,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       totalMemoryBytes,
       assetsConfigured: Boolean(assetRoot),
       jobsConfigured: Boolean(jobRoot),
-      nativeCookAvailable: detectNativeCookAvailable(),
       softwareWebGl: softwareWebGlFallback,
       skillSyncMismatch: detectSkillSyncMismatch(),
     });
@@ -711,19 +670,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     return { ...(needs.length ? { assetData: Object.fromEntries(entries) } : {}), ...(await sequenceFrameData(value)), ...(await lookFileData(value)), ...volumeGridData(value) };
   }
 
-  /**
-   * A set-game that animates a node the scene already places needs one more decoded copy of that asset, which the operations alone do not
-   * name. Returns the scene's nodes with the new game, which the page and the byte loader read the asset needs from, or undefined.
-   */
-  async function gameAssetNeeds({ sessionId, operations }) {
-    const setGame = (operations ?? []).findLast(operation => operation.type === 'set-game');
-    if (!setGame?.game) return undefined;
-    const { recipe } = await invoke('exportRecipe', { sessionId });
-    const candidate = { nodes: recipe.nodes, game: setGame.game };
-    return recipeAssetNeeds(candidate).some(need => need.copies > 1) ? { recipe: candidate } : undefined;
-  }
-
-  /** The HDRI and .cube files a recipe names: shipped ones by name from assets/looks, the others by catalog ID. The page decodes them. */
   async function lookFileData(value) {
     const { environments, looks } = catalogLookReferences(value);
     // Derived from previewUrl (build/mcp/preview.js in the repo and the package), not from import.meta.url: the bundler
@@ -976,7 +922,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return url.origin === origin ? route.continue() : route.abort();
       });
       page.setDefaultTimeout(15000);
-      if (backend === 'gpu') await page.exposeFunction('__crucibleNativeBake', answerNativeBake);
       if (!kernelWorkers) {
         await page.addInitScript(() => { globalThis.__crucibleKernelWorkers = 'off'; });
       }
@@ -992,22 +937,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       phase = closing ? 'closing' : 'idle';
       await shutdownResources();
       throw error;
-    }
-  }
-
-  // The page's bridge to the native tracer for recipe bakes: `probe` says whether it can run, `trace` bakes the texels the page
-  // packed. A failure comes back as `{ error }` so the page falls back to its own GPU kernel, and the cause is remembered, so
-  // later bakes and render jobs skip the attempt.
-  async function answerNativeBake(request) {
-    nativeTracerLocator ??= createNativeTracerLocator();
-    const found = await nativeTracerLocator.find();
-    if (request.action === 'probe') return { available: Boolean(found.tracer) };
-    if (!found.tracer) return { error: found.reason };
-    try {
-      return traceTexelsNative({ tracer: found.tracer, request, maxSeconds: BAKE_WORKER_MAXIMUM_SECONDS });
-    } catch (error) {
-      if (!isNativeTimeLimitError(error)) nativeTracerLocator.markUnusable(error.message);
-      return { error: error.message };
     }
   }
 
@@ -1165,13 +1094,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     let session;
     let encoder;
     let frameReceiver;
-    // A stills or video job of native frames renders them all through one session; it is closed when the job ends.
-    let nativeSequence;
-    // The tables of the last native export of this job, so a frame reads only the byte ranges that changed since (#1861).
-    const nativeExportBaseline = {};
-    // A native video job blends each frame into the ones before it, so the noise the denoiser leaves does not shimmer.
-    let nativeTemporal;
-    let nativeTemporalShotIndex;
     let pageEncodes = false;
     let suspended = false;
     // The frame being rendered, so a browser that dies mid-job is reported with where it died (#2018).
@@ -1187,7 +1109,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     async function recordPeakMemory() {
       metrics.peakNodeBytes = Math.max(metrics.peakNodeBytes, process.memoryUsage().rss);
       metrics.peakBrowserHeap = Math.max(metrics.peakBrowserHeap, await sampleBrowserHeap(session, memoryGuardLimits(memory).browserHeapBytes));
-      const sample = { nodeBytes: metrics.peakNodeBytes, browserHeapBytes: metrics.peakBrowserHeap, nativeAllowanceBytes: nativeMemoryAllowance.bytes, memoryMiB: memory };
+      const sample = { nodeBytes: metrics.peakNodeBytes, browserHeapBytes: metrics.peakBrowserHeap, memoryMiB: memory };
       if (exceedsMemoryGuard(sample)) {
         throw new Error(memoryGuardMessage({ subject: 'Render job', ...sample, maximumMemoryMiB: maximumMemory }));
       }
@@ -1217,7 +1139,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         metrics.elapsedSeconds = metrics.renderSeconds;
         return { artifacts: icons.artifacts, metrics: { ...metrics, ...icons.metrics } };
       }
-      const needsRgba = Boolean(settings.renderer || snapshot.recipe?.bake);
+      const needsRgba = Boolean(snapshot.recipe?.bake);
       const input = { sessionId: jobId, recipe: recipeForFinalRender(snapshot.recipe), memoryBudgetMiB: memory, backend, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
         ...(snapshot.assetBytes ? { data: snapshot.assetBytes.toString('base64'), ...(await motionSources([snapshot.recipe.motion])) } : await placedAssetData(snapshot.recipe, { transcodeKtx2: needsRgba })) };
       const created = await jobPage.evaluate(({ method, input }) => window.__agentPreview[method](input),
@@ -1268,14 +1190,13 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         frameReceiver = createFrameReceiver({ maximumBytes: width * height * 4 });
         activeFrameReceiver = frameReceiver;
         const frameSocketUrl = `ws://127.0.0.1:${httpServer.address().port}${frameReceiver.path}`;
-        // A path traced frame is a PNG made outside the page's drawing buffer, so the browser encoder has nothing to encode.
-        if (settings.encoder === 'nvenc' && !settings.renderer && !region) {
+        if (settings.encoder === 'nvenc' && !region) {
           const pageEncoder = await startVideoEncoderInPage(jobPage, frameSocketUrl,
             { width, height, fps: settings.fps, quantizer: DEFAULT_PAGE_ENCODER_QUANTIZER });
           pageEncodes = pageEncoder.supported;
         }
         const highQualityVideo = settings.quality === 'realtime-high';
-        const frameFormat = videoCaptureFormat({ pageEncodes, renderer: settings.renderer, quality: settings.quality });
+        const frameFormat = videoCaptureFormat({ pageEncodes, quality: settings.quality });
         encoder = createFrameEncoder({ executable: ffmpeg, output: join(directory, `${clipFile}.partial`),
           fps: settings.fps, format: frameFormat, width: outputWidth, height: outputHeight, signal, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, backend: settings.encoder === 'nvenc' ? 'gpu' : 'cpu',
           audioArguments: settings.audio ? audioInputArguments(audio.path, settings.audio.offset) : [],
@@ -1286,9 +1207,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       }
       if (timeline) metrics.shots = filmTimelineShotStarts(timeline);
       const streamedJob = hasStreamedSequence(snapshot.recipe);
-      if (streamedJob && settings.renderer) {
-        throw new Error(`A material map.sequence of more than ${TEXTURE_SEQUENCE_LIMITS.wholeSequenceFrames} frames streams its frames and is drawn by the raster renderer only. Remove settings.renderer, or pass a sequence of at most ${TEXTURE_SEQUENCE_LIMITS.wholeSequenceFrames} frames for a path traced job.`);
-      }
       const loopSteps = [];
       let loopSeamStep = 0;
       for (let frame = 0; frame < settings.frameCount; frame++) {
@@ -1310,97 +1228,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           ...(settings.animation ? { animation: { clip: settings.animation.clip, time: settings.animation.start + elapsed } } : {}) };
         const renderStarted = performance.now();
         if (streamedJob && frameInput.motionTime !== undefined) await supplyStreamedFrames(jobPage, jobId, frameInput.motionTime);
-        if (settings.renderer) {
-          const { type, ...tracerOptions } = settings.renderer;
-          requireTracerBackendAvailable(settings.renderer, backend);
-          nativeTracerLocator ??= createNativeTracerLocator();
-          const trace = await chooseTraceBackend({ requested: settings.renderer.backend, runtimeBackend: backend, locator: nativeTracerLocator });
-          // denoise true means OIDN on every backend when its package is installed; native differs only in its fallback filter.
-          const keepWavelet = settings.quality === 'final';
-          let choice = await chooseDenoiser(settings.renderer.denoise, { native: trace.backend === 'native', keepWavelet });
-          const traceOptions = { width, height, ...tracerOptions, backend: trace.backend === 'native' ? 'gpu' : trace.backend, denoise: choice.denoise, threads: PATH_TRACER_THREADS };
-          let traced;
-          let backendNote = trace.note;
-          let fallbackReason = trace.reason;
-          if (trace.backend === 'native') {
-            let exportedScene = false;
-            nativeMemoryAllowance.grantForFrame({ width, height, memoryMiB: memory });
-            const usesSession = settings.frameCount > 1 && process.env.JS67_NATIVE_SESSIONS !== 'off';
-            // Only a video blends over time: the stills of one job are separate pictures, and each must stand alone.
-            const blendsOverTime = usesSession && settings.kind === 'video' && chooseNativeKernel() === 'cycles' && chooseNativeTemporal();
-            const frameSeed = blendsOverTime ? temporalFrameSeed(tracerOptions.seed, frame) : tracerOptions.seed;
-            try {
-              const exported = await fetchNativeExport(jobPage, { ...frameInput, options: { width, height, bounces: tracerOptions.bounces, seed: frameSeed, fireflyClamp: 20, noiseThreshold: tracerOptions.noiseThreshold, samples: tracerOptions.samples, instancing: chooseNativeInstancing(), kernel: chooseNativeKernel(),
-                ...(tracerOptions.caustics === 'light-tracing' ? { caustics: 'light-tracing', causticPhotons: tracerOptions.causticPhotons } : {}) } }, { capacity: readNativeCapacity(trace.tracer).capacity, session, baseline: usesSession ? nativeExportBaseline : undefined });
-              exportedScene = true;
-              if (usesSession) nativeSequence ??= createNativeSequence({ tracer: trace.tracer });
-              if (blendsOverTime) {
-                nativeTemporal ??= createTemporalAccumulator({ width, height });
-                if (shotSample && shotSample.shotIndex !== nativeTemporalShotIndex) nativeTemporal.restart('a new shot began');
-                nativeTemporalShotIndex = shotSample?.shotIndex;
-              }
-              traced = await traceFrameNative({ tracer: trace.tracer, sequence: nativeSequence, temporal: nativeTemporal, exported, width, height, samples: tracerOptions.samples, bounces: tracerOptions.bounces,
-                seed: frameSeed, denoise: choice.denoise === false ? 'none' : choice.denoise, denoiser: choice.denoiser,
-                maxSeconds: tracerOptions.maxSeconds, noiseThreshold: tracerOptions.noiseThreshold, exposure: snapshot.recipe.effects?.exposure ?? 1,
-                localToneMapping: snapshot.recipe.effects?.localToneMapping ?? null });
-              nativeMemoryAllowance.grantForAdapter(traced.report.gpu);
-            } catch (error) {
-              // Past maxSeconds the job fails as it does on every backend; falling back would only run it twice as long.
-              if (isNativeTimeLimitError(error)) throw error;
-              // A scene over the adapter capacity fails the job with its own message; the gpu backend is not tried instead.
-              if (error.nativeCapacity) throw error;
-              nativeSequence?.close();
-              nativeSequence = undefined;
-              nativeTemporal?.restart('a frame rendered on another backend');
-              // Only a tracer or adapter failure makes the tracer unusable; a scene that failed to export says so for this job alone.
-              if (exportedScene) nativeTracerLocator.markUnusable(error.message);
-              fallbackReason = exportedScene ? (await nativeTracerLocator.find()).reason : `renderer.backend "native" could not export the scene (${error.message}).`;
-              backendNote = fallbackReason;
-              traceOptions.backend = backend === 'cpu' ? 'cpu' : 'gpu';
-              choice = await chooseDenoiser(settings.renderer.denoise, { keepWavelet });
-              traceOptions.denoise = choice.denoise;
-              backendNote += ' The ' + traceOptions.backend + ' backend ran instead.';
-            }
-          }
-          const fallback = backendFallbackForFrame({ requestedBackend: settings.renderer.backend, tracedNatively: Boolean(traced), usedBackend: traceOptions.backend, fallbackReason });
-          if (!traced) {
-            try {
-              traced = await jobPage.evaluate(input => window.__agentPreview.pathTrace(input), { ...frameInput, options: traceOptions });
-            } catch (error) {
-              throw explainFailureAfterFallback(error, fallback);
-            }
-            if (traced.features) {
-              traced = await finishWithOidn({ traced, denoiser: choice.denoiser, drawLinear: input => jobPage.evaluate(drawInput => window.__agentPreview.finishPathTrace(drawInput), input) });
-            }
-          }
-          if (backendNote) traced.report.backendNote = backendNote;
-          if (fallback) traced.report.backendFallback = fallback;
-          const denoiserNote = [choice.note, traced.report.denoiserNote].filter(Boolean).join(' ');
-          if (denoiserNote) traced.report.denoiserNote = denoiserNote;
-          metrics.renderSeconds += (performance.now() - renderStarted) / 1000;
-          metrics.width = width;
-          metrics.height = height;
-          metrics.pathTracer = traced.report;
-          const kernelCompile = addKernelCompile(metrics.kernelCompile, traced.report);
-          if (kernelCompile) metrics.kernelCompile = kernelCompile;
-          if (frame === 0) {
-            const looked = await jobPage.evaluate(input => window.__agentPreview.findings(input), frameInput);
-            mergeFrameDiagnostics(metrics, [pathTracerFindingsLimit(), pathTracerSkippedPassesWarning(snapshot.recipe.postPasses), pathTracerReflectionHdriWarning(snapshot.recipe.environment), ...looked.diagnostics].filter(Boolean));
-          }
-          if (traced.report.nativeSession) (metrics.nativeSessionRoutes ??= []).push(traced.report.nativeSession.path);
-          const tracedBytes = Buffer.from(traced.data, 'base64');
-          if (tracedBytes.length > frameByteLimit) throw new Error(`Path traced frame exceeded ${frameByteLimit / 1024 ** 2} MiB.`);
-          if (encoder) {
-            await encoder.writeFrame(tracedBytes);
-          } else {
-            const filename = settings.kind === 'image' ? 'render.png' : `frame-${frame}.png`;
-            await writeFile(join(directory, `${filename}.partial`), tracedBytes, { flag: 'wx' });
-            artifacts.push({ temporary: `${filename}.partial`, filename, mimeType: 'image/png' });
-          }
-          await recordPeakMemory();
-          await progress({ frames: frame + 1, maximumPendingFrames: 1 });
-          continue;
-        }
         // A video frame is read in the same task as its draw, because the browser clears the drawing buffer after presenting.
         const rendered = await jobPage.evaluate(async ({ input, encodeIndex }) => {
           const drawStarted = performance.now();
@@ -1431,7 +1258,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
             return undefined;
           }
           const captureStarted = performance.now();
-          const videoCapture = videoCaptureFormat({ renderer: settings.renderer, quality: settings.quality });
+          const videoCapture = videoCaptureFormat({ quality: settings.quality });
           const screenshotFormat = settings.kind === 'video' ? videoCapture : (compressedFormat ? format : 'png');
           const captured = await session.send('Page.captureScreenshot', { fromSurface: true,
             format: screenshotFormat,
@@ -1534,7 +1361,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       }
       metrics.elapsedSeconds = (performance.now() - started) / 1000;
       metrics.report = renderReport({ estimate, settings, metrics });
-      if (settings.renderer?.backend === 'gpu') gpuTracerWarm = true;
       await rememberRenderJob({ settings, estimate, report: metrics.report, ranSize: { width, height } });
       return { artifacts, metrics };
     } catch (error) {
@@ -1544,7 +1370,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       throw browserLossFailure;
     } finally {
       signal.removeEventListener('abort', abort);
-      nativeSequence?.close();
       activeFrameReceiver = undefined;
       frameReceiver?.close();
       try { await encoder?.close(); }
@@ -1609,12 +1434,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       }).catch(() => false);
     },
     async capabilities() {
-      const deviceTiers = async () => {
-        nativeTracerLocator ??= createNativeTracerLocator();
-        return tierReport({ backend, nativeTracer: Boolean((await nativeTracerLocator.find()).tracer) });
-      };
+      const deviceTiers = () => tierReport({ backend });
       return {
-        scene: { ...AGENT_SCENE_CAPABILITIES, sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, game: GAME_CAPABILITIES, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, crowd: CROWD_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
+        scene: { ...AGENT_SCENE_CAPABILITIES, sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
         sceneLimits: SCENE_LIMITS,
         preview: { backend, memoryBudgetMiB: memory, maximumWidth: 1024, maximumHeight: 1024, maximumImageBytes: MAXIMUM_IMAGE_BYTES, maximumActiveScenes: SCENE_STORE_LIMITS.maxOpenScenes, maximumOpenSceneBytes: SCENE_STORE_LIMITS.maxOpenSceneBytes, maximumQueuedCalls: MAXIMUM_QUEUED_CALLS, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS },
         review: { ...REVIEW_LIMITS, backend, memoryBudgetMiB: memory, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS,
@@ -1638,7 +1460,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           vegetationScans: (await vegetationScans()) ? 'on: trees draw scanned bark and leaves' : 'off: trees draw procedural bark and leaves; install the vegetation-scans pack for scans',
           use: 'scene_asset_catalog lists packs: name, version, license, author, description and item ids. GLBs, images, looks and environments carry assetId values that work in scene_create_asset, look, hdri and texture fields. Materials and recipes are read with scene_asset_catalog { pack, material } or { pack, recipe }: pass a recipe to scene_create, and a material as a materials entry or a scene_apply set-material. Packs are installed by the user (crucible packs add <name>, or unzip into the packs folder); crucible-mcp reads ~/.crucible/packs unless --packs names another folder, and a tool call never downloads one. Invalid packs are skipped and listed under packs.rejected with the reason.',
         },
-        jobs: { configured: Boolean(jobRoot), kinds: ['image', 'stills', 'video', 'icons'], icons: ICON_CAPABILITIES, passes: RENDER_PASS_NAMES, pathTracer: PATH_TRACER_CAPABILITIES, maximumActiveJobs: 1, estimate: RENDER_ESTIMATE_NOTE, budget: RENDER_BUDGET_NOTE, quality: RENDER_QUALITY_NOTE, tiers: await deviceTiers(),
+        jobs: { configured: Boolean(jobRoot), kinds: ['image', 'stills', 'video', 'icons'], icons: ICON_CAPABILITIES, passes: RENDER_PASS_NAMES, maximumActiveJobs: 1, estimate: RENDER_ESTIMATE_NOTE, budget: RENDER_BUDGET_NOTE, quality: RENDER_QUALITY_NOTE, tiers: deviceTiers(),
           maximumWidth: MAXIMUM_JOB_SIDE, maximumHeight: MAXIMUM_JOB_SIDE, maximumPixels: MAXIMUM_JOB_PIXELS, maximumSequenceWidth: MAXIMUM_SEQUENCE_JOB_SIDE, maximumSequenceHeight: MAXIMUM_SEQUENCE_JOB_SIDE, maximumSequencePixels: MAXIMUM_SEQUENCE_JOB_PIXELS, maximumSquareSide: MAXIMUM_SQUARE_JOB_SIDE, maximumSquareSequenceSide: MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE,
           maximumDuration: MAXIMUM_VIDEO_SECONDS, maximumFps: MAXIMUM_JOB_FPS, maximumFrames: MAXIMUM_JOB_FRAMES, maximumStills: 8, maximumStillCount: MAXIMUM_STILLS_FRAMES, maximumOutputBytes: MAXIMUM_JOB_OUTPUT_BYTES, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, loop: LOOP_JOB_NOTE, stillCountNote: 'a stills job with stillCount (2 to maximumStillCount) and fps writes frame-0 (in its format) and on, one per 1 / fps s of the motion clock from motion.start; with transparent each is RGBA. Without stillCount it is 8 spread over duration.', timeWarpNote: 'motion.timeWarp takes 2-64 {time, value} keyframes mapping output seconds to scene seconds (stills/video).',
           encoder: 'H.264', clipFormats: CLIP_FORMAT_NAMES, encoders: VIDEO_ENCODERS, audio: Boolean(audioRoot), timeline: true, previewSuspendedDuringJob: true,
@@ -1708,7 +1530,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (input.sessionId !== undefined || input.geometry !== undefined || input.geometries !== undefined) {
           return Promise.reject(new TypeError('mesh_inspect takes either a scene (sessionId, geometry, geometries) or a file in --assets, not both.'));
         }
-        return inspectAssetMeshFile({ assetRoot, file: input.file, unit: input.unit, up: input.up, print: input.print, uvOverlap: input.uvOverlap });
+        return inspectAssetMeshFile({ assetRoot, file: input.file, unit: input.unit, up: input.up, uvOverlap: input.uvOverlap });
       }
       if (input.unit !== undefined || input.up !== undefined) {
         return Promise.reject(new TypeError('unit and up apply only when inspecting a mesh file in --assets. Pass file, or omit unit and up.'));
@@ -1741,20 +1563,6 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         ...saved,
       };
     },
-    walkMap({ assetId, ...input }) {
-      if (assetId === undefined) return enqueue(() => invoke('walkMap', input));
-      if (input.sessionId !== undefined) return Promise.reject(new TypeError('scene_walkmap takes a sessionId or an assetId, not both.'));
-      // Query-only: the preview page parses the textureless geometry and queries it, with no scene and no render, so it may
-      // pass the render vertex cap. The page keeps one scene and asks for the file only when it does not hold it.
-      return enqueue(async () => {
-        await boot();
-        const request = { ...input, assetId };
-        const cached = await evaluate('queryOnlyWalkMap', request, page, QUERY_ONLY_TIMEOUT_MS);
-        if (!cached.needsData) return cached;
-        const stripped = geometryOnlyGlb(await (await catalog()).read(assetId));
-        return evaluate('queryOnlyWalkMap', { ...request, data: stripped.toString('base64') }, page, QUERY_ONLY_TIMEOUT_MS);
-      });
-    },
     setMeshStack(input) {
       return enqueue(async () => {
         await requirePreviewRenderer();
@@ -1783,10 +1591,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const hadBake = bakedSessionIds.has(input.sessionId);
         const rebakes = hadBake || bakeAfter === true;
         const motions = (input.operations ?? []).filter(operation => operation.type === 'set-motion').map(operation => operation.motion);
-        const gameAssets = await gameAssetNeeds(input);
-        const placedValue = gameAssets?.recipe ?? input.operations;
-        await assertSceneAssetsFitAfterEdit(input.sessionId, placedValue);
-        const applyInput = { ...input, ...(await motionSources(motions, placedValue)), ...(await placedAssetData(placedValue, { transcodeKtx2: rebakes })), ...(gameAssets ? { assetNeeds: gameAssets.recipe } : {}) };
+        await assertSceneAssetsFitAfterEdit(input.sessionId, input.operations);
+        const applyInput = { ...input, ...(await motionSources(motions, input.operations)), ...(await placedAssetData(input.operations, { transcodeKtx2: rebakes })) };
         const applyTimeout = callTimeoutMs({ bakes: rebakes, addsGridVolume: operationsAddGridVolume(input.operations), assetBytes: payloadAssetBytes(applyInput) });
         const applied = await invoke('apply', applyInput, applyTimeout);
         if (bakeAfter ?? hadBake) bakedSessionIds.add(input.sessionId);
@@ -2045,7 +1851,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
               recordRendererGraphics(rendered.graphics);
               peakNodeBytes = Math.max(peakNodeBytes, process.memoryUsage().rss);
               peakBrowserHeap = Math.max(peakBrowserHeap, await sampleBrowserHeap(session, memoryGuardLimits(memory).browserHeapBytes));
-              const sample = { nodeBytes: peakNodeBytes, browserHeapBytes: peakBrowserHeap, nativeAllowanceBytes: nativeMemoryAllowance.bytes, memoryMiB: memory };
+              const sample = { nodeBytes: peakNodeBytes, browserHeapBytes: peakBrowserHeap, memoryMiB: memory };
               if (exceedsMemoryGuard(sample)) {
                 throw new Error(memoryGuardMessage({ subject: 'Review', ...sample, maximumMemoryMiB: maximumMemory }));
               }
@@ -2143,7 +1949,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         await requirePreviewRenderer();
         await jobs();
         // A mesh export that names no unit gets the scene's own unit on the page, so the unit is sent as asked (#3844).
-        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen, ...(chosen.format === '3mf' ? {} : { unit }) });
+        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen, unit });
         const { data, ...summary } = exported;
         const exportedBytes = Buffer.from(data, 'base64');
         const isGlb = chosen.format === 'glb';
@@ -2198,32 +2004,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           };
         });
       }
-      return enqueue(async () => {
-        await requirePreviewRenderer();
-        await jobs();
-        const { recipe, revision } = withSnapshotSkyColors(await invoke('exportRecipe', { sessionId }));
-        // Same name rule as GLB exports: the server picks the folder, and only the newest few are kept.
-        const directory = join(jobRoot, EXPORT_DIRECTORY_NAME);
-        await mkdir(directory, { recursive: true, mode: 0o700 });
-        await seedKeptExports(directory);
-        const outputDirectory = join(directory, `web-${randomUUID()}`);
-        let summary;
-        try {
-          const assets = new Map();
-          for (const id of gameAssetIds(recipe)) assets.set(id, await (await catalog()).read(id, { transcodeKtx2: true }));
-          // The catalog images the materials read (graph image nodes, map sequences) travel with the page, which decodes them before the scene is created.
-          const images = new Map();
-          for (const id of gameImageIds(recipe)) images.set(id, await (await catalog()).read(id));
-          summary = await writeWebBuild({ recipe, buildDirectory: fileURLToPath(new URL('../', previewUrl)), outputDirectory, title, assets, images });
-        } catch (error) {
-          // A refused or half-written build never uses up a retention slot or evicts a good one.
-          await rm(outputDirectory, { recursive: true, force: true });
-          throw error;
-        }
-        savedWebBuildPaths.push(outputDirectory);
-        while (savedWebBuildPaths.length > MAXIMUM_KEPT_WEB_BUILDS) await rm(savedWebBuildPaths.shift(), { recursive: true, force: true });
-        return { sessionId, revision, ...summary, entry: join(outputDirectory, 'index.html'), host: 'Serve the folder with any static file server; no server code runs.' };
-      });
+      return Promise.reject(new TypeError('scene_export_web takes pack: true for a runtime-only <crucible-scene> bundle or review: true for a review page.'));
     },
     submitJob({ sessionId, expectedRevision, settings }) {
       return enqueue(async () => {
@@ -2243,33 +2024,28 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           const size = sceneSizeFrom(await invoke('inspect', { sessionId, limit: Math.max(1, snapshot.recipe.nodes?.length ?? 1) }), snapshot.recipe,
             await placedAssetFootprint(snapshot.recipe));
           const history = await readRenderHistory();
-          const estimateOf = rawSettings => estimateRenderJob({ size, settings: normalizeJobSettings(rawSettings, snapshot.clips, snapshot.recipe), backend, memoryBudgetMiB: memory, history, gpuTracerWarm });
+          const estimateOf = rawSettings => estimateRenderJob({ size, settings: normalizeJobSettings(rawSettings, snapshot.clips, snapshot.recipe), backend, memoryBudgetMiB: memory, history });
           if (settings?.quality !== undefined && settings.budget !== undefined) throw new TypeError('budget picks the tier: leave settings.quality out, or leave settings.budget out.');
           let jobSettings = settings;
           let budgetReport;
           let qualityReport;
           if (settings?.budget !== undefined) {
             const { budget: budgetInput, ...base } = settings;
-            if (base.renderer !== undefined) throw new TypeError('budget picks the renderer: leave settings.renderer out, or leave settings.budget out to choose it yourself.');
             const budget = parseBudget(budgetInput);
             const frameCount = normalizeJobSettings(base, snapshot.clips, snapshot.recipe).frameCount;
-            ({ settings: jobSettings, report: budgetReport } = chooseBudgetSettings({ base, budget, tracerBackend: backend === 'cpu' ? 'cpu' : 'gpu', frameCount, estimateOf, serverMemoryMiB: memory }));
+            ({ settings: jobSettings, report: budgetReport } = chooseBudgetSettings({ base, budget, backend, frameCount, estimateOf, serverMemoryMiB: memory }));
           }
           if (settings?.quality !== undefined) {
-            nativeTracerLocator ??= createNativeTracerLocator();
             const { quality, ...base } = settings;
-            ({ settings: jobSettings, report: qualityReport } = applyQuality({ quality, base, backend, nativeTracer: Boolean((await nativeTracerLocator.find()).tracer), estimateOf }));
+            ({ settings: jobSettings, report: qualityReport } = applyQuality({ quality, base, backend }));
           }
-          const triangleProblem = pathTraceTriangleProblem(size, jobSettings?.renderer, { canChooseBackend: backend !== 'cpu', picksRenderer: settings?.budget !== undefined || settings?.quality !== undefined });
-          if (triangleProblem) throw new RangeError(triangleProblem);
           const normalizedSettings = normalizeJobSettings(jobSettings, snapshot.clips, snapshot.recipe);
           const outputProblem = outputByteBudgetProblem(normalizedSettings, controller.limits?.maxOutputBytes ?? MAXIMUM_JOB_OUTPUT_BYTES);
           if (outputProblem) throw new RangeError(outputProblem);
-          requireTracerBackendAvailable(jobSettings?.renderer, backend);
           if (jobSettings?.mattes) requireMatteTargets({ mattes: jobSettings.mattes, ...(await invoke('matteTargets', { sessionId })) });
           const estimate = estimateOf(jobSettings);
           estimateForNextJob = estimate;
-          const assetBytes = snapshot.recipe.format === 'crucible.asset' ? await (await catalog()).read(snapshot.recipe.assetId, { transcodeKtx2: Boolean(jobSettings?.renderer || snapshot.recipe?.bake) }) : undefined;
+          const assetBytes = snapshot.recipe.format === 'crucible.asset' ? await (await catalog()).read(snapshot.recipe.assetId, { transcodeKtx2: Boolean(snapshot.recipe?.bake) }) : undefined;
           try {
             const submitted = await controller.submit({ sessionId, sourceRevision: snapshot.sourceRevision,
               snapshot: { recipe: snapshot.recipe, clips: snapshot.clips, ...(assetBytes ? { assetBytes } : {}) }, settings: jobSettings });

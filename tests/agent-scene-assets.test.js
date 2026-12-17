@@ -4,7 +4,6 @@ import { parseGltf } from '../src/gltf.js';
 import { createAgentScene, loadAllAgentSceneModules } from '../src/agent-scene.js';
 import { assetCopyKey, recipeAssetNeeds, ASSET_PLACEMENT_LIMITS } from '../src/agent-scene-assets.js';
 import { AGENT_SCENE_CAPABILITIES } from '../src/agent-scene-capabilities.js';
-import { gameAssetIds } from '../src/game-assets.js';
 import { groupParts } from '../src/renderer.js';
 import { normalizeJobSettings } from '../scripts/agent-render-jobs.mjs';
 import { skinnedStripAsset } from './fixtures/skinned-strip.js';
@@ -76,16 +75,12 @@ test('material overrides name the source material and stay shared between placem
   await assert.rejects(async () => createAgentScene(recipe([{ id: 'bad', asset: { id: ASSET_ID, materials: [{ name: 'Nope', color: [1, 0, 0] }] } }]), {}, { assets: await loadedAssets() }), /^RangeError: nodes\[1\]\.asset\.materials\[0\]\.name: got "Nope"; expected one of "Skin"/);
 });
 
-test('recipeAssetNeeds skips a malformed node list, null node and non-list npcs (#2623)', () => {
+test('recipeAssetNeeds skips a malformed node list and null node (#2623)', () => {
   const asset = { id: ASSET_ID };
   assert.deepEqual(recipeAssetNeeds({ nodes: {} }), []);
   assert.deepEqual(recipeAssetNeeds({ nodes: [null] }), []);
-  assert.deepEqual(recipeAssetNeeds({ game: { npcs: {} } }), []);
   assert.deepEqual(recipeAssetNeeds({ nodes: { asset } }), []);
-  assert.deepEqual(recipeAssetNeeds({ game: { npcs: { asset } } }), []);
-  assert.deepEqual(recipeAssetNeeds({ nodes: [{ asset }], game: { npcs: { asset } } }), [{ id: ASSET_ID, copies: 1 }]);
-  assert.deepEqual(gameAssetIds({ game: { npcs: {} } }), []);
-  assert.deepEqual(gameAssetIds({ game: { npcs: [null] } }), []);
+  assert.deepEqual(recipeAssetNeeds({ nodes: [{ asset }] }), [{ id: ASSET_ID, copies: 1 }]);
 });
 
 test('a placed clip plays on its own time offset and a seek gives the same frame', async () => {

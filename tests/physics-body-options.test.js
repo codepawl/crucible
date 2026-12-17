@@ -4,8 +4,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhysicsScene, createRapierWorld, prepareLivePhysics, requireRapier } from '../src/physics.js';
 import { createAgentScene, loadPhysicsEngine } from '../src/agent-scene.js';
-import { createPhysicsSystem } from '../src/physics-runtime.js';
-import { joltAdapter } from '../src/physics-jolt.js';
 
 await loadPhysicsEngine();
 
@@ -185,17 +183,6 @@ test('every refusal says what to pass', async () => {
   }
 });
 
-test('the Jolt adapter refuses axis locks and limits a ball joint', async () => {
-  await assert.rejects(createPhysicsSystem(freeBody({ lockTranslation: [false, true, false] }), { adapter: joltAdapter }), /Jolt adapter does not lock/);
-  const ball = fixedPlusBody({ type: 'spherical', axis: [0, 0, 1], coneAngle: 0.4, twistMin: -0.2, twistMax: 0.2 }, {}, [0, -9.81, 0]);
-  const system = await createPhysicsSystem(ball, { adapter: joltAdapter });
-  for (let step = 0; step < 180; step++) system.fixedUpdate(STEP, { mode: 'fixed' });
-  const pose = system.getPose('bar');
-  const swing = Math.atan2(Math.hypot(pose.translation[1], pose.translation[2]), pose.translation[0]);
-  assert.ok(swing < 0.4 + 0.1, `the bar hangs inside the cone, got ${swing}`);
-  system.dispose();
-});
-
 function recipeWith(physics) {
   return {
     format: 'crucible.scene', schemaVersion: 1,
@@ -341,21 +328,4 @@ test('a collider margin holds a resting body that far above the floor', async ()
   const bare = await restHeight(0);
   const skinned = await restHeight(0.05);
   assert.ok(Math.abs(skinned - bare - 0.05) < 0.005, `a 0.05 margin lifts the rest height by about 0.05, got ${skinned - bare}`);
-});
-
-test('the Jolt adapter takes gravityScale and canSleep but refuses substeps and margin', async () => {
-  await assert.rejects(createPhysicsSystem({ ...freeBody(), substeps: 2 }, { adapter: joltAdapter }), /Jolt adapter steps once per tick/);
-  await assert.rejects(createPhysicsSystem(freeBody({}, { margin: 0.1 }), { adapter: joltAdapter }), /Jolt adapter has no contact skin/);
-  async function heightAfterOneSecond(extra) {
-    const system = await createPhysicsSystem(fallingBody(extra), { adapter: joltAdapter });
-    for (let step = 0; step < 60; step++) system.fixedUpdate(STEP, { mode: 'fixed' });
-    const height = system.getPose('body').translation[1];
-    system.dispose();
-    return height;
-  }
-  assert.equal(await heightAfterOneSecond({ gravityScale: 0 }), 100);
-  const drop = 100 - await heightAfterOneSecond({});
-  const doubleDrop = 100 - await heightAfterOneSecond({ gravityScale: 2 });
-  assert.ok(Math.abs(doubleDrop / drop - 2) < 1e-3, `Jolt drops twice as far with scale 2, got ${doubleDrop} against ${drop}`);
-  assert.ok(Number.isFinite(await heightAfterOneSecond({ canSleep: false })));
 });

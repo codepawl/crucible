@@ -1,36 +1,33 @@
 # Goal
 
-Crucible aims to be as capable as Blender, as light as three.js, and as AI friendly as possible. No public claim of parity or speed is allowed until the evidence below exists.
+Crucible is a lightweight, deterministic realtime 3D engine for the web with an MCP server and multi-shot video format for AI agents.
 
 ## Stance
 
-Crucible makes 3D easy to understand and easy to do. Designers and AI agents work together on one scene to build lightweight realtime 3D for the web. The agent carries the heavy technical steps: setup, geometry, modifiers, rigging, checks and renders. The person shapes composition, form, lighting and materials directly in a streamlined web Studio (#2177) or through previews. Both work on the same deterministic scene recipe.
+Crucible makes 3D scenes and 3D + 2D motion videos easy to build, inspect, and ship. People stay in control of creative direction while AI agents handle scene construction, animation, overlays, audio timing, verification, and video export through one deterministic `.cru` (`crucible.scene`) recipe.
 
 Every surface follows from this:
 
-- **Show, then tell.** The README, docs, changelog and release notes lead with renders and clips made by Crucible. A reader sees what a feature makes before reading how it works.
-- **Plain words.** Copy says what the person can make and what the agent does for them. Code comes after that.
-- **The person stays in the loop.** Designers adjust framing, transforms, lights and materials directly in the web Studio. Agent tools also return previews, review grids and `scene_ask_user` choices.
+- **Show, then tell.** The README, docs, changelog, and release notes lead with renders and clips made by Crucible before explaining APIs.
+- **Plain words.** Copy describes what a person can make and what an agent can automate before showing code.
+- **Deterministic and verifiable.** Scenes and video frames render consistently for the same seed and time, and bounded tools give agents direct previews, geometry checks, and user feedback hooks.
 
-## Definitions
+## Core Focus
 
-**As capable as Blender.** Every in-scope row of the parity ledger (`docs/parity.md`) has evidence. The reference scenes also reach an agreed score against Cycles and EEVEE. Evidence is a golden fixture or a reference render. A demo does not count.
+**Lightweight realtime 3D (`Glaze`).** The core library (`@codepawlhq/crucible`) focuses 100% on `Glaze` (WebGL2/WebGPU realtime rendering with strong default lighting, materials, shadows, fog, depth/objectId passes, and AgX tone mapping). `entry:core` keeps strict bundle size budgets against `three` (`bench/size/README.md`) and live web embeds (`crucible pack`, `<crucible-scene>`) pause at zero GPU load when idle or offscreen.
 
-**As light as three.js.** The same scene costs less than three.js, in bytes and at runtime, on every scene in the matrix. Each entry has a size budget that a pull request cannot pass (`bench/size/README.md`). Exported web builds ship only the runtime player (#2178). Live embeds pause at zero GPU load when idle or offscreen, and use compact render targets (#2179).
+**AI-native 3D + 2D motion and video (`crucible-mcp` & addons).** Addons and `crucible-mcp` provide the open `.cru` v2 recipe format, procedural and imported mesh editing (`mesh_edit`, `mesh_stack`, `Foil` semantic UV packing), camera and object animation, structured 2D overlays (`canvas2d`, `kinetic-text`), shot timelines, and hardware-accelerated browser MP4 export.
 
-**As AI friendly as possible.** A cold agent is compared on the same tasks with the official Blender MCP server and with three.js code. It must succeed more often and use fewer tool calls and tokens, on more than one model, and it never executes generated code (`bench/agent-modeling`).
+**Bounded agent surface.** Cold agents drive Crucible more reliably and with fewer tokens than writing raw three.js code, without ever executing arbitrary agent-generated code inside the engine (`bench/agent-modeling`).
 
 ## Not in scope
 
-- Blender full desktop workspace and multi-editor windowing. Crucible provides a streamlined web Studio on the shared scene recipe (#2177), not a clone of every Blender editor.
-- Dedicated game-server hosting, matchmaking and competitive physics rollback. Multiplayer stays an optional room and audience sync addon (`crucible/addons/netcode`) with zero bytes in core.
-- Motion Tracking and Masking.
-- Growing the Studio Grease Pencil tab (a sketch pad that turns strokes into curves) or the Sequencer tab (a shot cutter) past the small form they ship in.
-- Reading `.blend` files, and compatibility with the Blender Python API. GLB is the exchange format.
-- Execution of agent-written code inside the engine. Tools stay bounded and schema-checked.
-
-Each of these has a row in `docs/parity.md` with this reason, and the two tabs have `partial` rows that say what ships. A change of direction can reopen it.
+- **Offline path tracing.** Crucible focuses on fast realtime rendering in `Glaze` for web apps and 60fps video export.
+- **Full desktop multi-editor cloning.** Crucible does not clone desktop modeling suites, multi-window workspaces, node-graph shaders, or texture painting editors.
+- **Game engine and multiplayer hosting.** Matchmaking, player controllers, vehicle physics, navmeshes, crowd simulation, and netcode are out of scope.
+- **3D printing workflows.** Printability checks and 3MF export are out of scope.
+- **Execution of agent-written code.** Tools stay bounded, declarative, and schema-checked.
 
 ## Where the work is
 
-GitHub milestones group open issues into `0 Measure`, `1 Lighter`, `2 Modeling`, `3 Look`, `4 Motion and simulation`, `5 Agent surface` and `6 Games`. `6 Games` covers interactive web scenes, single-player and co-op browser games, and live audience presence through optional `crucible/addons/netcode` (WebRTC peer-to-peer or a thin stateless relay). Game logic comes from bounded systems and recipes, never from agent-written code run in the engine. Each issue has a `goal:capable`, `goal:light` or `goal:ai` label. There is no tracking issue.
+Active work focuses on `Glaze` rendering quality and footprint, deterministic multi-shot `.cru` v2 video & 2D overlay capabilities, local audio/beat synchronization, and reliable bounded tools and skills for AI agents.

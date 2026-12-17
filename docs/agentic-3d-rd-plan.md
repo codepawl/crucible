@@ -25,10 +25,6 @@ crucible/
     linter/            # @codepawlhq/crucible-linter: Compiler gate + BVH/raycast scene linter (single-source math/BVH)
     scene-v2/          # @codepawlhq/crucible-scene-v2: pure-CPU schema validator, anchor generator, 6-constraint DAG solver
     mesh-wasm/         # @codepawlhq/crucible-mesh-wasm: optional heavy WASM worker bundle (quad retopo, QEM, meshopt)
-    denoise-oidn/      # existing native denoiser addon
-    roblox-import/     # existing importer package
-    three-bridge/      # existing bridge metadata
-    three-compat/      # existing compatibility package
   tools/
     mesh-kernel-rs/    # unified safe Rust geometry kernel (native CLI + wasm32 SIMD target)
   src/                 # core renderer, scene graph, shared math/BVH modules, lazy addons

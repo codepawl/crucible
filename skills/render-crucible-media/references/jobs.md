@@ -5,7 +5,7 @@ This is the [Render job settings](#render-job-settings) reference. Read the open
 [One PNG](#one-png), [Eight stills](#eight-stills), [MP4 of recipe motion](#mp4-of-recipe-motion), [Looping clip](#looping-clip), [Shots, cuts and sound](#shots-cuts-and-sound),
 [Encoder](#encoder), [Quality tiers, estimate and budget](#quality-tiers-estimate-and-budget), [Render passes](#render-passes),
 [Compositing output: alpha, 16-bit, EXR, region, 60 fps](#compositing-output-alpha-16-bit-exr-region-60-fps),
-[Path traced still](#path-traced-still) (also traced video), [Grid volumes and texture sequences](#grid-volumes-and-texture-sequences) and [Imported character clips](#imported-character-clips).
+[Grid volumes and texture sequences](#grid-volumes-and-texture-sequences) and [Imported character clips](#imported-character-clips).
 <!-- skill-navigation:end -->
 
 Every recipe is the arguments of `scene_render_submit`. `sessionId` may be left out. `expectedRevision` is the
@@ -47,9 +47,9 @@ instants a video of that `fps` would show. Leave `duration` out: it is `(stillCo
 
 Video is H.264 with one frame in flight. At most 60 s and 900 frames, so 60 s needs 15 fps or less. A nonlooping
 motion must cover `start + duration`. The animated lights, sun, sky and effects tracks play with the same setting.
-A recipe with `physics` or `cloth` and no authored motion plays its bake on the same clock: send `motion: { "start": 0 }`,
+A recipe with `physics` and no authored motion plays its bake on the same clock: send `motion: { "start": 0 }`,
 leave `duration` out to film the whole bake, and skip `bake-motion` (its 32 node cap does not apply). Nothing that moves
-still fails with an error naming motion, physics, cloth, particles, clips and map sequences.
+still fails with an error naming motion, physics, particles, clips and map sequences.
 Motion blur (`effects.motionBlur.shutter`) needs camera tracks and this `motion` setting.
 
 ## Looping clip
@@ -78,7 +78,7 @@ neighbouring frames. `seamStep` at or below `normalStep.max` is a clean seam. Pa
 not loop and `metrics.diagnostics` has a `loop-seam` warning. Tell the person both numbers and ask what to hold still or
 leave out. Never hide the warning and never pick the fix yourself.
 
-Not with `renderer`, `quality: "final"`, `timeline`, another `kind` or a `rendererTime.rate` other than 1.
+Not with `timeline`, another `kind` or a `rendererTime.rate` other than 1.
 
 ## Shots, cuts and sound
 
@@ -114,20 +114,18 @@ fails the job and does not fall back, so choose `cpu` unless you know the machin
 | `draft` | Glaze (the raster renderer), light shading, no multisampling, coarse detail: the fast preview |
 | `realtime` | Glaze at the preview's own settings |
 | `realtime-high` | Glaze with 8 samples and fine detail; needs a hardware GPU |
-| `final` | The path tracer at 256 samples with `denoise: true` (OIDN when its package is installed, else the wavelet filter), on `native` when Cook and a ray query adapter exist, else `gpu`, else `cpu` |
 
 ```json
 { "expectedRevision": 3, "settings": { "kind": "image", "width": 640, "height": 360, "quality": "draft" } }
 ```
 
-The same call with `"quality": "final"` is the offline image. Leave `renderer` out: `quality` picks it. `final` needs a lit PNG, so with `passes`,
-`transparent`, `region`, `multilayer` or a `format` other than `png` it falls back. A tier the device cannot run falls back one tier at a time;
+The same call with `"quality": "realtime-high"` is the high-sample still. A tier the device cannot run falls back one tier at a time;
 `scene_render_submit` returns `quality` with `requested`, `picked` and `steps` naming what was missing, so say which tier ran.
 `scene_capabilities` topic `jobs` lists `tiers` for this device.
 
 `scene_render_submit` also returns `estimate` (`seconds`, `peakMemoryMiB`, `framesPerSecond`). To let the job choose, give `settings.budget`:
 `{ "secondsPerFrame": 2 }` (offline) or `{ "framesPerSecond": 30 }` (real time), with optional `memoryMiB`. Give exactly one of the two, and no
-`renderer` or `quality` beside it. The reply has `budget.picked`, `fits` and `reason`.
+`quality` beside it. The reply has `budget.picked`, `fits` and `reason`.
 
 ## Render passes
 
@@ -156,49 +154,25 @@ Four optional settings, off unless set, so defaults write the same bytes as befo
 - `transparent: true` (image, stills): the lit PNG keeps alpha. Sky, environment background and the automatic ground are not
   drawn, so add your own ground or a `shadowCatcher` node; volume fog is refused; passes ignore it.
 - `format` (image, stills): `png` (default), `png16` (16-bit RGB or RGBA), `exr` (half float, premultiplied alpha), or `jpeg` and
-  `webp` (small files for review, with `imageQuality` 1 to 100, default 90; no `transparent`, `passes`, `mattes` or path tracer).
+  `webp` (small files for review, with `imageQuality` 1 to 100, default 90; no `transparent`, `passes` or `mattes`).
   Files are `render.png`, `render.exr`, `render.jpg` or `render.webp` plus `render-<pass>.<ext>`. Depth is a 16-bit gray step in `png16` and float metres in channel `Z`
   in `exr`; object IDs are a gray 16-bit PNG (up to 65535 objects) or float channel `id`.
 - `region: { x, y, width, height }` (pixels from the top left, each side 16 or more; even sides for video): the frame is
   rendered whole and cropped, so the look matches the full frame.
 - `multilayer: true` (with `format: "exr"` and `passes`): one EXR per frame holds the lit image and every pass.
 - `fps` up to 60 for video, inside 900 frames.
-- The path tracer refuses transparent, format and region; H.264 refuses transparent and format.
-
-## Path traced still
-
-Offline Cook path tracing: glass refraction, soft multi-bounce light, subsurface, many lights. Slow and bounded. Judge
-a still first; `stills` and `video` jobs take the same `renderer`, each frame may run for `maxSeconds` and the whole job
-stops at 30 minutes, so keep a traced video short and small. It writes no passes. Read `scene_capabilities`
-(topic `jobs`, key `pathTracer`) for limits and what it skips.
-
-```json
-{ "expectedRevision": 3, "settings": {
-  "kind": "image", "width": 960, "height": 540,
-  "renderer": { "type": "pathTracer", "backend": "cpu", "samples": 64, "bounces": 8, "denoise": true, "maxSeconds": 120 }
-} }
-```
-
-`backend` is `cpu` (default, reproducible), `gpu` (needs a server started with `--backend gpu`) or `native`
-(hardware ray queries; it falls back to `gpu` or `cpu` and `metrics.pathTracer.backendNote` says why). Start with 16
-samples to judge the light, then raise them. Ranges: `samples` 1 to 1024 (default 64, 16 with `oidn`), `bounces` 1 to 16 (default 8), `maxSeconds` 1 to 600
-(default 120), `seed` 0 to 2147483647, `noiseThreshold` 0 to 0.1 (0 draws every sample).
-`denoise` is `true` (OIDN when its package is installed, else the wavelet filter), `false`, `"wavelet"`, `"none"` or `"oidn"` where the server has that optional package.
-A scene far over the `cpu` tracer's 400,000 triangles is refused at submit with the count; `native` takes more, up to what the adapter reports, and refuses a bigger scene
-with the count and the limit. `metrics.report.noise.verdict` says whether to raise `samples`. Native traces grid volumes (next section).
-The OIDN package `@codepawlhq/crucible-denoise-oidn` is a separate package: `npm install @codepawlhq/crucible-denoise-oidn`, then `node node_modules/@codepawlhq/crucible-denoise-oidn/fetch-oidn.mjs` (or set `OIDN_DENOISE_PATH`). Without it, `denoise: true` and `"oidn"` do not fail: the job runs the wavelet filter (the GPU a-trous filter on `backend: "native"`) and says so in `metrics.pathTracer.denoiser` and `denoiserNote`. Check `denoiser` before you judge grain.
+- H.264 video refuses `transparent` and still image formats.
 
 ## Grid volumes and texture sequences
 
 New in 0.21.0. Both play on the `motion` clock, so a recipe whose only animation is one of them takes `motion: { "start": 0 }`.
 
-- Grid volumes (a blast from `add-explosion`, or your own `.67vg` files): a `grid` or each `frames` entry is a plain file name ending in `.67vg` in the server's grid
+- Grid volumes (`.67vg` files): a `grid` or each `frames` entry is a plain file name ending in `.67vg` in the server's grid
   folder (its working directory, or the folder `JS67_GRID_DIRECTORY` names). The frame drawn is `floor(time * fps)`. A grid file is at most 64 MiB, and all grid files
-  plus the placed assets of one call at most 64 MiB. They draw in Glaze, the CPU and WebGPU path tracers and `renderer.backend: "native"` (Cook). With the scene's
+  plus the placed assets of one call at most 64 MiB. They draw in Glaze. With the scene's
   motion blur on, bake with `velocity: true` so the blast smears along its flow. Older grid fires with `blackbodyIntensity` look 3 to 4 times dimmer than before 0.21.0:
   raise it or the exposure.
-- The first draw of a grid volume compiles a shader, so a first `scene_create` or job may take tens of seconds (limit 60 s). The server keeps the blast bake
-  (`CRUCIBLE_BAKE_CACHE`) and Chrome's compiled shaders (`CRUCIBLE_SHADER_CACHE`, GPU backend) between runs, so later runs are fast; `off` or `0` turns them off.
+- The first draw of a grid volume compiles a shader, so a first `scene_create` or job may take tens of seconds (limit 60 s). The server keeps Chrome's compiled shaders (`CRUCIBLE_SHADER_CACHE`, GPU backend) between runs, so later runs are fast; `off` or `0` turns it off.
   A cold first frame is the same pixels as a warm one.
 - Texture sequences: a material `map.sequence` lists up to 4096 frames of up to 2048 pixels. Over 64 frames it streams: the host decodes the frame of each time and keeps
   two, so a video walks the frames in order. A folder of more than 256 numbered images is one `sequences` entry in `scene_asset_catalog`; name it with `catalog` instead of

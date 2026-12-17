@@ -8,7 +8,6 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
 import { AGENT_SCENE_CAPABILITIES } from '../src/agent-scene.js';
 import { normalizeReview, reviewDeadlineMessage } from '../scripts/agent-review.mjs';
-import { pathTraceTriangleProblem } from '../scripts/agent-render-estimate.mjs';
 import { staleRevisionMessage } from '../src/agent-errors.js';
 
 // The calls of an Opus benchmark build (issue 1325) that failed with a message that did not say what to change: each test sends the bad call.
@@ -86,40 +85,6 @@ test('the other job tools give the same hint for sessionId', async context => {
     assert.equal(result.isError, true, name);
     assert.ok(result.content[0].text.includes(`${name} takes ${keys} only: remove sessionId.`), `${name}: ${result.content[0].text}`);
   }
-});
-
-test('a path traced job over the cpu triangle cap is refused at submit with the count', () => {
-  const problem = pathTraceTriangleProblem({ triangles: 820000 }, { type: 'pathTracer' });
-  assert.match(problem, /^settings\.renderer: this scene has about 820000 triangles and the cpu path tracer takes at most 400000 in total\./);
-  assert.match(problem, /renderer\.backend to "gpu" or "native"/);
-  assert.match(pathTraceTriangleProblem({ triangles: 820000 }, { type: 'pathTracer', backend: 'cpu' }), /about 820000 triangles/);
-});
-
-test('the advice names only ways that work for the caller', () => {
-  const cpuRuntime = pathTraceTriangleProblem({ triangles: 820000 }, { type: 'pathTracer' }, { canChooseBackend: false });
-  assert.match(cpuRuntime, /Simplify or drop meshes; this runtime has no GPU backend\./);
-  assert.doesNotMatch(cpuRuntime, /renderer\.backend/);
-  const budgeted = pathTraceTriangleProblem({ triangles: 820000 }, { type: 'pathTracer' }, { picksRenderer: true });
-  assert.match(budgeted, /leave budget and quality out and pick the renderer yourself/);
-  assert.doesNotMatch(budgeted, /renderer\.backend/);
-});
-
-test('a borderline estimate between the cap and the safety margin is left to the exact check at trace time', () => {
-  assert.equal(pathTraceTriangleProblem({ triangles: 575000 }, { type: 'pathTracer' }), undefined);
-  assert.equal(pathTraceTriangleProblem({ triangles: 800000 }, { type: 'pathTracer' }), undefined);
-});
-
-test('an exact listed count over the cap is refused inside the safety margin, without "about"', () => {
-  const problem = pathTraceTriangleProblem({ triangles: 682752, listedTriangles: 455168 }, { type: 'pathTracer' });
-  assert.match(problem, /this scene has 455168 triangles and the cpu/);
-  assert.equal(pathTraceTriangleProblem({ triangles: 682752, listedTriangles: 300000 }, { type: 'pathTracer' }), undefined);
-});
-
-test('the submit check leaves small scenes, other backends and rasterized jobs alone', () => {
-  assert.equal(pathTraceTriangleProblem({ triangles: 400000 }, { type: 'pathTracer' }), undefined);
-  assert.equal(pathTraceTriangleProblem({ triangles: 820000 }, { type: 'pathTracer', backend: 'gpu' }), undefined);
-  assert.equal(pathTraceTriangleProblem({ triangles: 820000 }, { type: 'pathTracer', backend: 'native' }), undefined);
-  assert.equal(pathTraceTriangleProblem({ triangles: 820000 }, undefined), undefined);
 });
 
 test('a review deadline says how far it got and how many shots to ask for', () => {

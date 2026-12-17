@@ -189,7 +189,7 @@ Unsupported content:
 
 - An optional extension Crucible does not read is ignored and named in `warnings`.
 - An unread extension in `extensionsRequired` fails with `Unsupported glTF extension`.
-- POINTS, LINES, LINE_LOOP and LINE_STRIP primitives are skipped with a warning. Read POINTS as point clouds with `readGltfPointClouds` (see [Gaussian splats](https://crucible.codepawl.com/gaussian-splats.md#point-clouds-from-a-gltf-file)).
+- POINTS, LINES, LINE_LOOP and LINE_STRIP primitives are skipped with a warning. Read POINTS as point clouds with `readGltfPointClouds`.
 - TRIANGLE_STRIP and TRIANGLE_FAN are refused.
 
 ### Skipped and repaired content

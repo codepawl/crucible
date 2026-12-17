@@ -11,77 +11,6 @@ function applyWithReport(scene, operations) {
   return describeApplication(before, scene.exportRecipe(), operations);
 }
 
-function clothRecipe(extra = {}) {
-  return {
-    format: 'crucible.scene',
-    schemaVersion: 1,
-    geometries: [{ id: 'sheet', type: 'grid', segments: 6 }, ...(extra.geometries ?? [])],
-    materials: [{ id: 'fabric', color: [0.7, 0.2, 0.2], doubleSided: true }],
-    nodes: [{ id: 'flag', geometry: 'sheet', material: 'fabric', translation: [0, 2, 0] }, ...(extra.nodes ?? [])],
-    cloth: {
-      duration: 1.5,
-      wind: [0, 0, 5],
-      sheets: [{ node: 'flag', pin: ['top'] }, ...(extra.sheets ?? [])],
-    },
-    ...(extra.motion ? { motion: extra.motion } : {}),
-  };
-}
-
-function evaluateMorphPositions(part) {
-  const result = Float32Array.from(part.geometry.positions);
-  const targets = part.geometry.morphTargets ?? [];
-  const weights = part.morph?.weights ?? part.geometry.morphTargetValues ?? [];
-  for (let targetIndex = 0; targetIndex < targets.length; targetIndex++) {
-    const weight = weights[targetIndex] ?? 0;
-    if (weight === 0) continue;
-    const deltas = targets[targetIndex].positions;
-    for (let coord = 0; coord < result.length; coord++) {
-      result[coord] += weight * deltas[coord];
-    }
-  }
-  return result;
-}
-
-function buildRestVertexMap(liveRest, bakedRest) {
-  const map = new Int32Array(bakedRest.length / 3);
-  for (let bakedVertex = 0; bakedVertex < map.length; bakedVertex++) {
-    const bx = bakedRest[bakedVertex * 3];
-    const by = bakedRest[bakedVertex * 3 + 1];
-    const bz = bakedRest[bakedVertex * 3 + 2];
-    let bestIndex = -1;
-    let bestDist = Infinity;
-    for (let liveVertex = 0; liveVertex < liveRest.length / 3; liveVertex++) {
-      const dist = Math.hypot(
-        liveRest[liveVertex * 3] - bx,
-        liveRest[liveVertex * 3 + 1] - by,
-        liveRest[liveVertex * 3 + 2] - bz,
-      );
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestIndex = liveVertex;
-      }
-    }
-    assert.ok(bestDist < 1e-5, `missing rest vertex match for baked vertex ${bakedVertex} (dist ${bestDist})`);
-    map[bakedVertex] = bestIndex;
-  }
-  return map;
-}
-
-function maxMappedVertexDistance(livePositions, bakedPositions, vertexMap) {
-  assert.equal(livePositions.length, bakedPositions.length);
-  let worst = 0;
-  for (let bakedVertex = 0; bakedVertex < vertexMap.length; bakedVertex++) {
-    const liveVertex = vertexMap[bakedVertex];
-    const distance = Math.hypot(
-      livePositions[liveVertex * 3] - bakedPositions[bakedVertex * 3],
-      livePositions[liveVertex * 3 + 1] - bakedPositions[bakedVertex * 3 + 1],
-      livePositions[liveVertex * 3 + 2] - bakedPositions[bakedVertex * 3 + 2],
-    );
-    worst = Math.max(worst, distance);
-  }
-  return worst;
-}
-
 function emitterRecipe(systemOverrides = {}, extra = {}) {
   return {
     format: 'crucible.scene',
@@ -135,109 +64,6 @@ function matrixScale(matrix) {
     Math.hypot(matrix[8], matrix[9], matrix[10]),
   ];
 }
-
-test('bake-sim-keys bakes a cloth sheet into mesh bakedMorphs + morph tracks matching live cloth', () => {
-  const recipe = clothRecipe({
-    nodes: [{ id: 'pole', geometry: 'sheet', material: 'fabric', translation: [-2, 0, 0] }],
-    motion: {
-      duration: 0.5,
-      loop: false,
-      tracks: [{
-        kind: 'node',
-        id: 'pole',
-        property: 'rotation',
-        interpolation: 'LINEAR',
-        keyframes: [{ time: 0, value: [0, 0, 0, 1] }, { time: 0.5, value: [0, 0, 0, 1] }],
-      }],
-    },
-  });
-  const liveScene = createAgentScene(recipe);
-  const bakedScene = createAgentScene(recipe);
-  const checkpointRev = bakedScene.checkpoint();
-  const report = applyWithReport(bakedScene, [{
-    type: 'operator',
-    name: 'bake-sim-keys',
-    node: 'flag',
-    end: 1.0,
-    framesPerSecond: 30,
-    tolerance: 0.002,
-  }]);
-
-  assert.match(report.results[0].changed, /baked cloth sheet flag/);
-  const exported = bakedScene.exportRecipe();
-  assert.equal(exported.cloth, undefined, 'last cloth sheet removed');
-  const bakedGeom = exported.geometries.find(entry => entry.id === exported.nodes.find(node => node.id === 'flag').geometry);
-  assert.equal(bakedGeom.type, 'mesh');
-  assert.deepEqual(bakedGeom.base, { type: 'grid', segments: 6 });
-  assert.ok(bakedGeom.bakedMorphs.length > 0);
-  const morphTracks = exported.motion.tracks.filter(track => track.kind === 'morph');
-  assert.equal(morphTracks.length, bakedGeom.bakedMorphs.length);
-  assert.ok(morphTracks.every(track => track.property === 'weight' && track.interpolation === 'LINEAR'));
-  assert.ok(exported.motion.tracks.some(track => track.id === 'pole' && track.property === 'rotation'), 'existing motion tracks preserved');
-
-  liveScene.sampleMotion(0);
-  bakedScene.sampleMotion(0);
-  const vertexMap = buildRestVertexMap(
-    liveScene.parts.find(part => part.name === 'flag').geometry.positions,
-    bakedScene.parts.find(part => part.name === 'flag').geometry.positions,
-  );
-  for (const time of [0, 0.2, 0.5, 0.8, 1.0]) {
-    liveScene.sampleMotion(time);
-    bakedScene.sampleMotion(time);
-    const livePos = liveScene.parts.find(part => part.name === 'flag').geometry.positions;
-    const bakedPos = evaluateMorphPositions(bakedScene.parts.find(part => part.name === 'flag'));
-    const error = maxMappedVertexDistance(livePos, bakedPos, vertexMap);
-    assert.ok(error <= 0.0025, `cloth morph replay error at t=${time} was ${error}`);
-  }
-
-  bakedScene.restore(checkpointRev, { expectedRevision: bakedScene.inspect().revision });
-  assert.ok(bakedScene.exportRecipe().cloth, 'restore brings back live cloth');
-});
-
-test('bake-sim-keys unshares shared cloth geometry and preserves rest pose before non-zero start', () => {
-  const shared = clothRecipe({
-    nodes: [{ id: 'flag-b', geometry: 'sheet', material: 'fabric', translation: [3, 2, 0] }],
-    sheets: [{ node: 'flag-b', pin: ['top'] }],
-  });
-  const liveScene = createAgentScene(shared);
-  const bakedScene = createAgentScene(shared);
-  applyWithReport(bakedScene, [{
-    type: 'operator',
-    name: 'bake-sim-keys',
-    node: 'flag',
-    start: 0.4,
-    end: 1.0,
-    framesPerSecond: 10,
-    tolerance: 0.003,
-  }]);
-
-  const exported = bakedScene.exportRecipe();
-  assert.equal(exported.cloth.sheets.length, 1);
-  assert.equal(exported.cloth.sheets[0].node, 'flag-b');
-  const flagNode = exported.nodes.find(node => node.id === 'flag');
-  const flagBNode = exported.nodes.find(node => node.id === 'flag-b');
-  assert.equal(flagBNode.geometry, 'sheet');
-  assert.notEqual(flagNode.geometry, 'sheet');
-
-  // Rest pose holds for t < start (0.2 < 0.4), and active window matches live cloth.
-  liveScene.sampleMotion(0);
-  bakedScene.sampleMotion(0);
-  const liveRest = liveScene.parts.find(part => part.name === 'flag').geometry.positions;
-  const restAtZero = evaluateMorphPositions(bakedScene.parts.find(part => part.name === 'flag'));
-  const vertexMap = buildRestVertexMap(liveRest, restAtZero);
-  bakedScene.sampleMotion(0.2);
-  const restBeforeStart = evaluateMorphPositions(bakedScene.parts.find(part => part.name === 'flag'));
-  assert.deepEqual(Array.from(restBeforeStart), Array.from(restAtZero));
-
-  for (const time of [0.4, 0.7, 1.0]) {
-    liveScene.sampleMotion(time);
-    bakedScene.sampleMotion(time);
-    const livePos = liveScene.parts.find(part => part.name === 'flag').geometry.positions;
-    const bakedPos = evaluateMorphPositions(bakedScene.parts.find(part => part.name === 'flag'));
-    const error = maxMappedVertexDistance(livePos, bakedPos, vertexMap);
-    assert.ok(error <= 0.004, `cloth replay error with start=0.4 at t=${time} was ${error}`);
-  }
-});
 
 test('bake-sim-keys bakes emitter particles with children, influence, instances and visibility STEP tracks', () => {
   const recipe = emitterRecipe(
@@ -325,22 +151,19 @@ test('bake-sim-keys keeps referenced emitter node hidden and enforces MAX_TRACKS
   const kept = refScene.exportRecipe().nodes.find(node => node.id === 'fx');
   assert.equal(kept.visible, false);
 
-  // Also preserve emitter node when referenced by cloth.sheets[].pinTo, motion.constraints, or mirror stack.planeNode.
+  // Also preserve emitter node when referenced by motion.constraints or mirror stack.planeNode.
   const crossRefRecipe = {
     format: 'crucible.scene',
     schemaVersion: 1,
     geometries: [
       { id: 'speck', type: 'box', bevel: 0 },
-      { id: 'sheet', type: 'grid', segments: 4 },
       { id: 'mirrored', type: 'mesh', base: { type: 'box', bevel: 0 }, stack: [{ op: 'mirror', axis: 'x', planeNode: 'fx' }] },
     ],
-    materials: [{ id: 'glow', color: [1, 1, 1] }, { id: 'fabric', doubleSided: true }],
+    materials: [{ id: 'glow', color: [1, 1, 1] }],
     nodes: [
       { id: 'fx', geometry: 'speck', material: 'glow' },
-      { id: 'flag', geometry: 'sheet', material: 'fabric', translation: [0, 2, 0] },
       { id: 'follower', geometry: 'mirrored', material: 'glow', translation: [2, 0, 0] },
     ],
-    cloth: { duration: 1, wind: [0, 0, 1], sheets: [{ node: 'flag', pin: ['top'], pinTo: { node: 'fx' } }] },
     motion: { duration: 1, tracks: [], constraints: [{ type: 'track_to', node: 'follower', target: 'fx' }] },
     particles: { systems: [{ node: 'fx', seed: 1, count: 2, lifetime: 0.8, speed: 1, size: 0.1 }] },
   };
@@ -439,23 +262,23 @@ test('loadAgentSceneModules detects and loads modules required by bake-sim-keys 
     '-e',
     `
       import { createAgentScene, loadAgentSceneModules } from './src/agent-scene.js';
-      const ops = [{ type: 'operator', name: 'bake-sim-keys', node: 'flag', end: 0.5, framesPerSecond: 6, tolerance: 0.01 }];
+      const ops = [{ type: 'operator', name: 'bake-sim-keys', node: 'fx', end: 0.5, framesPerSecond: 6, tolerance: 0.01 }];
       const recipe = {
         format: 'crucible.scene', schemaVersion: 1,
-        geometries: [{ id: 'sheet', type: 'grid', segments: 4 }],
-        materials: [{ id: 'm', doubleSided: true }],
-        nodes: [{ id: 'flag', geometry: 'sheet', material: 'm' }],
-        cloth: { duration: 1, wind: [0, 0, 2], sheets: [{ node: 'flag', pin: ['top'] }] },
+        geometries: [{ id: 'speck', type: 'box', bevel: 0 }],
+        materials: [{ id: 'm' }],
+        nodes: [{ id: 'fx', geometry: 'speck', material: 'm' }],
+        particles: { systems: [{ node: 'fx', seed: 1, count: 2, lifetime: 0.8, speed: 1, size: 0.1 }] },
       };
       await loadAgentSceneModules(ops);
       await loadAgentSceneModules(recipe);
       const scene = createAgentScene(recipe);
       scene.apply(ops, { expectedRevision: scene.inspect().revision });
-      console.log(JSON.stringify({ cloth: Boolean(scene.exportRecipe().cloth), tracks: scene.exportRecipe().motion.tracks.length }));
+      console.log(JSON.stringify({ particles: Boolean(scene.exportRecipe().particles), tracks: scene.exportRecipe().motion.tracks.length }));
     `,
   ], { cwd: process.cwd(), encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const parsed = JSON.parse(result.stdout.trim());
-  assert.equal(parsed.cloth, false);
+  assert.equal(parsed.particles, false);
   assert.ok(parsed.tracks > 0);
 });

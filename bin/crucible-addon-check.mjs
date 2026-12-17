@@ -8,11 +8,7 @@ import { isEntryScript } from './crucible-entry-check.mjs';
 export const ADDON_KEYWORD = 'crucible-addon';
 export const CORE_PACKAGE = '@codepawlhq/crucible';
 export const EXTENSION_POINTS = Object.freeze({
-  registerController: 'registerController(kind, factory) from crucible/addons/player',
-  registerCameraRig: 'registerCameraRig(kind, factory) from crucible/addons/player',
   userPass: 'a user GLSL pass given to renderer.userPasses.set (crucible/addons/user-pass)',
-  streamingLoader: 'registerLoader(format, loader) on a streaming instance (crucible/addons/streaming)',
-  runtimeSystem: 'runtime.addSystem(system) on a runtime (crucible/addons/runtime)',
 });
 
 // The running Crucible version may carry a prerelease tag or build metadata ("0.21.0-rc.1", "0.21.0+build5").

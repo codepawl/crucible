@@ -3,7 +3,6 @@
 import { CrucibleRenderer } from './renderer.js';
 import { box, cylinder, sphere } from './geometry.js';
 import { installUserPasses } from './user-pass.js';
-import * as splatEngine from './gaussian-splats.js';
 import { isForcedLiveStory, isSoftwareWebGLRenderer } from './landing-story.js';
 
 // Pot profile as [radius, height] pairs: thick base, walls that widen to a rolled lip, then the inside wall back down.
@@ -429,7 +428,7 @@ window.matchMedia(DARK_SCHEME_QUERY).addEventListener('change', () => {
 });
 const FOUNDRY_LOOKS = {
   splats: {
-    hdr: false, pixelSize: 3, pixelArt: true, blocky: true, splats: true, cell: 0.05, streamWidth: 1.2, spread: 0, spill: 0.5, edges: 0, sparkCount: 14, emberCount: 8, emission: 0.55, blackbody: true, glowLight: 0.2, lightColour: [1, 0.6, 0.3],
+    hdr: false, pixelSize: 3, pixelArt: true, blocky: true, splats: false, cell: 0.05, streamWidth: 1.2, spread: 0, spill: 0.5, edges: 0, sparkCount: 14, emberCount: 8, emission: 0.55, blackbody: true, glowLight: 0.2, lightColour: [1, 0.6, 0.3],
     panel: { color: linearFromHex('#111114'), metallic: 0, roughness: 0.9 },
     environment: { lightDirection: [-0.5, 0.9, 0.7], keyIntensity: 1.5, fillIntensity: 0.6, ambientIntensity: 0.8 },
     pot: { color: linearFromHex('#393842'), metallic: 0, roughness: 0.8 }, mould: { color: linearFromHex('#2a282d'), metallic: 0, roughness: 0.8 },
@@ -1126,42 +1125,13 @@ export async function createFoundry(canvas) {
     return dirtyStart;
   }
 
-  // The splats attach once; every later frame rewrites only the changed tail in place with the update path (#2756).
-  let splatHandle = null;
-  function updateSplats(scene) {
-    const dirtyStart = writeSplats(scene);
-    const count = splatStore.count;
-    if (splatHandle) {
-      splatHandle.update({
-        start: dirtyStart,
-        length: count - dirtyStart,
-        count,
-        positions: splatStore.positions.subarray(dirtyStart * 3, count * 3),
-        colors: splatStore.colors.subarray(dirtyStart * 4, count * 4),
-        scales: splatStore.scales.subarray(dirtyStart * 3, count * 3),
-        bounds: SPLAT_BOUNDS,
-      });
-      return;
-    }
-    const splats = splatEngine.createGaussianSplats({
-      count,
-      positions: splatStore.positions.subarray(0, count * 3),
-      colors: splatStore.colors.subarray(0, count * 4),
-      scales: splatStore.scales.subarray(0, count * 3),
-      rotations: splatStore.rotations.subarray(0, count * 4),
-      bounds: SPLAT_BOUNDS,
-    }, { maximumCount: SPLAT_CAPACITY, capacity: SPLAT_CAPACITY });
-    splatHandle = splatEngine.attachGaussianSplats(renderer, splats);
-  }
-
   function draw() {
     const scene = layout();
     const view = viewOf(scene);
-    if (!look.splats) renderer.updateParts(drawnParts);
+    renderer.updateParts(drawnParts);
     renderer.userPasses.set(passesFor(scene, view));
     const glow = look.glowLight;
     const meltPoint = transformPoint(scene.potMatrix, [0.1, 1.2, 0]);
-    if (look.splats) updateSplats(scene);
     renderer.render({
       eye: view.eye, target: view.target, fov: view.fov, effects: look.effects,
       environment: {

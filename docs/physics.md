@@ -518,10 +518,8 @@ A scene recipe takes a `physics` section, and `set-physics` edits it (`null` cle
 ```
 
 Each body is a root node with a geometry. Its collider is fitted to that geometry at the node scale: `box`, `ball`, `capsule`, `cylinder` and `cone` from the bounds, `convex` from at most 2048 distinct vertices, `trimesh` from every triangle, or `compound` with a `shapes` list of up to 16 sub-colliders (`box`, `ball`, `capsule`, `cylinder`, `cone` with optional `translation` and `rotation`).
-Recipe joints also accept `name` (what `jointMotor` events refer to; fracture-node writes `glue-a-b`), `breakImpulse` (fixed joints only), `spring` (`restLength`, `stiffness`, `damping`), `motor` (`{ mode: "position" | "velocity", target, stiffness?, damping, maxForce }`) and `contactsEnabled`. Recipe bodies accept `enabled: false` to keep them out of the simulation until a `spawn` or `enable` event. Recipe `physics.events` schedules up to 128 `impulse`, `kinematicPose`, `jointMotor` and `spawn`/`enable` events by `time` in seconds (or `tick`), and `physics.fields` applies up to 8 force fields (`wind`, `turbulence`, `vortex`, `drag`, `magnet`) to dynamic bodies at every step.
+Recipe joints also accept `name` (what `jointMotor` events refer to), `breakImpulse` (fixed joints only), `spring` (`restLength`, `stiffness`, `damping`), `motor` (`{ mode: "position" | "velocity", target, stiffness?, damping, maxForce }`) and `contactsEnabled`. Recipe bodies accept `enabled: false` to keep them out of the simulation until a `spawn` or `enable` event. Recipe `physics.events` schedules up to 128 `impulse`, `kinematicPose`, `jointMotor` and `spawn`/`enable` events by `time` in seconds (or `tick`), and `physics.fields` applies up to 8 force fields (`wind`, `turbulence`, `vortex`, `drag`, `magnet`) to dynamic bodies at every step.
 Defaults are `box` for dynamic bodies and sensors, `trimesh` for fixed ones.
-
-The live game runtime (`game.physics`, Jolt) takes the same shapes except `trimesh`: `box`, `ball`, `capsule`, `cylinder`, `cone`, `convex` and `compound` (up to 16 sub-colliders). A recipe with a `trimesh` body is refused with a message that lists these shapes and names `box` as the replacement. It has no `spawn` events either, so a body with `enabled: false` is refused: leave `enabled` out and the body starts active. In a compound, events and ray hits report the first sub-collider.
 `layer` (0 to 15) and `collidesWith` replace raw bit masks.
 A node cannot have both a physics body and a motion `translation` or `rotation` track.
 Limits: 128 bodies, 512 joints, 10 seconds, 60 steps a second, so at most 601 frames.
@@ -570,8 +568,7 @@ A floating hull becomes a boat with `float.boat`: throttle pushes the stern alon
 
 - `thrust` is the push at full throttle in m/s2 (0 to 100, default 4); `rudder` is the sideways push at the stern at full helm and 3 m/s (default 1); `keelDrag` is the sideways slip removed per second (default 4). Both pushes act at `stern` ([x, y, z] in body space; default the end of the hull opposite `forward`, at mid height) and grow with how much of the hull is in the water, full at a quarter submerged, so a hull thrown into the air does not drive.
 - `forward` is the bow in body space: `-z` (default, the way the player controllers face), `+z`, `+x` or `-x`. A positive rudder turns the bow to the right.
-- `controls` are up to 256 keyframes `{ time, throttle, rudder }` with both values from -1 to 1, linear between them and held after the last. A bake reads them, so a film steers the boat with keyframes and the result is identical across runs. A live system ignores them once `setBoatControls` has been called.
-- A live system takes the controls from `physics.setBoatControls(bodyName, { throttle, rudder })`. The `boat` controller of [the player kit](player.md#boat-controller) does that from the input axes every step.
+- `controls` are up to 256 keyframes `{ time, throttle, rudder }` with both values from -1 to 1, linear between them and held after the last. A bake reads them, so a film steers the boat with keyframes and the result is identical across runs.
 
 `wake` is off unless you give it. It draws a bounded trail behind the stern into the sea: the last `lifetime` seconds (0.5 to 60, default 5) of the stern path as at most 62 points (plus two for the hull, so the sea shows white water where the hull meets it) that fade with age and widen as they spread (`width` 1.2 m at the stern, `strength` 1, `height` 0.06 m of choppy displacement). Where a point reaches the sea it raises the `foam` group the water shader already draws and adds a small choppy displacement along the track (two crossing swells about 5 m long, so the surface leans smoothly and the foam lace runs along the trail instead of zigzagging), so the churned water is rough and white and never flattened. A slow hull leaves no wake. Foam and bow spray can also answer the hull, and are off unless you give `slamSpeed` (m/s, 0.1 to 20) or `bowSpray`, so a recipe without them looks as before. With `slamSpeed`, when the bow closes on the sea surface under it (the hull falling, the swell rising, or the hull driving into a slope) the bow and the middle of the hull burst white and wide, in proportion to the closing speed above 0.5 m/s (below that is ripple) up to `slamSpeed` for full foam, and in proportion to the forward speed above 0.3 m/s up to `slamForward` (m/s, 0.1 to 50, default 3), so a hull at rest or riding the swell makes none. The burst fades by e every `slamDecay` seconds (default 0.7, 0.05 to 10) and is gone after four, or when it is under 2 percent. It only reshapes the two hull points of the wake, so foam stays within a few metres of the hull and never appears on the open sea.
 
@@ -607,55 +604,6 @@ An `ocean` edit with `spray: true` writes the vertex group `spray` and the vecto
 
 `velocityFrom` (the name of a vector on the emitter mesh; `from` "surface" or "vertices") adds that velocity, times `velocityScale` (1, -1000 to 1000) and in world space, to every particle. A name the mesh lacks is an error that lists the vectors it has. `groupThreshold` (0 to 1, default 0, needs `group`) keeps the emitter off weakly painted water: only points where the group weighs at least that much emit, so spray comes from the crests and not from the whole foamy triangle around them. The foam must fold for there to be spray, so a sea with `choppiness` 0 sprays nowhere. Which points spray depends on the edit's `time`, `size`, `resolution`, `windSpeed` and `choppiness`: a sea can have no spray at one `time` and plenty at another, and then the scene is refused with "no weight in vertex group spray" on the emitter mesh. Raise `windSpeed` or `choppiness`, lower `groupThreshold`, or change `time` (the example uses `resolution` 4, `time` 1.5 and `seed` 3). A sea animated by a `motion` track `{ "kind": "geometry", "id": "sea", "property": "oceanTime" }` is followed: each droplet leaves the crests of the sea at the ocean time of its birth (sampled every 1/24 s of ocean time for a sea of up to about 25,000 vertices; a bigger sea is built at every 2nd, 3rd or later step, such as every 4th for 75,000 vertices, so the bake of a 5 s clip stays near 10 s instead of passing the 30 s preview limit), and a birth at a moment with no spray takes the nearest moment that has some; only when the sea has none anywhere near is the scene refused, with an error that names `ocean.time` and the track. For bow spray driven by hull slams, set `slamSpeed` or `bowSpray` on `float.boat.wake` (see [Boats and wakes](#boats-and-wakes)). The same seed gives the same droplets.
 
-## Fracture and breakable glue
-
-`crucible/addons/fracture` splits a closed convex part (a box, cylinder, sphere or any convex mesh of at most 2048 triangles) into Voronoi fragments and describes the glue that holds them together. A concave part is rejected with a message to split it into convex parts first.
-
-```js
-import { fractureMesh, fragmentPhysics } from 'crucible/addons/fracture';
-const fracture = fractureMesh(wallGeometry, { seed: 7, cells: 24, impact: [1.2, 0.5, 0], impactRadius: 0.6 });
-const parts = fragmentPhysics(fracture, { translation: [0, 2, 0], strength: 20, density: 100 });
-// parts.bodies, parts.colliders and parts.joints go into a physics definition next to a ball and a floor.
-```
-
-| Field | Meaning |
-| --- | --- |
-| `seed` | Integer from 0 (default 1). The same seed, cell count and impact give the same fragments byte for byte. |
-| `cells` | 2 to 64 fragments. |
-| `impact`, `impactRadius` | Optional point in the part's local space. Half the cells are placed within `impactRadius` of it (default 0.3 of the part's diagonal), so smaller pieces sit where the hit lands. |
-
-`fractureMesh` returns `fragments`, `glue` and `volume`. Each fragment has `positions`, `normals`, `indices`, `volume` and `center` in the part's local space, and `groups`: the outside faces are material slot 0 and the new inside faces slot 1, each as a `{ slot, start, count }` range of `indices`. Fragment volumes sum to the part volume. `glue` lists each neighbouring pair `{ a, b, anchor, area }`.
-
-`fragmentPhysics` refuses a `density` at or below 0, a negative or NaN `friction` and a `translation` or `rotation` that is not finite, and `fractureMesh` names a NaN position or a stray index. `fragmentPhysics` turns that into bodies, convex hull colliders and one fixed joint per neighbouring pair, each with `breakImpulse: strength`. A fixed joint takes `breakImpulse` (N s, above 0): in the bake the joint is removed on the first step in which either of its bodies takes a contact impulse (contact force times the timestep) at or above it. A body resting under its own weight takes about `mass * 9.81 / 60`, so a strength above that holds a structure up and a ball or a falling slab below it breaks the glue. All the joints of a hit fragment that are weaker than the hit break together; the rest of the structure stays glued. `recording.jointBreaks` lists `{ frame, joint, impulse }`. Recipes take `breakImpulse` on a fixed `physics.joints` entry, and `scene_inspect` reports `jointBreaks`.
-
-### Fracture from a recipe or the MCP tool
-
-`scene_apply` (and `apply` on a scene) takes a `fracture-node` operation, so an agent breaks a part without code:
-
-```json
-[
-  { "type": "set-physics", "physics": { "duration": 2, "bodies": [
-    { "node": "floor", "type": "fixed", "shape": "box" },
-    { "node": "ball", "shape": "ball", "density": 400, "velocity": [0, 0.5, -14] } ] } },
-  { "type": "fracture-node", "node": "wall", "seed": 7, "cells": 24, "strength": 5, "impact": [0, 0, 0.2], "impactRadius": 0.5 }
-]
-```
-
-| Field | Meaning |
-| --- | --- |
-| `node` | A root mesh node with a convex geometry (a box, cylinder, sphere or convex mesh of at most 2048 triangles), no children and no motion track. |
-| `cells` | 2 to 64 pieces. |
-| `strength` | Glue strength in N s, above 0: a piece hit harder than this in one 1/60 s step loses its glue (see `breakImpulse`). |
-| `seed`, `impact`, `impactRadius` | As for `fractureMesh`; `impact` is in the node's geometry space, before the node scale. |
-| `density`, `friction` | Optional, passed to every piece body (density default 1). |
-
-The operation replaces the node by `cells` nodes named `<node>-frag-<i>` with the same transform and material, adds one `fragment` geometry per piece, one dynamic `convex` body per piece to `physics`, and one fixed joint `<node>-glue-<a>-<b>` per neighbouring pair with `breakImpulse: strength`. Without a physics section it creates one of 3 seconds. Set the ball, floor and duration first in a `set-physics` in the same batch (it replaces the section, so a later `set-physics` drops the pieces). 128 bodies and 512 joints are the limits; a part that needs more glue joints is rejected with a message to use fewer cells.
-
-A `fragment` geometry is `{ id, type: "fragment", source, index, cells, seed, impact?, impactRadius? }`: piece `index` of the fracture of the geometry `source`, in its local space. The same recipe gives the same bytes, and the cache key includes the source geometry, so editing the source regenerates every piece. Fragments are not nested: `source` must not be a fragment.
-`scene_inspect` lists the broken glue as `physics.jointBreaks` with the time of each break. The inside faces are material slot 1 of the geometry (`fractureMesh` returns the group ranges); recipe nodes carry one material, so pieces show it on both sides.
-
-Not yet: clusters that break as one, and breaking in the live runtime (glue joints there never break).
-
 ## Recipe ragdoll
 
 Part of issue #96. A ragdoll binds one physics body to every bone of a rig and writes the simulated result back as the local pose of each bone node, so skinning, export and seeking work as for any other pose.
@@ -675,218 +623,6 @@ For a recipe armature, `ragdoll.armature` names it. The optional `density`, `fri
 - A fall exports as a glTF clip: `bake-motion` over every bone and the fixed bodies, with a tolerance, replaces the recording with LINEAR keys, and `exportGlb` writes them as one animation. `tests/motion-bake.test.js` bakes and simplifies a ragdoll fall, re-imports the GLB with `GLTFLoader` and plays it with an `AnimationMixer`; every bone stays within 0.05 m and 0.05 in the rotation matrix of the live simulation, sampled every 0.1 s over the first 2.9 s.
 - Rapier stays an optional peer. A recipe without `physics` loads none of this code.
 
-## Recipe cloth
-
-A recipe `cloth` section records deformable sheets with a position-based solver (`src/cloth.js`, `src/agent-cloth.js`). It needs no peer dependency and loads on demand with the `cloth` module, so a scene without cloth pays nothing.
-
-```json
-{ "geometries": [{ "id": "flag", "type": "grid", "segments": 20 }, { "id": "ball", "type": "sphere" }],
-  "nodes": [{ "id": "flag", "geometry": "flag", "material": "cloth", "translation": [0, 2.5, 0], "scale": [2, 1.2, 1] },
-            { "id": "ball", "geometry": "ball", "material": "stone", "translation": [0.2, 1.4, 0.35], "scale": [0.3, 0.3, 0.3] }],
-  "cloth": { "duration": 3, "wind": [4, 0, 2],
-             "sheets": [{ "node": "flag", "pin": ["left"] }],
-             "colliders": [{ "node": "ball", "shape": "ball" }] } }
-```
-
-- A sheet is a root node with any triangle mesh. The `grid` geometry (`segments` 1 to 64) is a flat unit sheet in XY facing +Z, sized by the node scale. Vertices at one position share a particle, so a seam does not tear.
-- `pin` holds edges of the local bounds in place: `top`, `bottom`, `left`, `right` or a corner such as `topLeft`.
-- Sheet fields: `stiffness` (0.01 to 1, default 0.9), `bend` (0 to 1, default 0.1), `density` in kg/m2 (default 0.2), `damping` in 1/s (default 0.3), `friction` (default 0.3) and `thickness` in metres (default 0.01). `gravity` and a steady `wind` in m/s sit on the section.
-- Colliders are fixed root nodes fitted to their geometry bounds as a `ball` or an oriented `box` (default). A thin box is a floor.
-- A sheet or fixed collider cannot have a motion translation or rotation track or a physics body. No cloth-to-cloth collision between two sheets.
-- Moving colliders and pins follow any node or bone, including a walking character, and are read at every solver substep, so a seek still equals playing to that time:
-  - `{ "attach": "leftHand", "shape": "ball", "radius": 0.08, "offset": [0, 0, 0] }` is a ball on a node. `{ "attach": "upperArm", "shape": "capsule", "to": "lowerArm", "radius": 0.05 }` runs a capsule from one node (plus `offset`) to another (plus `toOffset`). Radius 0.001 to 10 m.
-  - `{ "armature": "rig", "radiusFraction": 0.2, "exclude": ["head"] }` adds one capsule per bone, head to tail, the radius a fraction (0.02 to 0.5, default 0.2) of the bone length as the ragdoll fits it. A bone with no length is skipped.
-  - A sheet's `stiffnessGroup: "sleeve"` names a vertex group whose weights scale stretch and bend stiffness per vertex; a constraint is as stiff as the softer of its two ends, and a weight under 0.05 counts as 0.05 so the vertex does not drift off.
-  - `selfCollision: true` makes the sheet's own particles push each other apart, so cloth folded over itself stays in layers instead of passing through. The contact radius is 0.9 of half the shortest edge, or the sheet's `thickness` when the sheet sets one (never above half the shortest edge), so a thin cloth on a coarse grid stacks its layers 2 x thickness apart instead of about 4 cm. This changes existing scenes that set both `selfCollision: true` and `thickness`: they used to ignore the thickness and now stack layers 2 x thickness apart, so their baked frames differ. The recipe takes only `true` or `false` there (an object fails with `expected boolean`); a fixed radius in metres is `selfCollision: { radius }` in the library call `createCloth` (`src/cloth.js`), not in a recipe. A scene that sets no thickness keeps the old radius (`tests/cloth-self-collision-thickness.test.js`). a spatial hash keeps it near linear (the candidate pairs are listed once per substep, so the iterations only test distances; about 3 times faster than testing every neighbour cell each iteration, with the same frames), two particles joined by an edge are skipped, and a sheet over 5000 particles fails with the count and the fix. A mesh with two vertices at one point (a zero-length edge) fails with those two vertex numbers; weld them first. `bend` and `stiffness` outside 0 to 1 fail naming the field. It is per particle, so a layer can still slip between particles on a mesh much coarser than the fold. The fold test (`tests/soft-body.test.js`) keeps every unjoined pair at least 0.8 of the contact distance apart; without it the same fold interpenetrates.
-  - `softBody: { "shape": 0.2, "pressure": 1 }` turns the sheet node into a jelly: `shape` (0 to 1) pulls every particle toward the best rigid fit of the rest shape (shape matching, rotation extracted with a warm-started iteration), and `pressure` (0 to 3) is a volume constraint that holds that multiple of the rest volume. Use 1 for a jelly that keeps its volume and squashes on impact; below 1 the body deflates to that volume before it lands (0.85 is a body 15 percent smaller from the first frame), above 1 it inflates. Pressure needs a closed mesh (every edge in two triangles) and fails naming the open edge otherwise; set `pressure: 0` to keep only shape matching. A box or sphere geometry is closed. It rests on the colliders like cloth and bakes to the same frames every run.
-  - `softBody.bounce` (0 to 1, default 0) sets how much of its landing speed the jelly keeps when it turns around: the body remembers the speed its centre arrived with, and when the centre stops moving into the collider it adds `bounce` times that speed to every free particle along the contact normal. It never slows a body that already leaves faster, and approach speeds under 0.5 m/s are ignored so a resting jelly does not buzz. Leaving it out bakes the same frames as before. How soft the jelly is needs no new field: lower `softBody.shape` for a looser body and lower the sheet's `stiffness` for a body that squashes further (the table below). `damping` is air drag on every particle, so a high `damping` also takes height off the bounce (with `damping: 0` and `bounce: 1` the cube returns to 1.85 m of its 1.95 m drop).
-  - A sheet on a mesh geometry can hold chosen vertices with `pinGroup: "hem"`, the name of a vertex group made by a `vertex_group` mesh edit; vertices of weight 0.5 or more are pinned, on their own or together with `pin`. An unknown name fails and lists the groups the mesh has.
-  - A sheet's `pinTo: { "node": "chest", "weight": 1 }` makes the pinned edges (`pin`) ride that node, keeping their rest offset in its space. Weight 1 holds them on the node; 0.01 to under 1 pulls them toward it by that fraction on every pass, so they sag and lag.
-  - Up to 64 moving balls and capsules, counting every bone. The node poses come from the recipe's motion tracks and IK; a physics ragdoll or body is not followed. Points are pushed out of the capsules, not whole triangles, so a coarse sheet can still cut a corner of a thin limb: use a finer grid than the limb is wide. A cape on the reference walker (24 by 24 grid, 5 s, about 2.5 s to bake on the dev machine) stays outside every limb capsule in `tests/cloth-moving.test.js`.
-- The bake runs when the scene is created: 60 frames a second, 4 substeps and 8 constraint passes a frame, constraints solved in a fixed order with no random numbers. `sample(time)` blends the two nearest frames, so the same time always gives the same positions and a seek backwards repeats them. Time zero is the authored sheet and a time past `duration` holds the last frame.
-- `bendModel: 'dihedral'` replaces the distance bend (`bendModel` default `'distance'`) with a bend that holds the angle between neighbouring triangles (position based dynamics, one Newton step per edge, solved on every second iteration). The distance bend gives one hard crease or a smooth tent; the dihedral bend gives many soft folds on a fine grid. `bend` 0.15 suits a 64 by 64 cloth; a higher value flattens the layer, a lower one raises spikes. It tears with its edge like the distance bend. Default scenes are unchanged byte for byte.
-- `bendYield` (radians, 0 to pi, only with `bendModel: 'dihedral'`, off by default) and `bendSet` (0 to 1, default 0.1) make a fold keep its crease. The dihedral bend pulls every fold back toward the flat rest angle, so a cloth that crumples in the air slowly smooths out again on the floor. With `bendYield`, a bend further than that angle from its rest angle moves the rest angle `bendSet` of the excess toward the current angle each substep, so the cloth stops pulling that fold flat. The rest angle only moves to angles the sheet has had, the update is deterministic, and a scene without `bendYield` bakes the same bytes as before. `bendYield` 0.3 with `bendSet` 0.2 suits a 64 by 64 cloth; a lower yield sets creases sooner, a higher one keeps the cloth springier. `friction` alone only slows a slide: it removes that share of the sideways travel of each contact, so a layer still creeps. `staticFriction` (0 to 1, default 0, off) adds Coulomb static friction: a contact whose sideways travel in a substep is no more than `staticFriction` times the depth it was pushed out by is held completely, so a sheet rests on a slope below its friction angle (`staticFriction: 1` is 45 degrees: a sheet on a 25 degree slope moves 0 m in 2 s, and 0.33 m without it, `tests/cloth-friction.test.js`). It acts on the floor and colliders, not between layers of the sheet. `pinTo.releaseAt` (seconds, default never) lets the pinned edges go at that time, and they fall with the rest, so a cloth carried to the floor by a pole is left lying without a corner held up in the air.
-- Limits: 8 sheets, 16 fixed colliders, 64 moving ones, 10 seconds, 5000 particles a sheet, 3 million recorded particle positions and 500 million solver operations a bake (about 20 seconds; the old 150 million was measured at 18 ns an operation, the 64 by 64 flag measures about 50 ns). Larger input is rejected with the limit in the message. A 32 by 32 grid for 4 seconds bakes in about 1.4 s.
-- A seek replaces the sheet's part, so the renderer sees a topology change (`topologyRevision`); the MCP preview uses `replaceParts` and `scene_look` with `motionTime` repeats the same PNG bytes (`npm run smoke:agent-cloth`).
-- `scene_inspect` returns a `cloth` report: particles, triangles, pinned count and the final bounds of each sheet.
-
-Soft body films (`scripts/soft-body-film.mjs`, `tests/soft-body-film.test.js`): a jelly cube landing and a flag lowered into folds on itself, each one recipe that the test bakes twice and the preview script renders.
-
-- Jelly cube: a rounded box 0.5 m across (384 particles) dropped from 1.95 m, `softBody { shape: 0.15, pressure: 1 }`. It first rests on the floor at frame 48 (0.8 s) and is dented 0.0503 m (10 percent of its height) at frame 49, one step later, while its width grows from 0.5 m to 0.547 m; the frame before contact has no dent.
-- Fine flag (`foldingFlagRecipe({ fine: true })`, `node scripts/render-soft-body-film.mjs <directory> --fine`): the same whip of the pole on a 64 by 64 grid (4096 particles) for 4 s with `bendModel: 'dihedral'`, `bend: 0.15`, `bendYield: 0.3`, `bendSet: 0.2`, `damping: 3`, `friction: 0.6` and `staticFriction: 1`. The pole lets go as it lands (`pinTo.releaseAt: 0.8`), so no corner stays held up like a tent and nothing drags the cloth flat; the cloth is left as a heap of 1.6 m2 of sheet in a footprint of about 1.2 by 0.4 m, and it keeps that shape. Without `bendYield` the folds were pulled flat again (normal spread 0.65 at step 90, 0.44 at rest). Measured in `tests/soft-body-film.test.js` and the preview JSON: first touch at step 41, normal spread 0.433 mid fall, 0.634 at settling (step 82) and 0.638 at rest (step 239), highest point at rest 0.102 m, median 0.012 m, 90th percentile 0.035 m, and a line across the middle of the grid crosses 20 folds (row) and 29 (column) at settling and 22 and 29 at rest (height turns of more than 0.5 mm). Closest pair of particles not joined by an edge: 3.5 mm at the final step with self collision (0.3 mm without it), at least 1.5 mm in the sampled frames, the lowest being the first frame at the floor (the contact distance is the 2 mm thickness). Bake 11 to 16 s for 240 steps on the loaded dev machine. The look awaits the owner's review.
-- Flag: a 38 by 38 grid (1444 particles, the most that fits the cloth work limit for a 3 s film), 1 m tall and 1.6 m wide, held by its two top corners (`pin: ['topLeft', 'topRight']`, `pinTo` a pole) so the free edge sags and billows instead of falling as a flat card. The pole whips 0.5 m from side to side and 0.4 m front to back while it drops 2 m in 0.8 s, so the sheet ripples in the air, then zig-zags 0.3 m from side to side while it moves 2 m across the floor, which pulls the cloth into a thin crumpled layer. The sheet sets `bend: 0.0002`, `stiffness: 0.6`, `damping: 1.5`, `friction: 0.4` and `thickness: 0.002`, so its self collision layers stack 4 mm apart (earlier rounds: 3.7 cm from the mesh-based radius and a 0.547 m block, then a flat card with a smooth sheet at rest, then one smooth ridge). Measured in the test: first touch at step 39; normal spread (0 flat, toward 1 scattered) is 0 at the start, 0.480 mid fall (step 27, the test fails below 0.25) and 0.674 at rest (fails below 0.5), the sheet bends 0.81 m out of its plane mid fall, and at the final step (179) the highest vertex is 0.0855 m above the floor (a small fold; the test fails above 0.1 m), half of the cloth lies under 0.0042 m and nine tenths of it under 0.0308 m (the test fails above 0.05 m). With `selfCollision: true` the closest pair of particles not joined by an edge is never under 1.8 mm apart in any sampled frame after touch (0.0021 m); the same film without it comes down to 0.2 mm. Those numbers come from the same bake the preview renders, and the film JSON (`soft-body-film.json`) records the highest, median and 90th percentile height at rest. The bake takes 7 to 17 s on the loaded dev machine (about 30 to 40 ms a step with self collision); the self collision limit is now 5000 particles and a 4 s film at 38 by 38 fits the work limit. The default bake takes about 3.5 s (19 ms a step with self collision) on a quiet machine: the self collision rewrite made it 3 times faster. The look is a red and cream striped cloth (a `graph` pattern, so every fold bends the stripes) on a mid grey floor under a low grazing key light (`environment.lightDirection`, fill and ambient lowered), framed from 5.4 m so the cloth fills about a fifth of the picture width.
-- Both films bake to the same bytes in every frame across two runs; the test compares every frame's vertex buffer.
-- Frame time, in milliseconds per solver step (the bake is one call, so this is its total over the steps, on a machine shared with other sessions, so read it as a range): jelly 6 to 9 ms a step over 120 steps, flag 30 to 40 ms a step over 180 steps (29 ms a step without self collision). Sampling a recorded frame for playback costs about 1.5 to 2 ms.
-- `node scripts/render-soft-body-film.mjs <folder> [--flag-only]` (run it through gpu-lock) writes a 960 by 540, 60 fps preview MP4 of each film (one video frame per simulation step, so frame N is step N), stills at contact and at the deepest dent for the jelly and at start, mid fall, first touch, settling and final rest for the flag (`--flag-only` skips the jelly cube), `jelly-cube-compare.png` (both side by side with the measured width and height drawn on it) and `soft-body-film.json` with every number, its unit and its step. It needs `npm run build:lib` first. No default changes.
-
-Jelly feel (`tests/soft-body-bounce.test.js`, measured): the 0.5 m rounded cube of `tests/support/jelly-cube.mjs`, dropped from 1.95 m onto the floor, `damping: 2`, `bend: 0`, `stiffness: 0.9` unless listed, `pressure: 1`. It lands at step 48. Dent is the rest height minus the shortest height (rest height 0.5 m); rebound is how far the lowest vertex rises above the floor before the cube falls back.
-
-| `shape` | `stiffness` | Dent | Rebound at `bounce` 0 | at 0.5 | at 1 |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 0.9 | 0.026 m | 0.102 m | 0.192 m | 0.516 m |
-| 0.15 (default) | 0.9 | 0.050 m | 0.072 m | 0.149 m | 0.469 m |
-| 0.02 | 0.9 | 0.065 m | 0.000 m | 0.093 m | 0.441 m |
-| 0.02 | 0.1 | 0.099 m | 0.000 m | 0.100 m | 0.447 m |
-
-Before `bounce` existed, `shape` and `damping` were the only knobs that changed the rebound, and none gave a controlled one. Lowering `shape` or `stiffness` deepens the dent (0.026 to 0.099 m), so softness needed no new field. A very low `shape` has a price: with `shape` 0.02 and `stiffness` 0.1, 132 of the cube's 588 triangles turn inside out in the worst frame. That is a real surface fold, and `selfCollision`, `bend`, more solver iterations and a gentler volume step do not remove it (measured). A separate cause made a clean dent look ragged: the film's box has a 0.12 bevel, so each flat side is a single quad between two rim rows, the bulge can only sit on the rims, and at the dent the top rim juts past the sunken top face (a ledge and a stepped outline, with no fold and no inverted triangle). A box with a 0.3 bevel has rows of vertices up the sides, and the bulge becomes a belly.
-
-Three presets that step clearly, drawn on a box with `bevel` 0.3 and `subdivisions` 4 (`JELLY_PRESETS` and `JELLY_LOOK` in `tests/support/jelly-cube.mjs`, previewed by `scripts/render-jelly-bounce.mjs` and labelled by `scripts/label-jelly-bounce.py`; the preview is 960 by 540 at 60 fps, 4 seconds, from a long lens so the cubes carry no perspective skew, and each cube has a name label and its own colour):
-
-| Preset (cube colour in the preview) | `shape` | `stiffness` | `bounce` | Dent | Sideways bulge | Rebound | Stops moving at step |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| firm (blue) | 1 | 0.9 | 0 | 0.029 m | 0.022 m | 0.147 m | 110 |
-| medium (orange) | 0.2 | 0.05 | 0.5 | 0.054 m | 0.068 m | 0.223 m | 156 |
-| soft (pink) | 0.06 | 0.02 | 0.9 | 0.085 m | 0.106 m | 0.349 m | 210 |
-
-The dent steps 1.9 and 1.6 times and the rebound 1.5 and 1.6 times, so each step shows in the dent and in the air under the cube. Every triangle keeps facing out (0 inverted in the bake, 0 folded at the dent), the top face is level within 0.03 degrees at the deepest dent and at the end, and the widest row of the soft cube at its dent sits at 5 percent of its height (a belly low on the body), not at the top rim. In flight the soft cube is 43.3 to 53.1 cm tall and 48.3 to 58.1 cm wide (the firm one 48.3 to 50.6 cm tall), so it stretches and wobbles while it is airborne.
-
-With `damping: 0` and the default shape, `bounce` 1 sends the cube back to 1.85 m of its 1.95 m drop.
-
-Blender comparison (`scripts/blender-cloth.py`, Blender 5.2.2, default stiffness, mass set from the same kg/m2; `tests/cloth-blender.test.js`):
-
-| Case | Result |
-| --- | --- |
-| 2 x 1.5 m sheet pinned along its top, 2 s | Mean vertex distance 0.08 percent of the height, free edge 1.2485 m against 1.25 m. Both hang straight, so this is a weak test. |
-| 1.6 m sheet dropped on a 0.4 m ball, drag matched | Falls and lands alike: mean vertex distance 5.6 percent of the sheet size at 0.25 s and 4.9 percent at 0.5 s. Blender then drapes more slowly (17 percent at 1 s, 35 percent at 2 s). No parity is claimed for draping. |
-
-Why the first drape comparison said 63 percent (found while comparing pictures, measured):
-
-- The comparison paired vertices in the wrong order. `scripts/blender-cloth.py` built the flat grid with row 0 on the near edge, while the Crucible grid turned flat has row 0 on the far edge, so every vertex was compared with its mirror across the sheet. A flat sheet falling straight scores about 50 percent that way. Pairing the rows correctly takes the mean distance at 2 s from 53 to 7.5 percent for the same two bakes.
-- The drag was 180 times apart. Blender's air damping of 1 on a particle of 0.003 kg is a drag of about 54 per second: a falling sheet reaches a terminal speed of 0.18 m/s (measured in free fall, 1 to 2 s and 2 to 8 s both 0.17 to 0.18 m/s). Crucible defaults to 0.3 per second, so one sheet landed in 0.4 s and the other took over 2 s. The earlier note tried damping 3 and 8; the matching value is about 54, so `damping` now accepts up to 100. Blender air damping 0.1 (5.4 per second) lands like Crucible within 5 percent.
-- With air damping 0 Blender's sheet falls through the ball at 2 s (centre vertex at -1.1 m), so a lower drag in Blender is not free either.
-- What remains is a model difference, not a defect: matched, the mean distance is 17 percent at 1 s and 35 percent at 2 s, because Blender's sheet drapes slowly as a wrinkled bell (friction 5 on collision, tension 15, bending 0.5) and this one hangs smooth flat panels over the ball (pictures in `bench/reference/images/cloth-drape-*.jpg`). Nothing was tuned to close that gap.
-
-Earlier drape measurements (old pairing, Blender air damping 1, Crucible defaults; same 13 x 13 grid, 1.6 m sheet at 1 m, ball radius 0.4 m, mass 0.2 kg/m2, Blender 5.2.2 default stiffness, quality 8). Only the stretch rows still say something:
-
-| | Crucible | Blender |
-| --- | --- | --- |
-| Longest edge over rest length, at 2 s | 1.021 | 1.048 |
-| Mean edge over rest length, at 2 s | 1.001 | 1.007 |
-| Sheet area over rest area, at 2 s | 1.003 | 1.013 |
-| Frames simulated | 481 (8 s, 4 substeps each) | 481 (8 s) |
-| Nearest vertex to the ball centre when resting on it | 0.410 (radius + 0.01 thickness) | 0.427 (radius + 0.01 ball distance + 0.01 cloth distance, plus the 48-segment sphere) |
-| Mean vertex motion in the last 2 s | 0.025 m, nearly settled | 0.30 m, still sliding off the ball |
-
-- Stretch is far inside 10 percent in both solvers, so stiffness or iteration count does not explain the gap; `tests/cloth-blender.test.js` pins the Crucible drape to 10 percent per edge and 5 percent in area.
-- The setups match except collision margins, which differ by 17 mm and are too small to matter.
-
-Picture comparison (`npm run reference -- --cloth`, scores in `bench/reference/cloth.json`, method and table in `bench/reference/README.md`): the banner scores at the EEVEE yardstick (FLIP 0.043 and 0.044 against Cycles, EEVEE 0.042) and the drape at about twice it (0.080 to 0.093 against 0.039 to 0.043). By eye, Blender's cloth wrinkles and bells over the ball, and this solver gives smooth flat panels. The solvers differ in kind, so these scores say how alike the motion is, not that one is right. Soft bodies are not built; see the ledger.
-
-Repeat recordings require identical inputs, creation order, timestep, solver options, and Rapier version.
-Rapier documents cross-platform determinism for its WASM solver under identical initial conditions.
-Input calculations such as `Math.sin` can differ across platforms and invalidate that guarantee.
-This addon does not promise identical trajectories across different Rapier versions.
-The implementation uses `@dimforge/rapier3d-compat` version `0.21.0`, licensed under Apache 2.0.
-
-Sources: [Rapier JavaScript setup](https://rapier.rs/docs/user_guides/javascript/getting_started_js/), [Rapier joints](https://rapier.rs/docs/user_guides/javascript/joints/) and [Rapier determinism](https://rapier.rs/docs/user_guides/javascript/determinism/).
-
-## Live cloth
-
-A game steps cloth one frame at a time, with pins that move and change while it runs. `createCloth(positions, triangles, options)` is the solver `bakeCloth` records from (`bakeCloth` is now a loop over it), so a live run and a baked recording of the same input give the same numbers, frame for frame. It lives in `src/cloth.js`; the recipe `cloth` section above still bakes ahead of time.
-
-```js
-import { createCloth } from '@codepawlhq/crucible/addons/cloth';
-
-// A 1 m square sheet, 33 x 33 particles, with two grippers holding two corners.
-const cloth = createCloth(positions, triangles, { density: 0.2, bend: 0.1 });
-const leftCorner = 0;
-const rightCorner = 32;
-cloth.pin(leftCorner, leftGripper.position);
-cloth.pin(rightCorner, rightGripper.position);
-
-function frame(deltaSeconds) {
-  // Move the grippers first, then hand the targets to the sheet. Each step carries the pins there in even strides.
-  cloth.pin(leftCorner, leftGripper.position);
-  cloth.pin(rightCorner, rightGripper.position);
-  cloth.step(deltaSeconds, { wind: [0, 0, 1] });
-  const pull = cloth.pinForce(leftCorner);
-  if (Math.hypot(...pull) > gripStrength) cloth.unpin(leftCorner); // the grip slips and the sheet falls on that side
-  sheetGeometryPositions.set(cloth.positions);
-}
-```
-
-- `step(deltaSeconds, { wind, colliders })` runs 4 substeps of 8 constraint passes. `wind` (m/s) and `colliders` replace the ones in the options for this step only; the other options are fixed at creation. `cloth.positions` is one `Float32Array`, 3 numbers a particle, rewritten in place by every step.
-- `pin(index, position)` holds a particle at `position`, or where it is now when none is given. Calling it again moves the target, so a gripper that follows a hand calls it every frame. `unpin(index)` lets go; the particle keeps its velocity. `isPinned(index)` reads the state.
-- `pinForce(index, out)` writes the force the cloth pulls the pinned particle with, in newtons, averaged over the last step: `out = [x, y, z]`, so its length is the load. It is an estimate taken from the corrections the solver made, not a measurement: a sheet hanging still from its top row loads the pins with roughly its weight (`cloth.particleMass * particleCount * 9.81`).
-- `setExtraMass(index, kilograms)` hangs mass on a particle on top of `cloth.particleMass` (density times area, shared evenly). A heavy particle moves less when the constraints pull, so the sheet sags around it.
-- Tearing: `tearStretch` (a stretch constraint breaks when its length passes this multiple of its rest length) and `tearForce` (it breaks when it carries more than this many newtons) are options; both default to never. The bend constraint across a broken edge breaks with it. `cloth.broken` lists them in order as `{ constraint, first, second, kind }`, where `first` and `second` are particle indices and `kind` is `'stretch'` or `'bend'`; `breakConstraint(edge)` tears one by hand. A broken constraint never heals, and the triangles are not removed: hide a triangle whose edge is in the list to show the tear.
-- A particle index is a welded particle (`weldVertices` maps mesh vertices to them), as in `bakeCloth`.
-- `step(deltaSeconds)` takes 0 to 1 second; 0 changes nothing, and a negative, NaN or longer step throws a `RangeError`. `bakeCloth` needs a whole `frameCount` of at least 1 and `framesPerSecond` of at least 1.
-
-### Mesh colliders, sewing, pressure and pin weights
-
-A live or baked sheet can now drape over any static triangle mesh, pull seams shut, inflate and hold on a pin with a strength. These are options of `createCloth` and `bakeCloth` (library only, not in the recipe `cloth` section). A sheet that sets none of them bakes the same bytes as before (`tests/cloth-options.test.js` pins a hash).
-
-```js
-import { createCloth, createMeshCollider } from '@codepawlhq/crucible/addons/cloth';
-
-const body = createMeshCollider(bodyPositions, bodyTriangles, { margin: 0.005 });
-const cloth = createCloth(positions, triangles, {
-  colliders: [body],
-  thickness: 0.01,
-  sewing: { pairs: [[leftSeam0, rightSeam0], [leftSeam1, rightSeam1]], steps: 60, stiffness: 0.5 },
-  pinWeights, // one 0 to 1 number per particle, used for the particles you pin
-  pinned: [collarLeft, collarRight],
-});
-```
-
-- Mesh collider: `createMeshCollider(positions, triangles, { margin })` keeps every particle outside a static mesh (counterclockwise faces seen from outside). A particle is pushed to the closest point of the surface plus the sheet `thickness` plus `margin`. It uses a uniform grid, takes up to 20000 triangles and fails with the count when there are more. The path each particle takes in a substep is tested against the triangles it crosses, so a fast drop onto a 2 cm slab stays on top. A particle that starts inside the mesh is not found, so start the sheet outside it. Only points are pushed, not whole triangles: use a sheet grid finer than the detail you want to keep. It can go in `colliders` of a single `step(deltaSeconds, { colliders })` too.
-- Sewing: `sewing: { pairs, steps, stiffness }` joins up to 5000 pairs of particle numbers with springs. Each pair starts at its current distance and the rest length shrinks to 0 over `steps` calls of `step` (or frames of `bakeCloth`), so a seam closes smoothly. `stiffness` is above 0 and at most 1 (default 0.5). Edge groups are not a separate input: list the pairs.
-- Pressure: this already exists as `softBody: { pressure }` (see the recipe section). A closed sheet holds that multiple of its rest volume, so 1.5 inflates a cube cloth to about half again its volume; it needs a closed mesh and fails naming the open edge otherwise.
-- Pin weights: `pinWeights` gives each particle a number from 0 to 1. A pinned particle of weight 1 is the hard pin it always was. A lower weight keeps the particle simulated and blends its position toward the pin target by that weight every substep, so 0.5 hangs between a free particle and a pinned one and 0 is free. `pinForce` measures hard pins only.
-
-### Shrink, pressure and presets
-
-A sheet can pull tight or hang loose, inflate like a balloon, and start from the values of a named material. These are library options of `createCloth` and `bakeCloth`. The recipe `cloth` section does not take them and `scene_capabilities` does not list them yet: the MCP tool schemas are unchanged, so an agent cannot pass them. A sheet that sets none of them bakes the same bytes as before (`tests/cloth-shrink-pressure-preset.test.js` pins two hashes taken on the earlier code).
-
-```js
-import { createCloth } from '@codepawlhq/crucible/addons/cloth';
-
-const towel = createCloth(positions, triangles, { preset: 'cotton', pinned, shrink: 0.05 });
-const balloon = createCloth(spherePositions, sphereTriangles, { preset: 'rubber', stiffness: 0.5, pressure: 60 });
-```
-
-- `shrink` (-0.5 to 0.5, default 0) makes every rest length `1 - shrink` times what the mesh measures, stretch and bend links alike. 0.1 pulls the sheet tight: a strip hanging from a pinned row settles at 0.897 of its unshrunk length in the test. A negative value lets it hang loose. Rest angles of the dihedral bend model, sewing lengths and the rest volume of `softBody.pressure` keep their measured values.
-- `pressure` (pascals, -100 to 100, default 0) pushes every triangle along its normal with that pressure times its area, shared by its three corners. A closed mesh wound outward (counterclockwise seen from outside) inflates under a positive pressure and is squeezed by a negative one. The stretch links push back, so the sheet settles: a 12 by 8 sphere of radius 0.5 with `stiffness: 0.5` grows its mean radius by 3.5 percent at 100 and shrinks it by 5.9 percent at -100; a lower `stiffness` inflates further. This is a force, not a volume rule. A sheet that must hold a multiple of its rest volume uses `softBody.pressure` above (the constant-volume term, closed mesh only); the two can be combined.
-- `preset` fills `stiffness`, `bend`, `damping` and `density` (kg/m2, the cloth mass) for every one you leave out, and an option you pass wins. An unknown name fails and lists the names.
-
-| preset | stiffness | bend | damping (1/s) | density (kg/m2) |
-| --- | --- | --- | --- | --- |
-| silk | 0.6 | 0.02 | 0.2 | 0.06 |
-| cotton | 0.8 | 0.1 | 0.3 | 0.15 |
-| denim | 0.95 | 0.3 | 0.5 | 0.4 |
-| leather | 0.98 | 0.5 | 0.8 | 0.9 |
-| rubber | 0.99 | 0.35 | 1.5 | 1.2 |
-
-`CLOTH_PRESETS` from the same import holds these numbers.
-
-Two limits of `pressure`: an open sheet is not refused, it is simply pushed along its normals like a sail in a steady wind. And a soft closed mesh under a strong negative pressure crumples instead of shrinking evenly (the sphere above at `stiffness: 0.2` and -100 does), so keep `stiffness` near 0.5 or above when you squeeze.
-
-## Spring mesh soft body
-
-A mesh can also be a net of springs: every edge pulls its two ends toward their rest distance, so the body stretches under load, springs back, and can keep a stretch for good. This is a library function, not a recipe field: `createCloth`'s `softBody` (shape matching and pressure, above) is unchanged, and the MCP `cloth` section does not take any of these options, so `scene_capabilities` does not list them.
-
-```js
-import { loadSpringSoftBody } from '@codepawlhq/crucible/addons/cloth';
-
-const { createSpringSoftBody } = await loadSpringSoftBody();
-// A 4 link chain hanging from vertex 0, one degenerate triangle per link (a triangle (a, b, b) is only the edge a-b).
-const chain = createSpringSoftBody(positions, [0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4], { stiffness: 500, damping: 20, pinned: [0] });
-for (let frame = 0; frame < 600; frame++) chain.step(1 / 60);
-// chain.positions[13] is the last vertex's y: -2.1962 m, the 2 m rest length plus 9.81 * 10 / 500 (ten masses of 1 kg load the links).
-```
-
-`createSpringSoftBody(positions, triangles, options)` copies its inputs and returns `{ positions, step(deltaSeconds, { colliders, goalTargets }), pin(vertex, position), unpin(vertex), restLengths(), energy(), vertexCount, springCount, bendSpringCount }`. `positions` is a `Float32Array` that every `step` updates.
-
-- Springs: one per mesh edge (`stiffness` in N/m, default 1000, `damping` in N s/m, default 10). `bendStiffness` above 0 adds a spring between the two vertices opposite every edge that two triangles share, which resists folding.
-- Mass: `mass` kilograms per vertex (default 1) or `masses`, one per vertex. `pinned` lists vertices that never move; `pin(vertex, position)` and `unpin(vertex)` do it while it runs.
-- Goal: `goal` (0 to 1, default 0) pulls every vertex toward its target with `goalStiffness` N/m (default 2000) times `goal` times the vertex's entry in `goalWeights` (one 0 to 1 per vertex, such as a vertex group read into an array), damped by `goalDamping`. The target is the rest position, or the `goalTargets` array (3 numbers per vertex) you pass to `step`, so an animated skin can drag the body. The goal is a spring toward the target, not a lock: `goal: 1` at `goalStiffness` 1e4 still sits about 0.002 m off under gravity, and a higher `goalStiffness` gets closer. To hold a vertex exactly, list it in `pinned` or call `pin(vertex, position)`. `goal: 0` is free fall (`g * t * t / 2`).
-- Plasticity: `plasticity` (0 to 1, default 0) lets a spring keep part of its stretch. A spring longer or shorter than its rest length by more than `yield` (a fraction of the rest length, default 0.1) moves its rest length by `plasticity` times the excess each step. The rest length stays between 0.05 and `maxStretch` (default 3, 1 to 100) times the first length, so a body that sags under load stops creeping at that ceiling. How far a spring drifts before that depends on `yield` and the load: with `yield` 0 and `plasticity` 1 a loaded chain keeps lengthening until it hits the ceiling, and a higher `yield` stops sooner. With 0 it springs back to the exact rest length; with 1 it keeps the stretch down to the yield band. A 1 m spring held at 1.5 m and let go springs back to 1.000 m at plasticity 0 and stays near 1.4 m at plasticity 1 (`tests/soft-body-springs.test.js`).
-- Collisions: `colliders` take the kinds `createCloth` takes (`ball`, `capsule`, `box`, `mesh`), with `friction` (default 0.3) and `thickness` (default 0.01 m), by the same code. Pass `colliders` to `step` to move them.
-- Stiffness: extended position based dynamics with `substeps` (1 to 64, default 16) small steps of 1 iteration each (`iterations`, 1 to 32, default 1) per call of `step`. A hanging chain settles at the extension mass times gravity over stiffness gives, to within 1 percent at 1 / 60 s for 20 links at `stiffness` 5000, and halving the step changes that by under 1 percent. Stiffer or longer chains need more `substeps`: 20 links at `stiffness` 100000 read 1.39 times that extension at 1 / 30 s, 1.10 at 1 / 60 s and 1.03 at 1 / 120 s with the defaults, and 1.03 at 1 / 30 s with `substeps: 64`. So at 1 / 30 s a stiff chain hangs about a third too long unless you raise `substeps`. Small steps converge better than more iterations at the same cost.
-- Stability: the solver is implicit, so a stiff body does not blow up at 1 / 60 s; energy does not grow with no input (`energy()` returns the kinetic, gravity, spring and goal energy). It has no random numbers, so the same input gives the same bytes.
-- Bounds: at most 5000 vertices, 60000 springs and 100000 steps, a step of 0 to 1 s, `goal` and `goalWeights` 0 to 1; anything else throws an error that says the limit and what to pass. 2000 vertices for 120 steps take about 1.5 s on a laptop. A collider is checked field by field (a box needs `center`, `axes` and `halfExtents`), and the error names its index in `colliders`.
-
 ## Deforming a drawn part in place
 
 `updatePartVertices(renderer, part, positions, normals)` writes new vertex positions, and normals when given, into the buffers a rigid part already uses, with `bufferSubData`. It needs no `replaceParts`, no new geometry object and no new draw batch. It comes from `@codepawlhq/crucible/addons/update-part-vertices`, takes the renderer as its first argument and imports nothing from the renderer, so a scene that never deforms a mesh does not carry it.
@@ -894,14 +630,13 @@ for (let frame = 0; frame < 600; frame++) chain.step(1 / 60);
 ```js
 import { updatePartVertices } from '@codepawlhq/crucible/addons/update-part-vertices';
 
-updatePartVertices(renderer, sheetPart, sheetPositions, sheetNormals);
+updatePartVertices(renderer, part, updatedPositions, updatedNormals);
 renderer.render(frame);
 ```
 
 - The vertex count cannot change, and the arrays are `Float32Array`s of 3 numbers a vertex. The values are copied into the part's geometry, so the geometry stays the truth, and every part that uses the same geometry deforms with it.
 - It refuses skinned, morphed, crowd and level-of-detail parts. A textured part works, since only positions and normals move.
 - The culling bounds and the shadow map follow the new positions.
-- Per vertex a cloth steps on welded particles, so copy each vertex from its particle (`weldVertices(...).particleOfVertex`) and recompute normals (`recomputeNormals`) before the call.
 
 ## Settling props
 
@@ -954,7 +689,7 @@ In a recipe the same step is the `settle` operation of `scene_apply` (see [Recip
 
 ## Force fields
 
-One list of up to 8 fields, `fields` on the `particles` section and on the `cloth` section, accelerates every particle, hair strand and cloth particle through the same evaluation (`src/force-fields.js`, `evaluateForceFields`). Each field has a `type`:
+One list of up to 8 fields (`fields` on the `particles` section) accelerates every particle and hair strand through the same evaluation (`src/force-fields.js`, `evaluateForceFields`). Each field has a `type`:
 
 | type | acceleration | keys |
 | --- | --- | --- |
@@ -1073,7 +808,7 @@ const strands = readStrands(hair);                         // the same polylines
 ```
 
   - Each strand is a chain of points with the root pinned to its root transform. Segments keep their groomed length (a test checks every step of a hard swing stays within 1 percent). `stiffness` pulls the points toward the groomed shape carried by the root, and `damping` (1/s, 2), `gravity` ([0, -9.81, 0]) and any force field in `fields` (wind included) move the rest. `rootMotion(time)` returns `{ position, rotation }` (a quaternion about `rootPivot`, optional) and moves every root and the shape.
-  - Colliders take the cloth forms: `ball` (`sphere` is the same), `capsule` and a mesh from `createMeshCollider`; a box is not accepted. Points are pushed out along the surface normal to `strandRadius` (0.002 m) from it, and `friction` (0 to 1, one scalar) removes that share of the sideways travel of a touching point. The roots are pinned and never collided.
+  - Colliders take `ball` (`sphere` is the same), `capsule` and a mesh from `createMeshCollider`; a box is not accepted. Points are pushed out along the surface normal to `strandRadius` (0.002 m) from it, and `friction` (0 to 1, one scalar) removes that share of the sideways travel of a touching point. The roots are pinned and never collided.
   - Colliders are fixed. Hair on a turning or moving head passes through it unless you pass the collider at the head's new pose with every step: `stepStrands(hair, dt, { colliders })` replaces the state's colliders first, and later calls without the argument keep them.
 
     ```js
@@ -1243,7 +978,7 @@ const { strands: cut, report } = trimStrandsToPlane(waved, { point: [0, 1.2, 0],
   - `frizzStrands(strands, { amplitude, profile, frequency, seed, factor, preserveLength })` adds a random sideways offset (perpendicular to the strand's direction at that point) that is zero at the root and reaches at most `amplitude` metres (0 to 100) at the tip. `profile` (0.1 to 8, default 1) is the power of the length share that sets the growth, so 2 keeps the roots calm; `frequency` (0.25 to 64, default 8) is how many times the random offset changes from root to tip; `seed` is 0 to 4294967295 (default 1) and each strand has its own stream; `factor` is one number from 0 to 1 per strand. An `amplitude` of 0 returns the same bytes. Each segment changes by at most `2 x amplitude` and the strand by at most `2 x amplitude x (points - 1)`; `report.maxLengthChange` is the measured change. `preserveLength` rebuilds each segment at its original length from the root, so the total length is kept to float precision and points may end further than `amplitude` from where they were.
   - `noiseStrands(strands, { amplitude, scale, seed, profile, mask })` moves every point by a vector read from one 3D noise field at the point's own position, at most `amplitude` metres at the tip and zero at the root. `scale` (metres, default 0.1) is about the size of a feature, so two strands 0.0001 m apart move by almost the same vector and two strands several scales apart do not. `profile` and `seed` mean the same as for frizz; `mask` is one number from 0 to 1 per strand.
   - `trimStrandsToPlane(strands, { point, normal, rootBeyond, resample })` cuts every strand at its first crossing to the side `normal` points to, keeping the root side, and ends it with a new point on the plane. A strand that never crosses is copied unchanged. A strand whose root is on that far side, or on the plane and leaving it, has nothing left: `rootBeyond: 'remove'` (default) leaves it out and counts it in `report.rootBeyond` and `report.removed`, `'keep'` returns it as it was. Cut strands end with fewer points; `resample: true` puts each back on its original count, evenly along what is left, for ops such as `braidStrands` that need equal counts. `report.keptIndexes` names the input strand behind every output strand.
-- Snake hook and density brushes (#3752, #4200, `src/hair-groom-brushes.js`, `src/hair-groom.js`), available in the library (`loadHairGroomBrushes()` from `src/mesh.js`), in recipe `groom` strokes (`type: 'snakeHook'` with `drag`, `type: 'density'` with `spacing`, `mode`, `seed` and `maxAdded`), and on the Studio hair groom card (`src/studio-groom-brush.js`, `src/studio-groom-controls.js`). `snakeHookStrands` drags the tips of strands along a stroke and `adjustStrandDensity` thins the strands under a brush or fills the gaps between them. When called directly from the library they take plain polylines (root first, 2 to 256 points, at most 16,384 strands), return new arrays and never change the input.
+- Snake hook and density brushes (#3752, #4200, `src/hair-groom-brushes.js`, `src/hair-groom.js`), available in the library (`loadHairGroomBrushes()` from `src/mesh.js`) and in recipe `groom` strokes (`type: 'snakeHook'` with `drag`, `type: 'density'` with `spacing`, `mode`, `seed` and `maxAdded`). `snakeHookStrands` drags the tips of strands along a stroke and `adjustStrandDensity` thins the strands under a brush or fills the gaps between them. When called directly from the library they take plain polylines (root first, 2 to 256 points, at most 16,384 strands), return new arrays and never change the input.
 
 ```js
 import { loadHairGroomBrushes } from 'crucible/addons/mesh';
@@ -1257,7 +992,7 @@ const { strands: evened } = adjustStrandDensity(hooked, { center: [0, 1.6, 0.1],
   - `adjustStrandDensity(strands, { center, radius, spacing, mode, seed, maxAdded, surface })` aims at roots about `spacing` metres apart inside the brush. `mode` is `'both'` (default), `'remove'` or `'add'`. Remove visits the strands under the brush in an order the `seed` sets and drops one when a kept root is closer than `spacing`, so afterwards no two roots inside the brush are closer than `spacing` and strands outside the brush are never dropped. Add tries up to `maxAdded` strands (0 to 4096, default 256; 8 seeded spots for each) and keeps a spot when its root, the blend of the 3 nearest roots, is inside the brush and at least `spacing` from every other root. A new strand has the point count of its nearest neighbour and its points are that blend of the neighbours' shapes, so it looks like the hair around it; give `surface` ({ positions, triangles }) and each new root moves to the nearest point of that surface. Add does not reach a perfect packing: on a test square of four strands a full try added 10 to 15 strands where the spacing would allow about 29, so run it again with another seed to fill more. The same seed gives the same bytes. It returns `{ strands, keptIndexes, addedCount, removedCount }` with the kept strands in input order, then the added ones. An add that would pass 16,384 strands, or that needs more than 20,000,000 candidate checks (`maxAdded` x 8 x the strands near the brush), is refused before any work with the largest `maxAdded` that fits.
 - Emitter children and field influence (#3752, #3881, `src/particle-children.js`, `src/agent-particles.js`), reachable both on recipe emitter systems and in the library (`loadParticleChildren()` from `src/mesh.js`, package path `addons/mesh`). Both work on a plain particle set `{ count, position, velocity?, size?, color?, age?, path? }` (flat arrays, 3 numbers per particle; `path` is `{ points, positions }` for strands, root first), never change their input and give the same bytes for the same seed:
   - In a recipe emitter system (`particles.systems[]`), `children` (`{ mode, count, radius, roundness, neighbors, clump, clumpShape, roughness, seed }`) grows `count` children (`1` to `64`, required) around each alive parent (`simple` scatters in a sphere/disc of `radius` default `0.1` and `roundness` `0` to `1` default `1`; `interpolated` blends `neighbors` `2` to `4` default `3` nearest alive parents, falling back to `simple` when fewer than 2 parents are alive; `clump` `0` to `1` default `0`, `clumpShape` `0.1` to `10` default `1`, `roughness` `0` to `100` default `0`), enforcing `(count + count * children.count) <= 4000` in both validation and baking, and `influence` (`{ density, size, velocity, seed }`) takes scalar field expressions evaluated per alive parent using stable parent IDs so density thinning never pops neighbours. `scene_capabilities` topic `particles` lists these fields.
-  - Operator `bake-sim-keys` (`{ type: "operator", name: "bake-sim-keys", node, start?, end?, framesPerSecond?, tolerance?, angleTolerance? }`, `src/agent-bake-sim-keys.js`, `docs/agent-scene.md`) bakes a recipe cloth sheet (converting primitive sheets into `mesh` geometries with `bakedMorphs` + `morph` `weight` tracks) or an emitter particle system (into `<node>-p<i>` nodes with `translation`, `rotation`, `scale` and `STEP` `visible` tracks within the 128-track scene limit) and removes the live cloth sheet or emitter system.
+  - Operator `bake-sim-keys` (`{ type: "operator", name: "bake-sim-keys", node, start?, end?, framesPerSecond?, tolerance?, angleTolerance? }`, `src/agent-bake-sim-keys.js`, `docs/agent-scene.md`) bakes an emitter particle system (into `<node>-p<i>` nodes with `translation`, `rotation`, `scale` and `STEP` `visible` tracks within the 128-track scene limit) and removes the live emitter system.
 
 ```js
 import { loadParticleChildren } from '@codepawlhq/crucible/addons/mesh';
@@ -1278,11 +1013,9 @@ const shrunk = applyParticleInfluence(near, { size: position => (position[0] > 5
 
 No Blender parity is claimed for either kind: Blender's particle physics, force fields, children and hair dynamics are not reproduced, and no comparison against a Blender render was run.
 
-### Decision: smoke, fire and liquid in the browser
+### Grid volumes for smoke and fire
 
-Smoke and fire: one baked solver ships, behind `add-explosion` only. `src/gas-sim.js` (Stable Fluids advection and pressure projection, buoyancy, vorticity confinement, a fuel to flame burn) bakes one ground blast at 32 cubed for 72 frames, keyed by fuel and seed and cached on disk, and the grid volume's box scales it to the asked `size` (`src/explosion-grids.js`, `docs/agent-scene.md`). A grid volume (`shape: "grid"`, `docs/volumetric.md`) also draws density, temperature and flame grids baked by EmberGen, Houdini or Blender. There is no general smoke or fire tool with free emitters, colliders or wind. The solver stays one fixed, cached bake rather than a simulation per call because the solver is the cost, not the volume look. A naive CPU step (semi-Lagrangian advection of density plus 20 pressure passes, unoptimised JavaScript, measured on the dev machine) takes about 0.09 s on a 32 cubed grid, 0.14 s on 48 cubed, 0.46 s on 64 cubed and 1.3 s on 96 cubed. A 10 second clip at 60 frames is 600 steps: about 4.6 minutes of baking at 64 cubed, and 157 MB of density frames at 4 bytes a cell, before velocity and temperature. That does not fit an agent's tool call or the package budget. A recipe can already use the depth-clipped volumetric fog, and emitter particles with `scale: "grow"` for puffs. A longer or larger smoke or fire is baked outside the browser, as Spume does for liquid, and played back as a grid volume sequence.
-
-Liquid: keep `addons/spume` playback and do not add a browser solver. Spume plays a baked liquid as parts in 8793 bytes gzip (the `entry:spume` baseline from `npm run size`), and the bake runs offline in another project. A browser FLIP or SPH solver would add its own code, a bounded step budget and a surface reconstruction, and it would face the same step times as the grid above. No browser liquid solver was written or measured, so no speed claim is made about one. Revisit only when an agent task needs a liquid that Spume cannot play back.
+A grid volume (`shape: "grid"`, `docs/volumetric.md`) draws density, temperature and flame grids from `.67vg` sequences. There is no general smoke or fire simulation tool with free emitters, colliders or wind inside MCP. A recipe can already use the depth-clipped volumetric fog, and emitter particles with `scale: "grow"` for puffs.
 
 ### Flipbooks, curves, presets, beams and trails
 

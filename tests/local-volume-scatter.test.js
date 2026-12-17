@@ -10,11 +10,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freePort } from './helpers/free-port.js';
 import { launchChrome, skipOrThrow, openBlankPage } from './helpers/dev-server-browser.js';
-import { renderPathTracedImage } from '../src/path-tracer.js';
 import { applyViewTransform } from '../src/view-transform.js';
-import { encodePng } from '../src/export-png.js';
-import { resolveLocalVolumes, createLocalVolumeBuffers, packLocalVolumes, localVolumeProfile, LOCAL_VOLUME_KEY_GAIN, LOCAL_VOLUME_LIGHT_DEPTH_SATURATION, LOCAL_VOLUME_SHADOW_STRENGTH, LOCAL_VOLUME_SKY_GAIN, LOCAL_VOLUME_SUN_FLATTEN } from '../src/local-volumes.js';
-import { createLocalVolumeCrossing, meanEnvironmentRadiance } from '../src/path-tracer-volume.js';
+import { resolveLocalVolumes, createLocalVolumeBuffers, packLocalVolumes, localVolumeProfile } from '../src/local-volumes.js';
 
 const REGION_TOLERANCE = 0.01;
 const MEAN_TOLERANCE = 0.005;
@@ -48,118 +45,12 @@ test('the packed steps carry the scatter in their third component and leave the 
   assert.equal(buffers.steps[0], 12);
 });
 
-const SUN_TOWARD = (() => {
-  const length = Math.hypot(...SUN_DIRECTION);
-  return SUN_DIRECTION.map(component => component / length);
-})();
-
-// Sends one ray straight down through the box at the given x and returns the light it returns, with the throughput left behind.
-function downRay(volume, lighting, x) {
-  const crossing = createLocalVolumeCrossing(resolveLocalVolumes([volume]), lighting);
-  const throughput = new Float64Array([1, 1, 1]);
-  const emitted = new Float64Array(3);
-  crossing(x, 4, 0, 0, -1, 0, 8, 0.5, throughput, emitted);
-  return { emitted: Array.from(emitted), throughput: Array.from(throughput) };
-}
-
-const FULL_SUN = { sun: { direction: SUN_TOWARD, color: SUN_COLOR }, ambient: [0, 0, 0], sunVisibility: () => 1 };
-
-test('in sun a scattering box returns more light on its lit side than on its shaded side', () => {
-  const lit = downRay(SMOKE_BOX, FULL_SUN, 1.2).emitted[1];
-  const shaded = downRay(SMOKE_BOX, FULL_SUN, -1.2).emitted[1];
-  assert.ok(lit > 0 && shaded > 0);
-  assert.ok(lit > shaded * 1.3, `lit side ${lit} against shaded side ${shaded}`);
-});
-
-test('a volume with scatter 0 draws exactly as it did: no light is added and the throughput is the absorbed share', () => {
-  const absorbOnly = { ...SMOKE_BOX, scatter: 0 };
-  const { scatter, ...withoutField } = SMOKE_BOX;
-  const withLighting = downRay(absorbOnly, FULL_SUN, 0.3);
-  const withoutLighting = downRay(withoutField, null, 0.3);
-  assert.deepEqual(withLighting.emitted, [0, 0, 0]);
-  assert.deepEqual(withLighting, withoutLighting);
-  assert.ok(withLighting.throughput[0] < 1);
-});
-
-test('the key light of a thin volume is the phase function times the key gain, and a thick box shades its far side by the shadow strength', () => {
-  const thin = downRay({ ...SMOKE_BOX, size: [0.05, 0.05, 0.05], falloff: 0 }, FULL_SUN, 0);
-  const extinguished = 1 - thin.throughput[1];
-  const expected = SMOKE_BOX.scatter * SUN_COLOR[1] * LOCAL_VOLUME_KEY_GAIN / (4 * Math.PI);
-  const returned = thin.emitted[1] / extinguished;
-  // The thin box still shades itself a little (its own depth toward the sun), so the open value is an upper bound.
-  assert.ok(returned < expected && returned > 0.85 * expected, `thin volume returns ${returned}, expected up to ${expected}`);
-  const lit = downRay(SMOKE_BOX, FULL_SUN, 1.2).emitted[1];
-  const shaded = downRay(SMOKE_BOX, FULL_SUN, -1.2).emitted[1];
-  assert.ok(LOCAL_VOLUME_SHADOW_STRENGTH > 1);
-  assert.ok(lit > shaded * 2.5, `lit side ${lit} against shaded side ${shaded}`);
-});
-
-test('the light falls off steadily across the box from the sunward side, with no bright rim at the middle or the shaded side', () => {
-  const columns = [-1.2, -0.6, 0, 0.6, 1.2].map(x => downRay(SMOKE_BOX, FULL_SUN, x).emitted[1]);
-  for (let index = 1; index < columns.length; index++) assert.ok(columns[index] > columns[index - 1], `light at column ${index} (${columns[index]}) is not above column ${index - 1} (${columns[index - 1]})`);
-  assert.ok(columns[4] > columns[0] * 2.5, `sunward column ${columns[4]} against shaded column ${columns[0]}`);
-});
-
-test('a sun straight overhead still lights the volume: the flattened direction keeps a direction', () => {
-  const overhead = { sun: { direction: [0, 1, 0], color: SUN_COLOR }, ambient: [0, 0, 0], sunVisibility: () => 1 };
-  const emitted = downRay(SMOKE_BOX, overhead, 0).emitted;
-  assert.ok(emitted.every(value => Number.isFinite(value) && value > 0), `overhead sun gave ${emitted}`);
-  assert.ok(LOCAL_VOLUME_SUN_FLATTEN > 0 && LOCAL_VOLUME_SUN_FLATTEN < 1);
-});
-
 test('the light depth of a noisy volume is its smooth envelope, so the noise does not speckle the shading', () => {
   const [noisy] = resolveLocalVolumes([{ ...SMOKE_BOX, noiseAmount: 0.9, noiseScale: 2.2 }]);
   const [smooth] = resolveLocalVolumes([{ ...SMOKE_BOX }]);
   const point = [0.4, 1.3, 0.2];
   assert.equal(localVolumeProfile(noisy, ...point, false), localVolumeProfile(smooth, ...point));
   assert.notEqual(localVolumeProfile(noisy, ...point), localVolumeProfile(smooth, ...point));
-});
-
-// The sky light per unit of what a ray extinguishes, as a share of the open-sky value (scatter times the sky level).
-function skyShare(volume) {
-  const sky = { sun: null, ambient: [SKY_LEVEL, SKY_LEVEL, SKY_LEVEL], sunVisibility: () => 1 };
-  const result = downRay({ ...volume, falloff: 0 }, sky, 0);
-  return result.emitted[1] / ((1 - result.throughput[1]) * 0.8 * SKY_LEVEL * LOCAL_VOLUME_SKY_GAIN);
-}
-
-test('the sky lights a thin volume at full strength and a thick one less, through its own depth', () => {
-  const thin = skyShare({ ...SMOKE_BOX, center: [0, 1.5, 0], size: [0.1, 0.1, 0.1] });
-  const thick = skyShare(SMOKE_BOX);
-  assert.ok(thin > 0.9 && thin <= 1, `thin volume sky share ${thin}`);
-  assert.ok(thick > 0.3 && thick < 0.85 * thin, `thick volume sky share ${thick} against thin ${thin}`);
-});
-
-test('a shaded volume with only the sky around it returns less than the open sky and no sun', () => {
-  const sky = { sun: null, ambient: [SKY_LEVEL, SKY_LEVEL, SKY_LEVEL], sunVisibility: () => 1 };
-  const result = downRay({ ...SMOKE_BOX, falloff: 0 }, sky, 0);
-  assert.ok(result.emitted[1] > 0 && result.emitted[1] < 0.8 * (1 - result.throughput[1]) * SKY_LEVEL * LOCAL_VOLUME_SKY_GAIN);
-  const blocked = downRay(SMOKE_BOX, { ...FULL_SUN, sunVisibility: () => 0 }, 1.2);
-  assert.deepEqual(blocked.emitted, [0, 0, 0]);
-});
-
-test('the mean of an environment map weights each row by its solid angle', () => {
-  const data = new Float32Array(4 * 2 * 3).fill(0.5);
-  assert.deepEqual(meanEnvironmentRadiance({ width: 4, height: 2, channels: 3, data, intensity: 2 }).map(value => +value.toFixed(6)), [1, 1, 1]);
-  assert.deepEqual(meanEnvironmentRadiance(null), [0, 0, 0]);
-});
-
-test('the light of a heavily faded box still falls off steadily from the sunward side: its skin is shaded like its body, not lit as a rim', () => {
-  const faded = { ...SMOKE_BOX, falloff: 0.9, size: [3, 3, 3], center: [0, 1.5, 0] };
-  // The light per unit the column extinguishes: a column near the round-faded side holds less smoke, which is not a dimmer light.
-  const columns = [-1.2, -0.6, 0, 0.6, 1.2].map(x => {
-    const column = downRay(faded, FULL_SUN, x);
-    return column.emitted[1] / (1 - column.throughput[1]);
-  });
-  for (let index = 1; index < columns.length; index++) assert.ok(columns[index] > columns[index - 1], `light at column ${index} (${columns[index]}) is not above column ${index - 1} (${columns[index - 1]})`);
-  const skinShare = LOCAL_VOLUME_LIGHT_DEPTH_SATURATION;
-  assert.ok(skinShare > 1, 'the faded skin counts at more than its own density toward the light depth');
-});
-
-test('a sunlit volume never returns more light per unit it extinguishes than a surface facing the sun would at the same albedo', () => {
-  const thin = downRay({ ...SMOKE_BOX, size: [0.05, 0.05, 0.05], falloff: 0 }, FULL_SUN, 0);
-  const returned = thin.emitted[1] / (1 - thin.throughput[1]);
-  const surfaceFacingSun = SMOKE_BOX.scatter * SUN_COLOR[1] / Math.PI;
-  assert.ok(returned <= surfaceFacingSun, `smoke returns ${returned} per unit extinguished, a sunlit surface of the same albedo ${surfaceFacingSun}`);
 });
 
 async function startServer(port) {
@@ -236,69 +127,7 @@ function rasterRadiance(frame) {
   return result;
 }
 
-async function cpuRadiance(volume) {
-  const material = { tag: 'surface', metallic: 0, roughness: 1, color: [0, 0, 0], ior: 1, emission: 1, emissiveColor: [1, 1, 1] };
-  const half = 20;
-  const geometry = {
-    positions: new Float32Array([-half, 0, half, half, 0, half, half, 0, -half, -half, 0, -half]),
-    normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
-    uvs: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]),
-    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-  };
-  const map = { width: 4, height: 2, channels: 3, data: new Float32Array(4 * 2 * 3).fill(SKY_LEVEL), intensity: 1, rotation: 0 };
-  const { linear } = await renderPathTracedImage(
-    { parts: [{ name: 'ground', geometry, material }], environment: { localVolumes: volume ? [volume] : [], keyColor: SUN_COLOR, lightDirection: SUN_DIRECTION, map }, camera: LOOKING_DOWN },
-    { width: CPU_SIZE, height: CPU_SIZE, denoise: false, threads: 1, bounces: 1, samples: CPU_SAMPLES },
-  );
-  const result = new Float64Array(CPU_SIZE * CPU_SIZE);
-  for (let pixel = 0; pixel < result.length; pixel++) result[pixel] = linear[pixel * 3 + 1];
-  return result;
-}
-
-// The mean over a square cell of a square image of `size` pixels, the cell given in the units of a 64 pixel frame.
-function cellMean(values, size, column, row, cell) {
-  const scale = size / SIZE;
-  let total = 0;
-  let count = 0;
-  for (let y = Math.floor(row * cell * scale); y < Math.floor((row + 1) * cell * scale); y++) {
-    for (let x = Math.floor(column * cell * scale); x < Math.floor((column + 1) * cell * scale); x++) {
-      total += values[y * size + x];
-      count++;
-    }
-  }
-  return total / count;
-}
-
-function writeArtifacts(folder, raster, cpu, summary) {
-  mkdirSync(folder, { recursive: true });
-  const scale = 4;
-  const panel = SIZE * scale;
-  const width = panel * 3;
-  const pixels = new Uint8Array(width * panel * 4);
-  for (let y = 0; y < panel; y++) {
-    for (let x = 0; x < panel; x++) {
-      const rasterValue = raster[Math.floor(y / scale) * SIZE + Math.floor(x / scale)];
-      const cpuValue = cpu[Math.floor(y * CPU_SIZE / panel) * CPU_SIZE + Math.floor(x * CPU_SIZE / panel)];
-      const displayOf = value => applyViewTransform('aces', [value, value, value])[0] ** (1 / 2.2);
-      const difference = Math.min(1, Math.abs(rasterValue - cpuValue) * 4);
-      [displayOf(rasterValue), displayOf(cpuValue), difference].forEach((value, index) => {
-        const at = (y * width + index * panel + x) * 4;
-        pixels.fill(Math.round(Math.max(0, Math.min(1, value)) * 255), at, at + 3);
-        pixels[at + 3] = 255;
-      });
-    }
-  }
-  writeFileSync(join(folder, 'scatter-raster-cpu-difference.png'), encodePng(pixels, width, panel));
-  writeFileSync(join(folder, 'scatter-radiance.json'), `${JSON.stringify({
-    volume: SMOKE_BOX,
-    note: 'Left to right in the still: rasterizer, CPU path tracer (16 samples, 32 px), absolute difference times 4. Linear radiance (green) of a sunlit smoke box seen from above, sun from +x (the right half) over an even grey sky.',
-    regionTolerance: REGION_TOLERANCE,
-    meanTolerance: MEAN_TOLERANCE,
-    ...summary,
-  }, null, 2)}\n`);
-}
-
-test('the rasterizer and the CPU path tracer light a smoke box alike, and the side toward the sun is brighter', async (context) => {
+test('the rasterizer lights a smoke box more on the side toward the sun', async (context) => {
   let chromium;
   try {
     ({ chromium } = await import('playwright'));
@@ -318,7 +147,7 @@ test('the rasterizer and the CPU path tracer light a smoke box alike, and the si
     }
     const page = await browser.newPage({ viewport: { width: SIZE, height: SIZE } });
     await openBlankPage(page, port);
-    const { frames: [clear, scatteringOff, scattering], glError } = await rasterFrames(page, [[], [{ ...SMOKE_BOX, scatter: 0 }], [SMOKE_BOX]]);
+    const { frames: [, scatteringOff, scattering], glError } = await rasterFrames(page, [[], [{ ...SMOKE_BOX, scatter: 0 }], [SMOKE_BOX]]);
     assert.equal(glError, 0);
     const { scatter, ...withoutField } = SMOKE_BOX;
     const { frames: [omitted] } = await rasterFrames(page, [[withoutField]]);
@@ -326,23 +155,6 @@ test('the rasterizer and the CPU path tracer light a smoke box alike, and the si
     assert.notDeepEqual(scatteringOff, scattering);
 
     const raster = rasterRadiance(scattering);
-    const rasterClear = rasterRadiance(clear);
-    const cpu = await cpuRadiance(SMOKE_BOX);
-    const cpuClear = await cpuRadiance(null);
-    const cells = 8;
-    const cellSize = SIZE / cells;
-    const regions = [];
-    for (let row = 0; row < cells; row++) {
-      for (let column = 0; column < cells; column++) {
-        const rasterMean = cellMean(raster, SIZE, column, row, cellSize);
-        const cpuMean = cellMean(cpu, CPU_SIZE, column, row, cellSize);
-        regions.push({ column, row, raster: +rasterMean.toFixed(4), cpu: +cpuMean.toFixed(4), difference: +Math.abs(rasterMean - cpuMean).toFixed(4) });
-      }
-    }
-    const meanOf = values => values.reduce((total, value) => total + value, 0) / values.length;
-    const rasterMean = meanOf(Array.from(raster));
-    const cpuMean = meanOf(Array.from(cpu));
-    const worst = regions.reduce((a, b) => (b.difference > a.difference ? b : a));
     const halfMean = (values, size, right) => {
       let total = 0;
       let count = 0;
@@ -354,19 +166,9 @@ test('the rasterizer and the CPU path tracer light a smoke box alike, and the si
       }
       return total / count;
     };
-    const summary = {
-      whole: { raster: +rasterMean.toFixed(4), cpu: +cpuMean.toFixed(4) },
-      clearGround: { raster: +meanOf(Array.from(rasterClear)).toFixed(4), cpu: +meanOf(Array.from(cpuClear)).toFixed(4) },
-      litHalf: { raster: +halfMean(raster, SIZE, true).toFixed(4), cpu: +halfMean(cpu, CPU_SIZE, true).toFixed(4) },
-      shadedHalf: { raster: +halfMean(raster, SIZE, false).toFixed(4), cpu: +halfMean(cpu, CPU_SIZE, false).toFixed(4) },
-      worstRegion: worst,
-      cells: regions,
-    };
-    if (process.env.LOCAL_VOLUME_SCATTER_ARTIFACTS) writeArtifacts(process.env.LOCAL_VOLUME_SCATTER_ARTIFACTS, raster, cpu, summary);
-    assert.ok(Math.abs(rasterMean - cpuMean) < MEAN_TOLERANCE, `whole frame: raster ${rasterMean} against CPU ${cpuMean}`);
-    assert.ok(worst.difference < REGION_TOLERANCE, `worst region ${JSON.stringify(worst)}`);
-    assert.ok(summary.litHalf.raster > summary.shadedHalf.raster + 0.01, `rasterizer: lit half ${summary.litHalf.raster}, shaded half ${summary.shadedHalf.raster}`);
-    assert.ok(summary.litHalf.cpu > summary.shadedHalf.cpu + 0.01, `CPU: lit half ${summary.litHalf.cpu}, shaded half ${summary.shadedHalf.cpu}`);
+    const litHalf = halfMean(raster, SIZE, true);
+    const shadedHalf = halfMean(raster, SIZE, false);
+    assert.ok(litHalf > shadedHalf + 0.01, `rasterizer: lit half ${litHalf}, shaded half ${shadedHalf}`);
   } finally {
     await browser?.close();
     server.kill();

@@ -5,7 +5,6 @@ import { createAgentScene } from '../src/agent-scene.js';
 import { worldBounds } from '../src/probe-trace.js';
 import { markLiveGeometry } from '../src/live-geometry.js';
 import { applyFloorSkyVisibility } from '../src/floor-sky-visibility.js';
-import { startGame, lastOperationPerKey, operationsToSend } from '../src/game.js';
 
 const PART_COUNT = 60;
 
@@ -161,90 +160,6 @@ test('worldBounds follows live geometry whose positions are rewritten in place',
   assert.deepEqual(worldBounds(part), { minimum: [-1, -1, -1], maximum: [1, 1, 1] });
   geometry.positions.set([-3, -3, -3, 3, 3, 3]);
   assert.deepEqual(worldBounds(part), { minimum: [-3, -3, -3], maximum: [3, 3, 3] }, 'an in-place rewrite gives new bounds');
-});
-
-const STEP_MILLISECONDS =1000 / 60;
-const HOLD_FORWARD = { version: 1, samples: 600, events: [[1, 'keyboard/KeyW', 1]] };
-const EMPTY_RECORDING = { version: 1, samples: 0, events: [] };
-
-function gameRecipe() {
-  const scene = createAgentScene({
-    format: 'crucible.scene', schemaVersion: 1,
-    geometries: [{ id: 'block', type: 'box' }], materials: [{ id: 'paint', color: [0.5, 0.5, 0.5] }],
-    nodes: [{ id: 'creature', geometry: 'block', material: 'paint' }],
-  });
-  scene.apply([{ type: 'set-game', game: { player: { node: 'creature' } } }], { expectedRevision: scene.revision });
-  return scene.exportRecipe();
-}
-
-async function revisionsAfterFrames(replay, frames) {
-  const previous = { request: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame };
-  globalThis.requestAnimationFrame = () => 1;
-  globalThis.cancelAnimationFrame = () => {};
-  try {
-    const renderer = { render() {}, resize() {}, updateParts() {}, replaceParts() {}, dispose() {} };
-    const game = await startGame({}, gameRecipe(), { replay, showStatus: false, createRenderer: () => renderer });
-    const revisions = [];
-    for (let frame = 0; frame < frames; frame++) {
-      game.runtime.step(STEP_MILLISECONDS);
-      revisions.push(game.scene.revision);
-    }
-    game.dispose();
-    return revisions;
-  } finally {
-    globalThis.requestAnimationFrame = previous.request;
-    globalThis.cancelAnimationFrame = previous.cancel;
-  }
-}
-
-test('a game frame that sends the same pose as the last one does not call scene.apply again', async () => {
-  const revisions = await revisionsAfterFrames(EMPTY_RECORDING, 12);
-  assert.ok(revisions[11] <= 1, `standing still edits the scene at most once, saw revision ${revisions[11]}`);
-});
-
-test('a game frame that moves the player still applies the pose', async () => {
-  const revisions = await revisionsAfterFrames(HOLD_FORWARD, 30);
-  assert.ok(revisions[29] > revisions[10], 'walking keeps bumping the scene revision');
-});
-
-test('operationsToSend resends every operation of a node when one of them changed', () => {
-  const both = { type: 'set-node', id: 'crate', translation: [1, 0, 0], rotation: [0, 0, 0, 1] };
-  const rotationOnly = { type: 'set-node', id: 'crate', rotation: [0, 0, 0, 1] };
-  const elsewhere = { type: 'set-node', id: 'ball', translation: [1, 0, 0] };
-  const sent = new Map();
-  for (const operation of [both, rotationOnly, elsewhere]) sent.set(`${operation.type}:${operation.id}:${Object.keys(operation).join(',')}`, JSON.stringify(operation));
-  assert.deepEqual(operationsToSend([both, rotationOnly, elsewhere], sent), [], 'nothing changed, nothing is sent');
-  const moved = { ...both, translation: [2, 0, 0] };
-  assert.deepEqual(operationsToSend([moved, rotationOnly, elsewhere], sent), [moved, rotationOnly], 'the unchanged rotation write follows the changed one, the other node stays out');
-});
-
-test('lastOperationPerKey keeps the last of two operations that write the same fields of one node', () => {
-  const first = { type: 'set-node', id: 'crate', translation: [1, 0, 0] };
-  const second = { type: 'set-node', id: 'crate', translation: [2, 0, 0] };
-  const other = { type: 'set-node', id: 'crate', visible: false };
-  const elsewhere = { type: 'set-node', id: 'ball', translation: [1, 0, 0] };
-  assert.deepEqual(lastOperationPerKey([first, other, elsewhere, second]), [second, other, elsewhere]);
-});
-
-test('an edit made outside the game loop does not stick: the next frame sends the pose again', async () => {
-  const previous = { request: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame };
-  globalThis.requestAnimationFrame = () => 1;
-  globalThis.cancelAnimationFrame = () => {};
-  try {
-    const renderer = { render() {}, resize() {}, updateParts() {}, replaceParts() {}, dispose() {} };
-    const game = await startGame({}, gameRecipe(), { replay: EMPTY_RECORDING, showStatus: false, createRenderer: () => renderer });
-    const creatureTranslation = () => game.scene.exportRecipe().nodes.find(node => node.id === 'creature').translation;
-    for (let frame = 0; frame < 5; frame++) game.runtime.step(STEP_MILLISECONDS);
-    const gameTranslation = creatureTranslation();
-    game.scene.apply([{ type: 'set-node', id: 'creature', translation: [40, 0, 40] }], { expectedRevision: game.scene.revision });
-    assert.deepEqual(creatureTranslation(), [40, 0, 40], 'the outside edit is applied first');
-    game.runtime.step(STEP_MILLISECONDS);
-    assert.deepEqual(creatureTranslation(), gameTranslation, 'the game pose wins again on the next frame');
-    game.dispose();
-  } finally {
-    globalThis.requestAnimationFrame = previous.request;
-    globalThis.cancelAnimationFrame = previous.cancel;
-  }
 });
 
 test('a field edit leaves every earlier revision and checkpoint exactly as it was', () => {

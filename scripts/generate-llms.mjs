@@ -55,7 +55,6 @@ function taskMap() {
     ['Render a still or a video', '`scene_render_submit`, poll `scene_render_status`, read `scene_render_result`, then `scene_render_release`', 'agent-render-jobs.md'],
     ['Export a model', '`scene_export_glb`, or `scene_export_recipe` for the JSON recipe', 'export-glb.md'],
     ['Scaffold a product showcase viewer', '`crucible init my-showcase` and `@codepawlhq/crucible/addons/showcase`', 'showcase.md'],
-    ['Make a playable game', '`scene_apply` with `set-game` (topic `game` in `scene_capabilities`), then `scene_export_web` for a static folder', 'game.md'],
     ['Recover from an error', '`scene_restore` to a `scene_checkpoint`, or `scene_inspect` for the current revision and retry; every error names its next step', 'mcp.md'],
   ];
   return rows.map(([task, calls, doc]) => `- ${task}: ${calls}. [Docs](${page(doc)})`).join('\n');
@@ -65,7 +64,7 @@ export function buildLlmsText(tools) {
   const toolLines = tools.map(tool => `- \`${tool.name}\`: ${summarize(tool.description ?? '')}`).join('\n');
   return `# Crucible
 
-> A 3D engine that AI agents drive. Glaze draws real-time scenes on WebGL2, and Cook path traces stills on the CPU or WebGL2, and on Vulkan with the optional Cook package. PNG, MP4 and GLB output comes from the same scene.
+> A 3D engine that AI agents drive. Glaze draws real-time scenes on WebGL2 and WebGPU. PNG, MP4 and GLB output comes from the same scene.
 
 Crucible has an MCP server (\`crucible-mcp\`, ${tools.length} tools) that builds, edits, looks at and renders scenes from JSON recipes.
 The same engine is a JavaScript library for pages and Node. The library API is in the guide below.
@@ -73,12 +72,9 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 
 ## Renderers
 
-- Glaze (\`CrucibleRenderer\`) is the real-time rasterizer. It runs on WebGL2 only.
-- Cook is the path tracer. Its backends are cpu (the default), gpu (WebGL2), webgpu (a software BVH in WGSL compute) and native (Vulkan ray queries, from the optional Cook package, \`@codepawlhq/cook\`).
-- An experimental real-time path tracer runs on WebGPU with a WebGL2 fallback. The MCP server does not expose it. MCP render jobs take the cpu, gpu and native backends of Cook.
+- Glaze (\`CrucibleRenderer\`) is the real-time rasterizer running on WebGL2 (with opt-in WebGPU).
 - In the MCP server, \`--backend gpu\` means hardware WebGL2 in Chrome, and \`--backend cpu\` means software rendering.
-- \`scene_render_submit\` takes \`settings.quality\` (draft, realtime, realtime-high, final) and falls back one tier when a tier cannot run; the tiers are in [Render quality](${page('mcp-reference.md')}#render-quality).
-- Planned, not shipped: Glaze on WebGPU, the real-time path tracer behind \`realtime-high\`, and refine at rest. The roadmap is [issue 890](https://github.com/codepawl/crucible/issues/890).
+- \`scene_render_submit\` takes \`settings.quality\` (draft, realtime, realtime-high) and falls back one tier when a tier cannot run; the tiers are in [Render quality](${page('mcp-reference.md')}#render-quality).
 
 ## Connect
 
@@ -105,17 +101,13 @@ ${toolLines}
 
 Call \`scene_capabilities\` for field detail. This list is generated from the server's tool registry by \`scripts/generate-llms.mjs\`.
 
-## If you know three.js
-
-Models write three.js from memory. The section "If you know three.js" of the [complete guide](${page('guide.md')}) maps each common three.js idiom to the Crucible call. The optional addon \`@codepawlhq/crucible-three-compat\` (folder \`packages/three-compat\`, not on npm yet: import it from a source checkout) accepts the common three.js shapes (\`Scene\`, \`Mesh\`, \`MeshStandardMaterial\`, \`PerspectiveCamera\`, the light classes, \`GLTFLoader\`, \`setAnimationLoop\`) and builds Crucible parts from them. It throws an error that names the Crucible call when you use a name it does not support.
-
 ## Docs
 
 - [Complete plain-text guide](${page('guide.md')}): renderer, parts, materials, cameras, animation, export and troubleshooting.
 - [MCP server](${page('mcp.md')}), [MCP reference](${page('mcp-reference.md')}), [scene recipes](${page('agent-scene.md')}), [look and lighting](${page('agent-look.md')}), [motion](${page('agent-motion.md')}), [review](${page('agent-review.md')}), [render jobs](${page('agent-render-jobs.md')}), [imported assets](${page('agent-asset.md')}).
 - [GLB contract](${page('gltf.md')}): supported assets and conversion limits.
 - [Product showcase viewer](${page('showcase.md')}): \`crucible init\`, Prototype and Studio themes, CAD grid floor and orbit controls.
-- [Pricing](${page('pricing')}): free desktop app and MCP server, optional Spark ($12/month) and Fuel ($5+ pay-as-you-go) built-in AI credits, and commercial SDK licensing.
+- [Pricing](${page('pricing')}): free Crucible Studio on the web and MCP server, optional Spark ($12/month) and Fuel ($5+ pay-as-you-go) built-in AI credits, and commercial SDK licensing.
 - [Release metadata](${page('release.json')}): package name, version, install command and commit.
 - [Changelog data](${page('changelog.json')}): every release and the unreleased changes with issue numbers and breaking flags. Read it before relying on a feature the docs describe.
 `;

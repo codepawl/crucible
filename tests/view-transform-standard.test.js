@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toneMapToRgba8 } from '../src/path-tracer.js';
 import { normalizeAgentLook } from '../src/agent-look.js';
 import { fragmentShader, viewTransformShader } from '../src/shaders.js';
 import { applyViewTransform, displayColor, srgbEncode, standardColor } from '../src/view-transform.js';
@@ -35,24 +34,13 @@ test('standard differs from neutral, which shifts shadows and compresses highlig
   assert.ok(neutral[1] < standard[1] - 0.05, 'neutral compresses the highlight that standard clips');
 });
 
-test('the path tracer image and the shader apply it, and the default is untouched', () => {
-  const linear = new Float32Array([0.18, 0.18, 0.18, 2, 2, 2]);
-  const bytes = toneMapToRgba8(linear, 2, 1, { viewTransform: 'standard' });
-  assert.deepEqual([...bytes], [118, 118, 118, 255, 255, 255, 255, 255]);
+test('the shader applies standard view transform and leaves default aces untouched', () => {
   const shader = viewTransformShader.apply(fragmentShader, 'main', 'standard', false);
   assert.ok(shader.includes('0.0031308') && shader.includes('selectedViewTransform(color)') && !shader.includes('2.51 * color'));
-  assert.deepEqual([...toneMapToRgba8(linear, 2, 1)], [...toneMapToRgba8(linear, 2, 1, { viewTransform: 'aces' })]);
 });
 
 test('standard is accepted by the recipe, the names and the capabilities text', () => {
   assert.ok(VIEW_TRANSFORM_NAMES.includes('standard'));
   assert.equal(normalizeAgentLook({ environment: { viewTransform: 'standard' } }).environment.viewTransform, 'standard');
   assert.throws(() => normalizeAgentLook({ environment: { viewTransform: 'sepia' } }), /expected one of aces, agx, neutral, standard/);
-});
-
-test('a native film frame with standard falls back to the JavaScript path, so Cook needs no change', async () => {
-  const { mapLookToCookPost } = await import('../scripts/native-post-look.mjs');
-  const mapped = mapLookToCookPost({ viewTransform: 'standard' });
-  assert.equal(mapped.post, undefined);
-  assert.match(mapped.reason, /no "standard" view transform/);
 });

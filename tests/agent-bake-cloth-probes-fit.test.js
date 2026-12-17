@@ -5,22 +5,7 @@ import { createAgentScene } from '../src/agent-scene.js';
 import { fitSettingsToBudget } from '../src/agent-bake.js';
 import { estimateBake, MAX_BAKE_TEXELS } from '../src/light-bake.js';
 import { BAKE_PRESETS, BAKE_PRESET_PATH_WORK, BAKE_EXPLICIT_PATH_WORK_LIMIT } from '../src/agent-scene-capabilities.js';
-import { closedRoom, clothRoom } from './support/agent-bake-rooms.mjs';
-
-test('a cloth sheet is skipped by the bake and still has no lightmap after a seek past t=0', () => {
-  const scene = createAgentScene(clothRoom());
-  const skipped = scene.inspect().bake.skipped.find(entry => entry.name === 'flag');
-  assert.ok(skipped);
-  assert.match(skipped.reason, /cloth/);
-  scene.sampleMotion(1);
-  const flag = scene.parts.find(part => part.name === 'flag');
-  assert.equal(flag.material.lightMap, undefined);
-  assert.equal(flag.material.emissiveMap, undefined);
-  for (const part of scene.parts) {
-    assert.ok(!part.material.lightMap || part.geometry.lightUvs, `${part.name} has a light map without lightUvs`);
-  }
-  assert.ok(scene.parts.find(part => part.name === 'floor').material.emissiveMap);
-});
+import { closedRoom } from './support/agent-bake-rooms.mjs';
 
 test('a bake places a room probe unless bake.probes is false', () => {
   const withProbe = createAgentScene(closedRoom()).inspect().bake;

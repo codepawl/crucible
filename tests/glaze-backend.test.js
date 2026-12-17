@@ -15,7 +15,6 @@ import { resolveEffects } from '../src/effects.js';
 import { installMeshBlend } from '../src/mesh-blend.js';
 import { drawMeshVolumes } from '../src/mesh-volume-pass.js';
 import { installUserPasses } from '../src/user-pass.js';
-import { attachGaussianSplats, createGaussianSplats } from '../src/gaussian-splats.js';
 import { FogFieldTexture } from '../src/fog-field.js';
 import '../src/fog-shader.js';
 import { requireFeatureCode } from '../src/shader-registry.js';
@@ -908,56 +907,6 @@ test('user-pass.js and user-pass-inputs.js route passes, needs captures, LUTs an
     'uniform2fv', 'bindTextureUnit', 'uniform1i', 'uniformMatrix4fv', 'uniform2f',
     'uniform1f', 'uniform3fv', 'uniform1iv', 'activeTextureUnit', 'drawFullscreenTriangles',
     'deleteTexture', 'deleteFramebuffer', 'deleteProgram',
-  ]) {
-    assert.ok(methodNames.includes(expected), `expected ${expected} call`);
-  }
-});
-
-test('gaussian-splats.js routes textures, buffers, VAOs, states, draws, update and detach through GlazeBackend', () => {
-  const { backend, calls } = createRecordingBackend({
-    maxTextureSize: () => 4096,
-    createDataTexture2D: () => ({ label: 'splatTex' }),
-    createBuffer: () => ({ label: 'orderBuf' }),
-    createVertexArray: () => ({ label: 'splatVao' }),
-    isContextLost: () => false,
-    readIntegerTexture2D: (_texture, _width, _height, destination) => destination.fill(0),
-  });
-  const throwingContext = new Proxy({}, { get() { throw new Error('raw context touched'); } });
-  const renderer = {
-    backend,
-    context: throwingContext,
-    canvas: { width: 32, height: 24 },
-    multisampleFramebuffer: { label: 'msFb' },
-    projection: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -0.2, 0]),
-    view: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-    hdr: false,
-    drawBlendBatches() {},
-    dispose() {},
-  };
-  const splatData = (alphaCut, extra = {}) => createGaussianSplats({
-    count: 1,
-    positions: new Float32Array([0, 0, -4]),
-    scales: new Float32Array([0.1, 0.1, 0.1]),
-    rotations: new Float32Array([1, 0, 0, 0]),
-    colors: new Uint8Array([200, 100, 50, 255]),
-    bounds: { minimum: [-1, -1, -5], maximum: [1, 1, -3] },
-  }, { alphaCut, ...extra });
-
-  const detachBlended = attachGaussianSplats(renderer, splatData(undefined));
-  const detachStylized = attachGaussianSplats(renderer, splatData(0.5, { palette: ['#101010', '#f0f0f0'], outline: { width: 2, color: '#000000' } }));
-  renderer.drawBlendBatches({ eye: [0, 0, 0], exposure: 1 });
-  detachBlended.update({ positions: new Float32Array([0.5, 0, -4]) });
-  detachBlended();
-  detachStylized();
-
-  const methodNames = calls.map((call) => call[0]);
-  for (const expected of [
-    'compileProgram', 'uniformLocation', 'createDataTexture2D', 'createBuffer', 'uploadBuffer',
-    'createVertexArray', 'bindFramebuffer', 'setViewport', 'setRenderState', 'useProgram',
-    'uniformMatrix4fv', 'uniform2f', 'uniform1f', 'uniform1i', 'uniform3fv', 'updateBuffer',
-    'bindTextureUnit', 'bindVertexArray', 'drawInstancedStrip', 'activeTextureUnit',
-    'isContextLost', 'readIntegerTexture2D', 'uploadDataTexture2D', 'deleteTexture',
-    'deleteBuffer', 'deleteVertexArray', 'deleteProgram',
   ]) {
     assert.ok(methodNames.includes(expected), `expected ${expected} call`);
   }

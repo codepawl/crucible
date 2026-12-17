@@ -87,14 +87,6 @@ for (const field of ['size', 'resolution', 'amplitude']) {
   });
 }
 
-test('the path tracer text points at the real scene_capabilities topic', async () => {
-  const server = await readFile(new URL('../scripts/mcp-server.mjs', import.meta.url), 'utf8');
-  const jobs = await readFile(new URL('../skills/render-crucible-media/references/jobs.md', import.meta.url), 'utf8');
-  assert.doesNotMatch(server, /scene_capabilities pathTracer/);
-  assert.doesNotMatch(jobs, /`scene_capabilities`\s*\(`pathTracer`\)/);
-  assert.match(jobs, /topic `jobs`, key `pathTracer`/);
-});
-
 test('crucible-mcp --help lists every option runMcpCli accepts', async () => {
   const bin = await readFile(new URL('../bin/crucible-mcp-flags.mjs', import.meta.url), 'utf8');
   for (const option of ACCEPTED_CLI_OPTIONS) {

@@ -50,7 +50,7 @@ async function untilFinished(jobId) {
 }
 
 test('quality with a budget is refused for the conflict, whatever the tier', async () => {
-  for (const quality of ['draft', 'realtime', 'realtime-high', 'final']) {
+  for (const quality of ['draft', 'realtime', 'realtime-high']) {
     const result = await submit({ quality, budget: { secondsPerFrame: 5 } });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /budget picks the tier: leave settings.quality out/);
@@ -59,7 +59,7 @@ test('quality with a budget is refused for the conflict, whatever the tier', asy
 
 test('capabilities list the tiers of this runtime and a SwiftShader runtime lacks realtime-high', async () => {
   const tiers = (await client.callTool({ name: 'scene_capabilities', arguments: { topic: 'jobs' } })).structuredContent.value.tiers;
-  assert.deepEqual(tiers.map(entry => entry.tier), ['draft', 'realtime', 'realtime-high', 'final']);
+  assert.deepEqual(tiers.map(entry => entry.tier), ['draft', 'realtime', 'realtime-high']);
   assert.equal(tiers[2].available, false);
   assert.match(tiers[2].missing, /hardware GPU/);
 });

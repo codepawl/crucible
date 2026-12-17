@@ -9,7 +9,6 @@ import { MAX_STORED_MORPH_TARGETS } from './shader-registry.js';
 import { realizedGeometry } from './mesh-instances.js';
 import { createHeightSourceResolver } from './mesh-displace-source.js';
 import { checkFaceSlots, faceSlotsOf, groupGeometryBySlot } from './mesh-material-slots.js';
-import { checkPrintability } from './mesh-print-check.js';
 import { findUvOverlaps } from './mesh-uv-overlap.js';
 import { MESH_SMOOTH_ANGLE_DEFAULT } from './agent-scene-capabilities.js';
 
@@ -246,17 +245,15 @@ export function polygonMeshOf(geometry) {
 /**
  * Polygon view and lint of renderer geometry: counts, face sizes, connected parts, face tags, bounds and problems
  * with suggested fixes. The geometry is welded and joined into quads first, as meshFromGeometry does.
- * With `print` ({} or the fields of checkPrintability) the report gains a `print` block, judged as posed by `placement` (a world matrix, the node and how many nodes draw it);
- * with `uvOverlap` (true or the fields of findUvOverlaps) it gains a `uvOverlap` block; neither block is cached.
+ * With `uvOverlap` (true or the fields of findUvOverlaps) it gains a `uvOverlap` block; that block is not cached.
  */
-export function meshReport(geometry, { print, uvOverlap, placement } = {}) {
+export function meshReport(geometry, { uvOverlap } = {}) {
   const cached = cachedMeshReport(geometry);
   const wantUvOverlap = uvOverlap !== undefined && uvOverlap !== false;
-  if (print === undefined && !wantUvOverlap) return cached;
+  if (!wantUvOverlap) return cached;
   return {
     ...cached,
-    ...(print === undefined ? {} : { print: printBlock(geometry, print, placement) }),
-    ...(wantUvOverlap ? { uvOverlap: uvOverlapBlock(geometry, uvOverlap) } : {}),
+    uvOverlap: uvOverlapBlock(geometry, uvOverlap),
   };
 }
 
@@ -265,17 +262,6 @@ function uvOverlapBlock(geometry, uvOverlap) {
     throw invalidField('uvOverlap', uvOverlap, 'true or an options object such as { limit: 200, tolerance: 1e-5, udim: false }', TypeError);
   }
   return findUvOverlaps(polygonMeshOf(geometry), uvOverlap === true ? {} : uvOverlap);
-}
-
-function printBlock(geometry, print, { matrix, node, sharedBy } = {}) {
-  return { ...checkPrintability(geometry, print, matrix), ...(node === undefined ? {} : { node }), ...(sharedBy > 1 ? { sharedBy } : {}) };
-}
-
-/** Where the print check sees a geometry: the world matrix of the first node that draws it, which node that is, and how many draw it. */
-export function printPlacementOf(nodes, graph, geometryId) {
-  const drawing = nodes.filter(candidate => candidate.geometry === geometryId);
-  if (drawing.length === 0) return {};
-  return { matrix: graph.getNode(drawing[0].id).worldMatrix, node: drawing[0].id, sharedBy: drawing.length };
 }
 
 const MAX_WARNING_CODES = 8;

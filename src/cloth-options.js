@@ -254,6 +254,132 @@ function pushAlongOffset(point, collider, triangle, origin, reach, normal) {
   return true;
 }
 
+function pushOutOfBall(point, ball, thickness, normal) {
+  const dx = point[0] - ball.center[0];
+  const dy = point[1] - ball.center[1];
+  const dz = point[2] - ball.center[2];
+  const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const reach = ball.radius + thickness;
+  if (distance >= reach) return false;
+  if (distance > 1e-12) {
+    normal[0] = dx / distance;
+    normal[1] = dy / distance;
+    normal[2] = dz / distance;
+  } else {
+    normal[0] = 0;
+    normal[1] = 1;
+    normal[2] = 0;
+  }
+  for (let axis = 0; axis < 3; axis++) {
+    point[axis] = ball.center[axis] + normal[axis] * reach;
+  }
+  return true;
+}
+
+const capsuleBall = { center: [0, 0, 0], radius: 0 };
+
+function pushOutOfCapsule(point, capsule, thickness, normal) {
+  const { start, end } = capsule;
+  const axisX = end[0] - start[0];
+  const axisY = end[1] - start[1];
+  const axisZ = end[2] - start[2];
+  const lengthSquared = axisX * axisX + axisY * axisY + axisZ * axisZ;
+  const along = (point[0] - start[0]) * axisX + (point[1] - start[1]) * axisY + (point[2] - start[2]) * axisZ;
+  const fraction = lengthSquared > 0 ? Math.min(Math.max(along / lengthSquared, 0), 1) : 0;
+  const centerX = start[0] + axisX * fraction;
+  const centerY = start[1] + axisY * fraction;
+  const centerZ = start[2] + axisZ * fraction;
+  const reach = capsule.radius + thickness;
+  const offsetX = point[0] - centerX;
+  const offsetY = point[1] - centerY;
+  const offsetZ = point[2] - centerZ;
+  if (offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ >= reach * reach) return false;
+  capsuleBall.center[0] = centerX;
+  capsuleBall.center[1] = centerY;
+  capsuleBall.center[2] = centerZ;
+  capsuleBall.radius = capsule.radius;
+  return pushOutOfBall(point, capsuleBall, thickness, normal);
+}
+
+function pushOutOfBox(point, box, thickness, normal) {
+  const { center, axes, halfExtents } = box;
+  const offset = [point[0] - center[0], point[1] - center[1], point[2] - center[2]];
+  const local = axes.map(axis => offset[0] * axis[0] + offset[1] * axis[1] + offset[2] * axis[2]);
+  const closest = local.map((value, index) => Math.min(Math.max(value, -halfExtents[index]), halfExtents[index]));
+  const delta = local.map((value, index) => value - closest[index]);
+  const distance = Math.hypot(...delta);
+  const pushed = [...local];
+  const localNormal = [0, 0, 0];
+  if (distance > 1e-12) {
+    if (distance >= thickness) return false;
+    for (let index = 0; index < 3; index++) {
+      localNormal[index] = delta[index] / distance;
+      pushed[index] = closest[index] + localNormal[index] * thickness;
+    }
+  } else {
+    let shallowest = 0;
+    for (let index = 1; index < 3; index++) {
+      if (halfExtents[index] - Math.abs(local[index]) < halfExtents[shallowest] - Math.abs(local[shallowest])) shallowest = index;
+    }
+    const sign = local[shallowest] >= 0 ? 1 : -1;
+    localNormal[shallowest] = sign;
+    pushed[shallowest] = sign * (halfExtents[shallowest] + thickness);
+  }
+  for (let axis = 0; axis < 3; axis++) {
+    normal[axis] = 0;
+    point[axis] = center[axis];
+    for (let index = 0; index < 3; index++) {
+      normal[axis] += axes[index][axis] * localNormal[index];
+      point[axis] += axes[index][axis] * pushed[index];
+    }
+  }
+  return true;
+}
+
+const PUSH_OUT = { ball: pushOutOfBall, capsule: pushOutOfCapsule, box: pushOutOfBox, mesh: pushOutOfMesh };
+export const CLOTH_COLLIDER_KINDS = Object.freeze(Object.keys(PUSH_OUT));
+
+export function collide(state, previous, colliders, thickness, friction, contactNormals, staticFriction = 0) {
+  const { positions, inverseMasses, particleCount } = state;
+  const point = [0, 0, 0];
+  const normal = [0, 0, 0];
+  const origin = [0, 0, 0];
+  for (let particle = 0; particle < particleCount; particle++) {
+    if (inverseMasses[particle] === 0) continue;
+    const offset = particle * 3;
+    origin[0] = previous[offset];
+    origin[1] = previous[offset + 1];
+    origin[2] = previous[offset + 2];
+    point[0] = positions[offset];
+    point[1] = positions[offset + 1];
+    point[2] = positions[offset + 2];
+    for (const collider of colliders) {
+      const beforeX = point[0];
+      const beforeY = point[1];
+      const beforeZ = point[2];
+      const touched = PUSH_OUT[collider.kind](point, collider, thickness, normal, origin);
+      if (!touched) continue;
+      if (contactNormals) {
+        contactNormals[offset] = normal[0];
+        contactNormals[offset + 1] = normal[1];
+        contactNormals[offset + 2] = normal[2];
+      }
+      const travel = [point[0] - previous[offset], point[1] - previous[offset + 1], point[2] - previous[offset + 2]];
+      const along = travel[0] * normal[0] + travel[1] * normal[1] + travel[2] * normal[2];
+      const depth = Math.hypot(point[0] - beforeX, point[1] - beforeY, point[2] - beforeZ);
+      const sideways = Math.hypot(travel[0] - along * normal[0], travel[1] - along * normal[1], travel[2] - along * normal[2]);
+      const held = staticFriction > 0 && sideways <= staticFriction * depth;
+      const grip = held ? 1 : friction;
+      for (let axis = 0; axis < 3; axis++) {
+        point[axis] -= (travel[axis] - along * normal[axis]) * grip;
+      }
+    }
+    positions[offset] = point[0];
+    positions[offset + 1] = point[1];
+    positions[offset + 2] = point[2];
+  }
+}
+
 
 /** Checks the sewing option and returns the springs, or null when there is none. */
 export function createSewing(sewing, positions, particleCount, substeps) {
