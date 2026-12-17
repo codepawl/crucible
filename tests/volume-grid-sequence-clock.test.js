@@ -49,7 +49,7 @@ test('a recipe with no animation at all still refuses a time and names grid fram
   const recipe = gridOnlyRecipe();
   delete recipe.environment;
   const scene = createAgentScene(recipe);
-  assert.throws(() => scene.sampleMotion(1), /no motion, physics, cloth, particles, placed asset clip or grid volume frames/);
+  assert.throws(() => scene.sampleMotion(1), /no motion, physics, particles, placed asset clip or grid volume frames/);
 });
 
 test('the film timeline gives a grid-only recipe a motion time per shot, so a shot may start its own clock', () => {

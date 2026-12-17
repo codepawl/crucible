@@ -6,9 +6,6 @@ import { meshEditSourceOf } from '../src/agent-mesh.js';
 import { exportGlb } from '../src/export.js';
 import { parseGltf } from '../src/gltf.js';
 import { MAX_MATERIAL_SLOTS } from '../src/mesh-operations.js';
-import { createStudio, createStudioController } from '../src/studio.js';
-import { createMeshEditor } from '../src/studio-mesh-edit.js';
-import { createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 import { FOLDED_APPLY_OPERATION_NOTES, FOLDED_APPLY_OPERATION_TYPES } from '../src/apply-operation-notes.js';
 
 globalThis.GPUBufferUsage ??= { STORAGE: 128, COPY_DST: 8 };
@@ -145,123 +142,6 @@ test('scene_apply assign-face-material assigns by slot index or material ID and 
     () => fullScene.apply([{ type: 'assign-face-material', node: 'box', faces: [0], material: `mat${MAX_MATERIAL_SLOTS}` }], { expectedRevision: fullScene.revision }),
     /at most 16 slots/,
   );
-});
-
-test('Studio Ctrl+J joins red and blue objects (including primitives) into one slotted mesh in 1 undo/redo step', async testContext => {
-  const dom = installStudioDom();
-  const recipe = {
-    format: 'crucible.scene',
-    schemaVersion: 1,
-    materials: [{ id: 'red', color: [1, 0, 0] }, { id: 'blue', color: [0, 0, 1] }],
-    geometries: [
-      { id: 'boxMesh', type: 'mesh', base: { type: 'box', bevel: 0 } },
-      { id: 'sphereShape', type: 'sphere' },
-    ],
-    nodes: [
-      { id: 'redBox', geometry: 'boxMesh', material: 'red', translation: [-1.5, 0, 0] },
-      { id: 'blueSphere', geometry: 'sphereShape', material: 'blue', translation: [1.5, 0, 0] },
-    ],
-    camera: CAMERA,
-  };
-  const studio = createStudio(dom.container, { recipe, renderer: createFakeRenderer() });
-  testContext.after(() => {
-    studio.dispose();
-    dom.uninstall();
-  });
-  studio.renderNow();
-
-  const { controller } = studio;
-  controller.selectNodes(['blueSphere', 'redBox'], { active: 'redBox' });
-  const before = controller.exportRecipe();
-  const keyEvent = dispatch(dom.document, 'keydown', { key: 'j', ctrlKey: true });
-  assert.equal(keyEvent.defaultPrevented, true);
-  for (let attempt = 0; attempt < 200 && controller.exportRecipe().nodes.length !== 1; attempt += 1) {
-    await new Promise(resolve => setImmediate(resolve));
-  }
-
-  const joined = controller.exportRecipe();
-  assert.deepEqual(joined.nodes.map(node => node.id), ['redBox']);
-  const joinedGeometry = joined.geometries.find(geometry => geometry.id === joined.nodes[0].geometry);
-  assert.deepEqual(joinedGeometry.slots, ['red', 'blue']);
-  assert.equal(controller.scene.parts.filter(part => part.name === 'redBox').length, 2);
-
-  // 1 undo restores both original nodes and their geometries cleanly.
-  assert.equal(controller.undo(), true);
-  assert.deepEqual(controller.exportRecipe().nodes.map(node => node.id), before.nodes.map(node => node.id));
-  assert.equal(controller.scene.parts.length, 2);
-
-  // 1 redo restores the joined slotted mesh cleanly.
-  assert.equal(controller.redo(), true);
-  assert.deepEqual(controller.exportRecipe().nodes.map(node => node.id), ['redBox']);
-  assert.equal(controller.scene.parts.filter(part => part.name === 'redBox').length, 2);
-});
-
-test('Studio edit mode works on slotted meshes and assigns face materials via the panel in 1 undo step', async testContext => {
-  const dom = installStudioDom();
-  const studio = createStudio(dom.container, { recipe: redBlueRecipe(), renderer: createFakeRenderer() });
-  testContext.after(() => {
-    studio.dispose();
-    dom.uninstall();
-  });
-  studio.renderNow();
-  const { controller } = studio;
-
-  // Join red and blue first, then enter edit mode on the slotted mesh.
-  const byAriaLabel = (tag, label) => dom.container.querySelectorAll(tag).find(element => element.getAttribute('aria-label') === label);
-  controller.applyImportOperations([{ type: 'join-meshes', node: 'leftBox', nodes: ['rightBox'] }], { selectNodeId: 'leftBox', detail: { kind: 'topology', nodeId: 'leftBox' } });
-  dispatch(dom.document, 'keydown', { key: 'Tab' });
-  const faceSelect = byAriaLabel('select', 'Face material');
-  const panel = faceSelect.parentNode;
-  for (let attempt = 0; attempt < 200 && panel.hidden; attempt += 1) {
-    await new Promise(resolve => setImmediate(resolve));
-  }
-  assert.equal(panel.hidden, false, 'face material panel appears in edit mode');
-  const slotChipsOf = () => panel.querySelectorAll('button').filter(button => button.dataset.faceSlot !== undefined);
-  const slotButtons = slotChipsOf();
-  assert.equal(slotButtons.length, 2);
-
-  // Pick face 0 via studio canvas click, then assign gold via Face material <select> and blue via Scene palette swatch.
-  const part = controller.scene.parts.find(candidate => candidate.name === 'leftBox');
-  assert.ok(meshEditSourceOf(part.geometry), 'slotted part resolves its edit source');
-  const mesh = meshEditSourceOf(part.geometry).mesh;
-  const faceZeroCorners = [];
-  for (let index = mesh.faceOffsets[0]; index < mesh.faceOffsets[1]; index += 1) faceZeroCorners.push(mesh.cornerVertices[index]);
-  const centre = [0, 1, 2].map(axis => faceZeroCorners.reduce((sum, vertex) => sum + mesh.positions[vertex * 3 + axis], 0) / faceZeroCorners.length);
-  const worldCentre = [0, 1, 2].map(axis => part.matrix[axis] * centre[0] + part.matrix[4 + axis] * centre[1] + part.matrix[8 + axis] * centre[2] + part.matrix[12 + axis]);
-  const facePixel = controller.projectWorldPoint(worldCentre);
-  const canvas = dom.container.querySelector('canvas');
-  dispatch(canvas, 'pointerdown', { button: 0, clientX: facePixel.x, clientY: facePixel.y });
-  dispatch(canvas, 'pointerup', { button: 0, clientX: facePixel.x, clientY: facePixel.y });
-  assert.equal(faceSelect.disabled, false, 'Face material select enables once a face is picked');
-
-  faceSelect.value = 'gold';
-  dispatch(faceSelect, 'change');
-  assert.equal(controller.scene.parts.filter(candidate => candidate.name === 'leftBox').length, 3);
-  assert.equal(slotChipsOf().length, 3, 'a slot chip is added for gold');
-
-  // 1 undo restores 2 slots; 1 redo restores 3 slots.
-  assert.equal(controller.undo(), true);
-  assert.equal(controller.scene.parts.filter(candidate => candidate.name === 'leftBox').length, 2);
-  assert.equal(controller.redo(), true);
-  assert.equal(controller.scene.parts.filter(candidate => candidate.name === 'leftBox').length, 3);
-
-  // Choosing blue in the Face material select assigns it to the picked face (1 undo step).
-  faceSelect.value = 'blue';
-  dispatch(faceSelect, 'change');
-  assert.equal(controller.scene.parts.filter(candidate => candidate.name === 'leftBox').length, 2);
-  assert.equal(controller.undo(), true);
-  assert.equal(controller.scene.parts.filter(candidate => candidate.name === 'leftBox').length, 3);
-
-  // Exit Studio edit mode and also check createMeshEditor see-through + error refusal when no face is picked.
-  dispatch(dom.document, 'keydown', { key: 'Tab' });
-  const editor = createMeshEditor({ controller, announce: () => {}, getRenderer: () => ({}), updatePart: () => {} });
-  editor.enter();
-  assert.equal(editor.assignMaterial('gold').ok, false, 'refuses cleanly when no face is picked');
-  editor.setSeeThrough(true);
-  const drawn = editor.partsToDraw(controller.scene.parts).filter(candidate => candidate.name === 'leftBox');
-  assert.equal(drawn.length, 3);
-  assert.ok(drawn.every(candidate => candidate.material.alphaMode === 'blend'));
-  editor.leave();
 });
 
 test('slotless recipes remain byte-identical when joined with matching materials', () => {

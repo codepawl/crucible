@@ -3,7 +3,7 @@
 export const documentationGroups = [
   { title: 'Start here', icon: 'start', ids: ['introduction', 'install', 'first-scene', 'if-you-know-three-js', 'faq'] },
   { title: 'Build a scene', icon: 'cube', ids: ['parts-and-geometry', 'materials-and-color', 'cameras-and-framing', 'renderer-reference'] },
-  { title: 'Look and light', icon: 'image', ids: ['effects-and-lighting', 'hdr-environment-lighting', 'local-lights-and-volume-fog', 'baked-liquid', 'ocean-and-boat-wake', 'explosions-and-volumes', 'bake-light'] },
+  { title: 'Look and light', icon: 'image', ids: ['effects-and-lighting', 'hdr-environment-lighting', 'local-lights-and-volume-fog', 'ocean-and-boat-wake', 'explosions-and-volumes', 'bake-light'] },
   { title: 'Model and fit surfaces', icon: 'cube', ids: ['procedural-modeling', 'sculpt-brushes', 'contact-detection', 'shrinkwrap-and-surface-patches', 'retained-surface-attachments'] },
   { title: 'Worlds', icon: 'world', ids: ['terrain-and-ground-textures', 'trees-and-grass', 'grass-fields'] },
   { title: 'Animate and interact', icon: 'motion', ids: ['deterministic-animation', 'animation-curves-and-mixing', 'skeletal-and-morph-animation', 'recorded-physics', 'assemblies-and-interaction'] },

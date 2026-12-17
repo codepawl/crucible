@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene, normalizeAgentLook } from '../src/agent-scene.js';
 import { CLAY_LOOK_EFFECTS, CLAY_LOOK_MATERIAL, CLAY_LOOK_VIEW_TRANSFORM, clayEffectsFor, clayMaterialFor, clayPartsFor } from '../src/clay-look.js';
-import { STUDIO_LOOK_PRESETS, activeLookPresetId, environmentUnderLook } from '../src/studio-look-gallery.js';
-import { shadingPartsFor, shadingPartsKey } from '../src/studio-shading-parts.js';
 
 function sampleRecipe(environment = {}) {
   return {
@@ -74,23 +72,4 @@ test('environment.clay validates, omits when false, clears with null, and never 
 
   scene.apply([{ type: 'set-environment', environment: { clay: null } }], { expectedRevision: scene.revision });
   assert.equal('clay' in scene.environment, false, 'null clears environment.clay');
-});
-
-test('Studio shadingPartsFor and Looks gallery integrate the Clay look preset', () => {
-  const part = { name: 'hero', material: { color: [0.8, 0.2, 0.2], metallic: 0.8, roughness: 0.2, tag: 'surface' } };
-  const drawn = shadingPartsFor([part], 'rendered', false, undefined, true);
-  assert.deepEqual(drawn[0].material, CLAY_LOOK_MATERIAL);
-  assert.equal(shadingPartsFor([part], 'rendered', false, undefined, false)[0], part);
-  assert.notEqual(shadingPartsKey('rendered', false, undefined, true), shadingPartsKey('rendered', false, undefined, false));
-  assert.equal(shadingPartsKey('solid', false, undefined, true), shadingPartsKey('solid', false, undefined, false));
-
-  const clayPreset = STUDIO_LOOK_PRESETS.find(preset => preset.id === 'clay');
-  assert.ok(clayPreset);
-  assert.equal(clayPreset.viewTransform, CLAY_LOOK_VIEW_TRANSFORM);
-  assert.equal(clayPreset.clay, true);
-  assert.equal(activeLookPresetId({ viewTransform: 'agx', clay: true }), 'clay');
-  assert.equal(activeLookPresetId({ viewTransform: 'aces', clay: true }), 'clay');
-  assert.equal(activeLookPresetId({ viewTransform: 'agx', look: 'warm', clay: true }), null);
-  assert.equal(environmentUnderLook({ setup: 'studio' }, clayPreset).clay, true);
-  assert.equal(environmentUnderLook({ setup: 'studio', clay: true }, STUDIO_LOOK_PRESETS[0]).clay, undefined);
 });

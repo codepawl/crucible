@@ -1,6 +1,5 @@
 import { bakeChangedParts, traceGridKernel } from './agent-bake.js';
 import { groundCoverParts } from './ground-cover.js';
-import { bakeClothWithFields } from './cloth-fields.js';
 import { bakeMaterialPattern } from './material-patterns.js';
 import { traceProbes } from './probe-trace.js';
 import { unwrapUv } from './mesh-uv.js';
@@ -12,7 +11,6 @@ const KERNELS = Object.assign(Object.create(null), {
   lightBake: bakeChangedParts,
   probeTrace: traceProbes,
   gridTrace: traceGridKernel,
-  cloth: bakeClothWithFields,
   pattern: bakeMaterialPattern,
   uvUnwrap: unwrapUv,
   groundCover: groundCoverParts,

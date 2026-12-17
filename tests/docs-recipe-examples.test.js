@@ -77,9 +77,7 @@ const EXAMPLES = {
     block => create(baseRecipe({ geometries: [sea], nodes: [seaNode, boxNode('crate', { translation: [0, 1, 0] }), boxNode('boat', { translation: [4, 1, 0] })], ...block })),
     block => create(baseRecipe({ geometries: [sea], nodes: [seaNode, boxNode('hull', { translation: [0, 1, 0] })],
       physics: { duration: 4, ocean: { geometry: 'sea' }, bodies: [block] } })),
-    block => apply(baseRecipe({ nodes: [floor, boxNode('ball', { translation: [0, 1, 4] }), boxNode('wall', { translation: [0, 1, 0], scale: [3, 2, 0.3] })] }), block),
     block => create(ragdollRecipe(block.physics)),
-    block => create(mergedRecipe(block)),
     block => apply(baseRecipe({ geometries: [{ id: 'block', type: 'box' }], nodes: [floor, boxNode('wall', { translation: [0, 1, -2], scale: [6, 2, 0.3] })] }), [block]),
     // The fields list of #3881 is one key of a particles section, so it is read on a spark system that it can push.
     block => create(mergedRecipe({

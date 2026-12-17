@@ -3,11 +3,11 @@
 export const publishedDocuments = [
   'scene-graph.md', 'modeling.md', 'animation-curves.md', 'animation-mixer.md',
   'gltf-morph.md', 'morph-targets.md', 'skinning.md', 'physics.md',
-  'export-glb.md', 'sculpt.md', 'surface.md', 'mesh-query.md', 'mesh.md','primitives.md', 'shrinkwrap.md', 'spume.md',
+  'export-glb.md', 'sculpt.md', 'surface.md', 'mesh-query.md', 'mesh.md','primitives.md', 'shrinkwrap.md',
   'retarget.md',
   'skeleton-pose.md',
   'prop-grip.md',
-  'vegetation.md', 'terrain.md', 'floor-plan.md', 'grass.md', 'clutter.md', 'light-bake.md', 'gaussian-splats.md', 'gaussian-splat-hybrid.md', 'seamless-loop.md',
+  'vegetation.md', 'terrain.md', 'floor-plan.md', 'grass.md', 'clutter.md', 'light-bake.md', 'seamless-loop.md',
   'camera-path.md', 'lighting.md', 'volumetric.md', 'film-physics.md',
   'audio.md',
   'surface-attachment.md',
@@ -23,5 +23,5 @@ export const publishedDocuments = [
   'agent-review.md',
   // Guides that other published guides and llms.txt link to (#1249).
   'addons.md', 'scene-query.md', 'line-art.md', 'rain.md', 'mesh-blend.md', 'kinetic-text.md', 'material-maps.md', 'user-passes.md', 'clip-planes.md', 'meshlets.md',
-  'webgpu-decision.md', 'packs.md', 'pack.md', 'studio.md', 'studio-embed.md', 'showcase.md', 'cli-agent.md',
+  'webgpu-decision.md', 'packs.md', 'pack.md', 'showcase.md', 'cli-agent.md',
 ];

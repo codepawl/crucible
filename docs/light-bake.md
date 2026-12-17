@@ -98,7 +98,7 @@ A bake that passes its time limit fails with a message that suggests half of wha
 
 When a bake is scaled down, `bake.used` shows what ran and `bake.reduced` is `true`. A house-sized scene gets some baked light instead of none. A scene is refused only when it cannot fit at the floor of 16 samples, 1 bounce and texelsPerUnit 1. The message says how many texels it needs against the 1,000,000 a bake takes, and asks for fewer parts or lights.
 
-A node that hosts cloth is skipped like a hair host, because the cloth simulation replaces its geometry every frame. The renderer also refuses a light map on geometry without `lightUvs`. Baked parts read every other material field live, so motion tracks on colour still work. The lightmap itself is fixed at the rest pose.
+The renderer refuses a light map on geometry without `lightUvs`. Baked parts read every other material field live, so motion tracks on colour still work. The lightmap itself is fixed at the rest pose.
 
 ## How a part draws it
 
@@ -125,7 +125,6 @@ These parts are skipped, with the reason in `report.skipped`:
 - A part with a map or layer map (clearcoat, anisotropy, sheen) that reads the second UV set (`TEXCOORD_1`).
 - A material tag that draws its own look (water, fire, foliage).
 - Skinned or morphing parts.
-- A cloth sheet.
 - A node that hosts a hair or particle system.
 
 Skipped parts still block and reflect light.

@@ -66,24 +66,21 @@ Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `
 - Put parts against each other with `schemaVersion: 2` `place` constraints (`scene_capabilities` topic `constraints`) or v1 node `relations` (`attach`, `gap`, `flush`, `align`, `centered`) so one `set-node` resizes the body and attached parts follow.
 - Surfaces without UVs: material `pattern` (wood, bricks, marble, metal, fabric). Glass: `transmission` with a nonzero
   `thickness`. Details are in `scene_capabilities`.
-- Hide a node with `visible: false`; `castShadow`, `receiveShadow`, `holdout` and `shadowCatcher` are node flags too; a window pane takes `rayVisibility: 'glass'` so the path tracer lets sun and sky through
+- Hide a node with `visible: false`; `castShadow`, `receiveShadow`, `holdout` and `shadowCatcher` are node flags too
   (the last two need a transparent canvas, so they matter for exported composites, not `scene_look`).
 - Characters and creatures: recipe `armatures` plus `skin` per mesh node, `motion.ik`, imported GLBs through the
-  `asset` node field and `scene_asset_catalog`. Physics, cloth, particles and hair are recipe sections.
+  `asset` node field and `scene_asset_catalog`. Physics, particles and hair are recipe sections.
   `scene_inspect` reports their results; read those instead of guessing from a picture.
 - A catalog GLB ID is the file's SHA-256 and changes on a re-export. Place by name instead: `asset: { "name": "sheep_body.glb" }`
   (`assetName` in `scene_create_asset`); pass `id` or `name`, not both.
 - A folder of more than 256 numbered images appears once under `sequences` in `scene_asset_catalog`. Use
   `map: { sequence: { catalog: "frame_####.png", fps } }` on a material, not a `frames` list.
-- Third-party controller or camera kinds exist only when the server owner started it with `--addons` and `--allow-addon`:
-  read `scene_capabilities` topic `addons` for the names, then set `game.player.controller` or `game.camera` to one.
-  You cannot load an addon from a tool.
-- Export (`scene_export_glb`, needs `--jobs`): GLB (supports `compression: "meshopt"` and `variants` for `KHR_materials_variants`, or `output.variants`), or mesh-only `format: "obj" | "stl" | "ply" | "3mf"` with `unit`, `up`, and `nodes`.
+- Export (`scene_export_glb`, needs `--jobs`): GLB (supports `compression: "meshopt"` and `variants` for `KHR_materials_variants`, or `output.variants`), or mesh-only `format: "obj" | "stl" | "ply"` with `unit`, `up`, and `nodes`.
 - Pre-bake & detail bake: check UV overlaps with `mesh_inspect { uvOverlap: true }`, bake high-to-low normal/ORM/channel maps with `material.bakeFrom`, or run one-call decimate + unwrap + bake via `scene_apply { "type": "operator", "name": "bake-sculpt-to-low", "node": ... }`.
 
 ## Finish
 
 Deliver the recipe, one `scene_look` image and any limit you hit. Say what you measured (counts, bounds, seconds)
-apart from what you judged by eye. Do not claim Blender parity or general speed over three.js. Build scenes with these tools, not with a bare three.js script.
+apart from what you judged by eye. Build scenes with these tools, not with a bare script.
 Changes, including unreleased and breaking ones: `https://crucible.codepawl.com/changelog.json`.
 A Crucible bug: `gh issue create -R codepawl/crucible` with the steps, the recipe and a still; no local paths.

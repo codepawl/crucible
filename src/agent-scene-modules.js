@@ -22,10 +22,7 @@ const MODULE_LOADERS = {
   exportVariants: () => import('./export-scene-variants.js'),
   locks: () => import('./agent-locks.js'),
   physics: () => import('./agent-physics.js'),
-  fracture: () => import('./agent-fracture.js'),
   meshParts: () => import('./agent-mesh-parts.js'),
-  explosion: () => import('./agent-explosion.js'),
-  cloth: () => import('./agent-cloth.js'),
   particles: () => import('./agent-particles.js'),
   textPanel: () => import('./text-panel.js'),
   textBillboard: () => import('./text-billboard.js'),
@@ -113,18 +110,15 @@ const MODULE_MARKERS = {
   modeling: ['"type":"sweep"', '"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
   toCurve: ['"op":"to_curve"'],
   text: ['"type":"text"'],
-  motion: ['"motion":{', '"bake-motion"', '"bake-sim-keys"', '"add-explosion"'],
+  motion: ['"motion":{', '"bake-motion"', '"bake-sim-keys"'],
   motionBake: ['"bake-motion"'],
   motionTrackRemoval: ['"removeTracks"'],
   dualQuaternionSkinning: ['"preserveVolume":true'],
   springs: ['"springs":{'],
   face: ['"face":{'],
   settle: ['"type":"settle"'],
-  physics: ['"physics":{', '"fracture-node"', '"add-explosion"'],
-  fracture: ['"type":"fragment"', '"fracture-node"', '"add-explosion"'],
-  explosion: ['"add-explosion"'],
-  cloth: ['"cloth":{'],
-  particles: ['"particles":{', '"add-explosion"'],
+  physics: ['"physics":{'],
+  particles: ['"particles":{'],
   textPanel: ['"text":{'],
   textBillboard: ['"billboard":{'],
   bake: ['"bake":{'],
@@ -151,7 +145,7 @@ const MODULE_MARKERS = {
   detailNormalShader: ['"detailNormalMap"'],
   surfaceCover: ['"surfaceCover"'],
   // Any mention loads it, because an edit can set the density through a path or the environment of an operation.
-  fogShader: ['volumeFog', 'localVolumes', '"add-explosion"'],
+  fogShader: ['volumeFog', 'localVolumes'],
   // A volume that casts a shadow draws the emission of the parts it covers apart from the dimmed light (#1360); loaded up front, the first frame already has it.
   volumeEmissionMask: ['"castShadow":true'],
   worldMaterials: ['"tag":"water"', '"waterPreset"', '"absorption"', '"turbidity"', '"caustics"', '"waterRamp"', '"vegetation":{', '"tag":"foliage"', '"tag":"grass"', '"tag":"terrain"', '"tag":"fire"', '"tag":"smoke"', '"moss"'],
@@ -193,7 +187,7 @@ const MODULE_MARKERS = {
   volumeRamp: ['"emissionRamp"'],
   // Only a motionBlur object that sets a non-zero `objects` loads it; the common `"shutter":0` look does not.
   objectMotionBlur: [/"motionBlur":\{[^}]*"objects":(?!0[,}])/],
-  postSteps: [/"(?:colorBalance|colorCorrection|sunRays|glare|lensDistortion|stylize|composite|localToneMapping|autoExposure)"|"keepHue":|"(?:distortion|flash)":[\[{]|"add-explosion"/],
+  postSteps: [/"(?:colorBalance|colorCorrection|sunRays|glare|lensDistortion|stylize|composite|localToneMapping|autoExposure)"|"keepHue":|"(?:distortion|flash)":[\[{]/],
   bloomPyramid: [/"bloom":\{/, /"bloomStrength":/],
   bakeSimKeys: ['"bake-sim-keys"'],
   bakeSculpt: ['"bake-sculpt-to-low"'],
@@ -224,7 +218,7 @@ export function needsMeshBooleans(value) {
 /** True when a recipe or an operation list carries a physics section or a settle operation, so the host loads the solver first. */
 export function needsPhysics(value) {
   const text = JSON.stringify(value ?? null);
-  return text.includes('"physics":{') || text.includes('"fracture-node"') || text.includes('"type":"settle"') || (text.includes('"add-explosion"') && text.includes('"debris"'));
+  return text.includes('"physics":{') || text.includes('"type":"settle"');
 }
 
 /** True when a recipe has a body with a float field, so the host passes { buoyancy: true } to loadPhysicsEngine. */
@@ -262,7 +256,6 @@ function collectV2GeoModules(geo, modules, depth = 0) {
   } else if (type === 'text') modules.add('text');
   else if (type === 'terrain') modules.add('terrain');
   else if (type === 'floorPlan') modules.add('floorPlan');
-  else if (type === 'fragment') modules.add('fracture');
 }
 
 function v2RecipeModulesFallback(recipe) {
@@ -304,7 +297,6 @@ function v2RecipeModulesFallback(recipe) {
   }
   if (recipe.motion != null) modules.add('motion');
   if (recipe.physics != null) modules.add('physics');
-  if (recipe.cloth != null) modules.add('cloth');
   if (recipe.particles != null) modules.add('particles');
   if (recipe.timeline != null) modules.add('timeline');
   if (recipe.bake != null) { modules.add('bake'); modules.add('bakeDeferred'); }

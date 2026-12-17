@@ -141,28 +141,12 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 
 ## Bench and sample pages
 
-### `studio`
-- Name: Scene studio (development page; Studio is not published on the site)
-- Surface: Bench
-- Reach: `/bench/studio/index.html?setup=off`
-- Source: `bench/studio/index.html`, `bench/studio/main.js`, `src/studio.js`, `src/studio-setup.js`
-- Ready: `Boolean(window.__studioPage?.renderer) && !document.getElementById("studio-loading")`
-- Drive: `node scripts/drive.mjs shot studio`
-- Check: `node scripts/studio-layout-audit.mjs` measures the spacing of this page, its menus and the setup dialog (`docs/studio.md`, "Spacing")
-
 ### `bench-agent-modeling-look-harness`
 - Name: agent-modeling look-harness
 - Surface: Bench
 - Reach: `/bench/agent-modeling/look-harness.html`
 - Source: `bench/agent-modeling/look-harness.html`, `bench/agent-modeling/look-harness.js`
 - Drive: `node scripts/drive.mjs shot bench-agent-modeling-look-harness`
-
-### `bench-crowd-harness`
-- Name: crowd harness
-- Surface: Bench
-- Reach: `/bench/crowd/harness.html`
-- Source: `bench/crowd/harness.html`, `bench/crowd/harness.js`
-- Drive: `node scripts/drive.mjs shot bench-crowd-harness`
 
 ### `bench-flicker-index`
 - Name: Crucible flicker viewer
@@ -450,13 +434,6 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 
 An addon that a program imports and that has no page, tool or command of its own. `src/addon-catalog.js` lists every built-in addon, and the `docs` page shows that list.
 
-### `gaussian-splat-hybrid`
-- Name: Meshes in a Gaussian splat scan (ground fit, light probe from the splats, shadow tint on the splats, depth composite)
-- Surface: Library
-- Reach: import `@codepawlhq/crucible/addons/gaussian-splat-hybrid`
-- Source: `src/gaussian-splat-hybrid.js`, `docs/gaussian-splat-hybrid.md`
-- Drive: none: not a page (`node --test tests/gaussian-splat-hybrid.test.js`)
-
 ### `fur`
 - Name: Strand fur on a mesh (grow from a seed, step the guides on the CPU or the GPU, draw as shaded ribbons with the `hair` material tag)
 - Surface: Library
@@ -523,17 +500,10 @@ An addon that a program imports and that has no page, tool or command of its own
 - Drive: none: not a page
 
 ### `crucible-convert`
-- Name: Converts one OBJ, STL or PLY mesh file to OBJ, STL, PLY, 3MF or GLB in the unit and up axis you choose (docs/cli-agent.md)
+- Name: Converts one OBJ, STL or PLY mesh file to OBJ, STL, PLY or GLB in the unit and up axis you choose (docs/cli-agent.md)
 - Surface: CLI
-- Reach: command `npx crucible convert <input> --to obj|stl|ply|3mf|glb [--out <file>] [--unit <unit>] [--up y|z]`
-- Source: `bin/crucible-convert.mjs`, `src/import-mesh.js`, `src/export-mesh.js`, `src/export-3mf.js`, `src/export.js`
-- Drive: none: not a page
-
-### `crucible-check-print`
-- Name: Says whether one OBJ, STL or PLY mesh file is ready to print: closed surface, wall thickness, overhang, bed fit and volume (docs/cli-agent.md)
-- Surface: CLI
-- Reach: command `npx crucible check-print <file> [--unit <unit>] [--up y|z] [--min-wall <length>] [--max-overhang <deg>] [--bed <x>x<y>x<z>] [--json]`
-- Source: `bin/crucible-check-print.mjs`, `src/mesh-print-check.js`, `src/import-mesh.js`
+- Reach: command `npx crucible convert <input> --to obj|stl|ply|glb [--out <file>] [--unit <unit>] [--up y|z]`
+- Source: `bin/crucible-convert.mjs`, `src/import-mesh.js`, `src/export-mesh.js`, `src/export.js`
 - Drive: none: not a page
 
 ### `crucible-inspect`

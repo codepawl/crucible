@@ -516,7 +516,6 @@ const GEOMETRY_FIELDS = {
   foliageCard: ['species', 'cards', 'width', 'height', 'bend', 'seed', 'colors', 'wave'],
   terrain: ['size', 'resolution', 'seed', 'amplitude', 'holes', 'featureSize', 'octaves', 'warp', 'ridged', 'mountainAmplitude', 'mountainMask', 'chunks', 'levels', 'paths', 'material'],
   cloud: ['seed', 'puffs', 'width', 'height', 'flatBase', 'resolution', 'levels', 'upBias', 'unionSoftness'],
-  fragment: ['source', 'seed', 'cells', 'index', 'impact', 'impactRadius'],
   floorPlan: ['walls', 'openings', 'stairs', 'height', 'thickness', 'part'],
 };
 setGeometryFields(GEOMETRY_FIELDS);
@@ -724,7 +723,6 @@ function normalizeSharedSections(recipe, limits, alreadyCopied) {
   }
   for (const [section, moduleName, normalizer] of [
     ['physics', 'physics', 'normalizeAgentPhysics'],
-    ['cloth', 'cloth', 'normalizeAgentCloth'],
     ['particles', 'particles', 'normalizeAgentParticles'],
   ]) {
     if (Object.hasOwn(recipe, section)) {
@@ -769,7 +767,7 @@ function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
     return agentSceneModule('sceneV2').normalizeV2Recipe(input, limits, V2_NORMALIZE_HELPERS, { alreadyCopied });
   }
   let recipe = alreadyCopied ? input : copiedJson(input, limits.maxRecipeBytes);
-  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'collections', 'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'output'], 'recipe');
+  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'collections', 'motion', 'physics', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'output'], 'recipe');
   if (recipe.format !== 'crucible.scene' || recipe.schemaVersion !== 1) {
     throw invalidField(recipe.format !== 'crucible.scene' ? 'format' : 'schemaVersion', recipe.format !== 'crucible.scene' ? recipe.format : recipe.schemaVersion, recipe.format !== 'crucible.scene' ? '"crucible.scene"' : '1 or 2');
   }
@@ -1073,11 +1071,11 @@ function stagePose(stagedState, time) {
   }
   const camera = sampled?.camera ? cameraPoseFrom(sampled.camera) : stagedState.recipe.camera;
   retainedMatrices(stagedState.parts);
-  const clothGeometries = withTerrainLod(sampledGeometries(stagedState, time, sampled, camera), stagedState, graph, camera);
+  const sampledGeometriesMap = withTerrainLod(sampledGeometries(stagedState, time, sampled, camera), stagedState, graph, camera);
   // Staged last: a pose pending on a decoded asset must be committed or discarded, so nothing above may throw after it.
   const assetClips = stagedState.assetRuntime.animators.length ? agentSceneModule('assets').stageAssetClips(stagedState.assetRuntime, graph, time) : null;
   const movedLook = stagedState.motionSampler && agentSceneModule('motion').motionMovesLook(sampled) ? sampled : null;
-  return { graph, materialUpdates, camera, time, clothGeometries, assetClips, hiddenNodes, opacities, movedLook, morphs: sampled?.morphs ?? null };
+  return { graph, materialUpdates, camera, time, sampledGeometries: sampledGeometriesMap, assetClips, hiddenNodes, opacities, movedLook, morphs: sampled?.morphs ?? null };
 }
 
 function sampledGeometries(stagedState, time, sampled, camera) {
@@ -1090,7 +1088,7 @@ function sampledGeometries(stagedState, time, sampled, camera) {
         waterFoamGeometry: (geometry, material) => agentSceneModule('mesh').waterFoamGeometry(geometry, material),
       })
     : new Map();
-  for (const sampler of time === null ? [stagedState.billboardSampler] : [stagedState.clothSampler, stagedState.particleSampler, stagedState.billboardSampler]) {
+  for (const sampler of time === null ? [stagedState.billboardSampler] : [stagedState.particleSampler, stagedState.billboardSampler]) {
     sampler?.sample(time ?? 0, camera)?.forEach((geometry, nodeId) => geometries.set(nodeId, geometry));
   }
   return geometries.size ? geometries : null;
@@ -1122,10 +1120,10 @@ function withTerrainLod(geometries, stagedState, graph, camera) {
   return geometries ? new Map([...geometries, ...drawn]) : drawn;
 }
 
-function partsWithCloth(restParts, clothGeometries, previousParts) {
-  if (!clothGeometries) return restParts;
+function withDynamicGeometries(restParts, dynamicGeometries, previousParts) {
+  if (!dynamicGeometries) return restParts;
   const next = restParts.map((part, index) => {
-    const geometry = clothGeometries.get(part.name);
+    const geometry = dynamicGeometries.get(part.name);
     return !geometry ? part : previousParts[index]?.geometry === geometry ? previousParts[index] : Object.freeze({ ...part, geometry });
   });
   return next.length === previousParts.length && next.every((part, index) => part === previousParts[index]) ? previousParts : Object.freeze(next);
@@ -1171,7 +1169,7 @@ function publishPose(stagedState, pose) {
   stagedState.movedLook = pose.movedLook;
   stagedState.motionTime = pose.time;
   const previousParts = stagedState.parts;
-  const sampledParts = partsWithCloth(stagedState.restParts, pose.clothGeometries && (stagedState.recipe.motion ? agentSceneModule('motion').seasKeptInPlace(stagedState, pose.clothGeometries) : pose.clothGeometries), previousParts);
+  const sampledParts = withDynamicGeometries(stagedState.restParts, pose.sampledGeometries && (stagedState.recipe.motion ? agentSceneModule('motion').seasKeptInPlace(stagedState, pose.sampledGeometries) : pose.sampledGeometries), previousParts);
   // Ranked also when the parts did not change: staging an edit ranks the rest parts, so the drawn parts get their ranks back.
   const ranked = stagedState.rankFlushParts ? stagedState.rankFlushParts(sampledParts) : sampledParts;
   stagedState.parts = pose.time === null ? ranked : stagedState.physicsSampler?.withSprayPart(ranked, pose.time, pose.camera, previousParts) ?? ranked;
@@ -1280,7 +1278,6 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   // Undo revisions the latest stage released to fit the vertex budget; the edit's answer tells the agent.
   let releasedRevisionCount = 0;
   let physicsBake = null;
-  let clothBake = null;
   let particleBake = null;
   let lightBake = null;
   // Whether an edit of a built scene shows before its bake is done (#3052): null waits for it, 'previous' draws the last light
@@ -1452,7 +1449,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         const geometry = Object.freeze(plan.addUvs ? plan.addUvs(built) : built);
         const geometryBytes = geometryBufferBytes(geometry);
         const vertices = geometry.positions.length / 3;
-        if (['mesh', 'fragment', 'csg', 'array'].includes(plan.definition.type)) {
+        if (['mesh', 'csg', 'array'].includes(plan.definition.type)) {
           // Edits can grow a mesh past its estimate. Undo history never blocks an edit, so release the oldest revisions before refusing.
           while (revisionHistory.length > 0 && residentStats.vertices + pendingVertices - plan.estimatedVertices + vertices > limits.maxVertices) {
             revisionHistory.shift();
@@ -1460,9 +1457,6 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
             residentStats = geometryStats(ownedGeometryRecords());
           }
           if (residentStats.vertices + pendingVertices - plan.estimatedVertices + vertices > limits.maxVertices) {
-            if (plan.definition.type === 'fragment') {
-              throw invalidField(`geometries.${plan.definition.id}`, `${vertices} render vertices`, 'pieces that fit maxVertices across the scene; use fewer cells or a coarser source geometry');
-            }
             throw new RangeError(`Mesh ${plan.definition.id} has ${vertices} render vertices after its edits, which exceeds maxVertices across the scene. Reduce detail or edits.`);
           }
         } else if (vertices > plan.estimatedVertices || viewBytes(Object.values(geometry)) > plan.estimatedVertices * (56 + TERRAIN_SKY_VISIBILITY_BYTES + (plan.definition.colors ? 12 : 0))) {
@@ -1593,11 +1587,10 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     stagedState.skinStages = createSkinStages(skinBindings);
     stagedState.motionSampler = recipe.motion ? agentSceneModule('motion').compileAgentMotion(recipe.motion, recipe, { normalized: true, geometries }) : null;
     stagedState.physicsSampler = stagePhysics(recipe, geometryRecords);
-    stagedState.clothSampler = stageCloth(recipe, geometryRecords, stagedState.motionSampler);
     stagedState.particleSampler = stageParticles(recipe, geometryRecords, stagedState);
     stagedState.billboardSampler = stageBillboards(recipe, geometryRecords, stagedState);
     stagedState.terrainLodNodes = recipe.geometries.some(geometry => geometry.type === 'terrain') ? agentSceneModule('terrain').terrainLodNodesOf(recipe) : [];
-    const animated = Boolean(stagedState.motionSampler || stagedState.physicsSampler || stagedState.clothSampler || stagedState.particleSampler || stagedState.billboardSampler || assetRuntime.animators.length);
+    const animated = Boolean(stagedState.motionSampler || stagedState.physicsSampler || stagedState.particleSampler || stagedState.billboardSampler || assetRuntime.animators.length);
     stagedState.poseGraph = animated ? compile(recipe, geometries, localBounds, limits) : null;
     stagedState.initialPose = animated ? poseAtPlayhead(stagedState) : stagePose(stagedState, null);
     return stagedState;
@@ -1911,21 +1904,6 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     return physicsBake.sampler;
   }
 
-  // Same rule as physics: an unchanged cloth section on unchanged geometry and nodes reuses the last bake.
-  function stageCloth(recipe, geometryRecords, motionSampler) {
-    if (!recipe.cloth) {
-      return null;
-    }
-    const involved = new Set([...recipe.cloth.sheets, ...(recipe.cloth.colliders ?? [])].map(entry => entry.node));
-    const involvedNodes = recipe.nodes.filter(node => involved.has(node.id));
-    const followsMotion = recipe.cloth.sheets.some(sheet => sheet.pinTo) || (recipe.cloth.colliders ?? []).some(collider => collider.node === undefined);
-    const key = JSON.stringify([recipe.cloth, involvedNodes, involvedNodes.map(node => geometryRecords.get(node.geometry)?.signature), followsMotion ? [recipe.motion, recipe.nodes, recipe.armatures] : null]);
-    if (clothBake?.key !== key) {
-      clothBake = { key, sampler: agentSceneModule('cloth').bakeAgentCloth(recipe.cloth, recipe, geometryMap(geometryRecords), motionSampler) };
-    }
-    return clothBake.sampler;
-  }
-
   // Particle launches are cheap to recompute, but an unchanged section on unchanged nodes still reuses them.
   function stageParticles(recipe, geometryRecords, stagedState) {
     if (!recipe.particles) {
@@ -2100,8 +2078,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       if (time !== null && (!Number.isFinite(time) || time < 0 || time > 3600)) {
         throw invalidField('time', time, 'null or a number of seconds from 0 to 3600, such as 0.5');
       }
-      if (time !== null && !state.motionSampler && !state.physicsSampler && !state.clothSampler && !state.particleSampler && !state.billboardSampler && !state.assetRuntime.animators.length && !state.sequences.length && !state.recipe.environment.localVolumes?.some(volume => volume.frames)) {
-        throw invalidField('time', time, 'null, because this recipe has no motion, physics, cloth, particles, placed asset clip or grid volume frames to sample; add motion first');
+      if (time !== null && !state.motionSampler && !state.physicsSampler && !state.particleSampler && !state.billboardSampler && !state.assetRuntime.animators.length && !state.sequences.length && !state.recipe.environment.localVolumes?.some(volume => volume.frames)) {
+        throw invalidField('time', time, 'null, because this recipe has no motion, physics, particles, placed asset clip or grid volume frames to sample; add motion first');
       }
       const pose = stagePose(state, time);
       rebakeAtPose(pose);
@@ -2271,19 +2249,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           agentSceneModule('motionBake').bakeMotion(candidate, operation, motionBakeSource(state));
           continue;
         }
-        if (operation.type === 'fracture-node') {
-          const { id: fracturedId } = candidate.nodes.find(node => node.id === operation.node) ?? {};
-          agentSceneModule('fracture').fractureNode(candidate, operation, sourceGeometry);
-          if (fracturedId !== undefined) removedNodes.add(fracturedId);
-          continue;
-        }
         if (operation.type === 'separate-faces' || operation.type === 'join-meshes' || operation.type === 'assign-face-material') {
           agentSceneModule('meshParts').applyMeshPartsOperation(candidate, operation, removedNodes, sourceGeometry);
-          continue;
-        }
-        if (operation.type === 'add-explosion') {
-          agentSceneModule('explosion').addExplosion(candidate, operation, { sourceGeometry, fractureNode: fracture => agentSceneModule('fracture').fractureNode(candidate, fracture, sourceGeometry) });
-          if (typeof operation.debris?.node === 'string') removedNodes.add(operation.debris.node);
           continue;
         }
         if (operation.type === 'settle') {
@@ -2422,7 +2389,6 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         ...(state.recipe.motion?.ik?.length ? { motionIk: agentSceneModule('motion').compileAgentMotion(state.recipe.motion, state.recipe).sweepIk() } : {}),
         motion: state.recipe.motion ? { duration: state.recipe.motion.duration, loop: state.recipe.motion.loop, tracks: state.recipe.motion.tracks.length, time: state.motionTime } : null,
         physics: state.physicsSampler ? state.physicsSampler.report() : null,
-        ...(state.clothSampler ? { cloth: state.clothSampler.report() } : {}),
         ...(state.particleSampler ? { particles: state.particleSampler.report() } : {}),
         ...(state.billboardSampler ? { billboards: state.billboardSampler.report() } : {}),
         ...(state.assetRuntime.vegetation ? { vegetation: state.assetRuntime.vegetation } : {}),
@@ -2462,7 +2428,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     },
     /** Polygon counts, parts, face tags and lint problems for recipe geometries (all, or the given IDs). */
     inspectMeshes(options = {}) {
-      knownKeys(options, ['geometries', 'print', 'uvOverlap'], 'mesh inspection');
+      knownKeys(options, ['geometries', 'uvOverlap'], 'mesh inspection');
       const requested = options.geometries ?? [...state.geometries.keys()];
       if (!Array.isArray(requested) || (options.geometries !== undefined && requested.length > MAX_MESH_REPORTS)) {
         throw invalidField('geometries', Array.isArray(requested) ? `${requested.length} IDs` : requested, `a list of at most ${MAX_MESH_REPORTS} geometry IDs, such as ["block"]`);
@@ -2474,7 +2440,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         if (!geometry) {
           throw invalidField('geometries', id, `one of ${[...state.geometries.keys()].join(', ')}`);
         }
-        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry, { print: options.print, uvOverlap: options.uvOverlap, placement: options.print === undefined ? undefined : agentSceneModule('mesh').printPlacementOf(state.recipe.nodes, state.poseGraph ?? state.graph, id) }) };
+        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry, { uvOverlap: options.uvOverlap }) };
       });
       return { revision, meshes, truncated: requested.length > selected.length };
     },

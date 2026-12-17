@@ -51,8 +51,8 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 - `scene_asset_catalog`: List content-bound GLB, BVH motion capture, image, HDRI and look IDs from the asset directory and installed packs.
 - `scene_create_asset`: Create the active scene from a catalog GLB and editable asset recipe.
 - `scene_inspect`: Read revision, counts and selected nodes.
-- `mesh_inspect`: Inspect scene geometries or an --assets mesh file (obj/stl/ply/glb/gltf): counts, parts, tags, bounds, lint, optional 3D print check...
-- `mesh_convert`: Convert an OBJ, STL, PLY, GLB or glTF file in --assets to OBJ, STL, PLY, 3MF or GLB in --jobs/exports (needs --assets and --jobs).
+- `mesh_inspect`: Inspect scene geometries or an --assets mesh file (obj/stl/ply/glb/gltf): counts, parts, tags, bounds, lint and pre-bake UV overlap...
+- `mesh_convert`: Convert an OBJ, STL, PLY, GLB or glTF file in --assets to OBJ, STL, PLY or GLB in --jobs/exports (needs --assets and --jobs).
 - `mesh_edit`: Append edits to a mesh geometry or imported part (or replace edits), atomically: extrude, inset, bevel, boolean, sculpt, shrinkwrap,...
 - `mesh_stack`: Set non-destructive modifier stack on a mesh geometry (scene_capabilities meshModifiers), evaluated after edits; apply moves the first n...
 - `scene_apply`: Atomically edit transforms, look, camera, materials, motion, or imported asset animation/nodes.
@@ -64,7 +64,7 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 - `scene_restore`: Restore a checkpoint atomically using the current revision.
 - `scene_release_checkpoint`: Release one checkpoint slot.
 - `scene_export_recipe`: Read a detached canonical JSON recipe for reproduction.
-- `scene_export_glb`: Export scene to --jobs (GLB, OBJ, STL, PLY, 3MF; returns path, bytes, SHA-256).
+- `scene_export_glb`: Export scene to --jobs (GLB, OBJ, STL, PLY; returns path, bytes, SHA-256).
 - `scene_export_web`: Write a static web bundle in --jobs/exports (keeps newest 4, procedural scenes only).
 - `scene_dispose`: Dispose the active scene and its checkpoints, releasing renderer resources.
 - `scene_render_submit`: Start one asynchronous snapshot job in the configured private job store.

@@ -16,7 +16,6 @@ export const PACKAGE_NAME = '@codepawlhq/crucible';
 
 export const ADDON_CATALOG = [
   { name: 'model', area: 'modeling', summary: 'Load the sample microscope as explodable parts.' },
-  { name: 'studio', area: 'modeling', summary: 'A visual editor that works on the same scene recipe as agents.', doc: true },
   { name: 'modeling', area: 'modeling', summary: 'Lathe, sweep and other agent modeling geometry.', doc: true },
   { name: 'mesh', area: 'modeling', summary: 'Polygon mesh core: half-edge edit mesh, normals and lint.', doc: true },
   { name: 'mesh-query', area: 'modeling', summary: 'Ray, closest-point and distance queries on meshes.', doc: true },
@@ -27,9 +26,7 @@ export const ADDON_CATALOG = [
   { name: 'surface', area: 'modeling', summary: 'Patches that conform to the surface of another part.', doc: true },
   { name: 'surface-attachment', area: 'modeling', summary: 'Stick a part to a triangle that follows a deforming mesh.', doc: true },
   { name: 'shrinkwrap', area: 'modeling', summary: 'Wrap one mesh onto the surface of another.', doc: true },
-  { name: 'fracture', area: 'modeling', summary: 'Voronoi fracture of a closed convex mesh, with glue between pieces.' },
   { name: 'import-mesh', area: 'modeling', summary: 'Read OBJ, STL and PLY files into parts for exportGlb, in any unit and up axis.' },
-  { name: 'export-3mf', area: 'modeling', summary: 'Export parts to a 3MF file for slicers: one object per part, millimetres, Z up.' },
   { name: 'export-mesh', area: 'modeling', summary: 'Export parts to OBJ with MTL, binary STL or binary PLY, in any unit and up axis.' },
   { name: 'gltf', area: 'modeling', summary: 'Load glTF and GLB assets, including very large scenes.', doc: true },
   { name: 'agent-asset', area: 'modeling', summary: 'Authoring state and measurements for assets an agent builds.', doc: true },
@@ -87,8 +84,6 @@ export const ADDON_CATALOG = [
   { name: 'skeleton-pose', area: 'motion', summary: 'Layered skeletal poses with inverse kinematics.', doc: true },
   { name: 'prop-grip', area: 'motion', summary: 'Attach handheld props to character grip sockets with auto finger curl.', doc: true },
   { name: 'retarget', area: 'motion', summary: 'Retarget a clip between humanoid skeletons.', doc: true },
-  { name: 'cloth', area: 'motion', summary: 'Position-based cloth recorded offline as frames.' },
-  { name: 'spume', area: 'motion', summary: 'Play back a liquid bake from Spume.', doc: true },
   { name: 'physics', area: 'motion', summary: 'Rigid bodies with Rapier, recorded for film.', doc: true },
   { name: 'settle', area: 'motion', summary: 'Drop props onto colliders and keep where they rest.' },
 
@@ -102,8 +97,6 @@ export const ADDON_CATALOG = [
   { name: 'grass', area: 'world', summary: 'Grass fields made of real blades.', doc: true },
   { name: 'clutter', area: 'world', summary: 'Pebbles, twigs and leaves scattered in streamable tiles.', doc: true },
   { name: 'rain', area: 'world', summary: 'Camera-local falling rain streaks, ground splashes and wet surfaces.', doc: true },
-  { name: 'gaussian-splats', area: 'world', summary: 'Gaussian splat scenes and objects.', doc: true },
-  { name: 'gaussian-splat-hybrid', area: 'world', summary: 'Stand a mesh in a splat scan: ground fit, light from the scan, shadow on the splats.', doc: true },
 ];
 
 function camelCase(name) {

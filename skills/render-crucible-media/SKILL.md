@@ -46,9 +46,9 @@ submit call fails: tell the user which launch option is missing.
 - Use `settings.motion: { "start": 0 }` to play recipe tracks (camera, nodes, lights, sun, sky, effects). Without it the
   job holds the first pose, which is the usual reason a video is a still frame. A recipe with a `timeline` uses
   `settings.timeline` and rejects `motion` and `animation`.
-- A recipe whose only motion is `physics` (or `cloth`, `particles`), a grid volume sequence or a texture sequence is
-  filmed with `motion: { "start": 0 }`; the job plays the bake on the scene clock, so do not `bake-motion` first. Physics,
-  cloth and particles start at 0 when `motion` is left out; sequences need it set. Video `duration` defaults to the bake length.
+- A recipe whose only motion is `physics` (or `particles`), a grid volume sequence or a texture sequence is
+  filmed with `motion: { "start": 0 }`; the job plays the bake on the scene clock, so do not `bake-motion` first. Physics
+  and particles start at 0 when `motion` is left out; sequences need it set. Video `duration` defaults to the bake length.
 - Imported clips use `settings.animation`; the two clocks are independent.
 - A clip that must repeat with no jump (a post, a wallpaper, a page hero) is a video job with `settings.loop`. Ask the
   person for the loop length and for the effects that loop before you submit: both are their call, never yours.

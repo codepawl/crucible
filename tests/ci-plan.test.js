@@ -74,11 +74,11 @@ test('an empty list runs full', () => {
 });
 
 test('the command line prints the mode and the tests that mention a changed file', () => {
-  const result = spawnSync(process.execPath, ['scripts/ci-plan.mjs', 'tests/studio-keymap.test.js', 'docs/studio.md'], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['scripts/ci-plan.mjs', 'tests/studio-shadow-fit.test.js', 'docs/mcp.md'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const lines = Object.fromEntries(result.stdout.trim().split('\n').map(line => line.split(/=(.*)/s).slice(0, 2)));
   assert.equal(lines.mode, LIGHT_MODE);
-  assert.ok(lines.tests.split(' ').includes('tests/studio-keymap.test.js'), lines.tests);
+  assert.ok(lines.tests.split(' ').includes('tests/studio-shadow-fit.test.js'), lines.tests);
 });
 
 test('the command line prints no tests in full mode', () => {

@@ -129,7 +129,7 @@ A track `{ target: 'Face', property: 'weights', keyframes: [{ time, value: [w0, 
 
 | Item | Value |
 | --- | --- |
-| File | `<jobs>/exports/<uuid>.glb`, or `.obj`, `.stl`, `.ply` or `.3mf` with a mesh `format`. The call takes no path. |
+| File | `<jobs>/exports/<uuid>.glb`, or `.obj`, `.stl` or `.ply` with a mesh `format`. The call takes no path. |
 | `fileName` | A stable name for a round trip, such as `hero` or `hero.glb`: the file is `<jobs>/exports/hero.glb`, the same name overwrites it, and the result adds `overwrote: true` or `false`. Letters, digits, `-`, `_` and `.`, at most 64 characters with the extension. No separator, `..`, leading or trailing dot, or Windows device name such as `con`. The extension is always lower case. A name that differs from an earlier export only in letter case is refused. |
 | GLB result | `path`, `bytes`, `sha256`, `parts`, `clips` and `omitted`. |
 | Mesh result | No `clips`. `omitted` lists only hidden and rest-shape parts. |
@@ -185,7 +185,7 @@ const pool = createMeshWasmPool({ workers: 4 });
 const packOptAccelerator = createPackOptAccelerator(pool);
 ```
 
-- `compression: 'meshopt'` is valid for GLB only; passing it with `obj`, `stl`, `ply`, or `3mf` throws a `RangeError`.
+- `compression: 'meshopt'` is valid for GLB only; passing it with `obj`, `stl`, or `ply` throws a `RangeError`.
 - By default (`quantize: false`), `POSITION` and `TEXCOORD_*` use `EXPONENTIAL` Float32 encoding so coordinates stay exact for skinned and morphed meshes without `KHR_mesh_quantization`. Passing `quantize: true` emits `KHR_mesh_quantization` `SHORT` positions and `OCTAHEDRAL` normals on static parts.
 - Registering `setMeshPackOptAccelerator(...)` runs vertex-cache reordering, fetch optimization, and `EXT_meshopt_compression` encoding inside WebAssembly workers in browsers and Node; Node callers without a registered accelerator fall back to the optional `meshoptimizer` peer dependency.
 
@@ -218,9 +218,9 @@ const ply = exportPly(parts);
 - Export stops past `MAX_MESH_EXPORT_TRIANGLES` (1,000,000) and names the field it rejected.
 - MTL colors are the linear base colors of the parts.
 
-### OBJ, STL, PLY and 3MF from `scene_export_glb`
+### OBJ, STL and PLY from `scene_export_glb`
 
-`format: 'stl'` (or `'obj'`, `'ply'`, `'3mf'`) writes the current scene as that file in the jobs folder:
+`format: 'stl'` (or `'obj'`, `'ply'`) writes the current scene as that file in the jobs folder:
 
 ```json
 { "sessionId": "...", "format": "stl", "unit": "mm", "up": "z" }
@@ -230,33 +230,12 @@ The result has the same `path`, `filename`, `mimeType`, `bytes`, `sha256` and `k
 
 - With no `unit`, the file uses the recipe's `output.units` (metres when it has none). `unitFrom` says where the unit came from: `request`, `recipe` or `default`. Pass `unit: 'm'` if something downstream expects metres.
 - `unit` and `up` apply to OBJ, STL and PLY. With a GLB the call fails and says to pass a mesh `format` or drop them.
-- `3mf` is always in millimetres with Z up, so passing `unit` or `up` with it fails. Each exported part is one named object.
 - `nodes` lists up to 256 node IDs. Only those nodes and the nodes below them are written. It works for mesh formats on a recipe scene only. A GLB always holds the whole scene.
 - `motionTime` seeks the motion and writes that pose, as for a GLB. `clip` and `maxTextureSize` fail with a mesh format.
 - Hidden parts are left out and `omitted` lists them, such as `"2 hidden parts"`. A hidden node named in `nodes` fails and says to show it.
 - OBJ saves the `.obj` only, with no material library lines.
 - Skinned and morphed parts are written in the rest shape, and `omitted` says so.
 - Past 1,000,000 triangles or 32 MiB the call fails and says to pass `nodes` or simplify the scene.
-- Check a file before printing with `crucible check-print` ([cli-agent.md](cli-agent.md#check-a-mesh-file-before-you-print-it-crucible-check-print)).
-
-## 3MF
-
-`export3mf(parts)` returns a 3MF package as a `Uint8Array`: an uncompressed zip with the same bytes for the same parts.
-
-```js
-import { export3mf } from '@codepawlhq/crucible/addons/export-3mf';
-
-const bytes = export3mf(parts); // save as part.3mf
-```
-
-- The model uses millimeters. The scene's Y up turns a quarter turn to Z up, so it takes no `unit` or `up`.
-- Each part is one object with its name (XML escaped, at most 64 characters, `part_<n>` when empty). Vertices are in world space with outward winding.
-- Parts keep their place in the scene. Move them onto the bed in the slicer.
-- An open mesh is written as it is, with no repair. A triangle that repeats a vertex is dropped, and a part left with no triangle is refused.
-- The parts carry no colors, materials or textures.
-- A scene past 1,000,000 triangles is refused, as for STL.
-
-Reading 3MF is not supported: `crucible convert` refuses a `.3mf` input and says so.
 
 ## Reading OBJ, STL and PLY files
 

@@ -20,7 +20,6 @@ const addonLoaders = import.meta.glob([
   './shrinkwrap.js',
   './surface-attachment.js',
   './physics.js',
-  './spume.js',
   './retarget.js',
   './skeleton-pose.js',
   './prop-grip.js',
@@ -55,10 +54,8 @@ const addonLoaders = import.meta.glob([
   './light-linking.js',
   './cascaded-shadows.js',
   './compact-color.js',
-  './gaussian-splats.js',
   './replace-textured-parts.js',
   './texture-update.js',
-  './cloth.js',
   './audio.js',
   './update-part-vertices.js',
 ]);

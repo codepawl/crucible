@@ -70,7 +70,7 @@ The command line packs a bundled sky (`sky-clouds`, `studio-softbox`) and refuse
 
 ## What a pack refuses
 
-Pack names the recipe field and what to change. For now it refuses `motion`, `timeline`, `physics`, `cloth`, `particles`, `game`, `postPasses`, `armatures`, the physical `environment.sky`, cascaded shadows, area lights, line art, and material snippets. Scenes light with `environment.setup` or an `environment.hdri` image. The automatic floor is not drawn: put a floor in the recipe.
+Pack names the recipe field and what to change. For now it refuses `motion`, `timeline`, `physics`, `particles`, `postPasses`, `armatures`, the physical `environment.sky`, cascaded shadows, area lights, line art, and material snippets. Scenes light with `environment.setup` or an `environment.hdri` image. The automatic floor is not drawn: put a floor in the recipe.
 
 ## What it costs
 

@@ -114,7 +114,7 @@ const MAXIMUM_GLB_BYTES = 32 * 1024 * 1024;
 const MAXIMUM_KEPT_GLBS = 8;
 const MAXIMUM_KEPT_WEB_BUILDS = 4;
 // Server-chosen UUID names and caller-chosen names (checkExportFileName) both match, so both count toward the kept files.
-const EXPORTED_MODEL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\.(glb|obj|stl|ply|3mf)$/;
+const EXPORTED_MODEL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\.(glb|obj|stl|ply)$/;
 const EXPORTED_WEB_BUILD_NAME = /^web-[0-9a-f-]{36}$/;
 // 30 seconds unless a test harness that starts the server asks for longer (#2741).
 const EVALUATION_TIMEOUT_MS = previewDeadlineMilliseconds();
@@ -1526,7 +1526,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (input.sessionId !== undefined || input.geometry !== undefined || input.geometries !== undefined) {
           return Promise.reject(new TypeError('mesh_inspect takes either a scene (sessionId, geometry, geometries) or a file in --assets, not both.'));
         }
-        return inspectAssetMeshFile({ assetRoot, file: input.file, unit: input.unit, up: input.up, print: input.print, uvOverlap: input.uvOverlap });
+        return inspectAssetMeshFile({ assetRoot, file: input.file, unit: input.unit, up: input.up, uvOverlap: input.uvOverlap });
       }
       if (input.unit !== undefined || input.up !== undefined) {
         return Promise.reject(new TypeError('unit and up apply only when inspecting a mesh file in --assets. Pass file, or omit unit and up.'));
@@ -1945,7 +1945,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         await requirePreviewRenderer();
         await jobs();
         // A mesh export that names no unit gets the scene's own unit on the page, so the unit is sent as asked (#3844).
-        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen, ...(chosen.format === '3mf' ? {} : { unit }) });
+        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen, unit });
         const { data, ...summary } = exported;
         const exportedBytes = Buffer.from(data, 'base64');
         const isGlb = chosen.format === 'glb';

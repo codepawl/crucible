@@ -5,10 +5,6 @@ import { createAgentScene } from '../src/agent-scene.js';
 import { bakePaintMap, readPaintSettings } from '../src/paint-map.js';
 import { flattenPaintStrokes, PAINT_PROJECTIONS } from '../src/paint-flatten.js';
 import { expandSymmetry, facingFactor, PAINT_BLEND_MODES } from '../src/paint-stroke-modes.js';
-import { createStudio } from '../src/studio.js';
-import { blendVertexRgb, createPaintModePanel, VERTEX_BLEND_MODES } from '../src/studio-paint-mode.js';
-import { paintStrokesOf, strokeFromBrush } from '../src/studio-paint-strokes.js';
-import { byDataset, byLabel, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 const SIDE = 32;
 
@@ -214,104 +210,4 @@ test('vertex_color brush rejects bad blend, symmetry and projection fields with 
   assert.throws(() => vertexScene([{ op: 'vertex_color', brush: { points: [[0, 0, 0]], radius: 0.3, color: [1, 0, 0], symmetry: ['w'] } }]), /distinct axes/);
   assert.throws(() => vertexScene([{ op: 'vertex_color', brush: { points: [[0, 0, 0]], radius: 0.3, color: [1, 0, 0], projection: 'surface' } }]), /needs a non-zero direction/);
   assert.throws(() => vertexScene([{ op: 'vertex_color', brush: { points: [[0, 0, 0]], radius: 0.3, color: [1, 0, 0], projection: 'box', direction: [0, 0, 1] } }]), /3d, surface, camera/);
-});
-
-function boxRecipe() {
-  return {
-    format: 'crucible.scene',
-    schemaVersion: 1,
-    geometries: [{ id: 'cube', type: 'mesh', base: { type: 'box', bevel: 0, subdivisions: 2 }, edits: [{ op: 'uv_project', mode: 'cube' }] }],
-    materials: [{ id: 'clay', color: [0.6, 0.5, 0.4], roughness: 0.6, metallic: 0 }],
-    nodes: [{ id: 'hero', label: 'Hero Cube', geometry: 'cube', material: 'clay', translation: [0, 0.5, 0] }],
-    camera: { eye: [2, 2, 4], target: [0, 0.5, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 },
-    environment: { setup: 'studio', lightDirection: [-2, 4, 3], keyIntensity: 1.5, viewTransform: 'aces' },
-  };
-}
-
-function dragOverObject(paint) {
-  for (let pixelY = 40; pixelY < 600; pixelY += 40) {
-    for (let pixelX = 40; pixelX < 900; pixelX += 40) {
-      if (!paint.begin(pixelX, pixelY)) continue;
-      paint.move(pixelX + 6, pixelY + 6);
-      return paint.end();
-    }
-  }
-  return null;
-}
-
-test('Studio Paint tab keeps Blend, Mirror and Project controls active for both Texture and Vertex colors and stores projection on drags', testContext => {
-  const dom = installStudioDom();
-  const studio = createStudio(dom.container, { recipe: boxRecipe(), renderer: createFakeRenderer() });
-  testContext.after(() => {
-    studio.dispose();
-    dom.uninstall();
-  });
-  const { controller } = studio;
-  controller.selectNode('hero');
-  const panel = createPaintModePanel({
-    documentReference: dom.document,
-    controller,
-    announce: () => {},
-    builders: {
-      createElement: (doc, tag, props = {}, ...children) => {
-        const element = doc.createElement(tag);
-        for (const [key, value] of Object.entries(props)) {
-          if (key === 'attributes') for (const [name, attributeValue] of Object.entries(value)) element.setAttribute(name, String(attributeValue));
-          else if (key === 'dataset') Object.assign(element.dataset, value);
-          else element[key] = value;
-        }
-        element.append(...children);
-        return element;
-      },
-      createIcon: doc => doc.createElement('svg'),
-    },
-  });
-  byDataset(panel.element, 'paintMode', 'texture').click();
-  panel.sync();
-
-  const projectionSelect = byLabel(panel.element, 'Stroke projection');
-  assert.deepEqual(Array.from(projectionSelect.children).map(option => option.value), [...PAINT_PROJECTIONS]);
-  projectionSelect.value = 'camera';
-  dispatch(projectionSelect, 'change');
-  byDataset(panel.element, 'paintStrokeSymmetry', 'x').click();
-  const blendSelect = byLabel(panel.element, 'Stroke blend mode');
-  blendSelect.value = 'multiply';
-  dispatch(blendSelect, 'change');
-
-  assert.equal(dragOverObject(panel.viewportPaint).ok, true);
-  const [texStroke] = paintStrokesOf(controller.exportRecipe(), 'hero');
-  assert.equal(texStroke.projection, 'camera');
-  assert.equal(texStroke.blend, 'multiply');
-  assert.deepEqual(texStroke.symmetry, ['x']);
-  assert.equal(texStroke.direction.length, 3);
-  assert.ok(Math.abs(Math.hypot(...texStroke.direction) - 1) < 1e-3, 'stored direction is unit length');
-
-  // Switch to Vertex colors: Blend, Mirror and Project controls stay visible and apply to vertex strokes too.
-  byDataset(panel.element, 'paintTarget', 'vertex').click();
-  assert.equal(projectionSelect.closest('[hidden]'), null, 'Projection stays visible for Vertex colors');
-  projectionSelect.value = 'surface';
-  dispatch(projectionSelect, 'change');
-
-  assert.equal(dragOverObject(panel.viewportPaint).ok, true);
-  const vertexBrush = controller.exportRecipe().geometries[0].edits.at(-1).brush;
-  assert.equal(vertexBrush.projection, 'surface');
-  assert.equal(vertexBrush.blend, 'multiply');
-  assert.deepEqual(vertexBrush.symmetry, ['x']);
-  assert.equal(vertexBrush.direction.length, 3);
-  controller.undo();
-  assert.equal(controller.exportRecipe().geometries[0].edits.filter(edit => edit.brush).length, 0);
-  controller.redo();
-  assert.deepEqual(controller.exportRecipe().geometries[0].edits.at(-1).brush, vertexBrush);
-
-  // Plain 3D brush stores neither projection nor direction.
-  const plain = strokeFromBrush([[0, 0, 0]], { radius: 0.2, strength: 1, falloff: 'smooth', color: '#ffffff', projection: '3d', direction: [0, 0, 1] });
-  assert.equal('projection' in plain, false);
-  assert.equal('direction' in plain, false);
-
-  // Vertex Paint tab Fill Color supports all eight blend modes cleanly.
-  assert.equal(VERTEX_BLEND_MODES.length, 8);
-  assert.deepEqual(blendVertexRgb([0.5, 0.5, 0.5], '#ffffff', 'screen', 1, 1), [1, 1, 1]);
-  assert.deepEqual(blendVertexRgb([0.5, 0.5, 0.5], '#ffffff', 'subtract', 1, 1), [0, 0, 0]);
-  assert.deepEqual(blendVertexRgb([0.5, 0.25, 0.75], '#808080', 'darken', 1, 1).every(v => v <= 0.5), true);
-  assert.deepEqual(blendVertexRgb([0.5, 0.25, 0.75], '#808080', 'lighten', 1, 1).every(v => v >= 0.21), true);
 });

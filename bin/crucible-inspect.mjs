@@ -4,7 +4,31 @@ import { existsSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mergeParts } from './crucible-check-print.mjs';
+
+function transformedPoint(positions, offset, matrix) {
+  const [x, y, z] = [positions[offset], positions[offset + 1], positions[offset + 2]];
+  if (!matrix) return [x, y, z];
+  return [0, 1, 2].map(row => matrix[row] * x + matrix[4 + row] * y + matrix[8 + row] * z + matrix[12 + row]);
+}
+
+export function mergeParts(parts) {
+  const positions = new Float32Array(parts.reduce((total, part) => total + part.geometry.positions.length, 0));
+  const indices = new Uint32Array(parts.reduce((total, part) => total + part.geometry.indices.length, 0));
+  let positionOffset = 0;
+  let indexOffset = 0;
+  for (const { geometry, matrix } of parts) {
+    const vertexBase = positionOffset / 3;
+    for (let offset = 0; offset < geometry.positions.length; offset += 3) {
+      positions.set(transformedPoint(geometry.positions, offset, matrix), positionOffset);
+      positionOffset += 3;
+    }
+    for (const index of geometry.indices) {
+      indices[indexOffset] = index + vertexBase;
+      indexOffset += 1;
+    }
+  }
+  return { positions, indices };
+}
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MESH_EXTENSIONS = Object.freeze(['obj', 'stl', 'ply', 'glb', 'gltf']);

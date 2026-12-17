@@ -85,17 +85,15 @@ test('bad fields are rejected with a clear message', () => {
   assert.throws(() => normalizeForceFields(Array.from({ length: 9 }, () => ({ type: 'drag' }))), /at most 8/);
 });
 
-function sceneWithFields(particleFields, clothFields) {
+function sceneWithFields(particleFields) {
   return {
     format: 'crucible.scene', schemaVersion: 1,
-    geometries: [{ id: 'speck', type: 'box', bevel: 0 }, { id: 'sheet', type: 'grid', segments: 6 }],
+    geometries: [{ id: 'speck', type: 'box', bevel: 0 }],
     materials: [{ id: 'paint', color: [1, 1, 1], doubleSided: true }],
     nodes: [
       { id: 'sparks', geometry: 'speck', material: 'paint' },
-      { id: 'flag', geometry: 'sheet', material: 'paint', translation: [0, 2, 0] },
     ],
     particles: { gravity: [0, 0, 0], fields: particleFields, systems: [{ node: 'sparks', seed: 2, count: 20, lifetime: 3, speed: 1, size: 0.05 }] },
-    cloth: { duration: 1, fields: clothFields, sheets: [{ node: 'flag', pin: ['top'] }] },
   };
 }
 
@@ -103,20 +101,14 @@ function positionsOf(scene, name) {
   return Array.from(scene.parts.find(part => part.name === name).geometry.positions);
 }
 
-test('one field list moves particles and cloth, and a recipe repeats frame for frame', () => {
-  const still = createAgentScene(sceneWithFields([], []));
+test('one field list moves particles, and a recipe repeats frame for frame', () => {
+  const still = createAgentScene(sceneWithFields([]));
   const blown = [{ type: 'wind', direction: [0, 0, 1], strength: 6 }, { type: 'turbulence', strength: 2, seed: 5 }];
-  const first = createAgentScene(sceneWithFields(blown, blown));
-  const second = createAgentScene(sceneWithFields(blown, blown));
+  const first = createAgentScene(sceneWithFields(blown));
+  const second = createAgentScene(sceneWithFields(blown));
   for (const scene of [still, first, second]) scene.sampleMotion(0.9);
-  for (const name of ['sparks', 'flag']) {
-    assert.notDeepEqual(positionsOf(first, name), positionsOf(still, name), `${name} is moved by the fields`);
-    assert.deepEqual(positionsOf(second, name), positionsOf(first, name), `${name} repeats with the same seed`);
-  }
-  const flagBefore = positionsOf(first, 'flag');
-  first.sampleMotion(0.3);
-  first.sampleMotion(0.9);
-  assert.deepEqual(positionsOf(first, 'flag'), flagBefore, 'a seek back repeats the cloth');
+  assert.notDeepEqual(positionsOf(first, 'sparks'), positionsOf(still, 'sparks'), 'sparks is moved by the fields');
+  assert.deepEqual(positionsOf(second, 'sparks'), positionsOf(first, 'sparks'), 'sparks repeats with the same seed');
 });
 
 test('fields lean hair toward the push and clamp it to the strand length', () => {

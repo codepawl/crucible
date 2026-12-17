@@ -7,18 +7,13 @@ import { filterGlbRenderOptions } from '../src/export-glb-render.js';
 import { exportGlb } from '../src/export.js';
 import { exportGlbWithMeshopt } from '../src/export-meshopt.js';
 import { exportObj, exportPly, exportStl } from '../src/export-mesh.js';
-import { export3mf } from '../src/export-3mf.js';
 import { writeMeshExport } from '../src/export-format-options.js';
 import { bakeMovingPartTracks } from '../src/glb-export-motion.js';
 import { omittedFromGlb } from '../src/glb-export-omissions.js';
 import { compileRecipeToPack } from '../src/scene-pack-core.js';
 import { decodePack } from '../src/scene-pack-format.js';
-import { createStudio } from '../src/studio.js';
 import { parseGltf } from '../src/gltf.js';
 import { parseObj, parsePly, parseStl } from '../src/import-mesh.js';
-import { createFakeRenderer, installStudioDom } from './support/studio-dom.mjs';
-
-const VIEWPORT_BOX = { left: 40, top: 30, width: 800, height: 600, right: 840, bottom: 630 };
 
 function makeMixedRecipe(overrides = {}) {
   return {
@@ -95,7 +90,7 @@ test('exportGlb and exportGlbWithMeshopt skip own and collection render: false p
   await assert.rejects(() => exportGlbWithMeshopt(emptyScene.parts, { encoder }), /No parts to export as GLB.*render: false/);
 });
 
-test('exportObj, exportStl, exportPly, export3mf, and writeMeshExport filter out unrendered parts and throw RangeError when none remain', () => {
+test('exportObj, exportStl, exportPly, and writeMeshExport filter out unrendered parts and throw RangeError when none remain', () => {
   const scene = createAgentScene(makeMixedRecipe());
   const singlePartStlTriangles = parseStl(exportStl([scene.parts[0]])).reduce((total, entry) => total + entry.geometry.indices.length / 3, 0);
 
@@ -110,11 +105,6 @@ test('exportObj, exportStl, exportPly, export3mf, and writeMeshExport filter out
   const plyBytes = exportPly(scene.parts);
   assert.equal(parsePly(plyBytes).reduce((total, entry) => total + entry.geometry.indices.length / 3, 0), singlePartStlTriangles);
 
-  const threeMfText = Buffer.from(export3mf(scene.parts)).toString('latin1');
-  assert.equal([...threeMfText.matchAll(/<object id=/g)].length, 1);
-  assert.match(threeMfText, /name="kept"/);
-  assert.doesNotMatch(threeMfText, /name="ownOff"/);
-
   const written = writeMeshExport({ parts: scene.parts, recipeNodes: scene.exportRecipe().nodes, format: 'stl', unit: 'm', up: 'y', maximumBytes: 1e7 });
   assert.equal(written.parts, 1);
   assert.deepEqual(written.omitted, ['2 unrendered parts']);
@@ -123,14 +113,13 @@ test('exportObj, exportStl, exportPly, export3mf, and writeMeshExport filter out
   assert.throws(() => exportObj(allOffParts), /No parts to export as OBJ.*render: false/);
   assert.throws(() => exportStl(allOffParts), /No parts to export as STL.*render: false/);
   assert.throws(() => exportPly(allOffParts), /No parts to export as PLY.*render: false/);
-  assert.throws(() => export3mf(allOffParts), /No parts to export as 3MF.*render: false/);
   assert.throws(
     () => writeMeshExport({ parts: allOffParts, recipeNodes: makeAllUnrenderedRecipe().nodes, format: 'stl', unit: 'm', up: 'y', maximumBytes: 1e7 }),
     /No parts to export as STL.*render: false/,
   );
 });
 
-test('compileRecipeToPack, bakeMovingPartTracks, and Studio export facts respect render: false', async testContext => {
+test('compileRecipeToPack and bakeMovingPartTracks respect render: false', async () => {
   const packRecipe = makeMixedRecipe();
   const packBytes = await compileRecipeToPack(packRecipe);
   const decoded = decodePack(packBytes);
@@ -151,17 +140,7 @@ test('compileRecipeToPack, bakeMovingPartTracks, and Studio export facts respect
   const tracks = bakeMovingPartTracks(scene, recipe.motion);
   assert.deepEqual([...new Set(tracks.map(track => track.target))], ['kept']);
   assert.deepEqual(omittedFromGlb(recipe, { skippedParts: 2 }).slice(0, 1), ['2 unrendered parts']);
-
-  const dom = installStudioDom();
-  const studio = createStudio(dom.container, { recipe: makeAllUnrenderedRecipe(), renderer: createFakeRenderer() });
-  testContext.after(() => {
-    studio.dispose();
-    dom.uninstall();
-  });
-  const root = dom.container.firstElementChild;
-  root.querySelector('.crucible-studio-viewport').box = VIEWPORT_BOX;
-  studio.renderNow();
-  assert.throws(() => exportGlb(studio.controller?.scene.parts ?? createAgentScene(studio.exportRecipe()).parts), /render: false/);
+  assert.throws(() => exportGlb(createAgentScene(makeAllUnrenderedRecipe()).parts), /render: false/);
 });
 
 test('exportGlb resolves variant refs to skipped parts, prunes skipped-only variants, and drops skipped non-hierarchy tracks', async () => {

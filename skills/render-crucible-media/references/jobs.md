@@ -47,9 +47,9 @@ instants a video of that `fps` would show. Leave `duration` out: it is `(stillCo
 
 Video is H.264 with one frame in flight. At most 60 s and 900 frames, so 60 s needs 15 fps or less. A nonlooping
 motion must cover `start + duration`. The animated lights, sun, sky and effects tracks play with the same setting.
-A recipe with `physics` or `cloth` and no authored motion plays its bake on the same clock: send `motion: { "start": 0 }`,
+A recipe with `physics` and no authored motion plays its bake on the same clock: send `motion: { "start": 0 }`,
 leave `duration` out to film the whole bake, and skip `bake-motion` (its 32 node cap does not apply). Nothing that moves
-still fails with an error naming motion, physics, cloth, particles, clips and map sequences.
+still fails with an error naming motion, physics, particles, clips and map sequences.
 Motion blur (`effects.motionBlur.shutter`) needs camera tracks and this `motion` setting.
 
 ## Looping clip
@@ -167,13 +167,12 @@ Four optional settings, off unless set, so defaults write the same bytes as befo
 
 New in 0.21.0. Both play on the `motion` clock, so a recipe whose only animation is one of them takes `motion: { "start": 0 }`.
 
-- Grid volumes (a blast from `add-explosion`, or your own `.67vg` files): a `grid` or each `frames` entry is a plain file name ending in `.67vg` in the server's grid
+- Grid volumes (`.67vg` files): a `grid` or each `frames` entry is a plain file name ending in `.67vg` in the server's grid
   folder (its working directory, or the folder `JS67_GRID_DIRECTORY` names). The frame drawn is `floor(time * fps)`. A grid file is at most 64 MiB, and all grid files
-  plus the placed assets of one call at most 64 MiB. They draw in Glaze, the CPU and WebGPU path tracers and `renderer.backend: "native"` (Cook). With the scene's
+  plus the placed assets of one call at most 64 MiB. They draw in Glaze. With the scene's
   motion blur on, bake with `velocity: true` so the blast smears along its flow. Older grid fires with `blackbodyIntensity` look 3 to 4 times dimmer than before 0.21.0:
   raise it or the exposure.
-- The first draw of a grid volume compiles a shader, so a first `scene_create` or job may take tens of seconds (limit 60 s). The server keeps the blast bake
-  (`CRUCIBLE_BAKE_CACHE`) and Chrome's compiled shaders (`CRUCIBLE_SHADER_CACHE`, GPU backend) between runs, so later runs are fast; `off` or `0` turns them off.
+- The first draw of a grid volume compiles a shader, so a first `scene_create` or job may take tens of seconds (limit 60 s). The server keeps Chrome's compiled shaders (`CRUCIBLE_SHADER_CACHE`, GPU backend) between runs, so later runs are fast; `off` or `0` turns it off.
   A cold first frame is the same pixels as a warm one.
 - Texture sequences: a material `map.sequence` lists up to 4096 frames of up to 2048 pixels. Over 64 frames it streams: the host decodes the frame of each time and keeps
   two, so a video walks the frames in order. A folder of more than 256 numbered images is one `sequences` entry in `scene_asset_catalog`; name it with `catalog` instead of

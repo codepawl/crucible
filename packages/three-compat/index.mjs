@@ -27,7 +27,7 @@ const UNSUPPORTED = {
   InstancedMesh: 'Give parts the same geometry object: the renderer batches them (Crucible: CrucibleRenderer with batching: true).',
   SkinnedMesh: 'Load a rigged GLB with GLTFLoader, then drive it with createSkinPose() and updateSkinPose().',
   AnimationMixer: 'Use createAnimationMixer(parts) from Crucible.',
-  Points: 'Crucible draws triangle parts only. Use small SphereGeometry parts, or the spume addon for particles.',
+  Points: 'Crucible draws triangle parts only. Use small SphereGeometry parts, or particle effects.',
   Line: 'Crucible draws triangle parts only. Use thin CylinderGeometry parts.',
   LineSegments: 'Crucible draws triangle parts only. Use thin CylinderGeometry parts.',
   Sprite: 'Crucible draws triangle parts only. Use PlaneGeometry with a map.',

@@ -975,7 +975,7 @@ function afterMeshBooleans(value, run) {
   return Promise.all(loads).then(run);
 }
 
-// Heavy kernels (light bake, cloth, uv_unwrap, pattern textures) compute on a worker while the page stays responsive;
+// Heavy kernels (light bake, uv_unwrap, pattern textures) compute on a worker while the page stays responsive;
 // the scene is built from the same bytes as on one thread. Reading each part's maps here makes pattern bakes run in the
 // same pass, so the renderer later finds them baked.
 // Where the work ran, for scene_inspect: kernels served by the worker and run inline (with the reason for any
@@ -1951,8 +1951,8 @@ window.__agentPreview = {
     const info = typeof record.scene.inspect === 'function' ? record.scene.inspect() : null;
     const recipe = typeof record.scene.exportRecipe === 'function' ? record.scene.exportRecipe() : null;
     const canSample = typeof record.scene.sampleMotion === 'function' && Boolean(
-      info?.motion || info?.physics || info?.cloth || info?.particles || info?.billboards || info?.textureSequences?.length
-      || recipe?.motion || recipe?.physics || recipe?.cloth || recipe?.particles || recipe?.environment?.localVolumes?.some(volume => volume.frames),
+      info?.motion || info?.physics || info?.particles || info?.billboards || info?.textureSequences?.length
+      || recipe?.motion || recipe?.physics || recipe?.particles || recipe?.environment?.localVolumes?.some(volume => volume.frames),
     );
     if (!hasPerMarkTime || !canSample) {
       const query = sceneQueryFor(record);
@@ -2090,7 +2090,7 @@ window.__agentPreview = {
     const recipe = record.scene.exportRecipe();
     if (format !== 'glb') {
       const { bytes, ...facts } = writeMeshExport({ parts: record.scene.parts, recipeNodes: recipe.nodes ?? [], format, unit: unit ?? defaultMeshExportUnit(format, recipe), up, nodes, maximumBytes });
-      const unitFrom = unit !== undefined || format === '3mf' ? 'request' : (recipe.output?.units ? 'recipe' : 'default');
+      const unitFrom = unit !== undefined ? 'request' : (recipe.output?.units ? 'recipe' : 'default');
       return { sessionId, revision: record.scene.revision, format, ...facts, unitFrom, bytes: bytes.byteLength, data: bytesToBase64(bytes) };
     }
     const { parts, options, written, sun, areaLights } = clip === undefined ? posedExport(record, { bakeMotion: motionTime === undefined }) : clipExport(record, clip);
