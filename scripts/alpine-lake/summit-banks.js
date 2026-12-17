@@ -2,13 +2,13 @@ import { createNoiseHeight } from '../../src/terrain.js';
 import { seededRandom } from '../../src/seeded-random.js';
 import { icoSphere } from '../../src/geometry.js';
 import { buildLaunch } from './summit-launch.js';
-import { buildValleySkyOcclusion } from './summit-occlusion.js';
+import { buildTerrainNormalMap, buildValleySkyOcclusion } from './summit-occlusion.js';
 const { sin, cos, abs, min, max } = Math;
 export function buildSummit(gl) {
   let seed = 0;
   const random = () => seededRandom(seed++, 1, 138);
   let data = [];
-  function uploadMesh() {
+  function uploadMesh(label) {
     const array = gl.createVertexArray();
     gl.bindVertexArray(array);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -18,12 +18,14 @@ export function buildSummit(gl) {
       gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12);
     }
     const count = data.length / 6;
+    if (label) meshStats[label] = Math.round(count / 3);
     data = [];
     return () => {
       gl.bindVertexArray(array);
       gl.drawArrays(gl.TRIANGLES, 0, count);
     };
   }
+  const meshStats = {};
   function tri(a, b, third, color) {
     data.push(...a, ...color, ...b, ...color, ...third, ...color);
   }
@@ -101,7 +103,8 @@ export function buildSummit(gl) {
     previousRow = row;
   }
   const skyOcclusion = buildValleySkyOcclusion(heightGrid);
-  const land = uploadMesh();
+  const terrainNormalMap = buildTerrainNormalMap(heightGrid);
+  const land = uploadMesh('landTris');
   for (let i = 0; i < 2150; i++) {
     const z = 45 - random() * 169,
       x = (random() - 0.5) * 98,
@@ -110,7 +113,7 @@ export function buildSummit(gl) {
     const r = 0.12 + random() ** 4 * 1.56;
     appendShape(stone, x, y - 0.16, z, r, r * 0.77, r * 0.84, [-2, 0, 0], random(), 0.17);
   }
-  const rocks = uploadMesh();
+  const rocks = uploadMesh('rockTris');
   const shoreSeed = seed;
   for (let index = 0; index < 280; index++) {
     const sign = random() < 0.5 ? -1 : 1,
@@ -123,25 +126,52 @@ export function buildSummit(gl) {
     const scale = 0.26 + random() ** 3 * 1.64;
     appendShape(stone, sign * x, y - 0.16, z, scale, scale * 0.71, scale * 0.83, [-2, 0, 0], random() * 0.63, 0.28);
   }
-  const shoreline = uploadMesh();
+  const shoreline = uploadMesh('shorelineTris');
   seed = shoreSeed;
-  function fir(x, y, z, h) {
-    const tint = 0.42 + random() * 0.89;
-    const w = h * (0.105 + 0.081 * random());
-    const bark = [0.18, 0.122, 0.082];
-    quad([x - w * 0.05, y, z], [x + w * 0.05, y, z], [x + 0.02, y + h, z], [x - 0.02, y + h, z], bark);
-    const count = abs(x) < 39 && z > -93 ? 113 : 52;
+  function groveField(x, z) {
+    return 0.5 + 0.5 * sin(x * 0.067 + cos(z * 0.053) * 1.9) * cos(z * 0.071 - sin(x * 0.049) * 1.4);
+  }
+  function fir(x, y, z, baseHeight) {
+    const grove = groveField(x, z);
+    const altitudeFactor = 1 - 0.34 * max(0, min(1, (y - 9) / 14));
+    const h = baseHeight * altitudeFactor * (0.78 + 0.44 * groveField(x * 0.8 + 13, z * 0.8 - 7));
+    const species = grove + (random() - 0.5) * 0.35;
+    const isPine = species >= 0.52;
+    const tint = (0.42 + random() * 0.89) * (0.86 + 0.28 * grove);
+    const groveWarm = 0.84 + 0.34 * groveField(x * 0.65 - 19, z * 0.65 + 23);
+    const w = h * (isPine ? 0.142 + 0.092 * random() : 0.096 + 0.066 * random());
+    const leanX = (random() - 0.5) * 0.05 * h;
+    const leanZ = (random() - 0.5) * 0.05 * h;
+    const bark = isPine ? [0.21, 0.135, 0.088] : [0.165, 0.116, 0.08];
+    quad(
+      [x - w * 0.05, y, z],
+      [x + w * 0.05, y, z],
+      [x + leanX + 0.02, y + h, z + leanZ],
+      [x + leanX - 0.02, y + h, z + leanZ],
+      bark,
+    );
+    const count = abs(x) < 39 && z > -93 ? 113 : 54;
+    const gapPhase = random() * 6.283;
+    const voidThreshold = isPine ? 0.26 + 0.12 * random() : 0.18 + 0.11 * random();
+    const crownBase = isPine ? 0.24 : 0.14;
     for (let k = 0; k < count; k++) {
       const t = k / count,
-        a = k * 2.4,
-        r = w * (1 - t) ** 0.72 * (0.54 + 0.55 * random());
-      const b = y + h * (0.15 + 0.85 * t);
-      const brightness = (0.43 + random() * 0.55) * tint * (0.6 + 0.6 * t);
-      const color = [0.114 * brightness, 0.211 * brightness, 0.114 * brightness];
-      const tip = [x + r * cos(a), b - r * 0.23, z + r * sin(a)];
-      const top = [x, min(b + h * 0.103, y + h * 1.02), z];
+        a = k * 2.4 + (random() - 0.5) * 0.22;
+      const canopyDensity = 0.5 + 0.5 * sin(a * 2 + gapPhase + t * 4.5) * cos(t * 7 + gapPhase * 0.7);
+      if (t > 0.18 && t < 0.9 && canopyDensity < voidThreshold) continue;
+      const r = w * (1 - t) ** (isPine ? 0.64 : 0.78) * (0.52 + 0.58 * random());
+      const cx = x + leanX * t;
+      const cz = z + leanZ * t;
+      const b = y + h * (crownBase + (1 - crownBase) * t);
+      const brightness = (0.43 + random() * 0.55) * tint * (0.58 + 0.62 * t);
+      const color = isPine
+        ? [0.132 * brightness * groveWarm, 0.214 * brightness, 0.09 * brightness / groveWarm]
+        : [0.092 * brightness * groveWarm, 0.194 * brightness, 0.122 * brightness / Math.sqrt(groveWarm)];
+      const droop = isPine ? 0.14 + 0.12 * (1 - t) : 0.23 + 0.14 * (1 - t);
+      const tip = [cx + r * cos(a), b - r * droop, cz + r * sin(a)];
+      const top = [cx, min(b + h * 0.103, y + h * 1.02), cz];
       for (const side of [-1, 1]) {
-        const end = [x + r * 0.76 * cos(a + side * 0.39), b - r * 0.12, z + r * 0.76 * sin(a + side * 0.39)];
+        const end = [cx + r * 0.76 * cos(a + side * 0.39), b - r * 0.12, cz + r * 0.76 * sin(a + side * 0.39)];
         tri(top, tip, end, color);
         if (count > 50) {
           for (let twigIndex = 0; twigIndex < 4; twigIndex++) {
@@ -166,14 +196,14 @@ export function buildSummit(gl) {
       y = height(x, z);
     if (y > 0.22 && y < 15) fir(x, y - 0.48, z, 2.55 + random() ** 1.36 * 7.59);
   }
-  const closeForest = uploadMesh();
+  const closeForest = uploadMesh('closeForestTris');
   for (let index = 0; index < 9200; index++) {
     const x = (random() - 0.5) * 157,
       z = -random() * 175;
     const y = height(x, z);
     if (y > 0.52 && y < 24 && Math.hypot(x, z + 22) > 47) fir(x, y - 0.42, z, 2.17 + random() ** 1.1 * 5.57);
   }
-  const farForest = uploadMesh();
+  const farForest = uploadMesh('farForestTris');
   function forest() {
     closeForest();
     farForest();
@@ -246,17 +276,19 @@ export function buildSummit(gl) {
     }
   }
   // An overhanging branch in the opening shot, with curved blades and a raised midrib.
-  function leafBlade(base, angle, length, tilt, green) {
+  function leafBlade(base, angle, length, tilt, green, curl = 0) {
     const point = (fraction, side) => {
       const span = length * fraction;
       const bow = sin(Math.PI * fraction);
-      const spread = length * 0.28 * bow * side * (0.95 + 0.055 * cos(fraction * 31.416));
+      const asymmetry = side > 0 ? 1.06 : side < 0 ? 0.92 : 1;
+      const spread = length * 0.28 * bow * side * asymmetry * (0.95 + 0.055 * cos(fraction * 31.416));
+      const localAngle = angle + curl * fraction * fraction;
       return [
-        base[0] + cos(angle) * span - sin(angle) * spread,
+        base[0] + cos(localAngle) * span - sin(localAngle) * spread,
         base[1] +
           length * (tilt * fraction - 0.42 * fraction * fraction + 0.12 * bow - 0.09 * abs(side) * bow) +
           spread * 0.34,
-        base[2] + sin(angle) * span + cos(angle) * spread,
+        base[2] + sin(localAngle) * span + cos(localAngle) * spread,
       ];
     };
     for (let section = 0; section < 10; section++) {
@@ -265,8 +297,8 @@ export function buildSummit(gl) {
       const middle = point(start, 0),
         next = point(end, 0);
       for (const side of [-1, 1]) {
-        const light = green * (1 + 0.11 * side + 0.18 * start);
-        quad(middle, point(start, side), point(end, side), next, [light * 0.66, light, 0.18 * light]);
+        const light = green * (1 + 0.11 * side + 0.24 * start);
+        quad(middle, point(start, side), point(end, side), next, [light * (0.64 + 0.12 * start), light, 0.17 * light]);
       }
       pipe(middle, next, length * 0.005, [0.31, 0.346, 0.079], length * 0.003, 4);
     }
@@ -283,7 +315,7 @@ export function buildSummit(gl) {
     for (let twig = 2; twig < 16; twig++) {
       const fraction = twig / 16;
       const joint = base.map((value, index) => value * (1 - fraction) + tip[index] * fraction);
-      leafBlade(joint, twig * 2.4, 0.13 + 0.14 * random(), random() * 0.85, 0.214 + 0.115 * random());
+      leafBlade(joint, twig * 2.4, 0.13 + 0.14 * random(), random() * 0.85, 0.214 + 0.115 * random(), (random() - 0.5) * 0.16);
     }
   }
   for (let index = 0; index < 19; index++) {
@@ -327,7 +359,9 @@ export function buildSummit(gl) {
       }
     }
   }
-  const alder = uploadMesh();
+  const alder = uploadMesh('alderTris');
+  meshStats.forestTris = (meshStats.closeForestTris ?? 0) + (meshStats.farForestTris ?? 0) + (meshStats.alderTris ?? 0);
+  meshStats.totalTris = Object.values(meshStats).reduce((sum, count) => sum + count, 0) - meshStats.forestTris;
 
-  return { land, rocks, shoreline, forest, depthSamples, skyOcclusion, boat, body, head, windshield };
+  return { land, rocks, shoreline, forest, depthSamples, skyOcclusion, terrainNormalMap, meshStats, boat, body, head, windshield };
 }

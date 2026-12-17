@@ -97,3 +97,37 @@ export function buildValleySkyOcclusion(
   const finished = typeof performance !== 'undefined' ? performance.now() : Date.now();
   return { width, height, data, buildMs: Number((finished - started).toFixed(2)) };
 }
+
+/**
+ * Computes central-difference smooth surface normals over the terrain grid, packed into RGBA8.
+ */
+export function buildTerrainNormalMap(
+  heightGrid,
+  cols = SUMMIT_TERRAIN_DOMAIN.cols,
+  rows = SUMMIT_TERRAIN_DOMAIN.rows,
+  step = SUMMIT_TERRAIN_DOMAIN.step,
+) {
+  const data = new Uint8Array(cols * rows * 4);
+  for (let z = 0; z < rows; z++) {
+    const zPrev = Math.max(0, z - 1);
+    const zNext = Math.min(rows - 1, z + 1);
+    const spanZ = (zNext - zPrev) * step;
+    for (let x = 0; x < cols; x++) {
+      const xPrev = Math.max(0, x - 1);
+      const xNext = Math.min(cols - 1, x + 1);
+      const spanX = (xNext - xPrev) * step;
+      const dHdX = (heightGrid[z * cols + xNext] - heightGrid[z * cols + xPrev]) / spanX;
+      const dHdZ = (heightGrid[zNext * cols + x] - heightGrid[zPrev * cols + x]) / spanZ;
+      const nx = -dHdX;
+      const ny = 1;
+      const nz = -dHdZ;
+      const invLength = 1 / Math.hypot(nx, ny, nz);
+      const offset = (z * cols + x) * 4;
+      data[offset] = Math.round((nx * invLength * 0.5 + 0.5) * 255);
+      data[offset + 1] = Math.round((ny * invLength * 0.5 + 0.5) * 255);
+      data[offset + 2] = Math.round((nz * invLength * 0.5 + 0.5) * 255);
+      data[offset + 3] = 255;
+    }
+  }
+  return { width: cols, height: rows, data };
+}
