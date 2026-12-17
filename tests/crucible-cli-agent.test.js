@@ -203,7 +203,7 @@ test('parseAgentArguments resolves model aliases, defaults, and rejects invalid 
   assert.equal(parsed.backend, 'cpu');
   assert.equal(parsed.json, true);
   assert.equal(parsed.quiet, true);
-  assert.match(parsed.outPath, /scene\.json$/);
+  assert.match(parsed.outPath, /scene\.cru$/);
 
   const sceneDefault = parseAgentArguments(['Edit scene', '--scene', 'desk.json']);
   assert.match(sceneDefault.outPath, /desk\.json$/);

@@ -346,7 +346,7 @@ test('the Import row shows only with a store, and a dropped GLB or scene.json ta
 
   const { root: plainRoot } = mountStudio({ catalog: { ...host.hooks, store: undefined } });
   assert.equal(plainRoot.querySelectorAll('button').some(button => button.textContent === 'Import…'), false);
-  assert.match(plainRoot.querySelector('.crucible-studio-drop-overlay').textContent, /^Drop a scene\.json to open it$/);
+  assert.match(plainRoot.querySelector('.crucible-studio-drop-overlay').textContent, /^Drop a \.cru scene to open it$/);
   dispatch(plainRoot.querySelector('.crucible-studio-viewport'), 'drop', { dataTransfer: { files: [{ name: 'rock.glb', size: glb.length, arrayBuffer: async () => glb.buffer }] } });
   await dom.settleUntil(() => plainRoot.querySelector('.crucible-studio-status').textContent !== '');
   assert.equal(plainRoot.querySelector('.crucible-studio-status').textContent, NO_STORE_MESSAGE);

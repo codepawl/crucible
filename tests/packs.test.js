@@ -58,6 +58,22 @@ test('the example pack loads and lists its items', async () => {
   assert.equal(pack.items.looks[0].assetId, createHash('sha256').update(readFileSync(join(EXAMPLE, 'looks/warm.cube'))).digest('hex'));
 });
 
+test('a pack recipe with a .cru extension loads alongside legacy .json recipes', async context => {
+  const folder = installPack(temporaryFolder(context), 'cru-recipe-pack', (manifest, root) => {
+    const v2Recipe = {
+      format: 'crucible.scene',
+      schemaVersion: 2,
+      materials: [{ id: 'clay', color: [0.6, 0.5, 0.4] }],
+      nodes: [{ id: 'crate', geo: { type: 'box', width: 1, height: 1, depth: 1, bevel: 0 }, material: 'clay', translation: [0, 0.5, 0] }],
+    };
+    writeFileSync(join(root, 'recipes/crate-v2.cru'), JSON.stringify(v2Recipe));
+    manifest.contents.recipes.push({ id: 'crate-v2', file: 'recipes/crate-v2.cru' });
+  });
+  const pack = await loadFrom(folder);
+  assert.deepEqual(pack.items.recipes.map(item => item.id), ['crates', 'crate-v2']);
+  assert.equal(pack.json.recipes.get('crate-v2').schemaVersion, 2);
+});
+
 test('a pack with a model, image and HDRI gives each a content-hash ID', async context => {
   const folder = installPack(temporaryFolder(context), 'full', (manifest, root) => {
     mkdirSync(join(root, 'models'));

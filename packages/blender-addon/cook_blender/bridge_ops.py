@@ -16,7 +16,7 @@ MESH_LIKE_TYPES = ("MESH", "CURVE", "SURFACE", "FONT", "META")
 class CrucibleBridgeSettings(bpy.types.PropertyGroup):
     exchange_path: bpy.props.StringProperty(
         name="Exchange Path",
-        description="Folder or file path (.glb or .crucible.json) used when sending to or receiving from Crucible",
+        description="Folder or file path (.glb, .cru, or .json) used when sending to or receiving from Crucible",
         default="",
         subtype="FILE_PATH",
     )
@@ -26,8 +26,8 @@ class CrucibleBridgeSettings(bpy.types.PropertyGroup):
         default=False,
     )
     write_recipe: bpy.props.BoolProperty(
-        name="Write .crucible.json",
-        description="Also write a self-contained inline crucible.scene v1 recipe alongside the exported .glb",
+        name="Write .cru",
+        description="Also write a self-contained inline crucible.scene v2 (.cru) recipe alongside the exported .glb",
         default=True,
     )
 
@@ -542,7 +542,7 @@ class COOK_OT_send_to_crucible(bpy.types.Operator):
 
     filepath: bpy.props.StringProperty(name="File Path", default="", subtype="FILE_PATH")
     selected_only: bpy.props.BoolProperty(name="Selected Only", default=False)
-    write_recipe: bpy.props.BoolProperty(name="Write .crucible.json", default=True)
+    write_recipe: bpy.props.BoolProperty(name="Write .cru", default=True)
 
     def execute(self, context):
         scene = context.scene
@@ -622,7 +622,7 @@ class COOK_OT_receive_from_crucible(bpy.types.Operator):
             if extension in exchange.VALID_GLTF_EXTENSIONS:
                 imported = _import_gltf_preserving_orientation(scene, source_path)
                 notes = []
-            elif extension == ".json":
+            elif extension in exchange.VALID_RECIPE_EXTENSIONS:
                 with open(source_path, "r", encoding="utf-8") as handle:
                     payload = json.load(handle)
                 parsed = exchange.parse_crucible_recipe(payload, recipe_directory=os.path.dirname(os.path.abspath(source_path)))
@@ -634,7 +634,7 @@ class COOK_OT_receive_from_crucible(bpy.types.Operator):
                 else:
                     imported = _import_inline_crucible_recipe(context, parsed)
             else:
-                raise ValueError(f"Unsupported exchange file '{source_path}'. Expected .glb, .gltf, or .json.")
+                raise ValueError(f"Unsupported exchange file '{source_path}'. Expected .glb, .gltf, .cru, or .json.")
         except Exception as error:
             self.report({"ERROR"}, f"Crucible receive failed: {error}")
             return {"CANCELLED"}

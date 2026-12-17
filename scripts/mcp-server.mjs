@@ -1203,7 +1203,7 @@ function withoutRelationsAdvice(capabilities) {
 function withoutV2Advice(capabilities) {
   if (!capabilities?.scene) return capabilities;
   const { sceneV2: _sceneV2Advice, constraints: _constraintsAdvice, ...scene } = capabilities.scene;
-  return { ...capabilities, scene };
+  return { ...capabilities, scene: { ...scene, schemaVersion: 1 } };
 }
 function withoutNbvAdvice(capabilities) {
   if (!capabilities?.scene) return capabilities;

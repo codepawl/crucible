@@ -8,7 +8,7 @@ import { mergeParts } from './crucible-check-print.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MESH_EXTENSIONS = Object.freeze(['obj', 'stl', 'ply', 'glb', 'gltf']);
-const SCENE_EXTENSIONS = Object.freeze(['json']);
+const SCENE_EXTENSIONS = Object.freeze(['cru', 'json']);
 // The same limit `crucible convert` uses; the readers then apply their own vertex and triangle limits.
 const MAX_INPUT_BYTES = 256 * 1024 * 1024;
 const DEFAULT_MAX_PROBLEMS = 20;
@@ -19,17 +19,17 @@ const VALUE_FLAGS = Object.freeze(['--max-problems', '--linter']);
 const SWITCH_FLAGS = Object.freeze(['--json', '--strict', '--help', '-h']);
 
 export const INSPECT_USAGE = `Usage: crucible inspect <file> [--json] [--strict] [--max-problems <n>] [--linter on|off]
-Tells you whether an OBJ, STL, PLY, GLB, glTF mesh or a crucible.scene JSON file is sound: the verdict, the numbers behind it, and what to fix.
+Tells you whether an OBJ, STL, PLY, GLB, glTF mesh or a crucible.scene (.cru or .json) file is sound: the verdict, the numbers behind it, and what to fix.
   --json          print the result as one JSON object and nothing else
   --strict        count warnings as failures too (an open surface, a loose vertex, or a linter warning)
   --max-problems  list at most this many problems and warnings (default ${DEFAULT_MAX_PROBLEMS})
-  --linter        enable or disable the geometry linter gate (on or off, default on for scene JSON)
+  --linter        enable or disable the geometry linter gate (on or off, default on for .cru / scene JSON)
 Lengths, areas and volumes are in the unit of the file. A file with several objects is reported per object and as a total.
 Exit code: 0 when sound, 1 when a problem is found (with --strict, also a warning), 2 when the command or the file cannot be used.
 Examples:
   crucible inspect part.obj
   crucible inspect scene.glb --strict --json
-  crucible inspect scene.recipe.json --json --max-problems 5`;
+  crucible inspect scene.cru --json --max-problems 5`;
 
 class InspectError extends Error {}
 
@@ -73,12 +73,12 @@ async function readInput(inputPath) {
   try {
     handle = await open(inputPath, 'r');
   } catch {
-    throw new InspectError(`${inputPath}: no such file; pass the path of an OBJ, STL, PLY, GLB or glTF file.`);
+    throw new InspectError(`${inputPath}: no such file; pass the path of an OBJ, STL, PLY, GLB, glTF or .cru scene file.`);
   }
   // The size check and the read use one open handle, so the file cannot be swapped between them.
   try {
     const details = await handle.stat();
-    if (!details.isFile()) throw new InspectError(`${inputPath}: this is not a file; pass the path of an OBJ, STL, PLY, GLB or glTF file.`);
+    if (!details.isFile()) throw new InspectError(`${inputPath}: this is not a file; pass the path of an OBJ, STL, PLY, GLB, glTF or .cru scene file.`);
     if (details.size > MAX_INPUT_BYTES) throw new InspectError(`${inputPath}: the file is ${details.size} bytes, above the ${MAX_INPUT_BYTES} byte limit; split or simplify the mesh first.`);
     return await handle.readFile();
   } finally {
@@ -134,7 +134,7 @@ function checkExtension(inputPath) {
   const extension = extname(inputPath).slice(1).toLowerCase();
   if (extension === '3mf') throw new InspectError(`${basename(inputPath)}: 3MF input is not supported yet; pass an OBJ, STL, PLY, GLB or glTF file.`);
   if (!MESH_EXTENSIONS.includes(extension) && !SCENE_EXTENSIONS.includes(extension)) {
-    throw new InspectError(`${basename(inputPath)}: "${extension ? `.${extension}` : 'no extension'}" is not a mesh format; pass an OBJ, STL, PLY, GLB or glTF file, or rename the file to match its content.`);
+    throw new InspectError(`${basename(inputPath)}: "${extension ? `.${extension}` : 'no extension'}" is not a mesh or scene format; pass an OBJ, STL, PLY, GLB, glTF, .cru or .json file, or rename the file to match its content.`);
   }
   return extension;
 }
@@ -152,7 +152,7 @@ async function inspectSceneJson(name, bytes, options) {
     throw new InspectError(`${name}: this is not valid JSON.`);
   }
   if (!recipe || typeof recipe !== 'object' || recipe.format !== 'crucible.scene') {
-    throw new InspectError(`${name}: expected a crucible.scene JSON recipe with "format": "crucible.scene".`);
+    throw new InspectError(`${name}: expected a crucible.scene (.cru or .json) recipe with "format": "crucible.scene".`);
   }
   const { createAgentScene, loadAgentSceneModules, loadMeshBooleans, needsMeshBooleans } = await loadLibraryModule('agent-scene.js');
   await loadAgentSceneModules(recipe);

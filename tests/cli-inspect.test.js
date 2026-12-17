@@ -183,10 +183,10 @@ test('a missing file, an unknown extension, a 3MF file and a malformed file exit
     const missing = runInspect(['absent.obj'], folder);
     assert.equal(missing.code, 2);
     assert.equal(missing.out, '');
-    assert.match(missing.err, /absent\.obj: no such file; pass the path of an OBJ, STL, PLY, GLB or glTF file\./);
+    assert.match(missing.err, /absent\.obj: no such file; pass the path of an OBJ, STL, PLY, GLB, glTF or \.cru scene file\./);
     const unknown = runInspect(['part.xyz'], folder);
     assert.equal(unknown.code, 2);
-    assert.match(unknown.err, /part\.xyz: "\.xyz" is not a mesh format; pass an OBJ, STL, PLY, GLB or glTF file/);
+    assert.match(unknown.err, /part\.xyz: "\.xyz" is not a mesh or scene format; pass an OBJ, STL, PLY, GLB, glTF, \.cru or \.json file/);
     const threeMf = runInspect(['part.3mf'], folder);
     assert.equal(threeMf.code, 2);
     assert.match(threeMf.err, /3MF input is not supported yet/);
@@ -228,4 +228,34 @@ test('--help and the main help list the command', async () => {
 test('parseInspectArguments keeps the defaults and reads the flags', () => {
   assert.deepEqual(parseInspectArguments(['a.obj']), { input: 'a.obj', maxProblems: 20 });
   assert.deepEqual(parseInspectArguments(['--strict', 'a.obj', '--max-problems', '3', '--json']), { input: 'a.obj', maxProblems: 3, strict: true, json: true });
+});
+
+test('a .cru v2 scene and a legacy .json v1 scene are both inspected', async () => {
+  const v2Scene = JSON.stringify({
+    format: 'crucible.scene',
+    schemaVersion: 2,
+    nodes: [{ id: 'crate', geo: { type: 'box', width: 1, height: 1, depth: 1, bevel: 0 }, translation: [0, 0.5, 0] }],
+  });
+  const v1Scene = JSON.stringify({
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    geometries: [{ id: 'box', type: 'box', bevel: 0 }],
+    materials: [{ id: 'clay', color: [0.6, 0.6, 0.6] }],
+    nodes: [{ id: 'crate', geometry: 'box', material: 'clay', translation: [0, 0.5, 0] }],
+  });
+  await withFiles({ 'scene.cru': v2Scene, 'legacy.json': v1Scene }, async folder => {
+    const cruResult = runInspect(['scene.cru', '--json'], folder);
+    assert.equal(cruResult.code, 0, cruResult.err);
+    const parsedCru = JSON.parse(cruResult.out);
+    assert.equal(parsedCru.format, 'crucible.scene');
+    assert.equal(parsedCru.ok, true);
+    assert.equal(parsedCru.counts.nodes, 1);
+
+    const jsonResult = runInspect(['legacy.json', '--json'], folder);
+    assert.equal(jsonResult.code, 0, jsonResult.err);
+    const parsedJson = JSON.parse(jsonResult.out);
+    assert.equal(parsedJson.format, 'crucible.scene');
+    assert.equal(parsedJson.ok, true);
+    assert.equal(parsedJson.counts.nodes, 1);
+  });
 });

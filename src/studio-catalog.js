@@ -19,7 +19,7 @@ import {
 // The decoders load on first use, so a Studio that only opens procedural scenes never downloads them.
 const HOOK_NAMES = Object.freeze(['asset', 'environment', 'look', 'image', 'store', 'name']);
 /** What a person sees when a file from disk cannot be kept because the host passed no `store` hook. */
-export const NO_STORE_MESSAGE = 'This Studio has no place to keep imported files. Open a scene.json instead, or ask the app that hosts Studio to pass catalog.store.';
+export const NO_STORE_MESSAGE = 'This Studio has no place to keep imported files. Open a .cru scene instead, or ask the app that hosts Studio to pass catalog.store.';
 const ANIMATED_PLACEMENT_FIELDS = Object.freeze(['clip', 'drive', 'crowd']);
 
 function isRegistered(read, reference) {

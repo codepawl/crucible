@@ -78,17 +78,27 @@ class PathSafetyTests(unittest.TestCase):
 
     def test_send_and_receive_path_resolution(self):
         with tempfile.TemporaryDirectory() as directory:
-            glb_path, json_path = exchange.build_send_paths(directory, scene_name="My Scene")
+            glb_path, recipe_path = exchange.build_send_paths(directory, scene_name="My Scene")
             self.assertEqual(glb_path, os.path.join(os.path.abspath(directory), "My Scene.glb"))
-            self.assertEqual(json_path, os.path.join(os.path.abspath(directory), "My Scene.crucible.json"))
+            self.assertEqual(recipe_path, os.path.join(os.path.abspath(directory), "My Scene.cru"))
+
+            # Explicit legacy .crucible.json and .json paths remain supported.
+            legacy_glb, legacy_json = exchange.build_send_paths(os.path.join(directory, "Old.crucible.json"))
+            self.assertEqual(legacy_glb, os.path.join(os.path.abspath(directory), "Old.glb"))
+            self.assertEqual(legacy_json, os.path.join(os.path.abspath(directory), "Old.crucible.json"))
 
             with self.assertRaises(ValueError) as empty_err:
                 exchange.resolve_receive_file(directory, scene_name="My Scene")
             self.assertIn("No .glb", str(empty_err.exception))
 
-            with open(json_path, "w", encoding="utf-8") as handle:
+            legacy_path = os.path.join(os.path.abspath(directory), "My Scene.crucible.json")
+            with open(legacy_path, "w", encoding="utf-8") as handle:
                 handle.write("{}")
-            self.assertEqual(exchange.resolve_receive_file(directory, scene_name="My Scene"), json_path)
+            self.assertEqual(exchange.resolve_receive_file(directory, scene_name="My Scene"), legacy_path)
+
+            with open(recipe_path, "w", encoding="utf-8") as handle:
+                handle.write("{}")
+            self.assertEqual(exchange.resolve_receive_file(directory, scene_name="My Scene"), recipe_path)
 
             with open(glb_path, "wb") as handle:
                 handle.write(b"glTF")
@@ -154,7 +164,7 @@ class SanitizationAndGlbTests(unittest.TestCase):
 
 
 class RecipeBuildAndParseTests(unittest.TestCase):
-    def test_build_crucible_recipe_produces_inline_v1_without_asset_paths(self):
+    def test_build_crucible_recipe_produces_inline_v2_without_asset_paths(self):
         snapshot = {
             "collections": [{"id": "Props", "label": "Props", "visible": True}],
             "materials": [{"name": "Clay", "color": [0.8, 0.2, 0.1], "metallic": 0.0, "roughness": 0.4}],
@@ -194,7 +204,7 @@ class RecipeBuildAndParseTests(unittest.TestCase):
         }
         recipe = exchange.build_crucible_recipe(snapshot)
         self.assertEqual(recipe["format"], "crucible.scene")
-        self.assertEqual(recipe["schemaVersion"], 1)
+        self.assertEqual(recipe["schemaVersion"], 2)
         self.assertEqual(recipe["output"]["units"], "cm")
         self.assertEqual(len(recipe["geometries"]), 1)
         self.assertEqual(recipe["geometries"][0]["type"], "box")

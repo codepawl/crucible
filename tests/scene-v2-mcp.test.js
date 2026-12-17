@@ -48,9 +48,9 @@ function createMockRuntime() {
   return { runtime, sessionId, calls: () => calls };
 }
 
-async function connectServer(context, { serverFactory = createAgentMcpServer, relations = true } = {}) {
+async function connectServer(context, { serverFactory = createAgentMcpServer, relations = true, v2 = true } = {}) {
   const harness = createMockRuntime();
-  const server = serverFactory(harness.runtime, { relations });
+  const server = serverFactory(harness.runtime, { relations, v2 });
   const client = new Client({ name: 'crucible-v2-mcp-test', version: '1' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -274,8 +274,13 @@ test('relations off strips place, anchors, and constraints advice alongside rela
 test('scene_capabilities exposes sceneV2, constraints, aliases, and v2 geometry branches', async context => {
   const { client } = await connectServer(context);
   const index = (await client.callTool({ name: 'scene_capabilities', arguments: {} })).structuredContent;
+  assert.equal(index.schemaVersion, 2);
   assert.ok(index.topics.scene.includes('sceneV2'));
   assert.ok(index.topics.scene.includes('constraints'));
+
+  const v1Only = await connectServer(context, { v2: false });
+  const v1Index = (await v1Only.client.callTool({ name: 'scene_capabilities', arguments: {} })).structuredContent;
+  assert.equal(v1Index.schemaVersion, 1);
 
   const v2Topic = (await client.callTool({ name: 'scene_capabilities', arguments: { topic: 'sceneV2' } })).structuredContent;
   assert.equal(v2Topic.topic, 'sceneV2');

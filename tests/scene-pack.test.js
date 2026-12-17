@@ -77,9 +77,10 @@ test('a recipe that crucible pack cannot write yet is refused with what to chang
 });
 
 test('crucible pack arguments name the flag that is wrong', () => {
-  assert.deepEqual(parsePackArguments(['scene.json', '--out', 'dist', '--poster', 'p.webp']), { recipePath: 'scene.json', out: 'dist', poster: 'p.webp' });
-  assert.throws(() => parsePackArguments(['a.json', 'b.json']), /only one scene\.json/);
-  assert.throws(() => parsePackArguments(['a.json', '--out']), /--out: pass a value/);
+  assert.deepEqual(parsePackArguments(['scene.cru', '--out', 'dist', '--poster', 'p.webp']), { recipePath: 'scene.cru', out: 'dist', poster: 'p.webp' });
+  assert.deepEqual(parsePackArguments(['scene.json', '--out', 'dist']), { recipePath: 'scene.json', out: 'dist' });
+  assert.throws(() => parsePackArguments(['a.cru', 'b.cru']), /only one scene file/);
+  assert.throws(() => parsePackArguments(['a.cru', '--out']), /--out: pass a value/);
   assert.throws(() => parsePackArguments(['--minify']), /--minify: unknown option/);
 });
 
@@ -107,6 +108,29 @@ test('packRecipeFile writes the pack, the runtime, the poster and an index.html 
   }
 });
 
+test('packRecipeFile packs a .cru v2 scene with inline geo', async () => {
+  const folder = temporaryFolder();
+  try {
+    const v2Recipe = {
+      format: 'crucible.scene',
+      schemaVersion: 2,
+      materials: [{ id: 'clay', color: [0.6, 0.5, 0.4], roughness: 0.7 }],
+      nodes: [{ id: 'crate', geo: { type: 'box', width: 1, height: 1, depth: 1, bevel: 0 }, material: 'clay', translation: [0, 0.5, 0] }],
+      camera: { eye: [3, 2, 4], target: [0, 0.5, 0], fov: 45 },
+    };
+    const recipePath = join(folder, 'scene.cru');
+    const runtimePath = join(folder, 'runtime.js');
+    writeFileSync(recipePath, JSON.stringify(v2Recipe));
+    writeFileSync(runtimePath, 'export const runtime = true;\n');
+    const outDir = join(folder, 'out');
+    const result = await packRecipeFile({ recipePath, outDir, runtimePath, packageRoot: folder });
+    assert.deepEqual(result.files.sort(), ['crucible-scene.js', 'index.html', 'scene.pack']);
+    assert.equal(decodePack(readFileSync(join(outDir, 'scene.pack'))).parts.length, 1);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test('packRecipeFile checks its inputs before it writes anything', async () => {
   const folder = temporaryFolder();
   try {
@@ -115,7 +139,7 @@ test('packRecipeFile checks its inputs before it writes anything', async () => {
     const runtimePath = join(folder, 'runtime.js');
     writeFileSync(runtimePath, 'export {};');
     const outDir = join(folder, 'out');
-    await assert.rejects(packRecipeFile({ recipePath: join(folder, 'none.json'), outDir, runtimePath }), /<scene\.json>: .*is not a file/);
+    await assert.rejects(packRecipeFile({ recipePath: join(folder, 'none.cru'), outDir, runtimePath }), /<scene\.cru>: .*is not a file/);
     writeFileSync(join(folder, 'broken.json'), '{');
     await assert.rejects(packRecipeFile({ recipePath: join(folder, 'broken.json'), outDir, runtimePath }), /not valid JSON/);
     await assert.rejects(packRecipeFile({ recipePath, runtimePath }), /--out: pass the folder/);

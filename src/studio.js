@@ -1942,7 +1942,7 @@ export function createStudio(container, {
   const activeOutlineMask = createSelectionMask();
   const statusRegion = createElement(documentReference, 'p', { className: 'crucible-studio-status', attributes: { role: 'status' } });
   const hintBar = createElement(documentReference, 'div', { className: 'crucible-studio-hintbar' });
-  const dropOverlay = createElement(documentReference, 'div', { className: 'crucible-studio-drop-overlay', textContent: canImport ? 'Drop a scene.json, BVH, GLB, HDR or image' : 'Drop a scene.json to open it' });
+  const dropOverlay = createElement(documentReference, 'div', { className: 'crucible-studio-drop-overlay', textContent: canImport ? 'Drop a .cru scene, BVH, GLB, HDR or image' : 'Drop a .cru scene to open it' });
 
   // The box keeps its text through its exit so the fade has something to show; screen readers get the text at once.
   function clearStatus() {
@@ -3262,7 +3262,7 @@ export function createStudio(container, {
   }
 
   // `agent` says whether an AI agent made this edit: true, false, or { name }. Left out, a reload of the watched file counts as one.
-  async function loadExternalTextFile(text, { filePath = null, fileName = 'scene.json', recordUndo = true, agent } = {}) {
+  async function loadExternalTextFile(text, { filePath = null, fileName = 'scene.cru', recordUndo = true, agent } = {}) {
     const parsed = JSON.parse(text);
     const madeByAgent = agent ?? (filePath !== null && filePath === activeFilePath);
     const agentLabel = assertAgentName(madeByAgent?.name ?? defaultAgentName);
