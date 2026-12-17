@@ -38,18 +38,28 @@ export function pageEncodedTimestampFilter(fps) {
  */
 export const PAGE_ENCODED_COLOUR_FILTER = 'h264_metadata=video_full_range_flag=1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1';
 
+/** Chooses the video frame pipe format: GPU page H.264, lossless PNG for realtime-high jobs, else JPEG. */
+export function videoCaptureFormat({ pageEncodes = false, quality = undefined } = {}) {
+  if (pageEncodes) return 'h264';
+  if (quality === 'realtime-high') return 'png';
+  return 'jpeg';
+}
+
 /** The complete ffmpeg argument list for one encoder, kept apart from the spawn so tests can pin it without ffmpeg. */
-export function frameEncoderArguments({ output, fps, format, backend, audioArguments, audioCodec, frameCount, width, height, clipFormat = 'mp4' }) {
+export function frameEncoderArguments({ output, fps, format, backend, audioArguments, audioCodec, frameCount, width, height, clipFormat = 'mp4', highQuality = false }) {
   if (clipFormat !== 'mp4') return otherClipArguments({ output, fps, format, clipFormat });
   const raw = format === 'rawvideo' ? rawFrameInputArguments({ width, height, fps }) : undefined;
   const encoded = format === 'h264';
+  const rangeFilter = format === 'jpeg' ? ['-vf', 'scale=in_range=full:out_range=tv:out_color_matrix=bt709']
+    : format === 'png' ? ['-vf', 'scale=out_range=tv:out_color_matrix=bt709'] : [];
+  const filter = raw ? raw.filter : rangeFilter;
   const codec = encoded
     ? ['-c:v', 'copy', '-bsf:v', `${PAGE_ENCODED_COLOUR_FILTER},${pageEncodedTimestampFilter(fps)}`, '-color_range', 'pc']
     : backend === 'gpu'
-    ? ['-c:v', 'h264_nvenc', '-preset', 'p5', '-cq', '20']
-    : ['-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-threads', '2'];
+    ? ['-c:v', 'h264_nvenc', '-preset', 'p5', '-cq', highQuality ? '16' : '20']
+    : ['-c:v', 'libx264', '-preset', 'fast', '-crf', highQuality ? '15' : '18', '-threads', '2'];
   return ['-hide_banner', '-loglevel', 'error', '-y', ...(encoded ? ['-f', 'h264', '-framerate', String(fps)] : raw ? raw.input : ['-f', 'image2pipe', '-framerate', String(fps), '-vcodec', format === 'jpeg' ? 'mjpeg' : 'png']),
-    '-i', 'pipe:0', ...audioArguments, ...(raw ? raw.filter : []), ...codec,
+    '-i', 'pipe:0', ...audioArguments, ...filter, ...codec,
     ...(encoded ? [] : ['-pix_fmt', 'yuv420p']), '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
     '-movflags', '+faststart', ...(audioArguments.length ? audioTrimArguments(audioCodec, frameCount / fps) : []),
     '-f', 'mp4', output];
@@ -67,7 +77,7 @@ function otherClipArguments({ output, fps, format, clipFormat }) {
 /** One streamed frame at a time. The caller owns output publication and cleanup. */
 export function createFrameEncoder({ executable = 'ffmpeg', output, fps, format = 'jpeg', backend = 'cpu',
   audioArguments = [], audioCodec = 'aac', frameCount, width, height, signal, maximumFrameBytes = 1024 * 1024,
-  maximumOutputBytes = 128 * 1024 * 1024, clipFormat = 'mp4', timeoutMs = clipFormat === 'gif' ? GIF_FINALIZATION_TIMEOUT_MS : DEFAULT_ENCODER_TIMEOUT_MS } = {}) {
+  maximumOutputBytes = 128 * 1024 * 1024, clipFormat = 'mp4', highQuality = false, timeoutMs = clipFormat === 'gif' ? GIF_FINALIZATION_TIMEOUT_MS : DEFAULT_ENCODER_TIMEOUT_MS } = {}) {
   if (clipFormat !== 'mp4' && (audioArguments.length || backend !== 'cpu')) {
     throw new TypeError(`A ${clipFormat} clip has no sound and uses the CPU encoder.`);
   }
@@ -85,7 +95,7 @@ export function createFrameEncoder({ executable = 'ffmpeg', output, fps, format 
     throw new TypeError('An encoder with audio needs frameCount, the number of frames it will receive, so the sound ends with the picture.');
   }
   signal?.throwIfAborted();
-  const argumentsValue = frameEncoderArguments({ output, fps, format, backend, audioArguments, audioCodec, frameCount, width, height, clipFormat });
+  const argumentsValue = frameEncoderArguments({ output, fps, format, backend, audioArguments, audioCodec, frameCount, width, height, clipFormat, highQuality });
   const child = spawn(executable, argumentsValue, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
   let diagnostics = '';
   let processError;
