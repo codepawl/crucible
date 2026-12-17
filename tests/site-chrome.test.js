@@ -154,8 +154,10 @@ test('shared chrome uses the brand kit font stack and lowercase bold wordmark wi
   assert.doesNotMatch(header, /<svg\b/, 'topbar nav links and Install CTA carry no decorative icons');
 
   const footer = renderFooter();
-  for (const columnTitle of ['Crucible', 'CodePawl', 'Developers', 'Community']) {
+  for (const columnTitle of ['Crucible', 'CodePawl', 'Developers', 'Legal']) {
     assert.ok(footer.includes(`<span class="footer-title">${columnTitle}</span>`), `footer column ${columnTitle} missing`);
   }
-  assert.doesNotMatch(footer, /<svg\b/, 'footer links stay clean text without decorative icons');
+  const footerGrid = footer.match(/<div class="footer-grid">[\s\S]*?<\/div>/)?.[0] ?? '';
+  assert.doesNotMatch(footerGrid, /<svg\b/, 'footer column links stay clean text without decorative icons');
+  assert.match(footer, /<nav class="footer-social" aria-label="Social">/, 'footer includes the monochrome social icon strip');
 });

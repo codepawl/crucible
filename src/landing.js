@@ -118,21 +118,7 @@ observeCodeBlocks(page);
 
 const promptForm = document.getElementById('prompt-form');
 const promptInput = document.getElementById('prompt-input');
-const promptShuffle = document.getElementById('prompt-shuffle');
 const promptResult = document.getElementById('prompt-result');
-const modeButtons = [...document.querySelectorAll('[data-composer-mode]')];
-let composerMode = 'studio';
-let shuffleCursor = 0;
-
-function setComposerMode(nextMode) {
-  composerMode = nextMode === 'mcp' ? 'mcp' : 'studio';
-  for (const button of modeButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.composerMode === composerMode));
-  }
-  if (promptResult && !promptResult.hidden && promptInput?.value.trim()) {
-    renderPromptResult(promptInput.value);
-  }
-}
 
 function renderPromptResult(rawPrompt) {
   if (!promptResult) return;
@@ -146,9 +132,7 @@ function renderPromptResult(rawPrompt) {
   const encodedPrompt = encodeURIComponent(cleanPrompt);
   const head = document.createElement('div');
   head.className = 'prompt-result-head';
-  head.textContent = composerMode === 'studio'
-    ? 'Ready for Crucible Studio'
-    : 'Ready for Crucible MCP';
+  head.textContent = 'Ready for Crucible';
 
   const quote = document.createElement('p');
   quote.className = 'prompt-result-quote';
@@ -157,77 +141,34 @@ function renderPromptResult(rawPrompt) {
   const actions = document.createElement('div');
   actions.className = 'prompt-result-actions';
 
-  if (composerMode === 'studio') {
-    const installLink = document.createElement('a');
-    installLink.className = 'button';
-    installLink.href = `/install?mode=desktop&prompt=${encodedPrompt}`;
-    installLink.textContent = 'Open in Crucible Studio';
+  const installLink = document.createElement('a');
+  installLink.className = 'button';
+  installLink.href = `/install?mode=desktop&prompt=${encodedPrompt}`;
+  installLink.textContent = 'Open in Crucible Studio';
 
-    const copyButton = document.createElement('button');
-    copyButton.type = 'button';
-    copyButton.className = 'button quiet';
-    copyButton.append(createCopyIcon(), document.createTextNode('Copy prompt'));
-    copyButton.addEventListener('click', () => {
-      void copyTextWithFeedback(copyButton, cleanPrompt, 'Copied');
-    });
+  const copyButton = document.createElement('button');
+  copyButton.type = 'button';
+  copyButton.className = 'button quiet';
+  copyButton.append(createCopyIcon(), document.createTextNode('Copy prompt'));
+  copyButton.addEventListener('click', () => {
+    void copyTextWithFeedback(copyButton, cleanPrompt, 'Copied');
+  });
 
-    actions.append(installLink, copyButton);
-    promptResult.replaceChildren(head, quote, actions);
-  } else {
-    const commandRow = document.createElement('div');
-    commandRow.className = 'command';
-    const commandCode = document.createElement('code');
-    commandCode.textContent = MCP_SETUP_COMMAND;
-    highlightElement(commandCode, 'shell');
-    const commandCopy = document.createElement('button');
-    commandCopy.type = 'button';
-    commandCopy.className = 'copy';
-    commandCopy.setAttribute('aria-label', 'Copy MCP server command');
-    commandCopy.append(createCopyIcon());
-    commandCopy.addEventListener('click', () => {
-      void copyTextWithFeedback(commandCopy, MCP_SETUP_COMMAND, '');
-    });
-    commandRow.append(commandCode, commandCopy);
+  const mcpPayload = `${MCP_SETUP_COMMAND}\n\nPrompt: ${cleanPrompt}`;
+  const copyMcpButton = document.createElement('button');
+  copyMcpButton.type = 'button';
+  copyMcpButton.className = 'button quiet';
+  copyMcpButton.append(createCopyIcon(), document.createTextNode('Copy MCP command'));
+  copyMcpButton.addEventListener('click', () => {
+    void copyTextWithFeedback(copyMcpButton, mcpPayload, 'Copied MCP');
+  });
 
-    const mcpPayload = `${MCP_SETUP_COMMAND}\n\nPrompt: ${cleanPrompt}`;
-    const copyBoth = document.createElement('button');
-    copyBoth.type = 'button';
-    copyBoth.className = 'button';
-    copyBoth.append(createCopyIcon(), document.createTextNode('Copy MCP + prompt'));
-    copyBoth.addEventListener('click', () => {
-      void copyTextWithFeedback(copyBoth, mcpPayload, 'Copied');
-    });
-
-    const installMcp = document.createElement('a');
-    installMcp.className = 'button quiet';
-    installMcp.href = `/install?mode=mcp&prompt=${encodedPrompt}`;
-    installMcp.textContent = 'Open MCP setup';
-
-    actions.append(copyBoth, installMcp);
-    promptResult.replaceChildren(head, commandRow, quote, actions);
-  }
-
+  actions.append(installLink, copyButton, copyMcpButton);
+  promptResult.replaceChildren(head, quote, actions);
   promptResult.hidden = false;
 }
 
 if (promptForm && promptInput) {
-  for (const button of modeButtons) {
-    button.addEventListener('click', () => setComposerMode(button.dataset.composerMode));
-  }
-  if (promptShuffle) {
-    promptShuffle.addEventListener('click', () => {
-      const currentText = promptInput.value.trim();
-      let candidate = SHUFFLE_PROMPTS[shuffleCursor % SHUFFLE_PROMPTS.length];
-      shuffleCursor += 1;
-      if (candidate === currentText) {
-        candidate = SHUFFLE_PROMPTS[shuffleCursor % SHUFFLE_PROMPTS.length];
-        shuffleCursor += 1;
-      }
-      promptInput.value = candidate;
-      renderPromptResult(candidate);
-      promptInput.focus();
-    });
-  }
   for (const starter of document.querySelectorAll('.starter-btn')) {
     starter.addEventListener('click', () => {
       const promptText = starter.dataset.prompt ?? '';
@@ -236,8 +177,9 @@ if (promptForm && promptInput) {
     });
   }
   promptInput.addEventListener('keydown', (event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
+      if (event.isComposing || event.keyCode === 229) return;
       renderPromptResult(promptInput.value);
     }
   });

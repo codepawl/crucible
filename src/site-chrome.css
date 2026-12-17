@@ -138,21 +138,35 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 18px;
-  font-size: 14px;
+  justify-content: space-between;
+  gap: 12px 24px;
+  font-size: 13.5px;
   color: var(--soft);
 }
-.themed .footer-colophon .brand {
-  font-size: 18px;
-  color: var(--fg);
+.themed .footer-social {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
 }
-.themed .footer-colophon .brand img {
-  width: 22px;
-  height: 22px;
-}
-.themed .footer-note a {
+.themed .footer-social a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
   color: var(--fg);
-  text-underline-offset: 4px;
+  opacity: 0.72;
+  text-decoration: none;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+.themed .footer-social a:hover {
+  opacity: 1;
+  background: var(--site-canvas-soft);
+}
+.themed .footer-note {
+  color: var(--soft);
 }
 
 @media (max-width: 960px) {
