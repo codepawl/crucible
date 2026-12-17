@@ -1261,6 +1261,8 @@ const renderSettings = z.strictObject({
   duration: z.number().min(0.1).max(60).optional(),
   animation: z.strictObject({ clip: z.number().int().min(0), start: z.number().min(0).max(3600).optional() }).optional(),
   motion: z.looseObject({ start: z.number().min(0).max(3600).optional() }).pipe(z.strictObject({ start: z.number().min(0).max(3600).optional(), timeWarp: z.array(z.strictObject({ time: z.number().min(0).max(3600), value: z.number().min(-3600).max(3600) })).min(2).max(64).optional() })).optional(),
+  // No inline detail: the tool sits a few bytes under its schema ceiling. settingsFrom validates it and scene_capabilities jobs.loop documents it.
+  loop: z.any().optional(),
   rendererTime: z.strictObject({ start: z.number().min(0).max(3600).optional(), rate: z.number().min(-16).max(16).optional() }).optional(),
   renderer: z.looseObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional() }).meta({ description: 'Path tracer. More fields (samples, bounces, denoise, seed...): see jobs.' }).pipe(z.strictObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional(), samples: z.number().optional(), bounces: z.number().optional(), denoise: z.union([z.boolean(), z.enum(['wavelet', 'oidn', 'none'])]).optional(), seed: z.number().optional(), maxSeconds: z.number().optional(), noiseThreshold: z.number().optional(), caustics: z.enum(['off', 'light-tracing']).optional(), causticPhotons: z.number().optional() })).optional(),
   quality: z.enum(['draft', 'realtime', 'realtime-high', 'final']).optional().describe('What the render is for; picks the renderer. Not with renderer or budget.'),
