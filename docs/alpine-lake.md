@@ -42,7 +42,7 @@ node scripts/alpine-lake/render.mjs --summit --4k --movie
 
 Open `artifacts/alpine-lake/summit-4k.mp4` or `artifacts/alpine-lake/summit-4k.html`. Omit `--movie` for the viewer alone. Omit `--4k` for 1920 × 1080 instead of 3840 × 2160. The viewer embeds the maps and needs WebGL 2 with 8192-pixel textures and enough memory for the meshes, shadow maps and mirrored scene. Use the default lake if the GPU cannot fit Summit.
 
-The launch moves at 3.25 metres per second. A 256 × 768 grid solves a damped surface wave equation under a moving hull. The renderer reuses the resulting steady wake in boat coordinates. The water shader bends the foam and surface slopes around counter-rotating cores that spread and decay with age. These are prescribed eddies. The solver does not resolve underwater propeller flow or feed thrust back to the boat. The wheel and hands share a seated pose, with a small independent roll of the torso and turn of the head.
+The launch moves at 3.25 metres per second. A 256 × 768 grid solves a damped surface wave equation under a moving hull. The renderer reuses the resulting steady wake in boat coordinates. The water shader bends the foam and surface slopes around counter-rotating cores that spread and decay with age. These are prescribed eddies. The solver does not resolve underwater propeller flow or feed thrust back to the boat. The wheel and hands share a seated pose, with a small independent roll of the torso and turn of the head. Daylight shots angle the sun 24° across the valley at the same ~15° elevation with tightened ambient fill contrast to separate ridges, shoreline trees, boat and driver while keeping the sun glint path across the wake.
 
 ## What to look for
 
