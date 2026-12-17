@@ -199,9 +199,11 @@ async function isAnswering(origin) {
 
 export async function startDevServer() {
   const viteEntry = join(projectRoot, 'node_modules/vite/bin/vite.js');
+  const serverEntry = join(projectRoot, 'tests/helpers/vite-dev-server.mjs');
   if (!existsSync(viteEntry)) throw new Error('vite is not installed here. Run `npm ci`, or pass --origin <url> of a running server.');
   const port = await findFreePort();
-  const child = spawn(process.execPath, [viteEntry, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: projectRoot, stdio: 'ignore' });
+  // The test entry gives this server its own dependency cache, so a test file starting one beside it cannot make it answer 504 (#4212).
+  const child = spawn(process.execPath, [serverEntry, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: projectRoot, stdio: 'ignore' });
   process.once('exit', () => child.kill());
   const origin = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + SERVER_START_TIMEOUT_MS;
@@ -402,6 +404,7 @@ export async function waitForStudioReady(page, problems) {
   }
   const firstState = await describeStudioState(page);
   const firstProblems = problems.splice(0);
+  console.warn(`Studio was not ready ${FIRST_READY_TIMEOUT_MS / 1000} s after load, reloading once: ${JSON.stringify({ state: firstState, problems: firstProblems })}`);
   await page.reload({ waitUntil: 'load', timeout: 120000 });
   try {
     await page.waitForFunction(READY_EXPRESSION, null, { timeout: RELOAD_READY_TIMEOUT_MS });
