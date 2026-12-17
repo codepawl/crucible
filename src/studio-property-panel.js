@@ -485,7 +485,9 @@ export function createPropertyPanel({ documentReference, controller, announce, b
   }
 
   function buildSection(section, index) {
-    const leadingRow = leadingRows[section.id] ? [leadingRows[section.id]] : [];
+    const leadingRow = leadingRows[section.id]
+      ? (Array.isArray(leadingRows[section.id]) ? leadingRows[section.id] : [leadingRows[section.id]])
+      : [];
     const directElements = [];
     const subgroupFields = new Map();
     for (const field of section.fields) {

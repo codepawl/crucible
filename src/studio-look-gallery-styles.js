@@ -14,15 +14,19 @@ registerStudioStyle(`
 .crucible-studio button.crucible-studio-look-card {
   display: grid;
   justify-items: stretch;
+  align-content: start;
   gap: var(--studio-space-4);
+  inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 0;
   padding: 0;
   text-align: start;
+  white-space: normal;
   background: transparent;
 }
 .crucible-studio-look-thumb {
   display: block;
+  inline-size: 100%;
   aspect-ratio: 8 / 5;
   overflow: hidden;
   border: 1px dashed var(--studio-border);
@@ -37,8 +41,11 @@ registerStudioStyle(`
   object-fit: cover;
 }
 .crucible-studio-look-name {
+  min-inline-size: 0;
   font-size: 11.5px;
+  line-height: 1.3;
   color: var(--studio-muted);
+  overflow-wrap: break-word;
 }
 .crucible-studio-look-card[aria-pressed="true"] .crucible-studio-look-thumb {
   outline: 2px solid var(--studio-text);

@@ -4,7 +4,7 @@ import { createAgentScene, loadAgentSceneModules, loadMeshBooleans, meshBooleans
 import { agentEnvironmentMap, fitAgentShadow, resolveAgentShadow } from './agent-look.js';
 import { agentSceneModulesNeeded } from './agent-scene-modules.js';
 import { LIGHTING_SETUP_NAMES } from './lighting-setup-names.js';
-import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
+import { createFilmLookRows } from './studio-look-gallery.js';
 import { CrucibleRenderer, studioFloorHeight } from './renderer.js';
 import { ProgramNotReady, isLinkComplete, setPreparing } from './gl-program.js';
 import { exportGlb } from './export.js';
@@ -47,7 +47,7 @@ import { createPanelRail } from './studio-panel-rail.js';
 import { createInputMethodGuard, watchCanvasFocusSource } from './studio-keyboard-guards.js';
 import { attachNumberScrub } from './studio-number-scrub.js';
 import { attachRangeSliders } from './studio-range-slider.js';
-import { drawAtOutputSize } from './studio-output-capture.js';
+import { drawAtOutputSize, readCanvasRgba } from './studio-output-capture.js';
 import { placeFrameGuide } from './studio-frame-guide.js';
 import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
@@ -2448,15 +2448,9 @@ export function createStudio(container, {
   const outputPanel = createLookPanel(() => 'output', { opensFirstGroup: true });
   // The world groups describe the whole scene, so a selected light's panel takes the World tab alone.
   const scenePanels = [worldPanel];
-  const viewTransformSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'View transform' } }, ...VIEW_TRANSFORM_NAMES.map(name => createElement(documentReference, 'option', { value: name, textContent: choiceDisplayLabel(name) })));
-  viewTransformSelect.addEventListener('change', async () => {
-    const viewTransform = viewTransformSelect.value;
-    await loadAgentSceneModules({ environment: { viewTransform } });
-    controller.updateLook({ environment: { viewTransform } });
-  });
-
-  // The color look is the first row of the Film group.
-  const effectsPanel = createLookPanel(() => 'effects', { leadingRows: { film: createPropertyLine(documentReference, createElement, 'Color look', viewTransformSelect) } });
+  // The color look is the first row of the Film group, followed by the contrast/grade look preset.
+  const filmLookControls = createFilmLookRows({ documentReference, createElement, createPropertyLine, controller, loadAgentSceneModules });
+  const effectsPanel = createLookPanel(() => 'effects', { leadingRows: { film: filmLookControls.rows } });
   // The World tab holds the light rig and the world, Effects the film look, Render the shadows and the quality.
   const rowsBody = (...children) => createElement(documentReference, 'div', { className: 'crucible-studio-panel-body crucible-studio-panel-rows' }, ...children);
   const lookPanelBody = rowsBody(createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row crucible-studio-setup-row-chips', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons), lightPanel.element, worldPanel.element);
@@ -3172,22 +3166,23 @@ export function createStudio(container, {
     return capturingStill || viewingShot();
   }
 
-  function capturePngDataUrl() {
-    // Nothing draws while the context is gone, so a still taken then would be a blank picture.
+  const clipScratchHolder = {};
+  function captureShotWith(readFrame) {
     if (contextLost) throw new Error(CONTEXT_LOST_MESSAGE);
-    // A still has the light and flush ranks a fresh build has, so any pending bake or flush finishes first.
     controller.settleBake();
     controller.scene.settleFlush?.();
     bakeMark.show(controller.bakePending);
     capturingStill = true;
     try {
       renderPass();
-      return canvas.toDataURL('image/png');
+      return readFrame();
     } finally {
       capturingStill = false;
       requestFrame();
     }
   }
+  const capturePngDataUrl = () => captureShotWith(() => canvas.toDataURL('image/png'));
+  const captureRgbaFrame = () => captureShotWith(() => readCanvasRgba(canvas, renderer, documentReference, clipScratchHolder));
 
   function setGridVisible(visible) {
     const changed = gridVisible !== Boolean(visible);
@@ -3644,7 +3639,7 @@ export function createStudio(container, {
     return drawAtOutputSize({ canvas, controller, renderer, output, draw: () => ({ dataUrl: capturePngDataUrl(), width: canvas.width, height: canvas.height }) });
   }
 
-  const exportImageContext = options => ({ options, activeFileName, desktop, controller, canvas, getRenderer: () => renderer, captureOutputStill, capturePngDataUrl, reportExport, reportExportFailure, announce, triggerBlobDownload, dataUrlByteLength });
+  const exportImageContext = options => ({ options, activeFileName, desktop, controller, canvas, getRenderer: () => renderer, captureOutputStill, capturePngDataUrl, captureRgbaFrame, reportExport, reportExportFailure, announce, triggerBlobDownload, dataUrlByteLength });
   exportPanel.onAction('image', (_event, options) => exportStudioImage(exportImageContext(options)));
   exportPanel.onAction('model', (_event, options) => exportStudioModel({ options, activeFileName, desktop, controller, exportGlbBytes, reportExport, reportExportFailure, announce, triggerBlobDownload }));
 
@@ -4570,7 +4565,7 @@ export function createStudio(container, {
     const environment = recipe.environment ?? {};
     const activeSetup = environment.setup ?? 'daylight';
     setupButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.setup === activeSetup ? 'true' : 'false'));
-    viewTransformSelect.value = environment.viewTransform ?? 'aces';
+    filmLookControls.sync(environment);
 
     const camera = controller.viewCamera;
     const isOrthographic = camera.projection === 'orthographic';

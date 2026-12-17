@@ -204,7 +204,7 @@ test('createExportPanel manages Raster/Path Traced toggle, OIDN, Samples, all im
   dom.document.body.append(panel.element);
 
   assert.equal(EXPORT_RENDER_MODES.length, 2);
-  assert.deepEqual(IMAGE_EXPORT_FORMATS.map(format => format.id), ['png8', 'png16', 'exr', 'mp4', 'turntable']);
+  assert.deepEqual(IMAGE_EXPORT_FORMATS.map(format => format.id), ['png8', 'png16', 'exr', 'mp4', 'webm', 'gif', 'turntable']);
   assert.deepEqual(MODEL_EXPORT_FORMATS.map(format => format.id), ['glb', 'obj', 'stl', 'ply']);
 
   const groups = panel.element.querySelectorAll('.crucible-studio-export-group');
@@ -299,6 +299,19 @@ test('createExportPanel manages Raster/Path Traced toggle, OIDN, Samples, all im
   assert.equal(panel.getOptions().videoDuration, 5);
   assert.throws(() => panel.setVideoOptions({ fps: 0 }), RangeError);
   assert.throws(() => panel.setVideoOptions({ duration: 0 }), RangeError);
+
+  panel.setImageFormat('webm');
+  assert.equal(imageButton.textContent, 'Save WebM');
+  assert.equal(videoSection.hidden, false);
+  panel.setVideoOptions({ fps: 60, duration: 2 });
+  assert.equal(panel.getOptions().videoFps, 60);
+
+  panel.setImageFormat('gif');
+  assert.equal(imageButton.textContent, 'Save GIF');
+  assert.equal(videoSection.hidden, false);
+  assert.equal(panel.getOptions().videoFps, 50, 'switching to GIF clamps FPS above 50');
+  assert.equal(fpsInput.getAttribute('max'), '50');
+  assert.throws(() => panel.setVideoOptions({ fps: 60 }), RangeError);
 
   panel.setImageFormat('turntable');
   assert.equal(imageButton.textContent, 'Save Turntable');
