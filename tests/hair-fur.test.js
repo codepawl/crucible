@@ -253,6 +253,7 @@ test('ribbons face the camera, carry the strand tangent and taper to the tip', (
   assert.equal(geometry.positions[2], 0, 'a ribbon seen head on spreads sideways, not toward the camera');
   assert.ok(Math.abs(geometry.positions[15] - geometry.positions[12] - 0.002) < 1e-6, 'the tip is tipWidth wide');
   assert.deepEqual(Array.from(ribbonIndices(1, 3)), [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4]);
+  assert.ok(ribbonIndices(1, 3) instanceof Uint32Array, 'sparse fur gets 32-bit indices too, which the renderer draws as UNSIGNED_INT (#4262)');
   const moved = Float32Array.from(points, (value, index) => (index % 3 === 0 ? value + 1 : value));
   const again = buildStrandRibbons(moved, 1, 3, { eye: [0, 0.5, 5], rootWidth: 0.01, tipWidth: 0.002 }, geometry);
   assert.notEqual(again, geometry, 'a new geometry object, so the renderer uploads the moved strands');
