@@ -10,7 +10,7 @@ Measured on synthetic renders and on real multi-view photos, with a structured-l
 | Hold-out check | The agent says "done" too early. | The left-out photo predicted agreement on unseen views within 0.01. The agents alone claimed done on every run. |
 | Photo depth check | You have no scan to compare with. | It ranked candidates like their true surface error (rank correlation 0.95 to 0.98). Pulling the model toward it cut the median surface error from 4.5 mm to 2.0 mm on a real object. |
 
-The WebGL2 depth check matched the reference implementation with a median depth difference of 0.03 mm. It took about 165 ms for three 640 px photos on a desktop GPU.
+The WebGL2 depth check matched the reference implementation with a median depth difference of 0.03 mm. On a desktop GPU (RTX 3060), this package sweeps three 640 px photos over 25 mm in about 530 ms warm, counting the CPU preparation and the read-back. The sweep passes alone took about 165 ms in the experiment.
 
 ## The three steps
 
