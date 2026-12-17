@@ -215,8 +215,9 @@ function camera(t, z) {
 
   if (t < 2.5)
     return {
-      eye: [8.12 - t * 0.69, 1.21 + 0.095 * t, -11.84 - t * 0.58],
-      target: [6.1 - t * 0.62, 1.96, -25],
+      // A slow dolly limits shimmer on the nearest leaf edges.
+      eye: [8.12 - t * 0.183, 1.21 + 0.027 * t, -11.84 - t * 0.14],
+      target: [6.1 - t * 0.165, 1.96, -25],
       fov: 48,
       dusk,
     };

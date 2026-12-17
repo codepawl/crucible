@@ -34,6 +34,8 @@ Look past a leafy branch to the mountains, follow the driver's hands on the whee
 
 Save the two Rock Face 03 JPEGs above and the 2048 × 2048 diffuse JPEGs for [Ganges River Pebbles](https://polyhaven.com/a/ganges_river_pebbles) and [American Walnut Veneer](https://polyhaven.com/a/american_walnut_veneer) as `ganges_river_pebbles.jpg` and `american_walnut_veneer.jpg` in `artifacts/alpine-lake/`.
 
+After switching revisions, check that the checkout contains `scripts/alpine-lake/summit.js` before running this command. Older renderers ignore both flags and can overwrite the default lake film.
+
 ```sh
 node scripts/alpine-lake/render.mjs --summit --4k --movie
 ```
