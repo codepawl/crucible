@@ -35,8 +35,26 @@ test('public/_headers CSP allows accounts.codepawl.com and Turnstile for the Des
   );
   assert.ok(directives.get('connect-src')?.has('https://accounts.codepawl.com'));
   assert.ok(directives.get('connect-src')?.has('https://challenges.cloudflare.com'));
+  assert.ok(directives.get('connect-src')?.has('https://codepawl.com'));
   assert.ok(directives.get('script-src')?.has('https://challenges.cloudflare.com'));
+  assert.ok(directives.get('script-src')?.has('https://codepawl.com'));
   assert.ok(directives.get('frame-src')?.has('https://challenges.cloudflare.com'));
+
+  const analyticsScript = readFileSync(new URL('../public/analytics.js', import.meta.url), 'utf8');
+  assert.ok(analyticsScript.includes('https://codepawl.com/pulse/boot.js'));
+  assert.ok(!analyticsScript.includes('phc_'));
+});
+
+test('desktopDownloadHref builds direct /get/ links when earlyAccessOpen is true', () => {
+  const sample = manifest.downloads[0];
+  const direct = desktopDownloadHref(
+    { ...sample, version: manifest.version },
+    'https://crucible.codepawl.com/install?mode=desktop&ref=producthunt',
+    'producthunt',
+    undefined,
+    true,
+  );
+  assert.equal(direct, `https://studio.codepawl.com/get/${manifest.version}/${sample.file}?ref=producthunt`);
 });
 
 test('public/desktop-release.json parses cleanly and lists all five installers without an R2 URL', () => {

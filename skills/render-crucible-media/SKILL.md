@@ -31,7 +31,7 @@ submit call fails: tell the user which launch option is missing.
 
 | Task | Read |
 |---|---|
-| Image, stills, transparent sequences, video, motion clock, shots, audio, encoder, passes, path tracer, quality tiers, grid volumes and texture sequences | `${CLAUDE_SKILL_DIR}/references/jobs.md` |
+| Image, stills, transparent sequences, video, looping clips, motion clock, shots, audio, encoder, passes, path tracer, quality tiers, grid volumes and texture sequences | `${CLAUDE_SKILL_DIR}/references/jobs.md` |
 | Size, memory, GPU or CPU, time limits, verifying the file | `${CLAUDE_SKILL_DIR}/references/limits-and-checks.md` |
 | A job failed or the result looks wrong | `${CLAUDE_SKILL_DIR}/references/errors-and-recovery.md` |
 | Rendering in a source checkout with `scripts/render-media.mjs` (contributors only) | `${CLAUDE_SKILL_DIR}/references/rendering.md` |
@@ -50,6 +50,9 @@ submit call fails: tell the user which launch option is missing.
   filmed with `motion: { "start": 0 }`; the job plays the bake on the scene clock, so do not `bake-motion` first. Physics,
   cloth and particles start at 0 when `motion` is left out; sequences need it set. Video `duration` defaults to the bake length.
 - Imported clips use `settings.animation`; the two clocks are independent.
+- A clip that must repeat with no jump (a post, a wallpaper, a page hero) is a video job with `settings.loop`. Ask the
+  person for the loop length and for the effects that loop before you submit: both are their call, never yours.
+  Report `metrics.loop.seamStep` next to `normalStep.max` (`references/jobs.md`).
 - For compositing, `settings.transparent`, `settings.format` (`png16`, `exr`) and `settings.region` are off by default; a
   transparent frame sequence is one `stills` job with `stillCount`; video runs up to 60 fps (`references/jobs.md`).
 - Path tracing (`settings.renderer`, or `quality: "final"`) is offline and slow: judge a still first. A video job takes

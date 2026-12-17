@@ -193,7 +193,14 @@ export function landingReturnUrl(pageUrl, refTag) {
   return landing.href;
 }
 
-export function desktopDownloadHref(download, pageUrl, refTag, accountsOrigin = ACCOUNTS_ORIGIN) {
+export const STUDIO_DOWNLOAD_ORIGIN = 'https://studio.codepawl.com';
+
+export function desktopDownloadHref(download, pageUrl, refTag, accountsOrigin = ACCOUNTS_ORIGIN, directDownload = false) {
+  if (directDownload) {
+    const directUrl = new URL(`/get/${download.version}/${download.file}`, STUDIO_DOWNLOAD_ORIGIN);
+    if (refTag) directUrl.searchParams.set('ref', refTag);
+    return directUrl.href;
+  }
   const url = new URL(`/download/crucible-studio/${download.version}/${download.file}`, accountsOrigin);
   url.searchParams.set('return_to', landingReturnUrl(pageUrl, refTag));
   if (refTag) url.searchParams.set('ref', refTag);
@@ -216,14 +223,18 @@ export function desktopSignInUrl(pageUrl, refTag, accountsOrigin = ACCOUNTS_ORIG
 async function fetchEarlyAccessSession(fetcher, accountsOrigin) {
   try {
     const response = await fetcher(`${accountsOrigin}/api/session`, { credentials: 'include' });
-    if (!response.ok) return { status: 'none' };
+    if (!response.ok) return { status: 'none', earlyAccessOpen: false };
     const body = await response.json();
+    const earlyAccessOpen = body?.earlyAccessOpen === true;
+    const email = body?.signedIn === true && typeof body?.user?.email === 'string' && body.user.email ? body.user.email : undefined;
+    if (earlyAccessOpen) {
+      return email ? { status: 'approved', earlyAccessOpen: true, maskedEmail: email } : { status: 'approved', earlyAccessOpen: true };
+    }
     const status = body?.signedIn === true ? parseEarlyAccessStatus(body?.user?.earlyAccess) : undefined;
-    if (!status) return { status: 'none' };
-    const email = typeof body?.user?.email === 'string' && body.user.email ? body.user.email : undefined;
-    return email ? { status, maskedEmail: email } : { status };
+    if (!status) return { status: 'none', earlyAccessOpen: false };
+    return email ? { status, earlyAccessOpen: false, maskedEmail: email } : { status, earlyAccessOpen: false };
   } catch {
-    return { status: 'none' };
+    return { status: 'none', earlyAccessOpen: false };
   }
 }
 
@@ -394,14 +405,28 @@ function createIcon(name, className = 'icon') {
   return svg;
 }
 
-function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin) {
+function trackSiteEvent(eventName, properties) {
+  if (typeof window !== 'undefined' && typeof window.__codepawlTrack === 'function') {
+    window.__codepawlTrack(eventName, properties);
+  }
+}
+
+function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin, directDownload = false) {
   const wrapper = createElement('div', 'desktop-downloads');
   const controls = createElement('div', 'desktop-download-controls');
   const recommended = recommendedDesktopDownload(release.downloads, browser);
 
   if (recommended) {
     const primary = createElement('a', 'button', `Download for ${PLATFORM_NAMES[recommended.platform]}`);
-    primary.href = desktopDownloadHref(recommended, pageUrl, refTag, accountsOrigin);
+    primary.href = desktopDownloadHref(recommended, pageUrl, refTag, accountsOrigin, directDownload);
+    primary.addEventListener('click', () => {
+      trackSiteEvent('studio_download_clicked', {
+        platform: recommended.platform,
+        version: recommended.version,
+        ref: refTag ?? 'none',
+        direct: directDownload,
+      });
+    });
     controls.append(primary);
   }
 
@@ -422,7 +447,15 @@ function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin) {
   optionsList.hidden = Boolean(recommended);
   for (const download of release.downloads) {
     const link = createElement('a', 'desktop-picker-item');
-    link.href = desktopDownloadHref(download, pageUrl, refTag, accountsOrigin);
+    link.href = desktopDownloadHref(download, pageUrl, refTag, accountsOrigin, directDownload);
+    link.addEventListener('click', () => {
+      trackSiteEvent('studio_download_clicked', {
+        platform: download.platform,
+        version: download.version,
+        ref: refTag ?? 'none',
+        direct: directDownload,
+      });
+    });
     const labelWrap = createElement('span', 'desktop-picker-label');
     labelWrap.append(createIcon(download.platform, 'icon desktop-platform-icon'), createElement('span', null, desktopDownloadLabel(download)));
     const metaWrap = createElement('span', 'desktop-picker-meta');
@@ -1047,7 +1080,7 @@ export function initInstallWizard(root = document, options = {}) {
     }));
 
     if (state.release) {
-      step.append(buildDownloadsView(state.release, pageLocation.href, refTag, browser, accountsOrigin));
+      step.append(buildDownloadsView(state.release, pageLocation.href, refTag, browser, accountsOrigin, Boolean(state.earlyAccessOpen)));
     }
 
     const foot = createElement('p', 'wizard-footnote', 'Need the CLI or MCP setup instead? ');
@@ -1197,6 +1230,7 @@ export function initInstallWizard(root = document, options = {}) {
       if (manifest) state.release = manifest;
       if (installCommand) state.npmInstallCommand = installCommand;
       state.status = session.status;
+      state.earlyAccessOpen = Boolean(session.earlyAccessOpen);
       state.maskedEmail = session.maskedEmail;
       state.turnstileKey = turnstileKey;
 
