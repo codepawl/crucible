@@ -7,7 +7,7 @@ import { PatientStdioClientTransport } from './patient-stdio-transport.mjs';
 import { createAgentPreviewFixture } from './agent-preview-fixture.mjs';
 import { createScratchDirectory } from './scratch-directory.mjs';
 
-// Drives the installed MCP server on SwiftShader: scene_review with wedge draws a grid for a material, a sun, an effect and a lamp field
+// Drives the installed MCP server on SwiftShader: scene_review with wedge draws a grid for a material, a sun, an effect and a point light field
 // and leaves the recipe, revision, branches and checkpoints as they were. Pass an output folder to keep the grids as PNG files.
 setPriority(0, constants.priority.PRIORITY_BELOW_NORMAL);
 const directory = await createScratchDirectory('crucible-wedge-proof-');
@@ -67,7 +67,7 @@ try {
   await wedge('sun-angle', { ...settings, target: 'environment', parameter: 'lightDirection',
     values: [[-1, -0.3, -0.5], [-0.5, -0.8, -0.5], [0, -1, -0.2], [0.6, -0.7, 0.3]] }, [640, 688]);
   await wedge('exposure', { ...settings, target: 'effects', parameter: 'exposure', values: [0.5, 1, 2], width: 160, height: 160 }, [320, 368]);
-  await wedge('lamp', { ...settings, target: 'environment', parameter: 'pointLights', values: [
+  await wedge('point-light', { ...settings, target: 'environment', parameter: 'pointLights', values: [
     [{ position: [1, 2, 1], intensity: 2 }], [{ position: [1, 2, 1], intensity: 8 }]] , width: 160, height: 160 }, [320, 184]);
 
   await rejected({ ...settings, target: 'brass', parameter: 'roughness', values: [0.5] }, /values/);

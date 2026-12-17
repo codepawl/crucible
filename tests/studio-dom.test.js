@@ -2129,7 +2129,7 @@ test('loadExternalTextFile loads a recipe with or without an undo step and rejec
   assert.equal(ui.studio.dirty, false);
   await ui.studio.loadExternalTextFile(JSON.stringify(makeRecipe()));
   assert.equal(ui.controller.canUndo, true);
-  assert.equal(ui.root.querySelector('.crucible-studio-filepill').textContent, 'scene.json');
+  assert.equal(ui.root.querySelector('.crucible-studio-filepill').textContent, 'scene.cru');
   await assert.rejects(() => ui.studio.loadExternalTextFile('{'), SyntaxError);
   ui.studio.loadRecipe(smaller);
   assert.deepEqual(ui.rowLabels(), ['ground', 'hero']);

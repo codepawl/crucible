@@ -16,7 +16,7 @@ my-pack/
   looks/warm.cube
   hdri/studio.hdr
   materials/rusty-metal.json
-  recipes/crates.json
+  recipes/crates.cru
   previews/crates.png
 ```
 
@@ -33,7 +33,7 @@ my-pack/
     "looks":        [{ "id": "warm", "file": "looks/warm.cube" }],
     "environments": [{ "id": "studio", "file": "hdri/studio.hdr" }],
     "materials":    [{ "id": "rusty-metal", "file": "materials/rusty-metal.json" }],
-    "recipes":      [{ "id": "crates", "file": "recipes/crates.json", "preview": "previews/crates.png" }]
+    "recipes":      [{ "id": "crates", "file": "recipes/crates.cru", "preview": "previews/crates.png" }]
   }
 }
 ```
@@ -45,7 +45,7 @@ my-pack/
 | `looks` | `.cube` | 3D colour look (`LUT_3D_SIZE`) |
 | `environments` | `.hdr` | Radiance HDRI |
 | `materials` | `.json` | One material object, the fields of a `materials` entry in a recipe |
-| `recipes` | `.json` | A full recipe, as `scene_create` takes it. `preview` is an optional image |
+| `recipes` | `.cru`, `.json` | A full recipe, as `scene_create` takes it. `preview` is an optional image |
 
 An error names the pack, the file and the field, and says what to pass instead.
 

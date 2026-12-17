@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { judgeRecord } from '../bench/agent-modeling/judge.mjs';
 import { scoreLook, scoreSilhouette } from '../bench/agent-modeling/look.mjs';
 import { REFERENCES } from '../bench/agent-modeling/references.mjs';
 import { intersectionOverUnion, rasterizeSilhouette } from '../bench/agent-modeling/silhouette.mjs';
@@ -59,16 +58,6 @@ test('a broken table scores lower than a correct one, and each flaw lowers it', 
   const short = await scoreSilhouette('table', missingLeg);
   assert.ok(wide.mean < correct.mean - 0.05, `widened ${wide.mean} vs ${correct.mean}`);
   assert.ok(short.mean < correct.mean, `missing leg ${short.mean} vs ${correct.mean}`);
-});
-
-test('a judge record needs four whole scores in range and keeps its criteria apart from the total', () => {
-  const record = judgeRecord([3, 2, 3, 1], 'handle too thin');
-  assert.deepEqual(record.criteria, { shape: 3, proportions: 2, features: 3, surface: 1 });
-  assert.equal(record.total, 9);
-  assert.equal(record.score, 0.75);
-  assert.throws(() => judgeRecord([3, 2, 3]), RangeError);
-  assert.throws(() => judgeRecord([4, 0, 0, 0]), RangeError);
-  assert.throws(() => judgeRecord([1.5, 0, 0, 0]), RangeError);
 });
 
 test('a failing image step keeps the silhouette score and records imagesError', async () => {

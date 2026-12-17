@@ -128,6 +128,9 @@ async function attachWorkerTransport() {
       self.postMessage(payload, transfer);
     };
     self.onmessage = (event) => {
+      if (event.origin && typeof self.location !== 'undefined' && event.origin !== self.location.origin) {
+        return;
+      }
       void handleWorkerMessage(event.data, postResponse);
     };
     postResponse({ type: 'ready' });

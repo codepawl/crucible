@@ -23,10 +23,6 @@ Closes #
 
 <!-- Name each check from CONTRIBUTING.md#checks that applies and what you saw. If you could not run one, say so: a maintainer runs it and adds status:needs-gpu-check. Delete this section if none applies. -->
 
-## Tool schema or skill bench
-
-<!-- Only when you change an MCP tool, its schema or a skill. Paste the table from `bench/agent-modeling/compare-bench.mjs`. Without a Claude Code login, write "I have no Claude Code login; a maintainer runs the bench." If the tool schemas did not change, write "The tool schemas are unchanged." CONTRIBUTING.md#tool-schema-and-skill-changes. Delete this section otherwise. -->
-
 ## Size or tool cost
 
 <!-- Only when a bundle or an MCP tool grew. Say why it is worth the bytes. The line goes in changes/<issue>.size.md. Delete this section otherwise. -->

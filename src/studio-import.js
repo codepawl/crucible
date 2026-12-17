@@ -143,7 +143,7 @@ function unknownTypeMessage(bytes, fileName) {
   if (leadingCharacter(bytes) === '{') {
     return `${fileName} looks like a glTF JSON file, which usually points at separate .bin and image files. Export one self-contained .glb and import that.`;
   }
-  return `${fileName} is not a file Studio can import. Import ${IMPORT_FORMATS}; a scene.json opens with Open.`;
+  return `${fileName} is not a file Studio can import. Import ${IMPORT_FORMATS}; a .cru or .json scene opens with Open.`;
 }
 
 function glbProblem(error, fileName) {

@@ -8,12 +8,12 @@ import { formatCliUpdateNotice, readCachedUpdate } from './crucible-update-check
 import packageMetadata from '../package.json' with { type: 'json' };
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <target>] [--attribution] [--tools <preset|csv>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--timeout <10..600>] [--max-tokens <256..64000>] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]
+const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.cru>] [--out <out.cru>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <target>] [--attribution] [--tools <preset|csv>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--timeout <10..600>] [--max-tokens <256..64000>] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]
        crucible auth login [--no-browser] | status [--json] | logout
        crucible providers list|add|default|remove|models|test|export|import [...]
        crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json] [--cwd <path>]
        crucible init [<dir>] [--template showcase|addon] [--out <dir>] [--name <pkg-name>] [--force]
-       crucible pack <scene.json> --out <dir> [--poster <picture.webp> | --no-poster] [--poster-size <w>x<h>] [--runtime <crucible-scene.js>]
+       crucible pack <scene.cru> --out <dir> [--poster <picture.webp> | --no-poster] [--poster-size <w>x<h>] [--runtime <crucible-scene.js>]
        crucible packs add|list|remove [<name>]
        crucible convert <input> --to obj|stl|ply|3mf|glb [--out <file>] [--unit m|cm|mm|in|ft] [--from-unit <unit>] [--up y|z] [--from-up y|z] [--force] [--json]
        crucible check-print <file> [--unit mm|cm|m|in|ft] [--up y|z] [--min-wall <length>] [--max-overhang <deg>] [--bed <x>x<y>x<z>] [--json]
@@ -42,7 +42,7 @@ export function parsePackArguments(argumentList) {
     } else if (options.recipePath === null) {
       options.recipePath = argument;
     } else {
-      throw new TypeError(`${argument}: only one scene.json can be packed at a time; pass the others in separate runs.`);
+      throw new TypeError(`${argument}: only one scene file can be packed at a time; pass the others in separate runs.`);
     }
   }
   checkPosterOptions(options);

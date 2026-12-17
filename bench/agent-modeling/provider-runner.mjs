@@ -63,6 +63,26 @@ export const DEFAULT_MAX_TURNS = 30;
 export const DEFAULT_MAX_TOKENS = 16000;
 export const DEFAULT_MAX_IMAGES = 4;
 export const DEFAULT_TIMEOUT_SECONDS = 120;
+export const DEFAULT_CONCURRENCY = 1;
+export const MAX_CONCURRENCY = 8;
+
+const DEFAULT_TOKEN_RATE_USD_PER_MILLION = Object.freeze({ input: 3.0, output: 15.0 });
+const MODEL_TOKEN_RATES = Object.freeze([
+  Object.freeze({ pattern: /haiku/i, input: 1.0, output: 5.0 }),
+  Object.freeze({ pattern: /sonnet/i, input: 3.0, output: 15.0 }),
+  Object.freeze({ pattern: /opus/i, input: 15.0, output: 75.0 }),
+  Object.freeze({ pattern: /flash|mini/i, input: 0.3, output: 2.5 }),
+]);
+
+/** Estimate USD spend from token counts using coarse per-family API rates for cost-cap guarding. */
+export function estimateTokenCostUsd({ model = '', inputTokens = 0, outputTokens = 0 } = {}) {
+  const modelText = String(model ?? '');
+  const matchedRate = MODEL_TOKEN_RATES.find(entry => entry.pattern.test(modelText)) ?? DEFAULT_TOKEN_RATE_USD_PER_MILLION;
+  const safeInput = Number.isFinite(inputTokens) && inputTokens > 0 ? inputTokens : 0;
+  const safeOutput = Number.isFinite(outputTokens) && outputTokens > 0 ? outputTokens : 0;
+  const usd = ((safeInput / 1_000_000) * matchedRate.input) + ((safeOutput / 1_000_000) * matchedRate.output);
+  return Number(usd.toFixed(6));
+}
 
 const COMPILER_FINDING_CODES = new Set([
   'UNKNOWN_REF',
@@ -125,6 +145,15 @@ function parsePositiveInteger(flagName, rawValue, minimum, maximum) {
   return parsed;
 }
 
+function parsePositiveNumber(flagName, rawValue) {
+  const trimmed = String(rawValue ?? '').trim();
+  const parsed = trimmed.length > 0 ? Number(trimmed) : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new RangeError(`${flagName} must be a finite number above 0, got "${rawValue}".`);
+  }
+  return parsed;
+}
+
 /** Parse and validate CLI arguments for the multi-provider benchmark runner. */
 export function parseProviderBenchArguments(argumentList = []) {
   const { values } = parseArgs({
@@ -139,6 +168,8 @@ export function parseProviderBenchArguments(argumentList = []) {
       suite: { type: 'string', default: 'all' },
       tasks: { type: 'string' },
       runs: { type: 'string', default: '1' },
+      concurrency: { type: 'string', default: String(DEFAULT_CONCURRENCY) },
+      'max-cost-usd': { type: 'string' },
       backend: { type: 'string', default: 'gpu' },
       'max-turns': { type: 'string', default: String(DEFAULT_MAX_TURNS) },
       'max-tokens': { type: 'string', default: String(DEFAULT_MAX_TOKENS) },
@@ -170,6 +201,10 @@ export function parseProviderBenchArguments(argumentList = []) {
   resolveAgentToolSelection(values.tools);
 
   const runs = parsePositiveInteger('--runs', values.runs, 1, 100);
+  const concurrency = parsePositiveInteger('--concurrency', values.concurrency, 1, MAX_CONCURRENCY);
+  const maxCostUsd = values['max-cost-usd'] !== undefined
+    ? parsePositiveNumber('--max-cost-usd', values['max-cost-usd'])
+    : null;
   const maxTurns = parsePositiveInteger('--max-turns', values['max-turns'], 1, 60);
   const maxTokens = parsePositiveInteger('--max-tokens', values['max-tokens'], 256, 64000);
   const maxImages = parsePositiveInteger('--max-images', values['max-images'], 0, 10);
@@ -191,6 +226,8 @@ export function parseProviderBenchArguments(argumentList = []) {
     suite: values.suite,
     tasks: values.tasks ? values.tasks.split(',').map(entry => entry.trim()).filter(Boolean) : null,
     runs,
+    concurrency,
+    maxCostUsd,
     backend: values.backend,
     maxTurns,
     maxTokens,
@@ -973,6 +1010,8 @@ export function summarizeProviderBench(records, {
   provider = 'anthropic',
   model = null,
   suite = 'all',
+  maxCostUsd = null,
+  stoppedByCostCap = false,
 } = {}) {
   const baseTotals = benchTotals(records, runs);
   const count = records.length;
@@ -991,6 +1030,7 @@ export function summarizeProviderBench(records, {
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   let totalTokens = 0;
+  let estimatedCostUsd = 0;
 
   for (const record of records) {
     if (record.physical?.clean) {
@@ -1017,6 +1057,11 @@ export function summarizeProviderBench(records, {
     totalInputTokens += record.inputTokens ?? 0;
     totalOutputTokens += record.outputTokens ?? 0;
     totalTokens += record.totalTokens ?? 0;
+    estimatedCostUsd += estimateTokenCostUsd({
+      model: record.model ?? model,
+      inputTokens: record.inputTokens ?? 0,
+      outputTokens: record.outputTokens ?? 0,
+    });
   }
 
   return {
@@ -1026,6 +1071,8 @@ export function summarizeProviderBench(records, {
     suite,
     ablation,
     runsPerTask: runs,
+    maxCostUsd,
+    stoppedByCostCap,
     ...baseTotals,
     meanTaskPassRatio: meanOf(record => record.passRatio ?? 0),
     meanFixRounds: meanOf(record => record.fixRounds ?? 0),
@@ -1052,6 +1099,7 @@ export function summarizeProviderBench(records, {
       outputTokens: totalOutputTokens,
       totalTokens,
       meanTotalTokens: count > 0 ? Math.round(totalTokens / count) : 0,
+      estimatedCostUsd: Number(estimatedCostUsd.toFixed(6)),
       totalWallMs,
       meanWallMs: count > 0 ? Math.round(totalWallMs / count) : 0,
     },
@@ -1138,6 +1186,8 @@ export async function runProviderBench(rawOptions, {
       suite: options.suite,
       ablation: { linter: options.linter, v2: options.v2, nbv: options.nbv },
       runsPerTask: options.runs,
+      concurrency: options.concurrency ?? DEFAULT_CONCURRENCY,
+      maxCostUsd: options.maxCostUsd ?? null,
       tasks: tasks.map(task => task.id),
       routes: routePlan.routes.map(route => (
         route.format === 'mock'
@@ -1154,9 +1204,29 @@ export async function runProviderBench(rawOptions, {
     };
   }
 
-  const records = [];
+  const jobs = [];
   for (let attempt = 1; attempt <= options.runs; attempt += 1) {
     for (const task of tasks) {
+      jobs.push({ task, attempt });
+    }
+  }
+
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? DEFAULT_CONCURRENCY, MAX_CONCURRENCY));
+  const maxCostUsd = options.maxCostUsd ?? null;
+  const orderedRecords = new Array(jobs.length);
+  let nextJobIndex = 0;
+  let cumulativeCostUsd = 0;
+  let stoppedByCostCap = false;
+
+  async function runWorker() {
+    while (nextJobIndex < jobs.length) {
+      if (maxCostUsd !== null && cumulativeCostUsd >= maxCostUsd) {
+        stoppedByCostCap = true;
+        return;
+      }
+      const jobIndex = nextJobIndex;
+      nextJobIndex += 1;
+      const { task, attempt } = jobs[jobIndex];
       const record = await runProviderTask({
         task,
         attempt,
@@ -1171,9 +1241,18 @@ export async function runProviderBench(rawOptions, {
         now,
         sleep,
       });
-      records.push(record);
+      orderedRecords[jobIndex] = record;
+      cumulativeCostUsd += estimateTokenCostUsd({
+        model: record.model ?? routePlan.primaryModel,
+        inputTokens: record.inputTokens ?? 0,
+        outputTokens: record.outputTokens ?? 0,
+      });
     }
   }
+
+  const workerCount = Math.min(concurrency, jobs.length);
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  const records = orderedRecords.filter(Boolean);
 
   const summary = summarizeProviderBench(records, {
     runs: options.runs,
@@ -1182,6 +1261,8 @@ export async function runProviderBench(rawOptions, {
     provider: routePlan.primaryProvider,
     model: routePlan.primaryModel,
     suite: options.suite,
+    maxCostUsd,
+    stoppedByCostCap,
   });
 
   const payload = {
@@ -1192,6 +1273,9 @@ export async function runProviderBench(rawOptions, {
     suite: options.suite,
     ablation: { linter: options.linter, v2: options.v2, nbv: options.nbv },
     runsPerTask: options.runs,
+    concurrency,
+    maxCostUsd,
+    stoppedByCostCap,
     tasks: tasks.map(task => task.id),
     summary,
     records,
@@ -1217,6 +1301,8 @@ Options:
   --suite v1|v2|all      Task suite selection (default all)
   --tasks <csv>          Comma-separated task IDs
   --runs <n>             Repetitions per task (default 1)
+  --concurrency <n>      Parallel task workers from 1 to 8 (default 1)
+  --max-cost-usd <n>     Stop scheduling new runs once estimated token spend hits n USD
   --backend cpu|gpu      Preview renderer backend (default gpu)
   --max-turns <n>        Maximum agent turns per task (default 30)
   --label <name>         Output label (default provider-bench)

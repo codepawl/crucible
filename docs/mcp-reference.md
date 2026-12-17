@@ -428,11 +428,12 @@ So check exposure with `scene_look` or a raster job before tracing. On a daylit 
 
 ### Recipe basics
 
-The recipe uses `format: 'crucible.scene'` and `schemaVersion: 1`.
+The recipe uses `format: 'crucible.scene'` and `schemaVersion: 2` by default (`schemaVersion: 1` stays supported for existing scenes), typically saved as `.cru` (`.json` stays supported).
 
 | Topic | Detail |
 | --- | --- |
-| Primitive sizes | They come from the node scale. A `box` is a unit cube, and `cylinder` and `sphere` have radius 1, so scale x and z (cylinder) or scale (sphere) is the radius, never the diameter |
+| Inline meter geometry (v2) | `schemaVersion: 2` prefers inline `node.geo` with real metre sizes (`box` `width`/`height`/`depth`, `cylinder` `radius`/`height`, `sphere` `radius`, `capsule`, `plane` in XZ), Euler degree `rotation`, semantic `anchors` {since 0.28.0} and `place` {since 0.28.0} constraints (`scene_capabilities` topics `sceneV2` and `constraints`) |
+| Legacy unit primitives (v1) | In `schemaVersion: 1`, sizes come from the node scale: `box` is a unit cube, and `cylinder` and `sphere` have radius 1, so scale x and z (cylinder) or scale (sphere) is the radius, never the diameter |
 | Hex prism | A 6-segment cylinder has its corners on X (2 x scale apart) and its flats on Z (1.732 x scale apart). For a hex part W wide across the flats, scale x and z by W / 1.732 |
 | Geometry types | `box`, `cylinder`, `sphere`, `torus`, `lathe`, `extrude`, `tube`, `curve`, `sdf`, `text`, `grid`, `terrain`, and `mesh` |
 | `curve` and `text` fields | `scene_capabilities` (`curveText.details`) lists them, so they are not repeated in every tool schema. Text uses the bundled font only, and the MCP accepts no font file or URL |

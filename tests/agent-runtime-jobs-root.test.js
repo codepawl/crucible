@@ -83,7 +83,7 @@ test('capabilities work when the job store cannot open, and the store opens on a
   assert.equal(failed.jobs.configured, true);
   assert.deepEqual(failed.jobs.records, []);
   assert.equal(typeof failed.jobs.unavailable, 'string');
-  assert.equal(failed.scene.schemaVersion, 1);
+  assert.equal(failed.scene.schemaVersion, 2);
 
   await rm(blocker);
   const recovered = await runtime.capabilities();

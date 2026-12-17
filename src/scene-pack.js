@@ -85,11 +85,11 @@ export function findRuntimeEntry(runtimePath, packageRoot) {
 }
 
 function readRecipe(recipePath) {
-  requireFile(recipePath, '<scene.json>', 'the recipe to pack, such as scene.json');
+  requireFile(recipePath, '<scene.cru>', 'the scene to pack, such as scene.cru');
   try {
     return JSON.parse(readFileSync(recipePath, 'utf8'));
   } catch (error) {
-    return refuse(`<scene.json>: ${recipePath} is not valid JSON (${error.message}); pass a recipe file.`);
+    return refuse(`<scene.cru>: ${recipePath} is not valid JSON (${error.message}); pass a .cru or .json scene file.`);
   }
 }
 
@@ -100,7 +100,7 @@ function checkPosterFile(posterPath) {
   }
 }
 
-/** Reads scene.json, writes <outDir>/scene.pack, the runtime, an optional poster and index.html. Returns what it wrote. */
+/** Reads scene.cru (or .json), writes <outDir>/scene.pack, the runtime, an optional poster and index.html. Returns what it wrote. */
 export async function packRecipeFile({ recipePath, outDir, posterPath, runtimePath, packageRoot }) {
   const recipe = readRecipe(recipePath);
   if (!outDir) refuse('--out: pass the folder to write the web bundle into, such as --out dist/scene.');

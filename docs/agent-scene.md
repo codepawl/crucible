@@ -15,18 +15,19 @@ Recipe edits retain authored keyframes. Sampling preserves revisions and geometr
 
 ```js
 import { CrucibleRenderer } from 'crucible';
-import { createAgentScene, AGENT_SCENE_CAPABILITIES } from 'crucible/addons/agent-scene';
+import { createAgentScene, loadAgentSceneModules, AGENT_SCENE_CAPABILITIES } from 'crucible/addons/agent-scene';
 
-const scene = createAgentScene({
+const recipe = {
   format: 'crucible.scene',
-  schemaVersion: 1,
-  geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+  schemaVersion: 2,
   materials: [{ id: 'blue', color: [0.1, 0.3, 0.8] }],
   nodes: [
     { id: 'group', label: 'Assembly' },
-    { id: 'mesh', parent: 'group', geometry: 'cube', material: 'blue' },
+    { id: 'mesh', parent: 'group', geo: { type: 'box', width: 1, height: 1, depth: 1, bevel: 0 }, material: 'blue' },
   ],
-});
+};
+await loadAgentSceneModules(recipe);
+const scene = createAgentScene(recipe);
 
 const renderer = new CrucibleRenderer(canvas, scene.parts, { ground: false });
 const checkpoint = scene.checkpoint();
@@ -83,7 +84,7 @@ An edit of a scene that holds 100,000 or more triangles to rank (a large scan) d
 
 ## Recipe contract
 
-The recipe must contain `format`, `schemaVersion` (`1` or `2`), `nodes`, and for `schemaVersion: 1` also `geometries` and `materials` (`schemaVersion: 2` makes `geometries` and `materials` optional and prefers inline `node.geo`).
+The recipe must contain `format`, `schemaVersion` (`2` by default; `1` stays supported for existing scenes), `nodes`, and for `schemaVersion: 1` also `geometries` and `materials` (`schemaVersion: 2` makes `geometries` and `materials` optional and prefers inline `node.geo`). Scene files use the `.cru` extension by default (`.json` and `.scene.json` stay supported).
 The optional `camera` object supplies a perspective camera, or an orthographic one with `projection: 'orthographic'` and `orthoScale` (view height in metres, default 4). The lens is `fov` (vertical degrees) or `focalLength` in millimetres with `sensorWidth` (default 36); giving both is an error. `shift: [x, y]` moves the frame by a fraction of its width and height, positive right and up. `fStop` (0.7 to 64) turns on depth of field focused on `target` (1.4 or lower is full blur); `focusDistance` (metres along the view axis, positive, needs `fStop`) puts the focus plane there instead, so the subject can stay sharp without moving `target`, in the rasterizer and the path tracer alike (it is not the `effects.depthOfField.focusDistance` of the blur effect, nor a motion track: the lens keeps it while camera tracks move the camera) and cannot be combined with `effects.depthOfField.blur`. In a `set-camera` operation `fStop: null` turns depth of field off and clears `focusDistance` with it, and `focusDistance: null` clears only the focus plane (back to the target); `fStop: null` with a numeric `focusDistance` is an error. The other optional lens fields clear the same way in `set-camera` (`projection: null` also drops `orthoScale`, `focalLength: null` also drops `sensorWidth`, `shift: null`); `eye`, `target`, `up`, `fov`, `near` and `far` always have a value, so null on them fails with the default to pass. A recipe `camera` takes none of them as null: leave the field out. The path tracer draws perspective cameras without shift.
 All objects reject unknown keys.
 Inputs must contain plain, finite, acyclic JSON data without accessors, sparse arrays, or executable values.

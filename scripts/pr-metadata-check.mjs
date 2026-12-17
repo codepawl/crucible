@@ -25,9 +25,6 @@ export const OWNER_LOGIN = 'anxuanng';
 const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 const shippedPathPattern = /^(src|bin|packages|skills)\//;
-// Only skills and the file that defines the MCP tool schemas need a bench table. Detail text in src/agent-scene-capabilities.js
-// is not a schema, and the tool cost gate already covers schema growth.
-const toolOrSkillPathPattern = /^(skills\/|scripts\/mcp-server\.mjs$)/;
 const lightPathPattern = /^(docs\/|\.github\/|tests\/|changes\/)|\.md$/;
 // A look change touches shaders, lighting, materials, the default render or a post step. A name part must stand alone, so
 // "flight" and "highlight" do not match "light". Direct look files (shaders, default lighting, tonemap, post) pre-hold
@@ -45,10 +42,6 @@ const localPathPatterns = [
   /(?:^|[\s`"'(=])\/home\/[A-Za-z0-9._-]+/,
   /(?:^|[\s`"'(=])\/Users\/[A-Za-z0-9._-]+/,
 ];
-// Accepts the natural ways to say "I cannot run the bench": no login, no access, cannot run it, a maintainer runs it.
-const benchOptOutPattern = /(?:\bno|\bwithout|not have|n't have|\bcannot|can't|can not|\bunable to)\b[^.\n]*\b(?:claude code|bench)\b|\bmaintainers?\b[^.\n]*\b(?:run|runs|running)\b[^.\n]*\bbench|\bbench\b[^.\n]*\bmaintainers?\b[^.\n]*\brun/i;
-// A body that says the tool schemas did not change needs no bench table.
-const schemasUnchangedPattern = /\bschemas?\b[^.\n]*\b(?:unchanged|not changed|did not change|do not change|don't change|are the same|stay the same)\b|\bno (?:tool )?schema changes?\b|\bunchanged\b[^.\n]*\bschemas?\b/i;
 const checkedHeadings = ['How I checked it', 'Ran', 'Checks', 'Checked', 'Tests', 'Verification', 'How I tested it'];
 const fencedBlockPattern = /```/;
 const commandLinePattern = /^\s*(?:[$>]\s*)?(?:npm|node|npx)\s+\S/m;
@@ -260,32 +253,16 @@ function contributorFixesFor(pr, files, light) {
     ));
   }
 
-  const touchesToolOrSkill = paths.some(path => toolOrSkillPathPattern.test(path));
-  const hasBenchTable = /^\s*\|\s*:?-{3,}/m.test(visibleBody) && /bench|haiku|sonnet/i.test(visibleBody);
-  const benchOptOut = benchOptOutPattern.test(visibleBody) || schemasUnchangedPattern.test(visibleBody);
-  if (touchesToolOrSkill && !hasBenchTable && !benchOptOut) {
-    fixes.push(fix(
-      'missing-bench-table',
-      'This changes an MCP tool or a skill, so paste the agent bench table in the description. Without a Claude Code login, write "I have no Claude Code login; a maintainer runs the bench." and a maintainer will run it. If the tool schemas did not change, write "The tool schemas are unchanged."',
-      'tool-schema-and-skill-changes',
-    ));
-  }
-
   return fixes;
 }
 
-function maintainerTodosFor(pr, files, contributorFixes) {
+function maintainerTodosFor(pr, files) {
   const labels = pr.labels ?? [];
   const todos = [];
   if (!labels.some(label => label.startsWith('goal:'))) todos.push('Set a goal label (goal:capable, goal:light or goal:ai).');
   if (!labels.some(label => ['bug', 'enhancement', 'documentation'].includes(label))) todos.push('Set a type label (bug, enhancement or documentation).');
   if (!pr.milestone) todos.push('Set a milestone.');
-  const paths = files.map(file => normalizePath(file.filename));
   if (needsLookReview(pr, files)) todos.push('Look change: only the owner removes hold:look-approval after checking the look.');
-  const needsToolBench = paths.some(path => toolOrSkillPathPattern.test(path));
-  if (needsToolBench && contributorFixes.length === 0 && benchOptOutPattern.test(pr.body ?? '')) {
-    todos.push('Run the agent bench for this pull request (bench/agent-modeling).');
-  }
   return todos;
 }
 
@@ -302,7 +279,7 @@ export function checkPullRequest({ pr, files }) {
   const labels = pr.labels ?? [];
   const light = isLightPullRequest(files);
   const contributorFixes = isBotAuthor(pr) ? [] : contributorFixesFor(pr, files, light);
-  const maintainerTodos = maintainerTodosFor(pr, files, contributorFixes);
+  const maintainerTodos = maintainerTodosFor(pr, files);
   const addLabels = [];
   const removeLabels = [];
 

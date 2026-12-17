@@ -67,7 +67,25 @@ export const PROPERTY_SUBGROUPS = Object.freeze({
 export const PROPERTY_SCENE_KINDS = Object.freeze(['world', 'quality', 'effects', 'shadow', 'output']);
 const DEFAULT_SUN_BOUNCE = 1;
 // Recipe values stay as the recipe spells them; these are only the names a person reads.
-const CHOICE_DISPLAY_LABELS = Object.freeze({ aces: 'ACES', agx: 'AgX', neutral: 'Neutral', standard: 'Standard' });
+const CHOICE_DISPLAY_LABELS = Object.freeze({
+  aces: 'ACES',
+  agx: 'AgX',
+  neutral: 'Neutral',
+  standard: 'Standard',
+  filmic: 'Filmic',
+  'agx-very-low-contrast': 'AgX Very Low Contrast',
+  'agx-low-contrast': 'AgX Low Contrast',
+  'agx-medium-low-contrast': 'AgX Medium Low Contrast',
+  'agx-medium-high-contrast': 'AgX Medium High Contrast',
+  'agx-high-contrast': 'AgX High Contrast',
+  'agx-very-high-contrast': 'AgX Very High Contrast',
+  'filmic-very-low-contrast': 'Filmic Very Low Contrast',
+  'filmic-low-contrast': 'Filmic Low Contrast',
+  'filmic-medium-low-contrast': 'Filmic Medium Low Contrast',
+  'filmic-medium-high-contrast': 'Filmic Medium High Contrast',
+  'filmic-high-contrast': 'Filmic High Contrast',
+  'filmic-very-high-contrast': 'Filmic Very High Contrast',
+});
 
 /** The name a choice shows: a known option's own spelling (aces is ACES), else the value with its first letter capitalised and dashes read as spaces. */
 export function choiceDisplayLabel(value) {

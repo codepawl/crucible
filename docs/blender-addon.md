@@ -20,9 +20,9 @@ The add-on is not part of the npm package (`files` is unchanged) and runs no dow
 
 The add-on also includes a two-way **Crucible Bridge** panel in the 3D Viewport sidebar (`N` > **Crucible** tab), available regardless of the active render engine:
 
-- **Exchange Path** (scene property, or **Default Exchange Folder** in Add-on Preferences / `CRUCIBLE_EXCHANGE_DIR`): points to a folder or a `.glb` / `.crucible.json` file.
-- **Send to Crucible** (`crucible.send_to_crucible`): exports the scene or active selection (**Selected Only**) as a standard Y-up `.glb` with modifiers applied (`export_yup=True`, `export_apply=True`, `export_extras=True`). Custom properties are mirrored to `extras.properties` and collection membership to `extras.crucibleCollections` so Crucible keeps both. When **Write .crucible.json** is enabled, it also writes a self-contained inline `crucible.scene` v1 recipe (inline meshes/bounds, materials, camera, `output.units`, collections, and custom properties, without file-path `asset.id` references).
-- **Receive from Crucible** (`crucible.receive_from_crucible`): imports a `.glb` / `.gltf` or a `crucible.scene` `.json` recipe back into Blender. `.glb` files import via Blender's glTF importer (already Z-up, with no extra rotation) and restore `extras.properties` and `crucibleCollections` placement. Inline `.crucible.json` recipes construct Blender collections, materials, primitive/mesh objects, hierarchy, camera, and units converted from Crucible Y-up to Blender Z-up; any explicit relative `.glb` sidecar is resolved strictly inside the recipe folder (rejecting `..` traversal and absolute path escapes).
+- **Exchange Path** (scene property, or **Default Exchange Folder** in Add-on Preferences / `CRUCIBLE_EXCHANGE_DIR`): points to a folder or a `.glb`, `.cru` or `.json` file.
+- **Send to Crucible** (`crucible.send_to_crucible`): exports the scene or active selection (**Selected Only**) as a standard Y-up `.glb` with modifiers applied (`export_yup=True`, `export_apply=True`, `export_extras=True`). Custom properties are mirrored to `extras.properties` and collection membership to `extras.crucibleCollections` so Crucible keeps both. When **Write .cru** is enabled, it also writes a self-contained inline `crucible.scene` v2 `.cru` recipe (inline meshes/bounds, materials, camera, `output.units`, collections, and custom properties, without file-path `asset.id` references).
+- **Receive from Crucible** (`crucible.receive_from_crucible`): imports a `.glb` / `.gltf` or a `crucible.scene` `.cru` / `.crucible.json` / `.json` (v2 or v1) recipe back into Blender. `.glb` files import via Blender's glTF importer (already Z-up, with no extra rotation) and restore `extras.properties` and `crucibleCollections` placement. Inline `.cru` and legacy `.crucible.json` / `.json` recipes construct Blender collections, materials, primitive/mesh objects, hierarchy, camera, and units converted from Crucible Y-up to Blender Z-up; any explicit relative `.glb` sidecar is resolved strictly inside the recipe folder (rejecting `..` traversal and absolute path escapes).
 
 A missing folder, an unbuilt addon or a missing Node stops the render with a message that names what to set.
 
@@ -100,8 +100,6 @@ Measured on one machine (RTX 4090, Blender 5.3.0, Cycles OptiX, Cook through thi
 | `maps`: `small` with images on Roughness, Normal and Alpha | 1.0127, 1.0062, 1.0060 | 0.9754 to 1.0929 | means pass, tiles fail (59 of 64 within 5 percent) |
 | `hdri-patch`: `hdri` with the lobe replaced by a patch of 8 x 6 pixels at 30 to 20 times the sky, no environment cap | 0.9981, 0.9978, 0.9983 | 0.9957 to 1.0002 | pass |
 | `hdri-patch` with the environment cap at 16 (the packer's default) | 0.9042, 0.9170, 0.9674 | 0.7906 to 0.9976 | fail |
-
-The picture `docs/cook-blender-addon-900.jpg` shows `small` and `hdri`, Cycles on the left and Cook on the right.
 
 What the numbers show:
 

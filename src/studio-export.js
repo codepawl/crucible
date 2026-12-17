@@ -30,11 +30,15 @@ export const EXR_PASS_OPTIONS = Object.freeze([
   Object.freeze({ id: 'aov', label: 'AOV' }),
 ]);
 
+export const VIDEO_CLIP_EXPORT_FORMATS = Object.freeze(['mp4', 'webm', 'gif']);
+
 export const IMAGE_EXPORT_FORMATS = Object.freeze([
   Object.freeze({ id: 'png8', label: 'PNG 8-bit', action: 'Save PNG', extension: 'png', mimeType: 'image/png' }),
   Object.freeze({ id: 'png16', label: 'PNG 16-bit', action: 'Save PNG 16-bit', extension: 'png', mimeType: 'image/png' }),
   Object.freeze({ id: 'exr', label: 'Multi-layer EXR', action: 'Save EXR', extension: 'exr', mimeType: 'image/x-exr' }),
   Object.freeze({ id: 'mp4', label: 'MP4 Video', action: 'Save MP4', extension: 'mp4', mimeType: 'video/mp4' }),
+  Object.freeze({ id: 'webm', label: 'WebM Video', action: 'Save WebM', extension: 'webm', mimeType: 'video/webm' }),
+  Object.freeze({ id: 'gif', label: 'GIF Clip', action: 'Save GIF', extension: 'gif', mimeType: 'image/gif' }),
   Object.freeze({ id: 'turntable', label: 'Turntable', action: 'Save Turntable', extension: 'png', mimeType: 'image/png' }),
 ]);
 
@@ -62,6 +66,7 @@ const MINIMUM_TURNTABLE_ANGLE = 15;
 const MAXIMUM_TURNTABLE_ANGLE = 360;
 const MINIMUM_VIDEO_FPS = 1;
 const MAXIMUM_VIDEO_FPS = 60;
+const MAXIMUM_GIF_FPS = 50;
 const MINIMUM_VIDEO_DURATION = 1;
 const MAXIMUM_VIDEO_DURATION = 60;
 
@@ -415,7 +420,8 @@ export function createExportPanel({ documentReference, createElement, createIcon
     value: state.videoFps,
     datasetKey: 'exportVideoFps',
     onInput: rawValue => {
-      const next = clampInteger(rawValue, MINIMUM_VIDEO_FPS, MAXIMUM_VIDEO_FPS, state.videoFps);
+      const maximumFps = state.imageFormat === 'gif' ? MAXIMUM_GIF_FPS : MAXIMUM_VIDEO_FPS;
+      const next = clampInteger(rawValue, MINIMUM_VIDEO_FPS, maximumFps, state.videoFps);
       if (next !== state.videoFps) {
         state.videoFps = next;
         notifyOptionsChanged();
@@ -565,7 +571,13 @@ export function createExportPanel({ documentReference, createElement, createIcon
     imageFormatGroup.sync(formatId);
     setElementHidden(exrFields, formatId !== 'exr');
     setElementHidden(turntableFields, formatId !== 'turntable');
-    setElementHidden(videoFields, formatId !== 'mp4');
+    setElementHidden(videoFields, !VIDEO_CLIP_EXPORT_FORMATS.includes(formatId));
+    const maximumFps = formatId === 'gif' ? MAXIMUM_GIF_FPS : MAXIMUM_VIDEO_FPS;
+    videoFpsField.input.setAttribute('max', String(maximumFps));
+    if (state.videoFps > maximumFps) {
+      state.videoFps = maximumFps;
+      videoFpsField.input.value = String(maximumFps);
+    }
     parts.image.action.textContent = format.action;
     notifyOptionsChanged();
   }
@@ -642,8 +654,9 @@ export function createExportPanel({ documentReference, createElement, createIcon
   function setVideoOptions({ fps, duration } = {}) {
     let changed = false;
     if (fps !== undefined) {
-      if (!Number.isInteger(fps) || fps < MINIMUM_VIDEO_FPS || fps > MAXIMUM_VIDEO_FPS) {
-        throw new RangeError(`Video FPS must be an integer from ${MINIMUM_VIDEO_FPS} to ${MAXIMUM_VIDEO_FPS}.`);
+      const maximumFps = state.imageFormat === 'gif' ? MAXIMUM_GIF_FPS : MAXIMUM_VIDEO_FPS;
+      if (!Number.isInteger(fps) || fps < MINIMUM_VIDEO_FPS || fps > maximumFps) {
+        throw new RangeError(`Video FPS must be an integer from ${MINIMUM_VIDEO_FPS} to ${maximumFps}.`);
       }
       state.videoFps = fps;
       videoFpsField.input.value = String(fps);

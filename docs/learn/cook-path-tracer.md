@@ -1,6 +1,6 @@
 # Cook path tracer
 
-![A classroom drawn by the Cook path tracer](/previews/hero-classroom.webp)
+![A timber teahouse beside a reflection pond, drawn by the Cook path tracer](/previews/hero-teahouse.webp)
 
 Cook (`crucible/addons/path-tracer`) draws one still by following light paths on the CPU or GPU. Glaze, the realtime renderer, draws every frame; Cook is for the final picture.
 
