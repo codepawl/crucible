@@ -94,7 +94,6 @@ export function renderHeader(pageName) {
   return [
     '<header class="nav">',
     `  ${BRAND}`,
-    '  <span class="version" data-release-version>Loading release</span>',
     '  <nav class="nav-links" aria-label="Site">',
     ...links,
     '    <a href="https://github.com/codepawl/crucible">GitHub</a>',
