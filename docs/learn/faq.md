@@ -8,7 +8,7 @@ No. You can use them side by side. three.js is a general 3D library that you pro
 
 ## Is there a visual editor?
 
-Yes, Studio is an editor built on the same scene recipe as the MCP tools. The [Studio guide](https://github.com/codepawl/crucible/blob/main/docs/studio.md) says how to use it.
+Yes. [Crucible Studio](https://studio.codepawl.com) runs in the browser, where you build and direct 3D scenes with AI. It edits the same scene recipe as the MCP tools.
 
 ## Why JavaScript, and why not Vulkan or DirectX?
 

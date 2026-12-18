@@ -26,8 +26,9 @@ test('a path in a table cell may break after a separator, never inside a word', 
   assert.equal(addPathBreaks('plain text/with slash'), 'plain text/with slash');
 });
 
-test('a two-column table keeps the plain table layout on phones', () => {
-  assert.equal(markdownTableMarkup('| Need | Detail |\n| --- | --- |\n| Node | 20.19 |', identity, identity).wide, false);
+test('a two-column table also becomes cards on phones, since a long name in it cannot break', () => {
+  assert.equal(markdownTableMarkup('| Need | Detail |\n| --- | --- |\n| Node | 20.19 |', identity, identity).wide, true);
+  assert.equal(markdownTableMarkup('| Step |\n| --- |\n| Run |', identity, identity).wide, false);
 });
 
 test('the docs page wraps commands, fits table cells and stacks wide tables on phones', () => {
