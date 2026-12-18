@@ -1,4 +1,4 @@
-import { filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from './film-timeline.js';
+import { dipHalfBrightness, filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from './film-timeline.js';
 
 // Multi-shot .cru v2 video evaluator: extends timeline.shots with per-shot 2D/3D/hybrid mode,
 // camera transitions, stage lighting/look overrides, node visibility overrides, and structured overlays.
@@ -92,6 +92,25 @@ export function validateCruVideo(recipe) {
   return { ok: problems.length === 0, problems };
 }
 
+function resolveTransitionDuration(shot, shotIndex) {
+  const transitionKind = shot.transition ?? 'cut';
+  if (transitionKind === 'cut' || shotIndex === 0) return 0;
+  const shotDuration = Math.max(1e-4, Number(shot.duration ?? 0));
+  return clamp(Number(shot.transitionDuration ?? 0.25), 0, shotDuration * 0.48);
+}
+
+function incomingDipBrightness(transitionKind, transitionDuration, shotTime) {
+  if (transitionKind !== 'dip' || transitionDuration <= 0) return 1;
+  return dipHalfBrightness(shotTime, transitionDuration);
+}
+
+function outgoingDipBrightness(nextShot, nextShotIndex, secondsUntilCut) {
+  if (!nextShot || nextShot.transition !== 'dip') return 1;
+  const nextDuration = resolveTransitionDuration(nextShot, nextShotIndex);
+  if (nextDuration <= 0) return 1;
+  return dipHalfBrightness(secondsUntilCut, nextDuration);
+}
+
 export function sampleCruVideo(recipe, requestedTime = 0) {
   const timeline = recipe?.timeline;
   if (!timeline?.shots?.length) {
@@ -109,10 +128,7 @@ export function sampleCruVideo(recipe, requestedTime = 0) {
   const localProgress = shotTime / shotDuration;
 
   const transitionKind = shot.transition ?? 'cut';
-  const rawTransitionDuration = Number(shot.transitionDuration ?? 0.25);
-  const transitionDuration = transitionKind === 'cut' || shotIndex === 0
-    ? 0
-    : clamp(rawTransitionDuration, 0, shotDuration * 0.48);
+  const transitionDuration = resolveTransitionDuration(shot, shotIndex);
   const transitionMix = transitionDuration > 0 && shotTime < transitionDuration
     ? smoothstep(0, transitionDuration, shotTime)
     : 1;
@@ -132,9 +148,11 @@ export function sampleCruVideo(recipe, requestedTime = 0) {
     ...(override.look ? { look: override.look } : {}),
     ...(override.background ? { background: override.background } : {}),
   };
-  const dipFade = transitionKind === 'dip' && transitionDuration > 0 && shotTime < transitionDuration
-    ? 1 - Math.sin((shotTime / transitionDuration) * Math.PI)
-    : baseSample.brightness;
+  const dipFade = Math.min(
+    baseSample.brightness,
+    incomingDipBrightness(transitionKind, transitionDuration, shotTime),
+    outgoingDipBrightness(timeline.shots[shotIndex + 1], shotIndex + 1, shotDuration - shotTime),
+  );
 
   return {
     time: clampedTime,

@@ -186,14 +186,19 @@ export function filmTimelineShotStarts(timeline) {
   });
 }
 
+/** Brightness on one side of a dip through black: 0 at the cut, 1 once half of the dip window has passed. */
+export function dipHalfBrightness(secondsFromCut, dipSeconds) {
+  return Math.max(0, Math.min(1, secondsFromCut / (dipSeconds / 2)));
+}
+
 function brightnessAt(timeline, starts, index, shotTime) {
   let brightness = 1;
   const shot = timeline.shots[index];
-  if (shot.dip !== undefined) brightness = Math.min(brightness, shotTime / (shot.dip / 2));
+  if (shot.dip !== undefined) brightness = Math.min(brightness, dipHalfBrightness(shotTime, shot.dip));
   const next = timeline.shots[index + 1];
   if (next?.dip !== undefined) {
     const remaining = starts[index].duration - shotTime;
-    brightness = Math.min(brightness, remaining / (next.dip / 2));
+    brightness = Math.min(brightness, dipHalfBrightness(remaining, next.dip));
   }
   return Math.max(0, Math.min(1, brightness));
 }

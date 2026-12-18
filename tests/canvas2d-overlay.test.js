@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { auditOverlayLayout, evaluateOverlayLayers, paintOverlayFrame } from '../src/canvas2d-overlay.js';
+import { DEFAULT_CALLOUT_COLOR, auditOverlayLayout, createContextTextMeasurer, evaluateOverlayLayers, paintOverlayFrame } from '../src/canvas2d-overlay.js';
 
 const CAMERA = { eye: [0, 1, 4], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 };
 
@@ -76,4 +76,100 @@ test('paintOverlayFrame draws all layer types cleanly on a 2D context mock', () 
   paintOverlayFrame(mockContext, layers, { width: 1280, height: 720 });
   assert.ok(ops.some(([name]) => name === 'clearRect'));
   assert.ok(ops.some(([name]) => name === 'fillText'));
+});
+
+const DRAWING_METHODS = ['save', 'restore', 'clearRect', 'beginPath', 'moveTo', 'lineTo', 'arcTo', 'arc', 'closePath', 'fill', 'stroke', 'fillRect', 'fillText', 'setLineDash', 'clip', 'drawImage'];
+
+function recordingContext(measureWidth = text => text.length * 10) {
+  const calls = [];
+  const strokeStyles = [];
+  const context = {
+    calls,
+    strokeStyles,
+    globalAlpha: 1,
+    fillStyle: '',
+    lineWidth: 1,
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'top',
+    measureText: text => ({ width: measureWidth(text) }),
+    set strokeStyle(value) {
+      strokeStyles.push(value);
+    },
+  };
+  for (const name of DRAWING_METHODS) {
+    context[name] = (...args) => calls.push({ name, args });
+  }
+  return context;
+}
+
+function paintFrame2d(media, fit) {
+  const context = recordingContext();
+  const overlay = { id: 'f1', type: 'frame2d', slotId: 'slot-a', x: 0, y: 0, widthRatio: 0.5, heightRatio: 0.5, start: 0, end: 2 };
+  if (fit) overlay.fit = fit;
+  const layers = evaluateOverlayLayers({ overlays: [overlay] }, 0.5, { width: 1000, height: 1000 });
+  paintOverlayFrame(context, layers, { width: 1000, height: 1000, mediaLookup: () => media });
+  return context.calls.find(call => call.name === 'drawImage').args;
+}
+
+test('frame2d media covers the card by default and crops the source instead of stretching', () => {
+  const [, sourceX, sourceY, sourceWidth, sourceHeight, destX, destY, destWidth, destHeight] = paintFrame2d({ videoWidth: 2000, videoHeight: 500 });
+  assert.equal(destWidth, 488);
+  assert.equal(destHeight, 488);
+  assert.equal(sourceHeight, 500);
+  assert.equal(sourceWidth, 500);
+  assert.equal(sourceX, 750);
+  assert.equal(sourceY, 0);
+  assert.equal(destX, 6);
+  assert.equal(destY, 6);
+});
+
+test('frame2d fit contain letterboxes the whole media inside the card', () => {
+  const [, sourceX, sourceY, sourceWidth, sourceHeight, , destY, destWidth, destHeight] = paintFrame2d({ videoWidth: 2000, videoHeight: 500 }, 'contain');
+  assert.deepEqual([sourceX, sourceY, sourceWidth, sourceHeight], [0, 0, 2000, 500]);
+  assert.equal(destWidth, 488);
+  assert.equal(destHeight, 122);
+  assert.equal(destY, 6 + (488 - 122) / 2);
+});
+
+test('frame2d rejects an unknown fit with the allowed values', () => {
+  assert.throws(
+    () => evaluateOverlayLayers({ overlays: [{ id: 'f', type: 'frame2d', fit: 'stretch' }] }, 0),
+    /cover, contain/,
+  );
+});
+
+test('callout box width follows measureText when the caller passes it', () => {
+  const context = recordingContext(text => text.length * 20);
+  const shot = { overlays: [{ id: 'pin', type: 'callout', point3d: [0, 0, 0], text: 'Motor', start: 0, end: 3 }] };
+  const options = { width: 1280, height: 720, camera: CAMERA };
+  const estimated = evaluateOverlayLayers(shot, 1, options)[0];
+  const measured = evaluateOverlayLayers(shot, 1, { ...options, measureText: createContextTextMeasurer(context) })[0];
+  assert.equal(estimated.box.width, 120);
+  assert.equal(measured.box.width, Math.max(120, 5 * 20 + measured.paddingX * 2));
+  assert.equal(measured.box.width, 124);
+  assert.match(context.font, /^500 \d+px /);
+});
+
+test('title lines wrap by measured width', () => {
+  const shot = { overlays: [{ id: 't', type: 'title', text: 'aa bb cc dd', start: 0, end: 3 }] };
+  const wide = evaluateOverlayLayers(shot, 1, { width: 1280, height: 720, measureText: text => text.length * 200 })[0];
+  const narrow = evaluateOverlayLayers(shot, 1, { width: 1280, height: 720, measureText: text => text.length })[0];
+  assert.ok(wide.titleLines.length > 1);
+  assert.equal(narrow.titleLines.length, 1);
+});
+
+test('callout pin colour defaults to the house orange and can be set', () => {
+  function strokeStylesFor(overlay) {
+    const context = recordingContext();
+    paintOverlayFrame(context, evaluateOverlayLayers({ overlays: [overlay] }, 1, {}), {});
+    return context.strokeStyles;
+  }
+  const base = { id: 'p', type: 'callout', text: 'x' };
+  assert.equal(evaluateOverlayLayers({ overlays: [base] }, 1, {})[0].color, DEFAULT_CALLOUT_COLOR);
+  assert.ok(strokeStylesFor(base).includes('#fc9132'));
+  const custom = strokeStylesFor({ ...base, color: '#3366ff' });
+  assert.ok(custom.includes('#3366ff'));
+  assert.ok(!custom.includes('#fc9132'));
+  assert.throws(() => evaluateOverlayLayers({ overlays: [{ ...base, color: 5 }] }, 1, {}), /CSS color/);
 });
