@@ -12,7 +12,7 @@ import {
   runWithBackends,
   setBackendPreference,
 } from '../src/device-policy.js';
-import { resetSharedWebGpuDevice } from '../src/webgpu-device.js';
+import { acquireWebGpuDevice, onWebGpuDeviceLost, resetSharedWebGpuDevice } from '../src/webgpu-device.js';
 
 const GIB = 1 << 30;
 
@@ -35,7 +35,7 @@ function installGpu(testContext, gpu) {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: gpu ? { gpu } : {} });
 }
 
-function makeFakeGpu({ info = { vendor: 'nvidia', architecture: 'ampere' }, isFallbackAdapter = false, storageBuffers = 10 } = {}) {
+function makeFakeGpu({ info = { vendor: 'nvidia', architecture: 'ampere' }, isFallbackAdapter = false, storageBuffers = 10, lostAtOnce = false } = {}) {
   const counts = { adapterCalls: 0, deviceCalls: 0, requestedLimits: [] };
   const losers = [];
   const limits = { maxStorageBuffersPerShaderStage: storageBuffers, maxStorageBufferBindingSize: GIB, maxBufferSize: GIB };
@@ -55,6 +55,9 @@ function makeFakeGpu({ info = { vendor: 'nvidia', architecture: 'ampere' }, isFa
             lose = resolve;
           });
           losers.push(() => lose({ reason: 'unknown', message: 'gone' }));
+          if (lostAtOnce) {
+            losers.at(-1)();
+          }
           return { limits: { ...descriptor.requiredLimits }, lost };
         },
       };
@@ -251,4 +254,85 @@ test('the shared device is opened with the engine ceiling clamped to a smaller a
   const bake = await acquireDevice({ purpose: 'Test bake', kind: 'compute', backend: 'webgpu', minStorageBuffers: 6 });
   assert.equal(bake.backend, 'webgpu');
   assert.equal(fake.counts.requestedLimits[0].maxStorageBuffersPerShaderStage, 8);
+});
+
+test('an explicit request with no runner for its backend does not fall back', async () => {
+  await assert.rejects(
+    runWithBackends(['webgpu', 'webgl2'], { webgl2: async () => 1 }, { requested: 'webgpu', probe: WEBGPU_OK }),
+    /backend "webgpu".*no runner/,
+  );
+});
+
+test('the page preference starts from a ?backend= query and ignores an unknown value', async (testContext) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  testContext.after(() => {
+    if (previous) {
+      Object.defineProperty(globalThis, 'location', previous);
+    } else {
+      delete globalThis.location;
+    }
+    setBackendPreference('auto');
+  });
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: { search: '?backend=cpu' } });
+  assert.equal(setBackendPreference(null), 'cpu');
+  const handle = await acquireDevice({ purpose: 'Test bake', kind: 'compute' });
+  assert.equal(handle.backend, 'cpu');
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: { search: '?backend=vulkan' } });
+  assert.equal(setBackendPreference(null), 'auto');
+});
+
+test('probeDevices forgets its answer on loss even when the device was opened directly', async (testContext) => {
+  const fake = makeFakeGpu();
+  installGpu(testContext, fake.gpu);
+  await probeDevices();
+  await acquireWebGpuDevice({ purpose: 'Test renderer' });
+  assert.equal(fake.counts.adapterCalls, 2);
+  fake.losers[0]();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await probeDevices();
+  assert.equal(fake.counts.adapterCalls, 3);
+});
+
+test('a later caller that needs more storage buffers than the shared device has gets the adapter error', async (testContext) => {
+  const fake = makeFakeGpu({ storageBuffers: 8 });
+  installGpu(testContext, fake.gpu);
+  await acquireDevice({ purpose: 'Test bake', kind: 'compute', backend: 'webgpu', minStorageBuffers: 6 });
+  await assert.rejects(
+    acquireDevice({ purpose: 'Test renderer', kind: 'compute', backend: 'webgpu', minStorageBuffers: 10 }),
+    /needs 10 storage buffers per shader stage and this adapter allows 8/,
+  );
+});
+
+test('a device that is lost when it arrives is a failure, not a success', async (testContext) => {
+  const fake = makeFakeGpu({ lostAtOnce: true });
+  installGpu(testContext, fake.gpu);
+  await assert.rejects(
+    acquireDevice({ purpose: 'Test renderer', kind: 'render', backend: 'webgpu' }),
+    /already lost \(gone\)/,
+  );
+});
+
+test('a loss listener that throws does not keep the loss from the others', async (testContext) => {
+  const fake = makeFakeGpu();
+  installGpu(testContext, fake.gpu);
+  const originalError = console.error;
+  const reported = [];
+  console.error = (...values) => reported.push(values);
+  testContext.after(() => {
+    console.error = originalError;
+  });
+  const heard = [];
+  const stopThrowing = onWebGpuDeviceLost(() => {
+    throw new Error('listener broke');
+  });
+  const stopHearing = onWebGpuDeviceLost(info => heard.push(info.reason));
+  testContext.after(() => {
+    stopThrowing();
+    stopHearing();
+  });
+  await acquireWebGpuDevice({ purpose: 'Test renderer' });
+  fake.losers[0]();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(heard, ['unknown']);
+  assert.equal(reported.length, 1);
 });
