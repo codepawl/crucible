@@ -1,1 +1,0 @@
-- A material takes `bakeFrom` to bake the normal, occlusion and curvature detail of a high geometry onto the low mesh that uses it, for every renderer and the GLB export (#3845)

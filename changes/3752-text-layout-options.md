@@ -1,1 +1,0 @@
-- Text geometry takes hand-set `kerning` pairs, a `slant` shear and `align: "flush"` as library options; `scene_capabilities` does not list them yet (#3752).

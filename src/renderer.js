@@ -3292,12 +3292,14 @@ export class CrucibleRenderer {
     const directCanvas = !mirrorTarget && !passMode && this.canDrawDirectly(frame, effects, environment, volume);
     backend.bindFramebuffer(mirrorTarget ? mirrorTarget.framebuffer : passMode ? this.passSupport.framebuffer : this.benchmark || directCanvas ? null : this.multisampleFramebuffer);
     backend.setViewport(mirrorTarget?.width ?? this.canvas.width, mirrorTarget?.height ?? this.canvas.height);
-    const clearColor = passMode ? this.passSupport.background(frame.pass) : clearColourFor(this.background, this.transparent);
+    // frame.flatBackground is a clear colour that replaces the sky (a timeline shot's stageOverride.background, see displayExactClear).
+    const flatBackdrop = !passMode && !this.transparent && !this.benchmark && frame.flatBackground ? [...frame.flatBackground, 1] : null;
+    const clearColor = passMode ? this.passSupport.background(frame.pass) : flatBackdrop ?? clearColourFor(this.background, this.transparent);
     // The environment background covers every pixel, so the colour clear before it would be overwritten.
-    const backgroundCoversFrame = !passMode && Boolean(environmentMap?.showBackground) && !this.transparent;
+    const backgroundCoversFrame = !passMode && !flatBackdrop && Boolean(environmentMap?.showBackground) && !this.transparent;
     backend.clearColorAndDepth(clearColor, 1, backgroundCoversFrame);
-    const environmentBackgroundDrawn = !passMode && this.drawEnvironmentBackground(environmentMap, frame, exposure);
-    if (this.world && !this.benchmark && !passMode && !environmentBackgroundDrawn) this.drawSky(frame);
+    const environmentBackgroundDrawn = !passMode && !flatBackdrop && this.drawEnvironmentBackground(environmentMap, frame, exposure);
+    if (this.world && !this.benchmark && !passMode && !environmentBackgroundDrawn && !flatBackdrop) this.drawSky(frame);
     backend.setRenderState({ depthTest: true, cullFace: true });
     const uniforms = this.uniforms;
     const lighting = this.lighting;

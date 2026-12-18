@@ -1,1 +1,0 @@
-- Remove the Three.js comparison benchmark from the Object studio page, rebuild the normal map spread program after a lost graphics context is restored so the page logs no GL error, deform skinned and morphed parts in benchmark mode again, and add `volumeFog.glow` (0 to 1) so the volumetric smoke can check plain extinction (#4345)

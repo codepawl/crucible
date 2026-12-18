@@ -67,7 +67,7 @@ import { createFrameEncoder, videoCaptureFormat } from './frame-encoder.mjs';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
 import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds, prepareStemMix } from './job-audio.mjs';
-import { filmTimelineDuration, filmTimelineHasOverlays, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
+import { filmStageChangesFrame, filmTimelineDuration, filmTimelineHasOverlays, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
 import { OVERLAY_FONT_FILES, FRAME_OVERLAY_FONT_FILES } from '../src/overlay-fonts.js';
 import { frameOverlayImageIds, frameOverlayFontKeys } from '../src/frame-overlay.js';
 import { LOOP_JOB_NOTE, loopSeamDiagnostic, loopStepReport } from './render-job-loop.js';
@@ -1261,6 +1261,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           ...(shotSample?.camera ? { camera: shotSample.camera } : {}),
           ...(shotSample?.depthOfField ? { depthOfField: shotSample.depthOfField } : {}),
           ...(shotSample && shotSample.brightness < 1 ? { brightness: shotSample.brightness } : {}),
+          ...(filmStageChangesFrame(shotSample?.stage) ? { stage: shotSample.stage } : {}),
           ...(shotSample?.dipColor ? { dipColor: shotSample.dipColor } : {}),
           ...(shotSample?.blend ? { blend: shotSample.blend } : {}),
           ...(shotSample?.overlays ? { overlays: shotSample.overlays, shotName: shotSample.shotName } : {}),
@@ -1991,10 +1992,11 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return result;
       });
     },
-    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression, variants, textureCompression }) {
-      const { textureCompression: chosenTextures, ...chosen } = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression, variants, textureCompression });
+    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression, variants, textureCompression, maxNormalTextureSize }) {
+      const checked = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression, variants, textureCompression, maxNormalTextureSize });
+      const { textureCompression: chosenTextures, maxNormalTextureSize: maximumNormalSize, ...chosen } = checked;
       if (fileName !== undefined) checkExportFileName(fileName, MESH_EXPORT_FORMATS[chosen.format]?.extension ?? 'glb');
-      const wantsKtx2 = chosenTextures === 'ktx2' || chosenTextures === 'ktx2-sharp';
+      const wantsKtx2 = chosenTextures !== undefined && chosenTextures !== 'none';
       return enqueue(async () => {
         const encoder = wantsKtx2 ? await prepareKtx2Encoder() : undefined;
         await requirePreviewRenderer();
@@ -2004,7 +2006,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const { data, ...summary } = exported;
         const exportedBytes = Buffer.from(data, 'base64');
         const isGlb = chosen.format === 'glb';
-        const { bytes, textureMemory } = isGlb ? await applyExportTextures(exportedBytes, { textureCompression: chosenTextures, maximumTextureSize: maxTextureSize, encoder }) : { bytes: exportedBytes };
+        const { bytes, textureMemory } = isGlb ? await applyExportTextures(exportedBytes, { textureCompression: chosenTextures, maximumTextureSize: maxTextureSize, maximumNormalSize, encoder }) : { bytes: exportedBytes };
         const file = await saveGlbExport(bytes, MESH_EXPORT_FORMATS[chosen.format], fileName);
         return { ...summary, ...file, ...(textureMemory && { textureMemory }) };
       });

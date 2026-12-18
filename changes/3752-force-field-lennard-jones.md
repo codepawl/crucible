@@ -1,1 +1,0 @@
-- The `fields` list takes a `lennardJones` force field that repels up close and attracts at range around its position, with `size` and bounded strength (#3752)

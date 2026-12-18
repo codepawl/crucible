@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the two vertex rules and their errors load with the selection rules on demand; the core scene bundle does not grow.

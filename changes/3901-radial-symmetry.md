@@ -1,1 +1,0 @@
-- A `sculpt` edit takes a `radial` setting that repeats each stroke around an x, y or z axis, with drag directions turned too (#3901)

@@ -1,1 +1,0 @@
-- entry:curve-shape: the ribbon module adds 761 bytes gzip to the on-demand curve-shape addon; the core rows `scene:agent-scene` and `entry:agent-scene` stay level

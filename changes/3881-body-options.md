@@ -1,1 +1,0 @@
-- Bodies take `lockTranslation` and `lockRotation` axis locks and a bounded `linearDamping` and `angularDamping`, ball joints take `coneAngle`, `twistMin` and `twistMax` (live Jolt runtime only) (#3881)
