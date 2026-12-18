@@ -1,0 +1,1 @@
+- `scene_export_glb` takes `maxNormalTextureSize` to set the longest edge of KTX2 normal maps (1024 by default), and the WebAssembly KTX2 encoder now applies it too (#4251)

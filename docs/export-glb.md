@@ -137,8 +137,9 @@ A track `{ target: 'Face', property: 'weights', keyframes: [{ time, value: [w0, 
 | Kept files | The newest eight stay, across all formats, counting files an earlier server run left or a person placed there by hand. The oldest goes first. |
 | Size limits | The GLB is at most 32 MiB. `maxTextureSize` goes up to 4096. |
 | `compression` | `'none'` (default) or `'meshopt'` (GLB only). Reorders triangles for vertex-cache locality and writes `EXT_meshopt_compression` fallback buffer views. |
-| `textureCompression` {since 0.28.0} | GLB only. `'none'` (default) keeps the PNG, JPEG or WebP images. `'ktx2'` re-encodes them as KTX2 (`KHR_texture_basisu`): ETC1S for colour and data maps, UASTC for normal maps. `'ktx2-sharp'` encodes base colour as UASTC too, which keeps small text sharper in a file about seven times larger. Two encoders can do it, and the first one found is used. `toktx` (on PATH, in `~/.local/bin/ktx-software` or named by `CRUCIBLE_TOKTX`) is native and the fastest; it needs `scripts/encode-glb-ktx2.mjs` and `sharp`, so it works from a Crucible checkout only, and it caps normal maps at 1024 px. The WebAssembly encoder needs no tool: run `npm install @codepawlhq/crucible-ktx2-encode` beside the MCP server. It takes about 4 to 12 seconds for a 2048 px map, keeps every image at its exported size, and leaves WebP images and images above 12,582,912 pixels (a 4096 px square is one) unchanged. `CRUCIBLE_KTX2_ENCODER` set to `toktx` or `wasm` picks one. With no encoder the call fails before the scene is touched and says what to install. |
-| `textureMemory` | In a GLB result: `images` and `estimatedGpuBytes`, the GPU memory of the exported images (RGBA8 with a full mip chain, or BC7 at a quarter of that for a KTX2 image). With `ktx2` or `ktx2-sharp` it adds `sourceEstimatedGpuBytes` for the images before encoding, `encoder` (`toktx` or `wasm`) and, when the WebAssembly encoder left an image unchanged, `kept` with the image index and the reason. It is an estimate from the image headers: compare the two numbers, do not read them as a driver report. |
+| `textureCompression` {since 0.28.0} | GLB only. `'none'` (default) keeps the PNG, JPEG or WebP images. The two KTX2 choices (`KHR_texture_basisu`) take a quarter of the GPU memory and differ in the base colour. `'ktx2-download'` makes the lightest file to download: ETC1S for colour and data maps, UASTC for normal maps, and fine colour detail gets slightly soft. `'ktx2-hero'` is for an asset seen up close: base colour becomes UASTC too and stays sharp, in a file about seven times larger. Two encoders can do it, and the first one found is used. `toktx` (on PATH, in `~/.local/bin/ktx-software` or named by `CRUCIBLE_TOKTX`) is native and threaded; it needs `scripts/encode-glb-ktx2.mjs` and `sharp`, so it works from a Crucible checkout only. The WebAssembly encoder needs no tool: run `npm install @codepawlhq/crucible-ktx2-encode` beside the MCP server. It takes about 2 to 9 seconds for a 2048 px map, keeps colour and data images at their exported size, and leaves WebP images and images above 12,582,912 pixels (a 4096 px square is one) unchanged. [KTX2 encoders](#ktx2-encoders) compares the two. `CRUCIBLE_KTX2_ENCODER` set to `toktx` or `wasm` picks one. With no encoder the call fails before the scene is touched and says what to install. |
+| `maxNormalTextureSize` {since 0.28.0} | With a KTX2 `textureCompression`: the longest edge of a normal map in the file, 4 to 4096 px, default 1024. A normal map shows less of its resolution than a colour map, and 1024 px keeps a quarter of a 2048 px map's bytes. Raise it to 2048 for a hero asset whose surface detail is seen close. |
+| `textureMemory` | In a GLB result: `images` and `estimatedGpuBytes`, the GPU memory of the exported images (RGBA8 with a full mip chain, or BC7 at a quarter of that for a KTX2 image). With a KTX2 `textureCompression` it adds `sourceEstimatedGpuBytes` for the images before encoding, `encoder` (`toktx` or `wasm`) and, when the WebAssembly encoder left an image unchanged, `kept` with the image index and the reason. It is an estimate from the image headers: compare the two numbers, do not read them as a driver report. |
 
 Without `clip` it writes the current pose:
 
@@ -188,6 +189,28 @@ const packOptAccelerator = createPackOptAccelerator(pool);
 - `compression: 'meshopt'` is valid for GLB only; passing it with `obj`, `stl`, or `ply` throws a `RangeError`.
 - By default (`quantize: false`), `POSITION` and `TEXCOORD_*` use `EXPONENTIAL` Float32 encoding so coordinates stay exact for skinned and morphed meshes without `KHR_mesh_quantization`. Passing `quantize: true` emits `KHR_mesh_quantization` `SHORT` positions and `OCTAHEDRAL` normals on static parts.
 - Registering `setMeshPackOptAccelerator(...)` runs vertex-cache reordering, fetch optimization, and `EXT_meshopt_compression` encoding inside WebAssembly workers in browsers and Node; Node callers without a registered accelerator fall back to the optional `meshoptimizer` peer dependency.
+
+### KTX2 encoders
+
+The two encoders give the same GPU memory, a quarter of the uncompressed images, and differ in time, file size and how close the picture stays to the source. Measured on two 2048 px Poly Haven scans (a brick wall and a rock field: base colour, normal, and roughness with metal) at below-normal priority on a 28-thread PC, decoded back to RGBA8 and compared with the source:
+
+| Map | Encoder | Time per map | File per map | Against the source |
+| --- | --- | --- | --- | --- |
+| Colour or data, ETC1S (`ktx2-download`) | WebAssembly | 2 to 8 s | 0.34 to 0.72 MiB | 28.4 to 35.5 dB |
+| | toktx, 1 thread | 2 to 6 s | 0.27 to 0.64 MiB | 28.0 to 35.0 dB |
+| | toktx, 2 threads | 2 to 4 s | 0.27 to 0.64 MiB | 28.0 to 35.0 dB |
+| | toktx, 8 threads | 2 to 4 s | 0.27 to 0.64 MiB | 28.0 to 35.0 dB |
+| Colour, UASTC (`ktx2-hero`) | WebAssembly | 7 to 8 s | 5.2 to 5.3 MiB | 40.8 to 46.2 dB |
+| | toktx, 1 thread | 29 to 37 s | 3.8 to 4.8 MiB | 37.6 to 39.5 dB |
+| | toktx, 2 threads | 14 to 18 s | 3.8 to 4.8 MiB | 37.6 to 39.5 dB |
+| | toktx, 8 threads | 10 to 13 s | 3.8 to 4.8 MiB | 37.6 to 39.5 dB |
+| Normal, UASTC, at 2048 px | WebAssembly | 7 to 8 s | 5.1 to 5.2 MiB | 2.2 to 3.1 degrees off |
+| | toktx, 2 threads | 17 to 20 s | 4.4 to 4.5 MiB | 2.6 to 3.5 degrees off |
+| | toktx, 8 threads | 12 to 13 s | 4.4 to 4.5 MiB | 2.6 to 3.5 degrees off |
+
+The machine was shared with other jobs, so read the times as rough. For ETC1S the two match within half a decibel, toktx writes files 8 to 21 percent smaller, and with 8 threads it takes about half the time. For UASTC toktx runs rate-distortion optimisation and Zstandard level 18, so its file is 9 to 27 percent smaller and a few decibels further from the source, and it takes four to five times as long on one thread. The WebAssembly encoder skips that optimisation and keeps more detail. Either is fine for a scene: pick toktx in a checkout for the smallest download, and the WebAssembly addon everywhere else.
+
+A normal map is written at most `maxNormalTextureSize` (1024 px by default) on the long edge, which cuts a 2048 px normal map's file and GPU memory to a quarter. toktx resizes the source first. The WebAssembly encoder has no resampler, so it encodes the map at its own size and drops the largest mip levels, which keeps the same filtered, renormalised levels below.
 
 ## OBJ, STL and PLY
 

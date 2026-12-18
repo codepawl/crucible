@@ -62,16 +62,112 @@ test('the default leaves the exported bytes unchanged and reports the source tex
 
 test('a GLB without images reports zero texture memory and is never re-encoded', async () => {
   const glb = Buffer.from(exportGlb([{ name: 'Plain', geometry: box(), matrix: mat4.create(), material: { color: [1, 0, 0], metallic: 0, roughness: 1 } }]));
-  const result = await applyExportTextures(glb, { textureCompression: 'ktx2' });
+  const result = await applyExportTextures(glb, { textureCompression: 'ktx2-download' });
   assert.equal(result.bytes, glb);
   assert.deepEqual(result.textureMemory, { images: 0, estimatedGpuBytes: 0 });
 });
 
 test('textureCompression with a mesh format fails and says it only applies to GLB', () => {
   for (const format of ['obj', 'stl', 'ply']) {
-    assert.throws(() => checkExportFormatOptions({ format, textureCompression: 'ktx2' }), /textureCompression applies to format glb only/);
+    assert.throws(() => checkExportFormatOptions({ format, textureCompression: 'ktx2-download' }), /textureCompression applies to format glb only/);
   }
-  assert.throws(() => checkExportFormatOptions({ textureCompression: 'png' }), /use none, ktx2, ktx2-sharp/);
+  assert.throws(() => checkExportFormatOptions({ textureCompression: 'png' }), /use none, ktx2-download, ktx2-hero/);
+  assert.throws(() => checkExportFormatOptions({ textureCompression: 'ktx2' }), /use none, ktx2-download, ktx2-hero/, 'the old names are gone');
+});
+
+test('maxNormalTextureSize takes whole pixels from 4 to 4096 and only with KTX2 textures', () => {
+  assert.deepEqual(checkExportFormatOptions({ textureCompression: 'ktx2-hero', maxNormalTextureSize: 2048 }), { format: 'glb', textureCompression: 'ktx2-hero', maxNormalTextureSize: 2048 });
+  for (const size of [2, 4097, 512.5, '1024']) {
+    assert.throws(() => checkExportFormatOptions({ textureCompression: 'ktx2-download', maxNormalTextureSize: size }), /pass a whole number of pixels from 4 to 4096/);
+  }
+  for (const textureCompression of [undefined, 'none']) {
+    assert.throws(() => checkExportFormatOptions({ textureCompression, maxNormalTextureSize: 512 }), /applies to KTX2 textures only\. Pass textureCompression: 'ktx2-download' or 'ktx2-hero'/);
+  }
+});
+
+// The same GLB with its one image used as the normal map instead of the base colour.
+async function glbWithOneNormalMap() {
+  const { json, binary } = readGlb(await glbWithOnePng());
+  const material = json.materials[0];
+  material.normalTexture = { index: material.pbrMetallicRoughness.baseColorTexture.index };
+  delete material.pbrMetallicRoughness.baseColorTexture;
+  return writeGlb(json, binary);
+}
+
+function ktx2SizeOf(glb) {
+  const { json, binary } = readGlb(glb);
+  const view = json.bufferViews[json.images[0].bufferView];
+  const header = binary.subarray(view.byteOffset, view.byteOffset + view.byteLength);
+  return { width: header.readUInt32LE(20), height: header.readUInt32LE(24), levels: header.readUInt32LE(40) };
+}
+
+test('the WebAssembly encoder writes a normal map at most maxNormalTextureSize and the result reads back', async () => {
+  const glb = await glbWithOneNormalMap();
+  const encoder = await prepareKtx2Encoder({ environment: { CRUCIBLE_KTX2_ENCODER: 'wasm' } });
+  const kept = await applyExportTextures(glb, { textureCompression: 'ktx2-download', encoder });
+  assert.deepEqual(ktx2SizeOf(kept.bytes), { width: IMAGE_SIZE, height: IMAGE_SIZE, levels: 9 }, 'below the default 1024 the size stays');
+  const capped = await applyExportTextures(glb, { textureCompression: 'ktx2-download', maximumNormalSize: 64, encoder });
+  assert.deepEqual(ktx2SizeOf(capped.bytes), { width: 64, height: 64, levels: 7 });
+  assert.deepEqual(capped.textureMemory, { images: 1, estimatedGpuBytes: estimateTextureBytes(64, 64) / 4, sourceEstimatedGpuBytes: 349524, encoder: 'wasm' });
+  const transcoded = await transcodeKtx2Glb(capped.bytes);
+  const decoded = readGlb(transcoded.bytes);
+  const pngView = decoded.json.bufferViews[decoded.json.images[0].bufferView];
+  assert.deepEqual(readImageDimensions(decoded.binary.subarray(pngView.byteOffset, pngView.byteOffset + pngView.byteLength)), { width: 64, height: 64 });
+});
+
+test('levelsAboveEdge stops at the cap and never leaves edges that are not a multiple of 4', async () => {
+  const { levelsAboveEdge } = await import('../packages/ktx2-encode/src/ktx2-levels.mjs');
+  assert.equal(levelsAboveEdge(2048, 2048, 12, 1024), 1);
+  assert.equal(levelsAboveEdge(2048, 1024, 12, 256), 3);
+  assert.equal(levelsAboveEdge(1024, 1024, 11, 1024), 0);
+  assert.equal(levelsAboveEdge(1000, 1000, 10, 256), 1, '500 px is the last level whose edges are a multiple of 4');
+  assert.equal(levelsAboveEdge(64, 64, 7, 1), 4, 'stops at 4 px');
+});
+
+test('the toktx encoder gets the quality, the texture size and the normal map cap', async () => {
+  const glb = await glbWithOnePng();
+  const received = [];
+  const encoderModule = {
+    createToktxEncoder: path => `encoder for ${path}`,
+    encodeGlbKtx2: (bytes, options) => {
+      received.push(options);
+      return { glb: bytes };
+    },
+  };
+  const encoder = { name: 'toktx', encoderModule, toktxPath: 'toktx' };
+  await applyExportTextures(glb, { textureCompression: 'ktx2-hero', maximumTextureSize: 1024, maximumNormalSize: 512, encoder });
+  await applyExportTextures(glb, { textureCompression: 'ktx2-download', encoder });
+  assert.deepEqual(received, [
+    { maxTexture: 1024, maxNormalTexture: 512, quality: 'high', encodeKtx2: 'encoder for toktx' },
+    { maxTexture: 2048, maxNormalTexture: 1024, quality: 'default', encodeKtx2: 'encoder for toktx' },
+  ]);
+});
+
+test('trimKtx2Levels drops the largest mip levels of ETC1S and UASTC files and keeps them readable', async () => {
+  const { loadKtx2Encoder, trimKtx2Levels } = await import('../packages/ktx2-encode/index.mjs');
+  const encoder = await loadKtx2Encoder();
+  const png = new Uint8Array(await gradientPng());
+  for (const kind of ['colour', 'normal']) {
+    const full = encoder.encode(png, { kind, format: 'png', width: IMAGE_SIZE, height: IMAGE_SIZE });
+    assert.equal(trimKtx2Levels(full, IMAGE_SIZE), full, 'a file that already fits comes back as it was');
+    const trimmed = encoder.encode(png, { kind, format: 'png', width: IMAGE_SIZE, height: IMAGE_SIZE, maximumEdge: 100 });
+    const view = Buffer.from(trimmed.buffer, trimmed.byteOffset, trimmed.byteLength);
+    assert.deepEqual([view.readUInt32LE(20), view.readUInt32LE(24), view.readUInt32LE(40)], [64, 64, 7], `${kind}: 64 px with 7 levels`);
+    assert.ok(trimmed.length < full.length);
+  }
+  assert.throws(() => trimKtx2Levels(new Uint8Array(100), 64), /needs the bytes of one KTX2 file/);
+  const valid = encoder.encode(png, { kind: 'normal', format: 'png', width: IMAGE_SIZE, height: IMAGE_SIZE });
+  const broken = (offset, value) => {
+    const copy = Buffer.from(valid);
+    copy.writeUInt32LE(value, offset);
+    return new Uint8Array(copy);
+  };
+  assert.throws(() => trimKtx2Levels(valid, 0), /maximumEdge is 0; pass the longest edge/);
+  assert.throws(() => trimKtx2Levels(broken(28, 4), 64), /3D texture/);
+  assert.throws(() => trimKtx2Levels(broken(44, 0), 64), /supercompression scheme 0; trimming takes BasisLZ \(1\) or Zstandard \(2\)/);
+  assert.throws(() => trimKtx2Levels(broken(40, 0), 64), /0 mip levels/);
+  assert.throws(() => trimKtx2Levels(broken(88, 0x7fffffff), 64), /Mip level 0 lies outside the KTX2 file/);
+  assert.throws(() => encoder.encode(png, { kind: 'normal', format: 'png', width: IMAGE_SIZE, height: IMAGE_SIZE, maximumEdge: 0 }), /maximumEdge is 0; pass the longest edge/);
 });
 
 test('a toktx path that does not exist fails with the install advice', async () => {
@@ -97,7 +193,7 @@ test('the WebAssembly encoder writes KTX2 that the Basis transcoder reads back a
   const glb = await glbWithOnePng();
   const encoder = await prepareKtx2Encoder({ environment: { CRUCIBLE_KTX2_ENCODER: 'wasm' } });
   const supercompression = {};
-  for (const textureCompression of ['ktx2', 'ktx2-sharp']) {
+  for (const textureCompression of ['ktx2-download', 'ktx2-hero']) {
     const result = await applyExportTextures(glb, { textureCompression, encoder });
     const { json } = readGlb(result.bytes);
     assert.equal(json.images[0].mimeType, 'image/ktx2');
@@ -112,13 +208,13 @@ test('the WebAssembly encoder writes KTX2 that the Basis transcoder reads back a
     const ktx2View = json.bufferViews[json.images[0].bufferView];
     supercompression[textureCompression] = readGlb(result.bytes).binary.readUInt32LE(ktx2View.byteOffset + 44);
   }
-  assert.deepEqual(supercompression, { ktx2: 1, 'ktx2-sharp': 2 }, 'base colour is ETC1S (BasisLZ) by default and UASTC with Zstandard when sharp');
+  assert.deepEqual(supercompression, { 'ktx2-download': 1, 'ktx2-hero': 2 }, 'base colour is ETC1S (BasisLZ) for a download and UASTC with Zstandard for a hero asset');
 });
 
 test('the WebAssembly encoder keeps an image it cannot take and says why', async () => {
   const glb = await glbWithOnePng();
   const tooSmall = { name: 'wasm', wasmEncoder: { maximumSourcePixels: 1024, encode: () => assert.fail('an oversized image must not reach the encoder') } };
-  const result = await applyExportTextures(glb, { textureCompression: 'ktx2', encoder: tooSmall });
+  const result = await applyExportTextures(glb, { textureCompression: 'ktx2-download', encoder: tooSmall });
   assert.deepEqual(result.bytes, glb);
   assert.deepEqual(result.textureMemory.kept, [{ image: 0, reason: '256x256 is above the 1024 pixels the WebAssembly encoder takes; export with maxTextureSize 2048' }]);
   assert.equal(result.textureMemory.estimatedGpuBytes, result.textureMemory.sourceEstimatedGpuBytes);
@@ -149,10 +245,10 @@ test('a KTX2 image counts as BC7, a quarter of the RGBA8 estimate', () => {
   assert.equal(estimateTextureBytes(64, 64), 21844);
 });
 
-test('textureCompression ktx2 and ktx2-sharp encode the image and report source against encoded memory', { skip: toktxPath ? false : 'toktx is not installed: set CRUCIBLE_TOKTX or put it in ~/.local/bin/ktx-software' }, async () => {
+test('textureCompression ktx2-download and ktx2-hero encode the image and report source against encoded memory', { skip: toktxPath ? false : 'toktx is not installed: set CRUCIBLE_TOKTX or put it in ~/.local/bin/ktx-software' }, async () => {
   const glb = await glbWithOnePng();
   const encoder = await prepareKtx2Encoder({ environment: { CRUCIBLE_TOKTX: toktxPath } });
-  for (const textureCompression of ['ktx2', 'ktx2-sharp']) {
+  for (const textureCompression of ['ktx2-download', 'ktx2-hero']) {
     const result = await applyExportTextures(glb, { textureCompression, encoder });
     const { json } = readGlb(result.bytes);
     assert.equal(json.images[0].mimeType, 'image/ktx2');
