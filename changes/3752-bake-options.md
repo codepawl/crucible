@@ -1,1 +1,0 @@
-- `bakeHighToLowNormalMap` takes `rayDistance` to ignore far surfaces behind the low mesh and `bleed` to pad UV island edges (#3752)

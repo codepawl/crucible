@@ -1,1 +1,0 @@
-- `shortestEdgePaths`, `edgePathsToSelection` and `edgePathsToCurves` find the cheapest edge paths to end vertices and walk them as an edge selection or polylines, in the library only (#3752)

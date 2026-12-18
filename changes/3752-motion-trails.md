@@ -1,1 +1,0 @@
-- Studio draws a motion trail for the selected part in the Animation workspace, with a dot on each translation key and one at the playhead, from View ▸ Motion trail (#3752)
