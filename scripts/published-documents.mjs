@@ -23,5 +23,5 @@ export const publishedDocuments = [
   'agent-review.md',
   // Guides that other published guides and llms.txt link to (#1249).
   'addons.md', 'scene-query.md', 'line-art.md', 'rain.md', 'mesh-blend.md', 'kinetic-text.md', 'material-maps.md', 'user-passes.md', 'clip-planes.md', 'meshlets.md',
-  'webgpu-decision.md', 'packs.md', 'pack.md', 'showcase.md', 'cli-agent.md',
+  'canvas2d-overlay.md', 'cru-v2-video.md', 'webgpu-decision.md', 'packs.md', 'pack.md', 'showcase.md', 'cli-agent.md',
 ];

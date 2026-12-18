@@ -95,3 +95,14 @@ test('a crossfade leaves both sides of the boundary at full brightness', () => {
   assert.equal(sampleCruVideo(BASE_RECIPE, 1.99).opacityMultiplier, 1);
   assert.equal(sampleCruVideo(BASE_RECIPE, 2.0).opacityMultiplier, 1);
 });
+
+test('a dip longer than the outgoing shot clamps the fade-out to that shot', () => {
+  const recipe = structuredClone(BASE_RECIPE);
+  recipe.timeline.shots[0].duration = 0.2;
+  recipe.timeline.shots[1].transition = 'dip';
+  recipe.timeline.shots[1].transitionDuration = 0.9;
+  assert.equal(sampleCruVideo(recipe, 0).opacityMultiplier, 1);
+  assert.ok(Math.abs(sampleCruVideo(recipe, 0.1).opacityMultiplier - 0.5) < 1e-9);
+  assert.equal(sampleCruVideo(recipe, 0.2).opacityMultiplier, 0);
+  assert.ok(Math.abs(sampleCruVideo(recipe, 0.2 + 0.45).opacityMultiplier - 1) < 1e-9);
+});

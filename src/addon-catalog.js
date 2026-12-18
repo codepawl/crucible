@@ -86,8 +86,8 @@ export const ADDON_CATALOG = [
   { name: 'settle', area: 'motion', summary: 'Drop props onto colliders and keep where they rest.' },
 
   { name: 'audio', area: 'motion', summary: 'Spatial audio played from events.', doc: true },
-  { name: 'cru-v2-video', area: 'motion', summary: 'Multi-shot .cru v2 video sampling with per-shot look, camera and overlays.' },
-  { name: 'canvas2d-overlay', area: 'render', summary: 'Structured Canvas2D title, caption, pin and media overlays with overlap QA.' },
+  { name: 'cru-v2-video', area: 'motion', summary: 'Multi-shot .cru v2 video sampling with per-shot look, camera and overlays.', doc: true },
+  { name: 'canvas2d-overlay', area: 'render', summary: 'Structured Canvas2D title, caption, pin and media overlays with overlap QA.', doc: true },
   { name: 'video-audio', area: 'motion', summary: 'Subtitles, beat detection, -12 dB ducking and -14 LUFS loudness calibration.' },
   { name: 'mp4-muxer', area: 'render', summary: 'ISO BMFF +faststart MP4 muxer and WebCodecs video/audio export helper.' },
   { name: 'scene-query', area: 'render', summary: 'Ask a scene what is reachable, blocked or in the way.', doc: true },

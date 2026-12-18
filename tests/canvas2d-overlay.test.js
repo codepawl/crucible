@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_CALLOUT_COLOR, auditOverlayLayout, createContextTextMeasurer, evaluateOverlayLayers, paintOverlayFrame } from '../src/canvas2d-overlay.js';
+import { DEFAULT_CALLOUT_COLOR, auditOverlayLayout, createContextTextMeasurer, evaluateOverlayLayers, fitMediaRects, paintOverlayFrame, paintOverlayShot } from '../src/canvas2d-overlay.js';
 
 const CAMERA = { eye: [0, 1, 4], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 };
 
@@ -172,4 +172,35 @@ test('callout pin colour defaults to the house orange and can be set', () => {
   assert.ok(custom.includes('#3366ff'));
   assert.ok(!custom.includes('#fc9132'));
   assert.throws(() => evaluateOverlayLayers({ overlays: [{ ...base, color: 5 }] }, 1, {}), /CSS color/);
+});
+
+test('fitMediaRects crops for cover, letterboxes for contain and returns null for unknown natural size', () => {
+  const box = { x: 10, y: 20, width: 200, height: 100 };
+  const cover = fitMediaRects({ videoWidth: 400, videoHeight: 400 }, box);
+  assert.deepEqual(cover.destination, box);
+  assert.deepEqual(cover.source, { x: 0, y: 100, width: 400, height: 200 });
+  const contain = fitMediaRects({ naturalWidth: 400, naturalHeight: 400 }, box, 'contain');
+  assert.deepEqual(contain.source, { x: 0, y: 0, width: 400, height: 400 });
+  assert.deepEqual(contain.destination, { x: 60, y: 20, width: 100, height: 100 });
+  assert.equal(fitMediaRects({ videoWidth: 0, videoHeight: 0 }, box), null);
+  assert.equal(fitMediaRects({ width: 300 }, box, 'contain'), null);
+});
+
+test('frame2d falls back to the box when the media has no natural size yet', () => {
+  const args = paintFrame2d({ videoWidth: 0, videoHeight: 0 });
+  assert.equal(args.length, 5);
+});
+
+test('paintOverlayShot measures with the painting context by default and both paths wrap by pixel width', () => {
+  const shot = { overlays: [{ id: 't', type: 'title', text: 'aa bb cc dd', start: 0, end: 3 }] };
+  const wideContext = recordingContext(text => text.length * 200);
+  const wideLayers = paintOverlayShot(wideContext, shot, 1, { width: 1280, height: 720 });
+  assert.ok(wideLayers[0].titleLines.length > 1);
+  const narrowLayers = paintOverlayShot(recordingContext(text => text.length), shot, 1, { width: 1280, height: 720 });
+  assert.equal(narrowLayers[0].titleLines.length, 1);
+  const withContext = evaluateOverlayLayers(shot, 1, { width: 1280, height: 720, context: recordingContext(text => text.length * 200) });
+  assert.deepEqual(withContext[0].titleLines, wideLayers[0].titleLines);
+  const estimated = evaluateOverlayLayers({ overlays: [{ ...shot.overlays[0], text: 'word '.repeat(40) }] }, 1, { width: 1280, height: 720 });
+  assert.ok(estimated[0].titleLines.length > 1);
+  assert.ok(estimated[0].titleLines.every(line => line.length * estimated[0].titleFontPx * 0.52 <= 1280 * 0.7));
 });

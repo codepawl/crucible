@@ -33,6 +33,9 @@ function estimatedTextMeasurer(fontPx, widthRatio) {
   return text => String(text).length * fontPx * widthRatio;
 }
 
+// Layout with no 2D context (agents, tests, node) has no glyph metrics, so it falls back to a per-character width
+// estimate. Both paths wrap by pixel width through the same measurer, so only the width source differs: painting
+// with a context (paintOverlayShot, or the `context` option) uses the real font widths.
 function textMeasurer(measureText, fontPx, weight, fallbackWidthRatio) {
   if (typeof measureText !== 'function') return estimatedTextMeasurer(fontPx, fallbackWidthRatio);
   return text => measureText(String(text), fontPx, weight);
@@ -81,9 +84,8 @@ function boxForAnchor(anchor, boxWidth, boxHeight, width, height, marginX, margi
   return { x: Math.round(horizontal), y: Math.round(vertical), width: Math.round(boxWidth), height: Math.round(boxHeight) };
 }
 
-function lineFits(measure, maxWidthPx, fallbackMaxChars, measured) {
-  if (measured) return candidate => measure(candidate) <= maxWidthPx;
-  return candidate => candidate.length <= fallbackMaxChars;
+function lineFits(measure, maxWidthPx) {
+  return candidate => measure(candidate) <= maxWidthPx;
 }
 
 function evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio, measureText }) {
@@ -98,14 +100,11 @@ function evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio,
   const subtitleFontPx = Math.round(16 * scaleFactor);
   const paddingX = Math.round(18 * scaleFactor);
   const paddingY = Math.round(14 * scaleFactor);
-  const measured = typeof measureText === 'function';
   const textBudget = maxWidth - paddingX * 2;
   const measureTitle = textMeasurer(measureText, titleFontPx, 600, 0.52);
   const measureSubtitle = textMeasurer(measureText, subtitleFontPx, 400, 0.52);
-  const titleCharsPerLine = Math.max(14, Math.floor(textBudget / (titleFontPx * 0.52)));
-  const subtitleCharsPerLine = Math.max(18, Math.floor(textBudget / (subtitleFontPx * 0.52)));
-  const titleLines = wrapLines(layer.text, lineFits(measureTitle, textBudget, titleCharsPerLine, measured));
-  const subtitleLines = layer.subtitle ? wrapLines(layer.subtitle, lineFits(measureSubtitle, textBudget, subtitleCharsPerLine, measured)) : [];
+  const titleLines = wrapLines(layer.text, lineFits(measureTitle, textBudget));
+  const subtitleLines = layer.subtitle ? wrapLines(layer.subtitle, lineFits(measureSubtitle, textBudget)) : [];
   const lineHeightTitle = Math.round(titleFontPx * 1.22);
   const lineHeightSub = Math.round(subtitleFontPx * 1.35);
   const boxHeight = paddingY * 2 + titleLines.length * lineHeightTitle + (subtitleLines.length ? 8 + subtitleLines.length * lineHeightSub : 0);
@@ -223,13 +222,11 @@ function evaluateCaptionOverlay(captionText, { width, height, safeMarginRatio, m
   const scaleFactor = clamp(Math.min(width, height) / 720, 0.75, 1.45);
   const fontPx = Math.round(18 * scaleFactor);
   const maxWidth = Math.min(width - marginX * 2, Math.round(width * 0.76));
-  const measured = typeof measureText === 'function';
   const measureCaption = textMeasurer(measureText, fontPx, 500, 0.54);
-  const captionMaxChars = Math.max(20, Math.floor((maxWidth - 28) / (fontPx * 0.52)));
-  const lines = wrapLines(trimmed, lineFits(measureCaption, maxWidth - 28, captionMaxChars, measured));
+  const lines = wrapLines(trimmed, lineFits(measureCaption, maxWidth - 28));
   const lineHeight = Math.round(fontPx * 1.35);
   const boxHeight = Math.round(18 * scaleFactor + lines.length * lineHeight);
-  const boxWidth = Math.min(maxWidth, Math.max(180, Math.max(...lines.map(line => measured ? measureCaption(line) : line.length * Math.round(fontPx * 0.54))) + 32));
+  const boxWidth = Math.min(maxWidth, Math.max(180, Math.ceil(Math.max(...lines.map(measureCaption))) + 32));
   return {
     id: 'active-subtitle',
     type: 'caption',
@@ -254,14 +251,17 @@ export function evaluateOverlayLayers(shot, shotTime, {
   world = true,
   activeCaptionText = '',
   measureText = null,
+  context = null,
+  fontFamily,
 } = {}) {
+  const measure = measureText ?? (context ? createContextTextMeasurer(context, fontFamily) : null);
   const evaluated = [];
   for (const layer of shot?.overlays ?? []) {
     if (layer.type === 'title') {
-      const card = evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio, measureText });
+      const card = evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio, measureText: measure });
       if (card) evaluated.push(card);
     } else if (layer.type === 'callout') {
-      const pin = evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRatio, camera, world, measureText });
+      const pin = evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRatio, camera, world, measureText: measure });
       if (pin) evaluated.push(pin);
     } else if (layer.type === 'frame2d') {
       const frame = evaluateFrame2dOverlay(layer, shotTime, { width, height });
@@ -269,7 +269,7 @@ export function evaluateOverlayLayers(shot, shotTime, {
     }
   }
   if (activeCaptionText) {
-    const caption = evaluateCaptionOverlay(activeCaptionText, { width, height, safeMarginRatio, measureText });
+    const caption = evaluateCaptionOverlay(activeCaptionText, { width, height, safeMarginRatio, measureText: measure });
     if (caption) evaluated.push(caption);
   }
   return evaluated;
@@ -487,4 +487,17 @@ export function paintOverlayFrame(context, evaluatedLayers, {
     context.restore();
   }
   context.restore();
+}
+
+/** Evaluates the shot overlays with the real glyph widths of `context` and paints them in one step. */
+export function paintOverlayShot(context, shot, shotTime, {
+  width = 1280,
+  height = 720,
+  fontFamily = '"Inter", system-ui, sans-serif',
+  mediaLookup,
+  ...layoutOptions
+} = {}) {
+  const layers = evaluateOverlayLayers(shot, shotTime, { ...layoutOptions, width, height, context, fontFamily });
+  paintOverlayFrame(context, layers, { width, height, fontFamily, mediaLookup });
+  return layers;
 }

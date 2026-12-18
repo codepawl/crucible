@@ -104,11 +104,12 @@ function incomingDipBrightness(transitionKind, transitionDuration, shotTime) {
   return dipHalfBrightness(shotTime, transitionDuration);
 }
 
-function outgoingDipBrightness(nextShot, nextShotIndex, secondsUntilCut) {
+// The fade-out half is half the dip window, but never longer than the outgoing shot itself.
+function outgoingDipBrightness(nextShot, nextShotIndex, secondsUntilCut, outgoingDuration) {
   if (!nextShot || nextShot.transition !== 'dip') return 1;
   const nextDuration = resolveTransitionDuration(nextShot, nextShotIndex);
   if (nextDuration <= 0) return 1;
-  return dipHalfBrightness(secondsUntilCut, nextDuration);
+  return dipHalfBrightness(secondsUntilCut, Math.min(nextDuration, outgoingDuration * 2));
 }
 
 export function sampleCruVideo(recipe, requestedTime = 0) {
@@ -151,7 +152,7 @@ export function sampleCruVideo(recipe, requestedTime = 0) {
   const dipFade = Math.min(
     baseSample.brightness,
     incomingDipBrightness(transitionKind, transitionDuration, shotTime),
-    outgoingDipBrightness(timeline.shots[shotIndex + 1], shotIndex + 1, shotDuration - shotTime),
+    outgoingDipBrightness(timeline.shots[shotIndex + 1], shotIndex + 1, shotDuration - shotTime, shotDuration),
   );
 
   return {
