@@ -86,6 +86,8 @@ test('a plain PBR scene stays supported', () => {
   assert.equal(supportsWebGpuGlazeScene([richPart], richOptions).supported, true);
   const frame = { eye: [0, 1, 3], target: [0, 0, 0], fov: 45, exposure: 1, time: 2, effects: { bloom: { strength: 0 }, saturation: 1 } };
   assert.equal(supportsWebGpuGlazeFrame(frame).supported, true);
+  const sceneFrame = { ...frame, effects: { ...frame.effects, exposure: 1.4 }, exposure: 1.4 };
+  assert.equal(supportsWebGpuGlazeFrame(sceneFrame).supported, true, 'effects.exposure is a copy of frame.exposure, not a post effect');
 });
 
 test('options outside the allowlist are refused with the issue that ports them', () => {
@@ -96,7 +98,8 @@ test('options outside the allowlist are refused with the issue that ports them',
     assert.match(verdict.reason, /\(#\d{4}\)$/, name);
   }
   const declared = Object.assign(() => {}, { backends: ['webgl2', 'webgpu'] });
-  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, false, 'no pass runs on WebGPU yet, even one that declares it');
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [] }).supported, true);
   const unknown = supportsWebGpuGlazeScene([plainPart], { surprise: 1 });
   assert.equal(unknown.supported, false);
   assert.match(unknown.reason, /\(#4359\)/);
