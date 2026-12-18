@@ -285,7 +285,7 @@ export function lintScene({ recipe = null, parts = [], revision = 0, bvhCache = 
       checkPenetrations({ parts, revision, bvhCache: cache, skippedNames: penetrationExempt, ignore, bag, options: resolved });
     }
     if (resolved.rules.floating) {
-      checkFloatingParts({ parts, revision, bvhCache: cache, floatingExemptNames: floatingExempt, bag, options: resolved });
+      checkFloatingParts({ parts, revision, bvhCache: cache, floatingExemptNames: floatingExempt, bag, options: resolved, ground: recipe?.environment?.ground !== false });
     }
     if (resolved.rules.unstableCom) {
       checkUnstableCom({ parts, revision, bvhCache: cache, floatingExemptNames: floatingExempt, bag, options: resolved });

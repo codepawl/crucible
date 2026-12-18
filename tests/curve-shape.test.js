@@ -480,7 +480,7 @@ test('every sweep error says what to pass', () => {
   assert.throws(() => sweepCurve(line, { profile: [[0, 0]] }), /profile needs 3 to 256 points of two numbers/);
   assert.throws(() => sweepCurve(line, { kind: 'nurbs' }), /kind was "nurbs"; pass one of bezier, poly/);
   assert.throws(() => sweepCurve(line, { closed: 'yes' }), /closed must be true or false/);
-  assert.throws(() => sweepCurve(line, { resolution: 65 }), /resolution was 65; pass a whole number from 1 to 64/);
+  assert.throws(() => sweepCurve(line, { resolution: 257 }), /resolution was 257; pass a whole number from 1 to 256/);
   assert.throws(() => sweepCurve(line, { radialSegments: 2 }), /radialSegments was 2; pass a whole number from 3 to 128/);
 });
 

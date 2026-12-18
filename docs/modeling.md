@@ -173,7 +173,7 @@ const sign = fillCurve(outline, { holes: [round], sides: 'both' });
 - A bend tighter than the tube folds the inside of the bend over itself. That is not an error: the result carries
   `warnings`, an array that names the first such point (`{ code: 'bend-tighter-than-radius', point, bendRadius, radius, message }`)
   and is empty when no bend is too tight. Spread the points, lower the radius there or round the corner.
-- Up to 256 points, `resolution` 1 to 64, `radialSegments` 3 to 128 (or a `profile` of 3 to 256 points) and `maxVertices`
+- Up to 256 points, `resolution` 1 to 256, `radialSegments` 3 to 128 (or a `profile` of 3 to 256 points) and `maxVertices`
   (250000). A sweep over the budget fails before it is built.
 
 `fillCurve(outline, { holes = [], sides = 'front', tolerance })` fills a closed flat curve into triangles. The front faces
