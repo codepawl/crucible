@@ -126,7 +126,10 @@ function validateOptions(options) {
   if (!validBudget) {
     throw new Error(`evaluations must be an integer from 1 to ${MAXIMUM_EVALUATIONS}; got ${evaluations}. It caps how many times renderMasks is called.`);
   }
-  targetMasks.forEach((mask, view) => assertMask(mask, `targetMasks[${view}]`));
+  // An indexed loop, since forEach skips the holes of a sparse array.
+  for (let view = 0; view < targetMasks.length; view++) {
+    assertMask(targetMasks[view], `targetMasks[${view}]`);
+  }
   if (depth !== undefined) validateDepthOption(depth, targetMasks.length);
   return { count, stepList: Array.from(stepList) };
 }
@@ -136,7 +139,9 @@ function validateDepthOption(depth, viewCount) {
   if (!Array.isArray(targets) || targets.length !== viewCount) {
     throw new Error(`depth.targets must be an array of ${viewCount} Float32Array depth maps (NaN where unknown), one per view.`);
   }
-  targets.forEach((target, view) => assertDepthMap(target, `depth.targets[${view}]`));
+  for (let view = 0; view < targets.length; view++) {
+    assertDepthMap(targets[view], `depth.targets[${view}]`);
+  }
   const cap = depth.cap ?? DEFAULT_DEPTH_CAP;
   const weight = depth.weight ?? DEFAULT_DEPTH_WEIGHT;
   if (!(cap > 0) || !Number.isFinite(cap)) throw new Error(`depth.cap must be a positive number in the units of the depth maps; got ${depth.cap}.`);

@@ -59,16 +59,18 @@ A plane sweep slides each pixel's surface point along its ray around the model's
 import { createDepthSweepGl, sweepDepthCpu } from '@codepawlhq/crucible-reference-fit';
 
 const sweep = createDepthSweepGl(canvas.getContext('webgl2'));
+let result;
 try {
-  const { depths, summary } = sweep.sweepDepth({
+  result = sweep.sweepDepth({
     images, masks, cameras, priorDepths, size: 640, metresPerUnit: 0.001, searchMm: 25, window: 9,
   });
 } finally {
   sweep.dispose();
 }
+const { depths, summary } = result;
 ```
 
-`images` are grayscale photos: a `Float32Array` holds values from 0 to 1, a `Uint8Array` or `Uint8ClampedArray` holds 0 to 255. `dispose()` frees the GPU programs; call it when you are done, and a disposed sweep throws if you call it again. `masks` mark the object (Uint8Array), and the window must not be larger than the image.  `masks` mark the object. `cameras` are `{ eye, target, up, fov }` with `fov` the vertical angle in degrees. `priorDepths` is the model's depth per pixel along each camera's forward axis, NaN where the model misses. Photos are square. `metresPerUnit` says how long one unit of the cameras and depths is.
+`images` are grayscale photos: a `Float32Array` holds values from 0 to 1, a `Uint8Array` or `Uint8ClampedArray` holds 0 to 255. `dispose()` frees the GPU programs; call it when you are done, and a disposed sweep throws if you call it again. `masks` mark the object (Uint8Array), and the window must not be larger than the image. `cameras` are `{ eye, target, up, fov }` with `fov` the vertical angle in degrees. `priorDepths` is the model's depth per pixel along each camera's forward axis, NaN where the model misses. Photos are square. `metresPerUnit` says how long one unit of the cameras and depths is.
 
 `depths` holds the refined depth per photo, NaN where the photos give no clear answer. Pass these as `depth.targets` of `fitNumbers` to pull the model toward the photos. `summary` has four numbers:
 

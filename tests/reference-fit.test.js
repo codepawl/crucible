@@ -457,6 +457,22 @@ test('maskIou, depthError and fitNumbers reject buffers of the wrong type instea
   assert.throws(badDepths, /renderMasks depths\[0\] must be a depth map/);
 });
 
+test('fitNumbers rejects sparse targetMasks and depth.targets before it renders anything', () => {
+  let renderCalls = 0;
+  const renderMasks = parameters => {
+    renderCalls++;
+    return renderEllipsoidViews(parameters);
+  };
+  const masks = TARGET_RENDERINGS.map(rendering => rendering.mask);
+  const sparseMasks = [...masks];
+  delete sparseMasks[1];
+  assert.throws(() => fitNumbers(ellipsoidFitOptions({ renderMasks, targetMasks: sparseMasks })), /targetMasks\[1\] must be a mask/);
+  const sparseTargets = TARGET_RENDERINGS.map(rendering => rendering.depth);
+  delete sparseTargets[2];
+  assert.throws(() => fitNumbers(ellipsoidFitOptions({ renderMasks, depth: { targets: sparseTargets } })), /depth\.targets\[2\] must be a depth map/);
+  assert.equal(renderCalls, 0);
+});
+
 test('holdOutCheck rejects sparse views and a numeric string threshold before fitting, and scores the view it was given', async () => {
   const views = holdOutViews();
   let fitCalls = 0;

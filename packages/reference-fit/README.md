@@ -12,11 +12,13 @@ import { fitNumbers, holdOutCheck, sweepDepthCpu, createDepthSweepGl } from '@co
 const fit = fitNumbers({ parameters, steps: 0.05, renderMasks, targetMasks, evaluations: 1500 });
 const verdict = await holdOutCheck({ fit: fitOnViews, views, heldOutView: 2 });
 const sweep = createDepthSweepGl(gl);
+let result;
 try {
-  const { depths, summary } = sweep.sweepDepth({ images, masks, cameras, priorDepths, size: 640, metresPerUnit: 0.001 });
+  result = sweep.sweepDepth({ images, masks, cameras, priorDepths, size: 640, metresPerUnit: 0.001 });
 } finally {
   sweep.dispose();
 }
+const { depths, summary } = result;
 ```
 
 ## Limits
