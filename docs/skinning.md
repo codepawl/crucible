@@ -83,7 +83,7 @@ Skinning uses linear matrix blending. It does not implement dual-quaternion defo
 The [glTF skin contract](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#skins) defines joint indices, weights, and inverse binds.
 `parseGltf()` and `loadGltf()` import `JOINTS_0`, `WEIGHTS_0`, ordered joints, and inverse bind matrices.
 Normalized unsigned byte and short weights are supported. Missing inverse binds use identity matrices.
-The importer validates raw influences before Three.js can replace zero weight totals during normalization.
+The importer validates raw influences before Three.js normalizes zero weight totals.
 
 Imported parts expose `part.skin`. `asset.skins` contains the corresponding pose objects.
 Each imported pose also contains `joints`, `inverseBindMatrices`, `jointWorldMatrices`, and `bindMatrix`.

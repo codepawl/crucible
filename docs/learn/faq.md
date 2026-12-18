@@ -2,9 +2,9 @@
 
 Short answers to the questions that came up most after the launch. Each answer links to the page with the detail.
 
-## Does Crucible replace three.js?
+## What is Crucible?
 
-No. You can use them side by side. three.js is a general 3D library that you program in JavaScript. Crucible is a renderer with a scene format that an AI agent can edit through MCP tools, without writing engine code. Crucible uses the three.js Draco, meshopt and KTX2 decoders when you pass them in ([import and export](#import-and-export-models)).
+An open, optimized 3D engine that you run in your own pages. A scene is data: parts, geometry, materials and lights. You write it in JavaScript, or an AI agent edits it through MCP tools without writing engine code ([connect the MCP server](#connect-mcp)).
 
 ## Is there a visual editor?
 
