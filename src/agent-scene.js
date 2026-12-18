@@ -22,7 +22,7 @@ import { depthLayerOf, flushOrderOf, MAXIMUM_DEPTH_LAYER, setFlushOrder } from '
 import { normalizeRayVisibility } from './ray-visibility.js';
 import { fadeMaterial, hiddenNodeIds, opacityNodeIds, recipeUsesVisibility, sampledOpacities } from './agent-node-visibility.js';
 import { armatureNodes, bakeRigExport, bindSkins, createSkinStages, normalizeArmatures, publishSkinPoses, restWorldMatrix, rigReport, stageSkinPoses, transformedBounds, withoutArmatureNodes } from './rig.js';
-import { assertRemovedResourcesUnused, defaultValue, finite, identifier, integer, knownKeys, normalizeNodeProperties, optionalBoolean, requireChange, resolveLimits, resources, unitRange, vector } from './agent-scene-fields.js';
+import { assertRemovedResourcesUnused, assignOperationField, defaultValue, finite, identifier, integer, knownKeys, normalizeNodeProperties, optionalBoolean, requireChange, resolveLimits, resources, unitRange, vector, withoutNullPattern } from './agent-scene-fields.js';
 import {
   TERRAIN_SKY_VISIBILITY_BYTES, checkedCutterDependencies, cutterScopeOf, generateCutterGeometry, generateGeometry,
   generateOperationGeometry, geometryDefinitions, geometryEstimate, geometrySignature, heightSourcesOf,
@@ -201,9 +201,7 @@ function applyAlphaCutoff(value, result) {
 }
 
 function materialFrom(input) {
-  // pattern null means not set, the same as set-material pattern null, which clears it.
-  const { pattern: _nullPattern, ...withoutPattern } = input;
-  const recipeValue = input.pattern === null ? withoutPattern : input;
+  const recipeValue = withoutNullPattern(input);
   const value = recipeValue.preset === undefined ? recipeValue : agentSceneModule('materialPresets').applyMaterialPreset(recipeValue, (given, expected) => invalidField('preset', given, expected));
   knownKeys(recipeValue, ['id', 'tag', ...MATERIAL_FIELDS, ...TEXTURE_SET_RECIPE_FIELDS], 'material');
   const hasPattern = value.pattern !== undefined || value.layers !== undefined;
@@ -2339,13 +2337,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           applyCameraFields(target, operation);
         } else {
           for (const field of fields) {
-            if (!Object.hasOwn(operation, field)) continue;
-            // set-material null clears a field back to not set, so a pattern, map or layer can be removed again.
-            if (operation.type === 'set-material' && operation[field] === null) {
-              delete target[field];
-            } else {
-              target[field] = operation[field];
-            }
+            assignOperationField(target, operation, field);
           }
         }
       }
