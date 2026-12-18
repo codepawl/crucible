@@ -42,7 +42,7 @@ import { normalizeSceneOutput } from './scene-output.js';
 import { poseEditNodeIds } from './agent-pose-edits.js';
 export { describeApplication } from './agent-apply-report.js';
 export {
-  needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader,
+  needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader, needsSemanticUv, loadSemanticUv, semanticUvLoaded,
   needsPhysics, needsBuoyancy, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader,
   loadAgentSceneModules, loadAllAgentSceneModules, registerAgentSceneFont, allAgentSceneModulesLoaded, agentSceneModulesNeeded,
 } from './agent-scene-modules.js';

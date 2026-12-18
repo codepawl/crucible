@@ -309,3 +309,29 @@ export function registerSemanticUvWasm(wasmSource) {
   setSemanticUvAccelerator((mesh, seamMask, options = {}) => kernel.unwrapSemanticUv(mesh, seamMask, options));
   return kernel;
 }
+
+let semanticUvReady = false;
+let semanticUvLoading = null;
+
+/** Whether `loadSemanticUv()` finished, so `unwrapUv(..., { method: 'semantic' })` has its kernel. */
+export function semanticUvLoaded() {
+  return semanticUvReady;
+}
+
+/**
+ * Instantiates `foil_wasm.wasm` from the given bytes (or a compiled module) without blocking the thread and registers it
+ * for `unwrapUv(..., { method: 'semantic' })`. Calls made while a load is running share it.
+ */
+export function loadSemanticUv({ wasmBinary } = {}) {
+  if (semanticUvReady) return Promise.resolve();
+  if (!wasmBinary) {
+    return Promise.reject(new TypeError('loadSemanticUv needs { wasmBinary }: the bytes of assets/wasm/foil_wasm.wasm (a Uint8Array, ArrayBuffer or WebAssembly.Module).'));
+  }
+  semanticUvLoading ??= createSemanticUvKernel(wasmBinary).then(kernel => {
+    setSemanticUvAccelerator((mesh, seamMask, options = {}) => kernel.unwrapSemanticUv(mesh, seamMask, options));
+    semanticUvReady = true;
+  }).finally(() => {
+    semanticUvLoading = null;
+  });
+  return semanticUvLoading;
+}
