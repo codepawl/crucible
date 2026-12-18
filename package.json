@@ -196,6 +196,7 @@
     "test:mutation-check": "node scripts/test-mutation-check.mjs",
     "test:coverage": "node scripts/node-test.mjs --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-exclude=\"scripts/**\" --test-coverage-exclude=\"build/**\"",
     "coverage:gate": "node scripts/coverage-gate.mjs",
+    "parity:backends": "node scripts/parity-backends.mjs",
     "preflight": "node scripts/preflight.mjs",
     "smoke": "node scripts/smoke.mjs",
     "smoke:scenes": "node scripts/smoke-scenes.mjs",

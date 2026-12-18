@@ -47,6 +47,8 @@ The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materia
 
 `material.map` and `material.baseMap` both go to WebGL2: WebGL2 reads the colour texture from `map` and WebGPU from `baseMap`, so neither name looks the same on both. `createPreferredGlazeBackend` takes the scene verdict as `support` and returns a backend with `deviceReport`.
 
+Run `npm run parity:backends` to see the state on your machine: it draws the look diff scenes and plain PBR scenes with both renderers at 960x540, prints the mean LDR FLIP per scene against the limit of 0.02, and lists each scene the support check keeps on WebGL2 with its issues. A scene or page moves to WebGPU by default only at 0.02 or less and after a side-by-side review ([CONTRIBUTING.md](https://github.com/codepawl/crucible/blob/main/CONTRIBUTING.md#webgpu-and-webgl2-stay-in-sync)).
+
 To port a field, teach the WebGPU renderer to draw it, then move it to the drawn list in `src/glaze-webgpu-support.js`. `tests/glaze-webgpu-support.test.js` fails when a renderer option or frame field is not classified, or a refused entry has no issue number.
 
 ## One GPU device
