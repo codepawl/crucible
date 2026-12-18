@@ -8,8 +8,8 @@ change must follow. This file says what a review reports and how.
 **Important** is anything that changes behavior for someone who uses Crucible:
 
 - A bug: wrong output, a crash, a hang, lost data, a broken MCP tool, CLI command or page.
-- A break of the `.cru` v2 scene format: a recipe that loaded before and now fails or renders differently, a field renamed or
-  removed, a changed default, or `schemaVersion: 1` scenes losing their untouched v1 path. The contract is in
+- A break of the `.cru` v2 scene format. A recipe that loaded before now fails or renders differently. A field is renamed or
+  removed, or a default changes. Or `schemaVersion: 1` scenes lose their untouched v1 path. The contract is in
   [docs/agent-scene.md](docs/agent-scene.md#recipe-contract) and the check in `src/agent-scene-v2.js`.
 - A scene builder that is no longer deterministic for the same seed.
 - An MCP tool that now accepts arbitrary code, a remote asset URL or an unbounded count or size
@@ -29,8 +29,8 @@ Every claim about behavior cites `file:line` from the pull request's head, and s
 ## What to skip
 
 - Lockfiles (`package-lock.json`) and generated or built output (`build/`, `public/` copies, `artifacts/`, wasm bundles).
-- What CI already checks and fails on: change notes, protected files, names, outside names, links, tool schemas, guide fields,
-  bundle size, tool cost, coverage, the unit tests, the package smoke. If a gate passes, do not repeat it as a finding.
+- What CI already checks. That covers change notes, protected files, names, outside names, links and tool schemas. It also
+  covers guide fields, bundle size, tool cost, coverage, the unit tests and the package smoke. Do not repeat a gate as a finding.
 - Looks (shaders, lighting, materials, post): a look change carries `hold:look-approval` and the maintainer judges it on a
   rendered still. Report a look change only when it also breaks behavior.
 
