@@ -1021,3 +1021,5 @@ This version does not claim Blender feature parity.
 | Retain immutable resource records in active state and bounded checkpoints | Shared geometry, replay, stable parts, and peak allocation preflight | Explicit staging and checkpoint ownership accounting |
 
 The addon retains immutable resource records because topology editing must preserve unaffected geometry and renderer handles.
+
+Diagnostics carry `id`, `severity`, `message`, `where` and `fix` beside `kind` and `target` ([finding contract](finding-contract.md)).

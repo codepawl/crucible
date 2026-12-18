@@ -357,6 +357,8 @@ For compositing, add `"transparent": true` (PNG with alpha), `"format": "png16"`
 
 While a job runs, previews and edits pause. Inspection and recipe export still work. After the job, call `scene_render_release` to delete files that you no longer need. [Render jobs](/agent-render-jobs.md) covers sequences, video and render passes.
 
+Scene checks, render job checks, the mesh gate and the linter all report problems in one shape: an id, a severity, a message, where it is and how to fix it. [Findings](/finding-contract.md) lists the fields.
+
 ## Skills
 
 A skill is a folder with a `SKILL.md` file. It gives an agent a procedure and the names of the files to read. The npm package includes two skills:
