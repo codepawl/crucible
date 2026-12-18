@@ -307,8 +307,6 @@ async function measureReferenceFrameTime(id, { bake, probes = false, cascades = 
 }
 
 window.measureReferenceFrameTime = measureReferenceFrameTime;
-// The scene preparation the suite uses, for bench/tiers/page.js, which draws the same scenes with other renderer options.
-window.referenceInternals = { SCENES, CrucibleRenderer, applyLightLinks, withDerivedGroundBounce, withFloorSky, skyOpenness, fogSkyVisibility };
 
 window.renderReferenceScene = renderReferenceScene;
 window.loadBarnLampVariant = loadBarnLampVariant;
