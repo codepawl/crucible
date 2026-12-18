@@ -85,13 +85,47 @@ A small pull over a large kept fraction means the surface agrees with the photos
 
 `sweepDepthCpu` has the same options and result. It is plain JavaScript for images up to 256 px square and is the reference the GPU version is checked against. The WebGL2 version needs exactly 3 photos and the extension `EXT_color_buffer_float`, and throws an error that says so when the extension is missing.
 
+## Solve the cameras from three photos
+
+The fit and the depth check need the camera of each reference photo. `solveCamerasFromPhotos` finds them from the three photos alone, so three phone photos of an object are enough to start. It returns the rotation and position of each camera in one frame where the second camera is one unit from the first. That unit is arbitrary, so scale the result to metres from one length you know on the object.
+
+In the experiment behind this step, on two public multi-view datasets with calibrated cameras as the truth, the worst relative rotation error was 0.2 to 0.4 degrees on most photo triples and up to about 1.8 degrees on a weakly textured one. The tests here recover the cameras of a synthetic textured scene to well under 1 degree. Three 1600 x 1200 photos take about 3.5 to 4 s in Chrome with GPU matching and the seeds in workers, and 8 to 13 s on the CPU alone.
+
+```js
+import { solveCamerasFromPhotos } from '@codepawlhq/crucible-reference-fit';
+
+// photos: three { width, height, data } with one gray byte per pixel, all the same size.
+// masks: three { width, height, data } of the same sizes, above 0 on the object.
+// intrinsics: [fx, 0, cx, 0, fy, cy, 0, 0, 1] in pixels of the full-size photo.
+const { pose } = await solveCamerasFromPhotos(photos, masks, intrinsics);
+// pose.order: which photo each entry is, for example [1, 0, 2].
+// pose.rotations[i]: 9 numbers, row-major, world to camera. pose.translations[i]: 3 numbers.
+```
+
+A point `(X, Y, Z) = R * world + t` lands at pixel `(fx * X / Z + cx, fy * Y / Z + cy)`: the camera looks along +Z and Y points down the photo. The options are `seeds` (how many RANSAC seeds, default 6), `nearest` (a GPU matcher, below) and `maximumFeatures` (default 4000). The result also holds the per-seed `runs`, `featureCounts` and `matchCounts`.
+
+How it works: SIFT features on each photo (half size when a photo is 1600 px or larger), exact ratio matching in both directions, a five-point essential matrix per pair, the third photo placed from the other two, then bundle adjustment on the tracks. RANSAC seeds disagree now and then, so six seeds run and a consensus combines them: the geodesic median of each rotation and the median of each camera centre. A seed with points behind a camera, or a three-view reprojection median over twice the typical one, is left out first.
+
+To use the GPU and your own workers, call the steps yourself. `createGpuMatcher(canvas)` gives the same matches as the CPU matcher with WebGL2 and `EXT_color_buffer_float`, and each seed is an independent `solveCameras` call:
+
+```js
+import { consensusPose, createGpuMatcher, prepareInput } from '@codepawlhq/crucible-reference-fit';
+
+const input = await prepareInput(photos, masks, intrinsics, { nearest: createGpuMatcher(canvas) });
+// input is plain data: post it to one worker per seed, which runs solveCameras(input, { seed }) and posts the run back.
+const runs = await Promise.all([0, 1, 2, 3, 4, 5].map(seed => runInWorker(input, seed)));
+const pose = consensusPose(runs);
+```
+
+Then give the cameras to the fit as `{ eye, target, up, fov }` and go on with the steps above. The solve needs the intrinsics and does not estimate them: take the focal length from the photo's EXIF data or guess it. The code follows OpenCV's SIFT and essential-matrix code, which is Apache-2.0; see `THIRD_PARTY_NOTICES.md` in the package.
+
 ## Limits
 
-- The camera solve from photo features is not included. It needs a feature detector in WebAssembly and is not measured in a browser yet. The cameras must be known or solved before you build.
+- The camera solve needs exactly three photos of one object, texture to find features on, and the intrinsics (from EXIF or a guess). A weakly textured object can leave a camera off by about 2 degrees. It takes about 3.5 to 4 s for 1600 x 1200 photos in Chrome with GPU matching and workers, and 8 to 13 s on the CPU alone.
 - The hold-out check needs fixed cameras.
 - The depth sweep finds the right depth on textured surfaces. A plain, untextured area gives no clear peak, so those pixels come back as NaN. A few wrong peaks can remain near silhouette borders.
 - The sweep looks at most 100 mm either side of the model's depth.
 
 ## Check it
 
-`node --test tests/reference-fit.test.js` runs the tests on synthetic scenes. `npm run check:reference-fit-gpu` runs the WebGL2 sweep in headless Chrome on a real GPU and compares it with the CPU reference. It refuses a software renderer, so it needs a machine with a real GPU. Set `CHROME_PATH` to your Chrome when it is not at `C:/Program Files/Google/Chrome/Application/chrome.exe`. It also checks a scene where the reference camera's field of view differs from the other two.
+`node --test tests/reference-fit.test.js tests/reference-fit-camera-solve.test.js` runs the tests on synthetic scenes. `npm run check:reference-fit-gpu` runs the WebGL2 sweep in headless Chrome on a real GPU and compares it with the CPU reference. It refuses a software renderer, so it needs a machine with a real GPU. Set `CHROME_PATH` to your Chrome when it is not at `C:/Program Files/Google/Chrome/Application/chrome.exe`. It also checks a scene where the reference camera's field of view differs from the other two.

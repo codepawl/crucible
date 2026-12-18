@@ -14,12 +14,14 @@ const GPU_ARGUMENTS = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blockl
 const SOFTWARE_RENDERER = /swiftshader|llvmpipe|software/i;
 const COMPARISON_SIZE = 96;
 const TIMING_SIZE = 640;
+const MATCHER_FIRST_COUNT = 1500;
+const MATCHER_SECOND_COUNT = 1700;
 const MAXIMUM_MEDIAN_DEPTH_DIFFERENCE_MM = 0.05;
 const MINIMUM_AGREEING_FRACTION = 0.98;
 const SERVED_PREFIXES = ['/packages/reference-fit/', '/tests/helpers/reference-fit-synthetic.mjs'];
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>reference-fit gpu</title><script type="module">
-import { createDepthSweepGl, sweepDepthCpu } from '/packages/reference-fit/index.mjs';
+import { createDepthSweepGl, createGpuMatcher, nearestBothWays, sweepDepthCpu } from '/packages/reference-fit/index.mjs';
 import { buildTexturedPlaneScene } from '/tests/helpers/reference-fit-synthetic.mjs';
 
 function optionsOf(scene) {
@@ -75,6 +77,36 @@ window.runCheck = (comparisonSize, timingSize) => {
     sweep.dispose();
   }
 };
+// The exact matcher of the camera solve on random byte descriptors: the nearest index and both distances must equal the CPU matcher's.
+window.runMatcherCheck = async (firstCount, secondCount) => {
+  const randomDescriptors = (count, seed) => {
+    const descriptors = new Uint8Array(count * 128);
+    let state = seed;
+    for (let index = 0; index < descriptors.length; index++) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      descriptors[index] = state >>> 24;
+    }
+    return descriptors;
+  };
+  const first = randomDescriptors(firstCount, 1);
+  const second = randomDescriptors(secondCount, 2);
+  const cpuStarted = performance.now();
+  const cpu = nearestBothWays(first, firstCount, second, secondCount);
+  const cpuMs = performance.now() - cpuStarted;
+  const gpuStarted = performance.now();
+  const gpu = await createGpuMatcher(document.createElement('canvas'))(first, firstCount, second, secondCount);
+  const gpuMs = performance.now() - gpuStarted;
+  const compare = (cpuBest, gpuBest) => {
+    let differentIndex = 0;
+    let largestDistanceDifference = 0;
+    for (let query = 0; query < cpuBest.index.length; query++) {
+      if (cpuBest.index[query] !== gpuBest.index[query]) differentIndex++;
+      largestDistanceDifference = Math.max(largestDistanceDifference, Math.abs(cpuBest.first[query] - gpuBest.first[query]), Math.abs(cpuBest.second[query] - gpuBest.second[query]));
+    }
+    return { differentIndex, largestDistanceDifference };
+  };
+  return { cpuMs, gpuMs, forward: compare(cpu.forward, gpu.forward), backward: compare(cpu.backward, gpu.backward) };
+};
 window.ready = true;
 </script>`;
 
@@ -117,10 +149,16 @@ try {
   const result = await page.evaluate(([comparison, timing]) => window.runCheck(comparison, timing), [COMPARISON_SIZE, TIMING_SIZE]);
   console.log(JSON.stringify(result, null, 2));
   if (SOFTWARE_RENDERER.test(result.renderer)) throw new Error(`A software renderer ran the sweep (${result.renderer}); run on a machine with a real GPU.`);
+  const matcher = await page.evaluate(([first, second]) => window.runMatcherCheck(first, second), [MATCHER_FIRST_COUNT, MATCHER_SECOND_COUNT]);
+  console.log(JSON.stringify({ matcher }));
   const failures = [...verdictOf(result.sameFov, 'same FOV'), ...verdictOf(result.mixedFov, 'mixed FOV')];
-  if (failures.length > 0) throw new Error(`The GPU sweep does not match sweepDepthCpu: ${failures.join('; ')}.`);
+  for (const direction of ['forward', 'backward']) {
+    const { differentIndex, largestDistanceDifference } = matcher[direction];
+    if (differentIndex > 0 || largestDistanceDifference > 0) failures.push(`camera-solve matcher ${direction}: ${differentIndex} nearest indices differ and distances differ by up to ${largestDistanceDifference}`);
+  }
+  if (failures.length > 0) throw new Error(`The GPU results do not match the CPU reference: ${failures.join('; ')}.`);
   const summaryOf = (label, comparison) => `${label} median depth difference ${comparison.medianDifferenceMm} mm (${comparison.both} pixels on both)`;
-  console.log(`ok: ${result.renderer}, ${summaryOf('same FOV', result.sameFov)}, ${summaryOf('mixed FOV', result.mixedFov)}, ${COMPARISON_SIZE} px sweep ${result.sameFov.gpuMs.toFixed(0)} ms (CPU ${result.sameFov.cpuMs.toFixed(0)} ms), three ${TIMING_SIZE} px photos ${result.timingMs.toFixed(0)} ms`);
+  console.log(`ok: ${result.renderer}, camera-solve matcher identical to the CPU one on ${MATCHER_FIRST_COUNT} x ${MATCHER_SECOND_COUNT} descriptors (GPU ${matcher.gpuMs.toFixed(0)} ms, CPU ${matcher.cpuMs.toFixed(0)} ms), ${summaryOf('same FOV', result.sameFov)}, ${summaryOf('mixed FOV', result.mixedFov)}, ${COMPARISON_SIZE} px sweep ${result.sameFov.gpuMs.toFixed(0)} ms (CPU ${result.sameFov.cpuMs.toFixed(0)} ms), three ${TIMING_SIZE} px photos ${result.timingMs.toFixed(0)} ms`);
 } finally {
   await browser.close();
   server.close();
