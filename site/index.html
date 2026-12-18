@@ -246,17 +246,23 @@
         </div>
       </div>
       <div class="split">
-        <div class="code-wrap"><pre class="code-block" data-language="javascript" data-highlight-lines="6-10">import { Glaze } from '@codepawlhq/crucible';
+        <div class="code-wrap"><pre class="code-block" data-language="javascript" data-highlight-lines="8-12">import { Glaze } from '@codepawlhq/crucible';
 import { loadGltf } from '@codepawlhq/crucible/addons/gltf';
 import { loadHdri } from '@codepawlhq/crucible/addons/hdri';
+
 const { parts } = await loadGltf('/airport.glb');
 const map = await loadHdri('/sky.hdr');
+
 const renderer = new Glaze(canvas, parts, {
   hdr: true,
   ground: false,
   environment: { map },
 });
-renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class="copy" type="button" aria-label="Copy the code example"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
+
+renderer.render({
+  eye: [58, 31, 84],
+  target: [-8, 3, -18],
+});</pre><button class="copy" type="button" aria-label="Copy the code example"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
         <figure class="shot"><img src="/previews/hero-teahouse.webp" width="1280" height="720" alt="A timber teahouse beside a reflection pond, rendered by Crucible from a GLB and an HDRI" loading="lazy"></figure>
       </div>
     </div>
