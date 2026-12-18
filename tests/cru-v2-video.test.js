@@ -65,6 +65,44 @@ test('validateCruVideo keeps accepting old Studio overlays the shared limits wou
   assert.equal(validateCruVideo(legacy(manyLegacy)).ok, true);
 });
 
+test('validateCruVideo accepts default-only titles, many titles and marker-resolved shot ends', () => {
+  const withShot = (shot, extra = {}) => ({
+    ...BASE_RECIPE,
+    timeline: { ...BASE_RECIPE.timeline, ...extra, shots: [{ ...BASE_RECIPE.timeline.shots[0], ...shot }] },
+  });
+  const multiLine = { type: 'title', text: 'First\nSecond' };
+  assert.equal(validateCruVideo(withShot({ overlays: [multiLine] })).ok, true);
+  const nine = Array.from({ length: 9 }, (_, index) => ({ type: 'title', text: `Title ${index}` }));
+  assert.equal(validateCruVideo(withShot({ overlays: nine })).ok, true);
+  const markerShot = { duration: 2, endAt: 'cue', overlays: [{ type: 'title', text: 'Hi', end: 2 }] };
+  assert.equal(validateCruVideo(withShot(markerShot, { markers: [{ name: 'cue', time: 1.9999995 }] })).ok, true);
+  assert.equal(sampleCruVideo(withShot(markerShot, { markers: [{ name: 'cue', time: 1.9999995 }] }), 0.5).shotIndex, 0);
+});
+
+test('validateCruVideo never refuses a recipe for the shape of its overlays', () => {
+  const odd = [
+    null, undefined, 0, 'text', [], [1, 2], {}, { type: 'title' }, { type: 'nope', text: 'x' },
+    { type: 'title', text: 12 }, { type: 'title', text: '\u0000\n\t' }, { type: 'title', text: 'x'.repeat(5000), subtitle: 'y'.repeat(5000) },
+    { type: 'title', text: 'a', start: -4, duration: 99 }, { type: 'title', text: 'a', start: 99, duration: -1 },
+    { type: 'title', text: 'a', start: Number.NaN, end: Number.POSITIVE_INFINITY }, { type: 'caption', text: 'a', start: '1', duration: '1' },
+    { type: 'caption', text: 'a', fadeIn: 50, fadeOut: 50, style: { size: 99, color: 'nope' } }, { type: 'caption', text: 'a', placement: 'nowhere', position: [9, 9] },
+    { type: 'callout', text: 'a' }, { type: 'callout', text: 'a', target: [1, 2] }, { type: 'callout', text: 'a', target: [1e12, -1e12, Number.NaN] },
+    { type: 'callout', text: 'a', target: 'n'.repeat(500) }, { type: 'callout', text: 'a', target: 'bad\nid' }, { type: 'callout', text: 'a', point3d: [1, 2, 3], target: 7 },
+    { type: 'callout', text: 'a', target: { x: 1 } }, { type: 'frame2d', media: 'x' }, { id: ['x'], type: 'title', text: 'a', unknownKey: 1 },
+    { id: 'same', type: 'caption', text: 'a' }, { id: 'same', type: 'caption', text: 'b' },
+    Object.create({ type: 'title', text: 'inherited' }),
+    { get type() { throw new Error('unreadable'); } },
+  ];
+  const shapes = [...odd.map(entry => [entry]), odd, [...odd, ...odd, ...odd]];
+  for (const overlays of shapes) {
+    const recipe = { ...BASE_RECIPE, timeline: { ...BASE_RECIPE.timeline, shots: [{ ...BASE_RECIPE.timeline.shots[0], duration: 0.2, overlays }] } };
+    let result;
+    assert.doesNotThrow(() => { result = validateCruVideo(recipe); });
+    assert.equal(result.ok, true, JSON.stringify(result.problems));
+    assert.doesNotThrow(() => sampleCruVideo(recipe, 0.1));
+  }
+});
+
 test('sampleCruVideo evaluates deterministic per-shot mode, camera crossfade and hiddenNodes', () => {
   const shot1Mid = sampleCruVideo(BASE_RECIPE, 1.0);
   assert.equal(shot1Mid.shotIndex, 0);

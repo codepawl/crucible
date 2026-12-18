@@ -63,12 +63,27 @@ export function createContextTextMeasurer(context, fontFamily = '"Inter", system
   };
 }
 
-// A word wider than a whole line is cut by characters, each piece as long as still fits, so no line is wider than its budget
-// (one character is the least a line can hold).
+const graphemeSegmenter = typeof Intl?.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+
+// The letters of a word as a reader sees them: a base letter stays with its combining accents. Without Intl.Segmenter the
+// fallback keeps combining marks (and joiners and variation selectors) with the code point before them.
+const COMBINING_CONTINUATION = /^[\p{M}‍︎️]$/u;
+function graphemesOf(word) {
+  if (graphemeSegmenter) return Array.from(graphemeSegmenter.segment(word), part => part.segment);
+  const graphemes = [];
+  for (const codePoint of Array.from(word)) {
+    if (graphemes.length > 0 && COMBINING_CONTINUATION.test(codePoint)) graphemes[graphemes.length - 1] += codePoint;
+    else graphemes.push(codePoint);
+  }
+  return graphemes;
+}
+
+// A word wider than a whole line is cut by letters (grapheme clusters), each piece as long as still fits, so no line is wider than
+// its budget; one letter is the least a line can hold, so a single letter wider than the budget stays whole.
 function breakWord(word, fitsOnLine) {
   const pieces = [];
   let current = '';
-  for (const character of Array.from(word)) {
+  for (const character of graphemesOf(word)) {
     if (current && !fitsOnLine(current + character)) {
       pieces.push(current);
       current = character;

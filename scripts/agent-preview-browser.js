@@ -633,11 +633,18 @@ async function createOverlayRuntime(fonts) {
 }
 
 // A group aims at the combined bounds of the visible mesh parts below it; a node with none (an empty, a hidden mesh) has no centre, so its callout is hidden, as one behind the camera is.
+// A mesh node can hold children too (a decal sign is a plane under a part), so every target reads the node tree. Exporting the
+// recipe is the costly step, so the list is kept per scene revision rather than read each frame.
+function recipeNodesOf(record) {
+  const { scene } = record;
+  if (record.overlayNodes?.revision !== scene.revision || record.overlayNodes.scene !== scene) {
+    record.overlayNodes = { scene, revision: scene.revision, nodes: scene.exportRecipe().nodes ?? [] };
+  }
+  return record.overlayNodes.nodes;
+}
+
 function nodeWorldCentre(record, nodeId) {
-  const parts = record.scene.worldBounds();
-  // A mesh node is its own part: the recipe is read only for a group.
-  const nodes = parts.some(bounds => bounds.name === nodeId) ? [] : record.scene.exportRecipe().nodes ?? [];
-  return calloutTargetCentre(nodeId, nodes, parts);
+  return calloutTargetCentre(nodeId, recipeNodesOf(record), record.scene.worldBounds());
 }
 
 function drawTimelineOverlays(record, overlays, shotName, dip) {

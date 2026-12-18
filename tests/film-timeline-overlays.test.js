@@ -163,7 +163,7 @@ test('a world point projects with the view-projection matrix and hides behind th
   assert.equal(projectWithViewProjection(behind, [0, 0, 0], 640, 360).inFront, false);
 });
 
-test('Studio recipes with the older overlay keys still validate, and a bad overlay is refused with the shared message', () => {
+test('Studio recipes never fail on their overlays, while the shared timeline still refuses the same overlay with a clear message', () => {
   const recipe = overlays => ({
     format: 'crucible.scene', schemaVersion: 2, nodes: [{ id: 'chassis' }], camera: { eye: [3, 2, 4], target: [0, 0, 0], fov: 42 },
     timeline: { fps: 30, shots: [{ name: 'one', duration: 2, mode: '3d', overlays }] },
@@ -174,9 +174,9 @@ test('Studio recipes with the older overlay keys still validate, and a bad overl
     { id: 'phone', type: 'frame2d', text: 'x' },
   ];
   assert.equal(validateCruVideo(recipe(legacy)).ok, true);
-  const refused = validateCruVideo(recipe([{ type: 'title', text: 'x', bogus: 1 }]));
-  assert.equal(refused.ok, false);
-  assert.match(JSON.stringify(refused), /unsupported field/);
+  const unknownField = [{ type: 'title', text: 'x', bogus: 1 }];
+  assert.equal(validateCruVideo(recipe(unknownField)).ok, true);
+  assert.throws(() => normalizeFilmTimeline({ shots: [{ name: 'one', duration: 2, overlays: unknownField }] }, RECIPE), /unsupported field/);
 });
 
 test('an orthographic callout target behind the camera is hidden by depth, not only by w', () => {
@@ -240,4 +240,11 @@ test('a callout on a group aims at the combined bounds of its visible mesh parts
   assert.deepEqual(calloutTargetCentre('group', nodes, parts.slice(1, 2)), [5, 1, 1]);
   assert.equal(calloutTargetCentre('group', nodes, [parts[2]]), null);
   assert.equal(calloutTargetCentre('inner', nodes, []), null);
+});
+
+test('a callout on a mesh node also covers the mesh children below it, such as a decal sign', () => {
+  const nodes = [{ id: 'panel' }, { id: 'sign', parent: 'panel' }];
+  const parts = [{ name: 'panel', min: [0, 0, 0], max: [2, 2, 2] }, { name: 'sign', min: [2, 0, 0], max: [4, 2, 2] }];
+  assert.deepEqual(calloutTargetCentre('panel', nodes, parts), [2, 1, 1]);
+  assert.deepEqual(calloutTargetCentre('panel', [], parts), [1, 1, 1]);
 });

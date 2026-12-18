@@ -1,5 +1,5 @@
 import { FILM_OVERLAY_LIMITS } from './film-overlays.js';
-import { FILM_TIMELINE_ASPECTS, FILM_TRANSITION_KINDS, filmTimelineDuration, filmTimelineShotStarts, normalizeFilmTimeline, sampleFilmTimeline } from './film-timeline.js';
+import { FILM_TIMELINE_ASPECTS, FILM_TRANSITION_KINDS, filmTimelineDuration, filmTimelineMarkers, filmTimelineShotStarts, normalizeFilmTimeline, sampleFilmTimeline } from './film-timeline.js';
 
 // Studio layer over the one timeline standard (film-timeline.js): the shot list, transitions, aspect, camera and dip timing
 // are normalized and sampled there. This file adds what only the Studio editor owns: per-shot 2D/3D/hybrid mode, stage
@@ -15,8 +15,6 @@ export const ASPECT_RATIOS = Object.freeze({
 
 const STUDIO_SHOT_FIELDS = ['mode', 'stageOverride'];
 const STUDIO_TIMELINE_FIELDS = ['fps'];
-// A media frame is the one overlay the shared standard has no home for: MCP has no media input path.
-const STUDIO_ONLY_OVERLAY_TYPES = ['frame2d'];
 
 function isFiniteTriple(value) {
   return Array.isArray(value) && value.length === 3 && value.every(item => typeof item === 'number' && Number.isFinite(item));
@@ -30,92 +28,118 @@ function withoutFields(source, fields) {
   return Object.fromEntries(Object.entries(source).filter(([key]) => !fields.includes(key)));
 }
 
-// The Studio's older overlay keys: `end` (a shot time, not a length), `point3d`, and `anchor`, `x`, `y`, the width ratios, `color` and
-// style names, which only the Studio painter reads. An overlay that uses any of them is checked in its shared shape (its end
-// clamped to the shot, since the old recipes never had it checked), so an old recipe still validates.
-const LEGACY_OVERLAY_KEYS = ['end', 'point3d', 'anchor', 'color', 'x', 'y', 'widthRatio', 'maxWidthRatio', 'heightRatio'];
-function isLegacyOverlay(overlay) {
-  return LEGACY_OVERLAY_KEYS.some(key => Object.hasOwn(overlay, key)) || typeof overlay.style === 'string';
-}
-
-// The old painter read line breaks and tabs as whitespace and never held text to a length, so the validation copy swaps each run
-// of control characters for a space and cuts the text to the shared limit. The overlay the painter draws is not touched.
+// Studio recipes were never held to the shared overlay limits: before the shared standard, the adapter left every overlay out of
+// validation, so no .cru recipe was ever refused for its overlays. That stays a hard property. The validation copy of each overlay
+// is made lenient (control characters to spaces, text cut to the limit, empty text to a space, the window moved inside the resolved
+// shot, at most eight per shot) and an entry the shared schema still cannot express is left out of the copy. The overlays the
+// painter reads are never touched. The strict checks live in normalizeFilmTimeline for MCP and render-job timelines.
 // eslint-disable-next-line no-control-regex
-const LEGACY_CONTROL_RUN = /[\u0000-\u001f\u007f]+/g;
-function legacyText(value) {
-  if (typeof value !== 'string') return ' ';
-  const cleaned = Array.from(value.replace(LEGACY_CONTROL_RUN, ' ')).slice(0, FILM_OVERLAY_LIMITS.maxTextCharacters).join('');
-  return cleaned === '' ? ' ' : cleaned;
-}
-
-// The old painter drew an empty subtitle as nothing, so it has none in the validation copy; only a title takes one.
-function legacySubtitle(overlay) {
-  if (overlay.type !== 'title' || typeof overlay.subtitle !== 'string') return undefined;
-  const cleaned = legacyText(overlay.subtitle);
-  return cleaned.trim() === '' ? undefined : cleaned;
-}
-
-// A start the shared window would refuse (negative, past the shot, or leaving under the minimum) is moved inside the shot, as
-// the old painter, which only compared times, showed it either way.
-function legacyStart(overlay, shotDuration) {
-  if (typeof overlay.start !== 'number' || !Number.isFinite(overlay.start) || typeof shotDuration !== 'number') return undefined;
-  return clamp(overlay.start, 0, Math.max(shotDuration - FILM_OVERLAY_LIMITS.minSeconds, 0));
-}
-
-function legacyDuration(overlay, shotDuration, start) {
-  if (typeof overlay.end !== 'number' || !Number.isFinite(overlay.end) || typeof shotDuration !== 'number') return undefined;
-  const from = start ?? 0;
-  const minimum = FILM_OVERLAY_LIMITS.minSeconds;
-  return Math.min(Math.max(overlay.end - from, minimum), Math.max(shotDuration - from, minimum));
-}
-
-function legacyTarget(point) {
-  const limit = FILM_OVERLAY_LIMITS.maxTargetCoordinate;
-  return point.map(coordinate => clamp(coordinate, -limit, limit));
-}
-
-// Old recipes were never held to the text, count and unique id limits, and the old painter skipped a callout without a usable
-// point3d. Legacy overlays keep that: the limits apply to the new shape only.
-function legacyOverlayInSharedShape(overlay, shotDuration) {
-  const shared = { type: overlay.type, text: legacyText(overlay.text) };
-  const subtitle = legacySubtitle(overlay);
-  if (subtitle !== undefined) shared.subtitle = subtitle;
-  const start = legacyStart(overlay, shotDuration);
-  if (start !== undefined) shared.start = start;
-  const duration = legacyDuration(overlay, shotDuration, start);
-  if (duration !== undefined) shared.duration = duration;
-  if (overlay.type === 'callout') shared.target = legacyTarget(overlay.point3d);
-  return shared;
-}
+const CONTROL_RUN = /[\u0000-\u001f\u007f]+/g;
+// eslint-disable-next-line no-control-regex
+const HAS_CONTROL = /[\u0000-\u001f\u007f]/;
+const SHARED_OVERLAY_TYPES = ['title', 'caption', 'callout'];
 
 function isObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isSkippedLegacyCallout(overlay) {
-  return isObject(overlay) && overlay.type === 'callout' && isLegacyOverlay(overlay) && !isFiniteTriple(overlay.point3d);
+function finiteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
-function sharedOverlay(overlay, shotDuration) {
-  if (!isObject(overlay)) return overlay;
-  return isLegacyOverlay(overlay) ? legacyOverlayInSharedShape(overlay, shotDuration) : overlay;
+function lenientText(value) {
+  if (typeof value !== 'string') return ' ';
+  const cleaned = Array.from(value.slice(0, FILM_OVERLAY_LIMITS.maxTextCharacters * 2).replace(CONTROL_RUN, ' ')).slice(0, FILM_OVERLAY_LIMITS.maxTextCharacters).join('');
+  return cleaned === '' ? ' ' : cleaned;
 }
 
-function sharedShot(shot) {
-  const kept = withoutFields(shot, STUDIO_SHOT_FIELDS);
-  if (Array.isArray(shot.overlays)) {
-    const usable = shot.overlays.filter(overlay => !STUDIO_ONLY_OVERLAY_TYPES.includes(overlay?.type) && !isSkippedLegacyCallout(overlay));
-    const mapped = usable.map(overlay => sharedOverlay(overlay, shot.duration));
-    const everyLegacy = usable.every(overlay => isObject(overlay) && isLegacyOverlay(overlay));
-    kept.overlays = everyLegacy ? mapped.slice(0, FILM_OVERLAY_LIMITS.maxPerShot) : mapped;
+// An empty subtitle was drawn as nothing, so it has none in the copy; only a title takes one.
+function lenientSubtitle(overlay) {
+  if (overlay.type !== 'title' || typeof overlay.subtitle !== 'string') return undefined;
+  const cleaned = lenientText(overlay.subtitle);
+  return cleaned.trim() === '' ? undefined : cleaned;
+}
+
+function lenientTarget(overlay) {
+  const limit = FILM_OVERLAY_LIMITS.maxTargetCoordinate;
+  for (const candidate of [overlay.point3d, overlay.target]) {
+    if (isFiniteTriple(candidate)) return candidate.map(coordinate => clamp(coordinate, -limit, limit));
+  }
+  const { target } = overlay;
+  const usableId = typeof target === 'string' && target.length >= 1 && target.length <= FILM_OVERLAY_LIMITS.maxTargetIdCharacters && !HAS_CONTROL.test(target);
+  return usableId ? target : undefined;
+}
+
+// A start the shared window would refuse is moved inside the shot (the old painter only compared times); a length is cut to what is
+// left. `end` is the older Studio key: a shot time, not a length.
+function lenientWindow(overlay, shotSeconds) {
+  const minimum = FILM_OVERLAY_LIMITS.minSeconds;
+  const start = finiteNumber(overlay.start) ? clamp(overlay.start, 0, Math.max(shotSeconds - minimum, 0)) : 0;
+  const remaining = shotSeconds - start;
+  const window = { start };
+  const requested = finiteNumber(overlay.duration) ? overlay.duration : (finiteNumber(overlay.end) ? overlay.end - start : undefined);
+  if (requested !== undefined) window.duration = Math.max(Math.min(requested, remaining), minimum);
+  return window;
+}
+
+function lenientOverlay(overlay, shotSeconds) {
+  if (!isObject(overlay) || !SHARED_OVERLAY_TYPES.includes(overlay.type)) return undefined;
+  if (!finiteNumber(shotSeconds) || shotSeconds < FILM_OVERLAY_LIMITS.minSeconds) return undefined;
+  const shared = { type: overlay.type, text: lenientText(overlay.text), ...lenientWindow(overlay, shotSeconds) };
+  const subtitle = lenientSubtitle(overlay);
+  if (subtitle !== undefined) shared.subtitle = subtitle;
+  if (overlay.type === 'callout') {
+    const target = lenientTarget(overlay);
+    if (target === undefined) return undefined;
+    shared.target = target;
+  }
+  return shared;
+}
+
+function lenientOverlays(overlays, shotSeconds) {
+  const kept = [];
+  for (const overlay of overlays) {
+    if (kept.length >= FILM_OVERLAY_LIMITS.maxPerShot) break;
+    try {
+      const shared = lenientOverlay(overlay, shotSeconds);
+      if (shared) kept.push(shared);
+    } catch {
+      // An entry that cannot even be read is left out of the copy, as the old adapter left all of them out.
+    }
   }
   return kept;
 }
 
-// The part of a Studio timeline the shared standard owns: titles, captions and callouts are validated there too.
-function sharedTimeline(timeline) {
-  return { ...withoutFields(timeline, STUDIO_TIMELINE_FIELDS), shots: timeline.shots.map(sharedShot) };
+// The length each shot has once its marker is resolved, the way normalizeFilmTimeline resolves it, so an overlay is bounded by the
+// same number the shared check uses. A shot that does not resolve fails the shared check for its own reason.
+function resolvedShotSeconds(timeline) {
+  let markers;
+  try {
+    markers = filmTimelineMarkers(timeline);
+  } catch {
+    markers = new Map();
+  }
+  let startSeconds = 0;
+  return timeline.shots.map(shot => {
+    const markerTime = isObject(shot) && shot.endAt !== undefined ? markers.get(shot.endAt) : undefined;
+    const seconds = finiteNumber(markerTime) ? markerTime - startSeconds : Number(shot?.duration);
+    if (Number.isFinite(seconds)) startSeconds += seconds;
+    return seconds;
+  });
 }
+
+function sharedShot(shot, shotSeconds) {
+  const kept = withoutFields(shot, STUDIO_SHOT_FIELDS);
+  if (Array.isArray(shot.overlays)) kept.overlays = lenientOverlays(shot.overlays, shotSeconds);
+  return kept;
+}
+
+// The part of a Studio timeline the shared standard owns.
+function sharedTimeline(timeline) {
+  const seconds = resolvedShotSeconds(timeline);
+  return { ...withoutFields(timeline, STUDIO_TIMELINE_FIELDS), shots: timeline.shots.map((shot, index) => sharedShot(shot, seconds[index])) };
+}
+
 
 export function resolveCruVideoAspect(recipe) {
   const aspectKey = recipe?.timeline?.aspect;
