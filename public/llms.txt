@@ -1,6 +1,6 @@
 # Crucible
 
-> A 3D engine that AI agents drive. Glaze draws real-time scenes on WebGL2 and WebGPU. PNG, MP4 and GLB output comes from the same scene.
+> An open optimized 3D engine you run in your own pages, built so AI agents can drive it. Glaze draws real-time scenes on WebGL2 and WebGPU. PNG, MP4 and GLB output comes from the same scene.
 
 Crucible has an MCP server (`crucible-mcp`, 26 tools) that builds, edits, looks at and renders scenes from JSON recipes.
 The same engine is a JavaScript library for pages and Node. The library API is in the guide below.

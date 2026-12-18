@@ -4,7 +4,7 @@
   "version": "0.28.0",
   "private": false,
   "type": "module",
-  "description": "Lightweight WebGL2/WebGPU 3D engine (Glaze) that AI agents drive via MCP, with .cru v2 motion and MP4/GLB export",
+  "description": "An open optimized 3D engine you run in your own pages, with an MCP server so AI agents can build scenes and export PNG, MP4 and GLB",
   "keywords": [
     "crucible",
     "3d",
@@ -15,8 +15,7 @@
     "mcp-server",
     "ai-agents",
     "gltf",
-    "glb",
-    "threejs-alternative"
+    "glb"
   ],
   "license": "MIT",
   "homepage": "https://crucible.codepawl.com",
