@@ -1,3 +1,0 @@
-{"type":"system","subtype":"init","model":"claude-haiku-4-5","tools":["ToolSearch"],"mcp_servers":[{"name":"crucible","status":"failed"}]}
-{"type":"assistant","message":{"content":[{"type":"text","text":"No scene tools."}]}}
-{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"No scene tools.","usage":{"output_tokens":900}}

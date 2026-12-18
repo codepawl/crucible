@@ -110,15 +110,15 @@ export function cameraFocalLength(frame, aspect) {
 /**
  * The kernel's aperture rotation in radians for a Blender-style rotation in degrees (Blender's aperture_rotation reaches Cycles'
  * bladesrotation as radians, unchanged, in intern/cycles/blender/camera.cpp).
- * Cook's cam_sample_regular_polygon places the corners as Cycles' regular_polygon_sample does (at rotation + pi/n + 2 pi k / n,
- * codepawl/cook#13), so the kernel takes Cycles' rotation unchanged: degrees to radians, for any number of blades.
+ * The corners follow the regular_polygon_sample of Cycles (at rotation + pi/n + 2 pi k / n),
+ * so Cycles' rotation is taken unchanged: degrees to radians, for any number of blades.
  */
 function kernelApertureRotation(rotationDegrees) {
   return rotationDegrees * Math.PI / 180;
 }
 
 /**
- * The thin lens a camera with an `fStop` describes, for the native path tracer (Cycles' camera model): the aperture radius in
+ * The thin lens a camera with an `fStop` describes, (Cycles' camera model): the aperture radius in
  * scene units (focalLength / (2 * fStop), millimetres to metres), the focus distance along the view axis (`focusDistance`, by
  * default the distance from eye to target), and the optional polygonal blades (`apertureBlades`, 0 or 3 to 64) turned by
  * `apertureRotation` degrees. Returns null for a camera without `fStop`: a pinhole.

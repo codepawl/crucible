@@ -483,7 +483,7 @@ test('MCP surface exposes uvOverlap, export variants, bakeFrom, bake-sculpt-to-l
   assert.match(answers.meshLods.value, /lods/);
   assert.ok(answers.operators.value['bake-sculpt-to-low']);
   assert.ok(answers.export.value.writes.some(line => /KHR_materials_variants/.test(line)));
-  assert.ok(answers.export.value.writes.some(line => /obj, stl, ply or 3mf/.test(line)));
+  assert.ok(answers.export.value.writes.some(line => /obj, stl or ply: triangles only/.test(line)));
   assert.equal(answers.uvOverlap.topic, 'meshUv');
   assert.equal(answers.variants.topic, 'export');
 

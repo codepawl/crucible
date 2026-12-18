@@ -10,6 +10,7 @@ import {
   promptFromSearch,
   refFromSearch,
   studioLaunchUrl,
+  studioRedirectFromLocation,
 } from '../src/site-desktop-install.js';
 import { GRANT_GATE_ORIGIN, handleSiteRequest } from '../scripts/site-worker.mjs';
 import { ANALYTICS_SCRIPT_TAG, FONT_PRELOAD_META, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
@@ -92,9 +93,10 @@ test('site/install.html, site/index.html, site/pricing.html, and site/downloads.
 
   assert.ok(installHtml.includes('data-wizard-stage'));
   assert.ok(installHtml.includes('src="/src/site-install.js"'));
-  assert.ok(homeHtml.includes('href="/install?mode=studio"'));
-  assert.ok(!homeHtml.includes('https://studio.codepawl.com/'));
-  assert.ok(pricingHtml.includes('href="/install?mode=studio"'));
+  for (const [label, html] of [['index.html', homeHtml], ['pricing.html', pricingHtml]]) {
+    assert.ok(html.includes(`href="${STUDIO_URL}"`), `${label} should open Crucible Studio directly`);
+    assert.ok(!html.includes('/install?mode=studio'), `${label} must not route Studio through the /install chooser`);
+  }
   assert.ok(downloadsHtml.includes('url=/install"'));
   assert.ok(!downloadsHtml.includes('/install#desktop'));
 });
@@ -306,52 +308,35 @@ async function flushMicrotasks() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-test('initInstallWizard renders choose step with Studio link, prompt banner, and hides retired chrome', async () => {
+test('initInstallWizard sends Studio links and queued prompts straight to studio.codepawl.com', () => {
   const restore = installFakeDom();
-  const previousNavigator = globalThis.navigator;
-  const copied = [];
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { clipboard: { writeText: async (text) => copied.push(text) } },
-  });
-
-  const fetcher = async (url) => {
-    if (url === './release.json') return { ok: true, json: async () => ({ installCommand: 'npm install @codepawlhq/crucible' }) };
-    throw new Error(`Unexpected fetch: ${url}`);
-  };
-
   try {
-    const { root, stage, progress, signInHeader, promptSlot, announcer } = createWizardRoot();
-    const wizard = initInstallWizard(root, {
-      fetch: fetcher,
-      location: {
-        href: 'https://crucible.codepawl.com/install?mode=studio&prompt=Glowing+lighthouse&ref=landing',
-        origin: 'https://crucible.codepawl.com',
-        search: '?mode=studio&prompt=Glowing+lighthouse&ref=landing',
-        hash: '',
-      },
-    });
-    await flushMicrotasks();
-
-    assert.equal(wizard.getStep(), 'choose');
-    assert.equal(signInHeader.hidden, true);
-    assert.equal(progress.hidden, true);
-    assert.equal(promptSlot.hidden, false);
-
-    const studioLink = stage.querySelector('[data-choose="studio"]');
-    assert.equal(studioLink.href, `${STUDIO_URL}/?prompt=Glowing+lighthouse&ref=landing`);
-
-    promptSlot.querySelector('[data-copy-prompt]').dispatch('click');
-    await flushMicrotasks();
-    assert.deepEqual(copied, ['Glowing lighthouse']);
-    assert.equal(announcer.textContent, 'Copied prompt to clipboard.');
+    const cases = [
+      ['?mode=studio&prompt=Glowing+lighthouse&ref=landing', `${STUDIO_URL}/?prompt=Glowing+lighthouse&ref=landing`],
+      ['?mode=desktop', `${STUDIO_URL}/`],
+      ['?prompt=Glowing+lighthouse', `${STUDIO_URL}/?prompt=Glowing+lighthouse`],
+    ];
+    for (const [search, expected] of cases) {
+      const { root, stage } = createWizardRoot();
+      const visited = [];
+      const wizard = initInstallWizard(root, {
+        fetch: async () => { throw new Error('a redirect must not fetch release.json'); },
+        location: { href: `https://crucible.codepawl.com/install${search}`, origin: 'https://crucible.codepawl.com', search, hash: '' },
+        navigate: (url) => visited.push(url),
+      });
+      assert.deepEqual(visited, [expected], search);
+      assert.equal(wizard.getStep(), 'studio');
+      assert.equal(wizard.redirectedTo, expected);
+      assert.equal(stage.querySelector('[data-package-manager="npm"]'), null, `${search} must not render the setup guide`);
+    }
+    assert.equal(studioRedirectFromLocation({ search: '?mode=mcp&prompt=hello', hash: '' }), null);
+    assert.equal(studioRedirectFromLocation({ search: '', hash: '' }), null);
   } finally {
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator });
     restore();
   }
 });
 
-test('initInstallWizard opens MCP & npm setup, switches package managers, copies commands, and goes back', async () => {
+test('initInstallWizard opens the MCP & npm guide by default, switches package managers and copies commands', async () => {
   const restore = installFakeDom();
   const previousNavigator = globalThis.navigator;
   const copied = [];
@@ -366,14 +351,19 @@ test('initInstallWizard opens MCP & npm setup, switches package managers, copies
   };
 
   try {
-    const { root, stage, announcer } = createWizardRoot();
+    const { root, stage, progress, signInHeader, announcer } = createWizardRoot();
     const wizard = initInstallWizard(root, {
       fetch: fetcher,
-      location: { href: 'https://crucible.codepawl.com/install?mode=mcp', origin: 'https://crucible.codepawl.com', search: '?mode=mcp', hash: '' },
+      location: { href: 'https://crucible.codepawl.com/install', origin: 'https://crucible.codepawl.com', search: '', hash: '' },
+      navigate: (url) => { throw new Error(`Unexpected redirect to ${url}`); },
     });
     await flushMicrotasks();
 
     assert.equal(wizard.getStep(), 'mcp');
+    assert.equal(signInHeader.hidden, true);
+    assert.equal(progress.hidden, true);
+    assert.equal(stage.querySelector('[data-choose]'), null, 'the Studio or MCP chooser is retired');
+    assert.equal(stage.querySelector('.wizard-back'), null, 'the guide has no step to go back to');
     assert.equal(stage.querySelector('code').textContent, 'npm install @codepawlhq/crucible@0.2.0');
 
     stage.querySelector('[data-package-manager="bun"]').dispatch('click');
@@ -387,12 +377,6 @@ test('initInstallWizard opens MCP & npm setup, switches package managers, copies
     await flushMicrotasks();
     assert.equal(copied[0], 'bun add @codepawlhq/crucible@0.2.0');
     assert.equal(announcer.textContent, 'Copied to clipboard.');
-
-    stage.querySelector('.wizard-back').dispatch('click');
-    assert.equal(wizard.getStep(), 'choose');
-
-    stage.querySelector('[data-choose="mcp"]').dispatch('click');
-    assert.equal(wizard.getStep(), 'mcp');
   } finally {
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator });
     restore();

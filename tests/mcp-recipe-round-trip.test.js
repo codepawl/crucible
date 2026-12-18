@@ -420,3 +420,13 @@ test('scene_create map.sequence schema accepts frames or catalog and rejects nei
     assert.match(refusedNeither.text, /frames.*catalog|not both/i);
   });
 });
+
+test('scene_create names both rotation forms for a node rotation keyframe of the wrong width (#4336)', async () => {
+  await withRoundTripClient(async client => {
+    const created = await call(client, 'scene_create', {
+      recipe: oneBoxRecipe({ motion: { duration: 1, tracks: [{ kind: 'node', id: 'a', property: 'rotation', keyframes: [{ time: 0, value: [0, 90] }] }] } }),
+    });
+    assert.match(created.text, /4 numbers \[x, y, z, w\] for a quaternion/);
+    assert.match(created.text, /3 numbers \[rx, ry, rz\] for Euler degrees/);
+  });
+});

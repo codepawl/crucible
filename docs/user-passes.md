@@ -6,7 +6,7 @@ The same field works from three places: the `crucible/addons/user-pass` addon, t
 
 ## Where a pass runs
 
-Passes run in order on the finished frame: after depth of field, motion blur, line art, bloom, grading and the view transform, as the last step before the canvas. The first pass reads the frame as it would have been shown. Each next pass reads the one before. Colours are display-referred (0 to 1), so quantising and dithering work on the values people see. After the last pass, one edge antialias step smooths the lines and edges the passes drew (see "Antialiasing the result" below). The path tracer does not apply passes: a path traced job (`renderer.type` `pathTracer`, any backend) returns the plain traced frame, because the tracer has no first-hit depth, normal or object ID buffer for a pass to read. The job still completes, and its `metrics.diagnostics` carries a `post-passes-skipped` warning (#2226) that names the passes it left out. A scene without `postPasses` gets no such entry. Render passes (`pass: 'depth'` and the others) and the water mirror are unaffected.
+Passes run in order on the finished frame: after depth of field, motion blur, line art, bloom, grading and the view transform, as the last step before the canvas. The first pass reads the frame as it would have been shown. Each next pass reads the one before. Colours are display-referred (0 to 1), so quantising and dithering work on the values people see. After the last pass, one edge antialias step smooths the lines and edges the passes drew (see "Antialiasing the result" below).
 
 ## A pass
 
@@ -58,7 +58,7 @@ You do not declare uniforms or the version line; the engine writes them. A snipp
 | `albedo` | `albedoAt(uv)` | `vec3`, the base colour without light, from the `albedo` pass. |
 | `emission` | `emissionAt(uv)` | `vec3`, the emitted colour, from the `emission` pass, clamped to 0 to 1 (8 bits). |
 
-Each one is the render pass of the same name, drawn from the same camera without multisampling and read texel by texel, so an edge is exact and one pixel wide. A pass costs one extra scene draw per distinct need, taken once per frame however many passes list it; a scene with no `needs` draws none. A snippet that calls one of these without listing it is refused and the message names the `needs` to add. Passes that also list `objects` keep working: the object ID pass is drawn last. The path tracer has no such buffers and skips passes, as above. In JavaScript the renderer needs `installRenderPasses(renderer)` first; `installUserPasses` then draws these passes inside `renderer.render`.
+Each one is the render pass of the same name, drawn from the same camera without multisampling and read texel by texel, so an edge is exact and one pixel wide. A pass costs one extra scene draw per distinct need, taken once per frame however many passes list it; a scene with no `needs` draws none. A snippet that calls one of these without listing it is refused and the message names the `needs` to add. Passes that also list `objects` keep working: the object ID pass is drawn last. In JavaScript the renderer needs `installRenderPasses(renderer)` first; `installUserPasses` then draws these passes inside `renderer.render`.
 
 ### Palette textures
 
@@ -234,7 +234,7 @@ A snippet may define `void waterHook(inout vec3 color, WaterInputs water)` inste
 | `water.time` | Seconds, as the engine's clock. |
 | `water.lit` | The key light facing the surface times the shadow it receives, 0 to 1. |
 
-The same limits and checks as the material hook apply: 4096 bytes, 16 uniforms, no `#` lines, counted loops only. A snippet with only `waterHook` adds nothing to the shadow and ID passes. The path tracer and exports ignore it.
+The same limits and checks as the material hook apply: 4096 bytes, 16 uniforms, no `#` lines, counted loops only. A snippet with only `waterHook` adds nothing to the shadow and ID passes.
 
 ```glsl
 void waterHook(inout vec3 color, WaterInputs water) {
@@ -252,7 +252,7 @@ With `tone0` to `tone3` as vec3 uniforms and `foamCut` of 0.3, that draws four f
 
 ## Where the hook runs
 
-The hook runs in the colour pass, in the shadow pass and in the ID pass. A discarded fragment therefore casts no shadow and is not picked. In the shadow pass `color` starts white and `alpha` is the map alpha, so base a discard on `alpha`, `uv`, `worldPosition` and your uniforms, not on `color`. The path tracer and exports ignore the hook. Changing a snippet makes the MCP preview build a new renderer, so edit it between looks, not in a loop.
+The hook runs in the colour pass, in the shadow pass and in the ID pass. A discarded fragment therefore casts no shadow and is not picked. In the shadow pass `color` starts white and `alpha` is the map alpha, so base a discard on `alpha`, `uv`, `worldPosition` and your uniforms, not on `color`. Changing a snippet makes the MCP preview build a new renderer, so edit it between looks, not in a loop.
 
 The rules are the ones of [a pass](#limits-and-rules): no `#` lines, no `while` or `do`, counted `for` loops only, no `gl_` names but `gl_FragCoord`, no `u67_` names. Errors name the material's parts, the line, the column and a fix. A snippet that passes the check but fails the compiler comes back as `renderError` with the log mapped to snippet lines, and the session stays usable:
 

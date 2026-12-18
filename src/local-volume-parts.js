@@ -1,7 +1,7 @@
 // Binds the mesh volumes of environment.localVolumes (shape "mesh") to the parts they name. A volume that fits the bounds of its
 // part becomes an oriented box: the part's local bounding box carried through its matrix, so a rotated room is still a tight box.
-// A volume that fits the closed mesh keeps the part: the CPU path tracer walks the mesh itself (path-tracer-volume.js,
-// prepareMeshVolume) and the rasterizer draws it into a depth buffer first (mesh-volume-pass.js).
+// A volume that fits the closed mesh keeps the part: the rasterizer draws the mesh itself (prepareMeshVolume) into a depth buffer first
+// (mesh-volume-pass.js).
 import { missingPartMessage } from './local-volume-resolve.js';
 import { findVolumeGrid, hasGridVelocity } from './volume-grid.js';
 import { findVolumeGridSequence, volumeGridFrameIndex } from './volume-grid-sequence.js';

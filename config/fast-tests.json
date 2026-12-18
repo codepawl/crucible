@@ -194,7 +194,6 @@
   "tests/mesh-loopcut.test.js": 508,
   "tests/mesh-modifiers.test.js": 217,
   "tests/mesh-normal-modifiers.test.js": 197,
-  "tests/mesh-ocean.test.js": 230,
   "tests/mesh-query.test.js": 209,
   "tests/mesh-reshape.test.js": 249,
   "tests/mesh-restructure-input.test.js": 197,

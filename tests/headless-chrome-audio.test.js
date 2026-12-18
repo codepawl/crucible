@@ -23,7 +23,8 @@ function launchingScripts() {
 
 test('every chromium.launch in scripts/ passes --disable-audio-output', () => {
   const scripts = launchingScripts();
-  assert.ok(scripts.length >= 35, `found ${scripts.length} launching scripts`);
+  // The floor only proves the scan still finds the launching scripts; it drops when a smoke script is retired (#4341).
+  assert.ok(scripts.length >= 30, `found ${scripts.length} launching scripts`);
   const missing = scripts
     .filter(({ source }) => !source.includes(FLAG) && !source.includes(SHARED_ARGUMENTS_IMPORT))
     .map(({ name }) => name);

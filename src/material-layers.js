@@ -125,7 +125,7 @@ export function validateMaterialLayers(material) {
 }
 
 // A material graph's {"fresnel":{"ior":n}} factor of emission (material-graph.js) reaches the renderers as `emissionFresnel`:
-// the IOR, or 0 for none. The raster shader and the CPU path tracer both evaluate this same curve per pixel.
+// the IOR, or 0 for none. The raster shader evaluates this curve per pixel.
 export const EMISSION_FRESNEL_IOR_RANGE = Object.freeze([1.01, 3]);
 
 /** Schlick's Fresnel reflectance of a dielectric at the cosine between the view and the normal: 1 at grazing angles. */

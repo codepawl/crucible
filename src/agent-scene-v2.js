@@ -64,7 +64,7 @@ const V2_TOP_LEVEL_ALLOWED_FIELDS = [
   'format', 'schemaVersion', 'geometries', 'materials', 'nodes',
   'armatures', 'camera', 'environment', 'effects', 'shadow', 'collections',
   'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake',
-  'postPasses', 'postPassesAntialias', 'pixelGrid', 'game', 'output',
+  'postPasses', 'postPassesAntialias', 'pixelGrid', 'output',
 ];
 const V2_PRIMITIVE_UV_TYPES = new Set(['box', 'cylinder', 'capsule', 'plane', 'cone']);
 
@@ -666,8 +666,16 @@ export function cloneV2Poses(poses) {
   return copy;
 }
 
+// Older recipes carried a playable-game section. The game export is gone, so say that instead of listing every allowed field.
+function rejectRemovedGameField(recipe) {
+  const isRecord = recipe && typeof recipe === 'object' && !Array.isArray(recipe);
+  if (!isRecord || !('game' in recipe)) return;
+  throw new TypeError('recipe.game was removed with the playable game export: delete the game field. Crucible renders stills and video through Glaze.');
+}
+
 export function normalizeV2Recipe(input, limits, helpers, { alreadyCopied = false } = {}) {
   let recipe = alreadyCopied ? input : helpers.copiedJson(input, limits.maxRecipeBytes);
+  rejectRemovedGameField(recipe);
   helpers.knownKeys(recipe, V2_TOP_LEVEL_ALLOWED_FIELDS, 'recipe');
   if (recipe.format !== 'crucible.scene' || recipe.schemaVersion !== 2) {
     throw invalidField(

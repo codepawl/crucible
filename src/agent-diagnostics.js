@@ -106,12 +106,12 @@ export function recipeDiagnostics(recipe) {
   return problems;
 }
 
-/** A portal emits nothing in the raster view and the WebGL tracer, so a render there shows no window light. */
+/** A portal emits nothing in the raster renderer, so a render shows no window light from it. */
 function portalProblems(areaLights) {
   return areaLights.flatMap((light, index) => (light.portal === true
     ? [diagnostic('portal-ignored-by-raster', 'info', `environment.areaLights[${index}]`,
-      'This portal emits nothing in the raster view and the WebGL tracer.',
-      'Render with Cook, the CPU tracer or the WebGPU tracer, or remove portal for an emitting panel.')]
+      'This portal emits nothing in the raster renderer.',
+      'Remove portal for an emitting panel.')]
     : []));
 }
 

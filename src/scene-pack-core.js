@@ -26,7 +26,7 @@ export const PACK_MAX_LIGHTMAP_TEXELS = 262_144;
 // The bake writes bounced light into the emissive slot (parts with their own emission use the light map slot) and sky visibility into the occlusion slot.
 const LIGHTMAP_SLOTS = Object.freeze(['emissiveMap', 'lightMap', 'occlusionMap']);
 // Sections of a recipe that move or simulate. Slice 1 of #2178 packs the scene at time zero only.
-const UNSUPPORTED_SECTIONS = Object.freeze(['motion', 'timeline', 'physics', 'cloth', 'particles', 'game', 'postPasses', 'armatures']);
+const UNSUPPORTED_SECTIONS = Object.freeze(['motion', 'timeline', 'physics', 'cloth', 'particles', 'postPasses', 'armatures']);
 
 function refuse(message) {
   throw new TypeError(message);

@@ -29,11 +29,11 @@ Each name has a hard range; `min` and `max` may narrow it, never widen it. Physi
 - `error.before` and `error.after`: the mean OKLab delta E over the fitted regions (and `holdoutMeanDeltaE` when some are held out), plus `error.regions` with each region's delta E before and after.
 - `history`: one entry per accepted step with its cost and values.
 - `evaluations` and `renders`, and `stoppedBy` (`maximumEvaluations` or `deadline`) when a limit cut the fit short. The result is still the best look found. A render is not started once the 50 seconds are up, between shots as well as between evaluations, so the fit ends within about one shot of the limit and drops the half-drawn evaluation. The `message` then names the limit, says when no step completed (the operations equal the start values), and lists the ways to narrow the fit: fewer free parameters, tighter bounds, fewer regions or shots, a smaller `width` and `height`.
-- `revision`: the scene's revision after the fit.
+- `revision`: the scene's revision, which the fit does not change.
 
 ## What it changes
 
-The fit draws every candidate on the open scene and puts the scene's recipe back at the end, even when a render fails, so the look, camera and nodes are as you left them. The revision counter does advance, so pass the returned `revision` as `expectedRevision` to the next edit. Nothing is applied for you: look at the result with `scene_look` after applying the operations.
+The fit draws every candidate on a scratch copy of the open scene and drops the copy at the end, even when a render fails. The open scene keeps its look, camera, nodes, revision and kept history, so your `expectedRevision` stays valid and `scene_restore` and revert still reach the revisions you had. Nothing is applied for you: apply the operations with `scene_apply`, then look at the result with `scene_look`.
 
 ## Limits
 

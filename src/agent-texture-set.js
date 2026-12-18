@@ -447,7 +447,7 @@ const transformedByGeometry = new WeakMap();
 
 /**
  * The geometry with the material's UV transform baked into its first UV channel, the way the glTF loader bakes KHR_texture_transform:
- * the renderers, the path tracers and the exports all read the same UVs. Cached per source geometry and transform, so a part keeps its
+ * the renderer and the exports all read the same UVs. Cached per source geometry and transform, so a part keeps its
  * identity between rebuilds. A transform that changes nothing returns the geometry itself. `worldMatrix` gives worldScale the mesh size.
  */
 export function geometryWithUvTransform(geometry, material, worldMatrix, nodeId) {

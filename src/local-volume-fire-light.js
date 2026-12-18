@@ -4,7 +4,7 @@ import { volumeGridFloats, gridTemperature, blackbodyRadiance } from './volume-g
 // Fire is light (#1046). A local volume with `lightsScene: true` adds one point light at the centre of its emission, so the ground, the
 // props and the smoke around a fireball are lit by it. The light's intensity is the emission integrated over the volume: a medium that
 // emits `j` radiance per metre has a total power of 4 pi j V, which a point light of intensity j V (per steradian) reproduces.
-// This holds for the rasterizer; the CPU path tracer already finds the emission by tracing through the volume.
+// This holds for the rasterizer.
 
 const FIRE_LIGHT_MINIMUM_INTENSITY = 1e-6;
 const FIRE_LIGHT_RADIUS_SHARE = 0.5;

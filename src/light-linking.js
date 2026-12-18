@@ -8,7 +8,7 @@ import { invalidField } from './field-error.js';
 // renderer, so a scene without linking never downloads it and its shader has no mask test.
 // Bit 0 is the sun, then one bit for each point light, spot light and area light up to the limits in light-limits.js,
 // in the order of the environment lists. Linking changes what a light adds, not what it shadows: a part that a light
-// does not reach still blocks that light for the others. The path tracer and the light bake honour it too.
+// does not reach still blocks that light for the others. The light bake honours it too.
 // The GLSL has no comments, because comments ship to every page.
 
 export { SUN_BIT, POINT_FIRST_BIT, SPOT_FIRST_BIT, AREA_FIRST_BIT };

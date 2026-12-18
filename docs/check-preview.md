@@ -17,11 +17,11 @@ A near object moves faster than the background when the camera trucks past it. E
 ## Run it
 
 ```sh
-node scripts/check-preview.mjs preview.png --reference cook.png
-node scripts/check-preview.mjs clip.mp4 --reference cook.png --at 1.5
+node scripts/check-preview.mjs preview.png --reference reference.png
+node scripts/check-preview.mjs clip.mp4 --reference reference.png --at 1.5
 ```
 
-- `--reference` is a Cook or Cycles still of the same scene and camera. Without one, exposure is judged on its own.
+- `--reference` is a Cycles or other path-traced still of the same scene and camera. Without one, exposure is judged on its own.
 - `--at` is the time in seconds of the clip frame to compare with the reference; `--from` skips the start of a clip.
 - `--frames` (240, ten seconds at 24 fps) caps how many consecutive frames of a clip are read; a shorter clip is read whole, and `--width` (640) is the size they are measured at.
 - `--lossless <folder>` measures the numbered PNG frames in a folder (`render-media --kind stills --frames 0-71` on the same camera path) instead of the clip's decoded frames, so loss from the video encoder is not blamed on the renderer. The clip argument is still needed to name the result. On the classroom truck clip the shimmer check reads 1.0% on the clip as encoded before #3366 and 0.6% on both the lossless frames and the new clip.
@@ -39,28 +39,28 @@ FAIL exposure: median 182.7, shadow 117.7, highlight 235, brightClippedPercent 0
 
 ## How the limits were set
 
-The limits come from the realtime candidates rejected in #2755 and from clean controls made from Cook stills:
+The limits come from the realtime candidates rejected in #2755 and from clean controls made from path-traced stills:
 
 | Input | exposure | shimmer | near-plane |
 | --- | --- | --- | --- |
 | Monk realtime still (courtyard view) | fail: median 183, darkest 5% at 118 | | pass |
-| Monk realtime still at the camera of its Cook still, which starts inside a wall | fail: median 224 | | fail: 100% featureless |
-| Classroom realtime still against its Cook still (similarity 0.59) | pass: median 115 against 123 | | pass |
+| Monk realtime still at the camera of its path-traced still, which starts inside a wall | fail: median 224 | | fail: 100% featureless |
+| Classroom realtime still against its path-traced still (similarity 0.59) | pass: median 115 against 123 | | pass |
 | Monk arcade and push clips | fail: darkest 5% at 119 | pass: 0.2 to 0.4% | pass |
 | Classroom truck clip | pass | fail: 1.9%, lower left (chairs) | fail: 27% featureless at frame 0 against 10% typical |
-| Cook still panned and zoomed without minifying | | pass: 0 to 0.2% | pass |
-| Cook still zoomed while minified with bilinear sampling (aliased on purpose) | | fail: 1.5% | |
+| path-traced still panned and zoomed without minifying | | pass: 0 to 0.2% | pass |
+| path-traced still zoomed while minified with bilinear sampling (aliased on purpose) | | fail: 1.5% | |
 | Classroom mid clip, a truck past chairs near the lens | | fail: 1.0%; 6.0% before the neighbour search counted parallax | |
 | The same clip rendered at twice the size and scaled down | | pass: 0.6% | |
 
-The region limits come from the classroom hero camera, the one scene whose Cook still matches the realtime camera exactly:
+The region limits come from the classroom hero camera, the one scene whose path-traced still matches the realtime camera exactly:
 
 | Input | worst region similarity | largest patchiness | largest brightness difference |
 | --- | --- | --- | --- |
-| Cook still against itself moved by one pixel | 0.88 | 9.8 | 0 |
-| Cook still with blotches of plus or minus 15% over two regions | 1.0 | 17.2 | 0 |
+| path-traced still against itself moved by one pixel | 0.88 | 9.8 | 0 |
+| path-traced still with blotches of plus or minus 15% over two regions | 1.0 | 17.2 | 0 |
 | Classroom realtime still, rejected for a cold, flat ceiling and wall | 0.12 (top row) | 58 | 83 darker |
 
-Limits: similarity at least 0.6, patchiness at most 25, brightness within 40 levels. A realtime still is never pixel-equal to a path-traced one, so these limits are wide; the pass side is set only from Cook controls until a realtime still of a matched camera is approved.
+Limits: similarity at least 0.6, patchiness at most 25, brightness within 40 levels. A realtime still is never pixel-equal to a path-traced one, so these limits are wide; the pass side is set only from path-traced controls until a realtime still of a matched camera is approved.
 
 The functions behind each check are in `scripts/preview-checks.mjs` and work on plain luminance planes; `tests/check-preview.test.js` covers them with small synthetic frames.

@@ -2093,7 +2093,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     // After sampleMotion, the lights, sun and sky the motion tracks set at that time; the recipe keeps its authored values.
     get environment() {
       const environment = structuredClone(agentEnvironmentKey(state.recipe.environment));
-      // The time a grid sequence plays at (#1045): the rasterizer and the path tracer both pick the frame from it.
+      // The time a grid sequence plays at (#1045): the rasterizer picks the frame from it.
       if (environment.localVolumes?.some(volume => volume.frames)) environment.volumeTime = state.motionTime;
       const moved = state.movedLook ? agentSceneModule('motion').motionEnvironment(environment, state.movedLook) : environment;
       return hasParentedLights(moved) ? agentSceneModule('lightParenting').environmentAtPose(state, moved) : moved;

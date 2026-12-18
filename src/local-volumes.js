@@ -88,7 +88,7 @@ export function packLocalVolumes(volumes, buffers) {
 /**
  * How much the key light of a scattering volume is scaled over the single-scatter estimate. A smoke thick enough to show form scatters the sun many times
  * and reads about as bright as a surface in the same sun, which one isotropic scatter (1 / 4 pi of the key colour) leaves far too dark; the gain keeps the
- * sunlit side clearly above the shaded side. The rasterizer and the CPU path tracer both apply it.
+ * sunlit side clearly above the shaded side. The rasterizer applies it.
  */
 export const LOCAL_VOLUME_KEY_GAIN = 3;
 
