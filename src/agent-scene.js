@@ -1995,7 +1995,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     lightBake = settled.lightBake;
     const { reflected, restParts } = stageRestParts(state.recipe, state.sourceRestParts, lightBake && { ...lightBake, reused: false }, state.graph);
     Object.assign(state, { restParts, bakeSkipped: settled.bakeSkipped, bakeReport: settled.bakeReport, reflectionReport: reflected ? reflected.report : null });
-    publishPose(state, state.poseGraph ? poseAtPlayhead(state) : stagePose(state, null));
+    // A scene shown at its authored base pose (time null) keeps that pose when its light lands.
+    publishPose(state, state.poseGraph && state.motionTime !== null ? poseAtPlayhead(state) : stagePose(state, null));
     topologyRevision++;
   }
 

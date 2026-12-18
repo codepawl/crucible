@@ -221,3 +221,22 @@ test('plain set-motion and removeTracks batches with set-node keep prior revisio
   scene.restoreRevision(0, { expectedRevision: 2 });
   assert.deepEqual(scene.exportRecipe(), original);
 });
+
+test('a deferred bake that lands after a restore to the base pose keeps the base pose', () => {
+  const input = recipe();
+  input.motion.tracks[0].keyframes[0].value = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+  input.bake = { preset: 'draft', texelsPerUnit: 1, probes: false };
+  const scene = createAgentScene(input);
+  scene.setBakeDeferral('previous');
+  scene.sampleMotion(null);
+  const baseX = scene.parts[0].matrix[12];
+  const checkpoint = scene.checkpoint();
+  scene.apply([{ type: 'set-bake', bake: { preset: 'draft', texelsPerUnit: 1, probes: false, samples: 40 } }], { expectedRevision: 0 });
+  scene.settleBake();
+  scene.sampleMotion(1);
+  scene.restore(checkpoint, { expectedRevision: 1 });
+  assert.equal(scene.bakePending, true, 'the restore defers its bake');
+  scene.settleBake();
+  assert.equal(scene.motionTime, null);
+  assert.equal(scene.parts[0].matrix[12], baseX);
+});
