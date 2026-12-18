@@ -56,7 +56,9 @@ function compile(context, type, source) {
 }
 
 function spreadProgram(context) {
-  if (programsByContext.has(context)) return programsByContext.get(context);
+  const cached = programsByContext.get(context);
+  // A lost and restored context keeps its JavaScript object but drops every program in it, so the cached one is rebuilt.
+  if (cached && context.isProgram(cached.program)) return cached;
   const program = context.createProgram();
   const vertex = compile(context, context.VERTEX_SHADER, VERTEX_SHADER);
   const fragment = compile(context, context.FRAGMENT_SHADER, FRAGMENT_SHADER);

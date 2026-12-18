@@ -10,12 +10,6 @@ No. You can use them side by side. three.js is a general 3D library that you pro
 
 Yes, Studio is an editor built on the same scene recipe as the MCP tools. The [Studio guide](https://github.com/codepawl/crucible/blob/main/docs/studio.md) says how to use it.
 
-## Is it faster or smaller than three.js?
-
-It is smaller. On `lit-box`, Crucible is 58,788 bytes gzip and three.js is 133,797 bytes (2.28× smaller), measured on 2026-11-11 ([size bench](https://github.com/codepawl/crucible/blob/main/bench/size/README.md)).
-
-It is not faster in general. On 2026-11-04, three.js drew the faster full frame in most runtime bench scenes. Crucible was faster on two of them: many copies of one object, and moving shadows. The [performance page](#performance-and-memory/where-three-js-still-wins) has the numbers.
-
 ## Why JavaScript, and why not Vulkan or DirectX?
 
 Crucible draws real-time frames in the browser on WebGL2, so a page or an agent can show a scene with no install.

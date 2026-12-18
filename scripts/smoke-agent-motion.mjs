@@ -83,7 +83,7 @@ try {
       kind, width: 480, height: 480, fps: 6, duration: 3, motion: { start: 0 }, rendererTime: { rate: 0 },
     } })).structuredContent;
     assert.equal((await status(submitted.jobId)).state, 'completed');
-    const result = (await call('scene_render_result', { jobId: submitted.jobId })).structuredContent;
+    const result = (await call('scene_render_result', { jobId: submitted.jobId, response_format: 'detailed' })).structuredContent;
     assert.equal(result.metrics.maximumPendingFrames, 1);
     assert.equal(await look(sessionId), middle, 'Renderer lease must preserve the nonzero source preview pose.');
     if (kind === 'stills') {
@@ -115,7 +115,7 @@ try {
   }
   const cancelled = (await call('scene_render_submit', { sessionId, expectedRevision: 0,
     settings: { kind: 'video', width: 480, height: 480, fps: 30, duration: 3, motion: {} } })).structuredContent;
-  await status(cancelled.jobId, record => record.progress.frames > 0);
+  await status(cancelled.jobId, record => record.frames > 0);
   await call('scene_render_cancel', { jobId: cancelled.jobId });
   assert.equal((await status(cancelled.jobId)).state, 'cancelled');
   assert.equal(await look(sessionId), middle);

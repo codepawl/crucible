@@ -419,19 +419,22 @@ ${declarations}`)
     .replace('  if (alphaMasked < 0.5) return;', () => FADING_FRAGMENT_TEST);
 }
 
-export const benchmarkVertexShader = `#version 300 es
+// The benchmark program draws the plain colour of each part, but still deforms skinned and morphed parts like the shaded program.
+export function createBenchmarkVertexShader(features = []) {
+  return `#version 300 es
 precision highp float;
 layout(location=0) in vec3 position;
 layout(location=2) in mat4 instanceMatrix;
 ${PACKED_COLOR_DECLARATION}
 uniform mat4 viewProjection;
 out vec3 color;
-${skinningShader([])}
-${morphingShader([])}
+${skinningShader(features)}
+${morphingShader(features)}
 void main() {
   color = instanceColor;
   gl_Position = viewProjection * instanceMatrix * skinTransform() * vec4(morphedPosition(position), 1.0);
 }`;
+}
 
 export const benchmarkFragmentShader = `#version 300 es
 precision highp float;
