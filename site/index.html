@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" /><meta name="theme-color" content="#111114" media="(prefers-color-scheme: dark)" />
     <link rel="preload" href="/fonts/plus-jakarta-sans-latin-3.woff2" as="font" type="font/woff2" crossorigin /><link rel="preload" href="/fonts/inter-latin-6.woff2" as="font" type="font/woff2" crossorigin />
-    <meta name="description" content="Crucible: Cook crisp 3D with your AI. Stop prompting 3D blind. Shape live worlds with your AI. Install with npm i @codepawlhq/crucible." />
+    <meta name="description" content="Crucible: an open optimized 3D engine you run in your own pages. Stop prompting 3D blind. Shape live worlds with your AI. Install with npm i @codepawlhq/crucible." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Crucible" />
-    <meta property="og:title" content="Crucible: Cook crisp 3D with your AI" />
+    <meta property="og:title" content="Crucible: an open optimized 3D engine you run in your own pages" />
     <meta property="og:description" content="Stop prompting 3D blind. Shape live worlds with your AI." />
     <meta property="og:url" content="https://crucible.codepawl.com/" />
     <meta property="og:image" content="https://crucible.codepawl.com/og.jpg" />
@@ -17,7 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@codepawl" />
     <link rel="canonical" href="https://crucible.codepawl.com/" />
-    <title>Crucible: Cook crisp 3D with your AI</title>
+    <title>Crucible: an open optimized 3D engine you run in your own pages</title>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" /><link rel="icon" href="/favicon.ico?v=2" sizes="48x48" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script type="application/ld+json">
       {
@@ -53,7 +53,7 @@
             "name": "Crucible",
             "alternateName": ["@codepawlhq/crucible", "67js"],
             "url": "https://crucible.codepawl.com/",
-            "description": "Cook crisp 3D with your AI. Stop prompting 3D blind. Shape live worlds with your AI.",
+            "description": "An open optimized 3D engine you run in your own pages. Stop prompting 3D blind. Shape live worlds with your AI.",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Cross-platform",
             "programmingLanguage": "JavaScript",
@@ -78,6 +78,12 @@
     <script defer src="/analytics.js" data-cf-site="d25c310f7f5c46049586a2ddc0e57b03"></script>
   </head>
   <body class="landing themed" id="page">
+<div class="cp-hero-backdrop" aria-hidden="true">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="/media/hero-wave-stipple-dark.webp">
+    <img src="/media/hero-wave-stipple-light.webp" alt="" width="1600" height="760" decoding="async">
+  </picture>
+</div>
 <a class="skip-link" href="#content">Skip to content</a>
 <!-- site-chrome:header -->
 <header class="nav">
@@ -85,13 +91,11 @@
   <span class="version" data-release-version>Loading release</span>
   <nav class="nav-links" aria-label="Site">
     <a href="/docs">Docs</a>
-    <a class="wide" href="/recipes">Recipes</a>
     <a class="wide" href="/showcase">Showcase</a>
-    <a class="wide" href="/marketplace">Marketplace</a>
     <a class="wide" href="/pricing">Pricing</a>
     <a class="wide" href="/changelog">Changelog</a>
     <a href="https://github.com/codepawl/crucible">GitHub</a>
-    <a class="button" href="/install">Install</a>
+    <a class="button" href="https://studio.codepawl.com">Open Studio</a>
   </nav>
 </header>
 <!-- /site-chrome:header -->
@@ -124,7 +128,6 @@
         <button type="button" class="starter-btn" data-prompt="Retopologize a scanned sculpture into clean quads, unwrap UV islands, and bake normal maps">Clean quad retopo + UV</button>
         <button type="button" class="starter-btn" data-prompt="Set up a 6-second turntable render of a matte ceramic coffee dripper with soft rim lighting">Studio product turntable</button>
       </div>
-      <div class="prompt-result" id="prompt-result" role="status" aria-live="polite" hidden></div>
     </div>
   </section>
 
@@ -132,23 +135,26 @@
     <div class="inner">
       <div class="mosaic">
         <a class="media-tile" href="/showcase">
-          <div class="media-frame hero-ratio">
-            <img src="/docs-media/vegetation-forest.webp" width="960" height="720" alt="Sunlit forest rendered in Crucible" fetchpriority="high" decoding="async">
+          <div class="media-frame hero-ratio brand-cover brand-grain">
+            <img src="/media/cover-horizon-molten.webp" width="1408" height="792" alt="Molten horizon optical light-field glass planes rendered in warm ambient bloom" fetchpriority="high" decoding="async">
+            <span class="brand-cover-hud">Glaze Engine</span>
           </div>
           <h2 class="tile-title big">Live worlds rendered straight from your prompt</h2>
           <div class="tile-meta"><span>Showcase</span><span>WebGL2 Glaze realtime renderer</span></div>
         </a>
         <div class="mosaic-stack">
           <a class="media-tile" href="/docs">
-            <div class="media-frame side-ratio">
-              <img src="/docs-media/gltf-microscope.webp" width="960" height="600" alt="Vintage microscope glTF cutaway rendered in Crucible" loading="lazy">
+            <div class="media-frame side-ratio brand-cover brand-grain">
+              <img src="/media/cover-lab-monolith.webp" width="960" height="960" alt="Architectural frosted monolith and glass inspection plates" loading="lazy">
+              <span class="brand-cover-hud">Docs</span>
             </div>
             <h2 class="tile-title">Inspect, dissect, and relight glTF assemblies</h2>
             <div class="tile-meta"><span>Docs</span><span>Scene queries and addons</span></div>
           </a>
           <a class="media-tile" href="/recipes">
-            <div class="media-frame side-ratio">
-              <img src="/docs-media/agent-scene-look.webp" width="960" height="600" alt="Studio look development and lighting rendered in Crucible" loading="lazy">
+            <div class="media-frame side-ratio brand-cover brand-grain">
+              <img src="/media/cover-lookdev-amber.webp" width="960" height="960" alt="Architectural frosted glass fins and dark basalt slab under warm tungsten rim light" loading="lazy">
+              <span class="brand-cover-hud">Recipes</span>
             </div>
             <h2 class="tile-title">Agent-driven lighting, AgX color, and look presets</h2>
             <div class="tile-meta"><span>Recipes</span><span>HDRI and view transforms</span></div>
@@ -166,22 +172,25 @@
       </div>
       <div class="strip-grid">
         <a class="media-tile" href="/docs">
-          <div class="media-frame strip-ratio">
-            <img src="/docs-media/first-scene-material.webp" width="960" height="720" alt="Clean quad geometry and physically based metallic material rendered in Crucible" loading="lazy">
+          <div class="media-frame strip-ratio brand-cover brand-grain">
+            <img src="/media/cover-cobalt-dawn.webp" width="960" height="960" alt="Cobalt dawn optical glass dispersion light study" loading="lazy">
+            <span class="brand-cover-hud">Geometry</span>
           </div>
           <h3 class="tile-title">Clean quad retopo and semantic UV packing</h3>
           <div class="tile-meta"><span>Docs</span><span>Geometry tools</span></div>
         </a>
         <a class="media-tile" href="/recipes">
-          <div class="media-frame strip-ratio">
-            <img src="/docs-media/material-layers-after.webp" width="960" height="720" alt="Layered PBR material shading in Crucible" loading="lazy">
+          <div class="media-frame strip-ratio brand-cover brand-grain">
+            <img src="/media/cover-emerald-field.webp" width="960" height="960" alt="Emerald optical light-field glass refraction study" loading="lazy">
+            <span class="brand-cover-hud">Materials</span>
           </div>
           <h3 class="tile-title">Layered PBR materials with GPU light baking</h3>
           <div class="tile-meta"><span>Recipes</span><span>Shading and materials</span></div>
         </a>
         <a class="media-tile" href="/showcase">
-          <div class="media-frame strip-ratio">
-            <img src="/docs-media/terrain-splat.webp" width="960" height="720" alt="Procedural terrain splatting in Crucible" loading="lazy">
+          <div class="media-frame strip-ratio brand-cover brand-grain">
+            <img src="/media/cover-pastel-veil.webp" width="960" height="960" alt="Diffused pastel optical glass prism mist" loading="lazy">
+            <span class="brand-cover-hud">Worlds</span>
           </div>
           <h3 class="tile-title">Procedural terrain, biome splatting, and instanced foliage</h3>
           <div class="tile-meta"><span>Showcase</span><span>Live WebGL2 worlds</span></div>
@@ -194,22 +203,42 @@
     <div class="inner oat-band">
       <div class="install-head">
         <div>
-          <h2 id="install-title">Install</h2>
-          <p class="lede">Open Crucible Studio in the browser or connect the MCP server and npm package to your AI agent.</p>
+          <h2 id="install-title">Install &amp; connect</h2>
+          <p class="lede">Open Crucible Studio in the browser, install the npm SDK, or connect the MCP server to your AI agent.</p>
         </div>
         <div class="actions">
-          <a class="button" href="/install?mode=studio">Open Crucible Studio</a>
-          <a class="button quiet" href="/install?mode=mcp">MCP &amp; npm</a>
+          <a class="button" href="https://studio.codepawl.com">Open Crucible Studio</a>
+          <a class="button quiet" href="/install?mode=mcp">Full setup guide</a>
         </div>
       </div>
-      <div class="managers" role="group" aria-label="Package manager">
-        <button type="button" data-package-manager="npm" aria-pressed="true"><span class="package-logo package-logo-npm" aria-hidden="true"></span>npm</button>
-        <button type="button" data-package-manager="pnpm" aria-pressed="false"><span class="package-logo package-logo-pnpm" aria-hidden="true"></span>pnpm</button>
-        <button type="button" data-package-manager="yarn" aria-pressed="false"><span class="package-logo package-logo-yarn" aria-hidden="true"></span>yarn</button>
-        <button type="button" data-package-manager="bun" aria-pressed="false"><span class="package-logo package-logo-bun" aria-hidden="true"></span>bun</button>
+      <div class="setup-grid">
+        <div class="setup-card">
+          <div class="setup-card-head">
+            <h3>JavaScript SDK</h3>
+            <div class="managers" role="group" aria-label="Package manager">
+              <button type="button" data-package-manager="npm" aria-pressed="true"><span class="package-logo package-logo-npm" aria-hidden="true"></span>npm</button>
+              <button type="button" data-package-manager="pnpm" aria-pressed="false"><span class="package-logo package-logo-pnpm" aria-hidden="true"></span>pnpm</button>
+              <button type="button" data-package-manager="yarn" aria-pressed="false"><span class="package-logo package-logo-yarn" aria-hidden="true"></span>yarn</button>
+              <button type="button" data-package-manager="bun" aria-pressed="false"><span class="package-logo package-logo-bun" aria-hidden="true"></span>bun</button>
+            </div>
+          </div>
+          <div class="command"><code id="package-command">npm install @codepawlhq/crucible</code><button class="copy" type="button" aria-label="Copy the install command"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
+          <div class="release-feedback" hidden><span data-release-status></span><button type="button" data-release-retry hidden>Retry</button></div>
+          <div class="meter" role="img" aria-label="Measured gzip bundle size on lit-box: Crucible 58.8 kB, three.js 133.8 kB">
+            <span><span>Crucible (lit-box)</span><span>58.8 kB gzip, 2.28× smaller</span></span><i class="ours" style="--share: 44%"></i>
+            <span><span>three.js (lit-box)</span><span>133.8 kB gzip</span></span><i style="--share: 100%"></i>
+          </div>
+        </div>
+        <div class="setup-card" id="agents" aria-labelledby="agents-title">
+          <h3 id="agents-title">MCP server for AI agents</h3>
+          <p class="setup-copy">Give your agent a live WebGL2 scene to build, render with Glaze, and inspect every frame.</p>
+          <div class="command"><code>npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192</code><button class="copy" type="button" aria-label="Copy the MCP server command"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
+          <nav class="setup-links" aria-label="MCP documentation">
+            <a href="/install?mode=mcp">MCP setup guide</a>
+            <a href="/docs#models-and-ai-agents">Agent docs</a>
+          </nav>
+        </div>
       </div>
-      <div class="command"><code id="package-command">npm install @codepawlhq/crucible</code><button class="copy" type="button" aria-label="Copy the install command"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-      <div class="release-feedback" hidden><span data-release-status></span><button type="button" data-release-retry hidden>Retry</button></div>
     </div>
   </section>
 
@@ -217,7 +246,7 @@
     <div class="inner">
       <div class="heading-row">
         <h2 id="trailer-title">Crucible Studio in 60 seconds</h2>
-        <nav aria-label="Trailer links"><a href="/install?mode=studio">Open Crucible Studio</a><a href="/pricing">Plans and pricing</a></nav>
+        <nav aria-label="Trailer links"><a href="https://studio.codepawl.com">Open Crucible Studio</a><a href="/pricing">Plans and pricing</a></nav>
       </div>
       <figure class="shot trailer-shot">
         <video controls playsinline preload="metadata" poster="/previews/crucible-studio-trailer-poster.jpg" width="1280" height="720">
@@ -248,7 +277,7 @@ const renderer = new Glaze(canvas, parts, {
   environment: { map },
 });
 renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class="copy" type="button" aria-label="Copy the code example"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-        <figure class="shot"><img src="/previews/showcase-hydro.webp" width="960" height="540" alt="A hydroelectric dam releasing four spillways into a reflective alpine river, rendered by Crucible from a GLB and an HDRI" loading="lazy"></figure>
+        <figure class="shot"><img src="/previews/hero-teahouse.webp" width="1280" height="720" alt="A timber teahouse beside a reflection pond, rendered by Crucible from a GLB and an HDRI" loading="lazy"></figure>
       </div>
     </div>
   </section>
@@ -267,23 +296,6 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
     </div>
   </section>
 
-  <section class="section" id="agents" aria-labelledby="agents-title">
-    <div class="inner oat-band">
-      <h2 id="agents-title">Built for agents</h2>
-      <div class="split">
-        <div class="stack">
-          <p>An agent gets a live scene to edit, draws it with Glaze or Cook, and reviews the result.</p>
-          <div class="command"><code>npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192</code><button class="copy" type="button" aria-label="Copy the MCP server command"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
-          <div class="meter" role="img" aria-label="Measured gzip bundle size on lit-box: Crucible 58.8 kB, three.js 133.8 kB">
-            <span><span>Crucible (lit-box)</span><span>58.8 kB gzip, 2.28× smaller</span></span><i class="ours" style="--share: 44%"></i>
-            <span><span>three.js (lit-box)</span><span>133.8 kB gzip</span></span><i style="--share: 100%"></i>
-          </div>
-        </div>
-        <figure class="shot"><img src="/previews/hero-teahouse.webp" width="1280" height="720" alt="A timber teahouse beside a reflection pond, rendered by Crucible" loading="lazy"></figure>
-      </div>
-    </div>
-  </section>
-
   <section class="section" aria-label="Documentation, help and sponsors">
     <div class="inner trio">
       <div class="stack" id="documentation">
@@ -293,7 +305,7 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
           <a href="/docs#getting-started">Getting started</a>
           <a href="/docs#models-and-ai-agents">Models and agents</a>
           <a href="/docs#performance-and-memory">Performance and memory</a>
-          <a href="/install?mode=studio">Crucible Studio</a>
+          <a href="https://studio.codepawl.com">Crucible Studio</a>
           <a href="/changelog">Changelog</a>
         </nav>
       </div>
@@ -318,10 +330,10 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
   </section>
 
   <section class="section" aria-labelledby="cta-band-title">
-    <div class="inner closing-cta">
+    <div class="inner closing-cta cp-closing-band">
       <h2 id="cta-band-title">Get started with Crucible</h2>
       <div class="closing-actions">
-        <a class="button" href="/install">Install Crucible</a>
+        <a class="button" href="https://studio.codepawl.com">Open Crucible Studio</a>
         <a class="button quiet" href="/docs">Read docs</a>
       </div>
     </div>
@@ -337,7 +349,6 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
         <a href="/docs">Docs</a>
         <a href="/recipes">Recipes</a>
         <a href="/showcase">Showcase</a>
-        <a href="/marketplace">Marketplace</a>
         <a href="/pricing">Pricing</a>
         <a href="/changelog">Changelog</a>
       </nav>
@@ -347,11 +358,11 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
         <a href="https://codepawl.com/open-source">Open source</a>
         <a href="https://codepawl.com/licensing">Licensing</a>
         <a href="https://codepawl.com/updates">Updates</a>
-        <a href="/install">Install</a>
       </nav>
       <nav class="footer-col" aria-label="Developers">
         <span class="footer-title">Developers</span>
         <a href="https://github.com/codepawl/crucible">GitHub</a>
+        <a href="/install">MCP setup</a>
         <a href="https://github.com/codepawl/crucible/discussions">Discussions</a>
         <a href="https://www.npmjs.com/package/@codepawlhq/crucible">npm</a>
         <a data-release-commit href="https://github.com/codepawl/crucible">Release commit</a>

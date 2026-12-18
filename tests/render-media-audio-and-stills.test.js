@@ -151,8 +151,30 @@ test('the page-encoded H.264 copy path marks its full-range BT.709 picture, and 
   assert.equal(copied[copied.indexOf('-color_range') + 1], 'pc');
   for (const format of ['jpeg', 'png', 'rawvideo']) {
     const encoded = frameEncoderArguments({ ...common, format });
-    assert.ok(!encoded.includes('-color_range'), `${format} frames are converted by ffmpeg and keep its own range`);
+    assert.equal(encoded[encoded.indexOf('-color_range') + 1], 'tv', `${format} frames are converted to limited range and say so`);
     assert.ok(!encoded.join(' ').includes('h264_metadata'));
+  }
+});
+
+test('every encoder that converts frames writes limited-range BT.709 with all four tags, on the CPU and on NVENC (#4320)', () => {
+  const common = { output: 'o.mp4', fps: 24, audioArguments: [], audioCodec: 'aac', frameCount: 12, width: 64, height: 64 };
+  const tags = ['-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
+  for (const backend of ['cpu', 'gpu']) {
+    for (const format of ['jpeg', 'png', 'rawvideo']) {
+      const encoded = frameEncoderArguments({ ...common, format, backend });
+      const filter = encoded[encoded.indexOf('-vf') + 1];
+      assert.match(filter, /out_range=tv/, `${backend} ${format} converts to limited range`);
+      assert.match(filter, /,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv$/);
+      assert.equal(encoded[encoded.indexOf('-c:v') + 1], backend === 'gpu' ? 'h264_nvenc' : 'libx264');
+      const at = encoded.indexOf('-color_range');
+      assert.deepEqual(encoded.slice(at, at + tags.length), tags, `${backend} ${format} tags the output`);
+    }
+  }
+  for (const format of ['jpeg', 'png']) {
+    const webm = frameEncoderArguments({ ...common, format, backend: 'cpu', clipFormat: 'webm' });
+    const at = webm.indexOf('-color_range');
+    assert.deepEqual(webm.slice(at, at + tags.length), tags);
+    assert.match(webm[webm.indexOf('-vf') + 1], /out_range=tv/);
   }
 });
 

@@ -411,7 +411,7 @@ const { mesh, maps, report } = bakeSculptToLowMesh(high, { targetFaces: 1500, re
 - `resolution` is 8 to 1024 (default 512). `cage`, `rayDistance` and `bleed` work as in `bakeHighToLowNormalMap`; `rays` (1 to 64) and `seed` set the occlusion rays.
 - The normal map is tangent space and comes from the high mesh. The ambient occlusion and curvature maps come from the low mesh itself, so they describe the shape you export, not the sculpt's fine detail.
 - `missShare` is the share of covered texels whose ray met no high surface. `maxDistance` is the largest distance in metres between the low surface and the high surface along the low face normal, taken at the texel samples, so it can miss a spike between samples.
-- A low mesh whose UV triangles are all mirrored (the built-in `sphere` is one) gets its green channel inverted so the map reads right in the path tracer, and `report.flippedGreen` is `true`. A low mesh with some mirrored and some not, or with UVs that are not finite or have zero area, is refused; unwrap it again.
+- A low mesh whose UV triangles are all mirrored (the built-in `sphere` is one) gets its green channel inverted so the map reads right, and `report.flippedGreen` is `true`. A low mesh with some mirrored and some not, or with UVs that are not finite or have zero area, is refused; unwrap it again.
 - The same input gives the same bytes, and the high and low inputs are not changed. A value out of range throws an error that says what to pass.
 
 ### How long it takes, and the limits

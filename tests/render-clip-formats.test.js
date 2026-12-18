@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { artifactNames, normalizeJobSettings } from '../scripts/agent-render-jobs.mjs';
-import { frameEncoderArguments } from '../scripts/frame-encoder.mjs';
+import { frameEncoderArguments, videoCaptureFormat } from '../scripts/frame-encoder.mjs';
 import { CLIP_FORMATS, MAXIMUM_GIF_FRAME_PIXELS, ffmpegHasClipEncoder, requireClipEncoder } from '../scripts/render-clip-formats.mjs';
 
 const recipe = {
@@ -58,20 +58,30 @@ test('a clip format refuses audio and nvenc, and a gif refuses fps and sizes it 
   assert.equal(settingsFor({ ...heavy, format: 'webm' }).format, 'webm');
 });
 
-test('the mp4 encoder arguments are the ones used before webm and gif existed', () => {
+test('the mp4 encoder converts full-range jpeg frames to limited BT.709 and sharpens realtime-high jobs', () => {
   const common = { output: 'out.mp4', fps: 24, backend: 'cpu', audioArguments: [], audioCodec: 'aac', frameCount: 24 };
   const expected = ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', '24', '-vcodec', 'mjpeg', '-i', 'pipe:0',
+    '-vf', 'scale=in_range=full:out_range=tv:out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
     '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-threads', '2', '-pix_fmt', 'yuv420p',
-    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-movflags', '+faststart', '-f', 'mp4', 'out.mp4'];
+    '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-movflags', '+faststart', '-f', 'mp4', 'out.mp4'];
   assert.deepEqual(frameEncoderArguments({ ...common, format: 'jpeg' }), expected);
   assert.deepEqual(frameEncoderArguments({ ...common, format: 'jpeg', clipFormat: 'mp4' }), expected);
+  const highPng = frameEncoderArguments({ ...common, format: 'png', highQuality: true });
+  assert.equal(highPng[highPng.indexOf('-crf') + 1], '15');
+  assert.deepEqual(highPng.slice(highPng.indexOf('-vf'), highPng.indexOf('-vf') + 2), ['-vf', 'scale=out_range=tv:out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv']);
+  const highGpu = frameEncoderArguments({ ...common, backend: 'gpu', format: 'png', highQuality: true });
+  assert.equal(highGpu[highGpu.indexOf('-cq') + 1], '16');
+  assert.equal(videoCaptureFormat({ quality: 'realtime-high' }), 'png');
+  assert.equal(videoCaptureFormat({ quality: 'realtime' }), 'jpeg');
+  assert.equal(videoCaptureFormat({ pageEncodes: true, quality: 'realtime-high' }), 'h264');
 });
 
 test('the webm arguments are constant quality VP9 and the gif arguments build one palette', () => {
   const common = { output: 'out', fps: 12, format: 'png', backend: 'cpu', audioArguments: [], frameCount: 12 };
   const webm = frameEncoderArguments({ ...common, clipFormat: 'webm' });
-  assert.deepEqual(webm.slice(webm.indexOf('-c:v')), ['-c:v', 'libvpx-vp9', '-crf', '32', '-b:v', '0', '-row-mt', '1', '-threads', '2',
-    '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-f', 'webm', 'out']);
+  assert.deepEqual(webm.slice(webm.indexOf('-vf')), ['-vf', 'scale=out_range=tv:out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+    '-c:v', 'libvpx-vp9', '-crf', '32', '-b:v', '0', '-row-mt', '1', '-threads', '2',
+    '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-f', 'webm', 'out']);
   const gif = frameEncoderArguments({ ...common, clipFormat: 'gif' }).join(' ');
   assert.match(gif, /palettegen.*paletteuse/);
   assert.match(gif, /-f gif out$/);

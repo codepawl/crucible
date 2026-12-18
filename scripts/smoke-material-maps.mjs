@@ -13,10 +13,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 1700, height: 900 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${process.argv[2] ?? 'http://127.0.0.1:5173'}/motion.html`);
-  await page.waitForFunction(() => window.__scene?.renderer);
+  // A blank page on the dev server: borrowing motion.html left its animation loop updating parts the smoke had disposed.
+  await page.route('**/material-maps-smoke.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto(`${process.argv[2] ?? 'http://127.0.0.1:5173'}/material-maps-smoke.html`);
   const report = await page.evaluate(async () => {
-    window.__scene.renderer.dispose();
     const { CrucibleRenderer, sphere } = await import('/src/index.js');
     document.body.replaceChildren();
     document.body.style.cssText = 'margin:0;padding:24px;background:#141a1c;color:white;display:flex;flex-wrap:wrap;font:16px sans-serif;gap:20px';

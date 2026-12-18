@@ -10,11 +10,13 @@ The run needs Chrome, Blender 5.2, `uv` and an NVIDIA GPU, and it took 751 s on 
 
 `raster-only.mjs <out-directory> <gpu|cpu> <scene-id>,<scene-id>` draws scenes with the rasterizer only, without Blender or scoring, to look at a change before the Cycles queue has a turn.
 
-The other sets: `--khronos` (download the five GLB files from [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) into the gitignored `artifacts/khronos/<name>/<name>.glb` first, see below), `--path-tracer --scene <ids>` (needs the Cycles renders of an earlier plain run, for example `--skip-cpu`, which renders without scoring), and `--bake <id>,<id> --skip-blender`, which draws and scores only those scenes baked, against the Cycles renders of an earlier plain run.
+The other sets: `--khronos` (download the five GLB files from [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) into the gitignored `artifacts/khronos/<name>/<name>.glb` first, see below), and `--bake <id>,<id> --skip-blender`, which draws and scores only those scenes baked, against the Cycles renders of an earlier plain run.
 
 A baked run writes `artifacts/reference/bake.json` and compares it with the committed `bake.json` (`compare-scores.mjs`): it exits with an error when a score is worse by more than 0.01 FLIP. `--update-baseline` replaces `bake.json` and `images/<id>-baked.jpg`. The bake is deterministic on one machine (two runs gave the same four digits), so 0.01 is a margin for other GPUs and drivers, and well under the 0.047 that went unnoticed in #160.
 
 CI does not run this suite. `tests/reference-baseline.test.js` checks that the committed baseline is complete, and `tests/reference-bake-regression.test.js` reads JSON only: it checks `bake.json`, tests the comparison on the numbers of #160, and compares a fresh `artifacts/reference/bake.json` with the stored one when a run left one there.
+
+The offline path tracer and the lightmap bake of a scene's own `bakeOptions` left the core in #4278. `--bake` now bakes the way a recipe does (`--bake-preset`, `standard` when none is given), and the path tracer columns, `path-tracer.json` and the notes below that mention the tracer, `--bake-backend`, `--sky-only` or `bake-compare.mjs` are history.
 
 ## Scores now (2026-11-03)
 

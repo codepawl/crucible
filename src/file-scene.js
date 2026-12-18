@@ -70,7 +70,7 @@ async function loadStagedParts(description, asset, model, sharedTextures, gltfOp
   return { parts: inWholeWorldOrder(files), warnings: restWarnings };
 }
 
-// The native path tracer takes more lights of one kind than a drawn frame does. With `?traceLights=1` (set by
+// A traced scene could take more lights of one kind than a drawn frame does. With `?traceLights=1` (set by
 // scripts/render-file-native.mjs, whose picture is traced from `window.__scene.environment`, not drawn) the renderer of this
 // page gets the first lights of each kind that fit, so it starts. Without the parameter the lists are untouched and a list
 // that is too long fails as before.
@@ -218,7 +218,7 @@ async function start() {
     installPostSteps(renderer);
   }
   const renderAt = createFileSceneRenderAt({ asset, posedParts, sceneParts: asset.parts, rendererParts, renderer, camera, description, frame, motionBlur: requestedBlur?.shutter > 0 ? blurModule : null });
-  // `parts` and `environment` let scripts/render-file-native.mjs pack the same scene for the native path tracer.
+  // `parts` and `environment` let a script pack the same scene.
   const sky = interior.skyReport ? { ...(await import('./floor-sky-visibility.js')), environment: drawn.environment } : null;
   const lodsReady = plan?.geometries.length ? deferLevels({ plan, sourceParts: reflection.parts, rendererParts, renderer, sky }) : Promise.resolve();
   window.__scene = { renderer, lodsReady, duration: camera?.duration, renderAt, poseClipAt: seconds => renderAt.clipPlayer?.applyAt(seconds), pause() {}, parts: reflection.parts, interiorLight, environment: { ...sceneEnvironment, map }, warnings };

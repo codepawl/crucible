@@ -1,0 +1,267 @@
+/* Shared cross-site UI/UX shell synced across codepawl.com and crucible.codepawl.com via @codepawl/theme.
+   Single source of truth for cross-document View Transitions, Morphing Liquid Glass topbar,
+   Wave Stipple hero backdrop, and grained closing CTA surface. Zero literal hex colors. */
+
+@view-transition {
+  navigation: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-site-header],
+  .themed:not(.viewer) .nav {
+    view-transition-name: cp-site-header;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 180ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* Shared token bridges so codepawl-web and crucible share identical optical glass chrome */
+:root {
+  --cp-shell-bg: var(--window, var(--site-bg));
+  --cp-shell-surface: var(--surface, var(--site-surface-elevated));
+  --cp-shell-border: var(--border, var(--site-line));
+  --cp-shell-shadow: var(--shadow-elevated, var(--glass-shadow));
+  --cp-shell-glow-warm: var(--glow-warm, color-mix(in srgb, var(--action) 16%, transparent));
+  --cp-shell-glow-cool: var(--glow-cool, color-mix(in srgb, var(--axis-z) 16%, transparent));
+}
+
+.cp-header-scrim {
+  position: fixed;
+  inset: 0 0 auto 0;
+  block-size: 82px;
+  z-index: 29;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--cp-shell-bg) 78%, transparent) 0%, transparent 100%);
+  transition: opacity 240ms var(--ease-out, var(--site-ease-out, cubic-bezier(0.22, 1, 0.36, 1)));
+}
+
+.cp-header-scrim[data-scrolled="true"] {
+  opacity: 1;
+}
+
+[data-site-header],
+.themed:not(.viewer) .nav {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 30;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--nav-height, 64px);
+  margin-inline: auto;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  transition:
+    inset-block-start 280ms var(--ease-out, var(--site-ease-out, cubic-bezier(0.22, 1, 0.36, 1))),
+    max-inline-size 320ms var(--ease-out, var(--site-ease-out, cubic-bezier(0.22, 1, 0.36, 1))),
+    padding-inline 320ms var(--ease-out, var(--site-ease-out, cubic-bezier(0.22, 1, 0.36, 1))),
+    background-color 260ms var(--ease-out, var(--site-ease-out, cubic-bezier(0.22, 1, 0.36, 1))),
+    box-shadow 260ms var(--ease-out, var(--site-ease-out, cubic-bezier(0.22, 1, 0.36, 1)));
+}
+
+@media (min-width: 961px) {
+  [data-site-header][data-scrolled="true"],
+  .themed:not(.viewer) .nav[data-scrolled="true"] {
+    inset-block-start: 10px;
+    max-inline-size: min(1248px, calc(100% - 24px));
+    min-block-size: 54px;
+    block-size: auto;
+    padding-inline: 28px 14px;
+    border-radius: 999px;
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--cp-shell-surface) 90%, transparent),
+      color-mix(in srgb, var(--cp-shell-bg) 78%, transparent)
+    );
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 0 0 1px var(--cp-shell-border),
+      var(--cp-shell-shadow);
+  }
+}
+
+@media (max-width: 960px) {
+  .cp-header-scrim {
+    display: none;
+  }
+
+  [data-site-header][data-scrolled="true"],
+  .themed:not(.viewer) .nav[data-scrolled="true"] {
+    border-radius: 0;
+    background: color-mix(in srgb, var(--cp-shell-bg) 88%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.5);
+    backdrop-filter: blur(18px) saturate(1.5);
+    box-shadow: inset 0 -1px 0 var(--cp-shell-border);
+  }
+}
+
+/* Static non-hydrated HTML pages (privacy, terms, security, 404) carry frosted glass by default */
+body:not(:has(#root)):not(.themed) [data-site-header] {
+  border-radius: 0;
+  background: color-mix(in srgb, var(--cp-shell-bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: inset 0 -1px 0 var(--cp-shell-border);
+}
+
+/* Shared Wave Stipple hero backdrop bleeding smoothly from y = 0 behind unscrolled transparent topbar */
+.cp-hero-backdrop {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  inline-size: min(1680px, 100vw);
+  block-size: 760px;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, currentColor 0%, currentColor 68%, transparent 100%);
+  mask-image: linear-gradient(to bottom, currentColor 0%, currentColor 68%, transparent 100%);
+  color: var(--bg, var(--site-bg));
+}
+
+.cp-hero-backdrop picture,
+.cp-hero-backdrop img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+
+/* Shared atmospheric grained Closing CTA surface */
+.cp-closing-band {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--panel-radius, var(--plate-round, 16px));
+  box-shadow: inset 0 0 0 1px var(--cp-shell-border);
+}
+
+.cp-closing-band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(56% 85% at 24% 85%, var(--cp-shell-glow-warm), transparent 72%),
+    radial-gradient(54% 82% at 78% 18%, var(--cp-shell-glow-cool), transparent 72%);
+}
+
+.cp-closing-band::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.22;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='cg'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23cg)' opacity='0.55'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+  mix-blend-mode: overlay;
+}
+
+.cp-closing-band > * {
+  position: relative;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-site-header],
+  .themed:not(.viewer) .nav,
+  .cp-header-scrim,
+  .brand-cover img {
+    transition: none;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-site-header][data-scrolled="true"],
+  .themed:not(.viewer) .nav[data-scrolled="true"],
+  body:not(:has(#root)):not(.themed) [data-site-header] {
+    background: var(--cp-shell-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Optical media covers, film grain, and frosted corner pill synced across surfaces */
+.brand-grain {
+  position: relative;
+  overflow: hidden;
+}
+
+.brand-grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.04;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+}
+
+.brand-cover {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius-media, var(--media-round, 6px));
+  background: var(--surface-2, var(--layer-oat));
+  box-shadow: inset 0 0 0 1px var(--line, var(--site-line));
+}
+
+.brand-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--duration-slow, 320ms) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  a:hover .brand-cover img,
+  .brand-cover:hover img {
+    transform: scale(1.024);
+  }
+}
+
+.brand-cover-hud {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill, 999px);
+  font: 500 11.5px/1 var(--font-mono, var(--mono));
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.94);
+  background: rgba(17, 17, 20, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .brand-cover-hud {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: rgba(17, 17, 20, 0.92);
+  }
+}

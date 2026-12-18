@@ -1,6 +1,7 @@
 import { meshFromGeometry } from '../../../src/mesh-convert.js';
 import { lintMesh } from '../../../src/mesh-lint.js';
 import { createDiagnosticBag } from '../../../src/diagnostic-bag.js';
+import { toFindingResult } from '../../../src/finding-contract.js';
 import { buildChildrenMap } from '../../../src/node-bounds.js';
 import { compileSceneV2 } from '../../scene-v2/index.mjs';
 import { extractIgnoreMap, LINTER_RULES, resolveLinterOptions } from './rules.js';
@@ -509,7 +510,7 @@ export function compileScene({ recipe = null, parts = [] } = {}, options = {}) {
     checkRecipeReferencesAndParams(recipe, bag, resolved.rules);
   }
   checkGeometryTopology(parts, recipe, bag, resolved.rules);
-  const result = bag.toResult({ stage: 'compiler', maxFindings: resolved.maxFindings });
+  const result = toFindingResult(bag, { stage: 'compiler', maxFindings: resolved.maxFindings });
   if (suppressedFromV2 > 0) {
     result.counts.suppressed += suppressedFromV2;
   }

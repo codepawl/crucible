@@ -3,8 +3,11 @@
 import './site-tokens.css';
 import './brand-fonts.css';
 import './site-chrome.css';
+import './site-shell.css';
+import { initSiteShell } from './site-shell.js';
 import { observeCodeBlocks } from './site-code.js';
 
+initSiteShell();
 observeCodeBlocks();
 
 async function showReleaseVersion() {

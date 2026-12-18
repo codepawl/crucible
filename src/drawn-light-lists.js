@@ -4,7 +4,7 @@ const DRAWN_LIGHT_LISTS = [['pointLights', MAX_POINT_LIGHTS], ['spotLights', MAX
 
 /**
  * The environment with each light list cut to what a drawn frame takes: the first lights of each kind that fit. For a page
- * whose picture is path traced from the full lists while its renderer only has to start. An environment that already fits
+ * whose frame is drawn from the full lists while its renderer only has to start. An environment that already fits
  * is returned as it is.
  */
 export function withinDrawnLightLimits(environment) {

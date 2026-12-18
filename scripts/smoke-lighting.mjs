@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
 import { constants, setPriority } from 'node:os';
 import { chromium } from 'playwright';
 
@@ -18,9 +17,11 @@ try {
   reports.contract = await page.evaluate(async () => {
     const { CrucibleRenderer, box } = await import('/build/crucible.module.js');
     await import('/build/fog-shader.js');
+    await import('/build/world-material-shader.js');
     const canvas = document.querySelector('canvas');
-    const part = { geometry: box(), matrix: new Float32Array([4, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, 1]), material: { color: [1, 1, 1], metallic: 0, roughness: 1 } };
-    const renderer = new CrucibleRenderer(canvas, [part], { ground: false, hdr: true, pixelRatio: 1, samples: 1 });
+    const part = { geometry: box(), matrix: new Float32Array([4, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, 1]), material: { color: [1, 1, 1], metallic: 0, roughness: 1 }, castShadow: false };
+    // The compact 11-11-10 frame (#2179) rounds to 6 bits of mantissa; the light contract reads exact half floats.
+    const renderer = new CrucibleRenderer(canvas, [part], { ground: false, hdr: true, compactColor: false, pixelRatio: 1, samples: 1 });
     const context = renderer.context;
     if (!renderer.hdr) throw new Error('Lighting contract requires a linear HDR target');
     const identity = renderer.lighting.positions;
@@ -78,57 +79,6 @@ try {
   assert.equal(reports.contract.retained, true);
   assert.equal(reports.contract.rejected, true);
   assert.equal(reports.contract.uniformsPreserved, true);
-
-  const variants = {
-    before: execFileSync('git', ['show', `${process.argv[2] ?? 'fe6a22b'}:src/shaders.js`], { encoding: 'utf8', windowsHide: true }),
-    after: await readFile('src/shaders.js', 'utf8'),
-  };
-  for (const [name, source] of Object.entries(variants)) {
-    const scenePage = await browser.newPage({ viewport: { width: 960, height: 540 } });
-    await scenePage.route('**/src/shaders.js*', route => route.fulfill({ contentType: 'application/javascript', body: source }));
-    await scenePage.route('**/lighting-smoke.html', route => route.fulfill({ contentType: 'text/html', body: '<canvas style="width:960px;height:540px;display:block"></canvas>' }));
-    await scenePage.goto('http://127.0.0.1:5173/lighting-smoke.html');
-    reports[name] = await scenePage.evaluate(async () => {
-      const { CrucibleRenderer } = await import('/src/renderer.js');
-      const { createFilmScenes, sampleFilm } = await import('/src/film.js');
-      const scene = createFilmScenes().laboratory;
-      scene.animate(36);
-      const canvas = document.querySelector('canvas');
-      const renderer = new CrucibleRenderer(canvas, scene.parts, { ground: false, world: true, environment: { ...scene.environment, volumeFog: { density: 0 } }, shadowBounds: scene.shadowBounds, samples: 4, hdr: true, pixelRatio: 1, memoryBudgetMiB: 384 });
-      const frame = { ...sampleFilm(36).camera, effects: { grain: 0 }, time: 36 };
-      const context = renderer.context;
-      const timer = context.getExtension('EXT_disjoint_timer_query_webgl2');
-      if (!timer) throw new Error('GPU timer unavailable');
-      const samples = [];
-      for (let index = 0; index < 10; index++) renderer.render(frame);
-      for (let index = 0; index < 40; index++) {
-        const query = context.createQuery();
-        context.beginQuery(timer.TIME_ELAPSED_EXT, query);
-        renderer.render(frame);
-        context.endQuery(timer.TIME_ELAPSED_EXT);
-        context.flush();
-        const started = performance.now();
-        while (!context.getQueryParameter(query, context.QUERY_RESULT_AVAILABLE)) {
-          if (performance.now() - started > 2000) throw new Error('GPU query timed out');
-          await new Promise(resolve => setTimeout(resolve, 2));
-        }
-        if (context.getParameter(timer.GPU_DISJOINT_EXT)) throw new Error('Disjoint GPU timer');
-        samples.push(context.getQueryParameter(query, context.QUERY_RESULT) / 1e6);
-        context.deleteQuery(query);
-      }
-      const sorted = [...samples].sort((first, second) => first - second);
-      renderer.render(frame);
-      const report = { medianMilliseconds: (sorted[19] + sorted[20]) / 2, p90Milliseconds: sorted[35], samples, glError: context.getError(), estimatedBytes: renderer.memoryPlan.estimatedBytes, drawBatches: renderer.batches.length, image: canvas.toDataURL('image/png') };
-      renderer.dispose();
-      return report;
-    });
-    await writeFile(`artifacts/laboratory-lighting-${name}.png`, Buffer.from(reports[name].image.split(',')[1], 'base64'));
-    delete reports[name].image;
-    assert.equal(reports[name].glError, 0);
-    await scenePage.close();
-  }
-  assert.equal(reports.before.estimatedBytes, reports.after.estimatedBytes);
-  assert.equal(reports.before.drawBatches, reports.after.drawBatches);
   await writeFile('artifacts/lighting-gpu.json', JSON.stringify(reports, null, 2));
   console.log(JSON.stringify(reports, null, 2));
 } finally {

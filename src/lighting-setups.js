@@ -23,13 +23,13 @@ const SETUPS = Object.freeze({
     fields: { lightDirection: [-6, 1.5, 3], keyColor: [3.4, 1.8, 0.85], keyIntensity: 1, fillIntensity: 0, ambientIntensity: 1, skyTop: [0.1, 0.16, 0.38], skyBottom: [0.9, 0.45, 0.25] },
   }),
   studio: Object.freeze({
-    sky: { zenith: [0.5, 0.5, 0.5], horizon: [0.3, 0.3, 0.31], ground: [0.22, 0.22, 0.22] },
+    sky: { zenith: [0.18, 0.18, 0.18], horizon: [0.05, 0.05, 0.055], ground: [0.025, 0.025, 0.025] },
     panels: [
-      { direction: [-3, 6, 4], radius: 0.7, color: [5, 4.9, 4.7] },
-      { direction: [0, 1, 0], radius: 0.8, color: [3, 3, 3.1] },
-      { direction: [4, 1.5, -3], radius: 0.5, color: [1.8, 2, 2.4] },
+      { direction: [-3, 6, 4], radius: 0.3, color: [3.5, 3.4, 3.3] },
+      { direction: [0, 1, 0], radius: 0.4, color: [0.7, 0.7, 0.72] },
+      { direction: [4, 1.5, -3], radius: 0.3, color: [1.0, 1.1, 1.4] },
     ],
-    fields: { lightDirection: [-3, 6, 4], keyColor: [2.4, 2.3, 2.2], keyIntensity: 1, fillIntensity: 0, ambientIntensity: 1, skyTop: [0.45, 0.45, 0.46], skyBottom: [0.3, 0.3, 0.32] },
+    fields: { lightDirection: [-3, 6, 4], keyColor: [3.0, 2.9, 2.8], keyIntensity: 1, fillIntensity: 0, ambientIntensity: 1, skyTop: [0.45, 0.45, 0.46], skyBottom: [0.3, 0.3, 0.32] },
   }),
 });
 

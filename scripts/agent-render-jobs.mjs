@@ -4,6 +4,8 @@ import { mkdir, open, readFile, writeFile, rename, link, unlink, rmdir, readdir,
 import { randomUUID, createHash } from 'node:crypto';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 
+import { assertLoudnessTarget } from './job-audio.mjs';
+import { TARGET_VIDEO_LUFS } from '../src/video-audio.js';
 import { RENDER_PASS_NAMES, RENDER_OUTPUT_FORMATS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, VIDEO_ENCODERS, AUDIO_FILE_PATTERN, audioFileNameError, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, MAXIMUM_STILLS_FRAMES, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE } from '../src/agent-scene-capabilities.js';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, clipFormatFrom } from './render-clip-formats.mjs';
 import { COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE } from './render-compressed-formats.mjs';
@@ -12,10 +14,12 @@ import { loopJobSettings } from './render-job-loop.js';
 import { estimateFrameBytes } from '../src/budget.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { recipeMoves } from '../src/motion-hint.js';
-import { normalizeFilmTimeline, filmTimelineDuration, videoFrameCount } from '../src/film-timeline.js';
+import { normalizeFilmTimeline, filmTimelineComposites, filmTimelineDuration, videoFrameCount } from '../src/film-timeline.js';
 import { AGENT_ASSET_LIMITS, describeAssetBytes } from '../src/agent-asset-limits.js';
 import { estimateOutputBytes } from './agent-render-estimate.mjs';
 import { iconArtifactNames, normalizeIconSettings } from '../src/icon-sheet.js';
+// Formats read back as float, so a page-composited transition cannot serve them.
+const FLOAT_OUTPUT_FORMATS = new Set(['png16', 'exr']);
 
 const UUID =/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 // A job that throws an Error with an empty message, or a value that is not an Error, must still tell the agent what failed.
@@ -232,6 +236,7 @@ function settingsFrom(input, clips = [], recipe) {
     if (input.motion !== undefined || input.animation !== undefined) throw new TypeError('A timeline owns the motion clock; leave motion and animation out.');
     if (timelineStart + lastSampleTime > filmTimelineDuration(recipe.timeline)) throw new RangeError('Timeline range exceeds the timeline duration.');
     result.timeline = { start: timelineStart };
+    refuseCompositedTimelineOutputs(recipe.timeline, result);
   }
   if (input.encoder !== undefined) {
     if (input.kind !== 'video') throw new TypeError('encoder needs kind video.');
@@ -439,6 +444,18 @@ function outputOptionsFrom(input, { kind, width, height, fps, frameCount, passes
   return options;
 }
 
+// A crossfade and a dip through a colour mix 8-bit display colour in the page, so they cannot give exact passes, float values or alpha.
+function refuseCompositedTimelineOutputs(timeline, settings) {
+  const composites = filmTimelineComposites(timeline);
+  const what = composites.crossfade ? 'a crossfade' : composites.dipColor ? 'a dip through a colour' : undefined;
+  if (!what) return;
+  const exactOutput = settings.passes ? 'render passes' : settings.transparent ? 'transparent output'
+    : FLOAT_OUTPUT_FORMATS.has(settings.format) || settings.mattes || settings.multilayer ? `format ${settings.format ?? 'with mattes'} (float output)` : undefined;
+  if (exactOutput) {
+    throw new RangeError(`The timeline uses ${what}, which mixes 8-bit display colour and cannot give ${exactOutput}. Render the lit image as png, jpeg or video, or change the timeline to cuts${composites.crossfade ? '' : ' and dips through black'}.`);
+  }
+}
+
 function timelineStartFrom(input, recipe) {
   if (input.timeline === undefined) return undefined;
   objectKeys(input.timeline, ['start'], 'timeline');
@@ -449,12 +466,24 @@ function timelineStartFrom(input, recipe) {
 
 function audioFrom(audio, kind) {
   if (kind !== 'video') throw new TypeError('audio needs kind video.');
-  objectKeys(audio, ['file', 'offset', 'track'], 'audio');
+  objectKeys(audio, ['file', 'offset', 'track', 'voice', 'loudness'], 'audio');
   if (audio.track !== undefined && !['aac', 'pcm'].includes(audio.track)) throw new TypeError('audio.track must be aac or pcm.');
   if (typeof audio.file !== 'string' || !AUDIO_FILE_PATTERN.test(audio.file)) {
     throw audioFileNameError(audio.file);
   }
-  return { file: audio.file, offset: boundedNumber(audio.offset ?? 0, 0, 3600, 'audio offset'), track: audio.track ?? 'aac' };
+  const result = { file: audio.file, offset: boundedNumber(audio.offset ?? 0, 0, 3600, 'audio offset'), track: audio.track ?? 'aac' };
+  if (audio.voice === undefined && audio.loudness !== undefined) throw new TypeError('audio.loudness needs audio.voice. A single audio.file plays unchanged; for a voice-only track pass the voice as audio.file.');
+  if (audio.voice !== undefined) {
+    result.voice = voiceFrom(audio.voice);
+    result.loudness = assertLoudnessTarget(audio.loudness ?? TARGET_VIDEO_LUFS);
+  }
+  return result;
+}
+
+function voiceFrom(voice) {
+  objectKeys(voice, ['file', 'offset'], 'audio.voice');
+  if (typeof voice.file !== 'string' || !AUDIO_FILE_PATTERN.test(voice.file)) throw audioFileNameError(voice.file);
+  return { file: voice.file, offset: boundedNumber(voice.offset ?? 0, 0, 3600, 'audio.voice offset') };
 }
 
 function passesFrom(passes, kind) {
@@ -596,9 +625,9 @@ function artifactByteLimit(settings, limits) {
   return settings.format === undefined || COMPRESSED_IMAGE_FORMATS[settings.format] ? frameBytes : frameBytes * HIGH_PRECISION_FRAME_FACTOR;
 }
 
-function allowedFile(name) {
+export function allowedFile(name) {
   const passNames = RENDER_PASS_NAMES.join('|');
-  const artifact = new RegExp(`^(?:render\\.(?:png|mp4|webm|gif|exr|jpg|webp)|(?:icon-\\d{1,3}|breakdown-\\d{1,3}|atlas)\\.png|icons\\.json|(?:render|frame-\\d{1,3})(?:-(?:${passNames}|matte-[0-7]))?\\.(?:png|exr|jpg|webp))(?:\\.partial)?$`);
+  const artifact = new RegExp(`^(?:render\\.(?:png|mp4|webm|gif|exr|jpg|webp)|audio-mix\\.wav|(?:icon-\\d{1,3}|breakdown-\\d{1,3}|atlas)\\.png|icons\\.json|(?:render|frame-\\d{1,3})(?:-(?:${passNames}|matte-[0-7]))?\\.(?:png|exr|jpg|webp))(?:\\.partial)?$`);
   return INTERNAL_FILES.has(name) || artifact.test(name);
 }
 

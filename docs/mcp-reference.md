@@ -78,7 +78,6 @@ The memory guard of a render job or review follows `--memory`. The job fails whe
 | --- | --- |
 | Node process RSS | max(512, memory + 128) MiB |
 | Sampled browser heap | max(256, two thirds of memory) MiB |
-| Extra for a native path tracer job (`backend: "native"` runs the Cook addon inside Node) | 640 MiB, plus 1 KiB per pixel, plus 2 MiB for each MiB of `--memory` (a headroom choice, not a measurement), capped at 2048 MiB plus the same share of `--memory` |
 
 ### Assets
 
@@ -112,7 +111,7 @@ A removed file leaves the list, and a rewritten file is listed under its new ID.
 | GLB kind | How it loads | If the optional package is missing |
 | --- | --- | --- |
 | Draco (`KHR_draco_mesh_compression`, common in Sketchfab and NASA downloads) | The server decodes its meshes when it reads the catalog, with `draco3d`, and the page gets a plain GLB. The 64 MiB limit applies to the decoded file, several times larger than the compressed one. A file whose Draco point or face count differs from its accessors is skipped with both numbers | `scene_asset_catalog` lists the file under `skipped` with advice. Run `npm install draco3d` where the server runs, or re-export without Draco (untick Compression in the glTF export options of your modeling program) |
-| KTX2 textures (`KHR_texture_basisu`, written by gltf-transform `optimize` and Sketchfab's optimised exports) | The server validates each image (at most 4096 x 4096 pixels per image and 64 million pixels per file) with the Basis transcoder that `three` ships. The page transcodes to GPU-compressed mips (BC7, ASTC, ETC2 or DXT). It falls back to RGBA8 or PNG only without compression, with shared texture transforms, path tracing, light baking or standalone web export. Unchanged KTX2 textures stay compressed through `scene_export_glb`. The 64 MiB limit applies to the GLB and any transcoded PNG fallback | `scene_asset_catalog` lists the file under `skipped` with advice. Run `npm install three` where the server runs, or re-export the textures as PNG or JPEG |
+| KTX2 textures (`KHR_texture_basisu`, written by gltf-transform `optimize` and Sketchfab's optimised exports) | The server validates each image (at most 4096 x 4096 pixels per image and 64 million pixels per file) with the Basis transcoder that `three` ships. The page transcodes to GPU-compressed mips (BC7, ASTC, ETC2 or DXT). It falls back to RGBA8 or PNG only without compression, with shared texture transforms, light baking or standalone web export. Unchanged KTX2 textures stay compressed through `scene_export_glb`. The 64 MiB limit applies to the GLB and any transcoded PNG fallback | `scene_asset_catalog` lists the file under `skipped` with advice. Run `npm install three` where the server runs, or re-export the textures as PNG or JPEG |
 | Image files beside the GLB (a Kenney kit ships `boat.glb` plus `Textures/colormap.png`) | The catalog reads each relative PNG, JPEG or WebP path from that folder or below, counts it against the 64 MiB file limit and stores it inside the asset, so the asset ID covers the texture bytes. Buffers must still be embedded | A remote or `data:` address, a path that leaves the folder (`..`, an absolute path, a link) and a missing or non-image file are refused with an error that names the GLB and the path |
 
 Poly Haven and similar sites ship a glTF folder (`.gltf`, `.bin` and textures). Bundle it first, with the `.bin` embedded (image files may stay beside the GLB). Then put the result in the catalog directory:
@@ -171,9 +170,9 @@ Two caches live in the user cache folder (`XDG_CACHE_HOME`, else `LOCALAPPDATA` 
 
 ### Setup check
 
-Run `npx crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json]` to check Node.js and Chrome or Chromium. It also runs a live MCP stdio handshake probe and reads the last recorded MCP runtime status or error. It checks configured folders and `--memory`, skills, active AI provider credential readiness, and Crucible updates. It also checks all documented MCP harness configs (Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, Gemini CLI, Antigravity, Cline, Zed, plus the Claude Code plugin) and the optional packages (`draco3d`, `three`, `@codepawlhq/cook`). `--fix` creates folders and repairs or registers MCP configs with a `.bak` backup, and `--tools core` configures a token-saving MCP preset.
+Run `npx crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json]` to check Node.js and Chrome or Chromium. It also runs a live MCP stdio handshake probe and reads the last recorded MCP runtime status or error. It checks configured folders and `--memory`, skills, active AI provider credential readiness, and Crucible updates. It also checks all documented MCP harness configs (Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, Gemini CLI, Antigravity, Cline, Zed, plus the Claude Code plugin) and the optional packages (`draco3d`, `three`, `playwright-core`). `--fix` creates folders and repairs or registers MCP configs with a `.bak` backup, and `--tools core` configures a token-saving MCP preset.
 
-When setup has `warn`-level issues (`CPU_BACKEND`, `LOW_MEMORY`, `SKILLS_OUT_OF_SYNC`, or runtime `SOFTWARE_WEBGL_FALLBACK`), the server attaches one-shot `setupWarnings` to the first non-error tool result. For `SOFTWARE_WEBGL_FALLBACK` it does so immediately. Full details, with the optional `info` items (`ASSETS_UNCONFIGURED`, `JOBS_UNCONFIGURED`, `NATIVE_COOK_UNAVAILABLE`), sit under `scene_capabilities` `topic: "setupHealth"`. For code-first `CrucibleRenderer` setups, `installDevSceneHints(renderer)` from `@codepawlhq/crucible/addons/dev-scene-hints` emits structured dev health hints for unlit, coplanar, or floating geometry.
+When setup has `warn`-level issues (`CPU_BACKEND`, `LOW_MEMORY`, `SKILLS_OUT_OF_SYNC`, or runtime `SOFTWARE_WEBGL_FALLBACK`), the server attaches one-shot `setupWarnings` to the first non-error tool result. For `SOFTWARE_WEBGL_FALLBACK` it does so immediately. Full details, with the optional `info` items (`ASSETS_UNCONFIGURED`, `JOBS_UNCONFIGURED`), sit under `scene_capabilities` `topic: "setupHealth"`. For code-first `CrucibleRenderer` setups, `installDevSceneHints(renderer)` from `@codepawlhq/crucible/addons/dev-scene-hints` emits structured dev health hints for unlit, coplanar, or floating geometry.
 
 ### Tool presets
 
@@ -221,7 +220,7 @@ The server checks `--browser`, `--assets`, `--packs`, `--audio`, `--ffmpeg` and 
 
 The server skips an addon with a one-line reason on stderr and keeps running. This happens when the addon is not installed there, fails the addon contract, or does not allow the running Crucible version. It also happens when the addon declares an entry file above 2 MiB or resolves to a real path outside the folder. A kind it did not declare has the same result.
 
-`scene_capabilities` topic `addons` lists the loaded and skipped addons and the kinds each registered. A recipe may then use a registered controller or camera kind in `game.player.controller` and `game.camera`. The error for an unknown name lists the available ones.
+`scene_capabilities` topic `addons` lists the loaded and skipped addons and the kinds each registered.
 
 ### Process behavior
 
@@ -289,7 +288,7 @@ Known gaps, checked by `npm run check:tool-schemas`:
 | `mesh_stack` | `sessionId`, `expectedRevision`, `geometry`, optional `stack`, `apply` | Updated revision, render status and the mesh report with per-node results |
 | `scene_look` | `sessionId`, optional `width`, `height`, `motionTime`, `labels`, `view` {since 0.22.0} | PNG image and metadata |
 | `scene_ask_user` | `sessionId`, optional `prompt`, `maxMarks`, `timeoutSeconds`, `motionTime`, `reviewFile` | Opens the view in the browser, waits for Send, returns numbered marks with `partId`, `point`, `normal`, `note`, the camera and the marked PNG. With `reviewFile` it reads the marks a [review page](#review-link) saved instead (no browser, no image) |
-| `scene_fit_look` | `sessionId`, `shots`, `regions`, `free`, optional `maxIterations`, `width`, `height` | `scene_apply` operations that carry the fitted look, error per region before and after, iteration history, and the new revision. See [fit the look to references](https://crucible.codepawl.com/agent-fit-look.md) |
+| `scene_fit_look` | `sessionId`, `shots`, `regions`, `free`, optional `maxIterations`, `width`, `height` | `scene_apply` operations that carry the fitted look, error per region before and after, iteration history, and the scene's unchanged revision. See [fit the look to references](https://crucible.codepawl.com/agent-fit-look.md) |
 | `scene_review` | `sessionId`, `expectedRevision`, `shots` (each with an optional `branch`) or `wedge`, optional `width`, `height`, `labels`, `response_format` | Labeled PNG grid and metadata from an isolated snapshot |
 | `scene_checkpoint` | `sessionId` | Checkpoint ID, session ID, and revision |
 | `scene_restore` | `sessionId`, `expectedRevision`, and a `checkpointId`, a `revision` or a `branch` | Updated revision and render status |
@@ -412,16 +411,14 @@ When a picture encodes over the budget, the preview renders again at the scale t
 | --- | --- | --- |
 | `floating-node` | `nodes`, `gapMeters`, `nearest` | The part is more than 2 cm from every other part and from the floor level (the lowest point of the scene). `nearest` is the closest part or `floor`. |
 | `intersecting-nodes` | `nodes`, `penetrationMeters` | The bounds of two parts overlap by 2 cm or more on every axis. Bounds are axis aligned, so a rotated part can report an overlap its surface does not have, and a part sunk into a small ground is reported too. A pair is skipped when one box covers the other's footprint and is 20 times its volume and 10 times its longest side (a terrain, room or bowl whose bounds enclose what rests in it). |
-| `part-outside-frame` | `nodes`, `outsideCount`, `partCount` | Parts whose bounding sphere is outside the camera frustum or behind the camera. When more than half are outside, `subject-out-of-frame` is returned with the same fields instead. `scene_look` and the first frame of a path traced job report `part-outside-frame` and the two placement kinds. Raster render jobs do not (they would repeat for every frame of a moving scene) and keep one `subject-out-of-frame` entry however the count changes. |
-| `texture-missing` | `nodes`, `field`, `material` | A material names a texture the renderer cannot draw: its `map`, `normalMap`, `metallicRoughnessMap`, `emissiveMap`, `occlusionMap`, `aovMap` or `transmissionMap` has no image, an image of no size, or fewer pixel bytes than its size needs. The parts draw flat where the texture should be. Parts that share a material are one finding. A catalog image that is absent already fails `scene_create` with an error, so this finding covers a scene whose image went missing after it was built. `scene_look`, raster jobs and path traced jobs all report it, and `coplanar-overlap` too. |
+| `part-outside-frame` | `nodes`, `outsideCount`, `partCount` | Parts whose bounding sphere is outside the camera frustum or behind the camera. When more than half are outside, `subject-out-of-frame` is returned with the same fields instead. `scene_look` reports `part-outside-frame` and the two placement kinds. Raster render jobs do not (they would repeat for every frame of a moving scene) and keep one `subject-out-of-frame` entry however the count changes. |
+| `texture-missing` | `nodes`, `field`, `material` | A material names a texture the renderer cannot draw: its `map`, `normalMap`, `metallicRoughnessMap`, `emissiveMap`, `occlusionMap`, `aovMap` or `transmissionMap` has no image, an image of no size, or fewer pixel bytes than its size needs. The parts draw flat where the texture should be. Parts that share a material are one finding. A catalog image that is absent already fails `scene_create` with an error, so this finding covers a scene whose image went missing after it was built. `scene_look` and render jobs report it, and `coplanar-overlap` too. |
 | `coplanar-overlap` | `nodes`, `parts`, `area` or `reason` | Z-fighting: two parts draw the same plane (`area` in square metres), or the draw-time ranking could not settle a part (`reason`: `rank-overflow`, `double-sided-gap`, `unchecked` or `collapsed-node`). A scene by default ranks flush faces, so `scene_look` reports only what the ranking left over. A scene with `environment.resolveCoplanar: false` gets the pairs. The check is bounded by a work budget and says when it ran out. |
 | `exposure-clipped`, `exposure-black` | `whitePercent`, `blackPercent`, and `lights` on a clipped frame | Share of a 64 by 64 copy of the frame that is clipped to white (35 percent or more) or black (98 percent or more) after tone mapping. A clipped frame also lists its three strongest lights (`{ field, intensity }`, such as `environment.pointLights[1].intensity`), and its fix names the strongest, so an over-exposed light can be found without opening the image. |
 
 The checks run on part bounds, material fields and that small copy of the frame, so they cost almost nothing. None of them reads an object ID pass. Parts are named from the scene itself, so the findings are identical on the cpu and gpu backends. Scenes of over 256 parts get no floating or intersection findings. `src/frame-checks.js` holds them.
 
-The object ID, depth and normal passes exist in every raster render job (`settings.passes`). A path traced job (`renderer.type` `pathTracer`) writes the lit image only. It has no passes, and `passes` is refused with a message that says so. Its `metrics.diagnostics` carries the part findings of its first frame. It adds one `findings-unavailable` entry (severity `info`) that says why exposure findings and passes are missing there.
 
-So check exposure with `scene_look` or a raster job before tracing. On a daylit interior the traced frame is about 1 to 2 stops brighter than the raster one. The measured table is in `docs/path-tracer.md`, Exposure. Lower the exposure for the trace.
 
 ### Recipe basics
 
@@ -501,15 +498,14 @@ A client that lists the MCP Apps extension (`io.modelcontextprotocol/ui` with th
 
 The estimate is a fixed cost model in `scripts/agent-render-estimate.mjs` (`COST_MODEL`), so the same scene and settings always give the same numbers. It has a start-up cost, a scene build cost per triangle, and a per-frame cost from pixels, triangles, lights and passes.
 
-For the path tracer it adds a cost per pixel, sample and bounce (capped by `renderer.maxSeconds`) plus a build cost per triangle. The first GPU path trace in a server process adds about 10 s for its kernel.
 
 The constants were fitted to jobs measured with `node scripts/measure-render-estimate.mjs`, which renders a small, a medium and a large scene and prints estimate against measurement. Run it again after changing the model.
 
-Measured on 2026-11-15 with that script (RTX 3060, small, medium and large scenes, image, video and path trace jobs), the measured time over the estimate was 0.54 to 1.51 across the 10 jobs. The peak memory over the estimate was 0.64 to 1.01, so the estimate stays within a factor of two.
+Measured on 2026-11-15 with that script (RTX 3060, small, medium and large scenes, image and video jobs), the measured time over the estimate was 0.54 to 1.51 across those jobs. The peak memory over the estimate was 0.64 to 1.01, so the estimate stays within a factor of two.
 
 | History and storage | Detail |
 | --- | --- |
-| `render-history.json` | The runtime keeps the last 16 jobs run from this jobs folder. Each entry holds the model's estimate and the measurement of one finished job, with its kind (raster or path tracer, image or video, backend). The file stays on the machine, and a damaged file counts as no history |
+| `render-history.json` | The runtime keeps the last 16 jobs run from this jobs folder. Each entry holds the model's estimate and the measurement of one finished job, with its kind (image or video, backend). The file stays on the machine, and a damaged file counts as no history |
 | Correction | Once two jobs of the same kind are there, the estimate is multiplied by the median measured-over-estimated ratio of those jobs, never by more than 4 either way. `basis` says so, including when the time factor hit the 4x limit and when memory had too little history of its own. `modelSeconds` and `modelPeakMemoryMiB` are the numbers before it |
 | Cut frames | A job that ran at a smaller size than requested (the memory budget cut the frame) is recorded too, against the model's numbers for the size it ran at. So a server whose default `--memory` always cuts the frame still learns |
 | Jobs folder | At most 512 MiB. A submit holds free space for the job's own estimated output (never more than 128 MiB), so small jobs leave room for many more results |
@@ -522,14 +518,10 @@ When a job completes, `scene_render_result` has `metrics.report`, one record of 
 | --- | --- |
 | `measured` | `seconds`, `peakMemoryMiB`, `frames`, `secondsPerFrame` |
 | `estimate`, `secondsRatio` | The estimate it was compared with, and measured over estimated |
-| `samplesDrawn`, `samplesRequested`, `noise` | Path trace only. A raster job has no `noise` |
-| `fallbacks` | Sentences for everything that ran differently from the request (a frame cut down to fit `--memory`, a backend that fell back, a denoiser that was swapped) |
-| `kernelCompile` | `seconds`, `frames`, `note`. Added when a native trace compiled kernels for at least one second across the job. The first trace of each scene variant compiles, the time counts in `seconds` and `secondsRatio`, and the estimate history learns the job without it |
-| `noise.relative` | The estimated noise of the frame before any denoiser: the root mean square of each pixel's standard error (from the tracer's variance buffer) over the frame's mean luminance. So 0.03 means a typical pixel is off by 3% of the average brightness. Under 2 samples per pixel, or on a black frame, it is `null` and the verdict says it was not measured |
-| `noise.verdict` | From 0.03 up it is `noisy: raise renderer.samples or set renderer.denoise` (only `raise renderer.samples` when a denoiser already ran). Below it, `clean enough`. The line sits between a 4 and a 16 sample trace of one small lit test scene (0.038 and 0.020), so it comes from those numbers, not from a survey of scenes |
+| `fallbacks` | Sentences for everything that ran differently from the request (a frame cut down to fit `--memory`, a backend that fell back) |
 | Concise answer | Keeps only `seconds`, `secondsRatio`, `fallbacks`, the `kernelCompile` note and a measured `noise` of it. The detailed answer has the whole record and the raw counters it is built from (`peakNodeBytes`, `peakBrowserHeap`, `elapsedSeconds`) |
 
-Limits of the estimate: it covers a job's own time, not the wait for a busy machine. Memory is the sampled Node RSS plus the browser JS heap, which is a lower bound for GPU memory. Path tracer estimates assume the CPU or GPU backend named in the settings, and a native tracer that cannot run falls back (see `fallbacks`).
+Limits of the estimate: it covers a job's own time, not the wait for a busy machine. Memory is the sampled Node RSS plus the browser JS heap, which is a lower bound for GPU memory. Estimates assume the CPU or GPU backend the runtime started on.
 
 ### Render budget
 
@@ -541,16 +533,15 @@ Limits of the estimate: it covers a job's own time, not the wait for a busy mach
 | `{ "framesPerSecond": 30 }` | A realtime preview. 0.01 to 240 |
 | `"memoryMiB"` (optional) | A cap on the estimated peak memory, 64 to 65536 |
 
-`width` and `height` stay the largest frame you want, and `renderer` must be left out, because the budget picks it. A job that cannot go through the path tracer (`passes`, `transparent`, `region`, `multilayer`, a `format` other than png) only considers raster.
+`width` and `height` stay the largest frame you want, and `quality` must be left out, because the budget picks it.
 
 The runtime estimates these candidates with the cost model above (history correction included), best looking first, and takes the first one that fits:
 
-1. The path tracer at 256, 64 and 16 samples with `denoise: true` (OIDN when its package is installed, else the wavelet filter) at full size on the runtime's backend.
-2. The raster renderer at full size, 0.75, 0.5 and 0.25 scale (sides rounded, even for video, at least 64).
+1. The Glaze renderer at full size, 0.75, 0.5 and 0.25 scale (sides rounded, even for video, at least 64).
 
 | Fact | Detail |
 | --- | --- |
-| Tier | Each candidate belongs to a quality tier (below), and `picked.tier` says which. The path tracer is `final`, the full size raster frame is `realtime-high` (`realtime` on a runtime without a GPU), and a smaller raster frame is `draft` |
+| Tier | Each candidate belongs to a quality tier (below), and `picked.tier` says which. The full size raster frame is `realtime-high` (`realtime` on a runtime without a GPU), and a smaller raster frame is `draft` |
 | Raster sizes | Both sides shrink by one factor, so the aspect holds, and the short side stays at least 64 px. A size that repeats the previous candidate is dropped |
 | `region` | A job with `region` keeps the full frame, because the region is in full-frame pixels |
 | Skipped | A candidate that cannot be estimated is skipped and listed in `skipped` |
@@ -571,17 +562,14 @@ The runtime estimates these candidates with the cost model above (history correc
 | `draft` | A quick look | Glaze with light shading, no multisampling and coarse level of detail (a mesh switches at 4 pixels of error) |
 | `realtime` | Interactive use | Glaze at the preview's own settings: 4 samples, full shading |
 | `realtime-high` | The best frame Glaze draws | Glaze with 8 samples and fine level of detail (0.5 pixels of error). Needs a hardware GPU. |
-| `final` | Offline images | The path tracer at 256 samples with `denoise: true` (OIDN when the `@codepawlhq/crucible/addons/denoise-oidn` binary is fetched with `npx crucible-oidn-fetch`, else the wavelet filter, named in `denoiserNote`), on `native` when the optional package and a ray query adapter exist, else `gpu`, else `cpu` |
 
-`quality` picks the renderer, so leave `renderer` and `budget` out. `budget` picks the tier from a limit (`picked.tier` in its report), and `quality` fixes it. `width`, `height` and the rest keep their meaning.
+`quality` picks the renderer, so leave `budget` out. `budget` picks the tier from a limit (`picked.tier` in its report), and `quality` fixes it. `width`, `height` and the rest keep their meaning.
 
-A tier the device or the job cannot run falls back one tier, repeating until one can. `scene_render_submit` returns `quality` beside `estimate`: `requested`, `picked`, and when it fell back `steps` (each with `from`, `to` and `missing`) and a `message`. An example is `quality final could not run, so realtime-high ran: final lacks a job the path tracer can draw (it writes only the lit PNG image, and this job asks for passes).`.
+A tier the device or the job cannot run falls back one tier, repeating until one can. `scene_render_submit` returns `quality` beside `estimate`: `requested`, `picked`, and when it fell back `steps` (each with `from`, `to` and `missing`) and a `message`. The `message` names what was missing, for example a hardware GPU for `realtime-high`.
 
 | Missing capability | Case |
 | --- | --- |
 | A hardware GPU | `realtime-high` on a SwiftShader runtime, which draws one sample per pixel |
-| A lit PNG | `final` with `passes`, `transparent`, `region`, `multilayer` or a `format` other than png |
-| A trace that fits | `final` when the estimate puts one frame past the path tracer's 120 s `maxSeconds`, as a 1080p or long job on the cpu backend would be. The job would fail at the limit, so it runs as `realtime-high` or `realtime` instead |
 
 `scene_capabilities` topic `jobs` lists `tiers` for this device: each with `available`, what `runs` it, or `missing` and `fallsBackTo`. The driver decides the MSAA count a GPU grants, and submission does not check it. `scene_look` and the job's render metrics report it.
 
@@ -589,25 +577,24 @@ A tier the device or the job cannot run falls back one tier, repeating until one
 
 `node bench/tiers/measure-quality.mjs --runs 5` (run it through the GPU lock) renders one scene in each tier through the MCP runtime. The scene has a floor, 120 spheres and 4 point lights, at 960 by 540. It makes five runs a tier after a warm-up and writes the JSON.
 
-Reference machine: RTX 3060 12 GB (driver 621.14), Intel i7-14700KF, Node 24.19.0, Chrome headless on D3D11, idle card, 2026-11-13.
+Reference machine: RTX 3060 12 GB (driver 621.47), Intel i7-14700KF, Node 24.19.0, Chrome headless on D3D11, 2026-12-18. Other jobs shared the card, so the VRAM column reads high.
 
-Job time is the whole job (page start, scene build, draw, capture). Frame time is the draw or the trace alone. RAM is the sampled Node RSS plus browser heap. VRAM is the largest rise of the card's used memory in the runs, sampled every 100 ms. A short raster job can show less than it used.
+Job time is the whole job (page start, scene build, draw, capture). Frame time is the draw alone. RAM is the sampled Node RSS plus browser heap. VRAM is the largest rise of the card's used memory in the runs, sampled every 100 ms. A short raster job can show less than it used.
 
-| Tier | Ran as | Job time (s) | Frame draw or trace (s) | RAM (MiB) | VRAM rise (MiB) |
+| Tier | Ran as | Job time (s) | Frame draw (s) | RAM (MiB) | VRAM rise (MiB) |
 | --- | --- | --- | --- | --- | --- |
-| `draft` | Glaze, light | 0.91 | 0.0076 | 321 | 0 |
-| `realtime` | Glaze | 0.89 | 0.0075 | 377 | 3 |
-| `realtime-high` | Glaze, 8 samples | 1.05 | 0.0089 | 388 | 31 |
-| `final` | path tracer, gpu backend, 256 samples | 29.71 | 28.70 | 173 | 418 |
+| `draft` | Glaze, light | 1.70 | 0.020 | 403 | 108 |
+| `realtime` | Glaze | 1.50 | 0.016 | 444 | 226 |
+| `realtime-high` | Glaze, 8 samples | 1.86 | 0.022 | 496 | 203 |
 
-On this scene the three raster tiers cost about the same, because capture and page start dominate a small frame. They differ in picture more than in time here. The tier benchmark in `bench/tiers/README.md` has the picture quality of each against Cycles and EEVEE. The same run submits two budgets on the same scene:
+On this scene the three tiers cost about the same, because capture and page start dominate a small frame. They differ in picture more than in time here. The same run submits two budgets on the same scene:
 
 | Budget | Job | Picked | Expected | Measured | Limit |
 | --- | --- | --- | --- | --- | --- |
-| `{ "framesPerSecond": 30 }` | 60 frame, 480 by 270 video | `realtime-high` | 0.020 s per frame | 0.016 s per frame | 0.0333 s |
-| `{ "secondsPerFrame": 60 }` | 960 by 540 image | `final` | 29.7 s | 41.7 s | 60 s |
+| `{ "framesPerSecond": 30 }` | 60 frame, 480 by 270 video | `realtime-high` | 0.020 s per frame | 0.028 s per frame | 0.0333 s |
+| `{ "secondsPerFrame": 60 }` | 960 by 540 image | `realtime-high` | 1.7 s | 1.6 s | 60 s |
 
-Both met their budget. The same tier measured 29.7 s in the tier table, so one run varies by about 40 percent.
+Both met their budget, and both picked the best tier, since every Glaze tier fits them on this scene.
 
 ### Response format
 

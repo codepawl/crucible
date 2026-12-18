@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" /><meta name="theme-color" content="#111114" media="(prefers-color-scheme: dark)" />
   <link rel="preload" href="/fonts/plus-jakarta-sans-latin-3.woff2" as="font" type="font/woff2" crossorigin /><link rel="preload" href="/fonts/inter-latin-6.woff2" as="font" type="font/woff2" crossorigin />
-  <meta name="description" content="Open Crucible Studio in the browser or set up the Crucible MCP server and npm package." />
+  <meta name="description" content="Connect the Crucible MCP server to Claude Code, Cursor or Codex, or add the npm package to your app." />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Crucible" />
-  <meta property="og:title" content="Install Crucible" />
-  <meta property="og:description" content="Open Crucible Studio in the browser or set up the Crucible MCP server and npm package." />
+  <meta property="og:title" content="Set up the Crucible MCP server" />
+  <meta property="og:description" content="Connect the Crucible MCP server to Claude Code, Cursor or Codex, or add the npm package to your app." />
   <meta property="og:url" content="https://crucible.codepawl.com/install" />
   <meta property="og:image" content="https://crucible.codepawl.com/og.jpg" />
   <meta property="og:image:width" content="1200" />
@@ -17,7 +17,7 @@
   <meta property="og:image:alt" content="The Crucible mark over a container port rendered by Crucible" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="canonical" href="https://crucible.codepawl.com/install" />
-  <title>Install Crucible</title>
+  <title>Set up the Crucible MCP server</title>
   <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
   <link rel="icon" href="/favicon.ico?v=2" sizes="48x48" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -31,13 +31,11 @@
   <span class="version" data-release-version>Loading release</span>
   <nav class="nav-links" aria-label="Site">
     <a href="/docs">Docs</a>
-    <a class="wide" href="/recipes">Recipes</a>
     <a class="wide" href="/showcase">Showcase</a>
-    <a class="wide" href="/marketplace">Marketplace</a>
     <a class="wide" href="/pricing">Pricing</a>
     <a class="wide" href="/changelog">Changelog</a>
     <a href="https://github.com/codepawl/crucible">GitHub</a>
-    <a class="button" href="/install" aria-current="page">Install</a>
+    <a class="button" href="https://studio.codepawl.com">Open Studio</a>
   </nav>
 </header>
 <!-- /site-chrome:header -->
@@ -48,7 +46,6 @@
     </div>
 
     <div class="install-sheet">
-      <aside class="install-prompt-banner" data-wizard-prompt hidden aria-label="Queued 3D prompt"></aside>
 
       <div class="wizard-progress" data-wizard-progress hidden aria-hidden="true">
         <span class="wizard-progress-fill" data-wizard-progress-fill></span>
@@ -62,11 +59,10 @@
 
       <noscript>
         <div class="wizard-step wizard-noscript">
-          <h1>Use Crucible</h1>
-          <p class="wizard-lede">Open Crucible Studio in the browser or enable JavaScript for interactive MCP and npm commands.</p>
+          <h1>Install via MCP &amp; npm</h1>
+          <p class="wizard-lede">Run <code>npx -y --package @codepawlhq/crucible crucible-mcp</code> to start the MCP server, or enable JavaScript for the copyable setup.</p>
           <div class="wizard-actions">
-            <a class="button" href="https://studio.codepawl.com">Open Crucible Studio</a>
-            <a class="button quiet" href="/">Back to Crucible</a>
+            <a class="button" href="/docs">Read docs</a>
           </div>
         </div>
       </noscript>
@@ -84,7 +80,6 @@
         <a href="/docs">Docs</a>
         <a href="/recipes">Recipes</a>
         <a href="/showcase">Showcase</a>
-        <a href="/marketplace">Marketplace</a>
         <a href="/pricing">Pricing</a>
         <a href="/changelog">Changelog</a>
       </nav>
@@ -94,11 +89,11 @@
         <a href="https://codepawl.com/open-source">Open source</a>
         <a href="https://codepawl.com/licensing">Licensing</a>
         <a href="https://codepawl.com/updates">Updates</a>
-        <a href="/install">Install</a>
       </nav>
       <nav class="footer-col" aria-label="Developers">
         <span class="footer-title">Developers</span>
         <a href="https://github.com/codepawl/crucible">GitHub</a>
+        <a href="/install">MCP setup</a>
         <a href="https://github.com/codepawl/crucible/discussions">Discussions</a>
         <a href="https://www.npmjs.com/package/@codepawlhq/crucible">npm</a>
         <a data-release-commit href="https://github.com/codepawl/crucible">Release commit</a>

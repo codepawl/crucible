@@ -54,7 +54,7 @@ export function readFastTests(folder = repositoryRoot) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-function readFullPassTimings(folder = repositoryRoot) {
+export function readFullPassTimings(folder = repositoryRoot) {
   const path = join(folder, TEST_TIMINGS_PATH);
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
 }

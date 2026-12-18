@@ -61,6 +61,7 @@ function bindDetail(backend, post, volume) {
   backend.uniform1f(locate('volumeContrast'), detail.contrast);
   backend.uniform1f(locate('volumeProfileStart'), detail.profileSoftness);
   backend.uniform1f(locate('volumeKeyScattering'), detail.keyScattering);
+  backend.uniform1f(locate('volumeGlow'), detail.glow);
   backend.uniform1i(locate('volumeScatterOctaves'), detail.scatterOctaves);
   backend.uniform1f(locate('volumeMultiScatter'), detail.multiScatter);
   backend.uniform1f(locate('volumeMultiExtinction'), detail.multiExtinction);
@@ -502,7 +503,7 @@ float localVolumeJitter() {
   return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 }
 ${withShape || withGridDetail ? `// Value noise on a hash of plain multiplies, adds and fract, which rounds the same way on SwiftShader, where it was measured, and is unchecked on hardware GPUs (a sine hash does not: its error
-// grows with the argument). local-volume-noise.js repeats it for the CPU path tracer, so keep the two in step.
+// grows with the argument).
 float localVolumeCellHash(vec3 cell) {
   vec3 scrambled = fract(cell * 0.1031);
   scrambled += dot(scrambled, scrambled.zyx + 31.32);
@@ -915,6 +916,7 @@ uniform float volumeWarp;
 uniform float volumeContrast;
 uniform float volumeProfileStart;
 uniform float volumeKeyScattering;
+uniform float volumeGlow; // 0 turns off the glow the fog scatters from the frame around bright sources
 uniform int volumeScatterOctaves;
 uniform float volumeMultiScatter;
 uniform float volumeMultiExtinction;
@@ -1118,7 +1120,7 @@ vec3 volumeFog(vec3 background) {
     float index = float(tap) + 0.5;
     float radius = 0.03 + 0.0002 * index * index;
     vec2 offset = vec2(cos(index * 2.4) * resolution.y / resolution.x, sin(index * 2.4)) * radius;
-    accumulated += textureLod(frameTexture, textureCoordinate + offset, log2(0.7 * radius * resolution.y)).rgb * volumeColor * (0.009 * (1.0 - transmittance) / (1.0 + 0.04 * index));
+    accumulated += textureLod(frameTexture, textureCoordinate + offset, log2(0.7 * radius * resolution.y)).rgb * volumeColor * (0.009 * volumeGlow * (1.0 - transmittance) / (1.0 + 0.04 * index));
   }
   float surfaceSun = 1.0;
   if (volumeSurfaceTransmittance > 0.0 && surfacePoint.w > 0.0 && surfaceDistance <= boxExit) {

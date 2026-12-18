@@ -679,7 +679,8 @@ const stackNodes = [
   }),
   z.looseObject({
     op: z.literal('displace'), select: selectRule.optional(),
-    field: fieldExpression.optional().describe('Number expression used as the texture.'),
+    field: fieldExpression.optional().describe('Number expression used as the texture. Give field or source, not both.'),
+    source: openRecord.optional().describe('Height read at the mesh UVs in place of field: {"material": id} or {"image": catalog image ID}. Give field or source, not both.'),
     strength: finite.optional().describe('Defaults to 1.'), midlevel: finite.optional().describe('Field value that does not move. Defaults to 0.5, the middle of noise.'),
     direction: z.union([z.enum(['normal', 'x', 'y', 'z']), vector3]).optional().describe('Defaults to normal.'),
     group: z.string().max(48).optional(),
@@ -744,8 +745,14 @@ const stackNodes = [
 // A whole-mesh modifier is a free record { op, ...fields }: its ops and fields live in scene_capabilities meshModifiers, so
 // the schema does not grow with each modifier, and the backend validates every field.
 const modifierRecord = openRecord.describe(`Whole-mesh modifier { op, ...fields }, op one of: ${Object.keys(MODIFIER_OPERATIONS).join(', ')}.`);
-const stackNodeUnion = z.union([z.discriminatedUnion('op', stackNodes), modifierRecord]);
-const meshEditUnion = z.union([z.discriminatedUnion('op', [...meshEdit.options, ...stackNodes]), modifierRecord]);
+// A displace without a height would also match the free modifier record, so the typed node alone cannot refuse it.
+function displaceHasHeight(node) {
+  if (node?.op !== 'displace') return true;
+  return (node.field !== undefined && node.field !== null) || (node.source !== undefined && node.source !== null);
+}
+const displaceHeightMessage = { message: 'displace needs a height: pass field (a number expression such as {"noise":{"scale":3}}) or source ({"material": id} or {"image": id}).' };
+const stackNodeUnion = z.union([z.discriminatedUnion('op', stackNodes), modifierRecord]).refine(displaceHasHeight, displaceHeightMessage);
+const meshEditUnion = z.union([z.discriminatedUnion('op', [...meshEdit.options, ...stackNodes]), modifierRecord]).refine(displaceHasHeight, displaceHeightMessage);
 const stackOperationNames = [...stackNodes.map(node => node.shape.op.value), ...Object.keys(MODIFIER_OPERATIONS)];
 const editOperationNames = [...meshEdit.options.map(option => option.shape.op.value), ...stackOperationNames];
 // The tool's op list must be the engine's list (MESH_EDIT_OPERATIONS, also what scene_capabilities meshEdits reports): an op the engine
@@ -936,6 +943,12 @@ function motionTrackUnionMessage(issue) {
   if (Array.isArray(track.keyframes) && track.keyframes.length > MAX_KEYS_PER_TRACK) {
     return `Too many keyframes in ${track.kind} track (${track.keyframes.length}): at most ${MAX_KEYS_PER_TRACK} keyframes per track (2048 total across all tracks).`;
   }
+  if (track.kind === 'node' && track.property === 'rotation' && Array.isArray(track.keyframes)) {
+    const badIndex = track.keyframes.findIndex(keyframe => keyframe && typeof keyframe === 'object' && Array.isArray(keyframe.value) && keyframe.value.length !== 3 && keyframe.value.length !== 4);
+    if (badIndex >= 0) {
+      return `A node rotation keyframe value (keyframes[${badIndex}] has ${track.keyframes[badIndex].value.length} numbers) is either 4 numbers [x, y, z, w] for a quaternion, or in a schemaVersion 2 scene 3 numbers [rx, ry, rz] for Euler degrees.`;
+    }
+  }
   if (track.kind === 'node' && track.property === 'visible') {
     if (track.interpolation !== undefined && track.interpolation !== 'STEP') {
       return `A node visible track uses STEP interpolation (got ${JSON.stringify(track.interpolation)}); leave interpolation out or set "STEP".`;
@@ -956,7 +969,7 @@ const motion = z.strictObject({
   loop: z.boolean().optional(),
   tracks: z.array(z.union([
     motionTrack('node', 'translation', vector3, vector3),
-    motionTrack('node', 'rotation', quaternion, quaternion),
+    motionTrack('node', 'rotation', z.union([quaternion, eulerRotation]).describe('XYZW quaternion, or in a schemaVersion 2 scene Euler deg [rx,ry,rz] like a node rotation (not with CUBICSPLINE).'), quaternion),
     motionTrack('node', 'scale', z.tuple([positive, positive, positive]), vector3),
     motionTrack('node', 'opacity', unit, finite),
     motionTrack('node', 'visible', z.union([z.literal(0), z.literal(1)]), finite),
@@ -1241,7 +1254,7 @@ const renderSettings = z.strictObject({
   quality: z.enum(['draft', 'realtime', 'realtime-high']).optional().describe('Glaze render quality; omit with budget.'),
   budget: z.strictObject({ secondsPerFrame: z.number().optional(), framesPerSecond: z.number().optional(), memoryMiB: z.number().optional() }).optional().describe('Auto-fit scale and quality to limits.'),
   timeline: z.strictObject({ start: z.number().min(0).max(60).optional() }).optional().describe('Play recipe timeline from start (no motion/animation).'),
-  audio: z.strictObject({ file: z.string().max(68), offset: z.number().min(0).max(3600).optional(), track: z.enum(['aac', 'pcm']).optional() }).optional().describe('Video audio file in --audio (.wav/.mp3/.ogg/.flac).'),
+  audio: z.strictObject({ file: z.string().max(68), offset: z.number().min(0).max(3600).optional(), track: z.enum(['aac', 'pcm']).optional(), voice: z.strictObject({ file: z.string().max(68), offset: z.number().min(0).max(3600).optional() }).optional(), loudness: z.number().min(-30).max(-9).optional() }).optional().describe('Video audio file in --audio (.wav/.mp3/.ogg/.flac). voice ducks music; loudness LUFS.'),
   encoder: z.enum(VIDEO_ENCODERS).optional().describe('cpu (default) or nvenc.'),
   passes: z.array(z.enum(RENDER_PASS_NAMES)).min(1).max(RENDER_PASS_NAMES.length).optional().describe('Raw render pass PNGs (opaque geometry).'),
   mattes: z.array(z.strictObject({ object: z.string().max(120).optional(), material: z.string().max(120).optional() })).max(8).optional().describe('Per-object/material ID mattes (topic jobs).'),

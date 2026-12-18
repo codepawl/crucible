@@ -177,7 +177,7 @@ test('a small bake finishes within a bound 40 times its local time', () => {
   assert.ok(elapsed < 6000, `bake took ${elapsed} ms`);
 });
 
-// The path tracer's tangent frame (src/path-tracer.js applyNormalMap), written from positions and UVs: the bitangent
+// The renderer's tangent frame, written from positions and UVs: the bitangent
 // follows dP/dv, so a triangle whose UVs are mirrored gets the opposite of normal x tangent.
 function consumerNormal(geometry, triangle, texel) {
   const [first, second, third] = [0, 1, 2].map(corner => geometry.indices[triangle * 3 + corner]);

@@ -63,10 +63,10 @@ import { ICON_CAPABILITIES } from '../src/icon-sheet.js';
 import { assessMcpSetupHealth } from '../src/mcp-setup-health.js';
 import { renderJobMattes, requireMatteTargets } from './job-mattes.mjs';
 import { encodeRenderOutput, encodeMultilayerExr } from './render-output-encoders.mjs';
-import { createFrameEncoder } from './frame-encoder.mjs';
+import { createFrameEncoder, videoCaptureFormat } from './frame-encoder.mjs';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
-import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds } from './job-audio.mjs';
+import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds, prepareStemMix } from './job-audio.mjs';
 import { filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
 import { LOOP_JOB_NOTE, loopSeamDiagnostic, loopStepReport } from './render-job-loop.js';
 import { isPreviewHost } from './preview-host.mjs';
@@ -1091,6 +1091,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   async function runJob({ jobId, sessionId, directory, snapshot, settings, signal, progress, startRenderClock = () => {} }) {
     let jobPage;
     let jobFailed = false;
+    let audioMixPath;
     let session;
     let encoder;
     let frameReceiver;
@@ -1180,7 +1181,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       }
       const artifacts = [];
       const timeline = settings.timeline ? snapshot.recipe.timeline : undefined;
-      const audio = settings.audio ? await prepareAudio(settings) : undefined;
+      const audio = settings.audio ? await prepareAudio(settings, directory) : undefined;
+      if (audio?.mix) audioMixPath = audio.path;
+      if (audio?.mix) metrics.audioMix = audio.mix;
       const clipFormat = settings.kind === 'video' ? settings.format ?? 'mp4' : undefined;
       const clipFile = `render.${CLIP_FORMATS[clipFormat]?.extension ?? 'mp4'}`;
       if (settings.kind === 'video') {
@@ -1195,11 +1198,13 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
             { width, height, fps: settings.fps, quantizer: DEFAULT_PAGE_ENCODER_QUANTIZER });
           pageEncodes = pageEncoder.supported;
         }
+        const highQualityVideo = settings.quality === 'realtime-high';
+        const frameFormat = videoCaptureFormat({ pageEncodes, quality: settings.quality });
         encoder = createFrameEncoder({ executable: ffmpeg, output: join(directory, `${clipFile}.partial`),
-          fps: settings.fps, format: pageEncodes ? 'h264' : 'jpeg', width: outputWidth, height: outputHeight, signal, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, backend: settings.encoder === 'nvenc' ? 'gpu' : 'cpu',
-          audioArguments: settings.audio ? audioInputArguments(audio.path, settings.audio.offset) : [],
+          fps: settings.fps, format: frameFormat, width: outputWidth, height: outputHeight, signal, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, backend: settings.encoder === 'nvenc' ? 'gpu' : 'cpu',
+          audioArguments: settings.audio ? audioInputArguments(audio.path, audio.offset) : [],
           audioCodec: settings.audio?.track === 'pcm' ? 'pcm' : 'aac', frameCount: settings.frameCount,
-          clipFormat });
+          clipFormat, highQuality: highQualityVideo });
         if (pageEncodes) frameReceiver.onChunk(chunk => encoder.writeChunk(chunk));
         metrics.videoEncoder = pageEncodes ? 'browser-h264' : settings.encoder === 'nvenc' ? 'h264_nvenc' : 'libx264';
       }
@@ -1223,6 +1228,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           ...(shotSample?.camera ? { camera: shotSample.camera } : {}),
           ...(shotSample?.depthOfField ? { depthOfField: shotSample.depthOfField } : {}),
           ...(shotSample && shotSample.brightness < 1 ? { brightness: shotSample.brightness } : {}),
+          ...(shotSample?.dipColor ? { dipColor: shotSample.dipColor } : {}),
+          ...(shotSample?.blend ? { blend: shotSample.blend } : {}),
           ...(settings.animation ? { animation: { clip: settings.animation.clip, time: settings.animation.start + elapsed } } : {}) };
         const renderStarted = performance.now();
         if (streamedJob && frameInput.motionTime !== undefined) await supplyStreamedFrames(jobPage, jobId, frameInput.motionTime);
@@ -1256,10 +1263,12 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
             return undefined;
           }
           const captureStarted = performance.now();
+          const videoCapture = videoCaptureFormat({ quality: settings.quality });
+          const screenshotFormat = settings.kind === 'video' ? videoCapture : (compressedFormat ? format : 'png');
           const captured = await session.send('Page.captureScreenshot', { fromSurface: true,
-            format: settings.kind === 'video' ? 'jpeg' : (compressedFormat ? format : 'png'),
+            format: screenshotFormat,
             clip: captureClip({ region, width, height }), captureBeyondViewport: true,
-            ...(settings.kind === 'video' ? { quality: 95 } : compressedFormat ? { quality: settings.imageQuality ?? IMAGE_QUALITY_RANGE.default } : { optimizeForSpeed: true }) });
+            ...(screenshotFormat === 'jpeg' && settings.kind === 'video' ? { quality: 95 } : compressedFormat ? { quality: settings.imageQuality ?? IMAGE_QUALITY_RANGE.default } : { optimizeForSpeed: true }) });
           const captureBytes = Buffer.from(captured.data, 'base64');
           if (settings.kind !== 'video') assertCapturedImageSize({ bytes: captureBytes, width: outputWidth, height: outputHeight, format: compressedFormat ? format : 'png' });
           metrics.captureSeconds += (performance.now() - captureStarted) / 1000;
@@ -1353,6 +1362,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (pageEncodes) await jobPage.evaluate(() => window.__finishVideoEncoder());
         metrics.encoder = await encoder.finish();
         if (audio) metrics.sync = await measureSync(join(directory, 'render.mp4.partial'));
+        if (audio?.mix) {
+          await unlink(audio.path);
+          audioMixPath = undefined;
+        }
         artifacts.push({ temporary: `${clipFile}.partial`, filename: clipFile, mimeType: CLIP_FORMATS[clipFormat].mimeType });
       }
       metrics.elapsedSeconds = (performance.now() - started) / 1000;
@@ -1361,6 +1374,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return { artifacts, metrics };
     } catch (error) {
       jobFailed = true;
+      // A failed or cancelled job would otherwise keep up to a minute of 48 kHz WAV in its folder until it is released.
+      if (audioMixPath) await unlink(audioMixPath).catch(() => {});
       if (signal.aborted || !isBrowserLoss(error)) throw error;
       browserLossFailure = describeBrowserLoss({ error, frameIndex, frameCount: settings.frameCount, width: settings.width, height: settings.height, passes: settings.passes, memoryMiB: memory, estimatedPeakMemoryMiB: estimate?.peakMemoryMiB });
       throw browserLossFailure;
@@ -1396,13 +1411,18 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   }
 
   // The audio must cover the video from its offset, or ffmpeg would cut the picture short at the end of the sound.
-  async function prepareAudio(settings) {
+  async function prepareAudio(settings, directory) {
     if (!audioLibrary) throw new Error('Configure --audio with an absolute folder before rendering audio.');
     const path = await audioLibrary.resolve(settings.audio.file);
-    const fileSeconds = await measureStreamSeconds(ffmpeg, path, 'audio');
     const videoSeconds = settings.frameCount / settings.fps;
+    if (settings.audio.voice) {
+      const voicePath = await audioLibrary.resolve(settings.audio.voice.file);
+      const mixed = await prepareStemMix({ audio: settings.audio, musicPath: path, voicePath, videoSeconds, directory, executable: ffmpeg });
+      return { path: mixed.path, offset: 0, mix: mixed.mix };
+    }
+    const fileSeconds = await measureStreamSeconds(ffmpeg, path, 'audio');
     const availableSeconds = assertAudioCoversVideo(fileSeconds, settings.audio.offset, videoSeconds);
-    return { path, availableSeconds };
+    return { path, offset: settings.audio.offset, availableSeconds };
   }
 
   // Decodes both streams of the finished file; a gap beyond the encoder delay means picture and sound drifted apart.
@@ -1654,7 +1674,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       }));
     },
     // Fits look parameters to reference region colours (#2801). It holds the preview like a look, on the light GPU slot, and the
-    // fit stops at its evaluation and time limits with the best look it found; the scene's recipe is put back at the end.
+    // fit stops at its evaluation and time limits with the best look it found. Candidates are drawn on a scratch copy, so the
+    // scene's revision and history do not move.
     fitLook(input) {
       return gpuUnit('light', () => enqueue(async () => {
         await requirePreviewRenderer();
@@ -2010,6 +2031,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (settings?.audio) {
           if (!audioLibrary) throw new Error('Configure --audio with an absolute folder before submitting a job with audio.');
           await audioLibrary.resolve(settings.audio.file);
+          if (settings.audio.voice) await audioLibrary.resolve(settings.audio.voice.file);
         }
         const snapshot = withSnapshotSkyColors(await invoke('snapshot', { sessionId, expectedRevision }));
         phase = 'rendering';

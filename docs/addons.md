@@ -63,7 +63,7 @@ crucible-mcp --addons /abs/path/to/folder --allow-addon crucible-addon-starter -
 
 The folder holds `node_modules` with the packages installed (`npm install` there). The server looks for each name only in `<folder>/node_modules/<name>` and refuses a real path (links included) outside the folder. Each addon must pass `crucible-addon-check` against the running Crucible version, declare a `bundleBytes` of at most 2 MiB, and be one self-contained ES module (the page serves only that package's own `.js` and `.mjs` files, and maps `@codepawlhq/crucible` and `@codepawlhq/crucible/addons/*` to the page's own engine modules). The server calls its `registerAddon()` in the preview page. Only the `registerController` and `registerCameraRig` points are checked there. If an addon registers a kind under a point it did not declare, the server takes the kind back and skips the addon.
 
-An addon that fails is skipped with the reason on stderr and in `scene_capabilities` topic `addons`. The server keeps running. Tools only use the kinds a loaded addon registered: set `game.player.controller` or `game.camera` to the kind name. The page still runs under `script-src 'self'` plus the hash of one import map, and no tool can add, name or change an addon.
+An addon that fails is skipped with the reason on stderr and in `scene_capabilities` topic `addons`. The server keeps running. The page still runs under `script-src 'self'` plus the hash of one import map, and no tool can add, name or change an addon.
 
 ## Test one
 

@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildImportGraph } from '../scripts/import-graph.mjs';
-import { findAffectedTests, parseAffectedArguments } from '../scripts/test-affected.mjs';
+import { LEFT_TO_CI_PREFIX } from '../scripts/preflight.mjs';
+import { capAffectedTests, findAffectedTests, leftToCiLine, parseAffectedArguments, parseCapArgument } from '../scripts/test-affected.mjs';
 import { sampleTestFiles } from '../scripts/test-fast.mjs';
 import { buildCompactReport } from '../scripts/test-compact-reporter.mjs';
 import { findBlockingChanges, parseArguments, runMutationCheck } from '../scripts/test-mutation-check.mjs';
@@ -237,6 +238,41 @@ test('parseAffectedArguments reads --base and positional file paths', () => {
   assert.deepEqual(parseAffectedArguments(['--base=main', 'scripts/b.mjs']), { baseRef: 'main', files: ['scripts/b.mjs'] });
   assert.throws(() => parseAffectedArguments(['--base']), /--base needs a git ref/);
   assert.throws(() => parseAffectedArguments(['--base=']), /--base needs a git ref/);
+});
+
+test('parseAffectedArguments leaves the --cap value out of the files and parseCapArgument reads it', () => {
+  assert.deepEqual(parseAffectedArguments(['--cap', '60', 'src/a.js']), { baseRef: 'origin/main', files: ['src/a.js'] });
+  assert.equal(parseCapArgument(['--base', 'main']), null);
+  assert.equal(parseCapArgument(['--cap', '60']), 60);
+  assert.throws(() => parseCapArgument(['--cap']), /--cap needs a whole number/);
+  assert.throws(() => parseCapArgument(['--cap', '0']), /--cap needs a whole number/);
+  assert.throws(() => parseCapArgument(['--cap', '2.5']), /--cap needs a whole number/);
+});
+
+test('capAffectedTests keeps a small affected set whole', () => {
+  const affected = ['tests/a.test.js', 'tests/b.test.js'];
+  const allTestFiles = [...affected, 'tests/addon-job-paths.test.js'];
+  assert.deepEqual(capAffectedTests(affected, { cap: 60, fastFiles: [], allTestFiles }), { files: affected, capped: false, leftCount: 0 });
+  assert.deepEqual(capAffectedTests(affected, { cap: null, fastFiles: [], allTestFiles }).files, affected);
+  assert.equal(capAffectedTests(affected, { cap: 2, fastFiles: [], allTestFiles }).capped, false, 'a set equal to the cap stays whole');
+});
+
+test('capAffectedTests past the cap keeps the affected fast files and every guard test', () => {
+  const affected = ['tests/a.test.js', 'tests/b.test.js', 'tests/c.test.js', 'tests/d.test.js'];
+  const allTestFiles = [...affected, 'tests/addon-job-paths.test.js', 'tests/unrelated-fast.test.js'];
+  const fastFiles = ['tests/b.test.js', 'tests/d.test.js', 'tests/unrelated-fast.test.js', 'tests/addon-job-paths.test.js'];
+  const result = capAffectedTests(affected, { cap: 3, fastFiles, allTestFiles });
+  assert.deepEqual(result, { files: ['tests/addon-job-paths.test.js', 'tests/b.test.js', 'tests/d.test.js'], capped: true, leftCount: 2 });
+  const noTimings = capAffectedTests(affected, { cap: 3, fastFiles: [], allTestFiles });
+  assert.deepEqual(noTimings.files, ['tests/addon-job-paths.test.js'], 'without timings the guard tests still run');
+  assert.equal(noTimings.leftCount, 4);
+});
+
+test('the left-to-CI line names the count, the cap and the local command', () => {
+  const line = leftToCiLine({ affectedCount: 900, cap: 60, leftCount: 820 });
+  assert.ok(line.startsWith(LEFT_TO_CI_PREFIX));
+  assert.match(line, /820 of 900 affected test files, over the pre-push cap of 60/);
+  assert.match(line, /npm run test:affected/);
 });
 
 test('runTestFiles lowers child process priority to below normal when CI is unset', () => {

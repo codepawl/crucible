@@ -25,13 +25,11 @@
   <span class="version" data-release-version>Loading release</span>
   <nav class="nav-links" aria-label="Site">
     <a href="/docs">Docs</a>
-    <a class="wide" href="/recipes">Recipes</a>
     <a class="wide" href="/showcase">Showcase</a>
-    <a class="wide" href="/marketplace">Marketplace</a>
     <a class="wide" href="/pricing">Pricing</a>
     <a class="wide" href="/changelog">Changelog</a>
     <a href="https://github.com/codepawl/crucible">GitHub</a>
-    <a class="button" href="/install">Install</a>
+    <a class="button" href="https://studio.codepawl.com">Open Studio</a>
   </nav>
 </header>
 <!-- /site-chrome:header -->
@@ -71,14 +69,7 @@
         <p class="hint">Drag to orbit, scroll to zoom</p>
         <div class="metrics" aria-label="Renderer statistics"><span id="parts">Loading geometry…</span><span id="calls"></span><span id="cpu"></span></div>
         <button id="rotate" aria-pressed="false">↻ Auto orbit</button>
-        <button id="benchmark">Measure performance ↗</button>
       </div>
-      <section id="benchmark-result" class="benchmark-result" hidden aria-label="Performance results">
-        <h2>CPU draw submission</h2>
-        <p id="benchmark-summary" role="status"></p>
-        <p class="benchmark-note">Same geometry, camera, resolution and flat shader. Median of 120 samples, 8 submissions per sample. GPU time and visual quality are separate measurements.</p>
-        <button id="dismiss-benchmark">Back to model</button>
-      </section>
       <p id="notice" class="notice" role="status" hidden></p>
       <a class="viewer-brand-badge" href="https://codepawl.com" rel="noopener"><picture><source media="(prefers-color-scheme: dark)" srcset="/brand/crucible-mark-64-dark.webp"><img src="/brand/crucible-mark-64.webp" alt="" width="15" height="15" decoding="async"></picture><span>Crucible by CodePawl</span></a>
     </main>

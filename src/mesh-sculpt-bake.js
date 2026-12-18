@@ -155,7 +155,7 @@ function triangleUvAreas(geometry) {
   return { areas, nonFinite, zeroArea };
 }
 
-// The baker now orients each triangle's bitangent along dP/dv directly, matching both the rasterizer and the path tracer.
+// The baker now orients each triangle's bitangent along dP/dv directly, matching the rasterizer.
 // Still checks UV validity and whether every triangle is mirrored for report.flippedGreen.
 function allTrianglesMirrored(geometry) {
   const { areas, nonFinite, zeroArea } = triangleUvAreas(geometry);
@@ -221,7 +221,7 @@ function trianglesOf(geometry) {
  * `missShare` is the share of covered texels whose ray met no high surface; `maxDistance` is the largest distance, in
  * metres, between the low surface and the high surface along the low face normal over those texel samples;
  * `flippedGreen` is true when every UV triangle of the low mesh is mirrored and the green channel was inverted so the
- * path tracer reads it right. The normal map comes from the high mesh; AO and curvature are baked from the low mesh
+ * the renderer reads it right. The normal map comes from the high mesh; AO and curvature are baked from the low mesh
  * itself. Options: resolution (8 to 1024, 512), cage, rayDistance and bleed (as `bakeHighToLowNormalMap`), rays (1 to
  * 64, 16; AO) and seed. A call whose estimated work passes `SCULPT_BAKE_LIMITS.workBudgetMs` is refused before any work.
  * The inputs are not changed and the same input gives the same bytes. Throws, with what to pass instead, on a value out

@@ -131,7 +131,7 @@ async function waitForJob(call, jobId) {
 async function renderStills({ options, plans, outputFolder }) {
   const jobsFolder = join(tmpdir(), `crucible-tree-proof-${process.pid}`);
   const serverArguments = [join(projectRoot, 'bin', 'crucible-mcp.mjs'), '--backend', options.backend, '--memory', '256', '--jobs', jobsFolder];
-  const transport = new StdioClientTransport({ command: process.execPath, args: serverArguments, env: { ...process.env, COOK_DISABLE: '1' }, stderr: 'inherit' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: serverArguments, env: process.env, stderr: 'inherit' });
   const client = new Client({ name: 'tree-proof', version: '1.0.0' });
   await client.connect(transport);
   const call = (name, toolArguments) => client.callTool({ name, arguments: toolArguments }, { timeout: 600000 });

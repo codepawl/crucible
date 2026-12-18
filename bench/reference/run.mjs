@@ -6,9 +6,6 @@
 // --probes [<id>,<id>] adds reflection probes (src/reflection-probes.js) to the named scenes, on top of --bake when both are given.
 // --no-glossy draws the scenes with metallic 0 and specular 0 on every material (and, in the harness, no sky reflection), the Crucible side of render-blender.py --no-glossy (issue #506).
 // --ambient <scale> multiplies the light the world gives every surface (0 removes it); with --skip-blender it measures what the world adds.
-// --path-tracer [--samples <n>] [--noise-threshold <n>] [--scene <id>] draws the scenes with the offline path tracer (src/path-tracer.js) instead, keeps the
-// Cycles renders of an earlier run, and scores them into path-tracer.json (--path-tracer-backend gpu draws them with the GPU tracer and
-// writes path-tracer-gpu.json instead). Nothing in baseline.json or images/ changes.
 // Use --score-only to score existing renders, --skip-blender to keep them, and --scene <id> for one scene.
 import { spawnSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -83,22 +80,10 @@ const ambientOcclusionRadius = radiusFlag >= 0 ? Number(argumentsGiven[radiusFla
 const bakeFlag = argumentsGiven.indexOf('--bake');
 const bakeValue = bakeFlag >= 0 ? argumentsGiven[bakeFlag + 1] : undefined;
 const bakedSceneIds = bakeFlag >= 0 && bakeValue && !bakeValue.startsWith('--') ? bakeValue.split(',') : null;
-// --sky-only <texelsPerUnit>,<samples> makes the --bake rows sky visibility alone (no light written) at that density.
-const skyOnlyFlag = argumentsGiven.indexOf('--sky-only');
-const [skyTexelsPerUnit, skySamples] = skyOnlyFlag >= 0 ? argumentsGiven[skyOnlyFlag + 1].split(',').map(Number) : [];
-const skyOnlyOptions = skyOnlyFlag >= 0 ? { skyOnly: true, texelsPerUnit: skyTexelsPerUnit, samples: skySamples } : {};
 // --bake-preset <draft|standard|fine> bakes the way a recipe does (`bake: { preset }`): the preset's own samples, bounces and
-// texel density, scaled down to the preset's path work budget, and the scene's own `bakeOptions` are ignored. Needs --bake.
+// texel density, scaled down to the preset's path work budget. Needs --bake; without it --bake uses 'standard'.
 const bakePresetFlag = argumentsGiven.indexOf('--bake-preset');
 const bakePreset = bakePresetFlag >= 0 ? argumentsGiven[bakePresetFlag + 1] : null;
-// --bake-backend <cpu|gpu> picks the tracer of the --bake rows (the GPU path tracer's kernel; the default is the CPU reference),
-// and --bake-samples <n> and --bake-density <texels per unit> set those on top of the scene's own bake options.
-const bakeBackendFlag = argumentsGiven.indexOf('--bake-backend');
-const bakeBackend = bakeBackendFlag >= 0 ? argumentsGiven[bakeBackendFlag + 1] : null;
-const bakeSamplesFlag = argumentsGiven.indexOf('--bake-samples');
-const bakeSamples = bakeSamplesFlag >= 0 ? Number(argumentsGiven[bakeSamplesFlag + 1]) : null;
-const bakeDensityFlag = argumentsGiven.indexOf('--bake-density');
-const bakeDensity = bakeDensityFlag >= 0 ? Number(argumentsGiven[bakeDensityFlag + 1]) : null;
 const probesFlag =argumentsGiven.indexOf('--probes');
 const probesValue = probesFlag >= 0 ? argumentsGiven[probesFlag + 1] : undefined;
 const probedSceneIds = probesFlag >= 0 && probesValue && !probesValue.startsWith('--') ? probesValue.split(',') : null;
@@ -119,22 +104,21 @@ const fogDensityFlag = argumentsGiven.indexOf('--fog-density');
 const fogSetFlag = argumentsGiven.indexOf('--fog-set');
 const fogSet = fogSetFlag >= 0 ? Object.fromEntries(argumentsGiven[fogSetFlag + 1].split(',').map(pair => pair.split('=')).map(([name, value]) => [name, Number(value)])) : {};
 const fogDensity = fogDensityFlag >= 0 || fogSetFlag >= 0 ? { ...fogSet, ...(fogDensityFlag >= 0 ? { density: Number(argumentsGiven[fogDensityFlag + 1]) } : {}) } : null;
-const pathTracerFlag = argumentsGiven.includes('--path-tracer');
-const samplesFlag = argumentsGiven.indexOf('--samples');
-const pathTracerSamples = samplesFlag >= 0 ? Number(argumentsGiven[samplesFlag + 1]) : 64;
-const noiseThresholdFlag = argumentsGiven.indexOf('--noise-threshold');
-const pathTracerBackendFlag = argumentsGiven.indexOf('--path-tracer-backend');
-const pathTracerBackend = pathTracerBackendFlag >= 0 ? argumentsGiven[pathTracerBackendFlag + 1] : 'cpu';
-const pathTracerNoiseThreshold = noiseThresholdFlag >= 0 ? Number(argumentsGiven[noiseThresholdFlag + 1]) : undefined;
+// The offline path tracer and the lightmap bake of a scene's own bakeOptions left the core in #4278, and their flags with them.
+const REMOVED_FLAGS = ['--path-tracer', '--path-tracer-backend', '--samples', '--noise-threshold', '--sky-only', '--bake-backend', '--bake-samples', '--bake-density'];
+const removedFlagsGiven = REMOVED_FLAGS.filter(flag => argumentsGiven.includes(flag));
+if (removedFlagsGiven.length > 0) {
+  throw new Error(`${removedFlagsGiven.join(', ')} went with the path tracer in #4278. Use --bake [--bake-preset draft|standard|fine] for baked light.`);
+}
 // --scene takes one id or several separated by commas.
 const sceneIdsGiven = lookIds ?? (sceneFlag >= 0 ? argumentsGiven[sceneFlag + 1].split(',') : null);
 // --bake <id>,<id> alone is a baked-score run: it draws and scores only those scenes, with the GPU, against the Cycles and EEVEE renders
-// of an earlier run (use --skip-blender), and writes bake.json. With an option that changes the bake (--sky-only, --bake-preset, --probes,
+// of an earlier run (use --skip-blender), and writes bake.json. With an option that changes the bake (--bake-preset, --probes,
 // --ambient, --ambient-occlusion, --cascades) the scores go to the work directory and the committed files stay as they are.
 // The fresh bake.json lands in the work directory and is checked against the committed one (compare-scores.mjs); --update-baseline replaces
 // the committed bake.json and images/<id>-baked.jpg with it.
-const bakeScoreRun = bakedSceneIds !== null && !sceneSet && !pathTracerFlag;
-const bakeVariantFlags = ['--no-glossy', '--sky-only', '--bake-preset', '--bake-grid', '--bake-grid-fog', '--no-bake-worker', '--bake-bounces', '--bake-backend', '--bake-samples', '--bake-density', '--probes', '--ambient', '--key', '--fog-density', '--fog-set', '--ambient-occlusion', '--cascades', '--no-object-probes', '--object-probes', '--no-water', '--ssr-water', '--no-ground-bounce', '--floor-sky', '--floor-sky-rooms', '--no-floor-sky'];
+const bakeScoreRun = bakedSceneIds !== null && !sceneSet;
+const bakeVariantFlags = ['--no-glossy', '--bake-preset', '--bake-grid', '--bake-grid-fog', '--no-bake-worker', '--bake-bounces', '--probes', '--ambient', '--key', '--fog-density', '--fog-set', '--ambient-occlusion', '--cascades', '--no-object-probes', '--object-probes', '--no-water', '--ssr-water', '--no-ground-bounce', '--floor-sky', '--floor-sky-rooms', '--no-floor-sky'];
 const bakeScoreIsBaseline = bakeScoreRun && argumentsGiven.includes('--update-baseline') && !bakeVariantFlags.some(flag => argumentsGiven.includes(flag));
 const onlyScenes = sceneIdsGiven ?? (bakeScoreRun ? bakedSceneIds : null);
 const skipCpu = skipCpuFlag || bakeScoreRun || Boolean(viewTransform);
@@ -164,7 +148,7 @@ async function renderBackend(backend, serverUrl, graphics) {
       // Object probes are on by default, as in a recipe, so the baseline scores what a user gets.
       const objectProbesThisScene = !argumentsGiven.includes('--no-object-probes') && (objectProbeSceneIds === null || objectProbeSceneIds.includes(id));
       const probes = probesThisScene || (objectProbesThisScene ? 'objects' : false);
-      const bake = bakesThisScene ? { ...skyOnlyOptions, ...(bakePreset ? { preset: bakePreset } : {}), ...(argumentsGiven.includes('--bake-grid') ? { irradianceGrid: Number(argumentsGiven[argumentsGiven.indexOf('--bake-grid') + 1]) || true } : {}), ...(argumentsGiven.includes('--bake-grid-fog') ? { gridFog: true } : {}), ...(argumentsGiven.includes('--bake-bounces') ? { bounces: Number(argumentsGiven[argumentsGiven.indexOf('--bake-bounces') + 1]) } : {}), ...(bakeBackend ? { backend: bakeBackend } : {}), ...(bakeSamples ? { samples: bakeSamples } : {}), ...(bakeDensity ? { texelsPerUnit: bakeDensity } : {}) } : null;
+      const bake = bakesThisScene ? { ...(bakePreset ? { preset: bakePreset } : {}), ...(argumentsGiven.includes('--bake-grid') ? { irradianceGrid: Number(argumentsGiven[argumentsGiven.indexOf('--bake-grid') + 1]) || true } : {}), ...(argumentsGiven.includes('--bake-grid-fog') ? { gridFog: true } : {}), ...(argumentsGiven.includes('--bake-bounces') ? { bounces: Number(argumentsGiven[argumentsGiven.indexOf('--bake-bounces') + 1]) } : {}) } : null;
       const result = await page.evaluate(([sceneId, shouldDescribe, ambientOcclusion, ambientOcclusionRadius, bakeOptions, cascadeCount, withProbes, ambientScale, selectedViewTransform, keyScaleGiven, fogGiven]) => window.renderReferenceScene(sceneId, { describe: shouldDescribe, ambientOcclusion, ambientOcclusionRadius, bake: bakeOptions, cascades: cascadeCount, probes: withProbes, ambient: ambientScale, viewTransform: selectedViewTransform, key: keyScaleGiven, volumeFog: fogGiven }), [id, describe, ambientOcclusion, ambientOcclusionRadius, bake, cascades, probes, ambient, viewTransform, keyScale, fogDensity]);
       if (result.glError !== 0) throw new Error(`${id} on ${backend} gave WebGL error ${result.glError}.`);
       graphics[backend] = result.graphics;
@@ -185,29 +169,6 @@ async function renderBackend(backend, serverUrl, graphics) {
   }
 }
 
-async function renderPathTracerScenes(serverUrl) {
-  const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: BACKEND_ARGUMENTS[pathTracerBackend === 'gpu' ? 'gpu' : 'cpu'] });
-  const timings = {};
-  try {
-    const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } });
-    page.setDefaultTimeout(0);
-    await page.goto(`${serverUrl}/bench/reference/harness.html`, { timeout: PAGE_LOAD_TIMEOUT });
-    await page.waitForFunction(() => window.renderReferencePathTraced, null, { timeout: PAGE_LOAD_TIMEOUT });
-    const sceneIds = await page.evaluate(() => window.referenceSceneIds);
-    for (const id of sceneIds) {
-      if (onlyScenes && !onlyScenes.includes(id)) continue;
-      const options = { width: WIDTH, height: HEIGHT, samples: pathTracerSamples, maxSeconds: 1800, backend: pathTracerBackend, ...(pathTracerNoiseThreshold === undefined ? {} : { noiseThreshold: pathTracerNoiseThreshold }) };
-      const result = await page.evaluate(([sceneId, tracerOptions]) => window.renderReferencePathTraced(sceneId, tracerOptions), [id, options]);
-      await writeFile(`${WORK_DIRECTORY}/${id}-pathtracer${pathTracerBackend === 'gpu' ? '-gpu' : ''}.png`, Buffer.from(result.image, 'base64'));
-      timings[id] = { seconds: Number(result.report.seconds.toFixed(1)), samples: result.report.samples, averageSamples: Number(result.report.averageSamples.toFixed(1)), ignored: result.report.ignored };
-      console.log(`${id} path traced: ${timings[id].seconds} s at ${timings[id].samples} samples`);
-    }
-  } finally {
-    await browser.close();
-  }
-  await writeFile(`${WORK_DIRECTORY}/pathtracer${pathTracerBackend === 'gpu' ? '-gpu' : ''}-timings.json`, JSON.stringify(timings, null, 1));
-}
-
 function runChecked(command, commandArguments) {
   const result = spawnSync(command, commandArguments, { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, ...(noGpu ? { CYCLES_DEVICE: 'CPU' } : {}) } });
   const lines = result.stdout.split('\n').filter(line => !/^(Fra:|Saved:|Time:|\s*$)/.test(line));
@@ -218,17 +179,7 @@ function runChecked(command, commandArguments) {
 setPriority(0, constants.priority.PRIORITY_BELOW_NORMAL);
 await mkdir(`${WORK_DIRECTORY}/scenes`, { recursive: true });
 
-if (pathTracerFlag && !scoreOnly) {
-  const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'silent' });
-  await server.listen();
-  try {
-    await renderPathTracerScenes(`http://127.0.0.1:${server.httpServer.address().port}`);
-  } finally {
-    await server.close();
-  }
-}
-
-if (!scoreOnly && !pathTracerFlag) {
+if (!scoreOnly) {
   const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'silent' });
   await server.listen();
   const graphics = {};
@@ -254,10 +205,10 @@ if (viewTransform) {
   ]);
 }
 
-if ((!onlyScenes && !skipCpu) || pathTracerFlag || bakeScoreRun) {
+if ((!onlyScenes && !skipCpu) || bakeScoreRun) {
   runChecked('uv', [
     'run', '--no-project', '--python', '3.12', '--with', 'flip-evaluator', '--with', 'pillow', '--with', 'numpy',
-    'python', '-I', 'bench/reference/score.py', WORK_DIRECTORY, bakeScoreRun && !bakeScoreIsBaseline ? WORK_DIRECTORY : OUTPUT_DIRECTORY, ...(pathTracerFlag ? ['--path-tracer', ...(pathTracerBackend === 'gpu' ? ['--gpu-tracer'] : [])] : []), ...(bakeScoreRun ? ['--bake', bakedSceneIds.join(',')] : []), ...(sceneSet ? [`--${sceneSet}`] : []),
+    'python', '-I', 'bench/reference/score.py', WORK_DIRECTORY, bakeScoreRun && !bakeScoreIsBaseline ? WORK_DIRECTORY : OUTPUT_DIRECTORY, ...(bakeScoreRun ? ['--bake', bakedSceneIds.join(',')] : []), ...(sceneSet ? [`--${sceneSet}`] : []),
   ]);
   if (bakeScoreRun && !bakeScoreIsBaseline && !bakeVariantFlags.some(flag => argumentsGiven.includes(flag))) {
     const comparison = spawnSync('node', ['bench/reference/compare-scores.mjs', `${WORK_DIRECTORY}/bake.json`], { stdio: 'inherit' });

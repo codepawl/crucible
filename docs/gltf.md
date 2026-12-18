@@ -124,7 +124,7 @@ The importer computes missing normals and normalizes supplied ones. It rejects n
 | `colors` | RGB of `COLOR_0`, three linear floats per vertex. |
 | `colorAlpha` | Alpha of an RGBA `COLOR_0` below one, one float per vertex. |
 
-`colorAlpha` multiplies into the opacity of `blend` and `mask` materials, lit or unlit. An opaque material ignores it. A part with `surfaceMasks` (material wear) keeps those instead, and the scene diagnostics warn with `vertex-alpha-dropped`. The CPU and WebGL (`backend: "gpu"`) path tracers read it too. A `blend` material is traced as a cutout at 0.5. The WebGPU tracer and the native Cook kernel do not read it, and `traceNotes` says so.
+`colorAlpha` multiplies into the opacity of `blend` and `mask` materials, lit or unlit. An opaque material ignores it. A part with `surfaceMasks` (material wear) keeps those instead, and the scene diagnostics warn with `vertex-alpha-dropped`.
 
 Materials keep linear `color`, `metallic`, `roughness` and `emissiveColor` factors. `emission` holds the emissive intensity, and `KHR_materials_emissive_strength` is read into it. The `gltf` tag uses standard PBR shading without studio finish overrides. The [exporter](export-glb.md) writes opaque colors, UVs and active HDR emission back to GLB.
 
@@ -206,7 +206,7 @@ A file with a skin or animation but no mesh loads with `parts: []`. `nodes` mark
 
 ### UV sets and texture warnings
 
-Maps may read `TEXCOORD_0` or `TEXCOORD_1`. A map on `TEXCOORD_1` needs `geometry.lightUvs` on every part that uses it, or the path tracer refuses the scene and names the part.
+Maps may read `TEXCOORD_0` or `TEXCOORD_1`.
 
 - All maps on `TEXCOORD_1` with a base color map, layer map or transform: the primitives take it as `TEXCOORD_0`. A warning names the material.
 - The same material with maps on `TEXCOORD_0` too: only the `TEXCOORD_1` map with a transform is dropped, with a warning.
@@ -336,7 +336,7 @@ A context with none of these gets RGBA8 (4 bytes a texel).
 
 - Color maps upload as sRGB and data maps as linear.
 - A file with a partial mip chain keeps only its first level. A missing level in a full chain fails the load and names the level.
-- A compressed texture cannot be exported to GLB or read by the path tracer. Transcode to RGBA8 for those.
+- A compressed texture cannot be exported to GLB. Transcode to RGBA8 for that.
 - `asset.textureFormats` lists `{ format, width, height, colorSpace, bytes }` per texture. `format` is `bc7`, `bc1-rgb`, `bc1-rgba`, `bc3`, `astc-4x4`, `etc2-rgb`, `etc2-rgba` or `rgba8`.
 - KTX2 sizes count toward `maxTexturePixels` before decoding, and KTX2 images are never scaled. When a compressed format is allowed, an image counts a quarter of its pixels. A KTX2 file over the budget still fails.
 
@@ -357,7 +357,7 @@ node scripts/encode-glb-ktx2.mjs scan.glb scan-ktx2.glb [--max-texture 2048] [--
 - Every image gets a full mip chain, and both edges are rounded to a multiple of 4.
 - PNG, JPEG and WebP images are read. Images that are already KTX2 stay. Meshopt geometry is copied byte for byte.
 - `toktx` comes from `--toktx`, then `CRUCIBLE_TOKTX`, then `~/.local/bin/ktx-software`, then `PATH`. Without it the script stops and says where to get it.
-- The file needs a KTX2 decoder to load. The MCP server keeps KTX2 textures compressed on the preview and realtime render path. It falls back to RGBA8 or PNG when the context lacks compression or a texture transform needs resampling. It does the same for path tracers, light bakes and web export ([mcp.md](mcp.md)). `exportGlb` keeps unchanged KTX2 textures compressed.
+- The file needs a KTX2 decoder to load. The MCP server keeps KTX2 textures compressed on the preview and realtime render path. It falls back to RGBA8 or PNG when the context lacks compression or a texture transform needs resampling. It does the same for light bakes and web export ([mcp.md](mcp.md)). `exportGlb` keeps unchanged KTX2 textures compressed.
 
 ## Material variants
 

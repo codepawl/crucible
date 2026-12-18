@@ -2,6 +2,8 @@
 
 Pure-CPU 3D compiler gate and BVH geometry linter for Crucible scenes.
 
+Every finding carries `id`, `severity`, `message`, `where` and `fix` next to its rule fields. See [the finding contract](https://github.com/codepawl/crucible/blob/main/docs/finding-contract.md).
+
 ## What it checks
 
 ### Compiler gate (`compileScene`)

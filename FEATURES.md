@@ -22,8 +22,22 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Source: `site/index.html`, `src/landing.js`, `src/landing-scene.js`, `src/landing-story.js`, `src/landing.css`
 - Drive: `node scripts/drive.mjs shot home`
 
+### `install`
+- Name: MCP setup (MCP server and npm package commands; `?mode=studio` and queued prompts go straight to Crucible Studio)
+- Surface: Site
+- Reach: `/install.html`
+- Source: `site/install.html`, `src/site-install.js`, `src/site-desktop-install.js`, `src/site-install.css`
+- Drive: `node scripts/drive.mjs shot install`
+
+### `pricing`
+- Name: Pricing (Crucible Studio plans; every plan button opens Crucible Studio)
+- Surface: Site
+- Reach: `/pricing.html`
+- Source: `site/pricing.html`
+- Drive: `node scripts/drive.mjs shot pricing`
+
 ### `downloads`
-- Name: Install (redirects to the home page downloads section)
+- Name: Install (redirects to /install)
 - Surface: Site
 - Reach: `/downloads.html`
 - Source: `site/downloads.html`
@@ -270,14 +284,14 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `mesh_inspect`
-- Name: Check scene geometries or a mesh file in --assets (OBJ, STL, PLY, GLB, glTF) for polygon counts, parts, tags, bounds, lint problems with fixes, and optional 3D print check
+- Name: Check scene geometries or a mesh file in --assets (OBJ, STL, PLY, GLB, glTF) for polygon counts, parts, tags, bounds, lint problems with fixes and UV overlap
 - Surface: MCP
 - Reach: MCP tool `mesh_inspect`
 - Source: `scripts/mcp-server.mjs`, `scripts/mcp-mesh-files.mjs`
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `mesh_convert`
-- Name: Convert an OBJ, STL, PLY, GLB or glTF mesh file in --assets to OBJ, STL, PLY, 3MF or GLB in --jobs/exports with unit and up-axis conversion
+- Name: Convert an OBJ, STL, PLY, GLB or glTF mesh file in --assets to OBJ, STL, PLY or GLB in --jobs/exports with unit and up-axis conversion
 - Surface: MCP
 - Reach: MCP tool `mesh_convert`
 - Source: `scripts/mcp-server.mjs`, `scripts/mcp-mesh-files.mjs`
@@ -368,10 +382,10 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `scene_export_web`
-- Name: Write a static web bundle in the jobs folder: playable game (index.html, game.json, engine/), runtime-only `<crucible-scene>` pack (`pack: true`), or phone review page (`review: true`)
+- Name: Write a static web bundle in the jobs folder: runtime-only `<crucible-scene>` pack (`pack: true`), or phone review page (`review: true`)
 - Surface: MCP
 - Reach: MCP tool `scene_export_web`
-- Source: `scripts/mcp-server.mjs`, `scripts/web-export.mjs`, `scripts/web-pack-export.mjs`
+- Source: `scripts/mcp-server.mjs`, `scripts/web-pack-export.mjs`
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `scene_dispose`
