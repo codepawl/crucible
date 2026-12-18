@@ -49,10 +49,9 @@ changed_paths() {
   } | sort -u
 }
 
-# The MCP tests import build/mcp. Build it when it is missing and the branch changes code or tests that may need it.
-# grep reads all of its input: with pipefail, `grep -q` stopping early would fail the pipeline through SIGPIPE.
+# The MCP tests run build/mcp, so an old build would test old code. Rebuild whenever the branch changes code or tests:
+# it takes seconds. grep reads all of its input: with pipefail, `grep -q` stopping early would fail through SIGPIPE.
 library_build_needed() {
-  [[ -d build/mcp ]] && return 1
   changed_paths | grep -E '^(src|bin|packages|tests)/' >/dev/null
 }
 
