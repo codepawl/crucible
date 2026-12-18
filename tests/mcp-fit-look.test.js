@@ -72,32 +72,113 @@ const physicalSkyRecipe = () => ({ format: 'crucible.scene', schemaVersion: 1,
   nodes: [{ id: 'cube', geometry: 'cube', material: 'paint' }],
   environment: { sky: { type: 'physical', sunElevation: 20 } }, effects: { exposure: 1 } });
 
-test('the preview draws a candidate look on the live scene, and restoreRecipe puts the recipe back', () => {
+const candidateOperations = index => [
+  { type: 'set-camera', eye: [0, 3, 9], target: [0, 1, 0], fov: 40 },
+  { type: 'set-environment', environment: { keyIntensity: 1 + index / 10, sky: { type: 'physical', sunElevation: 12 } } },
+  { type: 'set-effects', effects: { exposure: 1.4 } },
+];
+
+function openFitScene(sessionId) {
   const { preview } = previewHarness();
-  const sessionId = 'fit';
   preview.create({ recipe: physicalSkyRecipe(), sessionId, backend: 'cpu', memoryBudgetMiB: 192 });
-  const original = preview.exportRecipe({ sessionId });
-  const frame = preview.fitLookFrame({ sessionId, operations: [
-    { type: 'set-camera', eye: [0, 3, 9], target: [0, 1, 0], fov: 40 },
-    { type: 'set-environment', environment: { keyIntensity: 2.5, sky: { type: 'physical', sunElevation: 12 } } },
-    { type: 'set-effects', effects: { exposure: 1.4 } },
-  ] });
-  assert.equal(frame.mimeType, 'image/png');
-  const edited = preview.exportRecipe({ sessionId });
-  assert.equal(edited.recipe.environment.keyIntensity, 2.5);
-  assert.equal(edited.recipe.environment.sky.sunElevation, 12);
-  assert.equal(edited.recipe.effects.exposure, 1.4);
-  assert.equal(edited.recipe.camera.fov, 40);
-  const restored = preview.restoreRecipe({ sessionId, recipe: original.recipe });
-  assert.deepEqual(preview.exportRecipe({ sessionId }).recipe, original.recipe);
-  assert.ok(restored.revision > original.revision, 'the revision advances: the caller must read it from the result');
+  return preview;
+}
+
+test('probe frames are drawn on a scratch copy: the scene keeps its revision and recipe', () => {
+  const sessionId = 'fit';
+  const preview = openFitScene(sessionId);
+  const before = preview.exportRecipe({ sessionId });
+  preview.fitLookBegin({ sessionId });
+  const frames = Array.from({ length: 12 }, (_, index) => preview.fitLookFrame({ sessionId, operations: candidateOperations(index) }));
+  assert.equal(frames[0].mimeType, 'image/png');
+  preview.fitLookEnd({ sessionId });
+  assert.deepEqual(preview.exportRecipe({ sessionId }), before, 'same revision and same recipe');
 });
 
-test('the preview refuses a candidate look that the scene rejects, and the recipe stays as it was', () => {
-  const { preview } = previewHarness();
-  const sessionId = 'fit-bad';
-  preview.create({ recipe: physicalSkyRecipe(), sessionId, backend: 'cpu', memoryBudgetMiB: 192 });
+test('a fit longer than the revision history leaves the kept revisions restorable', () => {
+  const sessionId = 'fit-history';
+  const preview = openFitScene(sessionId);
+  const edit = exposure => preview.apply({ sessionId, operations: [{ type: 'set-effects', effects: { exposure } }], expectedRevision: preview.exportRecipe({ sessionId }).revision });
+  const first = edit(1.1).revision;
+  edit(1.2);
+  edit(1.3);
+  const head = edit(1.4).revision;
+  preview.fitLookBegin({ sessionId });
+  for (let index = 0; index < 30; index += 1) preview.fitLookFrame({ sessionId, operations: candidateOperations(index) });
+  preview.fitLookEnd({ sessionId });
+  assert.equal(preview.exportRecipe({ sessionId }).revision, head, 'the caller expectedRevision is still current');
+  preview.restore({ sessionId, revision: first, expectedRevision: head });
+  assert.equal(preview.exportRecipe({ sessionId }).recipe.effects.exposure, 1.1, 'the oldest kept revision is still there');
+});
+
+test('applying the returned operations after a fit commits exactly once', () => {
+  const sessionId = 'fit-apply';
+  const preview = openFitScene(sessionId);
+  const before = preview.exportRecipe({ sessionId }).revision;
+  preview.fitLookBegin({ sessionId });
+  for (let index = 0; index < 10; index += 1) preview.fitLookFrame({ sessionId, operations: candidateOperations(index) });
+  preview.fitLookEnd({ sessionId });
+  const applied = preview.apply({ sessionId, operations: candidateOperations(3), expectedRevision: before });
+  assert.equal(applied.revision, before + 1);
+});
+
+test('fitLookEnd is safe to call twice and a frame outside a fit is refused', () => {
+  const sessionId = 'fit-guard';
+  const preview = openFitScene(sessionId);
+  assert.throws(() => preview.fitLookFrame({ sessionId, operations: candidateOperations(0) }), /fitLookBegin/);
   const before = preview.exportRecipe({ sessionId });
-  assert.throws(() => preview.fitLookFrame({ sessionId, operations: [{ type: 'set-effects', effects: { exposure: -4 } }] }));
+  preview.fitLookBegin({ sessionId });
+  preview.fitLookFrame({ sessionId, operations: candidateOperations(1) });
+  preview.fitLookBegin({ sessionId });
+  assert.equal(preview.fitLookEnd({ sessionId }).restored, true, 'a run that never ended is swapped back by the next one');
+  assert.equal(preview.fitLookEnd({ sessionId }).restored, false);
   assert.deepEqual(preview.exportRecipe({ sessionId }), before);
+});
+
+test('the scratch copy is drawn at the motion time of the scene and the scene is drawn again after the fit', () => {
+  const sessionId = 'fit-motion';
+  const { preview, renders } = previewHarness();
+  const recipe = { ...physicalSkyRecipe(), camera: { eye: [10, 5, 10], target: [0, 2, 0], fov: 40 },
+    motion: { duration: 4, tracks: [{ kind: 'camera', property: 'eye', keyframes: [{ time: 0, value: [10, 5, 10] }, { time: 4, value: [-10, 5, 10] }] }] } };
+  preview.create({ recipe, sessionId, backend: 'cpu', memoryBudgetMiB: 192 });
+  preview.frame({ sessionId, motionTime: 2 });
+  const liveEye = Array.from(renders.at(-1).camera.eye);
+  preview.fitLookBegin({ sessionId });
+  preview.fitLookFrame({ sessionId, operations: [{ type: 'set-effects', effects: { exposure: 1.2 } }] });
+  assert.deepEqual(Array.from(renders.at(-1).camera.eye), liveEye, 'the probe uses the pose the scene was left at');
+  preview.fitLookEnd({ sessionId });
+  preview.frame({ sessionId, motionTime: 2 });
+  assert.deepEqual(Array.from(renders.at(-1).camera.eye), liveEye);
+});
+
+test('the preview refuses a candidate look that the scene rejects, and the scene stays as it was', () => {
+  const sessionId = 'fit-bad';
+  const preview = openFitScene(sessionId);
+  const before = preview.exportRecipe({ sessionId });
+  preview.fitLookBegin({ sessionId });
+  assert.throws(() => preview.fitLookFrame({ sessionId, operations: [{ type: 'set-effects', effects: { exposure: -4 } }] }));
+  preview.fitLookEnd({ sessionId });
+  assert.deepEqual(preview.exportRecipe({ sessionId }), before);
+});
+
+test('a fit whose end never landed leaves no scratch scene behind for the next inspect, look or edit', () => {
+  const sessionId = 'fit-missing-end';
+  const { preview, renders } = previewHarness();
+  preview.create({ recipe: { ...physicalSkyRecipe(), camera: { eye: [10, 5, 10], target: [0, 2, 0], fov: 40 } }, sessionId, backend: 'cpu', memoryBudgetMiB: 192 });
+  preview.frame({ sessionId });
+  const liveEye = Array.from(renders.at(-1).camera.eye);
+  const before = preview.exportRecipe({ sessionId });
+  preview.fitLookBegin({ sessionId });
+  preview.fitLookFrame({ sessionId, operations: candidateOperations(1) });
+  assert.notDeepEqual(Array.from(renders.at(-1).camera.eye), liveEye, 'the probe moved the eye on the scratch copy');
+  assert.equal(preview.inspect({ sessionId }).revision, before.revision, 'inspect reports the live revision, not the probe one');
+  preview.fitLookBegin({ sessionId });
+  preview.fitLookFrame({ sessionId, operations: candidateOperations(1) });
+  preview.frame({ sessionId });
+  assert.deepEqual(Array.from(renders.at(-1).camera.eye), liveEye, 'the next look draws the live scene');
+  preview.fitLookBegin({ sessionId });
+  preview.fitLookFrame({ sessionId, operations: candidateOperations(1) });
+  const applied = preview.apply({ sessionId, operations: [{ type: 'set-effects', effects: { exposure: 1.5 } }], expectedRevision: before.revision });
+  assert.equal(applied.revision, before.revision + 1, 'an edit lands on the live scene at the live revision');
+  assert.equal(preview.fitLookEnd({ sessionId }).restored, false, 'nothing is left to restore');
 });

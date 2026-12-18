@@ -130,7 +130,7 @@ ${cards}
       <section class="recipes-cta-band" aria-labelledby="recipes-cta-title">
         <div>
           <h2 id="recipes-cta-title">Run any recipe straight from your agent</h2>
-          <p>Install Crucible desktop or connect the MCP server to render and tweak these scenes live.</p>
+          <p>Open them in Crucible Studio on the web or connect the MCP server to render and tweak these scenes live.</p>
         </div>
         <a class="molten-cta" href="/install"><span>Install Crucible</span>${arrowRight}</a>
       </section>`;

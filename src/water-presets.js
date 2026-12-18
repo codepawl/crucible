@@ -1,6 +1,6 @@
 // Water bodies. A material with the water tag can carry `absorption` (RGB per metre: how fast each colour fades going down) and
 // `turbidity` (0 clear to 1 murky: how much light the water scatters into shadows). The rasterizer (world-material-shader.js) and the
-// path tracer export (path-tracer-scene.js) read the same fields through here.
+// export read the same fields through here.
 /** Water the way people name it: where the light goes and how far a shadow stays sharp. */
 export const WATER_PRESETS = Object.freeze({
   lake: Object.freeze({ absorption: Object.freeze([0.35, 0.07, 0.04]), turbidity: 0.02 }),

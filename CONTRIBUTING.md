@@ -11,7 +11,6 @@ Coding agents are welcome to open pull requests. There is no disclosure box: the
 1. Install Node.js 20.19 or later (the `Test` workflow uses 24) and Google Chrome.
 2. Clone the repository and run `npm ci`.
 3. Run `npm run dev`. Vite prints the local URL of the showcase.
-4. For the Cook tests and native renders, run `npm run cook:fetch` to get the prebuilt addon of the pinned Cook (or `npm run cook:build` with Rust). `npm run cook:check` says whether the installed Cook is the one `package-lock.json` pins. When it is not, the Cook tests skip and `tests/cook-install.test.js` fails with what to run. Set `COOK_ALLOW_UNPINNED=1` only when you link a Cook checkout on purpose.
 
 The library source is in `src/` and the Node tools and smoke scripts are in `scripts/`.
 The tests are in `tests/` and the guides are in `docs/`.
@@ -124,7 +123,7 @@ Every pull request runs `npm audit`, `npm run size`, `npm run tool-cost`, `npm t
 
 `npm run tool-cost` does the same for what the MCP tools cost an agent. If a tool schema grows by more than 64 bytes, a typical result by more than 128 bytes, or the schema total by more than 128 bytes, first move rare detail into `scene_capabilities` or a shared schema. If the growth is worth it, add a line to `changes/<issue>.size.md`, such as `- tool:scene_create: <why it is worth the bytes>`, `- tool-total: <why>` or `- result:scene_capabilities: <why>`. Never edit `bench/tool-cost-budgets.json` in a pull request. `bench/tool-cost-ceilings.json` holds fixed absolute ceilings (the schema total, each tool and the default `scene_capabilities` answer) that fail the check whatever the growth. Put field detail in a `scene_capabilities` topic and keep only the common fields in the tool schema. `bench/tool-cost/README.md` has the details.
 
-Branch protection on `main` requires the `test` check to pass before a merge. `GitGuardian Security Checks` is an external check that must also pass.
+Branch protection on `main` requires a pull request, a passing `test` check and every review thread resolved before a merge. These rules apply to admins too, so nobody pushes to `main` directly.
 
 Main is tested after every push to it, so a branch does not need the newest `main` to merge. Merge `main` into your branch only when `git merge-tree` reports a conflict, or when `main` changed a file your branch also changes:
 
@@ -210,7 +209,7 @@ One issue is one piece of work that one person or agent can finish in one pull r
 
 ## Review and merge
 
-Only the maintainer merges. There is no required review and no auto-merge. A pull request merges when the `test` check passes, `GitGuardian Security Checks` passes, and the maintainer has looked at it. [CODEOWNERS](.github/CODEOWNERS) lists the maintainer.
+Only the maintainer merges. There is no required review and no auto-merge. A pull request merges when the `test` check passes, every review thread is resolved, and the maintainer has looked at it. [CODEOWNERS](.github/CODEOWNERS) lists the maintainer.
 
 ## The pull request check
 

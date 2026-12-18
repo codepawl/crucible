@@ -54,7 +54,7 @@ export function conciseJobStatus(record) {
   return concise;
 }
 
-// Resource counters of the render itself. Every other metric (passes, depth range, object names, sync, path tracer) answers
+// Resource counters of the render itself. Every other metric (passes, depth range, object names, sync) answers
 // something the agent asked for, so it stays.
 const METRIC_DIAGNOSTICS = [
   'graphics', 'estimatedBytes', 'peakNodeBytes', 'peakBrowserHeap', 'maximumPendingFrames', 'requestedWidth',

@@ -44,7 +44,7 @@ function convertSpecularGlossiness(document, warnings) {
   warnings.push(`${SPECULAR_GLOSSINESS} converted to metallic-roughness (diffuse color as base color, metallic 0, roughness 1 - glossiness, specular color not read) in ${converted.join(', ')}.`);
 }
 
-// The shader samples these slots with the second UV set as they are; the path tracer and the light bake read only the
+// The shader samples these slots with the second UV set as they are; the light bake reads only the
 // first set, so the other maps of an all-TEXCOORD_1 material still move to it.
 const SECOND_SET_SLOTS = new Set(['normalTexture', 'metallicRoughnessTexture', 'occlusionTexture', 'emissiveTexture']);
 
@@ -57,7 +57,7 @@ function hasUvTransform(reference) {
 }
 
 /**
- * Maps can read TEXCOORD_1 themselves, but the path tracer and the light bake read only the first set, and Crucible bakes
+ * Maps can read TEXCOORD_1 themselves, but the light bake reads only the first set, and Crucible bakes
  * a KHR_texture_transform into the UVs of one set only. When every map of the material reads TEXCOORD_1 (Blender writes
  * this for a material whose only UV map is the second one) and one is a base color or layer map or carries a transform,
  * the primitives get that set as TEXCOORD_0 and the maps move with it. When the material also has maps on TEXCOORD_0,
@@ -98,7 +98,7 @@ function moveSecondSetTextures(document, warnings) {
       else primitive.attributes.TEXCOORD_0 = secondSetAccessor;
     }
   }
-  if (movedNames.length) warnings.push(`Read the textures of ${movedNames.join(', ')} from TEXCOORD_1 as the first UV set, because the path tracer, the light bake and a KHR_texture_transform read only the first set.`);
+  if (movedNames.length) warnings.push(`Read the textures of ${movedNames.join(', ')} from TEXCOORD_1 as the first UV set, because the light bake and a KHR_texture_transform read only the first set.`);
   if (droppedNames.length) warnings.push(`Dropped ${droppedNames.join(', ')}: a KHR_texture_transform on TEXCOORD_1 cannot be baked beside maps on TEXCOORD_0.`);
 }
 

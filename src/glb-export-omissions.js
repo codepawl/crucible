@@ -14,7 +14,7 @@ export const GLB_EXPORT_NOTES = Object.freeze({
     'With clip on an imported asset: that source clip (translation, rotation, scale and morph weights).',
     'With variants (or recipe.output.variants) on GLB: up to 16 named KHR_materials_variants looks [{ name, materials: { <partName>: <materialId | partName | inlinePbrRecord> } }].',
     'With textureCompression ktx2 or ktx2-sharp on GLB: the images re-encoded as KTX2 (by toktx in a Crucible checkout, else by the @codepawlhq/crucible-ktx2-encode addon), and textureMemory in the result: estimated GPU bytes of the exported images and, for KTX2, of the source images.',
-    'With format obj, stl, ply or 3mf: triangles only, in unit (m, cm, mm, in, ft; defaults to recipe output.units or m; 3mf is always mm, Z up) and up (y or z), optionally filtered by nodes (no textures, skins, lights, camera or animation).',
+    'With format obj, stl or ply: triangles only, in unit (m, cm, mm, in, ft; defaults to recipe output.units or m) and up (y or z), optionally filtered by nodes (no textures, skins, lights, camera or animation).',
   ],
   drops: [
     'Motion tracks of node visible and opacity, material, morph, camera, light, sky and effects. The file holds their current pose.',

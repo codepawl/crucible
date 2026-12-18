@@ -78,7 +78,9 @@ export function registerFont(name, data) {
 }
 
 const EXTENDED_GLYPHS = expandExtendedGlyphs(DEFAULT_FONT_DATA.glyphs, EXTENDED_FONT_DATA);
-registerFont(DEFAULT_FONT_NAME, { ...DEFAULT_FONT_DATA, glyphs: { ...DEFAULT_FONT_DATA.glyphs, ...EXTENDED_GLYPHS.glyphs } });
+/** The default font with the Latin extensions and Vietnamese letters merged in: the table 3D text and text panels both read. */
+export const DEFAULT_FONT_WITH_EXTENSIONS = Object.freeze({ ...DEFAULT_FONT_DATA, glyphs: { ...DEFAULT_FONT_DATA.glyphs, ...EXTENDED_GLYPHS.glyphs } });
+registerFont(DEFAULT_FONT_NAME, DEFAULT_FONT_WITH_EXTENSIONS);
 
 export const SUPPORTED_CHARACTER_RANGES = 'printable ASCII (space to ~), Latin-1 (U+00A0 to U+00FF), Latin Extended-A (U+0100 to U+017F), Vietnamese (U+01A0, U+01A1, U+01AF, U+01B0, U+1EA0 to U+1EF9) and the dong sign (U+20AB)';
 

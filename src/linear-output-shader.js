@@ -6,7 +6,7 @@ import { registerShaderFeatureCode } from './shader-registry.js';
 const ANCHOR = '  if (POST_VOLUME) color = volumeFog(color);\n';
 const EXIT = `  if (hdrEnabled > 0.5) {
     float linearAlpha = POST_TRANSPARENT ? coverage : 1.0;
-    outputColor = vec4(color * linearAlpha, linearAlpha);
+    outputColor = vec4(color * (1.0 - fade) * linearAlpha, linearAlpha);
     return;
   }
 `;

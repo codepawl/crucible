@@ -15,6 +15,7 @@ import { TEXTURE_SET_RECIPE_FIELDS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_FIELDS, HEI
 import { normalizeMaterialWear, geometryWithSurfaceMasks } from './material-wear.js';
 import { ALL_LIGHTS_MASK, MATERIAL_LAYER_FIELDS, validateMaterialLayers } from './material-layers.js';
 import { recipeDiagnostics, closedRoomDiagnostic, droppedVertexAlphaDiagnostics } from './agent-diagnostics.js';
+import { liftFindings, withFindingContract } from './finding-contract.js';
 import { closedRoomShare, CLOSED_ROOM_SHARE } from './closed-room.js';
 import { roomEdgeLeakDiagnostic } from './room-edge-leak.js';
 import { depthLayerOf, flushOrderOf, MAXIMUM_DEPTH_LAYER, setFlushOrder } from './depth-layer.js';
@@ -1308,6 +1309,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       materialHandles: new Map(state.materialHandles),
       restParts: state.restParts,
       sourceRestParts: state.sourceRestParts,
+      // A restore shows the pose the scene had when it was saved, not the time the preview moved to since.
+      motionTime: state.motionTime,
     };
   }
 
@@ -1592,7 +1595,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     stagedState.terrainLodNodes = recipe.geometries.some(geometry => geometry.type === 'terrain') ? agentSceneModule('terrain').terrainLodNodesOf(recipe) : [];
     const animated = Boolean(stagedState.motionSampler || stagedState.physicsSampler || stagedState.particleSampler || stagedState.billboardSampler || assetRuntime.animators.length);
     stagedState.poseGraph = animated ? compile(recipe, geometries, localBounds, limits) : null;
-    stagedState.initialPose = animated ? poseAtPlayhead(stagedState) : stagePose(stagedState, null);
+    // A snapshot saved at the authored base pose (time null) restores to that pose, not to the keyed pose at 0.
+    const restoresBasePose = preferred?.motionTime === null;
+    stagedState.initialPose = animated && !restoresBasePose ? poseAtPlayhead(stagedState, preferred ? preferred.motionTime : state?.motionTime) : stagePose(stagedState, null);
     return stagedState;
   }
 
@@ -1935,8 +1940,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
 
   // An edit keeps the time the scene was sampled at (#2730): posing it at 0 again rebuilt and ranked every animated part,
   // and the host sampled the old time again right after. A rebaked light bake and a pose that fails at that time start at 0.
-  function poseAtPlayhead(stagedState) {
-    const time = state?.motionTime;
+  function poseAtPlayhead(stagedState, time = state?.motionTime) {
     if (typeof time !== 'number' || time === 0 || stagedState.recipe.bake?.rebake) {
       return stagePose(stagedState, 0);
     }
@@ -1992,7 +1996,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     lightBake = settled.lightBake;
     const { reflected, restParts } = stageRestParts(state.recipe, state.sourceRestParts, lightBake && { ...lightBake, reused: false }, state.graph);
     Object.assign(state, { restParts, bakeSkipped: settled.bakeSkipped, bakeReport: settled.bakeReport, reflectionReport: reflected ? reflected.report : null });
-    publishPose(state, state.poseGraph ? poseAtPlayhead(state) : stagePose(state, null));
+    // A scene shown at its authored base pose (time null) keeps that pose when its light lands.
+    publishPose(state, state.poseGraph && state.motionTime !== null ? poseAtPlayhead(state) : stagePose(state, null));
     topologyRevision++;
   }
 
@@ -2092,7 +2097,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     // After sampleMotion, the lights, sun and sky the motion tracks set at that time; the recipe keeps its authored values.
     get environment() {
       const environment = structuredClone(agentEnvironmentKey(state.recipe.environment));
-      // The time a grid sequence plays at (#1045): the rasterizer and the path tracer both pick the frame from it.
+      // The time a grid sequence plays at (#1045): the rasterizer picks the frame from it.
       if (environment.localVolumes?.some(volume => volume.frames)) environment.volumeTime = state.motionTime;
       const moved = state.movedLook ? agentSceneModule('motion').motionEnvironment(environment, state.movedLook) : environment;
       return hasParentedLights(moved) ? agentSceneModule('lightParenting').environmentAtPose(state, moved) : moved;
@@ -2126,7 +2131,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
      */
     editDiagnostics() {
       const { shown, unchanged } = repeatTracker.filter(this.inspect().diagnostics ?? [], name => partFingerprint(state.parts.find(part => part.name === name)));
-      const diagnostics = unchanged ? [...shown, { kind: 'coplanar-overlap-unchanged', severity: 'info', count: unchanged, message: unchangedFindingsLine(unchanged) }] : shown;
+      const diagnostics = unchanged ? [...shown, withFindingContract({ kind: 'coplanar-overlap-unchanged', severity: 'info', count: unchanged, message: unchangedFindingsLine(unchanged) })] : shown;
       return diagnostics.length ? { diagnostics } : {};
     },
     get postPasses() {
@@ -2383,7 +2388,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         return agentSceneModuleLoaded('locks') ? agentSceneModule('locks').withLockFlag(result, state.recipe) : result;
       });
       const resident = geometryStats(ownedGeometryRecords());
-      const diagnostics = [...recipeDiagnostics(state.recipe), ...droppedVertexAlphaDiagnostics(state.parts), ...closedRoomProblems(), ...(skyTraceReport ? agentSceneModule('floorSky').skyTraceProblems(skyTraceReport) : []), ...staleBakeProblems(), ...(state.bakeSkipped ? [agentSceneModule('bake').bakeSkippedDiagnostic(state.bakeSkipped)] : []),...(state.reflectionSkipped ? [agentSceneModule('reflections').reflectionSkippedDiagnostic(state.reflectionSkipped)] : []), ...coplanarProblems(), ...(agentSceneModuleLoaded('unsupportedPart') ? agentSceneModule('unsupportedPart').unsupportedPartProblems(state.parts, state.recipe, revision) : []), ...(state.particleSampler?.diagnostics() ?? []), ...(state.assetRuntime.animators.length ? agentSceneModule('assets').placedClipDiagnostics(state.assetRuntime) : [])];
+      const diagnostics = liftFindings([...recipeDiagnostics(state.recipe), ...droppedVertexAlphaDiagnostics(state.parts), ...closedRoomProblems(), ...(skyTraceReport ? agentSceneModule('floorSky').skyTraceProblems(skyTraceReport) : []), ...staleBakeProblems(), ...(state.bakeSkipped ? [agentSceneModule('bake').bakeSkippedDiagnostic(state.bakeSkipped)] : []),...(state.reflectionSkipped ? [agentSceneModule('reflections').reflectionSkippedDiagnostic(state.reflectionSkipped)] : []), ...coplanarProblems(), ...(agentSceneModuleLoaded('unsupportedPart') ? agentSceneModule('unsupportedPart').unsupportedPartProblems(state.parts, state.recipe, revision) : []), ...(state.particleSampler?.diagnostics() ?? []), ...(state.assetRuntime.animators.length ? agentSceneModule('assets').placedClipDiagnostics(state.assetRuntime) : [])]);
       return {
         revision, topologyRevision,
         ...(state.recipe.motion?.ik?.length ? { motionIk: agentSceneModule('motion').compileAgentMotion(state.recipe.motion, state.recipe).sweepIk() } : {}),

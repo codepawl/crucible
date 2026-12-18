@@ -1,6 +1,6 @@
 // Glass that bends light at two interfaces, the way a ball lens does. The liquid shader treats the body behind a glass fragment as a
 // sphere tangent to the surface: the view ray bends where it enters, crosses a chord of the sphere and bends again where it leaves,
-// so a thick sphere magnifies and inverts what lies behind it, as the path tracer shows. A flat pane (an infinite radius) leaves the
+// so a thick sphere magnifies and inverts what lies behind it, as a real lens does. A flat pane (an infinite radius) leaves the
 // ray parallel, shifted sideways by the pane, and a thin-walled surface (thickness 0) leaves it alone.
 // The GLSL below follows the JavaScript reference line by line, so a test of the reference covers the shader.
 

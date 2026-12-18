@@ -188,7 +188,7 @@ function fakePreview({ failOnFrame } = {}) {
   async function invoke(method, input) {
     calls.push({ method, input });
     if (method === 'exportRecipe') return { revision: 7, recipe: recipeWithSky };
-    if (method === 'restoreRecipe') return { revision: 9999 };
+    if (method === 'fitLookBegin' || method === 'fitLookEnd') return { sessionId: input.sessionId };
     for (const operation of input.operations) {
       if (operation.type === 'set-environment') Object.assign(values, { keyIntensity: operation.environment.keyIntensity });
     }
@@ -206,7 +206,7 @@ function fitInput(truth) {
     regions: [{ label: 'high sky', shot: 'sky', rect: [0, 0, 1, 1], lab: reference.lab }], free: [{ parameter: 'keyIntensity', min: 0, max: 4 }] };
 }
 
-test('runFitLook renders each candidate through the preview, returns scene_apply operations and puts the recipe back', async () => {
+test('runFitLook renders each candidate through the preview, returns scene_apply operations and ends on a scratch copy', async () => {
   const preview = fakePreview();
   const sizes = [];
   const result = await runFitLook({ input: fitInput(2.2), invoke: preview.invoke, setViewport: (width, height) => sizes.push([width, height]) });
@@ -220,14 +220,15 @@ test('runFitLook renders each candidate through the preview, returns scene_apply
   assert.equal(result.renders, result.evaluations);
   const frameCalls = preview.calls.filter(call => call.method === 'fitLookFrame');
   assert.deepEqual(frameCalls[0].input.operations[0], { type: 'set-camera', eye: [0, 2, 8], target: [0, 1, 0], up: [0, 1, 0], fov: 45 }, 'a shot without a camera uses the scene camera');
-  assert.equal(preview.calls.at(-1).method, 'restoreRecipe');
-  assert.equal(preview.calls.at(-1).input.recipe, recipeWithSky);
+  assert.equal(preview.calls.at(-1).method, 'fitLookEnd');
+  assert.equal(preview.calls.some(call => call.method === 'restoreRecipe'), false, 'the live scene is never edited, so nothing is restored');
+  assert.equal(preview.calls.find(call => call.method === 'fitLookBegin') !== undefined, true);
 });
 
-test('runFitLook puts the recipe back when a render fails', async () => {
+test('runFitLook swaps the scratch copy out when a render fails', async () => {
   const preview = fakePreview({ failOnFrame: 3 });
   await assert.rejects(runFitLook({ input: fitInput(2.2), invoke: preview.invoke, setViewport() {} }), /the preview lost its context/);
-  assert.equal(preview.calls.at(-1).method, 'restoreRecipe');
+  assert.equal(preview.calls.at(-1).method, 'fitLookEnd');
 });
 
 test('the capabilities note names every parameter and the limits the code enforces', async () => {

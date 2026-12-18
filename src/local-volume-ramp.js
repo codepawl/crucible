@@ -3,7 +3,7 @@ import { finiteRange, vectorField } from './volumetric.js';
 // The emission ramp of a local volume (#1046): the light a volume gives off at a point is a colour read from a short ramp by how much of the
 // source (the density, or a grid's temperature or flame channel) is there, so one volume can grade from a white-hot core to an orange edge.
 // This file holds only the checks. The ramp is baked to at most LOCAL_VOLUME_RAMP_STOPS colours (local-volume-ramp-bake.js), evenly spaced, that the
-// rasterizer's uniforms and the CPU path tracer both read and blend linearly, so the two agree by construction. A volume with no `emissionRamp` is untouched.
+// rasterizer's uniforms read and blend linearly. A volume with no `emissionRamp` is untouched.
 
 export const LOCAL_VOLUME_RAMP_STOPS = 8;
 export const LOCAL_VOLUME_RAMP_SOURCES = Object.freeze(['density', 'temperature', 'flame']);

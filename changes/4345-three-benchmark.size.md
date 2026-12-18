@@ -1,0 +1,2 @@
+- scene:agent-scene: about 10 bytes to rebuild the normal map spread program after a restored graphics context and to deform skinned and morphed parts in benchmark mode (#4345)
+- goal:agent-scene: the same bytes; both fixes are a single check or argument (#4345)

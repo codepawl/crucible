@@ -21,7 +21,7 @@ vec2 equirectangularFromDirection(vec3 direction) {
 }
 `;
 
-/** The half-angle of the sun in radians when the environment gives no sunAngularRadius; the path tracer's sun uses the same default. */
+/** The half-angle of the sun in radians when the environment gives no sunAngularRadius. */
 export const DEFAULT_SUN_ANGULAR_RADIUS = Math.PI / 360;
 
 export const environmentLookupGlsl = `

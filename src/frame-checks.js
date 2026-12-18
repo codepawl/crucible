@@ -4,6 +4,8 @@
  * message, fix); each fix names a field and a value to try. Framing is sphere-against-frustum math on part bounds and
  * exposure reads a 64 by 64 copy of the frame. The stale bake check lives in `agent-bake.js`, which loads with a bake.
  */
+import { withFindingContract } from './finding-contract.js';
+
 const TINY_SUBJECT_RATIO = 0.05;
 const BLACK_LUMA = 5 / 255;
 const WHITE_LUMA = 250 / 255;
@@ -383,6 +385,6 @@ export function mergeFrameDiagnostics(metrics, frameDiagnostics) {
   metrics.diagnostics ??= [];
   for (const problem of frameDiagnostics) {
     const known = metrics.diagnostics.some(entry => entry.kind === problem.kind && entry.target === problem.target && (problem.outsideCount !== undefined || entry.message === problem.message));
-    if (!known && metrics.diagnostics.length < MAXIMUM_JOB_DIAGNOSTICS) metrics.diagnostics.push(problem);
+    if (!known && metrics.diagnostics.length < MAXIMUM_JOB_DIAGNOSTICS) metrics.diagnostics.push(withFindingContract(problem));
   }
 }

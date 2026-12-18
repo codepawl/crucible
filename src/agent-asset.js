@@ -2,6 +2,7 @@ import { mat4, mat3 } from 'gl-matrix';
 import { createAgentScene, geometryBufferBytes, REVISION_HISTORY_LIMIT } from './agent-scene.js';
 import { environmentPatchWithSetup } from './agent-look.js';
 import { assetDiagnostics } from './agent-diagnostics.js';
+import { liftFindings } from './finding-contract.js';
 import { fitPerspectiveDistance } from './camera.js';
 import { skinnedWorldBounds, validateSkinGeometry, validateSkinPose } from './skinning.js';
 import { validateMorphGeometry, validateMorphTransform } from './morph.js';
@@ -867,13 +868,13 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
 
   /** scene_inspect's motionIk: how each solver fares across the clip, from a sampler that leaves the published pose alone. */
   function diagnosticsReport() {
-    const diagnostics = assetDiagnostics({
+    const diagnostics = liftFindings(assetDiagnostics({
       assetId: canonicalAssetId,
       warnings: asset.warnings,
       skinnedParts: records.filter(record => record.source.skin).length,
       jointCount: [...sourceNodes.values()].filter(node => node.joint).length,
       clipCount: asset.animations.length,
-    });
+    }));
     return diagnostics.length ? { diagnostics } : {};
   }
 

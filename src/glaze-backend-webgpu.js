@@ -124,7 +124,7 @@ export class WebGPUGlazeBackend {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    // Shared GPUDevice stays open for other Crucible callers (e.g. Cook WebGPU path tracer); unconfigure only our canvas.
+    // Shared GPUDevice stays open for other Crucible callers (for example another renderer in the same page); unconfigure only our canvas.
     this.context.unconfigure?.();
   }
 }

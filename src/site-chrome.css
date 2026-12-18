@@ -201,6 +201,14 @@
   .themed .nav .button { min-height: 40px; padding: 0 12px; }
   .themed .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
+/* At 320 px the header ran past the screen and the page scrolled sideways; tighten it so Open Studio stays on one line. */
+@media (max-width: 340px) {
+  .themed .nav { gap: 8px; padding: 0 10px; }
+  .themed .brand { font-size: 18px; }
+  .themed .nav-links { gap: 4px; }
+  .themed .nav-links a:not(.button) { padding: 0 2px; }
+  .themed .nav-links a.button { padding: 0 12px; white-space: nowrap; }
+}
 @media (prefers-reduced-motion: reduce) {
   .themed *, .themed *::before, .themed *::after { animation: none !important; transition: none !important; }
 }

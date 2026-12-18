@@ -26,14 +26,40 @@ function boxesIntersect(first, second, gap = 6) {
   );
 }
 
-function wrapLines(text, maxCharsPerLine) {
+export const DEFAULT_CALLOUT_COLOR = '#fc9132';
+export const OVERLAY_MEDIA_FITS = Object.freeze(['cover', 'contain']);
+
+function estimatedTextMeasurer(fontPx, widthRatio) {
+  return text => String(text).length * fontPx * widthRatio;
+}
+
+// Layout with no 2D context (agents, tests, node) has no glyph metrics, so it falls back to a per-character width
+// estimate. Both paths wrap by pixel width through the same measurer, so only the width source differs: painting
+// with a context (paintOverlayShot, or the `context` option) uses the real font widths.
+function textMeasurer(measureText, fontPx, weight, fallbackWidthRatio) {
+  if (typeof measureText !== 'function') return estimatedTextMeasurer(fontPx, fallbackWidthRatio);
+  return text => measureText(String(text), fontPx, weight);
+}
+
+/**
+ * Builds the `measureText` option of evaluateOverlayLayers from a 2D context, so boxes and line breaks follow
+ * the real glyph widths of `fontFamily` instead of a per-character estimate.
+ */
+export function createContextTextMeasurer(context, fontFamily = '"Inter", system-ui, sans-serif') {
+  return (text, fontPx, weight) => {
+    context.font = `${weight} ${fontPx}px ${fontFamily}`;
+    return context.measureText(text).width;
+  };
+}
+
+function wrapLines(text, fitsOnLine) {
   const words = String(text ?? '').trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const lines = [];
   let current = words[0];
   for (let index = 1; index < words.length; index++) {
     const next = words[index];
-    if (current.length + 1 + next.length <= maxCharsPerLine) {
+    if (fitsOnLine(`${current} ${next}`)) {
       current += ` ${next}`;
     } else {
       lines.push(current);
@@ -58,7 +84,11 @@ function boxForAnchor(anchor, boxWidth, boxHeight, width, height, marginX, margi
   return { x: Math.round(horizontal), y: Math.round(vertical), width: Math.round(boxWidth), height: Math.round(boxHeight) };
 }
 
-function evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio }) {
+function lineFits(measure, maxWidthPx) {
+  return candidate => measure(candidate) <= maxWidthPx;
+}
+
+function evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio, measureText }) {
   const start = Number(layer.start ?? 0);
   const end = Number(layer.end ?? 999);
   if (shotTime < start || shotTime > end) return null;
@@ -70,10 +100,11 @@ function evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio 
   const subtitleFontPx = Math.round(16 * scaleFactor);
   const paddingX = Math.round(18 * scaleFactor);
   const paddingY = Math.round(14 * scaleFactor);
-  const approxCharWidth = titleFontPx * 0.52;
-  const charsPerLine = Math.max(14, Math.floor((maxWidth - paddingX * 2) / approxCharWidth));
-  const titleLines = wrapLines(layer.text, charsPerLine);
-  const subtitleLines = layer.subtitle ? wrapLines(layer.subtitle, Math.max(18, Math.floor((maxWidth - paddingX * 2) / (subtitleFontPx * 0.52)))) : [];
+  const textBudget = maxWidth - paddingX * 2;
+  const measureTitle = textMeasurer(measureText, titleFontPx, 600, 0.52);
+  const measureSubtitle = textMeasurer(measureText, subtitleFontPx, 400, 0.52);
+  const titleLines = wrapLines(layer.text, lineFits(measureTitle, textBudget));
+  const subtitleLines = layer.subtitle ? wrapLines(layer.subtitle, lineFits(measureSubtitle, textBudget)) : [];
   const lineHeightTitle = Math.round(titleFontPx * 1.22);
   const lineHeightSub = Math.round(subtitleFontPx * 1.35);
   const boxHeight = paddingY * 2 + titleLines.length * lineHeightTitle + (subtitleLines.length ? 8 + subtitleLines.length * lineHeightSub : 0);
@@ -98,7 +129,23 @@ function evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio 
   };
 }
 
-function evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRatio, camera, world }) {
+function resolveCalloutColor(color) {
+  if (color === undefined) return DEFAULT_CALLOUT_COLOR;
+  if (typeof color !== 'string' || color.trim() === '') {
+    throw new RangeError('Callout color must be a non-empty CSS color string, such as "#fc9132".');
+  }
+  return color;
+}
+
+function resolveMediaFit(fit) {
+  if (fit === undefined) return 'cover';
+  if (!OVERLAY_MEDIA_FITS.includes(fit)) {
+    throw new RangeError(`frame2d fit must be one of ${OVERLAY_MEDIA_FITS.join(', ')}; got ${JSON.stringify(fit)}.`);
+  }
+  return fit;
+}
+
+function evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRatio, camera, world, measureText }) {
   const start = Number(layer.start ?? 0);
   const end = Number(layer.end ?? 999);
   if (shotTime < start || shotTime > end) return null;
@@ -117,7 +164,8 @@ function evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRati
   const fontPx = Math.round(15 * scaleFactor);
   const paddingX = Math.round(12 * scaleFactor);
   const paddingY = Math.round(8 * scaleFactor);
-  const textWidth = Math.min(Math.round(width * 0.36), Math.max(120, Math.round(String(layer.text ?? '').length * fontPx * 0.56 + paddingX * 2)));
+  const measureCallout = textMeasurer(measureText, fontPx, 500, 0.56);
+  const textWidth = Math.min(Math.round(width * 0.36), Math.max(120, Math.round(measureCallout(layer.text ?? '') + paddingX * 2)));
   const boxHeight = Math.round(fontPx * 1.4 + paddingY * 2);
   const offsetRight = screenPoint.x < width * 0.62;
   const offsetDown = screenPoint.y > height * 0.32;
@@ -133,6 +181,7 @@ function evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRati
   return {
     id: layer.id,
     type: 'callout',
+    color: resolveCalloutColor(layer.color),
     opacity,
     anchorScreen: { x: Math.round(screenPoint.x), y: Math.round(screenPoint.y) },
     box,
@@ -152,6 +201,7 @@ function evaluateFrame2dOverlay(layer, shotTime, { width, height }) {
     type: 'frame2d',
     slotId: layer.slotId ?? layer.id,
     bezel: layer.bezel ?? 'minimal',
+    fit: resolveMediaFit(layer.fit),
     placeholderTitle: layer.placeholderTitle ?? 'Drop media clip',
     placeholderHint: layer.placeholderHint ?? 'MP4, WebM, or PNG',
     opacity: easeOutCubic((shotTime - start) / 0.2),
@@ -164,7 +214,7 @@ function evaluateFrame2dOverlay(layer, shotTime, { width, height }) {
   };
 }
 
-function evaluateCaptionOverlay(captionText, { width, height, safeMarginRatio }) {
+function evaluateCaptionOverlay(captionText, { width, height, safeMarginRatio, measureText }) {
   const trimmed = String(captionText ?? '').trim();
   if (!trimmed) return null;
   const marginX = Math.round(width * safeMarginRatio);
@@ -172,10 +222,11 @@ function evaluateCaptionOverlay(captionText, { width, height, safeMarginRatio })
   const scaleFactor = clamp(Math.min(width, height) / 720, 0.75, 1.45);
   const fontPx = Math.round(18 * scaleFactor);
   const maxWidth = Math.min(width - marginX * 2, Math.round(width * 0.76));
-  const lines = wrapLines(trimmed, Math.max(20, Math.floor((maxWidth - 28) / (fontPx * 0.52))));
+  const measureCaption = textMeasurer(measureText, fontPx, 500, 0.54);
+  const lines = wrapLines(trimmed, lineFits(measureCaption, maxWidth - 28));
   const lineHeight = Math.round(fontPx * 1.35);
   const boxHeight = Math.round(18 * scaleFactor + lines.length * lineHeight);
-  const boxWidth = Math.min(maxWidth, Math.max(180, Math.max(...lines.map(line => line.length)) * Math.round(fontPx * 0.54) + 32));
+  const boxWidth = Math.min(maxWidth, Math.max(180, Math.ceil(Math.max(...lines.map(measureCaption))) + 32));
   return {
     id: 'active-subtitle',
     type: 'caption',
@@ -199,14 +250,18 @@ export function evaluateOverlayLayers(shot, shotTime, {
   camera = null,
   world = true,
   activeCaptionText = '',
+  measureText = null,
+  context = null,
+  fontFamily,
 } = {}) {
+  const measure = measureText ?? (context ? createContextTextMeasurer(context, fontFamily) : null);
   const evaluated = [];
   for (const layer of shot?.overlays ?? []) {
     if (layer.type === 'title') {
-      const card = evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio });
+      const card = evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio, measureText: measure });
       if (card) evaluated.push(card);
     } else if (layer.type === 'callout') {
-      const pin = evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRatio, camera, world });
+      const pin = evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRatio, camera, world, measureText: measure });
       if (pin) evaluated.push(pin);
     } else if (layer.type === 'frame2d') {
       const frame = evaluateFrame2dOverlay(layer, shotTime, { width, height });
@@ -214,7 +269,7 @@ export function evaluateOverlayLayers(shot, shotTime, {
     }
   }
   if (activeCaptionText) {
-    const caption = evaluateCaptionOverlay(activeCaptionText, { width, height, safeMarginRatio });
+    const caption = evaluateCaptionOverlay(activeCaptionText, { width, height, safeMarginRatio, measureText: measure });
     if (caption) evaluated.push(caption);
   }
   return evaluated;
@@ -276,6 +331,45 @@ function drawRoundedRectPath(context, x, y, width, height, radius) {
   context.closePath();
 }
 
+function mediaNaturalSize(media) {
+  const naturalWidth = media.videoWidth || media.naturalWidth || media.width || 0;
+  const naturalHeight = media.videoHeight || media.naturalHeight || media.height || 0;
+  return { naturalWidth, naturalHeight };
+}
+
+/** Source and destination rectangles that place media in a box with CSS object-fit semantics. */
+export function fitMediaRects(media, box, fit = 'cover') {
+  const { naturalWidth, naturalHeight } = mediaNaturalSize(media);
+  if (!(naturalWidth > 0 && naturalHeight > 0)) return null;
+  const scale = fit === 'contain'
+    ? Math.min(box.width / naturalWidth, box.height / naturalHeight)
+    : Math.max(box.width / naturalWidth, box.height / naturalHeight);
+  const drawnWidth = naturalWidth * scale;
+  const drawnHeight = naturalHeight * scale;
+  if (fit === 'contain') {
+    return {
+      source: { x: 0, y: 0, width: naturalWidth, height: naturalHeight },
+      destination: { x: box.x + (box.width - drawnWidth) / 2, y: box.y + (box.height - drawnHeight) / 2, width: drawnWidth, height: drawnHeight },
+    };
+  }
+  const sourceWidth = box.width / scale;
+  const sourceHeight = box.height / scale;
+  return {
+    source: { x: (naturalWidth - sourceWidth) / 2, y: (naturalHeight - sourceHeight) / 2, width: sourceWidth, height: sourceHeight },
+    destination: { x: box.x, y: box.y, width: box.width, height: box.height },
+  };
+}
+
+function drawFittedMedia(context, media, box, fit) {
+  const rects = fitMediaRects(media, box, fit);
+  if (!rects) {
+    context.drawImage(media, box.x, box.y, box.width, box.height);
+    return;
+  }
+  const { source, destination } = rects;
+  context.drawImage(media, source.x, source.y, source.width, source.height, destination.x, destination.y, destination.width, destination.height);
+}
+
 export function paintOverlayFrame(context, evaluatedLayers, {
   width = 1280,
   height = 720,
@@ -311,7 +405,7 @@ export function paintOverlayFrame(context, evaluatedLayers, {
         context.save();
         drawRoundedRectPath(context, innerX, innerY, innerW, innerH, CARD_CORNER_RADIUS_PX);
         context.clip();
-        context.drawImage(media, innerX, innerY, innerW, innerH);
+        drawFittedMedia(context, media, { x: innerX, y: innerY, width: innerW, height: innerH }, item.fit);
         context.restore();
       } else {
         drawRoundedRectPath(context, innerX, innerY, innerW, innerH, CARD_CORNER_RADIUS_PX);
@@ -356,13 +450,14 @@ export function paintOverlayFrame(context, evaluatedLayers, {
       const box = item.box;
       const elbowX = clamp(item.anchorScreen.x, box.x, box.x + box.width);
       const elbowY = box.y < item.anchorScreen.y ? box.y + box.height : box.y;
-      context.strokeStyle = '#fc9132';
+      const calloutColor = item.color ?? DEFAULT_CALLOUT_COLOR;
+      context.strokeStyle = calloutColor;
       context.lineWidth = 2;
       context.beginPath();
       context.moveTo(item.anchorScreen.x, item.anchorScreen.y);
       context.lineTo(elbowX, elbowY);
       context.stroke();
-      context.fillStyle = '#fc9132';
+      context.fillStyle = calloutColor;
       context.beginPath();
       context.arc(item.anchorScreen.x, item.anchorScreen.y, 5, 0, Math.PI * 2);
       context.fill();
@@ -392,4 +487,17 @@ export function paintOverlayFrame(context, evaluatedLayers, {
     context.restore();
   }
   context.restore();
+}
+
+/** Evaluates the shot overlays with the real glyph widths of `context` and paints them in one step. */
+export function paintOverlayShot(context, shot, shotTime, {
+  width = 1280,
+  height = 720,
+  fontFamily = '"Inter", system-ui, sans-serif',
+  mediaLookup,
+  ...layoutOptions
+} = {}) {
+  const layers = evaluateOverlayLayers(shot, shotTime, { ...layoutOptions, width, height, context, fontFamily });
+  paintOverlayFrame(context, layers, { width, height, fontFamily, mediaLookup });
+  return layers;
 }

@@ -1,4 +1,5 @@
 import { createDiagnosticBag } from '../../src/diagnostic-bag.js';
+import { toFindingResult } from '../../src/finding-contract.js';
 import { createSceneBvhCache } from '../../src/scene-bvh-cache.js';
 import { compileScene } from './src/compile-gate.js';
 import { lintScene } from './src/scene-linter.js';
@@ -20,7 +21,7 @@ export function runSceneGate({ recipe = null, parts = [], revision = 0, bvhCache
   const combined = createDiagnosticBag({ maxFindings: resolved.maxFindings });
   combined.merge(compiler.findings);
   combined.merge(linter.findings);
-  const result = combined.toResult({ stage: 'gate', maxFindings: resolved.maxFindings });
+  const result = toFindingResult(combined, { stage: 'gate', maxFindings: resolved.maxFindings });
   result.counts.suppressed = compiler.counts.suppressed + linter.counts.suppressed;
   return result;
 }

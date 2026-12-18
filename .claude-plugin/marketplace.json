@@ -5,7 +5,7 @@
     "url": "https://crucible.codepawl.com"
   },
   "metadata": {
-    "description": "Crucible, a realtime 3D engine for the web that AI agents drive through MCP."
+    "description": "Crucible, an open optimized 3D engine an AI agent drives through MCP, with the Glaze WebGL2/WebGPU renderer, .cru v2 scenes and MP4/GLB export."
   },
   "plugins": [
     {

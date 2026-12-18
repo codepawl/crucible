@@ -88,7 +88,7 @@ const ANISOTROPY_MAIN_SETUP = `  if (materialAnisotropy.x > 0.0) {
 `;
 
 // A material graph's fresnel factor of emission (material-graph.js): Schlick's curve for the IOR in materialEmissionFresnel,
-// the same curve as fresnelSchlick in material-layers.js, which the CPU path tracer uses.
+// the same curve as fresnelSchlick in material-layers.js.
 registerShaderFeatureCode('emissionFresnel', Object.freeze({
   declarations: 'uniform float materialEmissionFresnel;\n',
   emissionHook: `  float emissionNormalIncidence = (materialEmissionFresnel - 1.0) / (materialEmissionFresnel + 1.0);

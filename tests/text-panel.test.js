@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createAgentScene } from '../src/agent-scene.js';
 import { CrucibleRenderer, DEFAULT_TEXTURE_ANISOTROPY, configureTexture, textureDescriptorInfo } from '../src/renderer.js';
-import { layoutTextPanel, normalizeTextPanel, rasterizeTextPanel, textPanelTextureSize } from '../src/text-panel.js';
+import { createTextPanelTextures, layoutTextPanel, normalizeTextPanel, rasterizeTextPanel, stemDarkeningPixels, textPanelTextureSize } from '../src/text-panel.js';
 
 const SIGN = { content: 'OPEN\nCoffee 24h', width: 2, height: 0.8, fontSize: 0.25, color: [1, 0.9, 0.6], background: [0.1, 0.05, 0.02], resolution: 128 };
 
@@ -17,7 +17,7 @@ test('the same text panel gives the same bytes on every run (#3237)', () => {
   const second = rasterizeTextPanel(normalizeTextPanel({ ...SIGN }));
   assert.equal(digest(first), digest(second));
   assert.equal(first.width, 256);
-  assert.equal(first.height, 102);
+  assert.equal(first.height, 128);
   assert.notEqual(digest(first), digest(rasterizeTextPanel(normalizeTextPanel({ ...SIGN, content: 'CLOSED' }))));
 });
 
@@ -218,17 +218,55 @@ test('a text panel texture gets a mip chain, trilinear minification and anisotro
   const renderer = Object.create(CrucibleRenderer.prototype);
   renderer.maxAnisotropy = DEFAULT_TEXTURE_ANISOTROPY;
   const generatedMipmaps = [];
+  const uploadedLevels = [];
   renderer.context = {
     TEXTURE_2D: 3553, TEXTURE_WRAP_S: 10242, TEXTURE_WRAP_T: 10243, TEXTURE_MIN_FILTER: 10241, TEXTURE_MAG_FILTER: 10240,
     getExtension: () => ({ TEXTURE_MAX_ANISOTROPY_EXT: 34046, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 34047 }),
     getParameter: () => 16,
     texParameteri() {},
     generateMipmap: target => generatedMipmaps.push(target),
+    texImage2D: (target, level, format, width, height) => uploadedLevels.push([level, width, height]),
     texParameterf: (target, name, value) => appliedLevels.push(value),
   };
   configureTexture(renderer, info);
-  assert.deepEqual(generatedMipmaps, [3553]);
+  assert.deepEqual(generatedMipmaps, [], 'the panel draws its own mip levels from the outlines, so the driver builds none (#4324)');
+  assert.equal(uploadedLevels.length, descriptor.mipLevels.length);
+  assert.deepEqual(uploadedLevels[0], [1, info.width >> 1, info.height >> 1]);
   assert.deepEqual(appliedLevels, [16]);
+});
+
+test('a text panel texture has power-of-two sides, so the driver builds a clean mip chain (#4324)', () => {
+  const faces = [[1.8, 0.7, 512], [1.8, 0.7, 128], [2, 0.5, 511], [0.3, 0.3, 100], [40, 10, 2048], [0.01, 100, 16]];
+  for (const [width, height, resolution] of faces) {
+    const size = textPanelTextureSize(normalizeTextPanel({ content: 'Dong', width, height, resolution }));
+    for (const side of [size.width, size.height]) {
+      assert.equal(Math.log2(side) % 1, 0, `${width} x ${height} at ${resolution} gives a side of ${side}`);
+      assert.ok(side >= 8 && side <= 1024);
+    }
+    const info = textureDescriptorInfo(createTextPanelTextures(normalizeTextPanel({ content: 'Dong', width, height, resolution })).map);
+    assert.equal(info.mipmaps, true);
+  }
+});
+
+test('stretching a text panel to a power-of-two texture keeps the glyph shapes and the panel layout (#4324)', () => {
+  const panel = normalizeTextPanel({ content: 'OO', width: 1.8, height: 0.7, fontSize: 0.35, color: [0, 0, 0], background: [1, 1, 1], align: 'left', padding: 0, resolution: 512 });
+  const frame = rasterizeTextPanel(panel);
+  let top = frame.height;
+  let bottom = -1;
+  let right = -1;
+  for (let row = 0; row < frame.height; row++) {
+    for (let column = 0; column < frame.width; column++) {
+      if (frame.data[(row * frame.width + column) * 4] > 128) continue;
+      top = Math.min(top, row);
+      bottom = Math.max(bottom, row);
+      right = Math.max(right, column);
+    }
+  }
+  const metresAcross = (right + 1) / frame.width * panel.width;
+  const metresUp = (bottom + 1 - top) / frame.height * panel.height;
+  const capHeightMetres = 0.35 * 0.73;
+  assert.ok(Math.abs(metresUp - capHeightMetres) / capHeightMetres < 0.1, `the O is ${metresUp.toFixed(3)} m tall, expected about ${capHeightMetres.toFixed(3)}`);
+  assert.ok(metresAcross > capHeightMetres && metresAcross < 3 * capHeightMetres, `two O fill ${metresAcross.toFixed(3)} m`);
 });
 
 // The world bounding box top of the parts named in `names`, from the scene's own part matrices and geometry.
@@ -318,4 +356,80 @@ test('a billboard casts no shadow unless castShadow is true, a sign on a face ke
   assert.equal(flagOf('tag-shadowed'), true);
   assert.notEqual(flagOf('sign'), false);
   assert.notEqual(flagOf('post'), false);
+});
+
+test('Vietnamese letters resolve to real glyphs and draw different pixels than "?" (#4304)', () => {
+  const panel = { width: 4, height: 1, fontSize: 0.6, resolution: 128 };
+  const vietnamese = rasterizeTextPanel(normalizeTextPanel({ ...panel, content: 'Việt Nam' }));
+  const question = rasterizeTextPanel(normalizeTextPanel({ ...panel, content: 'Vi?t Nam' }));
+  assert.notEqual(digest(vietnamese), digest(question));
+  const accented = layoutTextPanel(normalizeTextPanel({ ...panel, content: 'ệ' }));
+  const fallback = layoutTextPanel(normalizeTextPanel({ ...panel, content: '?' }));
+  assert.notEqual(accented.lines[0].width, fallback.lines[0].width);
+  const unknown = rasterizeTextPanel(normalizeTextPanel({ ...panel, content: '\u4e2d' }));
+  assert.equal(digest(unknown), digest(rasterizeTextPanel(normalizeTextPanel({ ...panel, content: '?' }))));
+});
+
+test('the default font size shrinks until every wrapped line fits the panel height (#4304)', () => {
+  const content = 'one two three four five six seven eight nine ten';
+  const panel = normalizeTextPanel({ content, width: 1, height: 0.4, resolution: 128 });
+  const layout = layoutTextPanel(panel);
+  assert.ok(layout.lines.length > 1);
+  assert.ok(panel.fontSize < 0.4 * 0.5, 'smaller than half the height');
+  const block = layout.lines.length * 1.2 * panel.fontSize;
+  assert.ok(block <= panel.height - 2 * panel.padding + 1e-9, `${block} fits ${panel.height - 2 * panel.padding}`);
+});
+
+test('the default font size is the largest that fits, not shrunk past it by the default line count (#4304)', () => {
+  const content = 'Dòng chữ dài này phải xuống hai dòng mà không bị cắt';
+  const panel = normalizeTextPanel({ content, width: 1.8, height: 0.7, wrap: true, resolution: 256 });
+  const available = panel.height - 2 * panel.padding;
+  const blockHeight = fontSize => layoutTextPanel({ ...panel, fontSize }).lines.length * 1.2 * fontSize;
+  assert.ok(blockHeight(panel.fontSize) <= available + 1e-9, 'the chosen size fits');
+  assert.ok(blockHeight(panel.fontSize * 1.02) > available, 'two percent larger no longer fits, so the size is not shrunk too far');
+  assert.ok(layoutTextPanel(panel).lines.length <= 3, 'the sentence wraps into a few lines, not one long tiny line');
+});
+
+test('a default size that already fits stays half the height and a given size is kept (#4304)', () => {
+  assert.equal(normalizeTextPanel({ content: 'OPEN', width: 4, height: 0.6 }).fontSize, 0.3);
+  const given = normalizeTextPanel({ content: 'one two three four five six seven eight nine ten', width: 1, height: 0.4, fontSize: 0.3 });
+  assert.equal(given.fontSize, 0.3);
+});
+
+test('a fitted small font gets readable pixels per em from the default resolution, an explicit one is kept (#4304)', () => {
+  const content = 'Dòng chữ dài này phải xuống nhiều dòng để thử độ rõ của chữ nhỏ trên tấm biển này nhé bạn ơi';
+  const panel = normalizeTextPanel({ content, width: 1.2, height: 0.5 });
+  const pixelsPerEm = textPanelTextureSize(panel).width / panel.width * panel.fontSize;
+  assert.ok(panel.fontSize < 0.1, `small font ${panel.fontSize}`);
+  assert.ok(panel.resolution > 256);
+  assert.ok(pixelsPerEm >= 63.5, `${pixelsPerEm} pixels per em`);
+  const explicit = normalizeTextPanel({ content, width: 1.2, height: 0.5, resolution: 100 });
+  assert.equal(explicit.resolution, 100);
+});
+
+test('the raised resolution stops at the texture side cap and a short label keeps 256 (#4304)', () => {
+  const wide = normalizeTextPanel({ content: 'a b c d e f g h i j k l m n o p q r s t u v w x y z '.repeat(8), width: 8, height: 0.4 });
+  assert.ok(wide.resolution >= 128 && wide.resolution <= 2048);
+  assert.ok(textPanelTextureSize(wide).width <= 1024);
+  assert.equal(normalizeTextPanel({ content: 'OPEN', width: 2, height: 0.6 }).resolution, 256);
+});
+
+test('a text panel draws its own mip levels from the outlines, deterministically, with darker strokes at small sizes (#4324)', () => {
+  const panel = normalizeTextPanel({ content: 'Dong', width: 1.8, height: 0.7, color: [0, 0, 0], background: [1, 1, 1] });
+  const first = createTextPanelTextures(panel).map.mipLevels;
+  const second = createTextPanelTextures(panel).map.mipLevels;
+  const base = textPanelTextureSize(panel);
+  assert.equal(first.length, Math.floor(Math.log2(Math.max(base.width, base.height))));
+  first.forEach((level, index) => assert.equal(digest(level), digest(second[index])));
+  const ink = frame => frame.data.reduce((total, value, index) => total + (index % 4 === 0 ? 255 - value : 0), 0) / (frame.width * frame.height);
+  const level = first[2];
+  const plain = ink(rasterizeTextPanel(panel)) ;
+  assert.ok(ink(level) > plain, 'a coarse level holds at least the ink of the base level: stem darkening grows the outlines');
+});
+
+test('stem darkening fades to nothing from 48 pixels per em (#4324)', () => {
+  assert.equal(stemDarkeningPixels(48), 0);
+  assert.equal(stemDarkeningPixels(200), 0);
+  assert.ok(stemDarkeningPixels(8) > stemDarkeningPixels(24));
+  assert.ok(stemDarkeningPixels(1) <= 0.5);
 });

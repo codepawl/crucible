@@ -30,7 +30,7 @@ export function createFileSceneClipPlayer({ asset, posedParts, sceneParts, rende
   const partsToUpdate = rendererParts.filter((part, index) => posed.has(sceneParts[index]));
   return {
     clip,
-    // Poses the asset's parts without a renderer: the native path tracer packs the parts themselves (skinned vertices included),
+    // Poses the asset's parts without a renderer: a caller can pack the parts themselves (skinned vertices included),
     // so it needs the pose and no updateParts call.
     applyAt(seconds) {
       asset.applyAnimation(fileSceneClipTime(seconds, clip.duration), 0);
@@ -44,7 +44,7 @@ export function createFileSceneClipPlayer({ asset, posedParts, sceneParts, rende
 
 // The frame function of a scene-file page: it poses the clip (when the GLB has one) and then renders at the camera's pose for the
 // time. `camera` is a camera sampler or null; without one the scene file's own eye and target are used. The returned function
-// carries its clip player as `clipPlayer` (null without a clip), so the native path tracer can pose the same clip.
+// carries its clip player as `clipPlayer` (null without a clip), so a caller can pose the same clip.
 export function createFileSceneRenderAt({ asset, posedParts, sceneParts, rendererParts, renderer, camera, description, frame, motionBlur = null }) {
   const clipPlayer = createFileSceneClipPlayer({ asset, posedParts, sceneParts, rendererParts });
   // Only a scene with ground cover passes the time, so grass sways; every other scene draws as before.

@@ -2,7 +2,7 @@
 
 Real surfaces layer full materials over each other: rock under soil under moss, or bare steel under chipping paint. `layers` on a surface material (or `pattern: { "type": "layers", "layers": [...] }`) stacks up to four full PBR materials and sharpens transitions by each layer's height with `heightBlend`, so high ridges poke through cover instead of blurring into a soft fade.
 
-The stack bakes once per texel into standard colour, normal, and metallic-roughness maps, so the rasterizer, WebGPU path tracer, CPU path tracer, and native path tracer all render the same surface.
+The stack bakes once per texel into standard colour, normal, and metallic-roughness maps, so the rasterizer renders the same surface.
 
 ## Quick example
 

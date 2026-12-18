@@ -29,7 +29,7 @@ export const MAX_BAKE_RAY_WORK = 400_000_000;
 export const MAX_BAKE_TEXELS = 1_000_000;
 export const MAX_BAKE_TRIANGLES = 200_000;
 export const MAX_BAKE_PARTS = 256;
-// The GPU tracer takes as many parts as the path tracer does (MAX_TRACE_PARTS); the CPU bake keeps 256.
+// The GPU bake takes up to MAX_TRACE_PARTS parts; the CPU bake keeps 256.
 export const MAX_GPU_BAKE_PARTS = 1024;
 const BAKE_BACKENDS = ['cpu', 'gpu', 'webgpu', 'native'];
 export const MAX_BAKE_POINT_LIGHTS = MAX_POINT_LIGHTS;
@@ -102,7 +102,7 @@ function checkedLightBasics(light, label) {
   }
 }
 
-/** Spot lights in the form the path tracer uses: a unit axis, the cosine of the outer half angle and the soft edge width. */
+/** Spot lights in the form the bake uses: a unit axis, the cosine of the outer half angle and the soft edge width. */
 function normalizeSpotLights(spotLights) {
   checkedLightList(spotLights, MAX_BAKE_SPOT_LIGHTS, 'spot lights');
   return spotLights.map((light, index) => {
