@@ -45,9 +45,6 @@ function installCommandText() {
 
 function showRelease() {
   const ready = release.status === 'ready';
-  for (const element of document.querySelectorAll('[data-release-version]')) {
-    element.textContent = ready ? `v${release.data.version}` : release.status === 'error' ? 'Release unavailable' : 'Loading release';
-  }
   const installCommand = document.getElementById('package-command');
   if (ready && installCommand) {
     installCommand.textContent = installCommandText();

@@ -46,7 +46,11 @@
 .documentation table { font-size:13px; margin:4px 0 28px; border-collapse:separate; border-spacing:0 5px; }
 .documentation td, .documentation th { border:0; padding:12px 14px; }
 .documentation th { font-weight:600; }
-.documentation tr:nth-child(even) { background:var(--bg); }
+.documentation tbody tr:nth-child(odd) { background:var(--bg); }
+/* Long paths and keys may break anywhere, so a table fits its column instead of pushing its last column out of view. */
+.documentation td code, .documentation th code { overflow-wrap:break-word; }
+.documentation .docs .code-soft-wrap pre { white-space:pre-wrap; overflow-wrap:break-word; }
+.documentation .code-word { white-space:nowrap; }
 .documentation .doc-pagination { display:flex; flex-direction:row; justify-content:space-between; gap:20px; margin:44px 0 0; }
 .documentation .doc-pagination a { display:flex; flex-direction:column; gap:6px; padding:15px 18px; margin:0; background:var(--bg); border-radius:var(--radius); text-decoration:none !important; max-width:50%; }
 .doc-pagination span { color:var(--muted); font-size:12px; }
@@ -76,6 +80,14 @@
   #doc-topic-menu[open] #doc-toc { display:block; }
   .documentation .doc-pagination { gap:12px; }
   .documentation .doc-pagination a { padding:13px; }
+  /* A table of three or more columns becomes one card per row, each cell under its column name. */
+  .documentation .table-wide table, .documentation .table-wide tbody, .documentation .table-wide tr, .documentation .table-wide td { display:block; width:100%; }
+  .documentation .table-wide thead { display:none; }
+  .documentation .table-wide table { border-spacing:0; }
+  .documentation .table-wide tbody tr { margin:0 0 8px; padding:6px 0; border-radius:var(--radius); background:var(--bg); }
+  .documentation .table-wide td { padding:6px 14px; }
+  .documentation .table-wide td::before { content:attr(data-label); display:block; margin-bottom:2px; color:var(--muted); font-size:12px; font-weight:600; }
+  .documentation .table-wide td[data-label=""]::before { content:none; }
 }
 
 /* Changelog page: one row per change, the issue number beside the text, spacing instead of dividers. */

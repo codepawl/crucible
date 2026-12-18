@@ -86,7 +86,6 @@
 .themed .brand { display: inline-flex; align-items: center; gap: 7px; font: 600 22px/1 var(--wordmark); letter-spacing: -0.035em; text-transform: lowercase; text-decoration: none; }
 .themed .brand picture { display: inline-flex; flex: none; }
 .themed .brand img { width: 20px; height: 20px; display: block; }
-.themed .version { margin-inline-start: -8px; font: 500 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--soft); transform: translateY(4px); }
 .themed .nav-links { margin-inline-start: auto; display: flex; align-items: center; gap: 22px; font-size: 14.5px; }
 .themed .nav-links a { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .themed .nav-links a:not(.button) { color: var(--fg); font-weight: 400; transition: opacity 140ms ease; }
@@ -213,7 +212,6 @@
   .themed .brand { gap: 6px; font-size: 20px; }
   .themed .nav-links { gap: 10px; }
   .themed .nav-links a:not(.button) { padding: 0 4px; }
-  .themed .version { display: none; }
   /* GitHub stays in the footer, so the account button fits beside Open Studio. */
   .themed .nav-links .github { display: none; }
   .themed .nav-links { gap: 8px; }
