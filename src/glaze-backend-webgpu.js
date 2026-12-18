@@ -57,6 +57,13 @@ const DEFAULT_DEPTH_FORMAT = 'depth24plus';
 export { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from './glaze-webgpu-support.js';
 
 /** WebGPU backend handle holding the shared GPUDevice and configured canvas context (#901). */
+// The object ID pass loads on the first read, so scenes that never ask for ids do not carry its pipeline (#4364).
+let objectIdModule = null;
+function loadObjectIdModule() {
+  objectIdModule ??= import('./glaze-webgpu-object-id.js');
+  return objectIdModule;
+}
+
 export class WebGPUGlazeBackend {
   constructor({ adapter, device, gpu, context, format, canvas }) {
     this.name = 'webgpu';
@@ -167,6 +174,7 @@ export class WebGPUGlazeRenderer {
       throw new RangeError(`viewTransform must be one of ${VIEW_TRANSFORM_NAMES.join(', ')}.`);
     }
     this.pixelRatio = options.pixelRatio ?? 1.5;
+    this.batching = options.batching !== false;
 
     const compactSupported = Boolean(this.device.features?.has?.('rg11b10ufloat-renderable'));
     this.hdrColorFormat = this.hdr && !this.transparent && this.compactColor !== false && compactSupported
@@ -1033,6 +1041,7 @@ export class WebGPUGlazeRenderer {
 
   render(frame) {
     if (this.disposed) return;
+    if (frame.pass !== undefined) throw new Error('The WebGPU renderer draws no render pass into the canvas. Fix: await renderer.readObjectIds(frame) for the object ID image (#4364).');
     const width = Math.max(1, this.canvas.width || 300);
     const height = Math.max(1, this.canvas.height || 150);
     if (width !== this.targetWidth || height !== this.targetHeight) {
@@ -1279,9 +1288,25 @@ export class WebGPUGlazeRenderer {
     this.stats.trianglesDrawn = trianglesDrawn;
   }
 
+  /**
+   * Draws the object ID image for a camera frame and resolves to RGBA8 bytes laid out as `gl.readPixels` returns the WebGL2
+   * object ID target (#4364). It is asynchronous because a GPU buffer maps asynchronously.
+   */
+  async readObjectIds(frame) {
+    const { readWebGpuObjectIds } = await loadObjectIdModule();
+    return readWebGpuObjectIds(this, frame);
+  }
+
+  /** `{ names, nodes, parts }` by object ID minus one, as `passSupport.objectNames()` and `objectNodes()` give on WebGL2. */
+  async objectIdTable() {
+    const { webGpuObjectIdTable } = await loadObjectIdModule();
+    return webGpuObjectIdTable(this);
+  }
+
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    for (const batch of this.batches ?? []) batch.objectIdBuffer?.destroy?.();
     this.gpuTimer?.dispose?.();
     this.frameUniformBuffer?.destroy?.();
     this.postUniformBuffer?.destroy?.();

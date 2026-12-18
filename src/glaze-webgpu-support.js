@@ -225,7 +225,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   time: DRAWN,
   environment: DRAWN,
   effects: DRAWN,
-  pass: refuse('render passes require WebGL2 (#4364)', isEmpty),
+  pass: refuse('render passes other than objectId require WebGL2 (#4364)', value => isEmpty(value) || value === 'objectId'),
   passDepthRange: refuse('render passes require WebGL2 (#4364)', isEmpty),
   emissionMaskPass: refuse('render passes require WebGL2 (#4364)'),
   fade: refuse('fade requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),
@@ -332,6 +332,7 @@ function hasSuppliedTangents(part) {
 
 function checkPart(part, reasons) {
   if (part?.material?.normalMap && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
+  if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }
