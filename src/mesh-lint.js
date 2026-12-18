@@ -399,6 +399,7 @@ export function lintMesh(mesh, { geometry = false, topology: withTopology = true
     for (const found of spatial.problems) problemList.push({ ...found, ...GEOMETRY_PROBLEMS[found.kind] });
     if (spatial.skipped.length) skippedChecks = spatial.skipped;
   }
+  // Callers read problemFindings; problemList is the raw input and keeps no finding fields.
   const problemFindings = problemList.map(meshProblemFinding);
   const noErrors = !problemFindings.some(problem => problem.severity === 'error');
   const failedOn = failOn ? WARNING_RULES.filter(name => failOn.includes(name) && problemFindings.some(problem => problem.kind === name)) : [];

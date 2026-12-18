@@ -1,8 +1,6 @@
 // One finding shape for every checker: the linter rules, scene diagnostics, render frame checks and the mesh gate.
-// Severities come from diagnostic-bag so a finding ranks the same way wherever it was produced.
-import { DIAGNOSTIC_SEVERITIES } from './diagnostic-bag.js';
-
-export const FINDING_SEVERITIES = DIAGNOSTIC_SEVERITIES;
+// The severities match diagnostic-bag (a test keeps them equal) but are written out here, so the browser chunk does not pull in the whole bag.
+export const FINDING_SEVERITIES = Object.freeze(['error', 'warning', 'info']);
 export const WHOLE_SCENE = 'scene';
 export const NO_FIX_KNOWN = 'No fix is known for this finding; read the message.';
 
