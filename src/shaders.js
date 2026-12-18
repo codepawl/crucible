@@ -801,9 +801,7 @@ ${featureCode("suppliedTangent")}  vec3 positionX = dFdx(worldPosition);
 // Cycles' ensure_valid_reflection bends such a normal toward the geometric one until the reflection just clears the surface.
 // A normal that already reflects above the surface comes back unchanged.
 vec3 ensureValidReflection(vec3 geometricNormal, vec3 viewDirection, vec3 normal) {
-  float geometricView = dot(geometricNormal, viewDirection);
-  if (geometricView <= 0.0) return geometricNormal;
-  normal = normalize(mix(geometricNormal, normal, smoothstep(0.0, 0.22, geometricView)));
+  // A tangent-space z below zero (a colour photo read as a normal) points into the surface: fold it out, keeping its tilt.
   float normalHeight = dot(normal, geometricNormal);
   if (normalHeight < 0.0) normal -= 2.0 * normalHeight * geometricNormal;
   vec3 reflected = 2.0 * dot(normal, viewDirection) * normal - viewDirection;

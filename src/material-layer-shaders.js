@@ -47,7 +47,8 @@ void setAnisotropyFrame(vec3 normal) {
     uvX /= uvScale;
     uvY /= uvScale;
     float determinant = uvX.x * uvY.y - uvX.y * uvY.x;
-    if (abs(determinant) > 1e-7) tangent = (dFdx(worldPosition) * uvY.y - dFdy(worldPosition) * uvX.y) / determinant;
+    // Relative test (the sine of the angle between the UV derivatives): a valid but strongly stretched UV keeps its grain.
+    if (abs(determinant) > 1e-4 * length(uvX) * length(uvY)) tangent = (dFdx(worldPosition) * uvY.y - dFdy(worldPosition) * uvX.y) / determinant;
   }
   tangent -= normal * dot(normal, tangent);
   float tangentScale = max(max(abs(tangent.x), abs(tangent.y)), abs(tangent.z));
