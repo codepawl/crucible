@@ -170,3 +170,5 @@ The metadata lists each shot with its value. To keep the best value, call `scene
 ## Interactive mark review with a person
 
 When a change is easier to point at than describe, `scene_ask_user` opens an annotate view (in the browser or inline in an MCP Apps host) where a person leaves up to 16 marks: `pin` spots, `lasso` region outlines, `color` picks (`color` linear `[r, g, b]` plus `"#rrggbb"` `hex` on the hit part), `view` camera framings (`{ eye, target, fov }` within `5` to `120` degrees) and `transform` deltas (`deltaPosition` `[dx, dy, dz]` in `-1000` to `1000`, `deltaRotation` `[rx, ry, rz]` degrees in `-360` to `360`, or `scaleFactor` positive up to `100` as a number or `[sx, sy, sz]`). When `scene.motion` exists, any mark may also carry a timeline `time` (`0` to `3600` seconds). See [the MCP guide](mcp.md) for the full mark contract.
+
+Diagnostics carry `id`, `severity`, `message`, `where` and `fix` beside `kind` and `target` ([finding contract](finding-contract.md)).

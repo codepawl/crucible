@@ -59,6 +59,7 @@ import { sessionProblem, planSceneEviction } from '../src/agent-errors.js';
 import { AGENT_SCENE_DEFAULT_LIMITS, MEMORY_CEILING_MIB, RENDER_PASS_DEPTH_RANGE } from '../src/agent-scene-capabilities.js';
 import { describeApplication } from '../src/agent-apply-report.js';
 import { framingProblems, placementProblems, textureProblems, exposureProblems, lumaShares, lowSunShadowCascadeWarning } from '../src/frame-checks.js';
+import { liftFindings, withFindingContract } from '../src/finding-contract.js';
 import { BRANCH_LIMITS, createBranchStore } from '../src/agent-branches.js';
 import { wedgeOperation } from '../src/agent-wedge.js';
 import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-asset-limits.js';
@@ -261,7 +262,7 @@ function viewProblems(record, camera, exposure, { placement = false, shadowCasca
 }
 
 function renderInfo(renderer, viewWarnings = []) {
-  const diagnostics = [...(renderer.diagnostics ?? []), ...viewWarnings];
+  const diagnostics = liftFindings([...(renderer.diagnostics ?? []), ...viewWarnings]);
   const context = renderer.context;
   const debug = context.getExtension('WEBGL_debug_renderer_info');
   return {
@@ -1665,7 +1666,7 @@ window.__agentPreview = {
     const record = requireSession(sessionId);
     const inspection = { sessionId, ...record.scene.inspect(options), kernels: kernelReport() };
     const shadowWarning = lowSunCascadeDiagnostic(record);
-    if (shadowWarning) inspection.diagnostics = [...(inspection.diagnostics ?? []), shadowWarning];
+    if (shadowWarning) inspection.diagnostics = [...(inspection.diagnostics ?? []), withFindingContract(shadowWarning)];
     reportChosenExposure(record, inspection);
     return profile ? { ...inspection, profile: profileScene(record, frames) } : inspection;
   },

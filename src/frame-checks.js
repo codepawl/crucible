@@ -17,7 +17,7 @@ const MAXIMUM_JOB_DIAGNOSTICS = 16;
 
 /** A finding names the parts it concerns in `nodes` and carries its numbers as extra fields. */
 function warning(kind, target, message, fix, details = {}) {
-  return withFindingContract({ kind, severity: 'warning', target, message, fix, ...details });
+  return { kind, severity: 'warning', target, message, fix, ...details };
 }
 
 /** At most 8 part names for a finding, with `nodeCount` when more were left out. */
@@ -385,6 +385,6 @@ export function mergeFrameDiagnostics(metrics, frameDiagnostics) {
   metrics.diagnostics ??= [];
   for (const problem of frameDiagnostics) {
     const known = metrics.diagnostics.some(entry => entry.kind === problem.kind && entry.target === problem.target && (problem.outsideCount !== undefined || entry.message === problem.message));
-    if (!known && metrics.diagnostics.length < MAXIMUM_JOB_DIAGNOSTICS) metrics.diagnostics.push(problem);
+    if (!known && metrics.diagnostics.length < MAXIMUM_JOB_DIAGNOSTICS) metrics.diagnostics.push(withFindingContract(problem));
   }
 }

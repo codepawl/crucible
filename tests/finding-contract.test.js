@@ -2,10 +2,9 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
-import { assetDiagnostics } from '../src/agent-diagnostics.js';
-import { createFinding, FINDING_SEVERITIES, isFinding, withFindingContract } from '../src/finding-contract.js';
+import { createFinding, FINDING_SEVERITIES, isFinding, liftFindings, NO_FIX_KNOWN, withFindingContract } from '../src/finding-contract.js';
 import { DIAGNOSTIC_SEVERITIES } from '../src/diagnostic-bag.js';
-import { framingProblems } from '../src/frame-checks.js';
+import { framingProblems, mergeFrameDiagnostics } from '../src/frame-checks.js';
 import { createMeshData } from '../src/mesh.js';
 import { lintMesh } from '../src/mesh-lint.js';
 import { compileScene, lintScene } from '../packages/linter/index.mjs';
@@ -58,18 +57,28 @@ test('linter findings follow the contract and keep code, node_id and fix_hint', 
   assert.equal(lintScene({ recipe, parts: [], revision: 0 }).stage, 'linter');
 });
 
-test('scene diagnostics follow the contract and keep kind and target', () => {
-  const found = assetDiagnostics({ assetId: 'robot', warnings: ['KHR_materials_sheen is not drawn'], skinnedParts: 2, jointCount: 0, clipCount: 0 });
-  assert.deepEqual(found.map(finding => finding.id), ['unsupported-asset-feature', 'rig-without-joints', 'asset-without-clips']);
-  for (const finding of found) {
-    assertContract(finding);
-    assert.equal(finding.id, finding.kind);
-    assert.equal(finding.where, 'robot');
-    assert.equal(finding.target, 'robot');
-  }
+test('scene_inspect diagnostics follow the contract and keep kind and target', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'box', type: 'box' }],
+    materials: [{ id: 'pond', tag: 'water', clearcoat: 1 }],
+    nodes: [{ id: 'cube', geometry: 'box', material: 'pond' }],
+  });
+  const found = scene.inspect().diagnostics.filter(finding => finding.kind === 'ignored-material-field');
+  assert.equal(found.length, 1);
+  assertContract(found[0]);
+  assert.equal(found[0].id, found[0].kind);
+  assert.equal(found[0].where, 'pond');
+  assert.equal(found[0].target, 'pond');
 });
 
-test('render frame checks follow the contract and keep kind and target', () => {
+test('a diagnostic with no fix gets the no-fix line instead of crashing the read', () => {
+  const [lifted] = liftFindings([{ kind: 'sky-trace-stopped', severity: 'warning', target: 'environment', message: 'Stopped.', fix: undefined }]);
+  assertContract(lifted);
+  assert.equal(lifted.fix, NO_FIX_KNOWN);
+});
+
+test('render job diagnostics follow the contract and keep kind and target', () => {
   const recipe = {
     format: 'crucible.scene', schemaVersion: 1,
     geometries: [{ id: 'box', type: 'box' }],
@@ -78,12 +87,14 @@ test('render frame checks follow the contract and keep kind and target', () => {
     camera: { eye: [3, 2, 4], target: [30, 2, -40], fov: 45 },
   };
   const scene = createAgentScene(recipe);
-  const problems = framingProblems({ camera: scene.camera, aspect: 1, boxes: scene.worldBounds() });
-  assert.equal(problems.length, 1);
-  assertContract(problems[0]);
-  assert.equal(problems[0].id, 'subject-out-of-frame');
-  assert.equal(problems[0].id, problems[0].kind);
-  assert.equal(problems[0].where, problems[0].target);
+  const metrics = {};
+  mergeFrameDiagnostics(metrics, framingProblems({ camera: scene.camera, aspect: 1, boxes: scene.worldBounds() }));
+  assert.equal(metrics.diagnostics.length, 1);
+  const [problem] = metrics.diagnostics;
+  assertContract(problem);
+  assert.equal(problem.id, 'subject-out-of-frame');
+  assert.equal(problem.id, problem.kind);
+  assert.equal(problem.where, problem.target);
 });
 
 test('mesh gate problems follow the contract and keep kind, count and sample', () => {

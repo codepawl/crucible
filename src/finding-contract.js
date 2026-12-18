@@ -4,6 +4,7 @@ import { DIAGNOSTIC_SEVERITIES } from './diagnostic-bag.js';
 
 export const FINDING_SEVERITIES = DIAGNOSTIC_SEVERITIES;
 export const WHOLE_SCENE = 'scene';
+export const NO_FIX_KNOWN = 'No fix is known for this finding; read the message.';
 
 const CONTRACT_FIELDS = Object.freeze(['id', 'severity', 'message', 'where', 'fix']);
 
@@ -52,7 +53,7 @@ export function withFindingContract(entry, fallback = {}) {
     severity: entry.severity,
     message: entry.message ?? fallback.message,
     where,
-    fix: entry.fix ?? entry.fix_hint ?? fallback.fix,
+    fix: entry.fix ?? entry.fix_hint ?? fallback.fix ?? NO_FIX_KNOWN,
   };
   const legacy = Object.fromEntries(Object.entries(entry).filter(([field]) => !CONTRACT_FIELDS.includes(field)));
   return createFinding({ ...legacy, ...contract });
@@ -62,4 +63,9 @@ export function withFindingContract(entry, fallback = {}) {
 export function toFindingResult(bag, options) {
   const result = bag.toResult(options);
   return { ...result, findings: result.findings.map(finding => withFindingContract(finding)) };
+}
+
+/** The list a checker hands to an agent, every entry lifted into the contract. */
+export function liftFindings(entries) {
+  return entries.map(entry => withFindingContract(entry));
 }

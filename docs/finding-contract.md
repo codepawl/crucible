@@ -18,6 +18,8 @@ Four checkers tell an agent what is wrong: the linter rules, the scene diagnosti
 - `where` names the node, part, asset or setting the finding concerns. A finding with no target says `scene`, and a mesh gate finding says `mesh` with the element indices in `sample`.
 - `fix` names the next action.
 
+Diagnostics lift at the point they reach the agent (`scene_inspect`, `scene_review`, render job metrics, `scene_look`). A diagnostic with no known fix says `No fix is known for this finding; read the message.`
+
 The old fields stay beside the new ones, so nothing that reads `code`, `kind`, `target`, `node_id` or `fix_hint` changes. Extra numbers such as `count`, `sample` and `measured` ride along as before. MCP tool input schemas are unchanged.
 
 ## Build one
