@@ -25,7 +25,7 @@ test('the home page publishes Schema.org JSON-LD and canonical Open Graph metada
   const software = graph.find((node) => node['@id'] === 'https://crucible.codepawl.com/#software');
   assert.ok(software, 'Crucible SoftwareApplication/SoftwareSourceCode node is missing');
   assert.equal(software.name, 'Crucible');
-  assert.equal(software.description, 'Direct 3D and 2D video with your AI. Stop prompting 3D blind. Shape live worlds with your AI.');
+  assert.equal(software.description, 'An open optimized 3D engine you run in your own pages. Stop prompting 3D blind. Shape live worlds with your AI.');
   assert.equal(software.codeRepository, 'https://github.com/codepawl/crucible');
   assert.equal(software.publisher?.['@id'], 'https://codepawl.com/#organization');
   assert.ok(software.sameAs?.includes('https://www.npmjs.com/package/@codepawlhq/crucible'));

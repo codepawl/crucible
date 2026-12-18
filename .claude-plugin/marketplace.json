@@ -5,14 +5,14 @@
     "url": "https://crucible.codepawl.com"
   },
   "metadata": {
-    "description": "Crucible, an open 3D and 2D video engine an AI agent drives through MCP, with the Glaze WebGL2/WebGPU renderer, .cru v2 motion and MP4/GLB export."
+    "description": "Crucible, an open optimized 3D engine an AI agent drives through MCP, with the Glaze WebGL2/WebGPU renderer, .cru v2 scenes and MP4/GLB export."
   },
   "plugins": [
     {
       "name": "crucible",
       "source": "./skills",
       "strict": false,
-      "description": "The Crucible MCP server for WebGL2 and WebGPU scenes and video, and the build-crucible-scene and render-crucible-media skills.",
+      "description": "The Crucible MCP server for WebGL2 and WebGPU scenes, and the build-crucible-scene and render-crucible-media skills.",
       "version": "0.27.0",
       "category": "development",
       "homepage": "https://crucible.codepawl.com",
