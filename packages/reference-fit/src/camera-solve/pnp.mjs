@@ -67,13 +67,13 @@ export function p3p(points, rays) {
   if (!worldFrame) {
     return [];
   }
-  const P = [1, -2 * cosGamma, 1];
-  const D = [-2 * cosBeta, 2 * cosAlpha];
-  const N = addPolynomials(P.map((value) => ((b2 - a2) / c2) * value), [-1, 0, 1]);
-  const DD = multiplyPolynomials(D, D);
-  let quartic = addPolynomials(DD, multiplyPolynomials(N, N));
-  quartic = addPolynomials(quartic, multiplyPolynomials(N, D), -2 * cosBeta);
-  quartic = addPolynomials(quartic, multiplyPolynomials(P, DD), -b2 / c2);
+  const gammaQuadratic = [1, -2 * cosGamma, 1];
+  const linearTerm = [-2 * cosBeta, 2 * cosAlpha];
+  const numerator = addPolynomials(gammaQuadratic.map((value) => ((b2 - a2) / c2) * value), [-1, 0, 1]);
+  const linearTermSquared = multiplyPolynomials(linearTerm, linearTerm);
+  let quartic = addPolynomials(linearTermSquared, multiplyPolynomials(numerator, numerator));
+  quartic = addPolynomials(quartic, multiplyPolynomials(numerator, linearTerm), -2 * cosBeta);
+  quartic = addPolynomials(quartic, multiplyPolynomials(gammaQuadratic, linearTermSquared), -b2 / c2);
   const roots = new Float64Array(4);
   const rootCount = polynomialRealRoots(quartic, 4, roots);
   const poses = [];
@@ -86,12 +86,12 @@ export function p3p(points, rays) {
         u -= evaluate(quartic, u) / derivative;
       }
     }
-    const base = evaluate(P, u);
-    const denominator = evaluate(D, u);
+    const base = evaluate(gammaQuadratic, u);
+    const denominator = evaluate(linearTerm, u);
     if (!(base > 1e-12) || Math.abs(denominator) < 1e-12) {
       continue;
     }
-    const v = evaluate(N, u) / denominator;
+    const v = evaluate(numerator, u) / denominator;
     const d1 = Math.sqrt(c2 / base);
     const depths = [d1, u * d1, v * d1];
     if (!(depths[1] > 0 && depths[2] > 0)) {
@@ -157,7 +157,7 @@ function modelCost(rotation, translation, points, observations, count, threshold
 
 // Gauss-Newton with Levenberg damping on the reprojection error, Tukey weights shrinking to the threshold.
 export function refinePnp(rotation, translation, points, observations, count, threshold, schedule = [3, 2, 1.5, 1.25, 1, 1]) {
-  let R = Float64Array.from(rotation);
+  let currentRotation = Float64Array.from(rotation);
   let t = Array.from(translation);
   for (const multiplier of schedule) {
     const scaleSquared = (multiplier * threshold) ** 2;
@@ -170,9 +170,9 @@ export function refinePnp(rotation, translation, points, observations, count, th
       const x = points[i * 3];
       const y = points[i * 3 + 1];
       const z = points[i * 3 + 2];
-      rotated[0] = R[0] * x + R[1] * y + R[2] * z;
-      rotated[1] = R[3] * x + R[4] * y + R[5] * z;
-      rotated[2] = R[6] * x + R[7] * y + R[8] * z;
+      rotated[0] = currentRotation[0] * x + currentRotation[1] * y + currentRotation[2] * z;
+      rotated[1] = currentRotation[3] * x + currentRotation[4] * y + currentRotation[5] * z;
+      rotated[2] = currentRotation[6] * x + currentRotation[7] * y + currentRotation[8] * z;
       const pz = rotated[2] + t[2];
       if (pz < 1e-9) {
         continue;
@@ -224,7 +224,7 @@ export function refinePnp(rotation, translation, points, observations, count, th
         damping *= 10;
         continue;
       }
-      const candidateR = multiply3(rotationFromVector([step[0], step[1], step[2]]), R);
+      const candidateR = multiply3(rotationFromVector([step[0], step[1], step[2]]), currentRotation);
       const candidateT = [t[0] + step[3], t[1] + step[4], t[2] + step[5]];
       let candidateObjective = 0;
       for (let i = 0; i < count; i++) {
@@ -243,14 +243,14 @@ export function refinePnp(rotation, translation, points, observations, count, th
         candidateObjective += (scaleSquared / 6) * (1 - ratio ** 3);
       }
       if (candidateObjective <= objective) {
-        R = candidateR;
+        currentRotation = candidateR;
         t = candidateT;
         break;
       }
       damping *= 10;
     }
   }
-  return { rotation: R, translation: t };
+  return { rotation: currentRotation, translation: t };
 }
 
 // points: Float64Array of xyz triples, observations: Float64Array of normalised xy pairs, threshold in normalised units.

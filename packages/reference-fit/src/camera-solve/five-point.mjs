@@ -12,20 +12,20 @@ const MONOMIALS = [
   [2, 0, 0], [0, 2, 0], [0, 0, 2], [1, 1, 0], [1, 0, 1], [0, 1, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0],
 ];
 const INDEX_OF = new Map(MONOMIALS.map(([x, y, z], index) => [x * 16 + y * 4 + z, index]));
-// PRODUCT[(i - 10) * 4 + m]: monomial i of degree <= 2 times the m-th of x, y, z, 1.
+// PRODUCT[(i - 10) * 4 + variable]: monomial i of degree <= 2 times the variable-th of x, y, z, 1.
 const PRODUCT = new Int8Array(40);
 for (let i = 10; i < 20; i++) {
-  for (let m = 0; m < 4; m++) {
+  for (let variable = 0; variable < 4; variable++) {
     const [ax, ay, az] = MONOMIALS[i];
-    const [bx, by, bz] = MONOMIALS[16 + m];
-    PRODUCT[(i - 10) * 4 + m] = INDEX_OF.get((ax + bx) * 16 + (ay + by) * 4 + (az + bz));
+    const [bx, by, bz] = MONOMIALS[16 + variable];
+    PRODUCT[(i - 10) * 4 + variable] = INDEX_OF.get((ax + bx) * 16 + (ay + by) * 4 + (az + bz));
   }
 }
-// LINEAR_PRODUCT[m * 4 + n]: monomial index of the m-th times the n-th of x, y, z, 1.
+// LINEAR_PRODUCT[variable * 4 + n]: monomial index of the variable-th times the n-th of x, y, z, 1.
 const LINEAR_PRODUCT = new Int8Array(16);
-for (let m = 0; m < 4; m++) {
+for (let variable = 0; variable < 4; variable++) {
   for (let n = 0; n < 4; n++) {
-    LINEAR_PRODUCT[m * 4 + n] = PRODUCT[(16 + m - 10) * 4 + n];
+    LINEAR_PRODUCT[variable * 4 + n] = PRODUCT[(16 + variable - 10) * 4 + n];
   }
 }
 const SYMMETRIC_SLOT = [[0, 1, 2], [1, 3, 4], [2, 4, 5]];
@@ -105,8 +105,8 @@ function nullSpace() {
   return true;
 }
 
-// E entry k as a polynomial in x, y, z, 1 has coefficients basis[m * 9 + k], m = 0 to 3.
-const entry = (k, m) => basis[m * 9 + k];
+// E entry k as a polynomial in x, y, z, 1 has coefficients basis[variable * 9 + k], variable = 0 to 3.
+const entry = (k, variable) => basis[variable * 9 + k];
 
 function buildConstraints() {
   for (let slot = 0; slot < 6; slot++) {
@@ -116,10 +116,10 @@ function buildConstraints() {
     for (let column = row; column < 3; column++) {
       const target = gram[SYMMETRIC_SLOT[row][column]];
       for (let k = 0; k < 3; k++) {
-        for (let m = 0; m < 4; m++) {
-          const left = entry(row * 3 + k, m);
+        for (let variable = 0; variable < 4; variable++) {
+          const left = entry(row * 3 + k, variable);
           for (let n = 0; n < 4; n++) {
-            target[LINEAR_PRODUCT[m * 4 + n]] += left * entry(column * 3 + k, n);
+            target[LINEAR_PRODUCT[variable * 4 + n]] += left * entry(column * 3 + k, n);
           }
         }
       }
@@ -137,27 +137,27 @@ function buildConstraints() {
         for (let i = 10; i < 20; i++) {
           const value = 2 * source[i];
           if (value !== 0) {
-            for (let m = 0; m < 4; m++) {
-              constraints[offset + PRODUCT[(i - 10) * 4 + m]] += value * entry(k * 3 + column, m);
+            for (let variable = 0; variable < 4; variable++) {
+              constraints[offset + PRODUCT[(i - 10) * 4 + variable]] += value * entry(k * 3 + column, variable);
             }
           }
         }
       }
       for (let i = 10; i < 20; i++) {
         if (trace[i] !== 0) {
-          for (let m = 0; m < 4; m++) {
-            constraints[offset + PRODUCT[(i - 10) * 4 + m]] -= trace[i] * entry(row * 3 + column, m);
+          for (let variable = 0; variable < 4; variable++) {
+            constraints[offset + PRODUCT[(i - 10) * 4 + variable]] -= trace[i] * entry(row * 3 + column, variable);
           }
         }
       }
     }
   }
   // Minors of the determinant expansion along the first row, each a quadratic.
-  const minorOf = (target, a, b, c, d) => {
+  const minorOf = (target, topLeft, topRight, bottomLeft, bottomRight) => {
     target.fill(0);
-    for (let m = 0; m < 4; m++) {
+    for (let variable = 0; variable < 4; variable++) {
       for (let n = 0; n < 4; n++) {
-        target[LINEAR_PRODUCT[m * 4 + n]] += entry(a, m) * entry(d, n) - entry(b, m) * entry(c, n);
+        target[LINEAR_PRODUCT[variable * 4 + n]] += entry(topLeft, variable) * entry(bottomRight, n) - entry(topRight, variable) * entry(bottomLeft, n);
       }
     }
   };
@@ -170,8 +170,8 @@ function buildConstraints() {
     for (let i = 10; i < 20; i++) {
       const value = signs[column] * minors[column][i];
       if (value !== 0) {
-        for (let m = 0; m < 4; m++) {
-          constraints[offset + PRODUCT[(i - 10) * 4 + m]] += value * entry(column, m);
+        for (let variable = 0; variable < 4; variable++) {
+          constraints[offset + PRODUCT[(i - 10) * 4 + variable]] += value * entry(column, variable);
         }
       }
     }

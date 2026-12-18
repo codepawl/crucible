@@ -4,38 +4,38 @@
 // shift QR iteration on it. Row-major Float64Array of n x n entries, overwritten.
 
 export function reduceToHessenberg(a, n) {
-  for (let m = 1; m < n - 1; m++) {
+  for (let stage = 1; stage < n - 1; stage++) {
     let pivot = 0;
-    let pivotRow = m;
-    for (let row = m; row < n; row++) {
-      if (Math.abs(a[row * n + m - 1]) > Math.abs(pivot)) {
-        pivot = a[row * n + m - 1];
+    let pivotRow = stage;
+    for (let row = stage; row < n; row++) {
+      if (Math.abs(a[row * n + stage - 1]) > Math.abs(pivot)) {
+        pivot = a[row * n + stage - 1];
         pivotRow = row;
       }
     }
-    if (pivotRow !== m) {
-      for (let column = m - 1; column < n; column++) {
+    if (pivotRow !== stage) {
+      for (let column = stage - 1; column < n; column++) {
         const held = a[pivotRow * n + column];
-        a[pivotRow * n + column] = a[m * n + column];
-        a[m * n + column] = held;
+        a[pivotRow * n + column] = a[stage * n + column];
+        a[stage * n + column] = held;
       }
       for (let row = 0; row < n; row++) {
         const held = a[row * n + pivotRow];
-        a[row * n + pivotRow] = a[row * n + m];
-        a[row * n + m] = held;
+        a[row * n + pivotRow] = a[row * n + stage];
+        a[row * n + stage] = held;
       }
     }
     if (pivot !== 0) {
-      for (let row = m + 1; row < n; row++) {
-        let factor = a[row * n + m - 1];
+      for (let row = stage + 1; row < n; row++) {
+        let factor = a[row * n + stage - 1];
         if (factor !== 0) {
           factor /= pivot;
-          a[row * n + m - 1] = 0;
-          for (let column = m; column < n; column++) {
-            a[row * n + column] -= factor * a[m * n + column];
+          a[row * n + stage - 1] = 0;
+          for (let column = stage; column < n; column++) {
+            a[row * n + column] -= factor * a[stage * n + column];
           }
           for (let r = 0; r < n; r++) {
-            a[r * n + m] += factor * a[r * n + row];
+            a[r * n + stage] += factor * a[r * n + row];
           }
         }
       }
@@ -82,19 +82,19 @@ export function hessenbergEigenvalues(a, n, real, imaginary) {
         let y = a[(end - 1) * n + end - 1];
         let w = a[end * n + end - 1] * a[(end - 1) * n + end];
         if (low === end - 1) {
-          const p = 0.5 * (y - x);
-          const q = p * p + w;
-          let z = Math.sqrt(Math.abs(q));
+          const halfGap = 0.5 * (y - x);
+          const discriminant = halfGap * halfGap + w;
+          let z = Math.sqrt(Math.abs(discriminant));
           x += shift;
-          if (q >= 0) {
-            z = p + sign(z, p);
+          if (discriminant >= 0) {
+            z = halfGap + sign(z, halfGap);
             real[end - 1] = real[end] = x + z;
             if (z !== 0) {
               real[end] = x - w / z;
             }
             imaginary[end - 1] = imaginary[end] = 0;
           } else {
-            real[end - 1] = real[end] = x + p;
+            real[end - 1] = real[end] = x + halfGap;
             imaginary[end - 1] = z;
             imaginary[end] = -z;
           }
@@ -108,87 +108,87 @@ export function hessenbergEigenvalues(a, n, real, imaginary) {
             for (let i = 0; i <= end; i++) {
               a[i * n + i] -= x;
             }
-            const s = Math.abs(a[end * n + end - 1]) + Math.abs(a[(end - 1) * n + end - 2]);
-            y = x = 0.75 * s;
-            w = -0.4375 * s * s;
+            const shiftScale = Math.abs(a[end * n + end - 1]) + Math.abs(a[(end - 1) * n + end - 2]);
+            y = x = 0.75 * shiftScale;
+            w = -0.4375 * shiftScale * shiftScale;
           }
           iterations++;
-          let m;
-          let p = 0;
-          let q = 0;
-          let r = 0;
+          let chaseStart;
+          let bulgeFirst = 0;
+          let bulgeSecond = 0;
+          let bulgeThird = 0;
           let z;
-          for (m = end - 2; m >= low; m--) {
-            z = a[m * n + m];
-            r = x - z;
+          for (chaseStart = end - 2; chaseStart >= low; chaseStart--) {
+            z = a[chaseStart * n + chaseStart];
+            bulgeThird = x - z;
             const s0 = y - z;
-            p = (r * s0 - w) / a[(m + 1) * n + m] + a[m * n + m + 1];
-            q = a[(m + 1) * n + m + 1] - z - r - s0;
-            r = a[(m + 2) * n + m + 1];
-            const s = Math.abs(p) + Math.abs(q) + Math.abs(r);
-            p /= s;
-            q /= s;
-            r /= s;
-            if (m === low) {
+            bulgeFirst = (bulgeThird * s0 - w) / a[(chaseStart + 1) * n + chaseStart] + a[chaseStart * n + chaseStart + 1];
+            bulgeSecond = a[(chaseStart + 1) * n + chaseStart + 1] - z - bulgeThird - s0;
+            bulgeThird = a[(chaseStart + 2) * n + chaseStart + 1];
+            const bulgeNorm = Math.abs(bulgeFirst) + Math.abs(bulgeSecond) + Math.abs(bulgeThird);
+            bulgeFirst /= bulgeNorm;
+            bulgeSecond /= bulgeNorm;
+            bulgeThird /= bulgeNorm;
+            if (chaseStart === low) {
               break;
             }
-            const u = Math.abs(a[m * n + m - 1]) * (Math.abs(q) + Math.abs(r));
-            const v = Math.abs(p) * (Math.abs(a[(m - 1) * n + m - 1]) + Math.abs(z) + Math.abs(a[(m + 1) * n + m + 1]));
+            const u = Math.abs(a[chaseStart * n + chaseStart - 1]) * (Math.abs(bulgeSecond) + Math.abs(bulgeThird));
+            const v = Math.abs(bulgeFirst) * (Math.abs(a[(chaseStart - 1) * n + chaseStart - 1]) + Math.abs(z) + Math.abs(a[(chaseStart + 1) * n + chaseStart + 1]));
             if (u + v === v) {
               break;
             }
           }
-          for (let i = m + 2; i <= end; i++) {
+          for (let i = chaseStart + 2; i <= end; i++) {
             a[i * n + i - 2] = 0;
-            if (i !== m + 2) {
+            if (i !== chaseStart + 2) {
               a[i * n + i - 3] = 0;
             }
           }
-          for (let k = m; k <= end - 1; k++) {
-            if (k !== m) {
-              p = a[k * n + k - 1];
-              q = a[(k + 1) * n + k - 1];
-              r = k !== end - 1 ? a[(k + 2) * n + k - 1] : 0;
-              x = Math.abs(p) + Math.abs(q) + Math.abs(r);
+          for (let k = chaseStart; k <= end - 1; k++) {
+            if (k !== chaseStart) {
+              bulgeFirst = a[k * n + k - 1];
+              bulgeSecond = a[(k + 1) * n + k - 1];
+              bulgeThird = k !== end - 1 ? a[(k + 2) * n + k - 1] : 0;
+              x = Math.abs(bulgeFirst) + Math.abs(bulgeSecond) + Math.abs(bulgeThird);
               if (x !== 0) {
-                p /= x;
-                q /= x;
-                r /= x;
+                bulgeFirst /= x;
+                bulgeSecond /= x;
+                bulgeThird /= x;
               }
             }
-            const s = sign(Math.sqrt(p * p + q * q + r * r), p);
-            if (s !== 0) {
-              if (k === m) {
-                if (low !== m) {
+            const reflectorNorm = sign(Math.sqrt(bulgeFirst * bulgeFirst + bulgeSecond * bulgeSecond + bulgeThird * bulgeThird), bulgeFirst);
+            if (reflectorNorm !== 0) {
+              if (k === chaseStart) {
+                if (low !== chaseStart) {
                   a[k * n + k - 1] = -a[k * n + k - 1];
                 }
               } else {
-                a[k * n + k - 1] = -s * x;
+                a[k * n + k - 1] = -reflectorNorm * x;
               }
-              p += s;
-              x = p / s;
-              y = q / s;
-              z = r / s;
-              q /= p;
-              r /= p;
+              bulgeFirst += reflectorNorm;
+              x = bulgeFirst / reflectorNorm;
+              y = bulgeSecond / reflectorNorm;
+              z = bulgeThird / reflectorNorm;
+              bulgeSecond /= bulgeFirst;
+              bulgeThird /= bulgeFirst;
               for (let j = k; j <= end; j++) {
-                p = a[k * n + j] + q * a[(k + 1) * n + j];
+                bulgeFirst = a[k * n + j] + bulgeSecond * a[(k + 1) * n + j];
                 if (k !== end - 1) {
-                  p += r * a[(k + 2) * n + j];
-                  a[(k + 2) * n + j] -= p * z;
+                  bulgeFirst += bulgeThird * a[(k + 2) * n + j];
+                  a[(k + 2) * n + j] -= bulgeFirst * z;
                 }
-                a[(k + 1) * n + j] -= p * y;
-                a[k * n + j] -= p * x;
+                a[(k + 1) * n + j] -= bulgeFirst * y;
+                a[k * n + j] -= bulgeFirst * x;
               }
               const last = end < k + 3 ? end : k + 3;
               for (let i = low; i <= last; i++) {
-                p = x * a[i * n + k] + y * a[i * n + k + 1];
+                bulgeFirst = x * a[i * n + k] + y * a[i * n + k + 1];
                 if (k !== end - 1) {
-                  p += z * a[i * n + k + 2];
-                  a[i * n + k + 2] -= p * r;
+                  bulgeFirst += z * a[i * n + k + 2];
+                  a[i * n + k + 2] -= bulgeFirst * bulgeThird;
                 }
-                a[i * n + k + 1] -= p * q;
-                a[i * n + k] -= p;
+                a[i * n + k + 1] -= bulgeFirst * bulgeSecond;
+                a[i * n + k] -= bulgeFirst;
               }
             }
           }
