@@ -72,3 +72,37 @@ test('sampleCruVideo evaluates deterministic per-shot mode, camera crossfade and
   assert.equal(settled.transition.mix, 1);
   assert.deepEqual(settled.camera.eye, [1, 2, 4]);
 });
+
+function dipRecipe() {
+  const recipe = structuredClone(BASE_RECIPE);
+  recipe.timeline.shots[1].transition = 'dip';
+  recipe.timeline.shots[1].transitionDuration = 0.5;
+  return recipe;
+}
+
+test('a dip fades the outgoing shot to black over the last half of the window and the incoming shot up over the first half', () => {
+  const recipe = dipRecipe();
+  assert.equal(sampleCruVideo(recipe, 1.7).opacityMultiplier, 1);
+  assert.ok(Math.abs(sampleCruVideo(recipe, 1.875).opacityMultiplier - 0.5) < 1e-9);
+  assert.ok(sampleCruVideo(recipe, 1.999).opacityMultiplier < 0.01);
+  assert.equal(sampleCruVideo(recipe, 2.0).opacityMultiplier, 0);
+  assert.ok(Math.abs(sampleCruVideo(recipe, 2.125).opacityMultiplier - 0.5) < 1e-9);
+  assert.equal(sampleCruVideo(recipe, 2.25).opacityMultiplier, 1);
+  assert.equal(sampleCruVideo(recipe, 3.0).opacityMultiplier, 1);
+});
+
+test('a crossfade leaves both sides of the boundary at full brightness', () => {
+  assert.equal(sampleCruVideo(BASE_RECIPE, 1.99).opacityMultiplier, 1);
+  assert.equal(sampleCruVideo(BASE_RECIPE, 2.0).opacityMultiplier, 1);
+});
+
+test('a dip longer than the outgoing shot clamps the fade-out to that shot', () => {
+  const recipe = structuredClone(BASE_RECIPE);
+  recipe.timeline.shots[0].duration = 0.2;
+  recipe.timeline.shots[1].transition = 'dip';
+  recipe.timeline.shots[1].transitionDuration = 0.9;
+  assert.equal(sampleCruVideo(recipe, 0).opacityMultiplier, 1);
+  assert.ok(Math.abs(sampleCruVideo(recipe, 0.1).opacityMultiplier - 0.5) < 1e-9);
+  assert.equal(sampleCruVideo(recipe, 0.2).opacityMultiplier, 0);
+  assert.ok(Math.abs(sampleCruVideo(recipe, 0.2 + 0.45).opacityMultiplier - 1) < 1e-9);
+});
