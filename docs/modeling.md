@@ -56,7 +56,9 @@ Segments range from 3 to 2048. Radial segments range from 3 to 128.
 Route every pipe, hose, conduit or electrical cable as **one continuous `tube` (or `curve`)** instead of chaining separate straight `cylinder` rods that meet or intersect at sharp 90-degree corners.
 
 - Replace each sharp corner waypoint with a circular fillet arc whose bend radius is at least `3 * radius` (6 to 12 evenly spaced points along the arc, plus straight tangent samples just before and after the arc so the Catmull-Rom spline stays straight along straight runs and never overshoots or folds inside the bend).
-- Seat open ends inside terminal collars, glands or ferrules where the run enters a housing or connector, and animate any flow indicator along that same rounded centerline path.
+- Give the bends enough rings. `tube` spreads its `segments` evenly over the length of the whole run, not per waypoint, so on a long run a short fillet can fall between two rings and the mesh cuts straight across the bend. Raise `segments` until each bend gets at least 8 rings: `segments >= 8 * runLength / bendArcLength`, up to 2048. A `curve` takes `resolution` samples per span instead, so each fillet point already gets its own rings.
+- Seat open ends inside terminal collars, glands or ferrules where the run enters a housing or connector.
+- To move a flow indicator along the run with the `follow_path` constraint, do not reuse the fillet waypoints as they are. `follow_path` passes through its points on a uniform Catmull-Rom curve and spends the same time on every span, while `tube` uses a centripetal curve and `curve` uses Bezier spans. Where a long straight span meets the short spans of a fillet, the uniform curve drifts off the centreline at the bend and the indicator races down the straight and crawls round the bend. Give `follow_path` points spaced evenly along the run instead, no further apart than half the bend radius. On a 90-degree fillet that keeps the indicator within 1 % of the bend radius of the tube's centreline and moves it at a steady speed. Reusing the fillet waypoints drifts about 6 %, and spacing the points a full bend radius apart about 4 %.
 
 ## Curve
 
