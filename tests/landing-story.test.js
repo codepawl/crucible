@@ -68,7 +68,7 @@ test('the page keeps the sections, release hooks, the MCP setup guide and direct
     assert.ok(landingPage.includes(`href="${href}"`), `link ${href} is missing`);
   }
   assert.ok(!landingPage.includes('href="/install'), 'the retired /install page must not be linked');
-  assert.ok(landingPage.includes('data-release-version'));
+  assert.ok(!landingPage.includes('data-release-version'), 'the top bar no longer shows the release version next to the logo');
   assert.ok(landingPage.includes('data-release-commit'));
 });
 
