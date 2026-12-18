@@ -25,7 +25,7 @@ test('HDR fallback rejects enabling or restoring volume fog before canonical pub
   assert.deepEqual(harness.preview.exportRecipe({ sessionId }), before);
 });
 
-test('private review samples reset independently and camera overrides do not publish edits', () => {
+test('private review samples reset independently and camera overrides do not publish edits', async () => {
   const harness = previewHarness();
   const input = recipe();
   input.motion = { duration: 2, tracks: [{ kind: 'node', id: 'cube', property: 'translation',
@@ -35,9 +35,9 @@ test('private review samples reset independently and camera overrides do not pub
   preview.create({ recipe: input, sessionId, backend: 'cpu', memoryBudgetMiB: 64 });
   const before = preview.exportRecipe({ sessionId });
   preview.reviewBegin({ sessionId, width: 768, height: 408 });
-  const first = preview.reviewShot({ sessionId, index: 0, width: 384, height: 384, columns: 2,
+  const first = await preview.reviewShot({ sessionId, index: 0, width: 384, height: 384, columns: 2,
     shot: { label: 'Moving', motionTime: 1, rendererTime: 2, camera: { eye: [4, 3, 5] } } });
-  const second = preview.reviewShot({ sessionId, index: 1, width: 384, height: 384, columns: 2,
+  const second = await preview.reviewShot({ sessionId, index: 1, width: 384, height: 384, columns: 2,
     shot: { label: 'Base', motionTime: null, rendererTime: 0 } });
   assert.equal(harness.tiles[0].parts[0].matrix[12], 2);
   assert.equal(harness.tiles[1].parts[0].matrix[12], 0);
@@ -49,7 +49,7 @@ test('private review samples reset independently and camera overrides do not pub
 });
 
 // Issue 2206: a review shot with fov failed on a scene camera that uses focalLength ("expected only one of fov or focalLength").
-test('a review shot with fov or no camera works on a scene camera that uses focalLength', () => {
+test('a review shot with fov or no camera works on a scene camera that uses focalLength', async () => {
   const { preview } = previewHarness();
   const input = recipe();
   input.camera = { eye: [3, 2, 5], target: [0, 0, 0], focalLength: 30, sensorWidth: 36 };
@@ -57,9 +57,9 @@ test('a review shot with fov or no camera works on a scene camera that uses foca
   preview.create({ recipe: input, sessionId, backend: 'cpu', memoryBudgetMiB: 64 });
   const before = preview.exportRecipe({ sessionId });
   preview.reviewBegin({ sessionId, width: 768, height: 408 });
-  const wide = preview.reviewShot({ sessionId, index: 0, width: 384, height: 384, columns: 2,
+  const wide = await preview.reviewShot({ sessionId, index: 0, width: 384, height: 384, columns: 2,
     shot: { label: 'Wide', motionTime: null, rendererTime: 0, camera: { fov: 80 } } });
-  const same = preview.reviewShot({ sessionId, index: 1, width: 384, height: 384, columns: 2,
+  const same = await preview.reviewShot({ sessionId, index: 1, width: 384, height: 384, columns: 2,
     shot: { label: 'Authored', motionTime: null, rendererTime: 0, camera: { eye: [4, 2, 5] } } });
   assert.equal(wide.camera.fov, 80);
   assert.equal(wide.camera.focalLength, undefined);
@@ -103,7 +103,7 @@ test('asset review samples imported clips and motion atomically and resets to au
       ...(animation === undefined ? {} : { animation }) } });
   shot(0, { clip: 0, time: 1.5 }, 1);
   const posed = harness.renders.at(-1).parts;
-  const reset = shot(1, undefined, null);
+  const reset = await shot(1, undefined, null);
   assert.notDeepEqual(harness.renders.at(-1).parts, posed);
   harness.scene().sampleFrame({ animation: input.animation, motionTime: null });
   assert.deepEqual(harness.renders.at(-1).parts, harness.scene().parts.map(part => ({
@@ -208,7 +208,7 @@ test('scene_look with labels names the parts of an imported asset instead of thr
   const input = { format: 'crucible.asset', schemaVersion: 1, assetId: 'ab'.repeat(32) };
   await harness.preview.createAsset({ sessionId, recipe: input,
     data: Buffer.from(skinnedStripAsset()).toString('base64'), backend: 'cpu', memoryBudgetMiB: 64 });
-  const { metadata } = harness.preview.look({ sessionId, labels: true });
+  const { metadata } = await harness.preview.look({ sessionId, labels: true });
   assert.ok(Array.isArray(metadata.labels));
   assert.ok(metadata.labels.length > 0);
   for (const label of metadata.labels) {
@@ -222,7 +222,7 @@ test('annotateFrame returns the camera and pickMarks turns pixels into part hits
   const input = recipe();
   input.camera = { eye: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], fov: 50 };
   preview.create({ recipe: input, sessionId: 'marks', backend: 'cpu', memoryBudgetMiB: 64 });
-  const frame = preview.annotateFrame({ sessionId: 'marks' });
+  const frame = await preview.annotateFrame({ sessionId: 'marks' });
   assert.equal(frame.width, 768);
   assert.equal(frame.height, 512);
   assert.deepEqual(frame.camera.eye, [0, 0, 5]);
@@ -259,14 +259,14 @@ function rolledTrackRecipe() {
     ] } };
 }
 
-test('a review shot draws the same track camera, roll included, as a look and a render job at that time', () => {
+test('a review shot draws the same track camera, roll included, as a look and a render job at that time', async () => {
   const harness = previewHarness();
   const sessionId = 'review-roll';
   harness.preview.create({ recipe: rolledTrackRecipe(), sessionId, backend: 'cpu', memoryBudgetMiB: 64 });
   harness.preview.frame({ sessionId, motionTime: 2 });
   const rendered = harness.renders.at(-1).camera;
   harness.preview.reviewBegin({ sessionId, width: 768, height: 408 });
-  const reviewed = harness.preview.reviewShot({ sessionId, index: 0, width: 384, height: 384, columns: 2,
+  const reviewed = await harness.preview.reviewShot({ sessionId, index: 0, width: 384, height: 384, columns: 2,
     shot: { label: 'Roll', motionTime: 2, rendererTime: 0 } });
   const drawn = harness.renders.at(-1).camera;
   assert.deepEqual(drawn.eye, rendered.eye);
@@ -275,12 +275,12 @@ test('a review shot draws the same track camera, roll included, as a look and a 
   assert.ok(Math.abs(drawn.up[0] - 0.1337) < 1e-3, `a roll of 0.14 radians tilts up by sin 0.14, got ${drawn.up}`);
 });
 
-test('a review shot passes projection and orthoScale through to the drawn camera', () => {
+test('a review shot passes projection and orthoScale through to the drawn camera', async () => {
   const harness = previewHarness();
   const sessionId = 'review-ortho';
   harness.preview.create({ recipe: recipe(), sessionId, backend: 'cpu', memoryBudgetMiB: 64 });
   harness.preview.reviewBegin({ sessionId, width: 768, height: 408 });
-  const reviewed = harness.preview.reviewShot({ sessionId, index: 0, width: 384, height: 384, columns: 2,
+  const reviewed = await harness.preview.reviewShot({ sessionId, index: 0, width: 384, height: 384, columns: 2,
     shot: { label: 'Ortho', motionTime: null, rendererTime: 0, camera: { projection: 'orthographic', orthoScale: 8 } } });
   assert.equal(reviewed.camera.projection, 'orthographic');
   assert.equal(reviewed.camera.orthoScale, 8);
@@ -374,7 +374,7 @@ test('an asset scene answers an edit with the findings inspect reports', async (
   assert.deepEqual(scene.editDiagnostics(), diagnostics?.length ? { diagnostics } : {});
 });
 
-test('raster look, frame and inspect report low-sun shadow cascade warnings, while findings and castShadow: false scenery skip them', () => {
+test('raster look, frame and inspect report low-sun shadow cascade warnings, while findings and castShadow: false scenery skip them', async () => {
   const { preview } = previewHarness();
   const sessionId = 'low-sun-cascades';
   const lowSunRadians = 8 * Math.PI / 180;
@@ -397,7 +397,7 @@ test('raster look, frame and inspect report low-sun shadow cascade warnings, whi
   assert.ok(inspectWarning, 'scene_inspect reports low-sun-shadow-cascades');
   assert.match(inspectWarning.message, /8 degrees/);
 
-  const looked = preview.look({ sessionId });
+  const looked = await preview.look({ sessionId });
   assert.ok(looked.metadata.diagnostics?.some(problem => problem.kind === 'low-sun-shadow-cascades'), 'scene_look reports low-sun-shadow-cascades');
 
   const framed = preview.frame({ sessionId, diagnose: true });

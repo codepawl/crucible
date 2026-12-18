@@ -149,6 +149,6 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
     replacementCount: () => replacementCount,
     vertexUploads: () => vertexUploads,
     disableHdr: () => { currentRenderer.capabilities.hdr = false; },
-    scene: () => currentScene, renders, tiles, rendererOptions,
+    scene: () => currentScene, renderer: () => currentRenderer, canvas, renders, tiles, rendererOptions,
   };
 }

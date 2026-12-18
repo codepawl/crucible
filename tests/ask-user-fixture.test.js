@@ -102,7 +102,7 @@ test('the bench lasso outlines the statue and the plinth, not the floor, at the 
   const fixture = loadFrom(lassoFixture);
   const { preview } = previewHarness();
   preview.create({ recipe: structuredClone(task.startRecipe), sessionId: 'lasso', backend: 'cpu', memoryBudgetMiB: 64 });
-  const frame = preview.annotateFrame({ sessionId: 'lasso' });
+  const frame = await preview.annotateFrame({ sessionId: 'lasso' });
   const picked = await preview.pickMarks({ sessionId: 'lasso', camera: frame.camera, width: frame.width, height: frame.height, marks: fixture.marks });
   const [mark] = picked.marks;
   assert.equal(mark.kind, 'lasso');
@@ -167,7 +167,7 @@ test('the bench pin on the plinth lands on it at the stage camera and warns that
   const fixture = loadFrom(sharedFixture);
   const { preview } = previewHarness();
   preview.create({ recipe: structuredClone(task.startRecipe), sessionId: 'pin-shared', backend: 'cpu', memoryBudgetMiB: 64 });
-  const frame = preview.annotateFrame({ sessionId: 'pin-shared' });
+  const frame = await preview.annotateFrame({ sessionId: 'pin-shared' });
   const picked = await preview.pickMarks({ sessionId: 'pin-shared', camera: frame.camera, width: frame.width, height: frame.height, marks: fixture.marks });
   const [mark] = picked.marks;
   assert.equal(mark.partId, 'plinth');
@@ -213,7 +213,7 @@ test('only a bench task tagged askUser gets the fixture, and its pin lands on th
   const fixture = loadFrom(benchFixture);
   const { preview } = previewHarness();
   preview.create({ recipe: structuredClone(task.startRecipe), sessionId: 'pin', backend: 'cpu', memoryBudgetMiB: 64 });
-  const frame = preview.annotateFrame({ sessionId: 'pin' });
+  const frame = await preview.annotateFrame({ sessionId: 'pin' });
   const picked = await preview.pickMarks({ sessionId: 'pin', camera: frame.camera, width: frame.width, height: frame.height, marks: fixture.marks });
   assert.equal(picked.marks.length, 1);
   assert.equal(picked.marks[0].partId, 'statue');

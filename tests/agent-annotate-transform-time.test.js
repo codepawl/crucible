@@ -136,7 +136,7 @@ test('previewHarness annotateFrame reports motion and pickMarks resolves per-mar
     nodes: [{ id: 'mover', geometry: 'box', material: 'paint', translation: [0, 0, 0], scale: [1, 1, 1] }],
   };
   preview.create({ recipe: staticRecipe, sessionId: 'static-s', backend: 'cpu', memoryBudgetMiB: 64 });
-  const staticFrame = preview.annotateFrame({ sessionId: 'static-s' });
+  const staticFrame = await preview.annotateFrame({ sessionId: 'static-s' });
   assert.equal('motion' in staticFrame, false);
 
   const movingRecipe = {
@@ -156,7 +156,7 @@ test('previewHarness annotateFrame reports motion and pickMarks resolves per-mar
     },
   };
   preview.create({ recipe: movingRecipe, sessionId: 'moving-s', backend: 'cpu', memoryBudgetMiB: 64 });
-  const movingFrame = preview.annotateFrame({ sessionId: 'moving-s', motionTime: 0 });
+  const movingFrame = await preview.annotateFrame({ sessionId: 'moving-s', motionTime: 0 });
   assert.equal(movingFrame.motion.duration, 4);
   assert.equal(movingFrame.motion.time, 0);
 

@@ -1,0 +1,1 @@
+- The MCP preview awaits object ids for `scene_look` and `scene_review` labels and overlays, and the WebGL2 renderer reads ids through the same `readObjectIds` and `objectIdTable` calls as WebGPU (#4364)
