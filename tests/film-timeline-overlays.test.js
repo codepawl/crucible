@@ -168,7 +168,7 @@ test('Studio recipes with the older overlay keys still validate, and a bad overl
     timeline: { fps: 30, shots: [{ name: 'one', duration: 2, mode: '3d', overlays }] },
   });
   const legacy = [
-    { id: 't1', type: 'title', text: 'Intro', start: 0, end: 2 },
+    { id: 't1', type: 'title', text: 'Intro', start: 0, end: 9, x: 0.5, y: 0.2 },
     { id: 'pin', type: 'callout', point3d: [0, 0.4, 0], text: 'Inlet', color: '#6aa9ff', start: 1, end: 3, anchor: 'top-left', style: 'glass' },
     { id: 'phone', type: 'frame2d', text: 'x' },
   ];

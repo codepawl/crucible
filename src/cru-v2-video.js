@@ -29,31 +29,42 @@ function withoutFields(source, fields) {
   return Object.fromEntries(Object.entries(source).filter(([key]) => !fields.includes(key)));
 }
 
-// The Studio's older overlay keys: `end` (dropped here: the window runs to the shot end), `point3d`, and `anchor`, `style` names and `color`, which
-// only the Studio painter reads. An overlay that uses any of them is checked in its shared shape, so an old recipe still validates.
-const LEGACY_OVERLAY_KEYS = ['end', 'point3d', 'anchor', 'color'];
+// The Studio's older overlay keys: `end` (a shot time, not a length), `point3d`, and `anchor`, `x`, `y`, the width ratios, `color` and
+// style names, which only the Studio painter reads. An overlay that uses any of them is checked in its shared shape (its end
+// clamped to the shot, since the old recipes never had it checked), so an old recipe still validates.
+const LEGACY_OVERLAY_KEYS = ['end', 'point3d', 'anchor', 'color', 'x', 'y', 'widthRatio', 'maxWidthRatio', 'heightRatio'];
+const LEGACY_ID_PATTERN = /^[A-Za-z0-9_-]{1,24}$/;
 
 function isLegacyOverlay(overlay) {
   return LEGACY_OVERLAY_KEYS.some(key => Object.hasOwn(overlay, key)) || typeof overlay.style === 'string';
 }
 
-function legacyOverlayInSharedShape(overlay) {
+function legacyDuration(overlay, shotDuration) {
+  if (typeof overlay.end !== 'number' || typeof shotDuration !== 'number') return undefined;
+  const start = overlay.start ?? 0;
+  return Math.min(Math.max(overlay.end - start, 0.05), Math.max(shotDuration - start, 0.05));
+}
+
+function legacyOverlayInSharedShape(overlay, shotDuration) {
   const shared = { type: overlay.type, text: overlay.text };
+  if (typeof overlay.id === 'string' && LEGACY_ID_PATTERN.test(overlay.id)) shared.id = overlay.id;
   if (overlay.subtitle !== undefined) shared.subtitle = overlay.subtitle;
   if (overlay.start !== undefined) shared.start = overlay.start;
+  const duration = legacyDuration(overlay, shotDuration);
+  if (duration !== undefined) shared.duration = duration;
   if (overlay.type === 'callout') shared.target = overlay.point3d;
   return shared;
 }
 
-function sharedOverlay(overlay) {
+function sharedOverlay(overlay, shotDuration) {
   if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay)) return overlay;
-  return isLegacyOverlay(overlay) ? legacyOverlayInSharedShape(overlay) : overlay;
+  return isLegacyOverlay(overlay) ? legacyOverlayInSharedShape(overlay, shotDuration) : overlay;
 }
 
 function sharedShot(shot) {
   const kept = withoutFields(shot, STUDIO_SHOT_FIELDS);
   if (Array.isArray(shot.overlays)) {
-    kept.overlays = shot.overlays.filter(overlay => !STUDIO_ONLY_OVERLAY_TYPES.includes(overlay?.type)).map(sharedOverlay);
+    kept.overlays = shot.overlays.filter(overlay => !STUDIO_ONLY_OVERLAY_TYPES.includes(overlay?.type)).map(overlay => sharedOverlay(overlay, shot.duration));
   }
   return kept;
 }
