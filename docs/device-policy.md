@@ -1,0 +1,53 @@
+# Device policy
+
+One rule picks the device for every part of Crucible that can run on more than one: WebGPU where the page has it, WebGL2 next, then WASM, then the CPU. Each run reports which one it used and why it skipped the others. Nobody has to choose, and anybody can.
+
+This page covers the module that holds the rule. Features move onto it one pull request at a time ([epic #4350](https://github.com/codepawl/crucible/issues/4350)); until a feature says it takes `backend`, it behaves as before.
+
+## What you see
+
+Pass `backend` and read `device`:
+
+- `backend` takes `auto`, `webgpu`, `webgl2`, `wasm` or `cpu`. Leave it out to use the page preference, which is `auto` unless the page set one. Pass `auto` to ignore the page preference.
+- `auto` tries the best device that works and falls back down the list. It skips a software WebGPU adapter (SwiftShader and the like), because that is slower than WebGL2 on the same machine.
+- Any other value means exactly that device. If it cannot run, you get an error that says why and what to pass. It never falls back quietly.
+- `gpu` still works and means `auto` limited to WebGPU and WebGL2. `webgl` means `webgl2`. `native` is gone: pass `auto` or `cpu`.
+- A page sets a default for every call with a `?backend=` query or `setBackendPreference('webgl2')`. An unknown query value counts as `auto`. A preference of `webgl2` is an explicit request: it fails where WebGL2 is missing and does not fall back to WebGPU.
+
+The report, called `device`:
+
+```js
+{ requested: 'auto', backend: 'webgl2', gpu: 'nvidia ampere', software: false,
+  tried: [{ backend: 'webgpu', reason: 'mesh uses a feature WebGPU lacks' }] }
+```
+
+## Order
+
+| Kind | Order |
+| --- | --- |
+| `render` | `webgpu`, `webgl2` |
+| `compute` | `webgpu`, `webgl2`, `wasm`, `cpu` |
+
+A feature lists the backends it implements in `supports`; the rest are skipped. A feature can also pass `blocked` (`{ webgpu: 'reason' }`) for an input a backend cannot take.
+
+## One GPU device
+
+Every WebGPU user shares one `GPUDevice`. It opens once with the largest limits the engine needs (10 storage buffers per stage and 1 GiB buffers, clamped to the adapter), so a bake that starts first and a renderer that starts later do not open a second device. When the device is lost, the next call opens a fresh one and `onLost` listeners hear about it.
+
+## API
+
+Import from `@codepawlhq/crucible/addons/device-policy`. The core entry does not import it.
+
+- `BACKENDS`: `['webgpu', 'webgl2', 'wasm', 'cpu']`.
+- `normalizeBackend(value, { feature, supports })`: returns the canonical value or throws an error that lists what to pass.
+- `probeDevices()`: async, remembered per `navigator.gpu`, forgotten when the shared device is lost. Returns `{ webgpu: { available, gpu, software, limits, features, reason }, webgl2: { available, gpu, software }, wasm: { available } }`.
+- `resolveBackends({ kind, requested, supports, probe, blocked })`: pure. Returns `{ requested, kind, candidates, skipped }`.
+- `runWithBackends(candidates, runners, { requested, probe, skipped })`: tries each runner in order and returns `{ value, device }`. An explicit request does not fall back.
+- `acquireDevice({ purpose, kind, backend, supports, blocked, minStorageBuffers, maxBufferBytes })`: returns `{ backend, gpuDevice, glContext, device, onLost(listener) }`. `onLost` returns a function that stops listening.
+- `setBackendPreference(value)` and `backendPreference()`.
+
+`src/webgpu-device.js` also gains `onWebGpuDeviceLost(listener)` and `summarizeWebGpuAdapter(adapter)`.
+
+## Tests
+
+`node --test tests/device-policy.test.js tests/webgpu-device.test.js` runs on a fake `navigator.gpu`. Real pixels and real devices need Chrome on a machine with a GPU; the `smoke:device-policy` script arrives with the renderer change.

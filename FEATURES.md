@@ -441,6 +441,13 @@ An addon that a program imports and that has no page, tool or command of its own
 - Source: `src/hair-fur.js`, `src/hair-ribbons.js`, `src/hair-shader.js`, `src/hair-gpu.js`, `src/hair-gpu-solver.js`, `src/hair-gpu-context.js`, `docs/physics.md`
 - Drive: none: not a page (`node --test tests/hair-fur.test.js tests/hair-gpu.test.js tests/hair-gpu-solver.test.js`)
 
+### `device-policy`
+- Name: Device policy (one `backend` value of `auto`, `webgpu`, `webgl2`, `wasm` or `cpu`, one probe, one fallback order and a `device` report of what ran)
+- Surface: Library
+- Reach: import `@codepawlhq/crucible/addons/device-policy`
+- Source: `src/device-policy.js`, `src/webgpu-device.js`, `docs/device-policy.md`
+- Drive: none: not a page (`node --test tests/device-policy.test.js tests/webgpu-device.test.js`)
+
 ## Command line
 
 ### `crucible-mcp`
