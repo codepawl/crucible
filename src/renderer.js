@@ -245,9 +245,7 @@ const POST_UNIFORMS = [
   'bloomStrength',
   'bloomKeepHue',
   'hdrEnabled',
-  'grade',
-  'vignette',
-  'grainAmount',
+  'grade', 'vignette', 'grainAmount', 'scanlines',
   'resolution',
   'monochrome',
   'fade',
@@ -2923,6 +2921,7 @@ export class CrucibleRenderer {
     backend.uniform1f(post.uniforms.explosionProgress, frame.explosionProgress ?? 1);
     backend.uniformMatrix4fv(post.uniforms.inverseViewProjection, this.inverseViewProjection);
     backend.uniform3fv(post.uniforms.eye, frame.eye);
+    for (const feature of registeredFeatureCode.values()) feature.bindPost?.(backend, post.uniforms, effects);
     backend.drawFullscreenTriangles();
   }
 

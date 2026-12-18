@@ -481,6 +481,7 @@ const environment = z.strictObject({
   clay: z.boolean().optional().describe('Matte warm clay override for form checks.'),
   sky: openRecord.nullable().optional().describe('Physical sky: {type:"physical", sunElevation, sunRotation, turbidity, groundAlbedo, aerialPerspective}; sets key light, sky and fog. Or {type:"gradient", stops:[{at,color}], horizonGlow:{color,width,intensity}}. Fields in scene_capabilities physicalSky, gradientSky.'),
   referenceImages: z.array(openRecord).max(8).nullable().optional().describe('Drawings shown in previews only. Topic referenceImages.'),
+  frameOverlay: openRecord.nullable().optional().describe('Title type and a catalog image mask over the finished frame. Topic frameOverlay.'),
   wind: z.strictObject({ strength: bounded(0, 4).optional(), direction: bounded(-360, 360).optional().describe('Degrees: 0 toward +x, 90 toward +z.') }).optional().describe('Sway of foliage and grass materials; strength defaults to 0.3.'),
 });
 // Every tool lists the same short environment; the full schema is served by scene_capabilities topic environment.
@@ -512,6 +513,8 @@ const effects = z.strictObject({
   distortion: looseField,
   glare: looseField,
   lensDistortion: looseField,
+  chromaticAberration: looseField,
+  scanlines: looseField,
   stylize: looseField,
   composite: looseField,
   localToneMapping: looseField,

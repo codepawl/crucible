@@ -72,6 +72,7 @@ import { blendSnapshotOver, drawOverlayCanvas, mixFrameTowardColour, snapshotFra
 import { auditOverlayLayout, paintOverlayShot, projectWithViewProjection } from '../src/canvas2d-overlay.js';
 import { calloutTargetCentre } from '../src/film-overlays.js';
 import { OVERLAY_FONT_FAMILY, OVERLAY_FONT_WEIGHTS } from '../src/overlay-fonts.js';
+import { paintFrameOverlay, frameOverlayImageIds } from '../src/frame-overlay.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
 
 // Open scenes by sessionId, least recently used first. One canvas serves them all, so at most one record owns a renderer;
@@ -333,16 +334,17 @@ async function loadSequenceFrames(pool, sequenceData) {
   return pool;
 }
 
-// A drawing that only a reference image needed stays in the pool for undo and checkpoints until the pool is full; then the ones
-// the scene no longer names are dropped, and a restored state that names one draws no plane for it.
+// A picture that only a reference image or the frame overlay needed stays in the pool for undo and checkpoints until the pool is
+// full; then the ones the scene no longer names are dropped, and a restored state that names one draws no plane or overlay image.
 function reclaimUnusedReferenceFrames(record) {
   const recipe = record.scene.exportRecipe();
-  const needed = new Set([...referenceImageIds(recipe), ...textureFrameIds(recipe)]);
+  const needed = new Set([...referenceImageIds(recipe), ...textureFrameIds(recipe), ...frameOverlayImageIds(recipe)]);
   let reclaimed = false;
   for (const id of record.referenceOnlyFrames) {
     if (needed.has(id)) continue;
     record.sequenceFrames.delete(id);
     record.referenceOnlyFrames.delete(id);
+    if (record.frameOverlayPicture?.id === id) record.frameOverlayPicture = null;
     reclaimed = true;
   }
   return reclaimed;
@@ -359,8 +361,8 @@ async function loadFramesForEdit(record, sequenceData, operations) {
   }
   const textureIds = new Set(textureFrameIds(operations));
   for (const id of record.referenceOnlyFrames) if (textureIds.has(id)) record.referenceOnlyFrames.delete(id);
-  const referenceIds = new Set(referenceImageIds(operations));
-  for (const id of fresh) if (referenceIds.has(id) && !textureIds.has(id)) record.referenceOnlyFrames.add(id);
+  const reclaimableIds = new Set([...referenceImageIds(operations), ...frameOverlayImageIds(operations)]);
+  for (const id of fresh) if (reclaimableIds.has(id) && !textureIds.has(id)) record.referenceOnlyFrames.add(id);
 }
 
 // Each frame change is one updateTexture per renderer. A renderer starts on frame 0, the image its descriptor holds.
@@ -597,7 +599,7 @@ function renderPreparedFrame(record, { frame, objectMotion, postPasses }) {
   const effects = record.scene.effects;
   // Object motion blur, a mask by parts and a user pass with `objects` all read the object ID pass.
   let needsObjectIds = Boolean(objectMotion) || postPasses.some(pass => pass.objects);
-  if (effects.colorBalance || effects.colorCorrection || effects.sunRays || effects.glare || effects.lensDistortion || effects.stylize || effects.composite || effects.localToneMapping) {
+  if (effects.colorBalance || effects.colorCorrection || effects.sunRays || effects.glare || effects.lensDistortion || effects.chromaticAberration || effects.scanlines || effects.stylize || effects.composite || effects.localToneMapping) {
     const postSteps = agentSceneModule('postSteps');
     postSteps.installPostSteps(record.renderer);
     needsObjectIds ||= postSteps.usesObjectMask(postSteps.resolvePostSteps(frame.effects));
@@ -617,6 +619,42 @@ function renderPreparedFrame(record, { frame, objectMotion, postPasses }) {
   if (error !== 0) {
     throw new Error(`WebGL render failed with error ${error}.`);
   }
+  drawFrameOverlay(record, frame);
+}
+
+// The frame overlay of the scene (src/frame-overlay.js): type and a catalog image painted on a 2D canvas and laid over the lit
+// 8-bit frame, after the grade, grain and scanlines. A pass, float output and a transparent frame keep their exact values, so
+// they draw none. In a fade the overlay dims with the frame.
+let frameOverlaySurfaces = null;
+// One picture is kept, the one the overlay draws now, so swapping images never piles up canvases. Null when the pool dropped it.
+function frameOverlayPicture(record, id) {
+  const cached = record.frameOverlayPicture;
+  const frame = record.sequenceFrames?.get(id);
+  if (!frame) return null;
+  if (cached?.id === id && cached.frame === frame) return cached.picture;
+  const picture = document.createElement('canvas');
+  picture.width = frame.width;
+  picture.height = frame.height;
+  const pixels = new Uint8ClampedArray(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
+  picture.getContext('2d').putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
+  record.frameOverlayPicture = { id, frame, picture };
+  return picture;
+}
+
+function drawFrameOverlay(record, frame) {
+  const overlay = record.scene.environment.frameOverlay;
+  if (!overlay || frame.pass || frame.outputFramebuffer || record.options.transparent) return;
+  frameOverlaySurfaces ??= { surface: document.createElement('canvas'), scratch: document.createElement('canvas') };
+  const { surface, scratch } = frameOverlaySurfaces;
+  const { width, height } = canvas;
+  if (surface.width !== width || surface.height !== height) {
+    surface.width = width;
+    surface.height = height;
+  }
+  const picture = overlay.image ? frameOverlayPicture(record, overlay.image.image) : null;
+  const drawn = picture ? overlay : { ...overlay, image: undefined };
+  paintFrameOverlay(surface.getContext('2d'), drawn, { width, height, picture, scratch });
+  drawOverlayCanvas(canvas, surface, { brightness: 1 - (frame.fade ?? 0) });
 }
 
 function draw(record, time = 0, camera = record.scene.camera, frameOptions = {}) {
@@ -1723,6 +1761,16 @@ window.__agentPreview = {
   // and the first overlay frame is measured with the real font. `fonts` is [{ data (base64), unicodeRange }] in OVERLAY_FONT_FILES order.
   async prepareOverlays({ fonts }) {
     overlayRuntime = await createOverlayRuntime(fonts);
+  },
+  // The faces of the frame overlay fonts, sent once per family by the host before a recipe that draws in them: [{ family, weights, unicodeRange, data (base64) }].
+  async prepareFrameOverlayFonts({ fonts }) {
+    for (const font of fonts) {
+      const face = new FontFace(font.family, decodeBase64(font.data), { weight: font.weights, unicodeRange: font.unicodeRange });
+      await face.load();
+      if (face.status !== 'loaded') throw new Error(`The frame overlay font ${font.family} did not load (status ${face.status}). Reinstall the package.`);
+      document.fonts.add(face);
+    }
+    await document.fonts.ready;
   },
   async prepareFloatOutput({ sessionId }) {
     requireSession(sessionId).floatModule = await import('../src/float-output.js');

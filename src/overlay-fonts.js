@@ -18,3 +18,21 @@ export const OVERLAY_FONT_FILES = Object.freeze([
     unicodeRange: 'U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB',
   }),
 ]);
+
+const [LATIN_RANGE, LATIN_EXTENDED_RANGE, VIETNAMESE_RANGE] = OVERLAY_FONT_FILES.map(entry => entry.unicodeRange);
+
+// The faces of the frame overlay fonts (src/frame-overlay.js), by font key: family, the weight range the files hold, and each file
+// with its unicode range. Inter reuses the timeline files above.
+export const FRAME_OVERLAY_FONT_FILES = Object.freeze({
+  'inter': Object.freeze({ family: OVERLAY_FONT_FAMILY, weights: OVERLAY_FONT_WEIGHTS, files: OVERLAY_FONT_FILES }),
+  'plus-jakarta-sans': Object.freeze({ family: 'Plus Jakarta Sans', weights: '500 700', files: Object.freeze([
+    Object.freeze({ file: 'plus-jakarta-sans-latin-3.woff2', unicodeRange: LATIN_RANGE }),
+    Object.freeze({ file: 'plus-jakarta-sans-latin-ext-2.woff2', unicodeRange: LATIN_EXTENDED_RANGE }),
+    Object.freeze({ file: 'plus-jakarta-sans-vietnamese-1.woff2', unicodeRange: VIETNAMESE_RANGE }),
+  ]) }),
+  'jetbrains-mono': Object.freeze({ family: 'JetBrains Mono', weights: '400 500', files: Object.freeze([
+    Object.freeze({ file: 'jetbrains-mono-latin-9.woff2', unicodeRange: LATIN_RANGE }),
+    Object.freeze({ file: 'jetbrains-mono-latin-ext-8.woff2', unicodeRange: LATIN_EXTENDED_RANGE }),
+    Object.freeze({ file: 'jetbrains-mono-vietnamese-7.woff2', unicodeRange: VIETNAMESE_RANGE }),
+  ]) }),
+});

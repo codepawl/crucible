@@ -57,5 +57,6 @@ export function omittedFromGlb(recipe, { boneIds = [], nodeTracks = false, camer
   }
   const referenceImageCount = environment.referenceImages?.length ?? 0;
   if (referenceImageCount) omitted.push(`reference images (${referenceImageCount})`);
+  if (environment.frameOverlay) omitted.push('frame overlay');
   return omitted;
 }

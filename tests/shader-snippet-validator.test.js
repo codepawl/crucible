@@ -139,11 +139,25 @@ test('info log lines map to the snippet', () => {
   assert.ok(built.source.includes('uniform float amount;'));
 });
 
+test('a post pass may hold up to 12 KB of code, a material snippet still 4 KB', () => {
+  const body = Array.from({ length: 200 }, (_, index) => `float f${index}(float x) { return x; }`).join('\n');
+  const fragment = `${body}\nvec4 userPass(vec2 uv) { return texture(sceneColor, uv); }`;
+  assert.ok(measureCodeBytes(fragment) > SNIPPET_LIMITS.maxBytes && measureCodeBytes(fragment) < SNIPPET_LIMITS.maxPassBytes);
+  const [normalized] = normalizeUserPasses([{ name: 'long', fragment }]);
+  // The program is built from the same limit, so a pass that normalizes also compiles.
+  assert.match(buildPassFragment(normalized).source, /float f199\(float x\)/);
+  assert.throws(() => validateShaderSnippet(fragment, { label: 'material' }), /the limit is 4096/);
+  const tooLong = `${body}\n${body.replaceAll('float f', 'float g')}\nvec4 userPass(vec2 uv) { return texture(sceneColor, uv); }`;
+  assert.throws(() => normalizeUserPasses([{ name: 'long', fragment: tooLong }]), /the limit is 12288/);
+});
+
 test('the documented limits match the validator', () => {
   const { limits } = USER_PASS_CAPABILITIES;
-  assert.deepEqual({ ...limits }, { maxPasses: 4, maxBytes: 4096, maxUniforms: 16, maxLoopIterations: 64, maxLoopWork: 4096 });
+  assert.deepEqual({ ...limits }, { maxPasses: 8, maxBytes: 12288, maxUniforms: 16, maxLoopIterations: 64, maxLoopWork: 4096 });
   assert.match(USER_PASS_CAPABILITIES.rules, /64 iterations at most, loop work under 4096/);
-  assert.equal(limits.maxBytes, SNIPPET_LIMITS.maxBytes);
+  assert.equal(limits.maxBytes, SNIPPET_LIMITS.maxPassBytes);
+  assert.match(USER_PASS_CAPABILITIES.notes, /every render job quality tier/);
+  assert.doesNotMatch(USER_PASS_CAPABILITIES.notes, /path tracer/);
   assert.equal(limits.maxUniforms, SNIPPET_LIMITS.maxUniforms);
   assert.equal(limits.maxLoopIterations, SNIPPET_LIMITS.maxLoopIterations);
   assert.equal(limits.maxLoopWork, SNIPPET_LIMITS.maxLoopWork);
@@ -153,7 +167,8 @@ test('the documented limits match the validator', () => {
 test('passes: count, names, fields, scale and the entry function', () => {
   const pass = (overrides = {}) => ({ name: 'one', fragment: ENTRY, ...overrides });
   assert.equal(normalizeUserPasses([pass()])[0].scale, 1);
-  assert.throws(() => normalizeUserPasses(Array.from({ length: 5 }, (_, index) => pass({ name: `p${index}` }))), /limit is 4/);
+  assert.equal(normalizeUserPasses(Array.from({ length: 8 }, (_, index) => pass({ name: `p${index}` }))).length, 8);
+  assert.throws(() => normalizeUserPasses(Array.from({ length: 9 }, (_, index) => pass({ name: `p${index}` }))), /holds 9 passes; the limit is 8/);
   assert.throws(() => normalizeUserPasses([pass(), pass()]), /used twice/);
   assert.throws(() => normalizeUserPasses([pass({ name: 'Bad Name' })]), /name must match/);
   assert.throws(() => normalizeUserPasses([pass({ scale: 0 })]), /scale must be between/);

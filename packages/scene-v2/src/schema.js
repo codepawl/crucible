@@ -1063,7 +1063,7 @@ export function v2ModulesNeeded(recipe) {
   if (isPlainObject(effects)) {
     if (effects.bloom !== undefined) modules.add('bloomPyramid');
     if ((effects.motionBlur?.objects ?? 0) > 0) modules.add('objectMotionBlur');
-    const postStepKeys = ['colorBalance', 'colorCorrection', 'sunRays', 'glare', 'lensDistortion', 'stylize', 'composite', 'localToneMapping', 'autoExposure', 'distortion', 'flash'];
+    const postStepKeys = ['colorBalance', 'colorCorrection', 'sunRays', 'glare', 'lensDistortion', 'stylize', 'composite', 'localToneMapping', 'autoExposure', 'distortion', 'flash', 'chromaticAberration', 'scanlines'];
     if (postStepKeys.some(key => effects[key] !== undefined)) modules.add('postSteps');
   }
   return [...modules];
