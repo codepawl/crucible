@@ -5,7 +5,8 @@
 export const MAXIMUM_IMAGE_SIZE = 4096;
 
 function assertVector3(value, label) {
-  const isVector = Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
+  // Indexed, not `every`, which skips the empty slots of a sparse array such as [0, , 1].
+  const isVector = Array.isArray(value) && value.length === 3 && [0, 1, 2].every(axis => Number.isFinite(value[axis]));
   if (!isVector) {
     throw new Error(`${label} must be an array of 3 finite numbers such as [0, 1, 2]; got ${JSON.stringify(value)}.`);
   }
@@ -41,10 +42,17 @@ export function assertCamera(camera, label = 'camera') {
     throw new Error(`${label}.fov is the vertical field of view in degrees between 0 and 180 (exclusive); got ${camera.fov}.`);
   }
   const forward = subtract(camera.target, camera.eye);
-  if (Math.hypot(...forward) < 1e-12) {
+  const forwardLength = Math.hypot(...forward);
+  if (!Number.isFinite(forwardLength)) {
+    throw new Error(`${label}.eye and ${label}.target are so far apart that their difference overflows; pass coordinates closer than 1e300 to each other.`);
+  }
+  if (forwardLength < 1e-12) {
     throw new Error(`${label}.eye and ${label}.target are the same point; move the target away from the eye.`);
   }
   const rightLength = Math.hypot(...cross(normalized(forward), camera.up ?? [0, 1, 0]));
+  if (!Number.isFinite(rightLength)) {
+    throw new Error(`${label}.up is so large that the camera frame overflows; pass a unit-sized up vector such as [0, 1, 0].`);
+  }
   if (rightLength < 1e-9) {
     throw new Error(`${label}.up is parallel to the view direction; pass an up vector that points sideways to it, such as [0, 1, 0].`);
   }

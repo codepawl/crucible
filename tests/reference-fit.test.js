@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import vm from 'node:vm';
 import {
   assertCamera, cameraBasis, depthCheckSummary, depthError, fitNumbers, holdOutCheck, maskIou, pixelRay, projectPoint, sweepDepthCpu,
 } from '../packages/reference-fit/index.mjs';
+import { estimateCpuSweepTaps, MAXIMUM_CPU_SWEEP_TAPS } from '../packages/reference-fit/src/depth-sweep-cpu.mjs';
+import {
+  createInitialState, fillFromNearest, finishPhoto, searchOffsetCount, UNMEASURED_SCORE,
+} from '../packages/reference-fit/src/depth-sweep-shared.mjs';
 import { buildTexturedPlaneScene, rasterizeEllipsoid, surroundingCameras } from './helpers/reference-fit-synthetic.mjs';
 
 const IMAGE_SIZE = 48;
@@ -311,10 +316,163 @@ test('holdOutCheck says what renderMask must return', async () => {
   await assert.rejects(holdOutCheck({ fit: () => ({ renderMask: () => null }), views, heldOutView: 0 }), /renderMask\(view\) must return a typed array/);
 });
 
-test('sweepDepthCpu stays fast when the model misses a photo entirely', () => {
+test('sweepDepthCpu returns no depth for a photo the model misses entirely', () => {
   const scene = buildTexturedPlaneScene();
   const emptyPrior = new Float32Array(scene.priorDepths[1].length).fill(Number.NaN);
-  const started = performance.now();
-  sweepDepthCpu(sweepOptions(scene, { priorDepths: [scene.priorDepths[0], emptyPrior, scene.priorDepths[2]], searchMm: 2 }));
-  assert.ok(performance.now() - started < 20000, 'an empty prior must not make the nearest-depth fill quadratic in the image');
+  const result = sweepDepthCpu(sweepOptions(scene, { priorDepths: [scene.priorDepths[0], emptyPrior, scene.priorDepths[2]], searchMm: 2 }));
+  assert.equal(result.depths.length, 3);
+  assert.ok(result.depths[1].every(Number.isNaN));
+});
+
+test('the nearest-depth fill visits each pixel a bounded number of times', () => {
+  const size = 64;
+  const mask = new Uint8Array(size * size).fill(1);
+  const empty = fillFromNearest(new Float32Array(size * size).fill(Number.NaN), mask, size);
+  assert.equal(empty.work.queuedPixels, 0);
+  assert.equal(empty.work.neighbourChecks, 0);
+  assert.ok(empty.filled.every(Number.isNaN));
+  const oneCovered = new Float32Array(size * size).fill(Number.NaN);
+  oneCovered[0] = 2.5;
+  const spread = fillFromNearest(oneCovered, mask, size);
+  assert.equal(spread.work.queuedPixels, size * size, 'every pixel is queued once');
+  assert.ok(spread.work.neighbourChecks <= 9 * size * size, `${spread.work.neighbourChecks} neighbour checks`);
+  assert.ok(spread.filled.every(value => value === 2.5));
+});
+
+test('a peak beside an offset no photo measured keeps the best sample instead of a parabola', () => {
+  const size = 8;
+  const resolved = { size, offsetCount: 5, searchUnits: 0.002, stepUnits: 0.001 };
+  const photo = { mask: new Uint8Array(size * size).fill(1), usable: new Uint8Array(size * size).fill(1), prior: new Float32Array(size * size).fill(1) };
+  const stateWith = (below, above) => {
+    const state = createInitialState(size);
+    for (let index = 0; index < size * size; index++) state.set([0.9, 2, below, above], index * 4);
+    return state;
+  };
+  const measured = finishPhoto(stateWith(0.2, 0.7), photo, resolved);
+  assert.ok(Math.abs(measured.depth[20] - 1) > 1e-6, 'measured neighbours refine the peak off the sample');
+  const unmeasuredBelow = finishPhoto(stateWith(UNMEASURED_SCORE, 0.7), photo, resolved);
+  assert.equal(unmeasuredBelow.depth[20], 1, 'the unrefined best sample is offset index 2, zero move');
+  const unmeasuredAbove = finishPhoto(stateWith(0.2, UNMEASURED_SCORE), photo, resolved);
+  assert.equal(unmeasuredAbove.depth[20], 1);
+  const bothUnmeasured = finishPhoto(stateWith(UNMEASURED_SCORE, UNMEASURED_SCORE), photo, resolved);
+  assert.equal(bothUnmeasured.depth[20], 1, 'the sentinel reads as -1 in the confidence rule, so the peak stays confident');
+});
+
+test('the search offsets match numpy arange(-S, S + step / 2, step) for a fractional searchMm', () => {
+  assert.equal(searchOffsetCount(25), 51);
+  assert.equal(searchOffsetCount(25.3), 52);
+  assert.equal(searchOffsetCount(25.5), 52);
+  assert.equal(searchOffsetCount(25.25), 51);
+  assert.equal(searchOffsetCount(100), 201);
+});
+
+test('sweepDepthCpu rejects work it cannot finish and says what to reduce', () => {
+  const scene = buildTexturedPlaneScene({ size: 32 });
+  const size = 128;
+  const photoCount = 20;
+  const many = {
+    images: Array.from({ length: photoCount }, () => new Float32Array(size * size)),
+    masks: Array.from({ length: photoCount }, () => new Uint8Array(size * size)),
+    priorDepths: Array.from({ length: photoCount }, () => new Float32Array(size * size)),
+    cameras: Array.from({ length: photoCount }, () => scene.cameras[0]),
+    size,
+    metresPerUnit: 1,
+  };
+  assert.throws(() => sweepDepthCpu(many), /Pass fewer photos, smaller images or a smaller searchMm/);
+  assert.ok(estimateCpuSweepTaps({ cameras: scene.cameras, offsetCount: 51, size: 256, window: 9 }) <= MAXIMUM_CPU_SWEEP_TAPS, 'three 256 px photos with the defaults fit');
+});
+
+test('sweepDepthCpu rejects sparse slots, wrong buffer types and a window larger than the image before preparing photos', () => {
+  const scene = buildTexturedPlaneScene({ size: 32 });
+  // eslint-disable-next-line no-sparse-arrays
+  assert.throws(() => sweepDepthCpu(sweepOptions(scene, { images: [scene.images[0], , scene.images[2]] })), /images\[1\] must be a grayscale image/);
+  assert.throws(() => sweepDepthCpu(sweepOptions(scene, { masks: [scene.masks[0], scene.masks[1], new BigInt64Array(32 * 32)] })), /masks\[2\] must be a mask/);
+  assert.throws(() => sweepDepthCpu(sweepOptions(scene, { images: [scene.images[0], scene.images[1], new BigInt64Array(32 * 32)] })), /images\[2\] must be a grayscale image/);
+  assert.throws(() => sweepDepthCpu(sweepOptions(scene, { priorDepths: [scene.priorDepths[0], scene.priorDepths[1], new Int32Array(32 * 32)] })), /priorDepths\[2\] must be a depth map/);
+  // eslint-disable-next-line no-sparse-arrays
+  assert.throws(() => sweepDepthCpu(sweepOptions(scene, { cameras: [scene.cameras[0], , scene.cameras[2]] })), /cameras\[1\] must be an object/);
+  const tiny = buildTexturedPlaneScene({ size: 4 });
+  assert.throws(() => sweepDepthCpu(sweepOptions(tiny, { window: 9 })), /window 9 is larger than the 4 px image/);
+  const small = buildTexturedPlaneScene({ size: 12 });
+  assert.doesNotThrow(() => sweepDepthCpu(sweepOptions(small, { window: 9, searchMm: 2 })));
+});
+
+test('sweepDepthCpu reads a byte image from another realm as 0..255', () => {
+  const scene = buildTexturedPlaneScene({ size: 32 });
+  const asBytes = scene.images.map(image => Uint8Array.from(image, value => Math.round(value * 255)));
+  const otherRealmBytes = asBytes.map(bytes => {
+    const foreign = vm.runInNewContext('new Uint8Array(buffer)', { buffer: bytes.buffer.slice(0) });
+    assert.ok(!(foreign instanceof Uint8Array), 'the array comes from another realm');
+    return foreign;
+  });
+  const sameRealm = sweepDepthCpu(sweepOptions(scene, { images: asBytes, searchMm: 5 }));
+  const otherRealm = sweepDepthCpu(sweepOptions(scene, { images: otherRealmBytes, searchMm: 5 }));
+  assert.deepEqual(otherRealm.summary, sameRealm.summary);
+});
+
+test('camera validation rejects sparse vectors and frames that overflow', () => {
+  // eslint-disable-next-line no-sparse-arrays
+  assert.throws(() => assertCamera({ eye: [0, , 1], target: [0, 0, 0], fov: 30 }, 'cameras[0]'), /cameras\[0\]\.eye must be an array of 3 finite numbers/);
+  assert.throws(() => assertCamera({ eye: [-1e308, 0, 0], target: [1e308, 0, 0], fov: 30 }), /overflows/);
+  assert.throws(() => assertCamera({ eye: [0, 0, 1], target: [0, 0, 0], up: [1.7e308, 1.7e308, 0], fov: 30 }), /camera frame overflows/);
+});
+
+test('fitNumbers never lets a null rendering replace a buildable fit and lets the first buildable one replace an unbuildable start', () => {
+  const mask = TARGET_RENDERINGS[0].mask;
+  const buildableAbove = parameters => (parameters[0] > 0 ? null : { masks: [mask] });
+  const kept = fitNumbers({ parameters: [-1], steps: 0.5, renderMasks: buildableAbove, targetMasks: [mask], evaluations: 20 });
+  assert.ok(kept.parameters[0] <= 0, 'a null render at +step never wins');
+  assert.equal(kept.score, 1);
+  const unbuildableStart = parameters => (parameters[0] > 0 ? { masks: [new Uint8Array(mask.length)] } : null);
+  const rescued = fitNumbers({ parameters: [-1], steps: 2, renderMasks: unbuildableStart, targetMasks: [mask], evaluations: 5 });
+  assert.equal(rescued.initialScore, -1);
+  assert.ok(rescued.parameters[0] > 0, 'a buildable render with a score of 0 replaces the unbuildable start');
+});
+
+test('fitNumbers rejects bounds that pin a value at infinity and skips trials that overflow', () => {
+  assert.throws(() => fitNumbers(ellipsoidFitOptions({ lower: [Infinity, -2, -2, 0.05, 0.05, 0.05] })), /lower\[0\] is Infinity; pass a finite number, or -Infinity for no limit/);
+  assert.throws(() => fitNumbers(ellipsoidFitOptions({ upper: [-Infinity, 2, 2, 2, 2, 2] })), /upper\[0\] is -Infinity; pass a finite number, or Infinity for no limit/);
+  const seen = [];
+  const mask = TARGET_RENDERINGS[0].mask;
+  fitNumbers({
+    parameters: [1e308], steps: 1e308, targetMasks: [mask], evaluations: 6,
+    renderMasks: parameters => {
+      seen.push(parameters[0]);
+      return { masks: [mask] };
+    },
+  });
+  assert.ok(seen.every(Number.isFinite), `a nonfinite value reached the renderer: ${seen}`);
+});
+
+test('maskIou, depthError and fitNumbers reject buffers of the wrong type instead of scoring 0', () => {
+  assert.throws(() => maskIou({}, {}), /maskIou first argument must be a mask \(Uint8Array/);
+  assert.throws(() => depthError({}, {}), /depthError renderedDepth must be a depth map \(Float32Array/);
+  const options = ellipsoidFitOptions({ renderMasks: () => ({ masks: [{}, {}, {}, {}] }) });
+  assert.throws(() => fitNumbers(options), /renderMasks masks\[0\] must be a mask/);
+  const depth = { targets: TARGET_RENDERINGS.map(rendering => rendering.depth) };
+  const badDepths = fitNumbers.bind(null, ellipsoidFitOptions({
+    depth,
+    renderMasks: parameters => ({ masks: renderEllipsoidViews(parameters).masks, depths: [{}, {}, {}, {}] }),
+  }));
+  assert.throws(badDepths, /renderMasks depths\[0\] must be a depth map/);
+});
+
+test('holdOutCheck rejects sparse views and a numeric string threshold before fitting, and scores the view it was given', async () => {
+  const views = holdOutViews();
+  let fitCalls = 0;
+  const fit = () => {
+    fitCalls++;
+    return { renderMask: view => view.targetMask };
+  };
+  // eslint-disable-next-line no-sparse-arrays
+  await assert.rejects(holdOutCheck({ fit, views: [views[0], , views[2]], heldOutView: 1 }), /views\[1\]\.targetMask/);
+  await assert.rejects(holdOutCheck({ fit, views, heldOutView: 0, threshold: '0.9' }), /threshold must be a number/);
+  assert.equal(fitCalls, 0);
+  const heldOut = views[2];
+  const reorderingFit = trainingViews => {
+    views.reverse();
+    return { renderMask: view => (view === heldOut ? view.targetMask : new Uint8Array(view.targetMask.length)) };
+  };
+  const result = await holdOutCheck({ fit: reorderingFit, views, heldOutView: 2 });
+  assert.equal(result.heldOutIou, 1);
 });

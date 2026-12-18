@@ -1,4 +1,5 @@
 import { maskIou } from './fit-numbers.mjs';
+import { describeBuffer, isMaskBuffer } from './typed-arrays.mjs';
 
 export const DEFAULT_HOLD_OUT_THRESHOLD = 0.92;
 
@@ -18,15 +19,16 @@ export const DEFAULT_HOLD_OUT_THRESHOLD = 0.92;
  */
 export async function holdOutCheck(options) {
   const { fit, views, heldOutView, threshold = DEFAULT_HOLD_OUT_THRESHOLD } = validateOptions(options);
+  // Read before the await: fit may reorder or replace entries of views while it runs.
+  const left = views[heldOutView];
   const trainingViews = views.filter((_, index) => index !== heldOutView);
   const fitted = await fit(trainingViews);
   if (typeof fitted?.renderMask !== 'function') {
     throw new Error('fit must return an object with a renderMask(view) function that draws the fitted model for a view; got ' + typeof fitted?.renderMask + '.');
   }
-  const left = views[heldOutView];
   const heldOutMask = fitted.renderMask(left);
-  if (!ArrayBuffer.isView(heldOutMask) || heldOutMask.length !== left.targetMask.length) {
-    throw new Error(`renderMask(view) must return a typed array of ${left.targetMask.length} pixels, the size of the view's targetMask, synchronously; got ${heldOutMask?.constructor?.name ?? heldOutMask}.`);
+  if (!isMaskBuffer(heldOutMask) || heldOutMask.length !== left.targetMask.length) {
+    throw new Error(`renderMask(view) must return a typed array (Uint8Array) of ${left.targetMask.length} pixels, the size of the view's targetMask, synchronously; got ${describeBuffer(heldOutMask)}${isMaskBuffer(heldOutMask) ? ' of ' + heldOutMask.length : ''}.`);
   }
   const heldOutIou = maskIou(left.targetMask, heldOutMask);
   return { heldOutIou, passed: heldOutIou >= threshold, threshold, fittedViewCount: trainingViews.length };
@@ -43,15 +45,16 @@ function validateOptions(options) {
   if (!Array.isArray(views) || views.length < 2) {
     throw new Error('views must be an array of at least 2 photos: one to fit on and one to leave out.');
   }
-  views.forEach((view, index) => {
-    if (!view?.targetMask || typeof view.targetMask.length !== 'number') {
+  // By index, not forEach, so an empty slot of a sparse array is rejected before the fit runs.
+  for (let index = 0; index < views.length; index++) {
+    if (!isMaskBuffer(views[index]?.targetMask)) {
       throw new Error(`views[${index}].targetMask must be the reference silhouette (Uint8Array, 1 = object) of that photo.`);
     }
-  });
+  }
   if (!Number.isInteger(heldOutView) || heldOutView < 0 || heldOutView >= views.length) {
     throw new Error(`heldOutView must be an index from 0 to ${views.length - 1} into views; got ${heldOutView}.`);
   }
-  if (threshold !== undefined && !(threshold > 0 && threshold <= 1)) {
+  if (threshold !== undefined && !(typeof threshold === 'number' && threshold > 0 && threshold <= 1)) {
     throw new Error(`threshold must be a number above 0 and at most 1; got ${threshold}.`);
   }
   return { fit, views, heldOutView, threshold };

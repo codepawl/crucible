@@ -2,7 +2,7 @@
 
 Helps an agent that rebuilds an object from reference photos know when the model is close. It fits the model's numbers to the photo silhouettes. It decides "done" from a photo left out of the fit. It also measures how far the photos pull the model's surface. It has no dependencies and runs in a browser and in Node.
 
-The full guide is [docs/reference-fit.md](../../docs/reference-fit.md).
+The full guide is [on the Crucible site](https://crucible.codepawl.com/reference-fit.md).
 
 ## Use
 
@@ -11,7 +11,12 @@ import { fitNumbers, holdOutCheck, sweepDepthCpu, createDepthSweepGl } from '@co
 
 const fit = fitNumbers({ parameters, steps: 0.05, renderMasks, targetMasks, evaluations: 1500 });
 const verdict = await holdOutCheck({ fit: fitOnViews, views, heldOutView: 2 });
-const { depths, summary } = createDepthSweepGl(gl).sweepDepth({ images, masks, cameras, priorDepths, size: 640, metresPerUnit: 0.001 });
+const sweep = createDepthSweepGl(gl);
+try {
+  const { depths, summary } = sweep.sweepDepth({ images, masks, cameras, priorDepths, size: 640, metresPerUnit: 0.001 });
+} finally {
+  sweep.dispose();
+}
 ```
 
 ## Limits

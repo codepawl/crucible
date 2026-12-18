@@ -55,13 +55,13 @@ function textureAt(x, y, cellSize, seed) {
 
 /**
  * A textured square plane at z = 0 (side `planeSide` metres) photographed by three cameras. `priorDepths` is the true depth plus
- * `priorOffsetMetres`, the stand-in for a model surface that sits off the truth.
+ * `priorOffsetMetres`, the stand-in for a model surface that sits off the truth. `fovs` sets the vertical field of view of each camera.
  */
-export function buildTexturedPlaneScene({ size = 96, planeSide = 0.2, priorOffsetMetres = 0.01, seed = 7, cellSize = 0.008 } = {}) {
+export function buildTexturedPlaneScene({ size = 96, planeSide = 0.2, priorOffsetMetres = 0.01, seed = 7, cellSize = 0.008, fovs = [30, 30, 30] } = {}) {
   const cameras = [
-    { eye: [-0.16, -0.04, 0.45], target: [0, 0, 0], up: [0, 1, 0], fov: 30 },
-    { eye: [0.16, 0.0, 0.45], target: [0, 0, 0], up: [0, 1, 0], fov: 30 },
-    { eye: [0.0, 0.17, 0.45], target: [0, 0, 0], up: [0, 1, 0], fov: 30 },
+    { eye: [-0.16, -0.04, 0.45], target: [0, 0, 0], up: [0, 1, 0], fov: fovs[0] },
+    { eye: [0.16, 0.0, 0.45], target: [0, 0, 0], up: [0, 1, 0], fov: fovs[1] },
+    { eye: [0.0, 0.17, 0.45], target: [0, 0, 0], up: [0, 1, 0], fov: fovs[2] },
   ];
   const half = planeSide / 2;
   const scene = { size, cameras, images: [], masks: [], trueDepths: [], priorDepths: [], metresPerUnit: 1 };

@@ -33,7 +33,7 @@ const result = fitNumbers({
 });
 ```
 
-The score is the mean silhouette IoU over the photos. With `depth: { targets, cap: 0.02, weight: 0.5 }` it also subtracts a depth penalty against the target depth maps. Each parameter tries a step each way and keeps the first change that helps, then grows its step by 1.5. A parameter with no gain shrinks its step by 0.6. `evaluations` is a hard cap, at most 100000. The result holds `parameters`, `score`, `initialScore`, `history` and `evaluations`.
+The score is the mean silhouette IoU over the photos. With `depth: { targets, cap: 0.02, weight: 0.5 }` it also subtracts a depth penalty against the target depth maps. `cap` is in the units of the depth maps: 0.02 is 2 cm for depth maps in metres, and 20 is 2 cm for depth maps in millimetres (`metresPerUnit: 0.001`). Pick a cap in the size of the errors you want to tell apart, or 1 mm and 5 mm errors both saturate at the maximum penalty. Each parameter tries a step each way and keeps the first change that helps, then grows its step by 1.5. A parameter with no gain shrinks its step by 0.6. `evaluations` is a hard cap, at most 100000. The result holds `parameters`, `score`, `initialScore`, `history` and `evaluations`.
 
 Return `null` from `renderMasks` for numbers your model cannot build. The fit steps back from them.
 
@@ -42,6 +42,8 @@ Return `null` from `renderMasks` for numbers your model cannot build. The fit st
 `holdOutCheck` fits on every photo but one and scores the left-out photo.
 
 ```js
+import { holdOutCheck } from '@codepawlhq/crucible-reference-fit';
+
 const { heldOutIou, passed } = await holdOutCheck({ fit: fitOnViews, views, heldOutView: 2, threshold: 0.92 });
 ```
 
@@ -57,12 +59,16 @@ A plane sweep slides each pixel's surface point along its ray around the model's
 import { createDepthSweepGl, sweepDepthCpu } from '@codepawlhq/crucible-reference-fit';
 
 const sweep = createDepthSweepGl(canvas.getContext('webgl2'));
-const { depths, summary } = sweep.sweepDepth({
-  images, masks, cameras, priorDepths, size: 640, metresPerUnit: 0.001, searchMm: 25, window: 9,
-});
+try {
+  const { depths, summary } = sweep.sweepDepth({
+    images, masks, cameras, priorDepths, size: 640, metresPerUnit: 0.001, searchMm: 25, window: 9,
+  });
+} finally {
+  sweep.dispose();
+}
 ```
 
-`images` are grayscale photos and `masks` mark the object. `cameras` are `{ eye, target, up, fov }` with `fov` the vertical angle in degrees. `priorDepths` is the model's depth per pixel along each camera's forward axis, NaN where the model misses. Photos are square. `metresPerUnit` says how long one unit of the cameras and depths is.
+`images` are grayscale photos: a `Float32Array` holds values from 0 to 1, a `Uint8Array` or `Uint8ClampedArray` holds 0 to 255. `dispose()` frees the GPU programs; call it when you are done, and a disposed sweep throws if you call it again. `masks` mark the object (Uint8Array), and the window must not be larger than the image.  `masks` mark the object. `cameras` are `{ eye, target, up, fov }` with `fov` the vertical angle in degrees. `priorDepths` is the model's depth per pixel along each camera's forward axis, NaN where the model misses. Photos are square. `metresPerUnit` says how long one unit of the cameras and depths is.
 
 `depths` holds the refined depth per photo, NaN where the photos give no clear answer. Pass these as `depth.targets` of `fitNumbers` to pull the model toward the photos. `summary` has four numbers:
 
@@ -86,4 +92,4 @@ A small pull over a large kept fraction means the surface agrees with the photos
 
 ## Check it
 
-`node --test tests/reference-fit.test.js` runs the tests on synthetic scenes. `npm run check:reference-fit-gpu` runs the WebGL2 sweep in headless Chrome on a real GPU and compares it with the CPU reference. It refuses a software renderer.
+`node --test tests/reference-fit.test.js` runs the tests on synthetic scenes. `npm run check:reference-fit-gpu` runs the WebGL2 sweep in headless Chrome on a real GPU and compares it with the CPU reference. It refuses a software renderer, so it needs a machine with a real GPU. Set `CHROME_PATH` to your Chrome when it is not at `C:/Program Files/Google/Chrome/Application/chrome.exe`. It also checks a scene where the reference camera's field of view differs from the other two.

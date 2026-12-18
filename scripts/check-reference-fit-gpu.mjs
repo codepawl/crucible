@@ -1,6 +1,7 @@
 // node scripts/check-reference-fit-gpu.mjs
 // Runs the WebGL2 depth sweep of packages/reference-fit in headless Chrome on a real GPU and compares it with sweepDepthCpu on the same
 // synthetic textured plane (tests/helpers/reference-fit-synthetic.mjs). It refuses a software renderer. CHROME_PATH picks the browser.
+// Two scenes run: one with the same field of view for all three cameras and one where the reference camera's differs from the others.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -25,10 +26,7 @@ function optionsOf(scene) {
   return { images: scene.images, masks: scene.masks, cameras: scene.cameras, priorDepths: scene.priorDepths, size: scene.size, metresPerUnit: 1, searchMm: 25, window: 9 };
 }
 
-window.runCheck = (comparisonSize, timingSize) => {
-  const canvas = document.createElement('canvas');
-  const sweep = createDepthSweepGl(canvas.getContext('webgl2'));
-  const scene = buildTexturedPlaneScene({ size: comparisonSize });
+function compareWithCpu(sweep, scene) {
   const cpuStarted = performance.now();
   const cpu = sweepDepthCpu(optionsOf(scene));
   const cpuMs = performance.now() - cpuStarted;
@@ -51,18 +49,31 @@ window.runCheck = (comparisonSize, timingSize) => {
     }
   }
   differencesMm.sort((first, second) => first - second);
-  const timingScene = buildTexturedPlaneScene({ size: timingSize });
-  sweep.sweepDepth(optionsOf(timingScene));
-  const timingStarted = performance.now();
-  sweep.sweepDepth(optionsOf(timingScene));
-  const timingMs = performance.now() - timingStarted;
   return {
-    renderer: sweep.renderer, cpuMs, gpuMs, timingMs, cpuSummary: cpu.summary, gpuSummary: gpu.summary,
+    cpuMs, gpuMs, cpuSummary: cpu.summary, gpuSummary: gpu.summary,
     both, onlyCpu, onlyGpu,
     medianDifferenceMm: differencesMm[differencesMm.length >> 1],
     p99DifferenceMm: differencesMm[Math.floor(differencesMm.length * 0.99)],
     maximumDifferenceMm: differencesMm[differencesMm.length - 1],
   };
+}
+
+// The same-FOV scene, then one where the reference camera's field of view differs from the two it is matched against.
+window.runCheck = (comparisonSize, timingSize) => {
+  const canvas = document.createElement('canvas');
+  const sweep = createDepthSweepGl(canvas.getContext('webgl2'));
+  try {
+    const sameFov = compareWithCpu(sweep, buildTexturedPlaneScene({ size: comparisonSize }));
+    const mixedFov = compareWithCpu(sweep, buildTexturedPlaneScene({ size: comparisonSize, fovs: [24, 34, 30] }));
+    const timingScene = buildTexturedPlaneScene({ size: timingSize });
+    sweep.sweepDepth(optionsOf(timingScene));
+    const timingStarted = performance.now();
+    sweep.sweepDepth(optionsOf(timingScene));
+    const timingMs = performance.now() - timingStarted;
+    return { renderer: sweep.renderer, timingMs, sameFov, mixedFov };
+  } finally {
+    sweep.dispose();
+  }
 };
 window.ready = true;
 </script>`;
@@ -88,11 +99,11 @@ function startServer() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
-function verdictOf(result) {
+function verdictOf(result, label) {
   const agreeing = result.both / Math.max(result.both + result.onlyCpu + result.onlyGpu, 1);
   const failures = [];
-  if (agreeing < MINIMUM_AGREEING_FRACTION) failures.push(`only ${(agreeing * 100).toFixed(2)} percent of confident pixels are confident on both (need ${MINIMUM_AGREEING_FRACTION * 100})`);
-  if (result.medianDifferenceMm > MAXIMUM_MEDIAN_DEPTH_DIFFERENCE_MM) failures.push(`median depth difference ${result.medianDifferenceMm} mm is above ${MAXIMUM_MEDIAN_DEPTH_DIFFERENCE_MM}`);
+  if (agreeing < MINIMUM_AGREEING_FRACTION) failures.push(`${label}: only ${(agreeing * 100).toFixed(2)} percent of confident pixels are confident on both (need ${MINIMUM_AGREEING_FRACTION * 100})`);
+  if (result.medianDifferenceMm > MAXIMUM_MEDIAN_DEPTH_DIFFERENCE_MM) failures.push(`${label}: median depth difference ${result.medianDifferenceMm} mm is above ${MAXIMUM_MEDIAN_DEPTH_DIFFERENCE_MM}`);
   return failures;
 }
 
@@ -106,9 +117,10 @@ try {
   const result = await page.evaluate(([comparison, timing]) => window.runCheck(comparison, timing), [COMPARISON_SIZE, TIMING_SIZE]);
   console.log(JSON.stringify(result, null, 2));
   if (SOFTWARE_RENDERER.test(result.renderer)) throw new Error(`A software renderer ran the sweep (${result.renderer}); run on a machine with a real GPU.`);
-  const failures = verdictOf(result);
+  const failures = [...verdictOf(result.sameFov, 'same FOV'), ...verdictOf(result.mixedFov, 'mixed FOV')];
   if (failures.length > 0) throw new Error(`The GPU sweep does not match sweepDepthCpu: ${failures.join('; ')}.`);
-  console.log(`ok: ${result.renderer}, median depth difference ${result.medianDifferenceMm} mm, ${COMPARISON_SIZE} px sweep ${result.gpuMs.toFixed(0)} ms (CPU ${result.cpuMs.toFixed(0)} ms), three ${TIMING_SIZE} px photos ${result.timingMs.toFixed(0)} ms`);
+  const summaryOf = (label, comparison) => `${label} median depth difference ${comparison.medianDifferenceMm} mm (${comparison.both} pixels on both)`;
+  console.log(`ok: ${result.renderer}, ${summaryOf('same FOV', result.sameFov)}, ${summaryOf('mixed FOV', result.mixedFov)}, ${COMPARISON_SIZE} px sweep ${result.sameFov.gpuMs.toFixed(0)} ms (CPU ${result.sameFov.cpuMs.toFixed(0)} ms), three ${TIMING_SIZE} px photos ${result.timingMs.toFixed(0)} ms`);
 } finally {
   await browser.close();
   server.close();

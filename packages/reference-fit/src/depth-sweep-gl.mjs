@@ -3,7 +3,7 @@
 // sum the window horizontally, then sum vertically, score and update the best offset with its two neighbouring scores.
 // The CPU prepares the inputs before upload and applies the confidence rule after the read-back.
 import {
-  createInitialState, FAR_DEPTH, finishSweep, preparePhotos, resolveSweepOptions, MINIMUM_REFERENCE_VARIANCE,
+  createInitialState, FAR_DEPTH, finishSweep, preparePhotos, resolveSweepOptions, MINIMUM_REFERENCE_VARIANCE, UNMEASURED_SCORE,
 } from './depth-sweep-shared.mjs';
 
 export const GL_SWEEP_PHOTO_COUNT = 3;
@@ -35,6 +35,7 @@ uniform vec3 uOtherEye[2];
 uniform vec3 uOtherForward[2];
 uniform vec3 uOtherRight[2];
 uniform vec3 uOtherUp[2];
+uniform float uOtherTan[2];
 uniform sampler2D uBase;
 uniform sampler2D uGray0;
 uniform sampler2D uGray1;
@@ -66,11 +67,11 @@ void warpInto(sampler2D gray, sampler2D otherDepth, int index, vec3 point, out f
   visible = 0.0;
   vec3 relative = point - uOtherEye[index];
   float depth = dot(relative, uOtherForward[index]);
-  if (!(depth > 1e-6)) {
+  if (!(depth > 0.0)) {
     return;
   }
-  float column = (dot(relative, uOtherRight[index]) / (depth * uTan) + 1.0) * 0.5 * uSize - 0.5;
-  float row = (1.0 - dot(relative, uOtherUp[index]) / (depth * uTan)) * 0.5 * uSize - 0.5;
+  float column = (dot(relative, uOtherRight[index]) / (depth * uOtherTan[index]) + 1.0) * 0.5 * uSize - 0.5;
+  float row = (1.0 - dot(relative, uOtherUp[index]) / (depth * uOtherTan[index])) * 0.5 * uSize - 0.5;
   if (!(column > -2.0 && column < uSize + 1.0 && row > -2.0 && row < uSize + 1.0)) {
     return;
   }
@@ -176,7 +177,8 @@ void main() {
   bool valid1 = centre.w > 0.5 && referenceTextured && !isnan(score1);
   float total = (valid0 ? score0 : 0.0) + (valid1 ? score1 : 0.0);
   float weight = (valid0 ? 1.0 : 0.0) + (valid1 ? 1.0 : 0.0);
-  float score = weight > 0.0 ? total / weight : -1.0;
+  float score = weight > 0.0 ? total / weight : ${UNMEASURED_SCORE.toFixed(1)};
+  float comparable = weight > 0.0 ? score : -1.0;
 
   vec4 state = texelFetch(uState, pixel, 0);
   float best = state.x;
@@ -187,11 +189,11 @@ void main() {
   if (bestIndex == uOffsetIndex - 1.0) {
     upper = score;
   }
-  if (score > best) {
-    best = score;
+  if (comparable > best) {
+    best = comparable;
     bestIndex = uOffsetIndex;
     lower = previous;
-    upper = -1.0;
+    upper = ${UNMEASURED_SCORE.toFixed(1)};
   }
   outState = vec4(best, bestIndex, lower, upper);
   outScore = vec4(score, 0.0, 0.0, 0.0);
@@ -202,24 +204,53 @@ function compile(gl, type, source) {
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    throw new Error(`The depth sweep shader did not compile: ${gl.getShaderInfoLog(shader)}`);
+    const log = gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error(`The depth sweep shader did not compile: ${log}`);
   }
   return shader;
 }
 
+// The shaders are flagged for deletion once linked (or when anything fails), so only the program keeps them alive.
 function createProgram(gl, fragmentSource) {
-  const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SOURCE));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentSource));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(`The depth sweep program did not link: ${gl.getProgramInfoLog(program)}`);
+  const vertexShader = compile(gl, gl.VERTEX_SHADER, VERTEX_SOURCE);
+  let fragmentShader = null;
+  let program = null;
+  try {
+    fragmentShader = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
+    program = gl.createProgram();
+    gl.attachShader(program, vertexShader);
+    gl.attachShader(program, fragmentShader);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(`The depth sweep program did not link: ${gl.getProgramInfoLog(program)}`);
+    }
+    return program;
+  } catch (error) {
+    if (program) gl.deleteProgram(program);
+    throw error;
+  } finally {
+    gl.deleteShader(vertexShader);
+    if (fragmentShader) gl.deleteShader(fragmentShader);
   }
-  return program;
 }
 
-function createFloatTexture(gl, internalFormat, format, size, data) {
+// Creates every program, or none: a failure deletes the programs made before it.
+function createPrograms(gl) {
+  const sources = { warp: WARP_SOURCE, horizontal: HORIZONTAL_SOURCE, vertical: VERTICAL_SOURCE };
+  const programs = {};
+  try {
+    for (const [name, source] of Object.entries(sources)) programs[name] = createProgram(gl, source);
+  } catch (error) {
+    for (const program of Object.values(programs)) gl.deleteProgram(program);
+    throw error;
+  }
+  return programs;
+}
+
+function createFloatTexture(gl, resources, internalFormat, format, size, data) {
   const texture = gl.createTexture();
+  resources.textures.push(texture);
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -229,8 +260,9 @@ function createFloatTexture(gl, internalFormat, format, size, data) {
   return texture;
 }
 
-function createFramebuffer(gl, textures) {
+function createFramebuffer(gl, resources, textures) {
   const framebuffer = gl.createFramebuffer();
+  resources.framebuffers.push(framebuffer);
   gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
   textures.forEach((texture, index) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + index, gl.TEXTURE_2D, texture, 0));
   gl.drawBuffers(textures.map((_, index) => gl.COLOR_ATTACHMENT0 + index));
@@ -245,10 +277,16 @@ function bindTexture(gl, unit, texture) {
   gl.bindTexture(gl.TEXTURE_2D, texture);
 }
 
+// A one-element array sets a float, a floatArray(...) sets a float[] uniform, any other array sets a vec3 or vec3[].
+function floatArray(values) {
+  return { floatArray: values };
+}
+
 function setUniforms(gl, program, values) {
   for (const [name, value] of Object.entries(values)) {
     const location = gl.getUniformLocation(program, name);
-    if (Array.isArray(value) && value.length === 1) gl.uniform1f(location, value[0]);
+    if (value.floatArray) gl.uniform1fv(location, new Float32Array(value.floatArray));
+    else if (value.length === 1) gl.uniform1f(location, value[0]);
     else gl.uniform3fv(location, new Float32Array(value));
   }
 }
@@ -257,32 +295,32 @@ function setSamplers(gl, program, unitsByName) {
   for (const [name, unit] of Object.entries(unitsByName)) gl.uniform1i(gl.getUniformLocation(program, name), unit);
 }
 
-function uploadPhoto(gl, photo, size) {
+function uploadPhoto(gl, resources, photo, size) {
   const base = new Float32Array(size * size * 2);
   for (let index = 0; index < size * size; index++) {
     base[index * 2] = photo.usable[index] ? photo.prior[index] : UNUSABLE_PIXEL_DEPTH;
     base[index * 2 + 1] = photo.usable[index];
   }
   return {
-    gray: createFloatTexture(gl, gl.R32F, gl.RED, size, photo.gray),
-    seenDepth: createFloatTexture(gl, gl.R32F, gl.RED, size, photo.seenDepth),
-    base: createFloatTexture(gl, gl.RG32F, gl.RG, size, base),
-    statistics: createFloatTexture(gl, gl.RG32F, gl.RG, size, photo.statistics),
+    gray: createFloatTexture(gl, resources, gl.R32F, gl.RED, size, photo.gray),
+    seenDepth: createFloatTexture(gl, resources, gl.R32F, gl.RED, size, photo.seenDepth),
+    base: createFloatTexture(gl, resources, gl.RG32F, gl.RG, size, base),
+    statistics: createFloatTexture(gl, resources, gl.RG32F, gl.RG, size, photo.statistics),
   };
 }
 
-function createPassTargets(gl, size) {
-  const empty = () => createFloatTexture(gl, gl.RGBA32F, gl.RGBA, size, null);
+function createPassTargets(gl, resources, size) {
+  const empty = () => createFloatTexture(gl, resources, gl.RGBA32F, gl.RGBA, size, null);
   const targets = { warp: empty(), sumsA: empty(), sumsB: empty(), states: [empty(), empty()], scores: [empty(), empty()] };
-  targets.warpFramebuffer = createFramebuffer(gl, [targets.warp]);
-  targets.sumsFramebuffer = createFramebuffer(gl, [targets.sumsA, targets.sumsB]);
-  targets.stateFramebuffers = [0, 1].map(side => createFramebuffer(gl, [targets.states[side], targets.scores[side]]));
+  targets.warpFramebuffer = createFramebuffer(gl, resources, [targets.warp]);
+  targets.sumsFramebuffer = createFramebuffer(gl, resources, [targets.sumsA, targets.sumsB]);
+  targets.stateFramebuffers = [0, 1].map(side => createFramebuffer(gl, resources, [targets.states[side], targets.scores[side]]));
   return targets;
 }
 
 function resetStateTextures(gl, targets, size) {
   const initialState = createInitialState(size);
-  const initialScore = new Float32Array(size * size * 4).fill(-1);
+  const initialScore = new Float32Array(size * size * 4).fill(UNMEASURED_SCORE);
   for (const side of [0, 1]) {
     gl.bindTexture(gl.TEXTURE_2D, targets.states[side]);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, size, size, gl.RGBA, gl.FLOAT, initialState);
@@ -311,6 +349,7 @@ function sweepPhoto(context, photoIndex) {
     uOtherForward: flatten(others.map(basis => basis.forward)),
     uOtherRight: flatten(others.map(basis => basis.right)),
     uOtherUp: flatten(others.map(basis => basis.up)),
+    uOtherTan: floatArray(others.map(basis => basis.tangent)),
   });
   setSamplers(gl, programs.warp, { uBase: 0, uGray0: 1, uGray1: 2, uDepth0: 3, uDepth1: 4 });
   bindTexture(gl, 0, uploads[photoIndex].base);
@@ -358,7 +397,19 @@ function sweepPhoto(context, photoIndex) {
   gl.readBuffer(gl.COLOR_ATTACHMENT0);
   const state = new Float32Array(size * size * 4);
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.FLOAT, state);
+  assertNoGlError(gl, size);
   return state;
+}
+
+// Without this a failed pass or read-back leaves the zero-filled buffer, which finishes as a clean all-NaN result.
+function assertNoGlError(gl, size) {
+  const error = gl.getError();
+  if (gl.isContextLost()) {
+    throw new Error('The WebGL context was lost during the depth sweep; create a new context and a new sweep with createDepthSweepGl.');
+  }
+  if (error !== gl.NO_ERROR) {
+    throw new Error(`The GPU depth sweep failed with WebGL error 0x${error.toString(16)} at ${size} px; pass smaller photos or use sweepDepthCpu.`);
+  }
 }
 
 function rendererName(gl) {
@@ -369,6 +420,91 @@ function rendererName(gl) {
 function releaseResources(gl, resources) {
   for (const texture of resources.textures) gl.deleteTexture(texture);
   for (const framebuffer of resources.framebuffers) gl.deleteFramebuffer(framebuffer);
+  for (const vertexArray of resources.vertexArrays) gl.deleteVertexArray(vertexArray);
+}
+
+const SWEEP_TEXTURE_UNITS = 12;
+
+// Each is switched to the value the passes need for the sweep and put back afterwards.
+function sweepEnableFlags(gl) {
+  return [
+    gl.BLEND, gl.CULL_FACE, gl.DEPTH_TEST, gl.POLYGON_OFFSET_FILL, gl.RASTERIZER_DISCARD, gl.SCISSOR_TEST, gl.STENCIL_TEST,
+    gl.SAMPLE_ALPHA_TO_COVERAGE, gl.SAMPLE_COVERAGE,
+  ];
+}
+
+function sweepPixelStores(gl) {
+  return [
+    [gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ALIGNMENT, 4], [gl.UNPACK_ROW_LENGTH, 0],
+    [gl.UNPACK_SKIP_PIXELS, 0], [gl.UNPACK_SKIP_ROWS, 0], [gl.UNPACK_IMAGE_HEIGHT, 0], [gl.UNPACK_SKIP_IMAGES, 0],
+    [gl.PACK_ALIGNMENT, 4], [gl.PACK_ROW_LENGTH, 0], [gl.PACK_SKIP_PIXELS, 0], [gl.PACK_SKIP_ROWS, 0],
+  ];
+}
+
+/** Reads every piece of state the sweep changes, so `restoreCallerState` can put the caller's context back. */
+function saveCallerState(gl) {
+  const activeTexture = gl.getParameter(gl.ACTIVE_TEXTURE);
+  const textureBindings = [];
+  for (let unit = 0; unit < SWEEP_TEXTURE_UNITS; unit++) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    textureBindings.push(gl.getParameter(gl.TEXTURE_BINDING_2D));
+  }
+  gl.activeTexture(activeTexture);
+  return {
+    viewport: gl.getParameter(gl.VIEWPORT),
+    drawFramebuffer: gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING),
+    readFramebuffer: gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),
+    program: gl.getParameter(gl.CURRENT_PROGRAM),
+    vertexArray: gl.getParameter(gl.VERTEX_ARRAY_BINDING),
+    packBuffer: gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING),
+    unpackBuffer: gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING),
+    colorMask: gl.getParameter(gl.COLOR_WRITEMASK),
+    enabled: sweepEnableFlags(gl).map(flag => [flag, gl.isEnabled(flag)]),
+    pixelStores: sweepPixelStores(gl).map(([name]) => [name, gl.getParameter(name)]),
+    activeTexture,
+    textureBindings,
+  };
+}
+
+/** Sets the state the passes need: no discard, blending, depth, scissor or culling, no buffers bound to the pixel transfers, plain pixel storage. */
+function prepareSweepState(gl, resources, size) {
+  for (const flag of sweepEnableFlags(gl)) gl.disable(flag);
+  for (const [name, value] of sweepPixelStores(gl)) gl.pixelStorei(name, value);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+  gl.colorMask(true, true, true, true);
+  const vertexArray = gl.createVertexArray();
+  resources.vertexArrays.push(vertexArray);
+  gl.bindVertexArray(vertexArray);
+  gl.viewport(0, 0, size, size);
+}
+
+function restoreCallerState(gl, saved) {
+  for (const [name, value] of saved.pixelStores) gl.pixelStorei(name, value);
+  for (const [flag, enabled] of saved.enabled) {
+    if (enabled) gl.enable(flag);
+    else gl.disable(flag);
+  }
+  gl.colorMask(...saved.colorMask);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, saved.packBuffer);
+  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, saved.unpackBuffer);
+  saved.textureBindings.forEach((texture, unit) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+  });
+  gl.activeTexture(saved.activeTexture);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, saved.drawFramebuffer);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, saved.readFramebuffer);
+  gl.bindVertexArray(saved.vertexArray);
+  gl.useProgram(saved.program);
+  gl.viewport(...saved.viewport);
+}
+
+// Errors the caller left in the flag would be read as ours after the read-back.
+function clearPendingErrors(gl) {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    if (gl.getError() === gl.NO_ERROR) return;
+  }
 }
 
 /**
@@ -386,36 +522,34 @@ export function createDepthSweepGl(gl) {
   if (!gl.getExtension('EXT_color_buffer_float')) {
     throw new Error('The depth sweep needs the WebGL2 extension EXT_color_buffer_float to render into float textures, and this GPU or browser does not offer it. Use sweepDepthCpu instead.');
   }
-  const programs = {
-    warp: createProgram(gl, WARP_SOURCE),
-    horizontal: createProgram(gl, HORIZONTAL_SOURCE),
-    vertical: createProgram(gl, VERTICAL_SOURCE),
-  };
+  const programs = createPrograms(gl);
+  let disposed = false;
 
   function sweepDepth(options) {
+    if (disposed) {
+      throw new Error('This depth sweep was disposed and cannot run again; call createDepthSweepGl(gl) for a new one.');
+    }
     const resolved = resolveSweepOptions(options, { maximumSize: MAXIMUM_GL_SWEEP_SIZE, photoCount: GL_SWEEP_PHOTO_COUNT, label: 'sweepDepth' });
     const photos = preparePhotos(resolved);
-    const previousViewport = gl.getParameter(gl.VIEWPORT);
-    const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING);
-    gl.viewport(0, 0, resolved.size, resolved.size);
-    gl.disable(gl.BLEND);
-    const uploads = photos.map(photo => uploadPhoto(gl, photo, resolved.size));
-    const targets = createPassTargets(gl, resolved.size);
+    const resources = { textures: [], framebuffers: [], vertexArrays: [] };
+    const callerState = saveCallerState(gl);
     try {
+      clearPendingErrors(gl);
+      prepareSweepState(gl, resources, resolved.size);
+      const uploads = photos.map(photo => uploadPhoto(gl, resources, photo, resolved.size));
+      const targets = createPassTargets(gl, resources, resolved.size);
       const context = { gl, programs, uploads, targets, photos, resolved };
       const states = photos.map((_, photoIndex) => sweepPhoto(context, photoIndex));
       return finishSweep(states, photos, resolved);
     } finally {
-      releaseResources(gl, {
-        textures: [...uploads.flatMap(Object.values), targets.warp, targets.sumsA, targets.sumsB, ...targets.states, ...targets.scores],
-        framebuffers: [targets.warpFramebuffer, targets.sumsFramebuffer, ...targets.stateFramebuffers],
-      });
-      gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
-      gl.viewport(...previousViewport);
+      releaseResources(gl, resources);
+      restoreCallerState(gl, callerState);
     }
   }
 
   function dispose() {
+    if (disposed) return;
+    disposed = true;
     for (const program of Object.values(programs)) gl.deleteProgram(program);
   }
 

@@ -5,9 +5,15 @@
 // window. The offset where the photos agree best is kept when the peak is clear. A point is visible in another photo when the model
 // there is not clearly in front of it.
 import { projectPoint, pixelRay } from './cameras.mjs';
-import { boxSum, createInitialState, finishSweep, MINIMUM_REFERENCE_VARIANCE, preparePhotos, resolveSweepOptions } from './depth-sweep-shared.mjs';
+import {
+  boxSum, createInitialState, finishSweep, MINIMUM_REFERENCE_VARIANCE, preparePhotos, resolveSweepOptions, UNMEASURED_SCORE,
+} from './depth-sweep-shared.mjs';
 
 export const MAXIMUM_CPU_SWEEP_SIZE = 256;
+// About 6 passes of window taps per pixel (three box sums, each horizontal and vertical).
+const TAP_PASSES_PER_WINDOW_SIDE = 6;
+// A 3 photo, 256 px sweep with the defaults is about 1.1e9 taps and takes tens of seconds; the limit allows a few times that.
+export const MAXIMUM_CPU_SWEEP_TAPS = 4e9;
 const UNUSABLE_PIXEL_DEPTH = 1;
 
 function sampleBilinear(image, size, column, row) {
@@ -25,7 +31,7 @@ function sampleBilinear(image, size, column, row) {
 function warpPoint(point, other, otherPhoto, resolved) {
   const { size, visibilityToleranceUnits } = resolved;
   const projected = projectPoint(other, point, size);
-  if (!(projected.depth > 1e-6)) return { warped: 0, visible: false };
+  if (!(projected.depth > 0)) return { warped: 0, visible: false };
   const column = projected.column - 0.5;
   const row = projected.row - 0.5;
   if (!(column > -2 && column < size + 1 && row > -2 && row < size + 1)) return { warped: 0, visible: false };
@@ -98,20 +104,22 @@ function scoreOffset(photoIndex, offset, photos, resolved) {
     }
   }
   const combined = new Float32Array(size * size);
-  for (let index = 0; index < combined.length; index++) combined[index] = weight[index] > 0 ? total[index] / weight[index] : -1;
+  for (let index = 0; index < combined.length; index++) combined[index] = weight[index] > 0 ? total[index] / weight[index] : UNMEASURED_SCORE;
   return combined;
 }
 
 // Tracks the best offset per pixel with the scores either side of it, so the peak can be refined without keeping every score.
+// An offset no photo measured competes as -1 (the Python reference's value) but is remembered as UNMEASURED_SCORE next to a peak.
 function updateState(state, scores, previousScores, offsetIndex) {
   for (let index = 0; index < scores.length; index++) {
     const score = scores[index];
+    const comparable = score === UNMEASURED_SCORE ? -1 : score;
     if (state[index * 4 + 1] === offsetIndex - 1) state[index * 4 + 3] = score;
-    if (score > state[index * 4]) {
-      state[index * 4] = score;
+    if (comparable > state[index * 4]) {
+      state[index * 4] = comparable;
       state[index * 4 + 1] = offsetIndex;
-      state[index * 4 + 2] = previousScores ? previousScores[index] : -1;
-      state[index * 4 + 3] = -1;
+      state[index * 4 + 2] = previousScores ? previousScores[index] : UNMEASURED_SCORE;
+      state[index * 4 + 3] = UNMEASURED_SCORE;
     }
   }
 }
@@ -129,6 +137,22 @@ function sweepPhoto(photoIndex, photos, resolved) {
   return state;
 }
 
+/** Window taps of the whole sweep: every ordered pair of photos, at every offset, over every pixel. */
+export function estimateCpuSweepTaps({ cameras, offsetCount, size, window }) {
+  const orderedPairs = cameras.length * (cameras.length - 1);
+  return orderedPairs * offsetCount * size * size * window * TAP_PASSES_PER_WINDOW_SIDE;
+}
+
+function assertCpuWorkWithinBudget(resolved) {
+  const taps = estimateCpuSweepTaps(resolved);
+  if (taps <= MAXIMUM_CPU_SWEEP_TAPS) return;
+  const { cameras, size, offsetCount, window } = resolved;
+  throw new Error(
+    `sweepDepthCpu would run about ${taps.toExponential(1)} window taps (${cameras.length} photos, ${size} px, ${offsetCount} offsets, window ${window}); the most is ${MAXIMUM_CPU_SWEEP_TAPS.toExponential(0)}. `
+    + 'Pass fewer photos, smaller images or a smaller searchMm, or use createDepthSweepGl on a GPU.',
+  );
+}
+
 /**
  * Measures how far the photos pull a model's surface, on the CPU. Use it for small images (up to 256 px square) and as the
  * reference for the WebGL2 version.
@@ -142,12 +166,13 @@ function sweepPhoto(photoIndex, photos, resolved) {
  * @param {number} options.metresPerUnit metres in one unit of the camera positions and depths (1 for metres, 0.001 for millimetres)
  * @param {number} [options.searchMm] how far either side of the model's depth to look, in millimetres (default 25, at most 100)
  * @param {number} [options.window] odd side in pixels of the matching window (default 9)
- * @param {number} [options.visibilityToleranceMm] how far in front of the model a point may be and still count as seen (default 15)
+ * @param {number} [options.visibilityToleranceMm] how far behind the other photo's model depth a point may lie and still count as seen by that photo (default 15)
  * @returns {{depths: Float32Array[], summary: {keptFraction: number, medianMoveMm: number, meanMoveMm: number, within3MmOfUsable: number}}}
  *   depths holds the refined depth per photo, NaN where the photos give no clear answer
  */
 export function sweepDepthCpu(options) {
   const resolved = resolveSweepOptions(options, { maximumSize: MAXIMUM_CPU_SWEEP_SIZE, label: 'sweepDepthCpu' });
+  assertCpuWorkWithinBudget(resolved);
   const photos = preparePhotos(resolved);
   const states = photos.map((_, photoIndex) => sweepPhoto(photoIndex, photos, resolved));
   return finishSweep(states, photos, resolved);

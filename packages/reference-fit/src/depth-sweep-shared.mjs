@@ -1,6 +1,7 @@
 // Shared by the CPU reference and the WebGL2 sweep: input checks, the per-photo preparation, the peak and confidence rule, and the summary.
 // Depth is measured along each camera's forward axis in model units; `metresPerUnit` says how long a unit is.
 import { assertCamera, assertImageSize, cameraBasis } from './cameras.mjs';
+import { describeBuffer, isByteImage, isDepthBuffer, isGrayImage, isMaskBuffer } from './typed-arrays.mjs';
 
 export const STEP_MM = 1;
 export const MINIMUM_SCORE = 0.5;
@@ -13,6 +14,9 @@ export const DEFAULT_SEARCH_MM = 25;
 export const DEFAULT_WINDOW = 9;
 export const DEFAULT_VISIBILITY_TOLERANCE_MM = 15;
 export const MASK_ERODE_KERNEL = 5;
+// Stored in place of a score when no other photo measured an offset. It sits outside the score range [-1, 1] so a peak next to such an
+// offset is not refined from a made-up number. Everywhere else it counts as -1, the score the Python reference stores for the same case.
+export const UNMEASURED_SCORE = -2;
 
 /** Checks the options of a sweep and returns them with defaults filled and the derived sizes. `photoCount` fixes the number of photos when set. */
 export function resolveSweepOptions(options, { maximumSize, photoCount = null, label }) {
@@ -33,18 +37,21 @@ export function resolveSweepOptions(options, { maximumSize, photoCount = null, l
     const wanted = photoCount === null ? 'at least 2' : `exactly ${photoCount}`;
     throw new Error(`${label} needs ${wanted} photos with one camera each; got ${count} cameras.`);
   }
-  cameras.forEach((camera, index) => assertCamera(camera, `cameras[${index}]`));
-  assertPerPhoto(images, count, size * size, 'images', 'grayscale image (Float32Array 0 to 1, or Uint8Array 0 to 255)');
-  assertPerPhoto(masks, count, size * size, 'masks', 'mask (Uint8Array, 1 = object)');
-  assertPerPhoto(priorDepths, count, size * size, 'priorDepths', 'depth map (Float32Array, NaN where the model misses)');
+  for (let index = 0; index < count; index++) assertCamera(cameras[index], `cameras[${index}]`);
+  assertPerPhoto(images, count, size * size, 'images', 'grayscale image (Float32Array 0 to 1, or Uint8Array 0 to 255)', isGrayImage);
+  assertPerPhoto(masks, count, size * size, 'masks', 'mask (Uint8Array, 1 = object)', isMaskBuffer);
+  assertPerPhoto(priorDepths, count, size * size, 'priorDepths', 'depth map (Float32Array, NaN where the model misses)', isDepthBuffer);
   const searchMm = options.searchMm ?? DEFAULT_SEARCH_MM;
   const window = options.window ?? DEFAULT_WINDOW;
   const visibilityToleranceMm = options.visibilityToleranceMm ?? DEFAULT_VISIBILITY_TOLERANCE_MM;
   if (!(searchMm >= STEP_MM) || !Number.isFinite(searchMm)) throw new Error(`searchMm must be at least ${STEP_MM} (millimetres either side of the model surface); got ${searchMm}.`);
-  const offsetCount = Math.floor((2 * searchMm) / STEP_MM + 1e-6) + 1;
+  const offsetCount = searchOffsetCount(searchMm);
   if (offsetCount > MAXIMUM_OFFSETS) throw new Error(`searchMm ${searchMm} needs ${offsetCount} offsets; the most is ${MAXIMUM_OFFSETS}, so pass searchMm up to ${(MAXIMUM_OFFSETS - 1) / 2}.`);
   if (!Number.isInteger(window) || window < 3 || window > MAXIMUM_WINDOW || window % 2 === 0) {
     throw new Error(`window must be an odd integer from 3 to ${MAXIMUM_WINDOW} (the side of the matching window in pixels); got ${window}.`);
+  }
+  if (window > size) {
+    throw new Error(`window ${window} is larger than the ${size} px image, so the window border would reflect past the image; pass window ${largestWindowFor(size)} or less, or larger photos.`);
   }
   if (!(visibilityToleranceMm >= 0) || !Number.isFinite(visibilityToleranceMm)) throw new Error(`visibilityToleranceMm must be 0 or more; got ${visibilityToleranceMm}.`);
   const metresPerMillimetre = 0.001;
@@ -57,20 +64,36 @@ export function resolveSweepOptions(options, { maximumSize, photoCount = null, l
   };
 }
 
-function assertPerPhoto(list, count, length, name, description) {
+function largestWindowFor(size) {
+  const odd = size % 2 === 0 ? size - 1 : size;
+  return Math.max(odd, 1);
+}
+
+/**
+ * The offsets of the Python reference's `np.arange(-S, S + step / 2, step)`: when searchMm is not a whole multiple of the step the
+ * last offset lands up to half a step past +searchMm.
+ */
+export function searchOffsetCount(searchMm) {
+  return Math.ceil((2 * searchMm + STEP_MM / 2) / STEP_MM - 1e-9);
+}
+
+// Checked by index, not forEach, so an empty slot of a sparse array is rejected instead of skipped.
+function assertPerPhoto(list, count, length, name, description, hasType) {
   if (!Array.isArray(list) || list.length !== count) {
     throw new Error(`${name} must be an array of ${count} items, one per camera; got ${Array.isArray(list) ? list.length : typeof list}.`);
   }
-  list.forEach((item, index) => {
-    if (!ArrayBuffer.isView(item) || item.length !== length) {
-      throw new Error(`${name}[${index}] must be a ${description} of ${length} values (size * size); got ${item?.length ?? typeof item}.`);
+  for (let index = 0; index < count; index++) {
+    const item = list[index];
+    if (!hasType(item) || item.length !== length) {
+      const got = hasType(item) ? `${item.length} values` : describeBuffer(item);
+      throw new Error(`${name}[${index}] must be a ${description} of ${length} values (size * size); got ${got}.`);
     }
-  });
+  }
 }
 
 function grayscaleToUnit(image) {
   const converted = new Float32Array(image.length);
-  const scale = image instanceof Uint8Array || image instanceof Uint8ClampedArray ? 1 / 255 : 1;
+  const scale = isByteImage(image) ? 1 / 255 : 1;
   for (let index = 0; index < image.length; index++) converted[index] = image[index] * scale;
   return converted;
 }
@@ -105,8 +128,10 @@ export function boxSum(image, size, radius) {
 // Mask pixels the model misses start from the depth of a nearby covered pixel. A breadth-first spread from every
 // covered pixel over the 8 neighbours visits each pixel once, so the cost stays linear in the image even when the
 // model covers almost nothing; it stands in for the exact nearest pixel, which only seeds the sweep's search.
-function fillFromNearest(prior, mask, size) {
+// `work` counts the pixels queued and the in-image neighbours looked at, so a test can pin the linear bound.
+export function fillFromNearest(prior, mask, size) {
   const filled = Float32Array.from(prior);
+  const work = { queuedPixels: 0, neighbourChecks: 0 };
   const pixelCount = size * size;
   const queue = new Int32Array(pixelCount);
   const reached = new Uint8Array(pixelCount);
@@ -125,6 +150,7 @@ function fillFromNearest(prior, mask, size) {
         const y = row + deltaRow;
         const x = column + deltaColumn;
         if (y < 0 || y >= size || x < 0 || x >= size) continue;
+        work.neighbourChecks++;
         const neighbour = y * size + x;
         if (reached[neighbour]) continue;
         reached[neighbour] = 1;
@@ -133,10 +159,11 @@ function fillFromNearest(prior, mask, size) {
       }
     }
   }
+  work.queuedPixels = tail;
   for (let index = 0; index < pixelCount; index++) {
     if (!mask[index] && !Number.isFinite(prior[index])) filled[index] = prior[index];
   }
-  return filled;
+  return { filled, work };
 }
 
 /** Local mean and variance of the reference photo over the matching window, two numbers per pixel. */
@@ -165,7 +192,7 @@ export function preparePhotos(resolved) {
   return images.map((image, photo) => {
     const gray = grayscaleToUnit(image);
     const mask = Uint8Array.from(masks[photo], value => (value ? 1 : 0));
-    const prior = fillFromNearest(priorDepths[photo], mask, size);
+    const { filled: prior } = fillFromNearest(priorDepths[photo], mask, size);
     const usable = new Uint8Array(size * size);
     const seenDepth = new Float32Array(size * size);
     for (let index = 0; index < usable.length; index++) {
@@ -202,14 +229,15 @@ function windowIsFull(mask, size, row, column, radius) {
 /** A fresh best-score state for one photo: four numbers per pixel (best score, best offset index, score below it, score above it). */
 export function createInitialState(size) {
   const state = new Float32Array(size * size * 4);
-  for (let index = 0; index < size * size; index++) state.set([-1e9, -5, -1, -1], index * 4);
+  for (let index = 0; index < size * size; index++) state.set([-1e9, -5, UNMEASURED_SCORE, UNMEASURED_SCORE], index * 4);
   return state;
 }
 
 /**
  * Turns the best-score state of one photo into refined depths. A pixel is confident when it is usable, its best offset is not at either end
  * of the search, its score is above 0.5, its score curve bends down by more than 1e-3 and it sits at least 2 pixels inside the mask.
- * The peak is refined by a parabola through the best score and its two neighbours.
+ * The peak is refined by a parabola through the best score and its two neighbours. When either neighbour offset was measured by no photo
+ * (UNMEASURED_SCORE) the parabola is skipped and the best sample is returned unrefined; the confidence rule reads such a neighbour as -1.
  */
 export function finishPhoto(state, photo, resolved) {
   const { size, offsetCount, searchUnits, stepUnits } = resolved;
@@ -219,13 +247,16 @@ export function finishPhoto(state, photo, resolved) {
   for (let index = 0; index < size * size; index++) {
     const bestScore = state[index * 4];
     const bestIndex = state[index * 4 + 1];
-    const below = state[index * 4 + 2];
-    const above = state[index * 4 + 3];
+    const rawBelow = state[index * 4 + 2];
+    const rawAbove = state[index * 4 + 3];
+    const below = rawBelow === UNMEASURED_SCORE ? -1 : rawBelow;
+    const above = rawAbove === UNMEASURED_SCORE ? -1 : rawAbove;
     const curvature = below - 2 * bestScore + above;
     const interior = bestIndex > 0 && bestIndex < offsetCount - 1;
     const confident = photo.usable[index] && interior && bestScore > MINIMUM_SCORE && curvature < -MINIMUM_CURVATURE && inside[index];
     if (!confident) continue;
-    const subStep = curvature < -1e-6 ? Math.max(-0.5, Math.min(0.5, (0.5 * (below - above)) / curvature)) : 0;
+    const neighboursMeasured = rawBelow !== UNMEASURED_SCORE && rawAbove !== UNMEASURED_SCORE;
+    const subStep = neighboursMeasured && curvature < -1e-6 ? Math.max(-0.5, Math.min(0.5, (0.5 * (below - above)) / curvature)) : 0;
     const move = -searchUnits + bestIndex * stepUnits + subStep * stepUnits;
     depth[index] = photo.prior[index] + move;
     movesUnits.push(Math.abs(move));
