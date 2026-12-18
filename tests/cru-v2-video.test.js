@@ -27,8 +27,7 @@ const BASE_RECIPE = {
         name: 'shot-2',
         duration: 2.0,
         mode: 'hybrid',
-        transition: 'crossfade',
-        transitionDuration: 0.5,
+        transition: { kind: 'crossfade', duration: 0.5 },
         camera: { eye: [1, 2, 4], target: [0, 0.5, 0], fov: 36 },
         stageOverride: { background: '#f5f6f8', exposure: 1.1 },
         overlays: [],
@@ -64,7 +63,8 @@ test('sampleCruVideo evaluates deterministic per-shot mode, camera crossfade and
   assert.equal(cutMid.mode, 'hybrid');
   assert.equal(cutMid.transition.kind, 'crossfade');
   assert.equal(cutMid.transition.mix, 0.5);
-  assert.equal(cutMid.camera.eye[0], 2);
+  assert.deepEqual(cutMid.camera.eye, [1, 2, 4]);
+  assert.deepEqual(cutMid.blend.camera.eye, [3, 2, 4]);
   assert.equal(cutMid.exposure, 1.1);
   assert.equal(cutMid.hiddenNodes.has('lid'), false);
 
@@ -75,8 +75,7 @@ test('sampleCruVideo evaluates deterministic per-shot mode, camera crossfade and
 
 function dipRecipe() {
   const recipe = structuredClone(BASE_RECIPE);
-  recipe.timeline.shots[1].transition = 'dip';
-  recipe.timeline.shots[1].transitionDuration = 0.5;
+  recipe.timeline.shots[1].transition = { kind: 'dip', duration: 0.5 };
   return recipe;
 }
 
@@ -96,13 +95,19 @@ test('a crossfade leaves both sides of the boundary at full brightness', () => {
   assert.equal(sampleCruVideo(BASE_RECIPE, 2.0).opacityMultiplier, 1);
 });
 
-test('a dip longer than the outgoing shot clamps the fade-out to that shot', () => {
+test('a dip longer than the outgoing shot is refused, not clamped', () => {
   const recipe = structuredClone(BASE_RECIPE);
   recipe.timeline.shots[0].duration = 0.2;
-  recipe.timeline.shots[1].transition = 'dip';
-  recipe.timeline.shots[1].transitionDuration = 0.9;
-  assert.equal(sampleCruVideo(recipe, 0).opacityMultiplier, 1);
-  assert.ok(Math.abs(sampleCruVideo(recipe, 0.1).opacityMultiplier - 0.5) < 1e-9);
-  assert.equal(sampleCruVideo(recipe, 0.2).opacityMultiplier, 0);
-  assert.ok(Math.abs(sampleCruVideo(recipe, 0.2 + 0.45).opacityMultiplier - 1) < 1e-9);
+  recipe.timeline.shots[1].transition = { kind: 'dip', duration: 0.9 };
+  const result = validateCruVideo(recipe);
+  assert.equal(result.ok, false);
+  assert.match(result.problems[0].message, /dip is longer than twice the shots/);
+});
+
+test('the Studio layer validates its timeline through the shared standard', () => {
+  const recipe = structuredClone(BASE_RECIPE);
+  recipe.timeline.shots[1].transition = { kind: 'crossfade', duration: 9 };
+  assert.match(validateCruVideo(recipe).problems[0].message, /transition duration must be a number/);
+  assert.equal(sampleCruVideo(BASE_RECIPE, 2.0).blend.mix, 0);
+  assert.equal(sampleCruVideo(BASE_RECIPE, 3.0).blend, null);
 });

@@ -12,10 +12,12 @@ import { loopJobSettings } from './render-job-loop.js';
 import { estimateFrameBytes } from '../src/budget.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { recipeMoves } from '../src/motion-hint.js';
-import { normalizeFilmTimeline, filmTimelineDuration, videoFrameCount } from '../src/film-timeline.js';
+import { normalizeFilmTimeline, filmTimelineComposites, filmTimelineDuration, videoFrameCount } from '../src/film-timeline.js';
 import { AGENT_ASSET_LIMITS, describeAssetBytes } from '../src/agent-asset-limits.js';
 import { estimateOutputBytes } from './agent-render-estimate.mjs';
 import { iconArtifactNames, normalizeIconSettings } from '../src/icon-sheet.js';
+// Formats read back as float, so a page-composited transition cannot serve them.
+const FLOAT_OUTPUT_FORMATS = new Set(['png16', 'exr']);
 
 const UUID =/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 // A job that throws an Error with an empty message, or a value that is not an Error, must still tell the agent what failed.
@@ -232,6 +234,7 @@ function settingsFrom(input, clips = [], recipe) {
     if (input.motion !== undefined || input.animation !== undefined) throw new TypeError('A timeline owns the motion clock; leave motion and animation out.');
     if (timelineStart + lastSampleTime > filmTimelineDuration(recipe.timeline)) throw new RangeError('Timeline range exceeds the timeline duration.');
     result.timeline = { start: timelineStart };
+    refuseCompositedTimelineOutputs(recipe.timeline, result);
   }
   if (input.encoder !== undefined) {
     if (input.kind !== 'video') throw new TypeError('encoder needs kind video.');
@@ -437,6 +440,18 @@ function outputOptionsFrom(input, { kind, width, height, fps, frameCount, passes
     options.region = region;
   }
   return options;
+}
+
+// A crossfade and a dip through a colour mix 8-bit display colour in the page, so they cannot give exact passes, float values or alpha.
+function refuseCompositedTimelineOutputs(timeline, settings) {
+  const composites = filmTimelineComposites(timeline);
+  const what = composites.crossfade ? 'a crossfade' : composites.dipColor ? 'a dip through a colour' : undefined;
+  if (!what) return;
+  const exactOutput = settings.passes ? 'render passes' : settings.transparent ? 'transparent output'
+    : FLOAT_OUTPUT_FORMATS.has(settings.format) || settings.mattes || settings.multilayer ? `format ${settings.format ?? 'with mattes'} (float output)` : undefined;
+  if (exactOutput) {
+    throw new RangeError(`The timeline uses ${what}, which mixes 8-bit display colour and cannot give ${exactOutput}. Render the lit image as png, jpeg or video, or change the timeline to cuts${composites.crossfade ? '' : ' and dips through black'}.`);
+  }
 }
 
 function timelineStartFrom(input, recipe) {
