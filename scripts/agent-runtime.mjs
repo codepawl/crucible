@@ -157,6 +157,13 @@ const VENDOR_FILES = Object.freeze({
   '/vendor/basis_transcoder.wasm': { resolve: require => require.resolve('three/examples/jsm/libs/basis/basis_transcoder.wasm'), type: 'application/wasm' },
 });
 
+// The semantic uv_unwrap kernel ships inside the package (assets/wasm), so unlike the peers above it resolves from the
+// preview bundle's folder. The page fetches it only when a recipe or edit asks for method 'semantic'.
+function semanticUvVendorFor(url, previewUrl) {
+  if (url !== '/vendor/foil_wasm.wasm') return undefined;
+  return { resolve: () => fileURLToPath(new URL('../../assets/wasm/foil_wasm.wasm', previewUrl)), type: 'application/wasm' };
+}
+
 // The bundled Inter files as base64, from the package's public/fonts. Derived from previewUrl (build/mcp/preview.js), not from
 // import.meta.url, which the bundler inlines as a data URL.
 async function overlayFontData(previewUrl) {
@@ -898,7 +905,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           serveAddonFile(request.url, response);
           return;
         }
-        const vendor = request.method === 'GET' ? VENDOR_FILES[request.url] : undefined;
+        const vendor = request.method === 'GET' ? VENDOR_FILES[request.url] ?? semanticUvVendorFor(request.url, previewUrl) : undefined;
         if (vendor) {
           serveVendorFile(vendor, response);
           return;

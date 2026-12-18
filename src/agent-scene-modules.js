@@ -218,6 +218,21 @@ export function needsMeshBooleans(value) {
   return JSON.stringify(value ?? null).includes('"op":"boolean"');
 }
 
+function hasSemanticUnwrap(value, depth = 0) {
+  if (!value || typeof value !== 'object' || depth > 32) return false;
+  if (Array.isArray(value)) return value.some(entry => hasSemanticUnwrap(entry, depth + 1));
+  if (value.op === 'uv_unwrap' && value.method === 'semantic') return true;
+  return Object.values(value).some(entry => hasSemanticUnwrap(entry, depth + 1));
+}
+
+/**
+ * Whether a recipe, operation list or edit list holds a uv_unwrap with method 'semantic', as a mesh edit or inside a
+ * stack, which needs loadSemanticUv() first.
+ */
+export function needsSemanticUv(value) {
+  return hasSemanticUnwrap(value);
+}
+
 /** True when a recipe or an operation list carries a physics section or a settle operation, so the host loads the solver first. */
 export function needsPhysics(value) {
   const text = JSON.stringify(value ?? null);
@@ -431,6 +446,19 @@ export function setManifoldModuleLoader(loader) {
 export async function loadMeshBooleans(options) {
   const mesh = await loadModule('mesh');
   return mesh.loadMeshBooleans(options);
+}
+
+let semanticUvReady = false;
+
+/** Loads the semantic uv_unwrap kernel (foil_wasm.wasm, passed as { wasmBinary }) the first time a build needs it. */
+export async function loadSemanticUv(options) {
+  const foil = await import('./foil-wasm.js');
+  await foil.loadSemanticUv(options);
+  semanticUvReady = true;
+}
+
+export function semanticUvLoaded() {
+  return semanticUvReady;
 }
 
 export function meshBooleansLoaded() {

@@ -997,7 +997,8 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (edit.op === 'uv_unwrap') {
     let outcome;
     try {
-      const unwrapped = runKernel('uvUnwrap', [current, edit], unwrapUv);
+      // The semantic kernel is registered on the page, not in the kernel worker, so it always runs on this thread.
+      const unwrapped = edit.method === 'semantic' ? unwrapUv(current, edit) : runKernel('uvUnwrap', [current, edit], unwrapUv);
       outcome = { ...unwrapped, mesh: createMeshData(unwrapped.mesh) };
     } catch (error) {
       if (error instanceof KernelDeferred) {

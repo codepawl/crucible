@@ -1,6 +1,6 @@
 // Lightweight Glaze preview page bridge.
 import { buildWithKernels, forEachDeferring, kernelWorkersAvailable, kernelStats, resetKernelStats } from '../src/kernel-offload.js';
-import { createAgentScene, applyCameraFields, loadAllAgentSceneModules, allAgentSceneModulesLoaded, needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader, needsPhysics, needsBuoyancy, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader } from '../src/agent-scene.js';
+import { createAgentScene, applyCameraFields, loadAllAgentSceneModules, allAgentSceneModulesLoaded, needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader, needsSemanticUv, loadSemanticUv, semanticUvLoaded, needsPhysics, needsBuoyancy, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader } from '../src/agent-scene.js';
 import { CrucibleRenderer } from '../src/renderer.js';
 import { skyOpenness } from '../src/closed-room.js';
 import { fogSkyVisibility } from '../src/fog-sky-visibility.js';
@@ -1064,10 +1064,18 @@ async function loadPlacedAssetsIntoSession(record, value, assetData) {
   await loadPlacedAssets(record.placedAssets, value, assetData);
 }
 
+// The 331 KB semantic unwrap kernel is fetched from the preview server only for a build that names it.
+async function loadSemanticUvFromServer() {
+  const response = await fetch(new URL('/vendor/foil_wasm.wasm', location.href));
+  if (!response.ok) throw new Error(`The semantic uv_unwrap kernel could not be fetched (HTTP ${response.status}). Use method "conformal" or "angle_based", or reinstall the package so assets/wasm/foil_wasm.wasm exists.`);
+  await loadSemanticUv({ wasmBinary: new Uint8Array(await response.arrayBuffer()) });
+}
+
 function afterMeshBooleans(value, run) {
   if (!allAgentSceneModulesLoaded()) return loadAllAgentSceneModules().then(() => afterMeshBooleans(value, run));
   const loads = [];
   if (!meshBooleansLoaded() && needsMeshBooleans(value)) loads.push(loadMeshBooleans());
+  if (!semanticUvLoaded() && needsSemanticUv(value)) loads.push(loadSemanticUvFromServer());
   if (needsPhysics(value) && (!physicsEngineLoaded() || needsBuoyancy(value))) loads.push(loadPhysicsEngine({ buoyancy: needsBuoyancy(value) }));
   if (!loads.length) return run();
   return Promise.all(loads).then(run);
