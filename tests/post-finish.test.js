@@ -88,3 +88,14 @@ test('the scanline step names itself and binds strength and count', () => {
   feature.bindPost(backend, {}, { scanlines: { strength: 0.4 } });
   assert.deepEqual(calls, [['location', 0.4, 320]]);
 });
+
+test('a v2 recipe or a showcase look with only one of the new steps loads the post step addon', async () => {
+  const { v2ModulesNeeded } = await import('../src/agent-scene-v2.js');
+  const { resolveShowcaseAtmosphere } = await import('../src/showcase-atmosphere.js');
+  for (const key of ['chromaticAberration', 'scanlines']) {
+    const recipe = { format: 'crucible.scene', schemaVersion: 2, nodes: [], materials: [], effects: { [key]: {} } };
+    assert.ok(v2ModulesNeeded(recipe).includes('postSteps'), `v2 schema, ${key}`);
+    assert.ok(agentSceneModulesNeeded(recipe).includes('postSteps'), `v2 before its module loads, ${key}`);
+    assert.equal(resolveShowcaseAtmosphere({}, null, {}, { [key]: {} }).needsPostStepsAddon, true, `showcase, ${key}`);
+  }
+});

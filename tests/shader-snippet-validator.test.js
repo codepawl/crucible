@@ -143,7 +143,9 @@ test('a post pass may hold up to 12 KB of code, a material snippet still 4 KB', 
   const body = Array.from({ length: 200 }, (_, index) => `float f${index}(float x) { return x; }`).join('\n');
   const fragment = `${body}\nvec4 userPass(vec2 uv) { return texture(sceneColor, uv); }`;
   assert.ok(measureCodeBytes(fragment) > SNIPPET_LIMITS.maxBytes && measureCodeBytes(fragment) < SNIPPET_LIMITS.maxPassBytes);
-  assert.equal(normalizeUserPasses([{ name: 'long', fragment }]).length, 1);
+  const [normalized] = normalizeUserPasses([{ name: 'long', fragment }]);
+  // The program is built from the same limit, so a pass that normalizes also compiles.
+  assert.match(buildPassFragment(normalized).source, /float f199\(float x\)/);
   assert.throws(() => validateShaderSnippet(fragment, { label: 'material' }), /the limit is 4096/);
   const tooLong = `${body}\n${body.replaceAll('float f', 'float g')}\nvec4 userPass(vec2 uv) { return texture(sceneColor, uv); }`;
   assert.throws(() => normalizeUserPasses([{ name: 'long', fragment: tooLong }]), /the limit is 12288/);

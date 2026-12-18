@@ -286,7 +286,7 @@ const FULL_FRAME_PLACEMENT = Object.freeze({ uvScale: [1, 1], uvOffset: [0, 0] }
 
 /** The full fragment source of a normalized pass, and how many lines come before the snippet. */
 export function buildPassFragment(pass) {
-  const { source: snippet } = validateShaderSnippet(pass.fragment, { label: `Post pass "${pass.name}" fragment`, requiredFunction: ENTRY_FUNCTION });
+  const { source: snippet } = validateShaderSnippet(pass.fragment, { label: `Post pass "${pass.name}" fragment`, requiredFunction: ENTRY_FUNCTION, maxBytes: SNIPPET_LIMITS.maxPassBytes });
   const header = `${FRAGMENT_HEADER}${passInputDeclarations(pass)}${snippetUniformDeclarations(pass.uniforms)}\n`;
   return { source: `${header}${snippet}${FRAGMENT_FOOTER}`, headerLines: header.split('\n').length - 1, snippet };
 }

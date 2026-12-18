@@ -236,6 +236,8 @@ const POST_STEP_KEYS = Object.freeze([
   'composite',
   'localToneMapping',
   'autoExposure',
+  'chromaticAberration',
+  'scanlines',
 ]);
 
 function hasPostStepEffects(effects) {

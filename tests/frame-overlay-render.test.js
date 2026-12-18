@@ -99,3 +99,52 @@ test('a frame overlay draws its mask and type in scene_look and in a render job'
     await runtime.close();
   }
 });
+
+// Five 2048 square pictures decode to 80 MiB, past the 64 MiB frame pool, so swapping the overlay image through all of them only
+// works when the pool drops the pictures the scene no longer names (#4386 review).
+test('swapping the overlay image through more pictures than the pool holds keeps loading each one', { timeout: 600000 }, async context => {
+  const folder = await mkdtemp(join(tmpdir(), 'crucible-frame-overlay-swap-'));
+  context.after(() => rm(folder, { recursive: true, force: true }));
+  for (let index = 0; index < 5; index++) {
+    const picture = await sharp({ create: { width: 2048, height: 2048, channels: 4, background: { r: 40 * index, g: 40, b: 90, alpha: 1 } } }).png().toBuffer();
+    await writeFile(join(folder, `large-${index}.png`), picture);
+  }
+  const { Client } = await import('@modelcontextprotocol/client');
+  const { InMemoryTransport } = await import('@modelcontextprotocol/server');
+  const { createAgentRuntime } = await import('../scripts/agent-runtime.mjs');
+  const { createAgentMcpServer } = await import('../scripts/mcp-server.mjs');
+  const runtime = createAgentRuntime({ backend: 'cpu', memory: 256, assets: folder, jobs: join(folder, 'jobs') });
+  const mcp = createAgentMcpServer(runtime);
+  const client = new Client({ name: 'frame-overlay-swap-test', version: '1' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await mcp.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    const assets = (await call(client, 'scene_asset_catalog', {})).structuredContent.assets;
+    const idOf = name => assets.find(asset => asset.name === name).assetId;
+    const recipe = {
+      format: 'crucible.scene', schemaVersion: 1,
+      geometries: [{ id: 'box', type: 'box' }],
+      materials: [{ id: 'grey', color: [0.5, 0.5, 0.5], roughness: 1 }],
+      nodes: [{ id: 'box', geometry: 'box', material: 'grey' }],
+      camera: { eye: [0, 0, 5], target: [0, 0, 0], fov: 40 },
+    };
+    const created = (await call(client, 'scene_create', { recipe })).structuredContent;
+    let revision = created.revision;
+    for (let round = 0; round < 2; round++) {
+      for (let index = 0; index < 5; index++) {
+        const frameOverlay = { image: { image: idOf(`large-${index}.png`), mode: 'overlay', size: 0.3, opacity: 0.8 } };
+        const applied = (await call(client, 'scene_apply', { sessionId: created.sessionId, expectedRevision: revision, operations: [{ type: 'set-environment', environment: { frameOverlay } }] })).structuredContent;
+        assert.equal(applied.committed, true, JSON.stringify(applied));
+        assert.equal(applied.renderError, undefined, `picture ${index}, round ${round}: ${applied.renderError}`);
+        revision = applied.revision;
+      }
+    }
+    const look = await call(client, 'scene_look', { sessionId: created.sessionId });
+    assert.ok(look.content.some(item => item.type === 'image'));
+  } finally {
+    await client.close();
+    await mcp.close();
+    await runtime.close();
+  }
+});

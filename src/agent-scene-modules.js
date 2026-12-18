@@ -327,7 +327,7 @@ function v2RecipeModulesFallback(recipe) {
   if (effects && typeof effects === 'object') {
     if (effects.bloom !== undefined) modules.add('bloomPyramid');
     if ((effects.motionBlur?.objects ?? 0) > 0) modules.add('objectMotionBlur');
-    if (['colorBalance', 'colorCorrection', 'sunRays', 'glare', 'lensDistortion', 'stylize', 'composite', 'localToneMapping', 'autoExposure', 'distortion', 'flash'].some(key => effects[key] !== undefined)) modules.add('postSteps');
+    if (['colorBalance', 'colorCorrection', 'sunRays', 'glare', 'lensDistortion', 'stylize', 'composite', 'localToneMapping', 'autoExposure', 'distortion', 'flash', 'chromaticAberration', 'scanlines'].some(key => effects[key] !== undefined)) modules.add('postSteps');
   }
   return [...modules];
 }

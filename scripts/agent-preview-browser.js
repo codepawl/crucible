@@ -332,8 +332,8 @@ async function loadSequenceFrames(pool, sequenceData) {
   return pool;
 }
 
-// A drawing that only a reference image needed stays in the pool for undo and checkpoints until the pool is full; then the ones
-// the scene no longer names are dropped, and a restored state that names one draws no plane for it.
+// A picture that only a reference image or the frame overlay needed stays in the pool for undo and checkpoints until the pool is
+// full; then the ones the scene no longer names are dropped, and a restored state that names one draws no plane or overlay image.
 function reclaimUnusedReferenceFrames(record) {
   const recipe = record.scene.exportRecipe();
   const needed = new Set([...referenceImageIds(recipe), ...textureFrameIds(recipe), ...frameOverlayImageIds(recipe)]);
@@ -342,6 +342,7 @@ function reclaimUnusedReferenceFrames(record) {
     if (needed.has(id)) continue;
     record.sequenceFrames.delete(id);
     record.referenceOnlyFrames.delete(id);
+    if (record.frameOverlayPicture?.id === id) record.frameOverlayPicture = null;
     reclaimed = true;
   }
   return reclaimed;
@@ -356,10 +357,10 @@ async function loadFramesForEdit(record, sequenceData, operations) {
     if (!(error instanceof RangeError) || !reclaimUnusedReferenceFrames(record)) throw error;
     await loadSequenceFrames(record.sequenceFrames, sequenceData);
   }
-  const textureIds = new Set([...textureFrameIds(operations), ...frameOverlayImageIds(operations)]);
+  const textureIds = new Set(textureFrameIds(operations));
   for (const id of record.referenceOnlyFrames) if (textureIds.has(id)) record.referenceOnlyFrames.delete(id);
-  const referenceIds = new Set(referenceImageIds(operations));
-  for (const id of fresh) if (referenceIds.has(id) && !textureIds.has(id)) record.referenceOnlyFrames.add(id);
+  const reclaimableIds = new Set([...referenceImageIds(operations), ...frameOverlayImageIds(operations)]);
+  for (const id of fresh) if (reclaimableIds.has(id) && !textureIds.has(id)) record.referenceOnlyFrames.add(id);
 }
 
 // Each frame change is one updateTexture per renderer. A renderer starts on frame 0, the image its descriptor holds.
@@ -612,18 +613,18 @@ function renderPreparedFrame(record, { frame, objectMotion, postPasses }) {
 // 8-bit frame, after the grade, grain and scanlines. A pass, float output and a transparent frame keep their exact values, so
 // they draw none. In a fade the overlay dims with the frame.
 let frameOverlaySurfaces = null;
+// One picture is kept, the one the overlay draws now, so swapping images never piles up canvases. Null when the pool dropped it.
 function frameOverlayPicture(record, id) {
-  record.frameOverlayPictures ??= new Map();
-  const cached = record.frameOverlayPictures.get(id);
+  const cached = record.frameOverlayPicture;
   const frame = record.sequenceFrames?.get(id);
-  if (!frame) throw new Error(`The frame overlay image ${id.slice(0, 12)} is not loaded. Name an image from scene_asset_catalog.`);
-  if (cached?.frame === frame) return cached.picture;
+  if (!frame) return null;
+  if (cached?.id === id && cached.frame === frame) return cached.picture;
   const picture = document.createElement('canvas');
   picture.width = frame.width;
   picture.height = frame.height;
   const pixels = new Uint8ClampedArray(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
   picture.getContext('2d').putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
-  record.frameOverlayPictures.set(id, { frame, picture });
+  record.frameOverlayPicture = { id, frame, picture };
   return picture;
 }
 
@@ -638,7 +639,8 @@ function drawFrameOverlay(record, frame) {
     surface.height = height;
   }
   const picture = overlay.image ? frameOverlayPicture(record, overlay.image.image) : null;
-  paintFrameOverlay(surface.getContext('2d'), overlay, { width, height, picture, scratch });
+  const drawn = picture ? overlay : { ...overlay, image: undefined };
+  paintFrameOverlay(surface.getContext('2d'), drawn, { width, height, picture, scratch });
   drawOverlayCanvas(canvas, surface, { brightness: 1 - (frame.fade ?? 0) });
 }
 
