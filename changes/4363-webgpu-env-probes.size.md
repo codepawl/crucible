@@ -1,0 +1,1 @@
+- entry:glaze-webgpu: reflection probes and HDRI diffuse light were the last reason the HDRI and view transform scenes stayed on WebGL2; the probe prefilter, its bind group and the WGSL lookups are the bytes, and the module loads only for a scene with a probe
