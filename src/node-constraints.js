@@ -899,6 +899,18 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return worlds;
   }
 
+  // A constraint writes only its owner's local frame, so only the owner and its descendants get new world matrices.
+  // Each one uses the same product as computeWorlds, which keeps the result bit for bit equal to a full recompute.
+  function recomputeSubtree(worlds, locals, ownerIndex) {
+    const pending = [ownerIndex];
+    while (pending.length) {
+      const index = pending.pop();
+      const parentWorld = parentIndices[index] >= 0 ? worlds[parentIndices[index]] : rootWorld;
+      worlds[index] = mat4.multiply(new Float64Array(16), parentWorld, compose(locals[index]));
+      pending.push(...childIndices[index]);
+    }
+  }
+
   const restLocals = hierarchy.map(restFrame);
   const restWorlds = computeWorlds(restLocals);
   const spaceConverter = createSpaceConverter({
@@ -920,8 +932,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return decompose(worlds[indexById.get(id)]);
   }
 
-  function readContext(time, locals) {
-    const worlds = computeWorlds(locals);
+  function readContext(time, locals, worlds) {
     return {
       time,
       read: readFrom(locals, worlds),
@@ -1009,17 +1020,19 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return spaceConverter.out(constraint.ownerSpace, ownerIndex, LOCATION_ONLY_CONSTRAINTS.has(constraint.type) ? withTranslationOf(ownerMatrix, owner) : compose(owner), view);
   }
 
-  function applyConstraint(constraint, locals, context) {
-    const worlds = computeWorlds(locals);
+  // `settledWorlds` holds the world matrices of `locals`; this updates both for the owner's subtree.
+  function applyConstraint(constraint, locals, settledWorlds, context) {
     const ownerIndex = indexById.get(constraint.node);
-    const parentWorld = parentIndices[ownerIndex] >= 0 ? worlds[parentIndices[ownerIndex]] : rootWorld;
-    const ownerWorld = worlds[ownerIndex];
+    const parentWorld = parentIndices[ownerIndex] >= 0 ? settledWorlds[parentIndices[ownerIndex]] : rootWorld;
+    const ownerWorld = settledWorlds[ownerIndex];
     const targetIndex = constraint.target === undefined ? -1 : indexById.get(constraint.target);
     const influence = constraint.compiledInfluence ? Math.min(1, Math.max(0, constraint.compiledInfluence.evaluate(context))) : constraint.influence;
-    // Parent matrices come from this snapshot, taken before the target moves to its bone point.
-    const snapshot = worlds.slice();
+    // Parent matrices come from the settled matrices, taken before the target moves to its bone point.
+    const snapshot = settledWorlds;
     const spaceView = { worlds: snapshot, localMatrix: index => compose(locals[index]), parentWorld: index => (parentIndices[index] >= 0 ? snapshot[parentIndices[index]] : rootWorld) };
-    if (targetIndex >= 0) worlds[targetIndex] = atBonePoint(worlds, targetIndex, constraint);
+    const movesTarget = targetIndex >= 0 && Boolean(constraint.headTail);
+    const worlds = movesTarget ? settledWorlds.slice() : settledWorlds;
+    if (movesTarget) worlds[targetIndex] = atBonePoint(worlds, targetIndex, constraint);
     let result;
     if (constraint.ownerSpace !== undefined) {
       result = constrainInSpaces(constraint, worlds, spaceView, ownerIndex, targetIndex, ownerWorld);
@@ -1066,6 +1079,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     const blended = blendMatrices(ownerWorld, result, influence);
     const local = mat4.multiply(new Float64Array(16), mat4.invert(new Float64Array(16), parentWorld), blended);
     locals[ownerIndex] = decompose(local);
+    recomputeSubtree(settledWorlds, locals, ownerIndex);
   }
 
   return Object.freeze({
@@ -1078,12 +1092,15 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
         if (base?.scale) frame.scale.set(base.scale);
         return frame;
       });
-      const context = readContext(time, baseLocals);
+      const baseWorlds = computeWorlds(baseLocals);
+      const context = readContext(time, baseLocals, baseWorlds);
       const locals = baseLocals.map(copyFrame);
       const touchedMaterials = new Map();
       const drivenLooks = [];
       for (const driver of compiledDrivers) applyDriver(driver, locals, context, touchedMaterials, drivenLooks);
-      for (const constraint of compiledConstraints) applyConstraint(constraint, locals, context);
+      // Drivers may move nodes, so the constraints start from a fresh full pass; without drivers the base matrices still hold.
+      const worlds = compiledDrivers.length ? computeWorlds(locals) : baseWorlds.slice();
+      for (const constraint of compiledConstraints) applyConstraint(constraint, locals, worlds, context);
       const written = new Set([...compiledDrivers.filter(driver => driver.target.kind === 'node').map(driver => driver.target.id), ...compiledConstraints.map(constraint => constraint.node)]);
       const nodes = new Map([...written].map(id => [id, locals[indexById.get(id)]]));
       for (const [id, frame] of nodes) {
