@@ -93,9 +93,12 @@ test('a change on the overlay render path asks for the overlay smoke', () => {
   for (const path of ['src/film-overlays.js', 'src/canvas2d-overlay.js', 'scripts/frame-compositor.js', 'scripts/agent-preview-browser.js', 'scripts\\smoke-film-overlays.mjs']) {
     assert.equal(touchesOverlayPath(['docs/a.md', path]), true, path);
   }
-  for (const paths of [['src/renderer.js'], ['docs/agent-render-jobs.md'], ['src/film-overlays.test.js'], []]) {
+  for (const paths of [['src/renderer.js'], ['docs/agent-render-jobs.md'], ['src/film-overlays.test.js']]) {
     assert.equal(touchesOverlayPath(paths), false, paths.join(', '));
   }
+  assert.equal(touchesOverlayPath(['scripts/agent-runtime.mjs']), true);
+  assert.equal(touchesOverlayPath(['public/fonts/inter-vietnamese-4.woff2']), true);
+  assert.equal(touchesOverlayPath([]), true, 'a failed or empty comparison runs the smoke');
   const result = spawnSync(process.execPath, ['scripts/ci-plan.mjs', 'src/film-overlays.js'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^overlays=true$/m);

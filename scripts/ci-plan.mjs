@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findAffectedTests } from './test-affected.mjs';
 import { isMainModule, listTestFiles, repositoryRoot } from './test-run.mjs';
+import { OVERLAY_FONT_FILES } from '../src/overlay-fonts.js';
 
 export const LIGHT_MODE = 'light';
 export const FULL_MODE = 'full';
@@ -112,7 +113,7 @@ export function selectLightTests(paths, folder = repositoryRoot) {
 
 // The files a timeline overlay passes through on its way to a rendered frame (#4374): the schema and sampler, the painter
 // and its fonts, the page, the compositor and the render-job runtime. The smoke itself and the CI wiring are listed so a
-// change to them proves itself.
+// change to them proves itself. The font files come from the list the runtime loads, so a new font is covered too.
 const OVERLAY_PATHS = new Set([
   'src/film-overlays.js',
   'src/film-timeline.js',
@@ -123,14 +124,19 @@ const OVERLAY_PATHS = new Set([
   'scripts/frame-compositor.js',
   'scripts/agent-render-jobs.mjs',
   'scripts/render-job-loop.js',
+  'scripts/agent-runtime.mjs',
   'scripts/smoke-film-overlays.mjs',
   'scripts/ci-plan.mjs',
   '.github/workflows/test.yml',
+  ...OVERLAY_FONT_FILES.map(font => `public/fonts/${font.file}`),
 ]);
 
-// Pure: true when a changed path is on the overlay render path, so the overlay smoke must run.
+// Pure: true when a changed path is on the overlay render path, so the overlay smoke must run. No paths means the
+// comparison found nothing or failed, so the smoke runs, as the full mode does.
 export function touchesOverlayPath(paths) {
-  return paths.map(toPosix).some(path => OVERLAY_PATHS.has(path));
+  const normalized = paths.map(toPosix).filter(Boolean);
+  if (normalized.length === 0) return true;
+  return normalized.some(path => OVERLAY_PATHS.has(path));
 }
 
 function changedPathsOfMergeCommit() {

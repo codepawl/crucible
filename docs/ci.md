@@ -14,7 +14,7 @@ All jobs start at once.
 | `coverage` | merges the shard lcov files, writes the summary, compares with `config/coverage-baseline.json`, uploads `lcov` |
 | `package` | `prepare:release`, `check:links:package`, `check:published-site`, `smoke:package`, `smoke:mcp-package` |
 | `unit-light` | a light run's affected test files in one job, after `npm run build:lib`; an empty list passes |
-| `overlays` | installs FFmpeg, runs `npm run build:lib`, then `npm run smoke:film-overlays` on the CPU backend: titles, captions and callouts drawn on real frames through the MCP render-job path. Starts only when `plan` saw a change on the overlay render path (the list is in `scripts/ci-plan.mjs`), or on a push/release run. On a failure it uploads the frames as `overlay-frames` |
+| `overlays` | installs FFmpeg, runs `npm run build:lib`, then `npm run smoke:film-overlays` on the CPU backend: titles, captions and callouts drawn on real frames through the MCP render-job path. Starts only when `plan` saw a change on the overlay render path (the list is in `scripts/ci-plan.mjs`; an empty or failed comparison runs it too), or on a push/release run. On a failure it uploads the frames as `overlay-frames` |
 | `bun` | `smoke:mcp-package` with `MCP_SERVER_RUNTIME=bun`: the packed MCP server runs under bun, the way `bunx crucible-mcp` starts it |
 | `test` | waits for every job above and fails unless each one succeeded or was skipped by the plan. Branch protection on `main` requires this name. |
 
