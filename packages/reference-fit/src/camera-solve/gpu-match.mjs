@@ -52,7 +52,7 @@ export function beginMatcherProgram(gl) {
   return beginProgram(gl, "descriptor matcher", FRAGMENT_SHADER);
 }
 
-function assertDescriptors(descriptors, count, name) {
+export function assertDescriptors(descriptors, count, name) {
   if (!isByteImage(descriptors) || !Number.isInteger(count) || count < 0 || descriptors.length < count * DESCRIPTOR_LENGTH) {
     throw new Error(`${name} must be a Uint8Array holding at least count * ${DESCRIPTOR_LENGTH} bytes for a whole number count; got ${describeBuffer(descriptors)} of length ${descriptors?.length} with count ${JSON.stringify(count)}.`);
   }

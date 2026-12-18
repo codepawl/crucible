@@ -1,7 +1,11 @@
 // node scripts/check-reference-fit-gpu.mjs
-// Runs the WebGL2 depth sweep of packages/reference-fit in headless Chrome on a real GPU and compares it with sweepDepthCpu on the same
-// synthetic textured plane (tests/helpers/reference-fit-synthetic.mjs). It refuses a software renderer. CHROME_PATH picks the browser.
-// Two scenes run: one with the same field of view for all three cameras and one where the reference camera's differs from the others.
+// Runs the GPU paths of packages/reference-fit (WebGL2 and WebGPU compute) in headless Chrome on a real GPU and compares them with
+// the CPU: the depth sweep on a synthetic textured plane (tests/helpers/reference-fit-synthetic.mjs), the exact matcher, the
+// difference-of-Gaussians detector and the whole camera solve on a synthetic three-photo scene, the host's GL state, and the device
+// handling of createReferenceFitGpu (a passed-in GPUDevice is reused and kept, "auto" picks WebGPU and falls back to WebGL2, a lost
+// device throws). It refuses a software renderer. CHROME_PATH picks the browser, CHECK_BACKENDS (default "webgl2,webgpu") and
+// CHECK_PARTS (default "sweep,detector,solve,state,device") pick what runs.
+// Two sweep scenes run: one with the same field of view for all three cameras and one where the reference camera's differs from the others.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -21,21 +25,28 @@ const MINIMUM_AGREEING_FRACTION = 0.98;
 const SERVED_PREFIXES = ['/packages/reference-fit/', '/tests/helpers/reference-fit-synthetic.mjs', '/tests/helpers/reference-fit-photo-scene.mjs'];
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>reference-fit gpu</title><script type="module">
-import { createDepthSweepGl, createGpuMatcher, createReferenceFitGpu, nearestBothWays, solveCamerasFromPhotos, sweepDepthCpu } from '/packages/reference-fit/index.mjs';
+import { createGpuMatcher, createReferenceFitGpu, nearestBothWays, solveCamerasFromPhotos, sweepDepthCpu } from '/packages/reference-fit/index.mjs';
 import { detectDog } from '/packages/reference-fit/src/camera-solve/dog-features.mjs';
 import { buildTexturedPlaneScene } from '/tests/helpers/reference-fit-synthetic.mjs';
 import { arcCameras, relativePoseErrors, renderTexturedScene } from '/tests/helpers/reference-fit-photo-scene.mjs';
+
+const openSession = (backend, canvas) => createReferenceFitGpu(backend === 'webgl2' ? canvas : undefined, { backend });
+const cached = new Map();
+const once = (key, make) => {
+  if (!cached.has(key)) cached.set(key, make());
+  return cached.get(key);
+};
 
 function optionsOf(scene) {
   return { images: scene.images, masks: scene.masks, cameras: scene.cameras, priorDepths: scene.priorDepths, size: scene.size, metresPerUnit: 1, searchMm: 25, window: 9 };
 }
 
-function compareWithCpu(sweep, scene) {
+async function compareWithCpu(session, scene, key) {
   const cpuStarted = performance.now();
-  const cpu = sweepDepthCpu(optionsOf(scene));
+  const cpu = once('sweep-' + key, () => sweepDepthCpu(optionsOf(scene)));
   const cpuMs = performance.now() - cpuStarted;
   const gpuStarted = performance.now();
-  const gpu = sweep.sweepDepth(optionsOf(scene));
+  const gpu = await session.depthSweep(optionsOf(scene));
   const gpuMs = performance.now() - gpuStarted;
   const differencesMm = [];
   let onlyCpu = 0;
@@ -63,24 +74,23 @@ function compareWithCpu(sweep, scene) {
 }
 
 // The same-FOV scene, then one where the reference camera's field of view differs from the two it is matched against.
-window.runCheck = (comparisonSize, timingSize) => {
-  const canvas = document.createElement('canvas');
-  const sweep = createDepthSweepGl(canvas.getContext('webgl2'));
+window.runCheck = async (comparisonSize, timingSize, backend) => {
+  const session = await openSession(backend, document.createElement('canvas'));
   try {
-    const sameFov = compareWithCpu(sweep, buildTexturedPlaneScene({ size: comparisonSize }));
-    const mixedFov = compareWithCpu(sweep, buildTexturedPlaneScene({ size: comparisonSize, fovs: [24, 34, 30] }));
+    const sameFov = await compareWithCpu(session, buildTexturedPlaneScene({ size: comparisonSize }), 'same' + comparisonSize);
+    const mixedFov = await compareWithCpu(session, buildTexturedPlaneScene({ size: comparisonSize, fovs: [24, 34, 30] }), 'mixed' + comparisonSize);
     const timingScene = buildTexturedPlaneScene({ size: timingSize });
-    sweep.sweepDepth(optionsOf(timingScene));
+    await session.depthSweep(optionsOf(timingScene));
     const timingStarted = performance.now();
-    sweep.sweepDepth(optionsOf(timingScene));
+    await session.depthSweep(optionsOf(timingScene));
     const timingMs = performance.now() - timingStarted;
-    return { renderer: sweep.renderer, timingMs, sameFov, mixedFov };
+    return { backend: session.backend, renderer: session.renderer, timingMs, sameFov, mixedFov };
   } finally {
-    sweep.dispose();
+    session.dispose();
   }
 };
 // The exact matcher of the camera solve on random byte descriptors: the nearest index and both distances must equal the CPU matcher's.
-window.runMatcherCheck = async (firstCount, secondCount) => {
+window.runMatcherCheck = async (firstCount, secondCount, backend) => {
   const randomDescriptors = (count, seed) => {
     const descriptors = new Uint8Array(count * 128);
     let state = seed;
@@ -93,21 +103,28 @@ window.runMatcherCheck = async (firstCount, secondCount) => {
   const first = randomDescriptors(firstCount, 1);
   const second = randomDescriptors(secondCount, 2);
   const cpuStarted = performance.now();
-  const cpu = nearestBothWays(first, firstCount, second, secondCount);
+  const cpu = once('matcher', () => nearestBothWays(first, firstCount, second, secondCount));
   const cpuMs = performance.now() - cpuStarted;
-  const gpuStarted = performance.now();
-  const gpu = await createGpuMatcher(document.createElement('canvas'))(first, firstCount, second, secondCount);
-  const gpuMs = performance.now() - gpuStarted;
-  const compare = (cpuBest, gpuBest) => {
-    let differentIndex = 0;
-    let largestDistanceDifference = 0;
-    for (let query = 0; query < cpuBest.index.length; query++) {
-      if (cpuBest.index[query] !== gpuBest.index[query]) differentIndex++;
-      largestDistanceDifference = Math.max(largestDistanceDifference, Math.abs(cpuBest.first[query] - gpuBest.first[query]), Math.abs(cpuBest.second[query] - gpuBest.second[query]));
-    }
-    return { differentIndex, largestDistanceDifference };
-  };
-  return { cpuMs, gpuMs, forward: compare(cpu.forward, gpu.forward), backward: compare(cpu.backward, gpu.backward) };
+  const session = await openSession(backend, document.createElement('canvas'));
+  try {
+    await session.match(first, 8, second, 8);
+    const gpuStarted = performance.now();
+    const gpu = await session.match(first, firstCount, second, secondCount);
+    const gpuMs = performance.now() - gpuStarted;
+    const compare = (cpuBest, gpuBest) => {
+      let differentIndex = 0;
+      let largestDistanceDifference = 0;
+      for (let query = 0; query < cpuBest.index.length; query++) {
+        if (cpuBest.index[query] !== gpuBest.index[query]) differentIndex++;
+        largestDistanceDifference = Math.max(largestDistanceDifference, Math.abs(cpuBest.first[query] - gpuBest.first[query]), Math.abs(cpuBest.second[query] - gpuBest.second[query]));
+      }
+      return { differentIndex, largestDistanceDifference };
+    };
+    const standalone = backend === 'webgl2' ? await createGpuMatcher(document.createElement('canvas'))(first, firstCount, second, secondCount) : null;
+    return { cpuMs, gpuMs, forward: compare(cpu.forward, gpu.forward), backward: compare(cpu.backward, gpu.backward), standaloneForward: standalone ? compare(cpu.forward, standalone.forward) : null };
+  } finally {
+    session.dispose();
+  }
 };
 // The GPU detector against the CPU one. Keypoints pair up when a GPU keypoint lies within 0.5 px and 0.5 scale level of a CPU one
 // (the nearest orientation wins); the descriptor distance is of unit-length vectors (0 is identical, about 1 is unrelated).
@@ -165,11 +182,10 @@ function sceneOf(width, height) {
 
 const identical = (first, second) => first.keypoints.length === second.keypoints.length && JSON.stringify(first.keypoints) === JSON.stringify(second.keypoints) && first.descriptors.every((value, index) => value === second.descriptors[index]);
 
-window.runDetectorCheck = async (width, height, options) => {
+window.runDetectorCheck = async (width, height, options, backend) => {
   const { scene } = sceneOf(width, height);
-  const canvas = document.createElement('canvas');
   const created = performance.now();
-  const session = createReferenceFitGpu(canvas);
+  const session = await openSession(backend, document.createElement('canvas'));
   await session.ready;
   const sessionMs = performance.now() - created;
   try {
@@ -178,9 +194,9 @@ window.runDetectorCheck = async (width, height, options) => {
     const gpuWarmTimes = [];
     const cpuResults = [];
     const gpuResults = [];
-    for (const photo of scene.photos) {
+    for (const [index, photo] of scene.photos.entries()) {
       const cpuStarted = performance.now();
-      cpuResults.push(detectDog(photo, options));
+      cpuResults.push(once('detect-' + width + 'x' + height + '-' + index, () => detectDog(photo, options)));
       cpuTimes.push(performance.now() - cpuStarted);
     }
     const stages = [];
@@ -198,7 +214,7 @@ window.runDetectorCheck = async (width, height, options) => {
       gpuWarmTimes.push(performance.now() - started);
     }
     return {
-      renderer: session.renderer, sessionMs, width, height,
+      backend: session.backend, renderer: session.renderer, sessionMs, width, height,
       cpuMs: cpuTimes, gpuColdMs: gpuColdTimes, gpuWarmMs: gpuWarmTimes, gpuStages: stages,
       parity: gpuResults.map((gpu, index) => pairKeypoints(cpuResults[index], gpu)),
       deterministic: again.every((result, index) => identical(result, gpuResults[index])),
@@ -209,23 +225,22 @@ window.runDetectorCheck = async (width, height, options) => {
 };
 
 // The whole camera solve on three photos with and without the session; rotation errors against the cameras that rendered them.
-window.runSolveCheck = async (width, height, maximumFeatures) => {
+window.runSolveCheck = async (width, height, maximumFeatures, backend) => {
   const { scene, cameras } = sceneOf(width, height);
   const solve = async (extra) => {
     const started = performance.now();
     const result = await solveCamerasFromPhotos(scene.photos, scene.masks, scene.intrinsics, { maximumFeatures, ...extra });
-    return { ms: performance.now() - started, errors: relativePoseErrors(result.pose, cameras), flagged: result.pose.flagged, featureCounts: result.featureCounts, matchCounts: result.matchCounts };
+    return { ms: performance.now() - started, device: result.device, errors: relativePoseErrors(result.pose, cameras), flagged: result.pose.flagged, featureCounts: result.featureCounts, matchCounts: result.matchCounts };
   };
-  const cpu = await solve({});
-  const canvas = document.createElement('canvas');
+  const cpu = await once('solve-cpu', () => solve({}));
   const created = performance.now();
-  const session = createReferenceFitGpu(canvas);
+  const session = await openSession(backend, document.createElement('canvas'));
   try {
     const gpuCold = await solve({ gpu: session });
     const coldWithCreateMs = performance.now() - created;
     const gpuWarm = await solve({ gpu: session });
     const gpuSecond = await solve({ gpu: session });
-    return { cpu, gpuCold, gpuWarm, coldWithCreateMs, deterministicSolve: JSON.stringify(gpuWarm.errors) === JSON.stringify(gpuSecond.errors) };
+    return { backend: session.backend, cpu, gpuCold, gpuWarm, coldWithCreateMs, deterministicSolve: JSON.stringify(gpuWarm.errors) === JSON.stringify(gpuSecond.errors) };
   } finally {
     session.dispose();
   }
@@ -272,7 +287,7 @@ window.runStateCheck = async () => {
     gl.activeTexture(active);
     return state;
   };
-  const session = createReferenceFitGpu(gl);
+  const session = await createReferenceFitGpu(gl, { backend: 'webgl2' });
   await session.ready;
   try {
     const { scene } = sceneOf(480, 360);
@@ -300,6 +315,90 @@ window.runStateCheck = async () => {
   } finally {
     session.dispose();
   }
+};
+
+// Device handling of createReferenceFitGpu: a passed-in GPUDevice is reused and never destroyed, "auto" takes WebGPU and falls back to
+// WebGL2 when navigator.gpu is hidden, forced backends say what is missing, a lost device throws a clear error, and the solve reports its device.
+window.runDeviceCheck = async () => {
+  const failures = [];
+  const expect = (condition, message) => { if (!condition) failures.push(message); };
+  const rejection = async (work) => { try { await work(); return null; } catch (error) { return error.message; } };
+  const hideGpu = () => Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
+  const showGpu = () => { delete navigator.gpu; };
+  const { scene } = sceneOf(480, 360);
+  const small = { maximumFeatures: 200 };
+  const report = {};
+
+  const requested = [];
+  const originalRequestDevice = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = function (...parameters) {
+    requested.push(1);
+    return originalRequestDevice.apply(this, parameters);
+  };
+  try {
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    const device = await adapter.requestDevice();
+    let lostInfo = null;
+    device.lost.then((info) => { lostInfo = info; });
+    requested.length = 0;
+    const first = await createReferenceFitGpu(device, { backend: 'auto' });
+    expect(first?.backend === 'webgpu', 'auto with a GPUDevice gave backend ' + first?.backend);
+    const found = await first.detect(scene.photos[0], small);
+    first.dispose();
+    const second = await createReferenceFitGpu(device, { backend: 'webgpu' });
+    const other = await second.detect(scene.photos[1], small);
+    await second.match(found.descriptors, found.keypoints.length, other.descriptors, other.keypoints.length);
+    second.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requested.length === 0, 'a session on a passed-in device asked the browser for ' + requested.length + ' other devices');
+    expect(lostInfo === null, 'dispose destroyed the passed-in device: ' + JSON.stringify(lostInfo && { reason: lostInfo.reason, message: lostInfo.message }));
+    const buffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(buffer, 0, new Uint32Array(4));
+    await device.queue.onSubmittedWorkDone();
+    buffer.destroy();
+    report.passedDeviceReused = requested.length === 0 && lostInfo === null;
+    device.destroy();
+
+    const autoSession = await createReferenceFitGpu(undefined, { backend: 'auto' });
+    report.autoBackend = autoSession?.backend ?? null;
+    report.autoRenderer = autoSession?.renderer ?? null;
+    expect(autoSession?.backend === 'webgpu', 'auto without a target gave ' + autoSession?.backend);
+    const ownedRequests = requested.length;
+    autoSession?.dispose();
+    expect(ownedRequests === 1, 'auto without a target asked for ' + ownedRequests + ' devices (wanted 1)');
+    const solvedAuto = await solveCamerasFromPhotos(scene.photos, scene.masks, scene.intrinsics, { maximumFeatures: 800, gpu: 'auto' });
+    report.solveAutoDevice = solvedAuto.device;
+    expect(solvedAuto.device === 'webgpu', 'solve with gpu auto ran on ' + solvedAuto.device);
+
+    hideGpu();
+    const fallbackReasons = [];
+    const fallback = await createReferenceFitGpu(undefined, { backend: 'auto', onFallback: (backend, error) => fallbackReasons.push(backend + ': ' + error.message) });
+    report.hiddenGpuBackend = fallback?.backend ?? null;
+    report.hiddenGpuFallbackReasons = fallbackReasons;
+    expect(fallback?.backend === 'webgl2', 'auto with navigator.gpu hidden gave ' + fallback?.backend);
+    expect(fallbackReasons.length === 1 && /navigator\.gpu is not available/.test(fallbackReasons[0]), 'onFallback said ' + JSON.stringify(fallbackReasons));
+    fallback?.dispose();
+    const solvedFallback = await solveCamerasFromPhotos(scene.photos, scene.masks, scene.intrinsics, { maximumFeatures: 800, gpu: 'auto' });
+    report.solveFallbackDevice = solvedFallback.device;
+    expect(solvedFallback.device === 'webgl2', 'solve with gpu auto and navigator.gpu hidden ran on ' + solvedFallback.device);
+    const forcedMessage = await rejection(() => createReferenceFitGpu(undefined, { backend: 'webgpu' }));
+    expect(/navigator\.gpu is not available/.test(forcedMessage ?? ''), 'forced webgpu without navigator.gpu said ' + forcedMessage);
+    showGpu();
+    expect(await createReferenceFitGpu(undefined, { backend: 'cpu' }) === null, 'backend cpu did not give null');
+
+    const ownDevice = await (await navigator.gpu.requestAdapter()).requestDevice();
+    const doomed = await createReferenceFitGpu(ownDevice, { backend: 'webgpu' });
+    ownDevice.destroy();
+    await ownDevice.lost;
+    const lostMessage = await rejection(() => doomed.detect(scene.photos[0], small));
+    report.lostMessage = lostMessage;
+    expect(/was lost .*create a new session/.test(lostMessage ?? ''), 'a lost device said ' + lostMessage);
+    doomed.dispose();
+  } finally {
+    showGpu();
+    GPUAdapter.prototype.requestDevice = originalRequestDevice;
+  }
+  return { failures, report };
 };
 window.ready = true;
 </script>`;
@@ -333,7 +432,8 @@ function verdictOf(result, label) {
   return failures;
 }
 
-const PARTS = new Set((process.env.CHECK_PARTS ?? 'sweep,detector,solve,state').split(','));
+const PARTS = new Set((process.env.CHECK_PARTS ?? 'sweep,detector,solve,state,device').split(','));
+const BACKENDS = (process.env.CHECK_BACKENDS ?? 'webgl2,webgpu').split(',');
 const EVALUATE_TIMEOUT_MS = 240000;
 const DETECTOR_CASES = [
   { label: 'doubled first octave, 640 x 480', width: 640, height: 480, options: { maximumFeatures: 2000 } },
@@ -358,10 +458,12 @@ function evaluateWithin(page, work, argument) {
 function detectorFailures(report) {
   const failures = [];
   report.parity.forEach((parity, photo) => {
-    if (parity.pairedFraction < MINIMUM_PAIRED_FRACTION) failures.push(`${report.label} photo ${photo}: only ${(parity.pairedFraction * 100).toFixed(2)} percent of CPU keypoints have a GPU keypoint within 0.5 px and 0.5 scale level (need ${MINIMUM_PAIRED_FRACTION * 100})`);
-    if (parity.descriptorMedian > MAXIMUM_MEDIAN_DESCRIPTOR_DISTANCE) failures.push(`${report.label} photo ${photo}: median descriptor distance ${parity.descriptorMedian.toFixed(4)} is above ${MAXIMUM_MEDIAN_DESCRIPTOR_DISTANCE}`);
-    if (parity.descriptorP95 > MAXIMUM_P95_DESCRIPTOR_DISTANCE) failures.push(`${report.label} photo ${photo}: 95th percentile descriptor distance ${parity.descriptorP95.toFixed(4)} is above ${MAXIMUM_P95_DESCRIPTOR_DISTANCE}`);
+    const label = `${report.backend} ${report.label} photo ${photo}`;
+    if (parity.pairedFraction < MINIMUM_PAIRED_FRACTION) failures.push(`${label}: only ${(parity.pairedFraction * 100).toFixed(2)} percent of CPU keypoints have a GPU keypoint within 0.5 px and 0.5 scale level (need ${MINIMUM_PAIRED_FRACTION * 100})`);
+    if (parity.descriptorMedian > MAXIMUM_MEDIAN_DESCRIPTOR_DISTANCE) failures.push(`${label}: median descriptor distance ${parity.descriptorMedian.toFixed(4)} is above ${MAXIMUM_MEDIAN_DESCRIPTOR_DISTANCE}`);
+    if (parity.descriptorP95 > MAXIMUM_P95_DESCRIPTOR_DISTANCE) failures.push(`${label}: 95th percentile descriptor distance ${parity.descriptorP95.toFixed(4)} is above ${MAXIMUM_P95_DESCRIPTOR_DISTANCE}`);
   });
+  if (!report.deterministic) failures.push(`${report.backend} ${report.label}: two runs on the same photos gave different keypoints or descriptors`);
   return failures;
 }
 
@@ -370,11 +472,14 @@ function solveFailures(solve) {
   solve.cpu.errors.rotationErrors.forEach((cpuError, pair) => {
     const gpuError = solve.gpuWarm.errors.rotationErrors[pair];
     const difference = Math.abs(cpuError - gpuError);
-    if (difference > MAXIMUM_ROTATION_ERROR_DIFFERENCE_DEGREES) failures.push(`rotation error of pair ${pair} differs by ${difference.toFixed(4)} deg between the CPU solve (${cpuError.toFixed(4)}) and the GPU solve (${gpuError.toFixed(4)}); the limit is ${MAXIMUM_ROTATION_ERROR_DIFFERENCE_DEGREES}`);
+    if (difference > MAXIMUM_ROTATION_ERROR_DIFFERENCE_DEGREES) failures.push(`${solve.backend} rotation error of pair ${pair} differs by ${difference.toFixed(4)} deg between the CPU solve (${cpuError.toFixed(4)}) and the GPU solve (${gpuError.toFixed(4)}); the limit is ${MAXIMUM_ROTATION_ERROR_DIFFERENCE_DEGREES}`);
   });
+  if (!solve.deterministicSolve) failures.push(`${solve.backend}: two warm solves gave different rotation errors`);
   return failures;
 }
 
+const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+const timingRows = [];
 const server = await startServer();
 const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true, args: GPU_ARGUMENTS });
 try {
@@ -385,42 +490,63 @@ try {
   await page.waitForFunction(() => window.ready === true);
   const failures = [];
   const summaries = [];
-  if (PARTS.has('sweep')) {
-    const result = await evaluateWithin(page, ([comparison, timing]) => window.runCheck(comparison, timing), [COMPARISON_SIZE, TIMING_SIZE]);
-    console.log(JSON.stringify(result, null, 2));
-    if (SOFTWARE_RENDERER.test(result.renderer)) throw new Error(`A software renderer ran the sweep (${result.renderer}); run on a machine with a real GPU.`);
-    const matcher = await evaluateWithin(page, ([first, second]) => window.runMatcherCheck(first, second), [MATCHER_FIRST_COUNT, MATCHER_SECOND_COUNT]);
-    console.log(JSON.stringify({ matcher }));
-    failures.push(...verdictOf(result.sameFov, 'same FOV'), ...verdictOf(result.mixedFov, 'mixed FOV'));
-    for (const direction of ['forward', 'backward']) {
-      const { differentIndex, largestDistanceDifference } = matcher[direction];
-      if (differentIndex > 0 || largestDistanceDifference > 0) failures.push(`camera-solve matcher ${direction}: ${differentIndex} nearest indices differ and distances differ by up to ${largestDistanceDifference}`);
+  const requireHardware = (backend, renderer) => {
+    if (SOFTWARE_RENDERER.test(renderer)) throw new Error(`A software renderer ran the ${backend} check (${renderer}); run on a machine with a real GPU.`);
+  };
+  for (const backend of BACKENDS) {
+    if (PARTS.has('sweep')) {
+      const result = await evaluateWithin(page, ([comparison, timing, name]) => window.runCheck(comparison, timing, name), [COMPARISON_SIZE, TIMING_SIZE, backend]);
+      console.log(JSON.stringify(result, null, 2));
+      requireHardware(backend, result.renderer);
+      const matcher = await evaluateWithin(page, ([first, second, name]) => window.runMatcherCheck(first, second, name), [MATCHER_FIRST_COUNT, MATCHER_SECOND_COUNT, backend]);
+      console.log(JSON.stringify({ backend, matcher }));
+      failures.push(...verdictOf(result.sameFov, `${backend} same FOV`), ...verdictOf(result.mixedFov, `${backend} mixed FOV`));
+      for (const direction of ['forward', 'backward']) {
+        const { differentIndex, largestDistanceDifference } = matcher[direction];
+        if (differentIndex > 0 || largestDistanceDifference > 0) failures.push(`${backend} camera-solve matcher ${direction}: ${differentIndex} nearest indices differ and distances differ by up to ${largestDistanceDifference}`);
+      }
+      if (matcher.standaloneForward && (matcher.standaloneForward.differentIndex > 0 || matcher.standaloneForward.largestDistanceDifference > 0)) failures.push('createGpuMatcher differs from the CPU matcher');
+      const summaryOf = (label, comparison) => `${label} median depth difference ${comparison.medianDifferenceMm} mm (${comparison.both} pixels on both)`;
+      summaries.push(`${backend} on ${result.renderer}: matcher identical to the CPU one on ${MATCHER_FIRST_COUNT} x ${MATCHER_SECOND_COUNT} descriptors (GPU ${matcher.gpuMs.toFixed(0)} ms, CPU ${matcher.cpuMs.toFixed(0)} ms), ${summaryOf('same FOV', result.sameFov)}, ${summaryOf('mixed FOV', result.mixedFov)}, ${COMPARISON_SIZE} px sweep ${result.sameFov.gpuMs.toFixed(0)} ms (CPU ${result.sameFov.cpuMs.toFixed(0)} ms), three ${TIMING_SIZE} px photos ${result.timingMs.toFixed(0)} ms`);
     }
-    const summaryOf = (label, comparison) => `${label} median depth difference ${comparison.medianDifferenceMm} mm (${comparison.both} pixels on both)`;
-    summaries.push(`${result.renderer}, camera-solve matcher identical to the CPU one on ${MATCHER_FIRST_COUNT} x ${MATCHER_SECOND_COUNT} descriptors (GPU ${matcher.gpuMs.toFixed(0)} ms, CPU ${matcher.cpuMs.toFixed(0)} ms), ${summaryOf('same FOV', result.sameFov)}, ${summaryOf('mixed FOV', result.mixedFov)}, ${COMPARISON_SIZE} px sweep ${result.sameFov.gpuMs.toFixed(0)} ms (CPU ${result.sameFov.cpuMs.toFixed(0)} ms), three ${TIMING_SIZE} px photos ${result.timingMs.toFixed(0)} ms`);
-  }
-  if (PARTS.has('detector')) {
-    for (const detectorCase of DETECTOR_CASES) {
-      const measured = await evaluateWithin(page, ([width, height, options]) => window.runDetectorCheck(width, height, options), [detectorCase.width, detectorCase.height, detectorCase.options]);
-      const report = { label: detectorCase.label, ...measured };
-      console.log(JSON.stringify(report, null, 2));
-      if (SOFTWARE_RENDERER.test(report.renderer)) throw new Error(`A software renderer ran the detector (${report.renderer}); run on a machine with a real GPU.`);
-      failures.push(...detectorFailures(report));
-      const paired = report.parity.map(parity => `${(parity.pairedFraction * 100).toFixed(1)} percent paired, descriptor median ${parity.descriptorMedian.toFixed(4)}`).join('; ');
-      summaries.push(`${report.label}: ${paired}, GPU twice ${report.deterministic ? 'identical' : 'DIFFERENT'}`);
+    if (PARTS.has('detector')) {
+      for (const detectorCase of DETECTOR_CASES) {
+        const measured = await evaluateWithin(page, ([width, height, options, name]) => window.runDetectorCheck(width, height, options, name), [detectorCase.width, detectorCase.height, detectorCase.options, backend]);
+        const report = { label: detectorCase.label, ...measured };
+        console.log(JSON.stringify(report, null, 2));
+        requireHardware(backend, report.renderer);
+        failures.push(...detectorFailures(report));
+        const paired = report.parity.map(parity => `${(parity.pairedFraction * 100).toFixed(1)} percent paired, descriptor median ${parity.descriptorMedian.toFixed(4)}`).join('; ');
+        summaries.push(`${backend} ${report.label}: ${paired}, GPU twice ${report.deterministic ? 'identical' : 'DIFFERENT'}`);
+        if (detectorCase.width === SOLVE_SIZE[0]) {
+          timingRows.push({ backend, cpuDetectorMs: average(report.cpuMs), coldDetectorMs: average(report.gpuColdMs), warmDetectorMs: average(report.gpuWarmMs), sessionMs: report.sessionMs });
+        }
+      }
+    }
+    if (PARTS.has('solve')) {
+      const solve = await evaluateWithin(page, ([width, height, features, name]) => window.runSolveCheck(width, height, features, name), [...SOLVE_SIZE, SOLVE_FEATURES, backend]);
+      console.log(JSON.stringify(solve, null, 2));
+      failures.push(...solveFailures(solve));
+      if (solve.gpuWarm.device !== backend) failures.push(`${backend}: the solve reported device ${solve.gpuWarm.device}`);
+      summaries.push(`${backend}: three ${SOLVE_SIZE.join(' x ')} photos solved: CPU ${solve.cpu.ms.toFixed(0)} ms, GPU session cold ${solve.gpuCold.ms.toFixed(0)} ms (${solve.coldWithCreateMs.toFixed(0)} ms with the session) and warm ${solve.gpuWarm.ms.toFixed(0)} ms`);
+      const row = timingRows.find(entry => entry.backend === backend) ?? { backend };
+      Object.assign(row, { cpuSolveMs: solve.cpu.ms, coldSolveMs: solve.gpuCold.ms, warmSolveMs: solve.gpuWarm.ms });
+      if (!timingRows.includes(row)) timingRows.push(row);
     }
   }
-  if (PARTS.has('solve')) {
-    const solve = await evaluateWithin(page, ([width, height, features]) => window.runSolveCheck(width, height, features), [...SOLVE_SIZE, SOLVE_FEATURES]);
-    console.log(JSON.stringify(solve, null, 2));
-    failures.push(...solveFailures(solve));
-    summaries.push(`three ${SOLVE_SIZE.join(' x ')} photos solved: CPU ${solve.cpu.ms.toFixed(0)} ms, GPU session cold ${solve.gpuCold.ms.toFixed(0)} ms and warm ${solve.gpuWarm.ms.toFixed(0)} ms`);
-  }
-  if (PARTS.has('state')) {
+  if (PARTS.has('state') && BACKENDS.includes('webgl2')) {
     const state = await evaluateWithin(page, () => window.runStateCheck(), null);
     console.log(JSON.stringify(state));
     failures.push(...state.failures.map(failure => `host GL state changed: ${failure}`));
   }
+  if (PARTS.has('device') && BACKENDS.includes('webgpu')) {
+    const device = await evaluateWithin(page, () => window.runDeviceCheck(), null);
+    console.log(JSON.stringify(device, null, 2));
+    failures.push(...device.failures.map(failure => `device handling: ${failure}`));
+    summaries.push(`device handling: passed-in device reused ${device.report.passedDeviceReused}, auto gave ${device.report.autoBackend}, ${device.report.hiddenGpuBackend} with navigator.gpu hidden, solve device ${device.report.solveAutoDevice} / ${device.report.solveFallbackDevice}`);
+  }
+  console.log('timings (milliseconds per photo for the detector, per solve for the solve):');
+  console.log(JSON.stringify(timingRows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === 'number' ? Math.round(value) : value])))));
   if (failures.length > 0) throw new Error(`The GPU results do not match the CPU reference: ${failures.join('; ')}.`);
   console.log(`ok: ${summaries.join('; ')}`);
 } finally {

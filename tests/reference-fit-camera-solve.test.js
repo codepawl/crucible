@@ -345,19 +345,73 @@ test('the detector options are checked once for the CPU and GPU detectors, with 
 });
 
 test('the GPU session says what to pass when there is no WebGL2 context, and the solve options say how gpu, detector and nearest combine', async () => {
-  assert.throws(() => createReferenceFitGpu(null), /needs a WebGL2RenderingContext or a canvas/);
-  assert.throws(() => createReferenceFitGpu({}), /needs a WebGL2RenderingContext or a canvas/);
-  assert.throws(() => createReferenceFitGpu({ getContext: () => null }), /canvas that gives no WebGL2 context/);
+  await assert.rejects(() => createReferenceFitGpu({}), /needs a GPUDevice, a WebGL2RenderingContext, a canvas or nothing/);
+  await assert.rejects(() => createReferenceFitGpu(7), /got number/);
+  await assert.rejects(() => createReferenceFitGpu({ getContext: () => null }, { backend: 'webgl2' }), /canvas that gives no WebGL2 context/);
   assert.throws(() => createGpuMatcher({ getContext: () => null }), /canvas that gives a WebGL2 context/);
   const { photos, masks, intrinsics } = SCENE;
   const session = { isSession: true, detect: async (gray, options) => detectDog(gray, options), match: nearestBothWays, depthSweep: () => null, dispose: () => null };
   const rejects = (options, pattern) => assert.rejects(() => solveCamerasFromPhotos(photos, masks, intrinsics, options), pattern);
-  await rejects({ gpu: {} }, /gpu must be the session that createReferenceFitGpu\(gl\) returns/);
+  await rejects({ gpu: {} }, /gpu must be the session that `await createReferenceFitGpu\(\)` resolves to/);
   await rejects({ gpu: 'yes' }, /gpu must be the session/);
   await rejects({ detector: 'gpu' }, /detector "gpu" needs the gpu option/);
   await rejects({ detector: 'fast' }, /detector must be "cpu" or "gpu"; got "fast"/);
   await rejects({ gpu: session, nearest: nearestBothWays }, /either gpu .* or nearest .*, not both/);
   await assert.rejects(() => prepareInput(photos, masks, intrinsics, { gpu: session, nearest: () => null }), /not both/);
+});
+
+async function withNavigatorGpu(fakeGpu, work) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { gpu: fakeGpu }, configurable: true, writable: true });
+  try {
+    return await work();
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else delete globalThis.navigator;
+  }
+}
+
+test('createReferenceFitGpu checks its options and says what to pass', async () => {
+  await assert.rejects(() => createReferenceFitGpu(undefined, { backend: 'metal' }), /backend must be one of "auto", "webgpu", "webgl2", "cpu"; got "metal"/);
+  await assert.rejects(() => createReferenceFitGpu(undefined, null), /options object such as \{ backend: "auto" \}/);
+  await assert.rejects(() => createReferenceFitGpu(undefined, { onFallback: 'log' }), /onFallback must be a function/);
+  assert.equal(await createReferenceFitGpu(undefined, { backend: 'cpu' }), null);
+  await assert.rejects(() => createReferenceFitGpu({ getContext: () => null }, { backend: 'webgpu' }), /backend "webgpu" takes a GPUDevice or nothing .* got a canvas/);
+  const fakeDevice = { queue: {}, createBuffer() {}, createComputePipeline() {} };
+  await assert.rejects(() => createReferenceFitGpu(fakeDevice, { backend: 'webgl2' }), /backend "webgl2" takes a WebGL2RenderingContext, a canvas or nothing, but got a GPUDevice/);
+});
+
+test('backend "webgpu" says what is missing, and "auto" without any GPU path resolves to null and reports each fallback', async () => {
+  await withNavigatorGpu(undefined, async () => {
+    await assert.rejects(() => createReferenceFitGpu(undefined, { backend: 'webgpu' }), /navigator\.gpu is not available: WebGPU needs a secure context/);
+    const reasons = [];
+    const session = await createReferenceFitGpu(undefined, { backend: 'auto', onFallback: (backend, error) => reasons.push(`${backend}: ${error.message}`) });
+    assert.equal(session, null);
+    assert.equal(reasons.length, 2);
+    assert.match(reasons[0], /^webgpu: navigator\.gpu is not available/);
+    assert.match(reasons[1], /^webgl2: /);
+  });
+  await withNavigatorGpu({ requestAdapter: async () => null }, async () => {
+    await assert.rejects(() => createReferenceFitGpu(undefined, { backend: 'webgpu' }), /returned no adapter/);
+    assert.equal(await createReferenceFitGpu(undefined), null);
+  });
+  await withNavigatorGpu({ requestAdapter: async () => ({ limits: { maxStorageBufferBindingSize: 1, maxBufferSize: 1 }, isFallbackAdapter: true, info: {}, requestDevice: async () => ({ destroy() {} }) }) }, async () => {
+    const reasons = [];
+    const session = await createReferenceFitGpu(undefined, { backend: 'auto', onFallback: (backend, error) => reasons.push(`${backend}: ${error.message}`) });
+    assert.equal(session, null);
+    assert.match(reasons[0], /^webgpu: The only WebGPU adapter is a software one/);
+  });
+});
+
+test('solveCamerasFromPhotos with gpu "auto" runs on the CPU when no GPU path exists and says so, and the default stays the CPU', async () => {
+  const { photos, masks, intrinsics } = SCENE;
+  await withNavigatorGpu(undefined, async () => {
+    const automatic = await solveCamerasFromPhotos(photos, masks, intrinsics, { gpu: 'auto', maximumFeatures: 600 });
+    assert.equal(automatic.device, 'cpu');
+  });
+  const byDefault = await solveCamerasFromPhotos(photos, masks, intrinsics, { maximumFeatures: 600 });
+  assert.equal(byDefault.device, 'cpu');
+  await assert.rejects(() => prepareInput(photos, masks, intrinsics, { gpu: 'auto' }), /gpu "auto" belongs to solveCamerasFromPhotos/);
 });
 
 test('a GPU session is used for detection and matching when it is passed, and detector "cpu" keeps the detector on the CPU', async () => {

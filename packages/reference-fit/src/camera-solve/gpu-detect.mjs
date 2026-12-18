@@ -14,21 +14,18 @@
 import { beginProgram, finishProgram, uniformLocations } from "../gl-programs.mjs";
 import { withCallerState } from "../gl-state.mjs";
 import {
-  CELLS, DESCRIPTOR_LENGTH, DESCRIPTOR_WINDOW, finishDescriptor, gaussianHalfKernel, MINIMUM_OCTAVE_SIZE, ORIENTATION_BINS,
-  ORIENTATION_CELLS, orientationPeakAngles, resolveDetectorOptions, SCALES_PER_OCTAVE, SIGMA_INPUT,
-} from "./dog-features.mjs";
+  assembleResult, assertKernelFits, finishDescriptorRows, groupByOctave, keypointBatchSize, LEVEL_COUNT, levelKernels, octaveSizes,
+  orientationsFromHistograms, rankKeepers,
+} from "./detect-common.mjs";
+import { CELLS, gaussianHalfKernel, ORIENTATION_BINS, ORIENTATION_CELLS, resolveDetectorOptions, SCALES_PER_OCTAVE, SIGMA_INPUT } from "./dog-features.mjs";
 import { assertWebGl2WithFloatTargets } from "./gpu-match.mjs";
 import {
   BLUR_SHADER, DESCRIPTOR_SHADER, DIFFERENCE_SHADER, FLAGS_SHADER, MAXIMUM_KERNEL_TAPS, ORIENTATION_SHADER, REFINE_SHADER, SOURCE_SHADER,
   SUBSAMPLE_SHADER,
 } from "./gpu-detect-shaders.mjs";
 
-const LEVEL_COUNT = SCALES_PER_OCTAVE + 3;
 const CANDIDATE_ROW_WIDTH = 256;
-const KEYPOINTS_PER_BATCH = 4096;
 const CACHED_PHOTOS = 6;
-const TWO_PI = Math.PI * 2;
-const REACH_RATIO = Math.SQRT2 * DESCRIPTOR_WINDOW * ((CELLS + 1) / CELLS);
 
 const PROGRAM_SOURCES = {
   source: ["photo source", SOURCE_SHADER],
@@ -55,38 +52,6 @@ const UNIFORM_NAMES = {
 /** Starts compiling every detector program (see gl-programs.mjs); pass the result to createDetector. */
 export function beginDetectorPrograms(gl) {
   return Object.fromEntries(Object.entries(PROGRAM_SOURCES).map(([name, [label, source]]) => [name, beginProgram(gl, label, source)]));
-}
-
-// Octave sizes as the CPU detector walks them: until a side drops below MINIMUM_OCTAVE_SIZE.
-function octaveSizes(firstWidth, firstHeight, firstDelta) {
-  const sizes = [];
-  let width = firstWidth;
-  let height = firstHeight;
-  let delta = firstDelta;
-  while (Math.min(width, height) >= MINIMUM_OCTAVE_SIZE) {
-    sizes.push({ width, height, delta });
-    width >>= 1;
-    height >>= 1;
-    delta *= 2;
-  }
-  return sizes;
-}
-
-// The blur of each level from the one before (Lowe), as half kernels padded into the shader's weight array.
-function levelKernels(sigmaZero) {
-  const kernels = [];
-  for (let level = 1; level < LEVEL_COUNT; level++) {
-    const total = sigmaZero * Math.pow(2, level / SCALES_PER_OCTAVE);
-    const reference = sigmaZero * Math.pow(2, (level - 1) / SCALES_PER_OCTAVE);
-    kernels.push(gaussianHalfKernel(Math.sqrt(total * total - reference * reference)));
-  }
-  return kernels;
-}
-
-function assertKernelFits(kernel, baseSigma) {
-  if (kernel.length - 1 > MAXIMUM_KERNEL_TAPS) {
-    throw new Error(`baseSigma ${baseSigma} needs a blur of ${kernel.length - 1} taps and the GPU detector supports ${MAXIMUM_KERNEL_TAPS}; pass a baseSigma of at most 4, or detect on the CPU.`);
-  }
 }
 
 /**
@@ -139,7 +104,7 @@ export function createDetector(gl, begunPrograms) {
     }
     const kernels = levelKernels(baseSigma);
     const baseKernel = gaussianHalfKernel(Math.sqrt(baseSigma * baseSigma - (SIGMA_INPUT / firstDelta) ** 2));
-    [baseKernel, ...kernels].forEach((kernel) => assertKernelFits(kernel, baseSigma));
+    [baseKernel, ...kernels].forEach((kernel) => assertKernelFits(kernel, baseSigma, MAXIMUM_KERNEL_TAPS, "WebGL2"));
 
     const owned = [];
     const framebuffer = gl.createFramebuffer();
@@ -287,7 +252,7 @@ export function createDetector(gl, begunPrograms) {
       const refined = refineCandidates(octaves);
       timings.refine = performance.now() - started;
       started = stageStart();
-      const results = describeInRankOrder(rankKeepers(refined, octaves));
+      const results = describeInRankOrder(rankKeepers(refined, octaves, baseSigma));
       timings.orientationAndDescriptor = performance.now() - started;
       return assembleResult(results);
     } finally {
@@ -345,30 +310,6 @@ export function createDetector(gl, begunPrograms) {
       return allOctaves.map((octave) => ({ octave, pixels, base: octave.rowStart * CANDIDATE_ROW_WIDTH * 4, count: octave.candidates.length / 3 }));
     }
 
-    // The border test and the ranking: strongest response first, scan order among equals, as the CPU's selectKeypoints.
-    function rankKeepers(refinedOctaves, allOctaves) {
-      const keepers = [];
-      refinedOctaves.forEach(({ pixels, base, count }, octaveIndex) => {
-        const { width, height, delta } = allOctaves[octaveIndex];
-        for (let candidate = 0; candidate < count; candidate++) {
-          const at = base + candidate * 4;
-          const refinedLevel = pixels[at + 2];
-          if (refinedLevel < 0) {
-            continue;
-          }
-          const sigma = baseSigma * Math.pow(2, refinedLevel / SCALES_PER_OCTAVE);
-          const reach = REACH_RATIO * sigma;
-          const x = pixels[at];
-          const y = pixels[at + 1];
-          if (x - reach < 1 || y - reach < 1 || x + reach > width - 2 || y + reach > height - 2) {
-            continue;
-          }
-          keepers.push({ order: keepers.length, octaveIndex, delta, x, y, sigma, imageLevel: Math.min(SCALES_PER_OCTAVE, Math.max(1, Math.round(refinedLevel))), response: Math.abs(pixels[at + 3]) });
-        }
-      });
-      return keepers.sort((first, second) => second.response - first.response || first.order - second.order);
-    }
-
     function uploadEntries(columns, rows, data) {
       const texture = newTexture(columns, rows, gl.RGBA32F);
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -406,29 +347,20 @@ export function createDetector(gl, begunPrograms) {
 
     // Stages 5 and 6 for one batch of ranked keypoints. Returns one record per orientation, in rank order.
     function describeBatch(batch) {
-      const byOctave = batch.map((keeper, rank) => ({ keeper, rank })).sort((first, second) => first.keeper.octaveIndex - second.keeper.octaveIndex || first.rank - second.rank);
+      const byOctave = groupByOctave(batch, (keeper) => keeper.octaveIndex);
       const orientationEntries = new Float32Array(byOctave.length * 4);
-      byOctave.forEach(({ keeper }, row) => orientationEntries.set([keeper.x, keeper.y, keeper.sigma, keeper.imageLevel], row * 4));
+      byOctave.forEach(({ entry: keeper }, row) => orientationEntries.set([keeper.x, keeper.y, keeper.sigma, keeper.imageLevel], row * 4));
       const orientationTarget = newTexture(ORIENTATION_BINS / 4, byOctave.length, gl.RGBA32F);
-      drawGrouped("orientation", uploadEntries(1, byOctave.length, orientationEntries), byOctave.map(({ keeper }) => keeper.octaveIndex), [orientationTarget], ORIENTATION_BINS / 4);
+      drawGrouped("orientation", uploadEntries(1, byOctave.length, orientationEntries), byOctave.map(({ entry: keeper }) => keeper.octaveIndex), [orientationTarget], ORIENTATION_BINS / 4);
       const histograms = readTexture(orientationTarget, ORIENTATION_BINS / 4, byOctave.length);
-      const smoothing = new Float64Array(ORIENTATION_BINS);
-      const histogram = new Float64Array(ORIENTATION_BINS);
-      const angles = new Float64Array(4);
-      const perRank = new Array(batch.length);
-      byOctave.forEach(({ keeper, rank }, row) => {
-        histogram.set(histograms.subarray(row * ORIENTATION_BINS, (row + 1) * ORIENTATION_BINS));
-        const count = orientationPeakAngles(histogram, smoothing, angles);
-        perRank[rank] = Array.from(angles.subarray(0, count), (angle) => ({ keeper, angle }));
-      });
-      return perRank.flat();
+      return orientationsFromHistograms(byOctave, histograms, batch.length);
     }
 
     function fillDescriptors(orientations) {
       if (orientations.length === 0) {
         return;
       }
-      const grouped = orientations.map((entry, rank) => ({ entry, rank })).sort((first, second) => first.entry.keeper.octaveIndex - second.entry.keeper.octaveIndex || first.rank - second.rank);
+      const grouped = groupByOctave(orientations, (orientation) => orientation.keeper.octaveIndex);
       const data = new Float32Array(grouped.length * 8);
       grouped.forEach(({ entry }, row) => {
         data.set([entry.keeper.x, entry.keeper.y, entry.keeper.sigma, entry.keeper.imageLevel, entry.angle, 0, 0, 0], row * 8);
@@ -439,46 +371,25 @@ export function createDetector(gl, begunPrograms) {
       drawGrouped("descriptor", uploadEntries(2, grouped.length, data), grouped.map(({ entry }) => entry.keeper.octaveIndex), [firstTarget, secondTarget], cellCount);
       const first = readTexture(firstTarget, cellCount, grouped.length);
       const second = readTexture(secondTarget, cellCount, grouped.length);
-      const histogram = new Float64Array(DESCRIPTOR_LENGTH);
-      grouped.forEach(({ entry }, row) => {
+      finishDescriptorRows(grouped, rootSift, (row, histogram) => {
         for (let cell = 0; cell < cellCount; cell++) {
           for (let bin = 0; bin < 4; bin++) {
             histogram[cell * ORIENTATION_CELLS + bin] = first[(row * cellCount + cell) * 4 + bin];
             histogram[cell * ORIENTATION_CELLS + 4 + bin] = second[(row * cellCount + cell) * 4 + bin];
           }
         }
-        entry.descriptor = new Uint8Array(DESCRIPTOR_LENGTH);
-        finishDescriptor(histogram, rootSift, entry.descriptor, 0);
       });
     }
 
-    // Describes keypoints from the strongest down in batches until maximumFeatures orientations exist (a keypoint can have up to
-    // four, or none): the first maximumFeatures in rank order are the CPU's selection.
     function describeInRankOrder(ranked) {
       const results = [];
-      const batchSize = Math.min(KEYPOINTS_PER_BATCH, maximumFeatures);
+      const batchSize = keypointBatchSize(maximumFeatures);
       for (let start = 0; start < ranked.length && results.length < maximumFeatures; start += batchSize) {
         const orientations = describeBatch(ranked.slice(start, start + batchSize));
         fillDescriptors(orientations);
         results.push(...orientations);
       }
       return results.slice(0, maximumFeatures);
-    }
-
-    function assembleResult(results) {
-      const keypoints = new Array(results.length);
-      const descriptors = new Uint8Array(results.length * DESCRIPTOR_LENGTH);
-      results.forEach(({ keeper, angle, descriptor }, rank) => {
-        keypoints[rank] = {
-          x: Math.fround(keeper.x * keeper.delta),
-          y: Math.fround(keeper.y * keeper.delta),
-          size: Math.fround(2 * keeper.sigma * keeper.delta),
-          angle: Math.fround((angle * 180) / Math.PI),
-          response: Math.fround(keeper.response),
-        };
-        descriptors.set(descriptor, rank * DESCRIPTOR_LENGTH);
-      });
-      return { keypoints, descriptors };
     }
   }
 

@@ -8,16 +8,23 @@ import { describeBuffer, isByteImage } from "../typed-arrays.mjs";
 
 const DETECTORS = ["cpu", "gpu"];
 
-/** Checks the gpu session, detector and nearest options of prepareInput and solveCamerasFromPhotos before any work starts. */
-export function assertGpuOptions({ gpu, detector, nearest }) {
-  if (gpu !== null && gpu !== undefined && !isReferenceFitGpu(gpu)) {
-    throw new Error(`gpu must be the session that createReferenceFitGpu(gl) returns; got ${gpu === null ? "null" : typeof gpu}. Leave it out to run on the CPU.`);
+/**
+ * Checks the gpu session, detector and nearest options of prepareInput and solveCamerasFromPhotos before any work starts.
+ * solveCamerasFromPhotos also takes gpu "auto" (allowAuto); prepareInput takes a session only.
+ */
+export function assertGpuOptions({ gpu, detector, nearest, allowAuto = false }) {
+  const isAuto = allowAuto && gpu === "auto";
+  if (gpu !== null && gpu !== undefined && !isAuto && !isReferenceFitGpu(gpu)) {
+    const hint = gpu === "auto"
+      ? 'gpu "auto" belongs to solveCamerasFromPhotos; for prepareInput pass the session that `await createReferenceFitGpu()` resolves to.'
+      : "gpu must be the session that `await createReferenceFitGpu()` resolves to (a Promise is not a session: await it; leave gpu out when it is null).";
+    throw new Error(`${hint} Got ${typeof gpu}. Leave it out to run on the CPU.`);
   }
   if (!DETECTORS.includes(detector)) {
     throw new Error(`detector must be "cpu" or "gpu"; got ${JSON.stringify(detector)}.`);
   }
   if (detector === "gpu" && !gpu) {
-    throw new Error('detector "gpu" needs the gpu option: create a session with createReferenceFitGpu(gl) and pass { gpu: session }, or use detector "cpu".');
+    throw new Error('detector "gpu" needs the gpu option: create a session with `await createReferenceFitGpu()` and pass { gpu: session }, or use detector "cpu".');
   }
   if (nearest !== undefined && typeof nearest !== "function") {
     throw new Error("nearest must be a function such as createGpuMatcher(canvas); leave it out to match on the CPU, or on the GPU session you pass as gpu.");
@@ -99,6 +106,7 @@ function ratioQualities(best, matches) {
  */
 export async function prepareInput(photos, masks, intrinsics, { maximumFeatures = 4000, contrastThreshold = 0.01, edgeThreshold = 20, gpu = null, detector = gpu ? "gpu" : "cpu", nearest = undefined, detect = undefined, detectorOptions = null, timings = {} } = {}) {
   assertGpuOptions({ gpu, detector, nearest });
+  timings.device = gpu ? gpu.backend : "cpu";
   const useGpuDetector = detector === "gpu";
   const detectOne = detect ?? (useGpuDetector ? (gray, options) => gpu.detect(gray, options) : async (gray, options) => detectDog(gray, options));
   const nearestOf = nearest ?? (gpu ? gpu.match : nearestBothWays);
