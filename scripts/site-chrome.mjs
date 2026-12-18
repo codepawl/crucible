@@ -88,6 +88,20 @@ export const ACCOUNT_WIDGET = 'https://accounts.codepawl.com/widget.js';
 export const ACCOUNT_SIGN_IN = 'https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2F';
 const ACCOUNT_SLOT = `    <div class="site-account" data-codepawl-account><a class="site-account-fallback" href="${ACCOUNT_SIGN_IN}">Sign in</a></div>`;
 
+// Below 820 px the page links fold into this menu so the top bar keeps one row; the footer repeats them too.
+function renderNavMenu(current) {
+  const items = [...NAV_LINKS, { href: 'https://github.com/codepawl/crucible', label: 'GitHub' }].map((link) => {
+    const currentAttribute = link.href === current ? ' aria-current="page"' : '';
+    return `<a href="${link.href}"${currentAttribute}>${link.label}</a>`;
+  });
+  return [
+    '    <details class="nav-menu" data-nav-menu>',
+    '      <summary><span class="nav-menu-label">Menu</span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5h13M3.5 13.5h13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></summary>',
+    `      <div class="nav-menu-panel">${items.join('')}</div>`,
+    '    </details>',
+  ].join('\n');
+}
+
 export function renderHeader(pageName) {
   const current = CURRENT_LINK[pageName];
   const links = NAV_LINKS.map((link) => {
@@ -101,6 +115,7 @@ export function renderHeader(pageName) {
     '  <nav class="nav-links" aria-label="Site">',
     ...links,
     '    <a class="github" href="https://github.com/codepawl/crucible">GitHub</a>',
+    renderNavMenu(current),
     ACCOUNT_SLOT,
     `    <a class="button" href="${STUDIO_URL}">Open Studio</a>`,
     '  </nav>',

@@ -78,8 +78,18 @@ test('each page marks its own place in the top bar with aria-current', () => {
   const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, docs: '/docs', changelog: '/changelog', recipes: null, 'recipe-dolly-zoom': null, marketplace: null, showcase: '/showcase' };
   for (const [pageName, href] of Object.entries(expected)) {
     const marked = [...renderHeader(pageName).matchAll(/<a[^>]*href="([^"]+)" aria-current="page"/g)].map((match) => match[1]);
-    assert.deepEqual(marked, href ? [href] : [], pageName);
+    // The bar link and its copy in the phone menu.
+    assert.deepEqual(marked, href ? [href, href] : [], pageName);
   }
+});
+
+test('the phone menu holds every page link the top bar hides on a narrow screen', () => {
+  const header = renderHeader('index');
+  const menu = header.match(/<details class="nav-menu" data-nav-menu>[\s\S]*?<\/details>/)?.[0];
+  assert.ok(menu, 'the top bar needs the phone menu, or Showcase, Changelog and GitHub are out of reach below 820 px');
+  const links = [...menu.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((match) => match[2]);
+  assert.deepEqual(links, ['Docs', 'Showcase', 'Changelog', 'GitHub']);
+  assert.match(menu, /<span class="nav-menu-label">Menu<\/span>/, 'the menu button needs a text name for screen readers');
 });
 
 const SITE_NAV_ENTRIES = [
@@ -88,10 +98,13 @@ const SITE_NAV_ENTRIES = [
   { href: '/changelog', label: 'Changelog' },
 ];
 
+// The phone menu repeats the bar links; its own test checks them, so the bar's entries are read without it.
+const PHONE_MENU = /<details class="nav-menu"[\s\S]*?<\/details>/;
+
 function navEntries(source) {
   const navMatch = source.match(/<nav class="nav-links" aria-label="Site">([\s\S]*?)<\/nav>/);
   assert.ok(navMatch, 'the Site nav is missing');
-  const anchors = [...navMatch[1].matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+  const anchors = [...navMatch[1].replace(PHONE_MENU, '').matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
   return anchors.map((anchor) => ({ href: anchor[1], label: textOutsideTags(anchor[2]) }));
 }
 
@@ -160,7 +173,9 @@ test('shared chrome uses the brand kit font stack and lowercase semibold wordmar
   assert.doesNotMatch(chromeStyles, /pixelify|pixel-icon/i);
 
   const header = renderHeader('index');
-  assert.doesNotMatch(header, /<svg\b/, 'topbar nav links and Install CTA carry no decorative icons');
+  assert.doesNotMatch(header.replace(PHONE_MENU, ''), /<svg\b/, 'topbar nav links and Install CTA carry no decorative icons');
+  const menuIcons = [...(header.match(PHONE_MENU)?.[0] ?? '').matchAll(/<svg\b/g)];
+  assert.equal(menuIcons.length, 1, 'the phone menu carries one icon, on its button');
 
   const footer = renderFooter();
   for (const columnTitle of ['Crucible', 'CodePawl', 'Developers', 'Legal']) {
