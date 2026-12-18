@@ -317,6 +317,9 @@ void main() {
   outputColor = texelFetch(sourceTexture, clamp(block, ivec2(0), textureSize(sourceTexture, 0) - 1), 0);
 }`;
 
+// RGBA8: the pass targets hold the display frame, not HDR.
+const TARGET_BYTES_PER_PIXEL = 4;
+
 function createTarget(backend, width, height) {
   // Nearest, so a pass rendered at a lower scale is enlarged into hard pixels by whatever reads it.
   const target = backend.createFramebufferTarget({ width, height, hdr: false, linear: false, clamp: true });
@@ -352,28 +355,51 @@ function compilationError(pass, error, built) {
 export function installUserPasses(renderer) {
   if (renderer.userPasses) return renderer;
   const backend = backendFor(renderer);
-  const state = { passes: [], key: '[]', antialias: 'fxaa', entries: [], capture: null, copy: null, smooth: null };
+  const state = { passes: [], key: '[]', antialias: 'fxaa', entries: [], capture: null, copy: null, smooth: null, pool: [] };
   const builtByPass = new WeakMap();
   const inputs = createPassInputs(renderer, backend);
 
-  function releaseEntryTarget(entry) {
-    for (const slot of ['target', 'enlarged']) {
-      if (!entry[slot]) continue;
-      backend.deleteTexture(entry[slot].texture);
-      backend.deleteFramebuffer(entry[slot].framebuffer);
-      entry[slot] = null;
+  function releaseTarget(target) {
+    backend.deleteTexture(target.texture);
+    backend.deleteFramebuffer(target.framebuffer);
+    renderer.textureBytes -= target.width * target.height * TARGET_BYTES_PER_PIXEL;
+  }
+
+  // Every pass draws into a target from one shared pool. A pass reads only the output of the pass before it, so a target is free
+  // again once nothing reads it: two full-size targets serve any number of passes. The pool counts in renderer.textureBytes, so
+  // the memory budget and its errors include it.
+  function takeTarget(width, height, ...readTextures) {
+    let target = state.pool.find(candidate => candidate.width === width && candidate.height === height && !readTextures.includes(candidate.texture));
+    if (!target) {
+      target = createTarget(backend, width, height);
+      renderer.textureBytes += width * height * TARGET_BYTES_PER_PIXEL;
+      state.pool.push(target);
     }
+    target.used = true;
+    return target;
+  }
+
+  // Targets this frame did not take (the size changed, or a pass went away) are freed.
+  function pruneTargets() {
+    state.pool = state.pool.filter(target => {
+      if (target.used) {
+        target.used = false;
+        return true;
+      }
+      releaseTarget(target);
+      return false;
+    });
   }
 
   function releaseEntry(entry) {
-    releaseEntryTarget(entry);
     backend.deleteProgram(entry.program);
   }
 
   function releaseTargets() {
     if (state.capture) backend.deleteTexture(state.capture.texture);
     state.capture = null;
-    state.entries.forEach(entry => releaseEntryTarget(entry));
+    state.pool.forEach(target => releaseTarget(target));
+    state.pool = [];
     inputs.releaseCaptures();
   }
 
@@ -411,7 +437,7 @@ export function installUserPasses(renderer) {
       if (entry) releaseEntry(entry);
       const names = ['sceneColor', 'sceneDepth', 'sceneObjectIds', 'u67_objectCount', 'u67_objectIds', 'u67_objectSlots', 'u67_inverseViewProjection', 'u67_uvScale', 'u67_uvOffset', 'resolution', 'time', 'cameraEye', 'sceneNormal', 'sceneAlbedo', 'sceneEmission', ...Object.keys(pass.luts ?? {}), ...Object.keys(pass.uniforms)];
       state.entries[index] = {
-        pass, source: built.source, program, target: null,
+        pass, source: built.source, program,
         locations: Object.fromEntries(names.map(name => [name, backend.uniformLocation(program, name)])),
       };
     });
@@ -433,12 +459,6 @@ export function installUserPasses(renderer) {
     state.capture ??= { texture: backend.createDataTexture2D({ width, height, format: withAlpha ? 'rgba8' : 'rgb8', linear: !renderer.pixelGrid?.active, clamp: true }), width, height };
     backend.copyFramebufferToTexture(null, state.capture.texture, width, height);
     return state.capture.texture;
-  }
-
-  function targetFor(entry, width, height) {
-    if (entry.target && (entry.target.width !== width || entry.target.height !== height)) releaseEntryTarget(entry);
-    entry.target ??= createTarget(backend, width, height);
-    return entry.target;
   }
 
   function drawPass(entry, inputTexture, width, height, frame, placement = FULL_FRAME_PLACEMENT, framebuffer = null) {
@@ -501,16 +521,6 @@ export function installUserPasses(renderer) {
     return size > 1 ? { size, origin: renderer.pixelGrid.latticeOrigin(size) } : null;
   }
 
-  function enlargedTarget(entry, width, height) {
-    if (entry.enlarged && (entry.enlarged.width !== width || entry.enlarged.height !== height)) {
-      backend.deleteTexture(entry.enlarged.texture);
-      backend.deleteFramebuffer(entry.enlarged.framebuffer);
-      entry.enlarged = null;
-    }
-    entry.enlarged ??= createTarget(backend, width, height);
-    return entry.enlarged;
-  }
-
   // Block j covers grid pixels j * size - origin up to the next block; the pass reads uv at the block centre and reports the block
   // count as its resolution. Then each grid pixel takes its block again, into a grid-sized target or onto the canvas.
   function drawBlockPass(entry, inputTexture, width, height, frame, block, toCanvas) {
@@ -518,7 +528,7 @@ export function installUserPasses(renderer) {
     const effectiveOrigin = enlargedBlockOrigin(origin, size, entry.pass.offset);
     const columns = Math.ceil((width + origin[0]) / size);
     const rows = Math.ceil((height + origin[1]) / size);
-    const target = targetFor(entry, columns, rows);
+    const target = takeTarget(columns, rows, inputTexture);
     // An even block has no middle pixel: its centre is a pixel edge, where nearest sampling could take either side, so it reads the
     // pixel just before the centre.
     const centring = size % 2 === 0 ? 0.5 : 0;
@@ -527,7 +537,7 @@ export function installUserPasses(renderer) {
       uvOffset: [-(origin[0] + centring) / width, -(origin[1] + centring) / height],
       resolution: [width / size, height / size],
     }, target.framebuffer);
-    const output = toCanvas ? null : enlargedTarget(entry, width, height);
+    const output = toCanvas ? null : takeTarget(width, height, inputTexture, target.texture);
     if (!state.enlarge) {
       const program = backend.compileProgram(fullscreenVertex, blockEnlargeFragment);
       state.enlarge = { program, uniforms: Object.fromEntries(['sourceTexture', 'blockSize', 'blockOrigin'].map(name => [name, backend.uniformLocation(program, name)])) };
@@ -566,10 +576,10 @@ export function installUserPasses(renderer) {
       const directToCanvas = isLast && fullSize && !antialiasLast && !hasOffset;
       const passWidth = fullSize ? width : Math.max(1, Math.round(width * entry.pass.scale));
       const passHeight = fullSize ? height : Math.max(1, Math.round(height * entry.pass.scale));
-      const target = directToCanvas ? null : targetFor(entry, passWidth, passHeight);
+      const target = directToCanvas ? null : takeTarget(passWidth, passHeight, input);
       drawPass(entry, input, passWidth, passHeight, frame, FULL_FRAME_PLACEMENT, target?.framebuffer ?? null);
       if (hasOffset && (!isLast || antialiasLast)) {
-        const enlarged = enlargedTarget(entry, width, height);
+        const enlarged = takeTarget(width, height, target.texture);
         drawTextureToCanvas('copy', copyFragment, target.texture, width, height, offset, enlarged.framebuffer);
         input = enlarged.texture;
         finalOffset = null;
@@ -582,6 +592,7 @@ export function installUserPasses(renderer) {
     if (antialiasLast) drawTextureToCanvas('smooth', antialiasFragment, input, width, height);
     else if (!drewToCanvas) drawTextureToCanvas('copy', copyFragment, input, width, height, finalOffset);
     inputs.prune(state.passes);
+    pruneTargets();
   }
 
   // A pass that lists `needs` or `objects` reads render passes drawn from this frame's camera, so they are drawn here before the lit frame unless the host already drew `objectId`.

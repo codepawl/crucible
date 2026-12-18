@@ -101,7 +101,111 @@ Downscaling a full-size frame (`scale` below 1, or `stylize.pixelate`) shimmers 
 
 The check runs on the text before any compile. A snippet that breaks a rule is refused with the line, the column and a fix.
 
-- At most 8 passes, 12288 bytes of code per snippet (comments and runs of spaces are not counted; the error shows both sizes), 16 uniforms per pass. Uniform names match `^[a-z][A-Za-z0-9]{0,31}$`, are not GLSL keywords and do not reuse an input name. Values are finite numbers.
+- At most 8 passes, 12288 bytes of code per snippet (comments and runs of spaces are not counted; the error shows both sizes), 16 uniforms per pass. Uniform names match `^[a-z][A-Za-z0-9]{0,31}# User post-process passes
+
+A scene can add its own full-screen passes: a GLSL fragment that reads the finished frame, the depth and a normal, and writes a new frame. Use it for a pixel-art downscale, an ordered dither, a colour quantise, an outline of your own or a PS2-style look.
+
+The same field works from three places: the `crucible/addons/user-pass` addon, the `postPasses` section of a recipe, and MCP (`scene_create`, `scene_apply` with `set-post-passes`). MCP accepts no host JavaScript. It accepts GLSL fragment snippets that pass a strict check before anything compiles; the rules are below.
+
+## Where a pass runs
+
+Passes run in order on the finished frame: after depth of field, motion blur, line art, bloom, grading and the view transform, as the last step before the canvas. The first pass reads the frame as it would have been shown. Each next pass reads the one before. Colours are display-referred (0 to 1), so quantising and dithering work on the values people see. After the last pass, one edge antialias step smooths the lines and edges the passes drew (see "Antialiasing the result" below).
+
+## A pass
+
+```json
+{ "name": "pixel-dither", "scale": 0.25, "uniforms": { "levels": 4 }, "fragment": "vec4 userPass(vec2 uv) { ... }" }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Lowercase letter, then letters, digits or hyphens, 32 characters at most. Unique in the scene. |
+| `fragment` | GLSL ES 3.00 text that defines `vec4 userPass(vec2 uv)`. Helper functions and `const` values may come before it. 12288 bytes of code at most; comments and extra spaces are not counted (the text as sent may be up to 65536 bytes). |
+| `uniforms` | Named values. A number is a `float`; `[x, y]`, `[x, y, z]` and `[x, y, z, w]` are `vec2`, `vec3` and `vec4`; an int is `{ "type": "int", "value": 4 }`. |
+| `scale` | 0.05 to 1 (default 1). The pass renders at this fraction of the width and height, and whatever reads it enlarges it with nearest filtering. A `scale` of 0.25 on the last pass is a pixel-art downscale. |
+| `offset` | Optional `[x, y]` in pixels of this pass (`gl_FragCoord` sign), applied when the enlarged output is drawn to the next stage or the canvas so a snapped low-res pixel camera can carry a smooth sub-pixel residual. |
+| `objects` | Optional list of 1 to 16 names. A name is a part (as the object ID pass lists it) or the node id of a placed asset, which stands for every part of that asset; the names may resolve to at most 64 parts. `objectSlotAt(uv)` tells which of them is under a pixel. The preview and render jobs draw the object ID pass first when a pass lists parts. |
+| `needs` | Optional list of `normal`, `objectId`, `albedo`, `emission`. Each adds one exact input to the pass. |
+| `luts` | Optional palette textures, up to 4: `{ "palette": { "colors": ["#101820", "#f2aa4c"] } }`. |
+
+You do not declare uniforms or the version line; the engine writes them. A snippet sees these names:
+
+| Name | Type | Meaning |
+| --- | --- | --- |
+| `sceneColor` | `sampler2D` | The frame, or the previous pass. |
+| `sceneDepth` | `sampler2D` | Depth of the scene, at full size. It needs `depth: true` on the renderer (the MCP preview has it); without it every sample reads 1. |
+| `resolution` | `vec2` | Size of this pass in pixels. |
+| `cameraEye` | `vec3` | The camera position in world space for this frame, so a pass that draws in world space (light shafts, spray) follows a camera track without a hand-written uniform. |
+| `time` | `float` | Frame time in seconds. A frame drawn at a motion time (a render job with `motion`, a `scene_look` or `scene_review` motion time) reads that motion time, so a still at `motion.start: 6.5` gets 6.5, the same value the video frame at 6.5 s gets. Without a motion time it is the renderer time, which is 0 in a still. |
+| `depthAt(uv)`, `worldPointAt(uv)` | functions | Raw depth, and the world position of the pixel. |
+| `worldNormalAt(uv)` | function | The surface normal, found from neighbouring depth samples. It is exact on flat faces and wrong at silhouettes and in the sky. |
+| `pixelFootprintAt(uv)` | function | `vec2`: the world distance one pixel of this pass covers along screen x and y. 0 in the sky. [How to use it](#filter-a-thin-pattern-with-the-pixel-footprint). |
+| `worldFootprintAt(uv, direction)` | function | How far `dot(worldPointAt(uv), direction)` changes over one pixel. |
+| `bandLimitedLine(coordinate, pitch, width, footprint)` | function | Coverage 0 to 1 of lines that repeat every `pitch`, averaged over `footprint`. |
+| `normalAt(uv)`, `objectIdAt(uv)`, `albedoAt(uv)`, `emissionAt(uv)` | functions | Exact G-buffer reads, only when the pass lists them in `needs` ([below](#exact-normals-object-ids-albedo-and-emission)). |
+| `objectSlotAt(uv)` | function | The position in the pass's `objects` list of the part under `uv`, or -1 for the background, any other part, and a pass with no `objects`. A name that matches several parts, or a placed asset id that covers all its parts, gives all of them its one position. Edges are hard: an object ID cannot be antialiased. A name that is not a part in the frame fails the render and lists part names to use. |
+| `gl_FragCoord` | `vec4` | The pixel position inside this pass. |
+
+## Exact normals, object IDs, albedo and emission
+
+`worldNormalAt` is rebuilt from depth, so it is wrong at silhouettes and on thin parts, and `objects` stops at 16 parts. A pass that needs better lists what it reads in `needs`:
+
+```json
+{ "name": "ink", "needs": ["normal", "objectId"], "fragment": "vec4 userPass(vec2 uv) { ... normalAt(uv) ... objectIdAt(uv) ... }" }
+```
+
+| `needs` | Adds | Value |
+| --- | --- | --- |
+| `normal` | `normalAt(uv)` | `vec3`, the world normal of the surface under the pixel from the `normal` render pass, `vec3(0.0)` in the sky. 8 bits per channel, so it steps by about 0.008. |
+| `objectId` | `objectIdAt(uv)` | `int`, the raw part ID of the `objectId` pass: 1 and up in draw order, 0 for the background, up to 24 bits. No 16 part cap. `scene_render_submit` with the `objectId` pass lists the names by ID. |
+| `albedo` | `albedoAt(uv)` | `vec3`, the base colour without light, from the `albedo` pass. |
+| `emission` | `emissionAt(uv)` | `vec3`, the emitted colour, from the `emission` pass, clamped to 0 to 1 (8 bits). |
+
+Each one is the render pass of the same name, drawn from the same camera without multisampling and read texel by texel, so an edge is exact and one pixel wide. A pass costs one extra scene draw per distinct need, taken once per frame however many passes list it; a scene with no `needs` draws none. A snippet that calls one of these without listing it is refused and the message names the `needs` to add. Passes that also list `objects` keep working: the object ID pass is drawn last. In JavaScript the renderer needs `installRenderPasses(renderer)` first; `installUserPasses` then draws these passes inside `renderer.render`.
+
+### Palette textures
+
+`luts` hands a pass small read-only textures so a colour ramp does not use up the 16 uniforms or the 4096 bytes of code. A texture is `{ "colors": [...] }` (hex `#rrggbb` or `#rrggbbaa`; a flat list is one row, a list of lists is one row each, all the same length) or `{ "width", "height", "pixels" }` with `pixels` as base64 RGBA bytes (a `Uint8Array` or array of bytes in JavaScript). Bounds: at most 4 textures per pass, 256 by 16 texels each, inline data only (no URL is read). The name follows the uniform rule and may not reuse an input or a uniform of the pass. In the snippet it is a `sampler2D` with nearest sampling and clamping: `texelFetch(palette, ivec2(column, row), 0).rgb`, or `texture(palette, vec2(u, v))`. The colours are used as they are (not converted), the same space as `sceneColor`.
+
+```c
+vec4 userPass(vec2 uv) {
+  float shade = floor(dot(albedoAt(uv), vec3(0.3, 0.6, 0.1)) * 3.99);
+  int row = objectIdAt(uv) % 2;
+  return vec4(texelFetch(palette, ivec2(int(shade), row), 0).rgb, 1.0);
+}
+```
+
+## Antialiasing the result
+
+A pass reads the depth, the world position and the object IDs at one sample per pixel, so a line or a threshold it draws from them is stair-stepped, and the stock MSAA and FXAA ran before the passes. When a scene has passes, Crucible runs one FXAA-style edge pass after the last one. It costs one more full-screen draw and only exists when passes do. It reads the colour only, so it smooths what the passes drew and also softens any 1 px detail they made on purpose.
+
+| `postPassesAntialias` | Meaning |
+| --- | --- |
+| `"fxaa"` (default) | One edge antialias step after the last pass. It is skipped when the last pass has a `scale` under 1, because that enlargement into hard pixels is the look. |
+| `"off"` | The last pass is the final picture. Use it for dither, pixel art and any pass whose single pixels must stay exact. |
+
+In JavaScript, `renderer.userPasses.setAntialias("off")`. In a recipe, `{ "postPassesAntialias": "off" }` next to `postPasses`; `scene_create` takes it. Any other value is refused with the allowed values. The icon sketch look sets `"off"` itself, since its ink and paper pixels are measured.
+
+## Pixel grid: a true low-resolution render
+
+Downscaling a full-size frame (`scale` below 1, or `stylize.pixelate`) shimmers when the camera pans, because every frame samples the scene at a different offset. `pixelGrid` renders on the low-resolution grid itself:
+
+```json
+{ "pixelGrid": { "width": 256, "height": 144, "pad": 2 } }
+```
+
+- The main pass, `sceneDepth`, render passes, line art and every user pass run on a `(width + 2 pad) x (height + 2 pad)` target with one sample. Passes read the frame with nearest filtering, and `postPassesAntialias` behaves as `"off"` while the grid is on.
+- An orthographic camera moves onto whole texels (a texel is `orthoScale / height`). The frame then goes to the canvas with a nearest blit of the visible grid, moved by the part of a texel the snap took, so static geometry keeps its pixels while a pan still moves smoothly at output size. A perspective camera renders on the grid without snapping.
+- `stylize.pixelate` and a pass with `scale` below 1 count in grid pixels on the grid. Their blocks (`pixelate` pixels, or `1 / scale` rounded) start on a lattice that moves with the snapped camera, so a block stays on the same geometry while the camera pans instead of flickering. A pass on the grid reports the block count as `resolution` and is enlarged back to the grid size before the next pass reads it; a `scale` that rounds to one pixel per block runs at the grid size.
+- The canvas must be at least the padded grid in each side. `pad` (default 2) is the ring that covers the shift.
+- Without `pixelGrid` the render is unchanged. `scene_create` takes it, and `scene_apply` takes `{ "type": "set-pixel-grid", "pixelGrid": { "width": 256, "height": 144 } }` (`null` turns it off); in JavaScript, `installPixelGrid(renderer)` from `src/pixel-grid.js` after `installUserPasses`, then `renderer.pixelGrid.set({ width, height, pad })`, or `set(null)`.
+
+## Limits and rules
+
+The check runs on the text before any compile. A snippet that breaks a rule is refused with the line, the column and a fix.
+
+- At most 8 passes, 12288 bytes of code per snippet (comments and runs of spaces are not counted; the error shows both sizes), , are not GLSL keywords and do not reuse an input name. Values are finite numbers.
+- Memory: the passes share their targets, since each one reads only the pass before it. Any number of full-size passes holds two RGBA8 targets plus the captured frame, about 100 MB at 3840x2160 whether there are 2 passes or 8; a pass below scale 1 adds one target of its own size. The renderer's memory budget counts them.
 - No `#` lines (no `#define`, `#extension`, `#version`). No backslash, and ASCII text only.
 - No `while` or `do`. A `for` loop has the exact form `for (int i = 0; i < 8; i++) { ... }`: a counter that starts at an integer literal, a test against an integer literal, a step of `i++`, `++i`, `i--`, `--i`, `i += N` or `i -= N`, and a body in braces. It runs 64 iterations at most, and the body does not change the counter.
 - Loop work stays under 4096 iterations per pixel: nested loops multiply, and a call to your own helper counts the loops inside that helper again, and a helper without loops adds nothing. The error lists which loops add up.
