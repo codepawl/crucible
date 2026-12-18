@@ -502,7 +502,7 @@ ${ENVIRONMENT_LOOKUP_WGSL}
 struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) worldPosition: vec3<f32>,
-  @location(1) worldNormal: vec3<f32>,
+  @location(1) @interpolate(perspective, centroid) worldNormal: vec3<f32>,
   @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}
 };
 
