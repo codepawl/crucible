@@ -1,1 +1,0 @@
-- `crucible agent --api-format openai` sends vectors and colors as arrays of numbers, so models on OpenAI-compatible servers can fill them (#3853)

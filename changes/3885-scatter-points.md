@@ -1,1 +1,0 @@
-- `loadScatterPoints()` scatters points on a mesh surface by density (with vertex weights and a minimum distance), inside a closed mesh, and turns an ordered point list into a curve (#3885)

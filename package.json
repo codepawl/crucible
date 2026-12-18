@@ -1,7 +1,7 @@
 {
   "name": "@codepawlhq/crucible",
   "mcpName": "io.github.codepawl/crucible",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "private": false,
   "type": "module",
   "description": "Lightweight WebGL2/WebGPU 3D engine (Glaze) that AI agents drive via MCP, with .cru v2 motion and MP4/GLB export",

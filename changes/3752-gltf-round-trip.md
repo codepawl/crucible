@@ -1,1 +1,0 @@
-- A GLB round trip keeps more: node `extras.properties` come back as node `properties` on import, and the sun is written as a directional light (#3752)

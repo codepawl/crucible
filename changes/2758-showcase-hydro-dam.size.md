@@ -1,2 +1,0 @@
-- entry:showcase+lazy: lazy-loads `world-material-shader.js`, `fog-shader.js`, `camera-effects.js` and `post-steps.js` only when a showcase `scene.json` requests water overrides, volumetric fog/local volumes, depth of field or post steps (used by the hydroelectric dam showcase for depth refraction, caustics, ripples, contact foam and ray-marched volumetric mist).
-- scene:agent-scene+lazy: adds the `waterHook` planar mirror reflection blend in `src/water-reflection.js` (+141 B gzip) so `tag: 'water'` surfaces preserve live planar reflections after `worldAfterEmission`.
