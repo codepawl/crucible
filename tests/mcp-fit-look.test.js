@@ -126,10 +126,29 @@ test('fitLookEnd is safe to call twice and a frame outside a fit is refused', ()
   const sessionId = 'fit-guard';
   const preview = openFitScene(sessionId);
   assert.throws(() => preview.fitLookFrame({ sessionId, operations: candidateOperations(0) }), /fitLookBegin/);
+  const before = preview.exportRecipe({ sessionId });
   preview.fitLookBegin({ sessionId });
-  assert.throws(() => preview.fitLookBegin({ sessionId }), /already drawing/);
-  assert.equal(preview.fitLookEnd({ sessionId }).restored, true);
+  preview.fitLookFrame({ sessionId, operations: candidateOperations(1) });
+  preview.fitLookBegin({ sessionId });
+  assert.equal(preview.fitLookEnd({ sessionId }).restored, true, 'a run that never ended is swapped back by the next one');
   assert.equal(preview.fitLookEnd({ sessionId }).restored, false);
+  assert.deepEqual(preview.exportRecipe({ sessionId }), before);
+});
+
+test('the scratch copy is drawn at the motion time of the scene and the scene is drawn again after the fit', () => {
+  const sessionId = 'fit-motion';
+  const { preview, renders } = previewHarness();
+  const recipe = { ...physicalSkyRecipe(), camera: { eye: [10, 5, 10], target: [0, 2, 0], fov: 40 },
+    motion: { duration: 4, tracks: [{ kind: 'camera', property: 'eye', keyframes: [{ time: 0, value: [10, 5, 10] }, { time: 4, value: [-10, 5, 10] }] }] } };
+  preview.create({ recipe, sessionId, backend: 'cpu', memoryBudgetMiB: 192 });
+  preview.frame({ sessionId, motionTime: 2 });
+  const liveEye = Array.from(renders.at(-1).camera.eye);
+  preview.fitLookBegin({ sessionId });
+  preview.fitLookFrame({ sessionId, operations: [{ type: 'set-effects', effects: { exposure: 1.2 } }] });
+  assert.deepEqual(Array.from(renders.at(-1).camera.eye), liveEye, 'the probe uses the pose the scene was left at');
+  preview.fitLookEnd({ sessionId });
+  preview.frame({ sessionId, motionTime: 2 });
+  assert.deepEqual(Array.from(renders.at(-1).camera.eye), liveEye);
 });
 
 test('the preview refuses a candidate look that the scene rejects, and the scene stays as it was', () => {

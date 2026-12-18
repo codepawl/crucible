@@ -829,6 +829,14 @@ function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = fal
   return agentSceneModule('pixelGrid').installPixelGrid(agentSceneModule('userPass').installUserPasses(agentSceneModule('lineArt').installLineArt(agentSceneModule('rain').installRain(installMeshBlend(renderer)))));
 }
 
+function fitLookSwapBack(record) {
+  if (!record.fitLookOriginalScene) return false;
+  record.scene = record.fitLookOriginalScene;
+  record.fitLookOriginalScene = null;
+  forceRendererResync(record);
+  return true;
+}
+
 // A swapped-in scene can share a topology number with the one it replaces, so the renderer is told to take the new parts.
 function forceRendererResync(record) {
   record.rendererTopology = -1;
@@ -1880,8 +1888,11 @@ window.__agentPreview = {
   fitLookBegin({ sessionId }) {
     const record = requireSession(sessionId);
     if (record.asset) throw new TypeError('scene_fit_look supports procedural recipe scenes, not an imported asset scene.');
-    if (record.fitLookOriginalScene) throw new Error('A scene_fit_look run is already drawing on this scene. Wait for it to finish.');
+    // Runs are serialized by the runtime queue, so a scene still swapped out belongs to a run that never reached fitLookEnd.
+    if (record.fitLookOriginalScene) fitLookSwapBack(record);
     const scratch = createAgentScene(record.scene.exportRecipe(), {}, { assets: record.placedAssets, sequenceFrames: record.sequenceFrames });
+    // A look the caller took earlier left the scene at a motion time; the copy draws the same pose.
+    if (record.scene.motionTime !== undefined && record.scene.motionTime !== null) sampleMotionTime(scratch, record.scene.motionTime);
     record.fitLookOriginalScene = record.scene;
     record.scene = scratch;
     forceRendererResync(record);
@@ -1896,11 +1907,7 @@ window.__agentPreview = {
   },
   fitLookEnd({ sessionId }) {
     const record = requireSession(sessionId);
-    if (!record.fitLookOriginalScene) return { sessionId, restored: false };
-    record.scene = record.fitLookOriginalScene;
-    record.fitLookOriginalScene = null;
-    forceRendererResync(record);
-    return { sessionId, restored: true };
+    return { sessionId, restored: fitLookSwapBack(record) };
   },
   // One frame for scene_ask_user: the look, plus the camera it was drawn with so the marks can be turned into rays later.
   // An optional camera renders a preview view for camera framing without mutating the scene camera or revision.
