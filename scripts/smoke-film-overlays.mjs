@@ -166,6 +166,7 @@ try {
 
   // Pixels: text where it was placed (a flipped upload would put the caption at the top), nothing elsewhere, and the pin on the moving lamp.
   const times = [0.3, 1.5, 2.8];
+  const firstPlain = await rawFrame(artifactNamed(await still(without, times[0]), /\.png$/));
   for (const time of times) {
     const plain = await rawFrame(artifactNamed(await still(without, time), /\.png$/));
     const job = await still(withOverlays, time);
@@ -184,6 +185,8 @@ try {
       assert.ok(Math.hypot(pin.x - lamp.x, pin.y - lamp.y) < 25, `At ${time} s the pin should sit on the lamp.`);
     }
   }
+  const plainAgain = await rawFrame(artifactNamed(await still(without, times[0]), /\.png$/));
+  assert.ok(firstPlain.data.equals(plainAgain.data), 'A plain frame after overlay frames should be byte-identical to the plain frame before them.');
   const early = await rawFrame(artifactNamed(await still(withOverlays, 0), /\.png$/));
   const earlyPlain = await rawFrame(artifactNamed(await still(without, 0), /\.png$/));
   assert.equal(changedPixels(early, earlyPlain, { left: 0, right: WIDTH, top: 0, bottom: HEIGHT }), 0, 'At 0 s the title has not faded in yet.');

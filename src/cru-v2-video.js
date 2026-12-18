@@ -1,3 +1,4 @@
+import { FILM_OVERLAY_LIMITS } from './film-overlays.js';
 import { FILM_TIMELINE_ASPECTS, FILM_TRANSITION_KINDS, filmTimelineDuration, filmTimelineShotStarts, normalizeFilmTimeline, sampleFilmTimeline } from './film-timeline.js';
 
 // Studio layer over the one timeline standard (film-timeline.js): the shot list, transitions, aspect, camera and dip timing
@@ -33,8 +34,6 @@ function withoutFields(source, fields) {
 // style names, which only the Studio painter reads. An overlay that uses any of them is checked in its shared shape (its end
 // clamped to the shot, since the old recipes never had it checked), so an old recipe still validates.
 const LEGACY_OVERLAY_KEYS = ['end', 'point3d', 'anchor', 'color', 'x', 'y', 'widthRatio', 'maxWidthRatio', 'heightRatio'];
-const LEGACY_ID_PATTERN = /^[A-Za-z0-9_-]{1,24}$/;
-
 function isLegacyOverlay(overlay) {
   return LEGACY_OVERLAY_KEYS.some(key => Object.hasOwn(overlay, key)) || typeof overlay.style === 'string';
 }
@@ -45,9 +44,11 @@ function legacyDuration(overlay, shotDuration) {
   return Math.min(Math.max(overlay.end - start, 0.05), Math.max(shotDuration - start, 0.05));
 }
 
+// Old recipes were never held to the text, count and unique id limits, and the old painter skipped a callout without a usable
+// point3d. Legacy overlays keep that: the limits apply to the new shape only.
 function legacyOverlayInSharedShape(overlay, shotDuration) {
-  const shared = { type: overlay.type, text: overlay.text };
-  if (typeof overlay.id === 'string' && LEGACY_ID_PATTERN.test(overlay.id)) shared.id = overlay.id;
+  const text = typeof overlay.text === 'string' ? overlay.text.slice(0, FILM_OVERLAY_LIMITS.maxTextCharacters) : overlay.text;
+  const shared = { type: overlay.type, text: text === '' ? ' ' : text };
   if (overlay.subtitle !== undefined) shared.subtitle = overlay.subtitle;
   if (overlay.start !== undefined) shared.start = overlay.start;
   const duration = legacyDuration(overlay, shotDuration);
@@ -56,15 +57,26 @@ function legacyOverlayInSharedShape(overlay, shotDuration) {
   return shared;
 }
 
+function isObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isSkippedLegacyCallout(overlay) {
+  return isObject(overlay) && overlay.type === 'callout' && isLegacyOverlay(overlay) && !isFiniteTriple(overlay.point3d);
+}
+
 function sharedOverlay(overlay, shotDuration) {
-  if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay)) return overlay;
+  if (!isObject(overlay)) return overlay;
   return isLegacyOverlay(overlay) ? legacyOverlayInSharedShape(overlay, shotDuration) : overlay;
 }
 
 function sharedShot(shot) {
   const kept = withoutFields(shot, STUDIO_SHOT_FIELDS);
   if (Array.isArray(shot.overlays)) {
-    kept.overlays = shot.overlays.filter(overlay => !STUDIO_ONLY_OVERLAY_TYPES.includes(overlay?.type)).map(overlay => sharedOverlay(overlay, shot.duration));
+    const usable = shot.overlays.filter(overlay => !STUDIO_ONLY_OVERLAY_TYPES.includes(overlay?.type) && !isSkippedLegacyCallout(overlay));
+    const mapped = usable.map(overlay => sharedOverlay(overlay, shot.duration));
+    const everyLegacy = usable.every(overlay => isObject(overlay) && isLegacyOverlay(overlay));
+    kept.overlays = everyLegacy ? mapped.slice(0, FILM_OVERLAY_LIMITS.maxPerShot) : mapped;
   }
   return kept;
 }

@@ -609,7 +609,6 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
   renderPreparedFrame(record, prepareDraw(record, time, camera, frameOptions));
 }
 
-// The outgoing shot of a crossfade: the scene at that shot's own clock, camera and depth of field, drawn as a still of the lit image.
 // Timeline overlays (#4355): painted on one 2D canvas the size of the drawing buffer, then laid over the frame by the compositor.
 let overlayRuntime = null;
 
@@ -632,9 +631,10 @@ async function createOverlayRuntime(fonts) {
   return { surface, context: surface.getContext('2d') };
 }
 
+// A node with no visible mesh part (a group, an empty, a hidden mesh) has no bounding box: its callout is hidden, as one behind the camera is.
 function nodeWorldCentre(record, nodeId) {
   const part = record.scene.worldBounds().find(bounds => bounds.name === nodeId);
-  if (!part) throw new RangeError(`Callout target node ${JSON.stringify(nodeId)} has no visible mesh part to point at. Name a visible mesh node, or give a world point [x, y, z].`);
+  if (!part) return null;
   return part.min.map((low, axis) => (low + part.max[axis]) / 2);
 }
 
@@ -647,13 +647,17 @@ function drawTimelineOverlays(record, overlays, shotName) {
     surface.height = height;
   }
   const viewProjection = record.renderer.viewProjection;
-  const projectTarget = target => projectWithViewProjection(viewProjection, Array.isArray(target) ? target : nodeWorldCentre(record, target), width, height);
+  const projectTarget = target => {
+    const worldPoint = Array.isArray(target) ? target : nodeWorldCentre(record, target);
+    return worldPoint ? projectWithViewProjection(viewProjection, worldPoint, width, height) : null;
+  };
   const layers = overlays.map(overlay => ({ ...overlay, id: `${shotName}/${overlay.id}` }));
   const evaluated = paintOverlayShot(context, { overlays: layers }, 0, { width, height, projectTarget });
   drawOverlayCanvas(canvas, surface);
   return auditOverlayLayout(evaluated, { width, height }).findings;
 }
 
+// The outgoing shot of a crossfade: the scene at that shot's own clock, camera and depth of field, drawn as a still of the lit image.
 function drawTimelineShot(record, { motionTime, cameraOverrides, depthOfFieldOverrides, rendererTime }) {
   if (motionTime !== undefined) {
     if (record.asset) record.scene.sampleFrame({ motionTime });

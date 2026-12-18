@@ -50,6 +50,21 @@ test('validateCruVideo verifies aspects, shot modes, transitions and node IDs', 
   assert.ok(bad.problems.length >= 4);
 });
 
+test('validateCruVideo keeps accepting old Studio overlays the shared limits would refuse', () => {
+  const legacy = (overlays) => ({
+    ...BASE_RECIPE,
+    timeline: { ...BASE_RECIPE.timeline, shots: [{ ...BASE_RECIPE.timeline.shots[0], overlays }] },
+  });
+  const anchorOnlyCallout = { id: 'c', type: 'callout', text: 'Hi', anchor: 'top-right' };
+  assert.equal(validateCruVideo(legacy([anchorOnlyCallout])).ok, true);
+  const longLegacyTitle = { id: 'long', type: 'title', text: 'x'.repeat(300), anchor: 'center' };
+  assert.equal(validateCruVideo(legacy([longLegacyTitle])).ok, true);
+  const emptyLegacyCaption = { id: 'empty', type: 'caption', text: '', anchor: 'bottom' };
+  assert.equal(validateCruVideo(legacy([emptyLegacyCaption])).ok, true);
+  const manyLegacy = Array.from({ length: 12 }, (_, index) => ({ id: 'same', type: 'caption', text: `line ${index}`, anchor: 'bottom' }));
+  assert.equal(validateCruVideo(legacy(manyLegacy)).ok, true);
+});
+
 test('sampleCruVideo evaluates deterministic per-shot mode, camera crossfade and hiddenNodes', () => {
   const shot1Mid = sampleCruVideo(BASE_RECIPE, 1.0);
   assert.equal(shot1Mid.shotIndex, 0);
