@@ -31,6 +31,11 @@ Node 20.19 or later, Node 24 on CI. Chrome is needed for the smoke scripts and t
 
 ## Before you open a pull request
 
+Whatever harness or model you run in, run `bash scripts/check.sh` before you call a change done. It runs the quick gates and the tests your branch affects, lists every failure and exits 1 if any failed. CI keeps the slow suites.
+Then prove the change works with the steps in [.claude/skills/verify/SKILL.md](.claude/skills/verify/SKILL.md), which is plain Markdown, and review it against [REVIEW.md](REVIEW.md).
+Claude Code runs `scripts/check.sh` on its own when a cloud session stops (`.claude/settings.json`). Other harnesses run it themselves.
+These files are for people who work on Crucible. None of them ship in the npm package or on the site.
+
 Open the pull request with `node scripts/open-pr.mjs --title ... --body-file ... [--labels ...] [--milestone ...]` ([CONTRIBUTING.md](CONTRIBUTING.md#open-the-pull-request)). It runs the metadata checks locally, creates the PR with its labels and milestone and verifies the stored description; `--dry-run` shows what it would do.
 
 ```sh
