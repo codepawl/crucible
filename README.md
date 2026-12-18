@@ -54,7 +54,7 @@ Crucible is a realtime 3D engine for the web with an MCP server for AI agents an
 
 | Way in | For | Start |
 | --- | --- | --- |
-| [Crucible Studio](https://studio.codepawl.com) | Creators directing 3D and 2D AI video with a timeline and live preview | Open Beta on the web at [studio.codepawl.com](https://studio.codepawl.com) |
+| [Crucible Studio](https://studio.codepawl.com) | People who build and direct 3D scenes with AI, with a timeline and live preview | Free on the web at [studio.codepawl.com](https://studio.codepawl.com) |
 | MCP server | Agents such as Claude Code, Codex, Cursor, Gemini CLI and OpenCode | `npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192` |
 | Library | Web pages and apps that embed a renderer | `npm i @codepawlhq/crucible` |
 
@@ -185,9 +185,9 @@ The [documentation page](https://crucible.codepawl.com/docs) lists every guide.
 
 ## Performance
 
-- On `lit-box`, Crucible is 85,009 bytes gzip and three.js is 133,797 (1.57 times smaller), from `npm run size` on 2026-12-15. The 50,000 byte goal is not met yet. [bench/size/README.md](https://github.com/codepawl/crucible/blob/main/bench/size/README.md) has every scene.
+- [bench/size/README.md](https://github.com/codepawl/crucible/blob/main/bench/size/README.md) has the gzip bundle size of every scene and package entry.
 
-[docs/verification.md](docs/verification.md) has older results and their limits. They compare matching scenes on the same hardware. They do not show a general speed advantage over three.js or visual parity with a reference renderer.
+[docs/verification.md](docs/verification.md) has older results and their limits. Each one names its scene, hardware and date.
 
 ## Run the site locally
 

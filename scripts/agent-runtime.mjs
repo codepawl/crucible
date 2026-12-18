@@ -66,8 +66,9 @@ import { encodeRenderOutput, encodeMultilayerExr } from './render-output-encoder
 import { createFrameEncoder, videoCaptureFormat } from './frame-encoder.mjs';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
-import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds } from './job-audio.mjs';
-import { filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
+import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds, prepareStemMix } from './job-audio.mjs';
+import { filmStageChangesFrame, filmTimelineDuration, filmTimelineHasOverlays, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
+import { OVERLAY_FONT_FILES } from '../src/overlay-fonts.js';
 import { LOOP_JOB_NOTE, loopSeamDiagnostic, loopStepReport } from './render-job-loop.js';
 import { isPreviewHost } from './preview-host.mjs';
 import { runAnnotateSession } from './annotate-session.mjs';
@@ -155,6 +156,13 @@ const VENDOR_FILES = Object.freeze({
   '/vendor/basis_transcoder.js': { resolve: require => require.resolve('three/examples/jsm/libs/basis/basis_transcoder.js'), type: 'application/javascript; charset=utf-8' },
   '/vendor/basis_transcoder.wasm': { resolve: require => require.resolve('three/examples/jsm/libs/basis/basis_transcoder.wasm'), type: 'application/wasm' },
 });
+
+// The bundled Inter files as base64, from the package's public/fonts. Derived from previewUrl (build/mcp/preview.js), not from
+// import.meta.url, which the bundler inlines as a data URL.
+async function overlayFontData(previewUrl) {
+  const folder = new URL('../../public/fonts/', previewUrl);
+  return Promise.all(OVERLAY_FONT_FILES.map(async ({ file, unicodeRange }) => ({ data: (await readFile(new URL(file, folder))).toString('base64'), unicodeRange })));
+}
 
 /** Checks the launch paths that need no job folder; the CLI runs it before serving so a bad value exits with its message. */
 // What a tool that needs the preview renderer says while a render job holds it: which job, how far it is, and the next call.
@@ -1091,6 +1099,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   async function runJob({ jobId, sessionId, directory, snapshot, settings, signal, progress, startRenderClock = () => {} }) {
     let jobPage;
     let jobFailed = false;
+    let audioMixPath;
     let session;
     let encoder;
     let frameReceiver;
@@ -1158,6 +1167,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       const region = settings.region;
       if (HIGH_PRECISION_FORMATS.has(settings.format) || settings.mattes) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareFloatOutput(prepareInput), { sessionId: jobId });
       if (settings.passes?.includes('wireframe')) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareWireframe(prepareInput), { sessionId: jobId });
+      // Overlay text is measured with the real font, so the faces load before the first frame.
+      if (settings.timeline && filmTimelineHasOverlays(snapshot.recipe.timeline)) {
+        await jobPage.evaluate(prepareInput => window.__agentPreview.prepareOverlays(prepareInput), { fonts: await overlayFontData(previewUrl) });
+      }
       // A memory budget can shrink the frame below the size the region was chosen for.
       if (region && (region.x + region.width > width || region.y + region.height > height)) {
         throw new Error(`The region lies outside the rendered frame, which the memory budget reduced to ${width}x${height}.`);
@@ -1180,7 +1193,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       }
       const artifacts = [];
       const timeline = settings.timeline ? snapshot.recipe.timeline : undefined;
-      const audio = settings.audio ? await prepareAudio(settings) : undefined;
+      const audio = settings.audio ? await prepareAudio(settings, directory) : undefined;
+      if (audio?.mix) audioMixPath = audio.path;
+      if (audio?.mix) metrics.audioMix = audio.mix;
       const clipFormat = settings.kind === 'video' ? settings.format ?? 'mp4' : undefined;
       const clipFile = `render.${CLIP_FORMATS[clipFormat]?.extension ?? 'mp4'}`;
       if (settings.kind === 'video') {
@@ -1199,7 +1214,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const frameFormat = videoCaptureFormat({ pageEncodes, quality: settings.quality });
         encoder = createFrameEncoder({ executable: ffmpeg, output: join(directory, `${clipFile}.partial`),
           fps: settings.fps, format: frameFormat, width: outputWidth, height: outputHeight, signal, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, backend: settings.encoder === 'nvenc' ? 'gpu' : 'cpu',
-          audioArguments: settings.audio ? audioInputArguments(audio.path, settings.audio.offset) : [],
+          audioArguments: settings.audio ? audioInputArguments(audio.path, audio.offset) : [],
           audioCodec: settings.audio?.track === 'pcm' ? 'pcm' : 'aac', frameCount: settings.frameCount,
           clipFormat, highQuality: highQualityVideo });
         if (pageEncodes) frameReceiver.onChunk(chunk => encoder.writeChunk(chunk));
@@ -1225,6 +1240,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           ...(shotSample?.camera ? { camera: shotSample.camera } : {}),
           ...(shotSample?.depthOfField ? { depthOfField: shotSample.depthOfField } : {}),
           ...(shotSample && shotSample.brightness < 1 ? { brightness: shotSample.brightness } : {}),
+          ...(filmStageChangesFrame(shotSample?.stage) ? { stage: shotSample.stage } : {}),
+          ...(shotSample?.dipColor ? { dipColor: shotSample.dipColor } : {}),
+          ...(shotSample?.blend ? { blend: shotSample.blend } : {}),
+          ...(shotSample?.overlays ? { overlays: shotSample.overlays, shotName: shotSample.shotName } : {}),
           ...(settings.animation ? { animation: { clip: settings.animation.clip, time: settings.animation.start + elapsed } } : {}) };
         const renderStarted = performance.now();
         if (streamedJob && frameInput.motionTime !== undefined) await supplyStreamedFrames(jobPage, jobId, frameInput.motionTime);
@@ -1357,6 +1376,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (pageEncodes) await jobPage.evaluate(() => window.__finishVideoEncoder());
         metrics.encoder = await encoder.finish();
         if (audio) metrics.sync = await measureSync(join(directory, 'render.mp4.partial'));
+        if (audio?.mix) {
+          await unlink(audio.path);
+          audioMixPath = undefined;
+        }
         artifacts.push({ temporary: `${clipFile}.partial`, filename: clipFile, mimeType: CLIP_FORMATS[clipFormat].mimeType });
       }
       metrics.elapsedSeconds = (performance.now() - started) / 1000;
@@ -1365,6 +1388,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return { artifacts, metrics };
     } catch (error) {
       jobFailed = true;
+      // A failed or cancelled job would otherwise keep up to a minute of 48 kHz WAV in its folder until it is released.
+      if (audioMixPath) await unlink(audioMixPath).catch(() => {});
       if (signal.aborted || !isBrowserLoss(error)) throw error;
       browserLossFailure = describeBrowserLoss({ error, frameIndex, frameCount: settings.frameCount, width: settings.width, height: settings.height, passes: settings.passes, memoryMiB: memory, estimatedPeakMemoryMiB: estimate?.peakMemoryMiB });
       throw browserLossFailure;
@@ -1400,13 +1425,18 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   }
 
   // The audio must cover the video from its offset, or ffmpeg would cut the picture short at the end of the sound.
-  async function prepareAudio(settings) {
+  async function prepareAudio(settings, directory) {
     if (!audioLibrary) throw new Error('Configure --audio with an absolute folder before rendering audio.');
     const path = await audioLibrary.resolve(settings.audio.file);
-    const fileSeconds = await measureStreamSeconds(ffmpeg, path, 'audio');
     const videoSeconds = settings.frameCount / settings.fps;
+    if (settings.audio.voice) {
+      const voicePath = await audioLibrary.resolve(settings.audio.voice.file);
+      const mixed = await prepareStemMix({ audio: settings.audio, musicPath: path, voicePath, videoSeconds, directory, executable: ffmpeg });
+      return { path: mixed.path, offset: 0, mix: mixed.mix };
+    }
+    const fileSeconds = await measureStreamSeconds(ffmpeg, path, 'audio');
     const availableSeconds = assertAudioCoversVideo(fileSeconds, settings.audio.offset, videoSeconds);
-    return { path, availableSeconds };
+    return { path, offset: settings.audio.offset, availableSeconds };
   }
 
   // Decodes both streams of the finished file; a gap beyond the encoder delay means picture and sound drifted apart.
@@ -1941,10 +1971,11 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return result;
       });
     },
-    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression, variants, textureCompression }) {
-      const { textureCompression: chosenTextures, ...chosen } = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression, variants, textureCompression });
+    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression, variants, textureCompression, maxNormalTextureSize }) {
+      const checked = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression, variants, textureCompression, maxNormalTextureSize });
+      const { textureCompression: chosenTextures, maxNormalTextureSize: maximumNormalSize, ...chosen } = checked;
       if (fileName !== undefined) checkExportFileName(fileName, MESH_EXPORT_FORMATS[chosen.format]?.extension ?? 'glb');
-      const wantsKtx2 = chosenTextures === 'ktx2' || chosenTextures === 'ktx2-sharp';
+      const wantsKtx2 = chosenTextures !== undefined && chosenTextures !== 'none';
       return enqueue(async () => {
         const encoder = wantsKtx2 ? await prepareKtx2Encoder() : undefined;
         await requirePreviewRenderer();
@@ -1954,7 +1985,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const { data, ...summary } = exported;
         const exportedBytes = Buffer.from(data, 'base64');
         const isGlb = chosen.format === 'glb';
-        const { bytes, textureMemory } = isGlb ? await applyExportTextures(exportedBytes, { textureCompression: chosenTextures, maximumTextureSize: maxTextureSize, encoder }) : { bytes: exportedBytes };
+        const { bytes, textureMemory } = isGlb ? await applyExportTextures(exportedBytes, { textureCompression: chosenTextures, maximumTextureSize: maxTextureSize, maximumNormalSize, encoder }) : { bytes: exportedBytes };
         const file = await saveGlbExport(bytes, MESH_EXPORT_FORMATS[chosen.format], fileName);
         return { ...summary, ...file, ...(textureMemory && { textureMemory }) };
       });
@@ -2015,6 +2046,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (settings?.audio) {
           if (!audioLibrary) throw new Error('Configure --audio with an absolute folder before submitting a job with audio.');
           await audioLibrary.resolve(settings.audio.file);
+          if (settings.audio.voice) await audioLibrary.resolve(settings.audio.voice.file);
         }
         const snapshot = withSnapshotSkyColors(await invoke('snapshot', { sessionId, expectedRevision }));
         phase = 'rendering';

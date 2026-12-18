@@ -10,6 +10,7 @@ A render job is an immutable snapshot of one scene (`sessionId`, else the last u
 change the scene's revision, pose or checkpoints. The MCP server must have been started with `--jobs <abs private dir>`;
 MP4 also needs `ffmpeg` on PATH or `--ffmpeg <abs path>`, and sound needs `--audio <abs dir>`. Without `--jobs` the
 submit call fails: tell the user which launch option is missing.
+For music plus narration pass `settings.audio: { file: <music>, voice: { file: <voice> }, loudness? }`: the music ducks under the voice and the mix lands at `loudness` LUFS (default -14); `metrics.audioMix` reports the result. A single `file` plays unchanged.
 
 ## Steps
 
@@ -46,6 +47,14 @@ submit call fails: tell the user which launch option is missing.
 - Use `settings.motion: { "start": 0 }` to play recipe tracks (camera, nodes, lights, sun, sky, effects). Without it the
   job holds the first pose, which is the usual reason a video is a still frame. A recipe with a `timeline` uses
   `settings.timeline` and rejects `motion` and `animation`.
+- Timeline transitions: a shot with no `transition` is a hard cut, the default. Customize per shot with
+  `transition: "dip" | "crossfade"` or `{ kind, duration (s), easing: "linear" | "smooth", color: [r,g,b] (dip only, linear 0..1) }`.
+  A crossfade runs over the first `duration` seconds of the incoming shot and needs motion for the outgoing shot to keep
+  playing; it and a coloured dip cannot be combined with passes, transparent or png16/exr output. `dip: n` still works.
+- Timeline text: a shot takes `overlays` (up to 8, default none): `{ type: "title" | "caption" | "callout", text (1-200 chars,
+  Unicode), subtitle (title), start, duration (shot s), fadeIn, fadeOut, placement: "top" | "center" | "bottom" or position:
+  [x, y], style: { size (of frame height), color, background, weight, align }, target: node id | [x, y, z] and lineColor
+  (callout) }`. Not with passes, transparent, mattes, png16 or exr. Check the layout in `metrics.diagnostics`.
 - A recipe whose only motion is `physics` (or `particles`), a grid volume sequence or a texture sequence is
   filmed with `motion: { "start": 0 }`; the job plays the bake on the scene clock, so do not `bake-motion` first. Physics
   and particles start at 0 when `motion` is left out; sequences need it set. Video `duration` defaults to the bake length.

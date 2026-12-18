@@ -1,0 +1,1 @@
+- The site homepage no longer shows the bundle size bar against three.js (#4307)
