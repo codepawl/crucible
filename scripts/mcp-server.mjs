@@ -679,7 +679,8 @@ const stackNodes = [
   }),
   z.looseObject({
     op: z.literal('displace'), select: selectRule.optional(),
-    field: fieldExpression.optional().describe('Number expression used as the texture.'),
+    field: fieldExpression.optional().describe('Number expression used as the texture. Give field or source, not both.'),
+    source: openRecord.optional().describe('Height read at the mesh UVs in place of field: {"material": id} or {"image": catalog image ID}. Give field or source, not both.'),
     strength: finite.optional().describe('Defaults to 1.'), midlevel: finite.optional().describe('Field value that does not move. Defaults to 0.5, the middle of noise.'),
     direction: z.union([z.enum(['normal', 'x', 'y', 'z']), vector3]).optional().describe('Defaults to normal.'),
     group: z.string().max(48).optional(),
@@ -744,8 +745,14 @@ const stackNodes = [
 // A whole-mesh modifier is a free record { op, ...fields }: its ops and fields live in scene_capabilities meshModifiers, so
 // the schema does not grow with each modifier, and the backend validates every field.
 const modifierRecord = openRecord.describe(`Whole-mesh modifier { op, ...fields }, op one of: ${Object.keys(MODIFIER_OPERATIONS).join(', ')}.`);
-const stackNodeUnion = z.union([z.discriminatedUnion('op', stackNodes), modifierRecord]);
-const meshEditUnion = z.union([z.discriminatedUnion('op', [...meshEdit.options, ...stackNodes]), modifierRecord]);
+// A displace without a height would also match the free modifier record, so the typed node alone cannot refuse it.
+function displaceHasHeight(node) {
+  if (node?.op !== 'displace') return true;
+  return node.field !== undefined || node.source !== undefined;
+}
+const displaceHeightMessage = { message: 'displace needs a height: pass field (a number expression such as {"noise":{"scale":3}}) or source ({"material": id} or {"image": id}).' };
+const stackNodeUnion = z.union([z.discriminatedUnion('op', stackNodes), modifierRecord]).refine(displaceHasHeight, displaceHeightMessage);
+const meshEditUnion = z.union([z.discriminatedUnion('op', [...meshEdit.options, ...stackNodes]), modifierRecord]).refine(displaceHasHeight, displaceHeightMessage);
 const stackOperationNames = [...stackNodes.map(node => node.shape.op.value), ...Object.keys(MODIFIER_OPERATIONS)];
 const editOperationNames = [...meshEdit.options.map(option => option.shape.op.value), ...stackOperationNames];
 // The tool's op list must be the engine's list (MESH_EDIT_OPERATIONS, also what scene_capabilities meshEdits reports): an op the engine
