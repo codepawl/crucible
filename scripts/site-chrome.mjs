@@ -2,23 +2,17 @@
 // `node scripts/site-chrome.mjs` to rewrite them and `--check` to fail when a page differs (tests/site-chrome.test.js does).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { STUDIO_URL } from '../src/site-desktop-install.js';
 
 export const CHROME_PAGES = ['index', 'install', 'pricing', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
 
 // Full-screen viewer pages have no scroll area to end in, so they carry the top bar and no footer. Modeling scrolls and keeps its footer.
 export const FOOTERLESS_PAGES = new Set(['film', 'motion', 'nature', 'object', 'view2d', 'assets']);
 
-// The nav link a page marks as current. The home page marks none; a recipe page marks Recipes.
+// The nav link a page marks as current. Pages with no nav link (home, install, recipes, marketplace) mark none.
 const CURRENT_LINK = {
-  install: '/install',
   docs: '/docs',
   changelog: '/changelog',
-  recipes: '/recipes',
-  'recipe-dolly-zoom': '/recipes',
-  'recipe-hdri-lighting': '/recipes',
-  'recipe-view-transform': '/recipes',
-  'recipe-cumulus-towers': '/recipes',
-  marketplace: '/marketplace',
   pricing: '/pricing',
   showcase: '/showcase',
 };
@@ -32,9 +26,7 @@ const THEME_COLOR_PAIR_PATTERN = /<meta name="theme-color"[^>]*media="\(prefers-
 
 const NAV_LINKS = [
   { href: '/docs', label: 'Docs', wide: false },
-  { href: '/recipes', label: 'Recipes', wide: true },
   { href: '/showcase', label: 'Showcase', wide: true },
-  { href: '/marketplace', label: 'Marketplace', wide: true },
   { href: '/pricing', label: 'Pricing', wide: true },
   { href: '/changelog', label: 'Changelog', wide: true },
 ];
@@ -46,7 +38,6 @@ const FOOTER_COLUMNS = [
       { href: '/docs', label: 'Docs' },
       { href: '/recipes', label: 'Recipes' },
       { href: '/showcase', label: 'Showcase' },
-      { href: '/marketplace', label: 'Marketplace' },
       { href: '/pricing', label: 'Pricing' },
       { href: '/changelog', label: 'Changelog' },
     ],
@@ -58,13 +49,13 @@ const FOOTER_COLUMNS = [
       { href: 'https://codepawl.com/open-source', label: 'Open source' },
       { href: 'https://codepawl.com/licensing', label: 'Licensing' },
       { href: 'https://codepawl.com/updates', label: 'Updates' },
-      { href: '/install', label: 'Install' },
     ],
   },
   {
     title: 'Developers',
     links: [
       { href: 'https://github.com/codepawl/crucible', label: 'GitHub' },
+      { href: '/install', label: 'MCP setup' },
       { href: 'https://github.com/codepawl/crucible/discussions', label: 'Discussions' },
       { href: 'https://www.npmjs.com/package/@codepawlhq/crucible', label: 'npm' },
       { href: 'https://github.com/codepawl/crucible', label: 'Release commit', attrs: ' data-release-commit' },
@@ -95,8 +86,6 @@ const BRAND = '<a class="brand" href="/" aria-label="Crucible home"><picture><so
 
 export function renderHeader(pageName) {
   const current = CURRENT_LINK[pageName];
-  const installHref = '/install';
-  const installCurrent = installHref === current ? ' aria-current="page"' : '';
   const links = NAV_LINKS.map((link) => {
     const classAttribute = link.wide ? ' class="wide"' : '';
     const currentAttribute = link.href === current ? ' aria-current="page"' : '';
@@ -109,7 +98,7 @@ export function renderHeader(pageName) {
     '  <nav class="nav-links" aria-label="Site">',
     ...links,
     '    <a href="https://github.com/codepawl/crucible">GitHub</a>',
-    `    <a class="button" href="${installHref}"${installCurrent}>Install</a>`,
+    `    <a class="button" href="${STUDIO_URL}">Open Studio</a>`,
     '  </nav>',
     '</header>',
   ].join('\n');

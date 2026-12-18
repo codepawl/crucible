@@ -10,8 +10,8 @@ function runInFreshProcess(script) {
 }
 
 const RELIEF_FEATURES = ['baseMap', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap', 'heightMap'];
-// The sha256 of createFragmentShader(RELIEF_FEATURES), updated after #3525 (grazing F90) and #3637 (directional horizon fog).
-const RELIEF_SHADER_HASH_BEFORE_THE_MOVE = 'a2f0b344128aedf32036533821f64a11302a947c334e245ad8bfe5bd4728d985';
+// The sha256 of createFragmentShader(RELIEF_FEATURES), updated after #3525, #3637, #4289 and #4315 (silhouette rim fixes).
+const RELIEF_SHADER_HASH_BEFORE_THE_MOVE = '629ac8afd1b39f3a2bad525bf394d643c51cbfe528567078e053abf03889c1e6';
 
 test('a recipe without a height scale does not ask for the relief module, and one with it does', () => {
   const recipe = materialFields => ({ materials: [{ id: 'rock', roughness: 0.5, ...materialFields }] });

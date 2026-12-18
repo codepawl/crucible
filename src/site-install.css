@@ -72,77 +72,6 @@ body.install-page {
   background: transparent;
 }
 
-.install-prompt-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px 20px;
-  padding: 16px 20px;
-  border: 1px solid var(--edge);
-  border-radius: var(--plate-round);
-  background: var(--site-canvas-soft);
-}
-
-.install-prompt-body {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.install-prompt-label {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--soft);
-}
-
-.install-prompt-text {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.48;
-  color: var(--fg);
-  overflow-wrap: anywhere;
-}
-
-.install-prompt-copy {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--edge);
-  border-radius: var(--round);
-  background: var(--site-bg);
-  color: var(--fg);
-  font: 500 13.5px/1 var(--body);
-  cursor: pointer;
-  transition: border-color 140ms var(--install-ease), transform 140ms var(--install-ease);
-}
-
-.install-prompt-copy .done-mark {
-  display: none;
-  color: var(--install-success);
-}
-
-.install-prompt-copy.copied .copy-mark {
-  display: none;
-}
-
-.install-prompt-copy.copied .done-mark {
-  display: inline-block;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .install-prompt-copy:hover {
-    border-color: var(--fg);
-  }
-}
-
-.install-prompt-copy:active {
-  transform: scale(0.97);
-}
-
 .wizard-progress {
   height: 3px;
   border-radius: 3px;
@@ -173,43 +102,9 @@ body.install-page {
   gap: 20px;
 }
 
-.wizard-step.is-entering-forward {
-  animation: wizard-enter-forward 240ms var(--install-ease) both;
-}
-
-.wizard-step.is-entering-backward {
-  animation: wizard-enter-backward 240ms var(--install-ease) both;
-}
-
-@keyframes wizard-enter-forward {
-  from {
-    opacity: 0;
-    transform: translateX(22px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes wizard-enter-backward {
-  from {
-    opacity: 0;
-    transform: translateX(-22px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .wizard-progress-fill {
     transition: none;
-  }
-  .wizard-step.is-entering-forward,
-  .wizard-step.is-entering-backward {
-    animation: none;
   }
 }
 
@@ -271,119 +166,6 @@ body.install-page {
   margin: 0;
   font-size: 15px;
   color: var(--soft);
-}
-
-/* Borderless Warm Oat choice paths (Choose mode, Choose OS). */
-.wizard-choices {
-  display: grid;
-  gap: 14px;
-}
-
-.install-paths {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-}
-
-.install-paths .wizard-choice {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 28px;
-}
-
-.install-paths .wizard-choice-footer {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: auto;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--fg);
-}
-
-.wizard-choices-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.wizard-choice {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  padding: 20px 22px;
-  border: 0;
-  border-radius: var(--plate-round);
-  background: var(--layer-oat);
-  color: var(--fg);
-  text-align: left;
-  cursor: pointer;
-  transition: box-shadow 140ms var(--install-ease), transform 140ms var(--install-ease);
-}
-
-.wizard-choice[aria-pressed="true"],
-.wizard-choice.is-selected {
-  box-shadow: inset 0 0 0 1.5px var(--fg);
-}
-
-.wizard-choice[aria-pressed="true"] .wizard-choice-icon,
-.wizard-choice.is-selected .wizard-choice-icon {
-  color: var(--fg);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wizard-choice:hover {
-    box-shadow: inset 0 0 0 1px var(--fg);
-  }
-  .wizard-choice:hover .wizard-choice-icon,
-  .wizard-choice:hover .wizard-choice-arrow {
-    color: var(--fg);
-  }
-  .wizard-choice:hover .wizard-choice-arrow {
-    transform: translateX(3px);
-  }
-}
-
-.wizard-choice:active {
-  transform: scale(0.985);
-}
-
-.wizard-choice-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  color: var(--soft);
-  transition: color 140ms var(--install-ease);
-}
-
-.wizard-choice-icon .icon {
-  width: 22px;
-  height: 22px;
-}
-
-.wizard-choice-text {
-  display: grid;
-  gap: 3px;
-  flex: 1;
-  min-width: 0;
-}
-
-.wizard-choice-title {
-  font: 600 15px/1.25 var(--body);
-  color: var(--fg);
-}
-
-.wizard-choice-desc {
-  font-size: 13.5px;
-  line-height: 1.4;
-  color: var(--soft);
-}
-
-.wizard-choice-arrow {
-  flex: none;
-  color: var(--soft);
-  transition: transform 160ms var(--install-ease), color 160ms var(--install-ease);
 }
 
 /* Quick-pick starters for useCase. */
@@ -549,26 +331,6 @@ body.install-page {
 .install-stage .button:disabled {
   opacity: 0.55;
   cursor: progress;
-}
-
-.wizard-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--soft);
-  font: 500 14px/1 var(--body);
-  cursor: pointer;
-  transition: color 140ms var(--install-ease);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wizard-back:hover {
-    color: var(--fg);
-  }
 }
 
 .wizard-footnote {
@@ -918,22 +680,9 @@ body.install-page {
   white-space: nowrap !important;
 }
 
-@media (max-width: 680px) {
-  .install-paths {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .install-prompt-banner {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-}
-
 @media (max-width: 520px) {
   .install-stage {
     width: calc(100% - 32px);
-  }
-  .wizard-choices-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
   .desktop-download-controls {
     flex-direction: column;
@@ -948,8 +697,5 @@ body.install-page {
   }
   .wizard-actions .button {
     width: 100%;
-  }
-  .wizard-back {
-    justify-content: center;
   }
 }

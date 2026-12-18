@@ -577,23 +577,24 @@ A tier the device or the job cannot run falls back one tier, repeating until one
 
 `node bench/tiers/measure-quality.mjs --runs 5` (run it through the GPU lock) renders one scene in each tier through the MCP runtime. The scene has a floor, 120 spheres and 4 point lights, at 960 by 540. It makes five runs a tier after a warm-up and writes the JSON.
 
-Reference machine: RTX 3060 12 GB (driver 621.14), Intel i7-14700KF, Node 24.19.0, Chrome headless on D3D11, idle card, 2026-11-13.
+Reference machine: RTX 3060 12 GB (driver 621.47), Intel i7-14700KF, Node 24.19.0, Chrome headless on D3D11, 2026-12-18. Other jobs shared the card, so the VRAM column reads high.
 
-Job time is the whole job (page start, scene build, draw, capture). Frame time is the draw or the trace alone. RAM is the sampled Node RSS plus browser heap. VRAM is the largest rise of the card's used memory in the runs, sampled every 100 ms. A short raster job can show less than it used.
+Job time is the whole job (page start, scene build, draw, capture). Frame time is the draw alone. RAM is the sampled Node RSS plus browser heap. VRAM is the largest rise of the card's used memory in the runs, sampled every 100 ms. A short raster job can show less than it used.
 
-| Tier | Ran as | Job time (s) | Frame draw or trace (s) | RAM (MiB) | VRAM rise (MiB) |
+| Tier | Ran as | Job time (s) | Frame draw (s) | RAM (MiB) | VRAM rise (MiB) |
 | --- | --- | --- | --- | --- | --- |
-| `draft` | Glaze, light | 0.91 | 0.0076 | 321 | 0 |
-| `realtime` | Glaze | 0.89 | 0.0075 | 377 | 3 |
-| `realtime-high` | Glaze, 8 samples | 1.05 | 0.0089 | 388 | 31 |
+| `draft` | Glaze, light | 1.70 | 0.020 | 403 | 108 |
+| `realtime` | Glaze | 1.50 | 0.016 | 444 | 226 |
+| `realtime-high` | Glaze, 8 samples | 1.86 | 0.022 | 496 | 203 |
 
-On this scene the three raster tiers cost about the same, because capture and page start dominate a small frame. They differ in picture more than in time here. The tier benchmark in `bench/tiers/README.md` has the picture quality of each against Cycles and EEVEE. The same run submits a budget on the same scene:
+On this scene the three tiers cost about the same, because capture and page start dominate a small frame. They differ in picture more than in time here. The same run submits two budgets on the same scene:
 
 | Budget | Job | Picked | Expected | Measured | Limit |
 | --- | --- | --- | --- | --- | --- |
-| `{ "framesPerSecond": 30 }` | 60 frame, 480 by 270 video | `realtime-high` | 0.020 s per frame | 0.016 s per frame | 0.0333 s |
+| `{ "framesPerSecond": 30 }` | 60 frame, 480 by 270 video | `realtime-high` | 0.020 s per frame | 0.028 s per frame | 0.0333 s |
+| `{ "secondsPerFrame": 60 }` | 960 by 540 image | `realtime-high` | 1.7 s | 1.6 s | 60 s |
 
-The job met its budget.
+Both met their budget, and both picked the best tier, since every Glaze tier fits them on this scene.
 
 ### Response format
 

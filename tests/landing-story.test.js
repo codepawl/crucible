@@ -60,13 +60,14 @@ test('the retired 640vh Cook crisp 3D scroll story is removed from the landing p
   assert.ok(!landingPage.includes('id="foundry"'), 'retired #foundry splat canvas should be removed');
 });
 
-test('the page keeps the sections, release hooks and links to the dedicated install wizard', () => {
+test('the page keeps the sections, release hooks, the MCP setup guide and direct Studio links', () => {
   for (const id of ['content', 'install', 'trailer', 'code', 'showcase', 'agents']) {
     assert.match(landingPage, new RegExp(`id="${id}"`), `section #${id} is missing`);
   }
-  for (const href of ['/install', '/install?mode=studio', '/install?mode=mcp', '/docs', '/recipes', '/showcase', '/marketplace', '/pricing', '/changelog', 'https://github.com/codepawl/crucible']) {
+  for (const href of ['/install', 'https://studio.codepawl.com', '/install?mode=mcp', '/docs', '/recipes', '/showcase', '/pricing', '/changelog', 'https://github.com/codepawl/crucible']) {
     assert.ok(landingPage.includes(`href="${href}"`), `link ${href} is missing`);
   }
+  assert.ok(!landingPage.includes('/install?mode=studio'), 'Studio links should open studio.codepawl.com directly');
   assert.ok(landingPage.includes('data-release-version'));
   assert.ok(landingPage.includes('data-release-commit'));
 });

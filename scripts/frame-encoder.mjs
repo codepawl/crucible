@@ -38,6 +38,15 @@ export function pageEncodedTimestampFilter(fps) {
  */
 export const PAGE_ENCODED_COLOUR_FILTER = 'h264_metadata=video_full_range_flag=1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1';
 
+/**
+ * Every encoder that converts frames itself (jpeg, png, raw GPU readback, on the CPU or NVENC) writes limited-range BT.709, the
+ * range players assume for H.264. The scale filter converts the full-range sRGB frames and the tags below say so in the stream.
+ * ffmpeg 9 drops `-color_primaries` and `-color_trc` when the filter output carries none (the streams read back "unknown"),
+ * so `setparams` stamps all four tags on the frames the encoder sees, and `-color_range tv` repeats the range on the output.
+ */
+export const LIMITED_RANGE_COLOUR_TAGS = 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv';
+export const LIMITED_RANGE_OUTPUT_TAGS = ['-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
+
 /** Chooses the video frame pipe format: GPU page H.264, lossless PNG for realtime-high jobs, else JPEG. */
 export function videoCaptureFormat({ pageEncodes = false, quality = undefined } = {}) {
   if (pageEncodes) return 'h264';
@@ -50,9 +59,9 @@ export function frameEncoderArguments({ output, fps, format, backend, audioArgum
   if (clipFormat !== 'mp4') return otherClipArguments({ output, fps, format, clipFormat });
   const raw = format === 'rawvideo' ? rawFrameInputArguments({ width, height, fps }) : undefined;
   const encoded = format === 'h264';
-  const rangeFilter = format === 'jpeg' ? ['-vf', 'scale=in_range=full:out_range=tv:out_color_matrix=bt709']
-    : format === 'png' ? ['-vf', 'scale=out_range=tv:out_color_matrix=bt709'] : [];
-  const filter = raw ? raw.filter : rangeFilter;
+  const rangeFilter = format === 'jpeg' ? ['-vf', `scale=in_range=full:out_range=tv:out_color_matrix=bt709,${LIMITED_RANGE_COLOUR_TAGS}`]
+    : format === 'png' ? ['-vf', `scale=out_range=tv:out_color_matrix=bt709,${LIMITED_RANGE_COLOUR_TAGS}`] : [];
+  const filter = raw ? [raw.filter[0], `${raw.filter[1]},${LIMITED_RANGE_COLOUR_TAGS}`] : rangeFilter;
   const codec = encoded
     ? ['-c:v', 'copy', '-bsf:v', `${PAGE_ENCODED_COLOUR_FILTER},${pageEncodedTimestampFilter(fps)}`, '-color_range', 'pc']
     : backend === 'gpu'
@@ -60,7 +69,7 @@ export function frameEncoderArguments({ output, fps, format, backend, audioArgum
     : ['-c:v', 'libx264', '-preset', 'fast', '-crf', highQuality ? '15' : '18', '-threads', '2'];
   return ['-hide_banner', '-loglevel', 'error', '-y', ...(encoded ? ['-f', 'h264', '-framerate', String(fps)] : raw ? raw.input : ['-f', 'image2pipe', '-framerate', String(fps), '-vcodec', format === 'jpeg' ? 'mjpeg' : 'png']),
     '-i', 'pipe:0', ...audioArguments, ...filter, ...codec,
-    ...(encoded ? [] : ['-pix_fmt', 'yuv420p']), '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+    ...(encoded ? ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'] : ['-pix_fmt', 'yuv420p', ...LIMITED_RANGE_OUTPUT_TAGS]),
     '-movflags', '+faststart', ...(audioArguments.length ? audioTrimArguments(audioCodec, frameCount / fps) : []),
     '-f', 'mp4', output];
 }
@@ -69,9 +78,11 @@ export function frameEncoderArguments({ output, fps, format, backend, audioArgum
 function otherClipArguments({ output, fps, format, clipFormat }) {
   if (format !== 'jpeg' && format !== 'png') throw new TypeError(`A ${clipFormat} clip is encoded from jpeg or png frames.`);
   const { codec, container } = clipFormatArguments(clipFormat);
-  const colour = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
+  const rangeFilter = format === 'jpeg' ? `scale=in_range=full:out_range=tv:out_color_matrix=bt709,${LIMITED_RANGE_COLOUR_TAGS}`
+    : `scale=out_range=tv:out_color_matrix=bt709,${LIMITED_RANGE_COLOUR_TAGS}`;
   return ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps), '-vcodec', format === 'jpeg' ? 'mjpeg' : 'png',
-    '-i', 'pipe:0', ...codec, ...(clipFormat === 'gif' ? [] : ['-pix_fmt', 'yuv420p', ...colour]), ...container, output];
+    '-i', 'pipe:0', ...(clipFormat === 'gif' ? [] : ['-vf', rangeFilter]), ...codec,
+    ...(clipFormat === 'gif' ? [] : ['-pix_fmt', 'yuv420p', ...LIMITED_RANGE_OUTPUT_TAGS]), ...container, output];
 }
 
 /** One streamed frame at a time. The caller owns output publication and cleanup. */

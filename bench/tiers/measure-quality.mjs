@@ -1,6 +1,6 @@
-// Measures the four `quality` tiers of scene_render_submit on this machine, and checks that two budgets pick different tiers and meet
+// Measures the three Glaze `quality` tiers of scene_render_submit on this machine, and checks that two budgets pick different tiers and meet
 // them. One scene, one frame size, three runs per tier; the calls differ only in `quality`.
-//   node bench/tiers/measure-quality.mjs [--backend gpu|cpu] [--runs 3] [--out bench/tiers/results/quality-tiers.json]
+//   node bench/tiers/measure-quality.mjs [--backend gpu|cpu] [--runs 3] [--out <file.json>]
 // Run it through the GPU lock (a GPU job lock that waits for a free card) so it waits for a free card.
 // VRAM is the rise of the card's used memory over its idle value while a job runs (nvidia-smi, sampled every 100 ms); it counts
 // every process on the card, so read it on an idle one. RAM is the job's sampled Node RSS plus browser heap (metrics.report).
@@ -20,7 +20,7 @@ const backend = argumentValue('--backend', 'gpu');
 const runs = Number(argumentValue('--runs', '3'));
 const outputPath = argumentValue('--out', undefined);
 const FRAME = { kind: 'image', width: 960, height: 540 };
-const TIERS = ['draft', 'realtime', 'realtime-high', 'final'];
+const TIERS = ['draft', 'realtime', 'realtime-high'];
 const execute = promisify(execFile);
 
 function recipe() {
@@ -101,8 +101,7 @@ try {
   await client.connect(transport, { timeout: 240000 });
   const created = (await call('scene_create', { recipe: recipe() }, 300000)).structuredContent;
   output.capabilities = (await call('scene_capabilities', { topic: 'jobs' })).structuredContent?.value?.tiers;
-  // One untimed final-tier job first, so the path tracer's one-time kernel compile is not counted in any tier.
-  await runJob(created, { ...FRAME, quality: 'final' });
+  // One untimed job first, so the page start and shader compile of the first job are not counted in any tier.
   await runJob(created, { ...FRAME, quality: 'realtime' });
   for (const quality of TIERS) {
     const samples = [];
@@ -139,7 +138,7 @@ try {
 const json = JSON.stringify(output, null, 2);
 if (outputPath) await writeFile(outputPath, `${json}\n`);
 console.log(json);
-console.log('\n| tier | ran as | job time (s, median) | frame draw or trace (s, median) | RAM (MiB, median) | VRAM rise (MiB, largest of runs) |\n| --- | --- | --- | --- | --- | --- |');
+console.log('\n| tier | ran as | job time (s, median) | frame draw (s, median) | RAM (MiB, median) | VRAM rise (MiB, largest of runs) |\n| --- | --- | --- | --- | --- | --- |');
 for (const tier of output.tiers) console.log(`| ${tier.quality} | ${tier.samples[0].picked} | ${tier.medianSeconds} | ${tier.medianRenderSeconds} | ${tier.medianPeakMemoryMiB} | ${tier.peakVramRiseMiB ?? 'n/a'} |`);
 console.log('\n| budget | picked tier | measured s per frame | limit | meets |\n| --- | --- | --- | --- | --- |');
 for (const budget of output.budgets) console.log(`| ${budget.label} | ${budget.picked?.tier} (${budget.picked?.label}) | ${budget.measuredSecondsPerFrame} | ${budget.limitSeconds.toFixed(4)} | ${budget.meetsBudget} |`);

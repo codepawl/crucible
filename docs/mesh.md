@@ -897,6 +897,7 @@ Uses:
   along the surface, twice as wide as the largest requested move, so a face eases into its rim instead of stepping up from it
   and the look does not change with the segment count; the rim's own inward move stays within half its shortest edge.
   Smooth surfaces are unchanged.
+  `displace` needs a height: over MCP a `displace` with neither `field` nor `source` is refused at schema validation, before the engine runs.
   `displace` takes a `source` in place of `field` (give one, never both): `{ "material": "rock" }` reads the `height` output of
   that recipe material's graph, and `{ "image": "<catalog image ID>" }` reads the red channel of a catalog image as 0 to 1,
   with no colour decode. Both are sampled at the mesh UVs, the way a baked texture is: `u` runs left to right, `v` runs

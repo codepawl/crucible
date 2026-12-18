@@ -36,8 +36,10 @@ try {
         await page.locator('img').evaluateAll(images => images.forEach(image => { image.loading = 'eager'; }));
         await page.waitForFunction(() => [...document.images].every(image => image.complete));
         if (width < 760) {
-          const commandHeight = await page.locator('#install .command').evaluate(element => element.getBoundingClientRect().height);
-          assert.ok(commandHeight < 180, `Homepage command consumes excessive mobile height: ${commandHeight}`);
+          const commandHeights = await page.locator('#install .command').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
+          for (const commandHeight of commandHeights) {
+            assert.ok(commandHeight < 180, `Homepage command consumes excessive mobile height: ${commandHeight}`);
+          }
         }
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
@@ -103,7 +105,7 @@ try {
         const expectedCommand = await page.evaluate(prefix => window.__home.state.release.installCommand.replace(/^npm install/, prefix), prefix);
         assert.equal(await page.locator('[data-install-command]').textContent(), expectedCommand);
         assert.equal(await page.locator(`[data-package-manager="${manager}"]`).getAttribute('aria-pressed'), 'true');
-        await page.locator('#install .command .copy').click();
+        await page.locator('#install .command:has(#package-command) .copy').click();
         assert.equal(await page.evaluate(() => window.__copiedText), expectedCommand);
       }
       report.interactions.push('Homepage installation with four branded package managers, copying and legacy URL redirect');
