@@ -748,7 +748,7 @@ const modifierRecord = openRecord.describe(`Whole-mesh modifier { op, ...fields 
 // A displace without a height would also match the free modifier record, so the typed node alone cannot refuse it.
 function displaceHasHeight(node) {
   if (node?.op !== 'displace') return true;
-  return node.field !== undefined || node.source !== undefined;
+  return (node.field !== undefined && node.field !== null) || (node.source !== undefined && node.source !== null);
 }
 const displaceHeightMessage = { message: 'displace needs a height: pass field (a number expression such as {"noise":{"scale":3}}) or source ({"material": id} or {"image": id}).' };
 const stackNodeUnion = z.union([z.discriminatedUnion('op', stackNodes), modifierRecord]).refine(displaceHasHeight, displaceHeightMessage);
