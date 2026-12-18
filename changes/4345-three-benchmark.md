@@ -1,0 +1,1 @@
+- Remove the Three.js comparison benchmark from the Object studio page, rebuild the normal map spread program after a lost graphics context is restored so the page logs no GL error, and deform skinned and morphed parts in benchmark mode again (#4345)

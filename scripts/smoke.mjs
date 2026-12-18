@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -104,16 +104,6 @@ try {
   await page.getByRole('button', { name: 'Export GLB' }).click();
   const download = await downloadPromise;
   await download.saveAs(fileURLToPath(new URL('sample-model.glb', artifactDirectory)));
-  await page.getByRole('button', { name: 'Measure performance' }).click();
-  await page.waitForFunction(() => window.__benchmarkReport || document.querySelector('#benchmark-summary').textContent.startsWith('⚠'), null, { timeout: 90000 });
-  assert.ok(await page.evaluate(() => Boolean(window.__benchmarkReport)), await page.locator('#benchmark-summary').textContent());
-  const report = await page.evaluate(() => window.__benchmarkReport);
-  assert.equal(report.results.length, 4);
-  // Each pair is the batched draw against one call per part; batching may not draw more calls than the unbatched pass.
-  const calls = report.results.map((result) => result.calls);
-  assert.ok(calls[0] <= calls[1] && calls[2] <= calls[3], JSON.stringify(calls));
-  assert.ok(report.results.every((result) => result.pixelAgreement > 0.999), JSON.stringify(report.results));
-  await page.getByRole('button', { name: 'Back to model' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(250);
   await page.screenshot({ path: fileURLToPath(new URL('mobile.png', artifactDirectory)) });
@@ -147,8 +137,7 @@ try {
   assert.equal(await page.evaluate(() => window.__studio.renderer.context.getError()), 0);
   const lostContextErrors = errors.filter((message) => !message.includes('CONTEXT_LOST_WEBGL'));
   assert.deepEqual(lostContextErrors, []);
-  await writeFile(new URL('benchmark.json', artifactDirectory), JSON.stringify({ graphics, ...report, errors: lostContextErrors }, null, 2));
-  console.log(JSON.stringify({ graphics, benchmark: report.results, checks: 'Assemble/explode round trip, stable shadow allocation, layers, desktop/mobile, keyboard orbit, reset, normals, GLB, auto orbit, context restoration passed' }, null, 2));
+  console.log(JSON.stringify({ graphics, checks: 'Assemble/explode round trip, stable shadow allocation, layers, desktop/mobile, keyboard orbit, reset, normals, GLB, auto orbit, context restoration passed' }, null, 2));
 } finally {
   await browser?.close();
   server.kill();
