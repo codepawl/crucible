@@ -77,7 +77,7 @@ function lookDataFor(recipe) {
 }
 
 async function renderOnBackend(page, frame, backend, options) {
-  return page.evaluate(parameters => window.parityRender(parameters), { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), backend, width: options.width, height: options.height, time: frame.time });
+  return page.evaluate(parameters => window.parityRender(parameters), { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), backend, width: options.width, height: options.height, time: frame.time, textures: frame.textures });
 }
 
 async function compareScene(page, frame, options) {

@@ -13,6 +13,7 @@ import { loadViewTransformForRendererOptions } from '../src/view-transform-loadi
 import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-catalog.js';
 import { parseRadianceHdr } from '../src/hdri.js';
 import { parseCube } from '../src/view-transform.js';
+import { applyParityTextures } from './parity-backends-textures.js';
 
 const SAMPLES = 4;
 
@@ -66,11 +67,12 @@ function canvasPng(source, width, height) {
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
-async function parityRender({ recipe, lookData, backend, width, height, time }) {
+async function parityRender({ recipe, lookData, backend, width, height, time, textures }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   const scene = buildScene(recipe, time);
-  const parts = clayPartsFor(scene.parts, Boolean(scene.environment.clay));
+  const surfaceParts = textures ? applyParityTextures(scene.parts, textures) : scene.parts;
+  const parts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
   const placement = agentGroundPlacement(scene.parts, scene.environment);
   const options = rendererOptionsFor(scene, parts, placement);
   const frame = frameFor(scene, options, time);
