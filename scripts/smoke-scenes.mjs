@@ -24,7 +24,7 @@ try {
   for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 700 }, { width: 1024, height: 768 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(size);
     await page.goto('http://127.0.0.1:5179/object.html');
-    await page.waitForSelector('#benchmark');
+    await page.waitForSelector('#rotate');
     const toolbarProblems = await page.evaluate(() => {
       const bar = document.querySelector('.viewer-main').getBoundingClientRect();
       const items = [...document.querySelectorAll('.toolbar-actions button')];
@@ -45,7 +45,7 @@ try {
     assert.deepEqual(toolbarProblems, [], `Object studio toolbar does not fit at ${size.width}x${size.height}.`);
     const overlaps = await page.evaluate(() => {
       const panel = document.querySelector('.controls').getBoundingClientRect();
-      const footerItems = ['#benchmark', '#cpu', '#parts'].map((selector) => document.querySelector(selector).getBoundingClientRect());
+      const footerItems = ['#rotate', '#cpu', '#parts'].map((selector) => document.querySelector(selector).getBoundingClientRect());
       return footerItems.filter((item) => item.width > 0 && item.left < panel.right && item.right > panel.left && item.top < panel.bottom && item.bottom > panel.top).length;
     });
     assert.equal(overlaps, 0, `Object studio footer overlaps the settings panel at ${size.width}x${size.height}.`);

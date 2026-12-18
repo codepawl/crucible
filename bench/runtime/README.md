@@ -120,4 +120,3 @@ The comparison is not exact. Crucible pays for an environment map and an HDR pos
 - One machine and one resolution. Other jobs used the GPU during the RTX 3060 runs, and `report.json` records how busy it was.
 - `skinned-characters` draws its robots at one spot, so that the same pixels overdraw in both engines.
 - The scenes do not use textures.
-- These numbers replace no claim in `docs/benchmark.json`. That file compares one scene with the same raw shader in both engines, so it measures submission cost only.
