@@ -41,16 +41,19 @@ export function stageObjectReflections(cache, recipe, sourceParts, drawnParts, g
   // Each set of hidden parts (a timeline shot's stageOverride.hiddenNodes) keeps its own trace, so a crossfade between shots does not trace again every frame.
   const hiddenKey = [...hiddenParts].sort().join('\n');
   const reusable = cache?.key === key && cache.sourceParts === sourceParts && cache.drawnParts === drawnParts && sameFloats(cache.worldMatrices, worldMatrices);
+  if (reusable && cache.hiddenKey === hiddenKey) {
+    return cache;
+  }
   const variants = reusable ? cache.variants : new Map();
   const kept = variants.get(hiddenKey);
   if (kept) {
-    return { key, worldMatrices, sourceParts, drawnParts, variants, ...kept };
+    return { key, worldMatrices, sourceParts, drawnParts, variants, hiddenKey, ...kept };
   }
   const placed = placeObjectReflections(sourceParts, drawnParts, environment, environmentMap, hiddenParts);
   const skipped = placed.report.placed > 0 || placed.report.skipped === NO_REFLECTIVE_PART ? null : placed.report.skipped ?? null;
   const entry = { result: placed.report.placed > 0 ? placed : null, skipped };
   variants.set(hiddenKey, entry);
-  return { key, worldMatrices, sourceParts, drawnParts, variants, ...entry };
+  return { key, worldMatrices, sourceParts, drawnParts, variants, hiddenKey, ...entry };
 }
 
 /** The scene_inspect and scene_apply diagnostic for smooth metal that keeps only the sky reflection because the automatic probes were skipped. */
