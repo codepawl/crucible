@@ -84,7 +84,7 @@ async function renderOnBackend(page, frame, backend, options) {
 // Scenes whose object ID images are compared byte for byte (#4364).
 const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom']);
 
-async function compareObjectIds(page, frame, options, stress = false) {
+async function compareObjectIds(page, frame, options, stress = null) {
   const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures, stress };
   const webgl2 = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgl2' });
   const webgpu = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgpu' });
@@ -135,22 +135,26 @@ async function main() {
     }
     const stressFrame = frames.find(frame => frame.name === 'plain-pbr');
     if (stressFrame) {
-      try {
-        const ids = await compareObjectIds(page, stressFrame, options, true);
-        stressRows.push({ name: 'ids-stress', ids });
-        console.log(`ids-stress (repeats, mirrored, mask, blend, single-sided seen from behind): ${objectIdSummary(ids)}`);
-      } catch (error) {
-        stressRows.push({ name: 'ids-stress', error: error.message.split('\n')[0] });
-        console.log(`ids-stress: error ${error.message.split('\n')[0]}`);
+      for (const groups of [['repeats'], ['mirrored'], ['mask'], ['blend'], ['single-sided'], ['repeats', 'mirrored', 'mask', 'blend', 'single-sided']]) {
+        const name = groups.length > 1 ? 'ids-stress all' : `ids-stress ${groups[0]}`;
+        try {
+          const ids = await compareObjectIds(page, stressFrame, options, groups);
+          stressRows.push({ name, ids });
+          console.log(`${name}: ${objectIdSummary(ids)}`);
+        } catch (error) {
+          stressRows.push({ name, error: error.message.split('\n')[0] });
+          console.log(`${name}: error ${error.message.split('\n')[0]}`);
+        }
       }
     }
   } finally {
     await browser.close();
     await server.close();
   }
-  const table = parityTable(rows, options);
+  const stressTable = stressRows.length ? `\n\nObject id stress scenes (plain-pbr plus the named parts):\n\n| Scene | Pixels differing | On silhouettes | Inside | Ids | Same id set |\n| --- | --- | --- | --- | --- | --- |\n${stressRows.map(row => row.error ? `| ${row.name} | error: ${row.error} | | | | |` : `| ${row.name} | ${row.ids.mismatches} | ${row.ids.silhouetteMismatches} | ${row.ids.interiorMismatches} | ${row.ids.ids} | ${row.ids.sameIdSet} |`).join('\n')}` : '';
+  const table = `${parityTable(rows, options)}${stressTable}`;
   writeFileSync(join(options.out, 'parity.md'), `${table}\n`);
-  writeFileSync(join(options.out, 'parity.json'), `${JSON.stringify({ size: { width: options.width, height: options.height }, rows }, null, 2)}\n`);
+  writeFileSync(join(options.out, 'parity.json'), `${JSON.stringify({ size: { width: options.width, height: options.height }, rows, idStress: stressRows }, null, 2)}\n`);
   console.log(`\n${table}`);
   if (rows.some(row => row.status === 'fail' || row.status === 'error' || row.ids?.interiorMismatches > 0 || row.ids?.sameIdSet === false) || stressRows.some(row => row.error || row.ids.interiorMismatches > 0 || !row.ids.sameIdSet)) process.exitCode = 1;
 }
