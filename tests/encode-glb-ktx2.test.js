@@ -85,9 +85,10 @@ test('a normal map is capped at 1024 pixels unless asked, and a colour map at th
   await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, encodeKtx2 });
   await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, maxNormalTexture: 2048, encodeKtx2 });
   await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, maxNormalTexture: 256, encodeKtx2 });
+  await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, maxNormalTexture: 6, encodeKtx2 });
   json.materials = [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }];
   await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, maxNormalTexture: 256, encodeKtx2 });
-  assert.deepEqual(calls.map(call => [call.kind, call.width, call.height]), [['normal', 1024, 512], ['normal', 2048, 1024], ['normal', 256, 128], ['colour', 2048, 1024]]);
+  assert.deepEqual(calls.map(call => [call.kind, call.width, call.height]), [['normal', 1024, 512], ['normal', 2048, 1024], ['normal', 256, 128], ['normal', 4, 4], ['colour', 2048, 1024]], 'a cap of 6 rounds down to 4, never past the cap');
 });
 
 test('a GLB without textures or with an image file next to it says what to pass', async () => {

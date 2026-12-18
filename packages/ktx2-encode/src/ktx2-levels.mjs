@@ -67,18 +67,21 @@ function isMultipleOfFour(width, height) {
 }
 
 /**
- * How many of the largest levels to drop so the long edge is at most `maximumEdge`. It stops early at a level whose edges are
- * not a multiple of 4 (KHR_texture_basisu needs them), so a 1000 px image capped at 256 keeps its 500 px level.
+ * How many of the largest levels to drop so the long edge is at most `maximumEdge`. The new top level must have both edges a
+ * multiple of 4 (KHR_texture_basisu needs them); the dropped levels need not. When no such level fits under the cap it keeps the
+ * smallest one that does have them, so a 1000 px image capped at 256 keeps its 500 px level.
  */
 export function levelsAboveEdge(width, height, levelCount, maximumEdge) {
-  let dropped = 0;
-  while (dropped < levelCount - 1 && Math.max(width >> dropped, height >> dropped) > maximumEdge) {
-    const nextWidth = Math.max(1, width >> (dropped + 1));
-    const nextHeight = Math.max(1, height >> (dropped + 1));
-    if (!isMultipleOfFour(nextWidth, nextHeight)) break;
-    dropped++;
+  if (Math.max(width, height) <= maximumEdge) return 0;
+  let smallestLegal = 0;
+  for (let dropped = 1; dropped < levelCount; dropped++) {
+    const levelWidth = Math.max(1, width >> dropped);
+    const levelHeight = Math.max(1, height >> dropped);
+    if (!isMultipleOfFour(levelWidth, levelHeight)) continue;
+    smallestLegal = dropped;
+    if (Math.max(levelWidth, levelHeight) <= maximumEdge) return dropped;
   }
-  return dropped;
+  return smallestLegal;
 }
 
 // BasisLZ keeps one image description per level, layer and face in its global data, largest level first; the codebooks after them stay.

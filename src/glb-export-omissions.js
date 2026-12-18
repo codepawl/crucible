@@ -13,7 +13,7 @@ export const GLB_EXPORT_NOTES = Object.freeze({
     'Area lights as spot lights, since the extension has no area type: a spot at the light with a cone of 90 degrees half-angle along its normal and half the intensity, so the total power matches, and the width and height in extras.areaLight (the loader reads that back into an area light). They go into the clip export too, with the sun.',
     'With clip on an imported asset: that source clip (translation, rotation, scale and morph weights).',
     'With variants (or recipe.output.variants) on GLB: up to 16 named KHR_materials_variants looks [{ name, materials: { <partName>: <materialId | partName | inlinePbrRecord> } }].',
-    'With textureCompression ktx2-download (light file) or ktx2-hero (sharp colour) on GLB: the images re-encoded as KTX2 (by toktx in a Crucible checkout, else by the @codepawlhq/crucible-ktx2-encode addon), normal maps at most maxNormalTextureSize px (1024), and textureMemory in the result: estimated GPU bytes of the exported images and, for KTX2, of the source images.',
+    'With textureCompression ktx2-download (light file) or ktx2-hero (sharp colour) on GLB: PNG/JPEG re-encoded as KTX2 (by toktx in a Crucible checkout, else by the @codepawlhq/crucible-ktx2-encode addon), normal maps at most maxNormalTextureSize px (1024), and textureMemory in the result: estimated GPU bytes of the exported images and, for KTX2, of the source images.',
     'With format obj, stl or ply: triangles only, in unit (m, cm, mm, in, ft; defaults to recipe output.units or m) and up (y or z), optionally filtered by nodes (no textures, skins, lights, camera or animation).',
   ],
   drops: [

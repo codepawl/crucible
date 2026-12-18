@@ -122,6 +122,7 @@ test('levelsAboveEdge stops at the cap and never leaves edges that are not a mul
   assert.equal(levelsAboveEdge(1024, 1024, 11, 1024), 0);
   assert.equal(levelsAboveEdge(1000, 1000, 10, 256), 1, '500 px is the last level whose edges are a multiple of 4');
   assert.equal(levelsAboveEdge(64, 64, 7, 1), 4, 'stops at 4 px');
+  assert.equal(levelsAboveEdge(1040, 1040, 11, 64), 5, 'skips the 130 and 65 px levels to reach 32 px');
 });
 
 test('the toktx encoder gets the quality, the texture size and the normal map cap', async () => {

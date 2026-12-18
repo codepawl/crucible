@@ -99,8 +99,9 @@ export function createToktxEncoder(toktxPath, threads = 2) {
   };
 }
 
-function multipleOfFour(edge) {
-  return Math.max(4, Math.round(edge / 4) * 4);
+// Rounds to a multiple of 4 without going past the limit, so a cap of 6 gives 4, not 8.
+function multipleOfFour(edge, edgeLimit) {
+  return Math.max(4, Math.min(Math.round(edge / 4) * 4, Math.floor(edgeLimit / 4) * 4));
 }
 
 /** A PNG with both edges a multiple of 4, at most `edgeLimit` on the long side, without an alpha channel when the image is opaque. */
@@ -109,7 +110,7 @@ export async function prepareSourcePng(imageBytes, edgeLimit) {
   const { width, height } = await image.metadata();
   const scale = Math.min(1, edgeLimit / Math.max(width, height));
   const { isOpaque } = await image.stats();
-  let resized = image.resize(multipleOfFour(width * scale), multipleOfFour(height * scale), { fit: 'fill' });
+  let resized = image.resize(multipleOfFour(width * scale, edgeLimit), multipleOfFour(height * scale, edgeLimit), { fit: 'fill' });
   if (isOpaque) resized = resized.removeAlpha();
   return resized.png().toBuffer();
 }
