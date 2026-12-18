@@ -450,6 +450,13 @@ An addon that a program imports and that has no page, tool or command of its own
 
 ## Command line
 
+### `parity-backends`
+- Name: WebGPU and WebGL2 parity check (draws each reference scene with both renderers, prints the mean LDR FLIP per scene and side-by-side pictures; docs/device-policy.md)
+- Surface: CLI
+- Reach: command `npm run parity:backends`
+- Source: `scripts/parity-backends.mjs`, `scripts/parity-backends-page.js`, `scripts/parity-backends-scenes.mjs`, `scripts/parity-backends-report.mjs`, `scripts/flip-pair.py`
+- Drive: none: not a page (`node --test tests/parity-backends.test.js`)
+
 ### `crucible-mcp`
 - Name: MCP server over stdio; flags listed by `crucible-mcp --help` (bin/crucible-mcp-flags.mjs)
 - Surface: CLI

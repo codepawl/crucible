@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  bakesNormalSpread,
+  hasMaterialMaps,
+  materialMapDescriptors,
+  materialMapRefusal,
+  mipLevelCount,
+  packMaterialMapParameters,
+  textureFormatFor,
+  textureHasMipmaps,
+  textureSamplerDescriptor,
+} from '../src/glaze-webgpu-material-maps.js';
+
+test('the colour texture is map, with baseMap as the older name', () => {
+  const map = { image: {} };
+  const base = { width: 1 };
+  assert.equal(materialMapDescriptors({ map, baseMap: base })[0], map);
+  assert.equal(materialMapDescriptors({ baseMap: base })[0], base);
+  assert.equal(hasMaterialMaps({ color: [1, 1, 1] }), false);
+  assert.equal(hasMaterialMaps({ occlusionMap: {} }), true);
+});
+
+test('map parameters pack the scales and one flag per optional map', () => {
+  const packed = packMaterialMapParameters({ normalMap: {}, emissiveMap: {}, normalScale: [0.5, 2], occlusionStrength: 0.25 });
+  assert.deepEqual([...packed], [0.5, 2, 0.25, 0, 1, 0, 0, 1]);
+  assert.deepEqual([...packMaterialMapParameters({})], [1, 1, 1, 0, 0, 0, 0, 0]);
+});
+
+test('sampler descriptors follow the glTF filter and wrap enums', () => {
+  assert.deepEqual(textureSamplerDescriptor({}), { addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 16 });
+  const pixelArt = textureSamplerDescriptor({ minFilter: 9728, magFilter: 9728, wrapS: 33071, wrapT: 33648 });
+  assert.deepEqual(pixelArt, { addressModeU: 'clamp-to-edge', addressModeV: 'mirror-repeat', magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'nearest' });
+  assert.equal(textureSamplerDescriptor({ minFilter: 9729 }).maxAnisotropy, undefined);
+});
+
+test('format, mip count and normal spread follow the descriptor', () => {
+  assert.equal(textureFormatFor({}), 'rgba8unorm-srgb');
+  assert.equal(textureFormatFor({ colorSpace: 'linear' }), 'rgba8unorm');
+  assert.equal(mipLevelCount(512, 256), 10);
+  assert.equal(mipLevelCount(1, 1), 1);
+  assert.equal(textureHasMipmaps({ minFilter: 9729 }), false);
+  assert.equal(textureHasMipmaps({}), true);
+  assert.equal(bakesNormalSpread({ colorSpace: 'linear' }, true), true);
+  assert.equal(bakesNormalSpread({ colorSpace: 'linear' }, false), false);
+  assert.equal(bakesNormalSpread({}, true), false);
+  assert.equal(bakesNormalSpread({ colorSpace: 'linear', mipLevels: [] }, true), false);
+});
+
+test('descriptors WebGPU cannot match are refused with the issue number', () => {
+  assert.equal(materialMapRefusal({ image: {} }), null);
+  for (const descriptor of [{ image: { compressed: {} } }, { uvChannel: 1 }, { minFilter: 9985 }, { magFilter: 1 }, { wrapT: 5 }]) {
+    assert.match(materialMapRefusal(descriptor), /\(#4360\)$/);
+  }
+});

@@ -580,3 +580,41 @@ test('WebGPUGlazeRenderer supports compact HDR targets, GPU timestamps, and clea
     resetSharedWebGpuDevice();
   }
 });
+
+test('WebGPUGlazeRenderer draws the bloom pyramid before the post pass and refuses post effects without hdr (#4361)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment({ features: ['rg11b10ufloat-renderable'] });
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { gpu: { async requestAdapter() { return mock.adapter; }, getPreferredCanvasFormat() { return 'bgra8unorm'; } } },
+      configurable: true,
+    });
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const parts = [{ name: 'triangle', geometry, matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [0.5, 0.7, 0.9], roughness: 0.4 } }];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: true, samples: 4 });
+    const before = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45 });
+    assert.equal(renderer.bloomChain, null, 'a frame without bloom allocates no bloom targets');
+    assert.equal(mock.created.renderPasses.slice(before).some(pass => pass.label.startsWith('glaze-webgpu-bloom')), false);
+
+    const bloomBefore = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, effects: { bloom: { strength: 0.12, threshold: 1, radius: 1 } } });
+    const labels = mock.created.renderPasses.slice(bloomBefore).map(pass => pass.label);
+    assert.ok(labels.filter(label => label.startsWith('glaze-webgpu-bloom-pass')).length >= 2);
+    assert.equal(labels.at(-1), 'glaze-webgpu-post-pass');
+    assert.equal(labels.at(-2).startsWith('glaze-webgpu-bloom-pass'), true);
+    assert.ok(renderer.memoryReport().targetBytes > 0);
+
+    const flatRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: false });
+    assert.throws(() => flatRenderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, effects: { vignette: 0.2 } }), /hdr: true/);
+    renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});

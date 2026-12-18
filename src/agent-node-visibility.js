@@ -11,19 +11,7 @@ export function recipeUsesVisibility(recipe) {
 
 /** Node IDs a node opacity track fades: each tracked node and everything under it. Empty when no track animates opacity. */
 export function opacityNodeIds(recipe) {
-  const tracked = new Set((recipe.motion?.tracks ?? []).filter(track => track.kind === 'node' && track.property === 'opacity').map(track => track.id));
-  if (tracked.size === 0) return tracked;
-  const byId = new Map(recipe.nodes.map(node => [node.id, node]));
-  const faded = new Set();
-  for (const node of recipe.nodes) {
-    for (let cursor = node, depth = 0; cursor && depth < 256; cursor = byId.get(cursor.parent), depth++) {
-      if (tracked.has(cursor.id)) {
-        faded.add(node.id);
-        break;
-      }
-    }
-  }
-  return faded;
+  return nodesUnderTrack(recipe, 'opacity');
 }
 
 /** What each faded node draws at a pose, as a multiple of its material opacity: its own sampled opacity times its parents'. */
@@ -74,6 +62,23 @@ export function shotHiddenNodeIds(recipe, shotHidden) {
     }
   }
   return hidden;
+}
+
+/** Node IDs a node track of `property` animates, and everything under them. */
+export function nodesUnderTrack(recipe, property) {
+  const tracked = new Set((recipe.motion?.tracks ?? []).filter(track => track.kind === 'node' && track.property === property).map(track => track.id));
+  if (tracked.size === 0) return tracked;
+  const byId = new Map(recipe.nodes.map(node => [node.id, node]));
+  const under = new Set();
+  for (const node of recipe.nodes) {
+    for (let cursor = node, depth = 0; cursor && depth < 256; cursor = byId.get(cursor.parent), depth++) {
+      if (tracked.has(cursor.id)) {
+        under.add(node.id);
+        break;
+      }
+    }
+  }
+  return under;
 }
 
 /**

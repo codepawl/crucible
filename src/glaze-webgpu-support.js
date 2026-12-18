@@ -3,6 +3,8 @@
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
+
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
 const isEmptyList = value => isEmpty(value) || (Array.isArray(value) && value.length === 0);
@@ -13,6 +15,13 @@ const IGNORED = Object.freeze({ ignored: true });
 function refuse(reason, neutral = isOff) {
   return Object.freeze({ reason, neutral });
 }
+
+// A texture map is drawn when its descriptor holds only what the WebGPU upload reproduces (#4360); the reason names the first thing it cannot.
+const TEXTURE_MAP = Object.freeze({
+  reason: 'this texture map requires WebGL2 (#4360)',
+  neutral: value => isEmpty(value) || materialMapRefusal(value) === null,
+  describe: value => materialMapRefusal(value),
+});
 
 export const WEBGPU_OPTION_RULES = Object.freeze({
   world: DRAWN,
@@ -70,11 +79,11 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   extras: IGNORED,
   specular: refuse('material.specular is read only by WebGPU, so the two renderers would differ (#4359)', value => isEmpty(value) || value === 1),
   baseMap: refuse('material.baseMap is read only by WebGPU, so the two renderers would differ (#4360)'),
-  map: refuse('the colour texture material.map requires WebGL2 (WebGPU reads baseMap, not map) (#4360)'),
-  normalMap: refuse('normal maps require WebGL2 (#4360)'),
-  metallicRoughnessMap: refuse('metallic-roughness maps require WebGL2 (#4360)'),
-  occlusionMap: refuse('occlusion maps require WebGL2 (#4360)'),
-  emissiveMap: refuse('emissive maps require WebGL2 (#4360)'),
+  map: TEXTURE_MAP,
+  normalMap: TEXTURE_MAP,
+  metallicRoughnessMap: TEXTURE_MAP,
+  occlusionMap: TEXTURE_MAP,
+  emissiveMap: TEXTURE_MAP,
   transmission: refuse('transmission requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   coat: refuse('clear coat requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   sheen: refuse('sheen requires WebGL2 (#4363)'),
@@ -105,8 +114,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   lightMask: refuse('light masks require WebGL2 (#4360)'),
   moss: refuse('moss cover requires WebGL2 (#4363)'),
   mossColor: refuse('moss cover requires WebGL2 (#4363)'),
-  normalScale: refuse('normal maps require WebGL2 (#4360)', value => isEmpty(value) || value === 1),
-  occlusionStrength: refuse('occlusion maps require WebGL2 (#4360)', value => isEmpty(value) || value === 1),
+  normalScale: DRAWN,
+  occlusionStrength: DRAWN,
   retro: refuse('retro shading requires WebGL2 (#4363)'),
   ripples: refuse('water ripples require WebGL2 (#4363)'),
   splat: refuse('splat materials require WebGL2 (#4363)'),
@@ -149,29 +158,53 @@ export const WEBGPU_PART_RULES = Object.freeze({
   sortMeanDepth: refuse('sortMeanDepth requires WebGL2 (#4363)'),
 });
 
-const NEUTRAL_EFFECTS = Object.freeze({
-  bloom: bloom => isEmpty(bloom) || !(bloom.strength > 0),
-  ambientOcclusion: value => isEmpty(value) || value === 0,
-  ambientOcclusionRadius: () => true,
-  vignette: value => isEmpty(value) || value === 0,
-  grain: value => isEmpty(value) || value === 0,
-  autoExposure: isOff,
-  saturation: value => isEmpty(value) || value === 1,
-  contrast: value => isEmpty(value) || value === 1,
-  temperature: value => isEmpty(value) || value === 0,
-  motionBlur: blur => isEmpty(blur) || (!(blur.shutter > 0) && !(blur.objects > 0)),
-  depthOfField: blur => isEmpty(blur) || !(blur.blur > 0),
-  dither: isOff,
+// Bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post pass (#4361); the rest of
+// the effects are refused unless they hold their neutral value. A drawn effect needs an hdr renderer (the post pass reads the HDR target).
+const EFFECT_RULES = Object.freeze({
+  bloom: refuse('bloom.keepHue requires WebGL2 (#4361)', bloom => isEmpty(bloom) || !bloom.keepHue),
+  ambientOcclusion: refuse('ambient occlusion requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),
+  ambientOcclusionRadius: refuse('ambient occlusion requires WebGL2 (#4361)', () => true),
+  vignette: DRAWN,
+  grain: DRAWN,
+  autoExposure: refuse('auto exposure requires WebGL2 (#4361)'),
+  saturation: DRAWN,
+  contrast: DRAWN,
+  temperature: DRAWN,
+  motionBlur: refuse('motion blur requires WebGL2 (#4361)', blur => isEmpty(blur) || (!(blur.shutter > 0) && !(blur.objects > 0))),
+  depthOfField: refuse('depth of field requires WebGL2 (#4361)', blur => isEmpty(blur) || !(blur.blur > 0)),
+  dither: DRAWN,
   // Callers copy effects.exposure to frame.exposure, which both renderers draw; the copy inside effects is not read.
-  exposure: () => true,
+  exposure: DRAWN,
 });
 
-export const WEBGPU_EFFECT_NAMES = Object.freeze(Object.keys(NEUTRAL_EFFECTS));
+export const WEBGPU_EFFECT_NAMES = Object.freeze(Object.keys(EFFECT_RULES));
 
-function activeEffects(effects) {
-  if (isEmpty(effects)) return [];
-  if (typeof effects !== 'object') return ['effects'];
-  return Object.keys(effects).filter(name => !(NEUTRAL_EFFECTS[name]?.(effects[name]) ?? false));
+const POST_PASS_EFFECTS = Object.freeze({
+  bloom: bloom => bloom?.strength > 0,
+  vignette: value => value !== undefined && value !== 0,
+  grain: value => value !== undefined && value !== 0,
+  saturation: value => value !== undefined && value !== 1,
+  contrast: value => value !== undefined && value !== 1,
+  temperature: value => value !== undefined && value !== 0,
+  dither: value => value === true,
+});
+
+function checkEffects(effects, hdr, reasons) {
+  if (isEmpty(effects)) return;
+  if (typeof effects !== 'object') {
+    reasons.push('effects must be an object (#4361)');
+    return;
+  }
+  for (const [name, value] of Object.entries(effects)) {
+    const rule = EFFECT_RULES[name];
+    if (rule === undefined) {
+      if (!isEmpty(value)) reasons.push(`effects.${name} is not on the WebGPU allowlist, so this frame needs WebGL2 until it is classified (#4361)`);
+    } else if (rule.reason && !rule.neutral(value)) {
+      reasons.push(rule.reason);
+    } else if (hdr === false && POST_PASS_EFFECTS[name]?.(value)) {
+      reasons.push(`effects.${name} is drawn by the WebGPU post pass, which needs hdr: true (#4361)`);
+    }
+  }
 }
 
 export const WEBGPU_FRAME_RULES = Object.freeze({
@@ -191,7 +224,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   exposure: DRAWN,
   time: DRAWN,
   environment: DRAWN,
-  effects: refuse('post effects (bloom, ambient occlusion, grade, vignette, grain, auto exposure, motion blur) require WebGL2 (#4361)', effects => activeEffects(effects).length === 0),
+  effects: DRAWN,
   pass: refuse('render passes require WebGL2 (#4364)', isEmpty),
   passDepthRange: refuse('render passes require WebGL2 (#4364)', isEmpty),
   emissionMaskPass: refuse('render passes require WebGL2 (#4364)'),
@@ -219,6 +252,63 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   assemblyAmount: refuse('assembly animation requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
 });
 
+// Every environment key the WebGL2 renderer, src/lighting.js and the recipe resolver (ENVIRONMENT_FIELDS) read. Drawn keys
+// reach the frame uniforms. Ignored keys are resolved into the environment map, lights, parts or frame fields before the renderer
+// sees the environment, and those are classified on their own tables. Refused keys need a WebGL2-only effect.
+export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
+  map: DRAWN,
+  world: DRAWN,
+  ground: DRAWN,
+  lightDirection: DRAWN,
+  keyColor: DRAWN,
+  keyIntensity: DRAWN,
+  fillIntensity: DRAWN,
+  fillColor: DRAWN,
+  ambientIntensity: DRAWN,
+  ambientColor: DRAWN,
+  ambientMix: DRAWN,
+  environmentDiffuseScale: DRAWN,
+  specularAntiAliasing: DRAWN,
+  daylight: DRAWN,
+  skyTop: DRAWN,
+  skyBottom: DRAWN,
+  fogColor: DRAWN,
+  fogDensity: DRAWN,
+  sunAngularRadius: DRAWN,
+  pointLights: DRAWN,
+  spotLights: DRAWN,
+  viewTransform: DRAWN,
+  setup: IGNORED,
+  hdri: IGNORED,
+  reflectionHdri: IGNORED,
+  keyFromHdri: IGNORED,
+  environmentIntensity: IGNORED,
+  environmentRotation: IGNORED,
+  skybox: IGNORED,
+  sky: IGNORED,
+  sunBounce: IGNORED,
+  objectReflections: IGNORED,
+  floorSkyTrace: IGNORED,
+  liquid: IGNORED,
+  lines: IGNORED,
+  clay: IGNORED,
+  wind: IGNORED,
+  rain: IGNORED,
+  referenceImages: IGNORED,
+  volumeTime: IGNORED,
+  volumeShutter: IGNORED,
+  explosionCenter: IGNORED,
+  resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
+  look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
+  volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
+  localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
+  areaLights: refuse('area lights require WebGL2 (#4362)', isEmptyList),
+  shadowCascades: refuse('shadowCascades require WebGL2 (#4362)', isEmpty),
+  keyAffects: refuse('light linking (keyAffects) requires WebGL2 (#4362)', isEmpty),
+  wetness: refuse('wet surfaces (environment.wetness) require WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  puddles: refuse('puddles require WebGL2 (#4363)', isEmpty),
+});
+
 function checkFields(subject, rules, kind, reasons, label) {
   if (!subject || typeof subject !== 'object') return;
   for (const [name, value] of Object.entries(subject)) {
@@ -226,19 +316,22 @@ function checkFields(subject, rules, kind, reasons, label) {
     if (rule === undefined) {
       if (!isEmpty(value)) reasons.push(`${label} "${name}" is not on the WebGPU allowlist, so ${kind} needs WebGL2 until it is classified (#4359)`);
     } else if (rule.reason && !rule.neutral(value)) {
-      reasons.push(rule.reason);
+      reasons.push(rule.describe?.(value) ?? rule.reason);
     }
   }
 }
 
 function checkEnvironment(environment, reasons) {
-  if ((environment?.volumeFog?.density ?? 0) > 0) reasons.push('volume fog requires WebGL2 (#4363)');
-  if (!isEmptyList(environment?.areaLights)) reasons.push('area lights require WebGL2 (#4362)');
-  if (!isEmptyList(environment?.localVolumes)) reasons.push('local volumes require WebGL2 (#4363)');
-  if (!isEmpty(environment?.look)) reasons.push('look (the look pass) requires WebGL2 (#4361)');
+  checkFields(environment, WEBGPU_ENVIRONMENT_RULES, 'this environment', reasons, 'environment key');
+}
+
+// A normal map on geometry that carries glTF tangents is shaded with the supplied tangent frame in WebGL2; WebGPU builds the frame from derivatives.
+function hasSuppliedTangents(part) {
+  return [part.geometry, ...(part.lods ?? []).map(level => level?.geometry)].some(geometry => Boolean(geometry?.tangents));
 }
 
 function checkPart(part, reasons) {
+  if (part?.material?.normalMap && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }
@@ -261,11 +354,15 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   return verdict(reasons);
 }
 
-/** Same verdict for one frame description: a frame field the WebGPU renderer does not read is refused, not dropped. */
-export function supportsWebGpuGlazeFrame(frame) {
+/**
+ * Same verdict for one frame description: a frame field the WebGPU renderer does not read is refused, not dropped.
+ * Pass the renderer options as `options` and a frame with post effects on a renderer without `hdr` is refused too.
+ */
+export function supportsWebGpuGlazeFrame(frame, options = {}) {
   if (!frame || typeof frame !== 'object') return verdict(['frame must be an object']);
   const reasons = [];
   checkFields(frame, WEBGPU_FRAME_RULES, 'this frame field', reasons, 'frame field');
+  checkEffects(frame.effects, options?.hdr, reasons);
   checkEnvironment(frame.environment, reasons);
   return verdict(reasons);
 }

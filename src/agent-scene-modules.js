@@ -29,6 +29,7 @@ const MODULE_LOADERS = {
   bake: () => import('./agent-bake.js'),
   bakeDeferred: () => import('./agent-bake-deferred.js'),
   reflections: () => import('./agent-reflections.js'),
+  hiddenTrace: () => import('./agent-hidden-trace.js'),
   waterReflection: () => import('./water-reflection.js'),
   patterns: () => import('./material-patterns.js'),
   materialPresets: () => import('./material-presets.js'),
@@ -125,6 +126,8 @@ const MODULE_MARKERS = {
   bakeDeferred: ['"bake":{'],
   // A metallic value of 0.5 or more may make a part reflective; the module skips a scene that has no smooth one.
   reflections: [/"metallic":(0\.[5-9]|1(?![0-9]))/],
+  // A node hidden by its field, a hidden collection or a shot's hiddenNodes leaves the bake, the floor sky and the probes (src/agent-hidden-trace.js).
+  hiddenTrace: ['"visible":false', '"hiddenNodes"'],
   // Wet ground mirrors the scene in its puddles through the water mirror (src/water-reflection.js).
   waterReflection: ['"puddles":'],
   patterns: ['"pattern"', '"layers"', '"preset":"wood"', '"preset":"grass"', '"preset":"brick"', '"preset":"glass"'],

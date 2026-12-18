@@ -2,6 +2,9 @@
 // stops what would hang or return NaN when a library function is called directly: NaN, missing and unbounded values.
 // The limits live next to each operation, and the recipe layer imports them.
 export const MAX_RESAMPLE_COUNT = 65536;
+// Sweep samples per segment, for sweepCurve, the v2 sweep geo and its MCP schema. 256 keeps a two-point ribbon twisted
+// 10 full turns at about 14 degrees a ring; the vertex budget still bounds the mesh.
+export const MAX_SWEEP_RESOLUTION = 256;
 
 
 /** A finite number from `low` to `high` (a whole number when `whole`), else an error naming the call, parameter and range. */

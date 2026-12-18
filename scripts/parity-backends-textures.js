@@ -1,0 +1,135 @@
+// Procedural texture maps for the texture scenes of `npm run parity:backends` (#4360). Browser code: the page gives each part of
+// a recipe the maps a scene names, so both renderers read the same canvases. Fine detail on purpose: a 512 px checker and a bump
+// pattern a few texels wide go through the mip chain, the anisotropic filter and the normal-map spread on a receding surface.
+const SIZE = 512;
+const MAP_SETS = Object.freeze({
+  'tex-colour': ['map'],
+  'tex-normal': ['normalMap'],
+  'tex-metal-rough': ['metallicRoughnessMap'],
+  'tex-occlusion': ['occlusionMap'],
+  'tex-emissive': ['emissiveMap'],
+  'tex-all': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
+});
+
+export const PARITY_TEXTURE_SET_NAMES = Object.freeze(Object.keys(MAP_SETS));
+
+function paintedCanvas(paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const context = canvas.getContext('2d');
+  paint(context);
+  return canvas;
+}
+
+function colourMap() {
+  return paintedCanvas(context => {
+    for (let row = 0; row < 32; row++) {
+      for (let column = 0; column < 32; column++) {
+        const light = (row + column) % 2 === 0;
+        context.fillStyle = light ? `rgb(${230 - row * 3}, ${190 + column}, 150)` : `rgb(${60 + column * 2}, 90, ${120 + row * 3})`;
+        context.fillRect(column * 16, row * 16, 16, 16);
+      }
+    }
+  });
+}
+
+// Bumps encoded as a tangent-space normal: the slope of two crossing sine waves.
+function normalMap() {
+  return paintedCanvas(context => {
+    const image = context.createImageData(SIZE, SIZE);
+    for (let row = 0; row < SIZE; row++) {
+      for (let column = 0; column < SIZE; column++) {
+        const slopeX = 0.7 * Math.cos(column * 0.55) * Math.sin(row * 0.11);
+        const slopeY = 0.7 * Math.cos(row * 0.45) * Math.sin(column * 0.09);
+        const length = Math.hypot(slopeX, slopeY, 1);
+        const offset = (row * SIZE + column) * 4;
+        image.data[offset] = Math.round((slopeX / length * 0.5 + 0.5) * 255);
+        image.data[offset + 1] = Math.round((slopeY / length * 0.5 + 0.5) * 255);
+        image.data[offset + 2] = Math.round((1 / length * 0.5 + 0.5) * 255);
+        image.data[offset + 3] = 255;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  });
+}
+
+// Green is roughness (stripes), blue is metal (a ramp), as glTF packs them.
+function metallicRoughnessMap() {
+  return paintedCanvas(context => {
+    for (let column = 0; column < SIZE; column += 8) {
+      const stripe = (column / 8) % 2 === 0;
+      context.fillStyle = `rgb(0, ${stripe ? 70 : 230}, ${Math.round(column / SIZE * 255)})`;
+      context.fillRect(column, 0, 8, SIZE);
+    }
+  });
+}
+
+function occlusionMap() {
+  return paintedCanvas(context => {
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, SIZE, SIZE);
+    for (let blot = 0; blot < 40; blot++) {
+      const centerX = (blot * 97) % SIZE;
+      const centerY = (blot * 211) % SIZE;
+      const gradient = context.createRadialGradient(centerX, centerY, 2, centerX, centerY, 40);
+      gradient.addColorStop(0, 'rgba(20, 20, 20, 0.95)');
+      gradient.addColorStop(1, 'rgba(20, 20, 20, 0)');
+      context.fillStyle = gradient;
+      context.fillRect(centerX - 40, centerY - 40, 80, 80);
+    }
+  });
+}
+
+function emissiveMap() {
+  return paintedCanvas(context => {
+    context.fillStyle = '#000000';
+    context.fillRect(0, 0, SIZE, SIZE);
+    context.strokeStyle = '#ff8a2a';
+    context.lineWidth = 3;
+    for (let line = 0; line <= SIZE; line += 64) {
+      context.beginPath();
+      context.moveTo(line, 0);
+      context.lineTo(line, SIZE);
+      context.moveTo(0, line);
+      context.lineTo(SIZE, line);
+      context.stroke();
+    }
+  });
+}
+
+const BUILDERS = Object.freeze({
+  map: () => ({ image: colourMap() }),
+  normalMap: () => ({ image: normalMap(), colorSpace: 'linear' }),
+  metallicRoughnessMap: () => ({ image: metallicRoughnessMap(), colorSpace: 'linear' }),
+  occlusionMap: () => ({ image: occlusionMap(), colorSpace: 'linear' }),
+  emissiveMap: () => ({ image: emissiveMap() }),
+});
+
+// A geometry without texture coordinates gets a box projection (the axis the normal faces most), once per geometry so parts that share one still share it.
+function withProjectedUvs(geometry, cache) {
+  if (geometry.uvs) return geometry;
+  if (!cache.has(geometry)) {
+    const vertexCount = geometry.positions.length / 3;
+    const uvs = new Float32Array(vertexCount * 2);
+    for (let vertex = 0; vertex < vertexCount; vertex++) {
+      const [x, y, z] = geometry.positions.subarray(vertex * 3, vertex * 3 + 3);
+      const [normalX, normalY, normalZ] = geometry.normals.subarray(vertex * 3, vertex * 3 + 3).map(Math.abs);
+      const projected = normalX >= normalY && normalX >= normalZ ? [z, y] : normalY >= normalZ ? [x, z] : [x, y];
+      uvs[vertex * 2] = projected[0] * 1.5;
+      uvs[vertex * 2 + 1] = projected[1] * 1.5;
+    }
+    cache.set(geometry, { ...geometry, uvs });
+  }
+  return cache.get(geometry);
+}
+
+/** Returns `parts` with the maps of the named set on every surface part (the scene's own parts are frozen). Both renderers read the same descriptors. */
+export function applyParityTextures(parts, setName) {
+  const fields = MAP_SETS[setName];
+  if (!fields) throw new Error(`Unknown texture set ${setName}. Names: ${PARITY_TEXTURE_SET_NAMES.join(', ')}.`);
+  const descriptors = Object.fromEntries(fields.map(field => [field, BUILDERS[field]()]));
+  const geometryCache = new Map();
+  const emissive = fields.includes('emissiveMap') ? { emissiveColor: [1, 1, 1], emission: 1.5 } : {};
+  return parts.map(part => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: withProjectedUvs(part.geometry, geometryCache), lods: undefined, material: { ...part.material, ...descriptors, ...emissive } }));
+}

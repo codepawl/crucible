@@ -9,6 +9,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { createAgentRuntime } from '../scripts/agent-runtime.mjs';
 import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
 import { decodePngPixels, meanBrightness } from './support/png-pixels.mjs';
+import { closedRoom } from './support/agent-bake-rooms.mjs';
 
 // A shot's stageOverride changes real rendered pixels through the MCP tools: hidden nodes, a flat background and a look preset (issue 4382).
 
@@ -157,4 +158,36 @@ test('a flat background shows its own colour at default exposure in a studio sce
   [0x2a, 0x6f, 0x97].forEach((level, channel) => {
     assert.ok(Math.abs(corner[channel] - level) <= 4, `corner channel ${channel} must be ${level} within 4 levels, got ${corner}`);
   });
+});
+
+function bakedRoomRecipe({ withBlock, hideBlock }) {
+  const recipe = closedRoom({ bake: { preset: 'draft', texelsPerUnit: 1, probes: false } });
+  if (!withBlock) recipe.nodes = recipe.nodes.filter(node => node.id !== 'block');
+  recipe.camera = { eye: [0, 2.2, 1.9], target: [0, 0.2, -1], fov: 70, near: 0.05, far: 20 };
+  recipe.timeline = { shots: [{ name: 'plain', duration: SHOT_SECONDS }, { name: 'staged', duration: SHOT_SECONDS, ...(hideBlock ? { stageOverride: { hiddenNodes: ['block'] } } : {}) }] };
+  return recipe;
+}
+
+function countMismatches(first, second, tolerance) {
+  let mismatches = 0;
+  for (let index = 0; index < first.data.length; index += first.channels) {
+    if (colourDistance(first, second, index) > tolerance) mismatches++;
+  }
+  return mismatches;
+}
+
+test('a hidden node leaves the bounce light and contact shading of the floor in its shot (issue 4396)', { timeout: 300000 }, async () => {
+  const withoutBlock = await renderMirror(bakedRoomRecipe({ withBlock: false }), 0.5);
+  const hidden = await renderMirror(bakedRoomRecipe({ withBlock: true, hideBlock: true }), SHOT_SECONDS + 0.5);
+  const shown = await renderMirror(bakedRoomRecipe({ withBlock: true, hideBlock: true }), 0.5);
+  assert.equal(countMismatches(hidden, withoutBlock, 6), 0, 'the floor of the hidden-block frame must match a room that never had the block');
+  assert.ok(countMismatches(shown, withoutBlock, 6) > 50, 'the block and its light are back in the shot that does not hide it');
+});
+
+test('a node with visible false is absent from the reflection of a chrome ball', { timeout: 300000 }, async () => {
+  const withoutCrate = await renderMirror(mirrorRecipe({ withCrate: false }), 0.5);
+  const invisible = mirrorRecipe({ withCrate: true });
+  invisible.nodes.find(node => node.id === 'crate').visible = false;
+  const rendered = await renderMirror(invisible, 0.5);
+  assert.equal(countMismatches(rendered, withoutCrate, 6), 0, 'a crate that is not drawn must not show in the chrome ball either');
 });

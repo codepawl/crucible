@@ -79,6 +79,23 @@ export function requireChange(namesAField, operation, acceptedFields) {
   }
 }
 
+// A recipe material's pattern null means not set, the same as set-material pattern null, which clears it.
+export function withoutNullPattern(material) {
+  if (material.pattern !== null) return material;
+  const { pattern: _nullPattern, ...withoutPattern } = material;
+  return withoutPattern;
+}
+
+// set-material null clears a field back to not set, so a block such as pattern or wear can be removed again.
+export function assignOperationField(target, operation, field) {
+  if (!Object.hasOwn(operation, field)) return;
+  if (operation.type === 'set-material' && operation[field] === null) {
+    delete target[field];
+    return;
+  }
+  target[field] = operation[field];
+}
+
 export function resolveLimits(input, defaultLimits) {
   knownKeys(input, Object.keys(defaultLimits), 'limits');
   const result = { ...defaultLimits, ...input };

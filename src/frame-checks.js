@@ -247,10 +247,13 @@ function droppedCount(total) {
  * that is above the lowest point of the scene (`floating-node`, `gapMeters` to the nearest part or floor), and two
  * parts whose bounds overlap by 2 cm or more on every axis (`intersecting-nodes`, `penetrationMeters`). Bounds are
  * axis aligned, so a rotated part may report an overlap its surface does not have. Each kind lists at most 8 and says
- * how many more there were in `droppedCount`. Scenes of over 256 parts are not checked.
+ * how many more there were in `droppedCount`. Scenes of over 256 parts are not checked. With `ground` false
+ * (environment.ground false) the lowest point is no floor, so only a part that hangs over another part floats.
  */
-export function placementProblems({ boxes }) {
+export function placementProblems({ boxes, ground = true }) {
   if (boxes.length < 1 || boxes.length > MAXIMUM_PAIR_PARTS) return [];
+  // With environment.ground false there is no floor to fall to: a part floats only when it hangs over another part.
+  const floatsHere = (box, index) => ground || boxes.some((other, otherIndex) => otherIndex !== index && other.max[1] <= box.min[1] && axisGaps(box, other)[0] === 0 && axisGaps(box, other)[2] === 0);
   const floorHeight = Math.min(...boxes.map(box => box.min[1]));
   const floating = [];
   const intersecting = [];
@@ -266,14 +269,14 @@ export function placementProblems({ boxes }) {
         intersecting.push({ nodes: [box.name, other.name], penetrationMeters: round(Math.min(...penetrations)) });
       }
     }
-    if (nearest.gap > FLOATING_GAP) floating.push({ node: box.name, gapMeters: round(nearest.gap), nearest: nearest.name });
+    if (nearest.gap > FLOATING_GAP && floatsHere(box, index)) floating.push({ node: box.name, gapMeters: round(nearest.gap), nearest: nearest.name });
   });
   const problems = [];
   const floatingWorstFirst = floating.sort((first, second) => second.gapMeters - first.gapMeters);
   for (const entry of floatingWorstFirst.slice(0, MAXIMUM_PLACEMENT_FINDINGS)) {
     problems.push(warning('floating-node', entry.node,
       `${entry.node} touches nothing: it is ${entry.gapMeters} m from ${entry.nearest === 'floor' ? 'the floor level' : entry.nearest}.`,
-      'Lower it with scene_apply set-node, or give it a relation that rests it on a part, unless it is meant to fly.',
+      'Lower it with scene_apply set-node, or give it a relation that rests it on a part. If the scene is meant to float, set environment.ground false.',
       { nodes: [entry.node], gapMeters: entry.gapMeters, nearest: entry.nearest, ...droppedCount(floating.length) }));
   }
   const intersectingDeepestFirst = intersecting.sort((first, second) => second.penetrationMeters - first.penetrationMeters);

@@ -157,7 +157,7 @@ Sky colors use display RGB, matching the renderer's existing environment contrac
 | `skyTop` | `[0.2, 0.38, 0.52]` | Components from `0` to `1` |
 | `skyBottom` | `[0.62, 0.7, 0.67]` | Components from `0` to `1` |
 | `fogColor` | `[0.35, 0.43, 0.43]` | Components from `0` to `1` |
-| `fogDensity` | `null` | `0` to `10`. `null` fits the density to the scene: `0.006`, or `1.2` divided by the scene diagonal in metres when that is smaller, so a 900 m scene keeps 30 percent of its contrast at the far side. Set `0` for no fog |
+| `fogDensity` | `null` | `0` to `10`. `null` fits the density to the scene: `0.006`, or `1.2` divided by the scene diagonal in metres when that is smaller, so a 900 m scene keeps 30 percent of its contrast at the far side. Set `0` for no fog. Fog is `1 - exp(-distance * fogDensity)`, so a part `3 / fogDensity` metres away is 95 percent fog: `0.01` hides everything past 300 m and turns a 400 m terrain white. A set value at or below about `1` divided by the scene diagonal keeps the far side readable (`0.0025` for 400 m); go higher only for thick mist on purpose |
 | `volumeFog` | Complete defaults below | One bounded world volume |
 | `localVolumes` | Absent | Up to 8 box, sphere or mesh (a part) volumes that absorb and emit light; see [volume fog](https://crucible.codepawl.com/volumetric.md#local-volumes) |
 

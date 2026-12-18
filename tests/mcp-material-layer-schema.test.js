@@ -55,3 +55,59 @@ test('every material layer scene_capabilities lists is in materialFields and acc
   await client.close();
   await server.close();
 });
+
+test('set-material takes pattern null so an agent can remove a pattern (#4381)', async () => {
+  const { client, server } = await connectClient();
+  const edited = await client.callTool({
+    name: 'scene_apply',
+    arguments: { expectedRevision: 1, operations: [{ type: 'set-material', id: 'm', pattern: null }] },
+  });
+  // The fake runtime cannot apply edits, so the call fails past the schema; a schema refusal would name pattern.
+  assert.doesNotMatch(schemaErrorText(edited), /pattern/);
+  await client.close();
+  await server.close();
+});
+
+// The block fields the docs and scene_capabilities name as taking null on set-material (#4381). Scalar fields such as
+// roughness take no null over MCP: set them to the value wanted instead.
+const NULLABLE_MATERIAL_BLOCKS = ['pattern', 'wear', 'surfaceCover', 'bakeFrom', 'snippet', 'retro', 'toonRim', 'toonBase', 'caustics', 'waterGlint'];
+
+test('set-material takes null on every block field the capabilities name, and refuses it on a scalar (#4381)', async () => {
+  const { client, server } = await connectClient();
+  const clearing = AGENT_SCENE_CAPABILITIES.clearing;
+  for (const field of NULLABLE_MATERIAL_BLOCKS) {
+    assert.match(clearing, new RegExp(`\\b${field}\\b`), `scene_capabilities clearing names ${field}`);
+    const edited = await client.callTool({
+      name: 'scene_apply',
+      arguments: { expectedRevision: 1, operations: [{ type: 'set-material', id: 'm', [field]: null }] },
+    });
+    assert.doesNotMatch(schemaErrorText(edited), new RegExp(`"${field}"|\\b${field}\\b.*expected`), `set-material ${field} null passes the schema`);
+  }
+  const scalar = await client.callTool({
+    name: 'scene_apply',
+    arguments: { expectedRevision: 1, operations: [{ type: 'set-material', id: 'm', roughness: null }] },
+  });
+  assert.match(schemaErrorText(scalar), /roughness/, 'a scalar null is refused by the schema');
+  await client.close();
+  await server.close();
+});
+
+function sweepRecipe(resolution) {
+  return {
+    format: 'crucible.scene',
+    schemaVersion: 2,
+    geometries: [{ id: 'ribbon', type: 'sweep', points: [[0, 0, 0], [0, 4, 0]], twist: 3600, resolution }],
+    nodes: [{ id: 'ribbon', geometry: 'ribbon' }],
+  };
+}
+
+test('scene_create takes a v2 sweep resolution up to 256 through the MCP schema (#4381)', async () => {
+  const { client, server } = await connectClient();
+  const accepted = await client.callTool({ name: 'scene_create', arguments: { recipe: sweepRecipe(200) } });
+  // The fake runtime cannot build scenes, so the call fails past the schema; a schema refusal would name resolution.
+  assert.doesNotMatch(schemaErrorText(accepted), /resolution/);
+  const refused = await client.callTool({ name: 'scene_create', arguments: { recipe: sweepRecipe(257) } });
+  assert.match(schemaErrorText(refused), /resolution/);
+  await client.close();
+  await server.close();
+});

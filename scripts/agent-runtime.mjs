@@ -53,7 +53,7 @@ import { writePackWebBuild } from './web-pack-export.mjs';
 import { convertAssetMeshFile, inspectAssetMeshFile } from './mcp-mesh-files.mjs';
 import { KTX2_WORKER_CSP, KTX2_WORKER_SOURCE } from './agent-preview-ktx2-worker.mjs';
 import { resolveJobRoot } from './agent-job-root.mjs';
-import { createAgentRenderJobs, EXPORT_DIRECTORY_NAME, HIGH_PRECISION_FRAME_FACTOR, MAXIMUM_JOB_FRAME_BYTES, MAXIMUM_JOB_OUTPUT_BYTES, RENDER_HISTORY_FILE, normalizeJobSettings, sampleMotionTimeWarp, frameByteLimitFor, oversizeFrameBudgetError } from './agent-render-jobs.mjs';
+import { createAgentRenderJobs, openAgentRenderJobs, EXPORT_DIRECTORY_NAME, HIGH_PRECISION_FRAME_FACTOR, MAXIMUM_JOB_FRAME_BYTES, MAXIMUM_JOB_OUTPUT_BYTES, RENDER_HISTORY_FILE, normalizeJobSettings, sampleMotionTimeWarp, frameByteLimitFor, oversizeFrameBudgetError } from './agent-render-jobs.mjs';
 import { RENDER_QUALITY_NOTE, applyQuality, tierReport } from './agent-render-quality.mjs';
 import { RENDER_BUDGET_NOTE, chooseBudgetSettings, parseBudget } from './agent-render-budget.mjs';
 import { RENDER_ESTIMATE_NOTE, estimateRenderJob, historyWithJob, outputByteBudgetProblem, parseHistory, renderReport, sceneSizeFrom } from './agent-render-estimate.mjs';
@@ -356,7 +356,14 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   async function rememberRenderJob({ settings, estimate, report, ranSize }) {
     try {
       const history = historyWithJob(await readRenderHistory(), { settings, backend, estimate, report, ranSize });
-      await writeFile(join(jobRoot, RENDER_HISTORY_FILE), JSON.stringify(history), { mode: 0o600 });
+      // Several servers can share --jobs (#4377): a temporary file and a rename mean a reader never sees half a history.
+      const temporaryPath = join(jobRoot, `${RENDER_HISTORY_FILE}.tmp-${randomUUID()}`);
+      try {
+        await writeFile(temporaryPath, JSON.stringify(history), { mode: 0o600 });
+        await rename(temporaryPath, join(jobRoot, RENDER_HISTORY_FILE));
+      } finally {
+        await unlink(temporaryPath).catch(() => {});
+      }
     } catch (error) {
       console.error(`Crucible could not save the render history: ${error.message}`);
     }
@@ -453,7 +460,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     if (!jobRoot) throw new Error('Configure --jobs with an absolute output directory before submitting render jobs.');
     if (!jobsPromise && closing) throw new Error('The agent runtime is closing or closed.');
     // A failed creation is not kept: the next call tries again instead of repeating the first error until restart.
-    jobsPromise ??= createAgentRenderJobs({ root: jobRoot, run: runJob, acquireGpu: gpuCard ? signal => gpuCard.take('heavy', signal) : undefined }).catch(error => {
+    // A second server started with the same --jobs folder opens a slot under it instead of failing (#4377).
+    jobsPromise ??= openAgentRenderJobs({ create: createAgentRenderJobs, root: jobRoot, run: runJob, acquireGpu: gpuCard ? signal => gpuCard.take('heavy', signal) : undefined }).catch(error => {
       jobsPromise = undefined;
       throw error;
     });
@@ -2124,9 +2132,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return (await jobs()).cancel(jobId);
     },
     async jobResult({ jobId }) {
-      const result = (await jobs()).result(jobId);
+      const controller = await jobs();
+      const result = controller.result(jobId);
       return { ...result, artifacts: result.artifacts.map(artifact => ({
-        ...artifact, path: join(jobRoot, result.jobId, artifact.filename),
+        ...artifact, path: join(controller.root ?? jobRoot, result.jobId, artifact.filename),
       })) };
     },
     async releaseJob({ jobId }) {

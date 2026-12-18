@@ -96,20 +96,21 @@ export function bakeGenerators(recipe) {
 }
 
 // The bake inputs at a sampled pose: the lights, sun and part matrices as motion has set them, and the key they give.
-function sampledBakeInputs(recipe, sourceRestParts, generators, pose) {
+function sampledBakeInputs(recipe, sourceRestParts, generators, pose, excludedNodes = new Set()) {
   const moved = pose.movedLook ? motionEnvironment(structuredClone(recipe.environment), pose.movedLook) : recipe.environment;
   const worldMatrices = new Map(sourceRestParts.map(part => [part.name, new Float32Array(pose.graph.getNode(part.name).worldMatrix)]));
   const environment = bakeEnvironmentOf(moved, recipe, sourceRestParts, worldMatrices, pose.graph);
-  return { environment, worldMatrices, key: lightBakeKey(recipe, generators, environment, worldMatrices) };
+  const keyedMatrices = excludedNodes.size === 0 ? worldMatrices : new Map([...worldMatrices].filter(([name]) => !excludedNodes.has(name)));
+  return { environment, worldMatrices, key: lightBakeKey(recipe, generators, environment, keyedMatrices) };
 }
 
 /** The scene_inspect diagnostics for a bake whose inputs, at the sampled pose, differ from the ones it was traced at. */
-export function staleBakeProblems(state, bakedKey) {
+export function staleBakeProblems(state, bakedKey, excludedNodes = new Set()) {
   if (state.recipe.bake.rebake) {
     return [];
   }
   const pose = { graph: state.poseGraph ?? state.graph, movedLook: state.movedLook };
-  return sampledBakeInputs(state.recipe, state.sourceRestParts, bakeGenerators(state.recipe), pose).key === bakedKey ? [] : [staleBakeDiagnostic()];
+  return sampledBakeInputs(state.recipe, state.sourceRestParts, bakeGenerators(state.recipe), pose, excludedNodes).key === bakedKey ? [] : [staleBakeDiagnostic()];
 }
 
 const REBAKE_CACHE_SIZE = 4;
@@ -514,7 +515,7 @@ function placeLightmapBake(parts, outputs, settings) {
   // Probes are placed here, on the page, because they build maps and materials; their trace ran above.
   const placed = probeTrace ? placeProbes(bakedParts, probeTrace) : null;
   return { parts: Object.freeze(placed ? placed.parts : bakedParts), report: { ...settings, ...(placed ? { probes: placed.report } : {}), used, reduced, reduction, texels: report.texels, rayWork: report.rayWork, seconds: report.seconds,
-    backend: report.backend, ...(report.gpu ? { gpu: report.gpu, gpuCompileSeconds: report.gpuCompileSeconds } : {}), bakedParts: report.parts.length, skipped: report.skipped } };
+    backend: report.backend, ...(report.device ? { device: report.device } : {}), ...(report.gpu ? { gpu: report.gpu, gpuCompileSeconds: report.gpuCompileSeconds } : {}), bakedParts: report.parts.length, skipped: report.skipped } };
 }
 
 // The grid is a few thousand nodes of six gathers each, so its samples are a quarter of the lightmap preset's: about 32 at standard.

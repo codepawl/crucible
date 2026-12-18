@@ -30,8 +30,8 @@ export const MAX_BAKE_TEXELS = 1_000_000;
 export const MAX_BAKE_TRIANGLES = 200_000;
 export const MAX_BAKE_PARTS = 256;
 // The GPU bake takes up to MAX_TRACE_PARTS parts; the CPU bake keeps 256.
-export const MAX_GPU_BAKE_PARTS = 1024;
-const BAKE_BACKENDS = ['cpu', 'gpu', 'webgpu', 'native'];
+const BAKE_BACKENDS = ['cpu', 'auto'];
+const REMOVED_BAKE_BACKENDS = ['gpu', 'webgpu', 'native'];
 export const MAX_BAKE_POINT_LIGHTS = MAX_POINT_LIGHTS;
 export const MAX_BAKE_SPOT_LIGHTS = MAX_SPOT_LIGHTS;
 export const MAX_BAKE_AREA_LIGHTS = MAX_AREA_LIGHTS;
@@ -78,7 +78,8 @@ export function normalizeBakeOptions(options = {}) {
   const normalized = {};
   for (const name of Object.keys(BAKE_LIMITS)) normalized[name] = boundedNumber(options, name);
   normalized.backend = options.backend ?? 'cpu';
-  if (!BAKE_BACKENDS.includes(normalized.backend)) throw invalidField('bake.backend', normalized.backend, 'one of "cpu", "gpu", "webgpu" or "native"', TypeError);
+  if (REMOVED_BAKE_BACKENDS.includes(normalized.backend)) throw new TypeError(`Light bake backend "${normalized.backend}" is not supported: the light bake traces on the CPU today. Pass "auto" to pick the best device (it runs on the CPU for now) or use "cpu".`);
+  if (!BAKE_BACKENDS.includes(normalized.backend)) throw invalidField('bake.backend', normalized.backend, 'one of "auto" or "cpu"', TypeError);
   return normalized;
 }
 
@@ -1146,7 +1147,7 @@ export function planLightmaps(parts, lighting, options = {}) {
 export function* planLightmapsSteps(parts, lighting, options = {}) {
   const settings = normalizeBakeOptions(options);
   const lights = normalizeLights(lighting);
-  const maximumParts = settings.backend !== 'cpu' ? MAX_GPU_BAKE_PARTS : MAX_BAKE_PARTS;
+  const maximumParts = MAX_BAKE_PARTS;
   if (!Array.isArray(parts) || parts.length === 0 || parts.length > maximumParts) throw new RangeError(`Light bake takes from 1 to ${maximumParts} parts.`);
   parts.forEach(validatePart);
   const triangleTotal = parts.reduce((total, part) => total + part.geometry.indices.length / 3, 0);
@@ -1322,8 +1323,14 @@ export function* finishLightmapsSteps(plan, settings, rasterized, gathered, size
     baked[index] = twoSided && bakedResult !== part ? withoutDoubleSided(bakedResult) : bakedResult;
     yield;
   }
-  const report = { parts: partReports, skipped: plan.skipped, texels: sizes.texels, rayWork: sizes.rayWork, backend: settings.backend, seconds: (performance.now() - plan.started) / 1000 };
+  const report = { parts: partReports, skipped: plan.skipped, texels: sizes.texels, rayWork: sizes.rayWork, backend: 'cpu', device: lightBakeDevice(settings.backend), seconds: (performance.now() - plan.started) / 1000 };
   return { parts: baked, report };
+}
+
+// What ran: the light bake traces on the CPU today, so auto reports cpu and says why it skipped the GPU backends.
+function lightBakeDevice(requested) {
+  const tried = requested === 'auto' ? [{ backend: 'webgpu', reason: 'the light bake has no GPU path yet' }, { backend: 'webgl2', reason: 'the light bake has no GPU path yet' }, { backend: 'wasm', reason: 'the light bake has no WASM path yet' }] : [];
+  return { requested, backend: 'cpu', gpu: null, software: false, tried };
 }
 
 /** Traces a plan with the given settings (samples, bounces, texelsPerUnit, maxSeconds) and returns the baked parts and the report. */
@@ -1338,7 +1345,6 @@ export function traceLightmaps(plan, tracedSettings) {
  */
 export function* traceLightmapsSteps(plan, tracedSettings) {
   const settings = { ...plan.settings, ...tracedSettings };
-  if (settings.backend !== 'cpu') throw new TypeError(`Light bake backend "${settings.backend}" is not supported; use "cpu".`);
   const sizes = checkedBakeSize(plan, settings);
   const rasterized = yield* rasterizeEntriesSteps(plan, settings);
   const gathered = yield* gatherOnCpuSteps(plan, settings, rasterized);

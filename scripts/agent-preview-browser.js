@@ -257,7 +257,7 @@ function viewProblems(record, camera, exposure, { placement = false, shadowCasca
   const boxes = record.scene.worldBounds?.();
   if (boxes) {
     problems.push(...framingProblems({ camera, aspect: canvas.width / canvas.height, boxes, reportPartsOutside: placement }));
-    if (placement) problems.push(...placementProblems({ boxes }));
+    if (placement) problems.push(...placementProblems({ boxes, ground: record.scene.environment.ground !== false }));
   }
   if (shadowCascades) {
     const shadowWarning = lowSunCascadeDiagnostic(record, boxes);

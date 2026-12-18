@@ -123,7 +123,7 @@ The occlusion map `bakeFrom` binds is 1 (white) where unoccluded and darker insi
 
 ### Asynchronous WebGPU and Worker pool baking
 
-`bakeMeshMapAsync(geometry, name, options)` and `bakeHighToLowMapsAsync(geometry, highMesh, options)` (in `src/mesh-map-bake.js`, accelerated via `setMeshMapBakeAccelerator`) bake `ao`, `thickness`, `curvature`, and high-to-low `normal` maps without blocking the main thread. Pass `backend` (`'auto'` default, `'webgpu'`, `'wasm'`, or `'cpu'`) to select the execution path:
+`bakeMeshMapAsync(geometry, name, options)` and `bakeHighToLowMapsAsync(geometry, highMesh, options)` (in `src/mesh-map-bake.js`, accelerated via `setMeshMapBakeAccelerator`) bake `ao`, `thickness`, `curvature`, and high-to-low `normal` maps without blocking the main thread. Pass `backend` (`'auto'` default, `'webgpu'`, `'wasm'`, or `'cpu'`) to select the execution path. An explicit `'webgpu'` never falls back quietly: if WebGPU is missing or fails it throws and tells you to pass `'auto'`. `'gpu'` is read as `'auto'` (WebGPU first, then the same fallback, the reason kept in `device.tried`), and `'webgl2'` and `'native'` are refused with an error that lists what to pass. The result is still the map (or the set of maps) and gains a `device` field, `{ requested, backend, gpu, software, tried }`, that says which path ran. A WebGPU failure that fell back is kept in `device.tried` with its reason, and the bake and the renderer share one `GPUDevice` through the device policy (`docs/device-policy.md`):
 
 ```js
 import { createMeshWasmPool, createMapBakeAccelerator } from '@codepawlhq/crucible-mesh-wasm';

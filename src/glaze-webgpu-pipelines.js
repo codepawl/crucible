@@ -1,4 +1,5 @@
 import { createWebGpuDeformationBindGroupLayout } from './glaze-webgpu-deformation.js';
+import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING } from './glaze-webgpu-material-maps.js';
 import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
 import {
   createWebGpuEnvironmentBackgroundShader,
@@ -77,8 +78,11 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
   const materialBindGroupLayout = device.createBindGroupLayout({
     label: 'glaze-webgpu-material-layout',
     entries: [
-      { binding: 0, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      ...Array.from({ length: MATERIAL_MAP_COUNT }, (_, slot) => [
+        { binding: slot * 2, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: slot * 2 + 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      ]).flat(),
+      { binding: MATERIAL_MAP_PARAMETER_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
     ],
   });
   const deformBindGroupLayout = createWebGpuDeformationBindGroupLayout(device);
@@ -89,6 +93,7 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
           { binding: 0, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
           { binding: 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
           { binding: 2, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+          { binding: 3, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         ],
       })
     : null;

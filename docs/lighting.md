@@ -163,7 +163,7 @@ A point, spot or area light takes `maxBounces`, and the sun takes `environment.s
 
 A light with limit 2 adds direct light at the camera hit and the first two bounces. The scene's own bounces still apply on top. Leave the field out for no limit. A value that is not a whole number in range stops the build with the range to pass.
 
-No renderer reads these limits now that the path tracer is gone. The recipe keeps and validates the value.
+No renderer reads these limits. The recipe keeps and validates the value so older recipes still load.
 
 ## Light counts and frame cost
 

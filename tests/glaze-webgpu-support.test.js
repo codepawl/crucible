@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { ENVIRONMENT_FIELDS } from '../src/agent-look.js';
+
 import {
+  WEBGPU_ENVIRONMENT_RULES,
   WEBGPU_FRAME_RULES,
   WEBGPU_MATERIAL_RULES,
   WEBGPU_OPTION_RULES,
@@ -64,8 +67,29 @@ test('every material and part field the WebGL2 renderer reads is classified', ()
   assertClassified('part fields', parts, WEBGPU_PART_RULES);
 });
 
+function environmentKeyNames() {
+  const sources = ['renderer.js', 'lighting.js', 'wetness.js', 'agent-look.js'].map(read);
+  const readKeys = sources.flatMap(source => fieldNames(source, /\benvironment\??\.([A-Za-z]+)/g));
+  return unique([...readKeys, ...ENVIRONMENT_FIELDS]).filter(name => name !== 'length' && name !== 'js');
+}
+
+test('every environment key the renderer, the lighting state and the recipe resolver read is classified', () => {
+  const names = environmentKeyNames();
+  assert.ok(names.includes('fogDensity') && names.includes('wetness') && names.includes('skyTop') && names.includes('sky') && names.includes('rain'));
+  assertClassified('environment keys', names, WEBGPU_ENVIRONMENT_RULES);
+});
+
+test('environments carrying wetness, puddles or light linking are refused', () => {
+  for (const environment of [{ wetness: 0.5 }, { puddles: { coverage: 0.3 } }, { keyAffects: ['a'] }, { shadowCascades: 3 }]) {
+    const verdict = supportsWebGpuGlazeScene([plainPart], { environment });
+    assert.equal(verdict.supported, false, Object.keys(environment)[0]);
+    assert.match(verdict.reason, /\(#\d{4}\)$/);
+  }
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { fogDensity: 0.02, fogColor: [0.4, 0.5, 0.6], wetness: 0, sky: {} } }).supported, true);
+});
+
 test('every refused entry names the issue that will port it', () => {
-  const tables = { option: WEBGPU_OPTION_RULES, material: WEBGPU_MATERIAL_RULES, part: WEBGPU_PART_RULES, frame: WEBGPU_FRAME_RULES };
+  const tables = { environment: WEBGPU_ENVIRONMENT_RULES, option: WEBGPU_OPTION_RULES, material: WEBGPU_MATERIAL_RULES, part: WEBGPU_PART_RULES, frame: WEBGPU_FRAME_RULES };
   for (const [kind, rules] of Object.entries(tables)) {
     for (const [name, rule] of Object.entries(rules)) {
       if (rule.reason) assert.match(rule.reason, /\(#\d{4}\)$/, `${kind} "${name}" needs a (#issue) at the end of its reason`);
@@ -107,7 +131,7 @@ test('options outside the allowlist are refused with the issue that ports them',
 
 test('materials, parts and environments outside the allowlist are refused', () => {
   const numeric = new Set(['transmission', 'coat']);
-  for (const field of ['map', 'baseMap', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap', 'transmission', 'coat', 'sheen', 'snippet']) {
+  for (const field of ['baseMap', 'heightMap', 'lightMap', 'detailNormalMap', 'transmission', 'coat', 'sheen', 'snippet']) {
     const material = { ...plainPart.material, [field]: numeric.has(field) ? 0.5 : {} };
     assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, false, field);
   }
@@ -118,6 +142,21 @@ test('materials, parts and environments outside the allowlist are refused', () =
   assert.equal(supportsWebGpuGlazeScene('nope').supported, false);
 });
 
+test('the ported texture maps are allowed and a descriptor WebGPU cannot match is refused with #4360', () => {
+  const image = { width: 4, height: 4 };
+  const material = { ...plainPart.material, map: { image }, normalMap: { image, colorSpace: 'linear' }, metallicRoughnessMap: { image, colorSpace: 'linear' }, occlusionMap: { image, colorSpace: 'linear' }, emissiveMap: { image }, normalScale: [0.5, 0.5], occlusionStrength: 0.5 };
+  assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material }]), { supported: true, reasons: [], reason: null });
+  const refusedDescriptors = [{ image: { ...image, compressed: {} } }, { image, uvChannel: 1 }, { image, minFilter: 9985 }, { image, wrapS: 1 }];
+  for (const descriptor of refusedDescriptors) {
+    const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, map: descriptor } }]);
+    assert.equal(verdict.supported, false);
+    assert.match(verdict.reason, /\(#4360\)$/);
+  }
+  const tangentGeometry = { ...plainPart.geometry, tangents: new Float32Array(4) };
+  const tangentPart = { ...plainPart, geometry: tangentGeometry, material: { ...plainPart.material, normalMap: { image } } };
+  assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /tangents.*\(#4360\)$/);
+});
+
 test('frames carrying fields the WebGPU renderer does not read are refused', () => {
   const numeric = new Set(['fade', 'monochrome']);
   for (const field of ['pass', 'fade', 'wind', 'reflectionTarget', 'outputFramebuffer', 'linearOutput', 'monochrome', 'cinematic']) {
@@ -125,9 +164,27 @@ test('frames carrying fields the WebGPU renderer does not read are refused', () 
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const effectValues = { bloom: { strength: 1 }, motionBlur: { shutter: 0.2 }, autoExposure: true };
-  for (const effect of ['bloom', 'ambientOcclusion', 'vignette', 'grain', 'autoExposure', 'saturation', 'contrast', 'temperature', 'motionBlur']) {
-    const value = effectValues[effect] ?? 0.5;
-    assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } }).supported, false, effect);
+  const refusedEffects = { ambientOcclusion: 0.5, autoExposure: true, motionBlur: { shutter: 0.2 }, depthOfField: { blur: 0.5 }, bloom: { strength: 1, keepHue: true } };
+  for (const [effect, value] of Object.entries(refusedEffects)) {
+    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
+    assert.equal(verdict.supported, false, effect);
+    assert.match(verdict.reason, /\(#4361\)$/, effect);
   }
+});
+
+test('bloom, the colour grade, vignette, grain and dither are drawn by the WebGPU post pass (#4361)', () => {
+  const drawn = { bloom: { strength: 0.12, threshold: 1, radius: 1 }, saturation: 0.88, contrast: 1.08, temperature: 0.08, vignette: 0.16, grain: 0.012, dither: true };
+  for (const [effect, value] of Object.entries(drawn)) {
+    assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } }, { hdr: true }).supported, true, effect);
+    assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } }).supported, true, `${effect} without options`);
+  }
+  const everything = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: drawn }, { hdr: true });
+  assert.deepEqual(everything, { supported: true, reasons: [], reason: null });
+});
+
+test('a drawn post effect needs an hdr renderer', () => {
+  const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { bloom: { strength: 0.12 } } }, { hdr: false });
+  assert.equal(verdict.supported, false);
+  assert.match(verdict.reason, /hdr: true \(#4361\)$/);
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { bloom: { strength: 0 }, saturation: 1 } }, { hdr: false }).supported, true);
 });

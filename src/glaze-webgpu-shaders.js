@@ -1,4 +1,13 @@
 import {
+  MATERIAL_MAP_BINDINGS_WGSL,
+  MATERIAL_MAP_FADE_WGSL,
+  MATERIAL_MAP_NORMAL_WGSL,
+  MATERIAL_MAP_NO_NORMAL_WGSL,
+  MATERIAL_MAP_OCCLUSION_WGSL,
+  MATERIAL_MAP_ROUGHNESS_WGSL,
+  MATERIAL_MAP_SAMPLES_WGSL,
+} from './glaze-webgpu-material-map-wgsl.js';
+import {
   ENVIRONMENT_BRDF_SIZE,
   ENVIRONMENT_IRRADIANCE_HEIGHT,
   ENVIRONMENT_IRRADIANCE_WIDTH,
@@ -466,12 +475,8 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   const uvOutputField = hasBaseMap ? '\n  @location(3) textureUv: vec2<f32>,' : '';
   const uvLocationArg = hasBaseMap ? '\n  @location(2) uv: vec2<f32>,' : '';
   const uvAssign = hasBaseMap ? '\n  output.textureUv = uv;' : '';
-  const baseBindings = hasBaseMap
-    ? `@group(2) @binding(0) var baseMap: texture_2d<f32>;
-@group(2) @binding(1) var baseSampler: sampler;
-`
-    : '';
-  const baseSampleLine = hasBaseMap ? '  let sampledBase = textureSample(baseMap, baseSampler, input.textureUv);\n' : '';
+  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL : '';
+  const baseSampleLine = hasBaseMap ? MATERIAL_MAP_SAMPLES_WGSL : '';
   const textureAlphaExpr = hasBaseMap
     ? 'select(1.0, sampledBase.a, hasBaseMapFlag)'
     : '1.0';
@@ -539,6 +544,8 @@ struct LitContribution {
   specular: vec3<f32>,
 };
 
+var<private> normalMapSpecularFade: f32 = 1.0;
+
 fn illuminate(
   normal: vec3<f32>,
   viewDirection: vec3<f32>,
@@ -566,7 +573,7 @@ fn illuminate(
   let visibilityDenominator = max(4.0 * normalView * normalLight, 0.001);
   let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
   let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance, grazingReflectance);
-  let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain;
+  let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade;
   let diffuse = (vec3<f32>(1.0) - reflectance) * (1.0 - metallic) * color / PI;
   let incident = radiance * normalLight;
   return LitContribution((diffuse + specular) * incident, specular * incident);
@@ -621,7 +628,7 @@ fn environmentLighting(
   let singleScatter = baseReflectance * brdfLookup.x + grazingReflectance * brdfLookup.y;
   let specularColor = singleScatter * directSpecularGain;
   let levelMax = frame.hdrAndEnvironment.w;
-  let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient;
+  let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient * normalMapSpecularFade;
   let diffuse = environmentDiffuse(normal) * color * (1.0 - metallic) * (vec3<f32>(1.0) - specularColor) * occlusion * ambient;
   return LitContribution(specular + diffuse, specular);
 }
@@ -737,17 +744,17 @@ ${baseSampleLine}  let instance = instances[input.instanceId];
   if (instance.normalColumn0.w > 0.5 && !frontFacing) {
     normal = -normal;
   }
-  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
-  let normalDeltaX = dpdx(normal);
-  let normalDeltaY = dpdy(normal);
-
   let eye = frame.eyeAndExposure.xyz;
   let exposure = frame.eyeAndExposure.w;
   let hdrEnabled = frame.hdrAndEnvironment.x;
   let viewDirection = normalize(eye - input.worldPosition);
+  let geometricNormal = normal;
+${hasBaseMap ? MATERIAL_MAP_NORMAL_WGSL : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
+  let normalDeltaX = dpdx(normal);
+  let normalDeltaY = dpdy(normal);
 
   var color = instance.colorAndMetallic.rgb;
-${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y;
+${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
   let tag = instance.surfaceAndFlags.z;
   if (tag > 9.5 && tag < 10.5) {
     let unlitRadiance = color * exposure + emission;
@@ -759,15 +766,15 @@ ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.
     return blendedOutput(unlitColor, unlitColor, alpha, clamp(textureAlpha, 0.0, 1.0), alphaMode);
   }
 
-  let metallic = instance.colorAndMetallic.w;
+  var metallic = instance.colorAndMetallic.w;
   var roughness = clamp(instance.surfaceAndFlags.x, 0.075, 1.0);
-  let specularAntiAliasing = frame.ambientGroundDelta.w;
+${hasBaseMap ? MATERIAL_MAP_ROUGHNESS_WGSL : ''}  let specularAntiAliasing = frame.ambientGroundDelta.w;
   if (specularAntiAliasing > 0.0) {
     let screenVariance = 0.25 * (dot(normalDeltaX, normalDeltaX) + dot(normalDeltaY, normalDeltaY));
-    let widening = min(2.0 * screenVariance, 0.18);
+    let widening = min(2.0 * screenVariance + 0.5 * normalVariance, 0.25);
     roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
   }
-
+${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
   let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
   let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
@@ -851,7 +858,7 @@ ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.
   }
 
   var occlusion = 1.0;
-  let reflected = reflect(-viewDirection, normal);
+${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  let reflected = reflect(-viewDirection, normal);
   if (environmentEnabled) {
     occlusion *= mix(1.0, mix(0.25, 1.0, visibility), room * (1.0 - metallic));
     let ambientMix = frame.ambientSkyAndMix.w;
@@ -888,6 +895,17 @@ ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.
   }
   radiance += emission;
 
+  // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
+  let fogDirection = normalize(input.worldPosition - eye);
+  let fogAmount = 1.0 - exp(-length(input.worldPosition - eye) * frame.fogAndFloor.w);
+  let fogScatter = frame.fogAndFloor.xyz + keyColor * 0.05 * pow(max(dot(fogDirection, normalize(lightDirection)), 0.0), 6.0) * daylight;
+  var fogTarget = fogScatter;
+  if (frame.hdrAndEnvironment.y > 1.5) {
+    let skyDirection = vec3<f32>(fogDirection.x, max(fogDirection.y, 0.01), fogDirection.z);
+    fogTarget = mix(fogScatter, environmentRadiance(skyDirection, 0.25 * frame.hdrAndEnvironment.w) * ambientIntensity, 0.75 * fogAmount);
+  }
+  radiance = select(mix(radiance, fogTarget, fogAmount * worldMode), radiance * (1.0 - fogAmount * worldMode), alphaMode > 2.5);
+
   let displayedColor = displayRadiance(radiance, exposure, hdrEnabled);
   var outputColor = vec4<f32>(displayedColor, alpha);
   if (alphaMode > 1.5 && alphaMode < 2.5) {
@@ -911,11 +929,25 @@ export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
-@group(0) @binding(2) var<uniform> resolution: vec4<f32>;
+// resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
+struct PostUniforms {
+  resolution: vec4<f32>,
+  grade: vec4<f32>,
+  finish: vec4<f32>,
+};
+@group(0) @binding(2) var<uniform> post: PostUniforms;
+@group(0) @binding(3) var bloomTexture: texture_2d<f32>;
 ${transformWgsl}
 ${FULLSCREEN_TRIANGLE_WGSL}
 fn luminance(color: vec3<f32>) -> f32 {
   return dot(color, vec3<f32>(0.299, 0.587, 0.114));
+}
+
+// Interleaved gradient noise of one 8-bit step (src/post.js OUTPUT_DITHER_FUNCTION): 64 patterns, one per millisecond of frame time.
+fn outputDither(pixel: vec2<f32>, frameTime: f32) -> f32 {
+  let rawSlot = floor(frameTime * 1000.0 + 0.5);
+  let slot = rawSlot - 64.0 * floor(rawSlot / 64.0);
+  return (fract(52.9829189 * fract(dot(pixel + 5.588238 * slot, vec2<f32>(0.06711056, 0.00583715)))) - 0.5) / 255.0;
 }
 
 fn sampleFrame(uv: vec2<f32>) -> vec3<f32> {
@@ -925,7 +957,7 @@ fn sampleFrame(uv: vec2<f32>) -> vec3<f32> {
 @fragment
 fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   let uv = input.textureCoordinate;
-  let texel = vec2<f32>(1.0) / max(resolution.xy, vec2<f32>(1.0));
+  let texel = vec2<f32>(1.0) / max(post.resolution.xy, vec2<f32>(1.0));
   let center = sampleFrame(uv);
   let northwest = sampleFrame(uv + vec2<f32>(-1.0, -1.0) * texel);
   let northeast = sampleFrame(uv + vec2<f32>(1.0, -1.0) * texel);
@@ -951,7 +983,30 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   if (maximumLuma - minimumLuma < max(0.03, maximumLuma * 0.125)) {
     color = center;
   }
+  if (post.finish.y > 0.0) {
+    color += textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
+  }
   let mapped = selectedViewTransform(color);
-  return vec4<f32>(pow(mapped, vec3<f32>(1.0 / 2.2)), 1.0);
+  color = pow(mapped, vec3<f32>(1.0 / 2.2));
+  // The grade runs on the display colour, in the order of the WebGL2 post pass.
+  if (post.grade.x != 1.0) {
+    color = mix(vec3<f32>(luminance(color)), color, post.grade.x);
+  }
+  if (post.grade.y != 1.0) {
+    color = (color - 0.5) * post.grade.y + 0.5;
+  }
+  if (post.grade.z != 0.0) {
+    color = color * vec3<f32>(1.0 + post.grade.z * 0.1, 1.0, 1.0 - post.grade.z * 0.1);
+  }
+  let centered = uv * 2.0 - 1.0;
+  color = color * max(0.0, 1.0 - post.grade.w * dot(centered, centered));
+  // WebGL2 counts pixels from the bottom left, so the row is flipped to give the same noise.
+  let glPixel = vec2<f32>(input.clipPosition.x, post.resolution.y - input.clipPosition.y);
+  let grain = fract(sin(dot(glPixel + floor(post.finish.z * 24.0), vec2<f32>(12.9898, 78.233))) * 43758.5453) - 0.5;
+  color = color + grain * post.finish.x;
+  if (post.finish.w > 0.5) {
+    color = color + outputDither(glPixel, post.finish.z);
+  }
+  return vec4<f32>(color, 1.0);
 }`;
 }

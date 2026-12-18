@@ -58,6 +58,7 @@ const MANUAL_CHECKS = Object.freeze([
   { pattern: /skin|gltf|pose|retarget|skeleton|(^|[-/])ik[-.]/, command: 'npm run smoke:character', reason: 'skinning, glTF, poses or IK' },
   { pattern: /^src\/(agent-|mcp)|^bin\//, command: 'npm run smoke:mcp', reason: 'MCP tools or the preview' },
   { pattern: /^src\/(renderer|frame|render)/, command: 'npm run benchmark:runtime', reason: 'the frame path' },
+  { pattern: /^src\/(renderer|glaze-|webgpu-|render-|post-|frame-)|shader/, command: 'npm run parity:backends', reason: 'render code, which WebGPU and WebGL2 must draw alike' },
 ]);
 
 // The same rule the fold uses, so a note this gate accepts is a note changes:fold writes into CHANGELOG.md.
