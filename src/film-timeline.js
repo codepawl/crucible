@@ -5,7 +5,7 @@
 
 import { activeOverlaysAt, normalizeShotOverlays } from './film-overlays.js';
 
-export const FILM_TIMELINE_LIMITS =Object.freeze({
+export const FILM_TIMELINE_LIMITS = Object.freeze({
   maxShots: 64, maxTotalSeconds: 60, minShotSeconds: 0.1, maxShotSeconds: 30, maxDipSeconds: 4, maxMotionStart: 3600,
   minTransitionSeconds: 0.05, maxCrossfadeSeconds: 4, defaultTransitionSeconds: 0.5,
   maxMarkers: 256, maxBeatsPerMinute: 400,

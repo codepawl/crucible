@@ -224,6 +224,7 @@
     "smoke:wireframe-pass": "node scripts/smoke-wireframe-pass.mjs",
     "smoke:object-motion-blur": "node scripts/smoke-object-motion-blur.mjs",
     "smoke:film-timeline": "node scripts/smoke-film-timeline.mjs",
+    "smoke:film-overlays": "node scripts/smoke-film-overlays.mjs",
     "smoke:material-layers": "node scripts/smoke-material-layers.mjs",
     "smoke:agent-motion": "node scripts/smoke-agent-motion.mjs",
     "smoke:agent-physics": "node scripts/smoke-agent-physics.mjs",

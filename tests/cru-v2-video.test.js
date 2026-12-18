@@ -21,7 +21,7 @@ const BASE_RECIPE = {
         mode: '3d',
         camera: { eye: [3, 2, 4], target: [0, 0, 0], fov: 40 },
         stageOverride: { background: '#111114', hiddenNodes: ['lid'] },
-        overlays: [{ id: 't1', type: 'title', text: 'Intro', start: 0, duration: 2 }],
+        overlays: [{ id: 't1', type: 'title', text: 'Intro', start: 0, end: 2 }],
       },
       {
         name: 'shot-2',
@@ -98,7 +98,6 @@ test('a crossfade leaves both sides of the boundary at full brightness', () => {
 test('a dip longer than the outgoing shot is refused, not clamped', () => {
   const recipe = structuredClone(BASE_RECIPE);
   recipe.timeline.shots[0].duration = 0.2;
-  recipe.timeline.shots[0].overlays[0].duration = 0.2;
   recipe.timeline.shots[1].transition = { kind: 'dip', duration: 0.9 };
   const result = validateCruVideo(recipe);
   assert.equal(result.ok, false);

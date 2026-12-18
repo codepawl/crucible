@@ -11,7 +11,7 @@ const frame = sampleCruVideo(recipe, 4.2);
 
 ## Transitions
 
-The shot list, transitions, `aspect` and dip timing are the shared film timeline standard (`src/film-timeline.js`, documented in `docs/agent-render-jobs.md`): this module validates and samples through `normalizeFilmTimeline`. A shot has no transition unless it sets `transition` (`"cut"`, `"dip"`, `"crossfade"` or `{ kind, duration, easing, color }`, default 0.5 s). A transition that does not fit its shots is an error, not clamped. Per-shot `mode`, `stageOverride` and `overlays` are Studio-only and stay in this layer; MCP timelines refuse them.
+The shot list, transitions, `aspect` and dip timing are the shared film timeline standard (`src/film-timeline.js`, documented in `docs/agent-render-jobs.md`): this module validates and samples through `normalizeFilmTimeline`. A shot has no transition unless it sets `transition` (`"cut"`, `"dip"`, `"crossfade"` or `{ kind, duration, easing, color }`, default 0.5 s). A transition that does not fit its shots is an error, not clamped. Per-shot `mode` and `stageOverride` are Studio-only and stay in this layer; MCP timelines refuse them. `overlays` (titles, captions, callouts) are validated by the shared standard (`docs/agent-render-jobs.md`); a Studio `frame2d` media overlay stays here.
 
 ## Dip through black
 

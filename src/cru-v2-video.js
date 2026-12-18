@@ -29,9 +29,32 @@ function withoutFields(source, fields) {
   return Object.fromEntries(Object.entries(source).filter(([key]) => !fields.includes(key)));
 }
 
+// The Studio's older overlay keys: `end` (dropped here: the window runs to the shot end), `point3d`, and `anchor`, `style` names and `color`, which
+// only the Studio painter reads. An overlay that uses any of them is checked in its shared shape, so an old recipe still validates.
+const LEGACY_OVERLAY_KEYS = ['end', 'point3d', 'anchor', 'color'];
+
+function isLegacyOverlay(overlay) {
+  return LEGACY_OVERLAY_KEYS.some(key => Object.hasOwn(overlay, key)) || typeof overlay.style === 'string';
+}
+
+function legacyOverlayInSharedShape(overlay) {
+  const shared = { type: overlay.type, text: overlay.text };
+  if (overlay.subtitle !== undefined) shared.subtitle = overlay.subtitle;
+  if (overlay.start !== undefined) shared.start = overlay.start;
+  if (overlay.type === 'callout') shared.target = overlay.point3d;
+  return shared;
+}
+
+function sharedOverlay(overlay) {
+  if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay)) return overlay;
+  return isLegacyOverlay(overlay) ? legacyOverlayInSharedShape(overlay) : overlay;
+}
+
 function sharedShot(shot) {
   const kept = withoutFields(shot, STUDIO_SHOT_FIELDS);
-  if (Array.isArray(shot.overlays)) kept.overlays = shot.overlays.filter(overlay => !STUDIO_ONLY_OVERLAY_TYPES.includes(overlay?.type));
+  if (Array.isArray(shot.overlays)) {
+    kept.overlays = shot.overlays.filter(overlay => !STUDIO_ONLY_OVERLAY_TYPES.includes(overlay?.type)).map(sharedOverlay);
+  }
   return kept;
 }
 

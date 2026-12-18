@@ -4,6 +4,10 @@ import { normalizeFilmTimeline, sampleFilmTimeline, filmTimelineHasOverlays } fr
 import { evaluateOverlayLayers, auditOverlayLayout, paintOverlayFrame } from '../src/canvas2d-overlay.js';
 import { isFinding } from '../src/finding-contract.js';
 import { unknownCalloutTargets } from '../src/film-overlays.js';
+import { filmTimelineComposites } from '../src/film-timeline.js';
+import { normalizeJobSettings } from '../scripts/agent-render-jobs.mjs';
+import { projectWithViewProjection } from '../src/canvas2d-overlay.js';
+import { validateCruVideo } from '../src/cru-v2-video.js';
 
 const RECIPE = {};
 
@@ -113,4 +117,63 @@ test('a callout behind the camera is hidden', () => {
   const camera = { eye: [0, 1, 4], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 };
   assert.equal(evaluateOverlayLayers({ overlays: [layer] }, 0, { width: 640, height: 360, camera }).length, 0);
   assert.equal(evaluateOverlayLayers({ overlays: [layer] }, 0, { width: 640, height: 360, projectTarget: () => ({ x: 100, y: 100, inFront: true }) }).length, 1);
+});
+
+const JOB_RECIPE = { format: 'crucible.scene', schemaVersion: 2, nodes: [{ id: 'hub' }], camera: { eye: [0, 1, 6], target: [0, 0, 0], fov: 40 } };
+
+function jobRecipe(overlays) {
+  return { ...JOB_RECIPE, timeline: normalizeFilmTimeline(timelineWith(overlays), JOB_RECIPE) };
+}
+
+test('render jobs refuse overlays with passes, transparent, mattes, multilayer, png16 and exr, and say how to fix it', () => {
+  const recipe = jobRecipe([{ type: 'caption', text: 'Hello' }]);
+  for (const [input, message] of [
+    [{ kind: 'stills', passes: ['depth'] }, /render passes.*remove the overlays/],
+    [{ kind: 'stills', transparent: true }, /transparent output/],
+    [{ kind: 'stills', mattes: ['hub'] }, /mattes/],
+    [{ kind: 'stills', multilayer: true }, /multilayer/],
+    [{ kind: 'stills', format: 'png16' }, /png16/],
+    [{ kind: 'stills', format: 'exr' }, /exr/],
+  ]) {
+    assert.throws(() => normalizeJobSettings({ width: 160, height: 90, timeline: { start: 0 }, ...input }, [], recipe), message, JSON.stringify(input));
+  }
+  assert.doesNotThrow(() => normalizeJobSettings({ kind: 'video', width: 160, height: 90, timeline: { start: 0 } }, [], recipe));
+  assert.doesNotThrow(() => normalizeJobSettings({ kind: 'stills', width: 160, height: 90, timeline: { start: 0 } }, [], recipe));
+});
+
+test('a callout on a node the scene lacks is refused by the job, a world point or a real node passes', () => {
+  const settings = overlays => normalizeJobSettings({ kind: 'image', width: 160, height: 90, timeline: { start: 0 } }, [], jobRecipe(overlays));
+  assert.throws(() => settings([{ type: 'callout', text: 'Hub', target: 'ghost' }]), /ghost.*scene does not have.*scene_inspect/);
+  assert.doesNotThrow(() => settings([{ type: 'callout', text: 'Hub', target: 'hub' }, { type: 'callout', text: 'P', target: [0, 1, 0] }]));
+});
+
+test('overlays do not change what a timeline asks of the page compositor', () => {
+  const plain = normalizeFilmTimeline(timelineWith(undefined), RECIPE);
+  const overlaid = normalizeFilmTimeline(timelineWith([{ type: 'title', text: 'x' }]), RECIPE);
+  assert.deepEqual(filmTimelineComposites(overlaid), filmTimelineComposites(plain));
+});
+
+test('a world point projects with the view-projection matrix and hides behind the camera', () => {
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  assert.deepEqual(projectWithViewProjection(identity, [0, 0, 0], 640, 360), { x: 320, y: 180, inFront: true });
+  const topRight = projectWithViewProjection(identity, [1, 1, 0], 640, 360);
+  assert.deepEqual([topRight.x, topRight.y], [640, 0]);
+  const behind = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0];
+  assert.equal(projectWithViewProjection(behind, [0, 0, 0], 640, 360).inFront, false);
+});
+
+test('Studio recipes with the older overlay keys still validate, and a bad overlay is refused with the shared message', () => {
+  const recipe = overlays => ({
+    format: 'crucible.scene', schemaVersion: 2, nodes: [{ id: 'chassis' }], camera: { eye: [3, 2, 4], target: [0, 0, 0], fov: 42 },
+    timeline: { fps: 30, shots: [{ name: 'one', duration: 2, mode: '3d', overlays }] },
+  });
+  const legacy = [
+    { id: 't1', type: 'title', text: 'Intro', start: 0, end: 2 },
+    { id: 'pin', type: 'callout', point3d: [0, 0.4, 0], text: 'Inlet', color: '#6aa9ff', start: 1, end: 3, anchor: 'top-left', style: 'glass' },
+    { id: 'phone', type: 'frame2d', text: 'x' },
+  ];
+  assert.equal(validateCruVideo(recipe(legacy)).ok, true);
+  const refused = validateCruVideo(recipe([{ type: 'title', text: 'x', bogus: 1 }]));
+  assert.equal(refused.ok, false);
+  assert.match(JSON.stringify(refused), /unsupported field/);
 });
