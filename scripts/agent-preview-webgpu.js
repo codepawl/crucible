@@ -50,7 +50,11 @@ export function webGpuPreviewPrepared() {
 
 /** Why a scene with these parts and renderer options cannot draw on WebGPU now, or null when it can. */
 export function webGpuSceneRefusal(parts, options) {
-  if (!runtime) return 'WebGPU is not open on this page yet';
+  if (!runtime) {
+    // After a lost device the page opens a fresh one in the background; the first check after it opens can pass.
+    prepareWebGpuPreview();
+    return 'WebGPU is reopening on this page after a lost device';
+  }
   if (runtime.unavailable) return runtime.unavailable;
   return runtime.support.supportsWebGpuGlazeScene(parts, options).reason;
 }
