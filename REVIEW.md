@@ -29,9 +29,13 @@ Every claim about behavior cites `file:line` from the pull request's head, and s
 ## What to skip
 
 - Lockfiles (`package-lock.json`) and generated or built output (`build/`, `public/` copies, `artifacts/`, wasm bundles).
-- What CI already checks. That covers change notes, protected files, names, outside names, links and tool schemas. It also
-  covers guide fields, bundle size, tool cost, coverage, the unit tests and the package smoke. Do not repeat a gate as a finding.
-  This holds for a full CI run only. A pull request that changes only docs, change notes, Markdown, site pages or the Studio UI
+- What the `Test` workflow runs as a step. A full run covers change notes and protected files, bundle size, tool cost,
+  coverage, the unit tests and the package job. The package job checks the links of the packed docs and the published site.
+  Do not repeat those gates as findings.
+- The repository-wide gates are not CI steps: names, outside names, every repository link (`AGENTS.md` included), tool
+  schemas and guide fields. They run in `npm run preflight` and `scripts/check.sh`. Skip them only when the description
+  pastes a passing run. Otherwise run `bash scripts/check.sh` and report what fails.
+- CI coverage above holds for a full run only. A pull request that changes only docs, change notes, Markdown, site pages or the Studio UI
   gets a light run (`scripts/ci-plan.mjs`). That runs the affected tests, with no shards and no coverage gate. On a light run,
   review the behavior of the changed code yourself.
 - Looks (shaders, lighting, materials, post): a look change carries `hold:look-approval` and the maintainer judges it on a

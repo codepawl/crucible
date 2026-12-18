@@ -49,10 +49,11 @@ changed_paths() {
   } | sort -u
 }
 
-# The MCP tests run build/mcp, so an old build would test old code. Rebuild whenever the branch changes code or tests:
+# The MCP tests run build/mcp, so an old build would test old code. Rebuild whenever the branch changes code, tests or
+# a build input (scripts/build-*.mjs, config/, package.json, vite.config.js):
 # it takes seconds. grep reads all of its input: with pipefail, `grep -q` stopping early would fail through SIGPIPE.
 library_build_needed() {
-  changed_paths | grep -E '^(src|bin|packages|tests)/' >/dev/null
+  changed_paths | grep -E '^(src|bin|packages|tests|scripts|config)/|^package(-lock)?\.json$|^vite\.config\.js$' >/dev/null
 }
 
 if [[ ! -d node_modules ]]; then
