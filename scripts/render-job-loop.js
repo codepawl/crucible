@@ -14,7 +14,7 @@ export const LOOP_PROBE_SIDE = 128;
 export const LOOP_SEAM_HEADROOM = 1.25;
 
 /** What scene_capabilities topic jobs says about loop. The details are in docs/agent-render-jobs.md. */
-export const LOOP_JOB_NOTE = `settings.loop { seconds, effects? } on a video job renders a clip that repeats with no seam. Ask the person for seconds and for which effects loop: both are their call. seconds is one loop (${LOOP_LIMITS.minSeconds} to 60) and snaps to whole frames; duration snaps to whole loops (default one loop); the frame that would repeat frame 0 is not rendered. effects picks from ${LOOP_EFFECTS.join(', ')}; without it all of them loop. Ocean waves, flickering lights, motion and physics do not loop. The result has metrics.loop { seconds, cycles, frames, seamStep, normalStep { median, max } }: mean change per pixel in 8-bit levels, the last frame to the first against neighbouring frames. A seamStep well above normalStep.max means something in view does not loop; past 1.25 times it the job says so in metrics.diagnostics. Not with renderer, quality final, timeline or a rendererTime.rate other than 1.`;
+export const LOOP_JOB_NOTE = `settings.loop { seconds, effects? } on a video job renders a clip that repeats with no seam. Ask the person for seconds and for which effects loop: both are their call. seconds is one loop (${LOOP_LIMITS.minSeconds} to 60) and snaps to whole frames; duration snaps to whole loops (default one loop); the frame that would repeat frame 0 is not rendered. effects picks from ${LOOP_EFFECTS.join(', ')}; without it all of them loop. Ocean waves, flickering lights, motion and physics do not loop. The result has metrics.loop { seconds, cycles, frames, seamStep, normalStep { median, max } }: mean change per pixel in 8-bit levels, the last frame to the first against neighbouring frames. A seamStep well above normalStep.max means something in view does not loop; past 1.25 times it the job says so in metrics.diagnostics. Not with timeline or a rendererTime.rate other than 1.`;
 
 const LOOP_KEYS = ['seconds', 'effects'];
 // The schema leaves loop open, so an error quotes at most this much of a value it refuses.
@@ -36,9 +36,6 @@ function requirePlainLoop(loop) {
 function requireLoopContext(input) {
   if (input.kind !== 'video') {
     throw new TypeError(`loop needs kind video: it sets how a clip repeats (received kind ${input.kind}). Send kind video, or leave loop out.`);
-  }
-  if (input.renderer !== undefined) {
-    throw new TypeError('loop is drawn by the raster renderer; the path tracer does not loop effects. Leave renderer and quality final out, or leave loop out.');
   }
   if (input.timeline !== undefined) throw new TypeError('loop renders one continuous shot. Leave timeline out, or leave loop out.');
   if ((input.rendererTime?.rate ?? 1) !== 1) {

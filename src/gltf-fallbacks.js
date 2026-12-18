@@ -98,7 +98,7 @@ function moveSecondSetTextures(document, warnings) {
       else primitive.attributes.TEXCOORD_0 = secondSetAccessor;
     }
   }
-  if (movedNames.length) warnings.push(`Read the textures of ${movedNames.join(', ')} from TEXCOORD_1 as the first UV set, because the path tracer, the light bake and a KHR_texture_transform read only the first set.`);
+  if (movedNames.length) warnings.push(`Read the textures of ${movedNames.join(', ')} from TEXCOORD_1 as the first UV set, because the light bake and a KHR_texture_transform read only the first set.`);
   if (droppedNames.length) warnings.push(`Dropped ${droppedNames.join(', ')}: a KHR_texture_transform on TEXCOORD_1 cannot be baked beside maps on TEXCOORD_0.`);
 }
 
