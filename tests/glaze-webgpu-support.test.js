@@ -122,7 +122,8 @@ test('options outside the allowlist are refused with the issue that ports them',
     assert.match(verdict.reason, /\(#\d{4}\)$/, name);
   }
   const declared = Object.assign(() => {}, { backends: ['webgl2', 'webgpu'] });
-  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, false, 'no pass runs on WebGPU yet, even one that declares it');
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [] }).supported, true);
   const unknown = supportsWebGpuGlazeScene([plainPart], { surprise: 1 });
   assert.equal(unknown.supported, false);
   assert.match(unknown.reason, /\(#4359\)/);
