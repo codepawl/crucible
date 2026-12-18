@@ -117,7 +117,7 @@ export function assertClosedMesh(part, label) {
   }
   const { problems } = cached;
   if (problems.open > 0) throw new RangeError(`${label}.part "${part.name}" is not a closed mesh (${problems.open} open edges), so it has no inside; close it or use fit "bounds"`);
-  if (problems.inconsistent > 0) throw new RangeError(`${label}.part "${part.name}" has faces wound against each other (${problems.inconsistent} edges), so the rasterizer cannot tell inside from outside; flip those faces or use the path tracer`);
+  if (problems.inconsistent > 0) throw new RangeError(`${label}.part "${part.name}" has faces wound against each other (${problems.inconsistent} edges), so the rasterizer cannot tell inside from outside. Fix: flip those faces so every face of the part winds the same way`);
 }
 
 /** Gives every grid volume (shape "grid") its registered grid, and its size from the grid file when the volume names none. */
