@@ -3,7 +3,9 @@
 // Not a video sequence editor: no layers and no clip trimming. A shot starts with a hard cut unless it names a transition:
 // a dip through a colour (black by default) or a crossfade from the live outgoing shot.
 
-export const FILM_TIMELINE_LIMITS = Object.freeze({
+import { activeOverlaysAt, normalizeShotOverlays } from './film-overlays.js';
+
+export const FILM_TIMELINE_LIMITS =Object.freeze({
   maxShots: 64, maxTotalSeconds: 60, minShotSeconds: 0.1, maxShotSeconds: 30, maxDipSeconds: 4, maxMotionStart: 3600,
   minTransitionSeconds: 0.05, maxCrossfadeSeconds: 4, defaultTransitionSeconds: 0.5,
   maxMarkers: 256, maxBeatsPerMinute: 400,
@@ -15,7 +17,7 @@ const MOTION_END_TOLERANCE = 1e-9;
 // A frame time such as 9 / 30 = 0.3 can sit a hair below the running sum 0.1 + 0.2; it still belongs to the later shot, as
 // videoFrameCount counts it.
 const SHOT_BOUNDARY_TOLERANCE = 1e-9;
-const SHOT_FIELDS = ['name', 'duration', 'endAt', 'motionStart', 'camera', 'dip', 'transition', 'focusDistance', 'blur'];
+const SHOT_FIELDS = ['name', 'duration', 'endAt', 'motionStart', 'camera', 'dip', 'transition', 'focusDistance', 'blur', 'overlays'];
 const STUDIO_ONLY_FIELDS = ['mode', 'stageOverride'];
 export const FILM_TIMELINE_ASPECTS = Object.freeze(['16:9', '9:16', '1:1']);
 export const FILM_TRANSITION_KINDS = Object.freeze(['cut', 'dip', 'crossfade']);
@@ -181,6 +183,11 @@ function checkCrossfadesBeforeDips(shots) {
   });
 }
 
+/** Whether any shot of a normalized timeline draws overlays. */
+export function filmTimelineHasOverlays(timeline) {
+  return timeline.shots.some(shot => shot.overlays?.length > 0);
+}
+
 /** What a timeline needs from the page compositor: a crossfade, or a dip through a colour other than black. */
 export function filmTimelineComposites(timeline) {
   return {
@@ -256,6 +263,8 @@ export function normalizeFilmTimeline(timeline, recipe, { checkCamera } = {}) {
     if (shot.blur !== undefined) {
       result.blur = numberBetween(shot.blur, 0, 1, `Shot ${shot.name} blur`);
     }
+    const overlays = normalizeShotOverlays(shot.overlays, `Shot ${shot.name}`, duration);
+    if (overlays) result.overlays = overlays;
     previousMotionEnd = (result.motionStart ?? startSeconds) + duration;
     startSeconds += duration;
     previousShotDuration = duration;
@@ -349,7 +358,7 @@ function depthOfFieldOverrides(shot) {
 
 /**
  * Everything one frame needs at timeline time `time`: the shot, the motion clock (null for a static recipe), the
- * camera overrides, the depth of field overrides (null keeps the recipe's) and the brightness of a dip. A dip through a colour other than black adds `dipColor`; the first frames of a crossfade add `blend`: the live outgoing shot ({ shotIndex, motionTime, camera, depthOfField, mix }), where mix 0 is all outgoing and 1 all incoming. It keeps no state, so any seek gives the same answer.
+ * camera overrides, the depth of field overrides (null keeps the recipe's) and the brightness of a dip. A dip through a colour other than black adds `dipColor`; the first frames of a crossfade add `blend`: the live outgoing shot ({ shotIndex, motionTime, camera, depthOfField, mix }), where mix 0 is all outgoing and 1 all incoming. A frame with overlays showing adds `overlays`: each with its `opacity` and, for a callout, the `target` to project. It keeps no state, so any seek gives the same answer.
  */
 export function sampleFilmTimeline(timeline, recipe, time) {
   const starts = filmTimelineShotStarts(timeline);
@@ -375,5 +384,7 @@ export function sampleFilmTimeline(timeline, recipe, time) {
   if (dip.color && dip.brightness < 1) sample.dipColor = dip.color;
   const blend = crossfadeBlend(timeline, starts, recipe, index, shotTime);
   if (blend) sample.blend = blend;
+  const overlays = activeOverlaysAt(shot.overlays, shotTime, starts[index].duration);
+  if (overlays.length > 0) sample.overlays = overlays;
   return sample;
 }

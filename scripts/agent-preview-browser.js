@@ -66,7 +66,9 @@ import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-as
 import { describeMarks, validateMarks } from '../src/agent-annotate.js';
 import { createSceneQuery } from '../src/scene-query.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
-import { blendSnapshotOver, mixFrameTowardColour, snapshotFrame } from './frame-compositor.js';
+import { blendSnapshotOver, drawOverlayCanvas, mixFrameTowardColour, snapshotFrame } from './frame-compositor.js';
+import { auditOverlayLayout, paintOverlayShot, projectWithViewProjection } from '../src/canvas2d-overlay.js';
+import { OVERLAY_FONT_FAMILY, OVERLAY_FONT_WEIGHTS } from '../src/overlay-fonts.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
 
 // Open scenes by sessionId, least recently used first. One canvas serves them all, so at most one record owns a renderer;
@@ -608,6 +610,50 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
 }
 
 // The outgoing shot of a crossfade: the scene at that shot's own clock, camera and depth of field, drawn as a still of the lit image.
+// Timeline overlays (#4355): painted on one 2D canvas the size of the drawing buffer, then laid over the frame by the compositor.
+let overlayRuntime = null;
+
+function decodeBase64(base64) {
+  const text = atob(base64);
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index++) bytes[index] = text.charCodeAt(index);
+  return bytes.buffer;
+}
+
+async function createOverlayRuntime(fonts) {
+  for (const font of fonts) {
+    const face = new FontFace(OVERLAY_FONT_FAMILY, decodeBase64(font.data), { weight: OVERLAY_FONT_WEIGHTS, unicodeRange: font.unicodeRange });
+    await face.load();
+    if (face.status !== 'loaded') throw new Error(`The overlay font ${OVERLAY_FONT_FAMILY} did not load (status ${face.status}), so text would draw in a fallback font. Reinstall the package.`);
+    document.fonts.add(face);
+  }
+  await document.fonts.ready;
+  const surface = document.createElement('canvas');
+  return { surface, context: surface.getContext('2d') };
+}
+
+function nodeWorldCentre(record, nodeId) {
+  const part = record.scene.worldBounds().find(bounds => bounds.name === nodeId);
+  if (!part) throw new RangeError(`Callout target node ${JSON.stringify(nodeId)} has no visible mesh part to point at. Name a visible mesh node, or give a world point [x, y, z].`);
+  return part.min.map((low, axis) => (low + part.max[axis]) / 2);
+}
+
+function drawTimelineOverlays(record, overlays, shotName) {
+  if (!overlayRuntime) throw new Error('A frame with overlays needs prepareOverlays before the first frame.');
+  const { surface, context } = overlayRuntime;
+  const { width, height } = canvas;
+  if (surface.width !== width || surface.height !== height) {
+    surface.width = width;
+    surface.height = height;
+  }
+  const viewProjection = record.renderer.viewProjection;
+  const projectTarget = target => projectWithViewProjection(viewProjection, Array.isArray(target) ? target : nodeWorldCentre(record, target), width, height);
+  const layers = overlays.map(overlay => ({ ...overlay, id: `${shotName}/${overlay.id}` }));
+  const evaluated = paintOverlayShot(context, { overlays: layers }, 0, { width, height, projectTarget });
+  drawOverlayCanvas(canvas, surface);
+  return auditOverlayLayout(evaluated, { width, height }).findings;
+}
+
 function drawTimelineShot(record, { motionTime, cameraOverrides, depthOfFieldOverrides, rendererTime }) {
   if (motionTime !== undefined) {
     if (record.asset) record.scene.sampleFrame({ motionTime });
@@ -1588,8 +1634,11 @@ window.__agentPreview = {
   },
   // `pass` draws one render pass instead of the lit image. Object ID frames also list the part behind each ID.
   // `camera` overrides camera fields and `depthOfField` the blur and focus distance (a timeline shot); `brightness` dims the finished frame for a dip through black (the post pass fade, so fog and glow go dark too).
-  frame({ sessionId, animation, motionTime, rendererTime = 0, pass, passDepthRange, passFloat = false, floatOutput = false, camera: cameraOverrides, depthOfField: depthOfFieldOverrides, brightness = 1, dipColor, blend, loop, loopStart = false, diagnose = false }) {
+  frame({ sessionId, animation, motionTime, rendererTime = 0, pass, passDepthRange, passFloat = false, floatOutput = false, camera: cameraOverrides, depthOfField: depthOfFieldOverrides, brightness = 1, dipColor, blend, overlays, shotName, loop, loopStart = false, diagnose = false }) {
     const record = requireSession(sessionId);
+    if (overlays && (pass || floatOutput || record.options.transparent)) {
+      throw new RangeError('A frame with overlays cannot be a render pass, float output or transparent: the text is drawn over the 8-bit display frame. Render the lit image, or remove the overlays.');
+    }
     if (blend && (pass || floatOutput || record.options.transparent)) {
       throw new RangeError('A crossfade frame cannot be a render pass, float output or transparent: the mix would not hold exact values or alpha. Render the lit image, or use a cut or dip.');
     }
@@ -1623,9 +1672,11 @@ window.__agentPreview = {
     // One composite point: the saved outgoing frame goes over the incoming one, then a coloured dip mixes toward its colour.
     if (blend) blendSnapshotOver(canvas, 1 - blend.mix);
     if (dipColor && brightness < 1) mixFrameTowardColour(canvas, dipColor, 1 - brightness);
+    // Overlays go last, over the finished frame; a frame with none never reaches this.
+    const overlayFindings = overlays?.length ? drawTimelineOverlays(record, overlays, shotName) : [];
     // The first lit frame of a job is checked; a pass or a fade has no exposure to judge.
     const checkLitFrame = diagnose && !pass && !floatOutput && brightness === 1;
-    const info = renderInfo(record.renderer, pass ? [] : viewProblems(record, shotCamera ?? record.scene.camera, checkLitFrame ? record.scene.effects.exposure : undefined));
+    const info = renderInfo(record.renderer, pass ? [] : [...viewProblems(record, shotCamera ?? record.scene.camera, checkLitFrame ? record.scene.effects.exposure : undefined), ...overlayFindings]);
     if (loop && !pass) {
       // Read in the draw's own task, before the browser presents the canvas and clears its drawing buffer.
       if (loopStart || !record.loopMeter) record.loopMeter = createLoopStepMeter();
@@ -1639,6 +1690,11 @@ window.__agentPreview = {
   // Reads the last frame as RGBA float32, rows bottom to top, cropped to `region` (pixels from the top left): the lit image
   // when it was drawn with floatOutput, a pass when it was drawn with passFloat. Base64 of the float bytes.
   // 16-bit PNG and EXR output load their module here, so a scene that never asks for them does not carry it.
+  // Overlays load their painter and the bundled Inter faces here, before the first frame, so frame() stays one synchronous task
+  // and the first overlay frame is measured with the real font. `fonts` is [{ data (base64), unicodeRange }] in OVERLAY_FONT_FILES order.
+  async prepareOverlays({ fonts }) {
+    overlayRuntime = await createOverlayRuntime(fonts);
+  },
   async prepareFloatOutput({ sessionId }) {
     requireSession(sessionId).floatModule = await import('../src/float-output.js');
   },

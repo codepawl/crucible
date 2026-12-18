@@ -12,8 +12,10 @@ export const ASPECT_RATIOS = Object.freeze({
   '1:1': Object.freeze({ width: 1080, height: 1080, ratio: 1 }),
 });
 
-const STUDIO_SHOT_FIELDS = ['mode', 'stageOverride', 'overlays'];
+const STUDIO_SHOT_FIELDS = ['mode', 'stageOverride'];
 const STUDIO_TIMELINE_FIELDS = ['fps'];
+// A media frame is the one overlay the shared standard has no home for: MCP has no media input path.
+const STUDIO_ONLY_OVERLAY_TYPES = ['frame2d'];
 
 function isFiniteTriple(value) {
   return Array.isArray(value) && value.length === 3 && value.every(item => typeof item === 'number' && Number.isFinite(item));
@@ -27,9 +29,15 @@ function withoutFields(source, fields) {
   return Object.fromEntries(Object.entries(source).filter(([key]) => !fields.includes(key)));
 }
 
-// The part of a Studio timeline the shared standard owns.
+function sharedShot(shot) {
+  const kept = withoutFields(shot, STUDIO_SHOT_FIELDS);
+  if (Array.isArray(shot.overlays)) kept.overlays = shot.overlays.filter(overlay => !STUDIO_ONLY_OVERLAY_TYPES.includes(overlay?.type));
+  return kept;
+}
+
+// The part of a Studio timeline the shared standard owns: titles, captions and callouts are validated there too.
 function sharedTimeline(timeline) {
-  return { ...withoutFields(timeline, STUDIO_TIMELINE_FIELDS), shots: timeline.shots.map(shot => withoutFields(shot, STUDIO_SHOT_FIELDS)) };
+  return { ...withoutFields(timeline, STUDIO_TIMELINE_FIELDS), shots: timeline.shots.map(sharedShot) };
 }
 
 export function resolveCruVideoAspect(recipe) {
@@ -128,5 +136,7 @@ export function sampleCruVideo(recipe, requestedTime = 0) {
     hiddenNodes: new Set(override.hiddenNodes ?? []),
     nodeOverrides: override.nodeOverrides ?? {},
     overlays: studioShot.overlays ?? [],
+    // The shared standard's overlays at this time, each with its fade opacity: what a renderer draws.
+    activeOverlays: baseSample.overlays ?? [],
   };
 }

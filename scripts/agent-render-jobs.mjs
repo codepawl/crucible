@@ -14,7 +14,8 @@ import { loopJobSettings } from './render-job-loop.js';
 import { estimateFrameBytes } from '../src/budget.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { recipeMoves } from '../src/motion-hint.js';
-import { normalizeFilmTimeline, filmTimelineComposites, filmTimelineDuration, videoFrameCount } from '../src/film-timeline.js';
+import { unknownCalloutTargets } from '../src/film-overlays.js';
+import { normalizeFilmTimeline, filmTimelineComposites, filmTimelineDuration, filmTimelineHasOverlays, videoFrameCount } from '../src/film-timeline.js';
 import { AGENT_ASSET_LIMITS, describeAssetBytes } from '../src/agent-asset-limits.js';
 import { estimateOutputBytes } from './agent-render-estimate.mjs';
 import { iconArtifactNames, normalizeIconSettings } from '../src/icon-sheet.js';
@@ -237,6 +238,7 @@ function settingsFrom(input, clips = [], recipe) {
     if (timelineStart + lastSampleTime > filmTimelineDuration(recipe.timeline)) throw new RangeError('Timeline range exceeds the timeline duration.');
     result.timeline = { start: timelineStart };
     refuseCompositedTimelineOutputs(recipe.timeline, result);
+    refuseOverlaidTimelineOutputs(recipe.timeline, result);
   }
   if (input.encoder !== undefined) {
     if (input.kind !== 'video') throw new TypeError('encoder needs kind video.');
@@ -456,11 +458,29 @@ function refuseCompositedTimelineOutputs(timeline, settings) {
   }
 }
 
+// Overlays are drawn over the finished 8-bit frame, so they cannot sit in a pass, a matte, float output or alpha.
+function refuseOverlaidTimelineOutputs(timeline, settings) {
+  if (!filmTimelineHasOverlays(timeline)) return;
+  const exactOutput = settings.passes ? 'render passes' : settings.transparent ? 'transparent output' : settings.mattes ? 'mattes' : settings.multilayer ? 'a multilayer file'
+    : FLOAT_OUTPUT_FORMATS.has(settings.format) ? `format ${settings.format} (float output)` : undefined;
+  if (exactOutput) {
+    throw new RangeError(`The timeline has overlays (titles, captions or callouts), which are drawn over the 8-bit display frame and cannot give ${exactOutput}. Render the lit image as png, jpeg or video, or remove the overlays from the timeline shots.`);
+  }
+}
+
+function refuseUnknownCalloutTargets(recipe) {
+  const [first] = unknownCalloutTargets(recipe.timeline.shots, (recipe.nodes ?? []).map(node => node.id));
+  if (first) {
+    throw new RangeError(`Shot ${first.shot} callout ${first.overlay} points at node ${JSON.stringify(first.target)}, which the scene does not have. Use a node id from scene_inspect, or a world point [x, y, z].`);
+  }
+}
+
 function timelineStartFrom(input, recipe) {
   if (input.timeline === undefined) return undefined;
   objectKeys(input.timeline, ['start'], 'timeline');
   if (recipe?.format !== 'crucible.scene' || !recipe.timeline) throw new RangeError('Timeline settings require a recipe with a timeline.');
   normalizeFilmTimeline(recipe.timeline, recipe);
+  refuseUnknownCalloutTargets(recipe);
   return boundedNumber(input.timeline.start ?? 0, 0, MAXIMUM_VIDEO_SECONDS, 'timeline start');
 }
 
