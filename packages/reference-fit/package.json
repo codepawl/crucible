@@ -1,0 +1,31 @@
+{
+  "name": "@codepawlhq/crucible-reference-fit",
+  "version": "0.1.0",
+  "description": "Optional Crucible addon that fits a model's numbers to reference silhouettes, decides done from a held-out photo and checks surface depth against the photos. Pure ES modules, no dependencies.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "crucible-addon",
+    "photogrammetry",
+    "silhouette-fit",
+    "plane-sweep"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codepawl/crucible.git",
+    "directory": "packages/reference-fit"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}
