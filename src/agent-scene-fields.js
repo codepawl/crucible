@@ -86,7 +86,7 @@ export function withoutNullPattern(material) {
   return withoutPattern;
 }
 
-// set-material null clears a field back to not set, so a pattern, map or layer can be removed again.
+// set-material null clears a field back to not set, so a block such as pattern or wear can be removed again.
 export function assignOperationField(target, operation, field) {
   if (!Object.hasOwn(operation, field)) return;
   if (operation.type === 'set-material' && operation[field] === null) {

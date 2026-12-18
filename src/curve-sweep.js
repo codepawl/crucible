@@ -1,6 +1,6 @@
 import { MAX_CURVE_POINTS } from './curve-operations.js';
 import { sweepSamples, taperAt } from './modeling-bezier.js';
-import { requireFiniteInRange } from './modeling-limits.js';
+import { MAX_SWEEP_RESOLUTION, requireFiniteInRange } from './modeling-limits.js';
 import { sampleCountOf, sampleSpline } from './modeling-splines.js';
 
 // A curve swept into a mesh with a thickness and a roll that change along it. Each point may carry its own `radius`
@@ -16,8 +16,6 @@ const DEFAULT_MAX_VERTICES = 250000;
 const MAX_RADIUS = 1e6;
 const MAX_TILT = 1000;
 const MAX_TWIST = 1e4;
-// Samples per segment, matching sweep.resolution in packages/scene-v2/src/geo.js; maxVertices still bounds the mesh.
-const MAX_RESOLUTION = 256;
 const FULL_TURN = Math.PI * 2;
 const TURN_TOLERANCE = 1e-9;
 // A size under this is a point: an open end may be that thin, the middle may not.
@@ -66,7 +64,7 @@ function readOptions(options) {
   if (!CURVE_SHAPE_KINDS.includes(kind)) throw new RangeError(`sweepCurve: kind was ${JSON.stringify(kind)}; pass one of ${CURVE_SHAPE_KINDS.join(', ')}.`);
   requireFiniteInRange('sweepCurve', 'radius', radius, 0, MAX_RADIUS);
   requireFiniteInRange('sweepCurve', 'twist', twist, -MAX_TWIST, MAX_TWIST);
-  requireFiniteInRange('sweepCurve', 'resolution', resolution, 1, MAX_RESOLUTION, true);
+  requireFiniteInRange('sweepCurve', 'resolution', resolution, 1, MAX_SWEEP_RESOLUTION, true);
   requireFiniteInRange('sweepCurve', 'radialSegments', radialSegments, 3, 128, true);
   requireFiniteInRange('sweepCurve', 'maxVertices', maxVertices, 3, 1000000, true);
   const turns = twist / FULL_TURN;

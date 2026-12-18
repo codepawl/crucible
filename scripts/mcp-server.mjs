@@ -1,5 +1,6 @@
 import { answerCapabilities, MAX_TOPICS_PER_CALL } from './capabilities-topics.mjs';
 import { configureAssetByteLimit } from '../src/agent-asset-limits.js';
+import { MAX_SWEEP_RESOLUTION } from '../src/modeling-limits.js';
 import { MOTION_TRACK_KIND_NAMES } from '../src/motion-track-kinds.js';
 import { CONSTRAINT_TYPE_NAMES } from '../src/motion-constraint-types.js';
 import { DRIVER_VARIABLE_KIND_NAMES } from '../src/motion-driver-variable-kinds.js';
@@ -773,7 +774,7 @@ function buildGeometrySchema(includeV2) {
   const v2PlaneFields = includeV2 ? { width: positive.optional(), depth: positive.optional(), height: positive.optional(), size: z.union([positive, z.tuple([positive, positive])]).optional() } : {};
   const v2Branches = includeV2 ? [
     z.strictObject({ id: identifier, type: z.literal('capsule'), radius: positive.optional(), height: positive.optional(), segments, rings: detail(2, 512) }).describe('v2 capsule along Y (height >= 2 * radius).'),
-    z.strictObject({ id: identifier, type: z.literal('sweep'), points: z.array(vector3).min(2).max(1024), profile: z.array(point2).min(3).max(256).optional(), closed: z.boolean().optional(), kind: z.enum(['bezier', 'poly']).optional(), radius: positive.optional(), taper: z.array(openValue).optional(), twist: finite.optional(), resolution: detail(1, 128), radialSegments: detail(3, 128) }).describe('v2 sweep along points; topic sceneV2.'),
+    z.strictObject({ id: identifier, type: z.literal('sweep'), points: z.array(vector3).min(2).max(1024), profile: z.array(point2).min(3).max(256).optional(), closed: z.boolean().optional(), kind: z.enum(['bezier', 'poly']).optional(), radius: positive.optional(), taper: z.array(openValue).optional(), twist: finite.optional(), resolution: detail(1, MAX_SWEEP_RESOLUTION), radialSegments: detail(3, 128) }).describe('v2 sweep along points; topic sceneV2.'),
     z.strictObject({ id: identifier, type: z.literal('csg'), operation: z.enum(['union', 'difference', 'intersect']), base: openRecord, cutter: openRecord, cutterTransform: openRecord.optional(), name: editName }).describe('v2 boolean CSG; topic sceneV2.'),
     z.strictObject({ id: identifier, type: z.literal('array'), item: openRecord, count: detail(1, 256), offset: vector3.optional(), relativeOffset: vector3.optional(), grid: openRecord.optional(), curve: openRecord.optional(), seed: detail(0, 2147483647), merge: nonnegative.optional(), realize: z.boolean().optional() }).describe('v2 array geo; topic sceneV2.'),
   ] : [];

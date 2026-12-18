@@ -1,6 +1,7 @@
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { invalidField, rejectThreeObject } from '../../../src/field-error.js';
 import { quaternionFromEuler } from '../../../src/rotation-euler.js';
+import { MAX_SWEEP_RESOLUTION } from '../../../src/modeling-limits.js';
 
 // Pure-CPU meter-baked geometry validation, normalization, bounds/vertex estimation, and canonical signatures.
 // Heavy mesh/boolean/sweep builders are injected at runtime via compileGeoDescriptor(geo, builders).
@@ -21,8 +22,6 @@ export const V2_GEO_TYPES = Object.freeze([...V2_PRIMITIVE_TYPES, ...PASSTHROUGH
 
 const DEGREE_TO_RADIAN = Math.PI / 180;
 const FULL_TURN = Math.PI * 2;
-// Samples per segment. 256 keeps a two-point ribbon twisted 10 full turns at about 14 degrees a ring; the vertex budget still bounds the mesh.
-const MAX_SWEEP_RESOLUTION = 256;
 
 const GEO_ALLOWED_KEYS = Object.freeze({
   box: ['type', 'size', 'width', 'height', 'depth', 'bevel', 'subdivisions'],
