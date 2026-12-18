@@ -1,8 +1,8 @@
 // Decides how much of the Test workflow a pull request needs: node scripts/ci-plan.mjs
 // A pull request that touches only docs, change notes, markdown, the site/landing pages or the Studio UI runs "light": the
-// affected test files in one job instead of eight shards, the coverage gate, the bun smoke and the Cook-less leg. Any other
+// affected test files in one job instead of eight shards, the coverage gate and the bun smoke. Any other
 // path, or no paths at all, runs "full". The workflow runs this on the merge commit (needs fetch-depth 2) and needs no npm install.
-// Prints mode=, reason= and tests= lines, ready to append to $GITHUB_OUTPUT.
+// Prints mode=, reason=, tests= and overlays= lines, ready to append to $GITHUB_OUTPUT.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -110,6 +110,29 @@ export function selectLightTests(paths, folder = repositoryRoot) {
   return [...selected].sort();
 }
 
+// The files a timeline overlay passes through on its way to a rendered frame (#4374): the schema and sampler, the painter
+// and its fonts, the page, the compositor and the render-job runtime. The smoke itself and the CI wiring are listed so a
+// change to them proves itself.
+const OVERLAY_PATHS = new Set([
+  'src/film-overlays.js',
+  'src/film-timeline.js',
+  'src/canvas2d-overlay.js',
+  'src/overlay-fonts.js',
+  'src/cru-v2-video.js',
+  'scripts/agent-preview-browser.js',
+  'scripts/frame-compositor.js',
+  'scripts/agent-render-jobs.mjs',
+  'scripts/render-job-loop.js',
+  'scripts/smoke-film-overlays.mjs',
+  'scripts/ci-plan.mjs',
+  '.github/workflows/test.yml',
+]);
+
+// Pure: true when a changed path is on the overlay render path, so the overlay smoke must run.
+export function touchesOverlayPath(paths) {
+  return paths.map(toPosix).some(path => OVERLAY_PATHS.has(path));
+}
+
 function changedPathsOfMergeCommit() {
   const result = spawnSync('git', ['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD'], { encoding: 'utf8' });
   if (result.status !== 0) return [];
@@ -124,6 +147,7 @@ function main(arguments_) {
   console.log(`mode=${mode}`);
   console.log(`reason=${reason}`);
   console.log(`tests=${tests.join(' ')}`);
+  console.log(`overlays=${touchesOverlayPath(changedPaths)}`);
 }
 
 if (isMainModule(import.meta.url)) main(process.argv.slice(2));

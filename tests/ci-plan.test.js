@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FULL_MODE, LIGHT_MODE, classifyChangedFiles, selectLightTests } from '../scripts/ci-plan.mjs';
+import { FULL_MODE, LIGHT_MODE, classifyChangedFiles, selectLightTests, touchesOverlayPath } from '../scripts/ci-plan.mjs';
 
 const LIGHT_EXAMPLES = [
   ['docs/studio.md'],
@@ -86,6 +86,19 @@ test('the command line prints no tests in full mode', () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^mode=full$/m);
   assert.match(result.stdout, /^tests=$/m);
+  assert.match(result.stdout, /^overlays=false$/m);
+});
+
+test('a change on the overlay render path asks for the overlay smoke', () => {
+  for (const path of ['src/film-overlays.js', 'src/canvas2d-overlay.js', 'scripts/frame-compositor.js', 'scripts/agent-preview-browser.js', 'scripts\\smoke-film-overlays.mjs']) {
+    assert.equal(touchesOverlayPath(['docs/a.md', path]), true, path);
+  }
+  for (const paths of [['src/renderer.js'], ['docs/agent-render-jobs.md'], ['src/film-overlays.test.js'], []]) {
+    assert.equal(touchesOverlayPath(paths), false, paths.join(', '));
+  }
+  const result = spawnSync(process.execPath, ['scripts/ci-plan.mjs', 'src/film-overlays.js'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^overlays=true$/m);
 });
 
 function makeFixtureRepository(testFiles) {

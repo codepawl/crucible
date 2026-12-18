@@ -8,14 +8,15 @@ All jobs start at once.
 
 | Job | What it runs |
 | --- | --- |
-| `plan` | chooses `light` or `full` (`scripts/ci-plan.mjs`), checks whether `addon-python` needs to run, runs `npm audit` and checks protected files and the change note |
+| `plan` | chooses `light` or `full` (`scripts/ci-plan.mjs`), checks whether the overlay smoke needs to run, runs `npm audit` and checks protected files and the change note |
 | `size` | `npm run size` and `npm run tool-cost` against the pull request base (pull requests only; a release has no base) |
 | `unit` (8 shards balanced by measured time, `scripts/shard-test-files.mjs` and `config/test-timings.json`) | `npm run build:lib`, then `npm run test:coverage` on one eighth of the test files; uploads its lcov and per-file timings |
 | `coverage` | merges the shard lcov files, writes the summary, compares with `config/coverage-baseline.json`, uploads `lcov` |
 | `package` | `prepare:release`, `check:links:package`, `check:published-site`, `smoke:package`, `smoke:mcp-package` |
-| `addon-python` | `python -m pytest packages/blender-addon/tests` (numpy and pytest, no `bpy` runtime; `conftest.py` leaves out the script that needs `bpy`). Starts only when `plan` saw a change under `packages/blender-addon/`, `bench/cycles-parity/` or `test.yml`, or on a push/release run |
+| `unit-light` | a light run's affected test files in one job, after `npm run build:lib`; an empty list passes |
+| `overlays` | `npm run build:lib`, then `npm run smoke:film-overlays` on the CPU backend: titles, captions and callouts drawn on real frames through the MCP render-job path. Starts only when `plan` saw a change on the overlay render path (the list is in `scripts/ci-plan.mjs`), or on a push/release run. On a failure it uploads the frames as `overlay-frames` |
 | `bun` | `smoke:mcp-package` with `MCP_SERVER_RUNTIME=bun`: the packed MCP server runs under bun, the way `bunx crucible-mcp` starts it |
-| `test` | waits for every job above and fails unless each one succeeded. Branch protection on `main` requires this name. |
+| `test` | waits for every job above and fails unless each one succeeded or was skipped by the plan. Branch protection on `main` requires this name. |
 
 `node --test` runs each file in its own process (the Node 24 default, `--test-isolation=process`), so the unit pass is also the isolation check. `npm run test:isolated` stays as a local tool: it runs the same files four at a time and reruns a failure alone.
 
