@@ -47,3 +47,15 @@ test('Euler degrees are refused outside schemaVersion 2 and with CUBICSPLINE', (
   assert.throws(() => normalizeAgentMotion(motionWith(eulerKeys), recipeV1), /not schemaVersion 2/);
   assert.throws(() => normalizeAgentMotion(motionWith(eulerKeys, { interpolation: 'CUBICSPLINE' }), recipeV2), /CUBICSPLINE/);
 });
+
+// Convention: src/rotation-euler.js header, XYZ order, X turns first, so R = Rz * Ry * Rx (docs/agent-motion.md says the same).
+test('Euler degrees follow the XYZ node rotation order of src/rotation-euler.js, hand computed', () => {
+  const half = Math.SQRT1_2;
+  const storedFor = angles => normalizeAgentMotion(motionWith([[0, angles]]), recipeV2).tracks[0].keyframes[0].value;
+  const expectNear = (actual, expected) => expected.forEach((component, index) => assert.ok(Math.abs(actual[index] - component) < 1e-6, `${actual} vs ${expected}`));
+  expectNear(storedFor([90, 0, 0]), [half, 0, 0, half]);
+  expectNear(storedFor([0, 90, 0]), [0, half, 0, half]);
+  expectNear(storedFor([0, 0, 90]), [0, 0, half, half]);
+  // Rz(90) * Rx(90) = [0.5, 0.5, 0.5, 0.5]; the reverse order Rx * Rz would give [0.5, -0.5, 0.5, 0.5].
+  expectNear(storedFor([90, 0, 90]), [0.5, 0.5, 0.5, 0.5]);
+});
