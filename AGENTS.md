@@ -43,6 +43,7 @@ writes each log to `artifacts/preflight/`, prints only the tail of a failing log
 `--skip-tests` skips the slow test pass while you iterate and runs only the unit tests affected by your branch (`scripts/test-affected.mjs`), and `--json` adds a machine-readable summary.
 Run the full preflight once before you push. A green preflight covers the PR gates, the site build, size and tool cost; the `test` workflow also runs `npm audit`, the `package` job (`prepare:release`, `check:links:package`, `check:published-site`, `smoke:package`, `smoke:mcp-package`), the bun smoke and the `COOK_DISABLE=1` leg, which only CI runs.
 `npm ci` installs a pre-push hook that runs `npm run preflight -- --skip-tests`, which runs those affected tests and stops a push that would fail those gates.
+Past 60 affected files the hook runs only the fast ones plus the guard tests and leaves the rest to CI. A passing preflight on a clean tree records its tree in `artifacts/preflight/last-pass.json`, and a push of that same tree runs the gates without tests, so push right after a green preflight ([CONTRIBUTING.md](CONTRIBUTING.md#checks), #4310).
 `SKIP_PREFLIGHT=1 git push` skips it once; use that only for a push you know the gates do not cover.
 
 CI runs a pull request light when it changes only docs, change notes, markdown, site pages or the Studio UI: the affected tests, with no shards or coverage gate (`scripts/ci-plan.mjs`). Anything else runs the full set.
