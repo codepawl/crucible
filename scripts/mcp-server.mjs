@@ -956,7 +956,7 @@ const motion = z.strictObject({
   loop: z.boolean().optional(),
   tracks: z.array(z.union([
     motionTrack('node', 'translation', vector3, vector3),
-    motionTrack('node', 'rotation', quaternion, quaternion),
+    motionTrack('node', 'rotation', z.union([quaternion, eulerRotation]).describe('XYZW quaternion, or in a schemaVersion 2 scene Euler deg [rx,ry,rz] like a node rotation (not with CUBICSPLINE).'), quaternion),
     motionTrack('node', 'scale', z.tuple([positive, positive, positive]), vector3),
     motionTrack('node', 'opacity', unit, finite),
     motionTrack('node', 'visible', z.union([z.literal(0), z.literal(1)]), finite),
