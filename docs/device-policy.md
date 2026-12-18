@@ -32,14 +32,14 @@ A feature lists the backends it implements in `supports`; the rest are skipped. 
 
 ## What runs on WebGPU today
 
-The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, skins, morphs, LODs, HDR with an environment map, and shadows. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
+The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, skins, morphs, LODs, HDR with an environment map, shadows, and the post effects bloom, saturation, contrast, temperature, vignette, grain and dither (they need `hdr: true`, which every agent scene sets; `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it). Every default recipe carries the default bloom, so default recipes run on WebGPU. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
 
-`supportsWebGpuGlazeScene(parts, options)` and `supportsWebGpuGlazeFrame(frame)` return `{ supported, reasons }`. They are an allowlist: a field they do not know counts as unsupported. A field is allowed when WebGPU draws it, when ignoring it changes nothing (memory budgets, timers), or when it holds its neutral value.
+`supportsWebGpuGlazeScene(parts, options)` and `supportsWebGpuGlazeFrame(frame, options)` return `{ supported, reasons }`. They are an allowlist: a field they do not know counts as unsupported. A field is allowed when WebGPU draws it, when ignoring it changes nothing (memory budgets, timers), or when it holds its neutral value.
 
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
 | Material maps | `map`, `baseMap`, `normalMap`, `metallicRoughnessMap`, `occlusionMap`, `emissiveMap`, height, light and detail maps | #4360 |
-| Post and targets | frame `effects` (bloom, ambient occlusion, grade, vignette, grain, auto exposure, motion blur, depth of field), `fade`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
+| Post and targets | frame `effects` ambient occlusion, auto exposure, motion blur and depth of field, `bloom.keepHue`, `fade`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Shadows and clipping | `shadowCascades`, `clipPlanes`, area lights, shadow catchers and shadow-only parts | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
 | Passes and readback | installed passes without `webgpu` in `backends`, frame `pass`, `reflectionTarget`, `outputFramebuffer` | #4364 |

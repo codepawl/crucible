@@ -7,7 +7,7 @@ function plainPbrScene() {
   const recipe = createAgentPreviewFixture();
   for (const material of recipe.materials) delete material.pattern;
   recipe.environment.pointLights = [];
-  // A recipe without bloom still gets the default bloom, which WebGPU does not draw yet (#4361), so the plain scenes switch it off.
+  // The plain scenes switch the default bloom off so they keep measuring the scene pass alone; the scenes below turn the effects on.
   recipe.effects = { exposure: 1.06, bloom: { strength: 0 } };
   return recipe;
 }
@@ -19,7 +19,23 @@ function plainMetalScene() {
   return recipe;
 }
 
+// A recipe that sets no effects gets the default bloom (strength 0.12, threshold 1, radius 1), which every default scene draws.
+function defaultBloomScene() {
+  const recipe = plainPbrScene();
+  delete recipe.effects;
+  return recipe;
+}
+
+// The colour grade of the cinematic preset with a wider bloom, whose radius above 1.5 also switches the output dither on.
+function gradedScene() {
+  const recipe = plainPbrScene();
+  recipe.effects = { exposure: 1.06, saturation: 0.88, contrast: 1.08, temperature: 0.08, vignette: 0.16, grain: 0.012, bloom: { strength: 0.25, threshold: 1, radius: 2 } };
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
+  { name: 'default-bloom', recipe: defaultBloomScene },
+  { name: 'grade-vignette-grain', recipe: gradedScene },
   { name: 'plain-pbr', recipe: plainPbrScene },
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
 ]);

@@ -75,7 +75,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time }) 
   const options = rendererOptionsFor(scene, parts, placement);
   const frame = frameFor(scene, options, time);
   const sceneVerdict = supportsWebGpuGlazeScene(parts, options);
-  const frameVerdict = supportsWebGpuGlazeFrame(frame);
+  const frameVerdict = supportsWebGpuGlazeFrame(frame, options);
   const reasons = [...new Set([...sceneVerdict.reasons, ...frameVerdict.reasons])];
   const support = { supported: reasons.length === 0, reasons };
   if (backend === 'webgpu' && !support.supported) return { support, png: null };

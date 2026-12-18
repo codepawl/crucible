@@ -124,9 +124,27 @@ test('frames carrying fields the WebGPU renderer does not read are refused', () 
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const effectValues = { bloom: { strength: 1 }, motionBlur: { shutter: 0.2 }, autoExposure: true };
-  for (const effect of ['bloom', 'ambientOcclusion', 'vignette', 'grain', 'autoExposure', 'saturation', 'contrast', 'temperature', 'motionBlur']) {
-    const value = effectValues[effect] ?? 0.5;
-    assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } }).supported, false, effect);
+  const refusedEffects = { ambientOcclusion: 0.5, autoExposure: true, motionBlur: { shutter: 0.2 }, depthOfField: { blur: 0.5 }, bloom: { strength: 1, keepHue: true } };
+  for (const [effect, value] of Object.entries(refusedEffects)) {
+    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
+    assert.equal(verdict.supported, false, effect);
+    assert.match(verdict.reason, /\(#4361\)$/, effect);
   }
+});
+
+test('bloom, the colour grade, vignette, grain and dither are drawn by the WebGPU post pass (#4361)', () => {
+  const drawn = { bloom: { strength: 0.12, threshold: 1, radius: 1 }, saturation: 0.88, contrast: 1.08, temperature: 0.08, vignette: 0.16, grain: 0.012, dither: true };
+  for (const [effect, value] of Object.entries(drawn)) {
+    assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } }, { hdr: true }).supported, true, effect);
+    assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } }).supported, true, `${effect} without options`);
+  }
+  const everything = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: drawn }, { hdr: true });
+  assert.deepEqual(everything, { supported: true, reasons: [], reason: null });
+});
+
+test('a drawn post effect needs an hdr renderer', () => {
+  const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { bloom: { strength: 0.12 } } }, { hdr: false });
+  assert.equal(verdict.supported, false);
+  assert.match(verdict.reason, /hdr: true \(#4361\)$/);
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { bloom: { strength: 0 }, saturation: 1 } }, { hdr: false }).supported, true);
 });

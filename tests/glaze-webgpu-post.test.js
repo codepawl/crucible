@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { resolveEffects } from '../src/effects.js';
+import { bloomMipDimensions, bloomPyramidPlan } from '../src/bloom-pyramid-plan.js';
+import { bloomMipDimensions as exportedMipDimensions, bloomPyramidPlan as exportedPlan } from '../src/bloom-pyramid.js';
+import { createWebGpuBloomShader } from '../src/glaze-webgpu-bloom-shader.js';
+import { WebGpuBloomChain, packBloomPassUniforms, packPostUniforms, webGpuDitherActive, webGpuPostEffectsActive } from '../src/glaze-webgpu-post.js';
+import { createWebGpuPostShader } from '../src/glaze-webgpu-shaders.js';
+
+test('the WebGL2 bloom module re-exports the shared pyramid plan', () => {
+  assert.equal(exportedMipDimensions, bloomMipDimensions);
+  assert.equal(exportedPlan, bloomPyramidPlan);
+});
+
+test('post effects are active only when something besides the plain tone map is on', () => {
+  assert.equal(webGpuPostEffectsActive(resolveEffects({})), false);
+  assert.equal(webGpuPostEffectsActive(resolveEffects({ bloom: { strength: 0.12 } })), true);
+  for (const effects of [{ saturation: 1.1 }, { contrast: 1.1 }, { temperature: 0.1 }, { vignette: 0.1 }, { grain: 0.01 }, { dither: true }]) {
+    assert.equal(webGpuPostEffectsActive(resolveEffects(effects)), true, JSON.stringify(effects));
+  }
+});
+
+test('a bloom wider than 1.5 switches the output dither on like the WebGL2 post pass', () => {
+  assert.equal(webGpuDitherActive(resolveEffects({ bloom: { strength: 0.2, radius: 1.5 } })), false);
+  assert.equal(webGpuDitherActive(resolveEffects({ bloom: { strength: 0.2, radius: 1.6 } })), true);
+  assert.equal(webGpuDitherActive(resolveEffects({ bloom: { strength: 0, radius: 4 } })), false);
+  assert.equal(webGpuDitherActive(resolveEffects({ dither: true })), true);
+});
+
+test('the post uniforms pack resolution, grade, grain, bloom strength, time and the dither switch in the order the shader reads', () => {
+  const effects = resolveEffects({ saturation: 0.88, contrast: 1.08, temperature: 0.08, vignette: 0.16, grain: 0.012, bloom: { strength: 0.25, radius: 2 } });
+  const packed = packPostUniforms(new Float32Array(12), { width: 960, height: 540, effects, time: 1.5 });
+  const expected = [960, 540, 0, 0, 0.88, 1.08, 0.08, 0.16, 0.012, 0.25, 1.5, 1];
+  expected.forEach((value, index) => assert.ok(Math.abs(packed[index] - value) < 1e-6, `slot ${index}`));
+  const plain = packPostUniforms(new Float32Array(12), { width: 4, height: 2, effects: resolveEffects({}) });
+  assert.deepEqual([...plain], [4, 2, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0]);
+});
+
+test('a bloom pass packs its texel size, threshold, mode and weight and clears the padding', () => {
+  const target = new Float32Array(8).fill(9);
+  packBloomPassUniforms(target, { texelWidth: 0.5, texelHeight: 0.25, threshold: 1, passMode: 2, mixWeight: 0.9 });
+  assert.deepEqual([...target], [0.5, 0.25, 1, 2, Math.fround(0.9), 0, 0, 0]);
+});
+
+test('the post shader adds bloom before the view transform and grades after it in the WebGL2 order', () => {
+  const shader = createWebGpuPostShader({ viewTransform: 'aces' });
+  const order = ['bloomTexture, frameSampler', 'selectedViewTransform(color)', 'post.grade.x', 'post.grade.y', 'post.grade.z', 'post.grade.w * dot(centered', 'floor(post.finish.z * 24.0)', 'outputDither(glPixel'];
+  let position = -1;
+  for (const marker of order) {
+    const found = shader.indexOf(marker, position + 1);
+    assert.ok(found > position, `${marker} comes after the step before it`);
+    position = found;
+  }
+  assert.match(shader, /post\.resolution\.y - input\.clipPosition\.y/, 'the grain row counts from the bottom like gl_FragCoord');
+  assert.match(shader, /52\.9829189/);
+});
+
+test('the bloom shader keeps the WebGL2 taps, thresholds and weights', () => {
+  const shader = createWebGpuBloomShader();
+  for (const fragment of ['karisWeight', '0.2126, 0.7152, 0.0722', 'max(luma - 2.0, 0.0) * 0.25', '* 0.0625', 'weightCenter = 0.5', '* 0.125', 'bloomPass.mixWeight']) {
+    assert.ok(shader.includes(fragment), fragment);
+  }
+  assert.doesNotMatch(shader, /undefined/);
+});
+
+function fakeDevice() {
+  const record = { textures: [], buffers: [], passes: [], writes: [] };
+  const device = {
+    queue: { writeBuffer: (buffer, _offset, data) => record.writes.push({ label: buffer.label, data: [...data] }) },
+    createBindGroupLayout: descriptor => descriptor,
+    createShaderModule: descriptor => descriptor,
+    createPipelineLayout: descriptor => descriptor,
+    createRenderPipeline: descriptor => descriptor,
+    createBindGroup: descriptor => descriptor,
+    createBuffer: descriptor => { const buffer = { ...descriptor, destroy() {} }; record.buffers.push(buffer); return buffer; },
+    createTexture: descriptor => {
+      const texture = { ...descriptor, destroy() {}, createView: () => ({ of: descriptor.label }) };
+      record.textures.push(texture);
+      return texture;
+    },
+  };
+  const encoder = {
+    beginRenderPass: descriptor => {
+      const pass = { label: descriptor.label, loadOp: descriptor.colorAttachments[0].loadOp, view: descriptor.colorAttachments[0].view.of, draws: 0 };
+      record.passes.push(pass);
+      return { setPipeline() {}, setBindGroup() {}, draw() { pass.draws += 1; }, end() {} };
+    },
+  };
+  return { device, encoder, record };
+}
+
+test('the bloom chain builds the half-resolution mip pyramid and records extract, downsample and upsample passes', () => {
+  const { device, encoder, record } = fakeDevice();
+  const chain = new WebGpuBloomChain(device, { sampler: {}, sourceView: {}, width: 960, height: 540 });
+  assert.deepEqual(record.textures.map(texture => texture.size.slice(0, 2)), bloomMipDimensions(480, 270).map(level => [level.width, level.height]));
+  assert.ok(record.textures.every(texture => texture.format === 'rgba16float'));
+  const recorded = chain.record(encoder, { threshold: 1, radius: 1 });
+  const plan = bloomPyramidPlan(record.textures.length, 1);
+  assert.equal(recorded, plan.activeLevels + plan.upsampleWeights.length);
+  assert.equal(record.passes.length, recorded);
+  assert.deepEqual(record.passes.slice(0, plan.activeLevels).map(pass => pass.loadOp), Array(plan.activeLevels).fill('clear'));
+  assert.deepEqual(record.passes.slice(plan.activeLevels).map(pass => pass.loadOp), Array(plan.upsampleWeights.length).fill('load'));
+  assert.equal(chain.resultView, chain.levels[0].view);
+  const extract = record.writes[0].data;
+  assert.deepEqual(extract.slice(0, 4), [1 / 960, 1 / 540, 1, 0].map(Math.fround));
+  chain.dispose();
+});
