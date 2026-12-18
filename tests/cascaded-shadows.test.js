@@ -3,6 +3,8 @@ import test from 'node:test';
 import { mat4, vec3 } from 'gl-matrix';
 import { readFileSync } from 'node:fs';
 import { createFragmentShader } from '../src/shaders.js';
+import { CASCADE_FUNCTIONS_WGSL } from '../src/glaze-webgpu-cascades.js';
+import { HARD_TAP_SPACING_LITERAL, HARD_TAP_SPACING_TEXELS } from '../src/cascade-filter.js';
 import { CascadedShadows, cascadeSplitDistances, createCascadedShadows, planCascadeSplits, resolveSceneFileCascades, writeCascadeMatrix } from '../src/cascaded-shadows.js';
 
 const TOWARD_LIGHT = vec3.normalize(vec3.create(), [-0.7, 0.8, 0.35]);
@@ -229,6 +231,56 @@ test('scene files enable soft sun cascades automatically unless shadowCascades i
   for (const file of ['src/file-scene.js', 'src/showcase.js']) {
     assert.match(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /resolveSceneFileCascades/);
   }
+});
+
+// The depth map stores the floor at the depth of the floor point each tap lands on, so a tap two or three texels from the centre
+// sees a floor that is nearer to the sun when the sun is low. This reads that depth straight from the slice matrix.
+function floorDepthAtTexelOffset(matrix, centreClip, offsetTexels, resolution) {
+  const inverse = mat4.invert(mat4.create(), matrix);
+  const clipX = centreClip[0] + (offsetTexels[0] * 2) / resolution;
+  const clipY = centreClip[1] + (offsetTexels[1] * 2) / resolution;
+  const near = vec3.transformMat4(vec3.create(), [clipX, clipY, -1], inverse);
+  const far = vec3.transformMat4(vec3.create(), [clipX, clipY, 1], inverse);
+  const along = near[1] / (near[1] - far[1]);
+  const hit = vec3.lerp(vec3.create(), near, far, along);
+  return projectedPoint(matrix, hit)[2] * 0.5 + 0.5;
+}
+
+test('hard cascade taps follow the receiver plane, so a flat floor under a 20 degree sun draws no acne (#4416)', () => {
+  const towardLight = vec3.normalize(vec3.create(), [0.78, 0.34, 0.52]);
+  const matrix = mat4.create();
+  const { texel, range } = writeCascadeMatrix(matrix, { center: [0, 0, 0], radius: 6 }, towardLight, RESOLUTION, CASTER_REACH);
+  const normal = [0, 1, 0];
+  const cosine = vec3.dot(normal, towardLight);
+  const oldBias = (texel / range) * (1 + 2 * (1 - cosine));
+  const centreClip = projectedPoint(matrix, [0, 0, 0]);
+  const centreDepth = centreClip[2] * 0.5 + 0.5;
+  // The same plane slope the shader computes: the sun-view axes dotted with the normal, per texel, over the cosine.
+  const uAxis = vec3.normalize(vec3.create(), [matrix[0], matrix[4], matrix[8]]);
+  const vAxis = vec3.normalize(vec3.create(), [matrix[1], matrix[5], matrix[9]]);
+  const slopeScale = Math.min(1 / Math.max(cosine, 0.05), 4);
+  const slopePerTexel = [vec3.dot(uAxis, normal), vec3.dot(vAxis, normal)].map(component => (component * texel * slopeScale) / range);
+  let deepestRise = 0;
+  for (let row = -1; row <= 1; row++) {
+    for (let column = -1; column <= 1; column++) {
+      const offset = [column * HARD_TAP_SPACING_TEXELS, row * HARD_TAP_SPACING_TEXELS];
+      const tapRise = centreDepth - floorDepthAtTexelOffset(matrix, centreClip, offset, RESOLUTION);
+      const planeOffset = Math.min(offset[0] * slopePerTexel[0] + offset[1] * slopePerTexel[1], 0);
+      assert.ok(Math.abs(planeOffset + Math.max(tapRise, 0)) < 1e-6, `tap ${column},${row} lowers its depth by the rise of the floor (${planeOffset} against ${-tapRise})`);
+      deepestRise = Math.max(deepestRise, tapRise);
+    }
+  }
+  assert.ok(deepestRise > oldBias * 1.5, `the old constant bias (${oldBias}) sat below the floor rise at the outer taps (${deepestRise}), which was the acne`);
+});
+
+test('both backends draw the hard cascade taps with the receiver-plane depth and the same tap spacing (#4416)', () => {
+  const glsl = createFragmentShader(['cascadedShadows']);
+  for (const [name, source] of [['WebGL2', glsl], ['WebGPU', CASCADE_FUNCTIONS_WGSL]]) {
+    assert.match(source, /cascadeSlopePerTexel\(layer, normal/, `${name} reads the receiver slope`);
+    assert.match(source, /projected\.z - bias \+ min\(dot\(offsetTexels, slopePerTexel\), 0\.0\)/, `${name} lowers the depth of uphill taps on the hard path`);
+    assert.ok(source.includes(`* ${HARD_TAP_SPACING_LITERAL};`), `${name} spaces the taps by the shared constant`);
+  }
+  assert.equal(HARD_TAP_SPACING_TEXELS, 2.5);
 });
 
 test('static shadow cascade cache reuses static depth layers across dynamic-only frames and rebuilds on static changes (#4144)', () => {
