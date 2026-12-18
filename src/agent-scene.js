@@ -20,7 +20,7 @@ import { closedRoomShare, CLOSED_ROOM_SHARE } from './closed-room.js';
 import { roomEdgeLeakDiagnostic } from './room-edge-leak.js';
 import { depthLayerOf, flushOrderOf, MAXIMUM_DEPTH_LAYER, setFlushOrder } from './depth-layer.js';
 import { normalizeRayVisibility } from './ray-visibility.js';
-import { fadeMaterial, hiddenNodeIds, opacityNodeIds, recipeUsesVisibility, sampledOpacities, shotHiddenNodeIds } from './agent-node-visibility.js';
+import { fadeMaterial, hiddenNodeIds, opacityNodeIds, recipeUsesVisibility, sampledOpacities } from './agent-node-visibility.js';
 import { armatureNodes, bakeRigExport, bindSkins, createSkinStages, normalizeArmatures, publishSkinPoses, restWorldMatrix, rigReport, stageSkinPoses, transformedBounds, withoutArmatureNodes } from './rig.js';
 import { assertRemovedResourcesUnused, defaultValue, finite, identifier, integer, knownKeys, normalizeNodeProperties, optionalBoolean, requireChange, resolveLimits, resources, unitRange, vector } from './agent-scene-fields.js';
 import {
@@ -48,6 +48,9 @@ export {
 } from './agent-scene-modules.js';
 const DEFAULT_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
 const MAX_MESH_REPORTS = 16;
+// Light bakes kept per set of nodes a timeline shot hides, so a crossfade between two shots swaps instead of baking.
+const BAKE_VARIANTS_KEPT = 6;
+const NO_NODES = new Set();
 const CAMERA_DEFAULTS = Object.freeze({ eye: [4, 3, 5], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 1000 });
 // Per-node render flags: `visible` hides a node and its children; the rest become renderer part flags of a mesh node.
 const RENDER_FLAG_FIELDS = [
@@ -1583,7 +1586,11 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       stats: geometryStats(geometryRecords.values()),
       // The nodes the playing timeline shot hides (setStageHiddenNodes); an edit keeps them until the next frame sets its own.
       stageHidden: new Set(state?.stageHidden ?? []),
+      // The rest parts staged for each set of hidden nodes (restageHiddenNodes); a new stage starts with the one it just staged.
+      stagedRests: new Map(),
+      stagedMaterialSnapshots,
     };
+    if (agentSceneModuleLoaded('hiddenTrace')) agentSceneModule('hiddenTrace').stagedRestFor(stagedState.stagedRests, stagedState.stageHidden, () => ({ restParts, reflectionReport: reflected ? reflected.report : null, bakeReport: stagedState.bakeReport, lightBake }));
     stagedState.assetRuntime = assetRuntime;
     stagedState.maxGeometryVertices = Math.min(limits.maxVertices, 1_000_000);
     stagedState.sequences = [...materialHandles.values()].map(handle => handle.holder.sequence).filter(Boolean);
@@ -1626,7 +1633,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   // The bake no longer matches the frame: motion moved a light, the sun or a part off the pose it was traced at.
   // Only a scene with both a bake and motion pays for this check, and bake.rebake turns it off (it bakes each sampled pose).
   function staleBakeProblems() {
-    return lightBake && state.recipe.bake && state.motionSampler && !settling.pending ? agentSceneModule('bake').staleBakeProblems(state, lightBake.key) : [];
+    return lightBake && state.recipe.bake && state.motionSampler && !settling.pending ? agentSceneModule('bake').staleBakeProblems(state, lightBake.key, bakeExcludedNodes(state.recipe)) : [];
   }
 
   function stageRestParts(recipe, sourceRestParts, lightBakeResult, graph) {
@@ -1642,12 +1649,26 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     return { reflected, restParts: stageWetMirror(recipe, stageCoplanarOffsets(recipe, stageLightLinks(recipe, stageFloorSky(recipe, reflected ? reflected.parts : baked, graph)), { rest: true })) };
   }
 
-  // The probes see the nodes the playing shot shows: a shot that hides a node swaps in the parts traced without it (each set is traced once).
-  function restageObjectReflections() {
-    if (options.recipeOnly || !agentSceneModuleLoaded('reflections') || state.recipe.environment.objectReflections === false) return;
-    const { reflected, restParts } = stageRestParts(state.recipe, state.sourceRestParts, lightBake && { ...lightBake, reused: false }, state.graph);
-    if (restParts === state.restParts) return;
-    Object.assign(state, { restParts, reflectionReport: reflected ? reflected.report : null });
+  function tracesSeeHiddenNodes(recipe) {
+    const reflects = agentSceneModuleLoaded('reflections') && recipe.environment.objectReflections !== false;
+    return agentSceneModuleLoaded('hiddenTrace') && (Boolean(recipe.bake) || reflects || agentSceneModuleActive('floorSky', requestedModules));
+  }
+
+  // The bake, the probes and the floor sky see the nodes the playing shot shows: a shot that hides a node swaps in the parts traced
+  // without it. Each set of hidden nodes is staged once and kept, so a crossfade between two shots only swaps the parts.
+  function restageHiddenNodes() {
+    if (options.recipeOnly || !tracesSeeHiddenNodes(state.recipe)) return;
+    const staged = agentSceneModule('hiddenTrace').stagedRestFor(state.stagedRests, state.stageHidden, () => {
+      const keepsBake = bakeDeferral || state.recipe.bake?.rebake;
+      const lightBakeResult = state.recipe.bake && !keepsBake ? stageLightBake(state.recipe, state.sourceRestParts, state.graph, state.stagedMaterialSnapshots) : lightBake && { ...lightBake, reused: false };
+      const { reflected, restParts } = stageRestParts(state.recipe, state.sourceRestParts, lightBakeResult, state.graph);
+      const bakeReport = lightBakeResult ? agentSceneModule('bake').withLocalVolumeReport({ ...lightBakeResult.report, reused: lightBakeResult.reused }, state.recipe.environment.localVolumes) : state.bakeReport;
+      return { restParts, reflectionReport: reflected ? reflected.report : null, bakeReport, lightBake };
+    });
+    // The stale-bake check and later edits read the bake of the set now staged, also when its parts came from the cache.
+    if (staged.lightBake) lightBake = staged.lightBake;
+    if (staged.restParts === state.restParts) return;
+    Object.assign(state, { restParts: staged.restParts, reflectionReport: staged.reflectionReport, bakeReport: staged.bakeReport });
     topologyRevision++;
   }
 
@@ -1656,6 +1677,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     const rebaked = lightBake && state.recipe.bake?.rebake && agentSceneModule('bake').bakeAtSampledPose(lightBake, state.recipe, pose);
     if (rebaked) {
       state.restParts = stageRestParts(state.recipe, state.sourceRestParts, rebaked, pose.graph).restParts;
+      state.stagedRests.clear();
       state.bakeReport = agentSceneModule('bake').withLocalVolumeReport(rebaked.report, state.recipe.environment.localVolumes);
     }
   }
@@ -1669,27 +1691,52 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     if (!recipe.bake || options.recipeOnly) {
       return null;
     }
-    const worldMatrices = new Map(sourceRestParts.map(part => [part.name, new Float32Array(graph.getNode(part.name).worldMatrix)]));
+    const allMatrices = new Map(sourceRestParts.map(part => [part.name, new Float32Array(graph.getNode(part.name).worldMatrix)]));
     const generatedGeometryGenerators = agentSceneModule('bake').bakeGenerators(recipe);
-    const bakeEnvironment = hasParentedLights(recipe.environment) ? agentSceneModule('lightParenting').bakeEnvironmentOf(recipe.environment, recipe, sourceRestParts, worldMatrices, graph) : recipe.environment;
+    const bakeEnvironment = hasParentedLights(recipe.environment) ? agentSceneModule('lightParenting').bakeEnvironmentOf(recipe.environment, recipe, sourceRestParts, allMatrices, graph) : recipe.environment;
     const bakeRecipe = bakeEnvironment === recipe.environment ? recipe : { ...recipe, environment: bakeEnvironment };
+    // The bake sees the nodes the frame shows. A scene that settles its bake in slices, or bakes each pose, keeps every part in it.
+    const excluded = bakeExcludedNodes(recipe);
+    const hiddenTrace = excluded.size > 0 ? agentSceneModule('hiddenTrace') : null;
+    const bakedParts = hiddenTrace ? hiddenTrace.partsWithoutExcluded(sourceRestParts, excluded) : sourceRestParts;
+    const worldMatrices = hiddenTrace ? hiddenTrace.matricesWithoutExcluded(allMatrices, excluded) : allMatrices;
     const key = agentSceneModule('bake').lightBakeKey(recipe, generatedGeometryGenerators, bakeEnvironment, worldMatrices);
-    if (lightBake?.key === key && lightBake.sourceRestParts === sourceRestParts) {
-      lightBake.currentKey = key;
-      return { ...lightBake, reused: true };
+    // Each set of nodes a timeline shot hides keeps its own bake, so a crossfade between shots does not bake again.
+    const variants = lightBake?.sourceRestParts === sourceRestParts ? lightBake.variants ?? new Map([[lightBake.key, lightBake]]) : new Map();
+    const kept = variants.get(key);
+    if (kept) {
+      variants.delete(key);
+      variants.set(key, kept);
+      kept.currentKey = key;
+      lightBake = kept;
+      return { ...kept, reused: true };
     }
     if (bakeDeferral && state && !recipe.bake.rebake) {
       return agentSceneModule('bakeDeferred').stageSettling(settling, bakeDeferral, { key, recipe: bakeRecipe, sourceRestParts, worldMatrices, generatedGeometryGenerators, stagedMaterialSnapshots, lightBake, state });
     }
     // The first build of a scene still fails loudly. A later edit stays applied: the old bake no longer fits the edited parts, so it is dropped.
-    const { baked, refusal } = agentSceneModule('bake').withStagedMaterials(stagedMaterialSnapshots, () => agentSceneModule('bake').bakeUnlessRefused(Boolean(state), sourceRestParts, worldMatrices, bakeEnvironment, recipe.bake, generatedGeometryGenerators));
+    const { baked, refusal } = agentSceneModule('bake').withStagedMaterials(stagedMaterialSnapshots, () => agentSceneModule('bake').bakeUnlessRefused(Boolean(state), bakedParts, worldMatrices, bakeEnvironment, recipe.bake, generatedGeometryGenerators));
     if (refusal) {
       lightBake = null;
       skippedBake = refusal;
       return null;
     }
-    lightBake = { key, currentKey: key, sourceRestParts, parts: baked.parts, report: baked.report };
+    const parts = hiddenTrace ? hiddenTrace.restoreExcludedParts(sourceRestParts, excluded, baked.parts) : baked.parts;
+    lightBake = { key, currentKey: key, sourceRestParts, parts, report: baked.report, variants };
+    variants.set(key, lightBake);
+    if (variants.size > BAKE_VARIANTS_KEPT) variants.delete(variants.keys().next().value);
     return { ...lightBake, reused: false };
+  }
+
+  function bakeExcludedNodes(recipe) {
+    return bakeDeferral || recipe.bake.rebake ? NO_NODES : traceExcludedNodes(recipe);
+  }
+
+  // The node IDs the traces leave out in the frame now staged: hidden for the whole render, or by the playing timeline shot.
+  function traceExcludedNodes(recipe) {
+    if (!agentSceneModuleLoaded('hiddenTrace')) return NO_NODES;
+    const hiddenCollections = recipe.collections && agentSceneModule('collections').hiddenCollectionIds(recipe.collections);
+    return agentSceneModule('hiddenTrace').traceExcludedNodeIds(recipe, hiddenCollections, state?.stageHidden ?? NO_NODES);
   }
 
   // Smooth metal parts get a probe of the scene around them (src/agent-reflections.js), unless environment.objectReflections
@@ -1699,9 +1746,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     if (recipe.environment.objectReflections === false || !agentSceneModuleLoaded('reflections')) {
       return null;
     }
-    // The playing timeline shot's hidden nodes are traced out of the probes, so a hidden crate leaves the chrome ball's reflection too.
-    const shotHidden = shotHiddenNodeIds(recipe, state?.stageHidden ?? new Set());
-    objectReflectionCache = agentSceneModule('reflections').stageObjectReflections(objectReflectionCache, recipe, sourceRestParts, drawnParts, graph, agentEnvironmentMap(recipe.environment), shotHidden);
+    // Hidden nodes (a playing shot's, visible: false, a hidden collection) are traced out of the probes, so a hidden crate leaves the chrome ball's reflection too.
+    objectReflectionCache = agentSceneModule('reflections').stageObjectReflections(objectReflectionCache, recipe, sourceRestParts, drawnParts, graph, agentEnvironmentMap(recipe.environment), traceExcludedNodes(recipe));
     skippedReflections = objectReflectionCache.skipped;
     return objectReflectionCache.result;
   }
@@ -1718,7 +1764,10 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   let skyTraceReport = null;
   const rememberSkyTraceReport = report => (skyTraceReport = report);
   function stageFloorSky(recipe, parts, graph) {
-    return agentSceneModuleActive('floorSky', requestedModules) ? agentSceneModule('floorSky').stageFloorSky(recipe.environment, parts, name => graph.getNode(name).worldMatrix, rememberSkyTraceReport) : parts;
+    if (!agentSceneModuleActive('floorSky', requestedModules)) return parts;
+    const excluded = traceExcludedNodes(recipe);
+    const traceSky = shown => agentSceneModule('floorSky').stageFloorSky(recipe.environment, shown, name => graph.getNode(name).worldMatrix, rememberSkyTraceReport);
+    return excluded.size === 0 ? traceSky(parts) : agentSceneModule('hiddenTrace').stageFloorSkyWithout(parts, excluded, traceSky);
   }
 
   // A scene that asks for no bake and looks like a closed room gets one diagnostic naming the bake. The ray test costs a
@@ -1825,6 +1874,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       if (staged !== parts) {
         const drawnChanged = state.parts === parts;
         state.restParts = state.restParts === parts ? staged : state.restParts;
+        state.stagedRests.clear();
         state.parts = drawnChanged ? staged : state.parts;
         regrouped = true;
       }
@@ -1993,6 +2043,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   function* stageSettledParts(bakedParts) {
     const { recipe, graph } = state;
     const reflected = stageObjectReflections(recipe, state.sourceRestParts, bakedParts, graph);
+    // With hidden nodes the sky traces a shorter list, which the landing stages itself.
+    if (traceExcludedNodes(recipe).size > 0) return;
     const sky = agentSceneModuleActive('floorSky', requestedModules) ? yield* agentSceneModule('floorSky').stageFloorSkySteps(recipe.environment, reflected ? reflected.parts : bakedParts, name => graph.getNode(name).worldMatrix, rememberSkyTraceReport) : reflected ? reflected.parts : bakedParts;
     const linked = stageLightLinks(recipe, sky);
     const rankedParts = partsToRank(recipe, linked);
@@ -2008,6 +2060,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     const settled = agentSceneModule('bakeDeferred').settledBake(plan, outcome, state.recipe);
     lightBake = settled.lightBake;
     const { reflected, restParts } = stageRestParts(state.recipe, state.sourceRestParts, lightBake && { ...lightBake, reused: false }, state.graph);
+    state.stagedRests.clear();
     Object.assign(state, { restParts, bakeSkipped: settled.bakeSkipped, bakeReport: settled.bakeReport, reflectionReport: reflected ? reflected.report : null });
     // A scene shown at its authored base pose (time null) keeps that pose when its light lands.
     publishPose(state, state.poseGraph && state.motionTime !== null ? poseAtPlayhead(state) : stagePose(state, null));
@@ -2101,7 +2154,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       const unchanged = next.size === state.stageHidden.size && [...next].every(id => state.stageHidden.has(id));
       if (unchanged) return false;
       state.stageHidden = next;
-      restageObjectReflections();
+      restageHiddenNodes();
       publishPose(state, state.motionTime !== null ? poseAtPlayhead(state) : stagePose(state, null));
       return true;
     },
