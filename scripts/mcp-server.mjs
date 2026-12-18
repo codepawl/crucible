@@ -1254,7 +1254,7 @@ const renderSettings = z.strictObject({
   quality: z.enum(['draft', 'realtime', 'realtime-high']).optional().describe('Glaze render quality; omit with budget.'),
   budget: z.strictObject({ secondsPerFrame: z.number().optional(), framesPerSecond: z.number().optional(), memoryMiB: z.number().optional() }).optional().describe('Auto-fit scale and quality to limits.'),
   timeline: z.strictObject({ start: z.number().min(0).max(60).optional() }).optional().describe('Play recipe timeline from start (no motion/animation).'),
-  audio: z.strictObject({ file: z.string().max(68), offset: z.number().min(0).max(3600).optional(), track: z.enum(['aac', 'pcm']).optional() }).optional().describe('Video audio file in --audio (.wav/.mp3/.ogg/.flac).'),
+  audio: z.strictObject({ file: z.string().max(68), offset: z.number().min(0).max(3600).optional(), track: z.enum(['aac', 'pcm']).optional(), voice: z.strictObject({ file: z.string().max(68), offset: z.number().min(0).max(3600).optional() }).optional(), loudness: z.number().min(-30).max(-9).optional() }).optional().describe('Video audio file in --audio (.wav/.mp3/.ogg/.flac). voice ducks music; loudness LUFS.'),
   encoder: z.enum(VIDEO_ENCODERS).optional().describe('cpu (default) or nvenc.'),
   passes: z.array(z.enum(RENDER_PASS_NAMES)).min(1).max(RENDER_PASS_NAMES.length).optional().describe('Raw render pass PNGs (opaque geometry).'),
   mattes: z.array(z.strictObject({ object: z.string().max(120).optional(), material: z.string().max(120).optional() })).max(8).optional().describe('Per-object/material ID mattes (topic jobs).'),

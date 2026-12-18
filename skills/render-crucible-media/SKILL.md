@@ -10,6 +10,7 @@ A render job is an immutable snapshot of one scene (`sessionId`, else the last u
 change the scene's revision, pose or checkpoints. The MCP server must have been started with `--jobs <abs private dir>`;
 MP4 also needs `ffmpeg` on PATH or `--ffmpeg <abs path>`, and sound needs `--audio <abs dir>`. Without `--jobs` the
 submit call fails: tell the user which launch option is missing.
+For music plus narration pass `settings.audio: { file: <music>, voice: { file: <voice> }, loudness? }`: the music ducks under the voice and the mix lands at `loudness` LUFS (default -14); `metrics.audioMix` reports the result. A single `file` plays unchanged.
 
 ## Steps
 

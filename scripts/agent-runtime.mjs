@@ -66,7 +66,7 @@ import { encodeRenderOutput, encodeMultilayerExr } from './render-output-encoder
 import { createFrameEncoder, videoCaptureFormat } from './frame-encoder.mjs';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
-import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds } from './job-audio.mjs';
+import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds, prepareStemMix } from './job-audio.mjs';
 import { filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
 import { LOOP_JOB_NOTE, loopSeamDiagnostic, loopStepReport } from './render-job-loop.js';
 import { isPreviewHost } from './preview-host.mjs';
@@ -1180,7 +1180,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       }
       const artifacts = [];
       const timeline = settings.timeline ? snapshot.recipe.timeline : undefined;
-      const audio = settings.audio ? await prepareAudio(settings) : undefined;
+      const audio = settings.audio ? await prepareAudio(settings, directory) : undefined;
+      if (audio?.mix) metrics.audioMix = audio.mix;
       const clipFormat = settings.kind === 'video' ? settings.format ?? 'mp4' : undefined;
       const clipFile = `render.${CLIP_FORMATS[clipFormat]?.extension ?? 'mp4'}`;
       if (settings.kind === 'video') {
@@ -1199,7 +1200,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const frameFormat = videoCaptureFormat({ pageEncodes, quality: settings.quality });
         encoder = createFrameEncoder({ executable: ffmpeg, output: join(directory, `${clipFile}.partial`),
           fps: settings.fps, format: frameFormat, width: outputWidth, height: outputHeight, signal, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, backend: settings.encoder === 'nvenc' ? 'gpu' : 'cpu',
-          audioArguments: settings.audio ? audioInputArguments(audio.path, settings.audio.offset) : [],
+          audioArguments: settings.audio ? audioInputArguments(audio.path, audio.offset) : [],
           audioCodec: settings.audio?.track === 'pcm' ? 'pcm' : 'aac', frameCount: settings.frameCount,
           clipFormat, highQuality: highQualityVideo });
         if (pageEncodes) frameReceiver.onChunk(chunk => encoder.writeChunk(chunk));
@@ -1400,13 +1401,18 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   }
 
   // The audio must cover the video from its offset, or ffmpeg would cut the picture short at the end of the sound.
-  async function prepareAudio(settings) {
+  async function prepareAudio(settings, directory) {
     if (!audioLibrary) throw new Error('Configure --audio with an absolute folder before rendering audio.');
     const path = await audioLibrary.resolve(settings.audio.file);
-    const fileSeconds = await measureStreamSeconds(ffmpeg, path, 'audio');
     const videoSeconds = settings.frameCount / settings.fps;
+    if (settings.audio.voice) {
+      const voicePath = await audioLibrary.resolve(settings.audio.voice.file);
+      const mixed = await prepareStemMix({ audio: settings.audio, musicPath: path, voicePath, videoSeconds, directory, executable: ffmpeg });
+      return { path: mixed.path, offset: 0, mix: mixed.mix };
+    }
+    const fileSeconds = await measureStreamSeconds(ffmpeg, path, 'audio');
     const availableSeconds = assertAudioCoversVideo(fileSeconds, settings.audio.offset, videoSeconds);
-    return { path, availableSeconds };
+    return { path, offset: settings.audio.offset, availableSeconds };
   }
 
   // Decodes both streams of the finished file; a gap beyond the encoder delay means picture and sound drifted apart.
@@ -2015,6 +2021,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (settings?.audio) {
           if (!audioLibrary) throw new Error('Configure --audio with an absolute folder before submitting a job with audio.');
           await audioLibrary.resolve(settings.audio.file);
+          if (settings.audio.voice) await audioLibrary.resolve(settings.audio.voice.file);
         }
         const snapshot = withSnapshotSkyColors(await invoke('snapshot', { sessionId, expectedRevision }));
         phase = 'rendering';

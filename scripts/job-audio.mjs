@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
-import { lstat, realpath } from 'node:fs/promises';
+import { lstat, realpath, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, sep } from 'node:path';
 import { AUDIO_FILE_PATTERN, audioFileNameError } from '../src/agent-scene-capabilities.js';
 import { videoFrameCount } from '../src/film-timeline.js';
+import { TARGET_VIDEO_LUFS, encodeWavPcm16, mixAndNormalizeStems } from '../src/video-audio.js';
 
 // Audio for render jobs: local files in one configured folder, chosen by plain file name. The agent never supplies a
 // path, URL or ffmpeg argument; ffmpeg only receives the resolved path and a fixed protocol whitelist.
@@ -91,4 +92,85 @@ export function measureStreamSeconds(executable, path, stream, { format } = {}) 
       try { resolve(parseSeconds(diagnostics)); } catch (error) { reject(error); }
     });
   });
+}
+
+// Voice over music: both stems are decoded to 48 kHz stereo floats, mixed in JavaScript (so the same inputs give the same
+// bytes, with no dependence on the ffmpeg build) and written as one 16-bit WAV that the encoder reads like any audio file.
+export const MIX_SAMPLE_RATE = OUTPUT_SAMPLE_RATE;
+export const MINIMUM_LOUDNESS_LUFS = -30;
+export const MAXIMUM_LOUDNESS_LUFS = -9;
+export const MIX_FILE_NAME = 'audio-mix.wav';
+const BYTES_PER_DECODED_FRAME = 8;
+
+/** Throws unless a loudness target is a number inside the range the mix can reach without clipping. */
+export function assertLoudnessTarget(loudness) {
+  if (!Number.isFinite(loudness) || loudness < MINIMUM_LOUDNESS_LUFS || loudness > MAXIMUM_LOUDNESS_LUFS) {
+    throw new RangeError(`audio.loudness must be within ${MINIMUM_LOUDNESS_LUFS} and ${MAXIMUM_LOUDNESS_LUFS} LUFS (integrated target, -14 suits web video).`);
+  }
+  return loudness;
+}
+
+/** ffmpeg arguments that decode `path` from `offsetSeconds` for at most `durationSeconds` to raw stereo floats on stdout. */
+export function stemDecodeArguments(path, offsetSeconds, durationSeconds) {
+  return ['-hide_banner', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file', '-ss', formatSeekSeconds(offsetSeconds), '-t', formatSeekSeconds(durationSeconds),
+    '-i', path, '-map', '0:a:0', '-vn', '-ac', '2', '-ar', String(OUTPUT_SAMPLE_RATE), '-f', 'f32le', 'pipe:1'];
+}
+
+/** Splits interleaved little-endian stereo floats into two channels. */
+export function deinterleaveStereo(bytes) {
+  const frameCount = Math.floor(bytes.length / BYTES_PER_DECODED_FRAME);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, frameCount * BYTES_PER_DECODED_FRAME);
+  const left = new Float32Array(frameCount);
+  const right = new Float32Array(frameCount);
+  for (let frame = 0; frame < frameCount; frame++) {
+    left[frame] = view.getFloat32(frame * BYTES_PER_DECODED_FRAME, true);
+    right[frame] = view.getFloat32(frame * BYTES_PER_DECODED_FRAME + 4, true);
+  }
+  return [left, right];
+}
+
+/** Decodes one stem to stereo channels, never reading more than the job needs. */
+export function decodeStemChannels(executable, path, { offsetSeconds, durationSeconds }) {
+  const maximumBytes = Math.ceil(durationSeconds * OUTPUT_SAMPLE_RATE) * BYTES_PER_DECODED_FRAME + BYTES_PER_DECODED_FRAME;
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, stemDecodeArguments(path, offsetSeconds, durationSeconds), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks = [];
+    let received = 0;
+    let diagnostics = '';
+    child.stdout.on('data', bytes => {
+      received += bytes.length;
+      if (received > maximumBytes) return child.kill();
+      chunks.push(bytes);
+    });
+    child.stderr.on('data', bytes => { diagnostics = (diagnostics + bytes).slice(-2048); });
+    const timer = setTimeout(() => child.kill(), PROBE_TIMEOUT_MS * 2);
+    child.once('error', reject);
+    child.once('close', code => {
+      clearTimeout(timer);
+      if (code !== 0 || received > maximumBytes) return reject(new Error(`ffmpeg could not decode ${path} for the audio mix: ${diagnostics.slice(-300) || 'output exceeded the job length'}`));
+      resolve(deinterleaveStereo(Buffer.concat(chunks)));
+    });
+  });
+}
+
+/** One WAV: the voice at full level, the music under it (ducked while the voice speaks), the sum set to `loudness` LUFS. */
+export function mixStemsToWav({ musicChannels, voiceChannels, durationSeconds, loudness = TARGET_VIDEO_LUFS }) {
+  if (!voiceChannels?.[0]?.length) throw new RangeError('audio.voice has no sound after its offset. Lower voice.offset or pass a longer voice file.');
+  if (!musicChannels?.[0]?.length) throw new RangeError('audio.file has no sound after its offset. Lower offset or pass a longer music file.');
+  const mixed = mixAndNormalizeStems({ voChannels: voiceChannels, bgmChannels: musicChannels, sampleRate: OUTPUT_SAMPLE_RATE, durationSeconds, targetLufs: assertLoudnessTarget(loudness) });
+  return { wav: encodeWavPcm16(mixed.channels, OUTPUT_SAMPLE_RATE), before: mixed.before, after: mixed.after, appliedGainDb: mixed.appliedGainDb };
+}
+
+/**
+ * Builds `audio-mix.wav` in the job's work folder from the music and voice files of `audio` and returns the file path the
+ * encoder reads (from offset 0). `decode` is injected so tests need no ffmpeg.
+ */
+export async function prepareStemMix({ audio, musicPath, voicePath, videoSeconds, directory, executable, decode = decodeStemChannels, write = writeFile }) {
+  const musicChannels = await decode(executable, musicPath, { offsetSeconds: audio.offset, durationSeconds: videoSeconds });
+  const voiceChannels = await decode(executable, voicePath, { offsetSeconds: audio.voice.offset, durationSeconds: videoSeconds });
+  assertAudioCoversVideo(musicChannels[0].length / OUTPUT_SAMPLE_RATE, 0, videoSeconds);
+  const { wav, before, after, appliedGainDb } = mixStemsToWav({ musicChannels, voiceChannels, durationSeconds: videoSeconds, loudness: audio.loudness });
+  const path = join(directory, MIX_FILE_NAME);
+  await write(path, wav);
+  return { path, mix: { loudnessBeforeLufs: before.integratedLufs, loudnessAfterLufs: after.integratedLufs, appliedGainDb } };
 }
