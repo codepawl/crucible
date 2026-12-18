@@ -1,0 +1,65 @@
+// One finding shape for every checker: the linter rules, scene diagnostics, render frame checks and the mesh gate.
+// Severities come from diagnostic-bag so a finding ranks the same way wherever it was produced.
+import { DIAGNOSTIC_SEVERITIES } from './diagnostic-bag.js';
+
+export const FINDING_SEVERITIES = DIAGNOSTIC_SEVERITIES;
+export const WHOLE_SCENE = 'scene';
+
+const CONTRACT_FIELDS = Object.freeze(['id', 'severity', 'message', 'where', 'fix']);
+
+function requireText(value, field, example) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new TypeError(`A finding needs a non-empty string ${field}, got ${JSON.stringify(value)}. Pass ${example}.`);
+  }
+  return value;
+}
+
+/**
+ * Build one finding: `id` names the rule, `where` names the node, part, asset or setting it concerns,
+ * and `fix` names the next action. Extra fields (counts, samples, measured values) ride along unchanged.
+ */
+export function createFinding({ id, severity, message, where, fix, ...details } = {}) {
+  requireText(id, 'id', 'the rule name such as "floating-part"');
+  if (!FINDING_SEVERITIES.includes(severity)) {
+    throw new RangeError(`A finding severity must be one of ${FINDING_SEVERITIES.join(', ')}, got ${JSON.stringify(severity)}. Pass one of those.`);
+  }
+  requireText(message, 'message', 'one sentence saying what is wrong');
+  requireText(where, 'where', `the node, part or asset name, or "${WHOLE_SCENE}"`);
+  requireText(fix, 'fix', 'the next action that resolves it');
+  return { id, severity, message, where, fix, ...details };
+}
+
+export function isFinding(value) {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  try {
+    createFinding(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Lift a checker's own entry into the contract while keeping its old fields: `code` or `kind` becomes `id`,
+ * `target`, `node_id` or `path` becomes `where`, and `fix_hint` becomes `fix`.
+ */
+export function withFindingContract(entry, fallback = {}) {
+  const where = entry.where ?? entry.target ?? entry.node_id ?? entry.path ?? fallback.where ?? WHOLE_SCENE;
+  const contract = {
+    id: entry.id ?? entry.code ?? entry.kind,
+    severity: entry.severity,
+    message: entry.message ?? fallback.message,
+    where,
+    fix: entry.fix ?? entry.fix_hint ?? fallback.fix,
+  };
+  const legacy = Object.fromEntries(Object.entries(entry).filter(([field]) => !CONTRACT_FIELDS.includes(field)));
+  return createFinding({ ...legacy, ...contract });
+}
+
+/** A bag result whose findings all follow the contract, with the bag's own fields (code, node_id, fix_hint) kept. */
+export function toFindingResult(bag, options) {
+  const result = bag.toResult(options);
+  return { ...result, findings: result.findings.map(finding => withFindingContract(finding)) };
+}

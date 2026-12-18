@@ -6,6 +6,7 @@
  */
 import { agentSceneModule } from './agent-scene-modules.js';
 import { realismDiagnostics } from './realism-checks.js';
+import { withFindingContract } from './finding-contract.js';
 
 const PLAIN_SURFACE_TAGS = new Set(['surface', 'gltf']);
 const LAYER_FIELDS = ['clearcoat', 'sheenColor', 'specular', 'specularColor', 'anisotropy', 'iridescence'];
@@ -16,7 +17,7 @@ const SPECULAR_FIELDS_READ_ON_WATER = ['specular', 'specularColor'];
 const TRANSMISSION_DETAIL_FIELDS = ['thickness', 'attenuationColor', 'attenuationDistance'];
 
 export function diagnostic(kind, severity, target, message, fix) {
-  return { kind, severity, target, message, fix };
+  return withFindingContract({ kind, severity, target, message, fix });
 }
 
 function hasValue(material, field) {

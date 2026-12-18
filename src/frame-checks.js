@@ -4,6 +4,8 @@
  * message, fix); each fix names a field and a value to try. Framing is sphere-against-frustum math on part bounds and
  * exposure reads a 64 by 64 copy of the frame. The stale bake check lives in `agent-bake.js`, which loads with a bake.
  */
+import { withFindingContract } from './finding-contract.js';
+
 const TINY_SUBJECT_RATIO = 0.05;
 const BLACK_LUMA = 5 / 255;
 const WHITE_LUMA = 250 / 255;
@@ -15,7 +17,7 @@ const MAXIMUM_JOB_DIAGNOSTICS = 16;
 
 /** A finding names the parts it concerns in `nodes` and carries its numbers as extra fields. */
 function warning(kind, target, message, fix, details = {}) {
-  return { kind, severity: 'warning', target, message, fix, ...details };
+  return withFindingContract({ kind, severity: 'warning', target, message, fix, ...details });
 }
 
 /** At most 8 part names for a finding, with `nodeCount` when more were left out. */

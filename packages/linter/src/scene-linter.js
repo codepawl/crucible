@@ -1,6 +1,7 @@
 import { localBounds, orientedSize } from '../../../src/oriented-size.js';
 import { createSceneBvhCache } from '../../../src/scene-bvh-cache.js';
 import { createDiagnosticBag } from '../../../src/diagnostic-bag.js';
+import { toFindingResult } from '../../../src/finding-contract.js';
 import { extractIgnoreMap, LINTER_RULES, resolveLinterOptions, roundMeters } from './rules.js';
 import { checkPenetrations } from './penetration.js';
 import { checkFloatingParts } from './floating.js';
@@ -291,5 +292,5 @@ export function lintScene({ recipe = null, parts = [], revision = 0, bvhCache = 
     }
   }
 
-  return bag.toResult({ stage: 'linter', maxFindings: resolved.maxFindings });
+  return toFindingResult(bag, { stage: 'linter', maxFindings: resolved.maxFindings });
 }

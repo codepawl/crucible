@@ -1,6 +1,7 @@
 import { resolveShadowLight } from './shadow-light.js';
 import { resolveEffects } from './effects.js';
 import { postStepSupport } from './shader-registry.js';
+import { withFindingContract } from './finding-contract.js';
 
 /**
  * Diagnostics for a frame that renders without error but not as asked. They use the shape of `agent-diagnostics.js`
@@ -10,7 +11,7 @@ const SHADOW_DISAGREEMENT_DEGREES = 10;
 const NO_DIAGNOSTICS = Object.freeze([]);
 
 function warning(kind, target, message, fix) {
-  return { kind, severity: 'warning', target, message, fix };
+  return withFindingContract({ kind, severity: 'warning', target, message, fix });
 }
 
 function angleBetweenDegrees(first, second) {
