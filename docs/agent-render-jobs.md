@@ -133,7 +133,7 @@ editor is a non-goal of the engine (`docs/goal.md`), so there are no layers, ove
 | `motionStart` | Second of the motion clock the shot starts at. Omitted, the shot reads the motion at its place on the timeline, so a non-looping motion must cover it. Only for recipes with motion, physics or cloth. |
 | `camera` | A partial camera (`eye`, `target`, `up`, `fov`, `near`, `far`) on top of the sampled camera. Omitted, the shot keeps the camera of the motion tracks. |
 | `focusDistance`, `blur` | Depth of field for this shot: focus distance 0.01 to 100000 m and blur 0 to 1. Each is optional and replaces the recipe `effects.depthOfField` value for the shot only, so a close-up can pull focus without a global setting. A seek into a shot gives the same bytes as the frame in a sequence. |
-| `dip` | 0.05 to 4 s. The previous shot fades to black over the first half and this one fades up over the second half. |
+| `dip` | 0.05 to 4 s. The previous shot fades to black over the first half and this one fades up over the second half. The dip dims the finished frame, so fog, glow and bloom reach black at the cut with the lit surfaces. |
 
 ### Markers
 
