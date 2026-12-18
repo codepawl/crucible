@@ -24,5 +24,5 @@ export const publishedDocuments = [
   'finding-contract.md',
   // Guides that other published guides and llms.txt link to (#1249).
   'addons.md', 'reference-fit.md', 'scene-query.md', 'line-art.md', 'rain.md', 'mesh-blend.md', 'kinetic-text.md', 'material-maps.md', 'user-passes.md', 'clip-planes.md', 'meshlets.md',
-  'canvas2d-overlay.md', 'cru-v2-video.md', 'webgpu-decision.md', 'device-policy.md', 'packs.md', 'pack.md', 'showcase.md', 'cli-agent.md',
+  'canvas2d-overlay.md', 'culling-lod.md', 'cru-v2-video.md', 'webgpu-decision.md', 'device-policy.md', 'packs.md', 'pack.md', 'showcase.md', 'cli-agent.md',
 ];
