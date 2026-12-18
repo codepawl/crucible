@@ -1,1 +1,0 @@
-- `loadSpringSoftBody` from the cloth addon gives a spring mesh soft body with a goal toward a rest or animated pose, plasticity, bending springs and the cloth colliders (#3752)

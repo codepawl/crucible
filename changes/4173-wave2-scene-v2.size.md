@@ -1,8 +1,0 @@
-- entry:agent-scene+lazy: lazy scene-v2 compiler, meter-baked geo builders, semantic anchors, and 6-constraint DAG solver add 43.8 KB gzip to the lazy agent modules.
-- entry:agent-asset+lazy: shared lazy agent-scene-v2 and scene-v2 package chunks loaded on demand add 42.6 KB gzip to lazy asset modules.
-- entry:wireframe-pass+lazy: shared lazy scene-v2 and v2 linter integration chunks add 45.3 KB gzip to lazy wireframe-pass modules.
-- entry:game+lazy: shared lazy scene-v2 schema, geo, and constraint solver modules add 43.7 KB gzip to lazy game modules.
-- entry:studio+lazy: shared lazy scene-v2 runtime and v2 linter integration modules add 44.3 KB gzip to lazy Studio modules.
-- scene:agent-scene: lazy sceneV2 dispatch hook, authored-pose tracking, and v2 geometry/stage routing in createAgentScene add 705 bytes gzip while entry:core stays at +0 bytes.
-- scene:agent-scene+lazy: lazy agent-scene-v2 runtime, geometry-v2 primitives, and packages/scene-v2 solver add 42.5 KB gzip to lazy scene modules.
-- goal:agent-scene: the 705-byte gzip lazy dispatch hook in createAgentScene routes schemaVersion 2 recipes to agentSceneModule('sceneV2') and preserves authored-pose idempotency without pulling scene-v2 into entry:core.

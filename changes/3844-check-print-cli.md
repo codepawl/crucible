@@ -1,1 +1,0 @@
-- `crucible check-print <file>` tells you from a terminal whether an OBJ, STL or PLY file is ready to print: closed surface, wall thickness, overhang, bed fit and volume (#3844)

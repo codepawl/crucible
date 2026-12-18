@@ -1,1 +1,0 @@
-- `preflightPhysicsMotors` reports before a bake whether each rigid body joint motor can lift or hold its load against gravity (#3752)

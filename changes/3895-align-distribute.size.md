@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: align and distribute (about 3.2 KB gzip) load only when a scene_apply operation names an operator; the core entries grow by 29 and 3 bytes for the geometry the operators measure.

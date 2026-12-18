@@ -1,1 +1,0 @@
-- A row in the Animate timeline has a mute button: a muted part holds its base value in playback, previews and renders, while its keys stay in the saved scene and in the clip length (#3963)

@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the shared curve sweep gained a clean point at a zero-size end and per-ring size and roll (243 bytes gzip); the new fill, offset and edit code is its own addon, `curve-shape`, and is not in this bundle.

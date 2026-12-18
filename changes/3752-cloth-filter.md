@@ -1,1 +1,0 @@
-- A `cloth` sculpt filter makes the unmasked surface sag, inflate, expand or pinch for up to 64 steps while its edges stay near their starting length (#3752)
