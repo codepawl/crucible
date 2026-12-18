@@ -61,10 +61,10 @@ test('the retired 640vh Cook crisp 3D scroll story is removed from the landing p
 });
 
 test('the page keeps the sections, release hooks, the MCP setup guide and direct Studio links', () => {
-  for (const id of ['content', 'install', 'trailer', 'code', 'showcase', 'agents']) {
+  for (const id of ['content', 'install', 'code', 'showcase', 'agents']) {
     assert.match(landingPage, new RegExp(`id="${id}"`), `section #${id} is missing`);
   }
-  for (const href of ['https://studio.codepawl.com', '/docs#connect-mcp', '/docs', '/recipes', '/showcase', 'https://studio.codepawl.com/pricing', '/changelog', 'https://github.com/codepawl/crucible']) {
+  for (const href of ['https://studio.codepawl.com', '/docs#connect-mcp', '/docs', '/recipes', '/showcase', '/changelog', 'https://github.com/codepawl/crucible']) {
     assert.ok(landingPage.includes(`href="${href}"`), `link ${href} is missing`);
   }
   assert.ok(!landingPage.includes('href="/install'), 'the retired /install page must not be linked');

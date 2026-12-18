@@ -12,6 +12,7 @@ initNavMenu();
 import { observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
 import { STUDIO_URL, legacyHomeRedirectUrl } from './studio-links.js';
+import { pickStarters } from './landing-starters.js';
 
 const legacyHomeTarget = legacyHomeRedirectUrl(window.location);
 if (legacyHomeTarget) {
@@ -117,6 +118,8 @@ observeCodeBlocks(page);
 
 const promptForm = document.getElementById('prompt-form');
 const promptInput = document.getElementById('prompt-input');
+const promptStarters = document.getElementById('prompt-starters');
+const STARTER_COUNT = 4;
 
 function launchInStudio(rawPrompt) {
   const cleanPrompt = rawPrompt.trim();
@@ -134,17 +137,42 @@ function fitPromptHeight() {
   promptInput.style.height = `${promptInput.scrollHeight}px`;
 }
 
-if (promptForm && promptInput) {
+// Each visit shows a different few suggestions from the pool. The markup keeps four so the row works without script.
+function showStarters() {
+  const buttons = pickStarters(STARTER_COUNT).map(({ label, prompt }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'starter-btn';
+    button.dataset.prompt = prompt;
+    button.textContent = label;
+    return button;
+  });
+  promptStarters.replaceChildren(...buttons);
+}
+
+function useStarter(starter) {
+  promptInput.value = starter.dataset.prompt ?? '';
+  promptInput.dispatchEvent(new Event('input'));
+  promptInput.focus();
+  promptInput.setSelectionRange(promptInput.value.length, promptInput.value.length);
+}
+
+// The suggestions step aside once the person writes their own prompt, and come back when the box is empty.
+function syncStartersToInput() {
+  promptStarters.dataset.idle = String(!promptInput.value.trim());
+}
+
+if (promptForm && promptInput && promptStarters) {
   if (!globalThis.CSS?.supports?.('field-sizing', 'content')) {
     promptInput.addEventListener('input', fitPromptHeight);
   }
-  for (const starter of document.querySelectorAll('.starter-btn')) {
-    starter.addEventListener('click', () => {
-      promptInput.value = starter.dataset.prompt ?? '';
-      promptInput.dispatchEvent(new Event('input'));
-      promptInput.focus();
-    });
-  }
+  showStarters();
+  syncStartersToInput();
+  promptInput.addEventListener('input', syncStartersToInput);
+  promptStarters.addEventListener('click', (event) => {
+    const starter = event.target.closest('.starter-btn');
+    if (starter) useStarter(starter);
+  });
   promptInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
