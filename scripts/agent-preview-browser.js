@@ -70,7 +70,8 @@ import { createSceneQuery } from '../src/scene-query.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { blendSnapshotOver, drawOverlayCanvas, mixFrameTowardColour, snapshotFrame } from './frame-compositor.js';
 import { auditOverlayLayout, paintOverlayShot, projectWithViewProjection } from '../src/canvas2d-overlay.js';
-import { calloutTargetCentre } from '../src/film-overlays.js';
+import { createCalloutCentres } from '../src/film-overlays.js';
+import { drawnBoundsOf } from '../src/posed-bounds.js';
 import { OVERLAY_FONT_FAMILY, OVERLAY_FONT_WEIGHTS } from '../src/overlay-fonts.js';
 import { paintFrameOverlay, frameOverlayImageIds } from '../src/frame-overlay.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
@@ -694,8 +695,9 @@ function recipeNodesOf(record) {
   return record.overlayNodes.nodes;
 }
 
-function nodeWorldCentre(record, nodeId) {
-  return calloutTargetCentre(nodeId, recipeNodesOf(record), record.scene.worldBounds());
+// One measurement per frame serves every callout, and a skinned or morphed target is measured as drawn, not at rest (#4414).
+function calloutCentresOf(record, overlays) {
+  return createCalloutCentres({ nodes: recipeNodesOf(record), targets: overlays.map(overlay => overlay.target), measureParts: names => drawnBoundsOf(record.scene, names) });
 }
 
 function drawTimelineOverlays(record, overlays, shotName, dip) {
@@ -707,8 +709,9 @@ function drawTimelineOverlays(record, overlays, shotName, dip) {
     surface.height = height;
   }
   const viewProjection = record.renderer.viewProjection;
+  const nodeCentreOf = calloutCentresOf(record, overlays);
   const projectTarget = target => {
-    const worldPoint = Array.isArray(target) ? target : nodeWorldCentre(record, target);
+    const worldPoint = Array.isArray(target) ? target : nodeCentreOf(target);
     return worldPoint ? projectWithViewProjection(viewProjection, worldPoint, width, height) : null;
   };
   const layers = overlays.map(overlay => ({ ...overlay, id: `${shotName}/${overlay.id}` }));

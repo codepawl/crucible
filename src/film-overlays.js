@@ -235,6 +235,14 @@ export function activeOverlaysAt(overlays, shotTime, shotDuration) {
  * at what it holds and a hidden or empty node has no centre.
  */
 export function calloutTargetCentre(nodeId, nodes, partBounds) {
+  const subtree = subtreeIdsOf(nodeId, nodes);
+  const parts = partBounds.filter(bounds => subtree.has(bounds.name));
+  if (parts.length === 0) return null;
+  return [0, 1, 2].map(axis => (Math.min(...parts.map(part => part.min[axis])) + Math.max(...parts.map(part => part.max[axis]))) / 2);
+}
+
+/** `nodeId` and every node below it. */
+export function subtreeIdsOf(nodeId, nodes) {
   const childrenByParent = new Map();
   for (const node of nodes) {
     if (node.parent === null || node.parent === undefined) continue;
@@ -250,7 +258,23 @@ export function calloutTargetCentre(nodeId, nodes, partBounds) {
       pending.push(childId);
     }
   }
-  const parts = partBounds.filter(bounds => subtree.has(bounds.name));
-  if (parts.length === 0) return null;
-  return [0, 1, 2].map(axis => (Math.min(...parts.map(part => part.min[axis])) + Math.max(...parts.map(part => part.max[axis]))) / 2);
+  return subtree;
+}
+
+/**
+ * The callout centres of one frame. `measureParts(names)` returns the part bounds of those node ids and runs at most once, the
+ * first time a node target is read, with the nodes of every node target of the frame; a frame of world points never measures.
+ */
+export function createCalloutCentres({ nodes, targets, measureParts }) {
+  let measured = null;
+  return nodeId => {
+    if (!measured) {
+      const names = new Set();
+      for (const target of targets) {
+        if (typeof target === 'string') for (const id of subtreeIdsOf(target, nodes)) names.add(id);
+      }
+      measured = measureParts(names);
+    }
+    return calloutTargetCentre(nodeId, nodes, measured);
+  };
 }
