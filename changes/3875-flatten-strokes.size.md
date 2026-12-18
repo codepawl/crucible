@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the paint node reads and mirrors the new stroke `symmetry` and `blend` fields, which stored strokes need to replay mirrored.

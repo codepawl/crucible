@@ -1,1 +1,0 @@
-- Comb, cut, lengthen, puff, smooth and pinch hair with a groom brush in Studio: drag on the strands and the whole drag undoes in one step (#3881)

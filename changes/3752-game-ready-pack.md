@@ -1,1 +1,0 @@
-- `loadGameReadyPack()` gives `packOrmTexture`, `collisionMeshFor`, `collisionNames`, `texelDensityReport` and `scaleUvToTexelDensity`: library functions for a packed occlusion-roughness-metallic image, collision meshes with a name and export flag, and texel density readout and target (#3752)

@@ -1,1 +1,0 @@
-- `scene_restore` and undo draw an animated scene at the time it was saved, not at the time the preview last seeked to (#4345)

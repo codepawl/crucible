@@ -1,6 +1,6 @@
 // Re-encodes the textures of a GLB as KTX2 (KHR_texture_basisu), the way the dataset packs do (#2982).
 //
-//   node scripts/encode-glb-ktx2.mjs <input.glb> <output.glb> [--max-texture 2048] [--toktx <path>] [--threads 2] [--quality default|high]
+//   node scripts/encode-glb-ktx2.mjs <input.glb> <output.glb> [--max-texture 2048] [--max-normal-texture 1024] [--toktx <path>] [--threads 2] [--quality default|high]
 //
 // Colour maps (base colour, emissive) and data maps (roughness, occlusion, ...) become ETC1S; normal maps become UASTC with RDO.
 // --quality high encodes base colour as UASTC with RDO instead of ETC1S: sharper small text, a larger file.
@@ -24,7 +24,7 @@ export const TOKTX_ADVICE = 'Install toktx from KTX-Software (https://github.com
 
 export const QUALITIES = ['default', 'high'];
 const MAXIMUM_IMAGES = 256;
-const MAXIMUM_NORMAL_EDGE = 1024;
+export const DEFAULT_MAXIMUM_NORMAL_EDGE = 1024;
 // The packs' encodings: ETC1S for colour and data maps, UASTC with RDO and zstd for normal maps.
 export const ENCODER_ARGUMENTS = {
   colour: ['--encode', 'etc1s', '--clevel', '0', '--qlevel', '128', '--assign_oetf', 'srgb', '--assign_primaries', 'bt709'],
@@ -33,6 +33,8 @@ export const ENCODER_ARGUMENTS = {
   normal: ['--encode', 'uastc', '--uastc_quality', '1', '--uastc_rdo_l', '2', '--zcmp', '18', '--assign_oetf', 'linear', '--assign_primaries', 'none'],
 };
 
+const NUMERIC_OPTIONS = Object.freeze({ '--max-texture': 'maxTexture', '--max-normal-texture': 'maxNormalTexture', '--threads': 'threads' });
+
 /** The quality name, or an error that lists the valid ones. */
 export function requireQuality(quality) {
   if (!QUALITIES.includes(quality)) throw new Error(`Unknown quality ${JSON.stringify(quality)}. Pass one of: ${QUALITIES.join(', ')}.`);
@@ -40,7 +42,7 @@ export function requireQuality(quality) {
 }
 
 export function parseArguments(argv) {
-  const options = { maxTexture: 2048, threads: 2, toktx: undefined, quality: 'default' };
+  const options = { maxTexture: 2048, maxNormalTexture: DEFAULT_MAXIMUM_NORMAL_EDGE, threads: 2, toktx: undefined, quality: 'default' };
   const positional = [];
   for (let index = 0; index < argv.length; index++) {
     const name = argv[index];
@@ -51,10 +53,11 @@ export function parseArguments(argv) {
     const value = argv[++index];
     if (name === '--toktx' && value) options.toktx = value;
     else if (name === '--quality') options.quality = requireQuality(value);
-    else if ((name === '--max-texture' || name === '--threads') && Number.isFinite(Number(value))) options[name === '--threads' ? 'threads' : 'maxTexture'] = Number(value);
-    else throw new Error(`Unknown or invalid option ${name}. Options: --max-texture <pixels>, --threads <count>, --toktx <path>, --quality ${QUALITIES.join('|')}.`);
+    else if (Object.hasOwn(NUMERIC_OPTIONS, name) && Number.isFinite(Number(value))) options[NUMERIC_OPTIONS[name]] = Number(value);
+    else throw new Error(`Unknown or invalid option ${name}. Options: --max-texture <pixels>, --max-normal-texture <pixels>, --threads <count>, --toktx <path>, --quality ${QUALITIES.join('|')}.`);
   }
   requireFiniteInRange('encode-glb-ktx2', 'maxTexture', options.maxTexture, 4, 8192, true);
+  requireFiniteInRange('encode-glb-ktx2', 'maxNormalTexture', options.maxNormalTexture, 4, 8192, true);
   requireFiniteInRange('encode-glb-ktx2', 'threads', options.threads, 1, 16, true);
   if (positional.length !== 2) throw new Error('Pass <input.glb> and <output.glb>.');
   return { input: positional[0], output: positional[1], options };
@@ -96,8 +99,9 @@ export function createToktxEncoder(toktxPath, threads = 2) {
   };
 }
 
-function multipleOfFour(edge) {
-  return Math.max(4, Math.round(edge / 4) * 4);
+// Rounds to a multiple of 4 without going past the limit, so a cap of 6 gives 4, not 8.
+function multipleOfFour(edge, edgeLimit) {
+  return Math.max(4, Math.min(Math.round(edge / 4) * 4, Math.floor(edgeLimit / 4) * 4));
 }
 
 /** A PNG with both edges a multiple of 4, at most `edgeLimit` on the long side, without an alpha channel when the image is opaque. */
@@ -106,7 +110,7 @@ export async function prepareSourcePng(imageBytes, edgeLimit) {
   const { width, height } = await image.metadata();
   const scale = Math.min(1, edgeLimit / Math.max(width, height));
   const { isOpaque } = await image.stats();
-  let resized = image.resize(multipleOfFour(width * scale), multipleOfFour(height * scale), { fit: 'fill' });
+  let resized = image.resize(multipleOfFour(width * scale, edgeLimit), multipleOfFour(height * scale, edgeLimit), { fit: 'fill' });
   if (isOpaque) resized = resized.removeAlpha();
   return resized.png().toBuffer();
 }
@@ -115,7 +119,7 @@ export async function prepareSourcePng(imageBytes, edgeLimit) {
  * Returns { glb, images, imageBytesBefore, imageBytesAfter, inputBytes }. `encodeKtx2(png, kind)` returns (or resolves to) the KTX2 file for one
  * prepared PNG; kind is 'colour', 'data', 'normal' or, for base colour at quality high, 'colourHigh'. It is injectable so a test can run without toktx.
  */
-export async function encodeGlbKtx2(buffer, { maxTexture = 2048, quality = 'default', encodeKtx2 }) {
+export async function encodeGlbKtx2(buffer, { maxTexture = 2048, maxNormalTexture = DEFAULT_MAXIMUM_NORMAL_EDGE, quality = 'default', encodeKtx2 }) {
   requireQuality(quality);
   if (typeof encodeKtx2 !== 'function') throw new TypeError('encodeGlbKtx2 needs encodeKtx2(png, kind). Use createToktxEncoder(findToktx()).');
   const { json, binary } = readGlb(buffer);
@@ -133,7 +137,7 @@ export async function encodeGlbKtx2(buffer, { maxTexture = 2048, quality = 'defa
     imageBytesBefore += original.length;
     if (image.mimeType === 'image/ktx2') continue;
     const kind = kinds.get(imageIndex) ?? 'data';
-    const edgeLimit = kind === 'normal' ? Math.min(maxTexture, MAXIMUM_NORMAL_EDGE) : maxTexture;
+    const edgeLimit = kind === 'normal' ? Math.min(maxTexture, maxNormalTexture) : maxTexture;
     replacementByView.set(image.bufferView, await encodeKtx2(await prepareSourcePng(original, edgeLimit), kind === 'colour' && quality === 'high' ? 'colourHigh' : kind));
     image.mimeType = 'image/ktx2';
     encodedImages.add(imageIndex);
@@ -147,7 +151,7 @@ export async function encodeGlbKtx2(buffer, { maxTexture = 2048, quality = 'defa
 async function main() {
   const { input, output, options } = parseArguments(process.argv.slice(2));
   const encodeKtx2 = createToktxEncoder(findToktx(options.toktx), options.threads);
-  const result = await encodeGlbKtx2(readFileSync(input), { maxTexture: options.maxTexture, quality: options.quality, encodeKtx2 });
+  const result = await encodeGlbKtx2(readFileSync(input), { maxTexture: options.maxTexture, maxNormalTexture: options.maxNormalTexture, quality: options.quality, encodeKtx2 });
   writeFileSync(output, result.glb);
   console.log(JSON.stringify({ inputBytes: result.inputBytes, outputBytes: result.glb.length, images: result.images, imageBytesBefore: result.imageBytesBefore, imageBytesAfter: result.imageBytesAfter }));
 }

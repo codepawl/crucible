@@ -344,15 +344,15 @@ On one four-map lamp asset, `bc7` took 16 MiB of texture memory against 85 MiB f
 
 ### Making KTX2 textures
 
-`scene_export_glb` runs the same encoder, or the WebAssembly one of `@codepawlhq/crucible-ktx2-encode` when `toktx` is not installed, when you pass `textureCompression: 'ktx2'` (or `'ktx2-sharp'` for the script's `--quality high`); see [GLB export](export-glb.md#mcp-tool). The script below does the same for a file on disk. To read the texture memory of a loaded scene as the renderer counts it, call `scene_inspect` with `profile: true` and read `profile.textureBytes`.
+`scene_export_glb` runs the same encoder, or the WebAssembly one of `@codepawlhq/crucible-ktx2-encode` when `toktx` is not installed, when you pass `textureCompression: 'ktx2-download'` (or `'ktx2-hero'` for the script's `--quality high`); see [GLB export](export-glb.md#mcp-tool). The script below does the same for a file on disk. To read the texture memory of a loaded scene as the renderer counts it, call `scene_inspect` with `profile: true` and read `profile.textureBytes`.
 
 `scripts/encode-glb-ktx2.mjs` re-encodes the textures of a GLB as KTX2 (`KHR_texture_basisu`) with `toktx` from [KTX-Software](https://github.com/KhronosGroup/KTX-Software/releases).
 
 ```sh
-node scripts/encode-glb-ktx2.mjs scan.glb scan-ktx2.glb [--max-texture 2048] [--toktx <path>] [--threads 2] [--quality default|high]
+node scripts/encode-glb-ktx2.mjs scan.glb scan-ktx2.glb [--max-texture 2048] [--max-normal-texture 1024] [--toktx <path>] [--threads 2] [--quality default|high]
 ```
 
-- Color maps (base color, emissive) and data maps (roughness, occlusion and the rest) become ETC1S. Normal maps become UASTC with RDO and are capped at 1024 pixels.
+- Color maps (base color, emissive) and data maps (roughness, occlusion and the rest) become ETC1S. Normal maps become UASTC with RDO and are capped at 1024 pixels, or at `--max-normal-texture`.
 - `--quality high` encodes color maps as UASTC with RDO. Use it for small printed text or fine lines, where ETC1S blurs. The file grows several times, and the GPU copy is BC7 either way.
 - Every image gets a full mip chain, and both edges are rounded to a multiple of 4.
 - PNG, JPEG and WebP images are read. Images that are already KTX2 stay. Meshopt geometry is copied byte for byte.

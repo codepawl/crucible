@@ -1,1 +1,0 @@
-- Hair `groom` accepts three new strokes, `curl`, `frizz` and `noise`, that curl strands in a helix, break up their uniform look and wave them together, with the root fixed (#3881).

@@ -1,1 +1,0 @@
-- `loadCustomNormals()` gives eight library functions that reset, average, set from faces, copy and paste, point at a target, smooth and flip the custom corner normals of a face or vertex selection (#3752)

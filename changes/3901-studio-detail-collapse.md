@@ -1,1 +1,0 @@
-- Studio sculpt mode has a Detail tool: click or drag on the model to split long edges, with a Detail size and a Collapse short edges switch (#3901)

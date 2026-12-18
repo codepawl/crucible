@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  WEBGPU_FRAME_RULES,
+  WEBGPU_MATERIAL_RULES,
+  WEBGPU_OPTION_RULES,
+  WEBGPU_PART_RULES,
+  supportsWebGpuGlazeFrame,
+  supportsWebGpuGlazeScene,
+} from '../src/glaze-webgpu-support.js';
+
+const read = file => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+const rendererSource = read('renderer.js');
+const unique = names => [...new Set(names)].sort();
+
+function identifiers(text) {
+  return [...text.matchAll(/(\w+)\s*(?:=|,|$)/g)].map(match => match[1]);
+}
+
+function rendererOptionNames() {
+  const constructorLine = rendererSource.split('\n').find(line => line.includes('constructor(canvas, parts, {'));
+  const destructure = constructorLine.slice(constructorLine.indexOf('{ batching'), constructorLine.lastIndexOf('} = {}'));
+  return unique(identifiers(destructure).filter(name => /^[a-z][A-Za-z]+$/.test(name) && !['null', 'true', 'false'].includes(name)));
+}
+
+function fieldNames(source, pattern) {
+  return unique([...source.matchAll(pattern)].map(match => match[1]));
+}
+
+function frameFieldNames() {
+  const renderFrame = rendererSource.slice(rendererSource.indexOf('  renderFrame(frame) {'));
+  const destructured = renderFrame.match(/const \{([^}]*)\} = frame;/)[1];
+  return unique([
+    ...identifiers(destructured).filter(name => /^[a-z][A-Za-z]+$/.test(name) && name !== 'false'),
+    ...fieldNames(rendererSource, /\bframe\??\.([A-Za-z]+)/g),
+    ...fieldNames(read('camera.js'), /\bframe\??\.([A-Za-z]+)/g),
+    ...fieldNames(read('seamless-loop.js'), /\bframe\??\.([A-Za-z]+)/g),
+  ]);
+}
+
+function assertClassified(kind, names, rules) {
+  const unclassified = names.filter(name => !(name in rules));
+  assert.deepEqual(unclassified, [], `${kind} not classified in src/glaze-webgpu-support.js: add each as drawn, ignored or refused with the issue that will port it`);
+}
+
+test('every CrucibleRenderer option is allowed or refused with a reason', () => {
+  const names = rendererOptionNames();
+  assert.ok(names.length > 25 && names.includes('clipPlanes') && names.includes('exactFrames'));
+  assertClassified('renderer options', names, WEBGPU_OPTION_RULES);
+});
+
+test('every frame field the WebGL2 render path reads is allowed or refused with a reason', () => {
+  const names = frameFieldNames();
+  assert.ok(names.includes('effects') && names.includes('outputFramebuffer') && names.includes('eye'));
+  assertClassified('frame fields', names, WEBGPU_FRAME_RULES);
+});
+
+test('every material and part field the WebGL2 renderer reads is classified', () => {
+  const materials = fieldNames(rendererSource, /\b[mM]aterial\??\.([A-Za-z]+)/g);
+  const parts = fieldNames(rendererSource, /\b(?:part|parts\[0\])\??\.([A-Za-z]+)/g);
+  assertClassified('material fields', materials, WEBGPU_MATERIAL_RULES);
+  assertClassified('part fields', parts, WEBGPU_PART_RULES);
+});
+
+test('every refused entry names the issue that will port it', () => {
+  const tables = { option: WEBGPU_OPTION_RULES, material: WEBGPU_MATERIAL_RULES, part: WEBGPU_PART_RULES, frame: WEBGPU_FRAME_RULES };
+  for (const [kind, rules] of Object.entries(tables)) {
+    for (const [name, rule] of Object.entries(rules)) {
+      if (rule.reason) assert.match(rule.reason, /\(#\d{4}\)$/, `${kind} "${name}" needs a (#issue) at the end of its reason`);
+    }
+  }
+});
+
+const plainPart = {
+  geometry: { positions: new Float32Array(9), normals: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) },
+  matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+  material: { color: [0.8, 0.2, 0.2], roughness: 0.4, metallic: 0.1 },
+};
+
+test('a plain PBR scene stays supported', () => {
+  assert.deepEqual(supportsWebGpuGlazeScene([plainPart]), { supported: true, reasons: [], reason: null });
+  const richPart = { ...plainPart, name: 'a', castShadow: true, skin: {}, material: { ...plainPart.material, alphaMode: 'blend', opacity: 0.5, tag: 'gltf', doubleSided: true } };
+  const richOptions = { hdr: true, samples: 4, ground: false, depth: false, clipPlanes: null };
+  assert.equal(supportsWebGpuGlazeScene([richPart], richOptions).supported, true);
+  const frame = { eye: [0, 1, 3], target: [0, 0, 0], fov: 45, exposure: 1, time: 2, effects: { bloom: { strength: 0 }, saturation: 1 } };
+  assert.equal(supportsWebGpuGlazeFrame(frame).supported, true);
+  const sceneFrame = { ...frame, effects: { ...frame.effects, exposure: 1.4 }, exposure: 1.4 };
+  assert.equal(supportsWebGpuGlazeFrame(sceneFrame).supported, true, 'effects.exposure is a copy of frame.exposure, not a post effect');
+});
+
+test('options outside the allowlist are refused with the issue that ports them', () => {
+  const refusedOptions = { clipPlanes: [[0, 1, 0, 0]], shadowCascades: {}, shading: 'flat', look: {}, reversedDepth: true, exactFrames: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
+  for (const [name, value] of Object.entries(refusedOptions)) {
+    const verdict = supportsWebGpuGlazeScene([plainPart], { [name]: value });
+    assert.equal(verdict.supported, false, name);
+    assert.match(verdict.reason, /\(#\d{4}\)$/, name);
+  }
+  const declared = Object.assign(() => {}, { backends: ['webgl2', 'webgpu'] });
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, false, 'no pass runs on WebGPU yet, even one that declares it');
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [] }).supported, true);
+  const unknown = supportsWebGpuGlazeScene([plainPart], { surprise: 1 });
+  assert.equal(unknown.supported, false);
+  assert.match(unknown.reason, /\(#4359\)/);
+});
+
+test('materials, parts and environments outside the allowlist are refused', () => {
+  const numeric = new Set(['transmission', 'coat']);
+  for (const field of ['map', 'baseMap', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap', 'transmission', 'coat', 'sheen', 'snippet']) {
+    const material = { ...plainPart.material, [field]: numeric.has(field) ? 0.5 : {} };
+    assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, false, field);
+  }
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, tag: 'water' } }]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, crowd: {} }]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { areaLights: [{}] } }).supported, false);
+  assert.equal(supportsWebGpuGlazeScene('nope').supported, false);
+});
+
+test('frames carrying fields the WebGPU renderer does not read are refused', () => {
+  const numeric = new Set(['fade', 'monochrome']);
+  for (const field of ['pass', 'fade', 'wind', 'reflectionTarget', 'outputFramebuffer', 'linearOutput', 'monochrome', 'cinematic']) {
+    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], [field]: numeric.has(field) ? 0.5 : {} });
+    assert.equal(verdict.supported, false, field);
+    assert.match(verdict.reason, /\(#\d{4}\)$/, field);
+  }
+  const effectValues = { bloom: { strength: 1 }, motionBlur: { shutter: 0.2 }, autoExposure: true };
+  for (const effect of ['bloom', 'ambientOcclusion', 'vignette', 'grain', 'autoExposure', 'saturation', 'contrast', 'temperature', 'motionBlur']) {
+    const value = effectValues[effect] ?? 0.5;
+    assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } }).supported, false, effect);
+  }
+});

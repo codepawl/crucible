@@ -1,6 +1,10 @@
 # WebGPU decision (issue #56)
 
-Decision: wait. WebGL2 stays the only backend of the real-time renderer. Revisit when a feature needs compute and the CPU path has been measured as the bottleneck, not before.
+Decision (updated for #4350): WebGPU is the default wherever the page can run it, and WebGL2 is the fallback and an explicit option. The engine picks the device itself through `src/device-policy.js` ([device-policy.md](device-policy.md)); the epic lands it one slice at a time, and a page only moves once its look is approved. Until a page moves, WebGL2 stays its renderer.
+
+The original decision from issue #56 was to wait. The measurements below still hold.
+
+Original decision: wait. WebGL2 stays the only backend of the real-time renderer. Revisit when a feature needs compute and the CPU path has been measured as the bottleneck, not before.
 
 ## What was tested
 

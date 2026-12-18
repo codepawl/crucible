@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the side and delimited linked selection rules load with the mesh editing module and add about 1.4 KB gzip; the core scene bundle does not grow

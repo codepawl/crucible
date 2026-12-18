@@ -1,1 +1,0 @@
-- entry:mesh+lazy: the reusable parts module loads only on demand through loadParametricParts(), and the checks and plain-data expressions are what keep a saved part safe to place

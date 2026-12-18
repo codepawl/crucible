@@ -9,7 +9,9 @@ export const MAXIMUM_EXPORT_NODES = 256;
 export const EXPORT_UNITS = Object.freeze(['m', 'cm', 'mm', 'in', 'ft']);
 export const EXPORT_UP_AXES = Object.freeze(['y', 'z']);
 export const EXPORT_COMPRESSIONS = Object.freeze(['none', 'meshopt']);
-export const EXPORT_TEXTURE_COMPRESSIONS = Object.freeze(['none', 'ktx2', 'ktx2-sharp']);
+// ktx2-download makes a light file to download; ktx2-hero keeps colour detail sharp for an asset seen close up.
+export const EXPORT_TEXTURE_COMPRESSIONS = Object.freeze(['none', 'ktx2-download', 'ktx2-hero']);
+export const EXPORT_NORMAL_TEXTURE_SIZE_RANGE = Object.freeze([4, 4096]);
 
 const textEncoder = new TextEncoder();
 
@@ -48,14 +50,26 @@ export function defaultMeshExportUnit(format, recipe) {
   return recipe?.output?.units ?? 'm';
 }
 
-/** Validates the format options of one export request and returns `{ format, unit, up, nodes, compression, variants }`; unit and up are set for the mesh formats only. */
-export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip, maxTextureSize, compression, variants, textureCompression } = {}) {
+function checkNormalTextureSize(maxNormalTextureSize, textureCompression) {
+  if (maxNormalTextureSize === undefined) return;
+  const [smallest, largest] = EXPORT_NORMAL_TEXTURE_SIZE_RANGE;
+  if (!Number.isInteger(maxNormalTextureSize) || maxNormalTextureSize < smallest || maxNormalTextureSize > largest) {
+    throw new RangeError(`maxNormalTextureSize is ${maxNormalTextureSize}; pass a whole number of pixels from ${smallest} to ${largest}, or omit it for 1024.`);
+  }
+  if (textureCompression === undefined || textureCompression === 'none') {
+    throw new RangeError('maxNormalTextureSize applies to KTX2 textures only. Pass textureCompression: \'ktx2-download\' or \'ktx2-hero\' with it, or omit it.');
+  }
+}
+
+/** Validates the format options of one export request and returns `{ format, unit, up, nodes, compression, textureCompression, maxNormalTextureSize, variants }`; unit and up are set for the mesh formats only. */
+export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip, maxTextureSize, compression, variants, textureCompression, maxNormalTextureSize } = {}) {
   if (compression !== undefined && !EXPORT_COMPRESSIONS.includes(compression)) {
     throw new RangeError(`compression is ${compression}; use ${EXPORT_COMPRESSIONS.join(' or ')}.`);
   }
   if (textureCompression !== undefined && !EXPORT_TEXTURE_COMPRESSIONS.includes(textureCompression)) {
     throw new RangeError(`textureCompression is ${textureCompression}; use ${EXPORT_TEXTURE_COMPRESSIONS.join(', ')}.`);
   }
+  checkNormalTextureSize(maxNormalTextureSize, textureCompression);
   if (format === 'glb') {
     for (const [name, value] of [['unit', unit], ['up', up], ['nodes', nodes]]) {
       if (value !== undefined) throw new RangeError(`${name} applies to format obj, stl or ply. Pass format: 'obj', 'stl' or 'ply' with it, or omit ${name} for a GLB.`);
@@ -65,6 +79,7 @@ export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip
       format,
       ...(compression === undefined ? {} : { compression }),
       ...(textureCompression === undefined ? {} : { textureCompression }),
+      ...(maxNormalTextureSize === undefined ? {} : { maxNormalTextureSize }),
       ...(normalizedVariants === undefined ? {} : { variants: normalizedVariants }),
     };
   }
