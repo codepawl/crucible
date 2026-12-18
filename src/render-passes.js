@@ -70,6 +70,22 @@ function createPassTarget(backend, width, height, float = false, floatDepth = fa
  * so object IDs and normals stay exact at silhouettes. Only opaque and cutout parts appear (plus transmissive parts in
  * the `transmission` pass). `passDepthRange` is the number of metres that depth values 0 to 65535 span (default 100).
  */
+// Draws the object ID pass for `frame` and returns its RGBA8 bytes, canvas sized, bottom row first.
+function readObjectIdPixels(renderer, frame) {
+  renderer.render({ ...frame, pass: 'objectId', previousCamera: undefined });
+  const gl = renderer.context;
+  const width = renderer.canvas.width;
+  const height = renderer.canvas.height;
+  const pixels = new Uint8Array(width * height * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.passSupport.framebuffer);
+  try {
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  } finally {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  return pixels;
+}
+
 export function installRenderPasses(renderer) {
   if (renderer.passSupport) return renderer;
   let fallbackBackend = null;
@@ -299,6 +315,10 @@ export function installRenderPasses(renderer) {
       batch.textures[4] = savedEmissiveTexture;
     }
   }
+
+  // The same object ID API as the WebGPU renderer, so a caller awaits ids without asking which backend draws (#4364).
+  renderer.readObjectIds = async frame => readObjectIdPixels(renderer, frame);
+  renderer.objectIdTable = async () => ({ names: objectNames(), nodes: objectNodes(), parts: objectParts() });
 
   renderer.passSupport = {
     overlay: null,

@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the WebGL2 renderer gains the same awaitable readObjectIds and objectIdTable calls as WebGPU, so the preview reads ids without asking which backend draws

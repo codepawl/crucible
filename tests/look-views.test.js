@@ -63,11 +63,11 @@ test('scene_look draws each view as an image through its pass and says which vie
   }
 });
 
-test('the default view is the lit frame: no pass, no view field, the same frame as view beauty', () => {
+test('the default view is the lit frame: no pass, no view field, the same frame as view beauty', async () => {
   const { preview, renders } = previewWithScene('default');
-  const implicit = preview.look({ sessionId: 'default' });
+  const implicit = await preview.look({ sessionId: 'default' });
   const implicitFrame = renders.at(-1).camera;
-  const explicit = preview.look({ sessionId: 'default', view: 'beauty' });
+  const explicit = await preview.look({ sessionId: 'default', view: 'beauty' });
   const explicitFrame = renders.at(-1).camera;
   assert.equal(implicitFrame.pass, undefined);
   assert.equal('view' in implicit.metadata, false);

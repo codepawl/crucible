@@ -1298,25 +1298,15 @@ function meshProblemsByGeometry(scene, geometryIds) {
   return result;
 }
 
-function readObjectIdBuffer(renderer) {
-  const gl = renderer?.context;
-  const framebuffer = renderer?.passSupport?.framebuffer;
-  if (!gl || !framebuffer || typeof gl.readPixels !== 'function') {
+// Both renderers read ids the same way (#4364): the bytes of the object ID image and the parts it numbers. Read them
+// before the beauty draw, and draw and copy the beauty frame with no await in between, so the canvas still holds it.
+async function readFrameObjectIds(renderer, frame) {
+  if (typeof renderer?.readObjectIds !== 'function') {
     return null;
   }
-  const width = renderer.canvas?.width ?? canvas.width;
-  const height = renderer.canvas?.height ?? canvas.height;
-  if (!(width > 0 && height > 0)) {
-    return null;
-  }
-  const pixels = new Uint8Array(width * height * 4);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-  try {
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-  } finally {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  }
-  return pixels;
+  const pixels = await renderer.readObjectIds(frame);
+  const { parts } = await renderer.objectIdTable();
+  return { pixels, parts };
 }
 
 function inspectVisualNodes(record) {
@@ -1412,16 +1402,6 @@ function filterObjectNodes(renderer) {
   const raw = renderer?.passSupport?.objectNodes?.();
   if (!raw) return {};
   return Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'Automatic floor'));
-}
-
-function rendererObjectParts(renderer) {
-  if (typeof renderer?.passSupport?.objectParts === 'function') {
-    return renderer.passSupport.objectParts();
-  }
-  if (!Array.isArray(renderer?.batches) || typeof renderer.takesObjectIds !== 'function') {
-    return [];
-  }
-  return renderer.batches.filter(batch => renderer.takesObjectIds(batch)).flatMap(batch => batch.parts);
 }
 
 function resolveLookCameraRequest(cameraInput, nbvEnabled) {
@@ -1587,75 +1567,75 @@ window.__agentPreview = {
     const poseTime = record.scene.motionTime ?? undefined;
     const needsObjectIdReadback = Boolean(withLabels) || activeOverlays.includes('penetration') || activeOverlays.includes('floating');
     const prepared = prepareDraw(record, shot.rendererTime, camera, { referenceImages: true, ...(poseTime === undefined ? {} : { passTime: poseTime }) });
-    let objectIdPixels = null;
-    if (needsObjectIdReadback && record.renderer.passSupport) {
-      record.renderer.render({ ...prepared.frame, pass: 'objectId', previousCamera: undefined });
-      objectIdPixels = readObjectIdBuffer(record.renderer);
-    }
-    renderPreparedFrame(record, prepared);
-    const render = renderInfo(record.renderer, viewProblems(record, camera, record.scene.effects.exposure));
-    if (render.width < 64 || render.height < 64) throw new Error('Render budget reduced review below its minimum output size.');
-    const context = reviewGrid.getContext('2d');
-    const x = index % columns * width;
-    const y = Math.floor(index / columns) * (height + 24);
-    context.drawImage(canvas, x, y + 24, width, height);
-    context.fillStyle = '#e4e7e9';
-    context.font = '12px sans-serif';
-    context.textBaseline = 'middle';
-    context.fillText(shot.label.replace(/[\r\n\t]/g, ' '), x + 8, y + 12, width - 16);
-    if ((withLabels || activeOverlays.length > 0) && !inspectedNodes) {
-      inspectedNodes = inspectVisualNodes(record);
-    }
-    const idLookup = needsObjectIdReadback && objectIdPixels && record.renderer.passSupport
-      ? buildObjectIdLookup(rendererObjectParts(record.renderer), {
-        groundPart: record.renderer.groundPart ?? null,
-        assetNodes: record.asset ? inspectedNodes : null,
-      })
-      : null;
-    const readWidth = objectIdPixels ? canvas.width : width;
-    const readHeight = objectIdPixels ? canvas.height : height;
-    let overlayReport;
-    if (activeOverlays.length > 0) {
-      overlayReport = paintOverlays(context, {
-        overlays: activeOverlays,
-        width,
-        height,
-        offsetX: x,
-        offsetY: y + 24,
-        camera,
-        viewProjection: record.renderer.viewProjection ?? null,
-        nodes: inspectedNodes,
-        parts: record.scene.parts,
-        findings,
-        objectIdPixels: canvas.width === width && canvas.height === height ? objectIdPixels : null,
-        idToNodeId: idLookup,
-      });
-    }
-    const labels = withLabels
-      ? collectOcclusionLabels(record, {
-        camera,
-        viewProjection: record.renderer.viewProjection ?? null,
-        width: readWidth,
-        height: readHeight,
-        inspectedNodes,
-        objectIdPixels,
-        idToNodeId: idLookup,
-      })
-      : undefined;
-    if (labels) {
-      const scaledLabels = objectIdPixels && (readWidth !== width || readHeight !== height)
-        ? labels.map(entry => (entry.visible
-          ? { ...entry, x: Math.round(entry.x * (width / readWidth)), y: Math.round(entry.y * (height / readHeight)) }
-          : entry))
-        : labels;
-      paintLabels(context, scaledLabels, x, y + 24);
-    }
-    return { label: shot.label, camera, animation: record.asset ? animation : null,
-      motionTime: record.scene.motionTime ?? null, rendererTime: shot.rendererTime,
-      requestedWidth: width, requestedHeight: height, ...render,
-      ...(nbvResult ? { nbv: nbvResult } : {}),
-      ...(overlayReport ? { overlays: overlayReport } : {}),
-      ...(labels ? { labels } : {}) };
+    // The checks above throw at once; the rest waits for the object ids, which WebGPU reads asynchronously (#4364).
+    return (async () => {
+      const objectIds = needsObjectIdReadback ? await readFrameObjectIds(record.renderer, prepared.frame) : null;
+      const objectIdPixels = objectIds?.pixels ?? null;
+      renderPreparedFrame(record, prepared);
+      const render = renderInfo(record.renderer, viewProblems(record, camera, record.scene.effects.exposure));
+      if (render.width < 64 || render.height < 64) throw new Error('Render budget reduced review below its minimum output size.');
+      const context = reviewGrid.getContext('2d');
+      const x = index % columns * width;
+      const y = Math.floor(index / columns) * (height + 24);
+      context.drawImage(canvas, x, y + 24, width, height);
+      context.fillStyle = '#e4e7e9';
+      context.font = '12px sans-serif';
+      context.textBaseline = 'middle';
+      context.fillText(shot.label.replace(/[\r\n\t]/g, ' '), x + 8, y + 12, width - 16);
+      if ((withLabels || activeOverlays.length > 0) && !inspectedNodes) {
+        inspectedNodes = inspectVisualNodes(record);
+      }
+      const idLookup = objectIds
+        ? buildObjectIdLookup(objectIds.parts, {
+          groundPart: record.renderer.groundPart ?? null,
+          assetNodes: record.asset ? inspectedNodes : null,
+        })
+        : null;
+      const readWidth = objectIdPixels ? canvas.width : width;
+      const readHeight = objectIdPixels ? canvas.height : height;
+      let overlayReport;
+      if (activeOverlays.length > 0) {
+        overlayReport = paintOverlays(context, {
+          overlays: activeOverlays,
+          width,
+          height,
+          offsetX: x,
+          offsetY: y + 24,
+          camera,
+          viewProjection: record.renderer.viewProjection ?? null,
+          nodes: inspectedNodes,
+          parts: record.scene.parts,
+          findings,
+          objectIdPixels: canvas.width === width && canvas.height === height ? objectIdPixels : null,
+          idToNodeId: idLookup,
+        });
+      }
+      const labels = withLabels
+        ? collectOcclusionLabels(record, {
+          camera,
+          viewProjection: record.renderer.viewProjection ?? null,
+          width: readWidth,
+          height: readHeight,
+          inspectedNodes,
+          objectIdPixels,
+          idToNodeId: idLookup,
+        })
+        : undefined;
+      if (labels) {
+        const scaledLabels = objectIdPixels && (readWidth !== width || readHeight !== height)
+          ? labels.map(entry => (entry.visible
+            ? { ...entry, x: Math.round(entry.x * (width / readWidth)), y: Math.round(entry.y * (height / readHeight)) }
+            : entry))
+          : labels;
+        paintLabels(context, scaledLabels, x, y + 24);
+      }
+      return { label: shot.label, camera, animation: record.asset ? animation : null,
+        motionTime: record.scene.motionTime ?? null, rendererTime: shot.rendererTime,
+        requestedWidth: width, requestedHeight: height, ...render,
+        ...(nbvResult ? { nbv: nbvResult } : {}),
+        ...(overlayReport ? { overlays: overlayReport } : {}),
+        ...(labels ? { labels } : {}) };
+    })();
   },
   reviewResult() {
     return { data: reviewGrid.toDataURL('image/png').split(',')[1], mimeType: 'image/png' };
@@ -1981,67 +1961,64 @@ window.__agentPreview = {
     };
     const needsObjectIdReadback = Boolean(withLabels) || activeOverlays.includes('penetration') || activeOverlays.includes('floating');
     const prepared = prepareDraw(record, 0, activeCamera, frameOptions);
-    let objectIdPixels = null;
-    if (needsObjectIdReadback && viewName !== 'objectId' && record.renderer.passSupport) {
-      record.renderer.render({ ...prepared.frame, pass: 'objectId', previousCamera: undefined });
-      objectIdPixels = readObjectIdBuffer(record.renderer);
-    }
-    const wireframeReport = viewName === 'wireframe'
-      ? record.wireframeModule.withWireframe(record.renderer, () => renderPreparedFrame(record, prepared))
-      : (renderPreparedFrame(record, prepared), undefined);
-    if (needsObjectIdReadback && viewName === 'objectId' && record.renderer.passSupport) {
-      objectIdPixels = readObjectIdBuffer(record.renderer);
-    }
-    const objectNodes = viewName === 'objectId' ? filterObjectNodes(record.renderer) : undefined;
-    // The exposure findings read the lit frame, so a channel view leaves them out.
-    const render = renderInfo(record.renderer, viewProblems(record, activeCamera, viewPass ? undefined : record.scene.effects.exposure, { placement: true }));
-    record.lastRender = render;
-    if ((withLabels || activeOverlays.length > 0) && !inspectedNodes) {
-      inspectedNodes = inspectVisualNodes(record);
-    }
-    const idLookup = needsObjectIdReadback && objectIdPixels && record.renderer.passSupport
-      ? buildObjectIdLookup(rendererObjectParts(record.renderer), {
-        groundPart: record.renderer.groundPart ?? null,
-        assetNodes: record.asset ? inspectedNodes : null,
-      })
-      : null;
-    const labels = withLabels
-      ? collectOcclusionLabels(record, {
-        camera: activeCamera,
-        viewProjection: record.renderer.viewProjection ?? null,
+    // The checks above throw at once; the rest waits for the object ids, which WebGPU reads asynchronously (#4364).
+    return (async () => {
+      const objectIds = needsObjectIdReadback ? await readFrameObjectIds(record.renderer, prepared.frame) : null;
+      const objectIdPixels = objectIds?.pixels ?? null;
+      const wireframeReport = viewName === 'wireframe'
+        ? record.wireframeModule.withWireframe(record.renderer, () => renderPreparedFrame(record, prepared))
+        : (renderPreparedFrame(record, prepared), undefined);
+      const objectNodes = viewName === 'objectId' ? filterObjectNodes(record.renderer) : undefined;
+      // The exposure findings read the lit frame, so a channel view leaves them out.
+      const render = renderInfo(record.renderer, viewProblems(record, activeCamera, viewPass ? undefined : record.scene.effects.exposure, { placement: true }));
+      record.lastRender = render;
+      if ((withLabels || activeOverlays.length > 0) && !inspectedNodes) {
+        inspectedNodes = inspectVisualNodes(record);
+      }
+      const idLookup = objectIds
+        ? buildObjectIdLookup(objectIds.parts, {
+          groundPart: record.renderer.groundPart ?? null,
+          assetNodes: record.asset ? inspectedNodes : null,
+        })
+        : null;
+      const labels = withLabels
+        ? collectOcclusionLabels(record, {
+          camera: activeCamera,
+          viewProjection: record.renderer.viewProjection ?? null,
+          width: canvas.width,
+          height: canvas.height,
+          inspectedNodes,
+          objectIdPixels,
+          idToNodeId: idLookup,
+        })
+        : undefined;
+      const { data, overlayReport } = composeAnnotatedPng({
+        labels,
+        overlays: activeOverlays,
         width: canvas.width,
         height: canvas.height,
-        inspectedNodes,
+        camera: activeCamera,
+        viewProjection: record.renderer.viewProjection ?? null,
+        nodes: inspectedNodes,
+        parts: record.scene.parts,
+        findings,
         objectIdPixels,
         idToNodeId: idLookup,
-      })
-      : undefined;
-    const { data, overlayReport } = composeAnnotatedPng({
-      labels,
-      overlays: activeOverlays,
-      width: canvas.width,
-      height: canvas.height,
-      camera: activeCamera,
-      viewProjection: record.renderer.viewProjection ?? null,
-      nodes: inspectedNodes,
-      parts: record.scene.parts,
-      findings,
-      objectIdPixels,
-      idToNodeId: idLookup,
-    });
-    return {
-      data,
-      mimeType: 'image/png',
-      metadata: { sessionId, revision: record.scene.revision, topologyRevision: record.scene.topologyRevision,
-        motionTime: record.scene.motionTime ?? null, ...(viewPass ? { view: viewName } : {}), ...render,
-        ...(nbvResult ? { nbv: nbvResult } : {}),
-        ...(wireframeReport ? { wireframe: wireframeReport } : {}),
-        ...(passDepthRange !== undefined ? { depthRangeMetres: passDepthRange } : {}),
-        ...(objectNodes !== undefined ? { objectNodes } : {}),
-        ...(overlayReport ? { overlays: overlayReport } : {}),
-        ...(labels ? { labels } : {}),
-        ...(motionTime === undefined && recipeMoves(record.scene.exportRecipe()) ? { hints: [MOTION_NOT_SET_HINT] } : {}) },
-    };
+      });
+      return {
+        data,
+        mimeType: 'image/png',
+        metadata: { sessionId, revision: record.scene.revision, topologyRevision: record.scene.topologyRevision,
+          motionTime: record.scene.motionTime ?? null, ...(viewPass ? { view: viewName } : {}), ...render,
+          ...(nbvResult ? { nbv: nbvResult } : {}),
+          ...(wireframeReport ? { wireframe: wireframeReport } : {}),
+          ...(passDepthRange !== undefined ? { depthRangeMetres: passDepthRange } : {}),
+          ...(objectNodes !== undefined ? { objectNodes } : {}),
+          ...(overlayReport ? { overlays: overlayReport } : {}),
+          ...(labels ? { labels } : {}),
+          ...(motionTime === undefined && recipeMoves(record.scene.exportRecipe()) ? { hints: [MOTION_NOT_SET_HINT] } : {}) },
+      };
+    })();
   },
   // The findings of a view without drawing it, for a job whose frames the page does not draw (the path tracer). Exposure is
   // left out because it reads the drawn frame.
@@ -2081,7 +2058,7 @@ window.__agentPreview = {
   },
   // One frame for scene_ask_user: the look, plus the camera it was drawn with so the marks can be turned into rays later.
   // An optional camera renders a preview view for camera framing without mutating the scene camera or revision.
-  annotateFrame({ sessionId, motionTime, camera: requestedCamera }) {
+  async annotateFrame({ sessionId, motionTime, camera: requestedCamera }) {
     const record = requireSession(sessionId);
     const serializeCamera = sourceCamera => Object.fromEntries(Object.entries(sourceCamera)
       .map(([field, value]) => [field, ArrayBuffer.isView(value) ? Array.from(value) : value]));
@@ -2090,7 +2067,7 @@ window.__agentPreview = {
       return recipeMotion ? { duration: recipeMotion.duration, time: record.scene.motionTime ?? 0 } : undefined;
     };
     if (!requestedCamera) {
-      const frame = this.executeLook(record, { sessionId, motionTime, viewName: 'beauty' });
+      const frame = await this.executeLook(record, { sessionId, motionTime, viewName: 'beauty' });
       const motion = annotateMotion();
       return { ...frame, width: canvas.width, height: canvas.height, camera: serializeCamera(record.scene.camera), ...(motion ? { motion } : {}) };
     }
@@ -2334,7 +2311,7 @@ window.__agentPreview = {
     let posterData;
     let posterExtension;
     if (poster) {
-      this.executeLook(record, { sessionId, viewName: 'beauty' });
+      await this.executeLook(record, { sessionId, viewName: 'beauty' });
       const webpBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.85));
       if (webpBlob && webpBlob.type === 'image/webp') {
         posterData = bytesToBase64(new Uint8Array(await webpBlob.arrayBuffer()));

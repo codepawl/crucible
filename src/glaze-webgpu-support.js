@@ -225,7 +225,8 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   time: DRAWN,
   environment: DRAWN,
   effects: DRAWN,
-  pass: refuse('render passes other than objectId require WebGL2 (#4364)', value => isEmpty(value) || value === 'objectId'),
+  // render() draws no pass into the canvas, objectId included: read ids with await renderer.readObjectIds(frame) instead.
+  pass: refuse('render passes require WebGL2; read object ids with await renderer.readObjectIds(frame) (#4364)', isEmpty),
   passDepthRange: refuse('render passes require WebGL2 (#4364)', isEmpty),
   emissionMaskPass: refuse('render passes require WebGL2 (#4364)'),
   fade: refuse('fade requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),

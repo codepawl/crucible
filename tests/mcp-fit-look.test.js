@@ -84,13 +84,13 @@ function openFitScene(sessionId) {
   return preview;
 }
 
-test('probe frames are drawn on a scratch copy: the scene keeps its revision and recipe', () => {
+test('probe frames are drawn on a scratch copy: the scene keeps its revision and recipe', async () => {
   const sessionId = 'fit';
   const preview = openFitScene(sessionId);
   const before = preview.exportRecipe({ sessionId });
   preview.fitLookBegin({ sessionId });
   const frames = Array.from({ length: 12 }, (_, index) => preview.fitLookFrame({ sessionId, operations: candidateOperations(index) }));
-  assert.equal(frames[0].mimeType, 'image/png');
+  assert.equal((await frames[0]).mimeType, 'image/png');
   preview.fitLookEnd({ sessionId });
   assert.deepEqual(preview.exportRecipe({ sessionId }), before, 'same revision and same recipe');
 });
