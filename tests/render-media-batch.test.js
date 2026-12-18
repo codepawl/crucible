@@ -289,7 +289,7 @@ test(
       const cliSummaryResult = spawnSync(
         process.execPath,
         ['scripts/render-media.mjs', '--batch', manifestPath, '--backend', 'cpu'],
-        { encoding: 'utf8', env: { ...process.env, COOK_DISABLE: '1' } },
+        { encoding: 'utf8' },
       );
       assert.equal(cliSummaryResult.status, 0, `${cliSummaryResult.stdout}\n${cliSummaryResult.stderr}`);
       const batchSummary = JSON.parse(cliSummaryResult.stdout);
@@ -310,25 +310,18 @@ test(
       assert.equal(shot3Report.capturedFrames, 1);
 
       const singleShotOutput = join(directory, 'single-out', 'shot.png');
-      const previousCookDisable = process.env.COOK_DISABLE;
-      process.env.COOK_DISABLE = '1';
-      try {
-        await renderMedia([
-          '--scene', 'file',
-          '--kind', 'stills',
-          '--backend', 'cpu',
-          '--width', '270',
-          '--height', '480',
-          '--fps', '30',
-          '--frames', '0-1',
-          '--config', blurredScene.config,
-          '--camera', blurredScene.camera,
-          '--output', singleShotOutput,
-        ]);
-      } finally {
-        if (previousCookDisable === undefined) delete process.env.COOK_DISABLE;
-        else process.env.COOK_DISABLE = previousCookDisable;
-      }
+      await renderMedia([
+        '--scene', 'file',
+        '--kind', 'stills',
+        '--backend', 'cpu',
+        '--width', '270',
+        '--height', '480',
+        '--fps', '30',
+        '--frames', '0-1',
+        '--config', blurredScene.config,
+        '--camera', blurredScene.camera,
+        '--output', singleShotOutput,
+      ]);
 
       const batchFrame1 = await readFile(join(directory, 'batch-out', 'shot-2', 'frame-0001.png'));
       const singleFrame1 = await readFile(join(directory, 'single-out', 'frame-0001.png'));
@@ -345,14 +338,7 @@ test(
         { scene: 'file', kind: 'image', time: 0.25, width: 270, height: 480, config: sharpScene.config, camera: sharpScene.camera, output: join(directory, 'prog-out', 'a.png') },
         { scene: 'file', kind: 'image', time: 0.75, width: 270, height: 480, config: sharpScene.config, camera: sharpScene.camera, output: join(directory, 'prog-out', 'b.png') },
       ]));
-      process.env.COOK_DISABLE = '1';
-      let programmaticSummary;
-      try {
-        programmaticSummary = await renderBatch(['--batch', programmaticManifest, '--backend', 'cpu']);
-      } finally {
-        if (previousCookDisable === undefined) delete process.env.COOK_DISABLE;
-        else process.env.COOK_DISABLE = previousCookDisable;
-      }
+      const programmaticSummary = await renderBatch(['--batch', programmaticManifest, '--backend', 'cpu']);
       assert.equal(programmaticSummary.batch, true);
       assert.equal(programmaticSummary.totalShots, 2);
       assert.equal(programmaticSummary.shots.length, 2);
