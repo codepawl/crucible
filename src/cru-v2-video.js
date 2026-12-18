@@ -130,7 +130,9 @@ function resolvedShotSeconds(timeline) {
 
 function sharedShot(shot, shotSeconds) {
   const kept = withoutFields(shot, STUDIO_SHOT_FIELDS);
+  // A field that is not a list was never read by the old adapter either, so it is left out of the copy instead of reaching the strict check.
   if (Array.isArray(shot.overlays)) kept.overlays = lenientOverlays(shot.overlays, shotSeconds);
+  else delete kept.overlays;
   return kept;
 }
 

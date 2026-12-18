@@ -93,7 +93,8 @@ test('validateCruVideo never refuses a recipe for the shape of its overlays', ()
     Object.create({ type: 'title', text: 'inherited' }),
     { get type() { throw new Error('unreadable'); } },
   ];
-  const shapes = [...odd.map(entry => [entry]), odd, [...odd, ...odd, ...odd]];
+  const notLists = [null, 'x', {}, 5, false, true, { length: 2 }];
+  const shapes = [...odd.map(entry => [entry]), odd, [...odd, ...odd, ...odd], ...notLists];
   for (const overlays of shapes) {
     const recipe = { ...BASE_RECIPE, timeline: { ...BASE_RECIPE.timeline, shots: [{ ...BASE_RECIPE.timeline.shots[0], duration: 0.2, overlays }] } };
     let result;
