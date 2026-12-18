@@ -11,7 +11,7 @@ const frame = sampleCruVideo(recipe, 4.2);
 
 ## Transitions
 
-A shot after the first one may set `transition` (`cut`, `crossfade` or `dip`) and `transitionDuration` in seconds (default `0.25`). The duration is kept under 48 percent of the shot it starts, so a transition never swallows its shot.
+The shot list, transitions, `aspect` and dip timing are the shared film timeline standard (`src/film-timeline.js`, documented in `docs/agent-render-jobs.md`): this module validates and samples through `normalizeFilmTimeline`. A shot has no transition unless it sets `transition` (`"cut"`, `"dip"`, `"crossfade"` or `{ kind, duration, easing, color }`, default 0.5 s). A transition that does not fit its shots is an error, not clamped. Per-shot `mode`, `stageOverride` and `overlays` are Studio-only and stay in this layer; MCP timelines refuse them.
 
 ## Dip through black
 
@@ -21,6 +21,6 @@ A `dip` is a fade out and a fade in around the cut, and `opacityMultiplier` is t
 - The incoming shot fades up from black over the first half of the window.
 - The frame is black at the cut.
 
-With `transitionDuration: 0.5` on shot 2, which starts at 2 s, the frame is full at 1.75 s, half at 1.875 s, black at 2.0 s, half again at 2.125 s and full at 2.25 s. A `crossfade` and a `cut` leave the brightness at 1 on both sides of the boundary.
+With `transition: { "kind": "dip", "duration": 0.5 }` on shot 2, which starts at 2 s, the frame is full at 1.75 s, half at 1.875 s, black at 2.0 s, half again at 2.125 s and full at 2.25 s. A `crossfade` and a `cut` leave the brightness at 1 on both sides of the boundary. During a crossfade the sample carries `blend` (the live outgoing shot with its camera and `mix`) and `camera` is the incoming shot's.
 
-When the window is longer than the outgoing shot, the fade out is clamped to that shot: it starts at the first frame of the shot instead of before it, and the fade out stays as long as the shot allows.
+A window longer than twice either neighbouring shot is refused.

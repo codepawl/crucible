@@ -116,7 +116,7 @@ A looped job took 5 to 8 ms more a frame at 960 by 540 on an RTX 3060. That cove
 ## Timeline, audio and encoder
 
 A recipe `timeline` plays shots one after another over the recipe's motion clock. It is small on purpose: the video sequence
-editor is a non-goal of the engine (`docs/goal.md`), so there are no layers, overlaps, trimming or crossfades. Shots cut, or dip through black.
+editor is a non-goal of the engine (`docs/goal.md`), so there are no layers or trimming. Every shot starts with a hard cut: there is no transition effect unless the shot asks for one (`transition`, below).
 
 ```json
 { "timeline": { "shots": [
@@ -134,7 +134,23 @@ editor is a non-goal of the engine (`docs/goal.md`), so there are no layers, ove
 | `motionStart` | Second of the motion clock the shot starts at. Omitted, the shot reads the motion at its place on the timeline, so a non-looping motion must cover it. Only for recipes with motion, physics or cloth. |
 | `camera` | A partial camera (`eye`, `target`, `up`, `fov`, `near`, `far`) on top of the sampled camera. Omitted, the shot keeps the camera of the motion tracks. |
 | `focusDistance`, `blur` | Depth of field for this shot: focus distance 0.01 to 100000 m and blur 0 to 1. Each is optional and replaces the recipe `effects.depthOfField` value for the shot only, so a close-up can pull focus without a global setting. A seek into a shot gives the same bytes as the frame in a sequence. |
-| `dip` | 0.05 to 4 s. The previous shot fades to black over the first half and this one fades up over the second half. The dip dims the finished frame, so fog, glow and bloom reach black at the cut with the lit surfaces. |
+| `transition` | Default: none, a hard cut. A kind name (`"cut"`, `"dip"`, `"crossfade"`) or `{ kind, duration, easing, color }`. See Transitions below. |
+| `dip` | Same as `transition: { "kind": "dip", "duration": n }`; give one of the two, not both. 0.05 to 4 s. The previous shot fades to black over the first half and this one fades up over the second half. The dip dims the finished frame, so fog, glow and bloom reach black at the cut with the lit surfaces. |
+
+### Transitions
+
+A shot has no transition unless it names one, so the default is a hard cut. `timeline.aspect` (`"16:9"`, `"9:16"` or `"1:1"`) is an optional framing hint; a job still takes its own `width` and `height`.
+
+| `transition` field | Meaning |
+| --- | --- |
+| `kind` | `cut` (the default), `dip` or `crossfade`. A bare name such as `"crossfade"` uses 0.5 s. |
+| `duration` | 0.05 to 4 s, default 0.5. A dip window is centred on the cut (half before it, half after), like `dip: n`. A crossfade takes the first `duration` seconds of the incoming shot, so it must fit inside that shot (and leave room for a dip into the next shot). The first shot cannot crossfade. |
+| `easing` | `linear` or `smooth` (smoothstep). Default `linear` for a dip (what `dip: n` always did) and `smooth` for a crossfade. |
+| `color` | Dip only: linear RGB `[r, g, b]` from 0 to 1, default black. A dip mixes the finished frame toward it. |
+
+A crossfade blends the live outgoing shot into the incoming one: the outgoing shot keeps running past its end on its own motion clock, so a non-looping motion must cover that extra `duration` (a clear error says by how much). The page draws both shots, then mixes the 8-bit display colour in one composite step. A crossfade, or a dip through a colour other than black, is refused together with render passes, mattes, transparent output and `png16` or `exr` output, because the mix does not hold exact values or alpha. Frames outside a transition skip the composite, so a timeline without one renders as before. `sampleFilmTimeline` stays stateless: during a crossfade it returns `blend: { shotIndex, motionTime, camera, depthOfField, mix }` for the outgoing shot (`mix` 0 is all outgoing, 1 all incoming).
+
+Per-shot `mode` and `stageOverride` belong to the Studio editor and are refused here; overlays are not part of the timeline.
 
 ### Markers
 

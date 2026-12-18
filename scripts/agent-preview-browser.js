@@ -66,6 +66,7 @@ import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-as
 import { describeMarks, validateMarks } from '../src/agent-annotate.js';
 import { createSceneQuery } from '../src/scene-query.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
+import { blendSnapshotOver, mixFrameTowardColour, snapshotFrame } from './frame-compositor.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
 
 // Open scenes by sessionId, least recently used first. One canvas serves them all, so at most one record owns a renderer;
@@ -604,6 +605,19 @@ function renderPreparedFrame(record, { frame, objectMotion, postPasses }) {
 
 function draw(record, time = 0, camera = record.scene.camera, frameOptions = {}) {
   renderPreparedFrame(record, prepareDraw(record, time, camera, frameOptions));
+}
+
+// The outgoing shot of a crossfade: the scene at that shot's own clock, camera and depth of field, drawn as a still of the lit image.
+function drawTimelineShot(record, { motionTime, cameraOverrides, depthOfFieldOverrides, rendererTime }) {
+  if (motionTime !== undefined) {
+    if (record.asset) record.scene.sampleFrame({ motionTime });
+    else sampleMotionTime(record.scene, motionTime);
+  }
+  const camera = cameraOverrides ? withCameraOverrides(record.scene.camera, cameraOverrides) : undefined;
+  const effects = depthOfFieldOverrides
+    ? { ...record.scene.effects, depthOfField: { ...record.scene.effects.depthOfField, ...depthOfFieldOverrides } }
+    : undefined;
+  draw(record, rendererTime, camera, { referenceImages: false, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(effects ? { effects } : {}) });
 }
 
 // The radius of each node's `blend`, by part name. Checked again only when the scene revision changes; a bad value throws here
@@ -1574,10 +1588,20 @@ window.__agentPreview = {
   },
   // `pass` draws one render pass instead of the lit image. Object ID frames also list the part behind each ID.
   // `camera` overrides camera fields and `depthOfField` the blur and focus distance (a timeline shot); `brightness` dims the finished frame for a dip through black (the post pass fade, so fog and glow go dark too).
-  frame({ sessionId, animation, motionTime, rendererTime = 0, pass, passDepthRange, passFloat = false, floatOutput = false, camera: cameraOverrides, depthOfField: depthOfFieldOverrides, brightness = 1, loop, loopStart = false, diagnose = false }) {
+  frame({ sessionId, animation, motionTime, rendererTime = 0, pass, passDepthRange, passFloat = false, floatOutput = false, camera: cameraOverrides, depthOfField: depthOfFieldOverrides, brightness = 1, dipColor, blend, loop, loopStart = false, diagnose = false }) {
     const record = requireSession(sessionId);
+    if (blend && (pass || floatOutput || record.options.transparent)) {
+      throw new RangeError('A crossfade frame cannot be a render pass, float output or transparent: the mix would not hold exact values or alpha. Render the lit image, or use a cut or dip.');
+    }
+    if (dipColor && (pass || floatOutput)) throw new RangeError('A dip through a colour needs the lit 8-bit image, not a pass or float output. Dip through black, or render the lit image.');
+    if (blend && !(Number.isFinite(blend.mix) && blend.mix >= 0 && blend.mix <= 1)) throw new RangeError('Invalid crossfade mix.');
     if (!Number.isFinite(brightness) || brightness < 0 || brightness > 1) throw new RangeError('Invalid frame brightness.');
     if (!Number.isFinite(rendererTime) || rendererTime < 0 || rendererTime > 3600) throw new RangeError('Invalid render time.');
+    if (blend) {
+      // The outgoing shot keeps running on its own clock; its frame is saved, then the incoming shot is drawn over it.
+      drawTimelineShot(record, { motionTime: blend.motionTime ?? undefined, cameraOverrides: blend.camera ?? undefined, depthOfFieldOverrides: blend.depthOfField ?? undefined, rendererTime });
+      snapshotFrame(canvas);
+    }
     if (record.asset && (animation !== undefined || motionTime !== undefined)) {
       record.scene.sampleFrame({ ...(animation === undefined ? {} : { animation }),
         ...(motionTime === undefined ? {} : { motionTime }) });
@@ -1594,8 +1618,11 @@ window.__agentPreview = {
       : undefined;
     const outputFramebuffer = floatOutput && !pass ? record.floatModule.outputFor(record, canvas).framebuffer : undefined;
     const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, passFloat, previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
-      ...(brightness === 1 ? {} : { fade: 1 - brightness }), ...(shotEffects ? { effects: shotEffects } : {}), ...(loop ? { loop } : {}) });
+      ...(brightness === 1 || dipColor ? {} : { fade: 1 - brightness }), ...(shotEffects ? { effects: shotEffects } : {}), ...(loop ? { loop } : {}) });
     const wireframe = pass === 'wireframe' ? record.wireframeModule.withWireframe(record.renderer, drawFrame) : drawFrame();
+    // One composite point: the saved outgoing frame goes over the incoming one, then a coloured dip mixes toward its colour.
+    if (blend) blendSnapshotOver(canvas, 1 - blend.mix);
+    if (dipColor && brightness < 1) mixFrameTowardColour(canvas, dipColor, 1 - brightness);
     // The first lit frame of a job is checked; a pass or a fade has no exposure to judge.
     const checkLitFrame = diagnose && !pass && !floatOutput && brightness === 1;
     const info = renderInfo(record.renderer, pass ? [] : viewProblems(record, shotCamera ?? record.scene.camera, checkLitFrame ? record.scene.effects.exposure : undefined));
