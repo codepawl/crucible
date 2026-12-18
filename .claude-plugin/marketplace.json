@@ -11,28 +11,12 @@
     {
       "name": "crucible",
       "source": "./skills",
-      "strict": false,
-      "description": "The Crucible MCP server for WebGL2 and WebGPU scenes, and the build-crucible-scene and render-crucible-media skills.",
+      "description": "Build, light and animate 3D scenes with the Crucible MCP server, then render them to PNG stills and MP4 video.",
       "version": "0.27.0",
       "category": "development",
       "homepage": "https://crucible.codepawl.com",
       "repository": "https://github.com/codepawl/crucible",
-      "license": "MIT",
-      "skills": [
-        "./build-crucible-scene",
-        "./render-crucible-media"
-      ],
-      "mcpServers": {
-        "crucible": {
-          "command": "npx",
-          "args": [
-            "-y",
-            "-p",
-            "@codepawlhq/crucible",
-            "crucible-mcp"
-          ]
-        }
-      }
+      "license": "MIT"
     }
   ]
 }

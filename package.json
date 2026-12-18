@@ -36,6 +36,7 @@
     "ROADMAP.md",
     "THIRD-PARTY-NOTICES.md",
     "skills",
+    "!skills/.claude-plugin",
     "assets/looks",
     "assets/wasm",
     "docs/agent-asset.md",
