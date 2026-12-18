@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { MCP_GUIDE_PATH, STUDIO_URL } from '../src/studio-links.js';
-import { applyChrome, CHROME_PAGES, FOOTERLESS_PAGES, renderFooter, renderHeader, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
+import { ACCOUNT_SIGN_IN, ACCOUNT_WIDGET, applyChrome, CHROME_PAGES, FOOTERLESS_PAGES, renderFooter, renderHeader, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
 
 function readPage(pageName) {
   return readFileSync(new URL(`../site/${pageName}.html`, import.meta.url), 'utf8');
@@ -28,7 +28,10 @@ test('the top bar has the same links in the same order on every page', () => {
   for (const links of linkLists) assert.deepEqual(links, linkLists[0]);
   const header = renderHeader('index');
   assert.ok(header.includes(`<a class="button" href="${STUDIO_URL}">Open Studio</a>`), 'the top bar button should open Crucible Studio directly');
-  assert.equal(linkLists[0].at(-1), STUDIO_URL, 'Open Studio should be the last top bar link');
+  assert.equal(linkLists[0].at(-2), STUDIO_URL, 'Open Studio should be the last top bar link before the account button');
+  assert.equal(linkLists[0].at(-1), ACCOUNT_SIGN_IN, 'the CodePawl account button sits at the end of the top bar');
+  assert.ok(header.includes('<div class="site-account" data-codepawl-account>'), 'the top bar carries the account slot');
+  assert.ok(header.includes(`<script type="module" src="${ACCOUNT_WIDGET}"></script>`), 'the top bar loads the account widget');
   assert.ok(!linkLists[0].some((href) => href.startsWith('/install')), 'the top bar must not link to the retired /install page');
 });
 

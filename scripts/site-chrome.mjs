@@ -84,6 +84,13 @@ const SOCIAL_LINKS = [
 
 const BRAND = '<a class="brand" href="/" aria-label="Crucible home"><picture><source media="(prefers-color-scheme: dark)" srcset="/brand/crucible-mark-64-dark.webp"><img src="/brand/crucible-mark-64.webp" alt="" width="20" height="20" decoding="async"></picture>Crucible</a>';
 
+// The CodePawl account button (accounts.codepawl.com/widget.js), the same avatar, menu and Account dialog as
+// codepawl.com and Crucible Studio. Until the script runs, and when it cannot, the slot holds a plain sign-in link;
+// once it runs, its own Sign in link comes back to the page the person is on.
+export const ACCOUNT_WIDGET = 'https://accounts.codepawl.com/widget.js';
+export const ACCOUNT_SIGN_IN = 'https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2F';
+const ACCOUNT_SLOT = `    <div class="site-account" data-codepawl-account><a class="site-account-fallback" href="${ACCOUNT_SIGN_IN}">Sign in</a></div>`;
+
 export function renderHeader(pageName) {
   const current = CURRENT_LINK[pageName];
   const links = NAV_LINKS.map((link) => {
@@ -97,9 +104,11 @@ export function renderHeader(pageName) {
     '  <span class="version" data-release-version>Loading release</span>',
     '  <nav class="nav-links" aria-label="Site">',
     ...links,
-    '    <a href="https://github.com/codepawl/crucible">GitHub</a>',
+    '    <a class="github" href="https://github.com/codepawl/crucible">GitHub</a>',
     `    <a class="button" href="${STUDIO_URL}">Open Studio</a>`,
+    ACCOUNT_SLOT,
     '  </nav>',
+    `  <script type="module" src="${ACCOUNT_WIDGET}"></script>`,
     '</header>',
   ].join('\n');
 }
