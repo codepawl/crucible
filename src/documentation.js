@@ -9,6 +9,7 @@ import { createBuiltinAddonsBrowser } from './docs-addons.js';
 import { topicAliases, topicSlug, guideTopics, orderTopics } from './documentation-topics.js';
 import { figureMatch } from './documentation-figure.js';
 import { markdownTableMarkup } from './documentation-table.js';
+import { escapeHtml, inline } from './documentation-inline.js';
 import { parseDocumentationHash } from './documentation-hash.js';
 import learnIndex from 'virtual:doc-learn-index';
 
@@ -58,26 +59,6 @@ function doodleForTopic(topicId) {
 
 function icon(name) {
   return `<svg class="icon" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">${iconPaths[name]}</svg>`;
-}
-
-function escapeHtml(value) {
-  return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
-}
-
-function inlineText(value) {
-  return escapeHtml(value)
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, href) => {
-      const external = /^https?:/.test(href) && new URL(href, 'https://crucible.codepawl.com').origin !== 'https://crucible.codepawl.com';
-      return `<a href="${href}"${external ? ' rel="noopener"' : ''}>${label}</a>`;
-    });
-}
-
-// Code spans are cut out first, so `**` or `[x](y)` inside code stays literal.
-function inline(value) {
-  return value.split(/(`[^`]+`)/g).map(piece => piece.startsWith('`') && piece.endsWith('`') && piece.length > 1
-    ? `<code>${escapeHtml(piece.slice(1, -1))}</code>`
-    : inlineText(piece)).join('');
 }
 
 const loaderById = new Map(Object.entries(learnLoaders).map(([filePath, load]) => [filePath.match(/([\w-]+)\.md$/)[1], load]));
@@ -159,18 +140,18 @@ function fenceInfo(block) {
 // Commands and program output wrap instead of hiding their end past the right edge; the copy button still copies one line.
 const WRAPPED_CODE_LANGUAGES = new Set(['sh', 'shell', 'bash', 'zsh', 'console', 'powershell', 'ps1', 'text']);
 
-// A wrapped command breaks only at spaces, so a flag such as --backend never splits after its dashes. Selected text keeps
-// the real characters; only the line breaking changes.
+// A flag such as --backend stays on one line in a wrapped command, so it never splits after its dashes. A long path may
+// still break. Selected text keeps the real characters; only the line breaking changes.
 function keepWordsWhole(code) {
   const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
   const textNodes = [];
   while (walker.nextNode()) textNodes.push(walker.currentNode);
   for (const textNode of textNodes) {
-    if (!/[-/]/.test(textNode.data)) continue;
+    if (!textNode.data.includes('-')) continue;
     const pieces = textNode.data.split(/(\s+)/);
     const fragment = document.createDocumentFragment();
     for (const piece of pieces) {
-      if (/^\S*[-/]\S*$/.test(piece) && piece) {
+      if (/^-+\w\S*$/.test(piece)) {
         const word = document.createElement('span');
         word.className = 'code-word';
         word.textContent = piece;

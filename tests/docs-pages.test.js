@@ -79,6 +79,14 @@ test('links to plain-text contracts point at files the site publishes', async ()
   }
 });
 
+test('links to files in the repository on GitHub point at files that exist', () => {
+  for (const page of pages) {
+    for (const [, file] of page.text.matchAll(/\]\(https:\/\/github\.com\/codepawl\/crucible\/(?:blob|tree)\/main\/([^)#?]+)/g)) {
+      assert.ok(existsSync(new URL(`../${file}`, import.meta.url)), `${page.id} links to ${file} on GitHub, which no longer exists: link the page that replaced it`);
+    }
+  }
+});
+
 test('the API reference finds the declaration of the core exports', async () => {
   const { buildApiReference } = await import('../scripts/api-reference.mjs');
   const reference = await buildApiReference();

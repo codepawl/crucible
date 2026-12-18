@@ -1,5 +1,5 @@
 // Markdown table to HTML for the docs page. Each body cell carries its column name in data-label, so a phone can show a
-// table of three or more columns as one labelled card per row (documentation.css, .table-wide).
+// table as one labelled card per row (documentation.css, .table-wide).
 
 const DELIMITER_ROW = /^\|[\s:|-]+\|$/;
 
@@ -33,6 +33,6 @@ export function markdownTableMarkup(paragraph, formatCell, escapeAttribute) {
   });
   return {
     html: `<thead>${headerRow}</thead><tbody>${bodyMarkup.join('')}</tbody>`,
-    wide: columnNames.length > 2,
+    wide: columnNames.length > 1,
   };
 }
