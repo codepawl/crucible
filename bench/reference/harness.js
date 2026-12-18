@@ -5,7 +5,7 @@ import { REFERENCE_SCENES, TRACE_ONLY_SCENE_IDS, KHRONOS_SCENES, KTX2_SCENES, lo
 import { GRAND_SCENES } from './grand-scenes.js';
 import { LOOK_OPTIONS, GRAND_PICKS } from './look-options.js';
 import { DEFAULT_LOOK_SCENES } from './default-look-scenes.js';
-import { skinnedGeometry } from '/src/path-tracer-scene.js';
+import { skinnedGeometry } from './skinned-geometry.js';
 import { boxProjectedGeometry } from '/src/export-box-uv.js';
 import '/src/material-layer-shaders.js';
 import '/src/view-transform-shader.js';
@@ -176,18 +176,10 @@ function describeScene(id, scene) {
 }
 
 // Blender always gets the original parts: the bake is Crucible's approximation of what Cycles computes.
+// The lightmap bake of the scene's own bakeOptions (src/light-bake-gpu.js) left the core with the path tracer (#4278, #4326), so every
+// bake is now the one a recipe gets: the named preset, or 'standard' when none is given.
 async function bakeScene(scene, bakeOptions) {
-  if (bakeOptions.preset) {
-    return bakeScenePreset(scene, bakeOptions.preset, bakeOptions.irradianceGrid, { bounces: bakeOptions.bounces, gridFog: bakeOptions.gridFog });
-  }
-  const { bakeLightmapsAsync } = await import('/src/light-bake-gpu.js');
-  const { pointLights, keyColor, lightDirection } = scene.environment;
-  const started = performance.now();
-  // A scene as large as a hall can need its own texel density to stay under the bake's texel limit.
-  // The native backend traces in the host process; bake-compare.mjs exposes it to the page.
-  const texelTracer = bakeOptions.backend === 'native' ? (await import('/scripts/native-bake-page.js')).traceTexelsOnNative : undefined;
-  const baked = await bakeLightmapsAsync(scene.parts, { pointLights, keyColor, lightDirection }, { ...scene.bakeOptions, ...bakeOptions, texelTracer });
-  return { parts: baked.parts, report: baked.report, seconds: (performance.now() - started) / 1000 };
+  return bakeScenePreset(scene, bakeOptions.preset ?? 'standard', bakeOptions.irradianceGrid, { bounces: bakeOptions.bounces, gridFog: bakeOptions.gridFog });
 }
 
 // The bake an agent gets from `bake: { preset }`: the same settings and budget fit as a recipe. Probes stay out of it and come
@@ -314,259 +306,11 @@ async function measureReferenceFrameTime(id, { bake, probes = false, cascades = 
     medianMilliseconds: frameMilliseconds[Math.floor(measuredFrames / 2)], p95Milliseconds: frameMilliseconds[Math.floor(measuredFrames * 0.95)] };
 }
 
-// The light each baked part holds, in linear radiance: the lightmap bytes decoded from sRGB and multiplied by the map's peak.
-function lightmapRadiance(part) {
-  const texture = part.material.lightMap ?? part.material.emissiveMap;
-  if (!texture) return null;
-  const peak = part.material.lightMap ? part.material.lightMapScale : part.material.emission;
-  const bytes = texture.image.data;
-  const radiance = new Float32Array((bytes.length / 4) * 3);
-  for (let texel = 0; texel < bytes.length / 4; texel++) {
-    for (let channel = 0; channel < 3; channel++) {
-      const encoded = bytes[texel * 4 + channel] / 255;
-      radiance[texel * 3 + channel] = (encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4) * peak;
-    }
-  }
-  return radiance;
-}
-
-// Bakes a scene once per named variant of options (each may set `backend`) and compares every lightmap with the first variant's:
-// seconds, and the mean of the gaps between lightmaps as a share of the first one's light. The GPU kernel is compiled by a
-// one-sample bake before the first GPU variant, so the seconds measured are the trace.
-async function compareBakeBackends(id, variants) {
-  const scene = await SCENES[id]();
-  const results = {};
-  let reference = null;
-  for (const [name, bakeOptions] of Object.entries(variants)) {
-    if (bakeOptions.backend !== 'cpu') await bakeScene(scene, { ...bakeOptions, samples: 1 });
-    const baked = await bakeScene(scene, bakeOptions);
-    const radiance = baked.parts.map(lightmapRadiance);
-    reference ??= radiance;
-    let referenceSum = 0;
-    let bakedSum = 0;
-    let differenceSum = 0;
-    radiance.forEach((partRadiance, index) => {
-      if (!partRadiance || !reference[index]) return;
-      for (let value = 0; value < partRadiance.length; value++) {
-        referenceSum += reference[index][value];
-        bakedSum += partRadiance[value];
-        differenceSum += Math.abs(partRadiance[value] - reference[index][value]);
-      }
-    });
-    const { texels, rayWork, used, gpu, gpuCompileSeconds } = baked.report;
-    results[name] = { seconds: baked.seconds, texels, rayWork, used, gpu, gpuCompileSeconds, meanRatioToFirst: bakedSum / referenceSum, meanGapShareOfFirst: differenceSum / referenceSum };
-  }
-  return results;
-}
-
 window.measureReferenceFrameTime = measureReferenceFrameTime;
 // The scene preparation the suite uses, for bench/tiers/page.js, which draws the same scenes with other renderer options.
 window.referenceInternals = { SCENES, CrucibleRenderer, applyLightLinks, withDerivedGroundBounce, withFloorSky, skyOpenness, fogSkyVisibility };
-window.compareBakeBackends = compareBakeBackends;
 
-async function renderReferencePathTraced(id, options) {
-  const scene = await REFERENCE_SCENES[id]();
-  const { renderPathTracedImage } = await import('/src/path-tracer.js');
-  const result = await renderPathTracedImage({ parts: applyLightLinks(scene.parts, scene.environment), environment: scene.environment, camera: scene.camera }, options);
-  const canvas = document.createElement('canvas');
-  canvas.width = result.width;
-  canvas.height = result.height;
-  canvas.getContext('2d').putImageData(new ImageData(result.rgba, result.width, result.height), 0, 0);
-  return { image: canvas.toDataURL('image/png').split(',')[1], report: result.report };
-}
-
-function floatsToBase64(values) {
-  const bytes = new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
-  let binary = '';
-  for (let start = 0; start < bytes.length; start += 0x8000) binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
-  return btoa(binary);
-}
-
-// The untouched tracer output (no denoiser) with its feature images, so denoisers can be compared on the same noisy pixels.
-async function renderReferencePathTracedFeatures(id, options) {
-  const scene = await REFERENCE_SCENES[id]();
-  const { renderPathTracedImage } = await import('/src/path-tracer.js');
-  const result = await renderPathTracedImage({ parts: applyLightLinks(scene.parts, scene.environment), environment: scene.environment, camera: scene.camera }, { ...options, denoise: false });
-  const features = {};
-  for (const [name, values] of Object.entries(result.features)) features[name] = floatsToBase64(values);
-  return { features, report: result.report };
-}
-
-window.renderReferencePathTracedFeatures = renderReferencePathTracedFeatures;
-
-// Builds the parts, environment and camera of a scene recipe the way an agent render job does.
-async function loadRecipeTraceScene(recipe) {
-  const { createAgentScene, loadAllAgentSceneModules, needsMeshBooleans, loadMeshBooleans, setManifoldModuleLoader } = await import('/src/agent-scene.js');
-  const { agentEnvironmentMap } = await import('/src/agent-look.js');
-  await loadAllAgentSceneModules();
-  if (needsMeshBooleans(recipe)) {
-    setManifoldModuleLoader(() => import(/* @vite-ignore */ '/node_modules/manifold-3d/manifold.js'));
-    await loadMeshBooleans();
-  }
-  const scene = createAgentScene(recipe);
-  const environment = scene.environment;
-  return { parts: scene.parts, environment: { ...environment, map: agentEnvironmentMap(environment) }, camera: scene.camera };
-}
-
-// Traces a scene recipe the way an agent render job does (parts, environment map and camera of the agent scene).
-async function renderRecipePathTraced(recipe, options) {
-  const { renderPathTracedImage } = await import('/src/path-tracer.js');
-  const result = await renderPathTracedImage(await loadRecipeTraceScene(recipe), options);
-  const canvas = document.createElement('canvas');
-  canvas.width = result.width;
-  canvas.height = result.height;
-  canvas.getContext('2d').putImageData(new ImageData(result.rgba, result.width, result.height), 0, 0);
-  return { image: canvas.toDataURL('image/png').split(',')[1], report: result.report };
-}
-
-window.renderRecipePathTraced = renderRecipePathTraced;
 window.renderReferenceScene = renderReferenceScene;
 window.loadBarnLampVariant = loadBarnLampVariant;
 window.loadScannedObjectVariant = loadScannedObjectVariant;
-window.renderReferencePathTraced = renderReferencePathTraced;
 window.referenceSceneIds = Object.keys(SCENES).filter(id => !TRACE_ONLY_SCENE_IDS.includes(id));
-
-async function loadTraceSceneFor(source) {
-  if (typeof source === 'string') {
-    const scene = await REFERENCE_SCENES[source]();
-    return { parts: applyLightLinks(scene.parts, scene.environment), environment: scene.environment, camera: scene.camera };
-  }
-  return loadRecipeTraceScene(source);
-}
-
-function rgbaToBase64Png(rgba, width, height) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext('2d').putImageData(new ImageData(rgba, width, height), 0, 0);
-  return canvas.toDataURL('image/png').split(',')[1];
-}
-
-const median = values => [...values].sort((first, second) => first - second)[Math.floor(values.length / 2)];
-
-// Draws a scene progressively (issue #623) and saves the image after each count in `checkpoints` (samples at full size).
-// `stepSeconds` is the time of the drawing steps alone (reduced sizes included), `snapshotSeconds` one read back and filter.
-async function renderProgressiveCheckpoints(source, options, checkpoints) {
-  const scene = await loadTraceSceneFor(source);
-  const { createProgressiveTracer } = await import('/src/path-tracer-progressive.js');
-  const setupStarted = performance.now();
-  const tracer = await createProgressiveTracer(scene, options);
-  const setupSeconds = (performance.now() - setupStarted) / 1000;
-  const results = [];
-  let stepSeconds = 0;
-  for (let stepIndex = 0; results.length < checkpoints.length; stepIndex++) {
-    const started = performance.now();
-    const drawn = await tracer.step();
-    stepSeconds += (performance.now() - started) / 1000;
-    const fullSamples = drawn.divisor === 1 ? drawn.samples : 0;
-    if (fullSamples !== checkpoints[results.length]) continue;
-    const snapshotStarted = performance.now();
-    const snapshot = tracer.snapshot();
-    const snapshotSeconds = (performance.now() - snapshotStarted) / 1000;
-    results.push({ samples: fullSamples, stepSeconds, snapshotSeconds, image: rgbaToBase64Png(snapshot.rgba, snapshot.width, snapshot.height) });
-  }
-  const report = { gpu: tracer.gpu, compileSeconds: tracer.compileSeconds, setupSeconds };
-  tracer.dispose();
-  return { results, report };
-}
-
-// Time of one sample of every pixel at full size, `frames` times (the first `warmup` frames are not counted).
-async function measureProgressiveFrameTime(source, options, frames = 200, warmup = 5) {
-  const scene = await loadTraceSceneFor(source);
-  const { createProgressiveTracer } = await import('/src/path-tracer-progressive.js');
-  const tracer = await createProgressiveTracer(scene, options, { resolutionDivisors: [1] });
-  const times = [];
-  for (let frame = 0; frame < frames + warmup; frame++) {
-    const started = performance.now();
-    await tracer.step();
-    if (frame >= warmup) times.push(performance.now() - started);
-  }
-  tracer.dispose();
-  return { frames, medianMilliseconds: median(times), minimumMilliseconds: Math.min(...times), maximumMilliseconds: Math.max(...times) };
-}
-
-window.renderProgressiveCheckpoints = renderProgressiveCheckpoints;
-window.measureProgressiveFrameTime = measureProgressiveFrameTime;
-
-// Splits the first path traced draw of a fresh page into phases, in seconds (issue #861; bench/reference/cold-draw.mjs).
-async function profileColdFirstDraw(source, options) {
-  const phases = {};
-  let mark = performance.now();
-  const lap = (name) => {
-    const now = performance.now();
-    phases[name] = Number(((now - mark) / 1000).toFixed(3));
-    mark = now;
-  };
-  const scene = await loadTraceSceneFor(source);
-  lap('loadScene');
-  const [{ buildTraceScene }, gpuModule, shaderModule, packModule, pathTracerModule] = await Promise.all([
-    import('/src/path-tracer-scene.js'), import('/src/path-tracer-gpu.js'), import('/src/path-tracer-gpu-shader.js'), import('/src/path-tracer-gpu-pack.js'), import('/src/path-tracer.js'),
-  ]);
-  lap('importModules');
-  const traceScene = buildTraceScene(scene.parts, scene.environment ?? {});
-  lap('buildTraceScene');
-  const normalized = pathTracerModule.normalizePathTracerOptions({ ...options, backend: 'gpu', samples: 1 });
-  const { gl } = gpuModule.getContext();
-  lap('createContext');
-  const variant = { hasSubsurface: packModule.sceneUsesSubsurface(traceScene.materials), texelBake: false, blueNoise: false, lightImportance: false, radianceCache: false, lightTree: false };
-  const fragmentSource = shaderModule.buildFragmentSource(variant);
-  lap('buildSource');
-  const parallel = gl.getExtension('KHR_parallel_shader_compile');
-  const program = gl.createProgram();
-  for (const [kind, text] of [[gl.VERTEX_SHADER, shaderModule.VERTEX_SOURCE], [gl.FRAGMENT_SHADER, fragmentSource]]) {
-    const shader = gl.createShader(kind);
-    gl.shaderSource(shader, text);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-  }
-  lap('submitCompile');
-  gl.linkProgram(program);
-  lap('submitLink');
-  if (parallel) {
-    while (!gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) await new Promise(resolve => setTimeout(resolve, 5));
-  }
-  lap('waitCompletion');
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-  lap('linkStatus');
-  gl.useProgram(program);
-  const { lightCount } = gpuModule.uploadScene(gl, program, traceScene, normalized);
-  gl.finish();
-  lap('uploadScene');
-  const camera = pathTracerModule.createCamera(scene.camera, normalized.width, normalized.height);
-  gpuModule.setSceneUniforms(gl, program, traceScene, camera, normalized, lightCount);
-  gpuModule.createTargets(gl, normalized.width, normalized.height);
-  lap('uniformsAndTargets');
-  const band = gpuModule.createBandState(normalized.height);
-  const pixel = new Float32Array(4);
-  const draw = async (name, divisor) => {
-    const drawWidth = Math.ceil(normalized.width / divisor);
-    const drawHeight = Math.ceil(normalized.height / divisor);
-    gl.uniform2i(gl.getUniformLocation(program, 'uSize'), drawWidth, drawHeight);
-    await gpuModule.drawOneSample(gl, program, drawWidth, drawHeight, 0, band, () => {});
-    gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pixel);
-    lap(name);
-  };
-  await draw('firstDrawQuarter', 4);
-  await draw('secondDrawQuarter', 4);
-  await draw('drawHalf', 2);
-  await draw('drawFull', 1);
-  gpuModule.releaseResources(gl);
-  const coldTotal = Object.entries(phases).filter(([name]) => name !== 'secondDrawQuarter' && name !== 'drawHalf' && name !== 'drawFull').reduce((sum, [, value]) => sum + value, 0);
-  return { gpu: gpuModule.getContext().gpu, fragmentSourceKilobytes: Math.round(fragmentSource.length / 1024), phases, coldTotal: Number(coldTotal.toFixed(2)) };
-}
-window.profileColdFirstDraw = profileColdFirstDraw;
-
-window.loadTraceSceneFor = loadTraceSceneFor;
-
-// The masked leaf cards of bench/native-tracer/cutout-scene.js on the path tracer's gpu or webgpu backend, as the PNG of the
-// tone mapped pixels (bench/native-tracer/cutout-gpu.mjs writes it).
-window.renderCutoutScene = async function renderCutoutScene(leafCount, options) {
-  const [{ buildCutoutParts, CUTOUT_CAMERA, CUTOUT_ENVIRONMENT }, { renderPathTracedImage }] = await Promise.all([import('/bench/native-tracer/cutout-scene.js'), import('/src/path-tracer.js')]);
-  const result = await renderPathTracedImage({ parts: buildCutoutParts(leafCount), environment: CUTOUT_ENVIRONMENT, camera: CUTOUT_CAMERA }, { ...options, denoise: false });
-  const canvas = document.createElement('canvas');
-  canvas.width = result.width;
-  canvas.height = result.height;
-  canvas.getContext('2d').putImageData(new ImageData(result.rgba, result.width, result.height), 0, 0);
-  return { image: canvas.toDataURL('image/png').split(',')[1], report: result.report };
-};
