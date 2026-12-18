@@ -159,12 +159,28 @@ function tangentFrom(keyframe, field, size) {
   return valueFrom(keyframe[field], size, field);
 }
 
-function normalizedKeyframe(keyframe, track, duration, interpolation) {
+const ROTATION_FORMS = 'a [x, y, z, w] quaternion, or in a schemaVersion 2 scene a [rx, ry, rz] Euler angle in degrees (the order of a node rotation)';
+
+/** A v2 node rotation track may hold 3-wide Euler degrees; they become the quaternion the node rotation would give. */
+function rotationValue(keyframe, track, interpolation, recipe) {
+  const { value } = keyframe;
+  const isEuler = Array.isArray(value) && value.length === 3;
+  if (!isEuler) {
+    if (!Array.isArray(value) || value.length !== 4) throw invalidField('value', value, ROTATION_FORMS, TypeError);
+    return valueFrom(value, 4, 'value');
+  }
+  if (recipe.schemaVersion !== 2) throw invalidField('value', value, `${ROTATION_FORMS}; this scene is not schemaVersion 2, so give a 4-wide quaternion`, TypeError);
+  if (interpolation === 'CUBICSPLINE') throw invalidField('value', value, 'a [x, y, z, w] quaternion with CUBICSPLINE, since its tangents are quaternion components; use LINEAR or SMOOTH for Euler degrees');
+  return agentSceneModule('sceneV2').normalizeV2Rotation(valueFrom(value, 3, 'value'));
+}
+
+function normalizedKeyframe(keyframe, track, duration, interpolation, recipe) {
   knownKeys(keyframe, ['time', 'value', 'inTangent', 'outTangent', 'easing'], 'motion keyframe');
   const size = PROPERTIES[track.kind][track.property];
+  const isNodeRotation = track.kind === 'node' && track.property === 'rotation';
   const result = {
     time: keyframeTime(keyframe.time, duration, 'time'),
-    value: valueFrom(keyframe.value, size, 'value'),
+    value: isNodeRotation ? rotationValue(keyframe, track, interpolation, recipe) : valueFrom(keyframe.value, size, 'value'),
   };
   validateValue(track.kind, track.property, result.value, 'value');
   const easing = normalizeKeyframeEasing(keyframe);
@@ -629,7 +645,7 @@ export function normalizeAgentMotion(input, recipe) {
     if (keyframeCount > 2048) {
       throw invalidField(`motion.tracks[${index}].keyframes`, track.keyframes.length, `fewer keyframes, since a motion holds at most 2048 in total and this track reaches ${keyframeCount}`);
     }
-    const keyframes = track.keyframes.map((keyframe, keyframeIndex) => withFieldPrefix(`motion.tracks[${index}].keyframes[${keyframeIndex}]`, () => normalizedKeyframe(keyframe, track, duration, interpolation)));
+    const keyframes = track.keyframes.map((keyframe, keyframeIndex) => withFieldPrefix(`motion.tracks[${index}].keyframes[${keyframeIndex}]`, () => normalizedKeyframe(keyframe, track, duration, interpolation, recipe)));
     const times = keyframes.map(keyframe => keyframe.time);
     const repeated = times.findIndex((time, position) => times.indexOf(time) !== position);
     if (repeated >= 0) throw invalidField(`motion.tracks[${index}].keyframes[${repeated}].time`, times[repeated], 'distinct times');

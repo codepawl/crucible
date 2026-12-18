@@ -943,6 +943,12 @@ function motionTrackUnionMessage(issue) {
   if (Array.isArray(track.keyframes) && track.keyframes.length > MAX_KEYS_PER_TRACK) {
     return `Too many keyframes in ${track.kind} track (${track.keyframes.length}): at most ${MAX_KEYS_PER_TRACK} keyframes per track (2048 total across all tracks).`;
   }
+  if (track.kind === 'node' && track.property === 'rotation' && Array.isArray(track.keyframes)) {
+    const badIndex = track.keyframes.findIndex(keyframe => keyframe && typeof keyframe === 'object' && Array.isArray(keyframe.value) && keyframe.value.length !== 3 && keyframe.value.length !== 4);
+    if (badIndex >= 0) {
+      return `A node rotation keyframe value (keyframes[${badIndex}] has ${track.keyframes[badIndex].value.length} numbers) is either 4 numbers [x, y, z, w] for a quaternion, or in a schemaVersion 2 scene 3 numbers [rx, ry, rz] for Euler degrees.`;
+    }
+  }
   if (track.kind === 'node' && track.property === 'visible') {
     if (track.interpolation !== undefined && track.interpolation !== 'STEP') {
       return `A node visible track uses STEP interpolation (got ${JSON.stringify(track.interpolation)}); leave interpolation out or set "STEP".`;
@@ -963,7 +969,7 @@ const motion = z.strictObject({
   loop: z.boolean().optional(),
   tracks: z.array(z.union([
     motionTrack('node', 'translation', vector3, vector3),
-    motionTrack('node', 'rotation', quaternion, quaternion),
+    motionTrack('node', 'rotation', z.union([quaternion, eulerRotation]).describe('XYZW quaternion, or in a schemaVersion 2 scene Euler deg [rx,ry,rz] like a node rotation (not with CUBICSPLINE).'), quaternion),
     motionTrack('node', 'scale', z.tuple([positive, positive, positive]), vector3),
     motionTrack('node', 'opacity', unit, finite),
     motionTrack('node', 'visible', z.union([z.literal(0), z.literal(1)]), finite),

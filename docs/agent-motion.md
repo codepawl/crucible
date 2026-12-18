@@ -46,6 +46,7 @@ Completion and cancellation preserve the source preview time, revision and check
 A motion contains one duration, an optional loop flag, and typed keyframe tracks.
 Node tracks address final recipe node IDs, including nodes without geometry.
 Their values represent absolute local translation, XYZW quaternion rotation, or positive scale.
+In a `schemaVersion` 2 scene a node `rotation` keyframe may instead be 3 numbers, Euler degrees in the same order as a node `rotation` (X, then Y, then Z), such as `[0, 90, 0]`. The keyframe is stored as the quaternion it equals, so a recipe export writes quaternions, and a 4-wide quaternion track is unchanged. Euler keyframes work with `LINEAR`, `STEP` and `SMOOTH`; `CUBICSPLINE` needs quaternion keyframes and tangents. A value that is neither 3 nor 4 numbers is refused with both forms named.
 Material tracks address material IDs and affect every node that shares that material.
 Camera tracks omit an ID and address eye, target, vertical FOV, or roll.
 Roll uses radians, and FOV uses degrees.
