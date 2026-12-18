@@ -1308,6 +1308,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       materialHandles: new Map(state.materialHandles),
       restParts: state.restParts,
       sourceRestParts: state.sourceRestParts,
+      // A restore shows the pose the scene had when it was saved, not the time the preview moved to since.
+      motionTime: state.motionTime,
     };
   }
 
@@ -1592,7 +1594,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     stagedState.terrainLodNodes = recipe.geometries.some(geometry => geometry.type === 'terrain') ? agentSceneModule('terrain').terrainLodNodesOf(recipe) : [];
     const animated = Boolean(stagedState.motionSampler || stagedState.physicsSampler || stagedState.particleSampler || stagedState.billboardSampler || assetRuntime.animators.length);
     stagedState.poseGraph = animated ? compile(recipe, geometries, localBounds, limits) : null;
-    stagedState.initialPose = animated ? poseAtPlayhead(stagedState) : stagePose(stagedState, null);
+    stagedState.initialPose = animated ? poseAtPlayhead(stagedState, preferred ? preferred.motionTime : state?.motionTime) : stagePose(stagedState, null);
     return stagedState;
   }
 
@@ -1935,8 +1937,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
 
   // An edit keeps the time the scene was sampled at (#2730): posing it at 0 again rebuilt and ranked every animated part,
   // and the host sampled the old time again right after. A rebaked light bake and a pose that fails at that time start at 0.
-  function poseAtPlayhead(stagedState) {
-    const time = state?.motionTime;
+  function poseAtPlayhead(stagedState, time = state?.motionTime) {
     if (typeof time !== 'number' || time === 0 || stagedState.recipe.bake?.rebake) {
       return stagePose(stagedState, 0);
     }

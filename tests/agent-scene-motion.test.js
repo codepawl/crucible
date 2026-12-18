@@ -91,6 +91,24 @@ test('base reset, checkpoints and authored edits rebuild motion bindings without
   assert.equal(scene.topologyRevision, 0);
 });
 
+// #4345: a restore kept the time the preview had seeked to and drew that pose instead of the saved one.
+test('a restore poses the scene at the time it had when the checkpoint was saved', () => {
+  const scene = createAgentScene(recipe());
+  const checkpoint = scene.checkpoint();
+  const savedX = scene.parts[0].matrix[12];
+  scene.sampleMotion(1);
+  const seekedX = scene.parts[0].matrix[12];
+  assert.notEqual(seekedX, savedX, 'the seek moves the box');
+  scene.restore(checkpoint, { expectedRevision: 0 });
+  assert.equal(scene.motionTime, 0);
+  assert.equal(scene.parts[0].matrix[12], savedX);
+  scene.sampleMotion(1);
+  scene.apply([{ type: 'set-camera', eye: [6, 4, 6], target: [0, 0, 0] }], { expectedRevision: 1 });
+  assert.equal(scene.motionTime, 1, 'an edit still keeps the playhead (#2730)');
+  scene.restoreRevision(1, { expectedRevision: 2 });
+  assert.equal(scene.motionTime, 1, 'undo returns to the time that revision was drawn at');
+});
+
 test('final batch reference validation prevents dangling tracks and permits atomic replacement', () => {
   const scene = createAgentScene(recipe());
   scene.sampleMotion(1);
