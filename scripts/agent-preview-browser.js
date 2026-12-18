@@ -32,6 +32,7 @@ import { addSceneLightsToGlb } from '../src/export-sun-light.js';
 import { bakeMovingPartTracks, hasBakedNodeTracks, motionClip } from '../src/glb-export-motion.js';
 import { matrixFrame } from '../src/export-skeleton.js';
 import '../src/texture-update.js';
+import '../src/replace-textured-parts.js';
 import { staleRevisionMessage } from '../src/agent-errors.js';
 import { defaultMeshExportUnit, writeMeshExport } from '../src/export-format-options.js';
 import { resolveSceneExportVariants } from '../src/export-scene-variants.js';
