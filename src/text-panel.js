@@ -125,10 +125,17 @@ function glyphOf(character) {
   return DEFAULT_FONT_DATA.glyphs[character] ?? DEFAULT_FONT_DATA.glyphs[FALLBACK_CHARACTER];
 }
 
-/** The pixel size of the texture: `resolution` pixels per metre, both sides kept at or under the texture limit. */
+/**
+ * The pixel size of the texture: about `resolution` pixels per metre, each side rounded up to a power of two and kept at or under the
+ * texture limit. A power of two matters: the driver builds the mip chain of an odd-sized texture with a shifted, nearly point-sampled
+ * filter that breaks thin strokes when the panel is drawn smaller than its texture (#4324).
+ */
 export function textPanelTextureSize(panel) {
   const fit = Math.min(1, TEXT_PANEL_LIMITS.maxTextureSide / Math.max(panel.width, panel.height) / panel.resolution);
-  const side = metres => Math.max(TEXT_PANEL_LIMITS.minTextureSide, Math.round(metres * panel.resolution * fit));
+  const side = metres => {
+    const wanted = Math.max(TEXT_PANEL_LIMITS.minTextureSide, Math.round(metres * panel.resolution * fit));
+    return Math.min(TEXT_PANEL_LIMITS.maxTextureSide, 2 ** Math.ceil(Math.log2(wanted)));
+  };
   return { width: side(panel.width), height: side(panel.height) };
 }
 
@@ -167,30 +174,33 @@ function wrapLine(line, factor, available) {
 export function layoutTextPanel(panel) {
   const size = textPanelTextureSize(panel);
   const pixelsPerMetre = size.width / panel.width;
+  // A power-of-two side is not in proportion to the panel, so a metre is a different number of pixels up than across.
+  const verticalStretch = size.height / panel.height / pixelsPerMetre;
   const emPixels = panel.fontSize * pixelsPerMetre;
   const factor = emPixels / DEFAULT_FONT_DATA.unitsPerEm;
   const available = size.width - 2 * panel.padding * pixelsPerMetre;
   const lines = panel.content.split('\n').flatMap(line => (panel.wrap ? wrapLine(line, factor, available) : [line]));
-  return { size, emPixels, factor, available, lines: lines.map(text => ({ text, width: advanceOf(text, factor) })) };
+  return { size, emPixels, factor, verticalStretch, available, lines: lines.map(text => ({ text, width: advanceOf(text, factor) })) };
 }
 
 // Crossings of every glyph edge with every sub-scanline: [x, winding] pairs, one list per sub-scanline.
 function collectCrossings(layout, panel, rows) {
   const crossings = Array.from({ length: rows * SUBSCANLINES }, () => []);
-  const { factor, emPixels, size } = layout;
+  const { factor, emPixels, size, verticalStretch } = layout;
   const pixelsPerMetre = size.width / panel.width;
   const padding = panel.padding * pixelsPerMetre;
-  const blockHeight = layout.lines.length * LINE_HEIGHT_EMS * emPixels;
-  const free = size.height - blockHeight;
-  const top = panel.verticalAlign === 'top' ? padding : panel.verticalAlign === 'bottom' ? free - padding : free / 2;
-  const baselineOffset = emPixels * (LINE_HEIGHT_EMS / 2 + (DEFAULT_FONT_DATA.ascender + DEFAULT_FONT_DATA.descender) / (2 * DEFAULT_FONT_DATA.unitsPerEm));
+  const verticalPadding = padding * verticalStretch;
+  const lineHeight = LINE_HEIGHT_EMS * emPixels * verticalStretch;
+  const free = size.height - layout.lines.length * lineHeight;
+  const top = panel.verticalAlign === 'top' ? verticalPadding : panel.verticalAlign === 'bottom' ? free - verticalPadding : free / 2;
+  const baselineOffset = emPixels * verticalStretch * (LINE_HEIGHT_EMS / 2 + (DEFAULT_FONT_DATA.ascender + DEFAULT_FONT_DATA.descender) / (2 * DEFAULT_FONT_DATA.unitsPerEm));
   layout.lines.forEach((line, index) => {
-    const baseline = top + index * LINE_HEIGHT_EMS * emPixels + baselineOffset;
+    const baseline = top + index * lineHeight + baselineOffset;
     let cursor = panel.align === 'left' ? padding : panel.align === 'right' ? size.width - padding - line.width : (size.width - line.width) / 2;
     for (const character of line.text) {
       const glyph = glyphOf(character);
       for (const contour of glyph.slice(1)) {
-        const polygon = flattenContour(contour, CURVE_SEGMENTS).map(([x, y]) => [cursor + x * factor, baseline - y * factor]);
+        const polygon = flattenContour(contour, CURVE_SEGMENTS).map(([x, y]) => [cursor + x * factor, baseline - y * factor * verticalStretch]);
         addEdges(crossings, polygon);
       }
       cursor += glyph[0] * factor;

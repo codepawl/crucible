@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createAgentScene } from '../src/agent-scene.js';
 import { CrucibleRenderer, DEFAULT_TEXTURE_ANISOTROPY, configureTexture, textureDescriptorInfo } from '../src/renderer.js';
-import { layoutTextPanel, normalizeTextPanel, rasterizeTextPanel, textPanelTextureSize } from '../src/text-panel.js';
+import { createTextPanelTextures, layoutTextPanel, normalizeTextPanel, rasterizeTextPanel, textPanelTextureSize } from '../src/text-panel.js';
 
 const SIGN = { content: 'OPEN\nCoffee 24h', width: 2, height: 0.8, fontSize: 0.25, color: [1, 0.9, 0.6], background: [0.1, 0.05, 0.02], resolution: 128 };
 
@@ -17,7 +17,7 @@ test('the same text panel gives the same bytes on every run (#3237)', () => {
   const second = rasterizeTextPanel(normalizeTextPanel({ ...SIGN }));
   assert.equal(digest(first), digest(second));
   assert.equal(first.width, 256);
-  assert.equal(first.height, 102);
+  assert.equal(first.height, 128);
   assert.notEqual(digest(first), digest(rasterizeTextPanel(normalizeTextPanel({ ...SIGN, content: 'CLOSED' }))));
 });
 
@@ -229,6 +229,40 @@ test('a text panel texture gets a mip chain, trilinear minification and anisotro
   configureTexture(renderer, info);
   assert.deepEqual(generatedMipmaps, [3553]);
   assert.deepEqual(appliedLevels, [16]);
+});
+
+test('a text panel texture has power-of-two sides, so the driver builds a clean mip chain (#4324)', () => {
+  const faces = [[1.8, 0.7, 512], [1.8, 0.7, 128], [2, 0.5, 511], [0.3, 0.3, 100], [40, 10, 2048], [0.01, 100, 16]];
+  for (const [width, height, resolution] of faces) {
+    const size = textPanelTextureSize(normalizeTextPanel({ content: 'Dong', width, height, resolution }));
+    for (const side of [size.width, size.height]) {
+      assert.equal(Math.log2(side) % 1, 0, `${width} x ${height} at ${resolution} gives a side of ${side}`);
+      assert.ok(side >= 8 && side <= 1024);
+    }
+    const info = textureDescriptorInfo(createTextPanelTextures(normalizeTextPanel({ content: 'Dong', width, height, resolution })).map);
+    assert.equal(info.mipmaps, true);
+  }
+});
+
+test('stretching a text panel to a power-of-two texture keeps the glyph shapes and the panel layout (#4324)', () => {
+  const panel = normalizeTextPanel({ content: 'OO', width: 1.8, height: 0.7, fontSize: 0.35, color: [0, 0, 0], background: [1, 1, 1], align: 'left', padding: 0, resolution: 512 });
+  const frame = rasterizeTextPanel(panel);
+  let top = frame.height;
+  let bottom = -1;
+  let right = -1;
+  for (let row = 0; row < frame.height; row++) {
+    for (let column = 0; column < frame.width; column++) {
+      if (frame.data[(row * frame.width + column) * 4] > 128) continue;
+      top = Math.min(top, row);
+      bottom = Math.max(bottom, row);
+      right = Math.max(right, column);
+    }
+  }
+  const metresAcross = (right + 1) / frame.width * panel.width;
+  const metresUp = (bottom + 1 - top) / frame.height * panel.height;
+  const capHeightMetres = 0.35 * 0.73;
+  assert.ok(Math.abs(metresUp - capHeightMetres) / capHeightMetres < 0.1, `the O is ${metresUp.toFixed(3)} m tall, expected about ${capHeightMetres.toFixed(3)}`);
+  assert.ok(metresAcross > capHeightMetres && metresAcross < 3 * capHeightMetres, `two O fill ${metresAcross.toFixed(3)} m`);
 });
 
 // The world bounding box top of the parts named in `names`, from the scene's own part matrices and geometry.
