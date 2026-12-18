@@ -62,8 +62,11 @@ function probeDownwardGap({ entry, revision, parts, bvhCache, floatingTolerance 
   return { supported: false, gap: nearestGap, supportName: nearestSupport };
 }
 
-/** Detect solid parts floating above both the scene ground plane and any neighbouring support surface. */
-export function checkFloatingParts({ parts, revision, bvhCache, floatingExemptNames, bag, options }) {
+/**
+ * Detect solid parts floating above both the scene ground plane and any neighbouring support surface. With `ground`
+ * false (environment.ground false) the lowest point is no floor: a part floats only when a part below it is out of reach.
+ */
+export function checkFloatingParts({ parts, revision, bvhCache, floatingExemptNames, bag, options, ground = true }) {
   const solid = parts
     .filter(part => part?.geometry?.positions?.length > 0 && part.geometry.indices?.length > 0 && part.matrix && !['blend', 'add'].includes(part.material?.alphaMode))
     .slice(0, options.maxCheckedParts);
@@ -104,14 +107,14 @@ export function checkFloatingParts({ parts, revision, bvhCache, floatingExemptNa
       bvhCache,
       floatingTolerance: options.floatingToleranceMeters,
     });
-    if (probe.supported) {
+    if (probe.supported || (!ground && !probe.supportName)) {
       continue;
     }
     const reportedGap = Number.isFinite(probe.gap) ? probe.gap : heightAboveGround;
     const roundedGap = roundMeters(reportedGap);
     const supportHint = probe.supportName
       ? `Lower "${entry.part.name}" by ${roundedGap} m onto "${probe.supportName}", or add an attach/rest relation.`
-      : `Lower "${entry.part.name}" by ${roundedGap} m to ground level (y=${roundMeters(groundY)} m), or attach it to a support.`;
+      : `Lower "${entry.part.name}" by ${roundedGap} m to ground level (y=${roundMeters(groundY)} m), or attach it to a support. If the scene is meant to float, set environment.ground false.`;
     bag.addWarning('FLOATING', {
       priority: LINTER_RULES.FLOATING.priority + Math.min(4, roundedGap),
       node_id: entry.part.name,

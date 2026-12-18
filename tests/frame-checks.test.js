@@ -340,3 +340,17 @@ test('low-sun warning stays silent for 4 or 0 cascades, high or below-horizon su
   assert.equal(lowSunShadowCascadeWarning({ environment: { lightDirection: sunDirectionAt(8), keyIntensity: 0 }, boxes: wideBoxes }), undefined);
   assert.equal(lowSunShadowCascadeWarning({ environment: { lightDirection: sunDirectionAt(8), keyIntensity: 1 }, boxes: [] }), undefined);
 });
+
+test('with environment.ground false only a part hanging over another part floats (#4381)', () => {
+  const boxes = createAgentScene(boxScene([
+    { id: 'prism-low', translation: [0, 0, 0] },
+    { id: 'prism-high', translation: [3, 2, 0] },
+    { id: 'hover', translation: [0, 2, 0] },
+  ])).worldBounds();
+  assert.deepEqual(placementProblems({ boxes }).map(problem => problem.target).sort(), ['hover', 'prism-high']);
+  const groundless = placementProblems({ boxes, ground: false });
+  assert.deepEqual(kinds(groundless), ['floating-node']);
+  assert.deepEqual(groundless[0].nodes, ['hover']);
+  assert.equal(groundless[0].nearest, 'prism-low');
+  assert.match(placementProblems({ boxes })[0].fix, /set environment\.ground false/);
+});

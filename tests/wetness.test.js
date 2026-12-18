@@ -104,7 +104,8 @@ test('scene_capabilities names the wetness topic with the sources the validator 
   const topic = AGENT_SCENE_CAPABILITIES.wetness;
   assert.deepEqual(topic.environment, ['environment.wetness', 'environment.puddles']);
   assert.deepEqual([...topic.puddles.from], PUDDLE_SOURCES);
-  assert.match(topic.renderers, /path tracers ignore it/);
+  assert.match(topic.puddles.note, /height: basin; cavity: occlusionMap\/crevices; mask: ground mask/);
+  assert.equal(Object.hasOwn(topic, 'renderers'), false, 'Glaze is the only renderer, so the topic names none');
 });
 
 function partWithFootprint(minimumX, minimumZ, maximumX, maximumZ, matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) {

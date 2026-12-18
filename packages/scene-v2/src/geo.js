@@ -1,6 +1,7 @@
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { invalidField, rejectThreeObject } from '../../../src/field-error.js';
 import { quaternionFromEuler } from '../../../src/rotation-euler.js';
+import { MAX_SWEEP_RESOLUTION } from '../../../src/modeling-limits.js';
 
 // Pure-CPU meter-baked geometry validation, normalization, bounds/vertex estimation, and canonical signatures.
 // Heavy mesh/boolean/sweep builders are injected at runtime via compileGeoDescriptor(geo, builders).
@@ -340,7 +341,7 @@ function normalizeSweep(value, path) {
       throw invalidField(`${path}.twist`, twist, 'a multiple of 360 degrees on a closed sweep');
     }
   }
-  const resolution = value.resolution === undefined ? 12 : assertIntegerRange(value.resolution, 1, 64, `${path}.resolution`);
+  const resolution = value.resolution === undefined ? 12 : assertIntegerRange(value.resolution, 1, MAX_SWEEP_RESOLUTION, `${path}.resolution`);
   const radialSegments = value.radialSegments === undefined ? 8 : assertIntegerRange(value.radialSegments, 3, 128, `${path}.radialSegments`);
   return {
     type: 'sweep',

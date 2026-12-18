@@ -30,6 +30,11 @@ async function recipeError(change, limits) {
 
 // Each case names the full path, the value received and what is accepted with an example or a range.
 const RECIPE_CASES = [
+  // src/agent-scene-geometry.js (#4381)
+  ['a schemaVersion 2 geo type in a schemaVersion 1 recipe says to set schemaVersion 2', recipe => { recipe.geometries[0] = { id: 'cube', type: 'sweep', points: [[0, 0, 0], [0, 1, 0]] }; }, TypeError, /^geometries\[0\]\.type: got "sweep"; expected one of box, .*floorPlan\. sweep is a schemaVersion 2 geo type: set schemaVersion: 2 on the recipe and draw it as a node's geo/],
+  ['a mesh base with schemaVersion 2 metres names base and says to scale the node', recipe => { recipe.geometries[0] = { id: 'cube', type: 'mesh', base: { type: 'icoSphere', radius: 0.5 } }; }, TypeError, /^geometries\[0\]\.base\.radius: got 0\.5; expected one of the fields type, subdivisions; a mesh base is a unit icoSphere, so remove radius and size it with the node's scale\.$/],
+  ['a mesh base of a schemaVersion 2 geo type says it cannot be a base', recipe => { recipe.geometries[0] = { id: 'cube', type: 'mesh', base: { type: 'capsule' } }; }, TypeError, /^geometries\[0\]\.base\.type: got "capsule"; expected one of box, .*floorPlan\. capsule is a schemaVersion 2 geo type and cannot be a mesh base; draw it as its own node geo\.$/],
+  ['a mesh base type in the wrong case gets the spelling back', recipe => { recipe.geometries[0] = { id: 'cube', type: 'mesh', base: { type: 'icosphere' } }; }, TypeError, /^geometries\[0\]\.base\.type: got "icosphere"; expected one of .*; the type is spelled "icoSphere"\.$/],
   // src/agent-scene.js
   ['a node flag names its full path', recipe => { recipe.nodes[0].decal = 'yes'; }, TypeError, /^nodes\[0\]\.decal: got "yes"; expected true or false\.$/],
   ['an unknown node field names the field to remove', recipe => { recipe.nodes[0].colour = 'red'; }, TypeError, /^nodes\[0\]\.node\.colour: got "red"; expected one of the fields id, geometry, material.*; remove colour\.$/],

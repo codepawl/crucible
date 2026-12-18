@@ -10,6 +10,11 @@ const MAX_CUTTER_DEPTH = 4;
 const MAX_CUTTER_WORK_VERTICES = 250_000;
 // Where a geometry is checked before the whole recipe is known: references stay unresolved and count nothing.
 const PENDING_CUTTER_SCOPE = Object.freeze({ definitions: null, chain: Object.freeze([]) });
+// Geo types only schemaVersion 2 inline geo draws (packages/scene-v2/src/geo.js), named here so the error can say so
+// without loading the v2 package.
+const SCENE_V2_ONLY_GEOMETRY_TYPES = Object.freeze(['sweep', 'capsule', 'csg', 'array']);
+// Metre fields of schemaVersion 2 geo that a unit shape lacks: a mesh base is sized by its node's scale instead.
+const SCENE_V2_SIZE_FIELDS = Object.freeze(['size', 'radius', 'width', 'height', 'depth']);
 // Terrain meshes carry one more float for each vertex (sky visibility) than the 56 bytes the budget estimates.
 export const TERRAIN_SKY_VISIBILITY_BYTES = 4;
 
@@ -36,10 +41,39 @@ function meshBaseSplitsBox(base) {
   return base.type === 'box' && base.bevel === 0 && base.subdivisions !== undefined && base.subdivisions !== null;
 }
 
+// "icosphere" for "icoSphere": the names are camelCase, and an agent guessing the case gets the right spelling back.
+function spellingHint(type) {
+  const match = typeof type === 'string' ? Object.keys(geometryFields).find(known => known.toLowerCase() === type.toLowerCase()) : undefined;
+  return match ? `; the type is spelled "${match}"` : '';
+}
+
+function schemaVersionTwoHint(type) {
+  if (!SCENE_V2_ONLY_GEOMETRY_TYPES.includes(type)) return spellingHint(type);
+  return `. ${type} is a schemaVersion 2 geo type: set schemaVersion: 2 on the recipe and draw it as a node's geo, such as { "id": "part", "geo": { "type": "${type}", ... } }; a mesh base or cutter cannot be one`;
+}
+
+// A mesh base is a unit shape with the schemaVersion 1 fields, so the error names base, not the geometry around it,
+// and says how to size it when the agent passed schemaVersion 2 metres.
+function checkMeshBaseFields(base) {
+  if (!Object.hasOwn(geometryFields, base.type)) {
+    const shapes = Object.keys(geometryFields).filter(type => type !== 'mesh').join(', ');
+    const v2Only = SCENE_V2_ONLY_GEOMETRY_TYPES.includes(base.type) ? `. ${base.type} is a schemaVersion 2 geo type and cannot be a mesh base; draw it as its own node geo` : spellingHint(base.type);
+    throw invalidField('base.type', base.type, `one of ${shapes}${v2Only}`, TypeError);
+  }
+  const allowed = ['type', ...geometryFields[base.type]];
+  for (const field of Object.keys(base)) {
+    if (allowed.includes(field)) continue;
+    const remedy = SCENE_V2_SIZE_FIELDS.includes(field)
+      ? `a mesh base is a unit ${base.type}, so remove ${field} and size it with the node's scale`
+      : `remove ${field}`;
+    throw invalidField(`base.${field}`, base[field], `one of the fields ${allowed.join(', ')}; ${remedy}`, TypeError);
+  }
+}
+
 export function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
   rejectThreeObject(value, 'geometry');
   if (!Object.hasOwn(geometryFields, value.type)) {
-    throw invalidField('type', value.type, `one of ${Object.keys(geometryFields).join(', ')}`, TypeError);
+    throw invalidField('type', value.type, `one of ${Object.keys(geometryFields).join(', ')}${schemaVersionTwoHint(value.type)}`, TypeError);
   }
   knownKeys(value, ['id', 'type', ...geometryFields[value.type]], 'geometry');
   function detail(field, fallback, minimum, maximum) {
@@ -152,7 +186,11 @@ export function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
     case 'mesh': {
       const base = value.base;
       if (!base || typeof base !== 'object' || Array.isArray(base) || base.type === 'mesh' || Object.hasOwn(base, 'id')) {
-        throw invalidField('base', base, 'a primitive or profile record without an id, such as { "type": "box" } (box, cylinder, sphere, torus, lathe, extrude, tube, grid or plane)', TypeError);
+        throw invalidField('base', base, 'a primitive or profile record without an id, such as { "type": "box" } (box, cylinder, sphere, icoSphere, cone, torus, lathe, extrude, tube, grid or plane)', TypeError);
+      }
+      // The split box never read its other fields, so recipes saved with one (such as size) keep loading.
+      if (!meshBaseSplitsBox(base)) {
+        checkMeshBaseFields(base);
       }
       let estimate = meshBaseSplitsBox(base) ? 6 * (integer(base.subdivisions, 1, 128, 'subdivisions') + 1) ** 2 : geometryEstimate({ id: 'base', ...base });
       const cutterScope = meshCutterScope(value, scope);
