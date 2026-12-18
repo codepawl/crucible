@@ -161,6 +161,8 @@ const NEUTRAL_EFFECTS = Object.freeze({
   motionBlur: blur => isEmpty(blur) || (!(blur.shutter > 0) && !(blur.objects > 0)),
   depthOfField: blur => isEmpty(blur) || !(blur.blur > 0),
   dither: isOff,
+  // Callers copy effects.exposure to frame.exposure, which both renderers draw; the copy inside effects is not read.
+  exposure: () => true,
 });
 
 export const WEBGPU_EFFECT_NAMES = Object.freeze(Object.keys(NEUTRAL_EFFECTS));
