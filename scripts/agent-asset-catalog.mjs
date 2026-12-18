@@ -241,7 +241,7 @@ async function validatedKtx2(bytes, filename) {
   }
 }
 
-// PNG fallback for paths without a KTX2 decoder (path tracers, light baking and standalone web exports, #1709).
+// PNG fallback for paths without a KTX2 decoder (light baking and standalone web exports, #1709).
 async function transcodedKtx2(bytes, filename) {
   let result;
   try {

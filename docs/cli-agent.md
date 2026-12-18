@@ -280,7 +280,7 @@ crucible inspect open-box.obj
 #   warning  4 boundary-edge: Open surface. Run fill_holes to cap each boundary loop, or add solidify if the part must be closed.
 ```
 
-- The input is an OBJ, STL, PLY, GLB, glTF mesh or a `crucible.scene` (`.cru` or `.json`) file, picked by its extension. 3MF input is not supported yet. Crucible refuses a glTF that points at a file or an address outside itself. Export a GLB so the file is read alone. Lengths, areas and volumes use the unit of the file.
+- Crucible refuses a glTF that points at a file or an address outside itself. Export a GLB so the file is read alone. Lengths, areas and volumes use the unit of the file.
 - For `.cru` and `.json` scene files, the geometry linter gate runs by default (`--linter off` skips it). Example: `crucible inspect scene.cru --json --max-problems 5`.
 - An error makes the exit code 1: a non-manifold edge, inconsistent winding, an inside-out part, a zero-area face. A warning, such as an open surface (`boundary-edge`) or a loose vertex, is listed but leaves the exit code 0. `--strict` makes warnings fail too, so a script can demand a closed surface. The split is the one `mesh_inspect` draws, where `ok` is false only for errors.
 - A file with several objects gets one total at the top and one verdict with its problems for each object. The exit code follows the worst of them.

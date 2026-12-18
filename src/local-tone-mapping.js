@@ -1,7 +1,7 @@
 import { groupOf, numberInRange, onlyKeys } from './post-fields.js';
 
 // Local exposure (as in UE5, where a contrast scale of 1 leaves a range alone and less than 1 compresses it):
-// shared by the rasterizer shader (post-steps.js) and the path tracer output (path-tracer.js).
+// used by the rasterizer shader (post-steps.js).
 export const LOCAL_TONE_TAPS = 24;
 export const LOCAL_TONE_PIVOT = 0.18;
 // The most the base of a shadow is lifted, in natural-log units (2 stops), so deep blacks stay black.

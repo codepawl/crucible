@@ -502,7 +502,7 @@ float localVolumeJitter() {
   return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 }
 ${withShape || withGridDetail ? `// Value noise on a hash of plain multiplies, adds and fract, which rounds the same way on SwiftShader, where it was measured, and is unchecked on hardware GPUs (a sine hash does not: its error
-// grows with the argument). local-volume-noise.js repeats it for the CPU path tracer, so keep the two in step.
+// grows with the argument).
 float localVolumeCellHash(vec3 cell) {
   vec3 scrambled = fract(cell * 0.1031);
   scrambled += dot(scrambled, scrambled.zyx + 31.32);

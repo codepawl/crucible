@@ -68,7 +68,7 @@ The fog keeps 0.88 of its contrast at mid-loop. A plain mix kept 0.64. The cost 
 - Water caustics, the water contact rim drift, the click ripple and glitter.
 - A light that flickers, `rain.intensityCurve` and any keyframed animation. Close those yourself, or keep them constant.
 - A moving camera. Use a still camera, or a camera path whose last pose and tangents match the first.
-- The WebGPU backend and the path tracers.
+- The WebGPU backend.
 
 Film grain and the output dither change with every frame by design. They are noise, so they do not show a seam.
 

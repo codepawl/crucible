@@ -539,9 +539,6 @@ function summarizeSingleSceneOperation(operation) {
   if (operationType === 'set-effects') {
     return { label: 'Updated post effects', nodeId: undefined };
   }
-  if (operationType === 'set-game') {
-    return { label: 'Updated game rules', nodeId: undefined };
-  }
   return { label: operationType ? `Applied ${operationType}` : 'Updated scene', nodeId };
 }
 

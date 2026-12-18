@@ -1,5 +1,5 @@
 // How rough glass blurs what it refracts. The liquid pass samples a mip chain of the opaque scene at a level that grows with the
-// microfacet width of the surface, alpha = roughness squared, as the path tracer's GGX lobe does: a rougher surface scatters the transmitted
+// microfacet width of the surface, alpha = roughness squared, as a GGX lobe does: a rougher surface scatters the transmitted
 // light over a wider cone, and a higher index of refraction widens that cone. (A linear roughness, as three.js uses for
 // KHR_materials_transmission, blurred a glTF cornea of roughness 0.08 by a whole mip, where the tracer shows it sharp.) The GLSL below is built from the same constants as the JavaScript
 // reference, so a test of the reference covers the shader.
