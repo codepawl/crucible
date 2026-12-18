@@ -121,6 +121,8 @@ const STORE_FILES = ['store.json', 'store.lock', EXPORT_DIRECTORY_NAME, RENDER_H
 // A starter taking over a dead lock holds a claim file, and a starter publishing a lock or claim holds a temporary file, for a
 // moment (a crash can leave one). A controller scanning the store must not call these foreign.
 const LOCK_CLAIM = /^store\.lock\.(claim-[0-9a-f-]{36}|(claim-[0-9a-f-]{36}\.)?tmp-[0-9a-f-]{36})$/i;
+// The runtime writes render-history.json through a temporary file and a rename, so servers sharing the folder never read half of it.
+const HISTORY_TEMPORARY = /^render-history\.json\.tmp-[0-9a-f-]{36}$/i;
 const INTERNAL_FILES =new Set(['owner.json', 'snapshot.json', 'asset.glb', 'status.json', 'status.json.pending']);
 
 function objectKeys(value, allowed, label) {
@@ -698,6 +700,31 @@ async function hashFile(path, maximum) {
   }
 }
 
+/**
+ * A slot store that closes with no job left removes its folder, and the `servers` folder once it is empty, so a --jobs root an
+ * extra server used for nothing stays readable by an older crucible-mcp, which calls `servers` a foreign entry. A slot that
+ * still holds jobs stays, and with it the `servers` folder (#4377).
+ */
+function withSlotCleanup(controller, root) {
+  if (typeof controller.root !== 'string') return controller;
+  return Object.freeze({ ...controller, async close() {
+    await controller.close();
+    await removeEmptySlot(controller.root, join(root, JOB_STORE_SLOTS_DIRECTORY));
+  } });
+}
+
+async function removeEmptySlot(slotRoot, slotsDirectory) {
+  try {
+    const names = await readdir(slotRoot);
+    if (names.length !== 1 || names[0] !== 'store.json') return;
+    await unlink(join(slotRoot, 'store.json'));
+    await rmdir(slotRoot);
+    await rmdir(slotsDirectory);
+  } catch {
+    // Another server took the slot, or the servers folder still holds other slots: they stay.
+  }
+}
+
 async function openUnlessOwned(create, options) {
   try {
     return await create(options);
@@ -719,7 +746,7 @@ export async function openAgentRenderJobs({ create = createAgentRenderJobs, root
   if (opened) return opened;
   for (let slot = 1; slot <= MAXIMUM_JOB_STORE_SLOTS; slot += 1) {
     const slotStore = await openUnlessOwned(create, { ...options, root: join(root, JOB_STORE_SLOTS_DIRECTORY, String(slot)) });
-    if (slotStore) return slotStore;
+    if (slotStore) return withSlotCleanup(slotStore, root);
   }
   throw Object.assign(new Error(`Every job store under --jobs ${root} is owned by a live process: the folder itself and its ${MAXIMUM_JOB_STORE_SLOTS} server slots in ${join(root, JOB_STORE_SLOTS_DIRECTORY)}. Stop a Crucible server you no longer use, or start this one with another absolute folder, for example --jobs ${root}-2.`), { code: JOB_STORE_OWNED });
 }
@@ -829,8 +856,8 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
   }
 
   const LIVE_OWNER_MESSAGE = 'The job store is already owned by a live process. If another Crucible server is running, start this one with its own --jobs folder.';
-  function liveOwnerError(message = LIVE_OWNER_MESSAGE) {
-    return Object.assign(new Error(message), { code: JOB_STORE_OWNED });
+  function liveOwnerError() {
+    return Object.assign(new Error(LIVE_OWNER_MESSAGE), { code: JOB_STORE_OWNED });
   }
 
   // Reads a lock another process may be writing. A file that does not parse is a starter that has not finished (or a lock that was
@@ -842,7 +869,9 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
     try {
       return JSON.parse(text);
     } catch (error) {
-      if (error instanceof SyntaxError) throw liveOwnerError(`The job store lock ${path} is held by a live process or is incomplete. If no other Crucible server uses this folder, delete ${path}.`);
+      // No JOB_STORE_OWNED code: a half-written lock is no proof of a live owner, so a second server must not move into a slot and
+      // leave this folder's jobs out of reach. The error names the file to delete instead (#4377).
+      if (error instanceof SyntaxError) throw new Error(`The job store lock ${path} is held by a live process or is incomplete. If no other Crucible server uses this folder, delete ${path}.`);
       throw error;
     }
   }
@@ -1135,7 +1164,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
   async function storeBytes() {
     let bytes = 0;
     for (const name of await readdir(root)) {
-      if (name === EXPORT_DIRECTORY_NAME || name === JOB_STORE_SLOTS_DIRECTORY || LOCK_CLAIM.test(name)) continue;
+      if (name === EXPORT_DIRECTORY_NAME || name === JOB_STORE_SLOTS_DIRECTORY || LOCK_CLAIM.test(name) || HISTORY_TEMPORARY.test(name)) continue;
       if (['store.json', 'store.lock', RENDER_HISTORY_FILE].includes(name)) {
         bytes += (await regularFile(join(root, name))).size;
       } else {
@@ -1209,7 +1238,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
   async function recover() {
     const names = await readdir(root);
     if (!names.includes('store.json')) {
-      if (names.some(name => name !== 'store.lock' && name !== EXPORT_DIRECTORY_NAME && name !== JOB_STORE_SLOTS_DIRECTORY && !LOCK_CLAIM.test(name))) throw new Error('Job root contains foreign entries without store ownership.');
+      if (names.some(name => name !== 'store.lock' && name !== EXPORT_DIRECTORY_NAME && name !== JOB_STORE_SLOTS_DIRECTORY && !LOCK_CLAIM.test(name) && !HISTORY_TEMPORARY.test(name))) throw new Error('Job root contains foreign entries without store ownership.');
       storeId = randomUUID();
       await writeFile(join(root, 'store.json'), JSON.stringify({ schemaVersion: 1, storeId }), { flag: 'wx', mode: 0o600 });
     } else {
@@ -1219,7 +1248,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
       storeId = metadata.storeId;
     }
     for (const name of await readdir(root)) {
-      if (STORE_FILES.includes(name) || LOCK_CLAIM.test(name)) continue;
+      if (STORE_FILES.includes(name) || LOCK_CLAIM.test(name) || HISTORY_TEMPORARY.test(name)) continue;
       if (isPending(name)) {
         const directory = await pendingDirectory(name);
         if (!(await readdir(directory)).length) await rmdir(directory);

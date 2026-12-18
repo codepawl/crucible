@@ -337,7 +337,14 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   async function rememberRenderJob({ settings, estimate, report, ranSize }) {
     try {
       const history = historyWithJob(await readRenderHistory(), { settings, backend, estimate, report, ranSize });
-      await writeFile(join(jobRoot, RENDER_HISTORY_FILE), JSON.stringify(history), { mode: 0o600 });
+      // Several servers can share --jobs (#4377): a temporary file and a rename mean a reader never sees half a history.
+      const temporaryPath = join(jobRoot, `${RENDER_HISTORY_FILE}.tmp-${randomUUID()}`);
+      try {
+        await writeFile(temporaryPath, JSON.stringify(history), { mode: 0o600 });
+        await rename(temporaryPath, join(jobRoot, RENDER_HISTORY_FILE));
+      } finally {
+        await unlink(temporaryPath).catch(() => {});
+      }
     } catch (error) {
       console.error(`Crucible could not save the render history: ${error.message}`);
     }

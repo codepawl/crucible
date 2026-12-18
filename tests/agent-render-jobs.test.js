@@ -232,6 +232,41 @@ test('a second server given a --jobs folder a live server owns renders in its ow
   await reopened.close();
 });
 
+test('a slot server that closes with no job left removes its slot and the servers folder, so an older server can still open the root (#4377)', async context => {
+  const root = await temporary(context);
+  const owner = await openAgentRenderJobs({ root, limits, run: writeImage });
+  const idle = await openAgentRenderJobs({ root, limits, run: writeImage });
+  const busy = await openAgentRenderJobs({ root, limits, run: writeImage });
+  const { jobId } = await busy.submit(request());
+  await terminal(busy, jobId);
+  await idle.close();
+  assert.deepEqual(await readdir(join(owner.root, JOB_STORE_SLOTS_DIRECTORY)), ['2'], 'the idle slot is gone, the one holding a job stays');
+  await busy.release(jobId);
+  await busy.close();
+  await owner.close();
+  assert.ok(!(await readdir(root)).includes(JOB_STORE_SLOTS_DIRECTORY), 'with every slot empty the servers folder is gone too');
+});
+
+test('a render history temporary file another server is writing is not a foreign store entry (#4377)', async context => {
+  const root = await temporary(context);
+  await writeFile(join(root, `render-history.json.tmp-${randomUUID()}`), '[]');
+  const controller = await createAgentRenderJobs({ root, limits, run: writeImage });
+  const { jobId } = await controller.submit(request());
+  assert.equal((await terminal(controller, jobId)).state, 'completed');
+  await controller.close();
+});
+
+test('a half-written store.lock is reported with the file to delete, never skipped for a slot (#4377)', async context => {
+  const root = await temporary(context);
+  await writeFile(join(root, 'store.lock'), '{"schemaVersion":1,"pid"');
+  await assert.rejects(openAgentRenderJobs({ root, limits, run: writeImage }), error => {
+    assert.equal(error.code, undefined);
+    assert.match(error.message, /is held by a live process or is incomplete\. If no other Crucible server uses this folder, delete .*store\.lock/);
+    return true;
+  });
+  assert.ok(!(await readdir(root)).includes(JOB_STORE_SLOTS_DIRECTORY), 'no slot was opened');
+});
+
 test('only a --jobs folder whose every slot a live server owns is refused, naming the --jobs to pass instead (#4377)', async () => {
   const tried = [];
   const ownedEverywhere = async ({ root }) => {
