@@ -5,6 +5,7 @@
 html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 .landing {
   --bg: var(--site-bg);
+  position: relative;
   margin: 0;
   overflow-x: clip;
 }
@@ -14,32 +15,7 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 /* Interactive 3D Prompt Composer Hero */
 .landing .prompt-hero {
   position: relative;
-  overflow: hidden;
   padding: clamp(56px, 8vw, 108px) var(--side-right) clamp(40px, 6vw, 72px) var(--side-left);
-}
-.landing .prompt-hero::before {
-  content: "";
-  position: absolute;
-  inset: -12% -18% auto -18%;
-  height: clamp(280px, 44vw, 420px);
-  pointer-events: none;
-  z-index: 0;
-  background:
-    radial-gradient(48% 64% at 28% 36%, rgba(252, 198, 152, 0.22), transparent 72%),
-    radial-gradient(46% 62% at 72% 40%, rgba(186, 212, 248, 0.24), transparent 72%);
-  filter: blur(18px);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .landing .prompt-hero::before {
-    background:
-      radial-gradient(48% 64% at 28% 36%, rgba(252, 165, 108, 0.14), transparent 72%),
-      radial-gradient(46% 62% at 72% 40%, rgba(148, 188, 255, 0.14), transparent 72%);
-  }
-}
-[data-theme="dark"] .landing .prompt-hero::before {
-  background:
-    radial-gradient(48% 64% at 28% 36%, rgba(252, 165, 108, 0.14), transparent 72%),
-    radial-gradient(46% 62% at 72% 40%, rgba(148, 188, 255, 0.14), transparent 72%);
 }
 .landing .prompt-hero-inner {
   position: relative;
@@ -60,8 +36,10 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   gap: 12px;
   padding: 12px 12px 12px 18px;
   border: 1px solid var(--edge);
-  border-radius: 20px;
-  background: var(--site-surface-elevated);
+  border-radius: var(--plate-round);
+  background: color-mix(in srgb, var(--site-surface-elevated) 84%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04), 0 18px 40px rgba(0, 0, 0, 0.08);
   text-align: left;
   transition: border-color 180ms var(--ease-out), box-shadow 220ms var(--ease-out);
@@ -350,7 +328,7 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 .landing .editorial-head > div { display: grid; gap: 6px; }
 .landing .closing-cta {
   padding: clamp(56px, 7vw, 88px) 24px;
-  border-radius: 20px;
+  border-radius: var(--plate-round);
   background: var(--site-canvas-soft);
   text-align: center;
   justify-items: center;
