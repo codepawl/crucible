@@ -28,6 +28,8 @@ export function placeObjectReflections(sourceParts, drawnParts, environment, env
   return { parts: placed.parts, report: { placed: placed.report.placed.length, partsWithProbe: placed.report.partsWithProbe, seconds: trace.seconds } };
 }
 
+const HIDDEN_SET_TRACES_KEPT = 8;
+
 /**
  * The recipe stage: places the probes, and traces again only when the parts, lights, setup or materials change.
  * `cache` is what the last call returned (or null); the result of the new call is its `result`, null when no part got a probe.
@@ -53,6 +55,7 @@ export function stageObjectReflections(cache, recipe, sourceParts, drawnParts, g
   const skipped = placed.report.placed > 0 || placed.report.skipped === NO_REFLECTIVE_PART ? null : placed.report.skipped ?? null;
   const entry = { result: placed.report.placed > 0 ? placed : null, skipped };
   variants.set(hiddenKey, entry);
+  if (variants.size > HIDDEN_SET_TRACES_KEPT) variants.delete(variants.keys().next().value);
   return { key, worldMatrices, sourceParts, drawnParts, variants, hiddenKey, ...entry };
 }
 
