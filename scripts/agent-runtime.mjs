@@ -67,7 +67,8 @@ import { createFrameEncoder, videoCaptureFormat } from './frame-encoder.mjs';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
 import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds, prepareStemMix } from './job-audio.mjs';
-import { filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
+import { filmTimelineDuration, filmTimelineHasOverlays, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
+import { OVERLAY_FONT_FILES } from '../src/overlay-fonts.js';
 import { LOOP_JOB_NOTE, loopSeamDiagnostic, loopStepReport } from './render-job-loop.js';
 import { isPreviewHost } from './preview-host.mjs';
 import { runAnnotateSession } from './annotate-session.mjs';
@@ -155,6 +156,13 @@ const VENDOR_FILES = Object.freeze({
   '/vendor/basis_transcoder.js': { resolve: require => require.resolve('three/examples/jsm/libs/basis/basis_transcoder.js'), type: 'application/javascript; charset=utf-8' },
   '/vendor/basis_transcoder.wasm': { resolve: require => require.resolve('three/examples/jsm/libs/basis/basis_transcoder.wasm'), type: 'application/wasm' },
 });
+
+// The bundled Inter files as base64, from the package's public/fonts. Derived from previewUrl (build/mcp/preview.js), not from
+// import.meta.url, which the bundler inlines as a data URL.
+async function overlayFontData(previewUrl) {
+  const folder = new URL('../../public/fonts/', previewUrl);
+  return Promise.all(OVERLAY_FONT_FILES.map(async ({ file, unicodeRange }) => ({ data: (await readFile(new URL(file, folder))).toString('base64'), unicodeRange })));
+}
 
 /** Checks the launch paths that need no job folder; the CLI runs it before serving so a bad value exits with its message. */
 // What a tool that needs the preview renderer says while a render job holds it: which job, how far it is, and the next call.
@@ -1159,6 +1167,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       const region = settings.region;
       if (HIGH_PRECISION_FORMATS.has(settings.format) || settings.mattes) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareFloatOutput(prepareInput), { sessionId: jobId });
       if (settings.passes?.includes('wireframe')) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareWireframe(prepareInput), { sessionId: jobId });
+      // Overlay text is measured with the real font, so the faces load before the first frame.
+      if (settings.timeline && filmTimelineHasOverlays(snapshot.recipe.timeline)) {
+        await jobPage.evaluate(prepareInput => window.__agentPreview.prepareOverlays(prepareInput), { fonts: await overlayFontData(previewUrl) });
+      }
       // A memory budget can shrink the frame below the size the region was chosen for.
       if (region && (region.x + region.width > width || region.y + region.height > height)) {
         throw new Error(`The region lies outside the rendered frame, which the memory budget reduced to ${width}x${height}.`);
@@ -1230,6 +1242,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           ...(shotSample && shotSample.brightness < 1 ? { brightness: shotSample.brightness } : {}),
           ...(shotSample?.dipColor ? { dipColor: shotSample.dipColor } : {}),
           ...(shotSample?.blend ? { blend: shotSample.blend } : {}),
+          ...(shotSample?.overlays ? { overlays: shotSample.overlays, shotName: shotSample.shotName } : {}),
           ...(settings.animation ? { animation: { clip: settings.animation.clip, time: settings.animation.start + elapsed } } : {}) };
         const renderStarted = performance.now();
         if (streamedJob && frameInput.motionTime !== undefined) await supplyStreamedFrames(jobPage, jobId, frameInput.motionTime);

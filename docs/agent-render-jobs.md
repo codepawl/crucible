@@ -150,7 +150,23 @@ A shot has no transition unless it names one, so the default is a hard cut. `tim
 
 A crossfade blends the live outgoing shot into the incoming one: the outgoing shot keeps running past its end on its own motion clock, so a non-looping motion must cover that extra `duration` (a clear error says by how much). The page draws both shots, then mixes the 8-bit display colour in one composite step. A crossfade, or a dip through a colour other than black, is refused together with render passes, mattes, transparent output and `png16` or `exr` output, because the mix does not hold exact values or alpha. Frames outside a transition skip the composite, so a timeline without one renders as before. `sampleFilmTimeline` stays stateless: during a crossfade it returns `blend: { shotIndex, motionTime, camera, depthOfField, mix }` for the outgoing shot (`mix` 0 is all outgoing, 1 all incoming).
 
-Per-shot `mode` and `stageOverride` belong to the Studio editor and are refused here; overlays are not part of the timeline.
+Per-shot `mode` and `stageOverride` belong to the Studio editor and are refused here.
+
+### Titles, captions and callouts
+
+A shot may list `overlays` (up to 8), text drawn over the finished frame. The default is none, and a timeline without them renders byte for byte as before. Each entry:
+
+| Field | Meaning |
+| --- | --- |
+| `type` | `title`, `caption` or `callout`. Pictures and clips (`frame2d`, `image`, `video`) are refused: MCP has no media input path. |
+| `text` | 1 to 200 characters, any Unicode (Vietnamese works). No line breaks; long text wraps. A title may add `subtitle`, same limits. |
+| `start`, `duration` | Seconds inside the shot. Default: the whole shot. |
+| `fadeIn`, `fadeOut` | Seconds, 0 to 5, default 0 (the text cuts on and off). Smoothstep ramps; both must fit in `duration`. |
+| `placement` | `top`, `center` or `bottom` (title: `center`, caption: `bottom`), or `position: [x, y]` (0 to 1, the centre of the text). Not both. A callout sits beside its target. |
+| `style` | `size` (fraction of the frame height, 0.02 to 0.3; title 0.08, caption 0.045, callout 0.04), `color` (sRGB hex `"#fff"` or `[r, g, b]` 0 to 1, default white), `background` (`"none"` or `{ color, opacity }`; captions and callouts default to a dark box, titles to none), `weight` (`regular` or `bold`), `align` (`left`, `center`, `right`). |
+| `target`, `lineColor` | Callout only. `target` is a node id (the centre of its bounding box, which follows its motion) or a world point `[x, y, z]`; a node the scene lacks is refused. `lineColor` colours the line and pin. A target behind the camera hides the callout. |
+
+Unknown keys are refused with the allowed list. The page paints the text in Inter, loaded from the bundled fonts before the first overlay frame, and lays it out with measured glyph widths (`docs/canvas2d-overlay.md`). Overlays work in video, stills and image jobs. They cannot be combined with passes, transparent output, mattes, multilayer files, png16 or exr, because the text is drawn over the 8-bit display frame. They are drawn last, after a crossfade or dip, and fade with a dip by the same amount as the picture, so a title goes dark with a dip to black and gives way to the colour of a coloured dip. Layout findings (text out of frame, overlapping text, text under 14 px tall) land in the job metrics `diagnostics`. `scene_look` and `scene_review` do not sample the timeline, so they show no overlays; render an image job at the time you want to see.
 
 ### Markers
 

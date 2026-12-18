@@ -3,6 +3,7 @@
 // black blends one solid colour over the finished frame. Both mix the display-encoded 8-bit values the canvas already holds,
 // the same values a video encoder reads, so the encoded colour range and its filter are unchanged. A frame that needs neither
 // never calls this module, so its pixels stay as they were.
+// Overlays (titles, captions, callouts, #4355) are painted on a 2D canvas and laid over the finished frame through the same pass.
 // The pass restores every piece of GL state it touches, so the renderer that owns the context keeps its own state cache.
 
 const VERTEX_SOURCE = `#version 300 es
@@ -20,8 +21,15 @@ uniform sampler2D snapshot;
 uniform vec3 solidColor;
 uniform float alpha;
 uniform float useSnapshot;
+uniform float premultiplied;
 out vec4 outputColor;
 void main() {
+  if (premultiplied > 0.5) {
+    // alpha is the part of the overlay a dip keeps; the rest goes to the dip colour, as if the overlay was drawn before the dip.
+    vec4 overlay = texture(snapshot, vec2(coordinate.x, 1.0 - coordinate.y));
+    outputColor = vec4(overlay.rgb * alpha + solidColor * overlay.a * (1.0 - alpha), overlay.a);
+    return;
+  }
   vec3 color = useSnapshot > 0.5 ? texture(snapshot, coordinate).rgb : solidColor;
   outputColor = vec4(color, alpha);
 }`;
@@ -53,8 +61,9 @@ function createCompositor(gl) {
   const uniforms = {
     snapshot: gl.getUniformLocation(program, 'snapshot'), solidColor: gl.getUniformLocation(program, 'solidColor'),
     alpha: gl.getUniformLocation(program, 'alpha'), useSnapshot: gl.getUniformLocation(program, 'useSnapshot'),
+    premultiplied: gl.getUniformLocation(program, 'premultiplied'),
   };
-  return { gl, program, uniforms, vertexArray: gl.createVertexArray(), texture: gl.createTexture(), framebuffer: gl.createFramebuffer(), width: 0, height: 0 };
+  return { gl, program, uniforms, vertexArray: gl.createVertexArray(), texture: gl.createTexture(), overlayTexture: gl.createTexture(), framebuffer: gl.createFramebuffer(), width: 0, height: 0 };
 }
 
 function compositorFor(canvas) {
@@ -103,7 +112,7 @@ function withPreservedState(gl, step, body) {
   }
 }
 
-function drawOver(compositor, { alpha, solidColor, useSnapshot }) {
+function drawOver(compositor, { alpha, solidColor, useSnapshot, premultiplied = false, texture = compositor.texture }) {
   const { gl, program, uniforms } = compositor;
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
   gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -114,16 +123,48 @@ function drawOver(compositor, { alpha, solidColor, useSnapshot }) {
   gl.colorMask(true, true, true, true);
   gl.enable(gl.BLEND);
   gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
-  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+  gl.blendFuncSeparate(premultiplied ? gl.ONE : gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
   gl.useProgram(program);
   gl.bindVertexArray(compositor.vertexArray);
   gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, compositor.texture);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.uniform1i(uniforms.snapshot, 0);
   gl.uniform3f(uniforms.solidColor, ...solidColor);
   gl.uniform1f(uniforms.alpha, alpha);
   gl.uniform1f(uniforms.useSnapshot, useSnapshot ? 1 : 0);
+  gl.uniform1f(uniforms.premultiplied, premultiplied ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// Uploads keep the canvas's premultiplied alpha and its row order; the shader flips the rows. Unpack state belongs to the
+// whole context, so it is put back for the renderer that owns it.
+function uploadOverlayCanvas(compositor, overlayCanvas) {
+  const { gl } = compositor;
+  const flipY = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
+  const premultiplyAlpha = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+  gl.bindTexture(gl.TEXTURE_2D, compositor.overlayTexture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  try {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, overlayCanvas);
+  } finally {
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premultiplyAlpha);
+  }
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+
+/** Draws a 2D canvas the size of the drawing buffer over the frame in it, with the canvas's own per-pixel alpha. Titles, captions and callouts use it.
+ * In a dip the overlay goes toward the dip colour (linear, black by default) by the same amount as the frame. */
+export function drawOverlayCanvas(canvas, overlayCanvas, { brightness = 1, dipColour = [0, 0, 0] } = {}) {
+  const compositor = compositorFor(canvas);
+  withPreservedState(compositor.gl, 'overlay', () => {
+    uploadOverlayCanvas(compositor, overlayCanvas);
+    drawOver(compositor, { alpha: brightness, solidColor: encodeDisplayColour(dipColour), useSnapshot: false, premultiplied: true, texture: compositor.overlayTexture });
+  });
 }
 
 /** Copies the frame in the drawing buffer. Call it in the task of the draw, before the browser presents and clears the buffer. */

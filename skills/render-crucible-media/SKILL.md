@@ -51,6 +51,10 @@ For music plus narration pass `settings.audio: { file: <music>, voice: { file: <
   `transition: "dip" | "crossfade"` or `{ kind, duration (s), easing: "linear" | "smooth", color: [r,g,b] (dip only, linear 0..1) }`.
   A crossfade runs over the first `duration` seconds of the incoming shot and needs motion for the outgoing shot to keep
   playing; it and a coloured dip cannot be combined with passes, transparent or png16/exr output. `dip: n` still works.
+- Timeline text: a shot takes `overlays` (up to 8, default none): `{ type: "title" | "caption" | "callout", text (1-200 chars,
+  Unicode), subtitle (title), start, duration (shot s), fadeIn, fadeOut, placement: "top" | "center" | "bottom" or position:
+  [x, y], style: { size (of frame height), color, background, weight, align }, target: node id | [x, y, z] and lineColor
+  (callout) }`. Not with passes, transparent, mattes, png16 or exr. Check the layout in `metrics.diagnostics`.
 - A recipe whose only motion is `physics` (or `particles`), a grid volume sequence or a texture sequence is
   filmed with `motion: { "start": 0 }`; the job plays the bake on the scene clock, so do not `bake-motion` first. Physics
   and particles start at 0 when `motion` is left out; sequences need it set. Video `duration` defaults to the bake length.

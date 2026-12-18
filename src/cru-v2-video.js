@@ -1,4 +1,5 @@
-import { FILM_TIMELINE_ASPECTS, FILM_TRANSITION_KINDS, filmTimelineDuration, filmTimelineShotStarts, normalizeFilmTimeline, sampleFilmTimeline } from './film-timeline.js';
+import { FILM_OVERLAY_LIMITS } from './film-overlays.js';
+import { FILM_TIMELINE_ASPECTS, FILM_TRANSITION_KINDS, filmTimelineDuration, filmTimelineMarkers, filmTimelineShotStarts, normalizeFilmTimeline, sampleFilmTimeline } from './film-timeline.js';
 
 // Studio layer over the one timeline standard (film-timeline.js): the shot list, transitions, aspect, camera and dip timing
 // are normalized and sampled there. This file adds what only the Studio editor owns: per-shot 2D/3D/hybrid mode, stage
@@ -12,7 +13,7 @@ export const ASPECT_RATIOS = Object.freeze({
   '1:1': Object.freeze({ width: 1080, height: 1080, ratio: 1 }),
 });
 
-const STUDIO_SHOT_FIELDS = ['mode', 'stageOverride', 'overlays'];
+const STUDIO_SHOT_FIELDS = ['mode', 'stageOverride'];
 const STUDIO_TIMELINE_FIELDS = ['fps'];
 
 function isFiniteTriple(value) {
@@ -27,10 +28,120 @@ function withoutFields(source, fields) {
   return Object.fromEntries(Object.entries(source).filter(([key]) => !fields.includes(key)));
 }
 
+// Studio recipes were never held to the shared overlay limits: before the shared standard, the adapter left every overlay out of
+// validation, so no .cru recipe was ever refused for its overlays. That stays a hard property. The validation copy of each overlay
+// is made lenient (control characters to spaces, text cut to the limit, empty text to a space, the window moved inside the resolved
+// shot, at most eight per shot) and an entry the shared schema still cannot express is left out of the copy. The overlays the
+// painter reads are never touched. The strict checks live in normalizeFilmTimeline for MCP and render-job timelines.
+// eslint-disable-next-line no-control-regex
+const CONTROL_RUN = /[\u0000-\u001f\u007f]+/g;
+// eslint-disable-next-line no-control-regex
+const HAS_CONTROL = /[\u0000-\u001f\u007f]/;
+const SHARED_OVERLAY_TYPES = ['title', 'caption', 'callout'];
+
+function isObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function finiteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function lenientText(value) {
+  if (typeof value !== 'string') return ' ';
+  const cleaned = Array.from(value.slice(0, FILM_OVERLAY_LIMITS.maxTextCharacters * 2).replace(CONTROL_RUN, ' ')).slice(0, FILM_OVERLAY_LIMITS.maxTextCharacters).join('');
+  return cleaned === '' ? ' ' : cleaned;
+}
+
+// An empty subtitle was drawn as nothing, so it has none in the copy; only a title takes one.
+function lenientSubtitle(overlay) {
+  if (overlay.type !== 'title' || typeof overlay.subtitle !== 'string') return undefined;
+  const cleaned = lenientText(overlay.subtitle);
+  return cleaned.trim() === '' ? undefined : cleaned;
+}
+
+function lenientTarget(overlay) {
+  const limit = FILM_OVERLAY_LIMITS.maxTargetCoordinate;
+  for (const candidate of [overlay.point3d, overlay.target]) {
+    if (isFiniteTriple(candidate)) return candidate.map(coordinate => clamp(coordinate, -limit, limit));
+  }
+  const { target } = overlay;
+  const usableId = typeof target === 'string' && target.length >= 1 && target.length <= FILM_OVERLAY_LIMITS.maxTargetIdCharacters && !HAS_CONTROL.test(target);
+  return usableId ? target : undefined;
+}
+
+// A start the shared window would refuse is moved inside the shot (the old painter only compared times); a length is cut to what is
+// left. `end` is the older Studio key: a shot time, not a length.
+function lenientWindow(overlay, shotSeconds) {
+  const minimum = FILM_OVERLAY_LIMITS.minSeconds;
+  const start = finiteNumber(overlay.start) ? clamp(overlay.start, 0, Math.max(shotSeconds - minimum, 0)) : 0;
+  const remaining = shotSeconds - start;
+  const window = { start };
+  const requested = finiteNumber(overlay.duration) ? overlay.duration : (finiteNumber(overlay.end) ? overlay.end - start : undefined);
+  if (requested !== undefined) window.duration = Math.max(Math.min(requested, remaining), minimum);
+  return window;
+}
+
+function lenientOverlay(overlay, shotSeconds) {
+  if (!isObject(overlay) || !SHARED_OVERLAY_TYPES.includes(overlay.type)) return undefined;
+  if (!finiteNumber(shotSeconds) || shotSeconds < FILM_OVERLAY_LIMITS.minSeconds) return undefined;
+  const shared = { type: overlay.type, text: lenientText(overlay.text), ...lenientWindow(overlay, shotSeconds) };
+  const subtitle = lenientSubtitle(overlay);
+  if (subtitle !== undefined) shared.subtitle = subtitle;
+  if (overlay.type === 'callout') {
+    const target = lenientTarget(overlay);
+    if (target === undefined) return undefined;
+    shared.target = target;
+  }
+  return shared;
+}
+
+function lenientOverlays(overlays, shotSeconds) {
+  const kept = [];
+  for (const overlay of overlays) {
+    if (kept.length >= FILM_OVERLAY_LIMITS.maxPerShot) break;
+    try {
+      const shared = lenientOverlay(overlay, shotSeconds);
+      if (shared) kept.push(shared);
+    } catch {
+      // An entry that cannot even be read is left out of the copy, as the old adapter left all of them out.
+    }
+  }
+  return kept;
+}
+
+// The length each shot has once its marker is resolved, the way normalizeFilmTimeline resolves it, so an overlay is bounded by the
+// same number the shared check uses. A shot that does not resolve fails the shared check for its own reason.
+function resolvedShotSeconds(timeline) {
+  let markers;
+  try {
+    markers = filmTimelineMarkers(timeline);
+  } catch {
+    markers = new Map();
+  }
+  let startSeconds = 0;
+  return timeline.shots.map(shot => {
+    const markerTime = isObject(shot) && shot.endAt !== undefined ? markers.get(shot.endAt) : undefined;
+    const seconds = finiteNumber(markerTime) ? markerTime - startSeconds : Number(shot?.duration);
+    if (Number.isFinite(seconds)) startSeconds += seconds;
+    return seconds;
+  });
+}
+
+function sharedShot(shot, shotSeconds) {
+  const kept = withoutFields(shot, STUDIO_SHOT_FIELDS);
+  // A field that is not a list was never read by the old adapter either, so it is left out of the copy instead of reaching the strict check.
+  if (Array.isArray(shot.overlays)) kept.overlays = lenientOverlays(shot.overlays, shotSeconds);
+  else delete kept.overlays;
+  return kept;
+}
+
 // The part of a Studio timeline the shared standard owns.
 function sharedTimeline(timeline) {
-  return { ...withoutFields(timeline, STUDIO_TIMELINE_FIELDS), shots: timeline.shots.map(shot => withoutFields(shot, STUDIO_SHOT_FIELDS)) };
+  const seconds = resolvedShotSeconds(timeline);
+  return { ...withoutFields(timeline, STUDIO_TIMELINE_FIELDS), shots: timeline.shots.map((shot, index) => sharedShot(shot, seconds[index])) };
 }
+
 
 export function resolveCruVideoAspect(recipe) {
   const aspectKey = recipe?.timeline?.aspect;
@@ -128,5 +239,7 @@ export function sampleCruVideo(recipe, requestedTime = 0) {
     hiddenNodes: new Set(override.hiddenNodes ?? []),
     nodeOverrides: override.nodeOverrides ?? {},
     overlays: studioShot.overlays ?? [],
+    // The shared standard's overlays at this time, each with its fade opacity: what a renderer draws.
+    activeOverlays: baseSample.overlays ?? [],
   };
 }
