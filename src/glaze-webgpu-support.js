@@ -295,6 +295,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   wind: IGNORED,
   rain: IGNORED,
   referenceImages: IGNORED,
+  // Title type and a catalog image painted on a 2D canvas and laid over the frame by the WebGL2 frame compositor (#4379).
+  frameOverlay: refuse('the frame overlay (title type and image) requires WebGL2 (#4361)', isEmpty),
   volumeTime: IGNORED,
   volumeShutter: IGNORED,
   explosionCenter: IGNORED,

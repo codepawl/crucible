@@ -80,7 +80,7 @@ test('every environment key the renderer, the lighting state and the recipe reso
 });
 
 test('environments carrying wetness, puddles or light linking are refused', () => {
-  for (const environment of [{ wetness: 0.5 }, { puddles: { coverage: 0.3 } }, { keyAffects: ['a'] }, { shadowCascades: 3 }]) {
+  for (const environment of [{ wetness: 0.5 }, { puddles: { coverage: 0.3 } }, { keyAffects: ['a'] }, { shadowCascades: 3 }, { frameOverlay: { text: [{ text: 'TITLE' }] } }]) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { environment });
     assert.equal(verdict.supported, false, Object.keys(environment)[0]);
     assert.match(verdict.reason, /\(#\d{4}\)$/);
