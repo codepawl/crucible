@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MCP_GUIDE_PATH, STUDIO_URL } from '../src/studio-links.js';
 
-export const CHROME_PAGES = ['index', 'pricing', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
+export const CHROME_PAGES = ['index', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
 
 // Full-screen viewer pages have no scroll area to end in, so they carry the top bar and no footer. Modeling scrolls and keeps its footer.
 export const FOOTERLESS_PAGES = new Set(['film', 'motion', 'nature', 'object', 'view2d', 'assets']);
@@ -13,7 +13,6 @@ export const FOOTERLESS_PAGES = new Set(['film', 'motion', 'nature', 'object', '
 const CURRENT_LINK = {
   docs: '/docs',
   changelog: '/changelog',
-  pricing: '/pricing',
   showcase: '/showcase',
 };
 
@@ -27,7 +26,6 @@ const THEME_COLOR_PAIR_PATTERN = /<meta name="theme-color"[^>]*media="\(prefers-
 const NAV_LINKS = [
   { href: '/docs', label: 'Docs', wide: false },
   { href: '/showcase', label: 'Showcase', wide: true },
-  { href: '/pricing', label: 'Pricing', wide: true },
   { href: '/changelog', label: 'Changelog', wide: true },
 ];
 
@@ -38,7 +36,6 @@ const FOOTER_COLUMNS = [
       { href: '/docs', label: 'Docs' },
       { href: '/recipes', label: 'Recipes' },
       { href: '/showcase', label: 'Showcase' },
-      { href: '/pricing', label: 'Pricing' },
       { href: '/changelog', label: 'Changelog' },
     ],
   },
