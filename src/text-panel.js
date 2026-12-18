@@ -21,6 +21,12 @@ const PANEL_FIELDS = ['content', 'font', 'width', 'height', 'fontSize', 'color',
 const LINE_HEIGHT_EMS = 1.2;
 const SUBSCANLINES = 4;
 const CURVE_SEGMENTS = 6;
+// Stem darkening of the smaller mip levels, as font engines do at small sizes: a level with few pixels per em grows every
+// outline by up to this many of its own pixels, fading to nothing at the fade size. Averaging a thin, antialiased stroke
+// into a coarse level otherwise leaves only its pale edge, so curves and outer edges look thin and low resolution (#4324).
+const STEM_DARKENING_PIXELS = 0.45;
+const STEM_DARKENING_FADE_PIXELS_PER_EM = 48;
+const MITER_LIMIT = 2;
 const FALLBACK_CHARACTER = '?';
 const DEFAULT_RESOLUTION = 256;
 const DEFAULT_FONT_SIZE_SHARE = 0.5;
@@ -171,20 +177,66 @@ function wrapLine(line, factor, available) {
 }
 
 /** The lines the panel draws, after "\n" and wrapping, with each width in texture pixels: `{ lines: [{ text, width }], size, factor }`. */
-export function layoutTextPanel(panel) {
-  const size = textPanelTextureSize(panel);
+export function layoutTextPanel(panel, size = textPanelTextureSize(panel), fixedLines = null) {
   const pixelsPerMetre = size.width / panel.width;
   // A power-of-two side is not in proportion to the panel, so a metre is a different number of pixels up than across.
   const verticalStretch = size.height / panel.height / pixelsPerMetre;
   const emPixels = panel.fontSize * pixelsPerMetre;
   const factor = emPixels / DEFAULT_FONT_DATA.unitsPerEm;
   const available = size.width - 2 * panel.padding * pixelsPerMetre;
-  const lines = panel.content.split('\n').flatMap(line => (panel.wrap ? wrapLine(line, factor, available) : [line]));
+  const lines = fixedLines ?? panel.content.split('\n').flatMap(line => (panel.wrap ? wrapLine(line, factor, available) : [line]));
   return { size, emPixels, factor, verticalStretch, available, lines: lines.map(text => ({ text, width: advanceOf(text, factor) })) };
 }
 
+function signedArea(polygon) {
+  let total = 0;
+  for (let index = 0; index < polygon.length; index++) {
+    const [startX, startY] = polygon[index];
+    const [endX, endY] = polygon[(index + 1) % polygon.length];
+    total += startX * endY - endX * startY;
+  }
+  return total / 2;
+}
+
+// Moves every vertex along the mitered normal by `amount` pixels. `outward` is +1 or -1: the side of travel that is outside the
+// fill. Contours of a glyph turn so that the fill is on one side of all of them, so a stroke grows and a hole shrinks.
+function growPolygon(polygon, amount, outward) {
+  return polygon.map(([x, y], index) => {
+    const [previousX, previousY] = polygon[(index + polygon.length - 1) % polygon.length];
+    const [nextX, nextY] = polygon[(index + 1) % polygon.length];
+    const incoming = Math.hypot(x - previousX, y - previousY) || 1;
+    const outgoing = Math.hypot(nextX - x, nextY - y) || 1;
+    const firstX = outward * (y - previousY) / incoming;
+    const firstY = -outward * (x - previousX) / incoming;
+    const secondX = outward * (nextY - y) / outgoing;
+    const secondY = -outward * (nextX - x) / outgoing;
+    const sumX = firstX + secondX;
+    const sumY = firstY + secondY;
+    const sumLength = Math.hypot(sumX, sumY);
+    if (sumLength < 1e-9) return [x, y];
+    const directionX = sumX / sumLength;
+    const directionY = sumY / sumLength;
+    const reach = Math.min(MITER_LIMIT, 1 / Math.max(1e-6, directionX * firstX + directionY * firstY));
+    return [x + directionX * amount * reach, y + directionY * amount * reach];
+  });
+}
+
+/** How many pixels a level with `emPixels` pixels per em grows its outlines: the most at tiny sizes, none from the fade size up. */
+export function stemDarkeningPixels(emPixels) {
+  return STEM_DARKENING_PIXELS * Math.max(0, 1 - emPixels / STEM_DARKENING_FADE_PIXELS_PER_EM);
+}
+
+// The outer contour of a glyph is the one of largest area and sets which way the fill lies.
+function contourPolygons(glyph, place, darkening) {
+  const polygons = glyph.slice(1).map(contour => flattenContour(contour, CURVE_SEGMENTS).map(([x, y]) => place(x, y)));
+  if (darkening <= 0 || polygons.length === 0) return polygons;
+  const areas = polygons.map(signedArea);
+  const outerSign = Math.sign(areas.reduce((best, area) => (Math.abs(area) > Math.abs(best) ? area : best), 0));
+  return polygons.map(polygon => growPolygon(polygon, darkening, outerSign));
+}
+
 // Crossings of every glyph edge with every sub-scanline: [x, winding] pairs, one list per sub-scanline.
-function collectCrossings(layout, panel, rows) {
+function collectCrossings(layout, panel, rows, darkening = 0) {
   const crossings = Array.from({ length: rows * SUBSCANLINES }, () => []);
   const { factor, emPixels, size, verticalStretch } = layout;
   const pixelsPerMetre = size.width / panel.width;
@@ -199,10 +251,8 @@ function collectCrossings(layout, panel, rows) {
     let cursor = panel.align === 'left' ? padding : panel.align === 'right' ? size.width - padding - line.width : (size.width - line.width) / 2;
     for (const character of line.text) {
       const glyph = glyphOf(character);
-      for (const contour of glyph.slice(1)) {
-        const polygon = flattenContour(contour, CURVE_SEGMENTS).map(([x, y]) => [cursor + x * factor, baseline - y * factor * verticalStretch]);
-        addEdges(crossings, polygon);
-      }
+      const place = (x, y) => [cursor + x * factor, baseline - y * factor * verticalStretch];
+      for (const polygon of contourPolygons(glyph, place, darkening)) addEdges(crossings, polygon);
       cursor += glyph[0] * factor;
     }
   });
@@ -254,9 +304,17 @@ function rowCoverage(crossings, row, width) {
  * filtered edge never darkens. The same panel gives the same bytes.
  */
 export function rasterizeTextPanel(panel) {
-  const layout = layoutTextPanel(panel);
+  return rasterizeLayout(panel, layoutTextPanel(panel));
+}
+
+function rasterizeLevel(panel, baseLayout, size) {
+  const layout = layoutTextPanel(panel, size, baseLayout.lines.map(line => line.text));
+  return rasterizeLayout(panel, layout, stemDarkeningPixels(layout.emPixels));
+}
+
+function rasterizeLayout(panel, layout, darkening = 0) {
   const { width, height } = layout.size;
-  const crossings = collectCrossings(layout, panel, height);
+  const crossings = collectCrossings(layout, panel, height, darkening);
   const data = new Uint8ClampedArray(width * height * 4);
   const text = panel.color.map(component => component * 255);
   const background = panel.background?.map(component => component * 255);
@@ -276,6 +334,18 @@ export function rasterizeTextPanel(panel) {
 
 /** The texture descriptors of a material with a `text` panel: the colour map, drawn once on first read. */
 export function createTextPanelTextures(panel) {
-  const frame = rasterizeTextPanel(panel);
-  return { map: { image: createImage(frame.data, frame.width, frame.height), colorSpace: 'srgb' } };
+  const baseLayout = layoutTextPanel(panel);
+  const frame = rasterizeLayout(panel, baseLayout);
+  return { map: { image: createImage(frame.data, frame.width, frame.height), colorSpace: 'srgb', mipLevels: textPanelMipLevels(panel, baseLayout) } };
+}
+
+// Every level below the base is drawn from the vector outlines at its own size, so a stroke keeps its weight instead of being
+// averaged into a pale edge, and the smaller levels get stem darkening. The same panel gives the same bytes.
+function textPanelMipLevels(panel, baseLayout) {
+  const { width, height } = baseLayout.size;
+  const count = Math.floor(Math.log2(Math.max(width, height)));
+  return Array.from({ length: count }, (_, index) => {
+    const level = rasterizeLevel(panel, baseLayout, { width: Math.max(1, width >> (index + 1)), height: Math.max(1, height >> (index + 1)) });
+    return { width: level.width, height: level.height, data: level.data };
+  });
 }

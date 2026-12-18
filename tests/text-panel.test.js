@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createAgentScene } from '../src/agent-scene.js';
 import { CrucibleRenderer, DEFAULT_TEXTURE_ANISOTROPY, configureTexture, textureDescriptorInfo } from '../src/renderer.js';
-import { createTextPanelTextures, layoutTextPanel, normalizeTextPanel, rasterizeTextPanel, textPanelTextureSize } from '../src/text-panel.js';
+import { createTextPanelTextures, layoutTextPanel, normalizeTextPanel, rasterizeTextPanel, stemDarkeningPixels, textPanelTextureSize } from '../src/text-panel.js';
 
 const SIGN = { content: 'OPEN\nCoffee 24h', width: 2, height: 0.8, fontSize: 0.25, color: [1, 0.9, 0.6], background: [0.1, 0.05, 0.02], resolution: 128 };
 
@@ -218,16 +218,20 @@ test('a text panel texture gets a mip chain, trilinear minification and anisotro
   const renderer = Object.create(CrucibleRenderer.prototype);
   renderer.maxAnisotropy = DEFAULT_TEXTURE_ANISOTROPY;
   const generatedMipmaps = [];
+  const uploadedLevels = [];
   renderer.context = {
     TEXTURE_2D: 3553, TEXTURE_WRAP_S: 10242, TEXTURE_WRAP_T: 10243, TEXTURE_MIN_FILTER: 10241, TEXTURE_MAG_FILTER: 10240,
     getExtension: () => ({ TEXTURE_MAX_ANISOTROPY_EXT: 34046, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 34047 }),
     getParameter: () => 16,
     texParameteri() {},
     generateMipmap: target => generatedMipmaps.push(target),
+    texImage2D: (target, level, format, width, height) => uploadedLevels.push([level, width, height]),
     texParameterf: (target, name, value) => appliedLevels.push(value),
   };
   configureTexture(renderer, info);
-  assert.deepEqual(generatedMipmaps, [3553]);
+  assert.deepEqual(generatedMipmaps, [], 'the panel draws its own mip levels from the outlines, so the driver builds none (#4324)');
+  assert.equal(uploadedLevels.length, descriptor.mipLevels.length);
+  assert.deepEqual(uploadedLevels[0], [1, info.width >> 1, info.height >> 1]);
   assert.deepEqual(appliedLevels, [16]);
 });
 
@@ -408,4 +412,24 @@ test('the raised resolution stops at the texture side cap and a short label keep
   assert.ok(wide.resolution >= 128 && wide.resolution <= 2048);
   assert.ok(textPanelTextureSize(wide).width <= 1024);
   assert.equal(normalizeTextPanel({ content: 'OPEN', width: 2, height: 0.6 }).resolution, 256);
+});
+
+test('a text panel draws its own mip levels from the outlines, deterministically, with darker strokes at small sizes (#4324)', () => {
+  const panel = normalizeTextPanel({ content: 'Dong', width: 1.8, height: 0.7, color: [0, 0, 0], background: [1, 1, 1] });
+  const first = createTextPanelTextures(panel).map.mipLevels;
+  const second = createTextPanelTextures(panel).map.mipLevels;
+  const base = textPanelTextureSize(panel);
+  assert.equal(first.length, Math.floor(Math.log2(Math.max(base.width, base.height))));
+  first.forEach((level, index) => assert.equal(digest(level), digest(second[index])));
+  const ink = frame => frame.data.reduce((total, value, index) => total + (index % 4 === 0 ? 255 - value : 0), 0) / (frame.width * frame.height);
+  const level = first[2];
+  const plain = ink(rasterizeTextPanel(panel)) ;
+  assert.ok(ink(level) > plain, 'a coarse level holds at least the ink of the base level: stem darkening grows the outlines');
+});
+
+test('stem darkening fades to nothing from 48 pixels per em (#4324)', () => {
+  assert.equal(stemDarkeningPixels(48), 0);
+  assert.equal(stemDarkeningPixels(200), 0);
+  assert.ok(stemDarkeningPixels(8) > stemDarkeningPixels(24));
+  assert.ok(stemDarkeningPixels(1) <= 0.5);
 });
