@@ -9,6 +9,7 @@ import { normalizeProbeList, traceProbes } from './probe-trace.js';
 import { placeProbes } from './reflection-probes.js';
 import { normalizeIrradianceGrid, placeIrradianceGrid, traceIrradianceGrid, withMeanRadiance } from './irradiance-grid.js';
 import { meanSkyRadiance } from './grid-medium.js';
+import { partsWithoutExcluded, restoreExcludedParts } from './agent-hidden-trace.js';
 import { knownKeys, finiteNumber } from './agent-recipe-checks.js';
 import { BAKE_PRESETS, BAKE_RANGES, BAKE_MAXIMUM_SECONDS, BAKE_WORKER_MAXIMUM_SECONDS, BAKE_PRESET_PATH_WORK, BAKE_EXPLICIT_PATH_WORK_LIMIT } from './agent-scene-capabilities.js';
 
@@ -101,7 +102,7 @@ function sampledBakeInputs(recipe, sourceRestParts, generators, pose, excludedNo
   const worldMatrices = new Map(sourceRestParts.map(part => [part.name, new Float32Array(pose.graph.getNode(part.name).worldMatrix)]));
   const environment = bakeEnvironmentOf(moved, recipe, sourceRestParts, worldMatrices, pose.graph);
   const keyedMatrices = excludedNodes.size === 0 ? worldMatrices : new Map([...worldMatrices].filter(([name]) => !excludedNodes.has(name)));
-  return { environment, worldMatrices, key: lightBakeKey(recipe, generators, environment, keyedMatrices) };
+  return { environment, worldMatrices: keyedMatrices, key: lightBakeKey(recipe, generators, environment, keyedMatrices) };
 }
 
 /** The scene_inspect diagnostics for a bake whose inputs, at the sampled pose, differ from the ones it was traced at. */
@@ -115,14 +116,23 @@ export function staleBakeProblems(state, bakedKey, excludedNodes = new Set()) {
 
 const REBAKE_CACHE_SIZE = 4;
 
+// The bake of the parts the frame shows, with the hidden parts put back as they were.
+function bakeShownParts(sourceRestParts, worldMatrices, environment, settings, generators, excluded) {
+  if (excluded.size === 0) {
+    return bakeAgentParts(sourceRestParts, worldMatrices, environment, settings, generators);
+  }
+  const baked = bakeAgentParts(partsWithoutExcluded(sourceRestParts, excluded), worldMatrices, environment, settings, generators);
+  return { ...baked, parts: restoreExcludedParts(sourceRestParts, excluded, baked.parts) };
+}
+
 /**
  * bake.rebake: the bake for the pose a frame is sampled at. Returns null while the bake in use already matches that pose;
  * otherwise the bake traced at the sampled lights, sun and part matrices, from the cache (the last 4 poses, least recently
  * used leaves first) or freshly traced. `lightBake.currentKey` is the pose the scene is drawn with.
  */
-export function bakeAtSampledPose(lightBake, recipe, pose) {
+export function bakeAtSampledPose(lightBake, recipe, pose, excluded = new Set()) {
   const generators = bakeGenerators(recipe);
-  const { key, environment, worldMatrices } = sampledBakeInputs(recipe, lightBake.sourceRestParts, generators, pose);
+  const { key, environment, worldMatrices } = sampledBakeInputs(recipe, lightBake.sourceRestParts, generators, pose, excluded);
   if (key === lightBake.currentKey) {
     return null;
   }
@@ -130,7 +140,7 @@ export function bakeAtSampledPose(lightBake, recipe, pose) {
   let entry = cache.get(key);
   const reused = Boolean(entry);
   cache.delete(key);
-  entry ??= bakeAgentParts(lightBake.sourceRestParts, worldMatrices, environment, recipe.bake, generators);
+  entry ??= bakeShownParts(lightBake.sourceRestParts, worldMatrices, environment, recipe.bake, generators, excluded);
   cache.set(key, entry);
   if (cache.size > REBAKE_CACHE_SIZE) {
     cache.delete(cache.keys().next().value);

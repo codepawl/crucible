@@ -1,6 +1,7 @@
 import { contentFingerprint } from './content-fingerprint.js';
 import { createFlushSearchRunner } from './flush-search-runner.js';
 import { environmentLinksLights } from './agent-look.js';
+import { hiddenSetKey, partsWithoutExcluded, restoreExcludedParts } from './agent-hidden-trace.js';
 import { bakeInputs, placeOutputs, reusedOrTraced, bakeChangedPartsSteps, traceGridOutputs, lightmapOutputsFrom, withStagedMaterials, withLocalVolumeReport } from './agent-bake.js';
 
 // An edit of a built scene that shows before its light bake is done (#3052). Loads on demand with the bake module, and only an
@@ -20,11 +21,13 @@ export function prepareDeferredBake(parts, worldMatrices, environment, settings,
  * `{ baked }`, the same as `bakeAgentParts`, or `{ refusal }` when a size or time limit stopped it, because nobody waits to
  * read an error: the scene stays as it is, drawn without the bake.
  */
-export function* deferredBakeSteps({ parts, snapshots, lighting, settings }, settleSteps) {
+export function* deferredBakeSteps({ parts, snapshots, lighting, settings, restoreParts }, settleSteps) {
   try {
     const outputs = yield* reusedOrTraced(snapshots, lighting, settings, () => traceOutputsInSlices(snapshots, lighting, settings));
     yield;
-    const baked = placeOutputs(parts, outputs, settings);
+    const placed = placeOutputs(parts, outputs, settings);
+    // The bake saw only the shown parts; the scene wants every part back, the hidden ones as they were.
+    const baked = restoreParts ? { ...placed, parts: restoreParts(placed.parts) } : placed;
     yield;
     yield* settleSteps(baked.parts);
     return { baked };
@@ -63,10 +66,12 @@ function nodesOfChangedMaterials(recipe, stagedMaterialSnapshots) {
  * of the bake that is running. `stageSettling` answers like a bake that has not finished: the parts to show now and a plan. A
  * second edit that changes nothing the bake reads keeps the running plan.
  */
-export function stageSettling(settling, mode, { key, recipe, sourceRestParts, worldMatrices, generatedGeometryGenerators, stagedMaterialSnapshots, lightBake, state }) {
+export function stageSettling(settling, mode, { key, recipe, sourceRestParts, excluded, worldMatrices, generatedGeometryGenerators, stagedMaterialSnapshots, lightBake, state }) {
   const keeps = settling.pending?.key === key && settling.pending.sourceRestParts === sourceRestParts;
-  const prepare = () => withStagedMaterials(stagedMaterialSnapshots, () => prepareDeferredBake(sourceRestParts, worldMatrices, recipe.environment, recipe.bake, generatedGeometryGenerators));
-  const plan = keeps ? settling.pending : { key, sourceRestParts, prepared: prepare(), runner: null };
+  const bakedParts = excluded.size > 0 ? partsWithoutExcluded(sourceRestParts, excluded) : sourceRestParts;
+  const restoreParts = excluded.size > 0 ? placed => restoreExcludedParts(sourceRestParts, excluded, placed) : null;
+  const prepare = () => ({ ...withStagedMaterials(stagedMaterialSnapshots, () => prepareDeferredBake(bakedParts, worldMatrices, recipe.environment, recipe.bake, generatedGeometryGenerators)), restoreParts });
+  const plan = keeps ? settling.pending : { key, sourceRestParts, excludedKey: hiddenSetKey(excluded), prepared: prepare(), runner: null };
   const keepsLastLight = mode === 'previous' && !environmentLinksLights(recipe.environment);
   const parts = keepsLastLight ? partsKeepingLastLight(sourceRestParts, state, nodesOfChangedMaterials(recipe, stagedMaterialSnapshots)) : sourceRestParts;
   return { pending: true, plan, parts, report: { ...lightBake?.report, pending: true }, reused: false };
@@ -103,6 +108,22 @@ export function settledBake(plan, { baked, refusal }, recipe) {
   const lightBake = baked ? { key: plan.key, currentKey: plan.key, sourceRestParts: plan.sourceRestParts, parts: baked.parts, report: baked.report } : null;
   const report = baked ? withLocalVolumeReport({ ...baked.report, reused: false }, recipe.environment.localVolumes) : null;
   return { lightBake, bakeSkipped: refusal ?? null, bakeReport: report };
+}
+
+/**
+ * What the scene keeps when a shot changed the hidden nodes while the bake ran: the bake that finished left out another set than the
+ * frame shows. It joins the bakes kept per hidden set, and `restage(bake)` makes the bake of the set shown now, the finished one or
+ * a new one, and returns `{ rebaked, current, skipped }`. When the sets are the same, `settled` stands.
+ */
+export function landOnShownHiddenSet(plan, settled, previousBake, shown, recipe, restage) {
+  if (!settled.lightBake || hiddenSetKey(shown) === plan.excludedKey) {
+    return settled;
+  }
+  const variants = previousBake?.sourceRestParts === plan.sourceRestParts && previousBake.variants ? previousBake.variants : new Map();
+  variants.set(plan.key, settled.lightBake);
+  settled.lightBake.variants = variants;
+  const { rebaked, current, skipped } = restage(settled.lightBake);
+  return { lightBake: current, bakeSkipped: rebaked ? null : skipped, bakeReport: rebaked ? withLocalVolumeReport({ ...rebaked.report, reused: rebaked.reused }, recipe.environment.localVolumes) : null };
 }
 
 // Only the lightmap trace has checkpoints inside it; the grid and the probes run as one step each.
