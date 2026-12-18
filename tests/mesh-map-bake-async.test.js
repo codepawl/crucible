@@ -559,8 +559,11 @@ test('bakeMeshMapAsync and bakeHighToLowMapsAsync fall back cleanly when WebGPU 
   const autoNoGpu = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, backend: 'auto' });
   assert.deepEqual(Buffer.from(autoNoGpu.data), Buffer.from(cpuAo.data));
 
-  const explicitFallback = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, backend: 'webgpu' });
-  assert.deepEqual(Buffer.from(explicitFallback.data), Buffer.from(cpuAo.data));
+  // Changed on purpose (#4358): an explicit "webgpu" used to fall back to the CPU; it now throws and points at "auto".
+  await assert.rejects(bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, backend: 'webgpu' }), /backend "webgpu"[\s\S]*Pass backend "auto"/);
+  const gpuAlias = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, backend: 'gpu' });
+  assert.deepEqual(Buffer.from(gpuAlias.data), Buffer.from(cpuAo.data), 'the gpu alias means auto and falls back');
+  assert.equal(gpuAlias.device.tried[0].backend, 'webgpu');
 
   // Case 2: navigator.gpu returns null adapter -> falls back to registered WASM accelerator
   installMockWebGpu(testContext, { failAdapter: true });
@@ -569,7 +572,8 @@ test('bakeMeshMapAsync and bakeHighToLowMapsAsync fall back cleanly when WebGPU 
     wasmFallbackCalled = true;
     return cpuAo;
   });
-  const afterAdapterLoss = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, backend: 'webgpu' });
+  await assert.rejects(bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, backend: 'webgpu' }), /Pass backend "auto"/);
+  const afterAdapterLoss = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, backend: 'auto' });
   assert.equal(wasmFallbackCalled, true);
   assert.deepEqual(Buffer.from(afterAdapterLoss.data), Buffer.from(cpuAo.data));
 

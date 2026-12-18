@@ -1004,8 +1004,13 @@ async function startBakeReport(request) {
   return report;
 }
 
+// An explicit "webgpu" never falls back quietly: it throws. "auto" (and "gpu") keep the reason in device.tried and go on.
 function noteWebGpuFailure(report, error) {
-  report.tried.push({ backend: 'webgpu', reason: error?.message ?? String(error) });
+  const reason = error?.message ?? String(error);
+  if (report.requested === 'webgpu') {
+    throw new Error(`The mesh map bake could not run on backend "webgpu": ${reason.replace(/[.\s]+$/, '')}. Pass backend "auto" to allow a fallback to WASM or the CPU.`);
+  }
+  report.tried.push({ backend: 'webgpu', reason });
 }
 
 // The result keeps its old shape (the map, or the set of maps) and gains a `device` field.
@@ -1223,7 +1228,7 @@ export async function runBakeHighToLowMapsAsync(geometry, highMesh, options = {}
       }
       result[name] = toRgbaMap(values, trace.hitOf, settings.resolution);
     } catch (error) {
-      report.tried.push({ backend: 'webgpu', reason: `the ${name} map fell back to the CPU: ${error?.message ?? error}` });
+      noteWebGpuFailure(report, new Error(`the ${name} map failed on WebGPU: ${error?.message ?? error}`));
       result[name] = toRgbaMap(scalarMapValues(name, contextData, { ...settings, rays }), trace.hitOf, settings.resolution);
     }
   }
