@@ -17,7 +17,7 @@ try {
     const renderer = new CrucibleRenderer(canvas, [part], { hdr: true, depth: true, samples: 4, pixelRatio: 1, ground: false });
     const depthTexture = renderer.depthTexture;
     const colorTexture = renderer.frameTexture;
-    const frame = { eye: [0, 0, 5], target: [0, 0, 0], fov: 40, time: 0, environment: { keyIntensity: 0, fillIntensity: 0, ambientIntensity: 0, volumeFog: { density: 0.5, minimum: [-3, -3, 1], maximum: [3, 3, 3], ambient: [0, 0, 0], noiseAmount: 0, steps: 24 } } };
+    const frame = { eye: [0, 0, 5], target: [0, 0, 0], fov: 40, time: 0, environment: { keyIntensity: 0, fillIntensity: 0, ambientIntensity: 0, volumeFog: { density: 0.5, minimum: [-3, -3, 1], maximum: [3, 3, 3], ambient: [0, 0, 0], noiseAmount: 0, steps: 24, glow: 0 } } };
     const context = renderer.context;
     function sample(density, position = 0, steps = 24, projection = 'perspective') {
       frame.environment.volumeFog.density = density;
@@ -75,7 +75,7 @@ try {
     const parallelRenderer = new CrucibleRenderer(canvas, [parallelPart], { hdr: true, depth: true, samples: 1, pixelRatio: 1, ground: false });
     const parallelFrame = { eye: [0, 0, 0], target: [5e-8, 0, -1], projection: 'orthographic', orthographicHeight: 1, near: 0.1, far: 10000,
       environment: { keyIntensity: 0, fillIntensity: 0, ambientIntensity: 0, volumeFog: {
-        density: 0.0005, minimum: [0.0001, -1, -5000], maximum: [0.0002, 1, -2000], ambient: [0, 0, 0], noiseAmount: 0, maxDistance: 10000,
+        density: 0.0005, minimum: [0.0001, -1, -5000], maximum: [0.0002, 1, -2000], ambient: [0, 0, 0], noiseAmount: 0, maxDistance: 10000, glow: 0,
       } },
     };
     parallelRenderer.render(parallelFrame);
