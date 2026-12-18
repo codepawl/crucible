@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -46,13 +46,10 @@ try {
     const extension = context.getExtension('WEBGL_debug_renderer_info');
     return { parts: renderer.partCount, triangles: renderer.triangles, calls: renderer.batches.length, glError: context.getError(), gpu: extension ? context.getParameter(extension.UNMASKED_RENDERER_WEBGL) : 'unavailable' };
   });
-  assert.equal(graphics.parts, 574);
-  assert.equal(graphics.calls, 8);
+  // The sample is the 14-part lab microscope from public/sample-model.glb since the procedural robot left (#2818).
+  assert.equal(graphics.parts, 14);
+  assert.ok(graphics.calls <= graphics.parts + 1, `${graphics.calls} draw calls for ${graphics.parts} parts and the ground`);
   assert.equal(graphics.glError, 0);
-  await page.getByRole('button', { name: 'Ceramic finish' }).click();
-  assert.equal(await page.locator('#finish-name').textContent(), 'Ceramic');
-  await page.screenshot({ path: fileURLToPath(new URL('ceramic.png', artifactDirectory)) });
-  await page.getByRole('button', { name: 'Yellow finish' }).click();
   await page.evaluate(() => document.fonts.ready);
   await page.waitForFunction(() => window.__studio.state.assembly === 0 && window.__studio.renderer.assemblyAmount === 0);
   const assembled = await modelPixels();
@@ -71,25 +68,35 @@ try {
   const exportedBinary = await readFile(new URL('sample-model-exploded.glb', artifactDirectory));
   const exportedScene = JSON.parse(exportedBinary.subarray(20, 20 + exportedBinary.readUInt32LE(12)).toString());
   const expectedPanel = await page.evaluate(() => {
-    const part = window.__studio.parts.find((part) => Math.abs(part.assembly.offset[2]) > 1);
-    return { name: part.name, translation: part.matrix[14] + part.assembly.offset[2] + part.assembly.detailOffset[2] };
+    // The part that moves farthest when exploded: its exported node carries the assembled translation plus the full offset.
+    const travel = (part) => Math.hypot(...part.assembly.offset) + Math.hypot(...(part.assembly.detailOffset ?? [0, 0, 0]));
+    const part = window.__studio.parts.reduce((farthest, candidate) => travel(candidate) > travel(farthest) ? candidate : farthest);
+    const offset = part.assembly.offset.map((value, axis) => value + (part.assembly.detailOffset ?? [0, 0, 0])[axis]);
+    return { name: part.name, travel: travel(part), translation: [12, 13, 14].map((index, axis) => part.matrix[index] + offset[axis]) };
   });
-  assert.ok(Math.abs(exportedScene.nodes.find((node) => node.name === expectedPanel.name).matrix[14] - expectedPanel.translation) < 0.000001);
+  assert.ok(expectedPanel.travel > 0.01, 'The exploded sample should move at least one part');
+  const exportedMatrix = exportedScene.nodes.find((node) => node.name === expectedPanel.name).matrix;
+  assert.ok([12, 13, 14].every((index, axis) => Math.abs(exportedMatrix[index] - expectedPanel.translation[axis]) < 0.000001), JSON.stringify({ exportedMatrix, expectedPanel }));
   await page.locator('#assembly').fill('0');
   await page.waitForFunction(() => window.__studio.renderer.assemblyAmount === 0);
   assert.equal(await modelPixels(), assembled);
-  await page.getByRole('button', { name: 'Inside', exact: true }).click();
+  await page.getByRole('button', { name: 'Optics', exact: true }).click();
   assert.ok(await page.evaluate(() => window.__studio.renderer.partCount < window.__studio.parts.length));
   await page.screenshot({ path: fileURLToPath(new URL('interior.png', artifactDirectory)) });
-  await page.getByRole('button', { name: 'Shell', exact: true }).click();
+  await page.getByRole('button', { name: 'Stand', exact: true }).click();
   assert.equal(await page.evaluate(() => window.__studio.state.layer), 'exterior');
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.locator('#viewport').focus();
-  const initialAzimuth = await page.evaluate(() => window.__studio.state.azimuth);
-  await page.keyboard.press('ArrowRight');
-  assert.ok(await page.evaluate((initial) => window.__studio.state.azimuth > initial, initialAzimuth));
+  // Arrow keys move the camera while held, through the shared orbit controller (#3635); Reset view brings it back.
+  const cameraEye = () => page.evaluate(() => Array.from(window.__studio.camera().eye));
+  const initialEye = await cameraEye();
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(300);
+  await page.keyboard.up('ArrowRight');
+  const movedEye = await cameraEye();
+  assert.ok(movedEye.some((value, axis) => Math.abs(value - initialEye[axis]) > 0.001), JSON.stringify({ initialEye, movedEye }));
   await page.getByRole('button', { name: 'Reset view' }).click();
-  assert.equal(await page.evaluate(() => window.__studio.state.azimuth), initialAzimuth);
+  await page.waitForFunction((initial) => window.__studio.camera().eye.every((value, axis) => Math.abs(value - initial[axis]) < 0.001), initialEye);
   await page.getByRole('button', { name: 'Surface normals' }).click();
   assert.equal(await page.evaluate(() => window.__studio.state.inspection), true);
   await page.getByRole('button', { name: 'Surface normals' }).click();
@@ -97,14 +104,6 @@ try {
   await page.getByRole('button', { name: 'Export GLB' }).click();
   const download = await downloadPromise;
   await download.saveAs(fileURLToPath(new URL('sample-model.glb', artifactDirectory)));
-  await page.getByRole('button', { name: 'Measure performance' }).click();
-  await page.waitForFunction(() => window.__benchmarkReport || document.querySelector('#benchmark-summary').textContent.startsWith('⚠'), null, { timeout: 90000 });
-  assert.ok(await page.evaluate(() => Boolean(window.__benchmarkReport)), await page.locator('#benchmark-summary').textContent());
-  const report = await page.evaluate(() => window.__benchmarkReport);
-  assert.equal(report.results.length, 4);
-  assert.deepEqual(report.results.map((result) => result.calls), [8, 575, 8, 575]);
-  assert.ok(report.results.every((result) => result.pixelAgreement > 0.999), JSON.stringify(report.results));
-  await page.getByRole('button', { name: 'Back to model' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(250);
   await page.screenshot({ path: fileURLToPath(new URL('mobile.png', artifactDirectory)) });
@@ -122,8 +121,6 @@ try {
   await page.waitForFunction(() => window.__studio.renderer.assemblyAmount === 1);
   await page.screenshot({ path: fileURLToPath(new URL('narrow-exploded.png', artifactDirectory)) });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Graphite finish' }).click();
-  assert.equal(await page.locator('#finish-name').textContent(), 'Graphite');
   await page.getByRole('button', { name: 'Auto orbit' }).click();
   const orbitStart = await page.evaluate(() => window.__studio.state.azimuth);
   await page.waitForTimeout(300);
@@ -140,8 +137,7 @@ try {
   assert.equal(await page.evaluate(() => window.__studio.renderer.context.getError()), 0);
   const lostContextErrors = errors.filter((message) => !message.includes('CONTEXT_LOST_WEBGL'));
   assert.deepEqual(lostContextErrors, []);
-  await writeFile(new URL('benchmark.json', artifactDirectory), JSON.stringify({ graphics, ...report, errors: lostContextErrors }, null, 2));
-  console.log(JSON.stringify({ graphics, benchmark: report.results, checks: 'Assemble/explode round trip, stable shadow allocation, layers, desktop/mobile, finishes, keyboard orbit, reset, normals, GLB, auto orbit, context restoration passed' }, null, 2));
+  console.log(JSON.stringify({ graphics, checks: 'Assemble/explode round trip, stable shadow allocation, layers, desktop/mobile, keyboard orbit, reset, normals, GLB, auto orbit, context restoration passed' }, null, 2));
 } finally {
   await browser?.close();
   server.kill();

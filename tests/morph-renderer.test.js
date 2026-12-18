@@ -243,3 +243,16 @@ test('morphed liquid parts pass validation, retain updates, bind morph uniforms 
   assert.ok(bound.some(([name, value]) => name === 'morphWeights[0]' && value[0] === 0.75));
   assert.deepEqual(bound.filter(([name]) => name === 'morphEnabled').at(-1), ['morphEnabled', 0]);
 });
+
+// #4345: the benchmark program drew skinned and morphed parts undeformed because its shader was built once with no features.
+test('the benchmark vertex shader deforms morphed and skinned parts like the shaded one', async () => {
+  await import('../src/skinning.js');
+  const { createBenchmarkVertexShader } = await import('../src/shaders.js');
+  const rigid = createBenchmarkVertexShader([]);
+  const deformed = createBenchmarkVertexShader(['morph', 'skin']);
+  assert.doesNotMatch(rigid, /uniform float morphWeights/);
+  assert.match(deformed, /uniform float morphWeights/);
+  assert.doesNotMatch(rigid, /uniform highp sampler2D jointPalette/);
+  assert.match(deformed, /uniform highp sampler2D jointPalette/);
+  assert.match(deformed, /skinTransform\(\) \* vec4\(morphedPosition\(position\), 1\.0\)/);
+});

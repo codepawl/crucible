@@ -50,7 +50,6 @@ The JSON reports contain the exact measurements.
 
 - `film-cpu-trial.json` records the software rendering and encoding trial.
 - `../public/media/critical.mp4.json` records the full hardware export.
-- `benchmark.json` records the comparison with Three.js.
 
 The memory estimate covers authored targets, geometry and staging. It does not measure total driver VRAM or browser RSS.
 The sampled JavaScript heap can miss intermediate peaks.

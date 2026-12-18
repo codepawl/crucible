@@ -1,1 +1,0 @@
-- Support hierarchical group bounds in relations, align, and distribute, extract agent-scene geometry helpers, and add pure-CPU DiagnosticBag and revision-keyed SceneBvhCache (#4137).

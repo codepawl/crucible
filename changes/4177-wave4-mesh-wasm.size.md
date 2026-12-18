@@ -1,2 +1,0 @@
-- entry:mesh+lazy: lazy quad_flow fallback, delimiter-aware decimation barriers, and async WebGPU/Worker map baking add ~14.4 KB gzip to lazy mesh modules while entry:core stays at +0 B.
-- scene:agent-scene+lazy: lazy semantic segmentation, cap sealing, and pivot adjustment plus quad_flow/delimit recipe normalization add ~17.4 KB gzip to lazy agent-scene modules while entry:core stays at +0 B and scene:agent-scene stays within noise.

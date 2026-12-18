@@ -29,18 +29,22 @@ try {
     const jsonLength = snapshotHeader.getUint32(12, true);
     const gltfDocument = JSON.parse(new TextDecoder().decode(new Uint8Array(snapshot, 20, jsonLength)));
     const binaryLength = snapshotHeader.getUint32(20 + jsonLength, true);
-    const binary = new Uint8Array(binaryLength + 40);
+    // The head carries several expression targets; target 0 is the blink, so the clip drives it and holds the rest at zero.
+    const animatedNode = gltfDocument.nodes.find(node => node.weights);
+    const targetCount = animatedNode.weights.length;
+    const blink = [0, 0, 1, 0, 0];
+    const weights = new Float32Array(blink.flatMap(value => [value, ...Array(targetCount - 1).fill(0)]));
+    const binary = new Uint8Array(binaryLength + 20 + weights.byteLength);
     binary.set(new Uint8Array(snapshot, 28 + jsonLength, binaryLength));
     const times = new Float32Array([0, 1, 1.12, 1.24, 2]);
-    const weights = new Float32Array([0, 0, 1, 0, 0]);
     binary.set(new Uint8Array(times.buffer), binaryLength);
     binary.set(new Uint8Array(weights.buffer), binaryLength + 20);
     const inputView = gltfDocument.bufferViews.length;
     gltfDocument.bufferViews.push({ buffer: 0, byteOffset: binaryLength, byteLength: 20 });
-    gltfDocument.bufferViews.push({ buffer: 0, byteOffset: binaryLength + 20, byteLength: 20 });
+    gltfDocument.bufferViews.push({ buffer: 0, byteOffset: binaryLength + 20, byteLength: weights.byteLength });
     const input = gltfDocument.accessors.length;
     gltfDocument.accessors.push({ bufferView: inputView, componentType: 5126, count: 5, type: 'SCALAR', min: [0], max: [2] });
-    gltfDocument.accessors.push({ bufferView: inputView + 1, componentType: 5126, count: 5, type: 'SCALAR' });
+    gltfDocument.accessors.push({ bufferView: inputView + 1, componentType: 5126, count: weights.length, type: 'SCALAR' });
     gltfDocument.buffers[0].byteLength = binary.length;
     gltfDocument.animations = [{ name: 'Imported blink', samplers: [{ input, output: input + 1, interpolation: 'LINEAR' }], channels: gltfDocument.nodes.flatMap((node, index) => node.weights ? [{ sampler: 0, target: { node: index, path: 'weights' } }] : []) }];
     const json = new TextEncoder().encode(JSON.stringify(gltfDocument));
@@ -95,7 +99,7 @@ try {
   });
   assert.deepEqual(errors, []);
   assert.equal(report.glError, 0);
-  assert.equal(report.morphCount, 2);
+  assert.equal(report.morphCount, 1, 'The portrait head is one continuous morphing part.');
   assert.equal(report.clipCount, 1);
   assert.equal(report.retained, true);
   assert.notEqual(report.open, report.closed);

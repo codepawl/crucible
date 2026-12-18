@@ -26,6 +26,10 @@ Any other value throws and names the allowed ones. Before the media reports a si
 
 Before this option `frame2d` stretched the media to the frame, so a clip that is not the frame's shape now looks cropped. Set `fit: 'contain'` to keep the old whole-picture view without the stretch.
 
+## Timeline overlays
+
+The film timeline (`shot.overlays`, `docs/agent-render-jobs.md`) is the one spec for MCP and render jobs: `type`, `text`, `start`, `duration`, `fadeIn`, `fadeOut`, `placement` or `position`, `style` and, for a callout, `target` and `lineColor`, with sizes as fractions of the frame height. `evaluateOverlayLayers` reads those layers (each with a sampled `opacity`) next to the older Studio shape above, and takes `projectTarget(target)` to place a callout on a node. `auditOverlayLayout` findings follow the finding contract (`id`, `severity`, `message`, `where`, `fix`) and add `text-out-of-frame` (error) and `text-too-small` (warning, under 14 px); the old `code` fields stay. Studio recipes (`cru-v2-video`) that use `end`, `point3d`, `anchor` or a style name still validate: the shared check reads them as `start`, `target` and a window ending at `end` (clamped to the shot) and ignores the rest.
+
 ## Callout colour
 
 A `callout` takes an optional `color`, any CSS colour string, for its line, dot and box edge. It defaults to the house orange `#fc9132`. An empty or non-string value throws.

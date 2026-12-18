@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the transform step and the end caps add one lazy module (matrix power, cap placement, validation) to the mesh code that loads on demand; the core scene bundle shrinks.

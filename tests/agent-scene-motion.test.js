@@ -91,6 +91,44 @@ test('base reset, checkpoints and authored edits rebuild motion bindings without
   assert.equal(scene.topologyRevision, 0);
 });
 
+// #4345: a restore kept the time the preview had seeked to and drew that pose instead of the saved one.
+test('a restore poses the scene at the time it had when the checkpoint was saved', () => {
+  const scene = createAgentScene(recipe());
+  const checkpoint = scene.checkpoint();
+  const savedX = scene.parts[0].matrix[12];
+  scene.sampleMotion(1);
+  const seekedX = scene.parts[0].matrix[12];
+  assert.notEqual(seekedX, savedX, 'the seek moves the box');
+  scene.restore(checkpoint, { expectedRevision: 0 });
+  assert.equal(scene.motionTime, 0);
+  assert.equal(scene.parts[0].matrix[12], savedX);
+  scene.sampleMotion(1);
+  scene.apply([{ type: 'set-camera', eye: [6, 4, 6], target: [0, 0, 0] }], { expectedRevision: 1 });
+  assert.equal(scene.motionTime, 1, 'an edit still keeps the playhead (#2730)');
+  scene.restoreRevision(1, { expectedRevision: 2 });
+  assert.equal(scene.motionTime, 1, 'undo returns to the time that revision was drawn at');
+});
+
+test('a checkpoint saved at the authored base pose restores to the base pose, not the keyed pose at 0', () => {
+  const input = recipe();
+  input.motion.tracks[0].keyframes[0].value = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+  const scene = createAgentScene(input);
+  const keyedX = scene.parts[0].matrix[12];
+  scene.sampleMotion(null);
+  const baseX = scene.parts[0].matrix[12];
+  assert.notEqual(baseX, keyedX, 'the base pose differs from the pose at 0');
+  const checkpoint = scene.checkpoint();
+  scene.sampleMotion(1);
+  scene.restore(checkpoint, { expectedRevision: 0 });
+  assert.equal(scene.motionTime, null);
+  assert.equal(scene.parts[0].matrix[12], baseX);
+  scene.sampleMotion(null);
+  scene.apply([{ type: 'set-camera', eye: [6, 4, 6], target: [0, 0, 0] }], { expectedRevision: 1 });
+  scene.sampleMotion(1);
+  scene.restoreRevision(1, { expectedRevision: 2 });
+  assert.equal(scene.parts[0].matrix[12], baseX, 'undo to a revision drawn at the base pose shows the base pose');
+});
+
 test('final batch reference validation prevents dangling tracks and permits atomic replacement', () => {
   const scene = createAgentScene(recipe());
   scene.sampleMotion(1);
@@ -182,4 +220,23 @@ test('plain set-motion and removeTracks batches with set-node keep prior revisio
   assert.equal(scene.exportRecipe().motion.tracks.some(track => track.kind === 'camera'), false);
   scene.restoreRevision(0, { expectedRevision: 2 });
   assert.deepEqual(scene.exportRecipe(), original);
+});
+
+test('a deferred bake that lands after a restore to the base pose keeps the base pose', () => {
+  const input = recipe();
+  input.motion.tracks[0].keyframes[0].value = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+  input.bake = { preset: 'draft', texelsPerUnit: 1, probes: false };
+  const scene = createAgentScene(input);
+  scene.setBakeDeferral('previous');
+  scene.sampleMotion(null);
+  const baseX = scene.parts[0].matrix[12];
+  const checkpoint = scene.checkpoint();
+  scene.apply([{ type: 'set-bake', bake: { preset: 'draft', texelsPerUnit: 1, probes: false, samples: 40 } }], { expectedRevision: 0 });
+  scene.settleBake();
+  scene.sampleMotion(1);
+  scene.restore(checkpoint, { expectedRevision: 1 });
+  assert.equal(scene.bakePending, true, 'the restore defers its bake');
+  scene.settleBake();
+  assert.equal(scene.motionTime, null);
+  assert.equal(scene.parts[0].matrix[12], baseX);
 });

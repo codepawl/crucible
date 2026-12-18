@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { createKtx2Encoder } from './src/encoder.mjs';
 
 export { createKtx2Encoder, KTX2_KINDS, KTX2_SOURCE_FORMATS, MAXIMUM_SOURCE_PIXELS } from './src/encoder.mjs';
+export { trimKtx2Levels } from './src/ktx2-levels.mjs';
 
 let encoderPromise = null;
 

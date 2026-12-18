@@ -1,1 +1,0 @@
-- Bevel the front and back rims of 3D text and set a line of text along a curve, one rigid glyph at a time, with `bevel` and `curve` in `text()` (library only; the tool schemas are unchanged).

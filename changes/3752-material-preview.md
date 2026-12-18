@@ -1,1 +1,0 @@
-- Studio's Material tab shows the selected material on a sphere that follows your edits (#3752)

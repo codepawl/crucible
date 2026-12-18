@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the cloth filter solver (about 1 KB gzip) ships with the mesh addon's sculpt filters, which agents already load on demand; the core scene bundle (scene:agent-scene) does not grow.
