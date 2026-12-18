@@ -25,6 +25,7 @@ const pluginManifest = await readJson(pluginManifestPath);
 pluginManifest.version = packageMetadata.version;
 const serverArgs = pluginManifest.mcpServers.crucible.args;
 const packageArgIndex = serverArgs.findIndex(argument => argument.startsWith(`${packageMetadata.name}@`));
+if (packageArgIndex === -1) throw new Error(`No MCP server argument in ${pluginManifestPath} starts with ${packageMetadata.name}@, so the version cannot be set. Put ${packageMetadata.name}@<version> in mcpServers.crucible.args.`);
 serverArgs[packageArgIndex] = `${packageMetadata.name}@${packageMetadata.version}`;
 await writeJson(pluginManifestPath, pluginManifest);
 
