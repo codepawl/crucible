@@ -29,7 +29,7 @@ const ktx2 = encoder.encode(pngBytes, { kind: 'colour', format: 'png', width: 20
 
 `kind` is `colour` or `colourSharp` for sRGB images, `normal` for normal maps and `data` for roughness, metal and other linear maps. `format` is `png` or `jpeg`. The result is a `Uint8Array` holding one KTX2 file with a full mip chain.
 
-Pass `maximumEdge` to cap the long edge: the image is encoded at its own size and its largest mip levels are dropped until it fits, so `maximumEdge: 1024` turns a 2048 px map into a 1024 px one with the same filtered levels below. `trimKtx2Levels(ktx2, maximumEdge)` does the same to a KTX2 file this package wrote.
+Pass `maximumEdge` to cap the long edge: the image is encoded at its own size and its largest mip levels are dropped until it fits, so `maximumEdge: 1024` turns a 2048 px map into a 1024 px one with the same filtered levels below. The new top level must have both edges a multiple of 4, so when no such level fits the cap the smallest one that does is kept: a 1000 px image capped at 256 stays at 500 px. Read the width from the KTX2 header if you need to know. `trimKtx2Levels(ktx2, maximumEdge)` does the same to a KTX2 file this package wrote.
 
 In a browser, load `vendor/basis_encoder.cjs` and `vendor/basis_encoder.wasm` yourself and pass the module to `createKtx2Encoder` from `@codepawlhq/crucible-ktx2-encode/encoder`.
 
