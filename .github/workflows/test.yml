@@ -242,6 +242,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      # The smoke encodes an MP4, and render jobs look for FFmpeg on PATH; the runner image does not ship it.
+      - name: Install FFmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
       # The MCP server runs the built bundle in build/mcp, so the smoke needs the library build first.
       - run: npm run build:lib
       - run: npm run smoke:film-overlays
