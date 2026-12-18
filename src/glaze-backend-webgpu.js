@@ -5,7 +5,6 @@ import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { fittedFogDensity } from './fog-fit.js';
 import { WebGL2GlazeBackend } from './glaze-backend-webgl2.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
-import { readWebGpuObjectIds, webGpuObjectIdTable } from './glaze-webgpu-object-id.js';
 import {
   createWebGpuBatchDeformation,
   createWebGpuDeformationDefaults,
@@ -58,6 +57,13 @@ const DEFAULT_DEPTH_FORMAT = 'depth24plus';
 export { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from './glaze-webgpu-support.js';
 
 /** WebGPU backend handle holding the shared GPUDevice and configured canvas context (#901). */
+// The object ID pass loads on the first read, so scenes that never ask for ids do not carry its pipeline (#4364).
+let objectIdModule = null;
+function loadObjectIdModule() {
+  objectIdModule ??= import('./glaze-webgpu-object-id.js');
+  return objectIdModule;
+}
+
 export class WebGPUGlazeBackend {
   constructor({ adapter, device, gpu, context, format, canvas }) {
     this.name = 'webgpu';
@@ -1286,12 +1292,14 @@ export class WebGPUGlazeRenderer {
    * Draws the object ID image for a camera frame and resolves to RGBA8 bytes laid out as `gl.readPixels` returns the WebGL2
    * object ID target (#4364). It is asynchronous because a GPU buffer maps asynchronously.
    */
-  readObjectIds(frame) {
+  async readObjectIds(frame) {
+    const { readWebGpuObjectIds } = await loadObjectIdModule();
     return readWebGpuObjectIds(this, frame);
   }
 
   /** `{ names, nodes, parts }` by object ID minus one, as `passSupport.objectNames()` and `objectNodes()` give on WebGL2. */
-  objectIdTable() {
+  async objectIdTable() {
+    const { webGpuObjectIdTable } = await loadObjectIdModule();
     return webGpuObjectIdTable(this);
   }
 
