@@ -27,6 +27,7 @@ export function compareObjectIdImages(reference, candidate, width, height) {
   }
   let mismatches = 0;
   let silhouetteMismatches = 0;
+  const interiorPairs = new Map();
   const referenceIds = new Set();
   const candidateIds = new Set();
   for (let y = 0; y < height; y++) {
@@ -39,13 +40,20 @@ export function compareObjectIdImages(reference, candidate, width, height) {
       if (referenceId === candidateId) continue;
       mismatches += 1;
       if (onSilhouette(reference, width, height, x, y) || onSilhouette(candidate, width, height, x, y)) silhouetteMismatches += 1;
+      else {
+        const pair = `${referenceId}->${candidateId}`;
+        const box = interiorPairs.get(pair) ?? { count: 0, x0: width, x1: 0, y0: height, y1: 0 };
+        box.count += 1;
+        box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y);
+        interiorPairs.set(pair, box);
+      }
     }
   }
   const sameIdSet = referenceIds.size === candidateIds.size && [...referenceIds].every(identifier => candidateIds.has(identifier));
-  return { pixels: width * height, mismatches, silhouetteMismatches, interiorMismatches: mismatches - silhouetteMismatches, ids: referenceIds.size, sameIdSet };
+  return { pixels: width * height, mismatches, silhouetteMismatches, interiorMismatches: mismatches - silhouetteMismatches, ids: referenceIds.size, sameIdSet, interiorPairs: [...interiorPairs].sort((first, second) => second[1].count - first[1].count).slice(0, 6).map(([pair, box]) => `${pair} x${box.count} at x ${box.x0}-${box.x1}, y ${box.y0}-${box.y1}`) };
 }
 
 /** One line for the console and the pull request. */
 export function objectIdSummary(result) {
-  return `${result.mismatches} of ${result.pixels} pixels differ (${result.silhouetteMismatches} on silhouettes, ${result.interiorMismatches} inside), ${result.ids} ids, same id set: ${result.sameIdSet}`;
+  return `${result.mismatches} of ${result.pixels} pixels differ (${result.silhouetteMismatches} on silhouettes, ${result.interiorMismatches} inside), ${result.ids} ids, same id set: ${result.sameIdSet}${result.interiorPairs.length ? `, interior webgl2->webgpu ${result.interiorPairs.join(' ')}` : ''}`;
 }

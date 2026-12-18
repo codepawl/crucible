@@ -6,7 +6,7 @@ import { applyProjection } from './camera.js';
 import { mat4 } from 'gl-matrix';
 import { INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
 import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
-import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
+import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, idPassAlphaFactor, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
 
 const MAP_MODE_READ = 0x0001;
 const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] };
@@ -19,7 +19,7 @@ export function createWebGpuObjectIdShader({ deformed = false } = {}) {
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
-@group(1) @binding(1) var<storage, read> objectIds: array<u32>;
+@group(1) @binding(1) var<storage, read> objectIds: array<vec2<f32>>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
 ${deformHead}
@@ -43,8 +43,8 @@ ${vertexIndexArg}) -> IdVertexOutput {
   var output: IdVertexOutput;
   output.clipPosition = clipPosition;
   output.textureUv = uv;
-  output.identifier = objectIds[instanceIndex];
-  output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, 0.0);
+  output.identifier = u32(objectIds[instanceIndex].x);
+  output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, objectIds[instanceIndex].y);
   return output;
 }
 
@@ -53,7 +53,7 @@ fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {
   let alphaMode = input.alphaFlags.y;
   let sampledAlpha = textureSample(baseMap, baseSampler, input.textureUv).a;
   if (alphaMode > 0.5 && alphaMode < 2.5) {
-    let textureAlpha = select(1.0, sampledAlpha, input.alphaFlags.z > 0.5);
+    let textureAlpha = select(1.0, sampledAlpha, input.alphaFlags.z > 0.5) * input.alphaFlags.w;
     let cutoff = select(${OBJECT_ID_BLEND_CUTOFF.toFixed(1)}, input.alphaFlags.x, alphaMode < 1.5);
     if (textureAlpha < cutoff) {
       discard;
@@ -64,9 +64,11 @@ fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {
 }`;
 }
 
-function objectIdPipeline(renderer, deformed) {
+function objectIdPipeline(renderer, batch) {
+  const { deformed, frontFace, cullMode } = batch;
+  const key = `${deformed ? 1 : 0}:${frontFace}:${cullMode}`;
   const cache = renderer.objectIdPipelines ??= new Map();
-  if (cache.has(deformed)) return cache.get(deformed);
+  if (cache.has(key)) return cache.get(key);
   const device = renderer.device;
   const layouts = renderer.layouts;
   const bindGroupLayouts = [layouts.skyFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
@@ -77,11 +79,11 @@ function objectIdPipeline(renderer, deformed) {
     layout: device.createPipelineLayout({ bindGroupLayouts }),
     vertex: { module, entryPoint: 'vertexMain', buffers: [POSITION_LAYOUT, UV_LAYOUT] },
     fragment: { module, entryPoint: 'fragmentMain', targets: [{ format: 'rgba8unorm' }] },
-    // Every instance, no face culling. WebGL2 still culls back faces of single-sided parts, so open meshes seen from behind can differ (#4364).
-    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    // As WebGL2: single-sided batches cull back faces, and a mirrored batch winds clockwise.
+    primitive: { topology: 'triangle-list', cullMode, frontFace },
     depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' },
   });
-  cache.set(deformed, pipeline);
+  cache.set(key, pipeline);
   return pipeline;
 }
 
@@ -95,7 +97,9 @@ async function ensureObjectIds(renderer) {
   const usage = gpuBufferUsageFlags();
   for (const batch of renderer.batches) {
     batch.objectIdBuffer?.destroy?.();
-    const identifiers = Uint32Array.from(batch.partIndices, sceneIndex => idByScene.get(sceneIndex) ?? 0);
+    const identifiers = new Float32Array(batch.partIndices.length * 2);
+    batch.partIndices.forEach((sceneIndex, slot) => { identifiers[slot * 2] = idByScene.get(sceneIndex) ?? 0; });
+    batch.objectIdValues = identifiers;
     batch.objectIdBuffer = renderer.device.createBuffer({ label: 'glaze-webgpu-object-ids', size: Math.max(4, identifiers.byteLength), usage: usage.STORAGE | usage.COPY_DST });
     renderer.device.queue.writeBuffer(batch.objectIdBuffer, 0, identifiers);
     batch.objectIdBindGroup = renderer.device.createBindGroup({
@@ -142,7 +146,9 @@ export async function readWebGpuObjectIds(renderer, frame) {
   pass.setBindGroup(0, renderer.skyFrameBindGroup);
   for (const batch of renderer.batches) {
     if (!batch.parts.some(part => part.shadowOnly !== true)) continue;
-    pass.setPipeline(objectIdPipeline(renderer, batch.deformed));
+    batch.parts.forEach((part, slot) => { batch.objectIdValues[slot * 2 + 1] = idPassAlphaFactor(part); });
+    device.queue.writeBuffer(batch.objectIdBuffer, 0, batch.objectIdValues);
+    pass.setPipeline(objectIdPipeline(renderer, batch));
     pass.setBindGroup(1, batch.objectIdBindGroup);
     pass.setBindGroup(2, batch.materialBindGroup);
     if (batch.deformed) pass.setBindGroup(3, batch.deform.bindGroup);

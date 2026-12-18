@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { groupParts } from '../src/renderer.js';
-import { bottomUpPixels, encodeObjectId, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from '../src/object-id-order.js';
+import { bottomUpPixels, idPassAlphaFactor, encodeObjectId, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from '../src/object-id-order.js';
 import { compareObjectIdImages } from '../scripts/parity-backends-ids.mjs';
-import { supportsWebGpuGlazeFrame } from '../src/glaze-webgpu-support.js';
+import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 
 const IDENTITY = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const MIRROR = Object.freeze([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -89,4 +89,15 @@ test('WebGPU takes the object id pass and refuses every other pass', () => {
   const albedo = supportsWebGpuGlazeFrame({ ...camera, pass: 'albedo' }, { hdr: true });
   assert.equal(albedo.supported, false);
   assert.match(albedo.reasons.join(' '), /\(#4364\)/);
+});
+
+test('the cutout alpha factor follows WebGL2: mask ignores the opacity scale, blend multiplies it', () => {
+  assert.equal(idPassAlphaFactor({ material: { alphaMode: 'mask', opacity: 0.8 }, opacityScale: { value: 0.5 } }), 0.8);
+  assert.equal(idPassAlphaFactor({ material: { alphaMode: 'blend', opacity: 0.8 }, opacityScale: { value: 0.5 } }), 0.4);
+  assert.equal(idPassAlphaFactor({ material: { alphaMode: 'opaque', opacity: 0.2 } }), 1);
+});
+
+test('WebGPU refuses glTF vertex alpha', () => {
+  const verdict = supportsWebGpuGlazeScene([{ ...part('a'), geometry: { ...SHARED, vertexOpacity: new Uint16Array(3) } }], { hdr: true });
+  assert.match(verdict.reasons.join(' '), /vertex alpha.*\(#4364\)/);
 });

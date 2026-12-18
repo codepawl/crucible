@@ -76,3 +76,15 @@ export function bottomUpPixels(padded, width, height, bytesPerRow) {
 export function paddedBytesPerRow(width) {
   return Math.ceil((width * 4) / 256) * 256;
 }
+
+/**
+ * The factor the WebGL2 ID pass multiplies texture alpha by before the cutoff test: a mask part uses its material opacity, a
+ * blend part (drawn as a cutout) its material opacity times its opacity scale, every other part 1. Vertex alpha is refused on WebGPU.
+ */
+export function idPassAlphaFactor(part) {
+  const material = part.material ?? {};
+  const opacity = (material.opacity ?? 1) + (material.opacityBias ?? 0);
+  if (material.alphaMode === 'mask') return opacity;
+  if (material.alphaMode === 'blend') return opacity * (part.opacityScale?.value ?? 1);
+  return 1;
+}

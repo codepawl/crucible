@@ -98,7 +98,26 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
 }
 
 // The raw object ID bytes of one backend, as base64: WebGL2 reads the pass target with gl.readPixels, WebGPU awaits readObjectIds (#4364).
-async function parityObjectIds({ recipe, lookData, backend, width, height, time, textures }) {
+// Parts that make the id numbering, the cutout rules and face culling visible: repeated instances, a mirrored part, mask and blend
+// parts with an opacity scale, and two single-sided quads facing opposite ways so one is seen from behind.
+function idStressParts(parts) {
+  const template = parts.find(part => part.material?.alphaMode === undefined || part.material.alphaMode === 'opaque') ?? parts[0];
+  const quad = { positions: new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) };
+  const at = (x, y, z, scaleX = 1) => [scaleX, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+  const make = (name, geometry, matrix, material, extra = {}) => ({ ...template, name, geometry, matrix, material: { ...template.material, ...material }, ...extra });
+  const single = { doubleSided: false };
+  return [
+    ...parts,
+    ...[-1.5, -1, 1, 1.5].map((x, index) => make(`stress-repeat-${index}`, template.geometry, at(x, 0.2, -1.2), {})),
+    make('stress-mirrored', template.geometry, at(0, 0.2, -2, -1), {}),
+    make('stress-mask', quad, at(-1, 0, 1.2), { ...single, alphaMode: 'mask', alphaCutoff: 0.5, opacity: 0.7 }),
+    make('stress-blend', quad, at(0.2, 0, 1.4), { ...single, alphaMode: 'blend', opacity: 0.6 }, { opacityScale: { value: 0.9 } }),
+    make('stress-front', quad, at(1.2, 0, 1.2), single),
+    make('stress-back', quad, [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, -0.6, 0, 1.7, 1], single),
+  ];
+}
+
+async function parityObjectIds({ recipe, lookData, backend, width, height, time, textures, stress }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   const scene = buildScene(recipe, time);
@@ -111,11 +130,12 @@ async function parityObjectIds({ recipe, lookData, backend, width, height, time,
   canvas.width = width;
   canvas.height = height;
   document.body.append(canvas);
-  const renderer = await createGlazeRenderer(canvas, parts, { ...options, backend });
+  const renderer = await createGlazeRenderer(canvas, stress ? idStressParts(parts) : parts, { ...options, backend });
   try {
     let bytes;
     if (backend === 'webgpu') {
       bytes = await renderer.readObjectIds(frame);
+      await renderer.objectIdTable();
     } else {
       installRenderPasses(renderer);
       renderer.render({ ...frame, pass: 'objectId' });

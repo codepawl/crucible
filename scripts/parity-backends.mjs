@@ -84,8 +84,8 @@ async function renderOnBackend(page, frame, backend, options) {
 // Scenes whose object ID images are compared byte for byte (#4364).
 const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom']);
 
-async function compareObjectIds(page, frame, options) {
-  const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures };
+async function compareObjectIds(page, frame, options, stress = false) {
+  const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures, stress };
   const webgl2 = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgl2' });
   const webgpu = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgpu' });
   return compareObjectIdImages(Buffer.from(webgl2.base64, 'base64'), Buffer.from(webgpu.base64, 'base64'), options.width, options.height);
@@ -119,6 +119,7 @@ async function main() {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true, args: GPU_ARGUMENTS });
   const rows = [];
+  const stressRows = [];
   try {
     const page = await browser.newPage({ viewport: { width: options.width, height: options.height } });
     page.on('pageerror', error => console.error(`page error: ${error.message}`));
@@ -132,6 +133,17 @@ async function main() {
       }
       console.log(`${frame.name}: ${rows.at(-1).status}${rows.at(-1).meanFlip === undefined ? '' : ` (FLIP ${rows.at(-1).meanFlip.toFixed(4)})`}${rows.at(-1).ids ? ` ids: ${objectIdSummary(rows.at(-1).ids)}` : ''}`);
     }
+    const stressFrame = frames.find(frame => frame.name === 'plain-pbr');
+    if (stressFrame) {
+      try {
+        const ids = await compareObjectIds(page, stressFrame, options, true);
+        stressRows.push({ name: 'ids-stress', ids });
+        console.log(`ids-stress (repeats, mirrored, mask, blend, single-sided seen from behind): ${objectIdSummary(ids)}`);
+      } catch (error) {
+        stressRows.push({ name: 'ids-stress', error: error.message.split('\n')[0] });
+        console.log(`ids-stress: error ${error.message.split('\n')[0]}`);
+      }
+    }
   } finally {
     await browser.close();
     await server.close();
@@ -140,7 +152,7 @@ async function main() {
   writeFileSync(join(options.out, 'parity.md'), `${table}\n`);
   writeFileSync(join(options.out, 'parity.json'), `${JSON.stringify({ size: { width: options.width, height: options.height }, rows }, null, 2)}\n`);
   console.log(`\n${table}`);
-  if (rows.some(row => row.status === 'fail' || row.status === 'error' || row.ids?.interiorMismatches > 0 || row.ids?.sameIdSet === false)) process.exitCode = 1;
+  if (rows.some(row => row.status === 'fail' || row.status === 'error' || row.ids?.interiorMismatches > 0 || row.ids?.sameIdSet === false) || stressRows.some(row => row.error || row.ids.interiorMismatches > 0 || !row.ids.sameIdSet)) process.exitCode = 1;
 }
 
 if (process.argv[1]?.endsWith('parity-backends.mjs')) {
