@@ -4,6 +4,8 @@ import { mkdir, open, readFile, writeFile, rename, link, unlink, rmdir, readdir,
 import { randomUUID, createHash } from 'node:crypto';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 
+import { assertLoudnessTarget } from './job-audio.mjs';
+import { TARGET_VIDEO_LUFS } from '../src/video-audio.js';
 import { RENDER_PASS_NAMES, RENDER_OUTPUT_FORMATS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, VIDEO_ENCODERS, AUDIO_FILE_PATTERN, audioFileNameError, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, MAXIMUM_STILLS_FRAMES, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE } from '../src/agent-scene-capabilities.js';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, clipFormatFrom } from './render-clip-formats.mjs';
 import { COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE } from './render-compressed-formats.mjs';
@@ -464,12 +466,24 @@ function timelineStartFrom(input, recipe) {
 
 function audioFrom(audio, kind) {
   if (kind !== 'video') throw new TypeError('audio needs kind video.');
-  objectKeys(audio, ['file', 'offset', 'track'], 'audio');
+  objectKeys(audio, ['file', 'offset', 'track', 'voice', 'loudness'], 'audio');
   if (audio.track !== undefined && !['aac', 'pcm'].includes(audio.track)) throw new TypeError('audio.track must be aac or pcm.');
   if (typeof audio.file !== 'string' || !AUDIO_FILE_PATTERN.test(audio.file)) {
     throw audioFileNameError(audio.file);
   }
-  return { file: audio.file, offset: boundedNumber(audio.offset ?? 0, 0, 3600, 'audio offset'), track: audio.track ?? 'aac' };
+  const result = { file: audio.file, offset: boundedNumber(audio.offset ?? 0, 0, 3600, 'audio offset'), track: audio.track ?? 'aac' };
+  if (audio.voice === undefined && audio.loudness !== undefined) throw new TypeError('audio.loudness needs audio.voice. A single audio.file plays unchanged; for a voice-only track pass the voice as audio.file.');
+  if (audio.voice !== undefined) {
+    result.voice = voiceFrom(audio.voice);
+    result.loudness = assertLoudnessTarget(audio.loudness ?? TARGET_VIDEO_LUFS);
+  }
+  return result;
+}
+
+function voiceFrom(voice) {
+  objectKeys(voice, ['file', 'offset'], 'audio.voice');
+  if (typeof voice.file !== 'string' || !AUDIO_FILE_PATTERN.test(voice.file)) throw audioFileNameError(voice.file);
+  return { file: voice.file, offset: boundedNumber(voice.offset ?? 0, 0, 3600, 'audio.voice offset') };
 }
 
 function passesFrom(passes, kind) {
@@ -611,9 +625,9 @@ function artifactByteLimit(settings, limits) {
   return settings.format === undefined || COMPRESSED_IMAGE_FORMATS[settings.format] ? frameBytes : frameBytes * HIGH_PRECISION_FRAME_FACTOR;
 }
 
-function allowedFile(name) {
+export function allowedFile(name) {
   const passNames = RENDER_PASS_NAMES.join('|');
-  const artifact = new RegExp(`^(?:render\\.(?:png|mp4|webm|gif|exr|jpg|webp)|(?:icon-\\d{1,3}|breakdown-\\d{1,3}|atlas)\\.png|icons\\.json|(?:render|frame-\\d{1,3})(?:-(?:${passNames}|matte-[0-7]))?\\.(?:png|exr|jpg|webp))(?:\\.partial)?$`);
+  const artifact = new RegExp(`^(?:render\\.(?:png|mp4|webm|gif|exr|jpg|webp)|audio-mix\\.wav|(?:icon-\\d{1,3}|breakdown-\\d{1,3}|atlas)\\.png|icons\\.json|(?:render|frame-\\d{1,3})(?:-(?:${passNames}|matte-[0-7]))?\\.(?:png|exr|jpg|webp))(?:\\.partial)?$`);
   return INTERNAL_FILES.has(name) || artifact.test(name);
 }
 
