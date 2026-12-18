@@ -12,6 +12,7 @@ import sharp from 'sharp';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { createScratchDirectory } from './scratch-directory.mjs';
+import { normalizeFilmTimeline, sampleFilmTimeline } from '../src/film-timeline.js';
 
 setPriority(0, constants.priority.PRIORITY_BELOW_NORMAL);
 const directory = await createScratchDirectory('crucible-mcp-overlays-');
@@ -97,6 +98,17 @@ function changedPixels(first, second, region) {
     }
   }
   return count;
+}
+
+function brightestIn(frame, region) {
+  let brightest = 0;
+  for (let y = region.top; y < region.bottom; y++) {
+    for (let x = region.left; x < region.right; x++) {
+      const offset = (y * frame.width + x) * 3;
+      brightest = Math.max(brightest, frame.data[offset], frame.data[offset + 1], frame.data[offset + 2]);
+    }
+  }
+  return brightest;
 }
 
 function pinCentre(frame) {
@@ -203,6 +215,24 @@ try {
   const finding = (small.metrics.diagnostics ?? []).find(candidate => candidate.id === 'text-too-small');
   assert.ok(finding, JSON.stringify(small.metrics.diagnostics));
   assert.deepEqual(Object.keys(finding).filter(key => ['id', 'severity', 'message', 'where', 'fix'].includes(key)).sort(), ['fix', 'id', 'message', 'severity', 'where']);
+
+  // A dip fades the overlays with the picture: no text pixel is brighter than the dip lets the frame be.
+  const dipRecipe = recipe(undefined);
+  dipRecipe.timeline = { shots: [
+    { name: 'titled', duration: 2, overlays: [{ type: 'caption', text: 'Fades with the dip', style: { color: '#ffffff' } }] },
+    { name: 'after', duration: 1, dip: 1 },
+  ] };
+  const dipSession = (await call('scene_create', { recipe: dipRecipe })).structuredContent.sessionId;
+  const dipTimeline = normalizeFilmTimeline(dipRecipe.timeline, dipRecipe);
+  for (const time of [1, 1.8, 1.95]) {
+    const brightness = sampleFilmTimeline(dipTimeline, dipRecipe, time).brightness;
+    const frame = await rawFrame(artifactNamed(await still(dipSession, time), /\.png$/));
+    if (framesFolder) await sharp(frame.data, { raw: { width: frame.width, height: frame.height, channels: 3 } }).png().toFile(join(framesFolder, `dip-${time}.png`));
+    const brightest = brightestIn(frame, { left: 0, right: WIDTH, top: Math.round(HEIGHT * 0.8), bottom: HEIGHT });
+    console.log(`dip at ${time} s: brightness ${brightness.toFixed(3)}, brightest caption pixel ${brightest}`);
+    if (brightness === 1) assert.ok(brightest > 240, `At ${time} s the caption should be at full brightness, brightest ${brightest}.`);
+    else assert.ok(brightest <= 255 * brightness + 12, `At ${time} s the caption should dip to ${brightness.toFixed(3)}, brightest ${brightest}.`);
+  }
 
   // The video goes through the same frame path; its frames are decoded for a look.
   const video = await runJob(withOverlays, { kind: 'video', width: WIDTH, height: HEIGHT, fps: 30, timeline: { start: 0 } });

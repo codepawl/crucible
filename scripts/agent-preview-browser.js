@@ -638,7 +638,7 @@ function nodeWorldCentre(record, nodeId) {
   return part.min.map((low, axis) => (low + part.max[axis]) / 2);
 }
 
-function drawTimelineOverlays(record, overlays, shotName) {
+function drawTimelineOverlays(record, overlays, shotName, dip) {
   if (!overlayRuntime) throw new Error('A frame with overlays needs prepareOverlays before the first frame.');
   const { surface, context } = overlayRuntime;
   const { width, height } = canvas;
@@ -653,7 +653,7 @@ function drawTimelineOverlays(record, overlays, shotName) {
   };
   const layers = overlays.map(overlay => ({ ...overlay, id: `${shotName}/${overlay.id}` }));
   const evaluated = paintOverlayShot(context, { overlays: layers }, 0, { width, height, projectTarget });
-  drawOverlayCanvas(canvas, surface);
+  drawOverlayCanvas(canvas, surface, dip);
   return auditOverlayLayout(evaluated, { width, height }).findings;
 }
 
@@ -1676,8 +1676,8 @@ window.__agentPreview = {
     // One composite point: the saved outgoing frame goes over the incoming one, then a coloured dip mixes toward its colour.
     if (blend) blendSnapshotOver(canvas, 1 - blend.mix);
     if (dipColor && brightness < 1) mixFrameTowardColour(canvas, dipColor, 1 - brightness);
-    // Overlays go last, over the finished frame; a frame with none never reaches this.
-    const overlayFindings = overlays?.length ? drawTimelineOverlays(record, overlays, shotName) : [];
+    // Overlays go last, over the finished frame, and dip with it; a frame with none never reaches this.
+    const overlayFindings = overlays?.length ? drawTimelineOverlays(record, overlays, shotName, { brightness, ...(dipColor ? { dipColour: dipColor } : {}) }) : [];
     // The first lit frame of a job is checked; a pass or a fade has no exposure to judge.
     const checkLitFrame = diagnose && !pass && !floatOutput && brightness === 1;
     const info = renderInfo(record.renderer, pass ? [] : [...viewProblems(record, shotCamera ?? record.scene.camera, checkLitFrame ? record.scene.effects.exposure : undefined), ...overlayFindings]);

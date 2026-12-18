@@ -25,7 +25,9 @@ uniform float premultiplied;
 out vec4 outputColor;
 void main() {
   if (premultiplied > 0.5) {
-    outputColor = texture(snapshot, vec2(coordinate.x, 1.0 - coordinate.y));
+    // alpha is the part of the overlay a dip keeps; the rest goes to the dip colour, as if the overlay was drawn before the dip.
+    vec4 overlay = texture(snapshot, vec2(coordinate.x, 1.0 - coordinate.y));
+    outputColor = vec4(overlay.rgb * alpha + solidColor * overlay.a * (1.0 - alpha), overlay.a);
     return;
   }
   vec3 color = useSnapshot > 0.5 ? texture(snapshot, coordinate).rgb : solidColor;
@@ -155,12 +157,13 @@ function uploadOverlayCanvas(compositor, overlayCanvas) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 }
 
-/** Draws a 2D canvas the size of the drawing buffer over the frame in it, with the canvas's own per-pixel alpha. Titles, captions and callouts use it. */
-export function drawOverlayCanvas(canvas, overlayCanvas) {
+/** Draws a 2D canvas the size of the drawing buffer over the frame in it, with the canvas's own per-pixel alpha. Titles, captions and callouts use it.
+ * In a dip the overlay goes toward the dip colour (linear, black by default) by the same amount as the frame. */
+export function drawOverlayCanvas(canvas, overlayCanvas, { brightness = 1, dipColour = [0, 0, 0] } = {}) {
   const compositor = compositorFor(canvas);
   withPreservedState(compositor.gl, 'overlay', () => {
     uploadOverlayCanvas(compositor, overlayCanvas);
-    drawOver(compositor, { alpha: 1, solidColor: [0, 0, 0], useSnapshot: false, premultiplied: true, texture: compositor.overlayTexture });
+    drawOver(compositor, { alpha: brightness, solidColor: encodeDisplayColour(dipColour), useSnapshot: false, premultiplied: true, texture: compositor.overlayTexture });
   });
 }
 
