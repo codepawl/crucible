@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir, constants, setPriority } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
-import { createAgentRenderJobs, jobDeadlineMs, frameByteLimitFor, oversizeFrameBudgetError, sampleMotionTimeWarp } from '../scripts/agent-render-jobs.mjs';
+import { createAgentRenderJobs, openAgentRenderJobs, JOB_STORE_OWNED, JOB_STORE_SLOTS_DIRECTORY, MAXIMUM_JOB_STORE_SLOTS, jobDeadlineMs, frameByteLimitFor, oversizeFrameBudgetError, sampleMotionTimeWarp } from '../scripts/agent-render-jobs.mjs';
 import { planRenderSize } from '../src/budget.js';
 
 setPriority(0, constants.priority.PRIORITY_BELOW_NORMAL);
@@ -210,6 +210,81 @@ test('deadline aborts a cooperative callback and close detects an uncooperative 
   await hung.close();
 });
 
+test('a second server given a --jobs folder a live server owns renders in its own slot under it, and the owner still reopens the folder (#4377)', async context => {
+  const root = await temporary(context);
+  const owner = await openAgentRenderJobs({ root, limits, run: writeImage });
+  const second = await openAgentRenderJobs({ root, limits, run: writeImage });
+  const third = await openAgentRenderJobs({ root, limits, run: writeImage });
+  assert.deepEqual([second.root, third.root], [1, 2].map(slot => join(owner.root, JOB_STORE_SLOTS_DIRECTORY, String(slot))));
+  for (const controller of [owner, second, third]) {
+    const { jobId } = await controller.submit(request());
+    assert.equal((await terminal(controller, jobId)).state, 'completed');
+    assert.ok((await readdir(join(controller.root, jobId))).includes('render.png'), 'each job writes into the store that took it');
+  }
+  await second.close();
+  const reused = await openAgentRenderJobs({ root, limits, run: writeImage });
+  assert.equal(reused.root, second.root, 'a slot whose server closed is taken again, not a new one');
+  await Promise.all([owner.close(), third.close(), reused.close()]);
+  const reopened = await createAgentRenderJobs({ root, limits, run: writeImage });
+  assert.equal(reopened.list().length, 1, 'the owner skips the slots folder when it recovers its own jobs');
+  const { jobId } = await reopened.submit(request());
+  assert.equal((await terminal(reopened, jobId)).state, 'completed', 'and the slots do not count as foreign entries of the store');
+  await reopened.close();
+});
+
+test('a slot server that closes with no job left removes its slot and the servers folder, so an older server can still open the root (#4377)', async context => {
+  const root = await temporary(context);
+  const owner = await openAgentRenderJobs({ root, limits, run: writeImage });
+  const idle = await openAgentRenderJobs({ root, limits, run: writeImage });
+  const busy = await openAgentRenderJobs({ root, limits, run: writeImage });
+  const { jobId } = await busy.submit(request());
+  await terminal(busy, jobId);
+  await idle.close();
+  assert.deepEqual(await readdir(join(owner.root, JOB_STORE_SLOTS_DIRECTORY)), ['2'], 'the idle slot is gone, the one holding a job stays');
+  await busy.release(jobId);
+  await busy.close();
+  await owner.close();
+  assert.ok(!(await readdir(root)).includes(JOB_STORE_SLOTS_DIRECTORY), 'with every slot empty the servers folder is gone too');
+});
+
+test('a render history temporary file another server is writing is not a foreign store entry (#4377)', async context => {
+  const root = await temporary(context);
+  await writeFile(join(root, `render-history.json.tmp-${randomUUID()}`), '[]');
+  const controller = await createAgentRenderJobs({ root, limits, run: writeImage });
+  const { jobId } = await controller.submit(request());
+  assert.equal((await terminal(controller, jobId)).state, 'completed');
+  await controller.close();
+});
+
+test('a half-written store.lock is reported with the file to delete, never skipped for a slot (#4377)', async context => {
+  const root = await temporary(context);
+  await writeFile(join(root, 'store.lock'), '{"schemaVersion":1,"pid"');
+  await assert.rejects(openAgentRenderJobs({ root, limits, run: writeImage }), error => {
+    assert.equal(error.code, undefined);
+    assert.match(error.message, /is held by a live process or is incomplete\. If no other Crucible server uses this folder, delete .*store\.lock/);
+    return true;
+  });
+  assert.ok(!(await readdir(root)).includes(JOB_STORE_SLOTS_DIRECTORY), 'no slot was opened');
+});
+
+test('only a --jobs folder whose every slot a live server owns is refused, naming the --jobs to pass instead (#4377)', async () => {
+  const tried = [];
+  const ownedEverywhere = async ({ root }) => {
+    tried.push(root);
+    throw Object.assign(new Error('owned'), { code: JOB_STORE_OWNED });
+  };
+  const root = join(tmpdir(), 'crucible-owned-jobs');
+  await assert.rejects(openAgentRenderJobs({ create: ownedEverywhere, root, run: writeImage }), error => {
+    assert.equal(error.code, JOB_STORE_OWNED);
+    assert.match(error.message, /Every job store under --jobs .*crucible-owned-jobs is owned by a live process/);
+    assert.ok(error.message.includes(`--jobs ${root}-2`), error.message);
+    return true;
+  });
+  assert.equal(tried.length, 1 + MAXIMUM_JOB_STORE_SLOTS);
+  const otherFailure = async () => { throw new Error('Unrecognized job store lock.'); };
+  await assert.rejects(openAgentRenderJobs({ create: otherFailure, root, run: writeImage }), /^Error: Unrecognized job store lock\.$/, 'a broken store is reported, never hidden behind a slot');
+});
+
 test('1920x1080 and 1080x1920 jobs are admitted', async context => {
   const root = await temporary(context);
   const controller = await createAgentRenderJobs({ root, limits, run: writeImage });
@@ -259,13 +334,18 @@ test('a frame over 1920x1080 that the memory budget shrinks is refused with a --
   assert.match(overCeiling.message, /needs about 395 MiB, over the 384 MiB ceiling.*smaller size/);
 });
 
-test('a frame rendered at the size asked for, and a 1080p-class frame that was reduced, raise no oversize error', () => {
+test('a frame rendered at the size asked for raises no error, and a 1080p frame the default --memory shrinks is refused (#4377)', () => {
   const requested = { width: 2880, height: 1620 };
   const roomy = planFor({ ...requested, memoryBudgetMiB: 384, hdr: false, depth: false });
   assert.equal(oversizeFrameBudgetError({ requested, rendered: roomy, plan: roomy, memoryMiB: 384, maximumMemoryMiB: 384 }), undefined);
-  const small = planFor({ width: 1920, height: 1080, memoryBudgetMiB: 96, hdr: false, depth: false, textureBytes: 0 });
-  assert.ok(small.reduced);
-  assert.equal(oversizeFrameBudgetError({ requested: { width: 1920, height: 1080 }, rendered: small, plan: small, memoryMiB: 96, maximumMemoryMiB: 384 }), undefined);
+  // A textured 1080p scene at the default --memory 192 came back about 1599x899 with no word of it.
+  const standard = { width: 1920, height: 1080 };
+  const textured = planFor({ ...standard, memoryBudgetMiB: 192, hdr: true, depth: false, textureBytes: 60 * MEBIBYTE });
+  assert.ok(textured.reduced);
+  const error = oversizeFrameBudgetError({ requested: standard, rendered: textured, plan: textured, memoryMiB: 192, maximumMemoryMiB: 1024 });
+  assert.ok(error.message.startsWith(`1920x1080 was reduced to ${textured.width}x${textured.height} by --memory 192. That size needs about `), error.message);
+  const neededMiB = Number(/Fix: start the server with --memory ([0-9]+) or more\.$/.exec(error.message)[1]);
+  assert.equal(planFor({ ...standard, memoryBudgetMiB: neededMiB, hdr: true, depth: false, textureBytes: 60 * MEBIBYTE }).reduced, false, 'the named --memory renders 1080p whole');
 });
 
 test('the stored frame limit scales with the pixels: a 2880x1620 job admits a frame that a 1920x1080 job refuses', async context => {
@@ -360,7 +440,7 @@ test('two takeovers of one dead lock at the same time leave exactly one owner an
     assert.equal(owners.length, 1, `attempt ${attempt}: exactly one controller holds the lock`);
     assert.equal(refusals.length, 1);
     assert.match(refusals[0].reason.message, /live process/);
-    assert.equal(refusals[0].reason.code, undefined, 'a lost race is a clean refusal, not a raw file error');
+    assert.equal(refusals[0].reason.code, JOB_STORE_OWNED, 'a lost race is a clean refusal, not a raw file error');
     assert.equal(JSON.parse(await readFile(join(root, 'store.lock'), 'utf8')).pid, process.pid);
     await owners[0].value.close();
     assert.deepEqual((await readdir(root)).filter(name => name.includes('.claim-') || name.includes('.tmp-')), [], 'no takeover claim or temporary file is left behind');

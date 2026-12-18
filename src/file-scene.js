@@ -32,7 +32,7 @@ export { collectFileSceneWarnings, reportFileSceneWarnings, resolveFileSceneGltf
 
 const POST_STEP_EFFECT_KEYS = Object.freeze([
   'distortion', 'flash', 'colorBalance', 'colorCorrection', 'sunRays',
-  'glare', 'lensDistortion', 'stylize', 'composite', 'localToneMapping', 'autoExposure',
+  'glare', 'lensDistortion', 'chromaticAberration', 'scanlines', 'stylize', 'composite', 'localToneMapping', 'autoExposure',
 ]);
 
 /**

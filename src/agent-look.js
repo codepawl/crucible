@@ -17,8 +17,9 @@ import { splitHdriSun } from './hdri.js';
 import { lightShapeSupport, postStepSupport } from './shader-registry.js';
 import { VIEW_TRANSFORM_NAMES, LOOK_NAMES } from './view-transform-names.js';
 import { BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES, isEnvironmentReference, isCubeLookReference } from './look-catalog.js';
-import { normalizeReferenceImages } from './reference-images.js';
-export { describeReferenceImages } from './reference-images.js';
+import { normalizeReferenceImages, describeReferenceImages } from './reference-images.js';
+import { normalizeFrameOverlay, describeFrameOverlay } from './frame-overlay.js';
+export { describeReferenceImages };
 import { DEFAULT_LIGHTING_SETUP, LIGHTING_SETUP_NAMES, DEFAULT_AMBIENT_OCCLUSION } from './agent-scene-capabilities.js';
 
 // Grid volumes resolve in the volumeGrid module, which loads when a recipe names shape "grid".
@@ -36,7 +37,7 @@ const MAX_LOOK_ARRAY_ENTRIES = Math.max(MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, MAX_A
 
 export const ENVIRONMENT_FIELDS = [
   'world', 'ground', 'setup', 'hdri', 'reflectionHdri', 'keyFromHdri', 'environmentIntensity', 'environmentRotation', 'lightDirection', 'keyColor', 'keyIntensity', 'fillIntensity', 'ambientIntensity', 'ambientColor', 'ambientMix', 'fillColor', 'environmentDiffuseScale', 'skybox',
-  'daylight', 'pointLights', 'spotLights', 'areaLights', 'skyTop', 'skyBottom', 'fogColor', 'fogDensity', 'volumeFog', 'localVolumes', 'liquid', 'shadowCascades', 'keyAffects', 'objectReflections', 'floorSkyTrace', 'sunBounce', 'specularAntiAliasing', 'sunAngularRadius', 'lines', 'resolveCoplanar', 'viewTransform', 'look', 'clay', 'wind', 'sky', 'wetness', 'puddles', 'rain', 'referenceImages',
+  'daylight', 'pointLights', 'spotLights', 'areaLights', 'skyTop', 'skyBottom', 'fogColor', 'fogDensity', 'volumeFog', 'localVolumes', 'liquid', 'shadowCascades', 'keyAffects', 'objectReflections', 'floorSkyTrace', 'sunBounce', 'specularAntiAliasing', 'sunAngularRadius', 'lines', 'resolveCoplanar', 'viewTransform', 'look', 'clay', 'wind', 'sky', 'wetness', 'puddles', 'rain', 'referenceImages', 'frameOverlay',
 ];
 const EFFECT_FIELDS = ['exposure', 'saturation', 'contrast', 'temperature', 'vignette', 'grain', 'dither', 'ambientOcclusion', 'ambientOcclusionRadius', 'bloom', 'depthOfField', 'motionBlur'];
 const SHADOW_FIELDS = ['target', 'extent', 'distance', 'near', 'far', 'hard'];
@@ -423,6 +424,11 @@ function environmentFrom(input = {}) {
     const referenceImages = normalizeReferenceImages(input.referenceImages);
     if (referenceImages) environment.referenceImages = referenceImages;
   }
+  // Type and an image over the finished frame (src/frame-overlay.js); null leaves the key out.
+  if (input.frameOverlay !== undefined) {
+    const frameOverlay = normalizeFrameOverlay(input.frameOverlay);
+    if (frameOverlay) environment.frameOverlay = frameOverlay;
+  }
   for (const [field, moduleName, resolver] of [['lines', 'lineArt', 'resolveLineArt'], ['rain', 'rain', 'resolveRain']]) {
     if (isSet(input[field])) environment[field] = copiedJson(agentSceneModule(moduleName)[resolver](input[field]));
   }
@@ -686,4 +692,12 @@ export function normalizeAgentLook(input = {}) {
   const shadow = shadowFrom(copied.shadow);
   shadowBoundsFrom(shadow, environment.lightDirection);
   return { environment, effects, shadow };
+}
+
+// What scene_inspect lists of the pictures the environment lays over or beside the render.
+export function describeEnvironmentImages(environment) {
+  return {
+    ...(environment.referenceImages ? { referenceImages: describeReferenceImages(environment.referenceImages) } : {}),
+    ...(environment.frameOverlay ? { frameOverlay: describeFrameOverlay(environment.frameOverlay) } : {}),
+  };
 }

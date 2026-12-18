@@ -66,6 +66,8 @@ const apply = (recipe, operations) => ({ recipe, operations });
 const EXAMPLES = {
   'docs/agent-look.md': [
     block => apply(baseRecipe(), [block]),
+    // The title still names its mask by a catalog image ID the test has no catalog for, so it runs with the type and finish only.
+    block => create(baseRecipe({ ...block, environment: { frameOverlay: { text: block.environment.frameOverlay.text } } })),
     block => create(baseRecipe({ nodes: [boxNode('bomb', { translation: [0, 1, -16] })], ...block })),
   ],
   'docs/physics.md': [

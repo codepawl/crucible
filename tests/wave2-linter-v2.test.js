@@ -340,3 +340,20 @@ test('packages/linter builds standalone dist/index.mjs and runs v2 recipes clean
 
   execFileSync(process.execPath, ['--input-type=module', '-e', childScript], { cwd: ROOT, env: cleanEnv });
 });
+
+test('FLOATING skips parts with nothing below them when environment.ground is false, and still flags a part hovering over another (#4381)', () => {
+  const nodes = [
+    { id: 'prism-low', geo: { type: 'box', size: [1, 1, 1] }, translation: [0, 0.5, 0] },
+    { id: 'prism-high', geo: { type: 'box', size: [1, 1, 1] }, translation: [4, 3, 0] },
+    { id: 'hover', geo: { type: 'box', size: [0.5, 0.5, 0.5] }, translation: [0, 2, 0] },
+  ];
+  const parts = [
+    { name: 'prism-low', geometry: sizedBox(1, 1, 1), matrix: translationMatrix(0, 0.5, 0) },
+    { name: 'prism-high', geometry: sizedBox(1, 1, 1), matrix: translationMatrix(4, 3, 0) },
+    { name: 'hover', geometry: sizedBox(0.5, 0.5, 0.5), matrix: translationMatrix(0, 2, 0) },
+  ];
+  const floatingNodes = environment => lintScene({ recipe: { format: 'crucible.scene', schemaVersion: 2, environment, nodes }, parts, revision: 1 }, { maxFindings: 20 })
+    .findings.filter(entry => entry.code === 'FLOATING').map(entry => entry.node_id).sort();
+  assert.deepEqual(floatingNodes({}), ['hover', 'prism-high']);
+  assert.deepEqual(floatingNodes({ ground: false }), ['hover']);
+});

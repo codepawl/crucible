@@ -1,6 +1,6 @@
 import { MAX_CURVE_POINTS } from './curve-operations.js';
 import { sweepSamples, taperAt } from './modeling-bezier.js';
-import { requireFiniteInRange } from './modeling-limits.js';
+import { MAX_SWEEP_RESOLUTION, requireFiniteInRange } from './modeling-limits.js';
 import { sampleCountOf, sampleSpline } from './modeling-splines.js';
 
 // A curve swept into a mesh with a thickness and a roll that change along it. Each point may carry its own `radius`
@@ -64,7 +64,7 @@ function readOptions(options) {
   if (!CURVE_SHAPE_KINDS.includes(kind)) throw new RangeError(`sweepCurve: kind was ${JSON.stringify(kind)}; pass one of ${CURVE_SHAPE_KINDS.join(', ')}.`);
   requireFiniteInRange('sweepCurve', 'radius', radius, 0, MAX_RADIUS);
   requireFiniteInRange('sweepCurve', 'twist', twist, -MAX_TWIST, MAX_TWIST);
-  requireFiniteInRange('sweepCurve', 'resolution', resolution, 1, 64, true);
+  requireFiniteInRange('sweepCurve', 'resolution', resolution, 1, MAX_SWEEP_RESOLUTION, true);
   requireFiniteInRange('sweepCurve', 'radialSegments', radialSegments, 3, 128, true);
   requireFiniteInRange('sweepCurve', 'maxVertices', maxVertices, 3, 1000000, true);
   const turns = twist / FULL_TURN;

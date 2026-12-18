@@ -1001,7 +1001,7 @@
   "tests/shrinkwrap.test.js": 76,
   "tests/site-chrome.test.js": 17,
   "tests/site-code.test.js": 24,
-  "tests/site-desktop-install.test.js": 76,
+  "tests/studio-links.test.js": 76,
   "tests/site-recipes.test.js": 38285,
   "tests/site-seo.test.js": 1,
   "tests/size-base-cache-key.test.js": 4,

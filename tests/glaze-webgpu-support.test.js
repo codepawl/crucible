@@ -80,7 +80,7 @@ test('every environment key the renderer, the lighting state and the recipe reso
 });
 
 test('environments carrying wetness, puddles or light linking are refused', () => {
-  for (const environment of [{ wetness: 0.5 }, { puddles: { coverage: 0.3 } }, { keyAffects: ['a'] }, { shadowCascades: 3 }]) {
+  for (const environment of [{ wetness: 0.5 }, { puddles: { coverage: 0.3 } }, { keyAffects: ['a'] }, { shadowCascades: 3 }, { frameOverlay: { text: [{ text: 'TITLE' }] } }]) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { environment });
     assert.equal(verdict.supported, false, Object.keys(environment)[0]);
     assert.match(verdict.reason, /\(#\d{4}\)$/);
@@ -131,7 +131,7 @@ test('options outside the allowlist are refused with the issue that ports them',
 
 test('materials, parts and environments outside the allowlist are refused', () => {
   const numeric = new Set(['transmission', 'coat']);
-  for (const field of ['map', 'baseMap', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap', 'transmission', 'coat', 'sheen', 'snippet']) {
+  for (const field of ['baseMap', 'heightMap', 'lightMap', 'detailNormalMap', 'transmission', 'coat', 'sheen', 'snippet']) {
     const material = { ...plainPart.material, [field]: numeric.has(field) ? 0.5 : {} };
     assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, false, field);
   }
@@ -140,6 +140,21 @@ test('materials, parts and environments outside the allowlist are refused', () =
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { areaLights: [{}] } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene('nope').supported, false);
+});
+
+test('the ported texture maps are allowed and a descriptor WebGPU cannot match is refused with #4360', () => {
+  const image = { width: 4, height: 4 };
+  const material = { ...plainPart.material, map: { image }, normalMap: { image, colorSpace: 'linear' }, metallicRoughnessMap: { image, colorSpace: 'linear' }, occlusionMap: { image, colorSpace: 'linear' }, emissiveMap: { image }, normalScale: [0.5, 0.5], occlusionStrength: 0.5 };
+  assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material }]), { supported: true, reasons: [], reason: null });
+  const refusedDescriptors = [{ image: { ...image, compressed: {} } }, { image, uvChannel: 1 }, { image, minFilter: 9985 }, { image, wrapS: 1 }];
+  for (const descriptor of refusedDescriptors) {
+    const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, map: descriptor } }]);
+    assert.equal(verdict.supported, false);
+    assert.match(verdict.reason, /\(#4360\)$/);
+  }
+  const tangentGeometry = { ...plainPart.geometry, tangents: new Float32Array(4) };
+  const tangentPart = { ...plainPart, geometry: tangentGeometry, material: { ...plainPart.material, normalMap: { image } } };
+  assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /tangents.*\(#4360\)$/);
 });
 
 test('frames carrying fields the WebGPU renderer does not read are refused', () => {

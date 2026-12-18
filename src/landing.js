@@ -9,11 +9,11 @@ import { highlightElement } from './code-highlight.js';
 initSiteShell();
 import { observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
-import { STUDIO_URL, legacyInstallRedirectUrl } from './site-desktop-install.js';
+import { STUDIO_URL, legacyHomeRedirectUrl } from './studio-links.js';
 
-const legacyInstallTarget = legacyInstallRedirectUrl(window.location);
-if (legacyInstallTarget) {
-  window.location.replace(legacyInstallTarget);
+const legacyHomeTarget = legacyHomeRedirectUrl(window.location);
+if (legacyHomeTarget) {
+  window.location.replace(legacyHomeTarget);
 }
 
 const PACKAGE_COMMANDS = { npm: 'npm install', pnpm: 'pnpm add', yarn: 'yarn add', bun: 'bun add' };

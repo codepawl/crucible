@@ -77,7 +77,8 @@ test('a material with waterGlint is not snapshotted, so a change to it is seen',
 });
 
 test('the capabilities name the fields and the raster-only limit', () => {
-  assert.match(AGENT_SCENE_CAPABILITIES.materialWaterGlint, /edge[\s\S]*sparkle[\s\S]*density[\s\S]*twinkle[\s\S]*path tracer ignores it/);
+  assert.match(AGENT_SCENE_CAPABILITIES.materialWaterGlint, /edge[\s\S]*sparkle[\s\S]*density[\s\S]*twinkle/);
+  assert.doesNotMatch(AGENT_SCENE_CAPABILITIES.materialWaterGlint, /path tracer/);
 });
 
 test('sparkles are four-point stars unless the shape says dot (#2036)', () => {

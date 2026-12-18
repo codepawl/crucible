@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { Script, createContext } from 'node:vm';
 import { mat4 } from 'gl-matrix';
-import { createAgentScene, applyCameraFields, needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, needsPhysics, loadPhysicsEngine, physicsEngineLoaded, loadAllAgentSceneModules, allAgentSceneModulesLoaded } from '../../src/agent-scene.js';
+import { createAgentScene, applyCameraFields, needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, needsSemanticUv, loadSemanticUv, semanticUvLoaded, needsPhysics, loadPhysicsEngine, physicsEngineLoaded, loadAllAgentSceneModules, allAgentSceneModulesLoaded } from '../../src/agent-scene.js';
 import { normalizeBlend } from '../../src/mesh-blend.js';
 import { applyProjection } from '../../src/camera.js';
 import { effectsWithFStop } from '../../src/camera-effects.js';
@@ -47,6 +47,7 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
   let replacementError = false;
   let replacementCount = 0;
   const vertexUploads = [];
+  const fetchedUrls = [];
   let currentRenderer;
   let currentScene;
   const renders = [];
@@ -107,6 +108,13 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
     },
     LOOK_VIEW_PASSES, resolveLookView, liftFindings, withFindingContract,
     needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, loadAllAgentSceneModules, allAgentSceneModulesLoaded,
+    // The page fetches the semantic unwrap kernel from the preview server; the harness serves the packaged file and counts the requests.
+    needsSemanticUv, loadSemanticUv, semanticUvLoaded, location: { href: 'http://127.0.0.1/' }, URL,
+    fetch: async url => {
+      fetchedUrls.push(String(url));
+      const bytes = await readFile(new URL('../../assets/wasm/foil_wasm.wasm', import.meta.url));
+      return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+    },
     // The VM has no Worker, as in Node: builds stay synchronous, the way the preview falls back without workers.
     buildWithKernels: build => build(), kernelWorkersAvailable: () => false,
     kernelStats: () => ({ worker: 0, inline: 0, fallbacks: [] }), resetKernelStats: () => {}, performance, setInterval: () => 0,
@@ -147,7 +155,7 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
     loseContext: () => { lost = true; },
     rejectReplacement: value => { replacementError = value; },
     replacementCount: () => replacementCount,
-    vertexUploads: () => vertexUploads,
+    vertexUploads: () => vertexUploads, fetchedUrls: () => fetchedUrls,
     disableHdr: () => { currentRenderer.capabilities.hdr = false; },
     scene: () => currentScene, renders, tiles, rendererOptions,
   };

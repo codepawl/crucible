@@ -6,7 +6,7 @@ import { assertWithinRecipeBytes, copiedJson } from './recipe-json.js';
 import { createRepeatTracker, partFingerprint, unchangedFindingsLine } from './diagnostic-repeats.js';
 import { applyProjection, validateCameraShift, CAMERA_LENS_FIELDS } from './camera.js';
 import { checkLocalVolumePartNames } from './local-volume-resolve.js';
-import { normalizeAgentLook, environmentPatchWithSetup, environmentLinksLights, agentEnvironmentMap, agentEnvironmentKey, ENVIRONMENT_FIELDS, SKY_OVERRIDABLE_FIELDS, VOLUME_FOG_FIELDS, EFFECT_GROUP_FIELDS, describeReferenceImages } from './agent-look.js';
+import { normalizeAgentLook, environmentPatchWithSetup, environmentLinksLights, agentEnvironmentMap, agentEnvironmentKey, ENVIRONMENT_FIELDS, SKY_OVERRIDABLE_FIELDS, VOLUME_FOG_FIELDS, EFFECT_GROUP_FIELDS, describeEnvironmentImages } from './agent-look.js';
 import { cameraFieldsToClear, splitClearedLookFields, mergeGroupPatch } from './agent-clear-fields.js';
 import { postStepSupport } from './shader-registry.js';
 import { agentSceneModule, agentSceneModuleActive, agentSceneModuleLoaded, defaultStageModulesNamed } from './agent-scene-modules.js';
@@ -22,7 +22,7 @@ import { depthLayerOf, flushOrderOf, MAXIMUM_DEPTH_LAYER, setFlushOrder } from '
 import { normalizeRayVisibility } from './ray-visibility.js';
 import { fadeMaterial, hiddenNodeIds, opacityNodeIds, recipeUsesVisibility, sampledOpacities } from './agent-node-visibility.js';
 import { armatureNodes, bakeRigExport, bindSkins, createSkinStages, normalizeArmatures, publishSkinPoses, restWorldMatrix, rigReport, stageSkinPoses, transformedBounds, withoutArmatureNodes } from './rig.js';
-import { assertRemovedResourcesUnused, defaultValue, finite, identifier, integer, knownKeys, normalizeNodeProperties, optionalBoolean, requireChange, resolveLimits, resources, unitRange, vector } from './agent-scene-fields.js';
+import { assertRemovedResourcesUnused, assignOperationField, defaultValue, finite, identifier, integer, knownKeys, normalizeNodeProperties, optionalBoolean, requireChange, resolveLimits, resources, unitRange, vector, withoutNullPattern } from './agent-scene-fields.js';
 import {
   TERRAIN_SKY_VISIBILITY_BYTES, checkedCutterDependencies, cutterScopeOf, generateCutterGeometry, generateGeometry,
   generateOperationGeometry, geometryDefinitions, geometryEstimate, geometrySignature, heightSourcesOf,
@@ -42,7 +42,7 @@ import { normalizeSceneOutput } from './scene-output.js';
 import { poseEditNodeIds } from './agent-pose-edits.js';
 export { describeApplication } from './agent-apply-report.js';
 export {
-  needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader,
+  needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader, needsSemanticUv, loadSemanticUv, semanticUvLoaded,
   needsPhysics, needsBuoyancy, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader,
   loadAgentSceneModules, loadAllAgentSceneModules, registerAgentSceneFont, allAgentSceneModulesLoaded, agentSceneModulesNeeded,
 } from './agent-scene-modules.js';
@@ -203,7 +203,8 @@ function applyAlphaCutoff(value, result) {
   result.alphaCutoff = value.alphaCutoff;
 }
 
-function materialFrom(recipeValue) {
+function materialFrom(input) {
+  const recipeValue = withoutNullPattern(input);
   const value = recipeValue.preset === undefined ? recipeValue : agentSceneModule('materialPresets').applyMaterialPreset(recipeValue, (given, expected) => invalidField('preset', given, expected));
   knownKeys(recipeValue, ['id', 'tag', ...MATERIAL_FIELDS, ...TEXTURE_SET_RECIPE_FIELDS], 'material');
   const hasPattern = value.pattern !== undefined || value.layers !== undefined;
@@ -2415,9 +2416,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           applyCameraFields(target, operation);
         } else {
           for (const field of fields) {
-            if (Object.hasOwn(operation, field)) {
-              target[field] = operation[field];
-            }
+            assignOperationField(target, operation, field);
           }
         }
       }
@@ -2481,7 +2480,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         ...(state.assetRuntime.placements.length ? { assets: agentSceneModule('assets').describeAssetPlacements(state.assetRuntime, state.graph, geometry => state.localBounds.get(geometry)) } : {}),
         ...(state.sequences.length ? { textureSequences: state.sequences.map(sequence => sequence.describe()) } : {}),
         ...(state.bakeReport ? { bake: state.bakeReport } : {}),
-        ...(state.recipe.environment.referenceImages ? { referenceImages: describeReferenceImages(state.recipe.environment.referenceImages) } : {}),
+        ...describeEnvironmentImages(state.recipe.environment),
         ...(state.recipe.postPasses?.length ? { postPasses: agentSceneModule('userPass').describeUserPasses(state.recipe.postPasses) } : {}),
         ...(state.reflectionReport ? { reflections: state.reflectionReport } : {}),
         ...(state.recipe.armatures ? { rig: rigReport(state.recipe, state.skinBindings) } : {}),

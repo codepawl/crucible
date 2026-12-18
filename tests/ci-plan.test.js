@@ -14,7 +14,7 @@ const LIGHT_EXAMPLES = [
   ['packages/blender-addon/README.md'],
   ['site/index.html'],
   ['src/landing.js', 'src/landing.css', 'src/landing-scene.js', 'src/landing-story.js'],
-  ['src/site-desktop-install.js', 'src/site-install.css', 'src/site-tokens.css', 'src/site.css'],
+  ['src/studio-links.js', 'src/site-tokens.css', 'src/site.css'],
   ['public/previews/crucible-studio-trailer.mp4', 'public/_headers', 'public/sitemap.xml'],
   ['tests/landing-story.test.js', 'tests/site-chrome.test.js'],
   ['src/studio-icons.js'],
@@ -131,7 +131,7 @@ test('a document change also selects every test that mentions docs, notes, markd
 test('a landing or site source change also selects every landing/site test and every test that imports landing/site modules', () => {
   const folder = makeFixtureRepository(FIXTURE_TESTS);
   assert.deepEqual(selectLightTests(['src/landing.js'], folder), ['tests/imports-landing.test.js', 'tests/site-chrome.test.js']);
-  assert.deepEqual(selectLightTests(['src/site-install.css'], folder), ['tests/imports-landing.test.js', 'tests/site-chrome.test.js']);
+  assert.deepEqual(selectLightTests(['src/site-tokens.css'], folder), ['tests/imports-landing.test.js', 'tests/site-chrome.test.js']);
 });
 
 test('a Studio change also selects every studio test and every test that imports a Studio module', () => {

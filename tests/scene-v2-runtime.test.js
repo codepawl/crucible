@@ -9,6 +9,7 @@ import {
   needsMeshBooleans,
 } from '../src/agent-scene.js';
 import { agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
+import { estimateGeoVertices } from '../packages/scene-v2/index.mjs';
 
 function runInCleanProcess(source) {
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], {
@@ -579,4 +580,24 @@ test('pattern mapping "uv" on inline v2 box generates UV channel 0 cleanly in a 
   assert.equal(output.hasUvs, true);
   assert.equal(output.uvCount, output.vertexCount * 2);
   assert.equal(output.hasMap, true);
+});
+
+test('sweep resolution reaches 256 samples a segment for long twisted ribbons and the vertex budget still holds (#4381)', async () => {
+  const ribbon = resolution => ({
+    format: 'crucible.scene',
+    schemaVersion: 2,
+    nodes: [{ id: 'ribbon', geo: { type: 'sweep', points: [[0, 0, 0], [8, 0, 0]], kind: 'poly', profile: [[1, 0.05], [-1, 0.05], [-1, -0.05], [1, -0.05]], twist: 3600, resolution } }],
+  });
+  await loadAgentSceneModules(ribbon(256));
+  assert.equal(createAgentScene(ribbon(256)).exportRecipe().nodes[0].geo.resolution, 256);
+  // Ten turns over one segment: 64 samples left 56 degrees a ring, 256 leave 14.
+  const vertexCount = resolution => estimateGeoVertices(ribbon(resolution).nodes[0].geo);
+  assert.ok(vertexCount(256) > vertexCount(64) * 3.5);
+  assert.throws(() => createAgentScene(ribbon(257)), /resolution: got 257; expected an integer from 1 to 256/);
+  const longRibbon = {
+    format: 'crucible.scene',
+    schemaVersion: 2,
+    nodes: [{ id: 'ribbon', geo: { type: 'sweep', points: Array.from({ length: 1024 }, (_, index) => [index, 0, 0]), resolution: 256, radialSegments: 128 } }],
+  };
+  assert.throws(() => createAgentScene(longRibbon), /estimated vertices/);
 });
