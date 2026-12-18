@@ -213,6 +213,8 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   fStop: refuse('depth of field requires WebGL2 (#4361)', isEmpty),
   focusDistance: refuse('depth of field requires WebGL2 (#4361)', isEmpty),
   volumeExplosion: refuse('volume fog requires WebGL2 (#4363)', isEmpty),
+  // A timeline shot's stage background: a clear colour that replaces the sky (#4382).
+  flatBackground: refuse('a flat stage background colour requires WebGL2 (#4361)', isEmpty),
   explosionProgress: refuse('explosion progress requires WebGL2 (#4363)', value => isEmpty(value) || value === 1),
   assemblyAmount: refuse('assembly animation requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
 });

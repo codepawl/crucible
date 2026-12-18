@@ -39,7 +39,7 @@ The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materia
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
 | Material maps | `map`, `baseMap`, `normalMap`, `metallicRoughnessMap`, `occlusionMap`, `emissiveMap`, height, light and detail maps | #4360 |
-| Post and targets | frame `effects` (bloom, ambient occlusion, grade, vignette, grain, auto exposure, motion blur, depth of field), `fade`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
+| Post and targets | frame `effects` (bloom, ambient occlusion, grade, vignette, grain, auto exposure, motion blur, depth of field), `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Shadows and clipping | `shadowCascades`, `clipPlanes`, area lights, shadow catchers and shadow-only parts | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), frame `pass`, `reflectionTarget`, `outputFramebuffer` | #4364 |
