@@ -1629,3 +1629,10 @@ test('a failed crucible agent run points at --debug, and a failed model request 
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
+
+test('describeToolStep gives the removed set-game operation the generic label', () => {
+  assert.deepEqual(
+    describeToolStep('scene_apply', { operations: [{ type: 'set-game', game: { mode: 'play' } }] }),
+    { label: 'Applied set-game' },
+  );
+});

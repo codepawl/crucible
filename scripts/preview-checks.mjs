@@ -13,10 +13,10 @@ export const DEFAULT_LIMITS = Object.freeze({
   maximumShadowDifference: 35,
   maximumHighlightDifference: 40,
   // Each region of a 4 by 3 grid against the reference, compared at a quarter of the analysis size. Calibrated on the
-  // classroom hero camera: a Cook still against itself moved by one pixel scores at least 0.88 similarity and at most
+  // classroom hero camera: a path-traced reference still against itself moved by one pixel scores at least 0.88 similarity and at most
   // 10 patchiness per region; the realtime still that was rejected for a cold, flat ceiling and wall scores 0.12 to
   // 0.42 similarity on its top row, up to 83 levels darker and 17 to 58 patchiness. Blotches of plus or minus 15
-  // percent laid over a Cook region raise its patchiness to 11 to 17.
+  // percent laid over a reference region raise its patchiness to 11 to 17.
   minimumRegionSimilarity: 0.6,
   maximumRegionDifference: 40,
   maximumRegionPatchiness: 25,

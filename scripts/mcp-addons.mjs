@@ -122,6 +122,6 @@ export function addonCapabilities({ addons = [], skipped = [], registered = {}, 
     configured: addons.length + skipped.length > 0,
     loaded: addons.map(addon => ({ name: addon.name, version: addon.version, extensionPoints: addon.extensionPoints, registered: registered[addon.name] ?? { controllers: [], cameraRigs: [] } })),
     skipped: [...skipped, ...refused],
-    use: 'Set game.player.controller or game.camera to a registered kind name. Addons are chosen by whoever starts the server; no tool loads one.',
+    use: 'Addons are chosen by whoever starts the server; no tool loads one.',
   };
 }

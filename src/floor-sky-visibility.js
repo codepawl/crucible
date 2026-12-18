@@ -58,7 +58,7 @@ export const FLOOR_SKY_ROOM_STRENGTH = 0.2;
 export const ROOM_SURFACE_SKY_STRENGTH = 1;
 // Upper bound on the interior fill: a room cannot bounce back more of the sky than it lets in.
 export const INTERIOR_FILL_MAXIMUM = 0.5;
-// Fitted against the path tracer on the window room (bench/reference/interior-exposure.mjs): the bounce series alone leaves the raster below the tracer.
+// Fitted against a Cycles reference of the window room (bench/reference/interior-exposure.mjs): the bounce series alone leaves the raster below it.
 export const INTERIOR_FILL_GAIN = 4;
 
 /**

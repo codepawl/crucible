@@ -55,7 +55,7 @@ A geometry with `tangents`, a `Float32Array` of four values per vertex (x, y, z,
 | A primitive without the UVs the map samples | It carries no tangents. |
 | No `tangents` (recipe meshes, box-mapped materials, a primitive without UVs) | The renderer derives a tangent basis from position and UV screen derivatives. Degenerate UVs keep the geometric normal. |
 
-Derivative tangents differ from authored ones on curved meshes, so a map baked in MikkTSpace wants `tangents`. The path tracers use their own frame.
+Derivative tangents differ from authored ones on curved meshes, so a map baked in MikkTSpace wants `tangents`.
 
 A normal map can hold detail finer than a pixel, such as a one-texel bevel. The renderer averages that out, so it does not light one pixel per light along a silhouette. `specularAntiAliasing: 0` switches this off together with the roughness widening. A material without a normal map has the same shader as before.
 
@@ -90,7 +90,6 @@ const material = {
 - With a `normalMap`, the detail map is reoriented onto the primary normal. Without one, it perturbs the geometric normal.
 - `detailNormalScale`, `detailUvScale` and `detailRoughnessStrength` need `detailNormalMap`.
 - Procedural tags, `unlit` and `boxMapScale` reject it.
-- Path tracers ignore it and list it under `ignored`.
 
 ## Baking a detailed mesh into the material {since 0.28.0}
 
@@ -225,7 +224,7 @@ glTF import maps `alphaMode` MASK and BLEND, `alphaCutoff`, `doubleSided` and `b
 | `affineUV` | `true` | Interpolates texture coordinates without perspective correction, so textures swim on large triangles. |
 
 - Set either or both. Anything else, or an empty object, throws with what to pass.
-- Raster only. The path tracer ignores it, and shadow maps use the unsnapped mesh.
+- Raster only.
 - The code is the lazy `retro-shader` addon (`@codepawlhq/crucible/addons/retro-shader`). A recipe loads it on its own. A renderer that draws a retro part without it throws an error that names the import.
 - Parts with different `retro` objects never share a draw call. `updateParts` rejects a `retro` change after the part exists.
 
@@ -250,7 +249,7 @@ glTF import maps `alphaMode` MASK and BLEND, `alphaCutoff`, `doubleSided` and `b
 
 - Sparkles show on the sun path only. None appear away from the sun, in foam or in shadow.
 - Far sparkles flatten with perspective, and a cell under two pixels fades out.
-- Raster only. The path tracer ignores it. Any tag other than `water` throws with what to pass.
+- Raster only. Any tag other than `water` throws with what to pass.
 - The code is the lazy `glitter-shader` addon (`@codepawlhq/crucible/addons/glitter-shader`). A recipe loads it on its own.
 - Parts with different `waterGlint` objects never share a draw call, and `updateParts` rejects a change after the part exists.
 
@@ -281,7 +280,7 @@ A material on a standard tag (`surface` in recipes, `gltf` and `armor` in code) 
 | `transmission` | 0 to 1 | The share of light that passes through. The material draws after the opaque scene and refracts it. The share is multiplied by `1 - metallic`, so `metallic: 1` stays opaque. |
 | `thickness` | 0 to 1000 metres | How far light travels inside. 0 is a thin sheet that does not bend the view. |
 | `ior` | 1 to 2.5 | Index of refraction. It bends transmitted light and sets the reflectance at normal incidence, 4 percent at 1.5. |
-| `dispersion` | 0 to 10 | Color fringes through glass. The path tracer renders it, the rasterizer ignores it. |
+| `dispersion` | 0 to 10 | Color fringes through glass. The rasterizer ignores it. |
 | `attenuationColor`, `attenuationDistance` | color 0 to 1, distance above 0 | The color light keeps after that many metres inside. Leave the distance out for no absorption. |
 | `sheenColor`, `sheenRoughness` | color 0 to 1, 0 to 1 | A soft glow at grazing angles for cloth. Black is off. |
 | `specular`, `specularColor` | 0 to 4, color 0 to 1000 | Strength and tint of the non-metal reflection. `specular: 0` removes grazing Fresnel rims on dielectrics. Metals keep theirs. |
@@ -290,7 +289,7 @@ A material on a standard tag (`surface` in recipes, `gltf` and `armor` in code) 
 | `softEdge` | 0 to 8 (0, off) | Fades a translucent surface toward its silhouette, so a sphere reads as a soft round blob. Use it with `opacity` on an unlit material for dust or haze. |
 | `subsurface` (`weight`, `radius`, `scale`, `color`) | 0 to 1, each channel 0 to 100 (units of `scale`), 0 to 10 m, 0 to 1 | Light scattered under the surface (skin, wax, leaves). `radius` is the mean free path of red, green and blue in units of `scale`. Defaults are `[1, 0.2, 0.1]` and `0.05`. `weight` 0 is off. |
 
-- `subsurface` works for the sun only, on a surface tag, without anisotropy. The path tracer ignores it. A recipe with a `subsurface` block loads `@codepawlhq/crucible/addons/subsurface-shader` itself.
+- `subsurface` works for the sun only, on a surface tag, without anisotropy. A recipe with a `subsurface` block loads `@codepawlhq/crucible/addons/subsurface-shader` itself.
 - A material that uses none of these costs nothing extra.
 - Anisotropy and iridescence shader code lives in `@codepawlhq/crucible/addons/material-layer-shaders`. In code, import it before rendering such a part, or the renderer throws a message that names the import.
 - A recipe loads it through `await loadAgentSceneModules(recipe)`, and the MCP server does so itself. The glTF loader brings it in for a file that uses `KHR_materials_anisotropy` or `KHR_materials_iridescence`.

@@ -1,10 +1,10 @@
 import { lightShapeSupport } from './shader-registry.js';
 
-// The IES profile math, apart from the shader code so the path tracer can read it alone.
+// The IES profile math, apart from the shader code so it can be read alone.
 
 // An IES profile is the candela of a lamp against the angle from its axis, in degrees. It is stored as 16 relative
 // values at equal steps of angle from 0 (the axis) to 90 degrees (the plane of the lamp), divided by the value on the
-// axis, so `intensity` stays the candela head on. The raster shader and the path tracer read the same 16 values.
+// axis, so `intensity` stays the candela head on. The raster shader reads these 16 values.
 // A spot light multiplies its cone by the profile; an area light multiplies its Lambert emission by it.
 
 export const PROFILE_SAMPLE_COUNT = 16;
@@ -98,5 +98,5 @@ export function profileGain(samples, cosine) {
 }
 
 
-// The path tracer's scene builder reaches the profile through this hook, so it carries none of this code unless a light asks for a profile.
+// Scene builders reach the profile through this hook, so they carry none of this code unless a light asks for a profile.
 lightShapeSupport.profile = value => Array.from(profileSamples(resolveIesProfile(value, 'ies')));

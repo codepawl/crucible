@@ -214,7 +214,7 @@ function lightFlagFrom(light, name) {
 const shadowFieldFrom = light => lightFlagFrom(light, 'castShadow');
 const softFalloffFieldFrom = light => lightFlagFrom(light, 'softFalloff');
 
-// A portal is a rect area light that marks a window: Cook draws sky light through it and it emits nothing itself.
+// A portal is a rect area light that marks a window: it emits nothing itself.
 function portalFieldFrom(light) {
   const flag = fallback(light.portal, false);
   if (typeof flag !== 'boolean') {
@@ -535,7 +535,7 @@ export function agentEnvironmentKey(environment) {
 /**
  * The environment map that lights a normalized environment; the same object returns while inputs hold. With `reflectionHdri`
  * the specular light and the sky drawn come from that HDRI and the diffuse light from the lighting map. `withReflection: false`
- * returns the lighting map alone, for the path tracer, which has one map for every bounce.
+ * returns the lighting map alone.
  */
 export function agentEnvironmentMap(environment, { withReflection = true } = {}) {
   const lightingMap = agentLightingMap(environment);

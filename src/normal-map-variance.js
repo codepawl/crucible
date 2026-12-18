@@ -11,7 +11,7 @@ export const UNBAKED_ALPHA = 255;
 export const MAXIMUM_BAKED_ALPHA = 254;
 /** The shader treats an alpha above this (0 to 1) as unbaked. */
 export const UNBAKED_ALPHA_THRESHOLD = '0.999';
-/** Gain of the baked spread in the specular fade, against the screen-space change of the normal. The glints sit on texels whose spread is tiny (about 1e-3); 100 takes the rim to the path tracer without dimming the interior highlight (#3142). */
+/** Gain of the baked spread in the specular fade, against the screen-space change of the normal. The glints sit on texels whose spread is tiny (about 1e-3); 100 takes the rim to the reference without dimming the interior highlight (#3142). */
 export const NORMAL_SPREAD_GAIN = 100;
 
 const VERTEX_SHADER = `#version 300 es

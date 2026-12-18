@@ -3,7 +3,7 @@ import { flushOrderOf } from './depth-layer.js';
 
 // The flush pass (flush-resolve.js) orders two faces on one plane with a rank, a depth bias at draw time. A ray has no such bias:
 // where the pass ranked two faces instead of cutting one away, the rays see both at the same distance and the face behind may win
-// the pixel. The path tracer lifts each ranked triangle along its front normal by the same step the rasteriser uses (one rank is
+// the pixel. Each ranked triangle lifts along its front normal by the step the rasteriser uses (one rank is
 // 0.1 mm plus 2^-19 of the largest coordinate), so the face in front is hit first. Vertices are copied for a ranked triangle, since a
 // vertex may be shared by triangles of different ranks.
 const RANK_STEP = 1e-4;

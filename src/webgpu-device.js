@@ -1,4 +1,4 @@
-// Shared WebGPU adapter and device lifecycle (#901): one GPUDevice shared between Cook's WebGPU path tracer and
+// Shared WebGPU adapter and device lifecycle (#901): one GPUDevice shared by every WebGPU user and
 // Glaze's WebGPU backend so compute and rendering share GPU buffers without copies.
 
 export const WEBGPU_MIN_STORAGE_BUFFERS = 10;

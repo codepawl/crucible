@@ -4,7 +4,7 @@
 // (EquirectangularReflectionMapping) and Cycles (default mapping) read it toward +X, one quarter of the width on, with the
 // same winding. An HDRI made for either of them lit a Crucible scene from another side, so every HDRI that comes from an
 // image (a file, a catalog entry, a bundled look) is turned a quarter of its width as it is loaded: the bright spot at
-// column 0.25 of the file is then seen toward -Z, as in three.js and Cycles. The samplers, the path tracers, Cook and the
+// column 0.25 of the file is then seen toward -Z, as in three.js and Cycles. The samplers and the
 // probes keep one convention and read the turned rows.
 //
 // A scene made before this change gets its old look back with `environmentRotation` + Math.PI / 2.

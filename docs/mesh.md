@@ -956,7 +956,7 @@ cracks. Set `strength: 0.3` instead to see the default spikes next to them.
   The material's own `color`, `metallic` and `roughness` are the paint. Where the `mask` group is high the pixel turns to the metal layer; where the `dirt.mask` group is high it turns to dirt, which
   removes metal and raises roughness. `threshold` (0.5) and `softness` (0.25, 0.001 to 0.5) set where and how sharply each mask switches (`dirt` has its own). Both masks must be vertex groups of the node's mesh;
   a name that is not one is an error that lists the groups. The two weights travel in the fourth vertex colour component with 11 bits each, so no attribute is added and a material without `wear` renders as before.
-  It needs a mesh without baked floor sky visibility, and the rasterizer only: the path tracer and a GLB export keep the paint.
+  It needs a mesh without baked floor sky visibility, and the rasterizer only: a GLB export keeps the paint.
 - `instances` on a recipe node repeats its geometry at points; see [agent-scene.md](agent-scene.md#instances-on-points).
 
 Blender comparison: `tests/blender-golden.test.js` runs `set_position` against a Geometry Nodes Set Position node
@@ -1394,7 +1394,7 @@ A recipe `mesh` geometry can draw several materials. Name the slots in `slots` (
 - The slot is a face attribute, so extrude, inset, subdivide, mirror, array, solidify, loop cut, bevel, triangulate, weld, delete, `separate-faces` and `join-meshes` carry it with the face: a face made from a slot-1 face is in slot 1. Faces a boolean or a fill creates start in slot 0.
 - An operation that rebuilds the mesh from its shape cannot keep slots yet and throws instead of dropping them: `remesh`, `retopo`, `wireframe`, `screw`, `convex_hull` and `bounding_box`. Run them before the `material_slot` edits (`decimate` in collapse mode keeps `material_slot`). A bare `join` edit without `slotMap` also refuses slotted meshes.
 - A slot ID must name a material of the recipe, a `material_slot` edit needs `slots`, and every face must point at a slot the list names. Each error says what to pass.
-- The raster renderer, the path tracer (CPU, WebGL2, WebGPU and native export) and the glTF export all draw each slot with its own material (glTF writes one mesh with one primitive and material per slot).
+- The raster renderer and the glTF export both draw each slot with its own material (glTF writes one mesh with one primitive and material per slot).
 - A node with slots is several parts of one name, so `inspect().counts.parts` counts one per slot; world bounds list the node once; a game physics body is built from every slot's triangles. A node with a `skin` cannot use a geometry with slots: the scene refuses it and says to remove one of them.
 
 ## Inset, triangulate and tris to quads options

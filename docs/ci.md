@@ -21,7 +21,7 @@ All jobs start at once.
 
 ## A test that hangs
 
-`npm test`, `npm run test:coverage`, `npm run test:isolated` and the Cook jobs (`unit-without-cook`, `cook-addon.yml`) start every test file with `--test-timeout=300000`, so a test without its own `timeout` option fails after 300 seconds with `test timed out after ...` and its name, instead of waiting for the 15 minute job limit. `node --test` alone does not end the file: the process stays alive while a Chrome or a dev server it started keeps a handle open. So each file also loads `scripts/test-hang-guard.mjs`, which:
+`npm test`, `npm run test:coverage`, `npm run test:isolated` start every test file with `--test-timeout=300000`, so a test without its own `timeout` option fails after 300 seconds with `test timed out after ...` and its name, instead of waiting for the 15 minute job limit. `node --test` alone does not end the file: the process stays alive while a Chrome or a dev server it started keeps a handle open. So each file also loads `scripts/test-hang-guard.mjs`, which:
 
 - stops the file `CRUCIBLE_TEST_GRACE_AFTER_TIMEOUT_MS` (default 10000) after node:test reports a test timeout, so a hang ends about 310 seconds after it starts (a test that sets its own longer `timeout` ends that much after its own limit, up to 610 seconds for the tests that set 600000);
 - also stops the file after `CRUCIBLE_TEST_FILE_LIMIT_MS` (default 660000) for a hang that never trips a test timeout;

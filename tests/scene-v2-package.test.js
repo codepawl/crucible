@@ -720,3 +720,10 @@ test('Gate 2 regressions: attach roll idempotency, untargeted rest_on order, inl
     false,
   );
 });
+
+test('validateSceneV2 refuses the game field the way the recipe compiler does', () => {
+  const recipe = { format: 'crucible.scene', schemaVersion: 2, nodes: [{ id: 'box', geo: { type: 'box' } }], game: { mode: 'play' } };
+  const result = validateSceneV2(recipe);
+  assert.equal(result.ok, false);
+  assert.ok(result.findings.some(entry => entry.path === 'game' && /Unknown top-level recipe field "game"/.test(entry.message)));
+});
