@@ -48,7 +48,8 @@ export const WEBGPU_OPTION_RULES = Object.freeze({
   resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
   reversedDepth: refuse('reversedDepth requires WebGL2 (#4359)', value => isEmpty(value) || value === 'auto' || value === false),
   exactFrames: refuse('exactFrames requires WebGL2 (#4359)'),
-  passes: refuse('installed render passes need a declared backends list that includes webgpu (#4364)', passes => passesRunOnWebGpu(passes)),
+  // The WebGPU renderer has no pass hook yet, so any installed pass would be dropped, whatever it declares.
+  passes: refuse('installed render passes require WebGL2 until the WebGPU renderer runs them (#4364)', isEmptyList),
 });
 
 export const WEBGPU_MATERIAL_RULES = Object.freeze({
@@ -215,12 +216,6 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   explosionProgress: refuse('explosion progress requires WebGL2 (#4363)', value => isEmpty(value) || value === 1),
   assemblyAmount: refuse('assembly animation requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
 });
-
-function passesRunOnWebGpu(passes) {
-  if (isEmpty(passes)) return true;
-  if (!Array.isArray(passes)) return false;
-  return passes.every(pass => Array.isArray(pass?.backends) && pass.backends.includes('webgpu'));
-}
 
 function checkFields(subject, rules, kind, reasons, label) {
   if (!subject || typeof subject !== 'object') return;
