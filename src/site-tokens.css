@@ -272,18 +272,18 @@
 }
 .themed:not(.viewer)::before {
   background:
-    radial-gradient(circle 52vmax at 20% 22%, var(--site-ambient-blush-peach), transparent),
-    radial-gradient(circle 56vmax at 80% 30%, var(--site-ambient-ice-periwinkle), transparent),
-    radial-gradient(circle 54vmax at 48% 88%, var(--site-ambient-celadon-mint), transparent);
+    radial-gradient(circle 52vmax at 20% 22%, color-mix(in srgb, var(--site-ambient-blush-peach) var(--site-ambient-strength, 60%), transparent), transparent),
+    radial-gradient(circle 56vmax at 80% 30%, color-mix(in srgb, var(--site-ambient-ice-periwinkle) var(--site-ambient-strength, 60%), transparent), transparent),
+    radial-gradient(circle 54vmax at 48% 88%, color-mix(in srgb, var(--site-ambient-celadon-mint) var(--site-ambient-strength, 60%), transparent), transparent);
   animation:
     site-ambient-drift-a 83s ease-in-out infinite alternate,
     site-ambient-fade-a 47s ease-in-out infinite alternate;
 }
 .themed:not(.viewer)::after {
   background:
-    radial-gradient(circle 52vmax at 24% 30%, var(--site-ambient-warm-champagne), transparent),
-    radial-gradient(circle 56vmax at 76% 22%, var(--site-ambient-wisteria-lilac), transparent),
-    radial-gradient(circle 54vmax at 54% 84%, var(--site-ambient-blush-peach), transparent);
+    radial-gradient(circle 52vmax at 24% 30%, color-mix(in srgb, var(--site-ambient-warm-champagne) var(--site-ambient-strength, 60%), transparent), transparent),
+    radial-gradient(circle 56vmax at 76% 22%, color-mix(in srgb, var(--site-ambient-wisteria-lilac) var(--site-ambient-strength, 60%), transparent), transparent),
+    radial-gradient(circle 54vmax at 54% 84%, color-mix(in srgb, var(--site-ambient-blush-peach) var(--site-ambient-strength, 60%), transparent), transparent);
   animation:
     site-ambient-drift-b 97s ease-in-out infinite alternate,
     site-ambient-fade-b 47s ease-in-out infinite alternate;
@@ -318,4 +318,10 @@
   .themed:not(.viewer)::after {
     display: none;
   }
+}
+
+/* Pages people read closely (docs, changelog, recipe steps) keep the light-field faint so it never competes with the text. */
+.themed.documentation,
+.themed.recipes {
+  --site-ambient-strength: 22%;
 }
