@@ -120,6 +120,8 @@ Boxes that meet in a room: the rounded edge of a default box leaves a groove whe
 
 `curve` and `text` are described in full by `scene_capabilities` under `curveText.details`; see [modeling.md](modeling.md).
 
+For pipes, hoses and wires with bends, build each continuous run as one `tube` (or `curve`) whose waypoints replace sharp corners with circular fillet-arc samples (`bendRadius >= 3 * radius`, with tangent guard points on straight runs) instead of joining separate straight `cylinder` rods at 90-degree corners. Raise the tube's `segments` on long runs so each bend gets at least 8 rings (past the 2048 limit of `segments`, use a `curve`), seat open ends inside terminal collars, and give `follow_path` points spaced evenly along the run, at most half the bend radius apart (or as close as its 64-point limit allows on a long run), rather than the fillet waypoints ([modeling.md](modeling.md#routing-pipes-hoses-and-wires)).
+
 Modeling point inputs have a maximum of 4096 points.
 An extrusion has at most 128 holes and 4096 total contour points.
 Shared resource IDs generate geometry once, regardless of the number of mesh nodes.
