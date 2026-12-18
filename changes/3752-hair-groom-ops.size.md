@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the four hair shape strokes live in their own module (`src/hair-groom-shape.js`) that loads with the hair code, so the core `scene:agent-scene` row stays level

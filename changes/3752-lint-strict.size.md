@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the `failOn` check and its three error messages in the mesh lint cost 289 bytes gzip, which lets a print check fail on chosen warnings

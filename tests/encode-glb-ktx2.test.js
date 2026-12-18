@@ -73,7 +73,7 @@ test('textures become KTX2, edges are multiples of 4 and the meshopt data stays 
   assert.equal(decoded.images, 3);
 });
 
-test('a normal map is capped at 1024 pixels and a colour map at the requested size', async () => {
+test('a normal map is capped at 1024 pixels unless asked, and a colour map at the requested size', async () => {
   const image = await solidImage(3000, 1500, 'png');
   const binary = pad(image);
   const json = {
@@ -83,9 +83,12 @@ test('a normal map is capped at 1024 pixels and a colour map at the requested si
   const fixture = await readFile(new URL('2d_uastc.ktx2', FIXTURES));
   const { calls, encodeKtx2 } = recordingEncoder({ uastc: fixture, etc1s: fixture });
   await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, encodeKtx2 });
+  await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, maxNormalTexture: 2048, encodeKtx2 });
+  await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, maxNormalTexture: 256, encodeKtx2 });
+  await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, maxNormalTexture: 6, encodeKtx2 });
   json.materials = [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }];
-  await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, encodeKtx2 });
-  assert.deepEqual(calls.map(call => [call.kind, call.width, call.height]), [['normal', 1024, 512], ['colour', 2048, 1024]]);
+  await encodeGlbKtx2(writeGlb(json, binary), { maxTexture: 2048, maxNormalTexture: 256, encodeKtx2 });
+  assert.deepEqual(calls.map(call => [call.kind, call.width, call.height]), [['normal', 1024, 512], ['normal', 2048, 1024], ['normal', 256, 128], ['normal', 4, 4], ['colour', 2048, 1024]], 'a cap of 6 rounds down to 4, never past the cap');
 });
 
 test('a GLB without textures or with an image file next to it says what to pass', async () => {
@@ -100,7 +103,9 @@ test('a GLB without textures or with an image file next to it says what to pass'
 test('findToktx names the install advice, and parseArguments rejects unknown options', () => {
   assert.throws(() => findToktx(undefined, { PATH: '' }, '/nowhere'), error => error.message.includes(TOKTX_ADVICE) && /was not found/.test(error.message));
   assert.throws(() => findToktx('/nowhere/toktx', {}, '/nowhere'), /does not exist/);
-  assert.deepEqual(parseArguments(['a.glb', 'b.glb', '--max-texture', '1024', '--threads', '4']).options, { maxTexture: 1024, threads: 4, toktx: undefined, quality: 'default' });
+  assert.deepEqual(parseArguments(['a.glb', 'b.glb', '--max-texture', '1024', '--threads', '4']).options, { maxTexture: 1024, maxNormalTexture: 1024, threads: 4, toktx: undefined, quality: 'default' });
+  assert.equal(parseArguments(['a.glb', 'b.glb', '--max-normal-texture', '2048']).options.maxNormalTexture, 2048);
+  assert.throws(() => parseArguments(['a.glb', 'b.glb', '--max-normal-texture', '2']), /maxNormalTexture/);
   assert.equal(parseArguments(['a.glb', 'b.glb', '--quality', 'high']).options.quality, 'high');
   assert.throws(() => parseArguments(['a.glb', 'b.glb', '--bogus', '1']), /Unknown or invalid option/);
   assert.throws(() => parseArguments(['a.glb']), /Pass <input.glb> and <output.glb>/);

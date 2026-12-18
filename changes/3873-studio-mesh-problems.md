@@ -1,1 +1,0 @@
-- Studio has a Mesh problems tab that lists what is wrong with the selected mesh and selects the faces of a problem with one click (#3873).

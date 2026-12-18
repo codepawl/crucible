@@ -1,1 +1,0 @@
-- `subdivideSmooth`, loaded with `loadSubdivisionLimit()`, adds a `limitSurface` option that puts the last level on the Catmull-Clark limit surface and a `keep_boundaries` UV mode that smooths inside an island and holds its border (#3752)

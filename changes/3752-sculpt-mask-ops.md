@@ -1,1 +1,0 @@
-- `expandMask`, `maskByCavity`, `maskByColor`, `extractMask` and `sliceMask` build a sculpt mask from distance, dents or colour and cut a mesh along it, in `addons/mesh` (library only) (#3752)

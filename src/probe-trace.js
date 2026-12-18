@@ -347,10 +347,11 @@ export function isReflectivePart(material) {
  * or only one part, traces nothing.
  */
 export function traceObjectProbes(parts, lighting, options = {}) {
-  const { environment = {}, environmentMap = null, rotation = 0, samples = OBJECT_PROBE_SAMPLES, bounces = OBJECT_PROBE_BOUNCES, width = OBJECT_PROBE_WIDTH, maxSeconds = 60 } = options;
+  const { environment = {}, environmentMap = null, rotation = 0, samples = OBJECT_PROBE_SAMPLES, bounces = OBJECT_PROBE_BOUNCES, width = OBJECT_PROBE_WIDTH, maxSeconds = 60, hiddenParts = null } = options;
+  const isHiddenPart = part => hiddenParts?.has(part.name) === true;
   const reflective = [];
   parts.forEach((part, index) => {
-    if (isReflectivePart(part.material)) reflective.push(index);
+    if (isReflectivePart(part.material) && !isHiddenPart(part)) reflective.push(index);
   });
   // Many small metal parts (lamp posts, spires) read as shapes and not as mirrors, and each probe costs a trace and a draw batch.
   const tooManyOthers = parts.length - 1 > MAX_PROBE_GRID_PARTS;
@@ -367,7 +368,8 @@ export function traceObjectProbes(parts, lighting, options = {}) {
   const skyIrradiance = environmentMap ? environmentSkyIrradiance(environmentMap) : null;
   const traced = wanted.flatMap(index => {
     const position = boundsCentre(worldBounds(parts[index]));
-    const others = partsVisibleFromProbe(parts, index, position);
+    // A part a timeline shot hides is gone from this shot's reflections as well as from its frame.
+    const others = partsVisibleFromProbe(parts, index, position).filter(part => !isHiddenPart(part));
     if (others.length === 0) return [];
     const [map] = traceProbeMaps(others, lighting, [position], { width, samples, bounces, rotation, missRadiance, skyIrradiance, maxSeconds });
     return [{ position, radius: null, part: index, ...map }];

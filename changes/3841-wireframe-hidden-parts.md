@@ -1,1 +1,0 @@
-- `withWireframe` no longer draws or counts the edges of hidden parts (#3841)

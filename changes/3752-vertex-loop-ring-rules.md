@@ -1,1 +1,0 @@
-- Vertex selection rules `loop` and `ring` pick the vertices of the edge loop or edge ring through a seed edge (#3752)

@@ -159,6 +159,18 @@ test('title lines wrap by measured width', () => {
   assert.equal(narrow.titleLines.length, 1);
 });
 
+test('an overwide word is cut at letters, never between a letter and its accents', () => {
+  const layout = text => evaluateOverlayLayers({ overlays: [{ id: 't', type: 'title', text, start: 0, end: 3 }] }, 1, { width: 640, height: 360 })[0];
+  const accented = layout('â'.repeat(20)).titleLines;
+  assert.ok(accented.length > 1);
+  for (const line of accented) assert.match(line, /^(â)+$/u);
+  assert.equal(accented.join(''), 'â'.repeat(20));
+  // A letter wider than the whole line stays in one piece with all its accents.
+  const narrowShot = { overlays: [{ id: 'c', type: 'title', text: 'ấ', start: 0, end: 3 }] };
+  const lines = evaluateOverlayLayers(narrowShot, 1, { width: 640, height: 360, measureText: () => 10000 })[0].titleLines;
+  assert.deepEqual(lines, ['ấ']);
+});
+
 test('callout pin colour defaults to the house orange and can be set', () => {
   function strokeStylesFor(overlay) {
     const context = recordingContext();

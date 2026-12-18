@@ -33,6 +33,7 @@ jobs:
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       tests: ${{ steps.plan.outputs.tests }}
+      overlays: ${{ steps.plan.outputs.overlays }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +58,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             node scripts/ci-plan.mjs | tee -a "$GITHUB_OUTPUT"
           else
-            printf 'mode=full\nreason=not a pull request\ntests=\n' | tee -a "$GITHUB_OUTPUT"
+            printf 'mode=full\nreason=not a pull request\ntests=\noverlays=true\n' | tee -a "$GITHUB_OUTPUT"
           fi
       # Runtime dependencies fail on high. Dev-only ones fail on critical, so an unpatched high advisory in build tooling
       # (picomatch through vite, #2009) does not block every pull request. Revisit when a patched release exists.
@@ -227,9 +228,37 @@ jobs:
         env:
           MCP_SERVER_RUNTIME: bun
 
+  # Titles, captions and callouts drawn on real frames through the MCP render-job path (#4374). Only a change on the overlay
+  # render path runs it (scripts/ci-plan.mjs); a push to main and a release always do. CPU backend: the runner has no GPU.
+  overlays:
+    needs: plan
+    if: ${{ needs.plan.outputs.overlays == 'true' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CRUCIBLE_SMOKE_FRAMES_FOLDER: ${{ github.workspace }}/artifacts/overlay-frames
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # The smoke encodes an MP4, and render jobs look for FFmpeg on PATH; the runner image does not ship it.
+      - name: Install FFmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      # The MCP server runs the built bundle in build/mcp, so the smoke needs the library build first.
+      - run: npm run build:lib
+      - run: npm run smoke:film-overlays
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: overlay-frames
+          path: artifacts/overlay-frames
+          if-no-files-found: ignore
+          retention-days: 3
+
   test:
     if: always() && !github.event.pull_request.draft
-    needs: [plan, size, unit, unit-light, coverage, package, bun]
+    needs: [plan, size, unit, unit-light, coverage, package, bun, overlays]
     runs-on: ubuntu-latest
     steps:
       # A skipped size job is expected outside pull requests. In a light run the full-only jobs skip, and in a full run the
@@ -240,6 +269,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           EVENT_NAME: ${{ github.event_name }}
           PLAN_MODE: ${{ needs.plan.outputs.mode }}
+          PLAN_OVERLAYS: ${{ needs.plan.outputs.overlays }}
         run: |
           node <<'EOF'
             const needs = JSON.parse(process.env.RESULTS);
@@ -248,7 +278,8 @@ jobs:
             let failed = false;
             for (const [name, { result }] of Object.entries(needs)) {
               const skippedOutsidePullRequests = name === "size" && process.env.EVENT_NAME !== "pull_request";
-              const skippedByPlan = lightRun ? fullOnlyJobs.includes(name) : name === "unit-light";
+              const overlaySmokeNotNeeded = name === "overlays" && process.env.PLAN_OVERLAYS === "false";
+              const skippedByPlan = overlaySmokeNotNeeded || (lightRun ? fullOnlyJobs.includes(name) : name === "unit-light");
               const expectedSkip = skippedOutsidePullRequests || (process.env.PLAN_MODE !== "" && skippedByPlan);
               const ok = result === "success" || (result === "skipped" && expectedSkip);
               console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${result}`);

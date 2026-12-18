@@ -1,1 +1,0 @@
-- Paint strokes take `blend` and `symmetry`, and `flattenPaintStrokes` from `loadPaintFlatten()` draws them into an RGBA image on the CPU (#3875)

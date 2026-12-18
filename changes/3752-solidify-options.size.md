@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the solidify options (vertex group, clamp, rim switches, material offsets) and their edit validation load with the mesh engine, and the core bundle does not grow.

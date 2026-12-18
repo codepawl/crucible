@@ -1,1 +1,0 @@
-- Rename and delete vertex weight groups and lock groups against every weight edit in `loadWeightTools()` (#3752)

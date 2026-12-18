@@ -116,7 +116,7 @@ A looped job took 5 to 8 ms more a frame at 960 by 540 on an RTX 3060. That cove
 ## Timeline, audio and encoder
 
 A recipe `timeline` plays shots one after another over the recipe's motion clock. It is small on purpose: the video sequence
-editor is a non-goal of the engine (`docs/goal.md`), so there are no layers, overlaps, trimming or crossfades. Shots cut, or dip through black.
+editor is a non-goal of the engine (`docs/goal.md`), so there are no layers or trimming. Every shot starts with a hard cut: there is no transition effect unless the shot asks for one (`transition`, below).
 
 ```json
 { "timeline": { "shots": [
@@ -134,7 +134,41 @@ editor is a non-goal of the engine (`docs/goal.md`), so there are no layers, ove
 | `motionStart` | Second of the motion clock the shot starts at. Omitted, the shot reads the motion at its place on the timeline, so a non-looping motion must cover it. Only for recipes with motion, physics or cloth. |
 | `camera` | A partial camera (`eye`, `target`, `up`, `fov`, `near`, `far`) on top of the sampled camera. Omitted, the shot keeps the camera of the motion tracks. |
 | `focusDistance`, `blur` | Depth of field for this shot: focus distance 0.01 to 100000 m and blur 0 to 1. Each is optional and replaces the recipe `effects.depthOfField` value for the shot only, so a close-up can pull focus without a global setting. A seek into a shot gives the same bytes as the frame in a sequence. |
-| `dip` | 0.05 to 4 s. The previous shot fades to black over the first half and this one fades up over the second half. The dip dims the finished frame, so fog, glow and bloom reach black at the cut with the lit surfaces. |
+| `transition` | Default: none, a hard cut. A kind name (`"cut"`, `"dip"`, `"crossfade"`) or `{ kind, duration, easing, color }`. See Transitions below. |
+| `dip` | Same as `transition: { "kind": "dip", "duration": n }`; give one of the two, not both. 0.05 to 4 s. The previous shot fades to black over the first half and this one fades up over the second half. The dip dims the finished frame, so fog, glow and bloom reach black at the cut with the lit surfaces. |
+| `stageOverride` | Changes the stage for this shot only: `look` (`studio-clean`, `charcoal-rim` or `warm-clay`: a lighting setup, a display look and a sky gradient), `background` (`#rrggbb`, the colour you see behind the scene: drawn flat with no sky, lighting or tone map in the way, so the corner pixel matches the hex within a few levels; the scene's lights and reflections still take a sky of that colour. Given beside a `look` it applies only when it differs from that look's own background, which keeps the look's sky gradient), `exposure` (0.01 to 16, wins over the preset) and `hiddenNodes` (up to 64 node ids from the scene; each hides with everything under it, and leaves the shadows and the reflections of glossy metal in that shot). Every field is optional. The next shot goes back to the recipe unless it sets its own. Other keys, `nodeOverrides` included, are refused with the list above. |
+| `mode` | `3d`, `2d` or `hybrid` (default `hybrid`). It says which layers the Studio editor shows and changes nothing in a render job. |
+
+### Transitions
+
+A shot has no transition unless it names one, so the default is a hard cut. `timeline.aspect` (`"16:9"`, `"9:16"` or `"1:1"`) is an optional framing hint; a job still takes its own `width` and `height`.
+
+| `transition` field | Meaning |
+| --- | --- |
+| `kind` | `cut` (the default), `dip` or `crossfade`. A bare name such as `"crossfade"` uses 0.5 s. |
+| `duration` | 0.05 to 4 s, default 0.5. A dip window is centred on the cut (half before it, half after), like `dip: n`. A crossfade takes the first `duration` seconds of the incoming shot, so it must fit inside that shot (and leave room for a dip into the next shot). The first shot cannot crossfade. |
+| `easing` | `linear` or `smooth` (smoothstep). Default `linear` for a dip (what `dip: n` always did) and `smooth` for a crossfade. |
+| `color` | Dip only: linear RGB `[r, g, b]` from 0 to 1, default black. A dip mixes the finished frame toward it. |
+
+A crossfade blends the live outgoing shot into the incoming one: the outgoing shot keeps running past its end on its own motion clock, so a non-looping motion must cover that extra `duration` (a clear error says by how much). The page draws both shots, then mixes the 8-bit display colour in one composite step. A crossfade, or a dip through a colour other than black, is refused together with render passes, mattes, transparent output and `png16` or `exr` output, because the mix does not hold exact values or alpha. Frames outside a transition skip the composite, so a timeline without one renders as before. `sampleFilmTimeline` stays stateless: during a crossfade it returns `blend: { shotIndex, motionTime, camera, depthOfField, mix }` for the outgoing shot (`mix` 0 is all outgoing, 1 all incoming).
+
+A crossfade draws the outgoing shot with its own `stageOverride` and the incoming shot with its own, then mixes the two frames. A shot with no `stageOverride` draws exactly as before. Changing `look` between shots recompiles the display shaders at the cut, so a crossfade between two different looks is slower than one between shots that share a look. `sampleFilmTimeline` returns the resolved `stage` (`{ mode, look, environment, background, exposure, hiddenNodes }`) for a shot that sets `mode` or `stageOverride`, and `blend.stage` for the outgoing shot of a crossfade. The look presets are in `src/film-look-presets.js`.
+
+### Titles, captions and callouts
+
+A shot may list `overlays` (up to 8), text drawn over the finished frame. The default is none, and a timeline without them renders byte for byte as before. Each entry:
+
+| Field | Meaning |
+| --- | --- |
+| `type` | `title`, `caption` or `callout`. Pictures and clips (`frame2d`, `image`, `video`) are refused: MCP has no media input path. |
+| `text` | 1 to 200 characters, any Unicode (Vietnamese works). No line breaks; long text wraps. A title may add `subtitle`, same limits. |
+| `start`, `duration` | Seconds inside the shot. Default: the whole shot. |
+| `fadeIn`, `fadeOut` | Seconds, 0 to 5, default 0 (the text cuts on and off). Smoothstep ramps; both must fit in `duration`. |
+| `placement` | `top`, `center` or `bottom` (title: `center`, caption: `bottom`), or `position: [x, y]` (0 to 1, the centre of the text). Not both. A callout sits beside its target. |
+| `style` | `size` (fraction of the frame height, 0.02 to 0.3; title 0.08, caption 0.045, callout 0.04), `color` (sRGB hex `"#fff"` or `[r, g, b]` 0 to 1, default white), `background` (`"none"` or `{ color, opacity }`; captions and callouts default to a dark box, titles to none), `weight` (`regular` or `bold`), `align` (`left`, `center`, `right`). |
+| `target`, `lineColor` | Callout only. `target` is a node id (the centre of its bounding box, which follows its motion) or a world point `[x, y, z]`; a node the scene lacks is refused. `lineColor` colours the line and pin. A target behind the camera hides the callout. |
+
+Unknown keys are refused with the allowed list. The page paints the text in Inter, loaded from the bundled fonts before the first overlay frame, and lays it out with measured glyph widths (`docs/canvas2d-overlay.md`). Overlays work in video, stills and image jobs. They cannot be combined with passes, transparent output, mattes, multilayer files, png16 or exr, because the text is drawn over the 8-bit display frame. They are drawn last, after a crossfade or dip, and fade with a dip by the same amount as the picture, so a title goes dark with a dip to black and gives way to the colour of a coloured dip. Layout findings (text out of frame, overlapping text, text under 14 px tall) land in the job metrics `diagnostics`. `scene_look` and `scene_review` do not sample the timeline, so they show no overlays; render an image job at the time you want to see.
 
 ### Markers
 
@@ -159,6 +193,8 @@ Videos are capped at 60 s and 900 frames, so a 60 s video needs 15 fps or less. 
 `offset` starts the sound that many seconds into the file. The sound is resampled to 48 kHz and encoded as AAC.
 A job whose file is shorter than the video after its offset fails before rendering. After encoding, the job decodes both streams of the MP4 and reports `metrics.sync`
 (`videoSeconds`, `audioSeconds`, `differenceSeconds`); a difference over 50 ms fails the job.
+**Music and voice.** `settings.audio: { file, offset, voice: { file, offset }, loudness }` mixes two stems from the same `--audio` folder: `file` is the music, `voice.file` the narration (both lower-case `.wav`, `.mp3`, `.ogg` or `.flac` names as above, `voice.offset` default 0). The job decodes both with ffmpeg to 48 kHz stereo for at most the video length, sets the music 6 dB below the voice and ducks it a further 12 dB while the voice speaks, scales the sum to `loudness` integrated LUFS (-30 to -9, default -14, with a -1 dB true-peak ceiling) and writes one 16-bit `audio-mix.wav` into the job's private folder, which then encodes like any single file (`track` still picks aac or pcm). The mix runs in JavaScript, so the same inputs give the same bytes whatever the ffmpeg build. The measured before and after loudness is in `metrics.audioMix`. The music must still cover the video from its offset; the voice may be shorter (silence follows it). `loudness` without `voice` is refused, and so is a voice with no `file`: for a voice-only track pass the voice as `audio.file`. Without `voice`, `{ file, offset, track }` is encoded exactly as before, with no decoding step.
+FFmpeg is the one MP4 path for MCP jobs and `render-media`. `src/mp4-muxer.js` stays a browser-only addon for hosts with no FFmpeg, and `src/audio.js` (realtime spatial audio) is separate from job audio.
 The `render-media` script applies the same rule to `--audio`: a sound shorter than the video after its start fails before the first frame instead of cutting the video (the error names the file and what to change; the check allows 10 ms, the precision ffmpeg prints). An offset is sent to ffmpeg as a plain decimal with six places, so `1e-7` counts as `0`. The encoder pads the sound with silence and cuts the file at exactly `frameCount / fps`, so AAC and PCM parts both end with the picture, and `render-media` fails when the finished video has no audio stream or its audio differs from the picture by more than 50 ms. With `--kind stills`, the 8 stills are `frame-0` to `frame-7` (`.png`, or `.jpg` with `--capture jpeg`) in the folder that holds `--output`; the file name part of `--output` is used only for the report, `<output>.json`. For `--kind video`, a height or width derived from the other one is rounded to an even number (`--width 1000` renders 1000x562).
 
 ### A scene file as a numbered frame range (#3233)

@@ -1,1 +1,0 @@
-- The curve modifier, follow path constraint and spline IK take `curveId`, a drawn curve node, instead of a list of points, so editing the curve moves what follows it (#3874)
