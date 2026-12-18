@@ -9,7 +9,7 @@ async function createWebGl2Fallback(canvas, parts, rendererOptions) {
 }
 
 /**
- * Creates a Glaze renderer at start-up, picking WebGPU when available and supported by the scene and falling back to WebGL2 cleanly.
+ * Creates a Glaze renderer at start-up. `auto` picks WebGPU only when `supportsWebGpuGlazeScene` finds nothing WebGPU would drop; otherwise WebGL2.
  */
 export async function createGlazeRenderer(canvas, parts, options = {}) {
   const { backend = 'auto', ...rendererOptions } = options;
@@ -23,7 +23,7 @@ export async function createGlazeRenderer(canvas, parts, options = {}) {
       throw new Error('WebGPU is unavailable in this browser context. Use backend "webgl2" instead.');
     }
     if (!support.supported) {
-      throw new Error(`WebGPU Glaze backend does not support this scene (${support.reason}). Use backend "webgl2" instead.`);
+      throw new Error(`WebGPU Glaze backend does not support this scene (${support.reasons.join('; ')}). Use backend "webgl2" instead.`);
     }
     return WebGPUGlazeRenderer.create(canvas, parts, rendererOptions);
   }

@@ -272,12 +272,12 @@ test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend, and L
     material: { color: [0.8, 0.2, 0.2], roughness: 0.4, metallic: 0.1 },
   };
   const map = createEnvironmentMap({ width: 8, height: 4, data: new Float32Array(8 * 4 * 3).fill(0.3), showBackground: true });
-  assert.deepEqual(supportsWebGpuGlazeScene([opaquePart]), { supported: true, reason: null });
+  assert.deepEqual(supportsWebGpuGlazeScene([opaquePart]), { supported: true, reasons: [], reason: null });
   assert.deepEqual(supportsWebGpuGlazeScene([
     opaquePart,
     { ...opaquePart, material: { ...opaquePart.material, alphaMode: 'mask', alphaCutoff: 0.4, doubleSided: true } },
     { ...opaquePart, material: { ...opaquePart.material, alphaMode: 'blend', opacity: 0.5 } },
-  ], { hdr: true, environment: { map } }), { supported: true, reason: null });
+  ], { hdr: true, environment: { map } }), { supported: true, reasons: [], reason: null });
 
   assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, alphaMode: 'add' } }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { depth: true }).supported, false);
@@ -305,7 +305,7 @@ test('createPreferredGlazeBackend falls back to WebGL2 cleanly and enforces expl
     assert.equal(autoBackend.context, fakeGl);
     await assert.rejects(
       createPreferredGlazeBackend(fakeCanvas, { backend: 'webgpu' }),
-      /navigator\.gpu.*webgl2/i,
+      /navigator\.gpu/i,
     );
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });

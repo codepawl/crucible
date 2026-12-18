@@ -30,6 +30,25 @@ The report, called `device`:
 
 A feature lists the backends it implements in `supports`; the rest are skipped. A feature can also pass `blocked` (`{ webgpu: 'reason' }`) for an input a backend cannot take.
 
+## What runs on WebGPU today
+
+The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, skins, morphs, LODs, HDR with an environment map, and shadows. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
+
+`supportsWebGpuGlazeScene(parts, options)` and `supportsWebGpuGlazeFrame(frame)` return `{ supported, reasons }`. They are an allowlist: a field they do not know counts as unsupported. A field is allowed when WebGPU draws it, when ignoring it changes nothing (memory budgets, timers), or when it holds its neutral value.
+
+| Where | Sent to WebGL2 | Port |
+| --- | --- | --- |
+| Material maps | `map`, `baseMap`, `normalMap`, `metallicRoughnessMap`, `occlusionMap`, `emissiveMap`, height, light and detail maps | #4360 |
+| Post and targets | frame `effects` (bloom, ambient occlusion, grade, vignette, grain, auto exposure, motion blur, depth of field), `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
+| Shadows and clipping | `shadowCascades`, `clipPlanes`, area lights, shadow catchers and shadow-only parts | #4362 |
+| World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
+| Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), frame `pass`, `reflectionTarget`, `outputFramebuffer` | #4364 |
+| Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `exactFrames`, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
+
+`material.map` and `material.baseMap` both go to WebGL2: WebGL2 reads the colour texture from `map` and WebGPU from `baseMap`, so neither name looks the same on both. `createPreferredGlazeBackend` takes the scene verdict as `support` and returns a backend with `deviceReport`.
+
+To port a field, teach the WebGPU renderer to draw it, then move it to the drawn list in `src/glaze-webgpu-support.js`. `tests/glaze-webgpu-support.test.js` fails when a renderer option or frame field is not classified, or a refused entry has no issue number.
+
 ## One GPU device
 
 Every WebGPU user shares one `GPUDevice`. It opens once with the largest limits the engine needs (10 storage buffers per stage and 1 GiB buffers, clamped to the adapter), so a bake that starts first and a renderer that starts later do not open a second device. When the device is lost, the next call opens a fresh one and `onLost` listeners hear about it.
