@@ -1,1 +1,0 @@
-- Studio adds an in-between key: pick a percent and add a key at the playhead that sits that far from the previous key to the next (#3752)

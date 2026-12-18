@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the new edge and vertex rules and the lasso load only with the mesh module (+1.4 kB gzip there); `scene:agent-scene` itself is byte for byte level

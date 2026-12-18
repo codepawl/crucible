@@ -1,1 +1,0 @@
-- Hair groom children follow simulated guide strands and the motion bakes to frames, in the library (#3881)

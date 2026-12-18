@@ -79,9 +79,13 @@ The next edit tries again. A `scene_create` with a bake that cannot run still fa
 | `bakedParts` | The parts that got a lightmap. |
 | `skipped` | Name and reason of each part left out. |
 | `reused` | Whether the scene kept its own bake. |
-| `backend`, `gpu`, `gpuCompileSeconds`, `backendNote` | Which backend traced it, see [GPU backend](#gpu-backend). |
+| `backend`, `device` | What traced it. `backend` is `cpu` and `device` is `{ requested, backend, gpu, software, tried }`, see [Device](#device). |
 | `pending` | `true` until a deferred bake lands. |
 | `skippedLocalVolumes`, `warnings` | Only while the recipe has `environment.localVolumes`. The bake leaves volumes out, and `skippedLocalVolumes` lists index, shape and emissive. |
+
+### Device
+
+The bake option `backend` takes `auto` or `cpu` (the default). Both trace on the CPU today; `auto` is the name that will pick a GPU when the bake has one, and its `device.tried` says why it did not use WebGPU, WebGL2 or WASM now. `gpu`, `webgpu` and `native` are refused where the options are checked, with an error that tells you to pass `auto` or use `"cpu"`. The shared rule is in [device-policy.md](device-policy.md).
 
 ### Work budget
 

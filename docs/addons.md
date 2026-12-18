@@ -4,6 +4,8 @@ A code addon is an npm package that extends Crucible through the extension point
 
 The [Marketplace page](https://crucible.codepawl.com/marketplace.html#addons) lists every first-party addon by area with its import line. Each one needs a row in `src/addon-catalog.js` with a name, an area and a one-line summary. A test fails when an `./addons/*` export has none.
 
+Packages that ship in this repository under `packages/` and implement the registered-addon contract follow the same rules. [Reference fit](reference-fit.md) is not one of them: it is a standalone ES-module library you use through direct imports, and it fits a model to reference photos and checks it against them.
+
 ## Security
 
 A code addon runs with the full rights of your page or Node process. It can read files, use the network and change anything in the scene. The MCP server loads one only when its owner allowlists it at startup ([below](#the-mcp-server-and-addons)), never from a tool call. Install only addons you trust, and read what an addon does before you add it.

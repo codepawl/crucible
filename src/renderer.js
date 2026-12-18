@@ -4,7 +4,7 @@ import { materialTags, MAX_MORPH_TARGETS, registeredFeatureCode, requireFeatureC
 import { mat4, mat3 } from 'gl-matrix';
 import { BLEND_FACTORS } from './blend-output.js';
 import { packNormalsWithTangents, validateGeometryTangents } from './tangent-encoding.js';
-import { SPLAT_UNITS, requireSplatSupport, layerTextureSupport, LIGHT_SHADING_FEATURE, WETNESS_FEATURE, HEIGHT_MAP_FEATURE, DETAIL_NORMAL_FEATURE, FRAGMENT_SHADOW_POSITION_FEATURE, FADING_SHADOWS_FEATURE, VERTEX_OPACITY_FEATURE, SHADING_MODES, LIGHT_SHADING_MAXIMUM_SAMPLES, createVertexShader, TANGENT_FEATURE, vertexShader, liquidFragmentSource, createFragmentShader, liquidPassDrawer, createDepthFragmentShader, benchmarkVertexShader, benchmarkFragmentShader, viewTransformShader, createDepthVertexShader } from './shaders.js';
+import { SPLAT_UNITS, requireSplatSupport, layerTextureSupport, LIGHT_SHADING_FEATURE, WETNESS_FEATURE, HEIGHT_MAP_FEATURE, DETAIL_NORMAL_FEATURE, FRAGMENT_SHADOW_POSITION_FEATURE, FADING_SHADOWS_FEATURE, VERTEX_OPACITY_FEATURE, SHADING_MODES, LIGHT_SHADING_MAXIMUM_SAMPLES, createVertexShader, TANGENT_FEATURE, vertexShader, liquidFragmentSource, createFragmentShader, liquidPassDrawer, createDepthFragmentShader, createBenchmarkVertexShader, benchmarkFragmentShader, viewTransformShader, createDepthVertexShader } from './shaders.js';
 import { asGlazeBackend, backendFor, createGlazeBackend, isGlazeBackend } from './glaze-backend.js';
 import { postFragment, createPostFragment, GRID_MOTION_STEP, GRID_DETAIL_STEP, NOISE_OCTAVES_STEP, localVolumeKindSteps, POST_STEPS, POST_STEPS_WITH_OPTIONAL_CODE, skyFragment } from './post.js';
 let bloomPyramidPromise = null;
@@ -1472,7 +1472,7 @@ export class CrucibleRenderer {
   startMainProgram() {
     const benchmark = this.benchmark;
     const fragmentSource = benchmark ? benchmarkFragmentShader : this.withViewTransform(createFragmentShader(this.shaderFeatures), 'main');
-    return this.backend.startProgram(benchmark ? benchmarkVertexShader : createVertexShader(this.shaderFeatures), fragmentSource);
+    return this.backend.startProgram(benchmark ? createBenchmarkVertexShader(this.shaderFeatures) : createVertexShader(this.shaderFeatures), fragmentSource);
   }
 
   // While a context is being prepared, a main program that is still linking stays started (ProgramNotReady). The draw that comes
@@ -3293,12 +3293,14 @@ export class CrucibleRenderer {
     const directCanvas = !mirrorTarget && !passMode && this.canDrawDirectly(frame, effects, environment, volume);
     backend.bindFramebuffer(mirrorTarget ? mirrorTarget.framebuffer : passMode ? this.passSupport.framebuffer : this.benchmark || directCanvas ? null : this.multisampleFramebuffer);
     backend.setViewport(mirrorTarget?.width ?? this.canvas.width, mirrorTarget?.height ?? this.canvas.height);
-    const clearColor = passMode ? this.passSupport.background(frame.pass) : clearColourFor(this.background, this.transparent);
+    // frame.flatBackground is a clear colour that replaces the sky (a timeline shot's stageOverride.background, see displayExactClear).
+    const flatBackdrop = !passMode && !this.transparent && !this.benchmark && frame.flatBackground ? [...frame.flatBackground, 1] : null;
+    const clearColor = passMode ? this.passSupport.background(frame.pass) : flatBackdrop ?? clearColourFor(this.background, this.transparent);
     // The environment background covers every pixel, so the colour clear before it would be overwritten.
-    const backgroundCoversFrame = !passMode && Boolean(environmentMap?.showBackground) && !this.transparent;
+    const backgroundCoversFrame = !passMode && !flatBackdrop && Boolean(environmentMap?.showBackground) && !this.transparent;
     backend.clearColorAndDepth(clearColor, 1, backgroundCoversFrame);
-    const environmentBackgroundDrawn = !passMode && this.drawEnvironmentBackground(environmentMap, frame, exposure);
-    if (this.world && !this.benchmark && !passMode && !environmentBackgroundDrawn) this.drawSky(frame);
+    const environmentBackgroundDrawn = !passMode && !flatBackdrop && this.drawEnvironmentBackground(environmentMap, frame, exposure);
+    if (this.world && !this.benchmark && !passMode && !environmentBackgroundDrawn && !flatBackdrop) this.drawSky(frame);
     backend.setRenderState({ depthTest: true, cullFace: true });
     const uniforms = this.uniforms;
     const lighting = this.lighting;

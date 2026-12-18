@@ -4,9 +4,10 @@ import { invalidField } from './field-error.js';
 import { MESH_MAP_NAMES } from './material-name-lists.js';
 import { buildTriangleBvh } from './triangle-bvh.js';
 import { withoutDegenerateTriangles } from './mesh-query.js';
-import { acquireWebGpuDevice, isWebGpuAvailable } from './webgpu-device.js';
+import { acquireDevice, backendPreference, normalizeBackendRequest, probeDevices } from './device-policy.js';
 
 export const MESH_MAP_BACKENDS = Object.freeze(['auto', 'webgpu', 'wasm', 'cpu']);
+const BAKE_SUPPORTED_BACKENDS = Object.freeze(['webgpu', 'wasm', 'cpu']);
 const AMBIENT_DISTANCE_SHARE = 0.25;
 const RAY_START_OFFSET = 1e-4;
 const DEFAULT_BAKE_BLEED = 4;
@@ -972,15 +973,57 @@ async function traceHighToLowOnWebGpu(device, geometry, highMesh, options, helpe
   };
 }
 
+// Opens (or reuses) the engine's one shared GPUDevice through the device policy.
 async function acquireBakeGpuDevice() {
-  if (!isWebGpuAvailable()) throw new Error('WebGPU is unavailable in this environment.');
-  const session = await acquireWebGpuDevice({
+  const session = await acquireDevice({
     purpose: 'WebGPU mesh map bake',
-    fallbackHint: 'Falling back to WASM or CPU mesh map bake.',
+    kind: 'compute',
+    backend: 'webgpu',
+    supports: ['webgpu'],
     minStorageBuffers: MIN_STORAGE_BUFFERS,
     maxBufferBytes: MAX_BUFFER_BYTES,
   });
-  return session.device;
+  return session.gpuDevice;
+}
+
+function resolveBakeRequest(options, feature) {
+  const preferred = backendPreference();
+  const requested = options.backend ?? (preferred === 'webgl2' ? 'auto' : preferred);
+  return normalizeBackendRequest(requested, { feature, supports: BAKE_SUPPORTED_BACKENDS });
+}
+
+// Tracks what a bake tried so the result can say what ran. WebGPU failures are kept, not swallowed.
+async function startBakeReport(request) {
+  const report = { requested: request.value, tried: [], probe: null, skipWebGpu: false };
+  if (request.backend === 'cpu' || request.backend === 'wasm') return report;
+  report.probe = await probeDevices();
+  if (request.backend === 'auto' && report.probe.webgpu.software) {
+    report.tried.push({ backend: 'webgpu', reason: 'webgpu runs on a software adapter, which auto skips (pass webgpu to force it)' });
+    report.skipWebGpu = true;
+  }
+  return report;
+}
+
+// An explicit "webgpu" never falls back quietly: it throws. "auto" (and "gpu") keep the reason in device.tried and go on.
+function noteWebGpuFailure(report, error) {
+  const reason = error?.message ?? String(error);
+  if (report.requested === 'webgpu') {
+    throw new Error(`The mesh map bake could not run on backend "webgpu": ${reason.replace(/[.\s]+$/, '')}. Pass backend "auto" to allow a fallback to WASM or the CPU.`);
+  }
+  report.tried.push({ backend: 'webgpu', reason });
+}
+
+// The result keeps its old shape (the map, or the set of maps) and gains a `device` field.
+function withDevice(result, report, backend) {
+  const entry = backend === 'webgpu' ? report.probe?.webgpu : null;
+  const device = Object.freeze({
+    requested: report.requested,
+    backend,
+    gpu: entry?.gpu ?? null,
+    software: Boolean(entry?.software),
+    tried: Object.freeze(report.tried.map(item => Object.freeze({ ...item }))),
+  });
+  return Object.freeze({ ...result, device });
 }
 
 async function invokeBakeAccelerator(accelerator, request) {
@@ -1039,29 +1082,23 @@ async function bakeScalarViaAccelerator(accelerator, { name, surface, normals, s
   return { values };
 }
 
-function validateBackendOption(options) {
-  const backend = options.backend ?? 'auto';
-  if (!MESH_MAP_BACKENDS.includes(backend)) {
-    throw invalidField('backend', backend, `one of ${MESH_MAP_BACKENDS.join(', ')}`);
-  }
-  return backend;
-}
-
 /**
  * Async implementation of `bakeMeshMap` supporting `'auto' | 'webgpu' | 'wasm' | 'cpu'` backends with clean fallback.
  */
 export async function runBakeMeshMapAsync(geometry, name, options = {}, context) {
-  const backend = validateBackendOption(options);
+  const request = resolveBakeRequest(options, 'bakeMeshMapAsync');
+  const backend = request.backend;
   if (!MESH_MAP_NAMES.includes(name)) {
     throw invalidField('meshMap name', name, `one of ${MESH_MAP_NAMES.join(', ')}; a high-to-low normal map comes from bakeHighToLowNormalMap`);
   }
   const { accelerator, bakeCpu, checkedSettings, prepareSurface, triangleNormals, meshExtent, toRgbaMap, curvatureReach } = context;
   const settings = checkedSettings(options);
   const surface = prepareSurface(geometry, name, settings);
-  if (backend === 'cpu') return bakeCpu(geometry, name, options);
+  const report = await startBakeReport(request);
+  if (backend === 'cpu') return withDevice(bakeCpu(geometry, name, options), report, 'cpu');
 
   const normals = triangleNormals(geometry.positions, surface.corners);
-  if (backend === 'webgpu' || backend === 'auto') {
+  if ((backend === 'webgpu' || backend === 'auto') && !report.skipWebGpu) {
     try {
       const device = await acquireBakeGpuDevice();
       let values;
@@ -1073,9 +1110,10 @@ export async function runBakeMeshMapAsync(geometry, name, options = {}, context)
         const reach = settings.distance ?? (name === 'ao' ? extent * AMBIENT_DISTANCE_SHARE : extent);
         values = await bakeScalarRayMapOnWebGpu(device, { name, surface, normals, rays: settings.rays, seed: settings.seed, reach });
       }
-      return toRgbaMap(values, surface.triangleOf, settings.resolution);
-    } catch {
-      // Fall through cleanly to WASM or CPU when WebGPU is absent, adapter lost, or unsupported.
+      return withDevice(toRgbaMap(values, surface.triangleOf, settings.resolution), report, 'webgpu');
+    } catch (error) {
+      // Fall through cleanly to WASM or CPU when WebGPU is absent, adapter lost, or unsupported; the reason stays in device.tried.
+      noteWebGpuFailure(report, error);
     }
   }
 
@@ -1096,17 +1134,19 @@ export async function runBakeMeshMapAsync(geometry, name, options = {}, context)
       radius: curvatureInfo?.radius,
       sign,
     });
-    if (accelerated?.directRgba) return accelerated.directRgba;
-    if (accelerated?.values) return toRgbaMap(accelerated.values, surface.triangleOf, settings.resolution);
+    if (accelerated?.directRgba) return withDevice(accelerated.directRgba, report, 'wasm');
+    if (accelerated?.values) return withDevice(toRgbaMap(accelerated.values, surface.triangleOf, settings.resolution), report, 'wasm');
+    report.tried.push({ backend: 'wasm', reason: 'the registered accelerator returned no map' });
   }
-  return bakeCpu(geometry, name, options);
+  return withDevice(bakeCpu(geometry, name, options), report, 'cpu');
 }
 
 /**
  * Async implementation of `bakeHighToLowMaps` supporting `'auto' | 'webgpu' | 'wasm' | 'cpu'` backends.
  */
 export async function runBakeHighToLowMapsAsync(geometry, highMesh, options = {}, context) {
-  const backend = validateBackendOption(options);
+  const request = resolveBakeRequest(options, 'bakeHighToLowMapsAsync');
+  const backend = request.backend;
   const requested = options.maps ?? ['normal'];
   for (const name of requested) {
     if (name !== 'normal' && name !== 'color' && !MESH_MAP_NAMES.includes(name)) throw invalidField('maps', name, 'names from normal, curvature, ao, color');
@@ -1114,18 +1154,24 @@ export async function runBakeHighToLowMapsAsync(geometry, highMesh, options = {}
   const { accelerator, bakeCpu, checkedSettings, integerInRange, numberInRange, triangleCorners, createSurfaceIndex, prepareSurface, triangleNormals, meshExtent, checkRayWork, shadingNormal, tangentFrame, bleedIslandEdges, toRgbaMap, curvatureReach, scalarMapValues, traceHighToLow, meshMapLimits } = context;
   const helpers = { integerInRange, numberInRange, triangleCorners, createSurfaceIndex, prepareSurface, triangleNormals, meshExtent, checkRayWork, shadingNormal, tangentFrame, bleedIslandEdges, traceHighToLow, meshMapLimits };
   const settings = checkedSettings({ ...options, resolution: options.resolution ?? 512 });
-  if (backend === 'cpu' || requested.includes('color')) return bakeCpu(geometry, highMesh, options);
+  const report = await startBakeReport(request);
+  if (backend === 'cpu' || requested.includes('color')) {
+    if (requested.includes('color') && backend !== 'cpu') report.tried.push({ backend: request.backend === 'wasm' ? 'wasm' : 'webgpu', reason: 'the color map is baked on the CPU' });
+    return withDevice(bakeCpu(geometry, highMesh, options), report, 'cpu');
+  }
   if (backend === 'wasm' && !accelerator) {
     throw new Error('bakeHighToLowMapsAsync: backend "wasm" requires registering an accelerator via setMeshMapBakeAccelerator(), or pass backend: "auto" / "cpu".');
   }
 
   let trace = null;
-  if (backend === 'webgpu' || backend === 'auto') {
+  let device = null;
+  if ((backend === 'webgpu' || backend === 'auto') && !report.skipWebGpu) {
     try {
-      const device = await acquireBakeGpuDevice();
+      device = await acquireBakeGpuDevice();
       trace = await traceHighToLowOnWebGpu(device, geometry, highMesh, { bleed: DEFAULT_BAKE_BLEED, ...options }, helpers);
-    } catch {
+    } catch (error) {
       trace = null;
+      noteWebGpuFailure(report, error);
     }
   }
 
@@ -1156,19 +1202,18 @@ export async function runBakeHighToLowMapsAsync(geometry, highMesh, options = {}
         else if (accelerated?.values) acceleratedResult[name] = toRgbaMap(accelerated.values, fallbackTrace.hitOf, settings.resolution);
         else acceleratedResult[name] = toRgbaMap(scalarMapValues(name, { surface, normals: fallbackTrace.hitNormals, resolution: settings.resolution }, { ...settings, rays }), fallbackTrace.hitOf, settings.resolution);
       }
-      return acceleratedResult;
+      return withDevice(acceleratedResult, report, 'wasm');
     }
-    return bakeCpu(geometry, highMesh, options);
+    return withDevice(bakeCpu(geometry, highMesh, options), report, 'cpu');
   }
 
   const hitTexels = trace.hitOf.reduce((count, texel) => count + (texel >= 0 ? 1 : 0), 0);
   const result = { hitTexels, coveredTexels: trace.coveredTexels };
   if (requested.includes('normal')) result.normal = trace.normal;
-  if (hitTexels === 0) return result;
+  if (hitTexels === 0) return withDevice(result, report, 'webgpu');
   const surface = { geometry: highMesh, corners: trace.highCorners, triangleOf: trace.hitOf, spacingGroupOf: trace.lowTriangleOf, points: trace.hitPoints };
   const contextData = { surface, normals: trace.hitNormals, resolution: settings.resolution };
   const rays = options.rays ?? Math.max(1, Math.min(settings.rays, Math.floor(meshMapLimits.maxRayCasts / hitTexels)));
-  const device = await acquireBakeGpuDevice();
   for (const name of requested.filter(candidate => candidate !== 'normal')) {
     checkRayWork(hitTexels, rays);
     try {
@@ -1182,9 +1227,10 @@ export async function runBakeHighToLowMapsAsync(geometry, highMesh, options = {}
         values = await bakeScalarRayMapOnWebGpu(device, { name, surface, normals: trace.hitNormals, rays, seed: settings.seed, reach });
       }
       result[name] = toRgbaMap(values, trace.hitOf, settings.resolution);
-    } catch {
+    } catch (error) {
+      noteWebGpuFailure(report, new Error(`the ${name} map failed on WebGPU: ${error?.message ?? error}`));
       result[name] = toRgbaMap(scalarMapValues(name, contextData, { ...settings, rays }), trace.hitOf, settings.resolution);
     }
   }
-  return result;
+  return withDevice(result, report, 'webgpu');
 }

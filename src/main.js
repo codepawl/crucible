@@ -306,29 +306,6 @@ document.querySelector('#export').addEventListener('click', () => {
     notify('GLB exported. Open it in Blender or another glTF viewer.');
   } catch (error) { notify(`Export failed: ${error.message}`, true); }
 });
-document.querySelector('#benchmark').addEventListener('click', async (event) => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  const wasRotating = state.rotating;
-  state.rotating = false;
-  document.querySelector('#rotate').setAttribute('aria-pressed', 'false');
-  const summary = document.querySelector('#benchmark-summary');
-  document.querySelector('#benchmark-result').hidden = false;
-  summary.textContent = '◷ Loading benchmark…';
-  try {
-    const { runBenchmark } = await import('./benchmark.js');
-    const report = await runBenchmark(parts, (progress) => { summary.textContent = `◷ ${progress}`; });
-    window.__benchmarkReport = report;
-    summary.textContent = `✓ Measured on this browser\n${report.results.map((result) => `${result.name}: ${result.milliseconds === 0 ? '<0.013' : result.milliseconds.toFixed(3)} ms, ${result.calls} calls`).join('\n')}`;
-  } catch (error) { summary.textContent = `⚠ Benchmark failed: ${error.message}`; }
-  finally {
-    button.disabled = false;
-    state.rotating = wasRotating;
-    document.querySelector('#rotate').setAttribute('aria-pressed', String(wasRotating));
-    invalidate();
-  }
-});
-document.querySelector('#dismiss-benchmark').addEventListener('click', () => { document.querySelector('#benchmark-result').hidden = true; });
 new ResizeObserver(() => { renderer?.resize(); invalidate(); }).observe(canvas);
 document.addEventListener('visibilitychange', () => { lastTime = performance.now(); invalidate(); });
 canvas.addEventListener('webglcontextlost', (event) => {

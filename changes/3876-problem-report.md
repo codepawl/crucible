@@ -1,1 +1,0 @@
-- `CRUCIBLE_MCP_PROBLEM_REPORT=<file>` makes the MCP server write one bounded report of the tool failures an agent hit, grouped and counted (#3876)

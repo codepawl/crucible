@@ -76,3 +76,15 @@ test('the bake kernel carries 20 s on the page thread and 90 s inside a worker',
     delete globalThis.WorkerGlobalScope;
   }
 });
+
+test('the scene bake report carries the device report of the bake', () => {
+  const realNow = performance.now;
+  performance.now = () => 0;
+  try {
+    const bake = createAgentScene(largeRoom({ preset: 'draft', samples: 16, bounces: 1, texelsPerUnit: 1 })).inspect().bake;
+    assert.equal(bake.backend, 'cpu');
+    assert.deepEqual(bake.device, { requested: 'cpu', backend: 'cpu', gpu: null, software: false, tried: [] });
+  } finally {
+    performance.now = realNow;
+  }
+});

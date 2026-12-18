@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the clay thumb, boundary and color brushes load with the mesh part of the agent scene so recipes and scene_create can sculpt with them (about 2.3 KB gzip, about 400 lines of brush code)
