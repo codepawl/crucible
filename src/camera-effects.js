@@ -1,6 +1,7 @@
 import { mat4 } from 'gl-matrix';
 import { applyProjection, requireNonDegenerateView, requirePositiveFinite } from './camera.js';
 import { fullscreenVertex } from './gl-program.js';
+import { DEPTH_OF_FIELD_SAMPLES, MAXIMUM_BLUR_HEIGHT_FRACTION } from './depth-of-field-constants.js';
 import { backendFor, resolveGlazeBackend } from './glaze-backend.js';
 
 // Depth of field and camera motion blur as optional full-frame stages. The core renderer carries no shader text for
@@ -10,10 +11,7 @@ import { backendFor, resolveGlazeBackend } from './glaze-backend.js';
 // of an earlier instant that the caller samples from time, never from render history). Sample patterns are fixed and
 // the per-pixel rotation comes from the pixel position, so a seek to a frame repeats the same pixels.
 
-const DEPTH_OF_FIELD_SAMPLES = 32;
 export const MOTION_BLUR_SAMPLES = 16;
-// Largest blur circle as a fraction of image height at full blur; the blur setting scales it from zero.
-const MAXIMUM_BLUR_HEIGHT_FRACTION = 0.05;
 // Longest motion streak as a fraction of the frame, so a camera cut cannot smear the whole image.
 export const MAXIMUM_STREAK = 0.1;
 

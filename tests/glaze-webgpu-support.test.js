@@ -173,7 +173,7 @@ test('frames carrying fields the WebGPU renderer does not read are refused', () 
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const refusedEffects = { ambientOcclusion: 0.5, autoExposure: true, motionBlur: { shutter: 0.2 }, depthOfField: { blur: 0.5 }, bloom: { strength: 1, keepHue: true } };
+  const refusedEffects = { ambientOcclusion: 0.5, autoExposure: true, motionBlur: { shutter: 0.2 }, bloom: { strength: 1, keepHue: true } };
   for (const [effect, value] of Object.entries(refusedEffects)) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
     assert.equal(verdict.supported, false, effect);
@@ -189,6 +189,20 @@ test('bloom, the colour grade, vignette, grain and dither are drawn by the WebGP
   }
   const everything = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: drawn }, { hdr: true });
   assert.deepEqual(everything, { supported: true, reasons: [], reason: null });
+});
+
+test('depth of field is drawn on WebGPU, with the thin lens fields the preview copies onto the frame (#4361)', () => {
+  const blur = { blur: 0.8, focusDistance: 4.5 };
+  assert.deepEqual(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { depthOfField: blur } }, { hdr: true }), { supported: true, reasons: [], reason: null });
+  const lensFrame = { eye: [0, 1, 3], fStop: 2, focusDistance: 4.5, apertureBlades: 6, apertureRotation: 15, effects: { depthOfField: blur } };
+  assert.equal(supportsWebGpuGlazeFrame(lensFrame, { hdr: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { depthOfField: { blur: 0, focusDistance: 5 } } }, { hdr: false }).supported, true, 'a lens that is off needs no HDR target');
+});
+
+test('depth of field needs an hdr renderer like the other post effects (#4361)', () => {
+  const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { depthOfField: { blur: 0.5 } } }, { hdr: false });
+  assert.equal(verdict.supported, false);
+  assert.match(verdict.reason, /effects\.depthOfField is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
 });
 
 test('a drawn post effect needs an hdr renderer', () => {

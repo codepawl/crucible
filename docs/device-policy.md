@@ -34,14 +34,14 @@ A feature lists the backends it implements in `supports`; the rest are skipped. 
 
 ## What runs on WebGPU today
 
-The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, texture maps (colour `map`, normal, metallic-roughness, occlusion and emissive), skins, morphs, LODs, HDR with an environment map, shadows (cascaded sun shadows too, hard or with a soft sun), and the post effects bloom, saturation, contrast, temperature, vignette, grain and dither (they need `hdr: true`, which every agent scene sets; `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it). Distance fog (the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background) is drawn too. Every default recipe carries the default bloom, so default recipes run on WebGPU. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
+The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, texture maps (colour `map`, normal, metallic-roughness, occlusion and emissive), skins, morphs, LODs, HDR with an environment map, shadows (cascaded sun shadows too, hard or with a soft sun), and the post effects depth of field, bloom, saturation, contrast, temperature, vignette, grain and dither (they need `hdr: true`, which every agent scene sets; `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it). Distance fog (the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background) is drawn too. Every default recipe carries the default bloom, so default recipes run on WebGPU. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
 
 `supportsWebGpuGlazeScene(parts, options)` and `supportsWebGpuGlazeFrame(frame, options)` return `{ supported, reasons }`. They are an allowlist: a field they do not know counts as unsupported. A field is allowed when WebGPU draws it, when ignoring it changes nothing (memory budgets, timers), or when it holds its neutral value.
 
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
 | Material maps | height, light and detail maps, `aovMap`, `transmissionMap`, box mapping, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
-| Post and targets | frame `effects` ambient occlusion, auto exposure, motion blur and depth of field, `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
+| Post and targets | frame `effects` ambient occlusion, auto exposure and motion blur, `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Shadows and clipping | `clipPlanes`, area lights, light linking (`keyAffects`), shadow catchers and shadow-only parts | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
@@ -52,6 +52,12 @@ WebGPU draws the colour texture `material.map` (the WebGL2 name) with the same s
 Run `npm run parity:backends` to see the state on your machine: it draws the look diff scenes and plain PBR scenes with both renderers at 960x540, prints the mean LDR FLIP per scene against the limit of 0.02, and lists each scene the support check keeps on WebGL2 with its issues. A scene or page moves to WebGPU by default only at 0.02 or less and after a side-by-side review ([CONTRIBUTING.md](https://github.com/codepawl/crucible/blob/main/CONTRIBUTING.md#webgpu-and-webgl2-stay-in-sync)).
 
 To port a field, teach the WebGPU renderer to draw it, then move it to the drawn list in `src/glaze-webgpu-support.js`. `tests/glaze-webgpu-support.test.js` fails when a renderer option, frame field or environment key (`WEBGPU_ENVIRONMENT_RULES`) is not classified, or a refused entry has no issue number.
+
+## Depth of field on both renderers
+
+`effects.depthOfField` (`blur` and `focusDistance`), and a camera `fStop` and `focusDistance`, which the preview folds into it with `effectsWithFStop`, blur the frame the same way on both renderers. The blur circle follows the thin lens: `blur * 0.05` of the image height at most, zero at the focus plane and rising toward the full circle for very near and very far surfaces. 32 taps on a golden-angle spiral, turned per pixel by the same noise, gather the colour of every sample whose own circle reaches the pixel, so sharp foreground does not bleed onto a blurred background. The constants live in `src/depth-of-field-constants.js` and both shaders read them.
+
+WebGL2 runs the blur as an optional stage between the resolve and the post pass (`installCameraEffects`, which needs `depth: true`). On WebGPU (`src/glaze-webgpu-depth-of-field.js`) a frame with a blur resolves the scene into a texture the pass owns, keeps the multisampled depth for that frame only (a sharp frame still discards it) and reads its sample 0 with `textureLoad`, then writes the blurred frame where bloom and the post pass read it. It needs `hdr: true`, like the other post effects. The thin lens fields `apertureBlades` and `apertureRotation` are read by no Glaze draw path on either renderer, so the blur is round on both. Toon lines, colour correction, the depth target readback and the look pass stay on WebGL2 (#4361).
 
 ## Cascaded sun shadows on both renderers
 
@@ -71,7 +77,7 @@ The WebGPU read is asynchronous, because a GPU buffer maps asynchronously. The M
 
 ```js
 { renderer: 'webgpu', graphics: 'WebGPU nvidia ampere', width: 960, height: 540, ... }
-{ renderer: 'webgl2', rendererFallback: 'depth of field requires WebGL2 (#4361)', ... }
+{ renderer: 'webgl2', rendererFallback: 'ambient occlusion requires WebGL2 (#4361)', ... }
 ```
 
 `rendererFallback` gives the first reason the scene or the frame stayed on WebGL2. The preview also keeps these on WebGL2 before it asks the support check: pattern textures, image sequences and material snippets, imported GLB assets, reference images, live geometry, skins and morphs, frame overlays, wind, rain and line environments, post passes, the pixel grid, the wet mirror and mesh blends. A look with a `view` (wireframe, normals, depth, object ids), a timeline shot, object motion blur and `profile` draw on WebGL2 too.
