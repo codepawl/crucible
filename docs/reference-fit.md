@@ -178,3 +178,24 @@ The solve needs the intrinsics and does not estimate them: take the focal length
 ## Check it
 
 `node --test tests/reference-fit.test.js tests/reference-fit-camera-solve.test.js` runs the tests on synthetic scenes. `npm run check:reference-fit-gpu` runs the WebGL2 and the WebGPU paths in headless Chrome on a real GPU (sweep, matcher, detector, whole solve, device handling) and compares them with the CPU reference; `CHECK_BACKENDS` (default `webgl2,webgpu`) and `CHECK_PARTS` (default `sweep,detector,solve,state,device`) pick what runs. It refuses a software renderer, so it needs a machine with a real GPU. Set `CHROME_PATH` to your Chrome when it is not at `C:/Program Files/Google/Chrome/Application/chrome.exe`. It also checks a scene where the reference camera's field of view differs from the other two.
+
+## Match one photo from a fixed viewpoint
+
+Use `fitLens` when you know where the camera sits and which way it faces. Give it 2 to 4096 world points with their matching photo coordinates. Spread them across the frame and leave a few out to check later. The fit assumes square pixels and a perspective lens without distortion. Width and height each run from 2 through 4096. Measure continuous columns and rows from the top left, with the first pixel centre at (0.5, 0.5).
+
+```js
+import { fitLens } from '@codepawlhq/crucible-reference-fit';
+
+const pose = { eye: [0, 0, 0], target: [0, 0, -1] };
+const { fov, shift, rmsPixels } = fitLens({
+  ...pose, width: 500, height: 800,
+  landmarks: [
+    { point: [-1, 0, -4], pixel: [100, 500] },
+    { point: [1, 1, -4], pixel: [400, 350] },
+    { point: [0, -0.5, -2], pixel: [250, 650] },
+  ],
+});
+const camera = { ...pose, fov, shift };
+```
+
+Use this camera in a Crucible recipe with the same aspect ratio. This example gives about 67.38 degrees and a shift of [0, 0.125]. The square-image depth sweep above assumes a centred camera, so it ignores shift. The solver minimises squared pixel distances. It also returns the focal length in pixels (`focalPixels`), each distance in input order (`errors`) and their root mean square (`rmsPixels`). Small errors measure agreement with your marks. Depth and pose still come from you.
