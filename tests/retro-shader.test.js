@@ -79,6 +79,7 @@ test('the retro feature adds the snap and the affine interpolation to the vertex
   assert.ok(fragment.indexOf('in vec2 textureUV, lightmapUV;') < fragment.indexOf('#define textureUV (affineUV.xy / affineUV.z)'), 'the macro follows the declaration');
 });
 
-test('the capabilities name the retro field and its raster-only limit', () => {
-  assert.match(AGENT_SCENE_CAPABILITIES.materialRetro, /vertexSnap[\s\S]*affineUV[\s\S]*path tracer ignores it/);
+test('the capabilities name the retro field and that shadows ignore it', () => {
+  assert.match(AGENT_SCENE_CAPABILITIES.materialRetro, /vertexSnap[\s\S]*affineUV[\s\S]*Shadows ignore it/);
+  assert.doesNotMatch(AGENT_SCENE_CAPABILITIES.materialRetro, /path tracer/);
 });
