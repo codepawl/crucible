@@ -24,6 +24,6 @@ The old fields stay beside the new ones, so nothing that reads `code`, `kind`, `
 
 ## Build one
 
-`createFinding` in [src/finding-contract.js](../src/finding-contract.js) checks the five fields and throws an error that names the field and what to pass. `withFindingContract` lifts an old entry, and `toFindingResult` does the same for every finding in a diagnostic bag result.
+`createFinding` in `src/finding-contract.js` checks the five fields and throws an error that names the field and what to pass. `withFindingContract` lifts an old entry when a result is read, so it never throws: a missing message, where or fix gets a stated fallback, a number such as a particle system index becomes a string `where`, and an unknown or missing severity becomes `warning`. `toFindingResult` lifts every finding in a diagnostic bag result.
 
 No `threshold` field is part of the contract yet.

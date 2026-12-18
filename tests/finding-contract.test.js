@@ -114,3 +114,29 @@ test('mesh gate problems follow the contract and keep kind, count and sample', (
   assert.equal(boundary.where, 'mesh');
   assert.match(boundary.message, /^4 boundary-edge/);
 });
+
+test('lifting an incomplete entry degrades instead of throwing, and createFinding stays strict', () => {
+  const bare = withFindingContract({ kind: 'odd' });
+  assert.deepEqual(bare, { kind: 'odd', id: 'odd', severity: 'warning', message: 'Finding odd gave no message.', where: 'scene', fix: NO_FIX_KNOWN });
+  assertContract(bare);
+  assertContract(withFindingContract({ code: 'X', severity: 'fatal', message: '  ', target: '', fix: '' }));
+  assert.equal(withFindingContract({ code: 'X', severity: 'fatal' }).severity, 'warning');
+  assert.equal(withFindingContract({}).id, 'unnamed-finding');
+  assert.equal(withFindingContract({ kind: 'k', severity: 'info' }, { message: 'from fallback', where: 'mesh' }).where, 'mesh');
+  assert.throws(() => createFinding({ ...VALID, severity: undefined }), /severity must be one of/);
+});
+
+test('a numeric target such as a particle system index becomes a string where and stays numeric in target', () => {
+  const lifted = withFindingContract({ kind: 'particle-stuck', severity: 'warning', target: 3, message: 'm' });
+  assert.equal(lifted.where, '3');
+  assert.equal(lifted.target, 3);
+  assertContract(lifted);
+});
+
+test('mergeFrameDiagnostics keeps a frame diagnostic that has no severity', () => {
+  const metrics = {};
+  mergeFrameDiagnostics(metrics, [{ kind: 'no-severity', target: 7, message: 'm' }]);
+  assert.equal(metrics.diagnostics.length, 1);
+  assertContract(metrics.diagnostics[0]);
+  assert.equal(liftFindings([{ kind: 'a' }]).length, 1);
+});
