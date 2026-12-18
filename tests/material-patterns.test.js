@@ -156,3 +156,19 @@ test('changing a pattern rebuilds the renderer resources, and changing its tint 
   assert.equal(scene.topologyRevision, before + 1);
   assert.equal(scene.parts[0].material.map, materialPatternTextures(scene.exportRecipe().materials[0].pattern).map);
 });
+
+test('set-material pattern null removes the pattern on v1 and v2 scenes, and a recipe pattern null means none (#4381)', () => {
+  const recipes = [
+    { format: 'crucible.scene', schemaVersion: 1, geometries: [{ id: 'cube', type: 'box' }], materials: [{ id: 'wood', color: [1, 1, 1], pattern: { type: 'wood' } }], nodes: [{ id: 'crate', geometry: 'cube', material: 'wood' }] },
+    { format: 'crucible.scene', schemaVersion: 2, materials: [{ id: 'wood', color: [1, 1, 1], pattern: { type: 'wood' } }], nodes: [{ id: 'crate', geo: { type: 'box' }, material: 'wood' }] },
+  ];
+  for (const recipe of recipes) {
+    const scene = createAgentScene(recipe);
+    scene.apply([{ type: 'set-material', id: 'wood', pattern: null }], { expectedRevision: scene.inspect().revision });
+    const material = scene.exportRecipe().materials.find(entry => entry.id === 'wood');
+    assert.equal(Object.hasOwn(material, 'pattern'), false, `schemaVersion ${recipe.schemaVersion} keeps no pattern key`);
+    assert.deepEqual(material.color, [1, 1, 1]);
+  }
+  const withNullPattern = createAgentScene({ ...recipes[0], materials: [{ id: 'wood', pattern: null }] });
+  assert.equal(withNullPattern.exportRecipe().materials[0].pattern ?? null, null);
+});

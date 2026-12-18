@@ -200,7 +200,10 @@ function applyAlphaCutoff(value, result) {
   result.alphaCutoff = value.alphaCutoff;
 }
 
-function materialFrom(recipeValue) {
+function materialFrom(input) {
+  // pattern null means not set, the same as set-material pattern null, which clears it.
+  const { pattern: _nullPattern, ...withoutPattern } = input;
+  const recipeValue = input.pattern === null ? withoutPattern : input;
   const value = recipeValue.preset === undefined ? recipeValue : agentSceneModule('materialPresets').applyMaterialPreset(recipeValue, (given, expected) => invalidField('preset', given, expected));
   knownKeys(recipeValue, ['id', 'tag', ...MATERIAL_FIELDS, ...TEXTURE_SET_RECIPE_FIELDS], 'material');
   const hasPattern = value.pattern !== undefined || value.layers !== undefined;
@@ -2336,7 +2339,11 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           applyCameraFields(target, operation);
         } else {
           for (const field of fields) {
-            if (Object.hasOwn(operation, field)) {
+            if (!Object.hasOwn(operation, field)) continue;
+            // set-material null clears a field back to not set, so a pattern, map or layer can be removed again.
+            if (operation.type === 'set-material' && operation[field] === null) {
+              delete target[field];
+            } else {
               target[field] = operation[field];
             }
           }

@@ -265,7 +265,7 @@ const materialFields = {
     color: z.array(z.number().min(0).max(TOON_COLOR_MAXIMUM)).length(3).optional().describe('Linear RGB [0-4], default [0.65, 0.82, 1].'),
     strength: z.number().min(0).max(2).optional().describe('0 to 2, default 0.5.'),
   }).nullable().optional().describe('Lifted underside glow on toon materials (needs toon > 0); raster only.'),
-  pattern: listed('pattern', materialPattern, 'Procedural texture; box mapping needs no UVs. type is a preset or graph (give graph); also mapping, colors, size, count, bump, seed, axis, resolution; see scene_capabilities pattern.', coreOf(materialPattern.shape, ['type'])).optional(),
+  pattern: listed('pattern', materialPattern, 'Procedural texture; box mapping needs no UVs. type is a preset or graph (give graph); also mapping, colors, size, count, bump, seed, axis, resolution; see scene_capabilities pattern; null removes it.', coreOf(materialPattern.shape, ['type'])).nullable().optional(),
   map: z.strictObject({ sequence: z.strictObject({
     frames: z.array(z.string().regex(/^[a-f0-9]{64}$/i)).min(2).max(TEXTURE_SEQUENCE_LIMITS.maxFrames).optional(),
     catalog: z.string().min(1).max(256).optional(),

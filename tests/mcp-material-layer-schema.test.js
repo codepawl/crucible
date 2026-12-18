@@ -55,3 +55,15 @@ test('every material layer scene_capabilities lists is in materialFields and acc
   await client.close();
   await server.close();
 });
+
+test('set-material takes pattern null so an agent can remove a pattern (#4381)', async () => {
+  const { client, server } = await connectClient();
+  const edited = await client.callTool({
+    name: 'scene_apply',
+    arguments: { expectedRevision: 1, operations: [{ type: 'set-material', id: 'm', pattern: null }] },
+  });
+  // The fake runtime cannot apply edits, so the call fails past the schema; a schema refusal would name pattern.
+  assert.doesNotMatch(schemaErrorText(edited), /pattern/);
+  await client.close();
+  await server.close();
+});

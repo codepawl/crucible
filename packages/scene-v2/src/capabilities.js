@@ -26,7 +26,7 @@ export const SCENE_V2_CAPABILITIES = Object.freeze({
     torus: 'radius (0.5 m), tubeRadius (0.08 m, < radius), segments 3..2048 (96), sides 3..128 (24), arc, start.',
     circle: 'radius (0.5 m), innerRadius (0, < radius), segments 3..2048 (64).',
     line: 'from: [x,y,z], to: [x,y,z], radius (0.05 m), radialSegments 3..128 (8).',
-    sweep: 'points (2..1024), profile?, closed?, kind (bezier|poly), radius?, taper?, twist? (degrees), resolution?, radialSegments?.',
+    sweep: 'points (2..1024), profile?, closed?, kind (bezier|poly), radius?, taper?, twist? (degrees), resolution? (samples per segment, 1-256, 12), radialSegments?.',
     csg: 'operation (union|difference|intersect), base: <geo>, cutter: <geo>, cutterTransform?: { translation, rotation, scale }, name?. Closed operands only; max depth 4.',
     array: 'item: <geo>, count (1..256), offset?, relativeOffset?, grid?, curve?, seed?, merge?, realize? (default true).',
     passthrough: 'lathe, extrude, tube, curve, sdf, text, terrain, cloud, floorPlan, mesh, fragment, dented.',

@@ -21,6 +21,8 @@ export const V2_GEO_TYPES = Object.freeze([...V2_PRIMITIVE_TYPES, ...PASSTHROUGH
 
 const DEGREE_TO_RADIAN = Math.PI / 180;
 const FULL_TURN = Math.PI * 2;
+// Samples per segment. 256 keeps a two-point ribbon twisted 10 full turns at about 14 degrees a ring; the vertex budget still bounds the mesh.
+const MAX_SWEEP_RESOLUTION = 256;
 
 const GEO_ALLOWED_KEYS = Object.freeze({
   box: ['type', 'size', 'width', 'height', 'depth', 'bevel', 'subdivisions'],
@@ -340,7 +342,7 @@ function normalizeSweep(value, path) {
       throw invalidField(`${path}.twist`, twist, 'a multiple of 360 degrees on a closed sweep');
     }
   }
-  const resolution = value.resolution === undefined ? 12 : assertIntegerRange(value.resolution, 1, 64, `${path}.resolution`);
+  const resolution = value.resolution === undefined ? 12 : assertIntegerRange(value.resolution, 1, MAX_SWEEP_RESOLUTION, `${path}.resolution`);
   const radialSegments = value.radialSegments === undefined ? 8 : assertIntegerRange(value.radialSegments, 3, 128, `${path}.radialSegments`);
   return {
     type: 'sweep',
