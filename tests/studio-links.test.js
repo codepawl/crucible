@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   MCP_GUIDE_PATH,
+  STUDIO_PRICING_URL,
   STUDIO_URL,
   USE_CASE_LIMIT,
   installRedirectUrl,
@@ -90,19 +91,17 @@ test('the site has no /install page, and its setup links open the MCP guide in t
   const topics = readFileSync(new URL('../src/documentation-topics.js', import.meta.url), 'utf8');
   assert.ok(topics.includes(`'${MCP_GUIDE_PATH.split('#')[1]}'`), 'the MCP guide anchor must be a docs topic');
   const wrangler = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
-  for (const path of ['/install', '/install.html', '/install/']) {
+  for (const path of ['/install', '/install.html', '/install/', '/pricing', '/pricing.html', '/pricing/']) {
     assert.ok(wrangler.includes(`"${path}"`), `${path} must run the Worker so old links redirect`);
   }
 });
 
-test('site/index.html, site/pricing.html, and site/downloads.html share chrome and drop desktop installer / waitlist copy', () => {
+test('site/index.html and site/downloads.html share chrome and drop desktop installer / waitlist copy', () => {
   const homeHtml = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
-  const pricingHtml = readFileSync(new URL('../site/pricing.html', import.meta.url), 'utf8');
   const downloadsHtml = readFileSync(new URL('../site/downloads.html', import.meta.url), 'utf8');
 
   for (const [label, html] of [
     ['index.html', homeHtml],
-    ['pricing.html', pricingHtml],
   ]) {
     assert.ok(html.includes(THEME_COLOR_META), `${label} should include theme-color meta`);
     assert.ok(html.includes(FONT_PRELOAD_META), `${label} should preload Inter font`);
@@ -112,7 +111,7 @@ test('site/index.html, site/pricing.html, and site/downloads.html share chrome a
     assert.ok(!/no desktop|no download|no waitlist/i.test(html), `${label} must not include defensive negative copy`);
   }
 
-  for (const [label, html] of [['index.html', homeHtml], ['pricing.html', pricingHtml]]) {
+  for (const [label, html] of [['index.html', homeHtml]]) {
     assert.ok(html.includes(`href="${STUDIO_URL}"`), `${label} should open Crucible Studio directly`);
     assert.ok(!html.includes('/install?mode=studio'), `${label} must not route Studio through the /install chooser`);
   }
@@ -180,5 +179,11 @@ test('site-worker forwards valid /get/* callbacks to the grant gate and serves s
     assert.equal(installRedirect.headers.get('location'), expectedLocation, installPath);
     assert.equal(installRedirect.headers.get('cache-control'), 'no-store', installPath);
   }
+  for (const pricingPath of ['/pricing', '/pricing.html', '/pricing/']) {
+    const pricingRedirect = await handleSiteRequest(new Request(`https://crucible.codepawl.com${pricingPath}?plan=spark`), env);
+    assert.equal(pricingRedirect.status, 301, pricingPath);
+    assert.equal(pricingRedirect.headers.get('location'), `${STUDIO_PRICING_URL}?plan=spark`, pricingPath);
+  }
+  assert.ok(!existsSync(new URL('../site/pricing.html', import.meta.url)), 'Studio plans live on studio.codepawl.com, not a page of the engine site');
   assert.equal(assetCalls, 1);
 });
