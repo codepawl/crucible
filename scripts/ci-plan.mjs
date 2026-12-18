@@ -18,7 +18,6 @@ const SKILLS_FOLDER = /^skills\//;
 const MARKDOWN_FILE = /\.md$/;
 
 const REPO_METADATA_FILES = new Set([
-  '.coderabbit.yaml',
   '.github/CODEOWNERS',
   '.github/dependabot.yml',
   '.github/pull_request_template.md',
