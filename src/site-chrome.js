@@ -6,8 +6,10 @@ import './site-chrome.css';
 import './site-shell.css';
 import { initSiteShell } from './site-shell.js';
 import { observeCodeBlocks } from './site-code.js';
+import { initNavMenu } from './site-nav-menu.js';
 
 initSiteShell();
+initNavMenu();
 observeCodeBlocks();
 
 async function showReleaseCommit() {
