@@ -1,7 +1,7 @@
 // scene_fit_look: fits look parameters to reference region colours by rendering candidate looks in the preview.
 // The preview is reached through two injected functions, so a test drives the whole fit with a fake: `invoke(method, input)` calls
-// a page method of the session, `setViewport(width, height)` sizes the frame. Every candidate is drawn on the live scene and the
-// scene's own recipe is put back when the fit ends, so the caller's scene is unchanged apart from its revision counter.
+// a page method of the session, `setViewport(width, height)` sizes the frame. Every candidate is drawn on a scratch copy of the
+// scene, so the caller's scene keeps its recipe, revision and history. The fit returns operations and never applies them.
 
 import { decodePng } from './agent-icon-png.mjs';
 import { fitLook, meanDeltaE } from '../src/look-fit-solver.js';
@@ -90,6 +90,7 @@ export async function runFitLook({ input, invoke, setViewport, now = Date.now })
 
   let fit;
   try {
+    await invoke('fitLookBegin', { sessionId });
     fit = await fitLook({
       parameters: settings.parameters,
       regions: settings.regions,
@@ -100,7 +101,7 @@ export async function runFitLook({ input, invoke, setViewport, now = Date.now })
       now,
     });
   } finally {
-    await invoke('restoreRecipe', { sessionId, recipe: baseline.recipe });
+    await invoke('fitLookEnd', { sessionId });
   }
   const patch = fitPatchFromValues(roundedValues(fit.values), baseline.recipe);
   return {

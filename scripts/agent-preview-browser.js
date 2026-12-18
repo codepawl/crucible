@@ -829,6 +829,13 @@ function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = fal
   return agentSceneModule('pixelGrid').installPixelGrid(agentSceneModule('userPass').installUserPasses(agentSceneModule('lineArt').installLineArt(agentSceneModule('rain').installRain(installMeshBlend(renderer)))));
 }
 
+// A swapped-in scene can share a topology number with the one it replaces, so the renderer is told to take the new parts.
+function forceRendererResync(record) {
+  record.rendererTopology = -1;
+  record.fallbackBvhCache = null;
+  record.lastApplyDiff = null;
+}
+
 // Every scene edit an agent tool makes carries this marker, so a part a person locked refuses it (src/agent-locks.js). An imported asset scene cannot carry a lock (its recipe has no node properties), so it skips the marker.
 function asAgent(record, options) {
   return record.asset ? options : { ...options, actor: 'agent' };
@@ -1868,21 +1875,32 @@ window.__agentPreview = {
     }
     return { diagnostics: viewProblems(record, record.scene.camera, undefined, { placement: true, shadowCascades: false }), ...sceneLint(record) };
   },
-  // One candidate frame for scene_fit_look: edit the live scene, draw it, and return the PNG. The runtime puts the recipe back with
-  // restoreRecipe when the fit ends, so the caller's scene is unchanged apart from its revision counter.
-  fitLookFrame({ sessionId, operations }) {
+  // scene_fit_look draws its candidate looks on a scratch copy of the scene, so the session's revision, history and recipe stay as
+  // they are. fitLookBegin swaps the copy in for drawing, fitLookFrame edits and draws it, and fitLookEnd swaps the scene back.
+  fitLookBegin({ sessionId }) {
     const record = requireSession(sessionId);
     if (record.asset) throw new TypeError('scene_fit_look supports procedural recipe scenes, not an imported asset scene.');
+    if (record.fitLookOriginalScene) throw new Error('A scene_fit_look run is already drawing on this scene. Wait for it to finish.');
+    const scratch = createAgentScene(record.scene.exportRecipe(), {}, { assets: record.placedAssets, sequenceFrames: record.sequenceFrames });
+    record.fitLookOriginalScene = record.scene;
+    record.scene = scratch;
+    forceRendererResync(record);
+    return { sessionId };
+  },
+  fitLookFrame({ sessionId, operations }) {
+    const record = requireSession(sessionId);
+    if (!record.fitLookOriginalScene) throw new Error('Call fitLookBegin before fitLookFrame so candidate looks are drawn on a scratch copy.');
     validatePreviewCamera(candidateCamera(record, operations));
     record.scene.apply(operations, asAgent(record, { expectedRevision: record.scene.revision }));
     return this.executeLook(record, { sessionId, viewName: 'beauty' });
   },
-  restoreRecipe({ sessionId, recipe }) {
+  fitLookEnd({ sessionId }) {
     const record = requireSession(sessionId);
-    record.scene.restoreRecipe(recipe, asAgent(record, { expectedRevision: record.scene.revision }));
-    record.fallbackBvhCache = null;
-    record.lastApplyDiff = null;
-    return mutationStatus(record);
+    if (!record.fitLookOriginalScene) return { sessionId, restored: false };
+    record.scene = record.fitLookOriginalScene;
+    record.fitLookOriginalScene = null;
+    forceRendererResync(record);
+    return { sessionId, restored: true };
   },
   // One frame for scene_ask_user: the look, plus the camera it was drawn with so the marks can be turned into rays later.
   // An optional camera renders a preview view for camera framing without mutating the scene camera or revision.

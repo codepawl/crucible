@@ -1658,7 +1658,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       }));
     },
     // Fits look parameters to reference region colours (#2801). It holds the preview like a look, on the light GPU slot, and the
-    // fit stops at its evaluation and time limits with the best look it found; the scene's recipe is put back at the end.
+    // fit stops at its evaluation and time limits with the best look it found; candidates are drawn on a scratch copy, so the scene's revision and history do not move.
     fitLook(input) {
       return gpuUnit('light', () => enqueue(async () => {
         await requirePreviewRenderer();
