@@ -1,4 +1,4 @@
-// Follows OpenCV (modules/calib3d/src/five-point.cpp and modules/calib3d/src/usac), Apache License 2.0. See THIRD_PARTY_NOTICES.md.
+// Follows OpenCV (findEssentialMat and recoverPose in modules/calib3d), Apache License 2.0. See THIRD_PARTY_NOTICES.md.
 // Two-view geometry: essential matrix RANSAC (as OpenCV's findEssentialMat), pose recovery (as recoverPose),
 // triangulation and PnP RANSAC with a Gauss-Newton refinement.
 import { fivePointEssentials } from "./five-point.mjs";

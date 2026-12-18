@@ -3,7 +3,7 @@
 The camera solve in `src/camera-solve/` is a JavaScript port written for this package. These files follow the algorithms and the step order of OpenCV code:
 
 - `sift.mjs` follows `modules/features2d/src/sift.simd.cpp`.
-- `five-point.mjs` and `two-view.mjs` follow the essential-matrix and pose-recovery code in `modules/calib3d` (`findEssentialMat`, `recoverPose`).
+- `two-view.mjs` follows the essential-matrix RANSAC and pose-recovery code in `modules/calib3d` (`findEssentialMat`, `recoverPose`). `five-point.mjs` is written from the paper (Stewenius, Engels and Nister 2006, the 10 x 10 action-matrix solver), not from OpenCV's code.
 
 OpenCV: Copyright (C) the OpenCV contributors (Intel Corporation, OpenCV Foundation, OpenCV Team and others). Licensed under the Apache License, Version 2.0 (OpenCV 4.5 and later). Source: https://github.com/opencv/opencv
 

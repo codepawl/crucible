@@ -1,4 +1,3 @@
-// Follows OpenCV (modules/calib3d/src/five-point.cpp), Apache License 2.0. See THIRD_PARTY_NOTICES.md.
 // Five-point relative pose (Stewenius, Engels and Nister 2006): the essential matrices consistent with five
 // correspondences in normalized image coordinates, from the eigenvectors of a 10 x 10 action matrix.
 import { characteristicPolynomial, realRoots, smallestRightVectors, solveLinear } from "./linalg.mjs";

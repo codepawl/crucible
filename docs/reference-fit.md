@@ -117,7 +117,7 @@ const runs = await Promise.all([0, 1, 2, 3, 4, 5].map(seed => runInWorker(input,
 const pose = consensusPose(runs);
 ```
 
-Then turn each camera into the fit's `{ eye, target, up, fov }`. The fit's cameras look through the centre of a square image, so `cameraFromPose` also says which square of the photo to cut out: centred on the principal point, within half a pixel. Cut it, resize it to the fit's image size and go on with the steps above.
+Then turn each camera into the fit's `{ eye, target, up, fov }`. The fit's cameras look through the centre of a square image, so `cameraFromPose` also says which square of the photo to cut out: centred on the principal point, within half a pixel. Cut it, resize it to the fit's image size and go on with the steps above. The square is as large as fits around the principal point, so on a photo whose object sits near a side it can cut the object off: frame the object near the middle.
 
 ```js
 import { cameraFromPose } from '@codepawlhq/crucible-reference-fit';
