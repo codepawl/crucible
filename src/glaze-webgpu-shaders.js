@@ -888,6 +888,17 @@ ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.
   }
   radiance += emission;
 
+  // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
+  let fogDirection = normalize(input.worldPosition - eye);
+  let fogAmount = 1.0 - exp(-length(input.worldPosition - eye) * frame.fogAndFloor.w);
+  let fogScatter = frame.fogAndFloor.xyz + keyColor * 0.05 * pow(max(dot(fogDirection, normalize(lightDirection)), 0.0), 6.0) * daylight;
+  var fogTarget = fogScatter;
+  if (frame.hdrAndEnvironment.y > 1.5) {
+    let skyDirection = vec3<f32>(fogDirection.x, max(fogDirection.y, 0.01), fogDirection.z);
+    fogTarget = mix(fogScatter, environmentRadiance(skyDirection, 0.25 * frame.hdrAndEnvironment.w) * ambientIntensity, 0.75 * fogAmount);
+  }
+  radiance = select(mix(radiance, fogTarget, fogAmount * worldMode), radiance * (1.0 - fogAmount * worldMode), alphaMode > 2.5);
+
   let displayedColor = displayRadiance(radiance, exposure, hdrEnabled);
   var outputColor = vec4<f32>(displayedColor, alpha);
   if (alphaMode > 1.5 && alphaMode < 2.5) {
@@ -911,11 +922,25 @@ export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
-@group(0) @binding(2) var<uniform> resolution: vec4<f32>;
+// resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
+struct PostUniforms {
+  resolution: vec4<f32>,
+  grade: vec4<f32>,
+  finish: vec4<f32>,
+};
+@group(0) @binding(2) var<uniform> post: PostUniforms;
+@group(0) @binding(3) var bloomTexture: texture_2d<f32>;
 ${transformWgsl}
 ${FULLSCREEN_TRIANGLE_WGSL}
 fn luminance(color: vec3<f32>) -> f32 {
   return dot(color, vec3<f32>(0.299, 0.587, 0.114));
+}
+
+// Interleaved gradient noise of one 8-bit step (src/post.js OUTPUT_DITHER_FUNCTION): 64 patterns, one per millisecond of frame time.
+fn outputDither(pixel: vec2<f32>, frameTime: f32) -> f32 {
+  let rawSlot = floor(frameTime * 1000.0 + 0.5);
+  let slot = rawSlot - 64.0 * floor(rawSlot / 64.0);
+  return (fract(52.9829189 * fract(dot(pixel + 5.588238 * slot, vec2<f32>(0.06711056, 0.00583715)))) - 0.5) / 255.0;
 }
 
 fn sampleFrame(uv: vec2<f32>) -> vec3<f32> {
@@ -925,7 +950,7 @@ fn sampleFrame(uv: vec2<f32>) -> vec3<f32> {
 @fragment
 fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   let uv = input.textureCoordinate;
-  let texel = vec2<f32>(1.0) / max(resolution.xy, vec2<f32>(1.0));
+  let texel = vec2<f32>(1.0) / max(post.resolution.xy, vec2<f32>(1.0));
   let center = sampleFrame(uv);
   let northwest = sampleFrame(uv + vec2<f32>(-1.0, -1.0) * texel);
   let northeast = sampleFrame(uv + vec2<f32>(1.0, -1.0) * texel);
@@ -951,7 +976,30 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   if (maximumLuma - minimumLuma < max(0.03, maximumLuma * 0.125)) {
     color = center;
   }
+  if (post.finish.y > 0.0) {
+    color += textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
+  }
   let mapped = selectedViewTransform(color);
-  return vec4<f32>(pow(mapped, vec3<f32>(1.0 / 2.2)), 1.0);
+  color = pow(mapped, vec3<f32>(1.0 / 2.2));
+  // The grade runs on the display colour, in the order of the WebGL2 post pass.
+  if (post.grade.x != 1.0) {
+    color = mix(vec3<f32>(luminance(color)), color, post.grade.x);
+  }
+  if (post.grade.y != 1.0) {
+    color = (color - 0.5) * post.grade.y + 0.5;
+  }
+  if (post.grade.z != 0.0) {
+    color = color * vec3<f32>(1.0 + post.grade.z * 0.1, 1.0, 1.0 - post.grade.z * 0.1);
+  }
+  let centered = uv * 2.0 - 1.0;
+  color = color * max(0.0, 1.0 - post.grade.w * dot(centered, centered));
+  // WebGL2 counts pixels from the bottom left, so the row is flipped to give the same noise.
+  let glPixel = vec2<f32>(input.clipPosition.x, post.resolution.y - input.clipPosition.y);
+  let grain = fract(sin(dot(glPixel + floor(post.finish.z * 24.0), vec2<f32>(12.9898, 78.233))) * 43758.5453) - 0.5;
+  color = color + grain * post.finish.x;
+  if (post.finish.w > 0.5) {
+    color = color + outputDither(glPixel, post.finish.z);
+  }
+  return vec4<f32>(color, 1.0);
 }`;
 }

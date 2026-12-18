@@ -2,6 +2,7 @@ import { mat4 } from 'gl-matrix';
 import { applyProjection } from './camera.js';
 import { clearColourFor, resolveBackground } from './clear-colour.js';
 import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
+import { fittedFogDensity } from './fog-fit.js';
 import { WebGL2GlazeBackend } from './glaze-backend-webgl2.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
 import {
@@ -43,6 +44,8 @@ import { fitStudioShadowView } from './studio-shadow-fit.js';
 import { TranslucentOrder } from './translucent-order.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 import { acquireWebGpuDevice } from './webgpu-device.js';
+import { isBloomActive, resolveEffects } from './effects.js';
+import { WebGpuBloomChain, packPostUniforms, POST_UNIFORM_BYTES, POST_UNIFORM_FLOATS, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
 import { probeDevices, resolveBackends, runWithBackends } from './device-policy.js';
 
 const DEFAULT_MSAA_SAMPLES = 4;
@@ -173,6 +176,8 @@ export class WebGPUGlazeRenderer {
 
     this.sceneParts = this.ground && !this.world ? [...parts, createStudioFloorPart(computeStudioFloorHeight(parts))] : [...parts];
     this.fitParts = [...parts];
+    // A world scene that sets no fogDensity gets the density fitted to its size, as in the WebGL2 renderer.
+    this.fittedFogDensity = this.world ? fittedFogDensity(parts) : undefined;
     this.fitBounds = undefined;
     this.lighting = createLightingState();
     this.view = mat4.create();
@@ -222,9 +227,12 @@ export class WebGPUGlazeRenderer {
     if (this.hdr) {
       this.postUniformBuffer = device.createBuffer({
         label: 'glaze-webgpu-post-uniforms',
-        size: 16,
+        size: POST_UNIFORM_BYTES,
         usage: bufferUsage.UNIFORM | bufferUsage.COPY_DST,
       });
+      this.postUniformScratch = new Float32Array(POST_UNIFORM_FLOATS);
+      this.fallbackBloomTexture = createSolidWhiteFloat16Texture(device, 'glaze-webgpu-bloom-fallback');
+      this.bloomChain = null;
     }
 
     this.layouts = createWebGpuBindGroupLayouts(device, { hdr: this.hdr });
@@ -392,6 +400,7 @@ export class WebGPUGlazeRenderer {
     this.msaaColorTexture?.destroy?.();
     this.msaaDepthTexture?.destroy?.();
     this.hdrResolveTexture?.destroy?.();
+    this.releaseBloomChain();
     this.targetWidth = width;
     this.targetHeight = height;
 
@@ -426,20 +435,37 @@ export class WebGPUGlazeRenderer {
       });
       this.hdrResolveView = this.hdrResolveTexture.createView();
       device.queue.writeBuffer(this.postUniformBuffer, 0, new Float32Array([width, height, 0, 0]));
-      this.postBindGroup = device.createBindGroup({
-        label: 'glaze-webgpu-post-bind-group',
-        layout: this.layouts.postBindGroupLayout,
-        entries: [
-          { binding: 0, resource: this.hdrResolveView },
-          { binding: 1, resource: this.postSampler },
-          { binding: 2, resource: { buffer: this.postUniformBuffer } },
-        ],
-      });
+      this.postBindGroup = this.createPostBindGroup(this.fallbackBloomTexture.createView());
     } else {
       this.hdrResolveTexture = null;
       this.hdrResolveView = null;
       this.postBindGroup = null;
     }
+  }
+
+  createPostBindGroup(bloomView) {
+    return this.device.createBindGroup({
+      label: 'glaze-webgpu-post-bind-group',
+      layout: this.layouts.postBindGroupLayout,
+      entries: [
+        { binding: 0, resource: this.hdrResolveView },
+        { binding: 1, resource: this.postSampler },
+        { binding: 2, resource: { buffer: this.postUniformBuffer } },
+        { binding: 3, resource: bloomView },
+      ],
+    });
+  }
+
+  releaseBloomChain() {
+    this.bloomChain?.dispose();
+    this.bloomChain = null;
+  }
+
+  // The bloom targets are made on the first frame that blooms, so a scene without bloom pays nothing for them.
+  ensureBloomChain() {
+    if (this.bloomChain) return;
+    this.bloomChain = new WebGpuBloomChain(this.device, { sampler: this.postSampler, sourceView: this.hdrResolveView, width: this.targetWidth, height: this.targetHeight });
+    this.postBindGroup = this.createPostBindGroup(this.bloomChain.resultView);
   }
 
   buildBatches() {
@@ -706,7 +732,8 @@ export class WebGPUGlazeRenderer {
     const depthTargetBytes = this.targetWidth * this.targetHeight * 4 * msaaFactor;
     const shadowBytes = this.shadowMapSize * this.shadowMapSize * 4;
     const tintShadowBytes = this.tintShadowTexture ? TINT_SHADOW_MAP_SIZE * TINT_SHADOW_MAP_SIZE * 8 : 0;
-    const targetBytes = colorTargetBytes + hdrResolveBytes + depthTargetBytes + shadowBytes + tintShadowBytes;
+    const bloomBytes = this.bloomChain?.byteLength() ?? 0;
+    const targetBytes = colorTargetBytes + hdrResolveBytes + bloomBytes + depthTargetBytes + shadowBytes + tintShadowBytes;
     const environmentBytes = this.activeEnvironment?.bytes ?? 0;
     return {
       geometryBytes: this.stats.geometryBytes,
@@ -826,7 +853,8 @@ export class WebGPUGlazeRenderer {
     }
 
     floats[offsets.hdrAndEnvironment] = this.hdr ? 1 : 0;
-    floats[offsets.hdrAndEnvironment + 1] = envActive ? 1 : 0;
+    // 2 means the environment map is also the background, which fog blends toward (WebGL2 environmentEnabled).
+    floats[offsets.hdrAndEnvironment + 1] = envActive ? (environmentMap.showBackground && !this.transparent ? 2 : 1) : 0;
     floats[offsets.hdrAndEnvironment + 2] = envIntensity;
     floats[offsets.hdrAndEnvironment + 3] = levelMax;
 
@@ -1006,6 +1034,7 @@ export class WebGPUGlazeRenderer {
       ...this.environment,
       ...frame.environment,
     };
+    environment.fogDensity ??= this.fittedFogDensity ?? 0.006;
     updateLightingState(this.lighting, environment, { world: this.world });
 
     let rebindFrame = this.ensureEnvironment(environment.map ?? null);
@@ -1037,6 +1066,14 @@ export class WebGPUGlazeRenderer {
     const pixelsPerUnit = 0.5 * height * this.projection[5];
 
     this.writeFrameUniforms(frame, environment, this.cachedShadowBias, this.hasOpaqueCasters, this.hasTintedCasters);
+
+    const effects = resolveEffects(frame.effects);
+    const postEffects = webGpuPostEffectsActive(effects);
+    if (postEffects && !this.hdr) {
+      throw new Error('Post effects (bloom, grade, vignette, grain, dither) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
+    }
+    const bloomActive = isBloomActive(effects);
+    if (bloomActive) this.ensureBloomChain();
 
     const clearColor = clearColourFor(this.background, this.transparent);
     const encoder = this.device.createCommandEncoder({ label: 'glaze-webgpu-frame' });
@@ -1203,7 +1240,10 @@ export class WebGPUGlazeRenderer {
     }
     opaquePass.end();
 
+    if (bloomActive) drawCalls += this.bloomChain.record(encoder, effects.bloom);
+
     if (this.hdr) {
+      this.device.queue.writeBuffer(this.postUniformBuffer, 0, packPostUniforms(this.postUniformScratch, { width, height, effects, time: frame.time ?? 0 }));
       const postPass = encoder.beginRenderPass({
         label: 'glaze-webgpu-post-pass',
         colorAttachments: [{
@@ -1238,6 +1278,8 @@ export class WebGPUGlazeRenderer {
     this.msaaColorTexture?.destroy?.();
     this.msaaDepthTexture?.destroy?.();
     this.hdrResolveTexture?.destroy?.();
+    this.releaseBloomChain();
+    this.fallbackBloomTexture?.destroy?.();
     this.whiteTexture?.destroy?.();
     this.fallbackEnvironment?.dispose?.();
     this.environmentResources?.dispose?.();
