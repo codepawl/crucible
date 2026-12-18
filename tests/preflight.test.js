@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_CONCURRENCY, isVersionBump, manualChecksFor, planChecks, runChecks } from '../scripts/preflight.mjs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DEFAULT_CONCURRENCY, GATES_ONLY_REASON, LAST_PASS_PATH, LEFT_TO_CI_PREFIX, isVersionBump, lastPassRecord, manualChecksFor, planChecks, readLastPass, runChecks, shouldRecordPass } from '../scripts/preflight.mjs';
 
 function checkNamed(checks, name) {
   return checks.find(check => check.name === name);
@@ -74,6 +77,74 @@ test('preflight runs affected tests only when --skip-tests is set', () => {
   assert.deepEqual(defaultBase.command, ['node', 'scripts/test-affected.mjs']);
   const full = checkNamed(planChecks(['docs/guide.md']), 'affected tests');
   assert.match(full.skipped, /full unit test pass/);
+});
+
+test('the pre-push cap reaches test-affected only with --skip-tests', () => {
+  const capped = checkNamed(planChecks(['src/shaders.js'], { skipTests: true, baseRef: 'origin/main', affectedCap: 60 }), 'affected tests');
+  assert.deepEqual(capped.command, ['node', 'scripts/test-affected.mjs', '--base', 'origin/main', '--cap', '60']);
+  assert.equal(capped.skipped, null);
+  assert.equal(capped.echoPrefix, LEFT_TO_CI_PREFIX);
+  const uncapped = checkNamed(planChecks(['src/shaders.js'], { skipTests: true }), 'affected tests');
+  assert.deepEqual(uncapped.command, ['node', 'scripts/test-affected.mjs']);
+  const full = checkNamed(planChecks(['src/shaders.js'], { affectedCap: 60 }), 'affected tests');
+  assert.match(full.skipped, /full unit test pass/);
+});
+
+test('--gates-only skips the affected tests and keeps the cheap gates', () => {
+  const paths = ['src/shaders.js', 'docs/guide.md', 'CHANGELOG.md'];
+  const checks = planChecks(paths, { skipTests: true, gatesOnly: true });
+  assert.equal(checkNamed(checks, 'affected tests').skipped, GATES_ONLY_REASON);
+  for (const name of ['links', 'names', 'size']) assert.equal(checkNamed(checks, name).skipped, null, name);
+  assert.match(checkNamed(checks, 'protected files').failure, /CHANGELOG\.md/);
+  assert.match(checkNamed(checks, 'change note').failure, /no changes\/<issue>\.md/);
+  const withoutSkipTests = checkNamed(planChecks(paths, { gatesOnly: true }), 'affected tests');
+  assert.match(withoutSkipTests.skipped, /full unit test pass/);
+});
+
+test('runChecks copies the left-to-CI line from a check log into its output', async () => {
+  const outputs = [];
+  const log = `Running 40 of 900 affected test file(s).\n${LEFT_TO_CI_PREFIX} 860 of 900 affected test files.\nok\n`;
+  const checks = [{ name: 'affected tests', command: ['node', 'x'], skipped: null, echoPrefix: LEFT_TO_CI_PREFIX, fix: 'fix' }];
+  const results = await runChecks(checks, {
+    writeOutput: text => outputs.push(text),
+    readLog: () => log,
+    rootFolder: '/repo',
+    runCommand: async () => ({ code: 0, logPath: '/repo/artifacts/preflight/affected-tests.log' }),
+  });
+  assert.equal(results[0].status, 'ok');
+  assert.deepEqual(outputs.filter(text => text.startsWith(LEFT_TO_CI_PREFIX)), [`${LEFT_TO_CI_PREFIX} 860 of 900 affected test files.\n`]);
+});
+
+test('a passing run on a clean, unchanged tree against origin/main records its tree', () => {
+  const passing = { failed: false, args: ['--skip-tests'], baseRef: 'origin/main', treeBefore: 'abc', treeAfter: 'abc', cleanBefore: true, cleanAfter: true };
+  assert.equal(shouldRecordPass(passing), true);
+  assert.equal(shouldRecordPass({ ...passing, args: [] }), true, 'a full run records');
+  assert.equal(shouldRecordPass({ ...passing, failed: true }), false);
+  assert.equal(shouldRecordPass({ ...passing, args: ['--skip-tests', '--gates-only'] }), false, 'a run without tests never records');
+  assert.equal(shouldRecordPass({ ...passing, baseRef: 'HEAD' }), false, 'another base can leave nothing to test');
+  assert.equal(shouldRecordPass({ ...passing, cleanBefore: false }), false, 'a dirty tree is not the pushed tree');
+  assert.equal(shouldRecordPass({ ...passing, cleanAfter: false }), false);
+  assert.equal(shouldRecordPass({ ...passing, treeAfter: 'def' }), false, 'a commit during the run moves the tree');
+  assert.equal(shouldRecordPass({ ...passing, treeBefore: null, treeAfter: null }), false);
+});
+
+test('the last-pass record round-trips and a broken file reads as no pass', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'crucible-last-pass-'));
+  try {
+    assert.equal(readLastPass(folder), null);
+    const record = lastPassRecord({ tree: 'abc', args: ['--skip-tests', '--affected-cap', '60'], now: new Date('2026-12-18T00:00:00Z') });
+    assert.deepEqual(record, { tree: 'abc', base: 'origin/main', mode: 'skip-tests', capped: true, recordedAt: '2026-12-18T00:00:00.000Z' });
+    assert.equal(lastPassRecord({ tree: 'abc', args: [] }).mode, 'full');
+    mkdirSync(join(folder, 'artifacts', 'preflight'), { recursive: true });
+    writeFileSync(join(folder, LAST_PASS_PATH), JSON.stringify(record));
+    assert.deepEqual(readLastPass(folder), record);
+    writeFileSync(join(folder, LAST_PASS_PATH), '{not json');
+    assert.equal(readLastPass(folder), null);
+    writeFileSync(join(folder, LAST_PASS_PATH), '{"tree": 7}');
+    assert.equal(readLastPass(folder), null);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test('manual GPU checks are pointed out by the files they cover', () => {

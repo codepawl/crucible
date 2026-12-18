@@ -5,8 +5,10 @@
 //        npm run preflight -- --skip-tests  run only the affected unit tests (scripts/test-affected.mjs) and skip the rest and the coverage gate
 //        npm run preflight -- --json        print the summary as JSON after the logs
 //        npm run preflight -- --base <ref>  compare with another ref than origin/main
+// The pre-push hook (scripts/pre-push.mjs) adds --affected-cap <n>, which hands the affected tests a cap, or --gates-only,
+// which skips them because artifacts/preflight/last-pass.json says this tree already passed (#4310).
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, mkdirSync, readFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isScannedPath } from './check-names.mjs';
@@ -19,6 +21,10 @@ import { lockMachineForLocalTests } from './machine-lock.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const logFolder = join(root, 'artifacts', 'preflight');
 const failingLogTailLines = 30;
+export const LAST_PASS_PATH = 'artifacts/preflight/last-pass.json';
+// scripts/test-affected.mjs prints a line that starts with this when the cap cuts the set; preflight copies it to its output.
+export const LEFT_TO_CI_PREFIX = 'Left to CI:';
+export const GATES_ONLY_REASON = `this tree already passed preflight (${LAST_PASS_PATH})`;
 
 // Files a pull request must never edit. Each one is reset by a maintainer at release time.
 export const PROTECTED_FILES = Object.freeze({
@@ -62,7 +68,8 @@ export function isVersionBump(basePackageText, headPackageText) {
 // `baseRef` is the ref size and tool cost compare with; `releaseProblem` is what check-release-changelog.mjs found on a release.
 // `addedPaths` are the changed paths this branch adds. Only an added note is this pull request's note: a deleted note, or an
 // edit of a note another pull request added, is a change to something else. Without it every changed path counts as added.
-export function planChecks(changedPaths, { skipTests = false, release = false, baseRef = null, releaseProblem = null, addedPaths = null } = {}) {
+// `affectedCap` caps the affected tests (scripts/test-affected.mjs --cap); `gatesOnly` skips them. Both only apply with `skipTests`.
+export function planChecks(changedPaths, { skipTests = false, release = false, baseRef = null, releaseProblem = null, addedPaths = null, affectedCap = null, gatesOnly = false } = {}) {
   const baseArguments = baseRef ? ['--', '--base', baseRef] : [];
   const paths = changedPaths.map(path => path.replace(/\\/g, '/'));
   const addedNotePaths = (addedPaths ?? changedPaths).map(path => path.replace(/\\/g, '/'));
@@ -146,10 +153,14 @@ export function planChecks(changedPaths, { skipTests = false, release = false, b
   });
 
   const testSkip = skipTests ? 'skipped with --skip-tests' : null;
+  let affectedSkip = skipTests ? null : 'the full unit test pass below covers them';
+  if (skipTests && gatesOnly) affectedSkip = GATES_ONLY_REASON;
+  const capArguments = skipTests && affectedCap !== null ? ['--cap', String(affectedCap)] : [];
   checks.push({
     name: 'affected tests',
-    command: ['node', 'scripts/test-affected.mjs', ...(baseRef ? ['--base', baseRef] : [])],
-    skipped: skipTests ? null : 'the full unit test pass below covers them',
+    command: ['node', 'scripts/test-affected.mjs', ...(baseRef ? ['--base', baseRef] : []), ...capArguments],
+    skipped: affectedSkip,
+    echoPrefix: LEFT_TO_CI_PREFIX,
     fix: 'Run the failing file alone with node --test tests/<file>.test.js. Never weaken a test to make it pass.',
   });
   checks.push({
@@ -316,6 +327,10 @@ export async function runChecks(checks, {
     const normalizedRoot = rootFolder.replace(/\\/g, '/');
     const normalizedLog = logPath.replace(/\\/g, '/');
     const log = normalizedLog.startsWith(normalizedRoot) ? normalizedLog.slice(normalizedRoot.length) : normalizedLog;
+    if (check.echoPrefix) {
+      const echoed = readLog(logPath).split(/\r?\n/).filter(line => line.startsWith(check.echoPrefix));
+      for (const line of echoed) writeOutput(`${line}\n`);
+    }
     if (code === 0) {
       finish(index, check, { name: check.name, status: 'ok', detail: `${seconds} s`, log });
     } else {
@@ -372,8 +387,57 @@ export async function planFromArguments(args, baseRef, folder = root) {
   const changedPaths = changedPathsSince(baseRef, folder);
   const release = isVersionBump(git(['show', `${baseRef}:package.json`], folder), readFileSync(join(folder, 'package.json'), 'utf8'));
   const releaseProblem = release ? await readReleaseProblem(folder) : null;
-  const checks = planChecks(changedPaths, { skipTests: args.includes('--skip-tests'), release, baseRef, releaseProblem, addedPaths: addedPathsSince(baseRef, folder) });
+  const capText = valueAfter(args, '--affected-cap');
+  const affectedCap = capText === null ? null : parseAffectedCap(capText);
+  const checks = planChecks(changedPaths, {
+    skipTests: args.includes('--skip-tests') || args.includes('--gates-only'),
+    gatesOnly: args.includes('--gates-only'),
+    affectedCap,
+    release,
+    baseRef,
+    releaseProblem,
+    addedPaths: addedPathsSince(baseRef, folder),
+  });
   return { changedPaths, checks };
+}
+
+function parseAffectedCap(text) {
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 1) throw new Error('--affected-cap needs a whole number of test files, for example --affected-cap 60.');
+  return value;
+}
+
+// Decides whether a run earns a last-pass record. Only a run whose tests ran in full (no --gates-only), on a clean tree
+// compared with origin/main, counts: a dirty tree is not the tree git pushes, and another base can make the affected set empty.
+// Pure, so tests can call it without git.
+export function shouldRecordPass({ failed, args, baseRef, treeBefore, treeAfter, cleanBefore, cleanAfter }) {
+  if (failed) return false;
+  if (args.includes('--gates-only')) return false;
+  if (baseRef !== 'origin/main') return false;
+  if (!cleanBefore || !cleanAfter) return false;
+  return Boolean(treeBefore) && treeBefore === treeAfter;
+}
+
+export function lastPassRecord({ tree, args, now = new Date() }) {
+  const mode = args.includes('--skip-tests') ? 'skip-tests' : 'full';
+  return { tree, base: 'origin/main', mode, capped: args.includes('--affected-cap'), recordedAt: now.toISOString() };
+}
+
+// The recorded pass, or null when there is none or it does not parse.
+export function readLastPass(folder = root) {
+  const path = join(folder, LAST_PASS_PATH);
+  if (!existsSync(path)) return null;
+  try {
+    const record = JSON.parse(readFileSync(path, 'utf8'));
+    return typeof record?.tree === 'string' ? record : null;
+  } catch {
+    return null;
+  }
+}
+
+function treeState(folder = root) {
+  const status = git(['status', '--porcelain', '--untracked-files=normal'], folder);
+  return { tree: git(['rev-parse', 'HEAD^{tree}'], folder), clean: status === '' };
 }
 
 async function main(args) {
@@ -390,14 +454,20 @@ async function main(args) {
 
   const { changedPaths, checks } = await planFromArguments(args, baseRef);
   console.log(`${changedPaths.length} files changed since ${baseRef}.`);
+  const before = treeState();
   await lockMachineForLocalTests('npm run preflight');
   const results = await runChecks(checks);
+  const after = treeState();
   const manualChecks = manualChecksFor(changedPaths);
   printSummary(results, manualChecks);
   if (args.includes('--json')) {
     console.log(JSON.stringify({ base: baseRef, results, manualChecks: manualChecks.map(check => check.command) }, null, 2));
   }
   const failed = results.some(result => result.status === 'fail');
+  const record = shouldRecordPass({ failed, args, baseRef, treeBefore: before.tree, treeAfter: after.tree, cleanBefore: before.clean, cleanAfter: after.clean });
+  if (record) {
+    writeFileSync(join(root, LAST_PASS_PATH), `${JSON.stringify(lastPassRecord({ tree: after.tree, args }), null, 2)}\n`);
+  }
   console.log(failed ? '\nPreflight failed. The Test workflow would fail the same way.' : '\nPreflight passed.');
   process.exit(failed ? 1 : 0);
 }
