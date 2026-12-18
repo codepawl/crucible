@@ -1,0 +1,1 @@
+- tool:scene_export_glb: maxNormalTextureSize lets an agent keep 2048 px normals on a hero asset or shrink them for a phone, and the KTX2 choices are named for what they are for

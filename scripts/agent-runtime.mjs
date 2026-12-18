@@ -1970,10 +1970,11 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return result;
       });
     },
-    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression, variants, textureCompression }) {
-      const { textureCompression: chosenTextures, ...chosen } = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression, variants, textureCompression });
+    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName, compression, variants, textureCompression, maxNormalTextureSize }) {
+      const checked = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize, compression, variants, textureCompression, maxNormalTextureSize });
+      const { textureCompression: chosenTextures, maxNormalTextureSize: maximumNormalSize, ...chosen } = checked;
       if (fileName !== undefined) checkExportFileName(fileName, MESH_EXPORT_FORMATS[chosen.format]?.extension ?? 'glb');
-      const wantsKtx2 = chosenTextures === 'ktx2' || chosenTextures === 'ktx2-sharp';
+      const wantsKtx2 = chosenTextures !== undefined && chosenTextures !== 'none';
       return enqueue(async () => {
         const encoder = wantsKtx2 ? await prepareKtx2Encoder() : undefined;
         await requirePreviewRenderer();
@@ -1983,7 +1984,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const { data, ...summary } = exported;
         const exportedBytes = Buffer.from(data, 'base64');
         const isGlb = chosen.format === 'glb';
-        const { bytes, textureMemory } = isGlb ? await applyExportTextures(exportedBytes, { textureCompression: chosenTextures, maximumTextureSize: maxTextureSize, encoder }) : { bytes: exportedBytes };
+        const { bytes, textureMemory } = isGlb ? await applyExportTextures(exportedBytes, { textureCompression: chosenTextures, maximumTextureSize: maxTextureSize, maximumNormalSize, encoder }) : { bytes: exportedBytes };
         const file = await saveGlbExport(bytes, MESH_EXPORT_FORMATS[chosen.format], fileName);
         return { ...summary, ...file, ...(textureMemory && { textureMemory }) };
       });
