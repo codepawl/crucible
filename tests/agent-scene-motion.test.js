@@ -109,6 +109,26 @@ test('a restore poses the scene at the time it had when the checkpoint was saved
   assert.equal(scene.motionTime, 1, 'undo returns to the time that revision was drawn at');
 });
 
+test('a checkpoint saved at the authored base pose restores to the base pose, not the keyed pose at 0', () => {
+  const input = recipe();
+  input.motion.tracks[0].keyframes[0].value = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+  const scene = createAgentScene(input);
+  const keyedX = scene.parts[0].matrix[12];
+  scene.sampleMotion(null);
+  const baseX = scene.parts[0].matrix[12];
+  assert.notEqual(baseX, keyedX, 'the base pose differs from the pose at 0');
+  const checkpoint = scene.checkpoint();
+  scene.sampleMotion(1);
+  scene.restore(checkpoint, { expectedRevision: 0 });
+  assert.equal(scene.motionTime, null);
+  assert.equal(scene.parts[0].matrix[12], baseX);
+  scene.sampleMotion(null);
+  scene.apply([{ type: 'set-camera', eye: [6, 4, 6], target: [0, 0, 0] }], { expectedRevision: 1 });
+  scene.sampleMotion(1);
+  scene.restoreRevision(1, { expectedRevision: 2 });
+  assert.equal(scene.parts[0].matrix[12], baseX, 'undo to a revision drawn at the base pose shows the base pose');
+});
+
 test('final batch reference validation prevents dangling tracks and permits atomic replacement', () => {
   const scene = createAgentScene(recipe());
   scene.sampleMotion(1);

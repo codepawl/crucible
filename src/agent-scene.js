@@ -1594,7 +1594,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     stagedState.terrainLodNodes = recipe.geometries.some(geometry => geometry.type === 'terrain') ? agentSceneModule('terrain').terrainLodNodesOf(recipe) : [];
     const animated = Boolean(stagedState.motionSampler || stagedState.physicsSampler || stagedState.particleSampler || stagedState.billboardSampler || assetRuntime.animators.length);
     stagedState.poseGraph = animated ? compile(recipe, geometries, localBounds, limits) : null;
-    stagedState.initialPose = animated ? poseAtPlayhead(stagedState, preferred ? preferred.motionTime : state?.motionTime) : stagePose(stagedState, null);
+    // A snapshot saved at the authored base pose (time null) restores to that pose, not to the keyed pose at 0.
+    const restoresBasePose = preferred?.motionTime === null;
+    stagedState.initialPose = animated && !restoresBasePose ? poseAtPlayhead(stagedState, preferred ? preferred.motionTime : state?.motionTime) : stagePose(stagedState, null);
     return stagedState;
   }
 
