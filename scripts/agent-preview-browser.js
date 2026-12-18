@@ -312,6 +312,13 @@ function webGpuRenderInfo(renderer, diagnostics) {
     samples: renderer.samples,
     hdr: renderer.hdr,
     depth: false,
+    // The same counts the WebGL2 renderer reports, so a look shows geometry and buffers coming and going on either renderer.
+    // Skins and morphs draw on WebGL2 in the preview, so a WebGPU scene has no skin or morph textures.
+    geometryBuffers: new Set(renderer.sceneParts.map(part => part.geometry)).size,
+    materialTextures: renderer.gpuTextures?.length ?? 0,
+    skinTextures: 0,
+    morphTextures: 0,
+    gpuBuffers: renderer.gpuBuffers?.length ?? 0,
     drawBatches: renderer.batches?.length ?? 0,
     renderer: 'webgpu',
     ...(diagnostics.length ? { diagnostics } : {}),
