@@ -25,6 +25,9 @@ const FALLBACK_CHARACTER = '?';
 const DEFAULT_RESOLUTION = 256;
 const DEFAULT_FONT_SIZE_SHARE = 0.5;
 const FIT_SEARCH_PASSES = 24;
+// Why 64: a glyph with marks (Vietnamese ạ ệ ữ) has stroke gaps near 1/16 of an em, so at 64 pixels per em they span about
+// 4 pixels and survive the bilinear sample; at the old 20 pixels per em they were 1 pixel and blurred away.
+const READABLE_PIXELS_PER_EM = 64;
 
 function checkedNumber(path, value, [minimum, maximum], example) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum) {
@@ -82,7 +85,18 @@ export function normalizeTextPanel(value) {
   if (typeof panel.wrap !== 'boolean') throw invalidField('text.wrap', value.wrap, 'true or false', TypeError);
   if (value.background !== undefined && value.background !== null) panel.background = checkedColor('text.background', value.background);
   if (value.fontSize === undefined) panel.fontSize = fittingFontSize(panel);
+  if (value.resolution === undefined) panel.resolution = readableResolution(panel);
   return panel;
+}
+
+// Without a caller resolution, raises the default so the final font size gets READABLE_PIXELS_PER_EM texture pixels per em.
+// It never goes below the default, which keeps panels that already read well byte for byte as before, and it stops at the
+// resolution limit and at the resolution whose texture fills the longest allowed side (more would only be scaled back).
+function readableResolution(panel) {
+  const sideCap = Math.floor(TEXT_PANEL_LIMITS.maxTextureSide / Math.max(panel.width, panel.height));
+  const ceiling = Math.max(DEFAULT_RESOLUTION, Math.min(TEXT_PANEL_LIMITS.resolution[1], sideCap));
+  const wanted = Math.ceil(READABLE_PIXELS_PER_EM / panel.fontSize);
+  return Math.min(ceiling, Math.max(DEFAULT_RESOLUTION, wanted));
 }
 
 function blockFits(panel, fontSize, availableHeight) {

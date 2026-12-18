@@ -357,3 +357,21 @@ test('a default size that already fits stays half the height and a given size is
   const given = normalizeTextPanel({ content: 'one two three four five six seven eight nine ten', width: 1, height: 0.4, fontSize: 0.3 });
   assert.equal(given.fontSize, 0.3);
 });
+
+test('a fitted small font gets readable pixels per em from the default resolution, an explicit one is kept (#4304)', () => {
+  const content = 'Dòng chữ dài này phải xuống nhiều dòng để thử độ rõ của chữ nhỏ trên tấm biển này nhé bạn ơi';
+  const panel = normalizeTextPanel({ content, width: 1.2, height: 0.5 });
+  const pixelsPerEm = textPanelTextureSize(panel).width / panel.width * panel.fontSize;
+  assert.ok(panel.fontSize < 0.1, `small font ${panel.fontSize}`);
+  assert.ok(panel.resolution > 256);
+  assert.ok(pixelsPerEm >= 63.5, `${pixelsPerEm} pixels per em`);
+  const explicit = normalizeTextPanel({ content, width: 1.2, height: 0.5, resolution: 100 });
+  assert.equal(explicit.resolution, 100);
+});
+
+test('the raised resolution stops at the texture side cap and a short label keeps 256 (#4304)', () => {
+  const wide = normalizeTextPanel({ content: 'a b c d e f g h i j k l m n o p q r s t u v w x y z '.repeat(8), width: 8, height: 0.4 });
+  assert.ok(wide.resolution >= 128 && wide.resolution <= 2048);
+  assert.ok(textPanelTextureSize(wide).width <= 1024);
+  assert.equal(normalizeTextPanel({ content: 'OPEN', width: 2, height: 0.6 }).resolution, 256);
+});
