@@ -23,7 +23,21 @@ const TEXTURE_MAP = Object.freeze({
   describe: value => materialMapRefusal(value),
 });
 
-export const WEBGPU_OPTION_RULES = Object.freeze({
+// A reflection probe is drawn when it is a well formed environment map the prefilter can read (#4363); anything else stays on WebGL2.
+function reflectionProbeIsDrawable(value) {
+  if (isEmpty(value)) return true;
+  const isSize = size => Number.isInteger(size) && size > 0;
+  if (value.kind !== 'environment-map' || !isSize(value.width) || !isSize(value.height)) return false;
+  if (value.channels !== 3 && value.channels !== 4) return false;
+  return value.data instanceof Float32Array && value.data.length >= value.width * value.height * value.channels;
+}
+
+const REFLECTION_PROBE = Object.freeze({
+  reason: 'this reflection probe is not a well formed environment map (#4363)',
+  neutral: reflectionProbeIsDrawable,
+});
+
+export const WEBGPU_OPTION_RULES =Object.freeze({
   world: DRAWN,
   ground: DRAWN,
   hdr: DRAWN,
@@ -101,7 +115,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   detailNormalScale: refuse('detail normal maps require WebGL2 (#4360)'),
   detailRoughnessStrength: refuse('detail normal maps require WebGL2 (#4360)'),
   detailUvScale: refuse('detail normal maps require WebGL2 (#4360)'),
-  environmentProbe: refuse('environment probes require WebGL2 (#4363)'),
+  environmentProbe: REFLECTION_PROBE,
   foamColor: refuse('water foam requires WebGL2 (#4363)'),
   foamEdge: refuse('water foam requires WebGL2 (#4363)'),
   foamVeins: refuse('water foam requires WebGL2 (#4363)'),

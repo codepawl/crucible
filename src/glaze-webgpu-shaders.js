@@ -18,6 +18,7 @@ import { AGX_CONSTANTS, FILMIC_CONSTANTS, NEUTRAL_CONSTANTS } from './view-trans
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
 import { WEBGPU_DEFORM_WGSL } from './glaze-webgpu-deformation.js';
+import { PROBE_BINDINGS_WGSL, PROBE_FUNCTIONS_WGSL } from './glaze-webgpu-probe-wgsl.js';
 import { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-resources.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
@@ -237,10 +238,13 @@ export function vertexDeformConfig(deformed) {
   };
 }
 
-const ENVIRONMENT_LOOKUP_WGSL = `${EQUIRECTANGULAR_WGSL}
+// The lit shader reads the rotation and intensity through the probe functions (src/glaze-webgpu-probe-wgsl.js), so a batch that
+// has a reflection probe looks up its own room; the background shader reads the frame's map.
+function environmentLookupWgsl({ rotation = 'frame.environmentRotationAndBg.xy', intensity = 'frame.hdrAndEnvironment.z' } = {}) {
+  return `${EQUIRECTANGULAR_WGSL}
 fn environmentDirection(direction: vec3<f32>) -> vec3<f32> {
-  let rotationCos = frame.environmentRotationAndBg.x;
-  let rotationSin = frame.environmentRotationAndBg.y;
+  let rotationCos = ${rotation}.x;
+  let rotationSin = ${rotation}.y;
   return vec3<f32>(
     rotationCos * direction.x - rotationSin * direction.z,
     direction.y,
@@ -249,7 +253,7 @@ fn environmentDirection(direction: vec3<f32>) -> vec3<f32> {
 }
 
 fn environmentRadiance(direction: vec3<f32>, level: f32) -> vec3<f32> {
-  let intensity = frame.hdrAndEnvironment.z;
+  let intensity = ${intensity};
   return textureSampleLevel(
     environmentSpecular,
     environmentRepeatSampler,
@@ -258,6 +262,9 @@ fn environmentRadiance(direction: vec3<f32>, level: f32) -> vec3<f32> {
   ).rgb * intensity;
 }
 `;
+}
+
+const ENVIRONMENT_LOOKUP_WGSL = environmentLookupWgsl();
 
 /** WGSL fullscreen procedural sky shader matching `skyFragment` in `src/post.js`. */
 export function createWebGpuSkyShader() {
@@ -500,13 +507,13 @@ ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(5) var environmentBrdf: texture_2d<f32>;
 @group(0) @binding(6) var environmentClampSampler: sampler;
 @group(0) @binding(7) var tintShadowMap: texture_2d<f32>;
-${cascades ? cascades.bindings : ''}@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
+${PROBE_BINDINGS_WGSL}${cascades ? cascades.bindings : ''}@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 ${baseBindings}${deformHead}
 const PI: f32 = 3.14159265359;
 const ENVIRONMENT_LOOKUP_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_LOOKUP_WIDTH}.0, ${ENVIRONMENT_LOOKUP_HEIGHT}.0);
 const ENVIRONMENT_IRRADIANCE_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_IRRADIANCE_WIDTH}.0, ${ENVIRONMENT_IRRADIANCE_HEIGHT}.0);
-${ENVIRONMENT_LOOKUP_WGSL}
+${PROBE_FUNCTIONS_WGSL}${environmentLookupWgsl({ rotation: 'specularRotation()', intensity: 'specularIntensity()' })}
 
 struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
@@ -600,7 +607,10 @@ fn environmentBrdfLookup(normalView: f32, roughness: f32) -> vec2<f32> {
 
 fn environmentIrradianceGrid(mapped: vec3<f32>) -> vec3<f32> {
   let coordinates = equirectangularFromDirection(mapped);
-  let column = coordinates.x * ENVIRONMENT_IRRADIANCE_SIZE.x + 1.0;
+  // A surface facing straight up or down has no azimuth: the sign of a zero or the rounding of a matrix product picked the
+  // column, and the softbox HDRI differs 4 percent across the ring around the pole. Read the same column WebGL2 lands on.
+  let nearPole = abs(mapped.x) + abs(mapped.z) < 0.00002;
+  let column = select(coordinates.x, 0.5, nearPole) * ENVIRONMENT_IRRADIANCE_SIZE.x + 1.0;
   let row = ${ENVIRONMENT_BRDF_SIZE}.0 + clamp(coordinates.y * ENVIRONMENT_IRRADIANCE_SIZE.y, 0.5, ENVIRONMENT_IRRADIANCE_SIZE.y - 0.5);
   return textureSampleLevel(environmentBrdf, environmentClampSampler, vec2<f32>(column, row) / ENVIRONMENT_LOOKUP_SIZE, 0.0).rgb;
 }
@@ -631,7 +641,7 @@ fn environmentLighting(
 ) -> LitContribution {
   let singleScatter = baseReflectance * brdfLookup.x + grazingReflectance * brdfLookup.y;
   let specularColor = singleScatter * directSpecularGain;
-  let levelMax = frame.hdrAndEnvironment.w;
+  let levelMax = specularLevelMax();
   let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient * normalMapSpecularFade;
   let diffuse = environmentDiffuse(normal) * color * (1.0 - metallic) * (vec3<f32>(1.0) - specularColor) * occlusion * ambient;
   return LitContribution(specular + diffuse, specular);
@@ -863,7 +873,8 @@ ${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
   }
 
   var occlusion = 1.0;
-${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  let reflected = reflect(-viewDirection, normal);
+${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewDirection, normal);
+  reflected = probeSampleDirection(reflected, input.worldPosition);
   if (environmentEnabled) {
     occlusion *= mix(1.0, mix(0.25, 1.0, visibility), room * (1.0 - metallic));
     let ambientMix = frame.ambientSkyAndMix.w;
@@ -888,11 +899,14 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  let reflected = reflect(-viewD
   } else {
     let reflectance = fresnel(max(dot(normal, viewDirection), 0.0), baseReflectance, grazingReflectance);
     let fogColor = frame.fogAndFloor.xyz;
-    let surroundings = select(
+    var surroundings = select(
       studioEnvironment(reflected, roughness),
       mix(fogColor * 0.8, vec3<f32>(0.20, 0.38, 0.52) * 1.6, smoothstep(-0.15, 0.7, reflected.y)),
       worldMode > 0.5,
     );
+    if (probeActive()) {
+      surroundings = environmentRadiance(reflected, roughness * specularLevelMax()) / probeSurroundingsWeight(daylight, worldMode);
+    }
     let surroundingsSpecular = surroundings * reflectance * (1.0 - roughness * 0.55) * mix(1.0, 0.5 * daylight, worldMode) * occlusion * ambientIntensity;
     radiance += surroundingsSpecular;
     blendSpecular += surroundingsSpecular;
@@ -907,7 +921,7 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  let reflected = reflect(-viewD
   var fogTarget = fogScatter;
   if (frame.hdrAndEnvironment.y > 1.5) {
     let skyDirection = vec3<f32>(fogDirection.x, max(fogDirection.y, 0.01), fogDirection.z);
-    fogTarget = mix(fogScatter, environmentRadiance(skyDirection, 0.25 * frame.hdrAndEnvironment.w) * ambientIntensity, 0.75 * fogAmount);
+    fogTarget = mix(fogScatter, environmentRadiance(skyDirection, 0.25 * specularLevelMax()) * ambientIntensity, 0.75 * fogAmount);
   }
   radiance = select(mix(radiance, fogTarget, fogAmount * worldMode), radiance * (1.0 - fogAmount * worldMode), alphaMode > 2.5);
 
