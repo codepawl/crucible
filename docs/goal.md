@@ -18,7 +18,7 @@ Every surface follows from this:
 
 **AI-native 3D + 2D motion and video (`crucible-mcp` & addons).** Addons and `crucible-mcp` provide the open `.cru` v2 recipe format, procedural and imported mesh editing (`mesh_edit`, `mesh_stack`, `Foil` semantic UV packing), camera and object animation, structured 2D overlays (`canvas2d`, `kinetic-text`), shot timelines, and hardware-accelerated browser MP4 export.
 
-**Bounded agent surface.** Cold agents drive Crucible more reliably and with fewer tokens than writing raw three.js code, without ever executing arbitrary agent-generated code inside the engine (`bench/agent-modeling`).
+**Bounded agent surface.** Cold agents drive Crucible reliably and in few calls through bounded tools instead of writing raw scene code, without ever executing arbitrary agent-generated code inside the engine (`bench/agent-modeling`).
 
 ## Not in scope
 

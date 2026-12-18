@@ -76,7 +76,7 @@ The numbers depend on your GPU and on what else it is drawing. The goal is to se
 
 Parts that share a geometry and a material go into one batch, and a batch is one instanced draw. The renderer batches by default (`batching: true`). A scene of 1,000 boxes with one geometry is one draw, and 1,000 boxes that each own a geometry is 1,000 draws. So build a geometry once with `box`, `sphere`, `cylinder` or `torus` and reuse the object for every part, and share material objects when parts look the same.
 
-The benchmark `instanced-objects` (bench/runtime/README.md, measured twice on 2026-11-04 at 960 by 540 with 4 samples) shows the effect. On an RTX 3060, Crucible took 0.83 to 1.04 ms per frame and three.js with separate meshes took 2.44 to 2.61 ms. A three.js `InstancedMesh` took 0.25 ms, so an engine-level instance buffer is still faster than batching. On SwiftShader, the CPU path an agent uses, the same scene took 104 to 119 ms in Crucible and 34 to 35 ms in three.js. The GPU was shared with other jobs during the runs, so the RTX numbers are noisy.
+The benchmark `instanced-objects` (bench/runtime/README.md, measured twice on 2026-11-04 at 960 by 540 with 4 samples) shows the effect. On an RTX 3060, Crucible took 0.83 to 1.04 ms per frame. On SwiftShader, the CPU path an agent uses, the same scene took 104 to 119 ms. The GPU was shared with other jobs during the runs, so the RTX numbers are noisy.
 
 Move existing transforms with `renderer.updateParts(parts)`. Adding or removing parts needs `replaceParts`, and an unchanged identity set is cheaper. Do not create a renderer per frame.
 
@@ -99,7 +99,6 @@ The scene `large-outdoor` (6,000 spheres of about 1,000 triangles over 600 by 60
 | No culling, no levels | 8.41 | 5,760,014 | 4,428 |
 | Culling only | 7.68 | 4,359,374 | 4,061 |
 | Culling and levels | 1.55 | 270,474 | 517 |
-| three.js, per-mesh culling | 6.00 | 4,359,372 | 944 |
 
 Culling alone gives the same picture pixel for pixel. Levels change 1.9 percent of the pixels by more than 8 levels out of 255. The GPU was shared with other jobs (1 to 87 percent busy), so the GPU column is noisy. [Culling, levels and adaptive resolution](https://github.com/codepawl/crucible/blob/main/docs/culling-lod.md) holds the contract. Vegetation chooses its own levels by distance with `selectLevels`, and can fade between them.
 
@@ -170,9 +169,9 @@ Pause hidden scenes and avoid simultaneous GPU exports. For static previews, red
 
 The planner includes geometry, textures and mipmaps, shadows, MSAA, HDR, bloom and one capture staging frame, and reduces render dimensions when necessary. The exporter keeps one pending capture and respects encoder backpressure. This is an estimated allocation budget, not a hard process RAM or VRAM cap. Driver and browser allocations can still fail, and sampled browser JS heap and Node RSS do not measure total graphics memory.
 
-## Where three.js still wins
+## Measure on your machine
 
-Be honest about the comparison. On 2026-11-04 (two runs, 960 by 540) three.js had the faster full frame on SwiftShader in all seven benchmark scenes and on the RTX 3060 in five of seven, and a faster first frame in all seven. Crucible drew `instanced-objects` and `moving-shadows` faster than three.js with separate meshes. Run `npm run benchmark:runtime` for your own numbers; it takes about 8 minutes and needs Chrome and a GPU.
+Run `npm run benchmark:runtime` for frame times on your own GPU. It takes about 8 minutes and needs Chrome and a GPU.
 
 ## Common mistakes
 
