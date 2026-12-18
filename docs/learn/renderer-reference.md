@@ -178,7 +178,7 @@ const { drawCalls, trianglesDrawn, geometryBytes, textureBytes, gpuTimeMs } = re
 | `drawCalls` | Every draw call of the frame: shadow maps, the scene, translucent parts and the final resolve draw. |
 | `trianglesDrawn` | Triangles sent to the GPU in those draws, after instances outside the view are culled. A part drawn into a shadow map counts again. |
 | `geometryBytes`, `textureBytes` | Planned bytes, the same figures that the memory budget uses. They are not read back from the GPU. |
-| `gpuTimeMs` | GPU time of a recent frame, or `null`. It stays `null` unless you pass `createGpuTimer` ([culling guide](../culling-lod.md)) and the browser has `EXT_disjoint_timer_query_webgl2`. The result arrives a few frames late and reading it never waits for the GPU. |
+| `gpuTimeMs` | GPU time of a recent frame, or `null`. It stays `null` unless you pass `createGpuTimer` ([culling guide](/culling-lod.md)) and the browser has `EXT_disjoint_timer_query_webgl2`. The result arrives a few frames late and reading it never waits for the GPU. |
 
 The water mirror's own draw is part of the frame and does not replace the stats. Before the first `render()` the counts are 0.
 

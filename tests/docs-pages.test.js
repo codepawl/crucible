@@ -73,6 +73,9 @@ test('links to plain-text contracts point at files the site publishes', async ()
     for (const [, file] of page.text.matchAll(/\]\(\/([\w-]+\.md)(?:#[\w-]+)?\)/g)) {
       assert.ok(published.has(file), `${page.id} links to /${file}, which the site does not publish`);
     }
+    for (const [link] of page.text.matchAll(/\]\(\.\.?\/[^)]*\)/g)) {
+      assert.fail(`${page.id} has the relative link ${link}: the docs page resolves it against /docs, so write /<file>.md instead`);
+    }
   }
 });
 

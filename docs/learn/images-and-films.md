@@ -147,7 +147,7 @@ Install the checkout's dependencies and provide Chrome and FFmpeg. The exporter 
 
 glTF loader warnings show in `console.warn`, `window.__scene.warnings` and `render-media`. An asset above 32 MiB streams from a local server instead of through the browser protocol, so a 200 MB GLB loads.
 
-For multi-shot pipelines, `--batch shots.json` renders 1 to 500 shots in one persistent Vite and Chromium session, with one fresh page per shot. The browser does not restart for each shot. See [Render jobs](../agent-render-jobs.md#batch-rendering-with---batch-3520) for the manifest format and CLI options.
+For multi-shot pipelines, `--batch shots.json` renders 1 to 500 shots in one persistent Vite and Chromium session, with one fresh page per shot. The browser does not restart for each shot. See [Render jobs](/agent-render-jobs.md#batch-rendering-with---batch-3520) for the manifest format and CLI options.
 
 The presets come from `RENDER_PRESETS`:
 
