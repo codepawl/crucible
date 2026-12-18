@@ -319,3 +319,31 @@ test('a billboard casts no shadow unless castShadow is true, a sign on a face ke
   assert.notEqual(flagOf('sign'), false);
   assert.notEqual(flagOf('post'), false);
 });
+
+test('Vietnamese letters resolve to real glyphs and draw different pixels than "?" (#4304)', () => {
+  const panel = { width: 4, height: 1, fontSize: 0.6, resolution: 128 };
+  const vietnamese = rasterizeTextPanel(normalizeTextPanel({ ...panel, content: 'Việt Nam' }));
+  const question = rasterizeTextPanel(normalizeTextPanel({ ...panel, content: 'Vi?t Nam' }));
+  assert.notEqual(digest(vietnamese), digest(question));
+  const accented = layoutTextPanel(normalizeTextPanel({ ...panel, content: 'ệ' }));
+  const fallback = layoutTextPanel(normalizeTextPanel({ ...panel, content: '?' }));
+  assert.notEqual(accented.lines[0].width, fallback.lines[0].width);
+  const unknown = rasterizeTextPanel(normalizeTextPanel({ ...panel, content: '\u4e2d' }));
+  assert.equal(digest(unknown), digest(rasterizeTextPanel(normalizeTextPanel({ ...panel, content: '?' }))));
+});
+
+test('the default font size shrinks until every wrapped line fits the panel height (#4304)', () => {
+  const content = 'one two three four five six seven eight nine ten';
+  const panel = normalizeTextPanel({ content, width: 1, height: 0.4, resolution: 128 });
+  const layout = layoutTextPanel(panel);
+  assert.ok(layout.lines.length > 1);
+  assert.ok(panel.fontSize < 0.4 * 0.5, 'smaller than half the height');
+  const block = layout.lines.length * 1.2 * panel.fontSize;
+  assert.ok(block <= panel.height - 2 * panel.padding + 1e-9, `${block} fits ${panel.height - 2 * panel.padding}`);
+});
+
+test('a default size that already fits stays half the height and a given size is kept (#4304)', () => {
+  assert.equal(normalizeTextPanel({ content: 'OPEN', width: 4, height: 0.6 }).fontSize, 0.3);
+  const given = normalizeTextPanel({ content: 'one two three four five six seven eight nine ten', width: 1, height: 0.4, fontSize: 0.3 });
+  assert.equal(given.fontSize, 0.3);
+});

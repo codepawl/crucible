@@ -2,8 +2,7 @@
 // The glyphs are the DejaVu Sans outlines the 3D text already bundles, filled by a scanline rasterizer with exact horizontal
 // coverage, so the bytes are the same on every machine and in every backend (no canvas, no system font, no new dependency).
 import { invalidField } from './field-error.js';
-import { DEFAULT_FONT_DATA } from './font-default.js';
-import { flattenContour } from './text-geometry.js';
+import { DEFAULT_FONT_WITH_EXTENSIONS as DEFAULT_FONT_DATA, flattenContour } from './text-geometry.js';
 import { createImage } from './material-texture-kit.js';
 
 export const TEXT_PANEL_LIMITS = Object.freeze({
@@ -24,6 +23,8 @@ const SUBSCANLINES = 4;
 const CURVE_SEGMENTS = 6;
 const FALLBACK_CHARACTER = '?';
 const DEFAULT_RESOLUTION = 256;
+const DEFAULT_FONT_SIZE_SHARE = 0.5;
+const MAX_FIT_PASSES = 64;
 
 function checkedNumber(path, value, [minimum, maximum], example) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum) {
@@ -48,6 +49,7 @@ function checkedChoice(path, value, choices) {
  * Validates the `text` field of a material and returns the plain record the scene keeps. `width` and `height` are the metres
  * the panel covers (the face it is drawn for); `fontSize` is the metres from one baseline to the next divided by 1.2.
  * A missing `background` leaves the panel transparent. Characters the font does not hold draw as "?".
+ * A missing `fontSize` is half the height, shrunk until every wrapped line fits between the paddings; a given one is kept.
  */
 export function normalizeTextPanel(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -69,7 +71,7 @@ export function normalizeTextPanel(value) {
     font: checkedChoice('text.font', value.font ?? 'sans', TEXT_PANEL_LIMITS.fonts),
     width,
     height,
-    fontSize: checkedNumber('text.fontSize', value.fontSize ?? height * 0.5, TEXT_PANEL_LIMITS.size, 0.3),
+    fontSize: checkedNumber('text.fontSize', value.fontSize ?? height * DEFAULT_FONT_SIZE_SHARE, TEXT_PANEL_LIMITS.size, 0.3),
     color: checkedColor('text.color', value.color ?? [1, 1, 1]),
     align: checkedChoice('text.align', value.align ?? 'center', TEXT_PANEL_LIMITS.aligns),
     verticalAlign: checkedChoice('text.verticalAlign', value.verticalAlign ?? 'middle', TEXT_PANEL_LIMITS.verticalAligns),
@@ -79,7 +81,23 @@ export function normalizeTextPanel(value) {
   };
   if (typeof panel.wrap !== 'boolean') throw invalidField('text.wrap', value.wrap, 'true or false', TypeError);
   if (value.background !== undefined && value.background !== null) panel.background = checkedColor('text.background', value.background);
+  if (value.fontSize === undefined) panel.fontSize = fittingFontSize(panel);
   return panel;
+}
+
+// Shrinks the size so the wrapped block fits the height between the paddings. A smaller size can wrap into fewer or more
+// lines, so the size is recomputed from the new line count until it stops shrinking.
+function fittingFontSize(panel) {
+  const availableHeight = panel.height - 2 * panel.padding;
+  const smallest = TEXT_PANEL_LIMITS.size[0];
+  let fontSize = panel.fontSize;
+  for (let pass = 0; pass < MAX_FIT_PASSES; pass++) {
+    const lineCount = layoutTextPanel({ ...panel, fontSize }).lines.length;
+    const fitting = Math.max(smallest, Math.min(fontSize, availableHeight / (lineCount * LINE_HEIGHT_EMS)));
+    if (fitting >= fontSize) break;
+    fontSize = fitting;
+  }
+  return fontSize;
 }
 
 function glyphOf(character) {
