@@ -7,9 +7,9 @@ import { initSiteShell } from './site-shell.js';
 import { highlightElement } from './code-highlight.js';
 
 initSiteShell();
-import { copyTextWithFeedback, createCopyIcon, observeCodeBlocks } from './site-code.js';
+import { observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
-import { legacyInstallRedirectUrl } from './site-desktop-install.js';
+import { STUDIO_URL, legacyInstallRedirectUrl } from './site-desktop-install.js';
 
 const legacyInstallTarget = legacyInstallRedirectUrl(window.location);
 if (legacyInstallTarget) {
@@ -17,15 +17,6 @@ if (legacyInstallTarget) {
 }
 
 const PACKAGE_COMMANDS = { npm: 'npm install', pnpm: 'pnpm add', yarn: 'yarn add', bun: 'bun add' };
-const MCP_SETUP_COMMAND = 'npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192';
-const SHUFFLE_PROMPTS = [
-  'Build a sunlit forest cabin with volumetric god rays, pine trees, and morning mist',
-  'Create an exploded cutaway of a vintage brass microscope on a clean studio backdrop',
-  'Retopologize a scanned sculpture into clean quads, unwrap UV islands, and bake normal maps',
-  'Set up a 6-second turntable render of a matte ceramic coffee dripper with soft rim lighting',
-  'Stage a sunlit container port with quay cranes, harbor water reflections, and AgX film look',
-  'Light a concrete courtyard at golden hour with baked bounce light and subtle foliage sway',
-];
 // The hero region the scene keeps clear for the words: on a wide screen the right part, on a tall one the top.
 const HERO_REGION_WIDE = { centreX: 0.72, centreY: 0.5, widthShare: 0.56, heightShare: 1 };
 const HERO_REGION_TALL = { centreX: 0.5, centreY: 0.22, widthShare: 1, heightShare: 0.44 };
@@ -122,74 +113,34 @@ observeCodeBlocks(page);
 
 const promptForm = document.getElementById('prompt-form');
 const promptInput = document.getElementById('prompt-input');
-const promptResult = document.getElementById('prompt-result');
 
-function renderPromptResult(rawPrompt) {
-  if (!promptResult) return;
+function launchInStudio(rawPrompt) {
   const cleanPrompt = rawPrompt.trim();
   if (!cleanPrompt) {
-    promptResult.hidden = true;
     promptInput?.focus();
     return;
   }
-
   const encodedPrompt = encodeURIComponent(cleanPrompt);
-  const head = document.createElement('div');
-  head.className = 'prompt-result-head';
-  head.textContent = 'Ready for Crucible';
-
-  const quote = document.createElement('p');
-  quote.className = 'prompt-result-quote';
-  quote.textContent = cleanPrompt;
-
-  const actions = document.createElement('div');
-  actions.className = 'prompt-result-actions';
-
-  const installLink = document.createElement('a');
-  installLink.className = 'button';
-  installLink.href = `/install?mode=studio&prompt=${encodedPrompt}`;
-  installLink.textContent = 'Open in Crucible Studio';
-
-  const copyButton = document.createElement('button');
-  copyButton.type = 'button';
-  copyButton.className = 'button quiet';
-  copyButton.append(createCopyIcon(), document.createTextNode('Copy prompt'));
-  copyButton.addEventListener('click', () => {
-    void copyTextWithFeedback(copyButton, cleanPrompt, 'Copied');
-  });
-
-  const mcpPayload = `${MCP_SETUP_COMMAND}\n\nPrompt: ${cleanPrompt}`;
-  const copyMcpButton = document.createElement('button');
-  copyMcpButton.type = 'button';
-  copyMcpButton.className = 'button quiet';
-  copyMcpButton.append(createCopyIcon(), document.createTextNode('Copy MCP command'));
-  copyMcpButton.addEventListener('click', () => {
-    void copyTextWithFeedback(copyMcpButton, mcpPayload, 'Copied MCP');
-  });
-
-  actions.append(installLink, copyButton, copyMcpButton);
-  promptResult.replaceChildren(head, quote, actions);
-  promptResult.hidden = false;
+  window.location.assign(`${STUDIO_URL}/?prompt=${encodedPrompt}&autosend=1`);
 }
 
 if (promptForm && promptInput) {
   for (const starter of document.querySelectorAll('.starter-btn')) {
     starter.addEventListener('click', () => {
-      const promptText = starter.dataset.prompt ?? '';
-      promptInput.value = promptText;
-      renderPromptResult(promptText);
+      promptInput.value = starter.dataset.prompt ?? '';
+      promptInput.focus();
     });
   }
   promptInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (event.isComposing || event.keyCode === 229) return;
-      renderPromptResult(promptInput.value);
+      launchInStudio(promptInput.value);
     }
   });
   promptForm.addEventListener('submit', (event) => {
     event.preventDefault();
-    renderPromptResult(promptInput.value);
+    launchInStudio(promptInput.value);
   });
 }
 

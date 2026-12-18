@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { STUDIO_URL } from '../src/site-desktop-install.js';
 import { applyChrome, CHROME_PAGES, FOOTERLESS_PAGES, renderFooter, renderHeader, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
 
 function readPage(pageName) {
@@ -25,14 +26,20 @@ test('every site page carries the shared top bar and footer, written by scripts/
 test('the top bar has the same links in the same order on every page', () => {
   const linkLists = CHROME_PAGES.map((pageName) => [...region(readPage(pageName), 'header').matchAll(/href="([^"]+)"/g)].map((match) => match[1]));
   for (const links of linkLists) assert.deepEqual(links, linkLists[0]);
-  assert.ok(linkLists[0].includes('/install'), 'the shared Install button should navigate to /install');
+  const header = renderHeader('index');
+  assert.ok(header.includes(`<a class="button" href="${STUDIO_URL}">Open Studio</a>`), 'the top bar button should open Crucible Studio directly');
+  assert.equal(linkLists[0].at(-1), STUDIO_URL, 'Open Studio should be the last top bar link');
+  assert.ok(!linkLists[0].some((href) => href.startsWith('/install')), 'the top bar must not send people through the /install chooser');
 });
 
-test('the footer lists every page, since the phone top bar keeps only Docs, GitHub and Install', () => {
+test('the footer lists every public page, since the phone top bar keeps only Docs, GitHub and Open Studio', () => {
   const footer = renderFooter();
-  for (const href of ['/docs', '/recipes', '/showcase', '/marketplace', '/pricing', '/changelog']) {
+  for (const href of ['/docs', '/recipes', '/showcase', '/pricing', '/changelog']) {
     assert.ok(footer.includes(`<a href="${href}">`), `${href} is missing from the footer`);
   }
+  assert.ok(footer.includes('<a href="/install">MCP setup</a>'), 'the MCP setup guide is missing from the footer');
+  assert.ok(!footer.includes('href="/marketplace"'), 'the marketplace is unlisted until it has listings');
+  assert.ok(!footer.includes('>Install</a>'), 'the footer must not keep the retired Install link');
   assert.ok(footer.includes('<a href="https://codepawl.com/licensing">Licensing</a>'), 'CodePawl licensing link is missing from the footer');
 });
 
@@ -64,7 +71,7 @@ test('no page head still carries the unused color script', () => {
 });
 
 test('each page marks its own place in the top bar with aria-current', () => {
-  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, install: '/install', pricing: '/pricing', docs: '/docs', changelog: '/changelog', recipes: '/recipes', 'recipe-dolly-zoom': '/recipes', marketplace: '/marketplace', showcase: '/showcase' };
+  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, install: null, pricing: '/pricing', docs: '/docs', changelog: '/changelog', recipes: null, 'recipe-dolly-zoom': null, marketplace: null, showcase: '/showcase' };
   for (const [pageName, href] of Object.entries(expected)) {
     const marked = [...renderHeader(pageName).matchAll(/<a[^>]*href="([^"]+)" aria-current="page"/g)].map((match) => match[1]);
     assert.deepEqual(marked, href ? [href] : [], pageName);
@@ -73,9 +80,7 @@ test('each page marks its own place in the top bar with aria-current', () => {
 
 const SITE_NAV_ENTRIES = [
   { href: '/docs', label: 'Docs' },
-  { href: '/recipes', label: 'Recipes' },
   { href: '/showcase', label: 'Showcase' },
-  { href: '/marketplace', label: 'Marketplace' },
   { href: '/pricing', label: 'Pricing' },
   { href: '/changelog', label: 'Changelog' },
 ];
@@ -93,15 +98,16 @@ function textOutsideTags(markup) {
   return pieces.join('').trim();
 }
 
-test('every site page shows Docs, Recipes, Showcase, Marketplace, Pricing and Changelog in that order, with no separate Studio link', () => {
+test('every site page shows Docs, Showcase, Pricing and Changelog in that order, and Studio only as the Open Studio button', () => {
   for (const pageName of CHROME_PAGES) {
     const entries = navEntries(readPage(pageName));
-    const publicEntries = entries.filter((entry) => SITE_NAV_ENTRIES.some((expected) => expected.href === entry.href));
+    const publicEntries = entries.filter((entry) => entry.href.startsWith('/'));
     assert.deepEqual(publicEntries, SITE_NAV_ENTRIES, `site/${pageName}.html nav entries or their order differ from the shared nav`);
     for (const entry of entries) {
       assert.ok(!/^\/?studio\.html/i.test(entry.href), `site/${pageName}.html links a local studio.html`);
-      assert.notEqual(new URL(entry.href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com', `site/${pageName}.html still links separate studio host`);
     }
+    const studioEntries = entries.filter((entry) => new URL(entry.href, 'https://crucible.codepawl.com').hostname === 'studio.codepawl.com');
+    assert.deepEqual(studioEntries, [{ href: STUDIO_URL, label: 'Open Studio' }], `site/${pageName}.html should link Studio once, from the Open Studio button`);
   }
   const footer = renderFooter();
   for (const [, href] of footer.matchAll(/href="([^"]+)"/g)) {
