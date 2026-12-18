@@ -108,7 +108,16 @@ const MAXIMUM_JSON_BYTES = 1024 ** 2;
 export const EXPORT_DIRECTORY_NAME = 'exports';
 /** Recent estimate-versus-measured pairs the runtime keeps beside the jobs; the store counts its bytes and never reads it. */
 export const RENDER_HISTORY_FILE = 'render-history.json';
-const STORE_FILES = ['store.json', 'store.lock', EXPORT_DIRECTORY_NAME, RENDER_HISTORY_FILE];
+/**
+ * Folder under the --jobs root that holds one job store per extra server: when another live server owns the root, this server
+ * opens the first free numbered slot in it (#4377). The root's own store never reads or counts it.
+ */
+export const JOB_STORE_SLOTS_DIRECTORY = 'servers';
+/** How many servers can share one --jobs root beside the one that owns it. */
+export const MAXIMUM_JOB_STORE_SLOTS = 8;
+/** The `code` of the error a job store gives when a live process already owns it. */
+export const JOB_STORE_OWNED = 'CRUCIBLE_JOB_STORE_OWNED';
+const STORE_FILES = ['store.json', 'store.lock', EXPORT_DIRECTORY_NAME, RENDER_HISTORY_FILE, JOB_STORE_SLOTS_DIRECTORY];
 // A starter taking over a dead lock holds a claim file, and a starter publishing a lock or claim holds a temporary file, for a
 // moment (a crash can leave one). A controller scanning the store must not call these foreign.
 const LOCK_CLAIM = /^store\.lock\.(claim-[0-9a-f-]{36}|(claim-[0-9a-f-]{36}\.)?tmp-[0-9a-f-]{36})$/i;
@@ -614,14 +623,13 @@ function artifactMimeType(settings, filename = '') {
 }
 
 /**
- * A frame larger than 1920x1080 is never silently shrunk: when the memory budget reduced it, the error names the --memory
- * the size needs (frame targets at the size asked for, plus the geometry and textures the budget already held), or says the
- * size cannot fit under the ceiling. Returns undefined when the frame was rendered at the size asked for, or a 1080p-class size.
+ * A frame is never silently shrunk, whatever its size (#4377): when the memory budget reduced it, the error names the size
+ * asked for, the size the budget left and the --memory the size needs (frame targets at the size asked for, plus the geometry and
+ * textures the budget already held), or says the size cannot fit under the ceiling. Returns undefined when the frame was rendered
+ * at the size asked for.
  */
 export function oversizeFrameBudgetError({ requested, rendered, plan, memoryMiB, maximumMemoryMiB }) {
-  const exceedsStandardFrame = requested.width > MAXIMUM_SEQUENCE_JOB_SIDE || requested.height > MAXIMUM_SEQUENCE_JOB_SIDE
-    || requested.width * requested.height > MAXIMUM_SEQUENCE_JOB_PIXELS;
-  if (!exceedsStandardFrame || (rendered.width >= requested.width && rendered.height >= requested.height)) return undefined;
+  if (rendered.width >= requested.width && rendered.height >= requested.height) return undefined;
   const frameOptions = { hdr: plan.hdr, depth: plan.depth, bloom: plan.bloom ?? true };
   const renderedFrameBytes = estimateFrameBytes(rendered.width, rendered.height, plan.samples, 2048, frameOptions);
   const heldBytes = Math.max(0, plan.estimatedBytes - renderedFrameBytes);
@@ -688,6 +696,32 @@ async function hashFile(path, maximum) {
   } finally {
     await handle.close();
   }
+}
+
+async function openUnlessOwned(create, options) {
+  try {
+    return await create(options);
+  } catch (error) {
+    if (error?.code === JOB_STORE_OWNED) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Opens the job store for one server. Several servers may be started with the same --jobs folder (two agent clients on one
+ * machine, a script beside an editor): the first owns the folder itself, and each later one opens the first numbered slot under
+ * `<root>/servers/` that no live process owns, so it can render at once. A slot a stopped server left is taken over with its jobs.
+ * Only when the folder and all eight slots are owned does it refuse, naming the --jobs to pass instead.
+ * `create` is the store factory, replaceable in tests.
+ */
+export async function openAgentRenderJobs({ create = createAgentRenderJobs, root, ...options }) {
+  const opened = await openUnlessOwned(create, { ...options, root });
+  if (opened) return opened;
+  for (let slot = 1; slot <= MAXIMUM_JOB_STORE_SLOTS; slot += 1) {
+    const slotStore = await openUnlessOwned(create, { ...options, root: join(root, JOB_STORE_SLOTS_DIRECTORY, String(slot)) });
+    if (slotStore) return slotStore;
+  }
+  throw Object.assign(new Error(`Every job store under --jobs ${root} is owned by a live process: the folder itself and its ${MAXIMUM_JOB_STORE_SLOTS} server slots in ${join(root, JOB_STORE_SLOTS_DIRECTORY)}. Stop a Crucible server you no longer use, or start this one with another absolute folder, for example --jobs ${root}-2.`), { code: JOB_STORE_OWNED });
 }
 
 /** Persistent controller. The trusted runner must stop its owned browser and encoder when aborted. */
@@ -795,6 +829,9 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
   }
 
   const LIVE_OWNER_MESSAGE = 'The job store is already owned by a live process. If another Crucible server is running, start this one with its own --jobs folder.';
+  function liveOwnerError(message = LIVE_OWNER_MESSAGE) {
+    return Object.assign(new Error(message), { code: JOB_STORE_OWNED });
+  }
 
   // Reads a lock another process may be writing. A file that does not parse is a starter that has not finished (or a lock that was
   // cut short), so it is treated as owned by a live process and never surfaces a raw SyntaxError. The hard link a starter makes
@@ -805,7 +842,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
     try {
       return JSON.parse(text);
     } catch (error) {
-      if (error instanceof SyntaxError) throw new Error(`The job store lock ${path} is held by a live process or is incomplete. If no other Crucible server uses this folder, delete ${path}.`);
+      if (error instanceof SyntaxError) throw liveOwnerError(`The job store lock ${path} is held by a live process or is incomplete. If no other Crucible server uses this folder, delete ${path}.`);
       throw error;
     }
   }
@@ -825,7 +862,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
       if (failure.code === 'ESRCH') ownerAlive = false;
       else if (failure.code !== 'EPERM') throw failure;
     }
-    if (ownerAlive) throw new Error(LIVE_OWNER_MESSAGE);
+    if (ownerAlive) throw liveOwnerError();
     return owner.token;
   }
 
@@ -857,7 +894,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       await refuseDeadClaim(claimPath);
-      if (isRetry) throw new Error(LIVE_OWNER_MESSAGE);
+      if (isRetry) throw liveOwnerError();
       await waitForClaimToEnd(claimPath);
       return takeOverDeadOwnerLock(true);
     }
@@ -874,7 +911,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
       await createLockFile();
       return 'taken-over';
     } catch (error) {
-      if (error.code === 'EEXIST') throw new Error(LIVE_OWNER_MESSAGE);
+      if (error.code === 'EEXIST') throw liveOwnerError();
       throw error;
     } finally {
       await unlink(claimPath).catch(() => {});
@@ -930,7 +967,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
     try {
       await createLockFile();
     } catch (retryError) {
-      if (retryError.code === 'EEXIST') throw new Error(LIVE_OWNER_MESSAGE);
+      if (retryError.code === 'EEXIST') throw liveOwnerError();
       throw retryError;
     }
   }
@@ -1098,7 +1135,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
   async function storeBytes() {
     let bytes = 0;
     for (const name of await readdir(root)) {
-      if (name === EXPORT_DIRECTORY_NAME || LOCK_CLAIM.test(name)) continue;
+      if (name === EXPORT_DIRECTORY_NAME || name === JOB_STORE_SLOTS_DIRECTORY || LOCK_CLAIM.test(name)) continue;
       if (['store.json', 'store.lock', RENDER_HISTORY_FILE].includes(name)) {
         bytes += (await regularFile(join(root, name))).size;
       } else {
@@ -1172,7 +1209,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
   async function recover() {
     const names = await readdir(root);
     if (!names.includes('store.json')) {
-      if (names.some(name => name !== 'store.lock' && name !== EXPORT_DIRECTORY_NAME && !LOCK_CLAIM.test(name))) throw new Error('Job root contains foreign entries without store ownership.');
+      if (names.some(name => name !== 'store.lock' && name !== EXPORT_DIRECTORY_NAME && name !== JOB_STORE_SLOTS_DIRECTORY && !LOCK_CLAIM.test(name))) throw new Error('Job root contains foreign entries without store ownership.');
       storeId = randomUUID();
       await writeFile(join(root, 'store.json'), JSON.stringify({ schemaVersion: 1, storeId }), { flag: 'wx', mode: 0o600 });
     } else {
@@ -1408,6 +1445,8 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
 
   return Object.freeze({
     limits: Object.freeze(limits),
+    /** The folder this store owns: the --jobs root, or a server slot under it. Job outputs live in `<root>/<jobId>`. */
+    root,
     async submit(input) {
       if (closed) throw new Error('Render job controller is closed.');
       if (active || admission) throw new Error('A render job is already active. No additional jobs are queued.');
