@@ -42,7 +42,7 @@ The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materia
 | Post and targets | frame `effects` ambient occlusion, auto exposure, motion blur and depth of field, `bloom.keepHue`, `fade`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Shadows and clipping | `shadowCascades`, `clipPlanes`, area lights, shadow catchers and shadow-only parts | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
-| Passes and readback | installed passes without `webgpu` in `backends`, frame `pass`, `reflectionTarget`, `outputFramebuffer` | #4364 |
+| Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), frame `pass`, `reflectionTarget`, `outputFramebuffer` | #4364 |
 | Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `exactFrames`, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
 
 WebGPU draws the colour texture `material.map` (the WebGL2 name) with the same sRGB or linear format, filters, wrap modes and mip chain, plus `normalMap`, `metallicRoughnessMap`, `occlusionMap` and `emissiveMap`. A normal map keeps its baked spread in the alpha of each mip level, as WebGL2 does. `material.baseMap` still goes to WebGL2, which does not read it. `createPreferredGlazeBackend` takes the scene verdict as `support` and returns a backend with `deviceReport`.
