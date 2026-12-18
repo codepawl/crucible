@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { STUDIO_URL } from '../src/site-desktop-install.js';
+import { MCP_GUIDE_PATH, STUDIO_URL } from '../src/studio-links.js';
 import { applyChrome, CHROME_PAGES, FOOTERLESS_PAGES, renderFooter, renderHeader, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
 
 function readPage(pageName) {
@@ -29,7 +29,7 @@ test('the top bar has the same links in the same order on every page', () => {
   const header = renderHeader('index');
   assert.ok(header.includes(`<a class="button" href="${STUDIO_URL}">Open Studio</a>`), 'the top bar button should open Crucible Studio directly');
   assert.equal(linkLists[0].at(-1), STUDIO_URL, 'Open Studio should be the last top bar link');
-  assert.ok(!linkLists[0].some((href) => href.startsWith('/install')), 'the top bar must not send people through the /install chooser');
+  assert.ok(!linkLists[0].some((href) => href.startsWith('/install')), 'the top bar must not link to the retired /install page');
 });
 
 test('the footer lists every public page, since the phone top bar keeps only Docs, GitHub and Open Studio', () => {
@@ -37,7 +37,7 @@ test('the footer lists every public page, since the phone top bar keeps only Doc
   for (const href of ['/docs', '/recipes', '/showcase', '/pricing', '/changelog']) {
     assert.ok(footer.includes(`<a href="${href}">`), `${href} is missing from the footer`);
   }
-  assert.ok(footer.includes('<a href="/install">MCP setup</a>'), 'the MCP setup guide is missing from the footer');
+  assert.ok(footer.includes(`<a href="${MCP_GUIDE_PATH}">MCP setup</a>`), 'the MCP setup guide is missing from the footer');
   assert.ok(!footer.includes('href="/marketplace"'), 'the marketplace is unlisted until it has listings');
   assert.ok(!footer.includes('>Install</a>'), 'the footer must not keep the retired Install link');
   assert.ok(footer.includes('<a href="https://codepawl.com/licensing">Licensing</a>'), 'CodePawl licensing link is missing from the footer');
@@ -71,7 +71,7 @@ test('no page head still carries the unused color script', () => {
 });
 
 test('each page marks its own place in the top bar with aria-current', () => {
-  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, install: null, pricing: '/pricing', docs: '/docs', changelog: '/changelog', recipes: null, 'recipe-dolly-zoom': null, marketplace: null, showcase: '/showcase' };
+  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, pricing: '/pricing', docs: '/docs', changelog: '/changelog', recipes: null, 'recipe-dolly-zoom': null, marketplace: null, showcase: '/showcase' };
   for (const [pageName, href] of Object.entries(expected)) {
     const marked = [...renderHeader(pageName).matchAll(/<a[^>]*href="([^"]+)" aria-current="page"/g)].map((match) => match[1]);
     assert.deepEqual(marked, href ? [href] : [], pageName);

@@ -120,7 +120,7 @@ Call `renderer.updateParts(parts)` to move or recolour parts without a new uploa
   <a href="https://crucible.codepawl.com/showcase?scene=hydro"><img src="https://crucible.codepawl.com/previews/showcase-hydro.webp" alt="Hydroelectric arch dam releasing four open spillways into a boiling alpine stilling basin, rendered by Crucible" width="49%"></a>
   <a href="https://crucible.codepawl.com/showcase?scene=airport"><img src="https://crucible.codepawl.com/previews/showcase-airport.webp" alt="Boeing 787 airport ramp at dusk with jetways, ground support trucks and concourse lighting, rendered by Crucible" width="49%"></a>
   <a href="https://crucible.codepawl.com/showcase?scene=port"><img src="https://crucible.codepawl.com/previews/showcase-port.webp" alt="Container port at sunset with quay cranes, stacked yard and reflective harbour water, rendered by Crucible" width="49%"></a>
-  <a href="https://crucible.codepawl.com/install"><img src="https://crucible.codepawl.com/previews/showcase-lighthouse.webp" alt="Coastal lighthouse with volumetric searchlight beam and rolling sea fog, built in Crucible Studio" width="49%"></a>
+  <a href="https://studio.codepawl.com"><img src="https://crucible.codepawl.com/previews/showcase-lighthouse.webp" alt="Coastal lighthouse with volumetric searchlight beam and rolling sea fog, built in Crucible Studio" width="49%"></a>
 </p>
 
 Rebuild these pictures with `node scripts/render-readme-previews.mjs` ([guide](https://github.com/codepawl/crucible/blob/main/docs/readme-previews.md)). Made something with Crucible? [Post it in Show and tell](https://github.com/codepawl/crucible/discussions/new?category=show-and-tell). We feature picked work on the [showcase](https://crucible.codepawl.com/showcase#community), with credit.

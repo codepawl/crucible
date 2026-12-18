@@ -2,14 +2,14 @@
 // `node scripts/site-chrome.mjs` to rewrite them and `--check` to fail when a page differs (tests/site-chrome.test.js does).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { STUDIO_URL } from '../src/site-desktop-install.js';
+import { MCP_GUIDE_PATH, STUDIO_URL } from '../src/studio-links.js';
 
-export const CHROME_PAGES = ['index', 'install', 'pricing', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
+export const CHROME_PAGES = ['index', 'pricing', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
 
 // Full-screen viewer pages have no scroll area to end in, so they carry the top bar and no footer. Modeling scrolls and keeps its footer.
 export const FOOTERLESS_PAGES = new Set(['film', 'motion', 'nature', 'object', 'view2d', 'assets']);
 
-// The nav link a page marks as current. Pages with no nav link (home, install, recipes, marketplace) mark none.
+// The nav link a page marks as current. Pages with no nav link (home, recipes, marketplace) mark none.
 const CURRENT_LINK = {
   docs: '/docs',
   changelog: '/changelog',
@@ -55,7 +55,7 @@ const FOOTER_COLUMNS = [
     title: 'Developers',
     links: [
       { href: 'https://github.com/codepawl/crucible', label: 'GitHub' },
-      { href: '/install', label: 'MCP setup' },
+      { href: MCP_GUIDE_PATH, label: 'MCP setup' },
       { href: 'https://github.com/codepawl/crucible/discussions', label: 'Discussions' },
       { href: 'https://www.npmjs.com/package/@codepawlhq/crucible', label: 'npm' },
       { href: 'https://github.com/codepawl/crucible', label: 'Release commit', attrs: ' data-release-commit' },
