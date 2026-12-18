@@ -22,13 +22,6 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Source: `site/index.html`, `src/landing.js`, `src/landing-scene.js`, `src/landing-story.js`, `src/landing.css`
 - Drive: `node scripts/drive.mjs shot home`
 
-### `pricing`
-- Name: Pricing (Crucible Studio plans; every plan button opens Crucible Studio)
-- Surface: Site
-- Reach: `/pricing.html`
-- Source: `site/pricing.html`
-- Drive: `node scripts/drive.mjs shot pricing`
-
 ### `downloads`
 - Name: Install (redirects to the MCP guide in the docs)
 - Surface: Site

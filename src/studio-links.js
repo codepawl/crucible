@@ -1,6 +1,8 @@
 // Where old setup links go now that the site has no /install page: Studio links open studio.codepawl.com, and setup
 // links open the MCP guide in the docs. The edge Worker and the home page both use these.
 export const STUDIO_URL = 'https://studio.codepawl.com';
+// Studio plans are sold on the Studio site, so the engine site's old /pricing links go there.
+export const STUDIO_PRICING_URL = 'https://studio.codepawl.com/pricing';
 export const MCP_GUIDE_PATH = '/docs#connect-mcp';
 export const USE_CASE_LIMIT = 1000;
 
