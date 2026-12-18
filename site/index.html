@@ -78,6 +78,12 @@
     <script defer src="/analytics.js" data-cf-site="d25c310f7f5c46049586a2ddc0e57b03"></script>
   </head>
   <body class="landing themed" id="page">
+<div class="cp-hero-backdrop" aria-hidden="true">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="/media/hero-wave-stipple-dark.webp">
+    <img src="/media/hero-wave-stipple-light.webp" alt="" width="1600" height="760" decoding="async">
+  </picture>
+</div>
 <a class="skip-link" href="#content">Skip to content</a>
 <!-- site-chrome:header -->
 <header class="nav">
@@ -318,7 +324,7 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
   </section>
 
   <section class="section" aria-labelledby="cta-band-title">
-    <div class="inner closing-cta">
+    <div class="inner closing-cta cp-closing-band">
       <h2 id="cta-band-title">Get started with Crucible</h2>
       <div class="closing-actions">
         <a class="button" href="/install">Install Crucible</a>

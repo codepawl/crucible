@@ -66,15 +66,22 @@
   position: sticky;
   top: 0;
   z-index: 30;
-  height: var(--nav-height);
+  min-height: var(--nav-height);
   display: flex;
   align-items: center;
   gap: 18px;
   padding-block: 0;
   padding-inline: max(var(--side-left), calc((100% - var(--nav-container)) / 2)) max(var(--side-right), calc((100% - var(--nav-container)) / 2));
+}
+.themed.viewer .nav {
+  height: var(--nav-height);
   background: color-mix(in srgb, var(--site-bg) 78%, transparent);
-  backdrop-filter: blur(var(--glass-blur, 14px));
   -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
+}
+.themed main {
+  position: relative;
+  z-index: 1;
 }
 .themed .brand { display: inline-flex; align-items: center; gap: 7px; font: 600 22px/1 var(--wordmark); letter-spacing: -0.035em; text-transform: lowercase; text-decoration: none; }
 .themed .brand picture { display: inline-flex; flex: none; }
@@ -198,9 +205,9 @@
   .themed *, .themed *::before, .themed *::after { animation: none !important; transition: none !important; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .themed .nav {
+  .themed.viewer .nav {
     background: var(--site-bg);
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

@@ -1,8 +1,12 @@
 import './site-tokens.css';
 import './brand-fonts.css';
 import './site-chrome.css';
+import './site-shell.css';
 import './landing.css';
+import { initSiteShell } from './site-shell.js';
 import { highlightElement } from './code-highlight.js';
+
+initSiteShell();
 import { copyTextWithFeedback, createCopyIcon, observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
 import { legacyInstallRedirectUrl } from './site-desktop-install.js';
