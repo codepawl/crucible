@@ -11,7 +11,7 @@ import { placeProbes } from './reflection-probes.js';
  * Returns the parts as given when the scene has nothing to reflect (no reflective part, one part, or too many reflective
  * parts), with a report that says why.
  */
-export function placeObjectReflections(sourceParts, drawnParts, environment, environmentMap) {
+export function placeObjectReflections(sourceParts, drawnParts, environment, environmentMap, hiddenParts = null) {
   const sunScale = environment.keyIntensity ?? 1;
   const lighting = {
     pointLights: environment.pointLights,
@@ -20,7 +20,7 @@ export function placeObjectReflections(sourceParts, drawnParts, environment, env
     keyColor: Array.from(environment.keyColor, channel => channel * sunScale),
     lightDirection: environment.lightDirection,
   };
-  const trace = traceObjectProbes(sourceParts, lighting, { environment, environmentMap, rotation: environmentMap?.rotation ?? 0 });
+  const trace = traceObjectProbes(sourceParts, lighting, { environment, environmentMap, rotation: environmentMap?.rotation ?? 0, hiddenParts });
   if (trace.traced.length === 0) {
     return { parts: drawnParts, report: { placed: 0, skipped: trace.skipped } };
   }
@@ -32,18 +32,25 @@ export function placeObjectReflections(sourceParts, drawnParts, environment, env
  * The recipe stage: places the probes, and traces again only when the parts, lights, setup or materials change.
  * `cache` is what the last call returned (or null); the result of the new call is its `result`, null when no part got a probe.
  */
-export function stageObjectReflections(cache, recipe, sourceParts, drawnParts, graph, environmentMap) {
+export function stageObjectReflections(cache, recipe, sourceParts, drawnParts, graph, environmentMap, hiddenParts = new Set()) {
   const { environment } = recipe;
   const worldMatrices = new Float32Array(sourceParts.length * 16);
   sourceParts.forEach((part, index) => worldMatrices.set(graph.getNode(part.name).worldMatrix, index * 16));
   const key = JSON.stringify([environment.pointLights, environment.spotLights, environment.areaLights, environment.keyColor, environment.keyIntensity, environment.lightDirection,
     environment.skyTop, environment.skyBottom, environment.setup, environment.hdri, environment.reflectionHdri, environment.keyFromHdri, environment.environmentIntensity, environment.environmentRotation, environment.sky, recipe.materials]);
-  if (cache?.key === key && cache.sourceParts === sourceParts && cache.drawnParts === drawnParts && sameFloats(cache.worldMatrices, worldMatrices)) {
-    return cache;
+  // Each set of hidden parts (a timeline shot's stageOverride.hiddenNodes) keeps its own trace, so a crossfade between shots does not trace again every frame.
+  const hiddenKey = [...hiddenParts].sort().join('\n');
+  const reusable = cache?.key === key && cache.sourceParts === sourceParts && cache.drawnParts === drawnParts && sameFloats(cache.worldMatrices, worldMatrices);
+  const variants = reusable ? cache.variants : new Map();
+  const kept = variants.get(hiddenKey);
+  if (kept) {
+    return { key, worldMatrices, sourceParts, drawnParts, variants, ...kept };
   }
-  const placed = placeObjectReflections(sourceParts, drawnParts, environment, environmentMap);
+  const placed = placeObjectReflections(sourceParts, drawnParts, environment, environmentMap, hiddenParts);
   const skipped = placed.report.placed > 0 || placed.report.skipped === NO_REFLECTIVE_PART ? null : placed.report.skipped ?? null;
-  return { key, worldMatrices, sourceParts, drawnParts, result: placed.report.placed > 0 ? placed : null, skipped };
+  const entry = { result: placed.report.placed > 0 ? placed : null, skipped };
+  variants.set(hiddenKey, entry);
+  return { key, worldMatrices, sourceParts, drawnParts, variants, ...entry };
 }
 
 /** The scene_inspect and scene_apply diagnostic for smooth metal that keeps only the sky reflection because the automatic probes were skipped. */

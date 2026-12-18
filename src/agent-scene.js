@@ -20,7 +20,7 @@ import { closedRoomShare, CLOSED_ROOM_SHARE } from './closed-room.js';
 import { roomEdgeLeakDiagnostic } from './room-edge-leak.js';
 import { depthLayerOf, flushOrderOf, MAXIMUM_DEPTH_LAYER, setFlushOrder } from './depth-layer.js';
 import { normalizeRayVisibility } from './ray-visibility.js';
-import { fadeMaterial, hiddenNodeIds, opacityNodeIds, recipeUsesVisibility, sampledOpacities } from './agent-node-visibility.js';
+import { fadeMaterial, hiddenNodeIds, opacityNodeIds, recipeUsesVisibility, sampledOpacities, shotHiddenNodeIds } from './agent-node-visibility.js';
 import { armatureNodes, bakeRigExport, bindSkins, createSkinStages, normalizeArmatures, publishSkinPoses, restWorldMatrix, rigReport, stageSkinPoses, transformedBounds, withoutArmatureNodes } from './rig.js';
 import { assertRemovedResourcesUnused, defaultValue, finite, identifier, integer, knownKeys, normalizeNodeProperties, optionalBoolean, requireChange, resolveLimits, resources, unitRange, vector } from './agent-scene-fields.js';
 import {
@@ -1034,7 +1034,7 @@ function motionBakeSource(stagedState) {
 // Candidate buffers are private. A failed seek cannot publish half a pose to render handles.
 function stagePose(stagedState, time) {
   const sampled = time === null ? null : stagedState.motionSampler?.sample(time);
-  const hiddenNodes = hiddenNodeIds(stagedState.recipe, sampled, stagedState.recipe.collections && agentSceneModule('collections').hiddenCollectionIds(stagedState.recipe.collections));
+  const hiddenNodes = hiddenNodeIds(stagedState.recipe, sampled, stagedState.recipe.collections && agentSceneModule('collections').hiddenCollectionIds(stagedState.recipe.collections), stagedState.stageHidden);
   const opacities = sampledOpacities(stagedState.recipe, stagedState.fadedNodeIds, sampled);
   const simulated = simulatedPose(stagedState, time);
   const graph = stagedState.poseGraph ?? stagedState.graph;
@@ -1581,6 +1581,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       reflectionReport: reflected ? reflected.report : null,
       topologyChanged: Boolean(state) && !restUnchanged,
       stats: geometryStats(geometryRecords.values()),
+      // The nodes the playing timeline shot hides (setStageHiddenNodes); an edit keeps them until the next frame sets its own.
+      stageHidden: new Set(state?.stageHidden ?? []),
     };
     stagedState.assetRuntime = assetRuntime;
     stagedState.maxGeometryVertices = Math.min(limits.maxVertices, 1_000_000);
@@ -1640,6 +1642,15 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     return { reflected, restParts: stageWetMirror(recipe, stageCoplanarOffsets(recipe, stageLightLinks(recipe, stageFloorSky(recipe, reflected ? reflected.parts : baked, graph)), { rest: true })) };
   }
 
+  // The probes see the nodes the playing shot shows: a shot that hides a node swaps in the parts traced without it (each set is traced once).
+  function restageObjectReflections() {
+    if (options.recipeOnly || !agentSceneModuleLoaded('reflections') || state.recipe.environment.objectReflections === false) return;
+    const { reflected, restParts } = stageRestParts(state.recipe, state.sourceRestParts, lightBake && { ...lightBake, reused: false }, state.graph);
+    if (restParts === state.restParts) return;
+    Object.assign(state, { restParts, reflectionReport: reflected ? reflected.report : null });
+    topologyRevision++;
+  }
+
   // bake.rebake: a frame sampled at a pose the bake was not traced at is lit by a bake of that pose, cached by its key.
   function rebakeAtPose(pose) {
     const rebaked = lightBake && state.recipe.bake?.rebake && agentSceneModule('bake').bakeAtSampledPose(lightBake, state.recipe, pose);
@@ -1688,7 +1699,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     if (recipe.environment.objectReflections === false || !agentSceneModuleLoaded('reflections')) {
       return null;
     }
-    objectReflectionCache = agentSceneModule('reflections').stageObjectReflections(objectReflectionCache, recipe, sourceRestParts, drawnParts, graph, agentEnvironmentMap(recipe.environment));
+    // The playing timeline shot's hidden nodes are traced out of the probes, so a hidden crate leaves the chrome ball's reflection too.
+    const shotHidden = shotHiddenNodeIds(recipe, state?.stageHidden ?? new Set());
+    objectReflectionCache = agentSceneModule('reflections').stageObjectReflections(objectReflectionCache, recipe, sourceRestParts, drawnParts, graph, agentEnvironmentMap(recipe.environment), shotHidden);
     skippedReflections = objectReflectionCache.skipped;
     return objectReflectionCache.result;
   }
@@ -2078,6 +2091,19 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     },
     sequenceTextures() {
       return state.sequences;
+    },
+    /**
+     * Hides the nodes (and everything under them) a timeline shot names with `stageOverride.hiddenNodes`; an empty list shows them
+     * again. The next pose, or this call when the list changed, publishes it. Returns whether the parts' visibility changed.
+     */
+    setStageHiddenNodes(nodeIds) {
+      const next = new Set(nodeIds);
+      const unchanged = next.size === state.stageHidden.size && [...next].every(id => state.stageHidden.has(id));
+      if (unchanged) return false;
+      state.stageHidden = next;
+      restageObjectReflections();
+      publishPose(state, state.motionTime !== null ? poseAtPlayhead(state) : stagePose(state, null));
+      return true;
     },
     sampleMotion(time) {
       if (time !== null && (!Number.isFinite(time) || time < 0 || time > 3600)) {

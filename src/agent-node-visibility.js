@@ -1,7 +1,12 @@
 import { invalidField } from './field-error.js';
 
+/** Whether any timeline shot hides nodes with `stageOverride.hiddenNodes`: its parts then carry a visibility flag the render toggles per shot. */
+export function timelineHidesNodes(recipe) {
+  return Boolean(recipe.timeline?.shots?.some(shot => shot.stageOverride?.hiddenNodes?.length > 0));
+}
+
 export function recipeUsesVisibility(recipe) {
-  return recipe.collections?.some(collection => collection.visible === false) || recipe.nodes.some(node => node.visible !== undefined) || Boolean(recipe.motion?.tracks?.some(track => track.kind === 'node' && track.property === 'visible'));
+  return recipe.collections?.some(collection => collection.visible === false) || recipe.nodes.some(node => node.visible !== undefined) || Boolean(recipe.motion?.tracks?.some(track => track.kind === 'node' && track.property === 'visible')) || timelineHidesNodes(recipe);
 }
 
 /** Node IDs a node opacity track fades: each tracked node and everything under it. Empty when no track animates opacity. */
@@ -55,12 +60,32 @@ export function fadeMaterial(material, nodeId) {
   return blendedViews.get(material);
 }
 
-/** Node IDs hidden at a pose: a node set invisible by its field or a sampled track, and everything under it. `hiddenCollections` holds the hidden collection IDs. */
-export function hiddenNodeIds(recipe, sampled, hiddenCollections) {
+/** The node IDs a timeline shot hides and everything under them, ignoring every other visibility, for the reflection probes a shot traces without them. */
+export function shotHiddenNodeIds(recipe, shotHidden) {
+  const hidden = new Set();
+  if (shotHidden.size === 0) return hidden;
+  const byId = new Map(recipe.nodes.map(node => [node.id, node]));
+  for (const node of recipe.nodes) {
+    for (let cursor = node, depth = 0; cursor && depth < 256; cursor = byId.get(cursor.parent), depth++) {
+      if (shotHidden.has(cursor.id)) {
+        hidden.add(node.id);
+        break;
+      }
+    }
+  }
+  return hidden;
+}
+
+/**
+ * Node IDs hidden at a pose: a node set invisible by its field or a sampled track, and everything under it. `hiddenCollections`
+ * holds the hidden collection IDs. `shotHidden` holds the node IDs the playing timeline shot hides; they hide their children too.
+ */
+export function hiddenNodeIds(recipe, sampled, hiddenCollections, shotHidden = new Set()) {
   const hidden = new Set();
   if (!recipeUsesVisibility(recipe)) return hidden;
   const byId = new Map(recipe.nodes.map(node => [node.id, node]));
   const hiddenOwn = node => {
+    if (shotHidden.has(node.id)) return true;
     if (node.collections?.some(id => hiddenCollections.has(id))) return true;
     const keyed = sampled?.nodes.get(node.id)?.visible;
     return keyed === undefined ? node.visible === false : keyed < 0.5;
