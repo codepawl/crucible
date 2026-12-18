@@ -42,38 +42,15 @@ import { fitWorldShadowView, resolveShadowLight, shadowBiasPerSlope, sunShadowMa
 import { fitStudioShadowView } from './studio-shadow-fit.js';
 import { TranslucentOrder } from './translucent-order.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
-import { acquireWebGpuDevice, isWebGpuAvailable } from './webgpu-device.js';
+import { acquireWebGpuDevice } from './webgpu-device.js';
+import { probeDevices, resolveBackends, runWithBackends } from './device-policy.js';
 
 const DEFAULT_MSAA_SAMPLES = 4;
 const DEFAULT_SHADOW_DEPTH_BIAS = 1;
 const DEFAULT_SHADOW_SLOPE_BIAS = 1;
 const TINT_SHADOW_MAP_SIZE = 1024;
 const DEFAULT_DEPTH_FORMAT = 'depth24plus';
-const SUPPORTED_TAGS = new Set([undefined, 'surface', 'gltf', 'floor', 'unlit']);
-const SUPPORTED_ALPHA_MODES = new Set([undefined, 'opaque', 'mask', 'blend']);
-
-/** Reports whether the WebGPU backend supports `parts` and `options` (including skinning and morphs). */
-export function supportsWebGpuGlazeScene(parts, options = {}) {
-  if (!Array.isArray(parts)) return { supported: false, reason: 'parts must be an array' };
-  if (options.depth) return { supported: false, reason: 'depth target readback requires WebGL2' };
-  if (options.transparent) return { supported: false, reason: 'transparent canvas grading requires WebGL2' };
-  if ((options.environment?.volumeFog?.density ?? 0) > 0) return { supported: false, reason: 'volume fog requires WebGL2' };
-  if ((options.environment?.areaLights?.length ?? 0) > 0) return { supported: false, reason: 'area lights require WebGL2' };
-  for (const part of parts) {
-    const material = part?.material ?? {};
-    const alphaMode = material.alphaMode;
-    if (!SUPPORTED_ALPHA_MODES.has(alphaMode)) return { supported: false, reason: `alphaMode "${alphaMode}" requires WebGL2` };
-    if (!SUPPORTED_TAGS.has(material.tag)) return { supported: false, reason: `material tag "${material.tag}" requires WebGL2` };
-    if (part.crowd) return { supported: false, reason: 'crowd deformation requires WebGL2' };
-    if (material.normalMap || material.metallicRoughnessMap || material.occlusionMap || material.emissiveMap) {
-      return { supported: false, reason: 'additional material texture maps require WebGL2' };
-    }
-    if ((material.transmission ?? 0) > 0 || (material.coat ?? 0) > 0 || material.sheen || material.snippet) {
-      return { supported: false, reason: 'advanced material layers require WebGL2' };
-    }
-  }
-  return { supported: true, reason: null };
-}
+export { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from './glaze-webgpu-support.js';
 
 /** WebGPU backend handle holding the shared GPUDevice and configured canvas context (#901). */
 export class WebGPUGlazeBackend {
@@ -134,23 +111,22 @@ export async function createWebGpuGlazeBackend(canvas, options = {}) {
 }
 
 /**
- * Selects the requested Glaze graphics backend (`'auto'`, `'webgpu'`, or `'webgl2'`). In `'auto'` mode, uses WebGPU
- * when available and falls back to WebGL2 cleanly when WebGPU or an adapter is missing.
+ * Selects the requested Glaze graphics backend (`'auto'`, `'webgpu'`, or `'webgl2'`) through the device policy. Pass
+ * `support` (the result of `supportsWebGpuGlazeScene`) to keep a scene that WebGPU cannot draw on WebGL2. The returned
+ * backend carries `deviceReport`: `{ requested, backend, gpu, software, tried: [{ backend, reason }] }`.
  */
-export async function createPreferredGlazeBackend(canvas, { backend = 'auto', transparent = false, ...rest } = {}) {
-  if (backend === 'webgl2') return WebGL2GlazeBackend.create(canvas, { transparent });
-  if (backend === 'webgpu') return WebGPUGlazeBackend.create(canvas, { transparent, ...rest });
-  if (backend !== 'auto') {
-    throw new RangeError(`Glaze backend "${backend}" is unsupported. Pass "auto", "webgpu", or "webgl2".`);
-  }
-  if (isWebGpuAvailable()) {
-    try {
-      return await WebGPUGlazeBackend.create(canvas, { transparent, ...rest });
-    } catch {
-      return WebGL2GlazeBackend.create(canvas, { transparent });
-    }
-  }
-  return WebGL2GlazeBackend.create(canvas, { transparent });
+export async function createPreferredGlazeBackend(canvas, { backend = 'auto', transparent = false, support = null, ...rest } = {}) {
+  const probe = { webgpu: (await probeDevices()).webgpu, webgl2: { available: true } };
+  const blocked = support && support.supported === false
+    ? { webgpu: (support.reasons ?? [support.reason]).join('; ') }
+    : undefined;
+  const plan = resolveBackends({ kind: 'render', requested: backend, probe, blocked, feature: 'Glaze' });
+  const { value, device } = await runWithBackends(plan.candidates, {
+    webgpu: () => WebGPUGlazeBackend.create(canvas, { transparent, ...rest }),
+    webgl2: () => WebGL2GlazeBackend.create(canvas, { transparent }),
+  }, { requested: plan.requested, probe, skipped: plan.skipped });
+  value.deviceReport = device;
+  return value;
 }
 
 function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv }) {
