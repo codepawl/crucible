@@ -132,7 +132,7 @@ ${cards}
           <h2 id="recipes-cta-title">Run any recipe straight from your agent</h2>
           <p>Open them in Crucible Studio on the web or connect the MCP server to render and tweak these scenes live.</p>
         </div>
-        <a class="molten-cta" href="/install"><span>Install Crucible</span>${arrowRight}</a>
+        <a class="molten-cta" href="/docs#install"><span>Install Crucible</span>${arrowRight}</a>
       </section>`;
   return pageShell({ title: 'Recipes', description: 'One rendering technique per page: a before and after picture, why it matters and the scene code that made it.', path: '/recipes', body });
 }

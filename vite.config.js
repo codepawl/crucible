@@ -73,7 +73,6 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         home: 'site/index.html',
-        install: 'site/install.html',
         downloads: 'site/downloads.html',
         object: 'site/object.html',
         nature: 'site/nature.html',

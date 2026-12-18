@@ -14,7 +14,7 @@ function rewrittenAddress(address) {
 test('the dev server answers a page address from site/', () => {
   assert.equal(rewrittenAddress('/'), '/site/index.html');
   assert.equal(rewrittenAddress('/docs'), '/site/docs.html');
-  assert.equal(rewrittenAddress('/install?mode=mcp'), '/site/install.html?mode=mcp');
+  assert.equal(rewrittenAddress('/pricing?plan=pro'), '/site/pricing.html?plan=pro');
   assert.equal(rewrittenAddress('/docs.html'), '/site/docs.html');
   assert.equal(rewrittenAddress('/file.html?export=1&width=640'), '/site/file.html?export=1&width=640');
 });
