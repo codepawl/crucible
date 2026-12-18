@@ -20,6 +20,6 @@ test('the linear output exit is faded too, so a dip reaches float output', () =>
 
 test('a timeline brightness below 1 reaches the renderer as a fade, not as an exposure scale', () => {
   const source = readFileSync(new URL('../scripts/agent-preview-browser.js', import.meta.url), 'utf8');
-  assert.match(source, /brightness === 1 \? \{\} : \{ fade: 1 - brightness \}/);
+  assert.match(source, /brightness === 1 \|\| dipColor \? \{\} : \{ fade: 1 - brightness \}/);
   assert.doesNotMatch(source, /effects\.exposure \* brightness/);
 });

@@ -299,6 +299,8 @@ function v2RecipeModulesFallback(recipe) {
   if (recipe.physics != null) modules.add('physics');
   if (recipe.particles != null) modules.add('particles');
   if (recipe.timeline != null) modules.add('timeline');
+  // A shot that names a look preset switches the display look while it plays.
+  if (Array.isArray(recipe.timeline?.shots) && recipe.timeline.shots.some(shot => shot?.stageOverride?.look !== undefined)) modules.add('viewTransform');
   if (recipe.bake != null) { modules.add('bake'); modules.add('bakeDeferred'); }
   if (recipe.postPasses !== undefined || recipe.postPassesAntialias !== undefined) modules.add('userPass');
   if (recipe.pixelGrid != null) modules.add('pixelGrid');

@@ -61,9 +61,10 @@ function yieldToEventLoop() {
 /**
  * Returns `{ glb, images, kept }`: the GLB with every PNG and JPEG image re-encoded as KTX2 at its own size, the number encoded, and
  * `kept` as `[{ image, reason }]` for the images left unchanged. `quality` is 'default' (ETC1S base colour) or 'high' (UASTC base
- * colour); normal maps are UASTC and data maps ETC1S in both. `encoder` comes from loadKtx2WasmEncoder().
+ * colour); normal maps are UASTC and data maps ETC1S in both. `encoder` comes from loadKtx2WasmEncoder(). A normal map whose long
+ * edge is above `maximumNormalSize` keeps only its mip levels from that size down.
  */
-export async function encodeGlbKtx2WithWasm(glb, { quality = 'default', encoder }) {
+export async function encodeGlbKtx2WithWasm(glb, { quality = 'default', encoder, maximumNormalSize }) {
   const { document, binary } = readGlb(Buffer.from(glb.buffer, glb.byteOffset, glb.byteLength), 'The exported GLB');
   const images = document.images ?? [];
   if (images.length > MAXIMUM_IMAGES) throw new Error(`This GLB has ${images.length} images; the limit is ${MAXIMUM_IMAGES}. Export fewer parts at a time.`);
@@ -88,7 +89,8 @@ export async function encodeGlbKtx2WithWasm(glb, { quality = 'default', encoder 
       continue;
     }
     const kind = kinds.get(imageIndex) ?? 'data';
-    const encoded = encoder.encode(new Uint8Array(original), { kind: kind === 'colour' && quality === 'high' ? 'colourSharp' : kind, format, width: size.width, height: size.height });
+    const maximumEdge = kind === 'normal' ? maximumNormalSize : undefined;
+    const encoded = encoder.encode(new Uint8Array(original), { kind: kind === 'colour' && quality === 'high' ? 'colourSharp' : kind, format, width: size.width, height: size.height, maximumEdge });
     replacementByView.set(image.bufferView, Buffer.from(encoded.buffer, encoded.byteOffset, encoded.byteLength));
     image.mimeType = 'image/ktx2';
     encodedImages.add(imageIndex);

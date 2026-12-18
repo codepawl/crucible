@@ -54,6 +54,7 @@ renderer.render({ eye: [0, 2, 5], target: [0, 1, 0], time: 0 });
 | `warp` | `0` | `0…4`; domain warp strength in noise cells, for wisps and curls |
 | `contrast` | `1` | `0…4`; stretches the noise around its middle, so thin gaps sit next to thick patches |
 | `profileSoftness` | `0.5` | `0…0.95`; where the `'smoothstep'` layer top starts to fade, as a share of the layer height. Lower tapers from nearer the floor |
+| `glow` | `1` | `0…1`; scales the glow the fog scatters from the frame around bright sources. `0` leaves plain extinction, as the volumetric smoke checks |
 | `keyScattering` | `1` | `0…10`; scales the key light's in-scattering (the shadow-mapped god rays) and leaves `ambient` alone |
 | `scatterOctaves` | `1` | Integer `1…4`; above 1 the key light's in-scatter sums octaves that approximate multiple scattering (Wrenninge et al. 2015). Octave n scatters `multiScatter`^n as much, sees `multiExtinction`^n of the extinction and has `multiAnisotropy`^n of the anisotropy. Each octave needs the optical depth to the sun, three extra density taps per step |
 | `multiScatter`, `multiExtinction`, `multiAnisotropy` | `0.5`, `0.5`, `0.5` | `0…1` each; the octave factors above. They act only with `scatterOctaves` above 1 |

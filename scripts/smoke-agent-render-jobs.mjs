@@ -96,7 +96,7 @@ try {
   await writeFile(join(assets, 'rig.glb'), Buffer.from('changed after submission'));
   assert.equal((await status(videoJob.jobId)).state, 'completed');
   await writeFile(join(assets, 'rig.glb'), assetBytes);
-  const result = (await call('scene_render_result', { jobId: videoJob.jobId })).structuredContent;
+  const result = (await call('scene_render_result', { jobId: videoJob.jobId, response_format: 'detailed' })).structuredContent;
   const output = join(jobs, videoJob.jobId, 'render.mp4');
   assert.equal(result.artifacts[0].path, output);
   const probe = spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries',
@@ -115,10 +115,12 @@ try {
   const imageJobs = [];
   for (const kind of ['image', 'stills']) {
     const submitted = (await call('scene_render_submit', { sessionId, expectedRevision: 1, settings: {
-      kind, width: 128, height: 128, duration: 1, animation: { clip: 0, start: 0 },
+      kind, width: 128, height: 128,
+      // An image is one frame, so only the stills job takes a duration and a clip.
+      ...(kind === 'stills' ? { duration: 1, animation: { clip: 0, start: 0 } } : {}),
     } })).structuredContent;
     assert.equal((await status(submitted.jobId)).state, 'completed');
-    const images = (await call('scene_render_result', { jobId: submitted.jobId })).structuredContent;
+    const images = (await call('scene_render_result', { jobId: submitted.jobId, response_format: 'detailed' })).structuredContent;
     assert.equal(images.artifacts.length, kind === 'image' ? 1 : 8);
     for (const artifact of images.artifacts) {
       const bytes = await readFile(artifact.path);
@@ -133,7 +135,7 @@ try {
     const submitted = (await call('scene_render_submit', { sessionId, expectedRevision: 1, settings })).structuredContent;
     assert.equal((await status(submitted.jobId)).state, 'completed');
     imageJobs.push(submitted.jobId);
-    const { artifacts } = (await call('scene_render_result', { jobId: submitted.jobId })).structuredContent;
+    const { artifacts } = (await call('scene_render_result', { jobId: submitted.jobId, response_format: 'detailed' })).structuredContent;
     return Promise.all(artifacts.map(async artifact => ({ ...artifact, data: await readFile(artifact.path) })));
   }
   const pngColorType = data => data[25];
@@ -176,7 +178,7 @@ try {
   assert.equal(recovered.phase, 'idle');
   const recoveredJobs = (await call('scene_capabilities', { topic: 'jobs' })).structuredContent.value;
   assert.equal(recoveredJobs.records.find(record => record.jobId === interrupted.jobId).state, 'cancelled');
-  assert.deepEqual((await call('scene_render_result', { jobId: videoJob.jobId })).structuredContent, result);
+  assert.deepEqual((await call('scene_render_result', { jobId: videoJob.jobId, response_format: 'detailed' })).structuredContent, result);
   for (const jobId of [videoJob.jobId, longJob.jobId, interrupted.jobId, ...imageJobs]) await call('scene_render_release', { jobId });
   assert.equal((await call('scene_capabilities', { topic: 'jobs' })).structuredContent.value.records.length, 0);
   await mkdir('artifacts', { recursive: true });
