@@ -277,13 +277,31 @@ test('the default bounces follow most of the light that a closed room keeps, whi
   assert.equal(BAKE_LIMITS.bounces.fallback, 3);
 });
 
-test('the backend option is cpu or gpu for synchronous validation and cpu limit applies', () => {
-  assert.equal(normalizeBakeOptions({ backend: 'gpu' }).backend, 'gpu');
-  assert.equal(normalizeBakeOptions({ backend: 'webgpu' }).backend, 'webgpu');
+// Changed on purpose (#4358): the option used to accept gpu, webgpu and native and fail late inside the trace. It now accepts auto and cpu
+// and refuses the three removed names where the options are checked.
+test('the backend option is auto or cpu and the removed names fail where options are checked', () => {
+  assert.equal(normalizeBakeOptions({ backend: 'auto' }).backend, 'auto');
+  assert.equal(normalizeBakeOptions({ backend: 'cpu' }).backend, 'cpu');
+  for (const removed of ['gpu', 'webgpu', 'native']) {
+    assert.throws(() => normalizeBakeOptions({ backend: removed }), { name: 'TypeError', message: /use "cpu"[\s\S]*auto|auto[\s\S]*use "cpu"/ }, removed);
+    assert.throws(() => planLightmaps(smallRoom(), lamp, { ...fastOptions, backend: removed }), { name: 'TypeError', message: /use "cpu"/ }, removed);
+    assert.throws(() => bakeLightmaps(smallRoom(), lamp, { ...fastOptions, backend: removed }), { name: 'TypeError', message: /use "cpu"/ }, removed);
+  }
   for (const bad of ['WebGPU', 'GPU', 1]) assert.throws(() => normalizeBakeOptions({ backend: bad }), { name: 'TypeError', message: /backend/ }, String(bad));
-  assert.throws(() => bakeLightmaps(smallRoom(), lamp, { ...fastOptions, backend: 'gpu' }), { name: 'TypeError', message: /use "cpu"/ });
   const crowd = Array.from({ length: MAX_BAKE_PARTS + 1 }, (_, index) => placed(`part-${index}`, [index, 0, 0], [0.5, 0.5, 0.5]));
   assert.throws(() => planLightmaps(crowd, lamp, fastOptions), { name: 'RangeError', message: /1 to 256 parts/ });
+});
+
+test('the bake report says what ran for cpu and auto', () => {
+  const cpu = bakeLightmaps(smallRoom(), lamp, fastOptions).report;
+  assert.equal(cpu.backend, 'cpu');
+  assert.deepEqual(cpu.device, { requested: 'cpu', backend: 'cpu', gpu: null, software: false, tried: [] });
+  const auto = bakeLightmaps(smallRoom(), lamp, { ...fastOptions, backend: 'auto' });
+  assert.equal(auto.report.backend, 'cpu');
+  assert.equal(auto.report.device.requested, 'auto');
+  assert.equal(auto.report.device.backend, 'cpu');
+  assert.ok(auto.report.device.tried.some(item => item.backend === 'webgpu' && item.reason.length > 0), 'auto says why it skipped webgpu');
+  assert.deepEqual(auto.parts[0].geometry.positions, bakeLightmaps(smallRoom(), lamp, fastOptions).parts[0].geometry.positions, 'auto bakes the same geometry as cpu');
 });
 
 test('a light map that the export skips because the part has an emissive map needs no lightUvs', () => {
