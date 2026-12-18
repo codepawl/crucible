@@ -29,12 +29,13 @@ fi
 
 previous_attempts="$(cat "$counter_path" 2>/dev/null || echo 0)"
 attempts=$((previous_attempts + 1))
-if (( attempts >= maximum_attempts + 1 )); then
-  rm -f "$counter_path"
+echo "$attempts" >"$counter_path"
+# The counter stays once it reaches the limit, so later stops in this session warn instead of blocking again.
+# Only a passing check clears it.
+if (( attempts >= maximum_attempts )); then
   printf '{"systemMessage": "scripts/check.sh still fails after %d attempts. Claude stopped without fixing it: read artifacts/check/ and fix the failures before you open the pull request."}\n' "$maximum_attempts"
   exit 0
 fi
 
-echo "$attempts" >"$counter_path"
 echo "scripts/check.sh failed (attempt $attempts of $maximum_attempts). Fix the failures listed above, then finish." >&2
 exit 2

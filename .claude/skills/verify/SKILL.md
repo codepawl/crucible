@@ -33,8 +33,8 @@ Never point a check at a real user file, a remote URL or a production account.
 | MCP server (stdio) | `npm run mcp` |
 | CLI | `node bin/crucible.mjs <command>` |
 
-`scripts/drive.mjs` starts and stops its own Vite server when none answers on 127.0.0.1:5173, so a page check needs no
-separate start.
+Start the site from this checkout and pass `--origin http://127.0.0.1:5297` to every page check. Without `--origin`,
+`scripts/drive.mjs` uses any server already answering on 127.0.0.1:5173, which may be another checkout's old code.
 
 ## Exercise the change
 
@@ -44,8 +44,9 @@ On Linux the page commands are untested: `scripts/drive.mjs` starts Chrome with 
 **A page or the renderer.** Find the page id in `FEATURES.md` or with `node scripts/drive.mjs list`, then:
 
 ```sh
-node scripts/drive.mjs shot recipes --out artifacts/verify/recipes.png
-node scripts/drive.mjs console recipes        # "recipes: no console errors"; exits 1 and prints them when there are any
+node scripts/drive.mjs shot recipes --origin http://127.0.0.1:5297 --out artifacts/verify/recipes.png
+node scripts/drive.mjs console recipes --origin http://127.0.0.1:5297
+# recipes: no console errors      (exits 1 and prints them when there are any)
 ```
 
 Open the PNG and look at the part you changed. Attach it to your report.
@@ -69,6 +70,7 @@ every change.
 Give the changed part one bad input and show that the error says what failed and what to pass instead. Example:
 
 ```sh
+mkdir -p artifacts/verify
 echo '{"bad":1}' > artifacts/verify/bad.cru
 node bin/crucible.mjs inspect artifacts/verify/bad.cru
 # crucible inspect: bad.cru: expected a crucible.scene (.cru or .json) recipe with "format": "crucible.scene".

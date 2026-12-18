@@ -49,9 +49,11 @@ changed_paths() {
   } | sort -u
 }
 
+# The MCP tests import build/mcp. Build it when it is missing and the branch changes code or tests that may need it.
+# grep reads all of its input: with pipefail, `grep -q` stopping early would fail the pipeline through SIGPIPE.
 library_build_needed() {
   [[ -d build/mcp ]] && return 1
-  changed_paths | grep -qE '^(src|bin|packages)/'
+  changed_paths | grep -E '^(src|bin|packages|tests)/' >/dev/null
 }
 
 if [[ ! -d node_modules ]]; then
@@ -66,7 +68,20 @@ fi
 
 # Some gates diff the base against HEAD directly, so a base that moved on would count its new commits as this branch's.
 # The merge base holds still. check-change-note.mjs reads commits only, so it sees an uncommitted file once it is committed.
-merge_base="$(git merge-base "$base_ref" HEAD 2>/dev/null || git rev-parse "$base_ref")"
+find_merge_base() {
+  git merge-base "$base_ref" HEAD 2>/dev/null && return 0
+  # A shallow clone can hold the base tip without the fork point: fetch the rest of the history once and try again.
+  if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+    git fetch --quiet --no-tags --unshallow origin >/dev/null 2>&1
+    git merge-base "$base_ref" HEAD 2>/dev/null && return 0
+  fi
+  return 1
+}
+
+if ! merge_base="$(find_merge_base)"; then
+  echo "No merge base between $base_ref and HEAD. Run git fetch --unshallow origin, or set CHECK_BASE to the commit this branch started from." >&2
+  exit 1
+fi
 
 run_check "change note and protected files" node scripts/check-change-note.mjs --base "$merge_base"
 run_check "names" node scripts/check-names.mjs

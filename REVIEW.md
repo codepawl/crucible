@@ -31,6 +31,9 @@ Every claim about behavior cites `file:line` from the pull request's head, and s
 - Lockfiles (`package-lock.json`) and generated or built output (`build/`, `public/` copies, `artifacts/`, wasm bundles).
 - What CI already checks. That covers change notes, protected files, names, outside names, links and tool schemas. It also
   covers guide fields, bundle size, tool cost, coverage, the unit tests and the package smoke. Do not repeat a gate as a finding.
+  This holds for a full CI run only. A pull request that changes only docs, change notes, Markdown, site pages or the Studio UI
+  gets a light run (`scripts/ci-plan.mjs`). That runs the affected tests, with no shards and no coverage gate. On a light run,
+  review the behavior of the changed code yourself.
 - Looks (shaders, lighting, materials, post): a look change carries `hold:look-approval` and the maintainer judges it on a
   rendered still. Report a look change only when it also breaks behavior.
 
