@@ -117,7 +117,17 @@ const runs = await Promise.all([0, 1, 2, 3, 4, 5].map(seed => runInWorker(input,
 const pose = consensusPose(runs);
 ```
 
-Then give the cameras to the fit as `{ eye, target, up, fov }` and go on with the steps above. The solve needs the intrinsics and does not estimate them: take the focal length from the photo's EXIF data or guess it. The code follows OpenCV's SIFT and essential-matrix code, which is Apache-2.0; see `THIRD_PARTY_NOTICES.md` in the package.
+Then turn each camera into the fit's `{ eye, target, up, fov }`. The fit's cameras look through the centre of a square image, so `cameraFromPose` also says which square of the photo to cut out: centred on the principal point, within half a pixel. Cut it, resize it to the fit's image size and go on with the steps above.
+
+```js
+import { cameraFromPose } from '@codepawlhq/crucible-reference-fit';
+
+// photo is the index in the photos you passed. scale turns the pose's unit into metres, from one length you know.
+const { camera, crop } = cameraFromPose(pose, photo, intrinsics, { width: 1600, height: 1200 }, { scale });
+// crop: { left, top, size } in pixels of the full photo. camera: { eye, target, up, fov } for that square.
+```
+
+The solve needs the intrinsics and does not estimate them: take the focal length from the photo's EXIF data or guess it. The code follows OpenCV's SIFT and essential-matrix code, which is Apache-2.0 (see `THIRD_PARTY_NOTICES.md` in the package).
 
 ## Limits
 

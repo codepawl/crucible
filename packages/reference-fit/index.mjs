@@ -4,6 +4,7 @@ export { DEFAULT_HOLD_OUT_THRESHOLD, holdOutCheck } from './src/hold-out.mjs';
 export { MAXIMUM_CPU_SWEEP_SIZE, sweepDepthCpu } from './src/depth-sweep-cpu.mjs';
 export { createDepthSweepGl, GL_SWEEP_PHOTO_COUNT, MAXIMUM_GL_SWEEP_SIZE } from './src/depth-sweep-gl.mjs';
 export { depthCheckSummary } from './src/depth-sweep-shared.mjs';
+export { cameraFromPose } from './src/camera-solve/camera-from-pose.mjs';
 export { consensusPose } from './src/camera-solve/consensus.mjs';
 export { createGpuMatcher } from './src/camera-solve/gpu-match.mjs';
 export { nearestBothWays } from './src/camera-solve/match.mjs';

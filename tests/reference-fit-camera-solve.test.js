@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  consensusPose, prepareInput, solveCameras, solveCamerasFromPhotos,
+  cameraFromPose, consensusPose, prepareInput, solveCameras, solveCamerasFromPhotos,
 } from '../packages/reference-fit/index.mjs';
 import { bundleAdjust } from '../packages/reference-fit/src/camera-solve/bundle-adjust.mjs';
 import { fivePointEssentials } from '../packages/reference-fit/src/camera-solve/five-point.mjs';
 import { apply3, multiply3, rotationFromVector, seededRandom, transpose3 } from '../packages/reference-fit/src/camera-solve/linalg.mjs';
 import { essentialRansac, pnpRansac, recoverPose } from '../packages/reference-fit/src/camera-solve/two-view.mjs';
-import { arcCameras, relativePoseErrors, renderTexturedScene } from './helpers/reference-fit-photo-scene.mjs';
+import { cameraBasis, projectPoint } from '../packages/reference-fit/src/cameras.mjs';
+import { arcCameras, pinholeIntrinsics, relativePoseErrors, renderTexturedScene } from './helpers/reference-fit-photo-scene.mjs';
 
 const SCENE_WIDTH = 480;
 const SCENE_HEIGHT = 360;
@@ -169,6 +170,30 @@ test('consensus combines runs of different solve orders and drops a run with a b
   assert.ok(Math.max(...directionErrors) < 1, `direction errors ${directionErrors}`);
   assert.ok(Math.abs(Math.hypot(...apply3(transpose3(pose.rotations[1]), pose.translations[1])) - 1) < 1e-9, 'the second camera is one unit from the first');
   assert.equal(consensusPose(good.slice(0, 1), { minimumInFront: 1.1 }).used, 1, 'all runs are kept when none passes');
+});
+
+test('cameraFromPose gives the fit a camera and a square crop that see each point where the solved camera does', () => {
+  const pose = { order: [2, 0, 1], rotations: [2, 0, 1].map(photo => TRUE_CAMERAS[photo].rotation), translations: [2, 0, 1].map(photo => TRUE_CAMERAS[photo].translation) };
+  const intrinsics = pinholeIntrinsics(SCENE_WIDTH, SCENE_HEIGHT, SCENE_WIDTH);
+  const { camera, crop } = cameraFromPose(pose, 1, intrinsics, { width: SCENE_WIDTH, height: SCENE_HEIGHT });
+  camera.eye.forEach((value, axis) => assert.ok(Math.abs(value - TRUE_CAMERAS[1].eye[axis]) < 1e-9));
+  assert.deepEqual(crop, { left: 62, top: 2, size: 358 });
+  const basis = cameraBasis(camera);
+  const { rotation, translation } = TRUE_CAMERAS[1];
+  for (const point of [[0.1, 0.2, 0.1], [0.4, 0, -0.2], [-0.3, 0.5, 0.3]]) {
+    const inCamera = [0, 1, 2].map(row => rotation[row * 3] * point[0] + rotation[row * 3 + 1] * point[1] + rotation[row * 3 + 2] * point[2] + translation[row]);
+    const column = (intrinsics[0] * inCamera[0]) / inCamera[2] + intrinsics[2] + 0.5 - crop.left;
+    const row = (intrinsics[4] * inCamera[1]) / inCamera[2] + intrinsics[5] + 0.5 - crop.top;
+    const projected = projectPoint(basis, point, crop.size);
+    // The crop sits on whole pixels, so its centre can be half a pixel off the principal point.
+    assert.ok(Math.abs(projected.column - column) <= 0.5 + 1e-9 && Math.abs(projected.row - row) <= 0.5 + 1e-9, `${JSON.stringify(projected)} against ${column}, ${row}`);
+  }
+  const scaled = cameraFromPose(pose, 1, intrinsics, { width: SCENE_WIDTH, height: SCENE_HEIGHT }, { scale: 2 });
+  scaled.camera.eye.forEach((value, axis) => assert.ok(Math.abs(value - 2 * TRUE_CAMERAS[1].eye[axis]) < 1e-9));
+  assert.throws(() => cameraFromPose(pose, 5, intrinsics, { width: SCENE_WIDTH, height: SCENE_HEIGHT }), /photo 5 is not in the pose; pass one of \[2,0,1\]/);
+  assert.throws(() => cameraFromPose(pose, 1, [480, 0, 240, 0, 400, 180, 0, 0, 1], { width: SCENE_WIDTH, height: SCENE_HEIGHT }), /square pixels/);
+  assert.throws(() => cameraFromPose(pose, 1, intrinsics, { width: 0, height: 10 }), /whole pixels/);
+  assert.throws(() => cameraFromPose({ order: [0] }, 0, intrinsics, { width: SCENE_WIDTH, height: SCENE_HEIGHT }), /pose must be/);
 });
 
 test('the public functions say what to pass when the input is wrong', async () => {
