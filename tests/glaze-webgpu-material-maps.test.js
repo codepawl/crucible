@@ -23,8 +23,13 @@ test('the colour texture is map, with baseMap as the older name', () => {
 
 test('map parameters pack the scales and one flag per optional map', () => {
   const packed = packMaterialMapParameters({ normalMap: {}, emissiveMap: {}, normalScale: [0.5, 2], occlusionStrength: 0.25 });
-  assert.deepEqual([...packed], [0.5, 2, 0.25, 0, 1, 0, 0, 1]);
-  assert.deepEqual([...packMaterialMapParameters({})], [1, 1, 1, 0, 0, 0, 0, 0]);
+  assert.deepEqual([...packed], [0.5, 2, 0.25, 0, 1, 0, 0, 1, 0, 1, 0, 0]);
+  assert.deepEqual([...packMaterialMapParameters({})], [1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
+});
+
+test('map parameters carry the box mapping scale and axis (#4360)', () => {
+  const packed = packMaterialMapParameters({ map: {}, boxMapScale: 1.25, boxMapAxis: 2 });
+  assert.deepEqual([...packed.slice(8)], [1.25, 2, 0, 0]);
 });
 
 test('sampler descriptors follow the glTF filter and wrap enums', () => {

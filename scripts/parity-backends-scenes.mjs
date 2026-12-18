@@ -19,6 +19,14 @@ function plainMetalScene() {
   return recipe;
 }
 
+// The preview fixture with its pattern materials kept: baked colour, normal and metallic-roughness maps, box-mapped (#4360).
+function patternScene() {
+  const recipe = createAgentPreviewFixture();
+  recipe.environment.pointLights = [];
+  recipe.effects = { exposure: 1.06, bloom: { strength: 0 } };
+  return recipe;
+}
+
 // A recipe that sets no effects gets the default bloom (strength 0.12, threshold 1, radius 1), which every default scene draws.
 function defaultBloomScene() {
   const recipe = plainPbrScene();
@@ -57,6 +65,7 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'grade-vignette-grain', recipe: gradedScene },
   { name: 'plain-pbr', recipe: plainPbrScene },
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
+  { name: 'pattern-box-mapped', recipe: patternScene },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },
   { name: 'cascades-soft-studio', recipe: () => cascadeScene({ sunAngularRadius: 0.05, studio: true }) },
