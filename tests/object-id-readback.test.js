@@ -94,11 +94,3 @@ test('a review shot with labels waits for object ids that arrive later (#4364)',
   assert.equal(moments[1].answered, moments[0].asked);
   assert.equal(shot.label, 'Front');
 });
-
-test('a WebGPU frame with any render pass goes to WebGL2, objectId included, and says how to read ids (#4364)', async () => {
-  const { supportsWebGpuGlazeFrame } = await import('../src/glaze-webgpu-support.js');
-  const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 4], target: [0, 0, 0], pass: 'objectId' });
-  assert.equal(verdict.supported, false);
-  assert.match(verdict.reasons.join(' '), /readObjectIds/);
-  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 4], target: [0, 0, 0] }).reasons.some(reason => /pass/.test(reason)), false);
-});

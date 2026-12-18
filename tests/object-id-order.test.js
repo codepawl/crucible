@@ -83,9 +83,12 @@ test('the id comparison separates silhouette pixels from interior ones', () => {
   assert.throws(() => compareObjectIdImages(reference, new Uint8Array(4), width, height), /must be 4x1x4 bytes/);
 });
 
-test('WebGPU takes the object id pass and refuses every other pass', () => {
+test('WebGPU refuses every frame pass, objectId included, and points to readObjectIds for ids (#4364)', () => {
   const camera = { eye: [0, 1, 4] };
-  assert.equal(supportsWebGpuGlazeFrame({ ...camera, pass: 'objectId' }, { hdr: true }).supported, true);
+  const objectId = supportsWebGpuGlazeFrame({ ...camera, pass: 'objectId' }, { hdr: true });
+  assert.equal(objectId.supported, false, 'render() draws no pass into the canvas on WebGPU');
+  assert.match(objectId.reasons.join(' '), /readObjectIds/);
+  assert.equal(supportsWebGpuGlazeFrame(camera, { hdr: true }).reasons.some(reason => /pass/.test(reason)), false);
   const albedo = supportsWebGpuGlazeFrame({ ...camera, pass: 'albedo' }, { hdr: true });
   assert.equal(albedo.supported, false);
   assert.match(albedo.reasons.join(' '), /\(#4364\)/);
