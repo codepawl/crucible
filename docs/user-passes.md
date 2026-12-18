@@ -17,7 +17,7 @@ Passes run in order on the finished frame: after depth of field, motion blur, li
 | Field | Meaning |
 | --- | --- |
 | `name` | Lowercase letter, then letters, digits or hyphens, 32 characters at most. Unique in the scene. |
-| `fragment` | GLSL ES 3.00 text that defines `vec4 userPass(vec2 uv)`. Helper functions and `const` values may come before it. 4096 bytes of code at most; comments and extra spaces are not counted (the text as sent may be up to 65536 bytes). |
+| `fragment` | GLSL ES 3.00 text that defines `vec4 userPass(vec2 uv)`. Helper functions and `const` values may come before it. 12288 bytes of code at most; comments and extra spaces are not counted (the text as sent may be up to 65536 bytes). |
 | `uniforms` | Named values. A number is a `float`; `[x, y]`, `[x, y, z]` and `[x, y, z, w]` are `vec2`, `vec3` and `vec4`; an int is `{ "type": "int", "value": 4 }`. |
 | `scale` | 0.05 to 1 (default 1). The pass renders at this fraction of the width and height, and whatever reads it enlarges it with nearest filtering. A `scale` of 0.25 on the last pass is a pixel-art downscale. |
 | `offset` | Optional `[x, y]` in pixels of this pass (`gl_FragCoord` sign), applied when the enlarged output is drawn to the next stage or the canvas so a snapped low-res pixel camera can carry a smooth sub-pixel residual. |
@@ -101,7 +101,7 @@ Downscaling a full-size frame (`scale` below 1, or `stylize.pixelate`) shimmers 
 
 The check runs on the text before any compile. A snippet that breaks a rule is refused with the line, the column and a fix.
 
-- At most 4 passes, 4096 bytes of code per snippet (comments and runs of spaces are not counted; the error shows both sizes), 16 uniforms per pass. Uniform names match `^[a-z][A-Za-z0-9]{0,31}$`, are not GLSL keywords and do not reuse an input name. Values are finite numbers.
+- At most 8 passes, 12288 bytes of code per snippet (comments and runs of spaces are not counted; the error shows both sizes), 16 uniforms per pass. Uniform names match `^[a-z][A-Za-z0-9]{0,31}$`, are not GLSL keywords and do not reuse an input name. Values are finite numbers.
 - No `#` lines (no `#define`, `#extension`, `#version`). No backslash, and ASCII text only.
 - No `while` or `do`. A `for` loop has the exact form `for (int i = 0; i < 8; i++) { ... }`: a counter that starts at an integer literal, a test against an integer literal, a step of `i++`, `++i`, `i--`, `--i`, `i += N` or `i -= N`, and a body in braces. It runs 64 iterations at most, and the body does not change the counter.
 - Loop work stays under 4096 iterations per pixel: nested loops multiply, and a call to your own helper counts the loops inside that helper again, and a helper without loops adds nothing. The error lists which loops add up.

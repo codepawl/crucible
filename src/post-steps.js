@@ -1,6 +1,7 @@
 import { postStepSupport } from './shader-registry.js';
 import { resolveAutoExposure } from './auto-exposure.js';
 import './bloom-keep-hue.js';
+import { resolveChromaticAberration, resolveScanlines, createChromaticAberrationStage } from './post-finish.js';
 import { createStage, createTarget, sharedFragmentHeader } from './camera-effects.js';
 import { fullscreenVertex } from './gl-program.js';
 import { backendFor, resolveGlazeBackend } from './glaze-backend.js';
@@ -17,6 +18,7 @@ export { placeAirSteps, checkAirStepNodes } from './post-air.js';
 
 // Named post steps for a graded film: color balance (lift, gamma, gain), glare (streaks and fog glow), lens distortion with
 // dispersion, stylize filters (sharpen, kuwahara, posterize, pixelate) and composite (a chroma or luma key over a background).
+// Chromatic aberration and scanlines live in post-finish.js.
 // Color balance, stylize and composite take a `mask` (post-mask.js) that limits them to named parts or a range of distance. They are optional full-frame stages. The core renderer carries none of their code: a recipe that names one
 // loads this module (agent-scene-modules.js), and each stage compiles only on the first frame that turns it on. Defocus from
 // depth is the `depthOfField` group of camera-effects.js, which is the same step under its older name.
@@ -220,6 +222,8 @@ export function resolvePostSteps(effects) {
   if (effects.sunRays !== undefined) resolved.sunRays = resolveSunRays(effects.sunRays);
   if (effects.glare !== undefined) resolved.glare = resolveGlare(effects.glare);
   if (effects.lensDistortion !== undefined) resolved.lensDistortion = resolveLensDistortion(effects.lensDistortion);
+  if (effects.chromaticAberration !== undefined) resolved.chromaticAberration = resolveChromaticAberration(effects.chromaticAberration);
+  if (effects.scanlines !== undefined) resolved.scanlines = resolveScanlines(effects.scanlines);
   if (effects.stylize !== undefined) resolved.stylize = resolveStylize(effects.stylize);
   if (effects.composite !== undefined) resolved.composite = resolveComposite(effects.composite);
   if (effects.localToneMapping !== undefined) resolved.localToneMapping = resolveLocalToneMapping(effects.localToneMapping);
@@ -244,7 +248,7 @@ function refuseMaskWithLensDistortion(resolved) {
 }
 
 // Registers what the look needs: the field names it accepts and how to resolve them (src/shader-registry.js).
-postStepSupport.fields = ['distortion', 'flash', 'colorBalance', 'colorCorrection', 'sunRays', 'glare', 'lensDistortion', 'stylize', 'composite', 'localToneMapping', 'autoExposure'];
+postStepSupport.fields = ['distortion', 'flash', 'colorBalance', 'colorCorrection', 'sunRays', 'glare', 'lensDistortion', 'stylize', 'composite', 'localToneMapping', 'autoExposure', 'chromaticAberration', 'scanlines'];
 postStepSupport.resolve = resolvePostSteps;
 
 export const colorBalanceFragment = `${sharedFragmentHeader}
@@ -879,7 +883,7 @@ function createLocalToneMappingStage() {
  */
 export function installPostSteps(renderer) {
   if (!renderer.postStages.some(stage => stage.name === 'Glare')) {
-    renderer.postStages.push(createDistortionStage(stepsOf), createFlashStage(stepsOf), createGlareStage(), createLocalToneMappingStage(), createLensDistortionStage(), createColorBalanceStage(), createColorCorrectionStage(), createSunRaysStage(), createStylizeStage(), createCompositeStage());
+    renderer.postStages.push(createDistortionStage(stepsOf), createFlashStage(stepsOf), createGlareStage(), createLocalToneMappingStage(), createLensDistortionStage(), createChromaticAberrationStage(stepsOf), createColorBalanceStage(), createColorCorrectionStage(), createSunRaysStage(), createStylizeStage(), createCompositeStage());
   }
   return renderer;
 }

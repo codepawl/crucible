@@ -187,7 +187,7 @@ const MODULE_MARKERS = {
   volumeRamp: ['"emissionRamp"'],
   // Only a motionBlur object that sets a non-zero `objects` loads it; the common `"shutter":0` look does not.
   objectMotionBlur: [/"motionBlur":\{[^}]*"objects":(?!0[,}])/],
-  postSteps: [/"(?:colorBalance|colorCorrection|sunRays|glare|lensDistortion|stylize|composite|localToneMapping|autoExposure)"|"keepHue":|"(?:distortion|flash)":[\[{]/],
+  postSteps: [/"(?:colorBalance|colorCorrection|sunRays|glare|lensDistortion|chromaticAberration|scanlines|stylize|composite|localToneMapping|autoExposure)"|"keepHue":|"(?:distortion|flash)":[\[{]/],
   bloomPyramid: [/"bloom":\{/, /"bloomStrength":/],
   bakeSimKeys: ['"bake-sim-keys"'],
   bakeSculpt: ['"bake-sculpt-to-low"'],

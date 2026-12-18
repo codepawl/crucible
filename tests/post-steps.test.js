@@ -35,7 +35,7 @@ function fakeRenderer(context) {
   };
 }
 
-const STAGE_NAMES = ['Distortion', 'Flash', 'Glare', 'Local tone mapping', 'Lens distortion', 'Color balance', 'Color correction', 'Sun rays', 'Stylize', 'Composite'];
+const STAGE_NAMES = ['Distortion', 'Flash', 'Glare', 'Local tone mapping', 'Lens distortion', 'Chromatic aberration', 'Color balance', 'Color correction', 'Sun rays', 'Stylize', 'Composite'];
 
 test('a look that names no step resolves exactly as before', async () => {
   await loadAgentSceneModules({});
@@ -88,12 +88,13 @@ test('each stage draws only for a frame that sets its step, and frees its target
   const context = recordingContext(calls);
   const renderer = installPostSteps(installCameraEffects(fakeRenderer(context)));
   assert.deepEqual(renderer.postStages.slice(2).map(stage => stage.name), STAGE_NAMES);
-  assert.equal(installPostSteps(renderer).postStages.length, 12);
+  assert.equal(installPostSteps(renderer).postStages.length, 13);
   const unset = { eye: [0, 1, 5], effects: {} };
-  const neutral = { eye: [0, 1, 5], effects: { colorBalance: {}, colorCorrection: { brightness: 0, contrast: 0, saturation: 0, tint: [1, 1, 1] }, sunRays: { intensity: 0 }, glare: {}, lensDistortion: {}, stylize: {}, composite: {} } };
+  const neutral = { eye: [0, 1, 5], effects: { colorBalance: {}, colorCorrection: { brightness: 0, contrast: 0, saturation: 0, tint: [1, 1, 1] }, sunRays: { intensity: 0 }, glare: {}, lensDistortion: {}, chromaticAberration: { strength: 0 }, scanlines: { strength: 0 }, stylize: {}, composite: {} } };
   const named = [
     ['Glare', { glare: { streaks: 0.6 } }],
     ['Lens distortion', { lensDistortion: { distortion: 0.5, dispersion: 0.5 } }],
+    ['Chromatic aberration', { chromaticAberration: { strength: 0.5 } }],
     ['Color balance', { colorBalance: { gain: [1.1, 1, 0.9] } }],
     ['Color correction', { colorCorrection: { saturation: -0.5 } }],
     ['Sun rays', { sunRays: { intensity: 0.5 } }],
@@ -109,8 +110,8 @@ test('each stage draws only for a frame that sets its step, and frees its target
     stage.releaseTargets(context);
     stage.dispose(context);
   }
-  assert.ok(calls.filter(call => call[0] === 'drawArrays').length === 8, 'the sun rays draw a gather and a composite');
-  assert.ok(calls.filter(call => call[0] === 'deleteTexture').length === 8);
+  assert.ok(calls.filter(call => call[0] === 'drawArrays').length === 9, 'the sun rays draw a gather and a composite');
+  assert.ok(calls.filter(call => call[0] === 'deleteTexture').length === 9);
 });
 
 test('a stylize step resolves its filters and a mask, and refuses bad input', () => {

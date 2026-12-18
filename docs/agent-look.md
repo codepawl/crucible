@@ -271,6 +271,9 @@ Ambient occlusion reads the depth texture, so it needs the HDR depth target that
 | `temperature` | `0` | `-1` to `1` |
 | `vignette` | `0` | `0` to `1` |
 | `grain` | `0` | `0` to `0.1` |
+| `chromaticAberration.strength` | `0` | `0` to `1`. Splits red and blue apart along the line from the frame centre, as a cheap lens does: red spreads outward, blue inward, green stays put, and the fringe grows toward the edges (at `1` the edge of the frame shifts by 2 percent of its distance from the centre). It reads the HDR frame before bloom, so the glow carries the fringe too. Off until named; `0` draws nothing |
+| `scanlines.strength` | `0` | `0` to `1`. Darkens evenly spaced horizontal lines, as on a CRT; `1` takes a line to black at its middle. Applied to the finished frame after the grade and vignette, so the lines stay the same depth on bright and dark parts. Off until named; `0` draws nothing |
+| `scanlines.count` | `240` | Whole number, `16` to `2160`. Lines over the frame height. Lines closer than 3 pixels fade out instead of turning into moiré, so the same recipe looks clean at a small preview size |
 | `dither` | `false` | `true` adds one 8-bit step of noise (interleaved gradient, the same offset on all three channels, zero mean) after tone mapping and grading, just before the frame is rounded to 8 bits, so smooth light falloff and dark sky gradients alternate between two neighbouring values instead of banding. Also turned on automatically for wide bloom (`bloom.strength` above `0` and `bloom.radius` above `1.5`) so wide halos stay free of 8-bit plateaus while default `radius: 1` and `cinematic` `1.5` renders remain unchanged. The same frame and time give the same bytes. Measured on a 960x540 spot light pool and a dark sky: the longest run of equal values drops from 18 to 8 px and from 240 to 35 px, flat colour keeps a standard deviation of at most 0.5 of a step, and the mean moves by 0.03 of a step. It makes PNG and MP4 files 2 to 4 times larger (noise does not compress), so it is off by default; leave it off for pixel art and toon looks. Not applied to `linearOutput` frames, which write linear radiance |
 | `ambientOcclusion` | `0` | `0` to `1`. Screen-space contact darkening, off by default; any value above `0` runs the pass |
 | `ambientOcclusionRadius` | `0.5` | `0.01` to `100` world units |
@@ -337,7 +340,54 @@ Motion blur needs camera `motion` tracks and a render job with `settings.motion`
 With `motionBlur.objects` above zero, a part that moves between `motion.start + elapsed - shutter` and `motion.start + elapsed` also smears along its own screen path while the still background stays sharp (`1` is the full shutter). It reads each pixel's part from an object ID pass, so it costs a second draw of the frame, and it replaces the camera smear on that frame, since it covers the camera's motion too. A part is moved as one rigid body by its node transform: a skinned or morphed part, an imported asset and a translucent part are not smeared per object.
 Both effects compile their shader and allocate their targets the first time a frame uses them, and a scene that leaves them at zero pays nothing.
 
-The named post steps are `depthOfField` (defocus from depth), `colorBalance`, `colorCorrection`, `sunRays`, `distortion`, `flash`, `glare`, `lensDistortion`, `stylize`, `composite` and `localToneMapping`. Each is its own group, off until a recipe names it, and a group at its neutral values draws nothing. They run on the resolved HDR frame, before bloom and tone mapping, in this order: depth of field, motion blur, distortion, flash, glare, local tone mapping, lens distortion, color balance, stylize, composite. Like the two above they are deterministic, and `colorBalance`, `glare`, `lensDistortion`, `stylize` and `composite` load their code and shaders only for a recipe that names one.
+The named post steps are `depthOfField` (defocus from depth), `colorBalance`, `colorCorrection`, `sunRays`, `distortion`, `flash`, `glare`, `lensDistortion`, `chromaticAberration`, `stylize`, `composite` and `localToneMapping`, plus `scanlines`, which draws on the finished frame. Each is its own group, off until a recipe names it, and a group at its neutral values draws nothing. They run on the resolved HDR frame, before bloom and tone mapping, in this order: depth of field, motion blur, distortion, flash, glare, local tone mapping, lens distortion, chromatic aberration, color balance, stylize, composite. Scanlines come last, after tone mapping, the grade, vignette and grain. Like the two above they are deterministic, and `colorBalance`, `glare`, `lensDistortion`, `chromaticAberration`, `scanlines`, `stylize` and `composite` load their code and shaders only for a recipe that names one.
+
+### Title stills: aberration, scanlines, type and an image mask
+
+![Three title stills rendered by Crucible alone: a white light line with chromatic aberration and tracked type, a bone-white sheet with the CodePawl mark cut out over a lit scene, and cyan contour lines on black with a glow pass and a mono caption.](https://raw.githubusercontent.com/codepawl/crucible/main/docs/frame-overlay-titles.jpg)
+
+A title still needs a finish after the 3D: a lens fringe, a grade, type, and sometimes a logo the picture shows through. All of it fits in one recipe, so a render job writes the finished frame.
+
+```json
+{
+  "effects": { "chromaticAberration": { "strength": 1 }, "scanlines": { "strength": 0.2, "count": 200 }, "grain": 0.035, "vignette": 0.45 },
+  "environment": {
+    "frameOverlay": {
+      "image": { "image": "<64 hex catalog image ID>", "mode": "mask", "size": 0.62, "position": [0.5, 0.44], "color": "#efe9df" },
+      "text": [
+        { "text": "CRUCIBLE", "font": "inter", "size": 0.042, "tracking": 0.6, "position": [0.5, 0.85], "color": "#111114" },
+        { "text": "title still", "font": "jetbrains-mono", "size": 0.018, "tracking": 0.08, "position": [0.5, 0.91], "color": "#111114", "opacity": 0.6 }
+      ]
+    }
+  }
+}
+```
+
+`chromaticAberration` and `scanlines` are named post steps (ranges in the table above). `environment.frameOverlay` holds up to 6 lines of `text` and one `image`, painted over the finished frame:
+
+| Field | Default | Range |
+| --- | --- | --- |
+| `text[].text` | | 1 to 120 characters on one line. Each line is its own entry |
+| `text[].font` | `inter` | `inter`, `plus-jakarta-sans` or `jetbrains-mono`, the faces the package ships. No other font and no font file is read |
+| `text[].weight` | `regular` | `regular` or `bold` (Inter 400 and 700, Plus Jakarta Sans 500 and 700, JetBrains Mono 400 and 500) |
+| `text[].size` | `0.06` | `0.01` to `0.4` of the frame height, so a preview and a final at another size match |
+| `text[].tracking` | `0` | `-0.1` to `1` em of space between letters. A centred line stays centred |
+| `text[].position` | `[0.5, 0.5]` | `[x, y]`, each `0` to `1` from the top left: the anchor of the line, at its vertical middle |
+| `text[].align` | `center` | `left`, `center` or `right` of the anchor |
+| `text[].color` | `#ffffff` | An sRGB hex colour or `[r, g, b]` in `0` to `1` |
+| `text[].opacity` | `1` | `0` to `1` |
+| `image.image` | | The 64 hexadecimal characters of a catalog image (PNG, JPEG or WebP) from `scene_asset_catalog`. No URL or file path |
+| `image.mode` | `mask` | `mask` covers the frame with `color` and cuts the picture's shape out of it (its alpha), so the render shows through the shape: a double exposure through a logo. `overlay` draws the picture itself |
+| `image.position` | `[0.5, 0.5]` | The centre of the picture, as for text |
+| `image.size` | `0.5` | `0.02` to `2`: the picture height as a fraction of the frame height; the width follows the picture |
+| `image.opacity` | `1` | `0` to `1` |
+| `image.color` | `#000000` | A mask only: the colour of the sheet |
+| `image.invert` | `false` | A mask only: `true` keeps the sheet inside the shape instead |
+| `image.blend` | `normal` | An overlay only: `normal`, `screen` (lightens, for a light-on-dark double exposure) or `multiply` |
+
+The order of a finished frame: the HDR steps (chromatic aberration among them), bloom, tone mapping, the grade, vignette, grain and scanlines, then the post passes, then the frame overlay on top, so type stays crisp over grain and scanlines. A post pass reads the frame after grain and scanlines, so a pass that redraws the picture (contour lines, a dither) draws over them: leave grain and scanlines off and add them in a last pass, as the contour still above does with its glow and vignette.
+
+`scene_look` (beauty), `scene_review` and every lit render job frame draw the overlay; it dims with a fade. A pass, a float or transparent frame, `renderer.render` and the 3D exports (GLB, web export) do not, and `scene_export_glb` lists it as left out. `scene_inspect` lists each line's text, font and size and the image's ID and mode. `scene_apply` sets it with `set-environment { frameOverlay }`; `null` removes it.
 
 ### Air distortion and flash
 

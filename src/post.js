@@ -174,7 +174,8 @@ const POST_STEP_CONDITIONS = {
 // The program with every step is the one a frame draws while a variant builds. It leaves out the steps below: the fog sky grid,
 // field and lights exist only inside a fog, and the volume fog and explosion code load from fog-shader.js and explosion-shader.js
 // only for a renderer that draws them.
-export const POST_STEPS_WITH_OPTIONAL_CODE = Object.freeze(['volume', 'sky', 'field', 'detail', 'lights', 'local', 'explosion', 'linearOutput', 'autoExposure', 'dither']);
+// keepHue and scanlines change the picture, so a frame that asks for one waits for its program instead of drawing a frame without it.
+export const POST_STEPS_WITH_OPTIONAL_CODE = Object.freeze(['volume', 'sky', 'field', 'detail', 'lights', 'local', 'explosion', 'linearOutput', 'autoExposure', 'dither', KEEP_HUE_STEP, 'scanlines']);
 export const POST_STEPS = Object.freeze(Object.keys(POST_STEP_CONDITIONS).filter(step => !POST_STEPS_WITH_OPTIONAL_CODE.includes(step)));
 
 const EXPLOSION_STUB = 'vec3 explosion(vec3 background) { return background; }';
@@ -273,12 +274,14 @@ function withOutputDither(mainBody) {
 
 // The post main with the code of the optional steps that change it; undefined leaves the main as it was.
 function postMainFor(enabledSteps) {
-  if (!enabledSteps.has('linearOutput') && !enabledSteps.has('autoExposure') && !enabledSteps.has(KEEP_HUE_STEP) && !enabledSteps.has('dither')) return undefined;
+  if (!enabledSteps.has('linearOutput') && !enabledSteps.has('autoExposure') && !enabledSteps.has(KEEP_HUE_STEP) && !enabledSteps.has('scanlines') && !enabledSteps.has('dither')) return undefined;
   let mainBody = POST_MAIN;
   if (enabledSteps.has('autoExposure')) mainBody = requireFeatureCode('autoExposure').post(mainBody);
   if (enabledSteps.has('linearOutput')) mainBody = requireFeatureCode('linearOutput').post(mainBody);
   // After the two steps above, because it matches the bloom and tone map lines they leave in place.
   if (enabledSteps.has(KEEP_HUE_STEP)) mainBody = requireFeatureCode('keepHue').post(mainBody);
+  // Scanlines (post-finish.js) go after the alpha line, which every step above leaves in place.
+  if (enabledSteps.has('scanlines')) mainBody = requireFeatureCode('scanlines').post(mainBody);
   // Dither goes after keepHue: it is added after the final colour line, which keepHue leaves in place.
   if (enabledSteps.has('dither')) mainBody = withOutputDither(mainBody);
   return mainBody;

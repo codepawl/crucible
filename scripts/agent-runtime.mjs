@@ -68,7 +68,8 @@ import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-cl
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
 import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds, prepareStemMix } from './job-audio.mjs';
 import { filmTimelineDuration, filmTimelineHasOverlays, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
-import { OVERLAY_FONT_FILES } from '../src/overlay-fonts.js';
+import { OVERLAY_FONT_FILES, FRAME_OVERLAY_FONT_FILES } from '../src/overlay-fonts.js';
+import { frameOverlayImageIds, frameOverlayFontKeys } from '../src/frame-overlay.js';
 import { LOOP_JOB_NOTE, loopSeamDiagnostic, loopStepReport } from './render-job-loop.js';
 import { isPreviewHost } from './preview-host.mjs';
 import { runAnnotateSession } from './annotate-session.mjs';
@@ -94,7 +95,7 @@ import { assertCapturedImageSize, captureClip, previewPageHtml, setCanvasToFrame
 import { realismReport, reviewTilingFindings } from './review-realism.mjs';
 
 // The preview host decodes reference images with the map frames; a web export or pack never asks for them (src/reference-images.js).
-const sequenceFrameIds = value => [...sequenceFrameIdsOf(value), ...referenceImageIds(value)];
+const sequenceFrameIds = value => [...sequenceFrameIdsOf(value), ...referenceImageIds(value), ...frameOverlayImageIds(value)];
 
 const SCENE_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
 const MAXIMUM_IMAGE_BYTES = 1024 * 1024;
@@ -162,6 +163,24 @@ const VENDOR_FILES = Object.freeze({
 async function overlayFontData(previewUrl) {
   const folder = new URL('../../public/fonts/', previewUrl);
   return Promise.all(OVERLAY_FONT_FILES.map(async ({ file, unicodeRange }) => ({ data: (await readFile(new URL(file, folder))).toString('base64'), unicodeRange })));
+}
+
+// The faces of the frame overlay fonts a recipe or edit list draws in, as prepareOverlays takes them. A page keeps the faces it
+// has loaded, so each family is sent to a page once.
+const frameOverlayFontsByPage = new WeakMap();
+async function loadFrameOverlayFonts(targetPage, value, previewUrl) {
+  const loaded = frameOverlayFontsByPage.get(targetPage) ?? new Set();
+  const missing = frameOverlayFontKeys(value).filter(key => !loaded.has(key));
+  if (!missing.length) return;
+  const folder = new URL('../../public/fonts/', previewUrl);
+  const fonts = [];
+  for (const key of missing) {
+    const { family, weights, files } = FRAME_OVERLAY_FONT_FILES[key];
+    for (const { file, unicodeRange } of files) fonts.push({ family, weights, unicodeRange, data: (await readFile(new URL(file, folder))).toString('base64') });
+  }
+  await targetPage.evaluate(input => window.__agentPreview.prepareFrameOverlayFonts(input), { fonts });
+  for (const key of missing) loaded.add(key);
+  frameOverlayFontsByPage.set(targetPage, loaded);
 }
 
 /** Checks the launch paths that need no job folder; the CLI runs it before serving so a bad value exits with its message. */
@@ -1048,6 +1067,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
 
   async function evaluate(method, input, target = page, timeoutMs = EVALUATION_TIMEOUT_MS) {
     assertCombinedAssetBytes(input);
+    await loadFrameOverlayFonts(target, [input?.recipe, input?.operations], previewUrl);
     const maxAttempts = target === page && READ_ONLY_PREVIEW_METHODS.has(method) ? 2 : 1;
     let timer;
     let timedOut = false;
@@ -1151,6 +1171,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       const needsRgba = Boolean(snapshot.recipe?.bake);
       const input = { sessionId: jobId, recipe: recipeForFinalRender(snapshot.recipe), memoryBudgetMiB: memory, backend, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
         ...(snapshot.assetBytes ? { data: snapshot.assetBytes.toString('base64'), ...(await motionSources([snapshot.recipe.motion])) } : await placedAssetData(snapshot.recipe, { transcodeKtx2: needsRgba })) };
+      await loadFrameOverlayFonts(jobPage, snapshot.recipe, previewUrl);
       const created = await jobPage.evaluate(({ method, input }) => window.__agentPreview[method](input),
         { method: snapshot.assetBytes ? 'createAsset' : 'create', input });
       // The plan made at creation sees the requested size; later plans see the viewport already cut to the budget.

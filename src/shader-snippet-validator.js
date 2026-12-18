@@ -2,12 +2,14 @@
 // before any compile, so a snippet that breaks a rule never reaches a driver. The post-process pass (user-pass.js) is the
 // first user; a material fragment hook can reuse validateShaderSnippet, validateSnippetUniforms and mapShaderInfoLog.
 //
-// A snippet is one GLSL ES 3.00 fragment of at most 4 KB of code (comments and extra white space are not counted). It declares no uniforms (they come from a separate object),
+// A snippet is one GLSL ES 3.00 fragment of at most 4 KB of code (12 KB for a post pass; comments and extra white space are not counted). It declares no uniforms (they come from a separate object),
 // has no preprocessor, no `while` or `do`, and only counted `for` loops over integer literals, so every snippet ends.
 
 export const SNIPPET_LIMITS = Object.freeze({
   maxBytes: 4096,
-  maxPasses: 4,
+  // A post pass may hold a whole finishing look (grade, fringe, type mask) in one fragment, so it gets more room (#4379).
+  maxPassBytes: 12288,
+  maxPasses: 8,
   maxUniforms: 16,
   maxLoopIterations: 64,
   // Loop iterations of one call, with nested loops multiplied and helper function calls counted in.
@@ -296,7 +298,7 @@ function checkLoopWork(tokens, loops, text, label) {
  * text, not the original. Throws ShaderSnippetError (line, column, hint) at the first rule it breaks.
  *
  * options.label: names the snippet in messages. options.requiredFunction: { pattern, example } when the snippet must
- * define an entry function. options.maxBytes: lower than the default 4 KB to tighten the limit.
+ * define an entry function. options.maxBytes: the code limit, 4 KB by default and at most maxPassBytes.
  *
  * The check is a pure function of the source and the options, so a passing result is kept: a camera edit on a scene with post
  * passes validates the same fragment again, and that took about 5 ms on the lighthouse scene (#2806). A failure is never kept.
@@ -323,7 +325,7 @@ function validatedSnippetKey(source, options) {
 
 function checkShaderSnippet(source, options) {
   const label = options.label ?? 'Shader snippet';
-  const maxBytes = Math.min(options.maxBytes ?? SNIPPET_LIMITS.maxBytes, SNIPPET_LIMITS.maxBytes);
+  const maxBytes = Math.min(options.maxBytes ?? SNIPPET_LIMITS.maxBytes, SNIPPET_LIMITS.maxPassBytes);
   if (typeof source !== 'string' || source.trim() === '') {
     throw new ShaderSnippetError(label, 'The fragment is empty or not a string.', 'Send the GLSL text as a string.');
   }

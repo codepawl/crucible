@@ -48,7 +48,7 @@ export function normalizeUserPasses(input) {
       offset = [entry.offset[0], entry.offset[1]];
     }
     const fragmentLabel = `Post pass "${entry.name}" fragment`;
-    const { source } = validateShaderSnippet(entry.fragment, { label: fragmentLabel, requiredFunction: ENTRY_FUNCTION });
+    const { source } = validateShaderSnippet(entry.fragment, { label: fragmentLabel, requiredFunction: ENTRY_FUNCTION, maxBytes: SNIPPET_LIMITS.maxPassBytes });
     const needs = entry.needs === undefined ? [] : normalizeNeeds(entry.needs, `postPasses[${index}]`);
     const missing = missingNeedMessage(source, needs, fragmentLabel);
     if (missing) throw new RangeError(missing);
@@ -96,9 +96,9 @@ export const USER_PASS_CAPABILITIES = Object.freeze({
   inputs: 'sceneColor, sceneDepth (sampler2D), resolution (vec2, this pass), time (s; the motion time when the frame has one, else the renderer time), depthAt(uv), worldPointAt(uv), worldNormalAt(uv, from depth), pixelFootprintAt(uv) (vec2, world size of one pixel along screen x and y, 0 in sky), worldFootprintAt(uv, direction) (how far dot(worldPointAt, direction) changes over one pixel), bandLimitedLine(coordinate, pitch, width, footprint) (coverage 0-1 of repeating lines averaged over footprint), objectSlotAt(uv) (position of the part under uv in the pass objects list, or -1); gl_FragCoord',
   uniforms: 'a number is float, [x,y(,z(,w))] is vec2-4, {type:"int",value} is int; name ^[a-z][A-Za-z0-9]{0,31}$',
   rules: 'no # lines, while, do, uniform/layout declarations, gl_ names but gl_FragCoord, or u67_ names; for loops only as for (int i = 0; i < N; i++) { } with literal bounds, 64 iterations at most, loop work under 4096',
-  limits: Object.freeze({ maxPasses: SNIPPET_LIMITS.maxPasses, maxBytes: SNIPPET_LIMITS.maxBytes, maxUniforms: SNIPPET_LIMITS.maxUniforms, maxLoopIterations: SNIPPET_LIMITS.maxLoopIterations, maxLoopWork: SNIPPET_LIMITS.maxLoopWork }),
+  limits: Object.freeze({ maxPasses: SNIPPET_LIMITS.maxPasses, maxBytes: SNIPPET_LIMITS.maxPassBytes, maxUniforms: SNIPPET_LIMITS.maxUniforms, maxLoopIterations: SNIPPET_LIMITS.maxLoopIterations, maxLoopWork: SNIPPET_LIMITS.maxLoopWork }),
   antialias: 'recipe postPassesAntialias "fxaa" (default) | "off": one edge smoothing pass after the last pass when it has scale 1; "off" for dither and pixel art',
-  notes: 'Passes run in order on the finished frame; scale under 1 renders smaller and enlarges with nearest filtering. A compile error returns the log with snippet line numbers (renderError); the scene stays. Stills and render jobs apply them; the path tracer does not. docs/user-passes.md',
+  notes: 'Passes run in order on the finished frame; scale under 1 renders smaller and enlarges with nearest filtering. A compile error returns the log with snippet line numbers (renderError); the scene stays. Previews, stills and every render job quality tier apply them. docs/user-passes.md',
 });
 
 /** What scene_inspect reports for each pass. */

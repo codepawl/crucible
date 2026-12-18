@@ -97,7 +97,7 @@ try {
   await client.connect(transport);
   await assertToolListMatchesServer(client);
   const capabilities = (await call('scene_capabilities', { topic: 'postPasses' })).structuredContent;
-  assert.equal(capabilities.value.limits.maxPasses, 4);
+  assert.equal(capabilities.value.limits.maxPasses, 8);
   assert.ok((await call('scene_capabilities', { topic: 'operations' })).structuredContent.value.includes('set-post-passes'));
 
   const created = (await call('scene_create', { recipe: createAgentPreviewFixture() })).structuredContent;
