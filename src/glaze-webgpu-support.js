@@ -224,7 +224,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   time: DRAWN,
   environment: DRAWN,
   effects: DRAWN,
-  pass: refuse('render passes require WebGL2 (#4364)', isEmpty),
+  pass: refuse('render passes other than objectId require WebGL2 (#4364)', value => isEmpty(value) || value === 'objectId'),
   passDepthRange: refuse('render passes require WebGL2 (#4364)', isEmpty),
   emissionMaskPass: refuse('render passes require WebGL2 (#4364)'),
   fade: refuse('fade requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),

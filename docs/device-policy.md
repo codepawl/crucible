@@ -42,7 +42,7 @@ The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materia
 | Post and targets | frame `effects` ambient occlusion, auto exposure, motion blur and depth of field, `bloom.keepHue`, `fade`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Shadows and clipping | `shadowCascades`, `clipPlanes`, area lights, shadow catchers and shadow-only parts | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
-| Passes and readback | installed passes without `webgpu` in `backends`, frame `pass`, `reflectionTarget`, `outputFramebuffer` | #4364 |
+| Passes and readback | installed passes, every frame `pass` except `objectId`, `reflectionTarget`, `outputFramebuffer` | #4364 |
 | Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `exactFrames`, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
 
 WebGPU draws the colour texture `material.map` (the WebGL2 name) with the same sRGB or linear format, filters, wrap modes and mip chain, plus `normalMap`, `metallicRoughnessMap`, `occlusionMap` and `emissiveMap`. A normal map keeps its baked spread in the alpha of each mip level, as WebGL2 does. `material.baseMap` still goes to WebGL2, which does not read it. `createPreferredGlazeBackend` takes the scene verdict as `support` and returns a backend with `deviceReport`.
@@ -50,6 +50,12 @@ WebGPU draws the colour texture `material.map` (the WebGL2 name) with the same s
 Run `npm run parity:backends` to see the state on your machine: it draws the look diff scenes and plain PBR scenes with both renderers at 960x540, prints the mean LDR FLIP per scene against the limit of 0.02, and lists each scene the support check keeps on WebGL2 with its issues. A scene or page moves to WebGPU by default only at 0.02 or less and after a side-by-side review ([CONTRIBUTING.md](../CONTRIBUTING.md#webgpu-and-webgl2-stay-in-sync)).
 
 To port a field, teach the WebGPU renderer to draw it, then move it to the drawn list in `src/glaze-webgpu-support.js`. `tests/glaze-webgpu-support.test.js` fails when a renderer option, frame field or environment key (`WEBGPU_ENVIRONMENT_RULES`) is not classified, or a refused entry has no issue number.
+
+## Object ids on WebGPU
+
+`await renderer.readObjectIds(frame)` draws the object id image and returns the bytes `gl.readPixels` gives for the WebGL2 object id pass: RGBA8, bottom row first, the id in red + 256 * green + 65536 * blue, background 0 with alpha 255. Parts are numbered by the WebGL2 batch order (`objectIdOrder` in `src/object-id-order.js`), so the same part has the same id on both renderers. `await renderer.objectIdTable()` returns `{ names, nodes, parts }` like `passSupport.objectNames()` and `objectNodes()`. The pass draws every instance without multisampling and without face culling (WebGL2 still culls back faces of single-sided parts, so an open mesh seen from behind can differ, and a mask part with an opacity scale or vertex opacity can cut out differently); mask and blend parts leave see-through texels empty. `render()` still throws for a frame with `pass`, because WebGPU draws no pass into the canvas.
+
+The WebGPU read is asynchronous (a GPU buffer maps asynchronously) and WebGL2's `gl.readPixels` is synchronous, so the preview callers that read ids must await before they switch to WebGPU. `npm run parity:backends` compares the id images of three scenes byte for byte and fails on an id that differs away from a silhouette.
 
 ## One GPU device
 

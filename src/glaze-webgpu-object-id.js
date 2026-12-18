@@ -1,0 +1,169 @@
+// Object ID readback on WebGPU (#4364). It draws the same ID image as the WebGL2 object ID pass: one ID per part, numbered
+// by `objectIdOrder`, written as red + 256 * green + 65536 * blue into an 8-bit target without multisampling, background 0.
+// The pixels come back as `gl.readPixels` returns them, so a caller decodes both backends with the same code.
+
+import { applyProjection } from './camera.js';
+import { mat4 } from 'gl-matrix';
+import { INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
+import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
+import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
+
+const MAP_MODE_READ = 0x0001;
+const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] };
+const UV_LAYOUT = { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] };
+
+/** WGSL for the object ID pass: the alpha-mask shadow shader's vertex path, a cutout test and the ID as colour. */
+export function createWebGpuObjectIdShader({ deformed = false } = {}) {
+  const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
+  return `struct FrameUniforms { viewProjection: mat4x4<f32> };
+${INSTANCE_STRUCT_WGSL}
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
+@group(1) @binding(1) var<storage, read> objectIds: array<u32>;
+@group(2) @binding(0) var baseMap: texture_2d<f32>;
+@group(2) @binding(1) var baseSampler: sampler;
+${deformHead}
+struct IdVertexOutput {
+  @builtin(position) clipPosition: vec4<f32>,
+  @location(0) textureUv: vec2<f32>,
+  @location(1) @interpolate(flat) identifier: u32,
+  @location(2) @interpolate(flat) alphaFlags: vec4<f32>,
+};
+
+@vertex
+fn vertexMain(
+  @location(0) position: vec3<f32>,
+  @location(2) uv: vec2<f32>,
+  @builtin(instance_index) instanceIndex: u32,
+${vertexIndexArg}) -> IdVertexOutput {
+  let instance = instances[instanceIndex];
+  ${worldExpr}
+  var clipPosition = frame.viewProjection * world;
+  clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
+  var output: IdVertexOutput;
+  output.clipPosition = clipPosition;
+  output.textureUv = uv;
+  output.identifier = objectIds[instanceIndex];
+  output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, 0.0);
+  return output;
+}
+
+@fragment
+fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {
+  let alphaMode = input.alphaFlags.y;
+  let sampledAlpha = textureSample(baseMap, baseSampler, input.textureUv).a;
+  if (alphaMode > 0.5 && alphaMode < 2.5) {
+    let textureAlpha = select(1.0, sampledAlpha, input.alphaFlags.z > 0.5);
+    let cutoff = select(${OBJECT_ID_BLEND_CUTOFF.toFixed(1)}, input.alphaFlags.x, alphaMode < 1.5);
+    if (textureAlpha < cutoff) {
+      discard;
+    }
+  }
+  let identifier = input.identifier;
+  return vec4<f32>(f32(identifier & 255u), f32((identifier >> 8u) & 255u), f32((identifier >> 16u) & 255u), 255.0) / 255.0;
+}`;
+}
+
+function objectIdPipeline(renderer, deformed) {
+  const cache = renderer.objectIdPipelines ??= new Map();
+  if (cache.has(deformed)) return cache.get(deformed);
+  const device = renderer.device;
+  const layouts = renderer.layouts;
+  const bindGroupLayouts = [layouts.skyFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
+  if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
+  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed }) });
+  const pipeline = device.createRenderPipeline({
+    label: 'glaze-webgpu-object-id-pipeline',
+    layout: device.createPipelineLayout({ bindGroupLayouts }),
+    vertex: { module, entryPoint: 'vertexMain', buffers: [POSITION_LAYOUT, UV_LAYOUT] },
+    fragment: { module, entryPoint: 'fragmentMain', targets: [{ format: 'rgba8unorm' }] },
+    // Every instance, no face culling. WebGL2 still culls back faces of single-sided parts, so open meshes seen from behind can differ (#4364).
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' },
+  });
+  cache.set(deformed, pipeline);
+  return pipeline;
+}
+
+/** Numbers the parts like WebGL2 and uploads one ID per instance of each batch. Loads the WebGL2 grouping on first use. */
+async function ensureObjectIds(renderer) {
+  if (renderer.objectIdCache?.parts === renderer.sceneParts.length && renderer.objectIdCache.batches === renderer.batches) return renderer.objectIdCache;
+  const { groupParts } = await import('./renderer.js');
+  const order = objectIdOrder(renderer.sceneParts, groupParts, renderer.batching !== false);
+  const idByScene = new Map(order.map((sceneIndex, index) => [sceneIndex, index + 1]));
+  const orderedParts = order.map(sceneIndex => renderer.sceneParts[sceneIndex]);
+  const usage = gpuBufferUsageFlags();
+  for (const batch of renderer.batches) {
+    batch.objectIdBuffer?.destroy?.();
+    const identifiers = Uint32Array.from(batch.partIndices, sceneIndex => idByScene.get(sceneIndex) ?? 0);
+    batch.objectIdBuffer = renderer.device.createBuffer({ label: 'glaze-webgpu-object-ids', size: Math.max(4, identifiers.byteLength), usage: usage.STORAGE | usage.COPY_DST });
+    renderer.device.queue.writeBuffer(batch.objectIdBuffer, 0, identifiers);
+    batch.objectIdBindGroup = renderer.device.createBindGroup({
+      layout: renderer.layouts.instanceBindGroupLayout,
+      entries: [{ binding: 0, resource: { buffer: batch.instanceBuffer } }, { binding: 1, resource: { buffer: batch.objectIdBuffer } }],
+    });
+  }
+  renderer.objectIdCache = { parts: renderer.sceneParts.length, batches: renderer.batches, orderedParts };
+  return renderer.objectIdCache;
+}
+
+/** The names and node entries of the last object ID numbering, as `passSupport.objectNames()` and `objectNodes()` give on WebGL2. */
+export async function webGpuObjectIdTable(renderer) {
+  const { orderedParts } = await ensureObjectIds(renderer);
+  return { names: objectNamesOf(orderedParts), nodes: objectNodesOf(orderedParts), parts: orderedParts };
+}
+
+/**
+ * Draws the object ID image for `frame` (a camera: eye, target, up and projection fields) and resolves to RGBA8 bytes,
+ * `canvas.width * canvas.height * 4`, bottom row first, as `gl.readPixels` returns the WebGL2 object ID target.
+ */
+export async function readWebGpuObjectIds(renderer, frame) {
+  await ensureObjectIds(renderer);
+  const device = renderer.device;
+  const width = Math.max(1, renderer.canvas.width || 300);
+  const height = Math.max(1, renderer.canvas.height || 150);
+  const view = mat4.lookAt(mat4.create(), frame.eye, frame.target ?? [0, 1.2, 0], frame.up ?? [0, 1, 0]);
+  const projection = mat4.create();
+  applyProjection(projection, renderer.withFittedNear({ projection: 'perspective', ...frame }), width / height, { world: renderer.world });
+  const viewProjection = mat4.multiply(mat4.create(), projection, view);
+  device.queue.writeBuffer(renderer.frameUniformBuffer, 0, new Float32Array(viewProjection));
+
+  const textureUsage = gpuTextureUsageFlags();
+  const color = device.createTexture({ label: 'glaze-webgpu-object-id-color', size: [width, height, 1], format: 'rgba8unorm', usage: textureUsage.RENDER_ATTACHMENT | (textureUsage.COPY_SRC ?? 0x01) });
+  const depth = device.createTexture({ label: 'glaze-webgpu-object-id-depth', size: [width, height, 1], format: 'depth32float', usage: textureUsage.RENDER_ATTACHMENT });
+  const bytesPerRow = paddedBytesPerRow(width);
+  const readback = device.createBuffer({ label: 'glaze-webgpu-object-id-readback', size: bytesPerRow * height, usage: 0x0001 | 0x0008 });
+  device.pushErrorScope('validation');
+  const encoder = device.createCommandEncoder({ label: 'glaze-webgpu-object-id' });
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [{ view: color.createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
+    depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+  });
+  pass.setBindGroup(0, renderer.skyFrameBindGroup);
+  for (const batch of renderer.batches) {
+    if (!batch.parts.some(part => part.shadowOnly !== true)) continue;
+    pass.setPipeline(objectIdPipeline(renderer, batch.deformed));
+    pass.setBindGroup(1, batch.objectIdBindGroup);
+    pass.setBindGroup(2, batch.materialBindGroup);
+    if (batch.deformed) pass.setBindGroup(3, batch.deform.bindGroup);
+    pass.setVertexBuffer(0, batch.positionBuffer);
+    pass.setVertexBuffer(1, batch.uvBuffer);
+    pass.setIndexBuffer(batch.indexBuffer, 'uint32');
+    pass.drawIndexed(batch.indexCount, batch.instanceCount, 0, 0, 0);
+  }
+  pass.end();
+  encoder.copyTextureToBuffer({ texture: color }, { buffer: readback, bytesPerRow }, [width, height, 1]);
+  device.queue.submit([encoder.finish()]);
+  const validationError = await device.popErrorScope();
+  try {
+    if (validationError) throw new Error(`The WebGPU object ID pass failed validation: ${validationError.message}`);
+    await readback.mapAsync(globalThis.GPUMapMode?.READ ?? MAP_MODE_READ);
+    const padded = new Uint8Array(readback.getMappedRange().slice(0));
+    readback.unmap();
+    return bottomUpPixels(padded, width, height, bytesPerRow);
+  } finally {
+    color.destroy?.();
+    depth.destroy?.();
+    readback.destroy?.();
+  }
+}

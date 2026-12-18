@@ -142,7 +142,7 @@ function requireViewTransform(viewTransform) {
   return VIEW_TRANSFORM_WGSL[viewTransform];
 }
 
-const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
+export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   modelMatrix: mat4x4<f32>,
   normalColumn0: vec4<f32>,
   normalColumn1: vec4<f32>,
@@ -227,7 +227,7 @@ export const FULLSCREEN_TRIANGLE_WGSL = fullscreenTriangleHeader({
   outputNdc: false,
 });
 
-function vertexDeformConfig(deformed) {
+export function vertexDeformConfig(deformed) {
   return {
     deformHead: deformed ? WEBGPU_DEFORM_WGSL : '',
     vertexIndexArg: deformed ? '  @builtin(vertex_index) vertexIndex: u32,\n' : '',

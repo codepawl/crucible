@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { decodePng } from './agent-icon-png.mjs';
 import { BUNDLED_CUBE_LOOK_NAMES, BUNDLED_ENVIRONMENT_NAMES, catalogLookReferences } from '../src/look-catalog.js';
 import { parityFrames } from './parity-backends-scenes.mjs';
+import { compareObjectIdImages, objectIdSummary } from './parity-backends-ids.mjs';
 import { parityPanelsPng, parityStatus, parityTable } from './parity-backends-report.mjs';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -80,6 +81,16 @@ async function renderOnBackend(page, frame, backend, options) {
   return page.evaluate(parameters => window.parityRender(parameters), { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), backend, width: options.width, height: options.height, time: frame.time, textures: frame.textures });
 }
 
+// Scenes whose object ID images are compared byte for byte (#4364).
+const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom']);
+
+async function compareObjectIds(page, frame, options) {
+  const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures };
+  const webgl2 = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgl2' });
+  const webgpu = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgpu' });
+  return compareObjectIdImages(Buffer.from(webgl2.base64, 'base64'), Buffer.from(webgpu.base64, 'base64'), options.width, options.height);
+}
+
 async function compareScene(page, frame, options) {
   const webgl2 = await renderOnBackend(page, frame, 'webgl2', options);
   const row = { name: frame.name, supported: webgl2.support.supported, reasons: webgl2.support.reasons };
@@ -94,7 +105,8 @@ async function compareScene(page, frame, options) {
   const panels = parityPanelsPng(decodePng(readFileSync(webgl2Path)), decodePng(readFileSync(webgpuPath)), decodePng(readFileSync(heatPath)));
   writeFileSync(join(options.out, `${frame.name}.png`), panels);
   for (const path of [webgl2Path, webgpuPath, heatPath]) rmSync(path);
-  return { ...row, meanFlip: flip, status: parityStatus({ ...row, meanFlip: flip }) };
+  const ids = OBJECT_ID_SCENES.has(frame.name) ? await compareObjectIds(page, frame, options) : undefined;
+  return { ...row, meanFlip: flip, ids, status: parityStatus({ ...row, meanFlip: flip }) };
 }
 
 async function main() {
@@ -118,7 +130,7 @@ async function main() {
       } catch (error) {
         rows.push({ name: frame.name, supported: false, error: error.message.split('\n')[0], status: 'error' });
       }
-      console.log(`${frame.name}: ${rows.at(-1).status}${rows.at(-1).meanFlip === undefined ? '' : ` (FLIP ${rows.at(-1).meanFlip.toFixed(4)})`}`);
+      console.log(`${frame.name}: ${rows.at(-1).status}${rows.at(-1).meanFlip === undefined ? '' : ` (FLIP ${rows.at(-1).meanFlip.toFixed(4)})`}${rows.at(-1).ids ? ` ids: ${objectIdSummary(rows.at(-1).ids)}` : ''}`);
     }
   } finally {
     await browser.close();
@@ -128,7 +140,7 @@ async function main() {
   writeFileSync(join(options.out, 'parity.md'), `${table}\n`);
   writeFileSync(join(options.out, 'parity.json'), `${JSON.stringify({ size: { width: options.width, height: options.height }, rows }, null, 2)}\n`);
   console.log(`\n${table}`);
-  if (rows.some(row => row.status === 'fail' || row.status === 'error')) process.exitCode = 1;
+  if (rows.some(row => row.status === 'fail' || row.status === 'error' || row.ids?.interiorMismatches > 0 || row.ids?.sameIdSet === false)) process.exitCode = 1;
 }
 
 if (process.argv[1]?.endsWith('parity-backends.mjs')) {

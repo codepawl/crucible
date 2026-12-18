@@ -13,6 +13,7 @@ import { loadViewTransformForRendererOptions } from '../src/view-transform-loadi
 import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-catalog.js';
 import { parseRadianceHdr } from '../src/hdri.js';
 import { parseCube } from '../src/view-transform.js';
+import { installRenderPasses } from '../src/render-passes.js';
 import { applyParityTextures } from './parity-backends-textures.js';
 
 const SAMPLES = 4;
@@ -96,5 +97,43 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   }
 }
 
+// The raw object ID bytes of one backend, as base64: WebGL2 reads the pass target with gl.readPixels, WebGPU awaits readObjectIds (#4364).
+async function parityObjectIds({ recipe, lookData, backend, width, height, time, textures }) {
+  await loadAllAgentSceneModules();
+  registerLookData(lookData);
+  const scene = buildScene(recipe, time);
+  const surfaceParts = textures ? applyParityTextures(scene.parts, textures) : scene.parts;
+  const parts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
+  const options = rendererOptionsFor(scene, parts, agentGroundPlacement(scene.parts, scene.environment));
+  const frame = frameFor(scene, options, time);
+  await loadViewTransformForRendererOptions(options);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  document.body.append(canvas);
+  const renderer = await createGlazeRenderer(canvas, parts, { ...options, backend });
+  try {
+    let bytes;
+    if (backend === 'webgpu') {
+      bytes = await renderer.readObjectIds(frame);
+    } else {
+      installRenderPasses(renderer);
+      renderer.render({ ...frame, pass: 'objectId' });
+      const gl = renderer.context;
+      bytes = new Uint8Array(width * height * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.passSupport.framebuffer);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+    return { base64: btoa(binary), drawnBy: renderer.constructor.name };
+  } finally {
+    renderer.dispose?.();
+    canvas.remove();
+  }
+}
+
+window.parityObjectIds = parityObjectIds;
 window.parityRender = parityRender;
 window.parityReady = true;

@@ -5,6 +5,7 @@ import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { fittedFogDensity } from './fog-fit.js';
 import { WebGL2GlazeBackend } from './glaze-backend-webgl2.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
+import { readWebGpuObjectIds, webGpuObjectIdTable } from './glaze-webgpu-object-id.js';
 import {
   createWebGpuBatchDeformation,
   createWebGpuDeformationDefaults,
@@ -167,6 +168,7 @@ export class WebGPUGlazeRenderer {
       throw new RangeError(`viewTransform must be one of ${VIEW_TRANSFORM_NAMES.join(', ')}.`);
     }
     this.pixelRatio = options.pixelRatio ?? 1.5;
+    this.batching = options.batching !== false;
 
     const compactSupported = Boolean(this.device.features?.has?.('rg11b10ufloat-renderable'));
     this.hdrColorFormat = this.hdr && !this.transparent && this.compactColor !== false && compactSupported
@@ -1033,6 +1035,7 @@ export class WebGPUGlazeRenderer {
 
   render(frame) {
     if (this.disposed) return;
+    if (frame.pass !== undefined) throw new Error('The WebGPU renderer draws no render pass into the canvas. Fix: await renderer.readObjectIds(frame) for the object ID image (#4364).');
     const width = Math.max(1, this.canvas.width || 300);
     const height = Math.max(1, this.canvas.height || 150);
     if (width !== this.targetWidth || height !== this.targetHeight) {
@@ -1279,9 +1282,23 @@ export class WebGPUGlazeRenderer {
     this.stats.trianglesDrawn = trianglesDrawn;
   }
 
+  /**
+   * Draws the object ID image for a camera frame and resolves to RGBA8 bytes laid out as `gl.readPixels` returns the WebGL2
+   * object ID target (#4364). It is asynchronous because a GPU buffer maps asynchronously.
+   */
+  readObjectIds(frame) {
+    return readWebGpuObjectIds(this, frame);
+  }
+
+  /** `{ names, nodes, parts }` by object ID minus one, as `passSupport.objectNames()` and `objectNodes()` give on WebGL2. */
+  objectIdTable() {
+    return webGpuObjectIdTable(this);
+  }
+
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    for (const batch of this.batches ?? []) batch.objectIdBuffer?.destroy?.();
     this.gpuTimer?.dispose?.();
     this.frameUniformBuffer?.destroy?.();
     this.postUniformBuffer?.destroy?.();
