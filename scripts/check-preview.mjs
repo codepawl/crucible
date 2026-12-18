@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Usage: node scripts/check-preview.mjs <candidate> [--reference <still>] [--at <seconds>] [--from <seconds>]
 //        [--frames <count>] [--width <pixels>] [--min-similarity <0..1>] [--lossless <frames-folder>] [--json]
-// Measures a look preview before it goes to review: exposure (against a Cook or Cycles still of the same scene and
+// Measures a look preview before it goes to review: exposure (against a Cycles or other path-traced still of the same scene and
 // camera when given), texels that shimmer between frames, and the camera passing into a wall. PNG stills are read
 // directly; JPEG, WebP and clips are decoded with ffmpeg. Exits 1 when a check fails.
 import { spawnSync } from 'node:child_process';
