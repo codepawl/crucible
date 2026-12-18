@@ -15,7 +15,7 @@ const LIGHT_EXAMPLES = [
   ['site/index.html'],
   ['src/landing.js', 'src/landing.css', 'src/landing-scene.js', 'src/landing-story.js'],
   ['src/site-desktop-install.js', 'src/site-install.css', 'src/site-tokens.css', 'src/site.css'],
-  ['public/previews/crucible-studio-trailer.mp4', 'public/_headers', 'public/sitemap.xml'],
+  ['public/previews/hero-teahouse.webp', 'public/_headers', 'public/sitemap.xml'],
   ['tests/landing-story.test.js', 'tests/site-chrome.test.js'],
   ['src/studio-icons.js'],
   ['src/studio.js', 'tests/studio-icons.test.js', 'changes/12.md'],

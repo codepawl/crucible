@@ -61,9 +61,10 @@ test('the retired 640vh Cook crisp 3D scroll story is removed from the landing p
 });
 
 test('the page keeps the sections, release hooks, the MCP setup guide and direct Studio links', () => {
-  for (const id of ['content', 'install', 'trailer', 'code', 'showcase', 'agents']) {
+  for (const id of ['content', 'install', 'code', 'showcase', 'agents']) {
     assert.match(landingPage, new RegExp(`id="${id}"`), `section #${id} is missing`);
   }
+  assert.doesNotMatch(landingPage, /id="trailer"|crucible-studio-trailer/, 'the old desktop Studio trailer is back on the front page; Studio now runs at studio.codepawl.com');
   for (const href of ['/install', 'https://studio.codepawl.com', '/install?mode=mcp', '/docs', '/recipes', '/showcase', '/pricing', '/changelog', 'https://github.com/codepawl/crucible']) {
     assert.ok(landingPage.includes(`href="${href}"`), `link ${href} is missing`);
   }
