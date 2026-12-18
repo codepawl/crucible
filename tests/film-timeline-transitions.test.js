@@ -41,11 +41,6 @@ test('dip and transition on one shot say which one to keep', () => {
   assert.throws(() => normalizeFilmTimeline(timelineWith({ dip: 1, transition: 'dip' }), STATIC_RECIPE), /sets both dip and transition\. Keep one: dip: 1 or transition/);
 });
 
-test('mode and stageOverride are Studio-only and say so', () => {
-  assert.throws(() => normalizeFilmTimeline(timelineWith({ mode: '2d' }), STATIC_RECIPE), /"mode" is Studio-only/);
-  assert.throws(() => normalizeFilmTimeline(timelineWith({ stageOverride: { exposure: 2 } }), STATIC_RECIPE), /"stageOverride" is Studio-only/);
-});
-
 test('timeline aspect is optional and checked', () => {
   assert.equal(normalizeFilmTimeline(timelineWith({}, { aspect: '9:16' }), STATIC_RECIPE).aspect, '9:16');
   assert.throws(() => normalizeFilmTimeline(timelineWith({}, { aspect: '21:9' }), STATIC_RECIPE), /aspect must be one of 16:9, 9:16, 1:1/);

@@ -3,12 +3,14 @@
 // Not a video sequence editor: no layers and no clip trimming. A shot starts with a hard cut unless it names a transition:
 // a dip through a colour (black by default) or a crossfade from the live outgoing shot.
 
-import { activeOverlaysAt, normalizeShotOverlays } from './film-overlays.js';
+import { FILM_OVERLAY_LIMITS, activeOverlaysAt, normalizeShotOverlays } from './film-overlays.js';
+import { FILM_LOOK_PRESET_IDS, filmLookPreset } from './film-look-presets.js';
 
 export const FILM_TIMELINE_LIMITS = Object.freeze({
   maxShots: 64, maxTotalSeconds: 60, minShotSeconds: 0.1, maxShotSeconds: 30, maxDipSeconds: 4, maxMotionStart: 3600,
   minTransitionSeconds: 0.05, maxCrossfadeSeconds: 4, defaultTransitionSeconds: 0.5,
   maxMarkers: 256, maxBeatsPerMinute: 400,
+  maxHiddenNodesPerShot: 64, minExposure: 0.01, maxExposure: 16,
 });
 
 const SHOT_NAME_PATTERN = /^[A-Za-z0-9_-]{1,24}$/;
@@ -17,8 +19,11 @@ const MOTION_END_TOLERANCE = 1e-9;
 // A frame time such as 9 / 30 = 0.3 can sit a hair below the running sum 0.1 + 0.2; it still belongs to the later shot, as
 // videoFrameCount counts it.
 const SHOT_BOUNDARY_TOLERANCE = 1e-9;
-const SHOT_FIELDS = ['name', 'duration', 'endAt', 'motionStart', 'camera', 'dip', 'transition', 'focusDistance', 'blur', 'overlays'];
-const STUDIO_ONLY_FIELDS = ['mode', 'stageOverride'];
+const SHOT_FIELDS = ['name', 'duration', 'endAt', 'motionStart', 'camera', 'dip', 'transition', 'focusDistance', 'blur', 'overlays', 'mode', 'stageOverride'];
+const STAGE_OVERRIDE_FIELDS = ['look', 'background', 'exposure', 'hiddenNodes'];
+const BACKGROUND_PATTERN = /^#[0-9a-fA-F]{6}$/;
+export const FILM_SHOT_MODES = Object.freeze(['3d', '2d', 'hybrid']);
+const DEFAULT_SHOT_MODE = 'hybrid';
 export const FILM_TIMELINE_ASPECTS = Object.freeze(['16:9', '9:16', '1:1']);
 export const FILM_TRANSITION_KINDS = Object.freeze(['cut', 'dip', 'crossfade']);
 export const FILM_TRANSITION_EASINGS = Object.freeze(['linear', 'smooth']);
@@ -106,12 +111,67 @@ function shotDuration(shot, markers, startSeconds) {
   return numberBetween(duration, FILM_TIMELINE_LIMITS.minShotSeconds, FILM_TIMELINE_LIMITS.maxShotSeconds, `Shot ${shot.name} duration up to marker ${shot.endAt}`);
 }
 
-function rejectStudioOnlyFields(shot, index) {
-  for (const field of STUDIO_ONLY_FIELDS) {
-    if (Object.hasOwn(shot, field)) {
-      throw new TypeError(`Shot ${index} field ${JSON.stringify(field)} is Studio-only: MCP and render-job timelines do not take it. Remove it; the Studio editor owns per-shot mode and stage overrides.`);
+function checkedMode(shot) {
+  if (!FILM_SHOT_MODES.includes(shot.mode)) {
+    throw new TypeError(`Shot ${shot.name} mode must be one of ${FILM_SHOT_MODES.join(', ')}. It only says which layers the editor shows; the 3D frame renders the same.`);
+  }
+  return shot.mode;
+}
+
+function checkedHiddenNodes(list, label, recipe) {
+  const limit = FILM_TIMELINE_LIMITS.maxHiddenNodesPerShot;
+  if (!Array.isArray(list) || list.length > limit) throw new TypeError(`${label} hiddenNodes must be a list of at most ${limit} node ids.`);
+  const knownIds = (recipe?.nodes ?? []).map(node => node.id);
+  const known = new Set(knownIds);
+  const seen = new Set();
+  for (const id of list) {
+    if (typeof id !== 'string' || id.length < 1 || id.length > FILM_OVERLAY_LIMITS.maxTargetIdCharacters) {
+      throw new TypeError(`${label} hiddenNodes holds node ids of 1 to ${FILM_OVERLAY_LIMITS.maxTargetIdCharacters} characters.`);
+    }
+    if (seen.has(id)) throw new RangeError(`${label} hiddenNodes lists node ${JSON.stringify(id)} twice. List each node once.`);
+    seen.add(id);
+    if (known.size > 0 && !known.has(id)) {
+      throw new RangeError(`${label} hiddenNodes names node ${JSON.stringify(id.slice(0, 48))}, which the scene does not have. Use a node id from scene_inspect${knownIds.length ? `, such as ${knownIds.slice(0, 8).join(', ')}` : ''}.`);
     }
   }
+  return [...list];
+}
+
+function isEmptyPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
+}
+
+/** The canonical { look?, background?, exposure?, hiddenNodes? } of a shot's `stageOverride`, or null when it sets nothing. */
+function checkedStageOverride(shot, recipe) {
+  const label = `Shot ${shot.name} stageOverride`;
+  const given = shot.stageOverride;
+  plainObject(given, label);
+  // Studio saves an empty nodeOverrides object beside the fields it uses; an empty one says nothing, so it is read as absent.
+  const emptyNodeOverrides = isEmptyPlainObject(given.nodeOverrides);
+  if (Object.hasOwn(given, 'nodeOverrides') && !emptyNodeOverrides) {
+    throw new TypeError(`${label} nodeOverrides is not supported: nothing renders it. Use ${STAGE_OVERRIDE_FIELDS.join(', ')}.`);
+  }
+  for (const key of Object.keys(given)) {
+    if (key === 'nodeOverrides' && emptyNodeOverrides) continue;
+    if (!STAGE_OVERRIDE_FIELDS.includes(key)) throw new TypeError(`${label} has unsupported field ${JSON.stringify(key.slice(0, 48))}. Use ${STAGE_OVERRIDE_FIELDS.join(', ')}.`);
+  }
+  const canonical = {};
+  if (given.look !== undefined) {
+    if (!FILM_LOOK_PRESET_IDS.includes(given.look)) throw new RangeError(`${label} look must be one of ${FILM_LOOK_PRESET_IDS.join(', ')}.`);
+    canonical.look = given.look;
+  }
+  if (given.background !== undefined) {
+    if (typeof given.background !== 'string' || !BACKGROUND_PATTERN.test(given.background)) throw new TypeError(`${label} background must be a colour written #rrggbb.`);
+    canonical.background = given.background.toLowerCase();
+  }
+  if (given.exposure !== undefined) {
+    canonical.exposure = numberBetween(given.exposure, FILM_TIMELINE_LIMITS.minExposure, FILM_TIMELINE_LIMITS.maxExposure, `${label} exposure`);
+  }
+  if (given.hiddenNodes !== undefined) {
+    const hiddenNodes = checkedHiddenNodes(given.hiddenNodes, label, recipe);
+    if (hiddenNodes.length > 0) canonical.hiddenNodes = hiddenNodes;
+  }
+  return Object.keys(canonical).length > 0 ? canonical : null;
 }
 
 function transitionColour(color, label) {
@@ -218,7 +278,6 @@ export function normalizeFilmTimeline(timeline, recipe, { checkCamera } = {}) {
   let previousMotionEnd = 0;
   const normalized = shots.map((shot, index) => {
     plainObject(shot, `Shot ${index}`);
-    rejectStudioOnlyFields(shot, index);
     rejectUnknownKeys(shot, SHOT_FIELDS, `Shot ${index}`);
     if (typeof shot.name !== 'string' || !SHOT_NAME_PATTERN.test(shot.name)) {
       throw new TypeError(`Shot ${index} name must be 1 to 24 letters, digits, - or _.`);
@@ -265,6 +324,11 @@ export function normalizeFilmTimeline(timeline, recipe, { checkCamera } = {}) {
     }
     const overlays = normalizeShotOverlays(shot.overlays, `Shot ${shot.name}`, duration);
     if (overlays) result.overlays = overlays;
+    if (shot.mode !== undefined) result.mode = checkedMode(shot);
+    if (shot.stageOverride !== undefined) {
+      const stageOverride = checkedStageOverride(shot, recipe);
+      if (stageOverride) result.stageOverride = stageOverride;
+    }
     previousMotionEnd = (result.motionStart ?? startSeconds) + duration;
     startSeconds += duration;
     previousShotDuration = duration;
@@ -346,7 +410,49 @@ function crossfadeBlend(timeline, starts, recipe, index, shotTime) {
   const outgoingStart = starts[index - 1];
   const mix = easeTransition(shotTime / fade.duration, fade.easing);
   const motionTime = hasAnimatedScene(recipe) ? (outgoing.motionStart ?? outgoingStart.start) + outgoingStart.duration + shotTime : null;
-  return { shotIndex: index - 1, shotName: outgoing.name, motionTime, camera: outgoing.camera ?? null, depthOfField: depthOfFieldOverrides(outgoing), mix };
+  const blend = { shotIndex: index - 1, shotName: outgoing.name, motionTime, camera: outgoing.camera ?? null, depthOfField: depthOfFieldOverrides(outgoing), mix };
+  const stage = resolveShotStage(outgoing);
+  if (stage) blend.stage = stage;
+  return blend;
+}
+
+/** A `#rrggbb` stage colour as encoded [red, green, blue], each 0 to 1. */
+export function encodedColour(hex) {
+  return [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255);
+}
+
+/**
+ * What a shot's `mode` and `stageOverride` resolve to, or null when it sets neither: { mode, hiddenNodes, look?, foreground?,
+ * environment?, background?, exposure? }. A look preset fills `environment` ({ setup, look, skyTop, skyBottom }), `background`,
+ * `exposure` and `foreground`; a `background` or `exposure` the shot sets itself wins, and a `background` makes the sky one flat colour unless it is the look's own background (which Studio always writes beside a look), when the preset's sky gradient stays.
+ */
+export function resolveShotStage(shot) {
+  if (shot.mode === undefined && shot.stageOverride === undefined) return null;
+  const override = shot.stageOverride ?? {};
+  const preset = override.look === undefined ? null : filmLookPreset(override.look);
+  const stage = { mode: shot.mode ?? DEFAULT_SHOT_MODE, hiddenNodes: [...(override.hiddenNodes ?? [])] };
+  if (preset) {
+    stage.look = preset.id;
+    stage.foreground = preset.foreground;
+    stage.environment = { setup: preset.setup, look: preset.look, skyTop: [...preset.skyTop], skyBottom: [...preset.skyBottom] };
+  }
+  const background = override.background ?? preset?.background;
+  if (background !== undefined) stage.background = background;
+  // Studio always writes a look together with that preset's own background, which must keep the preset's sky gradient.
+  const backgroundRecolorsSky = override.background !== undefined && override.background !== preset?.background;
+  if (backgroundRecolorsSky) {
+    stage.environment = { ...stage.environment, skyTop: encodedColour(override.background), skyBottom: encodedColour(override.background) };
+    // The backdrop is drawn as that colour on screen, not as a sky the lighting, exposure and tone map change.
+    stage.flatBackground = encodedColour(override.background);
+  }
+  const exposure = override.exposure ?? preset?.exposure;
+  if (exposure !== undefined) stage.exposure = exposure;
+  return stage;
+}
+
+/** Whether a resolved stage changes the drawn frame (the mode alone does not). */
+export function filmStageChangesFrame(stage) {
+  return Boolean(stage && (stage.environment || stage.exposure !== undefined || stage.hiddenNodes.length > 0));
 }
 
 function depthOfFieldOverrides(shot) {
@@ -358,7 +464,7 @@ function depthOfFieldOverrides(shot) {
 
 /**
  * Everything one frame needs at timeline time `time`: the shot, the motion clock (null for a static recipe), the
- * camera overrides, the depth of field overrides (null keeps the recipe's) and the brightness of a dip. A dip through a colour other than black adds `dipColor`; the first frames of a crossfade add `blend`: the live outgoing shot ({ shotIndex, motionTime, camera, depthOfField, mix }), where mix 0 is all outgoing and 1 all incoming. A frame with overlays showing adds `overlays`: each with its `opacity` and, for a callout, the `target` to project. It keeps no state, so any seek gives the same answer.
+ * camera overrides, the depth of field overrides (null keeps the recipe's) and the brightness of a dip. A dip through a colour other than black adds `dipColor`; the first frames of a crossfade add `blend`: the live outgoing shot ({ shotIndex, motionTime, camera, depthOfField, mix }), where mix 0 is all outgoing and 1 all incoming. A shot with a `mode` or `stageOverride` adds `stage` (see resolveShotStage), and so does `blend` for the outgoing shot. A frame with overlays showing adds `overlays`: each with its `opacity` and, for a callout, the `target` to project. It keeps no state, so any seek gives the same answer.
  */
 export function sampleFilmTimeline(timeline, recipe, time) {
   const starts = filmTimelineShotStarts(timeline);
@@ -381,6 +487,8 @@ export function sampleFilmTimeline(timeline, recipe, time) {
     shotIndex: index, shotName: shot.name, shotTime, motionTime,
     camera: shot.camera ?? null, depthOfField: depthOfFieldOverrides(shot), brightness: dip.brightness,
   };
+  const stage = resolveShotStage(shot);
+  if (stage) sample.stage = stage;
   if (dip.color && dip.brightness < 1) sample.dipColor = dip.color;
   const blend = crossfadeBlend(timeline, starts, recipe, index, shotTime);
   if (blend) sample.blend = blend;
