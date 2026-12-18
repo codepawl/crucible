@@ -144,7 +144,10 @@ export function decodeStemChannels(executable, path, { offsetSeconds, durationSe
     });
     child.stderr.on('data', bytes => { diagnostics = (diagnostics + bytes).slice(-2048); });
     const timer = setTimeout(() => child.kill(), PROBE_TIMEOUT_MS * 2);
-    child.once('error', reject);
+    child.once('error', error => {
+      clearTimeout(timer);
+      reject(error);
+    });
     child.once('close', code => {
       clearTimeout(timer);
       if (code !== 0 || received > maximumBytes) return reject(new Error(`ffmpeg could not decode ${path} for the audio mix: ${diagnostics.slice(-300) || 'output exceeded the job length'}`));

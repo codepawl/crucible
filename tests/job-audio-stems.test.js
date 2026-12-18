@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { normalizeJobSettings } from '../scripts/agent-render-jobs.mjs';
+import { allowedFile, normalizeJobSettings } from '../scripts/agent-render-jobs.mjs';
 import {
   MIX_FILE_NAME, audioInputArguments, deinterleaveStereo, mixStemsToWav, prepareStemMix, stemDecodeArguments,
 } from '../scripts/job-audio.mjs';
@@ -105,4 +105,11 @@ test('settings accept voice and loudness and keep a single file unchanged', () =
 
 test('a single audio file still reaches ffmpeg as the same arguments', () => {
   assert.deepEqual(audioInputArguments('C:/audio/a.wav', 1.5), ['-protocol_whitelist', 'file', '-ss', '1.500000', '-i', 'C:/audio/a.wav', '-ar', '48000']);
+});
+
+test('a job folder accepts the audio mix file and still refuses foreign entries', () => {
+  assert.equal(allowedFile(MIX_FILE_NAME), true);
+  assert.equal(allowedFile(`${MIX_FILE_NAME}.partial`), true);
+  assert.equal(allowedFile('voice.wav'), false);
+  assert.equal(allowedFile('audio-mix.mp3'), false);
 });

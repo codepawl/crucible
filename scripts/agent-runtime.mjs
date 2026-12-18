@@ -1091,6 +1091,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   async function runJob({ jobId, sessionId, directory, snapshot, settings, signal, progress, startRenderClock = () => {} }) {
     let jobPage;
     let jobFailed = false;
+    let audioMixPath;
     let session;
     let encoder;
     let frameReceiver;
@@ -1181,6 +1182,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       const artifacts = [];
       const timeline = settings.timeline ? snapshot.recipe.timeline : undefined;
       const audio = settings.audio ? await prepareAudio(settings, directory) : undefined;
+      if (audio?.mix) audioMixPath = audio.path;
       if (audio?.mix) metrics.audioMix = audio.mix;
       const clipFormat = settings.kind === 'video' ? settings.format ?? 'mp4' : undefined;
       const clipFile = `render.${CLIP_FORMATS[clipFormat]?.extension ?? 'mp4'}`;
@@ -1358,7 +1360,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (pageEncodes) await jobPage.evaluate(() => window.__finishVideoEncoder());
         metrics.encoder = await encoder.finish();
         if (audio) metrics.sync = await measureSync(join(directory, 'render.mp4.partial'));
-        if (audio?.mix) await unlink(audio.path);
+        if (audio?.mix) {
+          await unlink(audio.path);
+          audioMixPath = undefined;
+        }
         artifacts.push({ temporary: `${clipFile}.partial`, filename: clipFile, mimeType: CLIP_FORMATS[clipFormat].mimeType });
       }
       metrics.elapsedSeconds = (performance.now() - started) / 1000;
@@ -1367,6 +1372,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return { artifacts, metrics };
     } catch (error) {
       jobFailed = true;
+      // A failed or cancelled job would otherwise keep up to a minute of 48 kHz WAV in its folder until it is released.
+      if (audioMixPath) await unlink(audioMixPath).catch(() => {});
       if (signal.aborted || !isBrowserLoss(error)) throw error;
       browserLossFailure = describeBrowserLoss({ error, frameIndex, frameCount: settings.frameCount, width: settings.width, height: settings.height, passes: settings.passes, memoryMiB: memory, estimatedPeakMemoryMiB: estimate?.peakMemoryMiB });
       throw browserLossFailure;
