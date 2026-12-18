@@ -92,6 +92,21 @@
 .themed .nav-links a:not(.button):hover { opacity: 0.62; text-decoration: none; }
 .themed .nav-links a:not(.button)[aria-current] { opacity: 1; font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; text-decoration-color: var(--fg); }
 .themed .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 18px; border: 1px solid var(--button-bg); border-radius: 999px; background: var(--button-bg); color: var(--button-fg); font: 500 14px/1 var(--body); text-decoration: none; cursor: pointer; transition: transform 140ms var(--ease-out), background-color 320ms var(--ease-out), border-color 320ms var(--ease-out), opacity 320ms var(--ease-out); }
+/* The CodePawl account button draws into this slot inside its own shadow root; these only feed it the site colours. */
+.themed .site-account {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  flex: none;
+  font-size: 14px;
+  --codepawl-account-width: auto;
+  --codepawl-account-color: var(--fg);
+  --codepawl-account-button-background: var(--site-surface);
+  --codepawl-account-button-color: var(--fg);
+  --codepawl-account-hover: var(--site-surface-hover);
+  --codepawl-account-avatar-background: var(--site-surface);
+}
+.themed .nav-links .site-account-fallback { color: var(--fg); }
 .themed .nav-links a.button,
 .themed .nav-links a.button[aria-current] { background: var(--button-bg); border-color: var(--button-bg); color: var(--button-fg); border-radius: 999px; padding: 0 18px; text-decoration: none; }
 .themed a.button { background: var(--button-bg); border-color: var(--button-bg); color: var(--button-fg); text-decoration: none; }
@@ -190,12 +205,17 @@
   .themed .nav-links { gap: 14px; }
   .themed .nav-links a:not(.button) { min-height: 40px; padding: 0 4px; justify-content: center; }
   .themed .nav-links .wide { display: none; }
+  .themed .nav-links a.button { white-space: nowrap; }
 }
 @media (max-width: 520px) {
   .themed .nav { gap: 10px; padding: 0 14px; }
   .themed .brand { gap: 6px; font-size: 20px; }
   .themed .nav-links { gap: 10px; }
   .themed .nav-links a:not(.button) { padding: 0 4px; }
+  /* GitHub stays in the footer, so the account button fits beside Open Studio. */
+  .themed .nav-links .github { display: none; }
+  .themed .nav-links { gap: 8px; }
+  .themed .nav-links a.button { padding: 0 14px; }
   .themed .nav .button { min-height: 40px; padding: 0 12px; }
   .themed .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
