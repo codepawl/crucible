@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { loadPreviewPage } from './agent-page-load.mjs';
+import { PREVIEW_RENDERERS } from '../bin/crucible-mcp-flags.mjs';
 import { withSnapshotSkyColors } from './snapshot-sky-colors.mjs';
 import { previewCallTimeoutMs, recipeHasGridVolume, operationsAddGridVolume, payloadAssetBytes, slowAssetsNote } from './agent-evaluation-timeout.mjs';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
@@ -218,8 +219,13 @@ export function validateLaunchPaths({ browser, assets, packs, ffmpeg = 'ffmpeg',
 export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', browser: browserPath, memory = 192, assets: assetRoot, packs: packsRoot,
   jobs: jobRoot, ffmpeg = 'ffmpeg', audio: audioRoot, gpuQueue, openPage = openInDefaultBrowser, addons: addonSet = { addons: [], skipped: [] },
   previewUrl = new URL(/* @vite-ignore */ '../build/mcp/preview.js', import.meta.url), totalMemoryBytes = totalmem(), askUserFixture, maxAssetBytes,
-  nbv: nbvOption = 'on', nbvEnabled: nbvEnabledOption } = {}) {
+  nbv: nbvOption = 'on', nbvEnabled: nbvEnabledOption, renderer = 'auto' } = {}) {
   if (maxAssetBytes !== undefined) configureAssetByteLimit(maxAssetBytes);
+  if (!PREVIEW_RENDERERS.includes(renderer)) {
+    throw new RangeError(`renderer must be ${PREVIEW_RENDERERS.join(' or ')}, got "${renderer}".`);
+  }
+  // The software path stays on WebGL2: SwiftShader has no WebGPU adapter worth drawing a look with.
+  const previewRenderer = backend === 'gpu' ? renderer : 'webgl2';
   if (!['gpu', 'cpu'].includes(backend)) {
     throw new RangeError('backend must be gpu or cpu.');
   }
@@ -1544,7 +1550,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         await pinNamedAssets(recipe);
         await boot();
         const sessionId = randomUUID();
-        const createInput ={ recipe, sessionId, memoryBudgetMiB: memory, backend, ...(await placedAssetData(recipe, { transcodeKtx2: Boolean(recipe?.bake) })) };
+        const createInput ={ recipe, sessionId, memoryBudgetMiB: memory, backend, renderer: previewRenderer, ...(await placedAssetData(recipe, { transcodeKtx2: Boolean(recipe?.bake) })) };
         const createTimeoutMs = callTimeoutMs({ bakes: Boolean(recipe?.bake), addsGridVolume: recipeHasGridVolume(recipe), assetBytes: payloadAssetBytes(createInput) });
         const result = await evaluate('create', createInput, page, createTimeoutMs).catch(async error => {
           if (error?.message?.startsWith('The preview operation')) error.message += slowAssetsNote(await placedAssetSizes(recipe));

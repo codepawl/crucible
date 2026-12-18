@@ -45,7 +45,7 @@ The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materia
 | Shadows and clipping | `clipPlanes`, area lights, light linking (`keyAffects`), shadow catchers and shadow-only parts | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
-| Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `exactFrames`, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
+| Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
 
 WebGPU draws the colour texture `material.map` (the WebGL2 name) with the same sRGB or linear format, filters, wrap modes and mip chain, plus `normalMap`, `metallicRoughnessMap`, `occlusionMap` and `emissiveMap`. A normal map keeps its baked spread in the alpha of each mip level, as WebGL2 does. `material.baseMap` still goes to WebGL2, which does not read it. `createPreferredGlazeBackend` takes the scene verdict as `support` and returns a backend with `deviceReport`.
 
@@ -64,6 +64,21 @@ On WebGPU the slices are layers of one `depth32float` array. A slice is drawn ag
 The WebGL2 renderer with render passes installed and the WebGPU renderer read object ids through the same two calls, so a caller awaits them without asking which backend draws. `await renderer.readObjectIds(frame)` draws the object id image and returns the bytes `gl.readPixels` gives for the WebGL2 object id pass: RGBA8, bottom row first, the id in red + 256 * green + 65536 * blue, background 0 with alpha 255. Parts are numbered by the WebGL2 batch order (`objectIdOrder` in `src/object-id-order.js`), so the same part has the same id on both renderers. `await renderer.objectIdTable()` returns `{ names, nodes, parts }` like `passSupport.objectNames()` and `objectNodes()`. The pass draws every instance without multisampling. It culls back faces of single-sided parts and winds mirrored parts clockwise, as WebGL2 does, and it multiplies the cutout alpha by the part opacity scale as WebGL2 does; mask and blend parts leave see-through texels empty. A part with glTF vertex opacity stays on WebGL2 (#4364). On WebGPU `render()` throws for a frame with `pass`, because WebGPU draws no pass into the canvas, and the support check sends such a frame to WebGL2. On WebGL2 `readObjectIds` draws the id pass, so the canvas shows the id image until the next frame.
 
 The WebGPU read is asynchronous, because a GPU buffer maps asynchronously. The MCP preview awaits the ids for `scene_look` and `scene_review` labels and the penetration and floating overlays, reads them before it draws the lit frame, and draws and copies that frame with no wait in between. The `objectId` view of `scene_look` draws the id image into the canvas, so it stays on WebGL2. `npm run parity:backends` compares the id images of three scenes and six stress scenes (repeated instances, a mirrored part, mask, blend, single-sided parts seen from behind, and all together) byte for byte and fails on an id that differs away from a silhouette. Keep stress parts apart: two instances with coplanar overlapping faces tie in depth, and the 24-bit WebGL2 buffer and the 32-bit float WebGPU buffer may break the tie differently.
+
+## The MCP preview
+
+`scene_look` draws on WebGPU when it can. The `crucible-mcp` server takes `--renderer auto` (the default) or `--renderer webgl2`. With `--backend gpu` and `auto`, the preview opens the shared WebGPU device once, and each scene that passes the support check draws on WebGPU. The look metadata says which renderer drew the picture:
+
+```js
+{ renderer: 'webgpu', graphics: 'WebGPU nvidia ampere', width: 960, height: 540, ... }
+{ renderer: 'webgl2', rendererFallback: 'depth of field requires WebGL2 (#4361)', ... }
+```
+
+`rendererFallback` gives the first reason the scene or the frame stayed on WebGL2. The preview also keeps these on WebGL2 before it asks the support check: pattern textures, image sequences and material snippets, imported GLB assets, reference images, live geometry, skins and morphs, frame overlays, wind, rain and line environments, post passes, the pixel grid, the wet mirror and mesh blends. A look with a `view` (wireframe, normals, depth, object ids), a timeline shot, object motion blur and `profile` draw on WebGL2 too.
+
+A frame or a look that needs WebGL2 keeps the scene on WebGL2 until its next edit, so all looks between two edits come from one renderer. The next edit checks again. A lost WebGPU device moves the scene to WebGL2 the same way, and the next edit opens a fresh device. `--backend cpu` always draws on WebGL2, because a software WebGPU adapter is slower than WebGL2 on SwiftShader. `scene_review` and render jobs stay on WebGL2 for now.
+
+On an RTX 3060, eight scenes that reach WebGPU (a box beside a sphere, and the chair, gear, mug, table, crates, dolly zoom and pack lit box recipes) drew at mean FLIP 0.0006 to 0.0054 between the two renderers at 960x540, below the 0.02 limit.
 
 ## One GPU device
 

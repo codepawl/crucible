@@ -47,12 +47,16 @@ export const MCP_TOOL_PRESETS = Object.freeze({
   render: RENDER_PRESET_TOOLS,
 });
 
+/** The preview renderers `--renderer` takes. */
+export const PREVIEW_RENDERERS = Object.freeze(['auto', 'webgl2']);
+
 export const MCP_TOOL_PRESET_NAMES = Object.freeze(['core', 'modeling', 'export', 'render', 'full']);
 
 export const MCP_OPTION_FLAGS = Object.freeze([
   { name: '--addons', value: '<absolute folder with node_modules>', note: 'with one --allow-addon <package name> for each allowed addon' },
   { name: '--allow-addon', value: '<package name>', note: 'repeatable, chosen only here' },
   { name: '--backend', value: 'cpu|gpu', note: 'default gpu' },
+  { name: '--renderer', value: 'auto|webgl2', note: 'default auto: on --backend gpu the preview draws a scene on WebGPU when it can and on WebGL2 otherwise; webgl2 keeps every scene on WebGL2' },
   { name: '--browser', value: '<local Chrome/Chromium executable path>', note: 'default is the installed Chrome' },
   { name: '--memory', value: '<32..4096 MiB>', note: 'default 192; the top is half of the machine RAM, at most 4096, and it also raises the Node RSS and heap guard of a job' },
   { name: '--assets', value: '<absolute GLB directory>' },

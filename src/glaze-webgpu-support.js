@@ -57,7 +57,8 @@ export const WEBGPU_OPTION_RULES = Object.freeze({
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
   reversedDepth: refuse('reversedDepth requires WebGL2 (#4359)', value => isEmpty(value) || value === 'auto' || value === false),
-  exactFrames: refuse('exactFrames requires WebGL2 (#4359)'),
+  // The WebGPU renderer builds every pipeline with the synchronous createRenderPipeline, so no frame draws with a stand-in.
+  exactFrames: IGNORED,
   // The WebGPU renderer has no pass hook yet, so any installed pass would be dropped, whatever it declares.
   passes: refuse('installed render passes require WebGL2 until the WebGPU renderer runs them (#4364)', isEmptyList),
 });

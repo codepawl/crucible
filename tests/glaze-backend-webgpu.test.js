@@ -738,3 +738,35 @@ test('WebGPUGlazeRenderer draws the bloom pyramid before the post pass and refus
     resetSharedWebGpuDevice();
   }
 });
+
+test('WebGPUGlazeRenderer draws a part given as ground, as WebGL2 does, and the studio floor for true', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { gpu: { async requestAdapter() { return mock.adapter; }, getPreferredCanvasFormat() { return 'bgra8unorm'; } } },
+      configurable: true,
+    });
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const identity = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const parts = [{ name: 'triangle', geometry, matrix: identity, material: { color: [0.5, 0.7, 0.9], roughness: 0.4 } }];
+    const fittedFloor = { name: 'Fitted floor', geometry, matrix: identity, material: { color: [0.3, 0.3, 0.3], roughness: 0.9 } };
+    const given = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: fittedFloor, hdr: false });
+    assert.equal(given.groundPart, fittedFloor);
+    assert.equal(given.sceneParts.at(-1), fittedFloor, 'the given floor is drawn in place of the studio floor');
+    const studio = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: true, hdr: false });
+    assert.equal(studio.groundPart.name, 'Studio floor');
+    const bare = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: false });
+    assert.equal(bare.groundPart, null);
+    assert.equal(bare.sceneParts.length, 1);
+    for (const renderer of [given, studio, bare]) renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});

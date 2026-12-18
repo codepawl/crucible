@@ -153,6 +153,12 @@ function requireCascades(cascades) {
   return cascades;
 }
 
+// A part given as `ground` (the agent preview's fitted floor) is drawn as given, as on WebGL2. `true` draws the studio floor.
+function groundPartFor(ground, world, parts) {
+  if (ground && typeof ground === 'object') return ground;
+  return ground && !world ? createStudioFloorPart(computeStudioFloorHeight(parts)) : null;
+}
+
 function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv }) {
   pass.setVertexBuffer(0, geometry.positionBuffer);
   if (withNormal) {
@@ -211,7 +217,8 @@ export class WebGPUGlazeRenderer {
     this.colorFormat = this.hdr ? this.hdrColorFormat : this.backend.format;
     this.depthFormat = DEFAULT_DEPTH_FORMAT;
 
-    this.sceneParts = this.ground && !this.world ? [...parts, createStudioFloorPart(computeStudioFloorHeight(parts))] : [...parts];
+    this.groundPart = groundPartFor(this.ground, this.world, parts);
+    this.sceneParts = this.groundPart ? [...parts, this.groundPart] : [...parts];
     this.fitParts = [...parts];
     // A world scene that sets no fogDensity gets the density fitted to its size, as in the WebGL2 renderer.
     this.fittedFogDensity = this.world ? fittedFogDensity(parts) : undefined;

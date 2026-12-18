@@ -123,7 +123,7 @@ test('a plain PBR scene stays supported', () => {
 });
 
 test('options outside the allowlist are refused with the issue that ports them', () => {
-  const refusedOptions = { clipPlanes: [[0, 1, 0, 0]], shading: 'flat', look: {}, reversedDepth: true, exactFrames: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
+  const refusedOptions = { clipPlanes: [[0, 1, 0, 0]], shading: 'flat', look: {}, reversedDepth: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
   for (const [name, value] of Object.entries(refusedOptions)) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { [name]: value });
     assert.equal(verdict.supported, false, name);
@@ -132,6 +132,7 @@ test('options outside the allowlist are refused with the issue that ports them',
   const declared = Object.assign(() => {}, { backends: ['webgl2', 'webgpu'] });
   assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, false, 'no pass runs on WebGPU yet, even one that declares it');
   assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [] }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { exactFrames: true }).supported, true, 'WebGPU builds its pipelines synchronously, so every frame is exact');
   const unknown = supportsWebGpuGlazeScene([plainPart], { surprise: 1 });
   assert.equal(unknown.supported, false);
   assert.match(unknown.reason, /\(#4359\)/);
