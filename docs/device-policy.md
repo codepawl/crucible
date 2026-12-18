@@ -4,6 +4,8 @@ One rule picks the device for every part of Crucible that can run on more than o
 
 This page covers the module that holds the rule. Features move onto it one pull request at a time ([epic #4350](https://github.com/codepawl/crucible/issues/4350)); until a feature says it takes `backend`, it behaves as before.
 
+Adopters so far: the mesh-map bakes (`bakeMeshMapAsync`, `bakeHighToLowMapsAsync`, see [material-maps.md](material-maps.md)) and the light bake (see [light-bake.md](light-bake.md#device)). The mesh-map bakes keep their old fallback, so an explicit `webgpu` that cannot run still ends on WASM or the CPU and says why in `device.tried`.
+
 ## What you see
 
 Pass `backend` and read `device`:

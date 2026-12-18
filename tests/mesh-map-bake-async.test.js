@@ -586,3 +586,52 @@ test('bakeMeshMapAsync and bakeHighToLowMapsAsync fall back cleanly when WebGPU 
     /backend.*one of auto, webgpu, wasm, cpu/,
   );
 });
+
+test('every bake result keeps its old shape and reports what ran in device', async (testContext) => {
+  testContext.after(() => setMeshMapBakeAccelerator(null));
+  const cpuAo = bakeMeshMap(LOW_MESH, 'ao', { resolution: 16 });
+  const cpuMap = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, backend: 'cpu' });
+  assert.equal(cpuMap.width, 16);
+  assert.deepEqual(Buffer.from(cpuMap.data), Buffer.from(cpuAo.data));
+  assert.deepEqual(cpuMap.device, { requested: 'cpu', backend: 'cpu', gpu: null, software: false, tried: [] });
+
+  const noGpu = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16 });
+  assert.equal(noGpu.device.requested, 'auto');
+  assert.equal(noGpu.device.backend, 'cpu');
+  assert.equal(noGpu.device.tried[0].backend, 'webgpu', 'a missing WebGPU is recorded, not swallowed');
+  assert.ok(noGpu.device.tried[0].reason.length > 0);
+
+  setMeshMapBakeAccelerator(async () => cpuAo);
+  const wasm = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, backend: 'wasm' });
+  assert.equal(wasm.device.backend, 'wasm');
+  assert.equal(wasm.device.requested, 'wasm');
+  setMeshMapBakeAccelerator(null);
+
+  const high = await bakeHighToLowMapsAsync(LOW_MESH, HIGH_MESH, { resolution: 16, cage: 0.5, maps: ['normal', 'ao'], backend: 'cpu' });
+  assert.ok(high.normal.data.length > 0 && high.hitTexels > 0);
+  assert.equal(high.device.backend, 'cpu');
+  const highNoGpu = await bakeHighToLowMapsAsync(LOW_MESH, HIGH_MESH, { resolution: 16, cage: 0.5, maps: ['normal'] });
+  assert.equal(highNoGpu.device.backend, 'cpu');
+  assert.equal(highNoGpu.device.tried[0].backend, 'webgpu');
+});
+
+test('the WebGPU path reports webgpu and gpu is read through the policy as auto', async (testContext) => {
+  installMockWebGpu(testContext);
+  const gpu = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, rays: 4, backend: 'webgpu' });
+  assert.equal(gpu.device.backend, 'webgpu');
+  assert.equal(gpu.device.requested, 'webgpu');
+  assert.deepEqual(gpu.device.tried, []);
+  const viaAlias = await bakeMeshMapAsync(LOW_MESH, 'ao', { resolution: 16, rays: 4, backend: 'gpu' });
+  assert.equal(viaAlias.device.backend, 'webgpu');
+  assert.equal(viaAlias.device.requested, 'gpu');
+  const high = await bakeHighToLowMapsAsync(LOW_MESH, HIGH_MESH, { resolution: 16, cage: 0.5, rays: 4, maps: ['normal', 'ao'], backend: 'auto' });
+  assert.equal(high.device.backend, 'webgpu');
+  assert.ok(high.ao.data.length > 0);
+});
+
+test('a bad or removed backend fails before any work and says what to pass', async () => {
+  await assert.rejects(bakeMeshMapAsync(LOW_MESH, 'ao', { backend: 'native' }), /"native" no longer exists[\s\S]*auto/);
+  await assert.rejects(bakeMeshMapAsync(LOW_MESH, 'ao', { backend: 'webgl2' }), /backend.*one of auto, webgpu, wasm, cpu/);
+  await assert.rejects(bakeHighToLowMapsAsync(LOW_MESH, HIGH_MESH, { backend: 'vulkan' }), /backend.*one of auto, webgpu, wasm, cpu/);
+  await assert.rejects(bakeMeshMapAsync(LOW_MESH, 'ao', { backend: 'wasm' }), /requires registering an accelerator/);
+});
