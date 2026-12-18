@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_CONCURRENCY, GATES_ONLY_REASON, LAST_PASS_PATH, LEFT_TO_CI_PREFIX, isVersionBump, lastPassRecord, manualChecksFor, needsMachineLock, planChecks, readLastPass, runChecks, shouldRecordPass } from '../scripts/preflight.mjs';
+import { DEFAULT_CONCURRENCY, GATES_ONLY_REASON, LAST_PASS_PATH, gatesOnlyFolder, logFolderFor, LEFT_TO_CI_PREFIX, isVersionBump, lastPassRecord, manualChecksFor, needsMachineLock, planChecks, readLastPass, runChecks, shouldRecordPass } from '../scripts/preflight.mjs';
 
 function checkNamed(checks, name) {
   return checks.find(check => check.name === name);
@@ -228,4 +228,18 @@ test('runChecks skips dependents on failure but still runs after-ordered checks 
   assert.equal(results[2].detail, 'build library did not pass');
   assert.equal(results[3].detail, 'unit tests did not pass');
   assert.ok(outputs.some(text => text.includes('line 2 of /repo/artifacts/preflight/package links.log')));
+});
+
+test('a --gates-only run keeps its logs and site build apart from a full run in the same checkout', () => {
+  const paths = ['src/shaders.js'];
+  const fullBuild = checkNamed(planChecks(paths, { skipTests: true }), 'site build').command;
+  assert.deepEqual(fullBuild, ['npm', 'run', 'check:site-build']);
+  const gatesOnlyBuild = checkNamed(planChecks(paths, { skipTests: true, gatesOnly: true }), 'site build').command;
+  assert.ok(gatesOnlyBuild.includes('--bypass-lock'), 'the gates-only build must not trip on a running full build');
+  assert.equal(gatesOnlyBuild[gatesOnlyBuild.indexOf('--outDir') + 1], `${gatesOnlyFolder()}/site-check`);
+  assert.equal(gatesOnlyFolder(42), 'artifacts/preflight/gates-only-42');
+  const fullLogs = logFolderFor(['--skip-tests']);
+  const gatesOnlyLogs = logFolderFor(['--skip-tests', '--gates-only'], 42);
+  assert.notEqual(gatesOnlyLogs, fullLogs);
+  assert.match(gatesOnlyLogs.replace(/\\/g, '/'), /artifacts\/preflight\/gates-only-42$/);
 });

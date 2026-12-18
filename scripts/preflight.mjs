@@ -8,7 +8,7 @@
 // The pre-push hook (scripts/pre-push.mjs) adds --affected-cap <n>, which hands the affected tests a cap, or --gates-only,
 // which skips them because artifacts/preflight/last-pass.json says this tree already passed (#4310).
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isScannedPath } from './check-names.mjs';
@@ -25,6 +25,17 @@ export const LAST_PASS_PATH = 'artifacts/preflight/last-pass.json';
 // scripts/test-affected.mjs prints a line that starts with this when the cap cuts the set; preflight copies it to its output.
 export const LEFT_TO_CI_PREFIX = 'Left to CI:';
 export const GATES_ONLY_REASON = `this tree already passed preflight (${LAST_PASS_PATH})`;
+
+// A --gates-only run holds no machine lock, so it can overlap a full preflight in the same checkout. It writes its logs and
+// its site build into a folder of its own, so neither run truncates the other's logs or empties the other's build output.
+export function gatesOnlyFolder(processId = process.pid) {
+  return `artifacts/preflight/gates-only-${processId}`;
+}
+
+export function logFolderFor(args, processId = process.pid) {
+  if (!args.includes('--gates-only')) return logFolder;
+  return join(root, gatesOnlyFolder(processId));
+}
 
 // Files a pull request must never edit. Each one is reset by a maintainer at release time.
 export const PROTECTED_FILES = Object.freeze({
@@ -145,9 +156,14 @@ export function planChecks(changedPaths, { skipTests = false, release = false, b
     fix: 'Move rare detail into scene_capabilities or a shared schema, or add "- tool:<name>: <why>" to changes/<issue>.size.md (bench/tool-cost/README.md).',
   });
 
+  // Vite refuses a second build of the same project while one runs. The gates-only build writes its own output folder,
+  // so it can skip that lock instead of failing the push while a full preflight builds the site.
+  const siteBuildCommand = gatesOnly
+    ? ['npx', 'vite', 'build', '--outDir', `${gatesOnlyFolder()}/site-check`, '--emptyOutDir', '--bypass-lock']
+    : ['npm', 'run', 'check:site-build'];
   checks.push({
     name: 'site build',
-    command: ['npm', 'run', 'check:site-build'],
+    command: siteBuildCommand,
     skipped: changesSitePages(paths) ? null : 'no shipped code or page changed',
     fix: 'Fix the module or import error in the log; npm run deploy runs the same build.',
   });
@@ -241,15 +257,15 @@ export function addedPathsSince(baseRef, folder = root) {
   return [...new Set(lines)].sort();
 }
 
-function logPathFor(check) {
-  return join(logFolder, `${check.name.replace(/\W+/g, '-')}.log`);
+function logPathFor(check, folder) {
+  return join(folder, `${check.name.replace(/\W+/g, '-')}.log`);
 }
 
 export const DEFAULT_CONCURRENCY = 4;
 
-function defaultRunCommand(check) {
+function defaultRunCommand(check, folder = logFolder) {
   return new Promise(resolvePromise => {
-    const logPath = logPathFor(check);
+    const logPath = logPathFor(check, folder);
     const log = createWriteStream(logPath);
     const [program, ...args] = check.command;
     const child = spawn(program, args, { cwd: root, shell: process.platform === 'win32', env: process.env });
@@ -263,7 +279,8 @@ function defaultRunCommand(check) {
 
 export async function runChecks(checks, {
   concurrency = DEFAULT_CONCURRENCY,
-  runCommand = defaultRunCommand,
+  logFolderPath = logFolder,
+  runCommand = check => defaultRunCommand(check, logFolderPath),
   writeOutput = text => process.stdout.write(text),
   readLog = path => readFileSync(path, 'utf8'),
   tailLines = failingLogTailLines,
@@ -455,14 +472,15 @@ async function main(args) {
     console.error(`The base ref ${baseRef} does not exist. Fetch it, or pass --base <ref>.`);
     process.exit(2);
   }
-  mkdirSync(logFolder, { recursive: true });
+  const runLogFolder = logFolderFor(args);
+  mkdirSync(runLogFolder, { recursive: true });
   mkdirSync(join(root, 'coverage'), { recursive: true });
 
   const { changedPaths, checks } = await planFromArguments(args, baseRef);
   console.log(`${changedPaths.length} files changed since ${baseRef}.`);
   const before = treeState();
   if (needsMachineLock(args)) await lockMachineForLocalTests('npm run preflight');
-  const results = await runChecks(checks);
+  const results = await runChecks(checks, { logFolderPath: runLogFolder });
   const after = treeState();
   const manualChecks = manualChecksFor(changedPaths);
   printSummary(results, manualChecks);
@@ -474,6 +492,7 @@ async function main(args) {
   if (record) {
     writeFileSync(join(root, LAST_PASS_PATH), `${JSON.stringify(lastPassRecord({ tree: after.tree, args }), null, 2)}\n`);
   }
+  if (!failed && runLogFolder !== logFolder) rmSync(runLogFolder, { recursive: true, force: true });
   console.log(failed ? '\nPreflight failed. The Test workflow would fail the same way.' : '\nPreflight passed.');
   process.exit(failed ? 1 : 0);
 }
