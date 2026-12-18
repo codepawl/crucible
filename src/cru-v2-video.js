@@ -1,0 +1,132 @@
+import { FILM_TIMELINE_ASPECTS, FILM_TRANSITION_KINDS, filmTimelineDuration, filmTimelineShotStarts, normalizeFilmTimeline, sampleFilmTimeline } from './film-timeline.js';
+
+// Studio layer over the one timeline standard (film-timeline.js): the shot list, transitions, aspect, camera and dip timing
+// are normalized and sampled there. This file adds what only the Studio editor owns: per-shot 2D/3D/hybrid mode, stage
+// look overrides, node visibility overrides and structured overlays. MCP timelines refuse those fields.
+
+export const VALID_SHOT_MODES = Object.freeze(['3d', '2d', 'hybrid']);
+export const VALID_TRANSITIONS = FILM_TRANSITION_KINDS;
+export const ASPECT_RATIOS = Object.freeze({
+  '16:9': Object.freeze({ width: 1280, height: 720, ratio: 16 / 9 }),
+  '9:16': Object.freeze({ width: 720, height: 1280, ratio: 9 / 16 }),
+  '1:1': Object.freeze({ width: 1080, height: 1080, ratio: 1 }),
+});
+
+const STUDIO_SHOT_FIELDS = ['mode', 'stageOverride', 'overlays'];
+const STUDIO_TIMELINE_FIELDS = ['fps'];
+
+function isFiniteTriple(value) {
+  return Array.isArray(value) && value.length === 3 && value.every(item => typeof item === 'number' && Number.isFinite(item));
+}
+
+function clamp(value, lower, upper) {
+  return Math.max(lower, Math.min(upper, value));
+}
+
+function withoutFields(source, fields) {
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !fields.includes(key)));
+}
+
+// The part of a Studio timeline the shared standard owns.
+function sharedTimeline(timeline) {
+  return { ...withoutFields(timeline, STUDIO_TIMELINE_FIELDS), shots: timeline.shots.map(shot => withoutFields(shot, STUDIO_SHOT_FIELDS)) };
+}
+
+export function resolveCruVideoAspect(recipe) {
+  const aspectKey = recipe?.timeline?.aspect;
+  if (aspectKey && Object.hasOwn(ASPECT_RATIOS, aspectKey)) return ASPECT_RATIOS[aspectKey];
+  return ASPECT_RATIOS['16:9'];
+}
+
+export function validateCruVideo(recipe) {
+  const problems = [];
+  if (!recipe || typeof recipe !== 'object') {
+    return { ok: false, problems: [{ path: 'recipe', message: 'Recipe must be an object.' }] };
+  }
+  const timeline = recipe.timeline;
+  if (!timeline || !Array.isArray(timeline.shots) || timeline.shots.length === 0) {
+    return { ok: false, problems: [{ path: 'timeline.shots', message: 'Video timeline requires at least one shot.' }] };
+  }
+  if (timeline.aspect !== undefined && !FILM_TIMELINE_ASPECTS.includes(timeline.aspect)) {
+    problems.push({ path: 'timeline.aspect', message: 'timeline.aspect must be 16:9, 9:16, or 1:1.' });
+  }
+  const nodeIds = new Set((recipe.nodes ?? []).map(node => node.id));
+  timeline.shots.forEach((shot, index) => {
+    const duration = Number(shot?.duration);
+    if (!Number.isFinite(duration) || duration <= 0) {
+      problems.push({ path: `timeline.shots[${index}].duration`, message: `Shot ${index + 1} duration must be a positive number.` });
+    }
+    if (shot?.mode !== undefined && !VALID_SHOT_MODES.includes(shot.mode)) {
+      problems.push({ path: `timeline.shots[${index}].mode`, message: `Shot ${index + 1} mode must be 3d, 2d, or hybrid.` });
+    }
+    const camera = shot?.camera ?? recipe.camera;
+    if (!camera || !isFiniteTriple(camera.eye) || !isFiniteTriple(camera.target)) {
+      problems.push({ path: `timeline.shots[${index}].camera`, message: `Shot ${index + 1} needs valid eye and target [x, y, z] triples.` });
+    }
+    for (const hiddenId of shot?.stageOverride?.hiddenNodes ?? []) {
+      if (nodeIds.size > 0 && !nodeIds.has(hiddenId)) {
+        problems.push({ path: `timeline.shots[${index}].stageOverride.hiddenNodes`, message: `Unknown node "${hiddenId}" in hiddenNodes.` });
+      }
+    }
+  });
+  if (problems.length === 0) {
+    try {
+      normalizeFilmTimeline(sharedTimeline(timeline), recipe);
+    } catch (error) {
+      problems.push({ path: 'timeline', message: error.message });
+    }
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+function transitionSummary(shot, sample) {
+  const kind = shot.transition?.kind ?? (shot.dip === undefined ? 'cut' : 'dip');
+  if (sample.blend) return { kind, mix: sample.blend.mix, fromShotIndex: sample.blend.shotIndex };
+  return { kind, mix: 1, fromShotIndex: sample.shotIndex };
+}
+
+export function sampleCruVideo(recipe, requestedTime = 0) {
+  const studioTimeline = recipe?.timeline;
+  if (!studioTimeline?.shots?.length) {
+    throw new RangeError('sampleCruVideo requires recipe.timeline.shots.');
+  }
+  const timeline = normalizeFilmTimeline(sharedTimeline(studioTimeline), recipe);
+  const totalDuration = filmTimelineDuration(timeline);
+  const clampedTime = clamp(Number(requestedTime) || 0, 0, totalDuration);
+  const baseSample = sampleFilmTimeline(timeline, recipe, clampedTime);
+  const shotIndex = baseSample.shotIndex;
+  const shotDuration = timeline.shots[shotIndex].duration;
+  const studioShot = studioTimeline.shots[shotIndex];
+
+  const override = studioShot.stageOverride ?? {};
+  const environment = {
+    ...(recipe.environment ?? {}),
+    ...(override.look ? { look: override.look } : {}),
+    ...(override.background ? { background: override.background } : {}),
+  };
+
+  return {
+    time: clampedTime,
+    duration: totalDuration,
+    aspect: resolveCruVideoAspect(recipe),
+    shotIndex,
+    shotStart: filmTimelineShotStarts(timeline)[shotIndex].start,
+    shotTime: baseSample.shotTime,
+    shotDuration,
+    localProgress: baseSample.shotTime / shotDuration,
+    shot: studioShot,
+    mode: studioShot.mode ?? 'hybrid',
+    motionTime: baseSample.motionTime,
+    camera: { ...recipe.camera, ...(baseSample.camera ?? {}) },
+    blend: baseSample.blend ?? null,
+    dipColor: baseSample.dipColor ?? null,
+    environment,
+    background: override.background ?? recipe.environment?.background ?? '#111114',
+    exposure: override.exposure ?? recipe.environment?.exposure ?? 1,
+    opacityMultiplier: clamp(baseSample.brightness, 0, 1),
+    transition: transitionSummary(timeline.shots[shotIndex], baseSample),
+    hiddenNodes: new Set(override.hiddenNodes ?? []),
+    nodeOverrides: override.nodeOverrides ?? {},
+    overlays: studioShot.overlays ?? [],
+  };
+}

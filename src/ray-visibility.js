@@ -10,7 +10,7 @@ export const GLASS_RAY_VISIBILITY = Object.freeze({ shadow: false });
 const RAY_KIND_NAMES = Object.keys(RAY_VISIBILITY_BITS).join(', ');
 
 /**
- * Checks a node's `rayVisibility` at the public boundary and returns the object the path tracer reads:
+ * Checks a node's `rayVisibility` at the public boundary and returns the normalized object kept in the recipe:
  * `'glass'` becomes `{ shadow: false }`, an object keeps only booleans for the six ray kinds, and an empty object or
  * all true means nothing is hidden (returned as undefined so the scene packs as before).
  */

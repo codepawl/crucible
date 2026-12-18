@@ -1,5 +1,6 @@
 import { meshBounds, tagCounts } from './mesh-data.js';
 import { lintMeshGeometry } from './mesh-lint-geometry.js';
+import { withFindingContract } from './finding-contract.js';
 import { setProblemSelector } from './mesh-select-problems.js';
 import { selectProblemMask } from './mesh-select-problems-run.js';
 import { faceNormals } from './mesh-normals.js';
@@ -178,6 +179,11 @@ function addQualityProblem(problems, kind, element) {
   problem.count++;
   if (problem.sample.length < SAMPLE_LIMIT) problem.sample.push(element);
   if (problems.collect) (problem.elements ??= []).push(element);
+}
+
+// The mesh gate has no part names, so a finding points at the mesh and `sample` lists the elements.
+function meshProblemFinding(problem) {
+  return withFindingContract(problem, { where: 'mesh', message: `${problem.count} ${problem.kind} element(s) found.` });
 }
 
 function addProblem(problems, kind, element) {
@@ -393,19 +399,21 @@ export function lintMesh(mesh, { geometry = false, topology: withTopology = true
     for (const found of spatial.problems) problemList.push({ ...found, ...GEOMETRY_PROBLEMS[found.kind] });
     if (spatial.skipped.length) skippedChecks = spatial.skipped;
   }
-  const noErrors = !problemList.some(problem => problem.severity === 'error');
-  const failedOn = failOn ? WARNING_RULES.filter(name => failOn.includes(name) && problemList.some(problem => problem.kind === name)) : [];
+  // Callers read problemFindings; problemList is the raw input and keeps no finding fields.
+  const problemFindings = problemList.map(meshProblemFinding);
+  const noErrors = !problemFindings.some(problem => problem.severity === 'error');
+  const failedOn = failOn ? WARNING_RULES.filter(name => failOn.includes(name) && problemFindings.some(problem => problem.kind === name)) : [];
   const ok = noErrors && failedOn.length === 0;
   return {
     ok,
     ...(failedOn.length ? { failedOn } : {}),
-    warnings: problemList.filter(problem => problem.severity === 'warning').length,
+    warnings: problemFindings.filter(problem => problem.severity === 'warning').length,
     counts: { vertices: mesh.vertexCount, edges: mesh.edgeCount, faces: mesh.faceCount, corners: mesh.cornerCount },
     parts: { count: partCount, closed: closedParts, cavities },
     ...(topology ? { valence: topology.valence, quadQuality: topology.quadQuality, topologyScore: computeTopologyScore(mesh, noErrors, topology) } : {}),
     tags: tagCounts(mesh),
     bounds,
-    problems: problemList,
+    problems: problemFindings,
     ...(skippedChecks ? { skippedChecks } : {}),
   };
 }

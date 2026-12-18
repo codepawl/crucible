@@ -48,7 +48,6 @@ A renderer built without `clipPlanes` compiles its colour, shadow and liquid pro
 - Line art and wireframe passes: they draw their own edges from the model, so a cut model keeps its outline.
 - The mesh volume pass and the splat outline pass.
 - The studio selection outline mask.
-- The path tracer (Cook): it traces the whole scene.
 
 ## What it does not do
 

@@ -1,5 +1,5 @@
 // Ray queries against a triangle world ({ positions, indices, bvh }). The traversal is written out here instead of going
-// through the generic visitor in triangle-bvh.js: a path trace asks for hundreds of millions of rays, and a callback
+// through the generic visitor in triangle-bvh.js: a bake asks for hundreds of millions of rays, and a callback
 // per box or triangle, plus boxed numbers on a plain-array stack, dominated the time (issue #129).
 
 const STACK_SIZE = 160;

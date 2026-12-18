@@ -33,6 +33,7 @@ import { LOOK_VIEW_PASSES, resolveLookView } from '../../src/look-views.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../../src/render-profile.js';
 import { createSceneQuery } from '../../src/scene-query.js';
 import { createSceneBvhCache, runSceneGate } from '../../packages/linter/index.mjs';
+import { liftFindings, withFindingContract } from '../../src/finding-contract.js';
 
 // Runs the preview page's adapter code in a VM with a fault-injected renderer, the way the MCP preview runs it in a browser.
 // decodeCatalogImage is a src module the page bundles; it runs here in the VM too, so it sees the stubbed createImageBitmap.
@@ -104,7 +105,7 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
       return new Proxy({}, { get: (target, field) => bridgedMethods.has(field)
         ? value => scene[field](JSON.parse(JSON.stringify(value ?? {}))) : scene[field] });
     },
-    LOOK_VIEW_PASSES, resolveLookView,
+    LOOK_VIEW_PASSES, resolveLookView, liftFindings, withFindingContract,
     needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, loadAllAgentSceneModules, allAgentSceneModulesLoaded,
     // The VM has no Worker, as in Node: builds stay synchronous, the way the preview falls back without workers.
     buildWithKernels: build => build(), kernelWorkersAvailable: () => false,

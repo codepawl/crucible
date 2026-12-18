@@ -46,6 +46,7 @@ Completion and cancellation preserve the source preview time, revision and check
 A motion contains one duration, an optional loop flag, and typed keyframe tracks.
 Node tracks address final recipe node IDs, including nodes without geometry.
 Their values represent absolute local translation, XYZW quaternion rotation, or positive scale.
+In a `schemaVersion` 2 scene a node `rotation` keyframe may instead be 3 numbers, Euler degrees in the same order as a node `rotation` (X, then Y, then Z), such as `[0, 90, 0]`. The keyframe is stored as the quaternion it equals, so a recipe export writes quaternions, and a 4-wide quaternion track is unchanged. Euler keyframes work with `LINEAR`, `STEP` and `SMOOTH`; `CUBICSPLINE` needs quaternion keyframes and tangents. A value that is neither 3 nor 4 numbers is refused with both forms named.
 Material tracks address material IDs and affect every node that shares that material.
 Camera tracks omit an ID and address eye, target, vertical FOV, or roll.
 Roll uses radians, and FOV uses degrees.
@@ -67,7 +68,7 @@ const motion = {
 };
 ```
 
-Node properties are `translation`, `rotation`, `scale`, `visible` and `opacity`. An `opacity` track runs from 0 (clear) to 1 (opaque) and multiplies the material opacity of the node and of the nodes under it; it eases like any track, and a value outside 0 to 1 is refused with that range. A node with an opacity track draws blended even at 1 (an opaque material gets a private blended view, so the nodes that share the material keep it; an `add` or `blend` material is used as it is). At 0 the part draws nothing. The raster renderer honors it; the path tracer does not yet.
+Node properties are `translation`, `rotation`, `scale`, `visible` and `opacity`. An `opacity` track runs from 0 (clear) to 1 (opaque) and multiplies the material opacity of the node and of the nodes under it; it eases like any track, and a value outside 0 to 1 is refused with that range. A node with an opacity track draws blended even at 1 (an opaque material gets a private blended view, so the nodes that share the material keep it; an `add` or `blend` material is used as it is). At 0 the part draws nothing.
 Material properties are `color`, `emissiveColor`, `emission`, `metallic`, and `roughness`.
 A material track names a recipe material, or the `id` of an `asset.materials[]` override on a placed asset (docs/agent-scene.md), which is how an imported part heats and cools.
 Camera properties are `eye`, `target`, `fov`, and `roll`.

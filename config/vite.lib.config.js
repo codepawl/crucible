@@ -122,6 +122,10 @@ export default defineConfig({
         morph: 'src/morph.js',
         skinning: 'src/skinning.js',
         showcase: 'src/showcase-viewer.js',
+        'cru-v2-video': 'src/cru-v2-video.js',
+        'canvas2d-overlay': 'src/canvas2d-overlay.js',
+        'video-audio': 'src/video-audio.js',
+        'mp4-muxer': 'src/mp4-muxer.js',
         // Page of the MCP preview. It imports the engine chunks above instead of bundling its own copy.
         'mcp/preview': 'scripts/agent-preview-browser.js',
       },

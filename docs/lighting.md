@@ -163,7 +163,7 @@ A point, spot or area light takes `maxBounces`, and the sun takes `environment.s
 
 A light with limit 2 adds direct light at the camera hit and the first two bounces. The scene's own bounces still apply on top. Leave the field out for no limit. A value that is not a whole number in range stops the build with the range to pass.
 
-Only the native `cycles` path tracer reads it. The other tracers run every light to the scene's bounces, and `describeIgnoredFeatures` says so. The add-on that exports Cycles scenes writes it for a light whose own limit is below the scene's.
+No renderer reads these limits now that the path tracer is gone. The recipe keeps and validates the value.
 
 ## Light counts and frame cost
 
@@ -275,7 +275,7 @@ Three opt-in looks share the lazy module `crucible/addons/light-shapes`. A recip
 
 **Area light shadows.** `castShadow: true` on an `areaLights` entry takes one tile of the local shadow atlas, after the point and spot tiles. It is drawn from the centre of the rectangle with a 170 degree view. The penumbra widens with the gap between blocker and receiver. A wide panel close to a wall can leak a hard edge at its border.
 
-**Soft sun.** `environment.sunAngularRadius` is the radius of the sun disk in radians, from 0.0005 to 0.2. Half a degree is 0.0087. The path tracers sample that disk, and the raster softens the sun shadow through the cascades. The shadow stays sharp at contact and widens with the distance between blocker and receiver. Naming the field gives at least one cascade slice, and `shadowCascades: 0` keeps the single hard map. File scenes also read these values:
+**Soft sun.** `environment.sunAngularRadius` is the radius of the sun disk in radians, from 0.0005 to 0.2. Half a degree is 0.0087. The shadow stays sharp at contact and widens with the distance between blocker and receiver. Naming the field gives at least one cascade slice, and `shadowCascades: 0` keeps the single hard map. File scenes also read these values:
 
 - `extras.sunAngularRadius` from `KHR_lights_punctual` directional lights.
 - `sky.sunSizeRadians / 2` from `world.json` sky exports.
@@ -285,7 +285,7 @@ Three opt-in looks share the lazy module `crucible/addons/light-shapes`. A recip
 - A bundled name: `wide-flood`, `downlight`, `narrow-spot` or `batwing`.
 - `{ angles, candela }`. Angles are degrees from the axis, 2 to 32 rising points. Candela must be above zero somewhere from 0 to 90 degrees.
 
-`intensity` stays the candela head on. A spot light multiplies its cone by the profile, and an area light multiplies its Lambert emission by it. `parseIesPhotometry(text)` from `crucible/addons/light-shapes` turns an LM-63 file with `TILT=NONE` into that shape. The raster and the CPU path tracer read profiles. The GPU path tracer and the light bake ignore them. Point lights and bundled catalog `.ies` files are not supported yet.
+`intensity` stays the candela head on. A spot light multiplies its cone by the profile, and an area light multiplies its Lambert emission by it. `parseIesPhotometry(text)` from `crucible/addons/light-shapes` turns an LM-63 file with `TILT=NONE` into that shape. The raster reads profiles. The light bake ignores them. Point lights and bundled catalog `.ies` files are not supported yet.
 
 These looks cost under a tenth of a millisecond in a small scene, and more as more of the frame is penumbra.
 
@@ -340,7 +340,7 @@ A low sun has an elevation above 0 and at most 15 degrees. Suppose it lights a s
 
 `environment.look` adds a graded look after the curve: `warm`, `cool`, `contrast` or `faded`, the six AgX contrast looks (`agx-very-low-contrast`, `agx-low-contrast`, `agx-medium-low-contrast`, `agx-medium-high-contrast`, `agx-high-contrast`, `agx-very-high-contrast`, with plain `agx` as base contrast), or the six Filmic contrast looks (`filmic-very-low-contrast`, `filmic-low-contrast`, `filmic-medium-low-contrast`, `filmic-medium-high-contrast`, `filmic-high-contrast`, `filmic-very-high-contrast`, with plain `filmic` as medium contrast). In code, `new CrucibleRenderer(canvas, parts, { viewTransform: 'agx', look })` takes either a built-in look name or a parsed `.cube` look from `parseCube(text)`. That is a 3D `.cube` file, up to size 65, from `@codepawlhq/crucible/addons/view-transform`. Recipes and MCP never take a file path.
 
-A recipe loads the curves through `loadAgentSceneModules`. The default curve costs nothing extra. The path tracer takes the same `viewTransform` and `look` options (either a built-in look name or a parsed `.cube` look). The look is not applied to Gaussian splats.
+A recipe loads the curves through `loadAgentSceneModules`. The default curve costs nothing extra. The look is not applied to Gaussian splats.
 
 ## Light linking
 
@@ -353,7 +353,7 @@ const environment = { pointLights: [{ position: [-1.8, 2.4, 1.2], intensity: 14,
 const renderer = new CrucibleRenderer(canvas, applyLightLinks(parts, environment), { environment });
 ```
 
-Linking changes what a light adds, not what it shadows. A part that a light does not reach still blocks that light for the others. The path tracer ignores linking and says so in `report.ignored`. The light bake honours it.
+Linking changes what a light adds, not what it shadows. A part that a light does not reach still blocks that light for the others. The light bake honours it.
 
 Recipes use `affects` (a list of node IDs) on a point, spot or area light, and `environment.keyAffects` for the sun. A light without the list lights every node. Rules for the lists:
 
@@ -380,7 +380,7 @@ Light updates add no geometry, texture, framebuffer or draw pass. Shading cost g
 
 ## Sky trace of a closed room
 
-The recipe path's trace covers every surface of a closed room, not only the floor. The ceiling, walls and props get the sky they can see. A sealed room renders near black like the path tracer, and a room with a window keeps the light that comes through it.
+The recipe path's trace covers every surface of a closed room, not only the floor. The ceiling, walls and props get the sky they can see. A sealed room renders near black, and a room with a window keeps the light that comes through it.
 
 A closed room also gets the sky light its surfaces bounce on to each other, tinted by the room's mean albedo. A room of plaster and wood bounces warm light where the sky term alone is blue-grey. Corners stay darker than a wall's middle. A sealed room gets nothing. Open scenes are not traced this way. A set open on one side (three walls and a ceiling) is traced the same way as a closed room.
 

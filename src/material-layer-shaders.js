@@ -47,7 +47,8 @@ void setAnisotropyFrame(vec3 normal) {
     uvX /= uvScale;
     uvY /= uvScale;
     float determinant = uvX.x * uvY.y - uvX.y * uvY.x;
-    if (determinant != 0.0) tangent = (dFdx(worldPosition) * uvY.y - dFdy(worldPosition) * uvX.y) / determinant;
+    // Relative test (the sine of the angle between the UV derivatives): a valid but strongly stretched UV keeps its grain.
+    if (abs(determinant) > 1e-4 * length(uvX) * length(uvY)) tangent = (dFdx(worldPosition) * uvY.y - dFdy(worldPosition) * uvX.y) / determinant;
   }
   tangent -= normal * dot(normal, tangent);
   float tangentScale = max(max(abs(tangent.x), abs(tangent.y)), abs(tangent.z));
@@ -81,12 +82,13 @@ const ANISOTROPY_MAIN_SETUP = `  if (materialAnisotropy.x > 0.0) {
 #endif
     vec3 grainSide = cross(anisotropyBitangent, viewDirection);
     vec3 grainNormal = cross(grainSide, anisotropyBitangent);
-    specularNormal = normalize(mix(normal, grainNormal, anisotropyStrength * clamp(5.0 * roughness, 0.0, 1.0)));
+    vec3 bentNormal = mix(normal, grainNormal, anisotropyStrength * clamp(5.0 * roughness, 0.0, 1.0));
+    if (dot(bentNormal, bentNormal) > 1e-12) specularNormal = normalize(bentNormal);
   }
 `;
 
 // A material graph's fresnel factor of emission (material-graph.js): Schlick's curve for the IOR in materialEmissionFresnel,
-// the same curve as fresnelSchlick in material-layers.js, which the CPU path tracer uses.
+// the same curve as fresnelSchlick in material-layers.js.
 registerShaderFeatureCode('emissionFresnel', Object.freeze({
   declarations: 'uniform float materialEmissionFresnel;\n',
   emissionHook: `  float emissionNormalIncidence = (materialEmissionFresnel - 1.0) / (materialEmissionFresnel + 1.0);

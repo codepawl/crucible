@@ -1,6 +1,6 @@
 import { LOOK_NAMES, VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 
-// Display transforms and look LUTs as plain functions, shared by the path tracer, the tests and the GLSL in
+// Display transforms and look LUTs as plain functions, shared by the tests and the GLSL in
 // view-transform-shader.js (which prints the constants below, so the three cannot drift apart).
 // - aces is the Narkowicz fit the rasterizer has always used, applied per channel.
 // - agx is Blender 5.2's AgX (the sRGB view of its OCIO config: E-Gamut log2 between -12.47393 and 4.026069 EV, a per-channel

@@ -106,7 +106,7 @@ function prepareBaseCheckout(commit) {
   };
   try {
     if (!sameDeps) run('npm', ['ci', '--ignore-scripts', '--silent'], root);
-    run('npm', ['run', 'build:lib', '--silent'], root, { COOK_DISABLE: '1' });
+    run('npm', ['run', 'build:lib', '--silent'], root);
   } catch (error) {
     cleanup();
     throw error;

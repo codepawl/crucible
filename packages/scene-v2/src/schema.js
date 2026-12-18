@@ -22,7 +22,7 @@ const TOP_LEVEL_FIELDS = new Set([
   'format', 'schemaVersion', 'geometries', 'materials', 'nodes',
   'armatures', 'camera', 'environment', 'effects', 'shadow',
   'motion', 'physics', 'timeline', 'particles', 'bake',
-  'postPasses', 'postPassesAntialias', 'pixelGrid', 'game', 'output', 'collections',
+  'postPasses', 'postPassesAntialias', 'pixelGrid', 'output', 'collections',
 ]);
 
 const NODE_ALLOWED_FIELDS = new Set([

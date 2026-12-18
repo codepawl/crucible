@@ -24,7 +24,7 @@ export function setManifoldModuleLoader(loader) {
  */
 export function loadMeshBooleans({ wasmBinary } = {}) {
   manifoldPromise ??= loadManifoldModule().catch(error => {
-    throw new Error(`Mesh booleans need the optional peer dependency manifold-3d 3.5.4: npm install manifold-3d@3.5.4 (${error.message}).`);
+    throw new Error(`Mesh booleans need the optional peer dependency manifold-3d 4.0.0: npm install manifold-3d@4.0.0 (${error.message}).`);
   }).then(async ({ default: createModule }) => {
     const module = await createModule(wasmBinary ? { wasmBinary } : undefined);
     module.setup();
@@ -83,7 +83,11 @@ function manifoldInput(module, mesh, faceIdOffset, propertyCount) {
     triVerts: new Uint32Array(triangleCorners),
     faceID,
   });
-  input.merge();
+  const merged = input.merge();
+  if (merged && typeof merged === 'object') {
+    input.delete?.();
+    return merged;
+  }
   return input;
 }
 

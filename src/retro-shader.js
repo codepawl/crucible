@@ -4,7 +4,7 @@ import { layerTextureSupport, registerShaderFeatureCode } from './shader-registr
 // Retro look of a raster material (the PlayStation 1 look): `retro: { vertexSnap: [width, height], affineUV: true }`.
 // vertexSnap rounds every vertex to a grid of width by height cells across the screen, so vertices jitter as the camera
 // moves. affineUV interpolates texture coordinates without perspective correction, so textures swim across large
-// triangles. Only the raster renderer reads it; the path tracer draws the material as usual.
+// triangles. Only the raster renderer reads it.
 // The GLSL lives here, outside shaders.js, so a scene without a retro material never downloads or compiles it: the
 // renderer asks for the `retro` feature only when a part has `retro`, and importing this module (or loading it through
 // loadAgentSceneModules) registers it. A zero grid leaves a batch unsnapped. Passing uv * w beside w makes the

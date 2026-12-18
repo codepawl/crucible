@@ -11,7 +11,6 @@ Coding agents are welcome to open pull requests. There is no disclosure box: the
 1. Install Node.js 20.19 or later (the `Test` workflow uses 24) and Google Chrome.
 2. Clone the repository and run `npm ci`.
 3. Run `npm run dev`. Vite prints the local URL of the showcase.
-4. For the Cook tests and native renders, run `npm run cook:fetch` to get the prebuilt addon of the pinned Cook (or `npm run cook:build` with Rust). `npm run cook:check` says whether the installed Cook is the one `package-lock.json` pins. When it is not, the Cook tests skip and `tests/cook-install.test.js` fails with what to run. Set `COOK_ALLOW_UNPINNED=1` only when you link a Cook checkout on purpose.
 
 The library source is in `src/` and the Node tools and smoke scripts are in `scripts/`.
 The tests are in `tests/` and the guides are in `docs/`.
@@ -95,7 +94,7 @@ In CI, a pull request that changes only docs, change notes, markdown, site pages
 
 Run `npm run preflight` before you open a pull request. It runs every check below that applies to the files you changed, plus the size, tool cost and coverage gates, keeps going after a failure and ends with one line per check and how to fix it. Logs go to `artifacts/preflight/`. `--skip-tests` skips the slow test pass while you iterate and runs only the unit tests affected by your branch (`scripts/test-affected.mjs`).
 
-`npm ci` points git at `.githooks/`, whose pre-push hook runs `npm run preflight -- --skip-tests` and stops the push when a gate fails. Pushing only tags or branch deletions skips it. To skip it once, run `SKIP_PREFLIGHT=1 git push` in Bash or `$env:SKIP_PREFLIGHT=1; git push` in PowerShell. `git push --no-verify` skips it too. The hook runs only affected tests so local pushes stay quick, leaving the full suite to CI and `npm run preflight`.
+`npm ci` points git at `.githooks/`, whose pre-push hook runs `npm run preflight -- --skip-tests` and stops the push when a gate fails. Pushing only tags or branch deletions skips it. To skip it once, run `SKIP_PREFLIGHT=1 git push` in Bash or `$env:SKIP_PREFLIGHT=1; git push` in PowerShell. `git push --no-verify` skips it too. The hook runs only affected tests so local pushes stay quick, leaving the full suite to CI and `npm run preflight`. Two rules keep it short (#4310). When a branch reaches more than 60 test files, as an edit to `src/shaders.js` does, the hook runs only the affected files recorded as fast in `config/fast-tests.json` plus the guard tests, and prints a `Left to CI:` line with the count and `npm run test:affected` to run the rest here. When a preflight passes on a clean tree compared with `origin/main`, it records the tree hash in `artifacts/preflight/last-pass.json`, and a push whose commits all have that tree skips the tests and still runs the gates (protected files, change note, links, names, size and the rest). So run `npm run preflight`, commit nothing more, and push: the hook takes seconds. That push takes no machine lock, so it writes its logs and its site build to `artifacts/preflight/gates-only-<pid>/` and leaves another preflight in the same checkout alone; the folder is removed when the gates pass. Bare `npm run preflight` and `--skip-tests` run as before.
 
 Between one test file and the full pass there are four commands made for coding agents. Their output is short (one `FAIL file :: test :: first message` line per failure, at most ten, then a count) and the full TAP goes to `artifacts/test-logs/`:
 
@@ -124,7 +123,7 @@ Every pull request runs `npm audit`, `npm run size`, `npm run tool-cost`, `npm t
 
 `npm run tool-cost` does the same for what the MCP tools cost an agent. If a tool schema grows by more than 64 bytes, a typical result by more than 128 bytes, or the schema total by more than 128 bytes, first move rare detail into `scene_capabilities` or a shared schema. If the growth is worth it, add a line to `changes/<issue>.size.md`, such as `- tool:scene_create: <why it is worth the bytes>`, `- tool-total: <why>` or `- result:scene_capabilities: <why>`. Never edit `bench/tool-cost-budgets.json` in a pull request. `bench/tool-cost-ceilings.json` holds fixed absolute ceilings (the schema total, each tool and the default `scene_capabilities` answer) that fail the check whatever the growth. Put field detail in a `scene_capabilities` topic and keep only the common fields in the tool schema. `bench/tool-cost/README.md` has the details.
 
-Branch protection on `main` requires the `test` check to pass before a merge. `GitGuardian Security Checks` is an external check that must also pass.
+Branch protection on `main` requires a pull request, a passing `test` check and every review thread resolved before a merge. These rules apply to admins too, so nobody pushes to `main` directly.
 
 Main is tested after every push to it, so a branch does not need the newest `main` to merge. Merge `main` into your branch only when `git merge-tree` reports a conflict, or when `main` changed a file your branch also changes:
 
@@ -210,7 +209,7 @@ One issue is one piece of work that one person or agent can finish in one pull r
 
 ## Review and merge
 
-Only the maintainer merges. There is no required review and no auto-merge. A pull request merges when the `test` check passes, `GitGuardian Security Checks` passes, and the maintainer has looked at it. [CODEOWNERS](.github/CODEOWNERS) lists the maintainer.
+Only the maintainer merges. There is no required review and no auto-merge. A pull request merges when the `test` check passes, every review thread is resolved, and the maintainer has looked at it. [CODEOWNERS](.github/CODEOWNERS) lists the maintainer.
 
 ## The pull request check
 

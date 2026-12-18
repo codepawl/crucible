@@ -6,7 +6,7 @@ import { catalogLook } from './look-catalog.js';
 // The GLSL of the AgX, Khronos PBR Neutral and Standard view transforms and of the look LUT. It lives outside shaders.js so a
 // scene on the default curve never downloads it: the renderer asks for it only when it is given viewTransform: 'agx',
 // 'neutral' or 'standard', or a look, and importing this module (or loading it through loadAgentSceneModules) registers it.
-// The constants are printed from view-transform.js, which the path tracer and the tests read, so the curves cannot drift.
+// The constants are printed from view-transform.js, which the tests read, so the curves cannot drift.
 // The renderer carries the display curve in four programs (the main fragment, the liquid fragment, the environment
 // background and the HDR post pass). Each holds the ACES fit as one expression, which apply swaps for a call to
 // selectedViewTransform; the look is a 3D texture read at the end of the post pass, on the display-encoded colour.

@@ -64,10 +64,8 @@ export default defineConfig({
   cacheDir: process.env.CRUCIBLE_VITE_CACHE_DIR || undefined,
   server: { headers, watch: { ignored: [createWatchIgnore(path.dirname(fileURLToPath(import.meta.url)))] } },
   // Scan only the project's own pages. Agent worktrees under .claude hold hundreds of copies of them and made the first page load take 13 s.
-  // The browser denoiser page imports `denoiser`, which is installed by hand (bench/reference/denoise-browser.mjs). Scanning it
-  // failed the whole scan, so gl-matrix was found at runtime and Vite reloaded pages in the middle of tests (issue #314).
   optimizeDeps: {
-    entries: ['site/*.html', 'bench/**/*.html', '!bench/reference/denoise-browser/**'],
+    entries: ['site/*.html', 'bench/**/*.html'],
     include: ['gl-matrix'],
   },
   preview: { headers },

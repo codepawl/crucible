@@ -84,7 +84,7 @@ const DETAIL_FIELDS = ['detailOctaves', 'detailAmount', 'warp', 'contrast', 'pro
 test('a fog without detail controls resolves to the default detail and needs no detail step', () => {
   const resolved = resolveVolumeFog({ density: 0.1 });
   for (const key of DETAIL_FIELDS) assert.equal(Object.hasOwn(resolved, key), false, key);
-  assert.deepEqual(resolveFogDetail(resolved), { detailOctaves: 1, detailAmount: 0.5, warp: 0, contrast: 1, profileSoftness: 0.5, keyScattering: 1, scatterOctaves: 1, multiScatter: 0.5, multiExtinction: 0.5, multiAnisotropy: 0.5, keyTransmittance: 0, surfaceTransmittance: 0, beamRadius: 0 });
+  assert.deepEqual(resolveFogDetail(resolved), { detailOctaves: 1, detailAmount: 0.5, warp: 0, contrast: 1, profileSoftness: 0.5, keyScattering: 1, scatterOctaves: 1, multiScatter: 0.5, multiExtinction: 0.5, multiAnisotropy: 0.5, keyTransmittance: 0, surfaceTransmittance: 0, beamRadius: 0, glow: 1 });
   assert.equal(fogUsesDetail(resolved), false);
   assert.equal(fogUsesDetail(resolveVolumeFog({ density: 0.1, detailOctaves: 1, warp: 0, contrast: 1, profileSoftness: 0.2, keyScattering: 3 })), false, 'profile and key scattering are plain uniforms');
 });
@@ -93,7 +93,7 @@ test('detail controls are kept, bounded and typed when the fog addon resolves th
   const resolved = resolveVolumeFog({ detailOctaves: 3, detailAmount: 0.6, warp: 0.8, contrast: 1.6, profileSoftness: 0.1, keyScattering: 2 });
   assert.deepEqual(DETAIL_FIELDS.map(key => resolveFogDetail(resolved)[key]), [3, 0.6, 0.8, 1.6, 0.1, 2]);
   assert.equal(fogUsesDetail(resolved), true);
-  for (const bounds of [{ detailOctaves: 4 }, { detailOctaves: 0 }, { detailAmount: 1.1 }, { warp: -1 }, { warp: 5 }, { contrast: 4.5 }, { profileSoftness: 1 }, { keyScattering: 11 }, { keyScattering: -1 }]) {
+  for (const bounds of [{ detailOctaves: 4 }, { detailOctaves: 0 }, { detailAmount: 1.1 }, { warp: -1 }, { warp: 5 }, { contrast: 4.5 }, { profileSoftness: 1 }, { keyScattering: 11 }, { glow: 1.5 }, { glow: -0.1 }, { keyScattering: -1 }]) {
     assert.throws(() => resolveFogDetail(resolveVolumeFog(bounds)), RangeError, JSON.stringify(bounds));
   }
   assert.throws(() => resolveFogDetail(resolveVolumeFog({ detailOctaves: 2.5 })), /integer/);

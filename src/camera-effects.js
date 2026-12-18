@@ -212,7 +212,7 @@ const DEFAULT_TARGET = [0, 1.2, 0];
 
 /**
  * The effects of one frame when the camera carries an f-stop: depth of field with the blur that stop gives (1.4 / fStop, at most
- * 1), focused at `camera.focusDistance` along the view axis (as the path tracer and Blender do), by default at the camera's
+ * 1), focused at `camera.focusDistance` along the view axis, by default at the camera's
  * target. Effects with their own blur (a timeline shot's) are left as they are. A non-positive `fStop` or `focusDistance` throws.
  */
 export function effectsWithFStop(effects, camera) {

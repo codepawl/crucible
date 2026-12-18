@@ -3,7 +3,7 @@ import { puddleFillLevel } from './wetness-shader.js';
 
 // Wet ground from one environment value: `environment.wetness` (0 to 1) darkens porous surfaces and lowers their roughness,
 // and `environment.puddles` pools flat water that mirrors the sky, on at most a quarter of the ground (PUDDLE_SHARE_CAP). Both are absent by default, and a scene without them
-// compiles none of the wetness shader (src/wetness-shader.js). The realtime rasterizer draws it; the path tracers do not.
+// compiles none of the wetness shader (src/wetness-shader.js). The realtime rasterizer draws it.
 
 export const WETNESS_RANGE = /* @__PURE__ */ Object.freeze([0, 1]);
 /** The share of the ground that standing water covers at coverage 1 and wetness 1: the rest stays road, so puddles never flood it. */
