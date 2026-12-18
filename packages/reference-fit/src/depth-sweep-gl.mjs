@@ -2,6 +2,7 @@
 // Per photo and per offset, three passes run on float textures: warp the other two photos through the shifted model surface,
 // sum the window horizontally, then sum vertically, score and update the best offset with its two neighbouring scores.
 // The CPU prepares the inputs before upload and applies the confidence rule after the read-back.
+import { clearPendingErrors, preparePassState, restoreCallerState, saveCallerState } from './gl-state.mjs';
 import {
   createInitialState, FAR_DEPTH, finishSweep, preparePhotos, resolveSweepOptions, MINIMUM_REFERENCE_VARIANCE, UNMEASURED_SCORE,
 } from './depth-sweep-shared.mjs';
@@ -423,88 +424,12 @@ function releaseResources(gl, resources) {
   for (const vertexArray of resources.vertexArrays) gl.deleteVertexArray(vertexArray);
 }
 
-const SWEEP_TEXTURE_UNITS = 12;
-
-// Each is switched to the value the passes need for the sweep and put back afterwards.
-function sweepEnableFlags(gl) {
-  return [
-    gl.BLEND, gl.CULL_FACE, gl.DEPTH_TEST, gl.POLYGON_OFFSET_FILL, gl.RASTERIZER_DISCARD, gl.SCISSOR_TEST, gl.STENCIL_TEST,
-    gl.SAMPLE_ALPHA_TO_COVERAGE, gl.SAMPLE_COVERAGE,
-  ];
-}
-
-function sweepPixelStores(gl) {
-  return [
-    [gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ALIGNMENT, 4], [gl.UNPACK_ROW_LENGTH, 0],
-    [gl.UNPACK_SKIP_PIXELS, 0], [gl.UNPACK_SKIP_ROWS, 0], [gl.UNPACK_IMAGE_HEIGHT, 0], [gl.UNPACK_SKIP_IMAGES, 0],
-    [gl.PACK_ALIGNMENT, 4], [gl.PACK_ROW_LENGTH, 0], [gl.PACK_SKIP_PIXELS, 0], [gl.PACK_SKIP_ROWS, 0],
-  ];
-}
-
-/** Reads every piece of state the sweep changes, so `restoreCallerState` can put the caller's context back. */
-function saveCallerState(gl) {
-  const activeTexture = gl.getParameter(gl.ACTIVE_TEXTURE);
-  const textureBindings = [];
-  for (let unit = 0; unit < SWEEP_TEXTURE_UNITS; unit++) {
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    textureBindings.push(gl.getParameter(gl.TEXTURE_BINDING_2D));
-  }
-  gl.activeTexture(activeTexture);
-  return {
-    viewport: gl.getParameter(gl.VIEWPORT),
-    drawFramebuffer: gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING),
-    readFramebuffer: gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),
-    program: gl.getParameter(gl.CURRENT_PROGRAM),
-    vertexArray: gl.getParameter(gl.VERTEX_ARRAY_BINDING),
-    packBuffer: gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING),
-    unpackBuffer: gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING),
-    colorMask: gl.getParameter(gl.COLOR_WRITEMASK),
-    enabled: sweepEnableFlags(gl).map(flag => [flag, gl.isEnabled(flag)]),
-    pixelStores: sweepPixelStores(gl).map(([name]) => [name, gl.getParameter(name)]),
-    activeTexture,
-    textureBindings,
-  };
-}
-
-/** Sets the state the passes need: no discard, blending, depth, scissor or culling, no buffers bound to the pixel transfers, plain pixel storage. */
 function prepareSweepState(gl, resources, size) {
-  for (const flag of sweepEnableFlags(gl)) gl.disable(flag);
-  for (const [name, value] of sweepPixelStores(gl)) gl.pixelStorei(name, value);
-  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-  gl.colorMask(true, true, true, true);
+  preparePassState(gl);
   const vertexArray = gl.createVertexArray();
   resources.vertexArrays.push(vertexArray);
   gl.bindVertexArray(vertexArray);
   gl.viewport(0, 0, size, size);
-}
-
-function restoreCallerState(gl, saved) {
-  for (const [name, value] of saved.pixelStores) gl.pixelStorei(name, value);
-  for (const [flag, enabled] of saved.enabled) {
-    if (enabled) gl.enable(flag);
-    else gl.disable(flag);
-  }
-  gl.colorMask(...saved.colorMask);
-  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, saved.packBuffer);
-  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, saved.unpackBuffer);
-  saved.textureBindings.forEach((texture, unit) => {
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-  });
-  gl.activeTexture(saved.activeTexture);
-  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, saved.drawFramebuffer);
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, saved.readFramebuffer);
-  gl.bindVertexArray(saved.vertexArray);
-  gl.useProgram(saved.program);
-  gl.viewport(...saved.viewport);
-}
-
-// Errors the caller left in the flag would be read as ours after the read-back.
-function clearPendingErrors(gl) {
-  for (let attempt = 0; attempt < 16; attempt++) {
-    if (gl.getError() === gl.NO_ERROR) return;
-  }
 }
 
 /**

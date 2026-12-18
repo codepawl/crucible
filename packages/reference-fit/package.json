@@ -1,7 +1,7 @@
 {
   "name": "@codepawlhq/crucible-reference-fit",
   "version": "0.1.0",
-  "description": "Optional Crucible addon that fits a model's numbers to reference silhouettes, decides done from a held-out photo and checks surface depth against the photos. Pure ES modules, no dependencies.",
+  "description": "Optional Crucible addon that solves the cameras of three reference photos, fits a model's numbers to reference silhouettes, decides done from a held-out photo and checks surface depth against the photos. Pure ES modules, no dependencies.",
   "type": "module",
   "main": "./index.mjs",
   "exports": {

@@ -104,7 +104,7 @@ function reflect(index, size) {
   return index;
 }
 
-/** Sum over a (2 * radius + 1) square window with the border reflected the way OpenCV's BORDER_REFLECT does. */
+/** Sum over a (2 * radius + 1) square window with the border reflected by mirroring the edge pixel (the border mode called reflect). */
 export function boxSum(image, size, radius) {
   const horizontal = new Float64Array(size * size);
   for (let row = 0; row < size; row++) {
