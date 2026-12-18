@@ -1,1 +1,0 @@
-- Studio's Material tab has Add texture set: pick or drop the image files of a texture set and each map lands on its slot by file name, in one undo step, with a line naming what was set and what was skipped (#3752)

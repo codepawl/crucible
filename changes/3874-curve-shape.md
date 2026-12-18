@@ -1,1 +1,0 @@
-- A curve can get a per-point radius and tilt, a taper and a twist when swept, be filled into a face with holes, and be reversed, split, joined, closed, opened, resampled and offset, from the modeling addon (#3874)

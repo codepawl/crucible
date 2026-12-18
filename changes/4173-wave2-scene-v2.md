@@ -1,1 +1,0 @@
-- Add `crucible.scene` `schemaVersion: 2` with meter-baked `geo`, `capsule`, Y-up `plane`, `sweep`, `csg`, `array`, Euler degree `rotation`, semantic anchors, and the 6-constraint DAG solver (`place`) (#4173).

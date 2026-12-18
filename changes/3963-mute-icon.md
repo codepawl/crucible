@@ -1,1 +1,0 @@
-- The timeline row mute button now shows a speaker, crossed out while the row is muted, instead of the pause icon (#3963).

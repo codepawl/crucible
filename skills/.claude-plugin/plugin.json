@@ -1,6 +1,6 @@
 {
   "name": "crucible",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "description": "Build, light and animate 3D scenes with the Crucible MCP server, then render them to PNG stills and MP4 video.",
   "author": {
     "name": "CodePawl",
@@ -27,7 +27,7 @@
       "args": [
         "-y",
         "-p",
-        "@codepawlhq/crucible@0.27.0",
+        "@codepawlhq/crucible@0.28.0",
         "crucible-mcp"
       ]
     }

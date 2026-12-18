@@ -1,1 +1,0 @@
-- Mesh selection can pick the faces on one side of the active face along an axis, and grow a linked part up to a seam, sharp edge, material border, UV island border or bend, in `mesh_edit` rules and the Studio Select by menu (#3752)

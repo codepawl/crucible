@@ -1,1 +1,0 @@
-- `mesh_inspect` puts `warningCount` and `warningCodes` beside `ok`, so thin walls, self-intersections and floating parts show at the top of the result (#3752)

@@ -1,1 +1,0 @@
-- A `floorPlan` builds straight stairs from a `stairs` list: a start and end point, a width and a rise, with the step count given or derived from a maximum riser, as one closed solid per flight (#3752)

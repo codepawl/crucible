@@ -1,1 +1,0 @@
-- `solidify` takes a vertex group with a factor, a thickness clamp, `rim` and `rimOnly`, and material slot offsets for the inner and rim faces (#3752)

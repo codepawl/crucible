@@ -1,1 +1,0 @@
-- Studio paints with a blend mode and X, Y, Z mirror toggles, and the paint node draws a stroke's `blend` and an optional `base` colour exactly as `flattenPaintStrokes` does (#3875)

@@ -1,1 +1,0 @@
-- Studio sets the scene unit and shows a Print check tab that lists open edges, thin walls, overhangs and bed fit for the selected mesh (#3844)

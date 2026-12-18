@@ -1,1 +1,0 @@
-- `scene_apply` operator `set-display` draws a part as wire or bounds in the viewport, keeps it from being picked and skips it in a final render, all saved with the recipe (#3895)
