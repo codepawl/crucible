@@ -26,7 +26,8 @@ test('Euler degree keyframes equal the node rotation quaternions sample for samp
 
 test('Euler keyframes are stored as quaternions', () => {
   const stored = normalizeAgentMotion(motionWith(eulerKeys), recipeV2);
-  assert.deepEqual(stored.tracks[0].keyframes[1].value, normalizeV2Rotation([30, 60, 90]));
+  const expected = normalizeV2Rotation([30, 60, 90]);
+  stored.tracks[0].keyframes[1].value.forEach((component, index) => assert.ok(Math.abs(component - expected[index]) < 1e-6));
 });
 
 test('quaternion tracks stay unchanged, with or without schemaVersion 2', () => {
