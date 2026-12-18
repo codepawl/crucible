@@ -128,10 +128,20 @@ function launchInStudio(rawPrompt) {
   window.location.assign(`${STUDIO_URL}/?prompt=${encodedPrompt}&autosend=1`);
 }
 
+// Safari has no field-sizing: content, so the composer grows with its text here instead.
+function fitPromptHeight() {
+  promptInput.style.height = 'auto';
+  promptInput.style.height = `${promptInput.scrollHeight}px`;
+}
+
 if (promptForm && promptInput) {
+  if (!globalThis.CSS?.supports?.('field-sizing', 'content')) {
+    promptInput.addEventListener('input', fitPromptHeight);
+  }
   for (const starter of document.querySelectorAll('.starter-btn')) {
     starter.addEventListener('click', () => {
       promptInput.value = starter.dataset.prompt ?? '';
+      promptInput.dispatchEvent(new Event('input'));
       promptInput.focus();
     });
   }

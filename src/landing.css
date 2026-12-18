@@ -70,6 +70,7 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   padding: 7px 2px;
   resize: none;
   field-sizing: content;
+  max-height: 200px;
   background: transparent;
   color: var(--fg);
   font: 400 16px/1.5 var(--body);
@@ -135,6 +136,21 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   transition: color 180ms var(--ease-out), border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
 }
 .landing .starter-btn:hover { color: var(--fg); border-color: var(--fg); }
+/* On a phone the starters sit in one row that scrolls sideways, bleeding to the screen edges. */
+@media (max-width: 600px) {
+  .landing .prompt-starters {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: calc(-1 * var(--side-left)) calc(-1 * var(--side-right));
+    padding-inline: var(--side-left) var(--side-right);
+    scroll-padding-inline: var(--side-left);
+    scroll-snap-type: x proximity;
+  }
+  .landing .prompt-starters::-webkit-scrollbar { display: none; }
+  .landing .starter-btn { flex: none; scroll-snap-align: start; white-space: nowrap; }
+}
 
 /* OpenAI Asymmetric Visual Mosaic & 3-Column Strips */
 .landing .mosaic-section { padding-top: 0; }
