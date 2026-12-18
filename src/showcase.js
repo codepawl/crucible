@@ -26,6 +26,7 @@ import {
   VFX_TOGGLES,
   WEATHER_MODES,
   createAtmosphereState,
+  fitViewpointToAspect,
   formatClockHour,
   resolveShowcaseAtmosphere,
 } from './showcase-atmosphere.js';
@@ -316,7 +317,9 @@ function selectViewpoint(viewpointId) {
   if (preset.useHome) {
     orbitController.reset({ immediate: reducedMotion });
   } else {
-    orbitController.setPreset(orbitFromCamera(preset.eye, preset.target), { immediate: reducedMotion });
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+    const eye = fitViewpointToAspect(preset.eye, preset.target, aspect, preset.maximumPullback);
+    orbitController.setPreset(orbitFromCamera(eye, preset.target), { immediate: reducedMotion });
   }
   syncOrbit();
   requestDraw();
@@ -551,6 +554,7 @@ async function finishWorld(world) {
   try {
     const [remainingModels, fullMap] = await remainingDownloads;
     if (!isCurrent()) return;
+    showStatus('loading', `Preparing the rest of ${SCENE_LABELS[world.id]}…`);
     const files = [{ parts: asset.parts, ranks: world.ranks }];
     const lightsPerPart = [asset.lights ?? {}];
     for (const [index, model] of remainingModels.entries()) {
@@ -595,6 +599,7 @@ async function selectScene(id) {
   setLoadingState(id);
   markPressedTab(id);
   let progressLabel = `Loading ${SCENE_LABELS[id]}`;
+  delete status.dataset.phase;
   const meter = createDownloadMeter(() => { if (request === loadingRequest) showProgress(progressLabel, meter); });
   showProgress(progressLabel, meter);
   try {
@@ -711,6 +716,7 @@ async function selectScene(id) {
       return;
     }
     progressLabel = `Loading the rest of ${SCENE_LABELS[id]}`;
+    status.dataset.phase = 'rest';
     showProgress(progressLabel, meter);
     finishWorld({ id, request, description, asset, sharedTextures, ranks: await readPartRanks(model), detachReflection, remainingDownloads, abort });
   } catch (error) {
