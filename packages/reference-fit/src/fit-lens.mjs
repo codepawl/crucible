@@ -19,7 +19,7 @@ function sample(basis, mark, index) {
 }
 
 function mean(points, key) {
-  return points.reduce((sum, p) => sum + p[key], 0) / points.length;
+  return points.reduce((sum, mark) => sum + mark[key], 0) / points.length;
 }
 
 /** Fit vertical FOV and recipe shift for a known pose and square pixels. Coordinates start at the top left. */
@@ -39,9 +39,9 @@ export function fitLens({ eye, target, up, width, height, landmarks } = {}) {
   // Centring removes the two unknown offsets. Both axes share one focal length.
   let covariance = 0;
   let spread = 0;
-  for (const p of points) {
-    covariance += (p.x - x) * (p.u - u) + (p.y - y) * (p.v - v);
-    spread += (p.x - x) ** 2 + (p.y - y) ** 2;
+  for (const mark of points) {
+    covariance += (mark.x - x) * (mark.u - u) + (mark.y - y) * (mark.v - v);
+    spread += (mark.x - x) ** 2 + (mark.y - y) ** 2;
   }
   if (spread < 1e-16) throw new Error('Use landmarks on distinct rays farther apart in the view.');
   const focalPixels = covariance / spread;
@@ -53,7 +53,7 @@ export function fitLens({ eye, target, up, width, height, landmarks } = {}) {
   if (shift.some(value => !(Math.abs(value) <= 1))) {
     throw new Error('Fitted shift exceeds the camera range [-1,1]. Check frame dimensions and pose.');
   }
-  const errors = points.map(p => Math.hypot(focalPixels * p.x + cx - p.u, focalPixels * p.y + cy - p.v));
+  const errors = points.map(mark => Math.hypot(focalPixels * mark.x + cx - mark.u, focalPixels * mark.y + cy - mark.v));
   const rmsPixels = Math.hypot(...errors) / errors.length ** 0.5;
   return { fov, shift, focalPixels, errors, rmsPixels };
 }
