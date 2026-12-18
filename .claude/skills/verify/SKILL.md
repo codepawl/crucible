@@ -38,7 +38,8 @@ separate start.
 
 ## Exercise the change
 
-Pick the row that matches what you changed. Each was run on a clean checkout and gave the output shown.
+Pick the row that matches what you changed. The page and CLI commands below were run on Windows and gave the output shown.
+On Linux the page commands are untested: `scripts/drive.mjs` starts Chrome with Windows GPU flags.
 
 **A page or the renderer.** Find the page id in `FEATURES.md` or with `node scripts/drive.mjs list`, then:
 
