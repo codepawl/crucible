@@ -24,7 +24,7 @@ const CURVE_SEGMENTS = 6;
 const FALLBACK_CHARACTER = '?';
 const DEFAULT_RESOLUTION = 256;
 const DEFAULT_FONT_SIZE_SHARE = 0.5;
-const MAX_FIT_PASSES = 64;
+const FIT_SEARCH_PASSES = 24;
 
 function checkedNumber(path, value, [minimum, maximum], example) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum) {
@@ -85,19 +85,26 @@ export function normalizeTextPanel(value) {
   return panel;
 }
 
-// Shrinks the size so the wrapped block fits the height between the paddings. A smaller size can wrap into fewer or more
-// lines, so the size is recomputed from the new line count until it stops shrinking.
+function blockFits(panel, fontSize, availableHeight) {
+  const lineCount = layoutTextPanel({ ...panel, fontSize }).lines.length;
+  return lineCount * LINE_HEIGHT_EMS * fontSize <= availableHeight;
+}
+
+// Finds the largest size up to the default whose wrapped block fits the height between the paddings. Shrinking only from
+// the default line count overshoots: long text wraps into many lines at the default size, but far fewer at the size those
+// lines would need, so the size is searched instead of derived from one line count.
 function fittingFontSize(panel) {
   const availableHeight = panel.height - 2 * panel.padding;
   const smallest = TEXT_PANEL_LIMITS.size[0];
-  let fontSize = panel.fontSize;
-  for (let pass = 0; pass < MAX_FIT_PASSES; pass++) {
-    const lineCount = layoutTextPanel({ ...panel, fontSize }).lines.length;
-    const fitting = Math.max(smallest, Math.min(fontSize, availableHeight / (lineCount * LINE_HEIGHT_EMS)));
-    if (fitting >= fontSize) break;
-    fontSize = fitting;
+  if (blockFits(panel, panel.fontSize, availableHeight)) return panel.fontSize;
+  let fitting = smallest;
+  let tooLarge = panel.fontSize;
+  for (let pass = 0; pass < FIT_SEARCH_PASSES; pass++) {
+    const middle = (fitting + tooLarge) / 2;
+    if (blockFits(panel, middle, availableHeight)) fitting = middle;
+    else tooLarge = middle;
   }
-  return fontSize;
+  return fitting;
 }
 
 function glyphOf(character) {

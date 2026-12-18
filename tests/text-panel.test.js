@@ -342,6 +342,16 @@ test('the default font size shrinks until every wrapped line fits the panel heig
   assert.ok(block <= panel.height - 2 * panel.padding + 1e-9, `${block} fits ${panel.height - 2 * panel.padding}`);
 });
 
+test('the default font size is the largest that fits, not shrunk past it by the default line count (#4304)', () => {
+  const content = 'Dòng chữ dài này phải xuống hai dòng mà không bị cắt';
+  const panel = normalizeTextPanel({ content, width: 1.8, height: 0.7, wrap: true, resolution: 256 });
+  const available = panel.height - 2 * panel.padding;
+  const blockHeight = fontSize => layoutTextPanel({ ...panel, fontSize }).lines.length * 1.2 * fontSize;
+  assert.ok(blockHeight(panel.fontSize) <= available + 1e-9, 'the chosen size fits');
+  assert.ok(blockHeight(panel.fontSize * 1.02) > available, 'two percent larger no longer fits, so the size is not shrunk too far');
+  assert.ok(layoutTextPanel(panel).lines.length <= 3, 'the sentence wraps into a few lines, not one long tiny line');
+});
+
 test('a default size that already fits stays half the height and a given size is kept (#4304)', () => {
   assert.equal(normalizeTextPanel({ content: 'OPEN', width: 4, height: 0.6 }).fontSize, 0.3);
   const given = normalizeTextPanel({ content: 'one two three four five six seven eight nine ten', width: 1, height: 0.4, fontSize: 0.3 });
