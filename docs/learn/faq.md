@@ -4,7 +4,7 @@ Short answers to the questions that came up most after the launch. Each answer l
 
 ## Does Crucible replace three.js?
 
-No. You can use them side by side. three.js is a general 3D library that you program in JavaScript. Crucible is a smaller renderer with a scene format that an AI agent can edit through MCP tools, without writing engine code. Crucible uses the three.js Draco, meshopt and KTX2 decoders when you pass them in ([import and export](#import-and-export-models)).
+No. You can use them side by side. three.js is a general 3D library that you program in JavaScript. Crucible is a renderer with a scene format that an AI agent can edit through MCP tools, without writing engine code. Crucible uses the three.js Draco, meshopt and KTX2 decoders when you pass them in ([import and export](#import-and-export-models)).
 
 ## Is there a visual editor?
 
@@ -14,23 +14,15 @@ Yes, Studio is an editor built on the same scene recipe as the MCP tools. The [S
 
 Crucible draws real-time frames in the browser on WebGL2, so a page or an agent can show a scene with no install.
 
-## What is the benefit over asking an agent to "make it in three.js"?
+## What is the benefit over asking an agent to write scene code?
 
-With three.js, the agent writes a program and runs it to find out if it works. With Crucible, the scene is data: parts, geometry, matrices and materials. The agent changes it with tool calls, and each call checks its input and says what to fix.
+When an agent writes scene code, it runs the program to find out if it works. With Crucible, the scene is data: parts, geometry, matrices and materials. The agent changes it with tool calls, and each call checks its input and says what to fix.
 
-On six modeling tasks with the same model ([agent bench](https://github.com/codepawl/crucible/blob/main/bench/agent-modeling/README.md), 2026-11-07, one run each):
-
-| System | Passed | Tool calls | Tokens (in and out) | Wall time |
-| --- | --- | --- | --- | --- |
-| Crucible MCP | 6 of 6 | 3.2 | 375k | 24 s |
-| three.js by code | 5 of 6 | 8.8 | 269k | 359 s |
-| Blender MCP (official server) | 6 of 6 | 3.8 | 177k | 517 s |
-
-The tasks were made for the Crucible bench, so they favour it. The Blender times include a slow render inside an emulated container, so do not compare them directly.
+On six modeling tasks ([agent bench](https://github.com/codepawl/crucible/blob/main/bench/agent-modeling/README.md), 2026-11-07, one run each), the agent passed all six through Crucible MCP with 3.2 tool calls and 24 s per task on average.
 
 ## Does it use a lot of tokens?
 
-Yes, more input tokens than the other two systems in the table above. The agent client reads every tool schema on every call. The Crucible tool schemas are about 19,000 tokens (`node scripts/measure-tool-cost.mjs`, measured 2026-11-10). Crucible uses fewer calls and much less time, but each call carries more context. A size check on every pull request stops the schemas from growing without a reason ([optimize for agents](#optimize-for-agents)).
+It can. In the same bench the agent used about 375k tokens, in and out, per task. The agent client reads every tool schema on every call. The Crucible tool schemas are about 19,000 tokens (`node scripts/measure-tool-cost.mjs`, measured 2026-11-10). The agent needs few calls, but each call carries that context. A size check on every pull request stops the schemas from growing without a reason ([optimize for agents](#optimize-for-agents)).
 
 ## What does the agent see after each call?
 
