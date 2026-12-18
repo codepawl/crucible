@@ -188,7 +188,10 @@ export function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
       if (!base || typeof base !== 'object' || Array.isArray(base) || base.type === 'mesh' || Object.hasOwn(base, 'id')) {
         throw invalidField('base', base, 'a primitive or profile record without an id, such as { "type": "box" } (box, cylinder, sphere, icoSphere, cone, torus, lathe, extrude, tube, grid or plane)', TypeError);
       }
-      checkMeshBaseFields(base);
+      // The split box never read its other fields, so recipes saved with one (such as size) keep loading.
+      if (!meshBaseSplitsBox(base)) {
+        checkMeshBaseFields(base);
+      }
       let estimate = meshBaseSplitsBox(base) ? 6 * (integer(base.subdivisions, 1, 128, 'subdivisions') + 1) ** 2 : geometryEstimate({ id: 'base', ...base });
       const cutterScope = meshCutterScope(value, scope);
       let referencedWork = 0;
