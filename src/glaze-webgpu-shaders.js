@@ -888,6 +888,17 @@ ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.
   }
   radiance += emission;
 
+  // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
+  let fogDirection = normalize(input.worldPosition - eye);
+  let fogAmount = 1.0 - exp(-length(input.worldPosition - eye) * frame.fogAndFloor.w);
+  let fogScatter = frame.fogAndFloor.xyz + keyColor * 0.05 * pow(max(dot(fogDirection, normalize(lightDirection)), 0.0), 6.0) * daylight;
+  var fogTarget = fogScatter;
+  if (frame.hdrAndEnvironment.y > 1.5) {
+    let skyDirection = vec3<f32>(fogDirection.x, max(fogDirection.y, 0.01), fogDirection.z);
+    fogTarget = mix(fogScatter, environmentRadiance(skyDirection, 0.25 * frame.hdrAndEnvironment.w) * ambientIntensity, 0.75 * fogAmount);
+  }
+  radiance = select(mix(radiance, fogTarget, fogAmount * worldMode), radiance * (1.0 - fogAmount * worldMode), alphaMode > 2.5);
+
   let displayedColor = displayRadiance(radiance, exposure, hdrEnabled);
   var outputColor = vec4<f32>(displayedColor, alpha);
   if (alphaMode > 1.5 && alphaMode < 2.5) {

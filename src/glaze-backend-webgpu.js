@@ -2,6 +2,7 @@ import { mat4 } from 'gl-matrix';
 import { applyProjection } from './camera.js';
 import { clearColourFor, resolveBackground } from './clear-colour.js';
 import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
+import { fittedFogDensity } from './fog-fit.js';
 import { WebGL2GlazeBackend } from './glaze-backend-webgl2.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
 import {
@@ -175,6 +176,8 @@ export class WebGPUGlazeRenderer {
 
     this.sceneParts = this.ground && !this.world ? [...parts, createStudioFloorPart(computeStudioFloorHeight(parts))] : [...parts];
     this.fitParts = [...parts];
+    // A world scene that sets no fogDensity gets the density fitted to its size, as in the WebGL2 renderer.
+    this.fittedFogDensity = this.world ? fittedFogDensity(parts) : undefined;
     this.fitBounds = undefined;
     this.lighting = createLightingState();
     this.view = mat4.create();
@@ -850,7 +853,8 @@ export class WebGPUGlazeRenderer {
     }
 
     floats[offsets.hdrAndEnvironment] = this.hdr ? 1 : 0;
-    floats[offsets.hdrAndEnvironment + 1] = envActive ? 1 : 0;
+    // 2 means the environment map is also the background, which fog blends toward (WebGL2 environmentEnabled).
+    floats[offsets.hdrAndEnvironment + 1] = envActive ? (environmentMap.showBackground && !this.transparent ? 2 : 1) : 0;
     floats[offsets.hdrAndEnvironment + 2] = envIntensity;
     floats[offsets.hdrAndEnvironment + 3] = levelMax;
 
@@ -1030,6 +1034,7 @@ export class WebGPUGlazeRenderer {
       ...this.environment,
       ...frame.environment,
     };
+    environment.fogDensity ??= this.fittedFogDensity ?? 0.006;
     updateLightingState(this.lighting, environment, { world: this.world });
 
     let rebindFrame = this.ensureEnvironment(environment.map ?? null);

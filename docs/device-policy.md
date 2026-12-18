@@ -32,7 +32,7 @@ A feature lists the backends it implements in `supports`; the rest are skipped. 
 
 ## What runs on WebGPU today
 
-The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, skins, morphs, LODs, HDR with an environment map, shadows, and the post effects bloom, saturation, contrast, temperature, vignette, grain and dither (they need `hdr: true`, which every agent scene sets; `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it). Every default recipe carries the default bloom, so default recipes run on WebGPU. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
+The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, skins, morphs, LODs, HDR with an environment map, shadows, and the post effects bloom, saturation, contrast, temperature, vignette, grain and dither (they need `hdr: true`, which every agent scene sets; `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it). Distance fog (the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background) is drawn too. Every default recipe carries the default bloom, so default recipes run on WebGPU. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
 
 `supportsWebGpuGlazeScene(parts, options)` and `supportsWebGpuGlazeFrame(frame, options)` return `{ supported, reasons }`. They are an allowlist: a field they do not know counts as unsupported. A field is allowed when WebGPU draws it, when ignoring it changes nothing (memory budgets, timers), or when it holds its neutral value.
 
@@ -49,7 +49,7 @@ The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materia
 
 Run `npm run parity:backends` to see the state on your machine: it draws the look diff scenes and plain PBR scenes with both renderers at 960x540, prints the mean LDR FLIP per scene against the limit of 0.02, and lists each scene the support check keeps on WebGL2 with its issues. A scene or page moves to WebGPU by default only at 0.02 or less and after a side-by-side review ([CONTRIBUTING.md](../CONTRIBUTING.md#webgpu-and-webgl2-stay-in-sync)).
 
-To port a field, teach the WebGPU renderer to draw it, then move it to the drawn list in `src/glaze-webgpu-support.js`. `tests/glaze-webgpu-support.test.js` fails when a renderer option or frame field is not classified, or a refused entry has no issue number.
+To port a field, teach the WebGPU renderer to draw it, then move it to the drawn list in `src/glaze-webgpu-support.js`. `tests/glaze-webgpu-support.test.js` fails when a renderer option, frame field or environment key (`WEBGPU_ENVIRONMENT_RULES`) is not classified, or a refused entry has no issue number.
 
 ## One GPU device
 

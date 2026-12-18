@@ -240,6 +240,63 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   assemblyAmount: refuse('assembly animation requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
 });
 
+// Every environment key the WebGL2 renderer, src/lighting.js and the recipe resolver (ENVIRONMENT_FIELDS) read. Drawn keys
+// reach the frame uniforms. Ignored keys are resolved into the environment map, lights, parts or frame fields before the renderer
+// sees the environment, and those are classified on their own tables. Refused keys need a WebGL2-only effect.
+export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
+  map: DRAWN,
+  world: DRAWN,
+  ground: DRAWN,
+  lightDirection: DRAWN,
+  keyColor: DRAWN,
+  keyIntensity: DRAWN,
+  fillIntensity: DRAWN,
+  fillColor: DRAWN,
+  ambientIntensity: DRAWN,
+  ambientColor: DRAWN,
+  ambientMix: DRAWN,
+  environmentDiffuseScale: DRAWN,
+  specularAntiAliasing: DRAWN,
+  daylight: DRAWN,
+  skyTop: DRAWN,
+  skyBottom: DRAWN,
+  fogColor: DRAWN,
+  fogDensity: DRAWN,
+  sunAngularRadius: DRAWN,
+  pointLights: DRAWN,
+  spotLights: DRAWN,
+  viewTransform: DRAWN,
+  setup: IGNORED,
+  hdri: IGNORED,
+  reflectionHdri: IGNORED,
+  keyFromHdri: IGNORED,
+  environmentIntensity: IGNORED,
+  environmentRotation: IGNORED,
+  skybox: IGNORED,
+  sky: IGNORED,
+  sunBounce: IGNORED,
+  objectReflections: IGNORED,
+  floorSkyTrace: IGNORED,
+  liquid: IGNORED,
+  lines: IGNORED,
+  clay: IGNORED,
+  wind: IGNORED,
+  rain: IGNORED,
+  referenceImages: IGNORED,
+  volumeTime: IGNORED,
+  volumeShutter: IGNORED,
+  explosionCenter: IGNORED,
+  resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
+  look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
+  volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
+  localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
+  areaLights: refuse('area lights require WebGL2 (#4362)', isEmptyList),
+  shadowCascades: refuse('shadowCascades require WebGL2 (#4362)', isEmpty),
+  keyAffects: refuse('light linking (keyAffects) requires WebGL2 (#4362)', isEmpty),
+  wetness: refuse('wet surfaces (environment.wetness) require WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  puddles: refuse('puddles require WebGL2 (#4363)', isEmpty),
+});
+
 function passesRunOnWebGpu(passes) {
   if (isEmpty(passes)) return true;
   if (!Array.isArray(passes)) return false;
@@ -259,10 +316,7 @@ function checkFields(subject, rules, kind, reasons, label) {
 }
 
 function checkEnvironment(environment, reasons) {
-  if ((environment?.volumeFog?.density ?? 0) > 0) reasons.push('volume fog requires WebGL2 (#4363)');
-  if (!isEmptyList(environment?.areaLights)) reasons.push('area lights require WebGL2 (#4362)');
-  if (!isEmptyList(environment?.localVolumes)) reasons.push('local volumes require WebGL2 (#4363)');
-  if (!isEmpty(environment?.look)) reasons.push('look (the look pass) requires WebGL2 (#4361)');
+  checkFields(environment, WEBGPU_ENVIRONMENT_RULES, 'this environment', reasons, 'environment key');
 }
 
 function checkPart(part, reasons) {

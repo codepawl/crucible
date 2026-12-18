@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { ENVIRONMENT_FIELDS } from '../src/agent-look.js';
+
 import {
+  WEBGPU_ENVIRONMENT_RULES,
   WEBGPU_FRAME_RULES,
   WEBGPU_MATERIAL_RULES,
   WEBGPU_OPTION_RULES,
@@ -64,8 +67,29 @@ test('every material and part field the WebGL2 renderer reads is classified', ()
   assertClassified('part fields', parts, WEBGPU_PART_RULES);
 });
 
+function environmentKeyNames() {
+  const sources = ['renderer.js', 'lighting.js', 'wetness.js', 'agent-look.js'].map(read);
+  const readKeys = sources.flatMap(source => fieldNames(source, /\benvironment\??\.([A-Za-z]+)/g));
+  return unique([...readKeys, ...ENVIRONMENT_FIELDS]).filter(name => name !== 'length' && name !== 'js');
+}
+
+test('every environment key the renderer, the lighting state and the recipe resolver read is classified', () => {
+  const names = environmentKeyNames();
+  assert.ok(names.includes('fogDensity') && names.includes('wetness') && names.includes('skyTop') && names.includes('sky') && names.includes('rain'));
+  assertClassified('environment keys', names, WEBGPU_ENVIRONMENT_RULES);
+});
+
+test('environments carrying wetness, puddles or light linking are refused', () => {
+  for (const environment of [{ wetness: 0.5 }, { puddles: { coverage: 0.3 } }, { keyAffects: ['a'] }, { shadowCascades: 3 }]) {
+    const verdict = supportsWebGpuGlazeScene([plainPart], { environment });
+    assert.equal(verdict.supported, false, Object.keys(environment)[0]);
+    assert.match(verdict.reason, /\(#\d{4}\)$/);
+  }
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { fogDensity: 0.02, fogColor: [0.4, 0.5, 0.6], wetness: 0, sky: {} } }).supported, true);
+});
+
 test('every refused entry names the issue that will port it', () => {
-  const tables = { option: WEBGPU_OPTION_RULES, material: WEBGPU_MATERIAL_RULES, part: WEBGPU_PART_RULES, frame: WEBGPU_FRAME_RULES };
+  const tables = { environment: WEBGPU_ENVIRONMENT_RULES, option: WEBGPU_OPTION_RULES, material: WEBGPU_MATERIAL_RULES, part: WEBGPU_PART_RULES, frame: WEBGPU_FRAME_RULES };
   for (const [kind, rules] of Object.entries(tables)) {
     for (const [name, rule] of Object.entries(rules)) {
       if (rule.reason) assert.match(rule.reason, /\(#\d{4}\)$/, `${kind} "${name}" needs a (#issue) at the end of its reason`);
