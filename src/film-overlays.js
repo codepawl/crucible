@@ -120,7 +120,8 @@ function checkedWindow(entry, label, shotDuration) {
   if (remaining < FILM_OVERLAY_LIMITS.minSeconds - WINDOW_TOLERANCE) {
     throw new RangeError(`${label} starts at ${start} s, with under ${FILM_OVERLAY_LIMITS.minSeconds} s of the ${shotDuration} s shot left. Start it earlier.`);
   }
-  const duration = entry.duration === undefined ? remaining : numberBetween(entry.duration, FILM_OVERLAY_LIMITS.minSeconds, remaining + WINDOW_TOLERANCE, `${label} duration (the shot has ${remaining} s left after start)`);
+  // The default is clamped up to the minimum: a start within tolerance of the end leaves a hair under it, which the next pass would refuse.
+  const duration = entry.duration === undefined ? Math.max(remaining, FILM_OVERLAY_LIMITS.minSeconds) : numberBetween(entry.duration, FILM_OVERLAY_LIMITS.minSeconds, remaining + WINDOW_TOLERANCE, `${label} duration (the shot has ${remaining} s left after start)`);
   const fadeIn = entry.fadeIn === undefined ? FILM_OVERLAY_DEFAULT_FADE_SECONDS : numberBetween(entry.fadeIn, 0, FILM_OVERLAY_LIMITS.maxFadeSeconds, `${label} fadeIn`);
   const fadeOut = entry.fadeOut === undefined ? FILM_OVERLAY_DEFAULT_FADE_SECONDS : numberBetween(entry.fadeOut, 0, FILM_OVERLAY_LIMITS.maxFadeSeconds, `${label} fadeOut`);
   if (fadeIn + fadeOut > duration + WINDOW_TOLERANCE) {
@@ -226,4 +227,30 @@ export function activeOverlaysAt(overlays, shotTime, shotDuration) {
     active.push({ ...entry, opacity: opacityAt(entry, shotTime) });
   }
   return active;
+}
+
+/**
+ * The centre of the combined bounds of the visible mesh parts of `nodeId` and every node below it, or null when none shows.
+ * `nodes` are the recipe nodes ({ id, parent }); `partBounds` are the visible parts as { name, min, max }, so a group aims
+ * at what it holds and a hidden or empty node has no centre.
+ */
+export function calloutTargetCentre(nodeId, nodes, partBounds) {
+  const childrenByParent = new Map();
+  for (const node of nodes) {
+    if (node.parent === null || node.parent === undefined) continue;
+    if (!childrenByParent.has(node.parent)) childrenByParent.set(node.parent, []);
+    childrenByParent.get(node.parent).push(node.id);
+  }
+  const subtree = new Set([nodeId]);
+  const pending = [nodeId];
+  while (pending.length > 0) {
+    for (const childId of childrenByParent.get(pending.pop()) ?? []) {
+      if (subtree.has(childId)) continue;
+      subtree.add(childId);
+      pending.push(childId);
+    }
+  }
+  const parts = partBounds.filter(bounds => subtree.has(bounds.name));
+  if (parts.length === 0) return null;
+  return [0, 1, 2].map(axis => (Math.min(...parts.map(part => part.min[axis])) + Math.max(...parts.map(part => part.max[axis]))) / 2);
 }

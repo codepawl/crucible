@@ -38,22 +38,53 @@ function isLegacyOverlay(overlay) {
   return LEGACY_OVERLAY_KEYS.some(key => Object.hasOwn(overlay, key)) || typeof overlay.style === 'string';
 }
 
-function legacyDuration(overlay, shotDuration) {
-  if (typeof overlay.end !== 'number' || typeof shotDuration !== 'number') return undefined;
-  const start = overlay.start ?? 0;
-  return Math.min(Math.max(overlay.end - start, 0.05), Math.max(shotDuration - start, 0.05));
+// The old painter read line breaks and tabs as whitespace and never held text to a length, so the validation copy swaps each run
+// of control characters for a space and cuts the text to the shared limit. The overlay the painter draws is not touched.
+// eslint-disable-next-line no-control-regex
+const LEGACY_CONTROL_RUN = /[\u0000-\u001f\u007f]+/g;
+function legacyText(value) {
+  if (typeof value !== 'string') return ' ';
+  const cleaned = Array.from(value.replace(LEGACY_CONTROL_RUN, ' ')).slice(0, FILM_OVERLAY_LIMITS.maxTextCharacters).join('');
+  return cleaned === '' ? ' ' : cleaned;
+}
+
+// The old painter drew an empty subtitle as nothing, so it has none in the validation copy; only a title takes one.
+function legacySubtitle(overlay) {
+  if (overlay.type !== 'title' || typeof overlay.subtitle !== 'string') return undefined;
+  const cleaned = legacyText(overlay.subtitle);
+  return cleaned.trim() === '' ? undefined : cleaned;
+}
+
+// A start the shared window would refuse (negative, past the shot, or leaving under the minimum) is moved inside the shot, as
+// the old painter, which only compared times, showed it either way.
+function legacyStart(overlay, shotDuration) {
+  if (typeof overlay.start !== 'number' || !Number.isFinite(overlay.start) || typeof shotDuration !== 'number') return undefined;
+  return clamp(overlay.start, 0, Math.max(shotDuration - FILM_OVERLAY_LIMITS.minSeconds, 0));
+}
+
+function legacyDuration(overlay, shotDuration, start) {
+  if (typeof overlay.end !== 'number' || !Number.isFinite(overlay.end) || typeof shotDuration !== 'number') return undefined;
+  const from = start ?? 0;
+  const minimum = FILM_OVERLAY_LIMITS.minSeconds;
+  return Math.min(Math.max(overlay.end - from, minimum), Math.max(shotDuration - from, minimum));
+}
+
+function legacyTarget(point) {
+  const limit = FILM_OVERLAY_LIMITS.maxTargetCoordinate;
+  return point.map(coordinate => clamp(coordinate, -limit, limit));
 }
 
 // Old recipes were never held to the text, count and unique id limits, and the old painter skipped a callout without a usable
 // point3d. Legacy overlays keep that: the limits apply to the new shape only.
 function legacyOverlayInSharedShape(overlay, shotDuration) {
-  const text = typeof overlay.text === 'string' ? overlay.text.slice(0, FILM_OVERLAY_LIMITS.maxTextCharacters) : overlay.text;
-  const shared = { type: overlay.type, text: text === '' ? ' ' : text };
-  if (overlay.subtitle !== undefined) shared.subtitle = overlay.subtitle;
-  if (overlay.start !== undefined) shared.start = overlay.start;
-  const duration = legacyDuration(overlay, shotDuration);
+  const shared = { type: overlay.type, text: legacyText(overlay.text) };
+  const subtitle = legacySubtitle(overlay);
+  if (subtitle !== undefined) shared.subtitle = subtitle;
+  const start = legacyStart(overlay, shotDuration);
+  if (start !== undefined) shared.start = start;
+  const duration = legacyDuration(overlay, shotDuration, start);
   if (duration !== undefined) shared.duration = duration;
-  if (overlay.type === 'callout') shared.target = overlay.point3d;
+  if (overlay.type === 'callout') shared.target = legacyTarget(overlay.point3d);
   return shared;
 }
 

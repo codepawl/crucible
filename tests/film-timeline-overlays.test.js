@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { normalizeFilmTimeline, sampleFilmTimeline, filmTimelineHasOverlays } from '../src/film-timeline.js';
 import { evaluateOverlayLayers, auditOverlayLayout, paintOverlayFrame } from '../src/canvas2d-overlay.js';
 import { isFinding } from '../src/finding-contract.js';
-import { unknownCalloutTargets } from '../src/film-overlays.js';
+import { unknownCalloutTargets, calloutTargetCentre } from '../src/film-overlays.js';
+import { mat4 } from 'gl-matrix';
 import { filmTimelineComposites } from '../src/film-timeline.js';
 import { normalizeJobSettings } from '../scripts/agent-render-jobs.mjs';
 import { projectWithViewProjection } from '../src/canvas2d-overlay.js';
@@ -176,4 +177,67 @@ test('Studio recipes with the older overlay keys still validate, and a bad overl
   const refused = validateCruVideo(recipe([{ type: 'title', text: 'x', bogus: 1 }]));
   assert.equal(refused.ok, false);
   assert.match(JSON.stringify(refused), /unsupported field/);
+});
+
+test('an orthographic callout target behind the camera is hidden by depth, not only by w', () => {
+  const view = mat4.lookAt(mat4.create(), [0, 0, 4], [0, 0, 0], [0, 1, 0]);
+  const viewProjection = mat4.multiply(mat4.create(), mat4.ortho(mat4.create(), -4, 4, -2, 2, 0.1, 100), view);
+  assert.equal(projectWithViewProjection(viewProjection, [0, 0, 0], 640, 360).inFront, true);
+  assert.equal(projectWithViewProjection(viewProjection, [0, 0, 20], 640, 360).inFront, false);
+});
+
+test('a word wider than the box is broken by characters and every line fits', () => {
+  const measureText = text => text.length * 10;
+  const layer = { id: 't', type: 'title', text: 'x'.repeat(200), opacity: 1, start: 0, duration: 1, fadeIn: 0, fadeOut: 0, style: {} };
+  const [item] = evaluateOverlayLayers({ overlays: [layer] }, 0, { width: 640, height: 360, measureText });
+  assert.ok(item.blocks[0].lines.length > 1);
+  assert.equal(item.blocks[0].lines.join(''), 'x'.repeat(200));
+  const budget = item.box.width - item.paddingX * 2;
+  assert.ok(item.blocks[0].lines.every(line => measureText(line) <= budget));
+  const callout = { ...layer, type: 'callout', target: [0, 0, 0] };
+  const [pin] = evaluateOverlayLayers({ overlays: [callout] }, 0, { width: 640, height: 360, measureText, projectTarget: () => ({ x: 300, y: 200, inFront: true }) });
+  assert.ok(pin.blocks[0].lines.every(line => measureText(line) <= pin.box.width - pin.paddingX * 2));
+});
+
+test('the readability check ignores the subtitle size of a title with no subtitle', () => {
+  const options = { width: 640, height: 360 };
+  const plain = evaluateOverlayLayers({ overlays: [{ id: 'a', type: 'title', text: 'Hello', start: 0, end: 5 }] }, 1, options);
+  assert.equal(auditOverlayLayout(plain, options).findings.some(finding => finding.id === 'text-too-small'), false);
+  const withSubtitle = evaluateOverlayLayers({ overlays: [{ id: 'a', type: 'title', text: 'Hello', subtitle: 'Small', start: 0, end: 5 }] }, 1, options);
+  assert.equal(auditOverlayLayout(withSubtitle, options).findings.some(finding => finding.id === 'text-too-small'), true);
+});
+
+test('an overlay with no duration that starts a hair before the shot end normalizes again', () => {
+  const once = normalizeFilmTimeline({ shots: [{ name: 'a', duration: 0.3, overlays: [{ type: 'caption', text: 'x', start: 0.25 }] }] }, RECIPE);
+  assert.ok(once.shots[0].overlays[0].duration >= 0.05);
+  assert.doesNotThrow(() => normalizeFilmTimeline(once, RECIPE));
+});
+
+test('older Studio overlays with line breaks, empty or long subtitles and late starts still validate', () => {
+  const recipe = overlays => ({
+    format: 'crucible.scene', schemaVersion: 2, nodes: [{ id: 'chassis' }], camera: { eye: [3, 2, 4], target: [0, 0, 0], fov: 42 },
+    timeline: { fps: 30, shots: [{ name: 'one', duration: 2, mode: '3d', overlays }] },
+  });
+  const cases = [
+    { type: 'title', text: 'First\nSecond\tthird', end: 2 },
+    { type: 'title', text: 'Intro', subtitle: '', end: 2 },
+    { type: 'title', text: 'Intro', subtitle: 'y'.repeat(300), end: 2 },
+    { type: 'title', text: 'Late', start: 1.99, end: 3 },
+    { type: 'title', text: 'After the shot', start: 5, end: 9 },
+    { type: 'callout', text: 'Far', point3d: [1e9, 0, 0], end: 2 },
+  ];
+  for (const overlay of cases) assert.equal(validateCruVideo(recipe([overlay])).ok, true, JSON.stringify(overlay).slice(0, 80));
+});
+
+test('a callout on a group aims at the combined bounds of its visible mesh parts', () => {
+  const nodes = [{ id: 'group' }, { id: 'a', parent: 'group' }, { id: 'inner', parent: 'group' }, { id: 'b', parent: 'inner' }, { id: 'other' }];
+  const parts = [
+    { name: 'a', min: [0, 0, 0], max: [2, 2, 2] },
+    { name: 'b', min: [4, 0, 0], max: [6, 2, 2] },
+    { name: 'other', min: [100, 100, 100], max: [102, 102, 102] },
+  ];
+  assert.deepEqual(calloutTargetCentre('group', nodes, parts), [3, 1, 1]);
+  assert.deepEqual(calloutTargetCentre('group', nodes, parts.slice(1, 2)), [5, 1, 1]);
+  assert.equal(calloutTargetCentre('group', nodes, [parts[2]]), null);
+  assert.equal(calloutTargetCentre('inner', nodes, []), null);
 });

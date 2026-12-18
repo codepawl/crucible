@@ -68,6 +68,7 @@ import { createSceneQuery } from '../src/scene-query.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { blendSnapshotOver, drawOverlayCanvas, mixFrameTowardColour, snapshotFrame } from './frame-compositor.js';
 import { auditOverlayLayout, paintOverlayShot, projectWithViewProjection } from '../src/canvas2d-overlay.js';
+import { calloutTargetCentre } from '../src/film-overlays.js';
 import { OVERLAY_FONT_FAMILY, OVERLAY_FONT_WEIGHTS } from '../src/overlay-fonts.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
 
@@ -631,11 +632,12 @@ async function createOverlayRuntime(fonts) {
   return { surface, context: surface.getContext('2d') };
 }
 
-// A node with no visible mesh part (a group, an empty, a hidden mesh) has no bounding box: its callout is hidden, as one behind the camera is.
+// A group aims at the combined bounds of the visible mesh parts below it; a node with none (an empty, a hidden mesh) has no centre, so its callout is hidden, as one behind the camera is.
 function nodeWorldCentre(record, nodeId) {
-  const part = record.scene.worldBounds().find(bounds => bounds.name === nodeId);
-  if (!part) return null;
-  return part.min.map((low, axis) => (low + part.max[axis]) / 2);
+  const parts = record.scene.worldBounds();
+  // A mesh node is its own part: the recipe is read only for a group.
+  const nodes = parts.some(bounds => bounds.name === nodeId) ? [] : record.scene.exportRecipe().nodes ?? [];
+  return calloutTargetCentre(nodeId, nodes, parts);
 }
 
 function drawTimelineOverlays(record, overlays, shotName, dip) {

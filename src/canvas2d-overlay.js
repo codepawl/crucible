@@ -63,18 +63,43 @@ export function createContextTextMeasurer(context, fontFamily = '"Inter", system
   };
 }
 
+// A word wider than a whole line is cut by characters, each piece as long as still fits, so no line is wider than its budget
+// (one character is the least a line can hold).
+function breakWord(word, fitsOnLine) {
+  const pieces = [];
+  let current = '';
+  for (const character of Array.from(word)) {
+    if (current && !fitsOnLine(current + character)) {
+      pieces.push(current);
+      current = character;
+    } else {
+      current += character;
+    }
+  }
+  pieces.push(current);
+  return pieces;
+}
+
+// Starts a line with `word`; the last piece of a broken word stays open so the next word can follow it.
+function openLine(word, fitsOnLine, lines) {
+  if (fitsOnLine(word)) return word;
+  const pieces = breakWord(word, fitsOnLine);
+  lines.push(...pieces.slice(0, -1));
+  return pieces.at(-1);
+}
+
 function wrapLines(text, fitsOnLine) {
   const words = String(text ?? '').trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const lines = [];
-  let current = words[0];
+  let current = openLine(words[0], fitsOnLine, lines);
   for (let index = 1; index < words.length; index++) {
     const next = words[index];
     if (fitsOnLine(`${current} ${next}`)) {
       current += ` ${next}`;
     } else {
       lines.push(current);
-      current = next;
+      current = openLine(next, fitsOnLine, lines);
     }
   }
   lines.push(current);
@@ -259,8 +284,12 @@ export function projectWithViewProjection(viewProjection, point, width, height) 
   const [x, y, z] = point;
   const clipX = viewProjection[0] * x + viewProjection[4] * y + viewProjection[8] * z + viewProjection[12];
   const clipY = viewProjection[1] * x + viewProjection[5] * y + viewProjection[9] * z + viewProjection[13];
+  const clipZ = viewProjection[2] * x + viewProjection[6] * y + viewProjection[10] * z + viewProjection[14];
   const clipW = viewProjection[3] * x + viewProjection[7] * y + viewProjection[11] * z + viewProjection[15];
   if (!(clipW > NEAR_CLIP_W)) return { x: 0, y: 0, inFront: false };
+  // An orthographic matrix keeps clipW at 1 behind the camera too, so depth decides there: past the near plane is behind it.
+  const orthographic = viewProjection[3] === 0 && viewProjection[7] === 0 && viewProjection[11] === 0;
+  if (orthographic && clipZ < -clipW) return { x: 0, y: 0, inFront: false };
   return { x: (clipX / clipW * 0.5 + 0.5) * width, y: (0.5 - clipY / clipW * 0.5) * height, inFront: true };
 }
 
@@ -397,7 +426,9 @@ function contractFinding(code, severity, layerId, message, fix, details = {}) {
 }
 
 function smallestFontPx(item) {
-  return Math.min(...[item.fontPx, item.titleFontPx, item.subtitleFontPx].filter(Number.isFinite));
+  // A legacy title always carries a subtitle size, drawn only when it has subtitle lines.
+  const subtitleFontPx = item.subtitleLines?.length === 0 ? undefined : item.subtitleFontPx;
+  return Math.min(...[item.fontPx, item.titleFontPx, subtitleFontPx].filter(Number.isFinite));
 }
 
 function boxLeavesFrame(box, width, height) {
