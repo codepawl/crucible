@@ -1,5 +1,5 @@
 import { LIGHT_DATA_BLOCK, uniformBlockOf, disposeUniformBlocks } from './light-uniform-block.js';
-import { resolveBackground, clearColourFor, displayExactClear } from './clear-colour.js';
+import { resolveBackground, clearColourFor } from './clear-colour.js';
 import { materialTags, MAX_MORPH_TARGETS, registeredFeatureCode, requireFeatureCode, requireHeightParallaxSupport, deformationSupport, requireDeformationSupport, texturedReplaceSupport, textureUpdateSupport, bloomPyramidSupport } from './shader-registry.js';
 import { mat4, mat3 } from 'gl-matrix';
 import { BLEND_FACTORS } from './blend-output.js';
@@ -3293,8 +3293,8 @@ export class CrucibleRenderer {
     const directCanvas = !mirrorTarget && !passMode && this.canDrawDirectly(frame, effects, environment, volume);
     backend.bindFramebuffer(mirrorTarget ? mirrorTarget.framebuffer : passMode ? this.passSupport.framebuffer : this.benchmark || directCanvas ? null : this.multisampleFramebuffer);
     backend.setViewport(mirrorTarget?.width ?? this.canvas.width, mirrorTarget?.height ?? this.canvas.height);
-    // A flat backdrop (a timeline shot's stageOverride.background) shows its colour as written: no sky, and a clear the tone map maps back to it.
-    const flatBackdrop = !passMode && !this.transparent && !this.benchmark && frame.flatBackground ? displayExactClear(frame.flatBackground, this.hdr) : null;
+    // frame.flatBackground is a clear colour that replaces the sky (a timeline shot's stageOverride.background, see displayExactClear).
+    const flatBackdrop = !passMode && !this.transparent && !this.benchmark && frame.flatBackground ? [...frame.flatBackground, 1] : null;
     const clearColor = passMode ? this.passSupport.background(frame.pass) : flatBackdrop ?? clearColourFor(this.background, this.transparent);
     // The environment background covers every pixel, so the colour clear before it would be overwritten.
     const backgroundCoversFrame = !passMode && !flatBackdrop && Boolean(environmentMap?.showBackground) && !this.transparent;

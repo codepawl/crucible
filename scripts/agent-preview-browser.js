@@ -14,6 +14,7 @@ import { createSceneBvhCache, runSceneGate } from '../packages/linter/index.mjs'
 import { environmentPatchWithSetup, fitAgentShadow, resolveAgentShadow } from '../src/agent-look.js';
 import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { encodedColour } from '../src/film-timeline.js';
+import { displayExactClear } from '../src/clear-colour.js';
 import { clayPartsFor } from '../src/clay-look.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
 import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
@@ -588,7 +589,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
   const { objectMotion, referenceImages: _referenceImages, stage: _stage, ...renderOptions } = frameOptions;
   const drawnEffects = renderOptions.effects ?? effects;
   const stagedEffects = stage?.exposure === undefined ? drawnEffects : { ...drawnEffects, exposure: stage.exposure };
-  const frame = { ...camera, environment: agentLitEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: stage?.exposure ?? effects.exposure, ...(stage?.flatBackground ? { flatBackground: stage.flatBackground } : {}), time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(stagedEffects, camera) };
+  const frame = { ...camera, environment: agentLitEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: stage?.exposure ?? effects.exposure, ...(stage?.flatBackground ? { flatBackground: displayExactClear(stage.flatBackground, record.renderer.hdr).slice(0, 3) } : {}), time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(stagedEffects, camera) };
   return { frame, objectMotion, postPasses };
 }
 
