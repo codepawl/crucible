@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_CONCURRENCY, GATES_ONLY_REASON, LAST_PASS_PATH, LEFT_TO_CI_PREFIX, isVersionBump, lastPassRecord, manualChecksFor, planChecks, readLastPass, runChecks, shouldRecordPass } from '../scripts/preflight.mjs';
+import { DEFAULT_CONCURRENCY, GATES_ONLY_REASON, LAST_PASS_PATH, LEFT_TO_CI_PREFIX, isVersionBump, lastPassRecord, manualChecksFor, needsMachineLock, planChecks, readLastPass, runChecks, shouldRecordPass } from '../scripts/preflight.mjs';
 
 function checkNamed(checks, name) {
   return checks.find(check => check.name === name);
@@ -126,6 +126,13 @@ test('a passing run on a clean, unchanged tree against origin/main records its t
   assert.equal(shouldRecordPass({ ...passing, cleanAfter: false }), false);
   assert.equal(shouldRecordPass({ ...passing, treeAfter: 'def' }), false, 'a commit during the run moves the tree');
   assert.equal(shouldRecordPass({ ...passing, treeBefore: null, treeAfter: null }), false);
+});
+
+test('only a run without tests skips the machine lock', () => {
+  assert.equal(needsMachineLock(['--skip-tests', '--gates-only']), false);
+  assert.equal(needsMachineLock(['--skip-tests', '--affected-cap', '60']), true);
+  assert.equal(needsMachineLock(['--skip-tests']), true);
+  assert.equal(needsMachineLock([]), true);
 });
 
 test('the last-pass record round-trips and a broken file reads as no pass', () => {

@@ -401,6 +401,12 @@ export async function planFromArguments(args, baseRef, folder = root) {
   return { changedPaths, checks };
 }
 
+// A --gates-only run starts no test pass, so it takes no machine lock: a push of a tree that already passed must not queue
+// behind another session's full preflight for minutes. Every other run holds the lock.
+export function needsMachineLock(args) {
+  return !args.includes('--gates-only');
+}
+
 function parseAffectedCap(text) {
   const value = Number(text);
   if (!Number.isInteger(value) || value < 1) throw new Error('--affected-cap needs a whole number of test files, for example --affected-cap 60.');
@@ -455,7 +461,7 @@ async function main(args) {
   const { changedPaths, checks } = await planFromArguments(args, baseRef);
   console.log(`${changedPaths.length} files changed since ${baseRef}.`);
   const before = treeState();
-  await lockMachineForLocalTests('npm run preflight');
+  if (needsMachineLock(args)) await lockMachineForLocalTests('npm run preflight');
   const results = await runChecks(checks);
   const after = treeState();
   const manualChecks = manualChecksFor(changedPaths);
