@@ -3,11 +3,36 @@
 
 export const WEBGPU_MIN_STORAGE_BUFFERS = 10;
 export const WEBGPU_MAX_BUFFER_BYTES = 1 << 30;
+// The engine-wide ceiling: every WebGPU user opens the one shared device with these limits (clamped to the adapter),
+// so a bake that opens first and a renderer that opens later never force a second device.
+export const ENGINE_WEBGPU_STORAGE_BUFFERS = WEBGPU_MIN_STORAGE_BUFFERS;
+export const ENGINE_WEBGPU_MAX_BUFFER_BYTES = WEBGPU_MAX_BUFFER_BYTES;
 export const OPTIONAL_WEBGPU_FEATURES = Object.freeze(['rg11b10ufloat-renderable', 'timestamp-query']);
 
 let cachedNavigatorGpu = null;
 let pendingSession = null;
 let resolvedSession = null;
+const deviceLostListeners = new Set();
+const SOFTWARE_ADAPTER_PATTERN = /swiftshader|llvmpipe|softpipe|software|lavapipe/i;
+
+/** Calls `listener({ reason, message, gpu })` whenever a shared device is lost. Returns an unsubscribe function. */
+export function onWebGpuDeviceLost(listener) {
+  deviceLostListeners.add(listener);
+  return () => deviceLostListeners.delete(listener);
+}
+
+/** Plain summary of an adapter: `{ gpu, vendor, architecture, description, software }`. */
+export function summarizeWebGpuAdapter(adapter) {
+  const info = adapter?.info ?? {};
+  const text = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ');
+  return {
+    gpu: formatAdapterName(adapter ?? {}),
+    vendor: info.vendor ?? '',
+    architecture: info.architecture ?? '',
+    description: info.description ?? '',
+    software: Boolean(adapter?.isFallbackAdapter || info.isFallbackAdapter || SOFTWARE_ADAPTER_PATTERN.test(text)),
+  };
+}
 
 /** True when this page exposes navigator.gpu. Adapter availability stays async via acquireWebGpuDevice(). */
 export function isWebGpuAvailable() {
@@ -35,17 +60,18 @@ function formatAdapterName(adapter) {
   return label || 'webgpu';
 }
 
-function limitsFit(device, minStorageBuffers, maxBufferBytes) {
-  const limits = device?.limits;
+function limitsFit(session, minStorageBuffers, maxBufferBytes) {
+  const limits = session.device?.limits;
   if (!limits) {
     return true;
   }
-  const requiredStorage = Math.min(limits.maxStorageBuffersPerShaderStage ?? minStorageBuffers, minStorageBuffers);
-  const requiredBinding = Math.min(limits.maxStorageBufferBindingSize ?? maxBufferBytes, maxBufferBytes);
-  const requiredBuffer = Math.min(limits.maxBufferSize ?? maxBufferBytes, maxBufferBytes);
-  return (limits.maxStorageBuffersPerShaderStage ?? requiredStorage) >= minStorageBuffers
-    && (limits.maxStorageBufferBindingSize ?? requiredBinding) >= requiredBinding
-    && (limits.maxBufferSize ?? requiredBuffer) >= requiredBuffer;
+  const adapterLimits = session.adapter?.limits ?? {};
+  const wantedStorage = Math.min(minStorageBuffers, adapterLimits.maxStorageBuffersPerShaderStage ?? minStorageBuffers);
+  const wantedBinding = Math.min(maxBufferBytes, adapterLimits.maxStorageBufferBindingSize ?? maxBufferBytes);
+  const wantedBuffer = Math.min(maxBufferBytes, adapterLimits.maxBufferSize ?? maxBufferBytes);
+  return (limits.maxStorageBuffersPerShaderStage ?? wantedStorage) >= wantedStorage
+    && (limits.maxStorageBufferBindingSize ?? wantedBinding) >= wantedBinding
+    && (limits.maxBufferSize ?? wantedBuffer) >= wantedBuffer;
 }
 
 async function openSharedDevice({ purpose, fallbackHint, minStorageBuffers, maxBufferBytes, powerPreference, navigatorGpu }) {
@@ -59,20 +85,26 @@ async function openSharedDevice({ purpose, fallbackHint, minStorageBuffers, maxB
       `${purpose} needs ${minStorageBuffers} storage buffers per shader stage and this adapter allows ${availableStorageBuffers}. ${fallbackHint}`,
     );
   }
+  const openStorageBuffers = Math.min(availableStorageBuffers, Math.max(minStorageBuffers, ENGINE_WEBGPU_STORAGE_BUFFERS));
+  const openBufferBytes = Math.max(maxBufferBytes, ENGINE_WEBGPU_MAX_BUFFER_BYTES);
   const requiredFeatures = OPTIONAL_WEBGPU_FEATURES.filter(feature => adapter.features?.has?.(feature));
   const device = await adapter.requestDevice({
     ...(requiredFeatures.length ? { requiredFeatures } : {}),
     requiredLimits: {
-      maxStorageBuffersPerShaderStage: minStorageBuffers,
-      maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, maxBufferBytes),
-      maxBufferSize: Math.min(adapter.limits.maxBufferSize, maxBufferBytes),
+      maxStorageBuffersPerShaderStage: openStorageBuffers,
+      maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, openBufferBytes),
+      maxBufferSize: Math.min(adapter.limits.maxBufferSize, openBufferBytes),
     },
   });
-  const session = { adapter, device, gpu: formatAdapterName(adapter) };
+  const summary = summarizeWebGpuAdapter(adapter);
+  const session = { adapter, device, gpu: summary.gpu, summary };
   resolvedSession = session;
-  device.lost?.then?.(() => {
+  device.lost?.then?.((info) => {
     if (resolvedSession === session) {
       resetSharedWebGpuDevice();
+    }
+    for (const listener of [...deviceLostListeners]) {
+      listener({ reason: info?.reason ?? 'unknown', message: info?.message ?? '', gpu: session.gpu });
     }
   });
   return session;
@@ -96,7 +128,7 @@ export async function acquireWebGpuDevice({
   if (cachedNavigatorGpu !== currentNavigatorGpu) {
     resetSharedWebGpuDevice();
   }
-  if (resolvedSession && !limitsFit(resolvedSession.device, minStorageBuffers, maxBufferBytes)) {
+  if (resolvedSession && !limitsFit(resolvedSession,minStorageBuffers, maxBufferBytes)) {
     resetSharedWebGpuDevice();
   }
   if (!pendingSession) {

@@ -7,8 +7,10 @@ import {
   WEBGPU_MIN_STORAGE_BUFFERS,
   acquireWebGpuDevice,
   isWebGpuAvailable,
+  onWebGpuDeviceLost,
   resetSharedWebGpuDevice,
   sharedWebGpuDevice,
+  summarizeWebGpuAdapter,
 } from '../src/webgpu-device.js';
 
 function restoreNavigator(descriptor) {
@@ -212,4 +214,49 @@ test('device loss and navigator.gpu replacement invalidate the cached shared dev
   assert.equal(sharedWebGpuDevice(), null);
   const switched = await acquireWebGpuDevice();
   assert.equal(switched.gpu, 'second');
+});
+
+test('a device opened for a small bake keeps the engine ceiling so the renderer reuses it', async (testContext) => {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  testContext.after(() => restoreNavigator(previousDescriptor));
+
+  const fake = makeFakeGpu();
+  const requested = [];
+  const originalRequestAdapter = fake.gpu.requestAdapter;
+  fake.gpu.requestAdapter = async () => {
+    const adapter = await originalRequestAdapter();
+    const originalRequestDevice = adapter.requestDevice;
+    adapter.requestDevice = async (descriptor) => {
+      requested.push(descriptor.requiredLimits);
+      const device = await originalRequestDevice(descriptor);
+      device.limits = { ...descriptor.requiredLimits };
+      return device;
+    };
+    return adapter;
+  };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gpu: fake.gpu } });
+
+  const bake = await acquireWebGpuDevice({ minStorageBuffers: 6, maxBufferBytes: 1 << 28 });
+  const renderer = await acquireWebGpuDevice();
+  assert.equal(bake, renderer);
+  assert.equal(fake.counts.deviceCalls, 1);
+  assert.equal(requested[0].maxStorageBuffersPerShaderStage, WEBGPU_MIN_STORAGE_BUFFERS);
+  assert.equal(requested[0].maxBufferSize, WEBGPU_MAX_BUFFER_BYTES);
+});
+
+test('onWebGpuDeviceLost reports the loss and the adapter summary flags software adapters', async (testContext) => {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  testContext.after(() => restoreNavigator(previousDescriptor));
+
+  const fake = makeFakeGpu({ info: { vendor: 'google', architecture: 'swiftshader' } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gpu: fake.gpu } });
+  const events = [];
+  const stop = onWebGpuDeviceLost(event => events.push(event));
+  testContext.after(stop);
+  const session = await acquireWebGpuDevice();
+  assert.equal(session.summary.software, true);
+  assert.equal(summarizeWebGpuAdapter({ info: { vendor: 'nvidia' } }).software, false);
+  await fake.devices[0].lose('unknown');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(events, [{ reason: 'unknown', message: '', gpu: 'google swiftshader' }]);
 });
