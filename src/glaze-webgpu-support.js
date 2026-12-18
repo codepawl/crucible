@@ -3,6 +3,8 @@
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
+
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
 const isEmptyList = value => isEmpty(value) || (Array.isArray(value) && value.length === 0);
@@ -13,6 +15,13 @@ const IGNORED = Object.freeze({ ignored: true });
 function refuse(reason, neutral = isOff) {
   return Object.freeze({ reason, neutral });
 }
+
+// A texture map is drawn when its descriptor holds only what the WebGPU upload reproduces (#4360); the reason names the first thing it cannot.
+const TEXTURE_MAP = Object.freeze({
+  reason: 'this texture map requires WebGL2 (#4360)',
+  neutral: value => isEmpty(value) || materialMapRefusal(value) === null,
+  describe: value => materialMapRefusal(value),
+});
 
 export const WEBGPU_OPTION_RULES = Object.freeze({
   world: DRAWN,
@@ -70,11 +79,11 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   extras: IGNORED,
   specular: refuse('material.specular is read only by WebGPU, so the two renderers would differ (#4359)', value => isEmpty(value) || value === 1),
   baseMap: refuse('material.baseMap is read only by WebGPU, so the two renderers would differ (#4360)'),
-  map: refuse('the colour texture material.map requires WebGL2 (WebGPU reads baseMap, not map) (#4360)'),
-  normalMap: refuse('normal maps require WebGL2 (#4360)'),
-  metallicRoughnessMap: refuse('metallic-roughness maps require WebGL2 (#4360)'),
-  occlusionMap: refuse('occlusion maps require WebGL2 (#4360)'),
-  emissiveMap: refuse('emissive maps require WebGL2 (#4360)'),
+  map: TEXTURE_MAP,
+  normalMap: TEXTURE_MAP,
+  metallicRoughnessMap: TEXTURE_MAP,
+  occlusionMap: TEXTURE_MAP,
+  emissiveMap: TEXTURE_MAP,
   transmission: refuse('transmission requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   coat: refuse('clear coat requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   sheen: refuse('sheen requires WebGL2 (#4363)'),
@@ -105,8 +114,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   lightMask: refuse('light masks require WebGL2 (#4360)'),
   moss: refuse('moss cover requires WebGL2 (#4363)'),
   mossColor: refuse('moss cover requires WebGL2 (#4363)'),
-  normalScale: refuse('normal maps require WebGL2 (#4360)', value => isEmpty(value) || value === 1),
-  occlusionStrength: refuse('occlusion maps require WebGL2 (#4360)', value => isEmpty(value) || value === 1),
+  normalScale: DRAWN,
+  occlusionStrength: DRAWN,
   retro: refuse('retro shading requires WebGL2 (#4363)'),
   ripples: refuse('water ripples require WebGL2 (#4363)'),
   splat: refuse('splat materials require WebGL2 (#4363)'),
@@ -307,7 +316,7 @@ function checkFields(subject, rules, kind, reasons, label) {
     if (rule === undefined) {
       if (!isEmpty(value)) reasons.push(`${label} "${name}" is not on the WebGPU allowlist, so ${kind} needs WebGL2 until it is classified (#4359)`);
     } else if (rule.reason && !rule.neutral(value)) {
-      reasons.push(rule.reason);
+      reasons.push(rule.describe?.(value) ?? rule.reason);
     }
   }
 }
@@ -316,7 +325,13 @@ function checkEnvironment(environment, reasons) {
   checkFields(environment, WEBGPU_ENVIRONMENT_RULES, 'this environment', reasons, 'environment key');
 }
 
+// A normal map on geometry that carries glTF tangents is shaded with the supplied tangent frame in WebGL2; WebGPU builds the frame from derivatives.
+function hasSuppliedTangents(part) {
+  return [part.geometry, ...(part.lods ?? []).map(level => level?.geometry)].some(geometry => Boolean(geometry?.tangents));
+}
+
 function checkPart(part, reasons) {
+  if (part?.material?.normalMap && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }

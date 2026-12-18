@@ -35,6 +35,7 @@ import {
   packWebGpuInstance,
   uploadBaseMapTexture,
 } from './glaze-webgpu-resources.js';
+import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING, MATERIAL_MAP_PARAMETER_FLOATS, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, createLightingState, updateLightingState } from './lighting.js';
 import { fittedNearPlane, sceneBoundsOfParts } from './near-plane-fit.js';
@@ -251,13 +252,8 @@ export class WebGPUGlazeRenderer {
       addressModeV: 'clamp-to-edge',
     });
     this.whiteTexture = createSolidWhiteTexture(device);
-    this.defaultMaterialBindGroup = device.createBindGroup({
-      layout: this.layouts.materialBindGroupLayout,
-      entries: [
-        { binding: 0, resource: this.whiteTexture.createView() },
-        { binding: 1, resource: this.baseSampler },
-      ],
-    });
+    this.defaultMaterialParameters = createBufferWithData(device, new Float32Array(MATERIAL_MAP_PARAMETER_FLOATS), gpuBufferUsageFlags().UNIFORM, 'glaze-webgpu-default-material-maps');
+    this.defaultMaterialBindGroup = this.createMaterialBindGroup(Array(MATERIAL_MAP_COUNT).fill(null), this.defaultMaterialParameters);
 
     this.fallbackEnvironment = createFallbackWebGpuEnvironment(device);
     this.activeEnvironment = this.fallbackEnvironment;
@@ -468,6 +464,16 @@ export class WebGPUGlazeRenderer {
     this.postBindGroup = this.createPostBindGroup(this.bloomChain.resultView);
   }
 
+  /** Group 2: one texture and sampler per material map (white and the default sampler for a missing one) and the map parameters. */
+  createMaterialBindGroup(uploads, parametersBuffer) {
+    const entries = uploads.flatMap((upload, slot) => [
+      { binding: slot * 2, resource: (upload?.texture ?? this.whiteTexture).createView() },
+      { binding: slot * 2 + 1, resource: upload?.sampler ?? this.baseSampler },
+    ]);
+    entries.push({ binding: MATERIAL_MAP_PARAMETER_BINDING, resource: { buffer: parametersBuffer } });
+    return this.device.createBindGroup({ layout: this.layouts.materialBindGroupLayout, entries });
+  }
+
   buildBatches() {
     const device = this.device;
     const bufferUsage = gpuBufferUsageFlags();
@@ -498,25 +504,30 @@ export class WebGPUGlazeRenderer {
       return cached;
     };
 
-    const getMaterialBindGroup = (baseMap) => {
-      if (!baseMap) return { bindGroup: this.defaultMaterialBindGroup, hasBaseMap: false };
-      let cached = textureCache.get(baseMap);
-      if (!cached) {
-        const uploaded = uploadBaseMapTexture(device, baseMap);
-        if (!uploaded) return { bindGroup: this.defaultMaterialBindGroup, hasBaseMap: false };
-        this.gpuTextures.push(uploaded.texture);
-        textureBytes += uploaded.bytes;
-        const bindGroup = device.createBindGroup({
-          layout: this.layouts.materialBindGroupLayout,
-          entries: [
-            { binding: 0, resource: uploaded.texture.createView() },
-            { binding: 1, resource: this.baseSampler },
-          ],
-        });
-        cached = { bindGroup, hasBaseMap: true };
-        textureCache.set(baseMap, cached);
+    const uploadMap = (descriptor, isNormalMap) => {
+      if (!descriptor) return null;
+      if (!textureCache.has(descriptor)) {
+        const uploaded = uploadMaterialMapTexture(device, descriptor, { isNormalMap });
+        if (uploaded) {
+          this.gpuTextures.push(uploaded.texture);
+          textureBytes += uploaded.bytes;
+        }
+        textureCache.set(descriptor, uploaded);
       }
-      return cached;
+      return textureCache.get(descriptor);
+    };
+
+    const getMaterialBindGroup = (material) => {
+      if (!hasMaterialMaps(material)) return { bindGroup: this.defaultMaterialBindGroup, hasMaterialMaps: false, hasColorMap: false };
+      const descriptors = materialMapDescriptors(material);
+      const uploads = descriptors.map((descriptor, slot) => uploadMap(descriptor, slot === 1));
+      const parameters = packMaterialMapParameters(material);
+      uploads.forEach((upload, slot) => {
+        if (!upload && slot > 0) parameters[4 + slot - 1] = 0;
+      });
+      const parametersBuffer = createBufferWithData(device, parameters, bufferUsage.UNIFORM, 'glaze-webgpu-material-maps');
+      this.gpuBuffers.push(parametersBuffer);
+      return { bindGroup: this.createMaterialBindGroup(uploads, parametersBuffer), hasMaterialMaps: true, hasColorMap: Boolean(uploads[0]) };
     };
 
     const ids = new Map();
@@ -537,16 +548,17 @@ export class WebGPUGlazeRenderer {
       const castShadow = part.castShadow !== false && !floor;
       const doubleSided = Boolean(part.material?.doubleSided);
       const alphaMode = part.material?.alphaMode ?? 'opaque';
-      const baseMap = part.material?.baseMap ?? null;
+      const mapDescriptors = materialMapDescriptors(part.material);
+      const mapKey = `${mapDescriptors.map(idFor).join(':')}:${packMaterialMapParameters(part.material).join(',')}`;
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
-      const key = `${idFor(part.geometry)},${lodKey},${idFor(baseMap)},${deformKey},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0}`;
+      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0}`;
       let list = groups.get(key);
       if (!list) {
         list = {
           geometry: part.geometry,
           lods: part.lods ?? [],
-          baseMap,
+          material: part.material,
           skin: part.skin ?? null,
           morph: part.morph ?? null,
           alphaMode,
@@ -572,7 +584,7 @@ export class WebGPUGlazeRenderer {
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
-      const { bindGroup: materialBindGroup, hasBaseMap } = getMaterialBindGroup(group.baseMap);
+      const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap } = getMaterialBindGroup(group.material);
       const deformed = Boolean(group.skin || group.morph);
       let deform = null;
       if (deformed) {
@@ -591,7 +603,7 @@ export class WebGPUGlazeRenderer {
       const instanceData = new Float32Array(instanceCount * WEBGPU_INSTANCE_FLOATS);
       const identityIndices = new Uint32Array(instanceCount);
       for (let index = 0; index < instanceCount; index++) {
-        packWebGpuInstance(instanceData, index, group.parts[index], hasBaseMap);
+        packWebGpuInstance(instanceData, index, group.parts[index], hasColorMap);
         identityIndices[index] = index;
       }
       const instanceBuffer = createBufferWithData(device, instanceData, bufferUsage.STORAGE, 'glaze-webgpu-instances');
@@ -646,6 +658,7 @@ export class WebGPUGlazeRenderer {
         deform,
         floor: group.floor,
         hasBaseMap,
+        hasColorMap,
         opaquePipelineKey: `${frontFace}:${cullMode}:opaque:${deformFlag}:${baseFlag}`,
         blendPipelineKey: `${frontFace}:${cullMode}:blend:${deformFlag}:${baseFlag}`,
         instanceCount,
@@ -685,7 +698,7 @@ export class WebGPUGlazeRenderer {
       for (let slot = 0; slot < batch.instanceCount; slot++) {
         const part = this.sceneParts[batch.partIndices[slot]];
         batch.parts[slot] = part;
-        if (packWebGpuInstance(batch.instanceData, slot, part, batch.hasBaseMap)) {
+        if (packWebGpuInstance(batch.instanceData, slot, part, batch.hasColorMap)) {
           instanceChanged = true;
         }
       }
@@ -1281,6 +1294,7 @@ export class WebGPUGlazeRenderer {
     this.releaseBloomChain();
     this.fallbackBloomTexture?.destroy?.();
     this.whiteTexture?.destroy?.();
+    this.defaultMaterialParameters?.destroy?.();
     this.fallbackEnvironment?.dispose?.();
     this.environmentResources?.dispose?.();
     disposeWebGpuDeformationDefaults(this.deformDefaults);

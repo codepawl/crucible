@@ -1,4 +1,13 @@
 import {
+  MATERIAL_MAP_BINDINGS_WGSL,
+  MATERIAL_MAP_FADE_WGSL,
+  MATERIAL_MAP_NORMAL_WGSL,
+  MATERIAL_MAP_NO_NORMAL_WGSL,
+  MATERIAL_MAP_OCCLUSION_WGSL,
+  MATERIAL_MAP_ROUGHNESS_WGSL,
+  MATERIAL_MAP_SAMPLES_WGSL,
+} from './glaze-webgpu-material-map-wgsl.js';
+import {
   ENVIRONMENT_BRDF_SIZE,
   ENVIRONMENT_IRRADIANCE_HEIGHT,
   ENVIRONMENT_IRRADIANCE_WIDTH,
@@ -466,12 +475,8 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   const uvOutputField = hasBaseMap ? '\n  @location(3) textureUv: vec2<f32>,' : '';
   const uvLocationArg = hasBaseMap ? '\n  @location(2) uv: vec2<f32>,' : '';
   const uvAssign = hasBaseMap ? '\n  output.textureUv = uv;' : '';
-  const baseBindings = hasBaseMap
-    ? `@group(2) @binding(0) var baseMap: texture_2d<f32>;
-@group(2) @binding(1) var baseSampler: sampler;
-`
-    : '';
-  const baseSampleLine = hasBaseMap ? '  let sampledBase = textureSample(baseMap, baseSampler, input.textureUv);\n' : '';
+  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL : '';
+  const baseSampleLine = hasBaseMap ? MATERIAL_MAP_SAMPLES_WGSL : '';
   const textureAlphaExpr = hasBaseMap
     ? 'select(1.0, sampledBase.a, hasBaseMapFlag)'
     : '1.0';
@@ -539,6 +544,8 @@ struct LitContribution {
   specular: vec3<f32>,
 };
 
+var<private> normalMapSpecularFade: f32 = 1.0;
+
 fn illuminate(
   normal: vec3<f32>,
   viewDirection: vec3<f32>,
@@ -566,7 +573,7 @@ fn illuminate(
   let visibilityDenominator = max(4.0 * normalView * normalLight, 0.001);
   let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
   let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance, grazingReflectance);
-  let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain;
+  let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade;
   let diffuse = (vec3<f32>(1.0) - reflectance) * (1.0 - metallic) * color / PI;
   let incident = radiance * normalLight;
   return LitContribution((diffuse + specular) * incident, specular * incident);
@@ -621,7 +628,7 @@ fn environmentLighting(
   let singleScatter = baseReflectance * brdfLookup.x + grazingReflectance * brdfLookup.y;
   let specularColor = singleScatter * directSpecularGain;
   let levelMax = frame.hdrAndEnvironment.w;
-  let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient;
+  let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient * normalMapSpecularFade;
   let diffuse = environmentDiffuse(normal) * color * (1.0 - metallic) * (vec3<f32>(1.0) - specularColor) * occlusion * ambient;
   return LitContribution(specular + diffuse, specular);
 }
@@ -737,17 +744,17 @@ ${baseSampleLine}  let instance = instances[input.instanceId];
   if (instance.normalColumn0.w > 0.5 && !frontFacing) {
     normal = -normal;
   }
-  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
-  let normalDeltaX = dpdx(normal);
-  let normalDeltaY = dpdy(normal);
-
   let eye = frame.eyeAndExposure.xyz;
   let exposure = frame.eyeAndExposure.w;
   let hdrEnabled = frame.hdrAndEnvironment.x;
   let viewDirection = normalize(eye - input.worldPosition);
+  let geometricNormal = normal;
+${hasBaseMap ? MATERIAL_MAP_NORMAL_WGSL : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
+  let normalDeltaX = dpdx(normal);
+  let normalDeltaY = dpdy(normal);
 
   var color = instance.colorAndMetallic.rgb;
-${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y;
+${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
   let tag = instance.surfaceAndFlags.z;
   if (tag > 9.5 && tag < 10.5) {
     let unlitRadiance = color * exposure + emission;
@@ -759,15 +766,15 @@ ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.
     return blendedOutput(unlitColor, unlitColor, alpha, clamp(textureAlpha, 0.0, 1.0), alphaMode);
   }
 
-  let metallic = instance.colorAndMetallic.w;
+  var metallic = instance.colorAndMetallic.w;
   var roughness = clamp(instance.surfaceAndFlags.x, 0.075, 1.0);
-  let specularAntiAliasing = frame.ambientGroundDelta.w;
+${hasBaseMap ? MATERIAL_MAP_ROUGHNESS_WGSL : ''}  let specularAntiAliasing = frame.ambientGroundDelta.w;
   if (specularAntiAliasing > 0.0) {
     let screenVariance = 0.25 * (dot(normalDeltaX, normalDeltaX) + dot(normalDeltaY, normalDeltaY));
-    let widening = min(2.0 * screenVariance, 0.18);
+    let widening = min(2.0 * screenVariance + 0.5 * normalVariance, 0.25);
     roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
   }
-
+${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
   let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
   let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
@@ -851,7 +858,7 @@ ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.
   }
 
   var occlusion = 1.0;
-  let reflected = reflect(-viewDirection, normal);
+${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  let reflected = reflect(-viewDirection, normal);
   if (environmentEnabled) {
     occlusion *= mix(1.0, mix(0.25, 1.0, visibility), room * (1.0 - metallic));
     let ambientMix = frame.ambientSkyAndMix.w;
