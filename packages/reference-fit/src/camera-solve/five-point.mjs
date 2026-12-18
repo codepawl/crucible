@@ -1,180 +1,383 @@
-// Five-point relative pose (Stewenius, Engels and Nister 2006): the essential matrices consistent with five
-// correspondences in normalized image coordinates, from the eigenvectors of a 10 x 10 action matrix.
-import { characteristicPolynomial, realRoots, smallestRightVectors, solveLinear } from "./linalg.mjs";
+// house-lint-disable-file code/no-abbreviated-name -- numerical kernels keep the symbols of the papers they implement
+// Five-point relative pose, the essential matrices consistent with five correspondences in normalised coordinates
+// (x2^T E x1 = 0), by the action matrix method of Stewenius, Engels and Nister (ISPRS J. 2006) on the ten constraints
+// of Nister (PAMI 2004): det(E) = 0 and 2 E E^T E - trace(E E^T) E = 0 over the four-dimensional null space of the
+// epipolar constraints. Specialised for speed: monomial product tables fixed at load, no allocation per call, the null
+// space and the eigenvectors by Gaussian elimination with full pivoting, the eigenvalues by Hessenberg QR.
+import { hessenbergEigenvalues, reduceToHessenberg } from "./small-eigen.mjs";
 
-export const MONOMIALS = [
+// Monomials of degree three first (columns 0 to 9), then degree two, one and zero (10 to 19), in x, y, z.
+const MONOMIALS = [
   [3, 0, 0], [0, 3, 0], [0, 0, 3], [2, 1, 0], [2, 0, 1], [1, 2, 0], [0, 2, 1], [1, 0, 2], [0, 1, 2], [1, 1, 1],
   [2, 0, 0], [0, 2, 0], [0, 0, 2], [1, 1, 0], [1, 0, 1], [0, 1, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0],
 ];
-const MONOMIAL_INDEX = new Map(MONOMIALS.map(([x, y, z], index) => [x * 16 + y * 4 + z, index]));
-const CUBIC_COUNT = 10;
+const INDEX_OF = new Map(MONOMIALS.map(([x, y, z], index) => [x * 16 + y * 4 + z, index]));
+// PRODUCT[(i - 10) * 4 + m]: monomial i of degree <= 2 times the m-th of x, y, z, 1.
+const PRODUCT = new Int8Array(40);
+for (let i = 10; i < 20; i++) {
+  for (let m = 0; m < 4; m++) {
+    const [ax, ay, az] = MONOMIALS[i];
+    const [bx, by, bz] = MONOMIALS[16 + m];
+    PRODUCT[(i - 10) * 4 + m] = INDEX_OF.get((ax + bx) * 16 + (ay + by) * 4 + (az + bz));
+  }
+}
+// LINEAR_PRODUCT[m * 4 + n]: monomial index of the m-th times the n-th of x, y, z, 1.
+const LINEAR_PRODUCT = new Int8Array(16);
+for (let m = 0; m < 4; m++) {
+  for (let n = 0; n < 4; n++) {
+    LINEAR_PRODUCT[m * 4 + n] = PRODUCT[(16 + m - 10) * 4 + n];
+  }
+}
+const SYMMETRIC_SLOT = [[0, 1, 2], [1, 3, 4], [2, 4, 5]];
 
-function polynomialProduct(first, second) {
-  const result = new Float64Array(20);
-  for (let i = 0; i < 20; i++) {
-    if (first[i] === 0) {
-      continue;
+const design = new Float64Array(45);
+const basis = new Float64Array(36);
+const pivotColumns = new Int32Array(5);
+const freeColumns = new Int32Array(4);
+const columnUsed = new Uint8Array(9);
+const gram = [0, 1, 2, 3, 4, 5].map(() => new Float64Array(20));
+const trace = new Float64Array(20);
+const minors = [0, 1, 2, 3, 4, 5].map(() => new Float64Array(20));
+const constraints = new Float64Array(200);
+const action = new Float64Array(100);
+const hessenberg = new Float64Array(100);
+const eigenReal = new Float64Array(10);
+const eigenImaginary = new Float64Array(10);
+const shifted = new Float64Array(100);
+const permutation = new Int32Array(10);
+const eigenvector = new Float64Array(10);
+
+// Null space of the five epipolar rows: reduced row echelon form with full pivoting, four vectors into basis.
+function nullSpace() {
+  columnUsed.fill(0);
+  for (let pivot = 0; pivot < 5; pivot++) {
+    let best = 0;
+    let bestRow = pivot;
+    let bestColumn = 0;
+    for (let row = pivot; row < 5; row++) {
+      for (let column = 0; column < 9; column++) {
+        if (!columnUsed[column] && Math.abs(design[row * 9 + column]) > best) {
+          best = Math.abs(design[row * 9 + column]);
+          bestRow = row;
+          bestColumn = column;
+        }
+      }
     }
-    for (let j = 0; j < 20; j++) {
-      if (second[j] === 0) {
-        continue;
+    if (best < 1e-12) {
+      return false;
+    }
+    if (bestRow !== pivot) {
+      for (let column = 0; column < 9; column++) {
+        const held = design[pivot * 9 + column];
+        design[pivot * 9 + column] = design[bestRow * 9 + column];
+        design[bestRow * 9 + column] = held;
       }
-      const [ax, ay, az] = MONOMIALS[i];
-      const [bx, by, bz] = MONOMIALS[j];
-      const index = MONOMIAL_INDEX.get((ax + bx) * 16 + (ay + by) * 4 + (az + bz));
-      if (index === undefined) {
-        throw new Error("five-point: polynomial degree above 3");
+    }
+    columnUsed[bestColumn] = 1;
+    pivotColumns[pivot] = bestColumn;
+    const inverse = 1 / design[pivot * 9 + bestColumn];
+    for (let column = 0; column < 9; column++) {
+      design[pivot * 9 + column] *= inverse;
+    }
+    for (let row = 0; row < 5; row++) {
+      const factor = design[row * 9 + bestColumn];
+      if (row !== pivot && factor !== 0) {
+        for (let column = 0; column < 9; column++) {
+          design[row * 9 + column] -= factor * design[pivot * 9 + column];
+        }
       }
-      result[index] += first[i] * second[j];
     }
   }
-  return result;
+  let free = 0;
+  for (let column = 0; column < 9; column++) {
+    if (!columnUsed[column]) {
+      freeColumns[free++] = column;
+    }
+  }
+  basis.fill(0);
+  for (let vector = 0; vector < 4; vector++) {
+    const freeColumn = freeColumns[vector];
+    basis[vector * 9 + freeColumn] = 1;
+    for (let pivot = 0; pivot < 5; pivot++) {
+      basis[vector * 9 + pivotColumns[pivot]] = -design[pivot * 9 + freeColumn];
+    }
+  }
+  return true;
 }
 
-function polynomialSum(...terms) {
-  const result = new Float64Array(20);
-  for (const [scale, polynomial] of terms) {
-    for (let i = 0; i < 20; i++) {
-      result[i] += scale * polynomial[i];
+// E entry k as a polynomial in x, y, z, 1 has coefficients basis[m * 9 + k], m = 0 to 3.
+const entry = (k, m) => basis[m * 9 + k];
+
+function buildConstraints() {
+  for (let slot = 0; slot < 6; slot++) {
+    gram[slot].fill(0);
+  }
+  for (let row = 0; row < 3; row++) {
+    for (let column = row; column < 3; column++) {
+      const target = gram[SYMMETRIC_SLOT[row][column]];
+      for (let k = 0; k < 3; k++) {
+        for (let m = 0; m < 4; m++) {
+          const left = entry(row * 3 + k, m);
+          for (let n = 0; n < 4; n++) {
+            target[LINEAR_PRODUCT[m * 4 + n]] += left * entry(column * 3 + k, n);
+          }
+        }
+      }
     }
   }
-  return result;
-}
-
-export function constraintRows(basis) {
-  // E(x, y, z) = x X + y Y + z Z + W, each entry a degree-one polynomial.
-  const entries = [];
-  for (let entry = 0; entry < 9; entry++) {
-    const polynomial = new Float64Array(20);
-    polynomial[MONOMIAL_INDEX.get(16)] = basis[0][entry];
-    polynomial[MONOMIAL_INDEX.get(4)] = basis[1][entry];
-    polynomial[MONOMIAL_INDEX.get(1)] = basis[2][entry];
-    polynomial[MONOMIAL_INDEX.get(0)] = basis[3][entry];
-    entries.push(polynomial);
+  for (let i = 10; i < 20; i++) {
+    trace[i] = gram[0][i] + gram[3][i] + gram[5][i];
   }
-  const at = (row, column) => entries[row * 3 + column];
-  const gram = [];
+  constraints.fill(0);
   for (let row = 0; row < 3; row++) {
     for (let column = 0; column < 3; column++) {
-      gram.push(polynomialSum([1, polynomialProduct(at(row, 0), at(column, 0))], [1, polynomialProduct(at(row, 1), at(column, 1))], [1, polynomialProduct(at(row, 2), at(column, 2))]));
+      const offset = (row * 3 + column) * 20;
+      for (let k = 0; k < 3; k++) {
+        const source = gram[SYMMETRIC_SLOT[row][k]];
+        for (let i = 10; i < 20; i++) {
+          const value = 2 * source[i];
+          if (value !== 0) {
+            for (let m = 0; m < 4; m++) {
+              constraints[offset + PRODUCT[(i - 10) * 4 + m]] += value * entry(k * 3 + column, m);
+            }
+          }
+        }
+      }
+      for (let i = 10; i < 20; i++) {
+        if (trace[i] !== 0) {
+          for (let m = 0; m < 4; m++) {
+            constraints[offset + PRODUCT[(i - 10) * 4 + m]] -= trace[i] * entry(row * 3 + column, m);
+          }
+        }
+      }
     }
   }
-  const trace = polynomialSum([1, gram[0]], [1, gram[4]], [1, gram[8]]);
-  const rows = [];
-  for (let row = 0; row < 3; row++) {
-    for (let column = 0; column < 3; column++) {
-      rows.push(polynomialSum(
-        [2, polynomialProduct(gram[row * 3], at(0, column))],
-        [2, polynomialProduct(gram[row * 3 + 1], at(1, column))],
-        [2, polynomialProduct(gram[row * 3 + 2], at(2, column))],
-        [-1, polynomialProduct(trace, at(row, column))],
-      ));
+  // Minors of the determinant expansion along the first row, each a quadratic.
+  const minorOf = (target, a, b, c, d) => {
+    target.fill(0);
+    for (let m = 0; m < 4; m++) {
+      for (let n = 0; n < 4; n++) {
+        target[LINEAR_PRODUCT[m * 4 + n]] += entry(a, m) * entry(d, n) - entry(b, m) * entry(c, n);
+      }
+    }
+  };
+  minorOf(minors[0], 4, 5, 7, 8);
+  minorOf(minors[1], 3, 5, 6, 8);
+  minorOf(minors[2], 3, 4, 6, 7);
+  const offset = 9 * 20;
+  const signs = [1, -1, 1];
+  for (let column = 0; column < 3; column++) {
+    for (let i = 10; i < 20; i++) {
+      const value = signs[column] * minors[column][i];
+      if (value !== 0) {
+        for (let m = 0; m < 4; m++) {
+          constraints[offset + PRODUCT[(i - 10) * 4 + m]] += value * entry(column, m);
+        }
+      }
     }
   }
-  const minor = (topLeft, topRight, bottomLeft, bottomRight) => polynomialSum([1, polynomialProduct(topLeft, bottomRight)], [-1, polynomialProduct(topRight, bottomLeft)]);
-  rows.push(polynomialSum(
-    [1, polynomialProduct(at(0, 0), minor(at(1, 1), at(1, 2), at(2, 1), at(2, 2)))],
-    [-1, polynomialProduct(at(0, 1), minor(at(1, 0), at(1, 2), at(2, 0), at(2, 2)))],
-    [1, polynomialProduct(at(0, 2), minor(at(1, 0), at(1, 1), at(2, 0), at(2, 1)))],
-  ));
-  return rows;
 }
 
-// Gauss-Jordan on the cubic columns. Returns G with cubic_k = -G[k] . basis, or null when degenerate.
-export function reduceCubics(rows) {
-  const matrix = rows.map((row) => Float64Array.from(row));
-  for (let pivotColumn = 0; pivotColumn < CUBIC_COUNT; pivotColumn++) {
-    let pivotRow = pivotColumn;
-    for (let row = pivotColumn + 1; row < CUBIC_COUNT; row++) {
-      if (Math.abs(matrix[row][pivotColumn]) > Math.abs(matrix[pivotRow][pivotColumn])) {
+// Gauss-Jordan on the ten cubic columns, so cubic k = -constraints[k][10 + j] * b_j. False when degenerate.
+function reduceCubics() {
+  for (let pivot = 0; pivot < 10; pivot++) {
+    let pivotRow = pivot;
+    for (let row = pivot + 1; row < 10; row++) {
+      if (Math.abs(constraints[row * 20 + pivot]) > Math.abs(constraints[pivotRow * 20 + pivot])) {
         pivotRow = row;
       }
     }
-    if (Math.abs(matrix[pivotRow][pivotColumn]) < 1e-14) {
-      return null;
+    if (Math.abs(constraints[pivotRow * 20 + pivot]) < 1e-14) {
+      return false;
     }
-    [matrix[pivotRow], matrix[pivotColumn]] = [matrix[pivotColumn], matrix[pivotRow]];
-    const pivot = matrix[pivotColumn][pivotColumn];
-    for (let k = 0; k < 20; k++) {
-      matrix[pivotColumn][k] /= pivot;
-    }
-    for (let row = 0; row < CUBIC_COUNT; row++) {
-      if (row === pivotColumn || matrix[row][pivotColumn] === 0) {
-        continue;
+    if (pivotRow !== pivot) {
+      for (let column = 0; column < 20; column++) {
+        const held = constraints[pivot * 20 + column];
+        constraints[pivot * 20 + column] = constraints[pivotRow * 20 + column];
+        constraints[pivotRow * 20 + column] = held;
       }
-      const factor = matrix[row][pivotColumn];
-      for (let k = 0; k < 20; k++) {
-        matrix[row][k] -= factor * matrix[pivotColumn][k];
+    }
+    const inverse = 1 / constraints[pivot * 20 + pivot];
+    for (let column = pivot; column < 20; column++) {
+      constraints[pivot * 20 + column] *= inverse;
+    }
+    for (let row = 0; row < 10; row++) {
+      const factor = constraints[row * 20 + pivot];
+      if (row !== pivot && factor !== 0) {
+        for (let column = pivot; column < 20; column++) {
+          constraints[row * 20 + column] -= factor * constraints[pivot * 20 + column];
+        }
       }
     }
   }
-  return matrix.map((row) => row.subarray(CUBIC_COUNT));
+  return true;
 }
 
-export function actionMatrix(reduced) {
-  // Basis b = [x2, y2, z2, xy, xz, yz, x, y, z, 1]; row i holds x * b_i in terms of b.
-  const action = new Float64Array(100);
+// Multiplication by x on b = [x2, y2, z2, xy, xz, yz, x, y, z, 1].
+function buildAction() {
+  action.fill(0);
   const cubicOf = [0, 5, 7, 3, 4, 9];
-  cubicOf.forEach((cubic, row) => {
+  for (let row = 0; row < 6; row++) {
     for (let k = 0; k < 10; k++) {
-      action[row * 10 + k] = -reduced[cubic][k];
+      action[row * 10 + k] = -constraints[cubicOf[row] * 20 + 10 + k];
     }
-  });
-  const unitOf = [[6, 0], [7, 3], [8, 4], [9, 6]];
-  for (const [row, target] of unitOf) {
-    action[row * 10 + target] = 1;
   }
-  return action;
+  action[6 * 10 + 0] = 1;
+  action[7 * 10 + 3] = 1;
+  action[8 * 10 + 4] = 1;
+  action[9 * 10 + 6] = 1;
 }
 
-function eigenvectorWithUnitLast(action, eigenvalue) {
-  // Least squares for (A - lambda I) b = 0 with b[9] = 1.
-  const normal = new Float64Array(81);
-  const rightSide = new Float64Array(9);
-  for (let row = 0; row < 10; row++) {
-    const shifted = (column) => action[row * 10 + column] - (row === column ? eigenvalue : 0);
-    for (let i = 0; i < 9; i++) {
-      rightSide[i] -= shifted(i) * shifted(9);
-      for (let j = 0; j < 9; j++) {
-        normal[i * 9 + j] += shifted(i) * shifted(j);
+// Right eigenvector of the action matrix for one eigenvalue with the last entry one. The rows of x * b for x2, xy, xz
+// and x give b0 = eigenvalue^2, b3 = eigenvalue b7, b4 = eigenvalue b8, b6 = eigenvalue, so five unknowns b1, b2, b5, b7, b8 remain in the other six rows:
+// solved by elimination with full pivoting on the 6 x 6 augmented system. False when degenerate.
+const reduced = new Float64Array(36);
+const unknownOrder = new Int32Array(5);
+const solved = new Float64Array(5);
+const UNKNOWN_COLUMNS = [1, 2, 5, 7, 8];
+function eigenvectorFor(eigenvalue) {
+  for (let row = 0; row < 6; row++) {
+    const at = (column) => action[row * 10 + column] - (row === column ? eigenvalue : 0);
+    reduced[row * 6] = at(1);
+    reduced[row * 6 + 1] = at(2);
+    reduced[row * 6 + 2] = at(5);
+    reduced[row * 6 + 3] = at(7) + eigenvalue * at(3);
+    reduced[row * 6 + 4] = at(8) + eigenvalue * at(4);
+    reduced[row * 6 + 5] = -(at(0) * eigenvalue * eigenvalue + at(6) * eigenvalue + at(9));
+  }
+  for (let index = 0; index < 5; index++) {
+    unknownOrder[index] = index;
+  }
+  for (let pivot = 0; pivot < 5; pivot++) {
+    let best = 0;
+    let bestRow = pivot;
+    let bestColumn = pivot;
+    for (let row = pivot; row < 6; row++) {
+      for (let column = pivot; column < 5; column++) {
+        const magnitude = Math.abs(reduced[row * 6 + column]);
+        if (magnitude > best) {
+          best = magnitude;
+          bestRow = row;
+          bestColumn = column;
+        }
+      }
+    }
+    if (best < 1e-13) {
+      return false;
+    }
+    if (bestRow !== pivot) {
+      for (let column = 0; column < 6; column++) {
+        const held = reduced[pivot * 6 + column];
+        reduced[pivot * 6 + column] = reduced[bestRow * 6 + column];
+        reduced[bestRow * 6 + column] = held;
+      }
+    }
+    if (bestColumn !== pivot) {
+      for (let row = 0; row < 6; row++) {
+        const held = reduced[row * 6 + pivot];
+        reduced[row * 6 + pivot] = reduced[row * 6 + bestColumn];
+        reduced[row * 6 + bestColumn] = held;
+      }
+      const held = unknownOrder[pivot];
+      unknownOrder[pivot] = unknownOrder[bestColumn];
+      unknownOrder[bestColumn] = held;
+    }
+    const inverse = 1 / reduced[pivot * 6 + pivot];
+    for (let row = pivot + 1; row < 6; row++) {
+      const factor = reduced[row * 6 + pivot] * inverse;
+      if (factor !== 0) {
+        for (let column = pivot + 1; column < 6; column++) {
+          reduced[row * 6 + column] -= factor * reduced[pivot * 6 + column];
+        }
       }
     }
   }
-  return solveLinear(normal, rightSide, 9);
+  for (let row = 4; row >= 0; row--) {
+    let sum = reduced[row * 6 + 5];
+    for (let column = row + 1; column < 5; column++) {
+      sum -= reduced[row * 6 + column] * solved[column];
+    }
+    solved[row] = sum / reduced[row * 6 + row];
+  }
+  eigenvector.fill(0);
+  for (let index = 0; index < 5; index++) {
+    eigenvector[UNKNOWN_COLUMNS[unknownOrder[index]]] = solved[index];
+  }
+  eigenvector[0] = eigenvalue * eigenvalue;
+  eigenvector[3] = eigenvalue * eigenvector[7];
+  eigenvector[4] = eigenvalue * eigenvector[8];
+  eigenvector[6] = eigenvalue;
+  eigenvector[9] = 1;
+  return true;
 }
 
-// points: [x1, y1, x2, y2] per correspondence, normalized coordinates, x2^T E x1 = 0. Returns up to 10 matrices.
-export function fivePointEssentials(correspondences) {
-  const design = new Float64Array(5 * 9);
-  correspondences.forEach(([x1, y1, x2, y2], row) => {
-    design.set([x2 * x1, x2 * y1, x2, y2 * x1, y2 * y1, y2, x1, y1, 1], row * 9);
-  });
-  const basis = smallestRightVectors(design, 5, 9, 4);
-  const reduced = reduceCubics(constraintRows(basis));
-  if (!reduced) {
-    return [];
+// samples: x1, y1, x2, y2 of five correspondences (20 numbers). Writes each solution as nine numbers (row-major E,
+// unit Frobenius norm) into out, up to ten, and returns how many.
+export function fivePointFast(samples, out) {
+  for (let row = 0; row < 5; row++) {
+    const x1 = samples[row * 4];
+    const y1 = samples[row * 4 + 1];
+    const x2 = samples[row * 4 + 2];
+    const y2 = samples[row * 4 + 3];
+    const offset = row * 9;
+    design[offset] = x2 * x1;
+    design[offset + 1] = x2 * y1;
+    design[offset + 2] = x2;
+    design[offset + 3] = y2 * x1;
+    design[offset + 4] = y2 * y1;
+    design[offset + 5] = y2;
+    design[offset + 6] = x1;
+    design[offset + 7] = y1;
+    design[offset + 8] = 1;
   }
-  const action = actionMatrix(reduced);
-  const solutions = [];
-  for (const eigenvalue of realRoots(characteristicPolynomial(action, 10))) {
-    const vector = eigenvectorWithUnitLast(action, eigenvalue);
-    if (!vector) {
+  if (!nullSpace()) {
+    return 0;
+  }
+  buildConstraints();
+  if (!reduceCubics()) {
+    return 0;
+  }
+  buildAction();
+  hessenberg.set(action);
+  reduceToHessenberg(hessenberg, 10);
+  if (!hessenbergEigenvalues(hessenberg, 10, eigenReal, eigenImaginary)) {
+    return 0;
+  }
+  let count = 0;
+  for (let root = 0; root < 10; root++) {
+    if (eigenImaginary[root] !== 0 || !eigenvectorFor(eigenReal[root])) {
       continue;
     }
-    const x = eigenvalue;
-    const y = vector[7];
-    const z = vector[8];
-    const essential = new Float64Array(9);
+    const scale = eigenvector[9];
+    if (!(Math.abs(scale) > 1e-12)) {
+      continue;
+    }
+    const x = eigenReal[root];
+    const y = eigenvector[7] / scale;
+    const z = eigenvector[8] / scale;
     let length = 0;
-    for (let entry = 0; entry < 9; entry++) {
-      essential[entry] = x * basis[0][entry] + y * basis[1][entry] + z * basis[2][entry] + basis[3][entry];
-      length += essential[entry] ** 2;
+    for (let k = 0; k < 9; k++) {
+      const value = x * basis[k] + y * basis[9 + k] + z * basis[18 + k] + basis[27 + k];
+      out[count * 9 + k] = value;
+      length += value * value;
     }
     length = Math.sqrt(length);
     if (!(length > 0) || !Number.isFinite(length)) {
       continue;
     }
-    solutions.push(essential.map((value) => value / length));
+    for (let k = 0; k < 9; k++) {
+      out[count * 9 + k] /= length;
+    }
+    count++;
   }
-  return solutions;
+  return count;
+}
+
+// Rows of [x1, y1, x2, y2], solutions as Float64Array(9).
+export function fivePointEssentials(correspondences) {
+  const samples = new Float64Array(20);
+  correspondences.forEach((row, index) => samples.set(row, index * 4));
+  const out = new Float64Array(90);
+  const count = fivePointFast(samples, out);
+  return Array.from({ length: count }, (_, index) => out.slice(index * 9, index * 9 + 9));
 }

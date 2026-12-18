@@ -1,6 +1,6 @@
 // Exact nearest-neighbour search for SIFT descriptors on the GPU (WebGL2): one fragment per query descriptor walks
 // every train descriptor and keeps the two smallest squared distances. Byte-valued descriptors keep float32 sums exact.
-import { DESCRIPTOR_LENGTH } from "./sift.mjs";
+import { DESCRIPTOR_LENGTH } from "./dog-features.mjs";
 
 const TEXELS_PER_DESCRIPTOR = DESCRIPTOR_LENGTH / 4;
 const OUTPUT_WIDTH = 256;

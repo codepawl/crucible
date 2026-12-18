@@ -1,6 +1,6 @@
-// Exact nearest-neighbour matching of SIFT descriptors with Lowe's ratio test, as OpenCV's BFMatcher(NORM_L2)
-// knnMatch(k = 2). One pass over the distance matrix gives both directions, since the ratio test is not symmetric.
-import { DESCRIPTOR_LENGTH } from "./sift.mjs";
+// Exact nearest-neighbour matching of SIFT-style descriptors with Lowe's ratio test (Lowe, IJCV 2004, section 7.1): squared
+// distances to the nearest and second nearest descriptor. One pass over the distance matrix gives both directions, since the ratio test is not symmetric.
+import { DESCRIPTOR_LENGTH } from "./dog-features.mjs";
 
 function squaredNorms(descriptors, count) {
   const norms = new Float32Array(count);

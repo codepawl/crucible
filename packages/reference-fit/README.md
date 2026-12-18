@@ -25,6 +25,6 @@ const { depths, summary } = result;
 
 ## Limits
 
-- The camera solve needs exactly three photos of one textured object and the intrinsics (from EXIF or a guess). A weakly textured object can leave a camera off by about 2 degrees. It takes about 3.5 to 4 s for 1600 x 1200 photos in Chrome with GPU matching and workers, 8 to 13 s on the CPU alone.
+- The camera solve needs exactly three photos of one textured object and the intrinsics (from EXIF or a guess). A weakly textured object can leave a camera off by a degree or two: check `pose.flagged`.
 - The hold-out check is valid only when the cameras are fixed and not part of the fit.
 - `sweepDepthCpu` takes images up to 256 px square. The WebGL2 sweep takes exactly 3 photos up to 2048 px square and needs `EXT_color_buffer_float`.

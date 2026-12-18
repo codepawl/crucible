@@ -89,7 +89,7 @@ A small pull over a large kept fraction means the surface agrees with the photos
 
 The fit and the depth check need the camera of each reference photo. `solveCamerasFromPhotos` finds them from the three photos alone, so three phone photos of an object are enough to start. It returns the rotation and position of each camera in one frame where the second camera is one unit from the first. That unit is arbitrary, so scale the result to metres from one length you know on the object.
 
-In the experiment behind this step, on two public multi-view datasets with calibrated cameras as the truth, the worst relative rotation error was 0.2 to 0.4 degrees on most photo triples and up to about 1.8 degrees on a weakly textured one. The tests here recover the cameras of a synthetic textured scene to well under 1 degree. Three 1600 x 1200 photos take about 3.5 to 4 s in Chrome with GPU matching and the seeds in workers, and 8 to 13 s on the CPU alone.
+On 49 photo triples of two public scan datasets with calibrated cameras as the truth, the median worst relative rotation error was 0.29 degrees, against 0.44 for the solver this one replaced, and the geometry step took about 0.2 s on a CPU against 3.8 s. The tests here recover the cameras of a synthetic textured scene to well under 1 degree.
 
 ```js
 import { solveCamerasFromPhotos } from '@codepawlhq/crucible-reference-fit';
@@ -100,11 +100,12 @@ import { solveCamerasFromPhotos } from '@codepawlhq/crucible-reference-fit';
 const { pose } = await solveCamerasFromPhotos(photos, masks, intrinsics);
 // pose.order: which photo each entry is, for example [1, 0, 2].
 // pose.rotations[i]: 9 numbers, row-major, world to camera. pose.translations[i]: 3 numbers.
+// pose.flagged: true when the third camera is a guess or the three photos disagree with it. Check it before you trust the result.
 ```
 
-A point `(X, Y, Z) = R * world + t` lands at pixel `(fx * X / Z + cx, fy * Y / Z + cy)`: the camera looks along +Z and Y points down the photo. The options are `seeds` (how many RANSAC seeds, default 6), `nearest` (a GPU matcher, below) and `maximumFeatures` (default 4000). The result also holds the per-seed `runs`, `featureCounts` and `matchCounts`.
+A point `(X, Y, Z) = R * world + t` lands at pixel `(fx * X / Z + cx, fy * Y / Z + cy)`: the camera looks along +Z and Y points down the photo. The options are `seeds` (how many RANSAC seeds, default 1), `nearest` (a GPU matcher, below) and `maximumFeatures` (default 4000). The result also holds the per-seed `runs`, `featureCounts` and `matchCounts`.
 
-How it works: SIFT features on each photo (half size when a photo is 1600 px or larger), exact ratio matching in both directions, a five-point essential matrix per pair, the third photo placed from the other two, then bundle adjustment on the tracks. RANSAC seeds disagree now and then, so six seeds run and a consensus combines them: the geodesic median of each rotation and the median of each camera centre. A seed with points behind a camera, or a three-view reprojection median over twice the typical one, is left out first.
+How it works: difference-of-Gaussians features (Lowe, 2004) with the RootSIFT descriptor on each photo at its full size, exact ratio matching in both directions, then a five-point essential matrix (Nister, 2004) per strong pair found by PROSAC sampling and MSAC scoring with local optimisation. The best few root hypotheses each place the third photo by PnP, and the one all three photos agree with most is kept, then bundle adjustment polishes the tracks. When a photo shares too few points to place, the solve falls back step by step: other seeds, the camera from one pair alone, relaxed thresholds and last a guess. `pose.flagged` is true for a guess or a fallback the photos disagree with, and each run says which step it used in `fallback`. One seed is the default; with `seeds` above 1 a consensus combines the runs: the geodesic median of each rotation and the median of each camera centre, after leaving out a seed with points behind a camera or a three-view reprojection median over twice the typical one.
 
 To use the GPU and your own workers, call the steps yourself. `createGpuMatcher(canvas)` gives the same matches as the CPU matcher with WebGL2 and `EXT_color_buffer_float`, and each seed is an independent `solveCameras` call:
 
@@ -113,7 +114,7 @@ import { consensusPose, createGpuMatcher, prepareInput } from '@codepawlhq/cruci
 
 const input = await prepareInput(photos, masks, intrinsics, { nearest: createGpuMatcher(canvas) });
 // input is plain data: post it to one worker per seed, which runs solveCameras(input, { seed }) and posts the run back.
-const runs = await Promise.all([0, 1, 2, 3, 4, 5].map(seed => runInWorker(input, seed)));
+const runs = await Promise.all([0, 1, 2].map(seed => runInWorker(input, seed)));
 const pose = consensusPose(runs);
 ```
 
@@ -127,11 +128,11 @@ const { camera, crop } = cameraFromPose(pose, photo, intrinsics, { width: 1600, 
 // crop: { left, top, size } in pixels of the full photo. camera: { eye, target, up, fov } for that square.
 ```
 
-The solve needs the intrinsics and does not estimate them: take the focal length from the photo's EXIF data or guess it. The code follows OpenCV's SIFT and essential-matrix code, which is Apache-2.0 (see `THIRD_PARTY_NOTICES.md` in the package).
+The solve needs the intrinsics and does not estimate them: take the focal length from the photo's EXIF data or guess it. Each source file of the solve names the papers it is written from.
 
 ## Limits
 
-- The camera solve needs exactly three photos of one object, texture to find features on, and the intrinsics (from EXIF or a guess). A weakly textured object can leave a camera off by about 2 degrees. It takes about 3.5 to 4 s for 1600 x 1200 photos in Chrome with GPU matching and workers, and 8 to 13 s on the CPU alone.
+- The camera solve needs exactly three photos of one object, texture to find features on, and the intrinsics (from EXIF or a guess). A weakly textured object can leave a camera off by a degree or two: look at `pose.flagged`.
 - The hold-out check needs fixed cameras.
 - The depth sweep finds the right depth on textured surfaces. A plain, untextured area gives no clear peak, so those pixels come back as NaN. A few wrong peaks can remain near silhouette borders.
 - The sweep looks at most 100 mm either side of the model's depth.

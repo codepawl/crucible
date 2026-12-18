@@ -72,7 +72,8 @@ function mostCommonOrder(runs) {
 // runs: solveCameras results of the same photos, in any solve order. A run is left out when fewer than minimumInFront of
 // its points sit in front of every camera, or when its three-view reprojection median is above maximumMedianRatio times
 // the median over all runs (in the measured runs every seed off by 8 degrees or more was, none within 1 degree). All are kept
-// when none passes. Returns { order, rotations, translations, used }.
+// when none passes. Returns { order, rotations, translations, used, flagged }: flagged is true when most of the runs used
+// were flagged by solveCameras (photo 3 was a guess or the photos disagree with it).
 export function consensusPose(allRuns, { minimumInFront = 0.95, maximumMedianRatio = 2 } = {}) {
   const typicalMedian = median(allRuns.map((run) => run.threeViewMedian ?? 0));
   const healthy = allRuns.filter((run) => (run.inFrontShare ?? 1) >= minimumInFront && (run.threeViewMedian ?? 0) <= maximumMedianRatio * typicalMedian);
@@ -91,5 +92,6 @@ export function consensusPose(allRuns, { minimumInFront = 0.95, maximumMedianRat
     rotations.push(Array.from(rotation));
     translations.push(apply3(rotation, centre).map((value) => -value));
   }
-  return { order, rotations, translations, used: runs.length };
+  const flagged = runs.filter((run) => run.flagged).length * 2 > runs.length;
+  return { order, rotations, translations, used: runs.length, flagged };
 }

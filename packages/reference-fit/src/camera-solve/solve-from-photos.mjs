@@ -6,15 +6,15 @@ import { nearestBothWays } from "./match.mjs";
 import { prepareInput } from "./prepare-input.mjs";
 import { solveCameras } from "./solve-cameras.mjs";
 
-export const DEFAULT_SEED_COUNT = 6;
+export const DEFAULT_SEED_COUNT = 1;
 export const MAXIMUM_SEED_COUNT = 64;
 
 /**
  * photos, masks: three { width, height, data } with one gray byte per pixel (masks above 0 mark the object), all one size.
  * intrinsics: the row-major 3 x 3 matrix as 9 numbers in pixels of the full-size photo, or an array of three of them.
- * options.seeds: how many RANSAC seeds to run (default 6). options.nearest: a matcher such as createGpuMatcher(canvas).
- * options.maximumFeatures: the most SIFT features kept per photo (default 4000; fewer is faster and less exact).
- * Returns { pose, runs, featureCounts, matchCounts }: pose is { order, rotations, translations, used } with world-to-camera
+ * options.seeds: how many RANSAC seeds to run (default 1; more seeds are combined by consensusPose). options.nearest: a matcher such as createGpuMatcher(canvas).
+ * options.maximumFeatures: the most features kept per photo (default 4000; fewer is faster and less exact).
+ * Returns { pose, runs, featureCounts, matchCounts }: pose is { order, rotations, translations, used, flagged } with world-to-camera
  * rotations (9 numbers, row-major) and translations in solve order, where `order` lists the photo indices.
  */
 export async function solveCamerasFromPhotos(photos, masks, intrinsics, { seeds = DEFAULT_SEED_COUNT, nearest = nearestBothWays, maximumFeatures = 4000 } = {}) {

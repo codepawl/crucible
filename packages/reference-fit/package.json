@@ -11,8 +11,7 @@
   "files": [
     "index.mjs",
     "src",
-    "README.md",
-    "THIRD_PARTY_NOTICES.md"
+    "README.md"
   ],
   "keywords": [
     "crucible-addon",

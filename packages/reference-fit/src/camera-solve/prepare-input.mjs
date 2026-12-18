@@ -1,7 +1,7 @@
-// Camera-solve input from three grayscale photos, masks and intrinsics: half-size photos, SIFT capped at 4000, exact
-// ratio matching in both directions (CPU by default, or a GPU matcher passed as nearest). Runs in Node and browsers.
+// Camera-solve input from three grayscale photos, masks and intrinsics: difference-of-Gaussians features capped at 4000,
+// exact ratio matching in both directions (CPU by default, or a GPU matcher passed as nearest). Runs in Node and browsers.
 import { nearestBothWays, ratioMatches } from "./match.mjs";
-import { detectAndDescribe } from "./sift.mjs";
+import { detectDog } from "./dog-features.mjs";
 import { describeBuffer, isByteImage } from "../typed-arrays.mjs";
 
 const PHOTO_COUNT = 3;
@@ -57,37 +57,38 @@ export function assertSolveInputs(photos, masks, intrinsics) {
   return perPhoto.map((matrix) => Array.from(matrix));
 }
 
-// 2 x 2 box average with rounding, as cv::resize INTER_AREA to exactly half size on 8-bit images.
-function halveByArea(width, height, data) {
-  const halfWidth = Math.floor(width / 2);
-  const halfHeight = Math.floor(height / 2);
-  const output = new Uint8Array(halfWidth * halfHeight);
-  for (let y = 0; y < halfHeight; y++) {
-    for (let x = 0; x < halfWidth; x++) {
-      const top = y * 2 * width + x * 2;
-      output[y * halfWidth + x] = (data[top] + data[top + 1] + data[top + width] + data[top + width + 1] + 2) >> 2;
-    }
-  }
-  return { width: halfWidth, height: halfHeight, data: output };
+// Photos with a long side of at least this many pixels are scanned from their native size with a finer first blur; smaller
+// ones from a doubled first octave (the detector's own default).
+const LARGE_PHOTO_SIDE = 1600;
+const LARGE_PHOTO_DETECTOR_OPTIONS = { firstOctave: "native", baseSigma: 0.8 };
+
+// 1 - nearest / second nearest distance of every match of one direction: higher is a more distinctive match.
+function ratioQualities(best, matches) {
+  return matches.map(([query]) => 1 - Math.sqrt(best.first[query]) / Math.sqrt(best.second[query]));
 }
 
-export async function prepareInput(photos, masks, intrinsics, { imageScale = null, maximumFeatures = 4000, contrastThreshold = 0.01, edgeThreshold = 20, nearest = nearestBothWays, detect = async (gray, options) => detectAndDescribe(gray, options), timings = {} } = {}) {
+/**
+ * Detects and matches the features of three photos. options.detectorOptions overrides what the photo size picks
+ * (see detectDog). Returns { intrinsics, keypoints, matches, matchScores, onMask, maskCentres, featureCounts }, the input of
+ * solveCameras.
+ */
+export async function prepareInput(photos, masks, intrinsics, { maximumFeatures = 4000, contrastThreshold = 0.01, edgeThreshold = 20, nearest = nearestBothWays, detect = async (gray, options) => detectDog(gray, options), detectorOptions = null, timings = {} } = {}) {
   const perPhotoIntrinsics = assertSolveInputs(photos, masks, intrinsics);
-  // Half size for photos 1600 px or larger (SIFT at 800 px matched OpenCV's matches at full size), full size below that.
-  imageScale ??= Math.max(photos[0].width, photos[0].height) >= 1600 ? 0.5 : 1;
+  const isLarge = Math.max(photos[0].width, photos[0].height) >= LARGE_PHOTO_SIDE;
+  const chosenDetectorOptions = detectorOptions ?? (isLarge ? LARGE_PHOTO_DETECTOR_OPTIONS : {});
   let started = performance.now();
-  const features = await Promise.all(photos.map((photo) => {
-    const small = imageScale === 0.5 ? halveByArea(photo.width, photo.height, photo.data) : photo;
-    return detect(small, { maximumFeatures, contrastThreshold, edgeThreshold });
-  }));
-  timings.sift = performance.now() - started;
-  const keypoints = features.map((found) => found.keypoints.map((keypoint) => [(keypoint.x + 0.5) / imageScale - 0.5, (keypoint.y + 0.5) / imageScale - 0.5]));
+  const features = await Promise.all(photos.map((photo) => detect(photo, { maximumFeatures, contrastThreshold, edgeThreshold, ...chosenDetectorOptions })));
+  timings.features = performance.now() - started;
+  const keypoints = features.map((found) => found.keypoints.map((keypoint) => [keypoint.x, keypoint.y]));
   started = performance.now();
   const matches = {};
+  const matchScores = {};
   for (const [first, second] of [[0, 1], [0, 2], [1, 2]]) {
     const found = await nearest(features[first].descriptors, keypoints[first].length, features[second].descriptors, keypoints[second].length);
     matches[`${first}-${second}`] = ratioMatches(found.forward, 0.8, (index) => keypoints[first][index], (index) => keypoints[second][index]);
     matches[`${second}-${first}`] = ratioMatches(found.backward, 0.8, (index) => keypoints[second][index], (index) => keypoints[first][index]);
+    matchScores[`${first}-${second}`] = ratioQualities(found.forward, matches[`${first}-${second}`]);
+    matchScores[`${second}-${first}`] = ratioQualities(found.backward, matches[`${second}-${first}`]);
   }
   timings.match = performance.now() - started;
   const onMask = keypoints.map((points, view) => points.map(([x, y]) => masks[view].data[Math.min(Math.trunc(y), masks[view].height - 1) * masks[view].width + Math.min(Math.trunc(x), masks[view].width - 1)] > 0));
@@ -104,5 +105,5 @@ export async function prepareInput(photos, masks, intrinsics, { imageScale = nul
     }
     return [sumX / count, sumY / count];
   });
-  return { intrinsics: perPhotoIntrinsics, keypoints, matches, onMask, maskCentres, featureCounts: keypoints.map((points) => points.length) };
+  return { intrinsics: perPhotoIntrinsics, keypoints, matches, matchScores, onMask, maskCentres, featureCounts: keypoints.map((points) => points.length) };
 }
