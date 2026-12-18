@@ -1309,6 +1309,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       materialHandles: new Map(state.materialHandles),
       restParts: state.restParts,
       sourceRestParts: state.sourceRestParts,
+      // A restore shows the pose the scene had when it was saved, not the time the preview moved to since.
+      motionTime: state.motionTime,
     };
   }
 
@@ -1593,7 +1595,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     stagedState.terrainLodNodes = recipe.geometries.some(geometry => geometry.type === 'terrain') ? agentSceneModule('terrain').terrainLodNodesOf(recipe) : [];
     const animated = Boolean(stagedState.motionSampler || stagedState.physicsSampler || stagedState.particleSampler || stagedState.billboardSampler || assetRuntime.animators.length);
     stagedState.poseGraph = animated ? compile(recipe, geometries, localBounds, limits) : null;
-    stagedState.initialPose = animated ? poseAtPlayhead(stagedState) : stagePose(stagedState, null);
+    // A snapshot saved at the authored base pose (time null) restores to that pose, not to the keyed pose at 0.
+    const restoresBasePose = preferred?.motionTime === null;
+    stagedState.initialPose = animated && !restoresBasePose ? poseAtPlayhead(stagedState, preferred ? preferred.motionTime : state?.motionTime) : stagePose(stagedState, null);
     return stagedState;
   }
 
@@ -1936,8 +1940,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
 
   // An edit keeps the time the scene was sampled at (#2730): posing it at 0 again rebuilt and ranked every animated part,
   // and the host sampled the old time again right after. A rebaked light bake and a pose that fails at that time start at 0.
-  function poseAtPlayhead(stagedState) {
-    const time = state?.motionTime;
+  function poseAtPlayhead(stagedState, time = state?.motionTime) {
     if (typeof time !== 'number' || time === 0 || stagedState.recipe.bake?.rebake) {
       return stagePose(stagedState, 0);
     }
@@ -1993,7 +1996,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     lightBake = settled.lightBake;
     const { reflected, restParts } = stageRestParts(state.recipe, state.sourceRestParts, lightBake && { ...lightBake, reused: false }, state.graph);
     Object.assign(state, { restParts, bakeSkipped: settled.bakeSkipped, bakeReport: settled.bakeReport, reflectionReport: reflected ? reflected.report : null });
-    publishPose(state, state.poseGraph ? poseAtPlayhead(state) : stagePose(state, null));
+    // A scene shown at its authored base pose (time null) keeps that pose when its light lands.
+    publishPose(state, state.poseGraph && state.motionTime !== null ? poseAtPlayhead(state) : stagePose(state, null));
     topologyRevision++;
   }
 
