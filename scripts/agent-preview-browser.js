@@ -83,9 +83,12 @@ function sessionError(sessionId) {
   return new Error(sessionProblem(sessionId, openSessionIds.at(-1), { openSessionIds, evictedSessionIds: evictedSessions, evictionReasons }));
 }
 
-function lookupSession(sessionId) {
+// Any operation but the fit's own frames and end puts the live scene back first, so a fit whose fitLookEnd never landed
+// cannot leak its scratch copy.
+function lookupSession(sessionId, { keepFitScratch = false } = {}) {
   const record = records.get(sessionId);
   if (!record) throw sessionError(sessionId);
+  if (!keepFitScratch) fitLookSwapBack(record);
   // Re-insert so the Map order stays least to most recently used.
   records.delete(sessionId);
   records.set(sessionId, record);
@@ -103,8 +106,8 @@ function releaseOtherRenderers(keep) {
   if (released) resetCanvas();
 }
 
-function requireSession(sessionId) {
-  const record = lookupSession(sessionId);
+function requireSession(sessionId, options) {
+  const record = lookupSession(sessionId, options);
   if (record.renderer || leasedRecord) return record;
   releaseOtherRenderers(record);
   record.renderer = initializeRenderer(record.scene, record.options);
@@ -1888,8 +1891,7 @@ window.__agentPreview = {
   fitLookBegin({ sessionId }) {
     const record = requireSession(sessionId);
     if (record.asset) throw new TypeError('scene_fit_look supports procedural recipe scenes, not an imported asset scene.');
-    // Runs are serialized by the runtime queue, so a scene still swapped out belongs to a run that never reached fitLookEnd.
-    if (record.fitLookOriginalScene) fitLookSwapBack(record);
+    // requireSession already swapped back a scratch scene left by a run that never reached fitLookEnd.
     const scratch = createAgentScene(record.scene.exportRecipe(), {}, { assets: record.placedAssets, sequenceFrames: record.sequenceFrames });
     // A look the caller took earlier left the scene at a motion time; the copy draws the same pose.
     if (record.scene.motionTime !== undefined && record.scene.motionTime !== null) sampleMotionTime(scratch, record.scene.motionTime);
@@ -1899,14 +1901,14 @@ window.__agentPreview = {
     return { sessionId };
   },
   fitLookFrame({ sessionId, operations }) {
-    const record = requireSession(sessionId);
+    const record = requireSession(sessionId, { keepFitScratch: true });
     if (!record.fitLookOriginalScene) throw new Error('Call fitLookBegin before fitLookFrame so candidate looks are drawn on a scratch copy.');
     validatePreviewCamera(candidateCamera(record, operations));
     record.scene.apply(operations, asAgent(record, { expectedRevision: record.scene.revision }));
     return this.executeLook(record, { sessionId, viewName: 'beauty' });
   },
   fitLookEnd({ sessionId }) {
-    const record = requireSession(sessionId);
+    const record = requireSession(sessionId, { keepFitScratch: true });
     return { sessionId, restored: fitLookSwapBack(record) };
   },
   // One frame for scene_ask_user: the look, plus the camera it was drawn with so the marks can be turned into rays later.

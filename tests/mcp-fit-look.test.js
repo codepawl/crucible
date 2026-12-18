@@ -160,3 +160,25 @@ test('the preview refuses a candidate look that the scene rejects, and the scene
   preview.fitLookEnd({ sessionId });
   assert.deepEqual(preview.exportRecipe({ sessionId }), before);
 });
+
+test('a fit whose end never landed leaves no scratch scene behind for the next inspect, look or edit', () => {
+  const sessionId = 'fit-missing-end';
+  const { preview, renders } = previewHarness();
+  preview.create({ recipe: { ...physicalSkyRecipe(), camera: { eye: [10, 5, 10], target: [0, 2, 0], fov: 40 } }, sessionId, backend: 'cpu', memoryBudgetMiB: 192 });
+  preview.frame({ sessionId });
+  const liveEye = Array.from(renders.at(-1).camera.eye);
+  const before = preview.exportRecipe({ sessionId });
+  preview.fitLookBegin({ sessionId });
+  preview.fitLookFrame({ sessionId, operations: candidateOperations(1) });
+  assert.notDeepEqual(Array.from(renders.at(-1).camera.eye), liveEye, 'the probe moved the eye on the scratch copy');
+  assert.equal(preview.inspect({ sessionId }).revision, before.revision, 'inspect reports the live revision, not the probe one');
+  preview.fitLookBegin({ sessionId });
+  preview.fitLookFrame({ sessionId, operations: candidateOperations(1) });
+  preview.frame({ sessionId });
+  assert.deepEqual(Array.from(renders.at(-1).camera.eye), liveEye, 'the next look draws the live scene');
+  preview.fitLookBegin({ sessionId });
+  preview.fitLookFrame({ sessionId, operations: candidateOperations(1) });
+  const applied = preview.apply({ sessionId, operations: [{ type: 'set-effects', effects: { exposure: 1.5 } }], expectedRevision: before.revision });
+  assert.equal(applied.revision, before.revision + 1, 'an edit lands on the live scene at the live revision');
+  assert.equal(preview.fitLookEnd({ sessionId }).restored, false, 'nothing is left to restore');
+});
