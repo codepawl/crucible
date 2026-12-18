@@ -1358,6 +1358,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         if (pageEncodes) await jobPage.evaluate(() => window.__finishVideoEncoder());
         metrics.encoder = await encoder.finish();
         if (audio) metrics.sync = await measureSync(join(directory, 'render.mp4.partial'));
+        if (audio?.mix) await unlink(audio.path);
         artifacts.push({ temporary: `${clipFile}.partial`, filename: clipFile, mimeType: CLIP_FORMATS[clipFormat].mimeType });
       }
       metrics.elapsedSeconds = (performance.now() - started) / 1000;
