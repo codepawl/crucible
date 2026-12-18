@@ -495,14 +495,38 @@ async function runOversizeJob({ requested, jobRender, memory }) {
   } finally { await runtime.close(); }
 }
 
-runTest('a job frame over 1920x1080 that --memory shrinks is refused with the memory it needs, a 1080p one is only reduced (#1241)', async () => {
+runTest('a job frame that --memory shrinks is refused with the memory it needs, 1080p included (#1241, #4377)', async () => {
   const plan = { width: 1920, height: 1080, samples: 4, hdr: false, bloom: true, depth: false, estimatedBytes: estimateFrameBytes(1920, 1080, 4, 2048, { bloom: true }) };
   const oversize = await runOversizeJob({ requested: { width: 2880, height: 1620 }, jobRender: plan, memory: 192 });
   assert.match(oversize.outcome.message, /2880x1620 was reduced to 1920x1080 by --memory 192.*Fix: start the server with --memory 257 or more/);
   assert.deepEqual(oversize.viewports, [], 'the page is never resized for a refused frame');
-  const standard = await runOversizeJob({ requested: { width: 1920, height: 1080 }, jobRender: { ...plan, width: 960, height: 540 }, memory: 192 });
-  assert.doesNotMatch(String(standard.outcome?.message), /was reduced to/);
-  assert.deepEqual(JSON.parse(JSON.stringify(standard.viewports)), [{ width: 960, height: 540 }]);
+  const reducedPlan = { ...plan, width: 1599, height: 899, estimatedBytes: estimateFrameBytes(1599, 899, 4, 2048, { bloom: true }) };
+  const standard = await runOversizeJob({ requested: { width: 1920, height: 1080 }, jobRender: reducedPlan, memory: 192 });
+  assert.match(standard.outcome.message, /^1920x1080 was reduced to 1599x899 by --memory 192\. That size needs about \d+ MiB\. Fix: start the server with --memory \d+ or more\.$/);
+  assert.deepEqual(standard.viewports, [], 'a 1080p frame is never rendered smaller than asked either');
+  const whole = await runOversizeJob({ requested: { width: 1920, height: 1080 }, jobRender: plan, memory: 192 });
+  assert.doesNotMatch(String(whole.outcome?.message), /was reduced to/);
+  assert.deepEqual(JSON.parse(JSON.stringify(whole.viewports)), [{ width: 1920, height: 1080 }]);
+});
+
+runTest('a second server on a --jobs folder another live server owns returns results from its own slot (#4377)', async () => {
+  const jobRoot = join(tmpdir(), 'crucible-job-root-test');
+  const slotRoot = join(jobRoot, 'servers', '1');
+  const opened = [];
+  const slotController = { list: () => [], close: async () => {}, root: slotRoot,
+    result: jobId => ({ jobId, state: 'completed', artifacts: [{ filename: 'render.png', bytes: 1, sha256: 'a'.repeat(64), mimeType: 'image/png' }] }) };
+  const { runtime } = await reviewRuntimeHarness({ runtimeOptions: { jobs: jobRoot },
+    contextOverrides: { createAgentRenderJobs: async ({ root }) => {
+      opened.push(root);
+      if (root === jobRoot) throw Object.assign(new Error('The job store is already owned by a live process.'), { code: 'CRUCIBLE_JOB_STORE_OWNED' });
+      return slotController;
+    } } });
+  try {
+    const jobId = randomUUID();
+    const result = await runtime.jobResult({ jobId });
+    assert.deepEqual(opened, [jobRoot, slotRoot]);
+    assert.equal(result.artifacts[0].path, join(slotRoot, jobId, 'render.png'));
+  } finally { await runtime.close(); }
 });
 
 const NON_INDEXED_INSPECTION = vertices => ({ counts: { parts: 1, vertices, materials: 1 }, nodes: [], look: {} });
