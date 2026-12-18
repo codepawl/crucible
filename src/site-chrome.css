@@ -107,6 +107,15 @@
   --codepawl-account-avatar-background: var(--site-surface);
 }
 .themed .nav-links .site-account-fallback { color: var(--fg); }
+/* With scripts on, the account button replaces the Sign in link a moment after load, and drawing the link first
+   made the bar flash Sign in and then an avatar. Keep its space undrawn, and show it after 4 s if the button never loads. */
+@media (scripting: enabled) {
+  .themed .site-account-fallback { animation: site-account-fallback-reveal 0s linear 4s both; }
+}
+@keyframes site-account-fallback-reveal {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
 .themed .nav-links a.button,
 .themed .nav-links a.button[aria-current] { background: var(--button-bg); border-color: var(--button-bg); color: var(--button-fg); border-radius: 999px; padding: 0 18px; text-decoration: none; }
 .themed a.button { background: var(--button-bg); border-color: var(--button-bg); color: var(--button-fg); text-decoration: none; }

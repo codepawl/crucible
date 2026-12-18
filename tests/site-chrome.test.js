@@ -28,8 +28,8 @@ test('the top bar has the same links in the same order on every page', () => {
   for (const links of linkLists) assert.deepEqual(links, linkLists[0]);
   const header = renderHeader('index');
   assert.ok(header.includes(`<a class="button" href="${STUDIO_URL}">Open Studio</a>`), 'the top bar button should open Crucible Studio directly');
-  assert.equal(linkLists[0].at(-2), STUDIO_URL, 'Open Studio should be the last top bar link before the account button');
-  assert.equal(linkLists[0].at(-1), ACCOUNT_SIGN_IN, 'the CodePawl account button sits at the end of the top bar');
+  assert.equal(linkLists[0].at(-2), ACCOUNT_SIGN_IN, 'the CodePawl account button sits just before Open Studio, as on codepawl.com');
+  assert.equal(linkLists[0].at(-1), STUDIO_URL, 'Open Studio should be the last top bar link');
   assert.ok(header.includes('<div class="site-account" data-codepawl-account>'), 'the top bar carries the account slot');
   assert.ok(header.includes(`<script type="module" src="${ACCOUNT_WIDGET}"></script>`), 'the top bar loads the account widget');
   assert.ok(!linkLists[0].some((href) => href.startsWith('/install')), 'the top bar must not link to the retired /install page');
