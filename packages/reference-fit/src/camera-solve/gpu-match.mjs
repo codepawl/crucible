@@ -1,13 +1,13 @@
 // Exact nearest-neighbour search for SIFT descriptors on the GPU (WebGL2): one fragment per query descriptor walks
 // every train descriptor and keeps the two smallest squared distances. Byte-valued descriptors keep float32 sums exact.
+import { beginProgram, finishProgram, uniformLocations } from "../gl-programs.mjs";
+import { withCallerState } from "../gl-state.mjs";
+import { describeBuffer, isByteImage } from "../typed-arrays.mjs";
 import { DESCRIPTOR_LENGTH } from "./dog-features.mjs";
 
 const TEXELS_PER_DESCRIPTOR = DESCRIPTOR_LENGTH / 4;
 const OUTPUT_WIDTH = 256;
-
-const VERTEX_SHADER = `#version 300 es
-in vec2 corner;
-void main() { gl_Position = vec4(corner, 0.0, 1.0); }`;
+const CACHED_DESCRIPTOR_SETS = 6;
 
 const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
@@ -37,17 +37,28 @@ void main() {
   result = vec4(best, second, bestIndex, 0.0);
 }`;
 
-function compile(gl, type, source) {
-  const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    throw new Error(`GPU matcher shader failed to compile: ${gl.getShaderInfoLog(shader)}`);
+export function assertWebGl2WithFloatTargets(gl, who) {
+  const isWebGl2 = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
+  if (!isWebGl2) {
+    throw new Error(`${who} needs a WebGL2 context: pass canvas.getContext("webgl2").`);
   }
-  return shader;
+  if (!gl.getExtension("EXT_color_buffer_float")) {
+    throw new Error(`${who} needs WebGL2 with EXT_color_buffer_float to render into float textures; use the CPU path instead.`);
+  }
 }
 
-function descriptorTexture(gl, descriptors, count) {
+/** Starts compiling the matcher program (see gl-programs.mjs); pass the result to createMatcher. */
+export function beginMatcherProgram(gl) {
+  return beginProgram(gl, "descriptor matcher", FRAGMENT_SHADER);
+}
+
+function assertDescriptors(descriptors, count, name) {
+  if (!isByteImage(descriptors) || !Number.isInteger(count) || count < 0 || descriptors.length < count * DESCRIPTOR_LENGTH) {
+    throw new Error(`${name} must be a Uint8Array holding at least count * ${DESCRIPTOR_LENGTH} bytes for a whole number count; got ${describeBuffer(descriptors)} of length ${descriptors?.length} with count ${JSON.stringify(count)}.`);
+  }
+}
+
+function uploadDescriptors(gl, descriptors, count) {
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -56,27 +67,36 @@ function descriptorTexture(gl, descriptors, count) {
   return texture;
 }
 
-// Returns nearest(firstDescriptors, firstCount, secondDescriptors, secondCount) with the CPU matcher's result shape.
-export function createGpuMatcher(canvas) {
-  const gl = canvas.getContext("webgl2");
-  if (!gl || !gl.getExtension("EXT_color_buffer_float")) {
-    throw new Error("GPU matcher needs WebGL2 with EXT_color_buffer_float; use the CPU matcher instead");
-  }
-  const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SHADER));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(`GPU matcher program failed to link: ${gl.getProgramInfoLog(program)}`);
-  }
-  const corners = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, corners);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+/**
+ * The matcher on a context: nearest(firstDescriptors, firstCount, secondDescriptors, secondCount) returns { forward, backward }
+ * with the CPU matcher's shape. A descriptor array uploaded once stays on the GPU for the next calls (the last few arrays),
+ * so three photos matched in three pairs upload three times, not six. The caller's GL state is saved and restored around a call.
+ */
+export function createMatcher(gl, begunProgram) {
+  assertWebGl2WithFloatTargets(gl, "The GPU matcher");
+  const program = finishProgram(gl, begunProgram);
+  const locations = uniformLocations(gl, program, ["queries", "trains", "queryCount", "trainCount"]);
   const vertexArray = gl.createVertexArray();
-  gl.bindVertexArray(vertexArray);
-  const cornerLocation = gl.getAttribLocation(program, "corner");
-  gl.enableVertexAttribArray(cornerLocation);
-  gl.vertexAttribPointer(cornerLocation, 2, gl.FLOAT, false, 0, 0);
+  const uploaded = new Map();
+
+  const textureFor = (descriptors, count) => {
+    const cached = uploaded.get(descriptors);
+    if (cached && cached.count === count) {
+      return cached.texture;
+    }
+    if (cached) {
+      gl.deleteTexture(cached.texture);
+      uploaded.delete(descriptors);
+    }
+    if (uploaded.size >= CACHED_DESCRIPTOR_SETS) {
+      const [oldest, entry] = uploaded.entries().next().value;
+      gl.deleteTexture(entry.texture);
+      uploaded.delete(oldest);
+    }
+    const texture = uploadDescriptors(gl, descriptors, count);
+    uploaded.set(descriptors, { texture, count });
+    return texture;
+  };
 
   const search = (queryTexture, queryCount, trainTexture, trainCount) => {
     const rows = Math.ceil(queryCount / OUTPUT_WIDTH);
@@ -92,12 +112,12 @@ export function createGpuMatcher(canvas) {
     gl.bindTexture(gl.TEXTURE_2D, queryTexture);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, trainTexture);
-    gl.uniform1i(gl.getUniformLocation(program, "queries"), 0);
-    gl.uniform1i(gl.getUniformLocation(program, "trains"), 1);
-    gl.uniform1i(gl.getUniformLocation(program, "queryCount"), queryCount);
-    gl.uniform1i(gl.getUniformLocation(program, "trainCount"), trainCount);
+    gl.uniform1i(locations.queries, 0);
+    gl.uniform1i(locations.trains, 1);
+    gl.uniform1i(locations.queryCount, queryCount);
+    gl.uniform1i(locations.trainCount, trainCount);
     gl.bindVertexArray(vertexArray);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
     const pixels = new Float32Array(OUTPUT_WIDTH * rows * 4);
     gl.readPixels(0, 0, OUTPUT_WIDTH, rows, gl.RGBA, gl.FLOAT, pixels);
     gl.deleteFramebuffer(framebuffer);
@@ -111,13 +131,34 @@ export function createGpuMatcher(canvas) {
     return best;
   };
 
-  return async (firstDescriptors, firstCount, secondDescriptors, secondCount) => {
-    const firstTexture = descriptorTexture(gl, firstDescriptors, firstCount);
-    const secondTexture = descriptorTexture(gl, secondDescriptors, secondCount);
-    const forward = search(firstTexture, firstCount, secondTexture, secondCount);
-    const backward = search(secondTexture, secondCount, firstTexture, firstCount);
-    gl.deleteTexture(firstTexture);
-    gl.deleteTexture(secondTexture);
-    return { forward, backward };
+  const nearest = async (firstDescriptors, firstCount, secondDescriptors, secondCount) => {
+    assertDescriptors(firstDescriptors, firstCount, "firstDescriptors");
+    assertDescriptors(secondDescriptors, secondCount, "secondDescriptors");
+    return withCallerState(gl, () => {
+      const firstTexture = textureFor(firstDescriptors, firstCount);
+      const secondTexture = textureFor(secondDescriptors, secondCount);
+      return {
+        forward: search(firstTexture, firstCount, secondTexture, secondCount),
+        backward: search(secondTexture, secondCount, firstTexture, firstCount),
+      };
+    });
   };
+
+  const dispose = () => {
+    for (const { texture } of uploaded.values()) gl.deleteTexture(texture);
+    uploaded.clear();
+    gl.deleteVertexArray(vertexArray);
+    gl.deleteProgram(program);
+  };
+
+  return { nearest, dispose };
+}
+
+// Returns nearest(firstDescriptors, firstCount, secondDescriptors, secondCount) with the CPU matcher's result shape.
+export function createGpuMatcher(canvas) {
+  const gl = canvas?.getContext?.("webgl2");
+  if (!gl) {
+    throw new Error("createGpuMatcher needs a canvas that gives a WebGL2 context (canvas.getContext(\"webgl2\")); use the CPU matcher instead.");
+  }
+  return createMatcher(gl, beginMatcherProgram(gl)).nearest;
 }

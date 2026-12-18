@@ -118,6 +118,23 @@ const runs = await Promise.all([0, 1, 2].map(seed => runInWorker(input, seed)));
 const pose = consensusPose(runs);
 ```
 
+### One GPU session for the detector, the matcher and the depth sweep
+
+`createReferenceFitGpu` takes a WebGL2 context (or a canvas) and gives one session that holds the detector, the matcher and the depth sweep. A Crucible page can pass the renderer's own context: every call saves the GL state it touches (bindings, viewport, enables, pixel storage) and puts it back, so the renderer carries on unchanged. The programs compile in parallel while the session is made, so decode your photos in the meantime and every method waits for `session.ready` by itself. Photos and descriptor arrays stay uploaded between calls, keyed by the array object, so leave them unchanged in place.
+
+```js
+import { createReferenceFitGpu, solveCamerasFromPhotos } from '@codepawlhq/crucible-reference-fit';
+
+const session = createReferenceFitGpu(renderer.getContext()); // or a canvas; needs EXT_color_buffer_float
+const photos = await decodeThreeGrayPhotos(); // the shaders compile while this runs
+const { pose } = await solveCamerasFromPhotos(photos, masks, intrinsics, { gpu: session });
+// session.detect(photo, options), session.match(...), session.depthSweep(options) and session.dispose() are the pieces.
+```
+
+With `gpu` the detector and the matcher run on the GPU; `detector: 'cpu'` keeps the detector on the CPU and still matches on the GPU, and `prepareInput` takes the same options. The GPU detector follows `detectDog`'s options and result. It builds the Gaussian scale space on float textures, finds and refines the extrema and builds the orientation and descriptor histograms on the GPU, and the CPU does the serial rest (ranking by response, so only the strongest `maximumFeatures` are described, peaks, clipping, RootSIFT). Float32 on the GPU differs from the CPU's float64 only in the last bits: on the synthetic scene every CPU keypoint has a GPU keypoint within 0.5 px and 0.5 scale level, the descriptors of those pairs differ by at most 0.006 in unit length (one quantisation step in a value or two) and the cameras solved from them differ by under 0.05 degrees. Two GPU runs give identical bytes on this GPU, but that is not promised across GPUs and drivers. `node scripts/check-reference-fit-gpu.mjs` measures all of this in headless Chrome on a real GPU.
+
+Measured on this machine class (RTX 3060 in headless Chrome, three synthetic 1600 x 1200 photos): the CPU detector takes about 630 ms per photo and the GPU detector about 100 to 130 ms (80 to 100 ms once the photo is already uploaded); the whole `solveCamerasFromPhotos` takes about 7.7 s on the CPU, 0.6 to 0.9 s with a new session and 0.35 s with a warm one, almost all of the difference being the matching and the detection.
+
 Then turn each camera into the fit's `{ eye, target, up, fov }`. The fit's cameras look through the centre of a square image, so `cameraFromPose` also says which square of the photo to cut out: centred on the principal point, within half a pixel. Cut it, resize it to the fit's image size and go on with the steps above. The square is as large as fits around the principal point, so on a photo whose object sits near a side it can cut the object off: frame the object near the middle.
 
 ```js

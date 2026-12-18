@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  cameraFromPose, consensusPose, prepareInput, solveCameras, solveCamerasFromPhotos,
+  cameraFromPose, consensusPose, createGpuMatcher, createReferenceFitGpu, prepareInput, solveCameras, solveCamerasFromPhotos,
 } from '../packages/reference-fit/index.mjs';
 import { bundleAdjust } from '../packages/reference-fit/src/camera-solve/bundle-adjust.mjs';
-import { DESCRIPTOR_LENGTH, detectDog } from '../packages/reference-fit/src/camera-solve/dog-features.mjs';
+import { DESCRIPTOR_LENGTH, detectDog, resolveDetectorOptions } from '../packages/reference-fit/src/camera-solve/dog-features.mjs';
 import { fivePointEssentials } from '../packages/reference-fit/src/camera-solve/five-point.mjs';
 import { apply3, multiply3, rotationFromVector, seededRandom, transpose3 } from '../packages/reference-fit/src/camera-solve/linalg.mjs';
 import { nearestBothWays, ratioMatches } from '../packages/reference-fit/src/camera-solve/match.mjs';
@@ -325,4 +325,65 @@ test('the public functions say what to pass when the input is wrong', async () =
   await rejects([photos, masks, [0, 0, 240, 0, 0, 180, 0, 0, 1]], /focal lengths above 0/);
   await rejects([photos, masks, intrinsics], /seeds must be a whole number from 1 to 64/, { seeds: 0 });
   await rejects([photos, masks, intrinsics], /nearest must be a function/, { nearest: 'gpu' });
+});
+
+test('the detector options are checked once for the CPU and GPU detectors, with errors that say what to pass', () => {
+  const photo = { width: 64, height: 64, data: new Uint8Array(64 * 64) };
+  const resolved = resolveDetectorOptions(photo, {});
+  assert.deepEqual(resolved, { maximumFeatures: 4000, contrastThreshold: 0.01, edgeThreshold: 20, rootSift: true, firstOctave: 'auto', baseSigma: 1.6, doubled: true });
+  assert.equal(resolveDetectorOptions({ width: 800, height: 8, data: new Uint8Array(6400) }, {}).doubled, false, 'a photo of 800 px or more starts at its own size');
+  assert.equal(resolveDetectorOptions(photo, { firstOctave: 'native' }).doubled, false);
+  assert.throws(() => detectDog(photo, { maximumFeatures: 0 }), /maximumFeatures must be a whole number of at least 1/);
+  assert.throws(() => detectDog(photo, { contrastThreshold: -1 }), /contrastThreshold must be a finite number above 0/);
+  assert.throws(() => detectDog(photo, { edgeThreshold: Number.NaN }), /edgeThreshold must be a finite number above 0/);
+  assert.throws(() => detectDog(photo, { rootSift: 1 }), /rootSift must be true or false/);
+  assert.throws(() => detectDog(photo, { firstOctave: 'triple' }), /firstOctave must be one of "auto", "double", "native"/);
+  assert.throws(() => detectDog(photo, { firstOctave: 'native', baseSigma: 0.5 }), /baseSigma must be a number above 0\.5 for a native first octave/);
+  assert.throws(() => detectDog(photo, { baseSigma: 0.9 }), /baseSigma must be a number above 1 for a doubled first octave/);
+  assert.throws(() => detectDog({ ...photo, data: new Float32Array(64 * 64) }, {}), /needs a gray photo .* with a Uint8Array/);
+  assert.throws(() => detectDog({ width: 64, height: 64, data: new Uint8Array(10) }, {}), /needs a gray photo/);
+});
+
+test('the GPU session says what to pass when there is no WebGL2 context, and the solve options say how gpu, detector and nearest combine', async () => {
+  assert.throws(() => createReferenceFitGpu(null), /needs a WebGL2RenderingContext or a canvas/);
+  assert.throws(() => createReferenceFitGpu({}), /needs a WebGL2RenderingContext or a canvas/);
+  assert.throws(() => createReferenceFitGpu({ getContext: () => null }), /canvas that gives no WebGL2 context/);
+  assert.throws(() => createGpuMatcher({ getContext: () => null }), /canvas that gives a WebGL2 context/);
+  const { photos, masks, intrinsics } = SCENE;
+  const session = { isSession: true, detect: async (gray, options) => detectDog(gray, options), match: nearestBothWays, depthSweep: () => null, dispose: () => null };
+  const rejects = (options, pattern) => assert.rejects(() => solveCamerasFromPhotos(photos, masks, intrinsics, options), pattern);
+  await rejects({ gpu: {} }, /gpu must be the session that createReferenceFitGpu\(gl\) returns/);
+  await rejects({ gpu: 'yes' }, /gpu must be the session/);
+  await rejects({ detector: 'gpu' }, /detector "gpu" needs the gpu option/);
+  await rejects({ detector: 'fast' }, /detector must be "cpu" or "gpu"; got "fast"/);
+  await rejects({ gpu: session, nearest: nearestBothWays }, /either gpu .* or nearest .*, not both/);
+  await assert.rejects(() => prepareInput(photos, masks, intrinsics, { gpu: session, nearest: () => null }), /not both/);
+});
+
+test('a GPU session is used for detection and matching when it is passed, and detector "cpu" keeps the detector on the CPU', async () => {
+  const small = renderTexturedScene({ cameras: TRUE_CAMERAS, width: 320, height: 240, focalLength: 320 });
+  const calls = { detect: 0, match: 0 };
+  const session = {
+    isSession: true,
+    detect: async (gray, options) => {
+      calls.detect++;
+      return detectDog(gray, options);
+    },
+    match: async (...args) => {
+      calls.match++;
+      return nearestBothWays(...args);
+    },
+    depthSweep: () => null,
+    dispose: () => null,
+  };
+  const onCpu = await prepareInput(small.photos, small.masks, small.intrinsics, { maximumFeatures: 600 });
+  const throughSession = await prepareInput(small.photos, small.masks, small.intrinsics, { maximumFeatures: 600, gpu: session });
+  assert.deepEqual(calls, { detect: 3, match: 3 }, 'one detect per photo and one match per pair');
+  assert.deepEqual(throughSession.keypoints, onCpu.keypoints);
+  assert.deepEqual(throughSession.matches, onCpu.matches);
+  await prepareInput(small.photos, small.masks, small.intrinsics, { maximumFeatures: 600, gpu: session, detector: 'cpu' });
+  assert.deepEqual(calls, { detect: 3, match: 6 }, 'detector "cpu" skips the session detector but still matches on it');
+  const solved = await solveCamerasFromPhotos(small.photos, small.masks, small.intrinsics, { maximumFeatures: 600, gpu: session });
+  assert.equal(calls.detect, 6);
+  assert.ok(Math.max(...relativePoseErrors(solved.pose, TRUE_CAMERAS).rotationErrors) < MAXIMUM_ROTATION_ERROR_DEGREES);
 });

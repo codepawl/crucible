@@ -7,6 +7,7 @@ export { depthCheckSummary } from './src/depth-sweep-shared.mjs';
 export { cameraFromPose } from './src/camera-solve/camera-from-pose.mjs';
 export { consensusPose } from './src/camera-solve/consensus.mjs';
 export { createGpuMatcher } from './src/camera-solve/gpu-match.mjs';
+export { createReferenceFitGpu } from './src/gpu-session.mjs';
 export { nearestBothWays } from './src/camera-solve/match.mjs';
 export { prepareInput } from './src/camera-solve/prepare-input.mjs';
 export { solveCameras } from './src/camera-solve/solve-cameras.mjs';

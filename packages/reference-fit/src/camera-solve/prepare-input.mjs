@@ -1,8 +1,31 @@
 // Camera-solve input from three grayscale photos, masks and intrinsics: difference-of-Gaussians features capped at 4000,
-// exact ratio matching in both directions (CPU by default, or a GPU matcher passed as nearest). Runs in Node and browsers.
+// exact ratio matching in both directions (CPU by default; on the GPU with a session from createReferenceFitGpu passed as gpu, or
+// with a GPU matcher passed as nearest). Runs in Node and browsers.
 import { nearestBothWays, ratioMatches } from "./match.mjs";
 import { detectDog } from "./dog-features.mjs";
+import { isReferenceFitGpu } from "../gpu-session.mjs";
 import { describeBuffer, isByteImage } from "../typed-arrays.mjs";
+
+const DETECTORS = ["cpu", "gpu"];
+
+/** Checks the gpu session, detector and nearest options of prepareInput and solveCamerasFromPhotos before any work starts. */
+export function assertGpuOptions({ gpu, detector, nearest }) {
+  if (gpu !== null && gpu !== undefined && !isReferenceFitGpu(gpu)) {
+    throw new Error(`gpu must be the session that createReferenceFitGpu(gl) returns; got ${gpu === null ? "null" : typeof gpu}. Leave it out to run on the CPU.`);
+  }
+  if (!DETECTORS.includes(detector)) {
+    throw new Error(`detector must be "cpu" or "gpu"; got ${JSON.stringify(detector)}.`);
+  }
+  if (detector === "gpu" && !gpu) {
+    throw new Error('detector "gpu" needs the gpu option: create a session with createReferenceFitGpu(gl) and pass { gpu: session }, or use detector "cpu".');
+  }
+  if (nearest !== undefined && typeof nearest !== "function") {
+    throw new Error("nearest must be a function such as createGpuMatcher(canvas); leave it out to match on the CPU, or on the GPU session you pass as gpu.");
+  }
+  if (gpu && nearest !== undefined) {
+    throw new Error("Pass either gpu (its session matches) or nearest (your own matcher), not both.");
+  }
+}
 
 const PHOTO_COUNT = 3;
 const MINIMUM_PHOTO_SIZE = 64;
@@ -69,22 +92,28 @@ function ratioQualities(best, matches) {
 
 /**
  * Detects and matches the features of three photos. options.detectorOptions overrides what the photo size picks
- * (see detectDog). Returns { intrinsics, keypoints, matches, matchScores, onMask, maskCentres, featureCounts }, the input of
+
+ * (see detectDog). options.gpu: a session from createReferenceFitGpu(gl); with it the detector and the matcher run on the GPU, and
+ * options.detector "cpu" keeps the detector on the CPU. options.nearest: your own matcher. Returns { intrinsics, keypoints, matches, matchScores, onMask, maskCentres, featureCounts }, the input of
  * solveCameras.
  */
-export async function prepareInput(photos, masks, intrinsics, { maximumFeatures = 4000, contrastThreshold = 0.01, edgeThreshold = 20, nearest = nearestBothWays, detect = async (gray, options) => detectDog(gray, options), detectorOptions = null, timings = {} } = {}) {
+export async function prepareInput(photos, masks, intrinsics, { maximumFeatures = 4000, contrastThreshold = 0.01, edgeThreshold = 20, gpu = null, detector = gpu ? "gpu" : "cpu", nearest = undefined, detect = undefined, detectorOptions = null, timings = {} } = {}) {
+  assertGpuOptions({ gpu, detector, nearest });
+  const useGpuDetector = detector === "gpu";
+  const detectOne = detect ?? (useGpuDetector ? (gray, options) => gpu.detect(gray, options) : async (gray, options) => detectDog(gray, options));
+  const nearestOf = nearest ?? (gpu ? gpu.match : nearestBothWays);
   const perPhotoIntrinsics = assertSolveInputs(photos, masks, intrinsics);
   const isLarge = Math.max(photos[0].width, photos[0].height) >= LARGE_PHOTO_SIDE;
   const chosenDetectorOptions = detectorOptions ?? (isLarge ? LARGE_PHOTO_DETECTOR_OPTIONS : {});
   let started = performance.now();
-  const features = await Promise.all(photos.map((photo) => detect(photo, { maximumFeatures, contrastThreshold, edgeThreshold, ...chosenDetectorOptions })));
+  const features = await Promise.all(photos.map((photo) => detectOne(photo, { maximumFeatures, contrastThreshold, edgeThreshold, ...chosenDetectorOptions })));
   timings.features = performance.now() - started;
   const keypoints = features.map((found) => found.keypoints.map((keypoint) => [keypoint.x, keypoint.y]));
   started = performance.now();
   const matches = {};
   const matchScores = {};
   for (const [first, second] of [[0, 1], [0, 2], [1, 2]]) {
-    const found = await nearest(features[first].descriptors, keypoints[first].length, features[second].descriptors, keypoints[second].length);
+    const found = await nearestOf(features[first].descriptors, keypoints[first].length, features[second].descriptors, keypoints[second].length);
     matches[`${first}-${second}`] = ratioMatches(found.forward, 0.8, (index) => keypoints[first][index], (index) => keypoints[second][index]);
     matches[`${second}-${first}`] = ratioMatches(found.backward, 0.8, (index) => keypoints[second][index], (index) => keypoints[first][index]);
     matchScores[`${first}-${second}`] = ratioQualities(found.forward, matches[`${first}-${second}`]);

@@ -12,27 +12,29 @@
 //   5 orientationAngles     36-bin gradient histogram, smoothed, peaks              (one thread per keypoint)
 //   6 describeKeypoint      4 x 4 x 8 trilinear histogram, clip, RootSIFT, uint8   (one thread per keypoint)
 // Coordinates: a pixel centre sits at an integer index, in the pixels of the image given to detectDog.
+import { describeBuffer, isByteImage } from "../typed-arrays.mjs";
+
 export const DESCRIPTOR_LENGTH = 128;
 
-const SCALES_PER_OCTAVE = 3;
-const SIGMA_INPUT = 0.5; // assumed blur of the input photo, in its own pixels
-const BASE_SIGMA = 1.6; // blur of the first level, in samples of the first octave (0.8 input pixels when it is doubled)
+export const SCALES_PER_OCTAVE = 3;
+export const SIGMA_INPUT = 0.5; // assumed blur of the input photo, in its own pixels
+export const BASE_SIGMA = 1.6; // blur of the first level, in samples of the first octave (0.8 input pixels when it is doubled)
 const MAX_REFINE_STEPS = 5;
-const ORIENTATION_BINS = 36;
-const ORIENTATION_WINDOW = 1.5; // Gaussian window sigma, times the keypoint scale
-const ORIENTATION_PEAK_RATIO = 0.8;
+export const ORIENTATION_BINS = 36;
+export const ORIENTATION_WINDOW = 1.5; // Gaussian window sigma, times the keypoint scale
+export const ORIENTATION_PEAK_RATIO = 0.8;
 const ORIENTATION_SMOOTHING_PASSES = 6;
-const DESCRIPTOR_WINDOW = 6; // Gaussian window sigma of the descriptor, times the keypoint scale
-const CELLS = 4;
-const ORIENTATION_CELLS = 8;
+export const DESCRIPTOR_WINDOW = 6; // Gaussian window sigma of the descriptor, times the keypoint scale
+export const CELLS = 4;
+export const ORIENTATION_CELLS = 8;
 const CLIP = 0.2;
 const QUANTISATION = 512;
-const TWO_PI = Math.PI * 2;
-const MINIMUM_OCTAVE_SIZE = 20;
-const DOUBLE_BELOW = 800; // photos whose long side is below this get an upsampled first octave
+export const TWO_PI = Math.PI * 2;
+export const MINIMUM_OCTAVE_SIZE = 20;
+export const DOUBLE_BELOW = 800; // photos whose long side is below this get an upsampled first octave
 
 // A&S 4.4.49 arctangent polynomial (error about 1e-5 rad), so the angle does not depend on the engine's atan2.
-function fastAtan2(y, x) {
+export function fastAtan2(y, x) {
   const absoluteX = Math.abs(x);
   const absoluteY = Math.abs(y);
   const largest = absoluteX > absoluteY ? absoluteX : absoluteY;
@@ -59,7 +61,7 @@ function reflectIndex(index, size) {
 }
 
 // Half of a symmetric Gaussian kernel, taps 0..radius, radius = 4 sigma (IPOL).
-function gaussianHalfKernel(sigma) {
+export function gaussianHalfKernel(sigma) {
   const radius = Math.max(1, Math.ceil(4 * sigma));
   const kernel = new Float64Array(radius + 1);
   let sum = 0;
@@ -320,6 +322,11 @@ function orientationAngles(image, width, x, y, sigma, histogram, scratch, weight
       histogram[highBin] += magnitude * fraction;
     }
   }
+  return orientationPeakAngles(histogram, scratch, angles);
+}
+
+// Stage 5, second half. Smooths the 36-bin histogram in place and fills angles (radians, up to angles.length) with its peaks.
+export function orientationPeakAngles(histogram, scratch, angles) {
   for (let pass = 0; pass < ORIENTATION_SMOOTHING_PASSES; pass++) {
     for (let bin = 0; bin < ORIENTATION_BINS; bin++) {
       scratch[bin] = (histogram[(bin + ORIENTATION_BINS - 1) % ORIENTATION_BINS] + histogram[bin] + histogram[(bin + 1) % ORIENTATION_BINS]) / 3;
@@ -418,6 +425,11 @@ function describeKeypoint(image, width, x, y, sigma, angle, histogram, weightX, 
       }
     }
   }
+  finishDescriptor(histogram, rootSift, descriptors, offset);
+}
+
+// Stage 6, second half: the 128 summed histogram values to one quantised descriptor (see describeKeypoint).
+export function finishDescriptor(histogram, rootSift, descriptors, offset) {
   normaliseAndClip(histogram);
   if (rootSift) {
     let sum = 0;
@@ -526,22 +538,51 @@ function selectKeypoints(store, maximumFeatures) {
   return order.slice(0, maximumFeatures);
 }
 
+const FIRST_OCTAVE_MODES = ["auto", "double", "native"];
+
+function assertPositiveNumber(value, name, hint) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    throw new Error(`${name} must be a finite number above 0 (${hint}); got ${JSON.stringify(value)}.`);
+  }
+}
+
+/**
+ * The detector's options with their defaults and the photo size's choices applied, checked once for the CPU and GPU detectors.
+ * Returns { maximumFeatures, contrastThreshold, edgeThreshold, rootSift, firstOctave, baseSigma, doubled }.
+ */
+export function resolveDetectorOptions(gray, options = {}) {
+  const { maximumFeatures = 4000, contrastThreshold = 0.01, edgeThreshold = 20, rootSift = true, firstOctave = "auto", baseSigma = BASE_SIGMA } = options;
+  const hasSize = gray && Number.isInteger(gray.width) && Number.isInteger(gray.height) && gray.width > 0 && gray.height > 0;
+  if (!hasSize || !isByteImage(gray.data) || gray.data.length !== gray.width * gray.height) {
+    throw new Error(`The detector needs a gray photo { width, height, data } with a Uint8Array of width * height bytes; got ${JSON.stringify(gray && { width: gray.width, height: gray.height })} with ${describeBuffer(gray?.data)}.`);
+  }
+  if (!Number.isInteger(maximumFeatures) || maximumFeatures < 1) {
+    throw new Error(`maximumFeatures must be a whole number of at least 1 (how many strongest keypoints to keep); got ${JSON.stringify(maximumFeatures)}.`);
+  }
+  assertPositiveNumber(contrastThreshold, "contrastThreshold", "the DoG response a keypoint must reach, divided by 3; the default is 0.01");
+  assertPositiveNumber(edgeThreshold, "edgeThreshold", "the principal curvature ratio limit; the default is 20");
+  if (typeof rootSift !== "boolean") {
+    throw new Error(`rootSift must be true or false; got ${JSON.stringify(rootSift)}.`);
+  }
+  if (!FIRST_OCTAVE_MODES.includes(firstOctave)) {
+    throw new Error(`firstOctave must be one of ${FIRST_OCTAVE_MODES.map((mode) => JSON.stringify(mode)).join(", ")}; got ${JSON.stringify(firstOctave)}.`);
+  }
+  const doubled = firstOctave === "double" || (firstOctave === "auto" && Math.max(gray.width, gray.height) < DOUBLE_BELOW);
+  const inputBlur = SIGMA_INPUT / (doubled ? 0.5 : 1);
+  if (typeof baseSigma !== "number" || !Number.isFinite(baseSigma) || baseSigma <= inputBlur) {
+    throw new Error(`baseSigma must be a number above ${inputBlur} for a ${doubled ? "doubled" : "native"} first octave (the photo is assumed blurred by ${SIGMA_INPUT} of its pixels, which is ${inputBlur} samples of the first octave); got ${JSON.stringify(baseSigma)}.`);
+  }
+  return { maximumFeatures, contrastThreshold, edgeThreshold, rootSift, firstOctave, baseSigma, doubled };
+}
+
 // gray: { width, height, data: Uint8Array 0..255 }. Returns { keypoints: [{ x, y, size, angle, response }], descriptors }.
 // Options: maximumFeatures 4000, contrastThreshold 0.01 (the DoG, photo scaled to 0..1, must reach contrastThreshold / 3),
 // edgeThreshold 20 (principal curvature ratio limit r), rootSift true, firstOctave 'auto' | 'double' | 'native' (auto
 // doubles photos whose long side is under 800 px), baseSigma 1.6 (blur of the first level in samples of the first octave:
 // 0.8 photo pixels when doubled, the Lowe value; 1.6 photo pixels when native).
 export function detectDog(gray, options = {}) {
-  const {
-    maximumFeatures = 4000,
-    contrastThreshold = 0.01,
-    edgeThreshold = 20,
-    rootSift = true,
-    firstOctave = "auto",
-    baseSigma = BASE_SIGMA,
-  } = options;
+  const { maximumFeatures, contrastThreshold, edgeThreshold, rootSift, baseSigma, doubled } = resolveDetectorOptions(gray, options);
   const input = gray;
-  const doubled = firstOctave === "double" || (firstOctave === "auto" && Math.max(input.width, input.height) < DOUBLE_BELOW);
   const firstWidth = doubled ? input.width * 2 : input.width;
   const firstHeight = doubled ? input.height * 2 : input.height;
   const workspace = workspaceFor(firstWidth, firstHeight);
