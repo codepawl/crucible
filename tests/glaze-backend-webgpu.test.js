@@ -753,6 +753,11 @@ test('the lit shader swaps in a reflection probe for the specular light only (#4
   assert.doesNotMatch(createWebGpuEnvironmentBackgroundShader({ viewTransform: 'aces' }), /probe/);
 });
 
+test('the diffuse irradiance of a surface facing straight up reads the grid column WebGL2 reads (#4363)', () => {
+  const lit = createWebGpuOpaqueShader({ viewTransform: 'aces' });
+  assert.match(lit, /let nearPole = abs\(mapped\.x\) \+ abs\(mapped\.z\) < 0\.00002;\s*let column = select\(coordinates\.x, 0\.5, nearPole\)/);
+});
+
 test('packProbeUniforms writes the state, the rotation and the floor of a probe, and zeros for none (#4363)', () => {
   const data = new Float32Array(8 * 4 * 3).fill(0.3);
   const plain = createEnvironmentMap({ width: 8, height: 4, data, rotation: 0.5 });

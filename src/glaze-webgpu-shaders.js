@@ -607,7 +607,10 @@ fn environmentBrdfLookup(normalView: f32, roughness: f32) -> vec2<f32> {
 
 fn environmentIrradianceGrid(mapped: vec3<f32>) -> vec3<f32> {
   let coordinates = equirectangularFromDirection(mapped);
-  let column = coordinates.x * ENVIRONMENT_IRRADIANCE_SIZE.x + 1.0;
+  // A surface facing straight up or down has no azimuth: the sign of a zero or the rounding of a matrix product picked the
+  // column, and the softbox HDRI differs 4 percent across the ring around the pole. Read the same column WebGL2 lands on.
+  let nearPole = abs(mapped.x) + abs(mapped.z) < 0.00002;
+  let column = select(coordinates.x, 0.5, nearPole) * ENVIRONMENT_IRRADIANCE_SIZE.x + 1.0;
   let row = ${ENVIRONMENT_BRDF_SIZE}.0 + clamp(coordinates.y * ENVIRONMENT_IRRADIANCE_SIZE.y, 0.5, ENVIRONMENT_IRRADIANCE_SIZE.y - 0.5);
   return textureSampleLevel(environmentBrdf, environmentClampSampler, vec2<f32>(column, row) / ENVIRONMENT_LOOKUP_SIZE, 0.0).rgb;
 }
