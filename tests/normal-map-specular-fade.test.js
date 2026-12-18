@@ -221,22 +221,35 @@ async function measureBevelSilhouette(page, useHdri) {
         else if (y >= Math.floor(HEIGHT * 0.68) && centre - neighbours[4] > 25) beads++;
       }
     }
+    // A dash: a pixel on the outermost rows of the lower silhouette, scanning up from the background, that is lighter than the
+    // background under it. The background row sits three pixels above the bottom of the frame, below the ring.
+    let rimDashes = 0;
+    for (let x = 32; x < WIDTH - 32; x++) {
+      const background = luminance(x, HEIGHT - 3);
+      let y = HEIGHT - 4;
+      while (y > HEIGHT * 0.5 && Math.abs(luminance(x, y) - background) < 3) y--;
+      if (luminance(x, y) - background > 6) rimDashes++;
+      if (luminance(x, y + 1) - background > 6) rimDashes++;
+    }
     canvas.remove();
-    return { beads, interiorHighlights, environmentActive };
+    return { beads, rimDashes, interiorHighlights, environmentActive };
   }, { useHdri });
 }
 
 // Measured on this scene (RTX 3060, ANGLE D3D11): about 53,500 bright face pixels under studio lighting and 61,000 under the HDRI.
 // The floor sits at half of the smaller count, so a frame that loses its highlights fails.
 const MINIMUM_BEVEL_INTERIOR_HIGHLIGHTS = 26000;
+// #4315: about 280 light dashes under the HDRI and 240 under studio lighting before the grazing limit, 0 after (RTX 3060, ANGLE D3D11).
+const MAXIMUM_BEVEL_RIM_DASHES = 20;
 
 for (const [lighting, useHdri] of [['studio lighting', false], ['an HDRI', true]]) {
   test(`a curved box-mapped metal bevel keeps a clean silhouette rim and its highlights under 8x MSAA and ${lighting} (#4289)`, async (context) => {
     await withDevServerPage(context, async (page) => {
-      const { beads, interiorHighlights, environmentActive } = await measureBevelSilhouette(page, useHdri);
-      context.diagnostic(`${lighting}: ${beads} rim beads, ${interiorHighlights} interior highlight pixels`);
+      const { beads, rimDashes, interiorHighlights, environmentActive } = await measureBevelSilhouette(page, useHdri);
+      context.diagnostic(`${lighting}: ${beads} rim beads, ${rimDashes} rim dashes, ${interiorHighlights} interior highlight pixels`);
       assert.equal(environmentActive, useHdri, `the renderer must draw with ${useHdri ? 'the HDRI environment map' : 'studio lighting'} in this case`);
       assert.ok(beads <= MAXIMUM_BEVEL_SILHOUETTE_BEADS, `measured ${beads} bright silhouette rim beads under ${lighting}, at most ${MAXIMUM_BEVEL_SILHOUETTE_BEADS} expected (#4289)`);
+      assert.ok(rimDashes <= MAXIMUM_BEVEL_RIM_DASHES, `measured ${rimDashes} light dashes on the outermost rows of the lower silhouette under ${lighting}, at most ${MAXIMUM_BEVEL_RIM_DASHES} expected: ensureValidReflection in src/shaders.js must give a normal that faces away from the eye the grazing limit, not a bend that follows the normal map (#4315)`);
       assert.ok(interiorHighlights >= MINIMUM_BEVEL_INTERIOR_HIGHLIGHTS, `measured ${interiorHighlights} bright pixels on the face of the ring under ${lighting}, at least ${MINIMUM_BEVEL_INTERIOR_HIGHLIGHTS} expected: the rim fix must not darken the highlights away from the silhouette`);
     });
   });

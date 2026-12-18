@@ -801,6 +801,14 @@ ${featureCode("suppliedTangent")}  vec3 positionX = dFdx(worldPosition);
 // Cycles' ensure_valid_reflection bends such a normal toward the geometric one until the reflection just clears the surface.
 // A normal that already reflects above the surface comes back unchanged.
 vec3 ensureValidReflection(vec3 geometricNormal, vec3 viewDirection, vec3 normal) {
+  // On the last pixel of a curved silhouette the smooth normal already faces away from the eye. Bending the mapped normal back
+  // then tips it up or down with each texel, and the reflection flips between the sky and the floor: a row of dashes along the
+  // rim (#4315). The grazing limit instead, a normal at right angles to the view, reflects the ray straight on past the surface.
+  float geometricView = dot(geometricNormal, viewDirection);
+  if (geometricView <= 0.0) {
+    vec3 grazingNormal = geometricNormal - geometricView * viewDirection;
+    return dot(grazingNormal, grazingNormal) > 1e-12 ? normalize(grazingNormal) : viewDirection;
+  }
   // A tangent-space z below zero (a colour photo read as a normal) points into the surface: fold it out, keeping its tilt.
   float normalHeight = dot(normal, geometricNormal);
   if (normalHeight < 0.0) normal -= 2.0 * normalHeight * geometricNormal;
