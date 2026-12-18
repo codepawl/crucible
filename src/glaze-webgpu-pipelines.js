@@ -1,5 +1,6 @@
 import { createWebGpuDeformationBindGroupLayout } from './glaze-webgpu-deformation.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING } from './glaze-webgpu-material-maps.js';
+import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
 import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
 import {
   createWebGpuEnvironmentBackgroundShader,
@@ -45,6 +46,8 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
       // Cascaded sun shadows (src/glaze-webgpu-cascades.js). A renderer without cascades binds a one-texel array here.
       { binding: 8, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
       { binding: 9, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      // The reflection probe of the draw (src/glaze-webgpu-probes.js). A draw without a probe binds a block of zeros.
+      { binding: PROBE_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
     ],
   });
   const tintFrameBindGroupLayout = device.createBindGroupLayout({

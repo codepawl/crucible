@@ -1,0 +1,1 @@
+- The WebGPU Glaze renderer draws reflection probes, so scenes with a reflecting object or an HDRI look reflect the same room on both backends (#4363)

@@ -166,6 +166,18 @@ test('the ported texture maps are allowed and a descriptor WebGPU cannot match i
   assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /tangents.*\(#4360\)$/);
 });
 
+test('a reflection probe draws on WebGPU and a malformed one is refused with #4363', () => {
+  const probe = { kind: 'environment-map', width: 4, height: 2, channels: 3, data: new Float32Array(4 * 2 * 3), intensity: 1, rotation: 0, parallax: [0, 1, 0, 0] };
+  const probed = material => supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, environmentProbe: material } }]);
+  assert.deepEqual(probed(probe), { supported: true, reasons: [], reason: null });
+  const malformed = [{ ...probe, kind: 'cube' }, { ...probe, width: 0 }, { ...probe, channels: 2 }, { ...probe, data: new Float32Array(3) }, { ...probe, data: [1, 2, 3] }];
+  for (const broken of malformed) {
+    const verdict = probed(broken);
+    assert.equal(verdict.supported, false);
+    assert.match(verdict.reason, /reflection probe.*\(#4363\)$/);
+  }
+});
+
 test('frames carrying fields the WebGPU renderer does not read are refused', () => {
   const numeric = new Set(['fade', 'monochrome']);
   for (const field of ['pass', 'fade', 'wind', 'reflectionTarget', 'outputFramebuffer', 'linearOutput', 'monochrome', 'cinematic']) {
