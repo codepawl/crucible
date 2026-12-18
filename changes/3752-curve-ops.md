@@ -1,1 +1,0 @@
-- Curves gain `subdivideCurve` (a point in every segment, same shape) and `sampleCurve` (point and unit tangent at a fraction of the length) next to reverse, split, join and resample (#3752)

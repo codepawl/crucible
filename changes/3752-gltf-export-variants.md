@@ -1,1 +1,0 @@
-- `exportGlb` takes `variants` to write named material looks as `KHR_materials_variants` (library only) (#3752)

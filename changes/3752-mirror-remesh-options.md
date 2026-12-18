@@ -1,1 +1,0 @@
-- The mirror edit and node mirror about a `center` or another frame, hold crossing vertices with `clipping`, flip UVs with `mirrorU` and `mirrorV` and swap `.L` and `.R` vertex groups with `mirrorGroups`, and remesh drops small loose pieces with `removeDisconnected` and `threshold` (#3752)

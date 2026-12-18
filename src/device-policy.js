@@ -20,7 +20,7 @@ const REPORTED_LIMITS = Object.freeze([
   'maxComputeInvocationsPerWorkgroup',
 ]);
 
-let preference = 'auto';
+let preference = null;
 let probeCache = null;
 
 function listChoices(allowed) {
@@ -65,13 +65,34 @@ export function normalizeBackend(value, options) {
   return normalizeBackendRequest(value, options).backend;
 }
 
-/** Sets the page-wide default used when a call passes no `backend` (a page may load it from `?backend=`). */
+// The page default starts from a `?backend=` query; a missing or unknown value means auto, so an import never throws.
+function queryBackendPreference() {
+  const raw = typeof location === 'undefined' ? null : new URLSearchParams(location.search ?? '').get('backend');
+  if (raw === null) {
+    return 'auto';
+  }
+  try {
+    return normalizeBackendRequest(raw, { feature: 'The ?backend= query' }).value;
+  } catch {
+    return 'auto';
+  }
+}
+
+/**
+ * Sets the page-wide default used when a call passes no `backend`. It starts from the `?backend=` query, else auto;
+ * `null` goes back to that start.
+ */
 export function setBackendPreference(value) {
+  if (value === null) {
+    preference = null;
+    return backendPreference();
+  }
   preference = normalizeBackendRequest(value, { feature: 'The backend preference' }).value;
   return preference;
 }
 
 export function backendPreference() {
+  preference ??= queryBackendPreference();
   return preference;
 }
 
@@ -145,6 +166,7 @@ function probeWebGl2() {
  * `navigator.gpu` and forgotten when the shared WebGPU device is lost.
  */
 export async function probeDevices() {
+  clearProbeOnDeviceLoss();
   const navigatorGpu = typeof navigator === 'undefined' ? null : navigator.gpu ?? null;
   if (probeCache && probeCache.navigatorGpu === navigatorGpu) {
     return probeCache.promise;
@@ -243,6 +265,9 @@ export async function runWithBackends(candidates, runners, { requested = 'auto',
     const runner = runners?.[backend];
     if (typeof runner !== 'function') {
       tried.push({ backend, reason: 'this feature has no runner for the backend' });
+      if (requested !== 'auto' && requested !== 'gpu') {
+        break;
+      }
       continue;
     }
     try {

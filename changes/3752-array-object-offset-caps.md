@@ -1,1 +1,0 @@
-- The array modifier's transform step combines with `offset` and `relativeOffset`, and start and end caps now work on a circle that is not a full turn and on an open curve (#3752)

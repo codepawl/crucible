@@ -1,2 +1,0 @@
-- entry:core: the variants writer (validation, mappings, extension list) is one static module because `exportGlb` is synchronous; it adds 812 bytes gzip and `scene:agent-scene` stays level
-- entry:core+lazy: the same module, counted again in the lazy row

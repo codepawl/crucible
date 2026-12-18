@@ -8,11 +8,11 @@ This page covers the module that holds the rule. Features move onto it one pull 
 
 Pass `backend` and read `device`:
 
-- `backend` takes `auto`, `webgpu`, `webgl2`, `wasm` or `cpu`. Leave it out for `auto`.
+- `backend` takes `auto`, `webgpu`, `webgl2`, `wasm` or `cpu`. Leave it out to use the page preference, which is `auto` unless the page set one. Pass `auto` to ignore the page preference.
 - `auto` tries the best device that works and falls back down the list. It skips a software WebGPU adapter (SwiftShader and the like), because that is slower than WebGL2 on the same machine.
 - Any other value means exactly that device. If it cannot run, you get an error that says why and what to pass. It never falls back quietly.
 - `gpu` still works and means `auto` limited to WebGPU and WebGL2. `webgl` means `webgl2`. `native` is gone: pass `auto` or `cpu`.
-- A page can set a default for every call: `setBackendPreference('webgl2')`, for example from a `?backend=` query.
+- A page sets a default for every call with a `?backend=` query or `setBackendPreference('webgl2')`. An unknown query value counts as `auto`. A preference of `webgl2` is an explicit request: it fails where WebGL2 is missing and does not fall back to WebGPU.
 
 The report, called `device`:
 
@@ -39,7 +39,7 @@ The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materia
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
 | Material maps | `map`, `baseMap`, `normalMap`, `metallicRoughnessMap`, `occlusionMap`, `emissiveMap`, height, light and detail maps | #4360 |
-| Post and targets | frame `effects` (bloom, ambient occlusion, grade, vignette, grain, auto exposure, motion blur, depth of field), `fade`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
+| Post and targets | frame `effects` (bloom, ambient occlusion, grade, vignette, grain, auto exposure, motion blur, depth of field), `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Shadows and clipping | `shadowCascades`, `clipPlanes`, area lights, shadow catchers and shadow-only parts | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), frame `pass`, `reflectionTarget`, `outputFramebuffer` | #4364 |

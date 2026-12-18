@@ -1,1 +1,0 @@
-- Edge and vertex selection rules `side`, `linked` (with `delimit`), `mirror`, `grow` and `shrink`, vertex `checker` and `random`, and a `lasso` rule for faces, edges and vertices (#3752)

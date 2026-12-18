@@ -252,3 +252,35 @@ test('bakeNormalMapVariance skips restoring a bound program already flagged for 
     assert.equal(result.hasCurrentProgram, false);
   });
 });
+
+// #4345: the object page logged INVALID_OPERATION after a context restore, because the pass drew with the program of the lost context.
+test('the bake works again after its context is lost and restored', async (context) => {
+  await withDevServerPage(context, async (page) => {
+    const result = await page.evaluate(async () => {
+      const { bakeNormalMapVariance } = await import('/src/normal-map-variance.js');
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl2');
+      const bake = () => {
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 8, 8, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(8 * 8 * 4).fill(255));
+        const baked = bakeNormalMapVariance(gl, texture, 8, 8);
+        const glError = gl.getError();
+        gl.deleteTexture(texture);
+        return { baked, glError };
+      };
+      const before = bake();
+      const extension = gl.getExtension('WEBGL_lose_context');
+      const restored = new Promise(resolve => canvas.addEventListener('webglcontextrestored', resolve, { once: true }));
+      canvas.addEventListener('webglcontextlost', event => event.preventDefault(), { once: true });
+      extension.loseContext();
+      await new Promise(resolve => setTimeout(resolve, 50));
+      extension.restoreContext();
+      await restored;
+      gl.getError();
+      return { before, after: bake() };
+    });
+    assert.deepEqual(result.before, { baked: true, glError: 0 });
+    assert.deepEqual(result.after, { baked: true, glError: 0 });
+  });
+});

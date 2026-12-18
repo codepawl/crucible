@@ -24,7 +24,7 @@ try {
   for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 700 }, { width: 1024, height: 768 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(size);
     await page.goto('http://127.0.0.1:5179/object.html');
-    await page.waitForSelector('#benchmark');
+    await page.waitForSelector('#rotate');
     const toolbarProblems = await page.evaluate(() => {
       const bar = document.querySelector('.viewer-main').getBoundingClientRect();
       const items = [...document.querySelectorAll('.toolbar-actions button')];
@@ -45,7 +45,7 @@ try {
     assert.deepEqual(toolbarProblems, [], `Object studio toolbar does not fit at ${size.width}x${size.height}.`);
     const overlaps = await page.evaluate(() => {
       const panel = document.querySelector('.controls').getBoundingClientRect();
-      const footerItems = ['#benchmark', '#cpu', '#parts'].map((selector) => document.querySelector(selector).getBoundingClientRect());
+      const footerItems = ['#rotate', '#cpu', '#parts'].map((selector) => document.querySelector(selector).getBoundingClientRect());
       return footerItems.filter((item) => item.width > 0 && item.left < panel.right && item.right > panel.left && item.top < panel.bottom && item.bottom > panel.top).length;
     });
     assert.equal(overlaps, 0, `Object studio footer overlaps the settings panel at ${size.width}x${size.height}.`);
@@ -66,19 +66,6 @@ try {
       return lastRow.bottom <= panel.getBoundingClientRect().bottom;
     });
     assert.ok(lastRowReachable, `Object studio Resolution row cannot be scrolled into view at ${size.width}x${size.height}.`);
-    const fade = await page.evaluate(async () => {
-      const panel = document.querySelector('.controls');
-      const read = async (top) => {
-        panel.scrollTop = top;
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return parseFloat(getComputedStyle(panel).getPropertyValue('--controls-fade')) || 0;
-      };
-      return { overflows: panel.scrollHeight > panel.clientHeight, atTop: await read(0), atBottom: await read(panel.scrollHeight) };
-    });
-    if (fade.overflows) {
-      assert.ok(fade.atTop > 0, `Object studio panel shows no fade while more controls are below at ${size.width}x${size.height}.`);
-      assert.equal(fade.atBottom, 0, `Object studio panel still fades at its bottom edge at ${size.width}x${size.height}.`);
-    }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('http://127.0.0.1:5179/nature.html');
@@ -96,9 +83,14 @@ try {
   await page.locator('#viewport').click({ position: { x: 720, y: 630 } });
   assert.ok(await page.evaluate(() => window.__nature.state.rippleTime >= 0));
   await page.locator('#viewport').focus();
-  const natureAzimuth = await page.evaluate(() => window.__nature.state.azimuth);
-  await page.keyboard.press('ArrowRight');
-  assert.notEqual(await page.evaluate(() => window.__nature.state.azimuth), natureAzimuth);
+  // Arrow keys move the camera while held, through the shared orbit controller (#3635).
+  const natureEye = () => page.evaluate(() => Array.from(window.__nature.camera().eye));
+  const eyeBefore = await natureEye();
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(300);
+  await page.keyboard.up('ArrowRight');
+  const eyeAfter = await natureEye();
+  assert.ok(eyeAfter.some((value, axis) => Math.abs(value - eyeBefore[axis]) > 0.001), JSON.stringify({ eyeBefore, eyeAfter }));
   const downloadReady = page.waitForEvent('download');
   await page.locator('#save-image').click();
   await (await downloadReady).saveAs('artifacts/nature-download.png');

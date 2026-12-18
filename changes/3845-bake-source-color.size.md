@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: the lazy bakeDetail, texture-set and mesh-map-bake modules gain source-mesh baking (`source: true`) and colour texture transfer (`maps: ['color']`) onto new UVs (#3845)

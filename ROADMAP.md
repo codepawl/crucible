@@ -78,32 +78,19 @@ Ideas that nobody is working on live here instead of as open issues, so the issu
 - Studio: expose recipe geometry parameters and mesh_stack modifiers as live controls in Properties
 - Billboard `keepInView`: keep a label inside the frame given the output viewport; needs the viewport (width, height, aspect) passed through each render path to the billboard sampler (from #3237)
 
-### Games
-
-- Multiplayer: state sync with pluggable transport and authority (#778)
-
 ### Lighter
 
 - Move GLB export out of the core entry into an addon (#2386)
 - Compile heavy modeling and processing kernels (BMesh, Bevel, Boolean, Remesh, Decimate, UV, PBVH Sculpt) into a shared Rust native + WASM Worker package (`entry:core` +0 B)
-- Cook: retire the WebGL2 backend once the WebGPU kernel is the default (#899)
 
 ### Look
 
 - A packed web page draws a lit surface a little darker than the MCP render of the same scene (seen in #3003)
 - An image map on a dented or fragment box: those boxes still have no UVs (seen in #3003)
-- Path tracer: trace box, sphere and mesh local volumes natively, and mesh volumes on WebGPU (#2004)
 - Material graph: vertexGroup node (design first) (#1957)
-- Cook: cheaper filter for texture mip levels above 0 (#1810)
-- Gaussian splats: pixel-art output and surface-to-splat baking for code-built splat dioramas (#1744)
 - Apply the local volume surface shadow in the main shader so glowing surfaces keep their emission (#1360)
-- Cook: camera near clip, so geometry in front of the clip start is not drawn (#1159)
-- Showcase: one scene in every tier, and Cook beside Cycles (#906)
-- Viewport: Glaze while moving, Cook refines at rest (#903)
 - Glaze: the realtime-high tier (GPU-driven geometry, cached global illumination, temporal upscaling) (#902)
-- Cook: Blender add-on that renders a scene through the v2 scene pack (#900)
 - Look: bounced sun and beam-local multiple scattering in sunlit fog rooms (#643)
-- Path tracer: real-time hybrid view with raster primary hits, radiance cache and temporal denoise (#624)
 - KTX2 texture sets for recipes and terrain (#2884)
 - Material snippets that change normal and roughness; image node for height and normal (#2883)
 - Materials: anti-tiling for large surfaces (#2862)
@@ -146,6 +133,21 @@ Ideas that nobody is working on live here instead of as open issues, so the issu
 - Studio edit mode: knife, edge slide, vertex slide and recalculate normals
 - Studio: a ruler, hide unselected and lasso select
 - Fit the studio shadow view to the casters of a file scene outside world mode by default (#3284): a set far from the origin casts no shadows until `renderer.shadowBounds` is set; a warning names it today, but a fitted view would change the look of existing scenes.
+
+## Dropped in the Glaze pivot (2026-12-17)
+
+These ideas belonged to features the engine no longer ships: the Cook renderer and path tracer, Gaussian splats and game networking. They stay here for the record and are not planned.
+
+- Multiplayer: state sync with pluggable transport and authority (#778)
+- Cook: retire the WebGL2 backend once the WebGPU kernel is the default (#899)
+- Path tracer: trace box, sphere and mesh local volumes natively, and mesh volumes on WebGPU (#2004)
+- Cook: cheaper filter for texture mip levels above 0 (#1810)
+- Gaussian splats: pixel-art output and surface-to-splat baking for code-built splat dioramas (#1744)
+- Cook: camera near clip, so geometry in front of the clip start is not drawn (#1159)
+- Showcase: one scene in every tier, and Cook beside Cycles (#906)
+- Viewport: Glaze while moving, Cook refines at rest (#903)
+- Cook: Blender add-on that renders a scene through the v2 scene pack (#900)
+- Path tracer: real-time hybrid view with raster primary hits, radiance cache and temporal denoise (#624)
 
 ## Package size
 

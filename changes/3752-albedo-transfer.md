@@ -1,1 +1,0 @@
-- A low mesh bakes the colour picture of a high mesh onto its new UVs with the `texture` map of `bakeHighMeshMaps`, so a retopo keeps its texture (#3752)

@@ -1,1 +1,0 @@
-- `solidifyMeshComplex` (loaded with `loadSolidifyComplex`) thickens non-manifold sheets into a closed solid and keeps the wall thickness at sharp corners (#3752)
