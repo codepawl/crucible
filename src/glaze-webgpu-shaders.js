@@ -463,7 +463,11 @@ fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {
 }
 
 /** WGSL opaque + alpha mask/blend PBR, HDRI IBL, and directional shadow shader matching `src/shaders.js`. */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true } = {}) {
+/**
+ * `cascades` is null for the single sun map, or the cascade WGSL of src/glaze-webgpu-cascades.js (`{ bindings, functions }`),
+ * which the renderer loads only when the scene has cascades so other scenes do not download it.
+ */
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, cascades = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   const { deformHead, vertexIndexArg } = vertexDeformConfig(deformed);
   const deformVertexBody = deformed
@@ -496,7 +500,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(5) var environmentBrdf: texture_2d<f32>;
 @group(0) @binding(6) var environmentClampSampler: sampler;
 @group(0) @binding(7) var tintShadowMap: texture_2d<f32>;
-@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
+${cascades ? cascades.bindings : ''}@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 ${baseBindings}${deformHead}
 const PI: f32 = 3.14159265359;
@@ -678,6 +682,7 @@ fn tintedShadowTransmittance(worldPosition: vec3<f32>, normal: vec3<f32>, shadow
   return select(vec3<f32>(1.0), sampledTint, projectedZ - bias > nearestCaster);
 }
 
+${cascades ? cascades.functions : ''}
 fn localAttenuation(distanceSquared: f32, range: f32, radius: f32) -> f32 {
   var cutoff = 1.0;
   if (range > 0.0) {
@@ -798,14 +803,14 @@ ${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
   let needsVisibility = !shadowBlind && frame.lightCounts.w != 0u && (hasSunKey || (environmentEnabled && room > 0.0) || (tag > 1.5 && tag < 2.5));
   var visibility = 1.0;
   if (needsVisibility) {
-    visibility = shadowVisibility(input.worldPosition, normal, shadowBlind);
+    visibility = ${cascades ? 'cascadeVisibility(input.worldPosition, normal, input.clipPosition.xy)' : 'shadowVisibility(input.worldPosition, normal, shadowBlind)'};
   }
 
   var radiance = vec3<f32>(0.0);
   var blendSpecular = vec3<f32>(0.0);
 
   if (hasSunKey) {
-    let shadowTint = tintedShadowTransmittance(input.worldPosition, normal, shadowBlind);
+    let shadowTint = ${cascades ? 'cascadeTintTransmittance(input.worldPosition, normal, shadowBlind, input.clipPosition.xy)' : 'tintedShadowTransmittance(input.worldPosition, normal, shadowBlind)'};
     let sunTerm = illuminate(normal, viewDirection, normalize(lightDirection), keyColor * visibility * shadowTint, color, metallic, roughness, grazingReflectance, directSpecularGain);
     radiance += sunTerm.radiance;
     blendSpecular += sunTerm.specular;

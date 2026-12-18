@@ -33,11 +33,37 @@ function gradedScene() {
   return recipe;
 }
 
+// Cascaded sun shadows (#4362). A low sun from the left throws long shadows across the visible floor. The port
+// measures the same FLIP as plain-pbr (about 0.003). With the WebGPU slices switched off the near scenes measure 0.008
+// to 0.022, so read the cascade rows against plain-pbr and not only against the 0.02 limit.
+const LOW_SUN = [-0.7, 0.55, 0.45];
+
+function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, studio = false, shadow }) {
+  const recipe = plainPbrScene();
+  recipe.environment = { ...recipe.environment, lightDirection: LOW_SUN, ...(count === undefined ? {} : { shadowCascades: count }), ...(sunAngularRadius ? { sunAngularRadius } : {}) };
+  // A studio scene draws the plain backdrop and the agent ground instead of the world sky, which is the common agent case.
+  if (studio) recipe.environment.world = false;
+  if (shadow) recipe.shadow = shadow;
+  if (eye) recipe.camera = { ...recipe.camera, eye };
+  if (tintedCaster) {
+    const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+    Object.assign(ceramic, { alphaMode: 'blend', opacity: 0.45 });
+  }
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
   { name: 'plain-pbr', recipe: plainPbrScene },
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
+  { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
+  { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },
+  { name: 'cascades-soft-studio', recipe: () => cascadeScene({ sunAngularRadius: 0.05, studio: true }) },
+  { name: 'cascades-soft-wide', recipe: () => cascadeScene({ count: 3, sunAngularRadius: 0.02, eye: [7.5, 4.2, 10.5] }) },
+  // A shadow extent above 40 m switches three hard slices on by itself (effectiveShadowCascades), with a far slice of long depth range.
+  { name: 'cascades-auto-extent', recipe: () => cascadeScene({ shadow: { extent: 48, distance: 115, near: 1, far: 240 }, eye: [3.6, 2.2, 5.2] }) },
+  { name: 'cascades-soft-tint', recipe: () => cascadeScene({ sunAngularRadius: 0.08, tintedCaster: true }) },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.

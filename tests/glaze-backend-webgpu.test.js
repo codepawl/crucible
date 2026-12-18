@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createCascadedShadows } from '../src/cascaded-shadows.js';
+import { CASCADE_UNIFORM_FLOATS, WebGpuCascades, cascadeShaderSource } from '../src/glaze-webgpu-cascades.js';
 import { createEnvironmentMap } from '../src/environment.js';
 import {
   createWebGpuEnvironmentBackgroundShader,
@@ -12,7 +14,7 @@ import {
   WEBGPU_INSTANCE_BYTES,
 } from '../src/glaze-webgpu-shaders.js';
 import { createWebGpuEnvironmentResources, float32ToFloat16, packRgbaFloat16 } from '../src/glaze-webgpu-environment.js';
-import { createPreferredGlazeBackend, createWebGpuGlazeRenderer, supportsWebGpuGlazeScene, WebGPUGlazeRenderer } from '../src/glaze-backend-webgpu.js';
+import { CASCADE_UNIFORM_BYTES, createPreferredGlazeBackend, createWebGpuGlazeRenderer, supportsWebGpuGlazeScene, WebGPUGlazeRenderer } from '../src/glaze-backend-webgpu.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
 import { createSkinPose } from '../src/skinning.js';
 import { createMorphPose } from '../src/morph.js';
@@ -424,6 +426,124 @@ test('WebGPUGlazeRenderer supports HDR post, HDRI IBL, alpha blend sorting, LOD 
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
     resetSharedWebGpuDevice();
   }
+});
+
+test('the cascade lit shader reads the slice array and the soft tint filter (#4362)', () => {
+  const plain = createWebGpuOpaqueShader({ viewTransform: 'aces' });
+  assert.doesNotMatch(plain, /cascadeShadowMap/);
+  assert.match(plain, /visibility = shadowVisibility\(input\.worldPosition/);
+  const cascaded = createWebGpuOpaqueShader({ viewTransform: 'aces', cascades: cascadeShaderSource() });
+  assert.match(cascaded, /@group\(0\) @binding\(8\) var cascadeShadowMap: texture_depth_2d_array;/);
+  assert.match(cascaded, /@group\(0\) @binding\(9\) var<uniform> cascades: CascadeUniforms;/);
+  assert.match(cascaded, /visibility = cascadeVisibility\(input\.worldPosition, normal, input\.clipPosition\.xy\)/);
+  assert.match(cascaded, /cascadeTintTransmittance\(input\.worldPosition, normal, shadowBlind, input\.clipPosition\.xy\)/);
+  // WebGL2 counts texel rows and gl_FragCoord.y from the bottom: the port flips both so the taps and the noise land the same.
+  assert.match(cascaded, /dimensions\.y - 1 - clamped\.y/);
+  assert.match(cascaded, /cascades\.viewport\.x - fragmentPosition\.y/);
+});
+
+function installMockNavigator(mock) {
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      gpu: {
+        async requestAdapter() { return mock.adapter; },
+        getPreferredCanvasFormat() { return 'bgra8unorm'; },
+      },
+    },
+    configurable: true,
+  });
+}
+
+test('WebGPUGlazeRenderer draws cascaded sun shadows into a layered depth array (#4362)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const box = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2, 1, 3, 2]),
+    };
+    const parts = [{ name: 'post', geometry: box, matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.5, 0, 1]), material: { color: [0.8, 0.4, 0.2], roughness: 0.4 } }];
+    await assert.rejects(createWebGpuGlazeRenderer(mock.canvas, parts, { shadowCascades: { count: 3 } }), /createCascadedShadows/);
+    // The renderer binds an empty cascade block of this size without loading the cascade module.
+    assert.equal(CASCADE_UNIFORM_BYTES, CASCADE_UNIFORM_FLOATS * 4);
+    assert.throws(() => new WebGPUGlazeRenderer({ device: mock.device }, parts, { shadowCascades: createCascadedShadows({ count: 2 }) }), /WebGPUGlazeRenderer\.create/);
+
+    const shadowCascades = createCascadedShadows({ count: 3, resolution: 512 });
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { samples: 4, hdr: true, shadowCascades, environment: { sunAngularRadius: 0.02 } });
+    const frame = { eye: [0, 2, 6], target: [0, 0.5, 0], fov: 45 };
+    const before = mock.created.renderPasses.length;
+    renderer.render(frame);
+    const passes = mock.created.renderPasses.slice(before).map(pass => ({ label: pass.label, draws: pass.indexedDraws }));
+    const layerCount = shadowCascades.layerCount;
+    assert.ok(layerCount >= 1);
+    // The sun map stays cleared and every slice draws the caster once on the first frame.
+    assert.deepEqual(passes.slice(0, 1 + layerCount), [
+      { label: 'glaze-webgpu-shadow-pass', draws: 0 },
+      ...Array.from({ length: layerCount }, (_, layer) => ({ label: `glaze-webgpu-cascade-shadow-pass-${layer}`, draws: 1 })),
+    ]);
+    assert.equal(passes[1 + layerCount].label, 'glaze-webgpu-opaque-pass');
+    assert.equal(renderer.shadowMapSize, 1);
+    const array = mock.created.textures.find(texture => texture.label === 'glaze-webgpu-cascade-shadow-maps' && !texture.destroyed);
+    assert.deepEqual(array.size, [512, 512, layerCount]);
+    assert.equal(array.format, 'depth32float');
+    const casterWrites = mock.created.writeBuffers.filter(write => write.label?.startsWith('glaze-webgpu-cascade-caster-uniforms-'));
+    assert.equal(casterWrites.length, layerCount);
+    const litPipeline = mock.created.pipelines.find(pipeline => pipeline.label?.startsWith('glaze-webgpu-lit-'));
+    assert.match(litPipeline.fragment.module.code, /fn cascadeVisibility/);
+    assert.ok(renderer.tintView.uvPerMetre > 0);
+
+    // A still camera keeps every slice; the sun map and the slices are not drawn again.
+    const still = mock.created.renderPasses.length;
+    renderer.render(frame);
+    assert.ok(mock.created.renderPasses.slice(still).every(pass => !/shadow/.test(pass.label)));
+
+    // A moved caster redraws every slice.
+    parts[0].matrix[12] = 0.5;
+    renderer.updateParts(parts);
+    const moved = mock.created.renderPasses.length;
+    renderer.render(frame);
+    const movedLabels = mock.created.renderPasses.slice(moved).map(pass => pass.label);
+    assert.equal(movedLabels.filter(label => label.startsWith('glaze-webgpu-cascade-shadow-pass-')).length, shadowCascades.layerCount);
+
+    const memory = renderer.memoryReport();
+    assert.ok(memory.targetBytes >= 512 * 512 * shadowCascades.layerCount * 4);
+    renderer.dispose();
+    assert.ok(mock.created.textures.filter(texture => texture.label === 'glaze-webgpu-cascade-shadow-maps').every(texture => texture.destroyed));
+    assert.ok(mock.created.buffers.every(buffer => buffer.destroyed));
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('WebGpuCascades redraws only the slices whose fit moved and a new array after a count change (#4362)', () => {
+  const mock = createMockWebGpuEnvironment();
+  const fit = { resolution: 256, layerCount: 2, matrices: new Float32Array(64), fitToCamera() {} };
+  const setSlice = (layer, value) => fit.matrices.fill(value, layer * 16, (layer + 1) * 16);
+  setSlice(0, 1);
+  setSlice(1, 2);
+  const slices = new WebGpuCascades(mock.device, fit, { frameUniformBytes: 256, shadowFrameBindGroupLayout: {} });
+  assert.deepEqual(slices.update({}, false), { layers: [0, 1], reallocated: false });
+  assert.deepEqual(slices.update({}, false), { layers: [], reallocated: false });
+  // The camera moved the far slice only: the near slice keeps its depth.
+  setSlice(1, 3);
+  assert.deepEqual(slices.update({}, false), { layers: [1], reallocated: false });
+  // A moved caster redraws every slice even when no fit moved.
+  assert.deepEqual(slices.update({}, true), { layers: [0, 1], reallocated: false });
+  // A new slice count replaces the array, which holds no depth yet, so every slice draws and the bind group is rebuilt.
+  const firstArray = slices.texture;
+  fit.layerCount = 3;
+  setSlice(2, 4);
+  assert.deepEqual(slices.update({}, false), { layers: [0, 1, 2], reallocated: true });
+  assert.equal(firstArray.destroyed, true);
+  assert.deepEqual(slices.texture.size, [256, 256, 3]);
+  assert.equal(slices.layerViews.length, 3);
+  assert.equal(slices.byteLength(), 256 * 256 * 3 * 4);
+  slices.dispose();
+  assert.equal(slices.texture?.destroyed ?? true, true);
 });
 
 test('WebGPUGlazeRenderer supports skinned and morphed batches and createGlazeRenderer handles startup fallback', async () => {

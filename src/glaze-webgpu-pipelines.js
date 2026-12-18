@@ -42,6 +42,9 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
       { binding: 5, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 6, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       { binding: 7, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      // Cascaded sun shadows (src/glaze-webgpu-cascades.js). A renderer without cascades binds a one-texel array here.
+      { binding: 8, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
+      { binding: 9, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
     ],
   });
   const tintFrameBindGroupLayout = device.createBindGroupLayout({
@@ -261,12 +264,15 @@ export function ensureWebGpuDeformedShadowPipelines(
   return pipelines.deformedShadowPipelines;
 }
 
-/** Looks up or compiles a cached lit PBR pipeline variant for the requested raster and deformation state. */
+/**
+ * Looks up or compiles a cached lit PBR pipeline variant for the requested raster and deformation state. The view
+ * transform and `cascades` are fixed for one renderer, and `pipelines` belongs to one renderer, so neither is in the key.
+ */
 export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, colorFormat, depthFormat, samples, viewTransform },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, colorFormat, depthFormat, samples, viewTransform, cascades = null },
 ) {
   const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}`;
   const cached = pipelines.litPipelines.get(pipelineKey);
@@ -277,7 +283,7 @@ export function getOrCreateWebGpuLitPipeline(
   if (!shaderModule) {
     shaderModule = device.createShaderModule({
       label: `glaze-webgpu-lit-module-${moduleKey}`,
-      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap }),
+      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, cascades }),
     });
     pipelines.opaqueModules.set(moduleKey, shaderModule);
   }
