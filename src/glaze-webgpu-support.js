@@ -102,7 +102,10 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   occlusionMap: TEXTURE_MAP,
   emissiveMap: TEXTURE_MAP,
   transmission: refuse('transmission requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
-  coat: refuse('clear coat requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  // The coat strength and roughness ride in the instance record (src/glaze-webgpu-surface-lobes.js). The coat textures
+  // (clearcoatTexture and the others) arrive through layerMaps, which stays refused below.
+  clearcoat: DRAWN,
+  clearcoatRoughness: DRAWN,
   sheen: refuse('sheen requires WebGL2 (#4363)'),
   snippet: refuse('material snippets require WebGL2 (#4363)'),
   opacityBias: refuse('opacityBias requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),

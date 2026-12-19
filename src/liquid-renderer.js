@@ -365,10 +365,11 @@ export function drawGlassBackFaces(renderer, liquids, width, height, cachedMetad
     return null;
   }
   const target = ensureGlassBackTarget(renderer, width, height, false, backend);
-  // The previous frame left these bound to the attachments; drawing into them while the program samples them is a feedback loop.
-  unbindBackFaceTextures(backend);
   if (!farLayer) renderer.glassBackFarFaces?.release();
   const farTarget = farLayer ? ensureGlassBackTarget(renderer, width, height, true, backend) : null;
+  // The previous frame left these bound to the attachments, and building a target leaves its textures on its own unit; drawing into
+  // them while the program samples them is a feedback loop (GL_INVALID_OPERATION, #4378). So both targets are built first.
+  unbindBackFaceTextures(backend);
   drawBackLayer(renderer, target, closedBatches, firstInstances, width, height, false, backend);
   if (farTarget) drawBackLayer(renderer, farTarget, closedBatches, firstInstances, width, height, true, backend);
   bindBackFaceTarget(backend, renderer, target, farTarget);
