@@ -533,7 +533,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, cutout = false } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -826,9 +826,9 @@ fn fragmentMain(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -
 ${clip ? '  discardClipped(input.worldPosition);\n' : ''}${baseSampleLine}  let instance = instances[input.instanceId];
   let hasBaseMapFlag = instance.emissiveAndBaseMap.w > 0.5;
   let textureAlpha = ${textureAlphaExpr};
-  let alphaMode = instance.alphaAndMaterial.z;
+  let alphaMode = ${cutout ? '1.0' : 'instance.alphaAndMaterial.z'};
   let opacity = instance.alphaAndMaterial.x;
-  let alphaCutoff = instance.alphaAndMaterial.y;
+  let alphaCutoff = ${cutout ? '0.999' : 'instance.alphaAndMaterial.y'};
   var alpha = 1.0;
   if (alphaMode > 0.5) {
     let rawAlpha = opacity * textureAlpha;
