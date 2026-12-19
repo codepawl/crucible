@@ -1,1 +1,0 @@
-- The WebGPU Glaze renderer draws reflection probes and scenes lit by an HDRI, so a reflecting object or an HDRI room looks the same on both backends, floors facing straight up included (#4363)
