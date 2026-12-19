@@ -186,6 +186,33 @@ function areaLightScene({ sunOff = false, portal = false } = {}) {
   return recipe;
 }
 
+// Blended panes (#4363): every pane of one material shares a batch, and the panes of the materials alternate in depth, so the two
+// renderers must interleave the batches to draw them back to front. `count` panes in `materialCount` materials; a pane count of 60 or
+// more makes a run list longer than the 48 runs WebGL2 draws before it falls back to whole batches in mean depth order.
+function blendOrderScene({ count = 9, materialCount = 3 } = {}) {
+  const recipe = plainPbrScene();
+  const colors = [[0.9, 0.18, 0.12], [0.12, 0.45, 0.9], [0.95, 0.8, 0.15]];
+  recipe.geometries = [{ id: 'pane', type: 'box', bevel: 0.01 }, { id: 'floor', type: 'box' }];
+  recipe.materials = [
+    { id: 'ground', color: [0.3, 0.3, 0.32], metallic: 0, roughness: 0.85 },
+    ...Array.from({ length: materialCount }, (_, index) => ({ id: `glass-${index}`, color: colors[index], metallic: 0, roughness: 0.3, alphaMode: 'blend', opacity: 0.55 })),
+  ];
+  recipe.nodes = [
+    { id: 'ground', geometry: 'floor', material: 'ground', translation: [0, -0.03, -2], scale: [8, 0.06, 9] },
+    ...Array.from({ length: count }, (_, index) => ({
+      id: `pane-${index}`,
+      geometry: 'pane',
+      material: `glass-${index % materialCount}`,
+      translation: [-1.3 + (index * 2.6) / Math.max(count - 1, 1), 0.7, -index * (6 / count)],
+      scale: [1.5, 1.3, 0.04],
+    })),
+  ];
+  recipe.camera = { eye: [0.4, 1.5, 5.2], target: [0, 0.7, -2], fov: 40, near: 0.1, far: 60 };
+  recipe.environment = { ...recipe.environment, ground: false, pointLights: [] };
+  delete recipe.motion;
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
@@ -202,6 +229,8 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'area-lights', recipe: areaLightScene },
   { name: 'area-lights-only', recipe: () => areaLightScene({ sunOff: true }) },
   { name: 'area-lights-portal', recipe: () => areaLightScene({ portal: true }) },
+  { name: 'blend-order', recipe: blendOrderScene },
+  { name: 'blend-order-many-runs', recipe: () => blendOrderScene({ count: 60, materialCount: 2 }) },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },
