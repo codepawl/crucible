@@ -23,6 +23,8 @@ struct MapParameters {
   flags: vec4<f32>,
   box: vec4<f32>,
   height: vec4<f32>,
+  detailReserved: array<vec4<f32>, 2>,
+  light: vec4<f32>,
 };
 @group(2) @binding(10) var<uniform> mapParameters: MapParameters;
 

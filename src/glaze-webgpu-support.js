@@ -4,6 +4,7 @@
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
+import { lightMapRefusal } from './glaze-webgpu-light-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 
 const isEmpty = value => value === undefined || value === null;
@@ -140,8 +141,9 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   irradianceGrid: refuse('irradiance grids require WebGL2 (#4363)'),
   layerMaps: refuse('layered materials require WebGL2 (#4363)'),
   layers: refuse('layered materials require WebGL2 (#4363)'),
-  lightMap: refuse('light maps require WebGL2 (#4360)'),
-  lightMapScale: refuse('light maps require WebGL2 (#4360)'),
+  // A baked light map (src/glaze-webgpu-light-map.js): checkPart refuses the geometry and values WebGL2 throws on.
+  lightMap: TEXTURE_MAP,
+  lightMapScale: DRAWN,
   lightMask: refuse('light masks require WebGL2 (#4360)'),
   moss: refuse('moss cover requires WebGL2 (#4363)'),
   mossColor: refuse('moss cover requires WebGL2 (#4363)'),
@@ -376,6 +378,8 @@ function checkPart(part, reasons) {
   if (part?.material?.boxMapScale > 0 && ['mask', 'blend'].includes(part.material.alphaMode)) reasons.push('box mapping with alphaMode mask or blend requires WebGL2 (#4360)');
   const heightReason = heightParallaxRefusal(part?.material);
   if (heightReason) reasons.push(heightReason);
+  const lightMapReason = lightMapRefusal(part);
+  if (lightMapReason) reasons.push(lightMapReason);
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }

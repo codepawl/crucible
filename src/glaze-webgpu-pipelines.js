@@ -1,6 +1,7 @@
 import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { createWebGpuDeformationBindGroupLayout } from './glaze-webgpu-deformation.js';
 import { HEIGHT_MAP_SAMPLER_BINDING, HEIGHT_MAP_TEXTURE_BINDING } from './glaze-webgpu-height-map.js';
+import { LIGHT_MAP_SAMPLER_BINDING, LIGHT_MAP_TEXTURE_BINDING, LIGHT_UV_VERTEX_LAYOUT } from './glaze-webgpu-light-map.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING } from './glaze-webgpu-material-maps.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
 import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
@@ -95,6 +96,9 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
       // The height texture of a parallax relief (src/glaze-webgpu-height-map.js); a shader without a height map declares neither binding.
       { binding: HEIGHT_MAP_TEXTURE_BINDING, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: HEIGHT_MAP_SAMPLER_BINDING, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      // The light texture of a baked light map (src/glaze-webgpu-light-map.js), declared by a shader with a light map only.
+      { binding: LIGHT_MAP_TEXTURE_BINDING, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: LIGHT_MAP_SAMPLER_BINDING, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
     ],
   });
   const deformBindGroupLayout = createWebGpuDeformationBindGroupLayout(device);
@@ -283,18 +287,18 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0 },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, lightMap = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0 },
 ) {
-  const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${compositeMode}`;
+  const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${compositeMode}:${lightMap ? 1 : 0}`;
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${compositeMode}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${compositeMode}:${lightMap ? 1 : 0}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     shaderModule = device.createShaderModule({
       label: `glaze-webgpu-lit-module-${moduleKey}`,
-      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, cascades, height, clip, compositeMode }),
+      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, lightMap, cascades, height, clip, compositeMode }),
     });
     pipelines.opaqueModules.set(moduleKey, shaderModule);
   }
@@ -319,7 +323,7 @@ export function getOrCreateWebGpuLitPipeline(
       }
     : { format: colorFormat };
   const buffers = hasBaseMap
-    ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT]
+    ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT, ...(lightMap ? [LIGHT_UV_VERTEX_LAYOUT] : [])]
     : [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT];
   const pipeline = device.createRenderPipeline({
     label: `glaze-webgpu-lit-${pipelineKey}`,

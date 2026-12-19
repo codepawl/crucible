@@ -7,8 +7,11 @@ import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 export const MATERIAL_MAP_COUNT = 5;
 /** Bindings of group 2: texture then sampler for each map in this order, then one uniform buffer. */
 export const MATERIAL_MAP_PARAMETER_BINDING = 10;
-/** 12 floats of scales and flags (packMaterialMapParameters), then the 4 of the height block (src/glaze-webgpu-height-map.js). */
-export const MATERIAL_MAP_PARAMETER_FLOATS = 16;
+/**
+ * 12 floats of scales and flags (packMaterialMapParameters), the 4 of the height block (src/glaze-webgpu-height-map.js), 8 reserved for the
+ * detail normal map, then the 4 of the light block (src/glaze-webgpu-light-map.js).
+ */
+export const MATERIAL_MAP_PARAMETER_FLOATS = 28;
 const MAXIMUM_ANISOTROPY = 16;
 const LINEAR_MIPMAP_NEAREST = 9985;
 const MAXIMUM_BAKED_ALPHA = 254;
@@ -38,7 +41,7 @@ export function materialMapDescriptors(material) {
 }
 
 export function hasMaterialMaps(material) {
-  return materialMapDescriptors(material).some(Boolean);
+  return materialMapDescriptors(material).some(Boolean) || Boolean(material?.lightMap);
 }
 
 /** The reason one descriptor cannot be drawn exactly as WebGL2 draws it, or null. */
