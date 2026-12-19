@@ -4,6 +4,25 @@ Build a scene once. Make it interactive. Export the frame or film.
 
 Crucible is an open, optimized 3D engine that you run in your own pages, with shared geometry, deterministic animation and a bounded media pipeline.
 
+## A waterfall that moves when you scrub
+
+Use the WebGL2 renderer. Add the returned parts before creating the renderer. Each jet travels from its lip to its hit point in metres, with Y up. A pool adds ripples and spray at the hits on its surface.
+
+```js
+import { createWaterfall } from '@codepawlhq/crucible/addons/nature';
+
+const falls = createWaterfall({
+  jets: [{ lip: [0, .2, -.18], hit: [.04, 0, 0], width: .04 }],
+  pool: { center: [0, 0, 0], width: .5, depth: .25 },
+});
+parts.push(...falls.parts);
+// After creating the renderer, call both lines on every frame.
+renderer.updateParts(falls.seek(seconds));
+renderer.render({ ...camera, time: seconds });
+```
+
+Pass 1 to 16 jets. The optional downwardSpeed defaults to 0.15 m/s. The flight time follows gravity. The moving edges, waves and droplets are visual approximations. Leave space for the pool mesh above the rock. The material hooks need WebGL2 and the same clock as the geometry.
+
 ## A pond with weathered rocks and intersecting ripples
 
 Use the same world coordinates for the waterline on every rock. A ripple stays where the fish struck the water even after the fish moves on. These optional JavaScript helpers leave the scene and its materials under your control.
@@ -175,7 +194,7 @@ Addons are separate imports, so the core stays small.
 | Import | Holds |
 | --- | --- |
 | `crucible/addons/model` | loadSampleModel, assembleSampleModel |
-| `crucible/addons/nature` | createNatureWorld |
+| `crucible/addons/nature` | createNatureWorld, createWaterfall |
 | `crucible/addons/motion` | createMotionScene |
 | `crucible/addons/canvas2d` | 2D recipes |
 | `crucible/addons/gltf` | Optional asset decoding |

@@ -436,3 +436,4 @@ export function createNatureWorld({ seed = 67, detail = 'balanced' } = {}) {
 }
 
 export { createRockWeathering, createPondRipples } from './pond.js';
+export { createWaterfall } from './waterfall.js';

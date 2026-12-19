@@ -1,0 +1,1 @@
+- Add moving streams, impact waves and spray to a WebGL2 scene with `createWaterfall` in the nature addon (#4523)
