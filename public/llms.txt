@@ -47,7 +47,7 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 ## All tools
 
 - `scene_capabilities`: Index of supported recipe features and runtime budgets; pass topic for detail.
-- `scene_create`: Create a scene from a JSON recipe; returns sessionId.
+- `scene_create`: Create a scene or estimate its resource needs.
 - `scene_asset_catalog`: List GLB, BVH, image, HDRI, and look IDs in --assets and packs; topic packs.
 - `scene_create_asset`: Create a scene from a catalog GLB and editable asset recipe; returns sessionId.
 - `scene_inspect`: Read revision, counts, selected nodes, bounds/measure, physics report, and performance metrics.

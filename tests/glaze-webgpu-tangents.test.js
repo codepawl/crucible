@@ -125,9 +125,9 @@ test('the draw binds the tangent buffer in the slot after the other streams', ()
 });
 
 test('the lit streams of a batch come from one place', () => {
-  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, water: { surface: true } }), { withNormal: true, withUv: true, withSkyVisibility: true, withTangent: true, withLightMap: false });
-  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, hasLightMap: true }), { withNormal: true, withUv: true, withSkyVisibility: false, withTangent: true, withLightMap: true });
-  assert.deepEqual(litVertexStreams({ hasBaseMap: false }), { withNormal: true, withUv: false, withSkyVisibility: false, withTangent: false, withLightMap: false });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, water: { surface: true } }), { withNormal: true, withUv: true, withSkyVisibility: true, withTangent: true, withColor: false, withLightMap: false });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, hasLightMap: true }), { withNormal: true, withUv: true, withSkyVisibility: false, withTangent: true, withColor: false, withLightMap: true });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: false }), { withNormal: true, withUv: false, withSkyVisibility: false, withTangent: false, withColor: false, withLightMap: false });
 });
 
 test('a normal map on glTF tangents is supported, a detail map on them keeps its refusal (#4360)', () => {

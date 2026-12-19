@@ -42,6 +42,10 @@ The channel rules follow the [glTF 2.0 specification](https://registry.khronos.o
 - Roughness keeps the renderer's minimum of `0.075` and derivative-based specular filtering.
 - `normalScale` holds two finite floats for X and Y. A negative value inverts that tangent axis.
 
+## Vertex colors
+
+On WebGL2 and WebGPU, `geometry.colors` supplies three linear RGB values per vertex. The interpolated tint multiplies the material's base color and its color map. For example, a tint of `[1, 0.5, 0.5]` keeps red and halves green and blue. A level of detail without colors keeps the original base color.
+
 ## Tangents and normal maps
 
 A geometry with `tangents`, a `Float32Array` of four values per vertex (x, y, z, handedness 1 or -1), shades its normal map with them. The bitangent is `cross(normal, tangent) * handedness`, as in glTF. A `tangents` array that does not match the vertex count is refused.

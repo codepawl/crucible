@@ -125,6 +125,14 @@ A recipe places a catalog asset with an `asset` node field (see [the scene guide
 
 ### Asset names
 
+### Check the size of a scene before opening it
+
+{since 0.30.0} Send `scene_create` with `{ "recipe": …, "estimateOnly": true }` to see which budgets a shot crosses. The estimate resolves catalog names and reports the pinned recipe size, distinct placed GLBs, placements, animated placements, tracks, key counts, largest files and estimated texture MiB. It opens no preview or session. Use the same request without `estimateOnly` to build. The report counts top-level tracks and placed GLBs. It does not predict GPU memory, generated children, IK keys, normalized recipe growth, other sources such as image sequences, or successful rendering.
+
+For a dense local assembly, start the server with `--large-scenes on`. This is a host choice. The default is off. The flag raises the stdio line from 2 to 16 MiB and the recipe from 1 to 12 MiB. A line beyond the limit is discarded through its newline. The server reports a JSON-RPC error with null ID and accepts the next line. The bundled client checks the limit before writing. Keep each scene under 4096 authored nodes. In this mode a scene can expand to 16384 nodes including generated parts, with at most 4096 placements of 96 different assets. Up to 16 placements may play independent clips. A placed GLB supports up to 3 million vertices. Ordinary motion tracks allow up to 512 tracks, 1024 keys per track and 65536 total keys.
+
+The combined asset ceiling stays at 64 MiB by default. For example, on a machine with enough memory for a 118 MiB model, use `--large-scenes on --max-asset-bytes 134217728`. Placed GLB data for scene creation and render jobs travels to the preview page in chunks of at most 4 MiB of base64. The full data and decoded meshes still need memory. Reduce the assets if preview memory is tight. Large mode is for procedural recipes. It does not raise separate limits on imported asset scenes, edit batches or other tools.
+
 The asset ID is the SHA-256 of the file, so it changes on every re-export. A placement can name the file instead, with `asset: { "name": "sheep_body.glb" }` in `scene_create` and in a `scene_apply` add-node, or `assetName` beside `format` in the `scene_create_asset` recipe. Pass exactly one of `id` and `name`.
 
 The server resolves the name when the call arrives and keeps only the ID. So the scene, its checkpoints and its render jobs stay pinned to the exact file. The name is the one `scene_asset_catalog` lists (`pack/file.glb` for a pack file) and must match exactly. An unknown name is refused with the nearest names, and two GLBs under one name are refused with a request to pass the ID.
@@ -705,7 +713,7 @@ The agent cannot add a note of its own, because the server only collects the fai
 | Unique geometry vertices | 250000 |
 | Unique geometry buffers | 32 MiB |
 | Recipe or command JSON | 1 MiB |
-| Incoming stdio buffer | 2 MiB |
+| Incoming stdio buffer | 2 MiB, or 16 MiB with `--large-scenes on` |
 | Preview dimensions | 64 to 1024 pixels per dimension (image jobs: up to 3840x2160, stills and video up to 1920x1080) |
 | Default preview dimensions | 768 by 512 pixels |
 | PNG payload | 1 MiB |
