@@ -115,6 +115,14 @@ export class InstanceSelection {
   }
 }
 
+// A sphere around a flat rock can reach the water even when every transformed corner
+// is below the mirror's clip plane. Include the same wind and rounding margin as the frustum.
+function belowMirror(y, plane, matrix, offset, halfSize, padding) {
+  const top = y + Math.abs(matrix[offset + 1]) * halfSize[0]
+    + Math.abs(matrix[offset + 5]) * halfSize[1] + Math.abs(matrix[offset + 9]) * halfSize[2];
+  return top + padding < plane;
+}
+
 /**
  * Splits a batch's instances into the ones that touch the frustum, by level. `bounds` is the geometry's bounding
  * sphere, `levelErrors` the error of each level in geometry units (level 0 is 0), and `pixelsPerUnit` the pixels
@@ -135,7 +143,9 @@ export function selectInstances(selection, { instanceData, instanceCount, stride
     const worldScale = largestColumnLength(instanceData, offset);
     const reach = bounds.radius * worldScale + margin;
     const padding = margin + 1e-5 * (1 + reach + Math.abs(x) + Math.abs(y) + Math.abs(z));
-    if (y + reach < belowHeight || isOutsideFrustum(planes, x, y, z, reach, instanceData, offset, hasLevels ? null : bounds.halfSize, padding)) continue;
+    const box = hasLevels ? null : bounds.halfSize;
+    if (y + reach < belowHeight || (box && y < belowHeight && belowMirror(y, belowHeight, instanceData, offset, box, padding))) continue;
+    if (isOutsideFrustum(planes, x, y, z, reach, instanceData, offset, box, padding)) continue;
     let level = 0;
     if (hasLevels || minimumPixelRadius > 0) {
       const depth = viewProjection[3] * x + viewProjection[7] * y + viewProjection[11] * z + viewProjection[15];

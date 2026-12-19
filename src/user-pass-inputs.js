@@ -169,11 +169,12 @@ function createInputTexture(backend, width, height, bytes = null) {
 
 /**
  * The runtime of `needs` and `luts` for one renderer. `draw` renders the render passes the passes ask for before the lit frame and
- * keeps a copy of each (the render pass target holds only the last one); a frame whose passes ask for none draws nothing.
+ * copies only inputs whose target will be reused; a frame whose passes ask for none draws nothing.
  * The object ID pass is drawn last, so it stays in renderer.passSupport.texture where the `objects` mask reads it.
  */
 export function createPassInputs(renderer, backend = backendFor(renderer)) {
   const captured = new Map();
+  let directInput = null;
   const paletteTextures = new Map();
 
   function needsOf(passes) {
@@ -205,6 +206,7 @@ export function createPassInputs(renderer, backend = backendFor(renderer)) {
   return {
     /** Draws what the passes need. `renderPass(passFrame)` is the renderer's own render. */
     draw(renderPass, frame, passes, { objectIdDrawn = false } = {}) {
+      directInput = null;
       const needs = needsOf(passes);
       const capturedNeeds = CAPTURED_ORDER.filter(need => needs.has(need));
       const usesObjects = passes.some(pass => pass.objects);
@@ -215,7 +217,11 @@ export function createPassInputs(renderer, backend = backendFor(renderer)) {
       const { width, height } = renderer.canvas;
       for (const need of capturedNeeds) {
         drawInput(renderPass, { ...frame, pass: need, previousCamera: undefined });
-        capture(need, width, height);
+        // A later pass, including a volume's emission mask, can overwrite the shared target.
+        // Float inputs still need the original conversion to RGBA8.
+        const volumes = frame.environment?.localVolumes ?? renderer.environment?.localVolumes;
+        if (!drawsObjectIds && need === capturedNeeds.at(-1) && !volumes?.length && !frame.passFloat) directInput = need;
+        else capture(need, width, height);
       }
       if (drawsObjectIds) drawInput(renderPass, { ...frame, pass: 'objectId', previousCamera: undefined });
     },
@@ -224,7 +230,7 @@ export function createPassInputs(renderer, backend = backendFor(renderer)) {
     bind(pass, locations) {
       for (const need of pass.needs ?? []) {
         if (need === 'objectId') continue;
-        backend.bindTextureUnit(CAPTURED_UNITS[need], captured.get(need).texture);
+        backend.bindTextureUnit(CAPTURED_UNITS[need], need === directInput ? renderer.passSupport.texture : captured.get(need).texture);
         backend.uniform1i(locations[`scene${need[0].toUpperCase()}${need.slice(1)}`], CAPTURED_UNITS[need]);
       }
       Object.entries(pass.luts ?? {}).sort(([first], [second]) => (first < second ? -1 : 1)).forEach(([name, lut], index) => {
@@ -257,6 +263,7 @@ export function createPassInputs(renderer, backend = backendFor(renderer)) {
     releaseCaptures() {
       captured.forEach(copy => backend.deleteTexture(copy.texture));
       captured.clear();
+      directInput = null;
     },
 
     dispose() {

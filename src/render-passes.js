@@ -94,6 +94,40 @@ export function installRenderPasses(renderer) {
     return fallbackBackend ??= backendFor(renderer);
   }
   let target = null;
+  // Only rigid opaque batches have normals independent of the animation clock. Keep
+  // the completed input in its own target until another pass writes that target.
+  let normals = null;
+
+  function invalidateNormals() {
+    normals = null;
+  }
+
+  function canReuseNormals(eye) {
+    const previous = normals;
+    normals = null;
+    if (!previous || !renderer.passSupport.capturing || renderer.passSupport.overlay ||
+        previous.target !== target || previous.program !== renderer.program || previous.batches !== renderer.batches ||
+        previous.moveCount !== renderer.partsMoveCount || previous.culling !== renderer.culling ||
+        previous.pixelError !== renderer.lodPixelError || previous.reversed !== renderer.reversedDepth ||
+        !previous.projection.every((value, i) => value === renderer.viewProjection[i]) ||
+        !previous.eye.every((value, i) => value === eye[i]) ||
+        !previous.bounds.every((box, i) => box === renderer.batches[i].bounds)) return false;
+    normals = previous;
+    return true;
+  }
+
+  function rememberNormals(eye) {
+    if (renderer.passSupport.overlay || renderer.pixelGrid?.active || renderer.clipPlaneCount || renderer.mirrorCulling ||
+        renderer.batches.some(batch => !batch.cullable || batch.swayReach || batch.crowd || batch.clipPlanes ||
+          batch.alphaMode !== 'opaque' || batch.parts[0].material.snippet ||
+          ![undefined, 'surface', 'gltf', 'unlit'].includes(batch.parts[0].material.tag))) return;
+    normals = {
+      target, program: renderer.program, batches: renderer.batches,
+      moveCount: renderer.partsMoveCount, culling: renderer.culling, pixelError: renderer.lodPixelError,
+      reversed: renderer.reversedDepth, projection: renderer.viewProjection.slice(), eye: Array.from(eye),
+      bounds: renderer.batches.map(batch => batch.bounds),
+    };
+  }
   let copyProgram = null;
   let copyTextureUniform = null;
   let cachedProgram = null;
@@ -122,6 +156,7 @@ export function installRenderPasses(renderer) {
   }
 
   function releaseTargets() {
+    invalidateNormals();
     if (!target) return;
     const activeBackend = backend();
     activeBackend.deleteTexture(target.texture);
@@ -161,6 +196,7 @@ export function installRenderPasses(renderer) {
       renderer.renderTargets.record('passColor', { width, height, format: float ? 'RGBA16F' : 'RGBA8' });
       renderer.renderTargets.record('passDepth', { width, height, format: floatDepth ? 'DEPTH_COMPONENT32F' : 'DEPTH_COMPONENT24' });
     }
+    if (mode !== RENDER_PASS_MODES.normal || renderer.pixelGrid?.active || renderer.clipPlaneCount) invalidateNormals();
     return mode;
   }
 
@@ -324,6 +360,9 @@ export function installRenderPasses(renderer) {
 
   renderer.passSupport = {
     overlay: null,
+    canReuseNormals,
+    rememberNormals,
+    invalidateNormals,
     prepare,
     get framebuffer() { return target?.framebuffer ?? null; },
     // The pass colour of the last pass frame; object motion blur reads the object IDs from it.

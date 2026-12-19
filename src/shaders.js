@@ -926,7 +926,11 @@ ${featureCode("mainStart")}#ifdef SHADOW_IN_FRAGMENT
   vec3 viewDirection = normalize(eye - worldPosition);
   vec3 geometricNormal = normal;
   if (USES_NORMAL_MAP) normal = ensureValidReflection(geometricNormal, viewDirection, BOX_MAPPED ? boxMappedNormal(normal) : mappedNormal(normal));
-  vec3 color = mix(baseColor, armorColor, step(0.5, surface.w) * (1.0 - step(1.5, surface.w)));
+${featureCode("surfaceHook") || featureCode("emissionHook") ? '' : `  if (USES_RENDER_PASS && renderPassMode == 2.0 && !USES_ALPHA_MODE) {
+    outputColor = vec4(normal * 0.5 + 0.5, 1.0);
+    return;
+  }
+`}  vec3 color = mix(baseColor, armorColor, step(0.5, surface.w) * (1.0 - step(1.5, surface.w)));
   if (!USES_SPLAT) color *= vertexTint;
   float textureAlpha = 1.0;
   if (USES_BASE_MAP) {

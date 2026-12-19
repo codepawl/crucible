@@ -60,6 +60,20 @@ test('a tall narrow box outside a side plane stays visible when rotated, swaying
   assert.equal(selectionFor([[7.4, 0, 0]], { bounds }).visibleCount, 1);
 });
 
+test('the mirror rejects submerged flat boxes but keeps tilted, swaying and multi-level instances', () => {
+  const bounds = { center: [0, 0, 0], radius: 4, halfSize: [3, 0.1, 1] };
+  const positions = [[0, -1, 0]];
+  const options = { bounds, belowHeight: 0 };
+  assert.equal(selectionFor(positions, { bounds }).visibleCount, 1);
+  assert.equal(selectionFor(positions, options).visibleCount, 0);
+  assert.equal(selectionFor(positions, { ...options, margin: 1 }).visibleCount, 1);
+  assert.equal(selectionFor(positions, { ...options, levelErrors: [0, 1] }).visibleCount, 1);
+  assert.equal(selectionFor([[0, -0.1, 0]], options).visibleCount, 1);
+  const rotated = instanceData(positions);
+  mat4.rotateZ(rotated, rotated, Math.PI / 2);
+  assert.equal(selectionFor(positions, { ...options, instanceData: rotated }).visibleCount, 1);
+});
+
 test('a sphere that only touches the frustum edge is kept, and scale grows its reach', () => {
   const nearEdge = [[9.5, 0, 0]];
   assert.equal(selectionFor(nearEdge).visibleCount, 0);

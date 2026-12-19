@@ -67,8 +67,8 @@ const CAMERA = { eye: [0, 9, 11], target: [0, 0.5, 0], fov: 42, up: [0, 1, 0] };
 const PASS_BUDGET_NOTE = 'each need draws its render pass once before the lit frame';
 
 // Draws a grid of 20 boxes on a slab and a glowing box through the given passes; returns the bytes and the render passes drawn.
-async function drawProbe(page, passes) {
-  const task = async ({ imageSize, camera, passes }) => {
+async function drawProbe(page, passes, repeat = false) {
+  const task = async ({ imageSize, camera, passes, repeat }) => {
     const { box } = await import('/src/geometry.js');
     const { CrucibleRenderer } = await import('/src/renderer.js');
     const { installRenderPasses } = await import('/src/render-passes.js');
@@ -104,13 +104,35 @@ async function drawProbe(page, passes) {
     renderer.userPasses.setAntialias('off');
     renderer.userPasses.set(passes);
     const frame = { ...camera, time: 0, wind: 0, exposure: 1 };
+    const counts = [];
+    const draw = renderer.drawBatch;
+    let normalDraws = 0;
+    if (repeat) renderer.drawBatch = function (...args) {
+      if (this.renderingPass && args[1]) normalDraws++;
+      return draw.apply(this, args);
+    };
     renderer.render(frame);
     copyContext.drawImage(canvas, 0, 0, imageSize, imageSize);
     const bytes = Array.from(copyContext.getImageData(0, 0, imageSize, imageSize).data);
+    let samePixels;
+    if (repeat) {
+      counts.push(normalDraws);
+      renderer.render(frame);
+      counts.push(normalDraws);
+      copyContext.drawImage(canvas, 0, 0, imageSize, imageSize);
+      samePixels = copyContext.getImageData(0, 0, imageSize, imageSize).data.every((value, index) => value === bytes[index]);
+      frame.eye[0] += 1;
+      renderer.render(frame);
+      counts.push(normalDraws);
+      parts[1].matrix[12] += 0.5;
+      renderer.updateParts([parts[1]]);
+      renderer.render(frame);
+      counts.push(normalDraws);
+    }
     renderer.dispose();
-    return { bytes, drawnPasses };
+    return { bytes, drawnPasses, counts, samePixels };
   };
-  return page.evaluate(task, { imageSize: IMAGE_SIZE, camera: CAMERA, passes });
+  return page.evaluate(task, { imageSize: IMAGE_SIZE, camera: CAMERA, passes, repeat });
 }
 
 const pixelsOf = ({ bytes }) => Array.from({ length: bytes.length / 4 }, (_, index) => bytes.slice(index * 4, index * 4 + 4));
@@ -124,6 +146,19 @@ test('objectIdAt reads the raw 24-bit part ID, past the 16 part cap of the objec
     for (let identifier = 1; identifier <= 22; identifier++) assert.ok(identifiers.has(identifier), `part ID ${identifier} is visible`);
     assert.ok(Math.max(...identifiers) > 16, 'IDs run past 16');
     assert.deepEqual(result.drawnPasses, ['objectId']);
+  });
+});
+
+test('a repeated static normal input skips the geometry draw until the camera or parts move', async context => {
+  await withDevServerPage(context, async page => {
+    const fragment = 'vec4 userPass(vec2 uv) { return vec4(normalAt(uv) * 0.5 + 0.5, 1.0); }';
+    const result = await drawProbe(page, [{ name: 'repeat', needs: ['normal'], fragment }], true);
+    const [first, repeated, camera, moved] = result.counts;
+    assert.ok(first > 0);
+    assert.equal(repeated, first);
+    assert.equal(result.samePixels, true);
+    assert.ok(camera > repeated);
+    assert.ok(moved > camera);
   });
 });
 
