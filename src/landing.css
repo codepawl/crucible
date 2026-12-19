@@ -194,6 +194,7 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 }
 .landing .tile-title.big { font-size: clamp(24px, 2.5vw, 28px); line-height: 1.18; }
 .landing .tile-meta {
+  text-wrap: pretty;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -305,11 +306,11 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   padding: 0 22px;
   font-size: 15px;
 }
-.landing .section h2:not(.tile-title):not(.story-title) { font: var(--heading-weight) clamp(26px, 3vw, 36px)/1.12 var(--display); letter-spacing: var(--display-tracking); }
+.landing .section h2:not(.tile-title):not(.story-title) { font: var(--heading-weight) clamp(26px, 3vw, 36px)/1.12 var(--display); letter-spacing: var(--display-tracking); text-wrap: balance; }
 .landing .section h3:not(.tile-title) { font: 600 20px/1.2 var(--display); letter-spacing: -0.015em; }
 .landing .heading-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
-.landing .heading-row nav { display: flex; gap: 18px; font-size: 14.5px; color: var(--soft); }
-.landing .heading-row nav a { text-decoration: none; transition: color 140ms ease; }
+.landing .heading-row nav { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14.5px; color: var(--soft); }
+.landing .heading-row nav a { text-decoration: none; white-space: nowrap; transition: color 140ms ease; }
 .landing .heading-row nav a:hover { color: var(--fg); }
 .landing .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 44px; align-items: start; }
 .landing .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: start; min-width: 0; }
@@ -466,6 +467,10 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   .landing .story.is-static .still { grid-column: 1; grid-row: auto; max-height: 46vh; }
 }
 @media (max-width: 520px) {
+  /* The section, its band and the card each pad the install command; trimming the card and the code keeps the scoped
+     package name and its version on one line in the phone install card. */
+  .landing .setup-card { padding: 18px 16px; }
+  .landing .command code { padding-inline: 8px; font-size: 11.5px; }
   .landing .frame .poster { height: 36%; }
   .landing .pin { grid-template-rows: minmax(0, 36%) minmax(0, 1fr); }
   .landing .words { margin-bottom: 56px; }

@@ -59,7 +59,8 @@
 .themed .site-check-icon { color: var(--site-success); }
 .themed .doodle-svg { display: block; width: 64px; height: 64px; flex: none; color: var(--fg); margin-bottom: 4px; }
 .themed .doodle-svg .doodle-wash { fill: var(--doodle-wash); stroke: none; }
-.themed .code-line { display: block; opacity: 1; padding-inline: 16px; margin-inline: -16px; }
+/* Inline-block keeps the newline between lines from adding a blank line under each one in a pre-wrap block. */
+.themed .code-line { display: inline-block; box-sizing: border-box; width: calc(100% + 32px); vertical-align: top; opacity: 1; padding-inline: 16px; margin-inline: -16px; }
 .themed .code-line.is-active-line { background: var(--code-active-line); }
 
 .themed .nav {
@@ -86,13 +87,47 @@
 .themed .brand { display: inline-flex; align-items: center; gap: 7px; font: 600 22px/1 var(--wordmark); letter-spacing: -0.035em; text-transform: lowercase; text-decoration: none; }
 .themed .brand picture { display: inline-flex; flex: none; }
 .themed .brand img { width: 20px; height: 20px; display: block; }
-.themed .version { margin-inline-start: -8px; font: 500 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--soft); transform: translateY(4px); }
 .themed .nav-links { margin-inline-start: auto; display: flex; align-items: center; gap: 22px; font-size: 14.5px; }
 .themed .nav-links a { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .themed .nav-links a:not(.button) { color: var(--fg); font-weight: 400; transition: opacity 140ms ease; }
 .themed .nav-links a:not(.button):hover { opacity: 0.62; text-decoration: none; }
+/* The panel hangs from the top bar's right edge, not from the button, so it never runs off the left of a narrow screen. */
+.themed .nav-menu { display: none; }
+.themed .nav-menu summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 8px; color: var(--site-text); cursor: pointer; }
+.themed .nav-menu summary::-webkit-details-marker { display: none; }
+.themed .nav-menu summary:focus-visible { outline: 2px solid var(--site-focus); outline-offset: 2px; }
+.themed .nav-menu .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; }
+.themed .nav-menu-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.themed .nav-menu-panel { position: absolute; top: calc(100% - 4px); right: 12px; min-width: 200px; display: flex; flex-direction: column; padding: 6px; border: 1px solid var(--site-line); border-radius: 12px; background: var(--site-surface-elevated); box-shadow: var(--glass-shadow); }
+.themed .nav-links .nav-menu .nav-menu-panel a { min-height: 44px; padding: 0 12px; border-radius: 8px; justify-content: flex-start; color: var(--site-text); }
+.themed .nav-links .nav-menu .nav-menu-panel a:hover { opacity: 1; background: var(--site-row-hover); }
+.themed .nav-links .nav-menu .nav-menu-panel a[aria-current] { text-decoration: none; font-weight: 500; background: var(--site-row-active); }
 .themed .nav-links a:not(.button)[aria-current] { opacity: 1; font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; text-decoration-color: var(--fg); }
 .themed .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 18px; border: 1px solid var(--button-bg); border-radius: 999px; background: var(--button-bg); color: var(--button-fg); font: 500 14px/1 var(--body); text-decoration: none; cursor: pointer; transition: transform 140ms var(--ease-out), background-color 320ms var(--ease-out), border-color 320ms var(--ease-out), opacity 320ms var(--ease-out); }
+/* The CodePawl account button draws into this slot inside its own shadow root; these only feed it the site colours. */
+.themed .site-account {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  flex: none;
+  font-size: 14px;
+  --codepawl-account-width: auto;
+  --codepawl-account-color: var(--fg);
+  --codepawl-account-button-background: var(--site-surface);
+  --codepawl-account-button-color: var(--fg);
+  --codepawl-account-hover: var(--site-surface-hover);
+  --codepawl-account-avatar-background: var(--site-surface);
+}
+.themed .nav-links .site-account-fallback { color: var(--fg); }
+/* With scripts on, the account button replaces the Sign in link a moment after load, and drawing the link first
+   made the bar flash Sign in and then an avatar. Keep its space undrawn, and show it after 4 s if the button never loads. */
+@media (scripting: enabled) {
+  .themed .site-account-fallback { animation: site-account-fallback-reveal 0s linear 4s both; }
+}
+@keyframes site-account-fallback-reveal {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
 .themed .nav-links a.button,
 .themed .nav-links a.button[aria-current] { background: var(--button-bg); border-color: var(--button-bg); color: var(--button-fg); border-radius: 999px; padding: 0 18px; text-decoration: none; }
 .themed a.button { background: var(--button-bg); border-color: var(--button-bg); color: var(--button-fg); text-decoration: none; }
@@ -190,21 +225,29 @@
   .themed .nav { gap: 12px; }
   .themed .nav-links { gap: 14px; }
   .themed .nav-links a:not(.button) { min-height: 40px; padding: 0 4px; justify-content: center; }
-  .themed .nav-links .wide { display: none; }
+  /* The page links move into the menu, so none of them is out of reach on a phone. */
+  .themed .nav-links > a:not(.button) { display: none; }
+  .themed .nav-menu { display: block; }
+  .themed .nav-links a.button { white-space: nowrap; }
 }
 @media (max-width: 520px) {
   .themed .nav { gap: 10px; padding: 0 14px; }
   .themed .brand { gap: 6px; font-size: 20px; }
   .themed .nav-links { gap: 10px; }
   .themed .nav-links a:not(.button) { padding: 0 4px; }
-  .themed .version { display: none; }
+  /* GitHub stays in the footer, so the account button fits beside Open Studio. */
+  .themed .nav-links .github { display: none; }
+  .themed .nav-links { gap: 8px; }
+  .themed .nav-links a.button { padding: 0 14px; }
   .themed .nav .button { min-height: 40px; padding: 0 12px; }
   .themed .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 /* At 320 px the header ran past the screen and the page scrolled sideways; tighten it so Open Studio stays on one line. */
-@media (max-width: 340px) {
+/* Below 380 px the bar with the account button ran past the screen (23 px at 320, 9 px at 360) and cut Open Studio, so the wordmark
+   leaves and the mark stays; the link keeps its "Crucible home" name. */
+@media (max-width: 380px) {
   .themed .nav { gap: 8px; padding: 0 10px; }
-  .themed .brand { font-size: 18px; }
+  .themed .brand { font-size: 0; gap: 0; }
   .themed .nav-links { gap: 4px; }
   .themed .nav-links a:not(.button) { padding: 0 2px; }
   .themed .nav-links a.button { padding: 0 12px; white-space: nowrap; }

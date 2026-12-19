@@ -187,7 +187,7 @@ Compare at the same `exposure` (three.js `toneMappingExposure`), and note that C
 | `fillIntensity`, `ambientIntensity`, `environmentIntensity` | Unitless multipliers on the fill rig, the sky ambient and the setup's environment map | `AmbientLight`, `HemisphereLight`, `scene.environmentIntensity` | No exact equivalent. |
 
 A three.js scene built before r155 with the legacy light model multiplies each of those intensities by `PI` to get the Crucible value.
-`tests/light-units.test.js` ports a directional, point, spot and area light this way and checks the irradiance each produces against the three.js formula within 2 percent.
+`tests/light-units.test.js` ports a directional, point, spot and area light this way and checks that the irradiance each produces matches the three.js formula within 2 percent.
 
 ## Lighting setups
 

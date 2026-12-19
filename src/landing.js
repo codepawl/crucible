@@ -5,8 +5,10 @@ import './site-shell.css';
 import './landing.css';
 import { initSiteShell } from './site-shell.js';
 import { highlightElement } from './code-highlight.js';
+import { initNavMenu } from './site-nav-menu.js';
 
 initSiteShell();
+initNavMenu();
 import { observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
 import { STUDIO_URL, legacyHomeRedirectUrl } from './studio-links.js';
@@ -39,15 +41,17 @@ function validateRelease(data) {
   return data;
 }
 
+// The command installs under the scoped name, which the code sample on the page imports. A release that is not on npm yet
+// installs from the site tarball that release.json names.
 function installCommandText() {
-  return release.data.installCommand.replace(/^npm install/, PACKAGE_COMMANDS[release.packageManager]);
+  const { packageName, version, installCommand } = release.data;
+  const fromTarball = /https?:\/\//.test(installCommand) || !packageName;
+  const target = fromTarball ? installCommand.replace(/^npm install /, '') : `${packageName}@${version}`;
+  return `${PACKAGE_COMMANDS[release.packageManager]} ${target}`;
 }
 
 function showRelease() {
   const ready = release.status === 'ready';
-  for (const element of document.querySelectorAll('[data-release-version]')) {
-    element.textContent = ready ? `v${release.data.version}` : release.status === 'error' ? 'Release unavailable' : 'Loading release';
-  }
   const installCommand = document.getElementById('package-command');
   if (ready && installCommand) {
     installCommand.textContent = installCommandText();

@@ -7,10 +7,12 @@
 import { textureDescriptorInfo } from './renderer.js';
 import { texturedReplaceSupport } from './shader-registry.js';
 
-// Every texture descriptor a batch binds, including layer and splat-mask maps, so a texture they share is never freed.
+// Every texture descriptor a batch binds, including layer and splat-mask maps and the detail normal and height maps that
+// uploadBatch uploads beside the five material maps, so a texture they share is never freed and none is left behind.
 export function batchTextureDescriptors(batch) {
   const state = batch.mapState;
-  return [...state.slice(0, 5), state[14], ...Object.values(state[18] ?? {}), state[17]?.maskMap].filter(Boolean);
+  const material = batch.parts[0].material;
+  return [...state.slice(0, 5), state[14], ...Object.values(state[18] ?? {}), state[17]?.maskMap, material.detailNormalMap, material.heightMap].filter(Boolean);
 }
 
 function deleteTextures(renderer, descriptors) {

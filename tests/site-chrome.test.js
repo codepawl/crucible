@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { MCP_GUIDE_PATH, STUDIO_URL } from '../src/studio-links.js';
-import { applyChrome, CHROME_PAGES, FOOTERLESS_PAGES, renderFooter, renderHeader, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
+import { ACCOUNT_SIGN_IN, ACCOUNT_WIDGET, applyChrome, CHROME_PAGES, FOOTERLESS_PAGES, renderFooter, renderHeader, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
 
 function readPage(pageName) {
   return readFileSync(new URL(`../site/${pageName}.html`, import.meta.url), 'utf8');
@@ -28,18 +28,22 @@ test('the top bar has the same links in the same order on every page', () => {
   for (const links of linkLists) assert.deepEqual(links, linkLists[0]);
   const header = renderHeader('index');
   assert.ok(header.includes(`<a class="button" href="${STUDIO_URL}">Open Studio</a>`), 'the top bar button should open Crucible Studio directly');
+  assert.equal(linkLists[0].at(-2), ACCOUNT_SIGN_IN, 'the CodePawl account button sits just before Open Studio, as on codepawl.com');
   assert.equal(linkLists[0].at(-1), STUDIO_URL, 'Open Studio should be the last top bar link');
+  assert.ok(header.includes('<div class="site-account" data-codepawl-account>'), 'the top bar carries the account slot');
+  assert.ok(header.includes(`<script type="module" src="${ACCOUNT_WIDGET}"></script>`), 'the top bar loads the account widget');
   assert.ok(!linkLists[0].some((href) => href.startsWith('/install')), 'the top bar must not link to the retired /install page');
 });
 
 test('the footer lists every public page, since the phone top bar keeps only Docs, GitHub and Open Studio', () => {
   const footer = renderFooter();
-  for (const href of ['/docs', '/recipes', '/showcase', '/pricing', '/changelog']) {
+  for (const href of ['/docs', '/recipes', '/showcase', '/changelog']) {
     assert.ok(footer.includes(`<a href="${href}">`), `${href} is missing from the footer`);
   }
   assert.ok(footer.includes(`<a href="${MCP_GUIDE_PATH}">MCP setup</a>`), 'the MCP setup guide is missing from the footer');
   assert.ok(!footer.includes('href="/marketplace"'), 'the marketplace is unlisted until it has listings');
   assert.ok(!footer.includes('>Install</a>'), 'the footer must not keep the retired Install link');
+  assert.ok(!footer.includes('/pricing'), 'Studio plans live on the Studio site, so the engine footer has no Pricing link');
   assert.ok(footer.includes('<a href="https://codepawl.com/licensing">Licensing</a>'), 'CodePawl licensing link is missing from the footer');
 });
 
@@ -71,24 +75,36 @@ test('no page head still carries the unused color script', () => {
 });
 
 test('each page marks its own place in the top bar with aria-current', () => {
-  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, pricing: '/pricing', docs: '/docs', changelog: '/changelog', recipes: null, 'recipe-dolly-zoom': null, marketplace: null, showcase: '/showcase' };
+  const expected = { index: null, film: null, motion: null, modeling: null, nature: null, object: null, view2d: null, assets: null, docs: '/docs', changelog: '/changelog', recipes: null, 'recipe-dolly-zoom': null, marketplace: null, showcase: '/showcase' };
   for (const [pageName, href] of Object.entries(expected)) {
     const marked = [...renderHeader(pageName).matchAll(/<a[^>]*href="([^"]+)" aria-current="page"/g)].map((match) => match[1]);
-    assert.deepEqual(marked, href ? [href] : [], pageName);
+    // The bar link and its copy in the phone menu.
+    assert.deepEqual(marked, href ? [href, href] : [], pageName);
   }
+});
+
+test('the phone menu holds every page link the top bar hides on a narrow screen', () => {
+  const header = renderHeader('index');
+  const menu = header.match(/<details class="nav-menu" data-nav-menu>[\s\S]*?<\/details>/)?.[0];
+  assert.ok(menu, 'the top bar needs the phone menu, or Showcase, Changelog and GitHub are out of reach below 820 px');
+  const links = [...menu.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((match) => match[2]);
+  assert.deepEqual(links, ['Docs', 'Showcase', 'Changelog', 'GitHub']);
+  assert.match(menu, /<span class="nav-menu-label">Menu<\/span>/, 'the menu button needs a text name for screen readers');
 });
 
 const SITE_NAV_ENTRIES = [
   { href: '/docs', label: 'Docs' },
   { href: '/showcase', label: 'Showcase' },
-  { href: '/pricing', label: 'Pricing' },
   { href: '/changelog', label: 'Changelog' },
 ];
+
+// The phone menu repeats the bar links; its own test checks them, so the bar's entries are read without it.
+const PHONE_MENU = /<details class="nav-menu"[\s\S]*?<\/details>/;
 
 function navEntries(source) {
   const navMatch = source.match(/<nav class="nav-links" aria-label="Site">([\s\S]*?)<\/nav>/);
   assert.ok(navMatch, 'the Site nav is missing');
-  const anchors = [...navMatch[1].matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+  const anchors = [...navMatch[1].replace(PHONE_MENU, '').matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
   return anchors.map((anchor) => ({ href: anchor[1], label: textOutsideTags(anchor[2]) }));
 }
 
@@ -98,7 +114,7 @@ function textOutsideTags(markup) {
   return pieces.join('').trim();
 }
 
-test('every site page shows Docs, Showcase, Pricing and Changelog in that order, and Studio only as the Open Studio button', () => {
+test('every site page shows Docs, Showcase and Changelog in that order, and Studio only as the Open Studio button', () => {
   for (const pageName of CHROME_PAGES) {
     const entries = navEntries(readPage(pageName));
     const publicEntries = entries.filter((entry) => entry.href.startsWith('/'));
@@ -139,7 +155,7 @@ test('every page wears the shared theme class and loads the shared styles', () =
   for (const pageName of CHROME_PAGES) {
     assert.match(readPage(pageName), /<body class="[^"]*\bthemed\b/, `${pageName} body needs the themed class`);
   }
-  const scripts = ['landing', 'documentation', 'changelog', 'recipes', 'marketplace', 'showcase', 'site-pricing'];
+  const scripts = ['landing', 'documentation', 'changelog', 'recipes', 'marketplace', 'showcase'];
   for (const name of scripts) {
     const source = readFileSync(new URL(`../src/${name}.js`, import.meta.url), 'utf8');
     assert.match(source, /site-chrome\.(css|js)'/, `src/${name}.js must load the shared chrome`);
@@ -157,7 +173,9 @@ test('shared chrome uses the brand kit font stack and lowercase semibold wordmar
   assert.doesNotMatch(chromeStyles, /pixelify|pixel-icon/i);
 
   const header = renderHeader('index');
-  assert.doesNotMatch(header, /<svg\b/, 'topbar nav links and Install CTA carry no decorative icons');
+  assert.doesNotMatch(header.replace(PHONE_MENU, ''), /<svg\b/, 'topbar nav links and Install CTA carry no decorative icons');
+  const menuIcons = [...(header.match(PHONE_MENU)?.[0] ?? '').matchAll(/<svg\b/g)];
+  assert.equal(menuIcons.length, 1, 'the phone menu carries one icon, on its button');
 
   const footer = renderFooter();
   for (const columnTitle of ['Crucible', 'CodePawl', 'Developers', 'Legal']) {

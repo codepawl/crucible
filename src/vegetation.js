@@ -27,6 +27,7 @@ import { pixelErrorScale, selectBlendedLevels } from './vegetation-impostors.js'
 export { prepareImpostors, getImpostor, bakeImpostorAtlas, blendLevels, pixelErrorScale } from './vegetation-impostors.js';
 const DEFAULT_FADE_BAND = 0.06;
 
+export { createMapleLeaf } from './maple-leaf.js';
 export { SPECIES, TREE_PRESETS };
 export { TREE_PARAMETERS, treeGrowthCapabilities } from './vegetation-presets.js';
 
