@@ -1,5 +1,5 @@
 /* The look every site page shares: the home page's tokens wiring, fonts, top bar, footer, button, focus and links. The home page and the
-   content pages (docs, changelog, recipes, marketplace, showcase, tiers) carry the .themed class on <body>; the top bar and footer markup
+   content pages (docs, changelog, recipes, showcase, tiers) carry the .themed class on <body>; the top bar and footer markup
    comes from scripts/site-chrome.mjs. Colours come from src/site-tokens.css (paper and charcoal, Molten as the one accent) and follow the
    system light or dark setting. Page-only rules stay in the page's own stylesheet. */
 

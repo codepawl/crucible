@@ -57,13 +57,6 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Source: `site/showcase.html`, `src/showcase.js`
 - Drive: `node scripts/drive.mjs shot showcase`
 
-### `marketplace`
-- Name: Marketplace
-- Surface: Site
-- Reach: `/marketplace.html`
-- Source: `site/marketplace.html`, `src/marketplace.js`
-- Drive: `node scripts/drive.mjs shot marketplace`
-
 ### `recipes`
 - Name: Recipes
 - Surface: Site

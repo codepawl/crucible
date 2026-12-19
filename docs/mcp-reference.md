@@ -28,10 +28,10 @@ The npm package holds a prebuilt server and browser preview, so a source checkou
 
    Run it with `npx crucible-mcp --backend gpu --memory 192`. For a standalone launch, use `npx --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192`. Add `@<version>` after the package name to pin one. `crucible-mcp --help` lists options.
 
-2. For trees with scanned bark and leaves, download the `vegetation-scans` pack (3.8 MB, CC0) from the [Marketplace](https://crucible.codepawl.com/marketplace.html). Unzip it into its own folder under one packs folder and add `--packs`:
+2. For trees with scanned bark and leaves, install the `vegetation-scans` pack (3.8 MB, CC0). The server reads it on its next start:
 
    ```powershell
-   npx crucible-mcp --backend gpu --memory 256 --packs C:/projects/my-scene/packs
+   npx crucible packs add vegetation-scans
    ```
 
    Without the pack, trees draw procedural bark and leaves. `scene_capabilities` topic `packs` says which one is on.

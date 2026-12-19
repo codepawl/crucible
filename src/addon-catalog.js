@@ -1,4 +1,4 @@
-// The built-in addons listed on the marketplace page: one row per `./addons/*` export of package.json.
+// The built-in addons listed in the docs addon list: one row per `./addons/*` export of package.json.
 // tests/addon-catalog.test.js fails when an export has no row here, when a row has no export, and when a row has no summary or area.
 // `doc: true` means docs/<name>.md exists; any other row links to its source file.
 

@@ -13,6 +13,9 @@ export const LEGACY_REDIRECTS = Object.freeze({
   '/getting-started.html': '/docs#install',
   '/modeling': '/docs#procedural-modeling',
   '/modeling.html': '/docs#procedural-modeling',
+  '/marketplace': '/docs#addons-and-limits',
+  '/marketplace.html': '/docs#addons-and-limits',
+  '/marketplace/': '/docs#addons-and-limits',
 });
 
 // The /install page is gone: Studio links go to Studio and the rest to the MCP guide. The target depends on the query,
