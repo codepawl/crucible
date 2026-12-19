@@ -16,12 +16,14 @@ export const SCENE_VIEWPOINTS = Object.freeze({
   airport: [
     { id: 'overview', label: 'Overview', useHome: true },
     { id: 'walkin', label: 'Walk-in', eye: [34, 2.4, 24], target: [0, 3.2, -6] },
-    { id: 'closeup', label: 'Close-up', eye: [21.55, 3.52, 1.15], target: [9, 3.3, -10] },
+    // Far enough back that the engine, gear and livery read together; nearer, the nozzle edge looked like a torn mesh.
+    { id: 'closeup', label: 'Close-up', eye: [28.5, 5.0, -6], target: [6, 3.6, -12] },
   ],
   hydro: [
     { id: 'overview', label: 'Overview', useHome: true },
-    // Standing on the crest road: backing away would put the eye out over the basin, so this one never moves.
-    { id: 'walkin', label: 'Walk-in', eye: [-68, 41.2, 5.2], target: [16, 36.5, -10], maximumPullback: 1 },
+    // Standing on the crest road, looking past the gantry to the reservoir and intake tower: backing away would put the eye
+    // out over the basin, so this one never moves.
+    { id: 'walkin', label: 'Walk-in', eye: [-75, 42, 0], target: [40, 34, -12], maximumPullback: 1 },
     { id: 'closeup', label: 'Close-up', eye: [-22, 5.8, 72], target: [10, 12, 18] },
   ],
   port: [
@@ -364,13 +366,13 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
     nextEnvironment.fogDensity = Number(Math.max(baseFogDensity * 1.9, 0.00085).toFixed(6));
     nextEnvironment.fogColor = lerpRgb(nextEnvironment.fogColor ?? [0.22, 0.28, 0.36], [0.18, 0.23, 0.32], 0.45);
     nextEnvironment.wetness = effectiveWetness;
-    nextEnvironment.rain = { intensity: 0.55, wetness: effectiveWetness };
+    nextEnvironment.rain = { intensity: 0.8, wetness: effectiveWetness };
   } else {
     nextEnvironment.rain = null;
   }
 
   if (puddles) {
-    nextEnvironment.puddles = { coverage: 0.65, from: 'height' };
+    nextEnvironment.puddles = { coverage: 0.8, from: 'height' };
     nextEnvironment.wetness = Math.max(nextEnvironment.wetness ?? 0, wetness, 0.72);
   } else {
     nextEnvironment.puddles = null;
@@ -398,13 +400,13 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
     };
   }
   if (sunRays) {
-    nextEffects.sunRays = baseEffects?.sunRays ? { ...baseEffects.sunRays } : { intensity: 0.45, spread: 0.72 };
+    nextEffects.sunRays = baseEffects?.sunRays ? { ...baseEffects.sunRays } : { intensity: 0.8, spread: 0.8 };
   }
   if (glare) {
-    nextEffects.glare = baseEffects?.glare ? { ...baseEffects.glare } : { streaks: 0.55, count: 4, angle: 15, fogGlow: 0.25, threshold: 1.15, size: 0.22 };
+    nextEffects.glare = baseEffects?.glare ? { ...baseEffects.glare } : { streaks: 0.85, count: 6, angle: 15, fogGlow: 0.35, threshold: 0.9, size: 0.3 };
   }
   if (grain) {
-    nextEffects.grain = Math.max(baseEffects?.grain ?? 0, 0.036);
+    nextEffects.grain = Math.max(baseEffects?.grain ?? 0, 0.07);
     nextEffects.vignette = Math.max(baseEffects?.vignette ?? 0, 0.34);
   }
 
