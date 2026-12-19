@@ -181,6 +181,6 @@ test('the cutout pipeline writes depth without blending, the blend pipeline blen
   assert.equal(cutout.fragment.targets[0].blend, undefined);
   assert.notEqual(cutout.fragment.module, opaque.fragment.module);
   assert.match(cutout.fragment.module.code, /let alphaCutoff = 0\.999;/);
-  assert.equal(opaque.fragment.module, pipelines.opaqueModules.get('0:1:0:0:0:0'));
+  assert.equal(opaque.fragment.module, pipelines.opaqueModules.get('0:1:0:0:0:0:0'));
   assert.equal(new Set([litPipelineKey({ ...base, blendMode: 'blend' }), litPipelineKey({ ...base, blendMode: 'cutout' }), litPipelineKey({ ...base, blendMode: 'opaque' })]).size, 3);
 });
