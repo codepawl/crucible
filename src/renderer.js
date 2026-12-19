@@ -1,3 +1,4 @@
+import { bindSurfaceLights, prepareDenseSurfaces, drawDense, releaseDensePrograms } from './dense-surfaces.js';
 import { LIGHT_DATA_BLOCK, uniformBlockOf, disposeUniformBlocks } from './light-uniform-block.js';
 import { resolveBackground, clearColourFor } from './clear-colour.js';
 import { materialTags, MAX_MORPH_TARGETS, registeredFeatureCode, requireFeatureCode, requireHeightParallaxSupport, deformationSupport, requireDeformationSupport, texturedReplaceSupport, textureUpdateSupport, bloomPyramidSupport } from './shader-registry.js';
@@ -3310,22 +3311,11 @@ export class CrucibleRenderer {
     backend.uniform1i(uniforms.pointLightCount, frame.reflectionTarget ? 0 : lighting.pointCount);
     this.applyLocalLightUniforms(Boolean(frame.reflectionTarget));
     lighting.bind?.(this);
-    backend.uniform3fv(uniforms.keyColor, lighting.keyColor);
-    backend.uniform1f(uniforms.fillIntensity, lighting.fillIntensity);
-    backend.uniform1f(uniforms.ambientIntensity, lighting.ambientIntensity);
-    backend.uniform3fv(uniforms.ambientColor, lighting.ambientColor);
-    backend.uniform3fv(uniforms.ambientGroundDelta, lighting.ambientGroundDelta);
-    backend.uniform1f(uniforms.ambientMix, lighting.ambientMix);
-    backend.uniform1f(uniforms.specularAntiAliasing, lighting.specularAntiAliasing);
+    bindSurfaceLights(backend, uniforms, lighting, environment, this.world);
     if (lighting.wetness > 0) this.bindWetness();
     this.frameWind = frame.wind ?? 0.3;
     this.windScaledBatch = false;
     bindSceneLoopClock(backend, uniforms, frame, this.frameWind);
-    backend.uniform1f(uniforms.worldMode, this.world ? 1 : 0);
-    backend.uniform1f(uniforms.daylight, environment.daylight);
-    backend.uniform3fv(uniforms.lightDirection, environment.lightDirection);
-    backend.uniform3fv(uniforms.fogColor, environment.fogColor);
-    backend.uniform1f(uniforms.fogDensity, environment.fogDensity);
     backend.uniform3fv(uniforms.waterRipple, frame.waterRipple ?? [10000, 0, 10000]);
     backend.uniform1f(uniforms.rippleTime, frame.rippleTime ?? -1000);
     backend.uniform1f(uniforms.explosionProgress, frame.explosionProgress ?? 1);
@@ -3338,6 +3328,7 @@ export class CrucibleRenderer {
     backend.uniform1f(this.uniforms.renderPassMode, passMode);
     backend.uniform1f(this.uniforms.renderPassDepthRange, frame.passDepthRange ?? 100);
     if (passMode > 5) this.passSupport.bindFrame(frame, environment, volume);
+    const dense = !this.benchmark && !passMode && !mirrorTarget && prepareDenseSurfaces(this);
     let objectBase = 0;
     const idPass = passMode === OBJECT_ID_PASS_MODE || passMode === CRYPTOMATTE_PASS_MODE;
     for (const batch of this.batches) {
@@ -3350,6 +3341,7 @@ export class CrucibleRenderer {
       // A batch that takes object IDs keeps its numbers even when this pass does not draw it, so IDs agree across passes.
       if (drawn || this.takesObjectIds(batch)) objectBase += batch.instanceCount;
       if (!drawn || (mirrorTarget && batch.mapState[20])) continue;
+      if (dense && drawDense(this, dense, batch, frame, environment, INSTANCE_STRIDE)) continue;
       backend.uniform1f(this.uniforms.renderPassObjectBase, firstObject);
       const drawnBatch = idPass ? this.idPassBatch(batch) : batch;
       // Object IDs are the instance ordinal, which culling and level selection renumber, so that pass draws every instance.
@@ -3442,6 +3434,7 @@ export class CrucibleRenderer {
     // A program still linking must finish first: deleting it mid-link leaves a GL error that the next renderer on this context sees.
     for (const variant of this.postVariants?.values() ?? []) backend.deleteProgram(variant.pending ? backend.finishProgram(variant.pending) : variant.program);
     for (const program of [this.program, this.liquidProgram, this.depthProgram, this.postProgram, this.skyProgram, this.bloomProgram, this.occlusionProgram, this.environmentBackgroundProgram]) if (program) backend.deleteProgram(program);
+    releaseDensePrograms(this);
     this.passSupport?.dispose(context);
     for (const stage of this.postStages ?? []) stage.dispose(context);
     if (this.localVolumeComposite || this.localGridTextureCache) requireFeatureCode('volumeFog').support.releaseLocalVolumeComposite(this, true);
