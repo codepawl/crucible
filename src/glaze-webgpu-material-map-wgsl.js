@@ -21,6 +21,7 @@ export const MATERIAL_MAP_BINDINGS_WGSL = `@group(2) @binding(0) var baseMap: te
 struct MapParameters {
   scales: vec4<f32>,
   flags: vec4<f32>,
+  box: vec4<f32>,
 };
 @group(2) @binding(10) var<uniform> mapParameters: MapParameters;
 
@@ -29,6 +30,57 @@ struct MappedNormal {
   variance: f32,
   spread: f32,
 };
+
+// Box projection (src/shaders.js, sampleBox): three lookups along the object axes, blended by the normal, so a surface needs no UVs.
+// Swapping two axes makes the texture's V direction, and with it a grain, run along the chosen axis. The swap is its own inverse.
+fn boxAxisSwap(value: vec3<f32>, axis: i32) -> vec3<f32> {
+  if (axis == 0) {
+    return value.yxz;
+  }
+  if (axis == 2) {
+    return value.xzy;
+  }
+  return value;
+}
+
+fn boxWeights(direction: vec3<f32>) -> vec3<f32> {
+  let weights = pow(abs(direction), vec3<f32>(8.0));
+  return weights / max(weights.x + weights.y + weights.z, 1e-5);
+}
+
+fn sampleBox(source: texture_2d<f32>, sourceSampler: sampler, coordinates: vec3<f32>, weights: vec3<f32>) -> vec4<f32> {
+  return textureSample(source, sourceSampler, coordinates.zy) * weights.x
+    + textureSample(source, sourceSampler, coordinates.xz) * weights.y
+    + textureSample(source, sourceSampler, coordinates.xy) * weights.z;
+}
+
+fn normalTexelSpread(texel: vec4<f32>) -> f32 {
+  return select(texel.w * texel.w, 0.0, texel.w > 0.999);
+}
+
+fn normalTexelVariance(texel: vec4<f32>) -> f32 {
+  let storedLength = clamp(length(texel.xyz * 2.0 - 1.0), 0.05, 1.0);
+  return (1.0 - storedLength) / storedLength;
+}
+
+// The box-projected normal of src/shaders.js (boxMappedNormal): each projection's tangent-space sample is swizzled onto the
+// object normal (a whiteout blend), the three are weighted like the colour lookups, then the instance normal matrix takes the
+// result to world space. It keeps the side of the shading normal, so a back face flipped for double-sided drawing stays flipped.
+fn boxMappedNormal(normal: vec3<f32>, texelX: vec4<f32>, texelY: vec4<f32>, texelZ: vec4<f32>, objectNormal: vec3<f32>, weights: vec3<f32>, normalMatrix: mat3x3<f32>, scale: vec2<f32>, axis: i32) -> MappedNormal {
+  let variance = normalTexelVariance(texelX) * weights.x + normalTexelVariance(texelY) * weights.y + normalTexelVariance(texelZ) * weights.z;
+  let spread = normalTexelSpread(texelX) * weights.x + normalTexelSpread(texelY) * weights.y + normalTexelSpread(texelZ) * weights.z;
+  let sampleX = texelX.xyz * 2.0 - 1.0;
+  let sampleY = texelY.xyz * 2.0 - 1.0;
+  let sampleZ = texelZ.xyz * 2.0 - 1.0;
+  let blendX = vec3<f32>(sampleX.xy * scale + objectNormal.zy, abs(sampleX.z) * objectNormal.x);
+  let blendY = vec3<f32>(sampleY.xy * scale + objectNormal.xz, abs(sampleY.z) * objectNormal.y);
+  let blendZ = vec3<f32>(sampleZ.xy * scale + objectNormal.xy, abs(sampleZ.z) * objectNormal.z);
+  let blended = blendX.zyx * weights.x + blendY.xzy * weights.y + blendZ * weights.z;
+  let world = normalMatrix * boxAxisSwap(blended, axis);
+  let usable = dot(world, world) > 1e-12;
+  let unit = select(normal, normalize(world), usable);
+  return MappedNormal(select(unit, -unit, dot(unit, normal) < 0.0), variance, spread);
+}
 
 // A glTF normal map decoded in a frame built from the screen derivatives of the position and the texture coordinates. The texel
 // alpha holds the baked spread of the normals its mip level averages; an unbaked texture (alpha 1) reads as spread 0.
@@ -116,11 +168,33 @@ fn ensureValidReflection(geometricNormal: vec3<f32>, viewDirection: vec3<f32>, m
 }
 `;
 
-export const MATERIAL_MAP_SAMPLES_WGSL = `  let sampledBase = textureSample(baseMap, baseSampler, input.textureUv);
-  let normalSample = textureSample(normalMap, normalSampler, input.textureUv);
-  let metallicRoughnessSample = textureSample(metallicRoughnessMap, metallicRoughnessSampler, input.textureUv);
+// The box branch reads a uniform, so every textureSample in it stays in uniform control flow. The occlusion map reads UVs in
+// both branches, as WebGL2 does.
+export const MATERIAL_MAP_SAMPLES_WGSL = `  let boxScale = mapParameters.box.x;
+  let boxAxis = i32(round(mapParameters.box.y));
+  let boxCoordinates = boxAxisSwap(input.boxPosition, boxAxis) * boxScale;
+  let boxDirection = boxAxisSwap(normalize(input.boxNormal), boxAxis);
+  let boxWeight = boxWeights(boxDirection);
+  var sampledBase: vec4<f32>;
+  var normalSample: vec4<f32>;
+  var normalSampleY: vec4<f32>;
+  var normalSampleZ: vec4<f32>;
+  var metallicRoughnessSample: vec4<f32>;
+  var emissiveSample: vec4<f32>;
+  if (boxScale > 0.0) {
+    sampledBase = sampleBox(baseMap, baseSampler, boxCoordinates, boxWeight);
+    normalSample = textureSample(normalMap, normalSampler, boxCoordinates.zy);
+    normalSampleY = textureSample(normalMap, normalSampler, boxCoordinates.xz);
+    normalSampleZ = textureSample(normalMap, normalSampler, boxCoordinates.xy);
+    metallicRoughnessSample = sampleBox(metallicRoughnessMap, metallicRoughnessSampler, boxCoordinates, boxWeight);
+    emissiveSample = sampleBox(emissiveMap, emissiveSampler, boxCoordinates, boxWeight);
+  } else {
+    sampledBase = textureSample(baseMap, baseSampler, input.textureUv);
+    normalSample = textureSample(normalMap, normalSampler, input.textureUv);
+    metallicRoughnessSample = textureSample(metallicRoughnessMap, metallicRoughnessSampler, input.textureUv);
+    emissiveSample = textureSample(emissiveMap, emissiveSampler, input.textureUv);
+  }
   let occlusionSample = textureSample(occlusionMap, occlusionSampler, input.textureUv);
-  let emissiveSample = textureSample(emissiveMap, emissiveSampler, input.textureUv);
 `;
 
 export const MATERIAL_MAP_NO_NORMAL_WGSL = '  let normalVariance = 0.0;\n';
@@ -132,7 +206,13 @@ export const MATERIAL_MAP_NORMAL_WGSL = `  let positionDeltaX = dpdx(input.world
   var normalVariance = 0.0;
   var normalSpread = 0.0;
   if (mapParameters.flags.x > 0.5) {
-    let mapped = mappedNormal(normal, normalSample, positionDeltaX, positionDeltaY, uvDeltaX, uvDeltaY, mapParameters.scales.xy);
+    var mapped: MappedNormal;
+    if (boxScale > 0.0) {
+      let boxNormalMatrix = mat3x3<f32>(instance.normalColumn0.xyz, instance.normalColumn1.xyz, instance.normalColumn2.xyz);
+      mapped = boxMappedNormal(normal, normalSample, normalSampleY, normalSampleZ, boxDirection, boxWeight, boxNormalMatrix, mapParameters.scales.xy, boxAxis);
+    } else {
+      mapped = mappedNormal(normal, normalSample, positionDeltaX, positionDeltaY, uvDeltaX, uvDeltaY, mapParameters.scales.xy);
+    }
     normal = ensureValidReflection(geometricNormal, viewDirection, mapped.normal);
     normalVariance = mapped.variance;
     normalSpread = mapped.spread;

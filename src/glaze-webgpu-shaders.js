@@ -479,13 +479,23 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   const { deformHead, vertexIndexArg } = vertexDeformConfig(deformed);
   const deformVertexBody = deformed
     ? `  let deformation = skinTransform(vertexIndex);
-  let world = instance.modelMatrix * deformation * vec4<f32>(morphedPosition(position, vertexIndex), 1.0);
+  let objectPosition = morphedPosition(position, vertexIndex);
+  let world = instance.modelMatrix * deformation * vec4<f32>(objectPosition, 1.0);
   let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));`
-    : `  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
+    : `  let objectPosition = position;
+  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
   let deformedNormal = normal;`;
-  const uvOutputField = hasBaseMap ? '\n  @location(3) textureUv: vec2<f32>,' : '';
+  // Box mapping reads metres along the object's own axes, so a pattern follows its node and ignores scale (src/shaders.js).
+  const uvOutputField = hasBaseMap
+    ? '\n  @location(3) textureUv: vec2<f32>,\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,'
+    : '';
   const uvLocationArg = hasBaseMap ? '\n  @location(2) uv: vec2<f32>,' : '';
-  const uvAssign = hasBaseMap ? '\n  output.textureUv = uv;' : '';
+  const uvAssign = hasBaseMap
+    ? `
+  output.textureUv = uv;
+  output.boxPosition = objectPosition * vec3<f32>(length(instance.modelMatrix[0].xyz), length(instance.modelMatrix[1].xyz), length(instance.modelMatrix[2].xyz));
+  output.boxNormal = deformedNormal;`
+    : '';
   const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL : '';
   const baseSampleLine = hasBaseMap ? MATERIAL_MAP_SAMPLES_WGSL : '';
   const textureAlphaExpr = hasBaseMap
@@ -640,9 +650,10 @@ fn environmentLighting(
   directSpecularGain: vec3<f32>,
 ) -> LitContribution {
   let singleScatter = baseReflectance * brdfLookup.x + grazingReflectance * brdfLookup.y;
-  let specularColor = singleScatter * directSpecularGain;
+  // The fade scales the specular colour itself, as WebGL2 scales specularWeight, so the faded energy goes back to the diffuse term.
+  let specularColor = singleScatter * directSpecularGain * normalMapSpecularFade;
   let levelMax = specularLevelMax();
-  let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient * normalMapSpecularFade;
+  let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient;
   let diffuse = environmentDiffuse(normal) * color * (1.0 - metallic) * (vec3<f32>(1.0) - specularColor) * occlusion * ambient;
   return LitContribution(specular + diffuse, specular);
 }

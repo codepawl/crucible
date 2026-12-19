@@ -7,7 +7,7 @@ import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 export const MATERIAL_MAP_COUNT = 5;
 /** Bindings of group 2: texture then sampler for each map in this order, then one uniform buffer. */
 export const MATERIAL_MAP_PARAMETER_BINDING = 10;
-export const MATERIAL_MAP_PARAMETER_FLOATS = 8;
+export const MATERIAL_MAP_PARAMETER_FLOATS = 12;
 const MAXIMUM_ANISOTROPY = 16;
 const LINEAR_MIPMAP_NEAREST = 9985;
 const MAXIMUM_BAKED_ALPHA = 254;
@@ -87,7 +87,11 @@ export function bakesNormalSpread(descriptor, isNormalMap) {
   return isNormalMap && descriptor?.colorSpace === 'linear' && textureHasMipmaps(descriptor) && !descriptor.mipLevels;
 }
 
-/** [normalScale x, normalScale y, occlusionStrength, 0, hasNormalMap, hasMetallicRoughnessMap, hasOcclusionMap, hasEmissiveMap] */
+/**
+ * [normalScale x, normalScale y, occlusionStrength, 0, hasNormalMap, hasMetallicRoughnessMap, hasOcclusionMap, hasEmissiveMap,
+ * boxMapScale, boxMapAxis, 0, 0]. A boxMapScale above 0 projects the colour, normal, metallic-roughness and emissive maps along
+ * the object axes instead of reading UVs, as the WebGL2 shader does (src/shaders.js, sampleBox); pattern materials use it.
+ */
 export function packMaterialMapParameters(material, target = new Float32Array(MATERIAL_MAP_PARAMETER_FLOATS)) {
   const [, normal, metallicRoughness, occlusion, emissive] = materialMapDescriptors(material);
   const normalScale = material?.normalScale ?? [1, 1];
@@ -99,6 +103,10 @@ export function packMaterialMapParameters(material, target = new Float32Array(MA
   target[5] = metallicRoughness ? 1 : 0;
   target[6] = occlusion ? 1 : 0;
   target[7] = emissive ? 1 : 0;
+  target[8] = material?.boxMapScale ?? 0;
+  target[9] = material?.boxMapAxis ?? 1;
+  target[10] = 0;
+  target[11] = 0;
   return target;
 }
 
