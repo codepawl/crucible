@@ -22,6 +22,18 @@ export function cloudLightDepth(grid, size, direction) {
   const weightU = Math.abs(rates[u]) / speed;
   const weightV = Math.abs(rates[v]) / speed;
   const length = Math.hypot(...direction) / speed;
+  // Zenith columns have no lateral travel. Walk contiguous rows instead
+  // of gathering four planes per sample at a slice-sized stride.
+  if (major === 1 && du === 0 && dv === 0 && rates[1] > 0) {
+    const slice = count * count;
+    for (let end = slice; end <= density.length; end += slice) {
+      for (let i = end - 1; i >= end - slice; i--) {
+        depth[i] = density[i] * length + (i + count < end ? depth[i + count] : 0);
+      }
+    }
+    for (let i = 0; i < depth.length; i++) depth[i] -= density[i] * length * 0.5;
+    return depth;
+  }
   const forward = rates[major] < 0;
   const previous = forward ? -stride[major] : stride[major];
   for (let plane = 0; plane < count; plane++) {

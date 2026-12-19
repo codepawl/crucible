@@ -33,6 +33,41 @@ test('clouds own the one grid slot, need no file, and round-trip without voxel d
   }
 });
 
+test('the field shares one grid across motion and step changes, and keeps a low deck under its towers', () => {
+  const cloud = { layout: 'field', seed: 2, coverage: 0.92, resolution: 32 };
+  const field = bound(cloud);
+  assert.deepEqual(field.size, [150, 50, 150]);
+  const [volume] = resolveLocalVolumes([{ ...bank, cloud, steps: 384 }]);
+  assert.equal(bindLocalVolumeParts([volume], [], { time: 1 })[0].gridData, field.gridData);
+  assert.deepEqual(resolveLocalVolumes([volume]), [volume]);
+  for (const layout of ['unknown', null, 1]) {
+    assert.throws(() => bound({ layout }), /cloud.layout/);
+  }
+  assert.throws(() => resolveLocalVolumes([{ ...bank, cloud, steps: 385 }]), /steps/);
+  assert.throws(() => resolveLocalVolumes([{ shape: 'grid', center: bank.center, grid: 'test', steps: 129 }]), /steps/);
+  const density = volumeGridFloats(field.gridData).density;
+  const layers = [0, 0, 0];
+  for (let i = 0; i < density.length; i++) {
+    const y = (i >> 5) % 32;
+    if ([i % 32, y, i >> 10].some(n => n === 0 || n === 31)) assert.equal(density[i], 0);
+    if (density[i] > 0.5) layers[Math.floor(y * 3 / 32)]++;
+  }
+  assert.ok(layers[0] > layers[1] && layers[1] > layers[2] && layers[2] > 0);
+  assert.notEqual(bound({ ...cloud, layout: 'bank' }).gridData, field.gridData);
+  assert.deepEqual(bound(cloud).gridData.channels.density, field.gridData.channels.density);
+  assert.ok(bound({ ...cloud, coverage: 0 }).gridData.channels.density.every(value => value === 0));
+});
+
+test('the sky disc follows the field and clears when switching to a bank', async () => {
+  const { bindSkySun } = await import('../src/post.js');
+  const values = [];
+  const backend = { uniform3fv() {}, uniform1f: (_, value) => values.push(value) };
+  for (const layout of ['field', 'bank']) {
+    bindSkySun(backend, {}, { sunAngularRadius: 0.012, localVolumes: [{ cloud: { layout } }] });
+  }
+  assert.deepEqual(values, [0.012, 0]);
+});
+
 test('wind moves the bank without changing its grid or the serialized center', () => {
   const recipe = { format: 'crucible.scene', schemaVersion: 2, nodes: [], environment: { localVolumes: [bank] } };
   const scene = createAgentScene(recipe);

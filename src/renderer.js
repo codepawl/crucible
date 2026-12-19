@@ -6,7 +6,7 @@ import { BLEND_FACTORS } from './blend-output.js';
 import { packNormalsWithTangents, validateGeometryTangents } from './tangent-encoding.js';
 import { SPLAT_UNITS, requireSplatSupport, layerTextureSupport, LIGHT_SHADING_FEATURE, WETNESS_FEATURE, HEIGHT_MAP_FEATURE, DETAIL_NORMAL_FEATURE, FRAGMENT_SHADOW_POSITION_FEATURE, FADING_SHADOWS_FEATURE, VERTEX_OPACITY_FEATURE, SHADING_MODES, LIGHT_SHADING_MAXIMUM_SAMPLES, createVertexShader, TANGENT_FEATURE, vertexShader, liquidFragmentSource, createFragmentShader, liquidPassDrawer, createDepthFragmentShader, createBenchmarkVertexShader, benchmarkFragmentShader, viewTransformShader, createDepthVertexShader } from './shaders.js';
 import { asGlazeBackend, backendFor, createGlazeBackend, isGlazeBackend } from './glaze-backend.js';
-import { postFragment, createPostFragment, GRID_MOTION_STEP, GRID_DETAIL_STEP, NOISE_OCTAVES_STEP, localVolumeKindSteps, POST_STEPS, POST_STEPS_WITH_OPTIONAL_CODE, skyFragment } from './post.js';
+import { postFragment, createPostFragment, GRID_MOTION_STEP, GRID_DETAIL_STEP, NOISE_OCTAVES_STEP, localVolumeKindSteps, POST_STEPS, POST_STEPS_WITH_OPTIONAL_CODE, bindSkySun, skyFragment } from './post.js';
 let bloomPyramidPromise = null;
 const loadBloomPyramid = () => (bloomPyramidPromise ??= import('./bloom-pyramid.js'));
 import { fullscreenVertex, ProgramNotReady } from './gl-program.js';
@@ -1312,7 +1312,7 @@ export class CrucibleRenderer {
       this.skyProgram = backend.finishProgram(pending.sky);
       this.postUniforms = postUniformLocations(backend, this.postProgram);
       this.postVariants = new Map();
-      this.skyUniforms = uniformLocations(backend, this.skyProgram, ['skyTop', 'skyBottom', 'sunDirection', 'inverseViewProjection', 'eye', 'time', 'loopSeconds', 'daylight', 'hdrEnabled']);
+      this.skyUniforms = uniformLocations(backend, this.skyProgram, ['skyTop', 'skyBottom', 'sunDirection', 'fieldSunRadius', 'inverseViewProjection', 'eye', 'time', 'loopSeconds', 'daylight', 'hdrEnabled']);
     }
     this.partCount = parts.length;
     this.triangles = parts.reduce((total, part) => total + part.geometry.indices.length / 3, 0);
@@ -2773,7 +2773,7 @@ export class CrucibleRenderer {
     backend.prepareFullscreenDraw(this.skyProgram);
     backend.uniform3fv(this.skyUniforms.skyTop, environment.skyTop);
     backend.uniform3fv(this.skyUniforms.skyBottom, environment.skyBottom);
-    backend.uniform3fv(this.skyUniforms.sunDirection, environment.lightDirection);
+    bindSkySun(backend, this.skyUniforms, environment);
     backend.uniformMatrix4fv(this.skyUniforms.inverseViewProjection, this.inverseViewProjection);
     backend.uniform3fv(this.skyUniforms.eye, frame.eye);
     bindLoopClock(backend, this.skyUniforms, frame, 'sky');

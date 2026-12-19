@@ -232,11 +232,14 @@ Use `cloud: {}` for defaults. Choose exactly one of `cloud`, `grid` and `frames`
 
 | Cloud field | Default | Effect |
 | --- | --- | --- |
+| `layout` | `"bank"` | Choose `"field"` for towers over a low deck with a winding gap along Z. Its default box is [150, 50, 150] metres. |
 | `seed` | 1 | A whole number from 0 to 2147483647 selects the clusters of lobes. |
 | `resolution` | 96 | 32 to 192 cells per axis, whole numbers. Doubling it uses eight times as many voxels. |
 | `coverage` | 0.55 | 0 to 1 controls cluster count and size. Zero clears the bank. |
 | `erosion` | 0.7 | 0 to 1 breaks up the edges. Use the volume's noise controls for detail below the grid spacing. |
 | `wind` | [0, 0, 0] | World velocity [x, y, z], each from -200 to 200 m/s. At motion time t the center is center + wind × t. The whole bank drifts together. |
+
+For a fly-through, start with `eye: [5, 5, 57]`, `target: [1, 1.5, 15]`, a 56° field of view and `cloud: { layout: "field", seed: 2, coverage: 0.92 }`. The default sky shows the sun disc through the gaps instead of drawing a second cloud layer. Choose 64 to 128 steps for navigation and up to 384 for a close shot. Steps change the number of samples per ray without rebuilding the grid.
 
 The WebGL2 rasterizer integrates density toward the sun and straight up through the grid. It interpolates from the previous plane at each step, so very long shadows soften. It reuses those two columns while the camera or bank moves. Changing the sun direction or box size recomputes them. WebGPU falls back to WebGL2 for local volumes. Use a lower resolution for interactive edits, then raise it and the march steps for a close shot.
 

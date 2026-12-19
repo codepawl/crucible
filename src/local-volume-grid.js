@@ -3,6 +3,7 @@ import { VOLUME_GRID_SEQUENCE_MAX_FRAMES } from './volume-grid-sequence.js';
 
 // Resolves a local volume of shape "grid" (#1045). It loads on demand (the volumeGrid module), so a scene without grid volumes does not carry it.
 export const LOCAL_VOLUME_GRID_MAXIMUM_STEPS = 128;
+export const CLOUD_MAXIMUM_STEPS = 384;
 
 function resolveFrameNames(frames, label) {
   if (!Array.isArray(frames) || frames.length < 1 || frames.length > VOLUME_GRID_SEQUENCE_MAX_FRAMES) {
@@ -33,17 +34,19 @@ function resolveCloud(input, label) {
   const cloud = input.cloud;
   if (!cloud || typeof cloud !== 'object' || Array.isArray(cloud)) throw new TypeError(field + ' must be an object such as { seed: 1 }');
   for (const key of Object.keys(cloud)) {
-    if (!['seed', 'resolution', 'coverage', 'erosion', 'wind'].includes(key)) throw new TypeError(field + '.' + key + ' is unknown, use seed, resolution, coverage, erosion or wind');
+    if (!['layout', 'seed', 'resolution', 'coverage', 'erosion', 'wind'].includes(key)) throw new TypeError(field + '.' + key + ' is unknown, use layout, seed, resolution, coverage, erosion or wind');
   }
   if (input.grid !== undefined || input.frames !== undefined) throw new TypeError(label + ' takes just one of cloud, grid or frames');
   if (input.flameTemperature !== undefined || (input.blackbodyIntensity ?? 0) !== 0 || (input.emissionRamp?.source ?? 'density') !== 'density') {
     throw new TypeError(field + ' has only density, remove fire settings and use a density ramp');
   }
+  const layout = cloud.layout === undefined ? 'bank' : cloud.layout;
+  if (layout !== 'bank' && layout !== 'field') throw new TypeError(field + '.layout must be bank or field');
   const seed = finiteRange(cloud.seed ?? 1, 0, 2147483647, field + '.seed');
   const resolution = finiteRange(cloud.resolution ?? 96, 32, 192, field + '.resolution');
   if (!Number.isInteger(seed) || !Number.isInteger(resolution)) throw new RangeError(field + '.seed and resolution must be whole numbers');
   return {
-    seed, resolution,
+    layout, seed, resolution,
     coverage: finiteRange(cloud.coverage ?? 0.55, 0, 1, field + '.coverage'),
     erosion: finiteRange(cloud.erosion ?? 0.7, 0, 1, field + '.erosion'),
     wind: vectorField(cloud.wind ?? [0, 0, 0], -200, 200, field + '.wind'),
@@ -71,14 +74,14 @@ export function resolveGridVolume(input, resolved, label) {
   }
   // A resolved volume carries falloff 0, and a scene resolves its look again (a rebuild, an export read back), so 0 passes.
   if (input.falloff !== undefined && input.falloff !== 0) throw new TypeError(`${label}.falloff does not apply to a grid volume: its edge comes from the grid`);
-  const steps = finiteRange(input.steps ?? (cloud ? 96 : 64), 4, LOCAL_VOLUME_GRID_MAXIMUM_STEPS, `${label}.steps`);
+  const steps = finiteRange(input.steps ?? (cloud ? 96 : 64), 4, cloud ? CLOUD_MAXIMUM_STEPS : LOCAL_VOLUME_GRID_MAXIMUM_STEPS, `${label}.steps`);
   if (!Number.isInteger(steps)) throw new RangeError(`${label}.steps must be an integer`);
   const source = cloud
     ? { cloud, scatter: input.scatter ?? 1, scatterOctaves: input.scatterOctaves ?? 3, blur: input.blur ?? 0 }
     : animated
       ? { frames: input.frames.slice(), fps: finiteRange(input.fps ?? 24, 0.01, 240, `${label}.fps`), loop: input.loop ?? true }
       : { grid: input.grid };
-  const size = input.size === undefined ? (cloud ? [40, 18, 32] : undefined) : vectorField(input.size, 0.001, 1e4, `${label}.size`);
+  const size = input.size === undefined ? (cloud ? (cloud.layout === 'field' ? [150, 50, 150] : [40, 18, 32]) : undefined) : vectorField(input.size, 0.001, 1e4, `${label}.size`);
   return {
     ...resolved,
     falloff: 0,

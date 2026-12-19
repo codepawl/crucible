@@ -5,3 +5,7 @@
 - goal:lit-box: Select the cloud shader only for a generated grid and release a cached grid even when bloom was off.
 - goal:gltf-box: The shared post pass selects the cloud variant and releases its texture on disposal.
 - goal:agent-scene: Include grid detection on cold load and the wind clock while keeping the voxel builder in the volume addon.
+- scene:lit-box: The built-in sky draws the sun disc and glow before compositing the cloud field so nearby clouds can block them.
+- scene:lit-box+lazy: The same sky pass works when the volume module loads after the first frame.
+- scene:gltf-box: The built-in sky shares the existing angular radius with imported lights when looking through a field.
+- scene:gltf-box+lazy: The same sky pass keeps the sun behind clouds after loading a model or the volume addon.

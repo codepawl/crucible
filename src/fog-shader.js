@@ -1,4 +1,5 @@
 import { memoryBudgetError } from './budget.js';
+import { CLOUD_MAXIMUM_STEPS } from './local-volume-grid.js';
 import { cloudLightDepth } from './cloud-light.js';
 import { registerShaderFeatureCode } from './shader-registry.js';
 import { resolveLocalVolumes, createLocalVolumeBuffers, packLocalVolumes, LOCAL_VOLUME_MAXIMUM_STEPS, LOCAL_VOLUME_MAXIMUM_OCTAVE_STEPS, LOCAL_VOLUME_DETAIL_SHADOW_TAPS, LOCAL_VOLUME_STEPS_PER_NOISE_CELL, LOCAL_VOLUME_BLUR_PIXELS, LOCAL_VOLUME_BLUR_RATE, LOCAL_VOLUME_EDGE_WARP, LOCAL_VOLUME_KEY_GAIN, LOCAL_VOLUME_LIGHT_DEPTH_SATURATION, LOCAL_VOLUME_SHADOW_STRENGTH, LOCAL_VOLUME_SKY_GAIN, LOCAL_VOLUME_SUN_FLATTEN, LOCAL_VOLUME_GRID_MAXIMUM_STEPS, LOCAL_VOLUME_SURFACE_SHADOW_TAPS, LOCAL_VOLUME_GRID_SHADOW_TAPS, LOCAL_VOLUME_MAXIMUM_SCATTER_OCTAVES, LOCAL_VOLUME_MAXIMUM_NOISE_OCTAVES, LOCAL_VOLUME_MULTI_SCATTER, LOCAL_VOLUME_MULTI_EXTINCTION, LOCAL_VOLUME_MULTI_ANISOTROPY, MAX_LOCAL_VOLUMES } from './local-volumes.js';
@@ -856,11 +857,12 @@ ${withGrid ? `    if (localVolumeGrid[nearest].x > 0.5) {
         gridJitter = fract((pixel.x + pixel.y) * pixel.z);
       }` : ''}
       float gridScatter = localVolumeSteps[nearest].z;
-      for (int step = 0; step < ${LOCAL_VOLUME_GRID_MAXIMUM_STEPS}; step++) {
+      for (int step = 0; step < ${cloud ? CLOUD_MAXIMUM_STEPS : LOCAL_VOLUME_GRID_MAXIMUM_STEPS}; step++) {
         if (step >= gridSteps) break;
         ${cloud ? 'if (all(lessThan(transmittance, vec3(0.0001)))) break;' : ''}
         vec3 position = origin + direction * (entry + (float(step) + gridJitter) * gridStepSize);
         ${motion ? LOCAL_MOTION_SAMPLE_POSITION : 'vec3 cell = localGridSample(nearest, position);'}
+        ${cloud ? 'if (cell.x == 0.0 && localVolumeRampSetup[nearest].y < 0.5) continue;' : ''}
         vec3 extinction = localVolumeAbsorption[nearest].rgb * (cell.x * gridStepSize);
         vec3 gridStepLight = (localVolumeEmission[nearest].rgb * cell.z${cloud ? '' : ` + localGridBlackbody(nearest, ${motion ? 'samplePosition' : 'position'}) * localVolumeGrid[nearest].z`}) * gridStepSize;
         if (localVolumeRampSetup[nearest].y > 0.5) gridStepLight += localVolumeRampLight(nearest, localVolumeRampSetup[nearest].x < 1.5 ? cell.x : (localVolumeRampSetup[nearest].x < 2.5 ? cell.y : cell.z)) * gridStepSize;

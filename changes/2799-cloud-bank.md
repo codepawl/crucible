@@ -1,1 +1,1 @@
-- Fly through a sunlit cumulus bank with `cloud` on a local grid volume and set its seed, coverage, edge erosion and wind (#2799).
+- Fly through a sunlit cumulus bank or a wide field of towers with `cloud` on a local grid volume and set its seed, coverage, edge erosion and wind (#2799).
