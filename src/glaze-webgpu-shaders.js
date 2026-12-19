@@ -469,12 +469,21 @@ fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {
 }`;
 }
 
+// The last line of the WebGL2 fragment shader: a holdout (mode 1) writes nothing, not even alpha; a shadow catcher (mode 2) writes black
+// whose premultiplied alpha is the shadow it receives. The mode is fixed per batch, so each mode is its own shader.
+const COMPOSITE_WGSL = Object.freeze([
+  '',
+  '  outputColor = vec4<f32>(0.0);\n',
+  '  outputColor = vec4<f32>(0.0, 0.0, 0.0, 1.0 - visibility);\n',
+]);
+
 /** WGSL opaque + alpha mask/blend PBR, HDRI IBL, and directional shadow shader matching `src/shaders.js`. */
 /**
  * `cascades` is null for the single sun map, or the cascade WGSL of src/glaze-webgpu-cascades.js (`{ bindings, functions }`),
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
+ * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, cascades = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, cascades = null, compositeMode = 0 } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   const { deformHead, vertexIndexArg } = vertexDeformConfig(deformed);
   const deformVertexBody = deformed
@@ -821,7 +830,7 @@ ${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
   let shadowBlind = instance.surfaceAndFlags.w > 0.5 || frame.ambientAndWorld.w > 0.5;
   let hasSunKey = dot(keyColor, vec3<f32>(1.0)) > 0.0;
   let room = frame.sunDiscRadiance.w;
-  let needsVisibility = !shadowBlind && frame.lightCounts.w != 0u && (hasSunKey || (environmentEnabled && room > 0.0) || (tag > 1.5 && tag < 2.5));
+  let needsVisibility = !shadowBlind && frame.lightCounts.w != 0u && (hasSunKey || (environmentEnabled && room > 0.0) || (tag > 1.5 && tag < 2.5)${compositeMode === 2 ? ' || true' : ''});
   var visibility = 1.0;
   if (needsVisibility) {
     visibility = ${cascades ? 'cascadeVisibility(input.worldPosition, normal, input.clipPosition.xy)' : 'shadowVisibility(input.worldPosition, normal, shadowBlind)'};
@@ -950,7 +959,7 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewD
     let result = floorColor * (0.72 + 0.28 * visibility) * contact;
     outputColor = vec4<f32>(select(result, pow(result, vec3<f32>(2.2)), hdrEnabled > 0.5), 1.0);
   }
-  return outputColor;
+${COMPOSITE_WGSL[compositeMode]}  return outputColor;
 }`;
 }
 

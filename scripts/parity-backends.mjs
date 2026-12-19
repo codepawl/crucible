@@ -78,14 +78,14 @@ function lookDataFor(recipe) {
 }
 
 async function renderOnBackend(page, frame, backend, options) {
-  return page.evaluate(parameters => window.parityRender(parameters), { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), backend, width: options.width, height: options.height, time: frame.time, textures: frame.textures });
+  return page.evaluate(parameters => window.parityRender(parameters), { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), backend, width: options.width, height: options.height, time: frame.time, textures: frame.textures, patch: frame.patch });
 }
 
 // Scenes whose object ID images are compared byte for byte (#4364).
-const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom']);
+const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom', 'shadow-only', 'holdout-shadow-catcher']);
 
 async function compareObjectIds(page, frame, options, stress = null) {
-  const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures, stress };
+  const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures, stress, patch: frame.patch };
   const webgl2 = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgl2' });
   const webgpu = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgpu' });
   return compareObjectIdImages(Buffer.from(webgl2.base64, 'base64'), Buffer.from(webgpu.base64, 'base64'), options.width, options.height);
