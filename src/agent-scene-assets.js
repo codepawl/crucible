@@ -293,7 +293,7 @@ export function expandAssetPlacements(recipe, assets, limits, outputCache = new 
   const placementLimits = limits.largeScene ? LARGE_SCENE : ASSET_PLACEMENT_LIMITS;
   if (placed.length > placementLimits.maxPlacements || distinct.size > placementLimits.maxAssets ||
       animated.length > ASSET_PLACEMENT_LIMITS.maxAnimatedPlacements) {
-    throw new RangeError(`A scene places at most ${placementLimits.maxPlacements} assets, ${placementLimits.maxAssets} different ones, ${ASSET_PLACEMENT_LIMITS.maxAnimatedPlacements} of them playing a clip; this recipe places ${placed.length}, ${distinct.size} and ${animated.length}. Reuse an asset id for repeats or merge props into one GLB. ${describePlacedAssets(placed)}`);
+    throw invalidField('nodes', placed.length, `at most ${placementLimits.maxPlacements} assets, ${placementLimits.maxAssets} different ones, ${ASSET_PLACEMENT_LIMITS.maxAnimatedPlacements} of them playing a clip; this recipe places ${placed.length}, ${distinct.size} and ${animated.length}. Reuse an asset id for repeats or merge props into one GLB. ${describePlacedAssets(placed).replace(/\.$/, '')}`);
   }
   const copyCounter = new Map();
   const geometryIds = new Set();
