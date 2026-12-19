@@ -28,8 +28,8 @@ export function spray(sources, snippet) {
       const reach = .004 + .031 * random();
       const height = .004 + .036 * random() ** 3;
       const radius = .00016 + .00065 * random() ** 3;
-      for (const [a, b, c] of vertices) {
-        positions.push(x + spread + dx * reach + radius * a, y + radius * b, z + dz * reach + radius * c);
+      for (const [unitX, unitY, unitZ] of vertices) {
+        positions.push(x + spread + dx * reach + radius * unitX, y + radius * unitY, z + dz * reach + radius * unitZ);
         normals.push(0, 1, 0);
         uvs.push(y, height);
         deltas.forEach((target, k) => {

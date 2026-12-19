@@ -23,6 +23,30 @@ renderer.render({ ...camera, time: seconds });
 
 Pass 1 to 16 jets. The optional downwardSpeed defaults to 0.15 m/s. The flight time follows gravity. The moving edges, waves and droplets are visual approximations. Leave space for the pool mesh above the rock. The material hooks need WebGL2 and the same clock as the geometry.
 
+### Carry the same flow over several ledges
+
+Set `flowRate` in cubic metres per second for a steady cascade. This example divides 1.2 litres per second between two lower outlets.
+
+```js
+const cascade = createWaterfall({
+  flowRate: .0012,
+  jets: [
+    { lip: [0, .37, -.33], hit: [0, .2, -.17], width: .085 },
+    { lip: [-.02, .2, -.17], hit: [-.07, 0, .06], width: .018 },
+    { lip: [.02, .2, -.17], hit: [.05, 0, 0], width: .032 },
+  ],
+  pool: { center: [0, 0, 0], width: .5, depth: .25 },
+});
+console.table(cascade.flow.tiers);
+const { width, depth, speed } = cascade.flow.jets[1].sample(.5);
+```
+
+Jets sharing a lip height form one tier. Each tier must land at the next lip height. All final outlets must land at the same height. Place the landing points over the receiving ledge and model the ledge surface in your scene.
+
+The solver divides the incoming rate by the sum of outlet widths times launch speeds to get the shared sheet depth. Each jet carries its share through the fall. The product of width, depth and speed gives the rate at any fraction of flight time from 0 to 1. Tiers run from highest to lowest and the jet array keeps input order.
+
+The model assumes a steady supply, instant mixing and no side losses or storage. The width contraction, transparency, spray and waves are visual approximations. Omit `flowRate` for independent jets.
+
 ## A pond with weathered rocks and intersecting ripples
 
 Use the same world coordinates for the waterline on every rock. A ripple stays where the fish struck the water even after the fish moves on. These optional JavaScript helpers leave the scene and its materials under your control.

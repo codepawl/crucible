@@ -12,7 +12,7 @@ float dropNoise(vec2 q){
 }
 `;
 
-export const cascadeFragment = noise + `
+const streamBase = noise + `
 void materialHook(inout vec3 color,inout float alpha,vec2 uv,vec3 p,float t){
  float age=uv.x, u=uv.y;
  float q=age-t;
@@ -29,7 +29,28 @@ void materialHook(inout vec3 color,inout float alpha,vec2 uv,vec3 p,float t){
  float holes=smoothstep(.21,.57,.48*thread+.32*detail+.2*large);
  float froth=air*(.36+.64*smoothstep(.01,.15,age));
  color=vec3(.065,.119,.126)*(.38+thread)+vec3(.76,.85,.89)*(froth*.76+glint*1.25+.11*fine);
+`;
+export const cascadeFragment = streamBase + `
  alpha*=border*holes*(.055+.56*air+.15*thread+.3*glint);
+}
+`;
+
+export const sheetFragment = streamBase + `
+ float speed=sqrt(jetSpeed*jetSpeed+9.81*age*(2.*jetDown+9.81*age));
+ float depth=sheetDepth*pow(jetSpeed/speed,.75);
+ float body=1.-exp(-depth*260.);
+ float broken=smoothstep(.14,.92,age/flightTime);
+ float ribbons=dropNoise(vec2(u*6.+2.*large,age*17.-t*4.));
+ float torn=smoothstep(.23,.58,.55*ribbons+.27*thread+.18*detail);
+ float micro=dropNoise(vec2(u*41.+detail*3.+p.x*270.,q*135.+large*2.));
+ float spray=smoothstep(.79,1.,age/flightTime);
+ float film=mix(1.,torn*holes,broken*(1.-.24*body));
+ film*=mix(1.,.28+.72*smoothstep(.19,.54,micro),broken);
+ float rim=smoothstep(.0,.088,min(u,1.-u)+.16*broken*(detail-.45));
+ color*=.76+.38*micro;
+ color+=vec3(.13,.19,.21)*body*(.26+.74*thread);
+ color+=vec3(.72,.81,.84)*broken*(.22*micro+.44*spray*smoothstep(.31,.69,micro));
+ alpha*=rim*max(film,spray*.56)*min(.99,.095+.29*body+.49*air+.18*thread+.32*glint+.23*spray);
 }
 `;
 

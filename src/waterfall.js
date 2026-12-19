@@ -5,7 +5,8 @@ import { surface } from './geometry.js';
 import { normalizeMaterialSnippet } from './material-snippet.js';
 import { sampleWaterJet } from './physics-water-jet.js';
 import { boundedNumber, rejectUnknownKeys } from './physics-values.js';
-import { cascadeFragment, poolFragment } from './waterfall-material.js';
+import { routeWaterfallFlow } from './waterfall-flow.js';
+import { cascadeFragment, sheetFragment, poolFragment } from './waterfall-material.js';
 
 function point(values, name) {
   if (!Array.isArray(values) || values.length !== 3) throw new TypeError(name + ' needs [x, y, z] in metres.');
@@ -46,7 +47,7 @@ function patch(name, columns, rows, rates, sample, snippet) {
   } };
 }
 
-function stream(jet, index, shader) {
+function jetPath(jet) {
   rejectUnknownKeys(jet, ['lip', 'hit', 'width', 'downwardSpeed'], 'jet');
   const { lip, hit, width, downwardSpeed = 0.15 } = jet;
   const [x, y, z] = point(lip, 'lip');
@@ -57,26 +58,39 @@ function stream(jet, index, shader) {
   const { time } = sampleWaterJet({ drop: y - endY, downwardSpeed });
   const dx = endX - x, dz = endZ - z;
   const distance = Math.hypot(dx, dz);
+  const horizontalSpeed = distance / time;
+  const outletSpeed = Math.hypot(horizontalSpeed, downwardSpeed);
+  return { x, y, z, endY, dx, dz, distance, time, horizontalSpeed, downwardSpeed, outletSpeed, width };
+}
+
+function stream(path, index, shader, flow) {
+  const { x, y, z, endY, dx, dz, distance, time, horizontalSpeed, downwardSpeed, outletSpeed, width } = path;
+  if (flow) {
+    shader = normalizeMaterialSnippet({ fragment: sheetFragment, uniforms: {
+      sheetDepth: flow.sample(0).depth, jetSpeed: outletSpeed, jetDown: downwardSpeed, flightTime: time,
+    } });
+  }
   const right = distance ? dz / distance : 1, back = distance ? -dx / distance : 0;
   const rates = [14.4, 24.7, 35.2, 48.3];
   return patch('waterfall-' + index, 24, 68, rates, (u, v, wave) => {
     const age = v * time;
-    const state = sampleWaterJet({ time: age, horizontalSpeed: distance / time, downwardSpeed });
-    const w = width * state.radiusScale;
-    const amp = Math.min(w, y - endY) * Math.sin(Math.PI * v) ** .68;
+    const state = flow ? flow.sample(v) : sampleWaterJet({ time: age, horizontalSpeed, downwardSpeed });
+    const w = flow ? state.width : width * state.radiusScale;
+    const motion = flow ? .08 + .92 * Math.sin(v * 2.05) : 1;
+    const amp = Math.min(w, y - endY) * Math.sin(Math.PI * v) ** .68 * motion;
     rates.forEach((rate, k) => {
       const phase = rate * age + index * 13 + 2 * k + (2 + k * 4) * u + Math.sin(16 * u + k);
       const a = amp * (.24 / (k + 1));
       wave(k, phase, a * (right + back), .32 * a, a * (back - right));
     });
-    const span = (u - .5) * w * (1 + .13 * Math.sin(37 * v + index));
-    const curl = w * .18 * Math.sin(19 * u + index + 8 * v + Math.sin(v * 27));
+    const span = (u - .5) * w * (flow ? 1 : 1 + .13 * Math.sin(37 * v + index));
+    const curl = motion * w * .18 * Math.sin(19 * u + index + 8 * v + Math.sin(v * 27));
     return { position: [x + dx * v + right * span - back * curl, y - state.drop, z + dz * v + back * span + right * curl],
       normal: [-back, 0, right], uv: [age, u] };
   }, shader);
 }
 
-function basin(pool, jets) {
+function basin(pool, jets, flow) {
   rejectUnknownKeys(pool, ['center', 'width', 'depth'], 'pool');
   const [x, y, z] = point(pool.center, 'center');
   const width = boundedNumber(pool.width, 'pool width', .05, 4, .5);
@@ -90,18 +104,19 @@ function basin(pool, jets) {
     const edge = Math.max(0, 1 - (2 * u - 1) ** 2 - (2 * v - 1) ** 2);
     let offset = 0, foam = 0;
     sources.forEach(({ hit, width: size }, i) => {
-      const d = Math.hypot(px - hit[0], pz - hit[2]);
+      const radiusFromHit = Math.hypot(px - hit[0], pz - hit[2]);
       const power = Math.min(1, Math.sqrt(size / .04));
-      const core = Math.exp(-((d / (.017 + size * .34)) ** 2));
+      const core = Math.exp(-((radiusFromHit / (.017 + size * .34)) ** 2));
       foam += core * power;
-      offset += power * (.0011 * core * Math.sin(414 * px + 93 * pz) * Math.sin(571 * pz) + .004 * Math.exp(-(((d - .019) / .008) ** 2)) - .005 * Math.exp(-((d / .01) ** 2)));
+      offset += power * (.0011 * core * Math.sin(414 * px + 93 * pz) * Math.sin(571 * pz) + .004 * Math.exp(-(((radiusFromHit - .019) / .008) ** 2)) - .005 * Math.exp(-((radiusFromHit / .01) ** 2)));
       const k = i % rates.length;
-      const phase = (106 + k * 19) * d + .38 * Math.sin(px * 160 + pz * 79 + i);
-      wave(k, phase, 0, .0028 * power * Math.exp(-d / .087) * Math.min(1, edge * 5), 0);
+      const phase = (106 + k * 19) * radiusFromHit + .38 * Math.sin(px * 160 + pz * 79 + i);
+      wave(k, phase, 0, .0028 * power * Math.exp(-radiusFromHit / .087) * Math.min(1, edge * 5), 0);
     });
     return { position: [px, y + offset, pz], normal: [0, 1, 0], uv: [foam, edge] };
   }, normalizeMaterialSnippet({ fragment: poolFragment }));
-  const drops = spray(sources, normalizeMaterialSnippet({ fragment: `
+  const impacts = flow ? [...sources, ...flow.tiers.slice(0, -1).flatMap(tier => tier.outlets.map(i => jets[i]))] : sources;
+  const drops = spray(impacts, normalizeMaterialSnippet({ fragment: `
 void materialHook(inout vec3 color,inout float alpha,vec2 uv,vec3 p){
  float h=(p.y-uv.x)/uv.y;
  if(h<0.) discard;
@@ -114,17 +129,19 @@ void materialHook(inout vec3 color,inout float alpha,vec2 uv,vec3 p){
 
 /** WebGL2 cascade in metres. Pass the same seconds to seek and renderer.render. */
 export function createWaterfall(options) {
-  rejectUnknownKeys(options, ['jets', 'pool'], 'waterfall');
+  rejectUnknownKeys(options, ['jets', 'pool', 'flowRate'], 'waterfall');
   const { jets, pool } = options;
   if (!Array.isArray(jets) || jets.length < 1 || jets.length > 16) throw new RangeError('Pass 1 to 16 jets.');
+  const paths = Array.from(jets, jetPath);
+  const flow = options.flowRate === undefined ? undefined : routeWaterfallFlow(paths, options.flowRate);
   const shader = normalizeMaterialSnippet({ fragment: cascadeFragment });
-  const patches = Array.from(jets, (jet, i) => stream(jet, i, shader));
-  if (pool !== undefined) patches.push(...basin(pool, jets));
-  const parts = patches.map(p => p.part);
+  const patches = paths.map((path, i) => stream(path, i, shader, flow?.jets[i]));
+  if (pool !== undefined) patches.push(...basin(pool, jets, flow));
+  const parts = patches.map(patch => patch.part);
   const seek = seconds => {
     boundedNumber(seconds, 'seconds', 0, 1e6, 0);
-    for (const p of patches) p.seek(seconds);
+    for (const patch of patches) patch.seek(seconds);
     return parts;
   };
-  return { parts: seek(0), seek };
+  return { parts: seek(0), seek, ...(flow && { flow }) };
 }
