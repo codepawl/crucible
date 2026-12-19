@@ -4,7 +4,7 @@ When a 3D embed is still, off screen or in a background tab, drawing 60 frames a
 
 ## Sleep on idle in `<crucible-scene>`
 
-Embeds pause on visibility and viewport intersection automatically, drawing at zero GPU load when offscreen or static. See [The `<crucible-scene>` element](#crucible-scene-element) below.
+Embeds pause on visibility and viewport intersection automatically, drawing at zero GPU load when offscreen or static. See [The `<crucible-scene>` element](#crucible-scene-element).
 
 ## Visibility and offscreen pausing
 

@@ -398,6 +398,33 @@ function renderNavigation() {
   results.textContent = words.length ? matching.length ? `${matching.length} ${matching.length === 1 ? 'topic' : 'topics'} found` : '⌕ No matching topics. Try camera, memory, or agents.' : '';
 }
 
+// A hyphenated word such as <crucible-scene> stays whole, so a narrow screen never breaks the title inside it.
+function appendTitleWords(heading, text) {
+  for (const [index, word] of text.split(' ').entries()) {
+    if (index > 0) heading.append(' ');
+    if (!word.includes('-')) {
+      heading.append(word);
+      continue;
+    }
+    const unbroken = document.createElement('span');
+    unbroken.className = 'title-unbroken';
+    unbroken.textContent = word;
+    heading.append(unbroken);
+  }
+}
+
+// Scrolls only the sidebar, never the page, so a topic low in the list still shows which page is open.
+function revealCurrentTopicLink() {
+  const link = topicNavigation.querySelector('[aria-current="page"]');
+  const sidebar = link?.closest('.docs-sidebar');
+  if (!sidebar || sidebar.scrollHeight <= sidebar.clientHeight) return;
+  const linkBox = link.getBoundingClientRect();
+  const sidebarBox = sidebar.getBoundingClientRect();
+  const margin = sidebarBox.height / 3;
+  if (linkBox.top >= sidebarBox.top + 8 && linkBox.bottom <= sidebarBox.bottom - 8) return;
+  sidebar.scrollTop += linkBox.top - sidebarBox.top - margin;
+}
+
 function renderOutline(section) {
   const headings = [...section.querySelectorAll('h2[id]')];
   pageOutline.replaceChildren();
@@ -443,7 +470,7 @@ async function openTopic(focus = false) {
   const section = document.createElement('section');
   section.id = currentTopic.id;
   const title = document.createElement('h1');
-  title.textContent = currentTopic.title;
+  appendTitleWords(title, currentTopic.title);
   section.append(title);
   const content = currentTopic.raw.replace(/^#{1,2} [^\n]*\n/, '').trim().replace(/\r\n/g, '\n');
   for (const block of content.split(/(```[^\n]*\n[\s\S]*?```)/g)) {
@@ -476,6 +503,7 @@ async function openTopic(focus = false) {
   document.querySelector('.doc-copy-fallback')?.remove();
   copyPage.innerHTML = `${icon('copy')}Copy page`;
   renderNavigation();
+  revealCurrentTopicLink();
   renderOutline(section);
   section.addEventListener('api-ready', () => {
     renderOutline(section);

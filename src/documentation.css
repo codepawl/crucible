@@ -33,6 +33,7 @@
 .documentation #doc-article h1 { font-size:clamp(30px,3vw,42px); font-weight:var(--heading-weight); letter-spacing:var(--display-tracking); max-width:660px; margin:0 0 28px; line-height:1.15; }
 .documentation #doc-article p { color:var(--text); font-size:17px; line-height:1.65; max-width:660px; margin:0 0 22px; }
 .documentation #doc-article p code, .documentation #doc-article li code { background:var(--surface); padding:2px 5px; border-radius:var(--chip-round); font-size:.86em; overflow-wrap:anywhere; }
+.documentation #doc-article code.code-unbroken, .documentation #doc-article .title-unbroken { white-space:nowrap; }
 .documentation #doc-article a { text-underline-offset:3px; }
 .documentation #doc-article ol { color:var(--text); max-width:660px; margin:0 0 24px; font-size:17px; line-height:1.65; }
 .documentation #doc-article li { padding-left:4px; margin:8px 0; }
@@ -163,7 +164,8 @@
 .documentation .doc-outline a:hover { color:var(--text); }
 
 /* Live examples: the result on top, then the toolbar and the editable code. */
-.live-example { width:100%; max-width:1120px; margin:32px 0; border-radius:var(--media-round); background:var(--bg); overflow:hidden; }
+/* The stage matches the 700 px examples below, so the picture fills it with no side bars. */
+.live-example { width:100%; max-width:700px; margin:32px 0; border-radius:var(--media-round); background:var(--bg); overflow:hidden; }
 /* The editor and its toolbar sit on a tinted surface so the code reads apart from the result without a line. */
 .live-toolbar, .live-editor { background:color-mix(in srgb, var(--text) 5%, var(--bg)); }
 .live-stage { position:relative; display:grid; place-items:center; width:100%; background:#17161a; overflow:hidden; }
@@ -219,7 +221,7 @@
 .documentation #doc-article .api-module h3 { display:flex; align-items:baseline; gap:10px; margin:40px 0 6px; font-size:17px; }
 .api-module h3 code { background:none !important; padding:0 !important; font-size:16px !important; }
 .api-module h3 span { font-size:12px; font-weight:500; color:var(--muted); }
-.documentation #doc-article .api-import { margin:0 0 12px; font-size:13px; color:var(--muted); }
+.documentation #doc-article .api-import { margin:0 0 12px; font-size:14px; color:var(--text); }
 .api-entry { margin:0 0 6px; padding:14px 16px; border-radius:var(--radius); background:var(--bg); scroll-margin-top:calc(var(--navigation-height,80px) + 24px); }
 .api-entry-heading { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; }
 .documentation #doc-article .api-entry h4 { margin:0; font:600 14px var(--mono); min-width:0; overflow-wrap:anywhere; }

@@ -4,7 +4,7 @@ A track decides how a value moves between two keyframes. A mixer decides how sev
 
 ## Compare the curves
 
-Four balls travel the same distance in two seconds. From the back: `LINEAR`, `STEP`, `SMOOTH` and `CUBICSPLINE` with tangents that overshoot, then `LINEAR` with an `easeOutBack` easing. Drag the slider to scrub.
+Five balls travel the same distance in two seconds. From the back: `LINEAR`, `STEP`, `SMOOTH` and `CUBICSPLINE` with tangents that overshoot, then `LINEAR` with an `easeOutBack` easing. Drag the slider to scrub.
 
 ```js live poster=animation-curves
 import { CrucibleRenderer, sphere, createAnimationClip, createAnimationPlayer, sampleAnimationClip } from 'crucible';
