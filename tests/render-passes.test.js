@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createPassInputs } from '../src/user-pass-inputs.js';
 import { resolveEffects } from '../src/effects.js';
 import { normalizeAgentLook } from '../src/agent-look.js';
-import { RENDER_PASS_MODES, installRenderPasses, cryptomatteValue, cryptomatteHashHex } from '../src/render-passes.js';
+import { usesRigidNormals, RENDER_PASS_MODES, installRenderPasses, cryptomatteValue, cryptomatteHashHex } from '../src/render-passes.js';
 import { createFragmentShader } from '../src/shaders.js';
 import { RENDER_PASS_NAMES } from '../src/agent-scene-capabilities.js';
 import { installCameraEffects, depthOfFieldFragment, motionBlurFragment } from '../src/camera-effects.js';
@@ -236,6 +236,22 @@ test('a normal input can borrow the last pass target without owning it, with cop
   assert.equal(draw(), 'live');
   inputs.dispose();
   assert.deepEqual(deleted, ['copy']);
+});
+
+test('the normal shader only handles dense rigid opaque surfaces with plain normals', () => {
+  const material = { tag: 'gltf' };
+  const batch = { cullable: true, alphaMode: 'opaque', indexCount: 3000, instanceCount: 10, mapState: [], parts: [{ material }] };
+  assert.equal(usesRigidNormals({}, batch), true);
+  for (const change of [
+    { instanceCount: 1 }, { cullable: false }, { alphaMode: 'mask' }, { swayReach: 1 }, { crowd: {} },
+    { clipPlanes: [] }, { depthLayer: 1 }, { flushOrder: {} }, { mapState: [null, {}] }, { splat: {} },
+    { heightTexture: {} }, { mapState: { 18: {} } },
+  ]) assert.equal(usesRigidNormals({}, { ...batch, ...change }), false);
+  for (const change of [{ snippet: {} }, { tag: 'grass' }, { detailNormalMap: {} }]) {
+    assert.equal(usesRigidNormals({}, { ...batch, parts: [{ material: { ...material, ...change } }] }), false);
+  }
+  assert.equal(usesRigidNormals({ clipPlaneCount: 1 }, batch), false);
+  assert.equal(usesRigidNormals({ pixelGrid: { active: true } }, batch), false);
 });
 
 test('only a matching camera and unchanged rigid scene can reuse a completed normal input', () => {
