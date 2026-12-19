@@ -26,6 +26,8 @@ test('the pass branch of the main shader is compiled out unless a pass is reques
   assert.match(createFragmentShader([]), /#define USES_RENDER_PASS false/);
   assert.match(createFragmentShader(['renderPass']), /#define USES_RENDER_PASS \(renderPassMode > 0\.5 && renderPassMode < 5\.5\)/);
   assert.match(createFragmentShader(['renderPass', 'lightingPass']), /cryptoHash/);
+  assert.doesNotMatch(createFragmentShader(['baseMap', 'normalMap']), /renderPassMode == 2\.0/);
+  assert.match(createFragmentShader(['renderPass', 'normalMap']), /renderPassMode == 2\.0/);
 });
 
 test('camera effects default off, validate ranges and survive look normalization', () => {
