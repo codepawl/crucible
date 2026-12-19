@@ -38,6 +38,7 @@ import {
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, materialMapDescriptors, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
 import { lightMapOf } from './glaze-webgpu-light-map.js';
 import { createMaterialBindGroup, heightMapOf, heightShaderFor, loadHeightModule, materialBinding, packMaterialParameters } from './glaze-webgpu-material-resources.js';
+import { attachVertexColors } from './glaze-webgpu-vertex-colors.js';
 import { attachTangentCodes, drawsSuppliedTangents, litVertexStreams } from './glaze-webgpu-tangents.js';
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
 import { writeLocalLights } from './glaze-webgpu-area-lights.js';
@@ -582,12 +583,15 @@ export class WebGPUGlazeRenderer {
       const levelZeroGpu = getGeometryGpu(group.geometry);
       const extraLods = group.lods.filter(level => level?.geometry && level.geometry !== group.geometry && level.level !== 0);
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
-      if (group.waterVariant === this.waterModule?.WATER_VARIANT.surface) geometryBytes += this.waterModule.attachSkyVisibility(this, [group.geometry, ...extraLods.map(level => level.geometry)], levels, createBufferWithData);
+      const geometries = [group.geometry, ...extraLods.map(level => level.geometry)];
+      const hasVertexColors = geometries.some(geometry => geometry.colors);
+      if (hasVertexColors) geometryBytes += attachVertexColors(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
+      if (group.waterVariant === this.waterModule?.WATER_VARIANT.surface) geometryBytes += this.waterModule.attachSkyVisibility(this, geometries, levels, createBufferWithData);
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
       const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false } = getMaterialBindGroup(group.material);
       const hasTangents = hasBaseMap && !hasDetail && drawsSuppliedTangents(group);
-      if (hasTangents) geometryBytes += attachTangentCodes(this, [group.geometry, ...extraLods.map(level => level.geometry)], levels, createBufferWithData, bufferUsage.VERTEX);
+      if (hasTangents) geometryBytes += attachTangentCodes(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
       const deformed = Boolean(group.skin || group.morph);
       let deform = null;
       if (deformed) {
@@ -680,9 +684,10 @@ export class WebGPUGlazeRenderer {
         water: group.waterVariant > 0 ? this.waterModule.createBatchWater(this, group.waterVariant, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, clipBuffer }) : null,
         hasDetail,
         hasTangents,
+        hasVertexColors,
         hasLightMap,
-        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, compositeMode, waterVariant: group.waterVariant }),
-        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, compositeMode, waterVariant: group.waterVariant }),
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, compositeMode, waterVariant: group.waterVariant }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, compositeMode, waterVariant: group.waterVariant }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1058,6 +1063,7 @@ export class WebGPUGlazeRenderer {
       height: batch.hasHeight ? this.heightShader : null,
       detail: batch.hasDetail,
       tangents: batch.hasTangents,
+      vertexColors: batch.hasVertexColors,
       lightMap: batch.hasLightMap,
       colorFormat: this.colorFormat,
       depthFormat: this.depthFormat,
