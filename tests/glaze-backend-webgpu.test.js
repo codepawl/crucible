@@ -192,7 +192,7 @@ function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}
 
 test('WebGPU shaders cover shadow, sky, environment background, post FXAA, and all view transforms', () => {
   assert.equal(FRAME_UNIFORM_BYTES % 16, 0);
-  assert.equal(WEBGPU_INSTANCE_BYTES, 192);
+  assert.equal(WEBGPU_INSTANCE_BYTES, 208, '11 base vec4s, then the coat and sheen lobes');
   const shadow = createWebGpuShadowShader();
   assert.match(shadow, /clipPosition\.z = 0\.5 \* \(clipPosition\.z \+ clipPosition\.w\)/);
   assert.match(shadow, /visibleIndices\[instanceIndex\]/);
@@ -897,7 +897,9 @@ test('WebGPUGlazeRenderer draws water with its own uniform block and the parts u
     assert.equal(bedBatch.water.uniformBuffer, renderer.waterBodyUniformBuffer);
     assert.equal(waterBatch.castShadow, false, 'a water sheet casts no sun shadow unless asked, as on WebGL2');
     assert.ok(waterBatch.levels[0].skyVisibilityBuffer, 'the foam reads one sky visibility value per vertex');
-    assert.equal(waterBatch.water.identity.entries.find(entry => entry.binding === 2).resource.buffer, waterBatch.water.uniformBuffer);
+    // Binding 2 is the clip plane block every lit batch binds, so the water uniforms take binding 3.
+    assert.equal(waterBatch.water.identity.entries.find(entry => entry.binding === 3).resource.buffer, waterBatch.water.uniformBuffer);
+    assert.equal(waterBatch.water.identity.entries.find(entry => entry.binding === 2).resource.buffer, waterBatch.clipBuffer);
 
     const writesBefore = mock.created.writeBuffers.length;
     renderer.render({ eye: [0, 2, 4], target: [0, 0, 0], fov: 45, rippleTime: 0.5, waterRipple: [0, 0, 0] });

@@ -6,7 +6,8 @@
 // The same count as WATER_VOLUME_LIMIT in src/world-material-shader.js (a test keeps them equal), kept here so the shader
 // module does not import the GLSL.
 export const WATER_VOLUME_COUNT = 8;
-export const WATER_BINDING = 2;
+// Binding 2 of the instance group is the clip plane block (CLIP_BINDING in src/glaze-webgpu-clip-planes.js).
+export const WATER_BINDING = 3;
 // Vec4s of the water uniform block, in the order of WaterUniforms below.
 export const WATER_UNIFORM_VEC4S = 28;
 
@@ -28,7 +29,7 @@ const WATER_BINDINGS = `struct WaterUniforms {
   glintLook: vec4<f32>,
   rippleSource: vec4<f32>,
 };
-@group(1) @binding(2) var<uniform> water: WaterUniforms;
+@group(1) @binding(${WATER_BINDING}) var<uniform> water: WaterUniforms;
 `;
 
 // What a part under a flat water body needs: the level of the highest volume over it. body is (level, turbidity, 1 when a body

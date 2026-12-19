@@ -3,6 +3,7 @@
 // A renderer loads this module only when a part has the water tag, so every other scene skips it.
 import { WATER_FOAM_COLOR_DEFAULT, WATER_FOAM_VEIN_DEFAULTS, findWaterBody, waterRipplesUniform } from './water-body.js';
 import { gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
+import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { WATER_BINDING, WATER_UNIFORM_VEC4S, WATER_VOLUME_COUNT, waterShaderParts } from './glaze-webgpu-water-wgsl.js';
 
 export { WATER_VOLUME_COUNT, waterShaderParts };
@@ -54,6 +55,7 @@ export function createWaterInstanceLayout(device) {
     entries: [
       { binding: 0, visibility: stage.VERTEX | stage.FRAGMENT, buffer: { type: 'read-only-storage' } },
       { binding: 1, visibility: stage.VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: CLIP_BINDING, visibility: stage.FRAGMENT, buffer: { type: 'uniform' } },
       { binding: WATER_BINDING, visibility: stage.FRAGMENT, buffer: { type: 'uniform' } },
     ],
   });
@@ -64,12 +66,13 @@ export function createWaterUniformBuffer(device, label) {
 }
 
 /** The two instance bind groups (all instances in order, and the visible ones) of a batch that reads `uniformBuffer`. */
-export function createWaterBindGroups(device, layout, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, uniformBuffer }) {
+export function createWaterBindGroups(device, layout, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, clipBuffer, uniformBuffer }) {
   const group = indicesBuffer => device.createBindGroup({
     layout,
     entries: [
       { binding: 0, resource: { buffer: instanceBuffer } },
       { binding: 1, resource: { buffer: indicesBuffer } },
+      { binding: CLIP_BINDING, resource: { buffer: clipBuffer } },
       { binding: WATER_BINDING, resource: { buffer: uniformBuffer } },
     ],
   });
@@ -170,7 +173,7 @@ export function attachSkyVisibility(renderer, geometries, levels, createBuffer) 
  * The water state of a lit batch: its variant, the uniform block it reads and its two instance bind groups (all instances, and
  * the visible ones). Each water batch has its own block; the batches under the water body share `renderer.waterBodyUniformBuffer`.
  */
-export function createBatchWater(renderer, variant, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer }) {
+export function createBatchWater(renderer, variant, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, clipBuffer }) {
   const { device } = renderer;
   let uniformBuffer = null;
   if (variant === WATER_VARIANT.surface) {
@@ -185,7 +188,7 @@ export function createBatchWater(renderer, variant, { instanceBuffer, identityIn
     uniformBuffer = renderer.waterBodyUniformBuffer;
   }
   const layout = renderer.layouts.waterInstanceBindGroupLayout;
-  const groups = createWaterBindGroups(device, layout, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, uniformBuffer });
+  const groups = createWaterBindGroups(device, layout, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, clipBuffer, uniformBuffer });
   return { variant, surface: variant === WATER_VARIANT.surface, uniformBuffer, identity: groups.identity, visible: groups.visible };
 }
 

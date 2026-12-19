@@ -141,7 +141,7 @@ test('the lit shader splices the water blocks only into water batches', () => {
   const plain = createWebGpuOpaqueShader({ viewTransform, deformed: false, hasBaseMap: false, cascades: null });
   assert.doesNotMatch(plain, /WaterUniforms|skyVisibility|var world/);
   const surface = createWebGpuOpaqueShader({ viewTransform, deformed: false, hasBaseMap: false, cascades: null, water: waterShaderParts({ surface: true }) });
-  assert.match(surface, /@group\(1\) @binding\(2\) var<uniform> water: WaterUniforms;/);
+  assert.match(surface, /@group\(1\) @binding\(3\) var<uniform> water: WaterUniforms;/);
   assert.match(surface, /@location\(6\) skyVisibility: f32/);
   assert.match(surface, /var world = instance\.modelMatrix/);
   assert.match(surface, /^diagnostic\(off, derivative_uniformity\);/);

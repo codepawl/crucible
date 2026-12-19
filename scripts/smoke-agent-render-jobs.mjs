@@ -94,7 +94,8 @@ try {
   } })).structuredContent;
   // The admitted job owns its bytes even when the catalog file changes.
   await writeFile(join(assets, 'rig.glb'), Buffer.from('changed after submission'));
-  assert.equal((await status(videoJob.jobId)).state, 'completed');
+  const videoRecord = await status(videoJob.jobId);
+  assert.equal(videoRecord.state, 'completed', videoRecord.reason ?? videoRecord.error);
   await writeFile(join(assets, 'rig.glb'), assetBytes);
   const result = (await call('scene_render_result', { jobId: videoJob.jobId, response_format: 'detailed' })).structuredContent;
   const output = join(jobs, videoJob.jobId, 'render.mp4');
@@ -121,6 +122,7 @@ try {
     } })).structuredContent;
     assert.equal((await status(submitted.jobId)).state, 'completed');
     const images = (await call('scene_render_result', { jobId: submitted.jobId, response_format: 'detailed' })).structuredContent;
+    assert.ok(['webgl2', 'webgpu'].includes(images.metrics.renderer), 'a job result names the device that drew it');
     assert.equal(images.artifacts.length, kind === 'image' ? 1 : 8);
     for (const artifact of images.artifacts) {
       const bytes = await readFile(artifact.path);

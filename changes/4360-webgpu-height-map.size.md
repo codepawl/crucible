@@ -1,0 +1,2 @@
+- entry:glaze-webgpu: parallax relief adds the height binding pair, its parameter block, the support check with its refusal reasons and the shader hooks for the march, about 2.2 KB gzip over main; the march itself is a lazy module, so a scene without a height map never downloads it
+- entry:glaze-webgpu+lazy: counts the lazy height module (the WGSL parallax march, about 1.4 KB gzip) on top of the core growth, 3.7 KB gzip over main in all
