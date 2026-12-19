@@ -242,8 +242,33 @@ const CLIP_PART_PLANES = [{ normal: [0.7071, 0, 0.7071], constant: 0.3 }, { norm
 // and the shadow draws from it. Its shadow differs from the part's own, so a backend that picks another level shows a different picture.
 const BOX_SHADOW_PARTS = ['drum', 'brass-ring', 'core'];
 
+// Camera motion blur (#4361) on the plain scene. The frame carries the camera of an earlier instant, as a clip or the MCP preview samples it,
+// and the pass smears each pixel toward where its world point was then. The slide moves the eye sideways, so near parts streak further
+// than far ones, and the turn only pans, so the whole frame smears alike and the longest streaks hit the limit.
+const SLIDE_METRES = 0.4;
+
+function slidePatch() {
+  const eye = plainPbrScene().camera.eye.map((value, axis) => (axis === 0 ? value - SLIDE_METRES : value));
+  return { frame: { previousCamera: { eye } } };
+}
+
+function turnPatch() {
+  return { frame: { previousCamera: { target: [0.9, 0.5, 0] } } };
+}
+
+function motionBlurScene({ depthOfField = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, motionBlur: { shutter: 0.2 }, ...(depthOfField ? { depthOfField: { blur: 0.8, focusDistance: 4.9 } } : {}) };
+  return recipe;
+}
+
 /** Scenes that need renderer options or part fields a recipe cannot hold: name, recipe, and the `patch` the page applies on both backends. */
 const PATCHED_SCENES = Object.freeze([
+  { name: 'plain-pbr-motion-blur', recipe: motionBlurScene, patch: slidePatch },
+  { name: 'plain-pbr-motion-blur-turn', recipe: motionBlurScene, patch: turnPatch },
+  { name: 'plain-pbr-motion-blur-depth-of-field', recipe: () => motionBlurScene({ depthOfField: true }), patch: slidePatch },
+  // A shutter with no earlier camera has no known motion, so both renderers draw the plain frame.
+  { name: 'plain-pbr-motion-blur-no-previous-camera', recipe: motionBlurScene, patch: () => ({}) },
   { name: 'clip-renderer-plane', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] } }) },
   {
     name: 'clip-part-planes',

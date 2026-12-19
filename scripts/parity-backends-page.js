@@ -118,7 +118,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   const parts = patch ? applyParityPatch(clayParts, patch) : clayParts;
   const placement = agentGroundPlacement(scene.parts, scene.environment);
   const options = { ...rendererOptionsFor(scene, parts, placement), ...patch?.rendererOptions };
-  const frame = frameFor(scene, options, time);
+  const frame = { ...frameFor(scene, options, time), ...patch?.frame };
   const sceneVerdict = supportsWebGpuGlazeScene(parts, options);
   const frameVerdict = supportsWebGpuGlazeFrame(frame, options);
   const reasons = [...new Set([...sceneVerdict.reasons, ...frameVerdict.reasons])];

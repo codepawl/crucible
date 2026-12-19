@@ -992,6 +992,68 @@ test('WebGPUGlazeRenderer blurs through the depth of field pass between the scen
   }
 });
 
+test('WebGPUGlazeRenderer smears through the motion blur pass after the scene, after depth of field when both are on (#4361)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment({ features: ['rg11b10ufloat-renderable'] });
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { gpu: { async requestAdapter() { return mock.adapter; }, getPreferredCanvasFormat() { return 'bgra8unorm'; } } },
+      configurable: true,
+    });
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const parts = [{ name: 'triangle', geometry, matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [0.5, 0.7, 0.9], roughness: 0.4 } }];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: true, samples: 4 });
+    const frame = { eye: [0, 1, 4], target: [0, 0, 0], fov: 45 };
+    const previousCamera = { eye: [0.3, 1, 4] };
+
+    const passesOf = render => {
+      const before = mock.created.renderPasses.length;
+      render();
+      return mock.created.renderPasses.slice(before);
+    };
+
+    const noPrevious = passesOf(() => renderer.render({ ...frame, effects: { motionBlur: { shutter: 0.2 } } }));
+    assert.equal(noPrevious.some(pass => pass.label.startsWith('glaze-webgpu-motion-blur')), false, 'a shutter with no earlier camera does not blur');
+    assert.equal(renderer.motionBlur, null, 'and allocates nothing');
+
+    const blurred = passesOf(() => renderer.render({ ...frame, previousCamera, effects: { motionBlur: { shutter: 0.2 } } }));
+    const labels = blurred.map(pass => pass.label);
+    const sceneIndex = labels.indexOf('glaze-webgpu-opaque-pass');
+    assert.equal(labels[sceneIndex + 1], 'glaze-webgpu-motion-blur-pass');
+    assert.equal(labels.at(-1), 'glaze-webgpu-post-pass');
+    assert.equal(blurred[sceneIndex].depthStoreOp, 'store');
+    assert.equal(blurred[sceneIndex].resolveTarget.textureLabel, 'glaze-webgpu-motion-blur-scene');
+    assert.equal(blurred[sceneIndex + 1].colorView.textureLabel, 'glaze-webgpu-hdr-resolve');
+
+    const both = passesOf(() => renderer.render({ ...frame, previousCamera, effects: { motionBlur: { shutter: 0.2 }, depthOfField: { blur: 0.6, focusDistance: 3 } } }));
+    const bothLabels = both.map(pass => pass.label);
+    const bothScene = bothLabels.indexOf('glaze-webgpu-opaque-pass');
+    assert.equal(bothLabels[bothScene + 1], 'glaze-webgpu-depth-of-field-pass');
+    assert.equal(bothLabels[bothScene + 2], 'glaze-webgpu-motion-blur-pass');
+    assert.equal(both[bothScene].resolveTarget.textureLabel, 'glaze-webgpu-depth-of-field-scene');
+    assert.equal(both[bothScene + 1].colorView.textureLabel, 'glaze-webgpu-motion-blur-scene', 'the lens blur feeds the motion blur');
+    assert.equal(both[bothScene + 2].colorView.textureLabel, 'glaze-webgpu-hdr-resolve');
+
+    const sharp = passesOf(() => renderer.render(frame));
+    assert.equal(sharp.find(pass => pass.label === 'glaze-webgpu-opaque-pass').depthStoreOp, 'discard', 'a sharp frame discards the depth again');
+
+    const scene = mock.created.textures.find(texture => texture.label === 'glaze-webgpu-motion-blur-scene');
+    renderer.dispose();
+    assert.equal(scene.destroyed, true);
+
+    const flatRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: false });
+    assert.throws(() => flatRenderer.render({ ...frame, previousCamera, effects: { motionBlur: { shutter: 0.2 } } }), /hdr: true/);
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
 test('WebGPUGlazeRenderer records the occlusion pass between the scene and bloom, and keeps the depth only for that frame (#4361)', async () => {
   const originalNavigator = globalThis.navigator;
   resetSharedWebGpuDevice();

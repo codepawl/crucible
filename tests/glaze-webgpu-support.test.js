@@ -249,7 +249,7 @@ test('frames carrying fields the WebGPU renderer does not read are refused', () 
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const refusedEffects = { autoExposure: true, motionBlur: { shutter: 0.2 }, bloom: { strength: 1, keepHue: true } };
+  const refusedEffects = { autoExposure: true, bloom: { strength: 1, keepHue: true } };
   for (const [effect, value] of Object.entries(refusedEffects)) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
     assert.equal(verdict.supported, false, effect);
@@ -281,6 +281,23 @@ test('ambient occlusion is drawn on WebGPU and needs an hdr renderer like the ot
   assert.equal(supportsWebGpuGlazeFrame(occluded, { hdr: false }).supported, false);
   assert.match(supportsWebGpuGlazeFrame(occluded, { hdr: false }).reason, /hdr/);
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { ambientOcclusion: 0, ambientOcclusionRadius: 2 } }, { hdr: false }).supported, true, 'an occlusion that is off needs no HDR target');
+});
+
+test('camera motion blur is drawn on WebGPU, and the per-object blur stays on WebGL2 with #4364 (#4361)', () => {
+  const previousCamera = { eye: [0.2, 1, 3] };
+  const blurred = { eye: [0, 1, 3], previousCamera, effects: { motionBlur: { shutter: 0.2 } } };
+  assert.deepEqual(supportsWebGpuGlazeFrame(blurred, { hdr: true }), { supported: true, reasons: [], reason: null });
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0.2 } } }, { hdr: true }).supported, true, 'a shutter with no earlier camera passes through');
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0 } } }, { hdr: false }).supported, true, 'a shutter that is off needs no HDR target');
+  const hdrless = supportsWebGpuGlazeFrame(blurred, { hdr: false });
+  assert.equal(hdrless.supported, false);
+  assert.match(hdrless.reason, /effects\.motionBlur is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
+  const objects = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0.2, objects: 1 } } }, { hdr: true });
+  assert.equal(objects.supported, false);
+  assert.match(objects.reason, /object motion blur.*\(#4364\)$/);
+  const motion = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], previousCamera, objectMotion: { delta: [] }, effects: { motionBlur: { shutter: 0.2 } } }, { hdr: true });
+  assert.equal(motion.supported, false);
+  assert.match(motion.reason, /\(#4364\)$/);
 });
 
 test('depth of field needs an hdr renderer like the other post effects (#4361)', () => {
