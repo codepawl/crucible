@@ -2,8 +2,8 @@
 // backends (#4363). Its per-part scalars sit in one vec4 of the instance record, because batches group by geometry and
 // state, not by material, and two parts of one batch can carry different sheens.
 
-/** Float offset of the sheen vec4 in an instance record: colour red, green, blue, then roughness. */
-export const SHEEN_INSTANCE_OFFSET = 44;
+/** Float offset of the sheen vec4 in an instance record, after the coat vec4: colour red, green, blue, then roughness. */
+export const SHEEN_INSTANCE_OFFSET = 48;
 
 // The defaults of `materialLayerValue` in src/material-layers.js, which this entry leaves out to keep its bundle small.
 const NO_SHEEN_COLOR = Object.freeze([0, 0, 0]);

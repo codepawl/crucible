@@ -49,6 +49,23 @@ function depthOfFieldPlainScene() {
   return recipe;
 }
 
+// Clear coat (#4363) on the three large materials of the plain scene: a glossy lacquer on the ceramic cradle, a rough one on the
+// plinth that fills the foreground and a medium one on the walnut swatch. The studio variant takes the plain backdrop and the
+// agent ground, so the coat mirrors the studio softboxes instead of the outdoor sky, and the HDRI variant mirrors an environment map.
+function clearCoatScene({ studio = false, hdri } = {}) {
+  const recipe = plainPbrScene();
+  const coats = { ceramic: [1, 0.04], graphite: [0.7, 0.3], walnut: [1, 0.12] };
+  for (const material of recipe.materials) {
+    const coat = coats[material.id];
+    if (coat) Object.assign(material, { clearcoat: coat[0], clearcoatRoughness: coat[1] });
+  }
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (hdri) recipe.environment = { ...recipe.environment, world: false, hdri };
+  // Close on the cradle and the swatches, so the coat covers most of the frame and a missing coat shows in the mean FLIP.
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
 // Sheen (#4363) on the three large materials of the plain scene: a pale violet fuzz on the ceramic cradle, a warm one on the
 // plinth that fills the foreground and a cool, tight one on the walnut swatch. The studio variant takes the plain backdrop and the
 // agent ground, and the HDRI variant lights the rim with an environment map. The camera is close, so a missing sheen shows in the mean FLIP.
@@ -94,6 +111,9 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
   { name: 'pattern-box-mapped', recipe: patternScene },
   { name: 'plain-pbr-depth-of-field', recipe: depthOfFieldPlainScene },
+  { name: 'plain-pbr-clear-coat', recipe: clearCoatScene },
+  { name: 'plain-pbr-clear-coat-studio', recipe: () => clearCoatScene({ studio: true }) },
+  { name: 'plain-pbr-clear-coat-hdri', recipe: () => clearCoatScene({ hdri: 'studio-softbox' }) },
   { name: 'plain-pbr-sheen', recipe: sheenScene },
   { name: 'plain-pbr-sheen-studio', recipe: () => sheenScene({ studio: true }) },
   { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },

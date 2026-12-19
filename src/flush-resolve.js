@@ -98,9 +98,16 @@ function* rankTriangles(count, edges, seamEdges) {
 // in view where the front one is culled.
 function canCut(pair, frontPart, backPart) {
   if (pair.opposite || pair.area < FLUSH_CUT_MINIMUM_AREA) return false;
+  if (isHiddenPart(frontPart) || isHiddenPart(backPart)) return false;
   if (!pair.flush && !(Math.abs(pair.gap) <= nearFlushCutGap(pair.area))) return false;
   if ((frontPart.material?.alphaMode ?? 'opaque') !== 'opaque') return false;
   return backPart.material?.doubleSided !== true || frontPart.material?.doubleSided === true;
+}
+
+// The renderer's test for a part it does not draw (renderer.js isHidden), for parts handed to the renderer's resolveCoplanar
+// already hidden. A hidden face covers nothing, so it never cuts; it may be shown later, so it is never cut either (#4378).
+function isHiddenPart(part) {
+  return part.visible === false || part.visibility?.visible === false;
 }
 
 function columnLength(matrix, column) {
