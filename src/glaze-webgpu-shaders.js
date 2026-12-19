@@ -20,6 +20,7 @@ import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
 import { WEBGPU_DEFORM_WGSL } from './glaze-webgpu-deformation.js';
 import { PROBE_BINDINGS_WGSL, PROBE_FUNCTIONS_WGSL } from './glaze-webgpu-probe-wgsl.js';
 import { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-resources.js';
+import { CLEAR_COAT_CALL_WGSL, CLEAR_COAT_WGSL } from './glaze-webgpu-surface-lobes.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
 
@@ -152,6 +153,7 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   surfaceAndFlags: vec4<f32>,
   emissiveAndBaseMap: vec4<f32>,
   alphaAndMaterial: vec4<f32>,
+  coatLobe: vec4<f32>,
 };`;
 
 const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
@@ -730,6 +732,7 @@ fn studioEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
   return color + keyHighlight * vec3<f32>(2.8, 2.2, 1.6) + rimHighlight * vec3<f32>(0.5, 1.6, 1.5) + strip * vec3<f32>(0.7);
 }
 
+${CLEAR_COAT_WGSL}
 ${transformWgsl}
 
 fn displayRadiance(radiance: vec3<f32>, exposure: f32, hdrEnabled: f32) -> vec3<f32> {
@@ -932,7 +935,7 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewD
     blendSpecular += surroundingsSpecular;
     radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;
   }
-  radiance += emission;
+${CLEAR_COAT_CALL_WGSL}  radiance += emission;
 ${water?.afterEmission ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);

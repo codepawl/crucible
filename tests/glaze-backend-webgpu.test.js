@@ -192,7 +192,7 @@ function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}
 
 test('WebGPU shaders cover shadow, sky, environment background, post FXAA, and all view transforms', () => {
   assert.equal(FRAME_UNIFORM_BYTES % 16, 0);
-  assert.equal(WEBGPU_INSTANCE_BYTES, 176);
+  assert.equal(WEBGPU_INSTANCE_BYTES, 192);
   const shadow = createWebGpuShadowShader();
   assert.match(shadow, /clipPosition\.z = 0\.5 \* \(clipPosition\.z \+ clipPosition\.w\)/);
   assert.match(shadow, /visibleIndices\[instanceIndex\]/);

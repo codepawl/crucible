@@ -1,0 +1,1 @@
+- A part next to a copy of itself that is hidden or moved by a track now draws whole instead of as loose fragments: nodes with a transform track or hidden at rest are left out of the flush-face ranking, and a hidden part never cuts another one (#4378)

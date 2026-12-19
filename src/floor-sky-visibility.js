@@ -263,33 +263,48 @@ function transformDirection(matrix, x, y, z, out) {
   return out;
 }
 
-// The weld key of a vertex: every number of its position, normal, UV and colour rounded to the weld scale. Built by appending, since the cut makes one key per corner of every cut triangle.
-function weldKey(position, normal, uv, color) {
+// The weld key of a vertex: every number of its position, normal, UV, colour and tangent rounded to the weld scale. Built by appending, since the cut makes one key per corner of every cut triangle.
+function weldKey(position, normal, uv, color, tangent) {
   let key = '';
-  for (const values of [position, normal, uv, color]) {
+  for (const values of [position, normal, uv, color, tangent]) {
     if (!values) continue;
     for (let slot = 0; slot < values.length; slot++) key += `${Math.round(values[slot] * WELD_SCALE)},`;
   }
   return key;
 }
 
-// The part's mesh as growing arrays, with vertices shared by position, normal, UV and colour so the cut stays connected.
+// The tangent halfway along an edge: the mean direction made perpendicular to the midpoint normal, with the first corner's
+// handedness. Zeros (the renderer's "no tangent", which shades with screen derivatives) where the two cancel out.
+function midpointTangent(first, second, normal) {
+  const mean = [0, 1, 2].map(axis => (first[axis] + second[axis]) / 2);
+  const alongNormal = mean[0] * normal[0] + mean[1] * normal[1] + mean[2] * normal[2];
+  const perpendicular = mean.map((value, axis) => value - normal[axis] * alongNormal);
+  const length = Math.hypot(...perpendicular);
+  if (!(length > 1e-8)) return [0, 0, 0, 0];
+  return [...perpendicular.map(value => value / length), first[3] || second[3]];
+}
+
+// The part's mesh as growing arrays, with vertices shared by position, normal, UV, colour and tangent so the cut stays connected.
+// Every per-vertex array a normal map reads is carried: a cut copy that kept the uncut mesh's tangents failed to draw (#4378).
 function createMeshBuilder(geometry) {
   const hasUvs = Boolean(geometry.uvs);
   const hasColors = Boolean(geometry.colors);
+  const hasTangents = Boolean(geometry.tangents);
   const positions = [];
   const normals = [];
   const uvs = [];
   const colors = [];
+  const tangents = [];
   const welded = new Map();
-  function addVertex(position, normal, uv, color) {
-    const key = weldKey(position, normal, uv, color);
+  function addVertex(position, normal, uv, color, tangent) {
+    const key = weldKey(position, normal, uv, color, tangent);
     if (!welded.has(key)) {
       welded.set(key, positions.length / 3);
       positions.push(...position);
       normals.push(...normal);
       if (hasUvs) uvs.push(...uv);
       if (hasColors) colors.push(...color);
+      if (hasTangents) tangents.push(...tangent);
     }
     return welded.get(key);
   }
@@ -299,15 +314,18 @@ function createMeshBuilder(geometry) {
       normal: [geometry.normals[index * 3], geometry.normals[index * 3 + 1], geometry.normals[index * 3 + 2]],
       uv: hasUvs ? [geometry.uvs[index * 2], geometry.uvs[index * 2 + 1]] : null,
       color: hasColors ? [geometry.colors[index * 3], geometry.colors[index * 3 + 1], geometry.colors[index * 3 + 2]] : null,
+      tangent: hasTangents ? Array.from(geometry.tangents.subarray(index * 4, index * 4 + 4)) : null,
     };
   }
   function midpoint(first, second) {
     const average = (left, right) => (left && right ? left.map((value, slot) => (value + right[slot]) / 2) : null);
-    const normal = average(first.normal, second.normal);
-    const length = Math.hypot(...normal) || 1;
-    return { position: average(first.position, second.position), normal: normal.map(value => value / length), uv: average(first.uv, second.uv), color: average(first.color, second.color) };
+    const mean = average(first.normal, second.normal);
+    const length = Math.hypot(...mean) || 1;
+    const normal = mean.map(value => value / length);
+    const tangent = hasTangents ? midpointTangent(first.tangent, second.tangent, normal) : null;
+    return { position: average(first.position, second.position), normal, uv: average(first.uv, second.uv), color: average(first.color, second.color), tangent };
   }
-  return { positions, normals, uvs, colors, addVertex, readVertex, midpoint, hasUvs, hasColors };
+  return { positions, normals, uvs, colors, tangents, addVertex, readVertex, midpoint, hasUvs, hasColors, hasTangents };
 }
 
 function worldNormalOf(matrix, positions, corners) {
@@ -335,7 +353,7 @@ function* cutGeometrySteps(geometry, matrix, maximumEdge, onlyUpward, checkpoint
   // A vertex's data object stands for one welded vertex for the whole cut, so its index is looked up once instead of building its weld key every time a triangle reads it.
   const welded = new Map();
   const sourceIndex = vertexData => {
-    if (!welded.has(vertexData)) welded.set(vertexData, builder.addVertex(vertexData.position, vertexData.normal, vertexData.uv, vertexData.color));
+    if (!welded.has(vertexData)) welded.set(vertexData, builder.addVertex(vertexData.position, vertexData.normal, vertexData.uv, vertexData.color, vertexData.tangent));
     return welded.get(vertexData);
   };
   const inputVertices = [];
@@ -707,6 +725,7 @@ export function* applyFloorSkyVisibilitySteps(parts, { raysPerTexel = FLOOR_SKY_
     };
     if (builder.hasUvs) cutGeometryResult.uvs = new Float32Array(builder.uvs);
     if (builder.hasColors) cutGeometryResult.colors = new Float32Array(builder.colors);
+    if (builder.hasTangents) cutGeometryResult.tangents = new Float32Array(builder.tangents);
     // The fill tints the colour of a closed room's points, so every part of one carries a colour (white where it had none).
     if (everySurface && !builder.hasColors) cutGeometryResult.colors = new Float32Array(vertexCount * 3).fill(1);
     nextParts[index] = Object.freeze({ ...part, geometry: Object.freeze(cutGeometryResult) });
