@@ -140,7 +140,7 @@ test('--help exits 0 and prints the usage', () => {
 });
 
 const EXPECTED_MCP_FLAGS = [
-  '--addons', '--allow-addon', '--backend', '--browser', '--memory', '--assets', '--max-asset-bytes', '--packs',
+  '--addons', '--allow-addon', '--backend', '--renderer', '--browser', '--memory', '--assets', '--max-asset-bytes', '--packs',
   '--jobs', '--gpu-queue', '--gpu-queue-wait', '--ffmpeg', '--audio', '--branches', '--relations', '--findings', '--linter', '--v2', '--nbv', '--warm-preview', '--schema-compat', '--tools',
 ];
 

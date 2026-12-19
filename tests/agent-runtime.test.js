@@ -1666,3 +1666,17 @@ runTest('warm starts the preview browser before the first scene and leaves a fai
     await broken.close();
   }
 });
+
+runTest('the preview renderer is auto on the GPU backend, webgl2 when asked or on cpu, and a bad value names the choices (#4364)', async () => {
+  assert.throws(() => createAgentRuntime({ renderer: 'webgpu' }), /renderer must be auto or webgl2, got "webgpu"/);
+  const cases = [[{ backend: 'gpu' }, 'auto'], [{ backend: 'gpu', renderer: 'webgl2' }, 'webgl2'], [{ backend: 'cpu' }, 'webgl2'], [{ backend: 'cpu', renderer: 'auto' }, 'webgl2']];
+  for (const [runtimeOptions, expected] of cases) {
+    const { runtime, sourceCalls } = await reviewRuntimeHarness({ runtimeOptions });
+    try {
+      const create = sourceCalls.find(call => call.method === 'create');
+      assert.equal(create.input.renderer, expected, JSON.stringify(runtimeOptions));
+    } finally {
+      await runtime.close();
+    }
+  }
+});
