@@ -12,6 +12,7 @@ import { IK_SOLVER_TYPE_NAMES } from './motion-ik-solver-types.js';
 import { normalizeClipLayers } from './agent-clip-layers.js';
 import { normalizeKeyframeEasing } from './easing.js';
 import { normalizeFootLock } from './foot-lock.js';
+import { LARGE_SCENE } from './large-scene.js';
 import { bounded, denseArray, finite, keyframeTime, knownKeys, valueFrom, MAX_KEYS_PER_TRACK } from './motion-validation.js';
 import { agentSceneModule } from './agent-scene-modules.js';
 import { markLiveGeometry } from './live-geometry.js';
@@ -251,11 +252,11 @@ function nodeIdFrom(value, nodes, label) {
   return value;
 }
 
-function checkTrackKeyframes(keyframes, label) {
-  if (Array.isArray(keyframes) && keyframes.length > MAX_KEYS_PER_TRACK) {
-    throw invalidField(label, `${keyframes.length} keyframes`, `a bounded list of at most ${MAX_KEYS_PER_TRACK} keyframes per track`);
+function checkTrackKeyframes(keyframes, label, maximum = MAX_KEYS_PER_TRACK) {
+  if (Array.isArray(keyframes) && keyframes.length > maximum) {
+    throw invalidField(label, `${keyframes.length} keyframes`, `a bounded list of at most ${maximum} keyframes per track`);
   }
-  denseArray(keyframes, MAX_KEYS_PER_TRACK, label);
+  denseArray(keyframes, maximum, label);
 }
 
 /** Keyframed IK channels share the motion's clip clock and keyframe budget. */
@@ -567,7 +568,7 @@ function ikKeyframeCount(ik) {
 }
 
 /** Normalize bounded authored data without storing bindings or sampled poses. */
-export function normalizeAgentMotion(input, recipe) {
+export function normalizeAgentMotion(input, recipe, largeScene = false) {
   if (input === null || input === undefined) {
     return null;
   }
@@ -578,7 +579,8 @@ export function normalizeAgentMotion(input, recipe) {
     throw invalidField('motion.loop', loop, 'true or false', TypeError);
   }
   const inputTracks = input.tracks ?? [];
-  denseArray(inputTracks, 128, 'Motion tracks');
+  const maximumKeys = largeScene ? LARGE_SCENE.maxKeyframes : 2048;
+  denseArray(inputTracks, largeScene ? LARGE_SCENE.maxTracks : 128, 'Motion tracks');
   if (!inputTracks.length && !input.layers?.length && !input.ik?.length && !input.springs && !input.constraints?.length && !input.drivers?.length && !input.face) {
     const placedClipHint = (recipe.nodes ?? []).some(node => node.asset?.clip)
       ? '. A placed asset.clip needs no motion: leave motion out, and a render job plays the clip with settings.motion { "start": 0 } or settings.animation'
@@ -640,11 +642,11 @@ export function normalizeAgentMotion(input, recipe) {
     if (track.property === 'visible' && interpolation !== 'STEP') {
       throw invalidField(`motion.tracks[${index}].interpolation`, interpolation, 'STEP, or the field left out, since a visible track is 1 (shown) or 0 (hidden) and cannot blend between them');
     }
-    checkTrackKeyframes(track.keyframes, `motion.tracks[${index}].keyframes`);
+    checkTrackKeyframes(track.keyframes, `motion.tracks[${index}].keyframes`, largeScene ? LARGE_SCENE.maxKeyframesPerTrack : MAX_KEYS_PER_TRACK);
     if (!track.keyframes.length) throw invalidField(`motion.tracks[${index}].keyframes`, [], 'one or more keyframes');
     keyframeCount += track.keyframes.length;
-    if (keyframeCount > 2048) {
-      throw invalidField(`motion.tracks[${index}].keyframes`, track.keyframes.length, `fewer keyframes, since a motion holds at most 2048 in total and this track reaches ${keyframeCount}`);
+    if (keyframeCount > maximumKeys) {
+      throw invalidField(`motion.tracks[${index}].keyframes`, track.keyframes.length, `fewer keyframes, since a motion holds at most ${maximumKeys} in total and this track reaches ${keyframeCount}`);
     }
     const keyframes = track.keyframes.map((keyframe, keyframeIndex) => withFieldPrefix(`motion.tracks[${index}].keyframes[${keyframeIndex}]`, () => normalizedKeyframe(keyframe, track, duration, interpolation, recipe)));
     const times = keyframes.map(keyframe => keyframe.time);
@@ -677,8 +679,8 @@ export function normalizeAgentMotion(input, recipe) {
   }
   if (input.ik !== undefined) {
     result.ik = normalizeIk(input.ik, recipe, tracks, duration);
-    if (keyframeCount + ikKeyframeCount(result.ik) > 2048) {
-      throw invalidField('motion.ik', input.ik, `fewer keyframes, since a motion holds at most 2048 in total and tracks plus IK reach ${keyframeCount + ikKeyframeCount(result.ik)}`);
+    if (keyframeCount + ikKeyframeCount(result.ik) > maximumKeys) {
+      throw invalidField('motion.ik', input.ik, `fewer keyframes, since a motion holds at most ${maximumKeys} in total and tracks plus IK reach ${keyframeCount + ikKeyframeCount(result.ik)}`);
     }
   }
   const visibleIds = new Set(ikHierarchy(recipe).map(node => node.id));

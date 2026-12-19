@@ -544,7 +544,7 @@ function compile(recipe, geometries, localBounds, limits) {
       matrix: node.assetPart ? mat4.clone(node.assetPart.matrix) : mat4.fromRotationTranslationScale(mat4.create(), node.rotation, node.translation, node.scale),
       ...(node.pivot ? { pivot: node.pivot } : {}),
       geometry: geometries.get(node.geometry), material: materials.get(node.material) };
-  }), limits);
+  }), limits.largeScene ? { ...limits, maxNodes: limits.maxExpandedNodes } : limits);
   validateGraph(graph, localBounds);
   return graph;
 }
@@ -724,7 +724,7 @@ function normalizeSharedSections(recipe, limits, alreadyCopied) {
   checkLineNodeNames(recipe);
   if (recipe.effects?.distortion || recipe.effects?.flash) agentSceneModule('postSteps').checkAirStepNodes(recipe);
   if (Object.hasOwn(recipe, 'motion')) {
-    recipe.motion = recipe.motion === null || recipe.motion === undefined ? null : agentSceneModule('motion').normalizeAgentMotion(recipe.motion, recipe);
+    recipe.motion = recipe.motion === null || recipe.motion === undefined ? null : agentSceneModule('motion').normalizeAgentMotion(recipe.motion, recipe, limits.largeScene);
   }
   for (const [section, moduleName, normalizer] of [
     ['physics', 'physics', 'normalizeAgentPhysics'],
@@ -1271,7 +1271,7 @@ function removeNode(candidate, operation) {
 
 /** A bounded CPU authoring session. Render adapters must treat geometry as immutable. */
 export function createAgentScene(input, inputLimits = {}, options = {}) {
-  const limits = resolveLimits(inputLimits, DEFAULT_LIMITS);
+  const limits = resolveLimits(inputLimits, DEFAULT_LIMITS, options.largeScene);
   const deferInitialFlush = optionalBoolean(options.deferInitialFlush, 'deferInitialFlush', false);
   const assetOutputCache = new Map();
   // The on-demand modules this scene's recipe and edits named. Default stages (flush ranking, floor sky) run only for these.
