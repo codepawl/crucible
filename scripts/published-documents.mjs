@@ -24,5 +24,15 @@ export const publishedDocuments = [
   'finding-contract.md',
   // Guides that other published guides and llms.txt link to (#1249).
   'addons.md', 'reference-fit.md', 'scene-query.md', 'line-art.md', 'rain.md', 'mesh-blend.md', 'kinetic-text.md', 'material-maps.md', 'user-passes.md', 'clip-planes.md', 'meshlets.md',
-  'canvas2d-overlay.md', 'cru-v2-video.md', 'webgpu-decision.md', 'device-policy.md', 'packs.md', 'pack.md', 'showcase.md', 'cli-agent.md',
+  'canvas2d-overlay.md', 'culling-lod.md', 'cru-v2-video.md', 'device-policy.md', 'packs.md', 'pack.md', 'showcase.md', 'cli-agent.md',
 ];
+
+// Markdown files prepare-release.mjs writes into public/ besides the guides above. git ignores public/*.md, so every
+// other Markdown file there is a stale copy of a guide that left the list.
+const releaseNotesAndGuide = ['changelog.md', 'guide.md', 'gltf.md'];
+
+/** The Markdown names in `publicFileNames` that no release writes, so a deploy would serve a page that is gone. */
+export function staleDocumentCopies(publicFileNames) {
+  const written = new Set([...releaseNotesAndGuide, ...publishedDocuments]);
+  return publicFileNames.filter(name => name.endsWith('.md') && !written.has(name));
+}

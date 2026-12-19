@@ -3,7 +3,7 @@
 Crucible develops realtime web 3D and authoring tools for designers and AI agents, with browser Studio controls, deterministic animation and exported media.
 This document separates shipping capabilities from work in progress. Performance claims require measurements on matching scenes and hardware.
 
-The end goal is to be as capable as Blender, as light as three.js and as AI friendly as possible. `docs/goal.md` defines each part, and the GitHub milestones order the work. `docs/parity.md` in that repository records the coverage of each Blender feature.
+The end goal is an open optimized 3D engine you run in your own pages, which people and AI agents can both build, light and film scenes with. `docs/goal.md` defines each part, and the GitHub milestones order the work.
 
 ## Available
 

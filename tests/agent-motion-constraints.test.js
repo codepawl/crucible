@@ -217,3 +217,48 @@ test('an influence expression that gives NaN names the constraint and the node i
   assertClose(worldPosition(scene, 'follower'), [1, 0, 0]);
   assert.throws(() => scene.sampleMotion(1), /The influence of the copy_location constraint on node follower produced NaN at time 1/);
 });
+
+// #4452: a constraint that reads a node a later constraint moves would see it from before that move.
+const CHAIN_NODES = [
+  { id: 'a', translation: [0, 0, 0] },
+  { id: 'b', translation: [5, 0, 0] },
+  { id: 'c', translation: [0, 9, 0] },
+];
+const A_FOLLOWS_B = { type: 'copy_location', node: 'a', target: 'b' };
+const B_FOLLOWS_C = { type: 'copy_location', node: 'b', target: 'c' };
+
+function chainScene(constraints, nodes = CHAIN_NODES) {
+  return createAgentScene(nodeRecipe(nodes, { duration: 1, tracks: [], constraints }));
+}
+
+test('a constraint that reads a node a later constraint moves is refused with the order that fixes it', () => {
+  assert.throws(() => chainScene([A_FOLLOWS_B, B_FOLLOWS_C]),
+    /Motion constraint 0 \(copy_location on a\) reads b, which motion constraint 1 \(copy_location on b\) moves later in the list, so constraint 0 would use b from before that move\. List constraint 1 before constraint 0\./);
+  const scene = chainScene([B_FOLLOWS_C, A_FOLLOWS_B]);
+  scene.sampleMotion(0);
+  assertClose(worldPosition(scene, 'a'), [0, 9, 0], 1e-9, 'a lands where b ends up');
+});
+
+test('a constraint is refused when a later one moves an ancestor of its target', () => {
+  const nodes = [...CHAIN_NODES, { id: 'hand', parent: 'b', translation: [0, 2, 0] }];
+  assert.throws(() => chainScene([{ type: 'copy_location', node: 'a', target: 'hand' }, B_FOLLOWS_C], nodes),
+    /reads hand, which motion constraint 1 \(copy_location on b\) moves as an ancestor of hand later in the list/);
+});
+
+test('a constraint is refused when a later one moves the parent its owner hangs from', () => {
+  const nodes = [...CHAIN_NODES, { id: 'hand', parent: 'b', translation: [0, 2, 0] }];
+  assert.throws(() => chainScene([{ type: 'copy_location', node: 'hand', target: 'a' }, B_FOLLOWS_C], nodes),
+    /Motion constraint 0 \(copy_location on hand\) sits under b, which motion constraint 1 \(copy_location on b\) moves later in the list, so the parent would carry hand away.*List constraint 1 before constraint 0\./);
+});
+
+test('two constraints that read each other have no working order and still run in list order', () => {
+  const scene = chainScene([A_FOLLOWS_B, { type: 'copy_location', node: 'b', target: 'a' }]);
+  scene.sampleMotion(0);
+  assertClose(worldPosition(scene, 'a'), [5, 0, 0], 1e-9, 'a takes b as it was');
+  assertClose(worldPosition(scene, 'b'), [5, 0, 0], 1e-9, 'b then takes the moved a');
+});
+
+test('constraints stacked on one owner keep their order even when the first reads a child of the owner', () => {
+  const nodes = [...CHAIN_NODES, { id: 'hand', parent: 'a', translation: [0, 2, 0] }];
+  assert.doesNotThrow(() => chainScene([{ type: 'copy_rotation', node: 'a', target: 'hand' }, { type: 'copy_location', node: 'a', target: 'c' }], nodes));
+});

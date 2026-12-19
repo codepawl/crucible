@@ -184,7 +184,41 @@ test('a hidden node leaves the bounce light and contact shading of the floor in 
   assert.ok(countMismatches(shown, withoutBlock, 6) > 50, 'the block and its light are back in the shot that does not hide it');
 });
 
-test('a node with visible false is absent from the reflection of a chrome ball', { timeout: 300000 }, async () => {
+function crossfadeRoomRecipe() {
+  const recipe = bakedRoomRecipe({ withBlock: true, hideBlock: false });
+  recipe.nodes.push({ id: 'pillar', geometry: 'box', material: 'white', translation: [0.8, 0.6, -0.4], scale: [0.8, 1.2, 0.8] });
+  recipe.timeline = { shots: [
+    { name: 'plain', duration: SHOT_SECONDS },
+    { name: 'hideBlock', duration: SHOT_SECONDS, stageOverride: { hiddenNodes: ['block'] } },
+    { name: 'hidePillar', duration: SHOT_SECONDS, stageOverride: { hiddenNodes: ['pillar'] }, transition: { kind: 'crossfade', duration: 1, easing: 'linear' } },
+  ] };
+  return recipe;
+}
+
+function worstMixError(blended, outgoing, incoming, mix) {
+  let worst = 0;
+  for (let index = 0; index < blended.data.length; index += blended.channels) {
+    for (const channel of [0, 1, 2]) {
+      const expected = outgoing.data[index + channel] * (1 - mix) + incoming.data[index + channel] * mix;
+      worst = Math.max(worst, Math.abs(blended.data[index + channel] - expected));
+    }
+  }
+  return worst;
+}
+
+test('a crossfade between two shots that hide different nodes of a baked scene mixes the two un-faded frames (issue 4405)', { timeout: 300000 }, async () => {
+  const outgoing = await renderMirror(crossfadeRoomRecipe(), SHOT_SECONDS + 0.5);
+  const incoming = await renderMirror(crossfadeRoomRecipe(), 2 * SHOT_SECONDS + 1.5);
+  assert.ok(countMismatches(outgoing, incoming, 6) > 50, 'the two shots hide different nodes, so their frames differ');
+  const crossfadeStart = 2 * SHOT_SECONDS;
+  const first = await renderMirror(crossfadeRoomRecipe(), crossfadeStart);
+  assert.ok(meanBrightness(first, [0, 0, 1, 1]) > 20, 'the first crossfade frame is not a black frame');
+  assert.ok(worstMixError(first, outgoing, incoming, 0) <= 3, 'the first crossfade frame is the outgoing shot');
+  const middle = await renderMirror(crossfadeRoomRecipe(), crossfadeStart + 0.5);
+  assert.ok(worstMixError(middle, outgoing, incoming, 0.5) <= 3, 'halfway through, the frame is the even mix of the two shots');
+});
+
+test('a node with visible false is absent from the reflection of a chrome ball',{ timeout: 300000 }, async () => {
   const withoutCrate = await renderMirror(mirrorRecipe({ withCrate: false }), 0.5);
   const invisible = mirrorRecipe({ withCrate: true });
   invisible.nodes.find(node => node.id === 'crate').visible = false;

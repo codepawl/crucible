@@ -1634,7 +1634,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   // The bake no longer matches the frame: motion moved a light, the sun or a part off the pose it was traced at.
   // Only a scene with both a bake and motion pays for this check, and bake.rebake turns it off (it bakes each sampled pose).
   function staleBakeProblems() {
-    return lightBake && state.recipe.bake && state.motionSampler && !settling.pending ? agentSceneModule('bake').staleBakeProblems(state, lightBake.key, bakeExcludedNodes(state.recipe)) : [];
+    return lightBake && state.recipe.bake && state.motionSampler && !settling.pending ? agentSceneModule('bake').staleBakeProblems(state, lightBake.key, traceExcludedNodes(state.recipe)) : [];
   }
 
   function stageRestParts(recipe, sourceRestParts, lightBakeResult, graph) {
@@ -1660,8 +1660,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   function restageHiddenNodes() {
     if (options.recipeOnly || !tracesSeeHiddenNodes(state.recipe)) return;
     const staged = agentSceneModule('hiddenTrace').stagedRestFor(state.stagedRests, state.stageHidden, () => {
-      const keepsBake = bakeDeferral || state.recipe.bake?.rebake;
-      const lightBakeResult = state.recipe.bake && !keepsBake ? stageLightBake(state.recipe, state.sourceRestParts, state.graph, state.stagedMaterialSnapshots) : lightBake && { ...lightBake, reused: false };
+      const lightBakeResult = state.recipe.bake ? stageLightBake(state.recipe, state.sourceRestParts, state.graph, state.stagedMaterialSnapshots, { deferrable: false }) : lightBake && { ...lightBake, reused: false };
       const { reflected, restParts } = stageRestParts(state.recipe, state.sourceRestParts, lightBakeResult, state.graph);
       const bakeReport = lightBakeResult ? agentSceneModule('bake').withLocalVolumeReport({ ...lightBakeResult.report, reused: lightBakeResult.reused }, state.recipe.environment.localVolumes) : state.bakeReport;
       return { restParts, reflectionReport: reflected ? reflected.report : null, bakeReport, lightBake };
@@ -1675,7 +1674,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
 
   // bake.rebake: a frame sampled at a pose the bake was not traced at is lit by a bake of that pose, cached by its key.
   function rebakeAtPose(pose) {
-    const rebaked = lightBake && state.recipe.bake?.rebake && agentSceneModule('bake').bakeAtSampledPose(lightBake, state.recipe, pose);
+    const rebaked = lightBake && state.recipe.bake?.rebake && agentSceneModule('bake').bakeAtSampledPose(lightBake, state.recipe, pose, traceExcludedNodes(state.recipe));
     if (rebaked) {
       state.restParts = stageRestParts(state.recipe, state.sourceRestParts, rebaked, pose.graph).restParts;
       state.stagedRests.clear();
@@ -1687,7 +1686,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   // change, and every other edit, seek or camera move reuses the last result.
   // `options.recipeOnly` builds the scene without its bake and without staging its parts (flush ranking, floor sky, reflections),
   // for a scene made only to read its recipe.
-  function stageLightBake(recipe, sourceRestParts, graph, stagedMaterialSnapshots) {
+  // `deferrable: false` bakes now whatever the deferral says: a shot that hides other nodes is no edit to show before its light.
+  function stageLightBake(recipe, sourceRestParts, graph, stagedMaterialSnapshots, { deferrable = true } = {}) {
     skippedBake = null;
     if (!recipe.bake || options.recipeOnly) {
       return null;
@@ -1696,8 +1696,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     const generatedGeometryGenerators = agentSceneModule('bake').bakeGenerators(recipe);
     const bakeEnvironment = hasParentedLights(recipe.environment) ? agentSceneModule('lightParenting').bakeEnvironmentOf(recipe.environment, recipe, sourceRestParts, allMatrices, graph) : recipe.environment;
     const bakeRecipe = bakeEnvironment === recipe.environment ? recipe : { ...recipe, environment: bakeEnvironment };
-    // The bake sees the nodes the frame shows. A scene that settles its bake in slices, or bakes each pose, keeps every part in it.
-    const excluded = bakeExcludedNodes(recipe);
+    // The bake sees the nodes the frame shows, also when it settles in slices or bakes each pose.
+    const excluded = traceExcludedNodes(recipe);
     const hiddenTrace = excluded.size > 0 ? agentSceneModule('hiddenTrace') : null;
     const bakedParts = hiddenTrace ? hiddenTrace.partsWithoutExcluded(sourceRestParts, excluded) : sourceRestParts;
     const worldMatrices = hiddenTrace ? hiddenTrace.matricesWithoutExcluded(allMatrices, excluded) : allMatrices;
@@ -1712,8 +1712,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       lightBake = kept;
       return { ...kept, reused: true };
     }
-    if (bakeDeferral && state && !recipe.bake.rebake) {
-      return agentSceneModule('bakeDeferred').stageSettling(settling, bakeDeferral, { key, recipe: bakeRecipe, sourceRestParts, worldMatrices, generatedGeometryGenerators, stagedMaterialSnapshots, lightBake, state });
+    if (bakeDeferral && state && !recipe.bake.rebake && deferrable) {
+      return agentSceneModule('bakeDeferred').stageSettling(settling, bakeDeferral, { key, recipe: bakeRecipe, sourceRestParts, excluded, worldMatrices, generatedGeometryGenerators, stagedMaterialSnapshots, lightBake, state });
     }
     // The first build of a scene still fails loudly. A later edit stays applied: the old bake no longer fits the edited parts, so it is dropped.
     const { baked, refusal } = agentSceneModule('bake').withStagedMaterials(stagedMaterialSnapshots, () => agentSceneModule('bake').bakeUnlessRefused(Boolean(state), bakedParts, worldMatrices, bakeEnvironment, recipe.bake, generatedGeometryGenerators));
@@ -1727,10 +1727,6 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     variants.set(key, lightBake);
     if (variants.size > BAKE_VARIANTS_KEPT) variants.delete(variants.keys().next().value);
     return { ...lightBake, reused: false };
-  }
-
-  function bakeExcludedNodes(recipe) {
-    return bakeDeferral || recipe.bake.rebake ? NO_NODES : traceExcludedNodes(recipe);
   }
 
   // The node IDs the traces leave out in the frame now staged: hidden for the whole render, or by the playing timeline shot.
@@ -2059,10 +2055,17 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   // topology change. A bake a limit stopped leaves the scene drawn without light and says why, as an edit that skips its bake does.
   function finishSettledBake(plan, outcome) {
     const settled = agentSceneModule('bakeDeferred').settledBake(plan, outcome, state.recipe);
-    lightBake = settled.lightBake;
+    const landed = agentSceneModule('bakeDeferred').landOnShownHiddenSet(plan, settled, lightBake, traceExcludedNodes(state.recipe), state.recipe, bake => {
+      lightBake = bake;
+      const rebaked = stageLightBake(state.recipe, state.sourceRestParts, state.graph, state.stagedMaterialSnapshots, { deferrable: false });
+      const variants = lightBake?.variants;
+      while (variants && variants.size > BAKE_VARIANTS_KEPT) variants.delete(variants.keys().next().value);
+      return { rebaked, current: lightBake, skipped: skippedBake };
+    });
+    lightBake = landed.lightBake;
     const { reflected, restParts } = stageRestParts(state.recipe, state.sourceRestParts, lightBake && { ...lightBake, reused: false }, state.graph);
     state.stagedRests.clear();
-    Object.assign(state, { restParts, bakeSkipped: settled.bakeSkipped, bakeReport: settled.bakeReport, reflectionReport: reflected ? reflected.report : null });
+    Object.assign(state, { restParts, bakeSkipped: landed.bakeSkipped, bakeReport: landed.bakeReport, reflectionReport: reflected ? reflected.report : null });
     // A scene shown at its authored base pose (time null) keeps that pose when its light lands.
     publishPose(state, state.poseGraph && state.motionTime !== null ? poseAtPlayhead(state) : stagePose(state, null));
     topologyRevision++;

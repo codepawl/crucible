@@ -392,7 +392,7 @@ rotated 90 degrees about z and copies a target's x rotation turns about the pare
 { type: 'limit_location', node: 'lamp', x: [0, 2], space: { type: 'custom', node: 'rail' } }
 ```
 
-A constraint reads a custom space object's world matrix where its own entry sits in the constraint list: constraints listed earlier have already run, later ones have not. Two constraints that use each other's owner as the space object are not refused; they run in list order.
+A constraint reads a custom space object's world matrix where its own entry sits in the constraint list: constraints listed earlier have already run, later ones have not. Two constraints that use each other's owner as the space object have no order that works, so they are not refused and run in list order.
 
 Over MCP, `scene_create` refuses `ownerSpace`, `targetSpace` and the two new `space` values on `copy_location`, `copy_rotation`, `copy_scale`, `limit_location` and `limit_rotation`, whose schemas list only `local` and `world`. The other constraint types in `scene_create` (for example `limit_scale`, `maintain_volume` and `transformation`) and `scene_apply` `set-motion` pass these fields through to the backend, which runs them, but they are undeclared: neither the tool schema nor `scene_capabilities` lists them. A constraint with no target (for example `limit_scale`, `maintain_volume`, `limit_location` or `limit_rotation`) refuses `targetSpace` on every path.
 
@@ -490,6 +490,14 @@ to that time:
 3. Drivers. They read the pose from steps 1 and 2, so one driver never sees another's result. Camera drivers replace fields of the pose the camera tracks sampled at the same time.
 4. Constraints, in list order. Each reads the pose the ones before it left. Expressions in `influence` read the pose from
    step 2.
+
+Because each constraint sees only the ones before it, a list in the wrong order is refused. A constraint that reads a node
+(its `target`, an armature `targets` entry or a custom space object) that a later constraint moves, or moves an ancestor
+of, would use that node from before the move. A constraint whose owner sits under a node that a later constraint moves
+would be carried away by its parent. The error names both constraints and which one to list first, such as
+`Motion constraint 0 (copy_location on a) reads b, which motion constraint 1 (copy_location on b) moves later in the list`.
+Constraints on the same owner are a stack and keep their order. A group where every order fails, such as two constraints
+that read each other's owners, is not refused and runs in list order.
 
 IK targets that follow a node see that node before drivers and constraints move it. Material drivers on an imported asset
 read node values from the tracks and rest pose, not the clip.

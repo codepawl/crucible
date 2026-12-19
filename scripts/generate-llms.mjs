@@ -107,7 +107,6 @@ Call \`scene_capabilities\` for field detail. This list is generated from the se
 - [MCP server](${page('mcp.md')}), [MCP reference](${page('mcp-reference.md')}), [scene recipes](${page('agent-scene.md')}), [look and lighting](${page('agent-look.md')}), [motion](${page('agent-motion.md')}), [review](${page('agent-review.md')}), [render jobs](${page('agent-render-jobs.md')}), [imported assets](${page('agent-asset.md')}).
 - [GLB contract](${page('gltf.md')}): supported assets and conversion limits.
 - [Product showcase viewer](${page('showcase.md')}): \`crucible init\`, Prototype and Studio themes, CAD grid floor and orbit controls.
-- [Pricing](${page('pricing')}): free Crucible Studio on the web and MCP server, optional Spark ($12/month) and Fuel ($5+ pay-as-you-go) built-in AI credits, and commercial SDK licensing.
 - [Release metadata](${page('release.json')}): package name, version, install command and commit.
 - [Changelog data](${page('changelog.json')}): every release and the unreleased changes with issue numbers and breaking flags. Read it before relying on a feature the docs describe.
 `;

@@ -8,7 +8,7 @@
   },
   "schemaOtherToolBytes": 4000,
   "resultBytes": {
-    "scene_capabilities": 2080,
+    "scene_capabilities": 2100,
     "scene_create": 1200,
     "scene_inspect": 1150,
     "mesh_inspect": 1130,

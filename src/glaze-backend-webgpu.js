@@ -36,6 +36,7 @@ import {
   uploadBaseMapTexture,
 } from './glaze-webgpu-resources.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING, MATERIAL_MAP_PARAMETER_FLOATS, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
+import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, createLightingState, updateLightingState } from './lighting.js';
 import { boundsGrownByParts, fittedNearPlane, sceneBoundsOfParts } from './near-plane-fit.js';
@@ -177,7 +178,7 @@ export class WebGPUGlazeRenderer {
    * Use WebGPUGlazeRenderer.create, which loads the cascade module when `options.shadowCascades` is set. A caller that
    * constructs the renderer itself with cascades passes that module, `await import('./glaze-webgpu-cascades.js')`.
    */
-  constructor(backend, parts, options = {}, { cascadeModule = null } = {}) {
+  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null } = {}) {
     this.backend = backend;
     this.device = backend.device;
     this.gpu = backend.gpu;
@@ -196,6 +197,10 @@ export class WebGPUGlazeRenderer {
     }
     this.cascadeModule = this.shadowCascades ? cascadeModule : null;
     this.cascadeShader = this.cascadeModule?.cascadeShaderSource() ?? null;
+    if (parts.some(part => probeMapOf(part)) && !probeModule) {
+      throw new TypeError('WebGPUGlazeRenderer: parts with an environmentProbe need the probe module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    }
+    this.probeModule = probeModule;
     // The cascade fit reads these WebGL2 renderer fields: the sun it follows, the camera's forward axis and the receivers' box.
     this.activeLightDirection = [...(this.environment.lightDirection ?? [-3, 6, 4])];
     this.viewForward = [0, 0, -1];
@@ -257,8 +262,10 @@ export class WebGPUGlazeRenderer {
   static async create(canvas, parts, options = {}) {
     // A scene without cascades never downloads the slice code and its WGSL.
     const cascadeModule = requireCascades(options.shadowCascades ?? null) ? await import('./glaze-webgpu-cascades.js') : null;
+    // Likewise a scene without a reflection probe never downloads the prefilter code for one.
+    const probeModule = parts.some(part => probeMapOf(part)) ? await import('./glaze-webgpu-probes.js') : null;
     const backend = await WebGPUGlazeBackend.create(canvas, { transparent: Boolean(options.transparent) });
-    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule });
+    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule });
   }
 
   initializeResources() {
@@ -322,6 +329,7 @@ export class WebGPUGlazeRenderer {
       depthBiasSlopeScale: DEFAULT_SHADOW_SLOPE_BIAS,
     });
     this.buildBatches();
+    this.createProbeResources();
 
     this.shadowMapSize = this.computeShadowMapSize();
     this.createShadowResources(this.shadowMapSize);
@@ -385,26 +393,48 @@ export class WebGPUGlazeRenderer {
     });
   }
 
+  /**
+   * A block of zeros for the draws that have no reflection probe, and the prefiltered probes of the parts that have one. A probe
+   * lights the specular term only, so its draws bind a frame bind group of their own (see rebuildFrameBindGroups).
+   */
+  createProbeResources() {
+    this.noProbeUniforms = createBufferWithData(this.device, new Float32Array(PROBE_UNIFORM_BYTES / 4), gpuBufferUsageFlags().UNIFORM, 'glaze-webgpu-no-probe-uniforms', PROBE_UNIFORM_BYTES);
+    this.probes = this.probeModule ? new this.probeModule.WebGpuProbes(this.device, this.sceneParts) : null;
+    this.probeFrameBindGroups = new Map();
+  }
+
+  /** The frame bind group a batch draws with: the probe's when the batch has one, else the scene's. */
+  frameBindGroupFor(batch) {
+    return batch.probeData ? this.probeFrameBindGroups.get(batch.probeData) : this.frameBindGroup;
+  }
+
   rebuildFrameBindGroups() {
     const environment = this.activeEnvironment ?? this.fallbackEnvironment;
     const tintView = this.tintShadowTextureView ?? this.fallbackTintTextureView;
     const specularView = environment.specularView ?? environment.specularTexture.createView();
     const brdfView = environment.brdfView ?? environment.brdfTexture.createView();
-    this.frameBindGroup = this.device.createBindGroup({
+    const frameBindGroupFor = (frameSpecularView, probeUniforms) => this.device.createBindGroup({
       layout: this.layouts.frameBindGroupLayout,
       entries: [
         { binding: 0, resource: { buffer: this.frameUniformBuffer } },
         { binding: 1, resource: this.shadowTextureView },
         { binding: 2, resource: this.shadowSampler },
-        { binding: 3, resource: specularView },
+        { binding: 3, resource: frameSpecularView },
         { binding: 4, resource: environment.repeatSampler },
         { binding: 5, resource: brdfView },
         { binding: 6, resource: environment.clampSampler },
         { binding: 7, resource: tintView },
         { binding: 8, resource: this.cascades?.arrayView ?? this.fallbackCascadeView },
         { binding: 9, resource: { buffer: this.cascades?.uniformBuffer ?? this.fallbackCascadeUniforms } },
+        { binding: PROBE_BINDING, resource: { buffer: probeUniforms } },
       ],
     });
+    this.frameBindGroup = frameBindGroupFor(specularView, this.noProbeUniforms);
+    // A probe replaces the specular texture of its batches; the lookup table and the irradiance grid stay the scene's.
+    this.probeFrameBindGroups.clear();
+    for (const entry of this.probes?.entries() ?? []) {
+      this.probeFrameBindGroups.set(entry.probeMap.data, frameBindGroupFor(entry.specularView, entry.uniformBuffer));
+    }
     this.tintFrameBindGroup = this.device.createBindGroup({
       layout: this.layouts.tintFrameBindGroupLayout,
       entries: [
@@ -625,7 +655,8 @@ export class WebGPUGlazeRenderer {
       const mapKey = `${mapDescriptors.map(idFor).join(':')}:${packMaterialMapParameters(part.material).join(',')}`;
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
-      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0}`;
+      const probeMap = probeMapOf(part);
+      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -639,6 +670,7 @@ export class WebGPUGlazeRenderer {
           mirrored,
           castShadow,
           floor,
+          probeData: probeMap?.data ?? null,
           parts: [],
           partIndices: [],
         };
@@ -730,6 +762,7 @@ export class WebGPUGlazeRenderer {
         deformed,
         deform,
         floor: group.floor,
+        probeData: group.probeData,
         hasBaseMap,
         hasColorMap,
         opaquePipelineKey: `${frontFace}:${cullMode}:opaque:${deformFlag}:${baseFlag}`,
@@ -770,6 +803,9 @@ export class WebGPUGlazeRenderer {
       let instanceChanged = false;
       for (let slot = 0; slot < batch.instanceCount; slot++) {
         const part = this.sceneParts[batch.partIndices[slot]];
+        if ((probeMapOf(part)?.data ?? null) !== batch.probeData) {
+          throw new Error(`Reflection probe changes require a new renderer: ${part.name}. Fix: build a new WebGPUGlazeRenderer for the re-placed probes.`);
+        }
         batch.parts[slot] = part;
         if (packWebGpuInstance(batch.instanceData, slot, part, batch.hasColorMap)) {
           instanceChanged = true;
@@ -822,7 +858,7 @@ export class WebGPUGlazeRenderer {
     const bloomBytes = this.bloomChain?.byteLength() ?? 0;
     const cascadeBytes = this.cascades?.byteLength() ?? 0;
     const targetBytes = colorTargetBytes + hdrResolveBytes + bloomBytes + depthTargetBytes + shadowBytes + tintShadowBytes + cascadeBytes;
-    const environmentBytes = this.activeEnvironment?.bytes ?? 0;
+    const environmentBytes = (this.activeEnvironment?.bytes ?? 0) + (this.probes?.byteLength() ?? 0);
     return {
       geometryBytes: this.stats.geometryBytes,
       textureBytes: this.stats.textureBytes,
@@ -1261,6 +1297,7 @@ export class WebGPUGlazeRenderer {
     }
 
     opaquePass.setBindGroup(0, this.frameBindGroup);
+    let activeFrameBindGroup = this.frameBindGroup;
     let activePipelineKey = null;
     this.blendBatches.length = 0;
 
@@ -1273,6 +1310,11 @@ export class WebGPUGlazeRenderer {
       if (resolved.key !== activePipelineKey) {
         opaquePass.setPipeline(resolved.pipeline);
         activePipelineKey = resolved.key;
+      }
+      const batchFrameBindGroup = this.frameBindGroupFor(batch);
+      if (batchFrameBindGroup !== activeFrameBindGroup) {
+        opaquePass.setBindGroup(0, batchFrameBindGroup);
+        activeFrameBindGroup = batchFrameBindGroup;
       }
       opaquePass.setBindGroup(2, batch.materialBindGroup);
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
@@ -1363,6 +1405,11 @@ export class WebGPUGlazeRenderer {
           activePipelineKey = resolved.key;
         }
         opaquePass.setBindGroup(1, batch.visibleInstanceBindGroup);
+        const blendFrameBindGroup = this.frameBindGroupFor(batch);
+        if (blendFrameBindGroup !== activeFrameBindGroup) {
+          opaquePass.setBindGroup(0, blendFrameBindGroup);
+          activeFrameBindGroup = blendFrameBindGroup;
+        }
         opaquePass.setBindGroup(2, batch.materialBindGroup);
         if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
         drawIndexedGeometry(opaquePass, batch, count, this.blendRunStarts[run], { withNormal: true, withUv: batch.hasBaseMap });
@@ -1424,6 +1471,8 @@ export class WebGPUGlazeRenderer {
     this.tintShadowTexture?.destroy?.();
     this.fallbackTintTexture?.destroy?.();
     this.cascades?.dispose();
+    this.probes?.dispose();
+    this.noProbeUniforms?.destroy?.();
     this.fallbackCascadeTexture?.destroy?.();
     this.fallbackCascadeUniforms?.destroy?.();
     this.msaaColorTexture?.destroy?.();

@@ -6,7 +6,10 @@ import {
   SCENE_VIEWPOINTS,
   VFX_TOGGLES,
   WEATHER_MODES,
+  VIEWPOINT_FRAMED_ASPECT,
+  VIEWPOINT_MAXIMUM_PULLBACK,
   createAtmosphereState,
+  fitViewpointToAspect,
   formatClockHour,
   resolveShowcaseAtmosphere,
 } from '../src/showcase-atmosphere.js';
@@ -153,4 +156,29 @@ test('scenes with default post steps and depthOfField request addons on initial 
   assert.equal(toggledOff.needsCameraEffectsAddon, true);
   assert.equal('sunRays' in toggledOff.effects, false);
   assert.equal('glare' in toggledOff.effects, false);
+});
+
+test('a viewpoint keeps its framing on a wide canvas and backs away along its line of sight on a narrow one', () => {
+  const eye = [21.55, 3.52, 1.15];
+  const target = [9, 3.3, -10];
+  assert.deepEqual(fitViewpointToAspect(eye, target, 2.3), eye);
+  assert.deepEqual(fitViewpointToAspect(eye, target, VIEWPOINT_FRAMED_ASPECT), eye);
+
+  const phone = fitViewpointToAspect(eye, target, 0.8);
+  const offset = eye.map((value, axis) => value - target[axis]);
+  const phoneOffset = phone.map((value, axis) => value - target[axis]);
+  for (let axis = 0; axis < 3; axis += 1) {
+    assert.ok(Math.abs(phoneOffset[axis] - offset[axis] * 2) < 1e-9, 'a 4:5 phone canvas sees the shot from twice as far on the same line');
+  }
+
+  const sliver = fitViewpointToAspect(eye, target, 0.2);
+  const sliverDistance = Math.hypot(...sliver.map((value, axis) => value - target[axis]));
+  assert.ok(Math.abs(sliverDistance - Math.hypot(...offset) * VIEWPOINT_MAXIMUM_PULLBACK) < 1e-9, 'the pullback stops at its limit');
+
+  assert.deepEqual(fitViewpointToAspect(eye, target, 0.8, 1), eye, 'a pose with a pullback limit of 1 stays where it stands');
+  const crest = SCENE_VIEWPOINTS.hydro.find(item => item.id === 'walkin');
+  assert.deepEqual(fitViewpointToAspect(crest.eye, crest.target, 0.8, crest.maximumPullback), crest.eye, 'the dam crest walk-in never backs out over the basin');
+
+  assert.throws(() => fitViewpointToAspect(eye, target, 0), /canvas width divided by its height/);
+  assert.throws(() => fitViewpointToAspect(eye, target, Number.NaN), /positive number/);
 });
