@@ -7,6 +7,7 @@ import {
   MATERIAL_MAP_ROUGHNESS_WGSL,
   MATERIAL_MAP_SAMPLES_WGSL,
 } from './glaze-webgpu-material-map-wgsl.js';
+import { DETAIL_BINDINGS_WGSL, DETAIL_NORMAL_WGSL, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
 import {
   ENVIRONMENT_BRDF_SIZE,
   ENVIRONMENT_IRRADIANCE_HEIGHT,
@@ -520,7 +521,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -549,9 +550,12 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   output.boxPosition = objectPosition * vec3<f32>(length(instance.modelMatrix[0].xyz), length(instance.modelMatrix[1].xyz), length(instance.modelMatrix[2].xyz));
   output.boxNormal = deformedNormal;`
     : '';
+  if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
-  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') : '';
-  const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) : '';
+  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') : '';
+  const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') : '';
+  const normalBlock = detail ? DETAIL_NORMAL_WGSL : MATERIAL_MAP_NORMAL_WGSL;
+  const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
     ? 'select(1.0, sampledBase.a, hasBaseMapFlag)'
     : '1.0';
@@ -832,7 +836,7 @@ ${clip ? '  discardClipped(input.worldPosition);\n' : ''}${baseSampleLine}  let 
   let hdrEnabled = frame.hdrAndEnvironment.x;
   let viewDirection = normalize(eye - input.worldPosition);
   let geometricNormal = normal;
-${hasBaseMap ? MATERIAL_MAP_NORMAL_WGSL : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
+${hasBaseMap ? normalBlock : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
   let normalDeltaX = dpdx(normal);
   let normalDeltaY = dpdy(normal);
 
@@ -857,7 +861,7 @@ ${hasBaseMap ? MATERIAL_MAP_ROUGHNESS_WGSL : ''}  let specularAntiAliasing = fra
     let widening = min(2.0 * screenVariance + 0.5 * normalVariance, 0.25);
     roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
   }
-${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
+${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
   let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
   let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;

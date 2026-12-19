@@ -5,6 +5,7 @@
 
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
+import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
 
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
@@ -123,10 +124,10 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   pattern: IGNORED,
   contactFoam: refuse('contact foam needs the blended water WebGPU does not draw yet (#4364)'),
   depthTest: refuse('depthTest requires WebGL2 (#4363)', value => isEmpty(value) || value === true),
-  detailNormalMap: refuse('detail normal maps require WebGL2 (#4360)'),
-  detailNormalScale: refuse('detail normal maps require WebGL2 (#4360)'),
-  detailRoughnessStrength: refuse('detail normal maps require WebGL2 (#4360)'),
-  detailUvScale: refuse('detail normal maps require WebGL2 (#4360)'),
+  detailNormalMap: DRAWN,
+  detailNormalScale: DRAWN,
+  detailRoughnessStrength: DRAWN,
+  detailUvScale: DRAWN,
   environmentProbe: REFLECTION_PROBE,
   // Opaque water is drawn (src/glaze-webgpu-water.js, #4364). Its fields act on the water tag only, as in the WebGL2 shader.
   foamColor: DRAWN,
@@ -375,7 +376,7 @@ function hasSuppliedTangents(part) {
 }
 
 function checkPart(part, reasons) {
-  if (part?.material?.normalMap && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
+  if ((part?.material?.normalMap || part?.material?.detailNormalMap) && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
   // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
   if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
@@ -383,6 +384,8 @@ function checkPart(part, reasons) {
   if (part?.material?.boxMapScale > 0 && ['mask', 'blend'].includes(part.material.alphaMode)) reasons.push('box mapping with alphaMode mask or blend requires WebGL2 (#4360)');
   const heightReason = heightParallaxRefusal(part?.material);
   if (heightReason) reasons.push(heightReason);
+  const detailReason = detailNormalRefusal(part?.material);
+  if (detailReason) reasons.push(detailReason);
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }

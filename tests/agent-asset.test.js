@@ -243,3 +243,9 @@ test('auto-framed camera and preview ground follow the skinned bounds, not the b
   assert.ok(Math.abs(placement.height - 12) < 1e-4, `ground height ${placement.height} should sit at the drawn minimum 12`);
   asset.dispose();
 });
+
+test('a timeline stage hides no nodes of an asset scene and says so when a shot names some (#4350)', async () => {
+  const scene = createAgentAssetScene(await fixture(), recipe());
+  assert.equal(scene.setStageHiddenNodes([]), false);
+  assert.throws(() => scene.setStageHiddenNodes(['node-0']), /stageOverride\.hiddenNodes.*no nodes to hide/s);
+});
