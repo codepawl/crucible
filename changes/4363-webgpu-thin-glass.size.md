@@ -1,0 +1,1 @@
+- entry:glaze-webgpu+lazy: the thin glass pass (its WGSL port of the WebGL2 liquid shader's glass branch and the pass that draws it) is a lazy chunk that only scenes with glass download, so these scenes draw on WebGPU instead of falling back to WebGL2. The eager glaze-webgpu entry grows only by the support checks and the batch key.
