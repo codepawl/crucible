@@ -249,7 +249,7 @@ test('frames carrying fields the WebGPU renderer does not read are refused', () 
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const refusedEffects = { autoExposure: true, bloom: { strength: 1, keepHue: true } };
+  const refusedEffects = { bloom: { strength: 1, keepHue: true } };
   for (const [effect, value] of Object.entries(refusedEffects)) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
     assert.equal(verdict.supported, false, effect);
@@ -304,6 +304,15 @@ test('depth of field needs an hdr renderer like the other post effects (#4361)',
   const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { depthOfField: { blur: 0.5 } } }, { hdr: false });
   assert.equal(verdict.supported, false);
   assert.match(verdict.reason, /effects\.depthOfField is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
+});
+
+test('auto exposure is drawn by the WebGPU post pass and needs an hdr renderer (#4361)', () => {
+  for (const autoExposure of [{}, { metering: 'centre-weighted', key: 0.2, minimum: 0.5, maximum: 2, speed: 3 }]) {
+    assert.deepEqual(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { autoExposure } }, { hdr: true }), { supported: true, reasons: [], reason: null });
+  }
+  const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { autoExposure: {} } }, { hdr: false });
+  assert.equal(verdict.supported, false);
+  assert.match(verdict.reason, /effects\.autoExposure is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
 });
 
 test('a drawn post effect needs an hdr renderer', () => {

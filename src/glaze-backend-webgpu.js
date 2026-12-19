@@ -58,6 +58,8 @@ import { isAmbientOcclusionActive } from './glaze-webgpu-ambient-occlusion.js';
 import { isDepthOfFieldActive } from './glaze-webgpu-depth-of-field.js';
 import { isMotionBlurActive, previousViewProjectionOf } from './glaze-webgpu-motion-blur.js';
 import { postTargetMethods } from './glaze-webgpu-post-targets.js';
+import { isAutoExposureActive } from './glaze-webgpu-auto-exposure.js';
+import { recordWebGpuPostPass } from './glaze-webgpu-post-pass.js';
 import { packPostUniforms, POST_UNIFORM_BYTES, POST_UNIFORM_FLOATS, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
 
 const DEFAULT_MSAA_SAMPLES = 4;
@@ -1137,9 +1139,9 @@ export class WebGPUGlazeRenderer {
     if (this.waterModule) this.waterModule.writeWaterUniforms(this, frame);
 
     const effects = resolveEffects(frame.effects);
-    const postEffects = webGpuPostEffectsActive(effects) || isMotionBlurActive(effects, frame);
+    const postEffects = webGpuPostEffectsActive(effects) || isAutoExposureActive(frame.effects) || isMotionBlurActive(effects, frame);
     if (postEffects && !this.hdr) {
-      throw new Error('Post effects (depth of field, motion blur, ambient occlusion, bloom, grade, vignette, grain, dither) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
+      throw new Error('Post effects (depth of field, motion blur, ambient occlusion, bloom, grade, vignette, grain, dither, auto exposure) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
     }
     const bloomActive = isBloomActive(effects);
     if (bloomActive) this.ensureBloomChain();
@@ -1366,24 +1368,7 @@ export class WebGPUGlazeRenderer {
     }
     if (bloomActive) drawCalls += this.bloomChain.record(encoder, effects.bloom);
 
-    if (this.hdr) {
-      this.device.queue.writeBuffer(this.postUniformBuffer, 0, packPostUniforms(this.postUniformScratch, { width, height, effects, time: frame.time ?? 0 }));
-      const postPass = encoder.beginRenderPass({
-        label: 'glaze-webgpu-post-pass',
-        colorAttachments: [{
-          view: swapView,
-          clearValue: { r: 0, g: 0, b: 0, a: 1 },
-          loadOp: 'clear',
-          storeOp: 'store',
-        }],
-        timestampWrites: this.gpuTimer?.timestampWrites(false, true),
-      });
-      postPass.setPipeline(this.pipelines.postPipeline);
-      postPass.setBindGroup(0, this.postBindGroup);
-      postPass.draw(3);
-      postPass.end();
-      drawCalls += 1;
-    }
+    if (this.hdr) drawCalls += recordWebGpuPostPass(this, encoder, swapView, { width, height, effects, frame });
 
     this.device.queue.submit([encoder.finish()]);
     this.stats.drawCalls = drawCalls + (glassPass?.drawCalls ?? 0);
@@ -1397,6 +1382,12 @@ export class WebGPUGlazeRenderer {
   async readObjectIds(frame) {
     const { readWebGpuObjectIds } = await loadObjectIdModule();
     return readWebGpuObjectIds(this, frame);
+  }
+
+  /** What WebGL2 leaves on `renderer.autoExposure` after a frame: `{ exposure, target, luminance, time }`, or null. Read asynchronously (#4361). */
+  async readAutoExposure() {
+    this.autoExposure = (await this.autoExposureMeter?.read()) ?? null;
+    return this.autoExposure;
   }
 
   setClipPlanes(planes) {
@@ -1417,6 +1408,7 @@ export class WebGPUGlazeRenderer {
     this.gpuTimer?.dispose?.();
     this.frameUniformBuffer?.destroy?.();
     this.postUniformBuffer?.destroy?.();
+    this.autoExposureMeter?.dispose();
     this.shadowTexture?.destroy?.();
     this.tintShadowTexture?.destroy?.();
     this.fallbackTintTexture?.destroy?.();
