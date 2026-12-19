@@ -19,12 +19,13 @@ test('the colour texture is map, with baseMap as the older name', () => {
   assert.equal(materialMapDescriptors({ baseMap: base })[0], base);
   assert.equal(hasMaterialMaps({ color: [1, 1, 1] }), false);
   assert.equal(hasMaterialMaps({ occlusionMap: {} }), true);
+  assert.equal(hasMaterialMaps({ detailNormalMap: {} }), true, 'a detail normal map alone takes the textured path');
 });
 
 test('map parameters pack the scales and one flag per optional map', () => {
   const packed = packMaterialMapParameters({ normalMap: {}, emissiveMap: {}, normalScale: [0.5, 2], occlusionStrength: 0.25 });
-  assert.deepEqual([...packed], [0.5, 2, 0.25, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
-  assert.deepEqual([...packMaterialMapParameters({})], [1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual([...packed], [0.5, 2, 0.25, 0, 1, 0, 0, 1, 0, 1, 0, 0, ...Array(12).fill(0)]);
+  assert.deepEqual([...packMaterialMapParameters({})], [1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, ...Array(12).fill(0)]);
 });
 
 test('map parameters carry the box mapping scale and axis (#4360)', () => {

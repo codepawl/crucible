@@ -22,6 +22,7 @@ import {
   createWebGpuTintShadowPipeline,
   ensureWebGpuDeformedShadowPipelines,
   getOrCreateWebGpuLitPipeline,
+  litPipelineKey,
 } from './glaze-webgpu-pipelines.js';
 import {
   WEBGPU_INSTANCE_FLOATS,
@@ -40,6 +41,7 @@ import {
   uploadBaseMapTexture,
 } from './glaze-webgpu-resources.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, hasMaterialMaps, materialMapDescriptors, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
+import { clearEmptyMapFlags } from './glaze-webgpu-detail-normal.js';
 import { createMaterialBindGroup, heightMapOf, heightShaderFor, loadHeightModule, packMaterialParameters, uploadHeightMap } from './glaze-webgpu-material-resources.js';
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
@@ -630,16 +632,14 @@ export class WebGPUGlazeRenderer {
 
     const getMaterialBindGroup = (material) => {
       if (!hasMaterialMaps(material)) return { bindGroup: this.defaultMaterialBindGroup, hasMaterialMaps: false, hasColorMap: false, hasHeight: false };
-      const descriptors = materialMapDescriptors(material);
-      const uploads = descriptors.map((descriptor, slot) => uploadMap(descriptor, slot === 1));
+      const uploads = materialMapDescriptors(material).map((descriptor, slot) => uploadMap(descriptor, slot === 1));
       const parameters = packMaterialParameters(material);
-      uploads.forEach((upload, slot) => {
-        if (!upload && slot > 0) parameters[4 + slot - 1] = 0;
-      });
       const heightUpload = uploadHeightMap(material, uploadMap, parameters);
+      const detailUpload = uploadMap(material.detailNormalMap, true);
+      clearEmptyMapFlags(parameters, uploads, detailUpload);
       const parametersBuffer = createBufferWithData(device, parameters, bufferUsage.UNIFORM, 'glaze-webgpu-material-maps');
       this.gpuBuffers.push(parametersBuffer);
-      return { bindGroup: createMaterialBindGroup(this, uploads, parametersBuffer, heightUpload), hasMaterialMaps: true, hasColorMap: Boolean(uploads[0]), hasHeight: Boolean(heightUpload) };
+      return { bindGroup: createMaterialBindGroup(this, uploads, parametersBuffer, heightUpload, detailUpload), hasMaterialMaps: true, hasColorMap: Boolean(uploads[0]), hasHeight: Boolean(heightUpload), hasDetail: Boolean(detailUpload) };
     };
 
     const ids = new Map();
@@ -661,7 +661,7 @@ export class WebGPUGlazeRenderer {
       const doubleSided = Boolean(part.material?.doubleSided);
       const alphaMode = part.material?.alphaMode ?? 'opaque';
       const mapDescriptors = materialMapDescriptors(part.material);
-      const mapKey = `${mapDescriptors.map(idFor).join(':')}:${idFor(heightMapOf(part.material))}:${packMaterialParameters(part.material).join(',')}`;
+      const mapKey = `${[...mapDescriptors, part.material?.detailNormalMap].map(idFor).join(':')}:${idFor(heightMapOf(part.material))}:${packMaterialParameters(part.material).join(',')}`;
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
@@ -698,7 +698,7 @@ export class WebGPUGlazeRenderer {
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
-      const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight } = getMaterialBindGroup(group.material);
+      const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false } = getMaterialBindGroup(group.material);
       const deformed = Boolean(group.skin || group.morph);
       let deform = null;
       if (deformed) {
@@ -751,9 +751,6 @@ export class WebGPUGlazeRenderer {
 
       const frontFace = group.mirrored ? 'cw' : 'ccw';
       const cullMode = group.doubleSided ? 'none' : 'back';
-      const deformFlag = deformed ? 1 : 0;
-      const baseFlag = hasBaseMap ? 1 : 0;
-      const heightFlag = hasHeight ? 1 : 0;
       if (group.alphaMode === 'blend') blendBatchCount += 1;
       const first = group.parts[0];
       const shadowLevels = first.shadowLods
@@ -791,8 +788,9 @@ export class WebGPUGlazeRenderer {
         hasBaseMap,
         hasColorMap,
         hasHeight,
-        opaquePipelineKey: `${frontFace}:${cullMode}:opaque:${deformFlag}:${baseFlag}:${heightFlag}:${compositeMode}`,
-        blendPipelineKey: `${frontFace}:${cullMode}:blend:${deformFlag}:${baseFlag}:${heightFlag}:${compositeMode}`,
+        hasDetail,
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, compositeMode }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, compositeMode }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1174,6 +1172,7 @@ export class WebGPUGlazeRenderer {
       deformed: batch.deformed,
       hasBaseMap: batch.hasBaseMap,
       height: batch.hasHeight ? this.heightShader : null,
+      detail: batch.hasDetail,
       colorFormat: this.colorFormat,
       depthFormat: this.depthFormat,
       samples: this.samples,
