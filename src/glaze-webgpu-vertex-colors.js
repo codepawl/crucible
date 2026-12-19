@@ -9,7 +9,7 @@
 const vertexUsage = () => globalThis.GPUBufferUsage?.VERTEX ?? 0x0020;
 
 /** The shader location of the stream, at the vertex input and between the stages: after the light map's second UV set (6). */
-export const VERTEX_COLOR_LOCATION = 7;
+export const VERTEX_COLOR_LOCATION = 8;
 
 export const VERTEX_COLOR_VERTEX_LAYOUT = {
   arrayStride: 16,

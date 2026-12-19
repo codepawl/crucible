@@ -1,0 +1,1 @@
+- entry:glaze-webgpu: the meter and adapt passes and the shared exposure maths, which WebGPU needs to draw auto exposure
