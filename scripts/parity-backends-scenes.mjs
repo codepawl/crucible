@@ -104,6 +104,25 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Light linking (#4362). The sun, a warm point light and a spot light each light only some parts of the rig, so the picture shows each bit of the part mask:
+// the sun reaches the plinth and the swatch tray, the warm light the left half and the spot light the cradle, drum and ring. `sunUnlinked` leaves the sun on every part.
+const LINK_GROUND = ['plinth', 'swatch-tray', 'swatch-0', 'swatch-1', 'swatch-2', 'swatch-3'];
+const LINK_LEFT = ['saddle', 'cradle', 'core-bezel', 'core', 'drum-mount', 'drum', 'brass-ring'];
+
+function lightLinkScene({ sunUnlinked = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.environment = {
+    ...recipe.environment,
+    ...(sunUnlinked ? {} : { keyAffects: LINK_GROUND }),
+    pointLights: [
+      { position: [-0.14, 0.74, 0.46], color: [1.0, 0.74, 0.38], intensity: 2.6, radius: 0.34, affects: LINK_LEFT },
+      { position: [2.35, 1.85, -1.65], color: [0.72, 0.84, 1.0], intensity: 3.8, radius: 0.55, affects: LINK_GROUND },
+    ],
+    spotLights: [{ position: [-0.3, 1.9, 0.9], direction: [0, -1, -0.45], color: [1, 0.95, 0.85], intensity: 14, angle: 0.5, penumbra: 0.3, affects: ['cradle', 'drum', 'brass-ring'] }],
+  };
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
@@ -117,6 +136,8 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-sheen', recipe: sheenScene },
   { name: 'plain-pbr-sheen-studio', recipe: () => sheenScene({ studio: true }) },
   { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },
+  { name: 'light-linking', recipe: lightLinkScene },
+  { name: 'light-linking-sun-unlinked', recipe: () => lightLinkScene({ sunUnlinked: true }) },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },

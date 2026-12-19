@@ -24,6 +24,7 @@ import { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-re
 import { CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
 import { CLEAR_COAT_CALL_WGSL, CLEAR_COAT_WGSL } from './glaze-webgpu-surface-lobes.js';
 import { SHEEN_CALL_WGSL, SHEEN_WGSL } from './glaze-webgpu-sheen.js';
+import { LIGHT_LINK_WGSL, POINT_FIRST_BIT, SPOT_FIRST_BIT, lightLinkSkipWgsl } from './glaze-webgpu-light-links.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
 
@@ -158,6 +159,7 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   alphaAndMaterial: vec4<f32>,
   coatLobe: vec4<f32>,
   sheenLobe: vec4<f32>,
+  lightLink: vec4<f32>,
 };`;
 
 const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
@@ -617,7 +619,7 @@ struct LitContribution {
 };
 
 var<private> normalMapSpecularFade: f32 = 1.0;
-
+${LIGHT_LINK_WGSL}
 fn illuminate(
   normal: vec3<f32>,
   viewDirection: vec3<f32>,
@@ -880,12 +882,13 @@ ${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
     visibility = ${cascades ? 'cascadeVisibility(input.worldPosition, normal, input.clipPosition.xy)' : 'shadowVisibility(input.worldPosition, normal, shadowBlind)'};
   }
 
+  let linkMask = lightLinkMask(instance.lightLink);
   var radiance = vec3<f32>(0.0);
   var blendSpecular = vec3<f32>(0.0);
 
   if (hasSunKey) {
     let shadowTint = ${cascades ? 'cascadeTintTransmittance(input.worldPosition, normal, shadowBlind, input.clipPosition.xy)' : 'tintedShadowTransmittance(input.worldPosition, normal, shadowBlind)'};
-    let sunTerm = illuminate(normal, viewDirection, normalize(lightDirection), keyColor * visibility * shadowTint, color, metallic, roughness, grazingReflectance, directSpecularGain);
+    let sunTerm = illuminate(normal, viewDirection, normalize(lightDirection), keyColor * visibility * shadowTint * f32(lightLinked(linkMask, 0u)), color, metallic, roughness, grazingReflectance, directSpecularGain);
     radiance += sunTerm.radiance;
     blendSpecular += sunTerm.specular;
   }
@@ -901,7 +904,7 @@ ${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
 
   let pointCount = min(frame.lightCounts.x, ${MAX_POINT_LIGHTS}u);
   for (var index = 0u; index < pointCount; index += 1u) {
-    let offset = frame.pointPositions[index].xyz - input.worldPosition;
+${lightLinkSkipWgsl(POINT_FIRST_BIT)}    let offset = frame.pointPositions[index].xyz - input.worldPosition;
     let distanceSquared = dot(offset, offset);
     if (distanceSquared < 1e-12 || frame.pointColors[index].w == 0.0) {
       continue;
@@ -918,7 +921,7 @@ ${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
 
   let spotCount = min(frame.lightCounts.y, ${MAX_SPOT_LIGHTS}u);
   for (var index = 0u; index < spotCount; index += 1u) {
-    let offset = frame.spotPositions[index].xyz - input.worldPosition;
+${lightLinkSkipWgsl(SPOT_FIRST_BIT)}    let offset = frame.spotPositions[index].xyz - input.worldPosition;
     let distanceSquared = dot(offset, offset);
     if (distanceSquared < 1e-12 || frame.spotColors[index].w == 0.0) {
       continue;

@@ -143,7 +143,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   layers: refuse('layered materials require WebGL2 (#4363)'),
   lightMap: refuse('light maps require WebGL2 (#4360)'),
   lightMapScale: refuse('light maps require WebGL2 (#4360)'),
-  lightMask: refuse('light masks require WebGL2 (#4360)'),
+  // Light linking (src/glaze-webgpu-light-links.js): the lit shader tests the mask bit of the sun, point lights and spot lights.
+  lightMask: DRAWN,
   moss: refuse('moss cover requires WebGL2 (#4363)'),
   mossColor: refuse('moss cover requires WebGL2 (#4363)'),
   normalScale: DRAWN,
@@ -344,7 +345,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   areaLights: refuse('area lights require WebGL2 (#4362)', isEmptyList),
   // The count is read before the renderer exists, by effectiveShadowCascades, to build the shadowCascades renderer option.
   shadowCascades: IGNORED,
-  keyAffects: refuse('light linking (keyAffects) requires WebGL2 (#4362)', isEmpty),
+  // The agent scene turns keyAffects and each light's `affects` into material.lightMask before the renderer sees the parts; WebGL2 reads no more.
+  keyAffects: IGNORED,
   wetness: refuse('wet surfaces (environment.wetness) require WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   puddles: refuse('puddles require WebGL2 (#4363)', isEmpty),
 });
@@ -383,6 +385,12 @@ function checkPart(part, reasons) {
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }
 
+// The area light loop does not read the mask yet, so a linked part under an area light would be lit by every panel.
+function checkLightLinks(parts, environment, reasons) {
+  if (isEmptyList(environment?.areaLights)) return;
+  if (parts.some(part => !isEmpty(part?.material?.lightMask) && part.material.lightMask !== -1)) reasons.push('light linking with area lights requires WebGL2 (#4362)');
+}
+
 function verdict(reasons) {
   const unique = [...new Set(reasons)];
   return { supported: unique.length === 0, reasons: unique, reason: unique[0] ?? null };
@@ -398,6 +406,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
   for (const part of parts) checkPart(part, reasons);
+  checkLightLinks(parts, options?.environment, reasons);
   return verdict(reasons);
 }
 

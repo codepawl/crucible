@@ -1,0 +1,1 @@
+- The WebGPU renderer draws light linking for the sun, point lights and spot lights (`keyAffects` and `affects`), so linked scenes no longer fall back to WebGL2 (#4362)

@@ -357,6 +357,8 @@ const renderer = new CrucibleRenderer(canvas, applyLightLinks(parts, environment
 
 Linking changes what a light adds, not what it shadows. A part that a light does not reach still blocks that light for the others. The light bake honours it.
 
+The WebGPU renderer draws light linking for the sun, point lights and spot lights the same way. Each part carries its mask in its own instance record, so parts of one batch can differ. A scene that links parts under area lights stays on WebGL2 for now (#4362).
+
 ### Lights that ride a node
 
 A point, spot or area light with `parent` (a node ID, or the label of a placed asset part) takes `position` and `direction` in that node's space and follows its animated world transform every frame, through parent nodes, motion tracks, constraints and physics. Spot lights scatter in `volumeFog` and cast shadows from the node's pose too. There is no separate `node` field. [Lights on parts](agent-scene.md#lights-on-parts) has the contract and the surface-light `face` form.
