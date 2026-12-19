@@ -88,6 +88,8 @@ The WebGPU read is asynchronous, because a GPU buffer maps asynchronously. The M
 
 A frame or a look that needs WebGL2 keeps the scene on WebGL2 until its next edit, so all looks between two edits come from one renderer. The next edit checks again. A lost WebGPU device moves the scene to WebGL2 the same way. The preview then opens a fresh device in the background, and the first edit after it opens can draw on WebGPU again. `--backend cpu` always draws on WebGL2, because a software WebGPU adapter is slower than WebGL2 on SwiftShader. `scene_review` and render jobs stay on WebGL2 for now.
 
+Two more places report the device. `scene_capabilities` carries `preview.renderer` (the renderer the server asks for, `auto` or `webgl2`) and `preview.lastDraw`, the `{ renderer, graphics, rendererFallback }` of the latest preview, review or job frame, or `null` before any scene has drawn. It never starts the browser just to answer. A render job writes `metrics.renderer` and, when the job stayed on WebGL2 for a reason, `metrics.rendererFallback`, next to `metrics.graphics`, so a person reading a result knows which device drew it.
+
 On an RTX 3060, eight scenes that reach WebGPU (a box beside a sphere, and the chair, gear, mug, table, crates, dolly zoom and pack lit box recipes) drew at mean FLIP 0.0006 to 0.0054 between the two renderers at 960x540, below the 0.02 limit.
 
 ## One GPU device
