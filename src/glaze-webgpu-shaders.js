@@ -7,6 +7,7 @@ import {
   MATERIAL_MAP_ROUGHNESS_WGSL,
   MATERIAL_MAP_SAMPLES_WGSL,
 } from './glaze-webgpu-material-map-wgsl.js';
+import { LIGHT_BINDINGS_WGSL, LIGHT_RADIANCE_WGSL, LIGHT_SAMPLE_WGSL, LIGHT_VERTEX_ASSIGN_WGSL, LIGHT_VERTEX_INPUT_WGSL, LIGHT_VERTEX_OUTPUT_WGSL } from './glaze-webgpu-light-map.js';
 import { DETAIL_BINDINGS_WGSL, DETAIL_NORMAL_WGSL, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
 import {
   ENVIRONMENT_BRDF_SIZE,
@@ -531,7 +532,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -551,19 +552,19 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   let deformedNormal = normal;${water?.vertexDisplace ?? ''}`;
   // Box mapping reads metres along the object's own axes, so a pattern follows its node and ignores scale (src/shaders.js).
   const uvOutputField = hasBaseMap
-    ? '\n  @location(3) textureUv: vec2<f32>,\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,'
+    ? '\n  @location(3) textureUv: vec2<f32>,\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,' + (lightMap ? LIGHT_VERTEX_OUTPUT_WGSL : '')
     : '';
-  const uvLocationArg = hasBaseMap ? '\n  @location(2) uv: vec2<f32>,' : '';
+  const uvLocationArg = hasBaseMap ? '\n  @location(2) uv: vec2<f32>,' + (lightMap ? LIGHT_VERTEX_INPUT_WGSL : '') : '';
   const uvAssign = hasBaseMap
     ? `
   output.textureUv = uv;
   output.boxPosition = objectPosition * vec3<f32>(length(instance.modelMatrix[0].xyz), length(instance.modelMatrix[1].xyz), length(instance.modelMatrix[2].xyz));
-  output.boxNormal = deformedNormal;`
+  output.boxNormal = deformedNormal;${lightMap ? LIGHT_VERTEX_ASSIGN_WGSL : ''}`
     : '';
   if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
-  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') : '';
-  const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') : '';
+  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') : '';
+  const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') + (lightMap ? LIGHT_SAMPLE_WGSL : '') : '';
   const normalBlock = detail ? DETAIL_NORMAL_WGSL : MATERIAL_MAP_NORMAL_WGSL;
   const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
@@ -996,7 +997,7 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewD
     blendSpecular += surroundingsSpecular;
     radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;
   }
-${SUBSURFACE_CALL_WGSL}${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
+${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
 ${water?.afterEmission ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
@@ -1033,13 +1034,16 @@ export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
 // resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
+// occlusion: strength, then the texel size of the half-resolution occlusion target.
 struct PostUniforms {
   resolution: vec4<f32>,
   grade: vec4<f32>,
   finish: vec4<f32>,
+  occlusion: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> post: PostUniforms;
 @group(0) @binding(3) var bloomTexture: texture_2d<f32>;
+@group(0) @binding(4) var occlusionTexture: texture_2d<f32>;
 ${transformWgsl}
 ${FULLSCREEN_TRIANGLE_WGSL}
 fn luminance(color: vec3<f32>) -> f32 {
@@ -1085,6 +1089,17 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   var color = select(second, first, secondLuma < minimumLuma || secondLuma > maximumLuma);
   if (maximumLuma - minimumLuma < max(0.03, maximumLuma * 0.125)) {
     color = center;
+  }
+  if (post.occlusion.x > 0.0) {
+    var visibility = 0.0;
+    for (var row = -1; row <= 1; row++) {
+      for (var column = -1; column <= 1; column++) {
+        visibility += textureSampleLevel(occlusionTexture, frameSampler, uv + vec2<f32>(f32(column), f32(row)) * post.occlusion.yz, 0.0).r;
+      }
+    }
+    // Occlusion belongs to indirect light, so pixels already bright from direct light keep less of it.
+    let directShare = 1.0 / (1.0 + 0.4 * luminance(color));
+    color = color * mix(1.0, visibility / 9.0, post.occlusion.x * directShare);
   }
   if (post.finish.y > 0.0) {
     color += textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
