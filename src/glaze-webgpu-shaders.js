@@ -25,6 +25,7 @@ import { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-re
 import { CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
 import { CLEAR_COAT_CALL_WGSL, CLEAR_COAT_WGSL } from './glaze-webgpu-surface-lobes.js';
 import { SHEEN_CALL_WGSL, SHEEN_WGSL } from './glaze-webgpu-sheen.js';
+import { SUBSURFACE_CALL_WGSL, SUBSURFACE_WGSL } from './glaze-webgpu-subsurface.js';
 import { AREA_LIGHT_FLOATS, AREA_LIGHT_LOOP_WGSL, AREA_LIGHT_STRUCT_WGSL, areaLightOffsets } from './glaze-webgpu-area-lights.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
@@ -161,6 +162,9 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   alphaAndMaterial: vec4<f32>,
   coatLobe: vec4<f32>,
   sheenLobe: vec4<f32>,
+  lightLinkingSlot: vec4<f32>,
+  subsurfaceLobe: vec4<f32>,
+  subsurfaceColor: vec4<f32>,
 };`;
 
 const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
@@ -790,6 +794,7 @@ fn studioEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
 
 ${CLEAR_COAT_WGSL}
 ${SHEEN_WGSL}
+${SUBSURFACE_WGSL}
 ${transformWgsl}
 
 fn displayRadiance(radiance: vec3<f32>, exposure: f32, hdrEnabled: f32) -> vec3<f32> {
@@ -992,7 +997,7 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewD
     blendSpecular += surroundingsSpecular;
     radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;
   }
-${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
+${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
 ${water?.afterEmission ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
@@ -1029,12 +1034,13 @@ export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
 // resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
-// occlusion: strength, then the texel size of the half-resolution occlusion target.
+// occlusion: strength, then the texel size of the half-resolution occlusion target. exposure: the auto exposure scale (1 when off), then three free slots.
 struct PostUniforms {
   resolution: vec4<f32>,
   grade: vec4<f32>,
   finish: vec4<f32>,
   occlusion: vec4<f32>,
+  exposure: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> post: PostUniforms;
 @group(0) @binding(3) var bloomTexture: texture_2d<f32>;
@@ -1099,6 +1105,8 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   if (post.finish.y > 0.0) {
     color += textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
   }
+  // Auto exposure scales the frame, bloom included, before the tone map (src/auto-exposure.js).
+  color = color * post.exposure.x;
   let mapped = selectedViewTransform(color);
   color = pow(mapped, vec3<f32>(1.0 / 2.2));
   // The grade runs on the display colour, in the order of the WebGL2 post pass.

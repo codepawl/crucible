@@ -7,8 +7,11 @@ import { bloomMipDimensions, bloomPyramidPlan } from './bloom-pyramid-plan.js';
 import { BLOOM_PASS_MODES, BLOOM_PASS_UNIFORM_FLOATS, createWebGpuBloomShader } from './glaze-webgpu-bloom-shader.js';
 import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 
-export const POST_UNIFORM_FLOATS = 16;
+// Floats 0 to 11 are written every frame. Floats 12 to 15 hold the occlusion strength and its texel size (#4361). Float 16 is the
+// exposure scale: 1 unless the auto exposure pass copies its result over it. Floats 17 to 19 stay free for the next post effects.
+export const POST_UNIFORM_FLOATS = 20;
 export const POST_UNIFORM_BYTES = POST_UNIFORM_FLOATS * 4;
+export const AUTO_EXPOSURE_SCALE_OFFSET = 16 * 4;
 const BLOOM_FORMAT = 'rgba16float';
 // WebGL2 turns the output dither on by itself for a wide bloom, because a wide soft glow bands on 8 bits (src/renderer.js postStepsOf).
 const BLOOM_DITHER_RADIUS = 1.5;
@@ -42,6 +45,7 @@ export function packPostUniforms(target, { width, height, effects, time = 0 }) {
   target[13] = 1 / occlusionTarget.width;
   target[14] = 1 / occlusionTarget.height;
   target[15] = 0;
+  target[16] = 1;
   return target;
 }
 

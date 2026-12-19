@@ -81,14 +81,14 @@ function mapId(descriptor) {
 }
 
 /**
- * The texture maps and box mapping every part draws with, as one string. The WebGPU renderer uploads maps when it is built and
- * updateParts only rewrites instance data, so a pattern edit that bakes new maps needs a new renderer (see prepareDraw).
+ * The view transform and the texture maps and box mapping every part draws with, as one string. The WebGPU renderer takes the view transform and uploads maps when it is built, and
+ * updateParts only rewrites instance data, so a new view transform or a pattern edit that bakes new maps needs a new renderer (see prepareDraw).
  */
-export function webGpuMaterialMapKey(parts) {
-  return parts.map(part => {
+export function webGpuMaterialMapKey(parts, viewTransform) {
+  return `${viewTransform ?? 'aces'}|${parts.map(part => {
     const material = part.material ?? {};
     return `${MAP_FIELDS.map(field => mapId(material[field])).join(',')}:${material.boxMapScale ?? 0}:${material.boxMapAxis ?? 1}`;
-  }).join(';');
+  }).join(';')}`;
 }
 
 /** A WebGPU renderer on the canvas, sharing the page's one device. Call only when webGpuSceneRefusal returned null. */
@@ -101,7 +101,7 @@ export function createWebGpuPreviewRenderer(canvas, parts, options) {
   const backend = new glaze.WebGPUGlazeBackend({ ...session, context, format, canvas });
   const renderer = new PreviewRenderer(backend, parts, options, { cascadeModule: options.shadowCascades ? cascades : null });
   renderer.graphics = `WebGPU ${session.summary.description || session.gpu}`;
-  renderer.materialMapKey = webGpuMaterialMapKey(parts);
+  renderer.materialMapKey = webGpuMaterialMapKey(parts, options.viewTransform);
   return renderer;
 }
 
