@@ -1,0 +1,1 @@
+- WebGPU draws parallax relief from a height map (`heightMap` with `heightScale`, `heightFade` and `heightSteps`) with the same march and fade as WebGL2, so scenes with a height map no longer fall back to WebGL2. Height maps that WebGL2 rejects (box mapping, procedural tags, non-linear maps, `alphaMode` mask) still go to WebGL2.

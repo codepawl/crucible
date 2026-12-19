@@ -140,7 +140,7 @@ test('options outside the allowlist are refused with the issue that ports them',
 
 test('materials, parts and environments outside the allowlist are refused', () => {
   const numeric = new Set(['transmission', 'coat']);
-  for (const field of ['baseMap', 'heightMap', 'lightMap', 'detailNormalMap', 'transmission', 'coat', 'sheen', 'snippet']) {
+  for (const field of ['baseMap', 'lightMap', 'detailNormalMap', 'transmission', 'coat', 'sheen', 'snippet']) {
     const material = { ...plainPart.material, [field]: numeric.has(field) ? 0.5 : {} };
     assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, false, field);
   }
@@ -164,6 +164,33 @@ test('the ported texture maps are allowed and a descriptor WebGPU cannot match i
   const tangentGeometry = { ...plainPart.geometry, tangents: new Float32Array(4) };
   const tangentPart = { ...plainPart, geometry: tangentGeometry, material: { ...plainPart.material, normalMap: { image } } };
   assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /tangents.*\(#4360\)$/);
+});
+
+test('a height-mapped material draws parallax on WebGPU, with the cases WebGL2 throws on refused (#4360)', () => {
+  const image = { width: 4, height: 4 };
+  const heightMap = { image, colorSpace: 'linear' };
+  const relief = { ...plainPart.material, map: { image }, normalMap: { image, colorSpace: 'linear' }, heightMap, heightScale: 0.05 };
+  const verdictFor = material => supportsWebGpuGlazeScene([{ ...plainPart, material }]);
+  assert.deepEqual(verdictFor({ ...relief, heightFade: 20, heightSteps: 24 }), { supported: true, reasons: [], reason: null });
+  assert.equal(verdictFor({ ...relief, heightScale: 0 }).supported, true, 'a heightMap without a depth is ignored by WebGL2');
+  assert.equal(verdictFor({ ...plainPart.material, heightMap: {} }).supported, true);
+  const refused = [
+    { heightScale: 0.9 },
+    { heightFade: 0 },
+    { heightSteps: 3 },
+    { heightSteps: 8.5 },
+    { boxMapScale: 1 },
+    { tag: 'water' },
+    { tag: 'unlit' },
+    { alphaMode: 'mask' },
+    { heightMap: { image } },
+    { heightMap: { image, colorSpace: 'linear', uvChannel: 1 } },
+  ];
+  for (const change of refused) {
+    const verdict = verdictFor({ ...relief, ...change });
+    assert.equal(verdict.supported, false, JSON.stringify(change));
+    assert.match(verdict.reason, /\(#4360\)|\(#4363\)/, JSON.stringify(change));
+  }
 });
 
 test('a box-mapped pattern material draws on WebGPU, with the cases WebGPU cannot match refused (#4360)', () => {
