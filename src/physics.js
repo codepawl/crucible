@@ -1179,6 +1179,51 @@ function bakePrepared(preparedScene) {
   return recordedScene(preparedScene, timeline, { contactEvents, contactEventsTruncated, lastMovingFrames, jointBreaks });
 }
 
+/** Copy frame-major XYZ + XYZW poses for playback without loading a physics engine. */
+export function importPhysicsRecording(recording) {
+  fields(recording, ['bodyNames', 'timestep', 'poses', 'maxMemoryBytes'], 'recording');
+  const { bodyNames, timestep, poses } = recording;
+  if (!Array.isArray(bodyNames) || !bodyNames.length || bodyNames.length > LIMITS.maxBodies[1]) {
+    throw new RangeError('bodyNames must be a nonempty array of at most 4096 names');
+  }
+  const bodies = namedList(bodyNames.map(name => ({ name })), 'bodyNames', LIMITS.maxBodies[1]);
+  normalPositive(timestep, 'timestep');
+  if (timestep > 1) throw new RangeError('timestep must be at most one second');
+  const maxMemoryBytes = integer(recording.maxMemoryBytes ?? 128 * 1024 * 1024, 'maxMemoryBytes', 1, 2 ** 31 - 1);
+  if (!(poses instanceof Float32Array) || poses.byteLength > maxMemoryBytes) {
+    throw new RangeError('poses must be a Float32Array within maxMemoryBytes');
+  }
+  const frameCount = integer(poses.length / (7 * bodies.length), 'frameCount', 1, LIMITS.maxFrames[1]);
+  const timeline = new Float32Array(poses);
+  for (let offset = 0; offset < timeline.length; offset += 7) {
+    for (let axis = 0; axis < 3; axis++) {
+      if (!Number.isFinite(timeline[offset + axis])) throw new RangeError('poses must contain finite translations');
+    }
+    const length = Math.hypot(timeline[offset + 3], timeline[offset + 4], timeline[offset + 5], timeline[offset + 6]);
+    if (!Number.isFinite(length) || length === 0) throw new RangeError('poses require finite nonzero XYZW quaternions');
+    for (let component = 3; component < 7; component++) {
+      timeline[offset + component] /= length;
+    }
+  }
+  const memoryPlan = Object.freeze({
+    timelineBytes: timeline.byteLength,
+    solverReserveBytes: 0,
+    estimatedPeakBytes: timeline.byteLength,
+    maxMemoryBytes,
+    bodyCount: bodies.length,
+    frameCount,
+    colliderCount: 0,
+    jointCount: 0,
+    eventCount: 0,
+  });
+  return recordedScene({ bodies, colliders: [], frameCount, timestep, memoryPlan }, timeline, {
+    contactEvents: [],
+    contactEventsTruncated: false,
+    jointBreaks: [],
+    lastMovingFrames: new Int32Array(bodies.length).fill(frameCount - 1),
+  });
+}
+
 function recordedScene(preparedScene, timeline, recording) {
   const bodyNames = Object.freeze(preparedScene.bodies.map(body => body.name));
   const indices = new Map(bodyNames.map((name, index) => [name, index]));
@@ -1213,18 +1258,17 @@ function recordedScene(preparedScene, timeline, recording) {
     const leftFrame = Math.min(preparedScene.frameCount - 1, Math.floor(frame));
     const rightFrame = Math.min(preparedScene.frameCount - 1, leftFrame + 1);
     const interpolation = frame - leftFrame;
+    if (interpolation === 0 || leftFrame === rightFrame) {
+      const start = leftFrame * poseStride;
+      output.set(timeline.subarray(start, start + poseStride));
+      return output;
+    }
     for (let bodyIndex = 0; bodyIndex < bodyNames.length; bodyIndex++) {
       const outputOffset = bodyIndex * 7;
       const leftOffset = leftFrame * poseStride + outputOffset;
       const rightOffset = rightFrame * poseStride + outputOffset;
       for (let axis = 0; axis < 3; axis++) {
         output[outputOffset + axis] = timeline[leftOffset + axis] * (1 - interpolation) + timeline[rightOffset + axis] * interpolation;
-      }
-      if (interpolation === 0 || leftFrame === rightFrame) {
-        for (let component = 3; component < 7; component++) {
-          output[outputOffset + component] = timeline[leftOffset + component];
-        }
-        continue;
       }
       let quaternionDot = 0;
       for (let component = 3; component < 7; component++) {
