@@ -306,7 +306,9 @@ export function getOrCreateWebGpuLitPipeline(
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${compositeMode}${waterVariant > 0 ? `:w${waterVariant}` : ''}`;
+  // A cutout draws the fully opaque texels of a blend batch with depth written (src/glaze-webgpu-blend-pass.js).
+  const cutout = blendMode === 'cutout';
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${compositeMode}${waterVariant > 0 ? `:w${waterVariant}` : ''}${cutout ? ':cutout' : ''}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     shaderModule = device.createShaderModule({
@@ -321,6 +323,7 @@ export function getOrCreateWebGpuLitPipeline(
         height,
         clip,
         compositeMode,
+        cutout,
         water: waterVariant > 0 ? waterModule.waterShaderParts({ surface: waterVariant === 2, cascaded: Boolean(cascades) }) : null,
       }),
     });
