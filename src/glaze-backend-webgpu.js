@@ -43,8 +43,9 @@ import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, hasMaterialMaps, mat
 import { clearEmptyMapFlags } from './glaze-webgpu-detail-normal.js';
 import { createMaterialBindGroup, heightMapOf, heightShaderFor, loadHeightModule, packMaterialParameters, uploadHeightMap } from './glaze-webgpu-material-resources.js';
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
+import { writeLocalLights } from './glaze-webgpu-area-lights.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
-import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, createLightingState, updateLightingState } from './lighting.js';
+import { createLightingState, updateLightingState } from './lighting.js';
 import { boundsGrownByParts, fittedNearPlane, sceneBoundsOfParts } from './near-plane-fit.js';
 import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, selectInstances } from './render-culling.js';
 import { fitWorldShadowView, resolveShadowLight, shadowBiasPerSlope, sunShadowMapSize, writeShadowLightMatrix } from './shadow-light.js';
@@ -921,22 +922,7 @@ export class WebGPUGlazeRenderer {
     floats[offsets.ambientGroundDelta + 2] = lighting.ambientGroundDelta[2];
     floats[offsets.ambientGroundDelta + 3] = lighting.specularAntiAliasing;
 
-    uints[offsets.lightCounts] = lighting.pointCount;
-    uints[offsets.lightCounts + 1] = lighting.spotCount;
-    uints[offsets.lightCounts + 2] = lighting.areaCount;
-    uints[offsets.lightCounts + 3] = shadowEnabled ? 1 : 0;
-
-    if (lighting.pointCount > 0) {
-      floats.set(lighting.positions.subarray(0, MAX_POINT_LIGHTS * 4), offsets.pointPositions);
-      floats.set(lighting.colors.subarray(0, MAX_POINT_LIGHTS * 4), offsets.pointColors);
-      floats.set(lighting.radii.subarray(0, MAX_POINT_LIGHTS), offsets.pointRadiiPacked);
-    }
-    if (lighting.spotCount > 0) {
-      floats.set(lighting.spotPositions.subarray(0, MAX_SPOT_LIGHTS * 4), offsets.spotPositions);
-      floats.set(lighting.spotColors.subarray(0, MAX_SPOT_LIGHTS * 4), offsets.spotColors);
-      floats.set(lighting.spotDirections.subarray(0, MAX_SPOT_LIGHTS * 4), offsets.spotDirections);
-      floats.set(lighting.spotParameters.subarray(0, MAX_SPOT_LIGHTS * 4), offsets.spotParameters);
-    }
+    writeLocalLights(floats, uints, offsets, lighting, shadowEnabled);
 
     floats[offsets.hdrAndEnvironment] = this.hdr ? 1 : 0;
     // 2 means the environment map is also the background, which fog blends toward (WebGL2 environmentEnabled).

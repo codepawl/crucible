@@ -24,6 +24,7 @@ import { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-re
 import { CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
 import { CLEAR_COAT_CALL_WGSL, CLEAR_COAT_WGSL } from './glaze-webgpu-surface-lobes.js';
 import { SHEEN_CALL_WGSL, SHEEN_WGSL } from './glaze-webgpu-sheen.js';
+import { AREA_LIGHT_FLOATS, AREA_LIGHT_LOOP_WGSL, AREA_LIGHT_STRUCT_WGSL, areaLightOffsets } from './glaze-webgpu-area-lights.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
 
@@ -61,8 +62,9 @@ export const FRAME_UNIFORM_OFFSETS = Object.freeze({
   environmentBounce: ENV_BLOCK_START + 12,
   sunMapDirection: ENV_BLOCK_START + 16,
   sunDiscRadiance: ENV_BLOCK_START + 20,
+  ...areaLightOffsets(ENV_BLOCK_START + 24),
 });
-export const FRAME_UNIFORM_FLOATS = ENV_BLOCK_START + 24;
+export const FRAME_UNIFORM_FLOATS = ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS;
 export const FRAME_UNIFORM_BYTES = FRAME_UNIFORM_FLOATS * 4;
 
 const FORMAT_NUMBER = value => (Number.isInteger(value) ? `${value}.0` : String(value));
@@ -189,7 +191,7 @@ const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
   environmentBounce: vec4<f32>,
   sunMapDirection: vec4<f32>,
   sunDiscRadiance: vec4<f32>,
-};`;
+${AREA_LIGHT_STRUCT_WGSL}};`;
 
 export const EQUIRECTANGULAR_WGSL = `
 fn directionFromEquirectangular(coordinates: vec2<f32>) -> vec3<f32> {
@@ -945,7 +947,7 @@ ${water?.visibility ?? ''}
     blendSpecular += spotTerm.specular;
   }
 
-  var occlusion = 1.0;
+${AREA_LIGHT_LOOP_WGSL}  var occlusion = 1.0;
 ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewDirection, normal);
   reflected = probeSampleDirection(reflected, input.worldPosition);
   if (environmentEnabled) {

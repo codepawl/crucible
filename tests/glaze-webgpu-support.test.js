@@ -154,7 +154,6 @@ test('materials, parts and environments outside the allowlist are refused', () =
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, tag: 'fire' } }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, crowd: {} }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
-  assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { areaLights: [{}] } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene('nope').supported, false);
 });
 
