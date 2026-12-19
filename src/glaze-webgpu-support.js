@@ -325,8 +325,9 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   fogColor: DRAWN,
   fogDensity: DRAWN,
   sunAngularRadius: DRAWN,
-  pointLights: DRAWN,
-  spotLights: DRAWN,
+  // The lights draw. A shadow (castShadow) needs the local shadow atlas and an ies profile needs the profile table, and WebGPU has neither yet.
+  pointLights: refuse('point lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
+  spotLights: refuse('spot lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
   viewTransform: DRAWN,
   setup: IGNORED,
   hdri: IGNORED,
