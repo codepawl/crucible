@@ -88,6 +88,18 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Wet ground (#4363). The graphite plinth is the road: rough, dark and facing up, so it takes the grit, the stone tilt and the
+// cavity shading; the ceramic is too light for any of it and the metals stay dry. The close camera sees the plinth top at about
+// 1 mm a pixel, where all three stone octaves draw.
+const PLINTH_CLOSE_CAMERA = Object.freeze({ eye: [0.95, 0.62, 1.25], target: [0.55, 0.16, 0.45] });
+
+function wetScene({ wetness, close = false }) {
+  const recipe = plainPbrScene();
+  recipe.environment = { ...recipe.environment, wetness };
+  if (close) recipe.camera = { ...recipe.camera, ...PLINTH_CLOSE_CAMERA };
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
@@ -106,6 +118,14 @@ const PLAIN_SCENES = Object.freeze([
   // A shadow extent above 40 m switches three hard slices on by itself (effectiveShadowCascades), with a far slice of long depth range.
   { name: 'cascades-auto-extent', recipe: () => cascadeScene({ shadow: { extent: 48, distance: 115, near: 1, far: 240 }, eye: [3.6, 2.2, 5.2] }) },
   { name: 'cascades-soft-tint', recipe: () => cascadeScene({ sunAngularRadius: 0.08, tintedCaster: true }) },
+  { name: 'wet-damp', recipe: () => wetScene({ wetness: 0.35 }) },
+  { name: 'wet-soaked-close', recipe: () => wetScene({ wetness: 1, close: true }) },
+]);
+
+// Wet ground on mapped surfaces: a UV colour map gives the road its stone heights from its tone, and the relief reads it at the shifted UV.
+const WET_TEXTURE_SCENES = Object.freeze([
+  { name: 'wet-tex-colour-close', textures: 'tex-colour', recipe: () => wetScene({ wetness: 0.8, close: true }) },
+  { name: 'wet-tex-height', textures: 'tex-height', recipe: () => wetScene({ wetness: 0.6 }) },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
@@ -116,5 +136,6 @@ export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0 });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
+  for (const scene of WET_TEXTURE_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, textures: scene.textures });
   return frames;
 }

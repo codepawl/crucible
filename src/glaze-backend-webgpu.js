@@ -27,6 +27,7 @@ import {
   createSolidWhiteFloat16Texture,
   createSolidWhiteTexture,
   createStudioFloorPart,
+  drawIndexedGeometry,
   ensureFloat32Buffer,
   ensureUint32Indices,
   gpuBufferUsageFlags,
@@ -160,18 +161,6 @@ function requireCascades(cascades) {
 function groundPartFor(ground, world, parts) {
   if (ground && typeof ground === 'object') return ground;
   return ground && !world ? createStudioFloorPart(computeStudioFloorHeight(parts)) : null;
-}
-
-function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv }) {
-  pass.setVertexBuffer(0, geometry.positionBuffer);
-  if (withNormal) {
-    pass.setVertexBuffer(1, geometry.normalBuffer);
-    if (withUv) pass.setVertexBuffer(2, geometry.uvBuffer);
-  } else if (withUv) {
-    pass.setVertexBuffer(1, geometry.uvBuffer);
-  }
-  pass.setIndexBuffer(geometry.indexBuffer, 'uint32');
-  pass.drawIndexed(geometry.indexCount, instanceCount, 0, 0, firstInstance);
 }
 
 /** WebGPU Glaze renderer supporting opaque/mask/blend PBR, HDRI IBL, compact HDR post, shadows, culling, LODs and deformation (#901). */
@@ -1037,7 +1026,7 @@ export class WebGPUGlazeRenderer {
     floats[offsets.environmentBounce] = bounceX;
     floats[offsets.environmentBounce + 1] = bounceY;
     floats[offsets.environmentBounce + 2] = bounceZ;
-    floats[offsets.environmentBounce + 3] = 0;
+    floats[offsets.environmentBounce + 3] = lighting.wetness; // the wet surface response (src/glaze-webgpu-wetness-wgsl.js)
 
     let room = 0;
     if (envActive) {
@@ -1162,7 +1151,8 @@ export class WebGPUGlazeRenderer {
   }
 
   ensureLitPipeline(batch, blendMode) {
-    const key = blendMode === 'blend' ? batch.blendPipelineKey : batch.opaquePipelineKey;
+    const wetness = this.lighting.wetness > 0;
+    const key = `${blendMode === 'blend' ? batch.blendPipelineKey : batch.opaquePipelineKey}${wetness ? ':wet' : ''}`;
     const cached = this.pipelines.litPipelines.get(key);
     if (cached) return { key, pipeline: cached };
     const pipeline = getOrCreateWebGpuLitPipeline(this.device, this.pipelines, this.layouts, {
@@ -1172,6 +1162,7 @@ export class WebGPUGlazeRenderer {
       deformed: batch.deformed,
       hasBaseMap: batch.hasBaseMap,
       height: batch.hasHeight ? this.heightShader : null,
+      wetness,
       colorFormat: this.colorFormat,
       depthFormat: this.depthFormat,
       samples: this.samples,

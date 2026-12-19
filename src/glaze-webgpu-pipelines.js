@@ -3,6 +3,7 @@ import { HEIGHT_MAP_SAMPLER_BINDING, HEIGHT_MAP_TEXTURE_BINDING } from './glaze-
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING } from './glaze-webgpu-material-maps.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
 import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
+import { WEBGPU_WETNESS_SHADER } from './glaze-webgpu-wetness-wgsl.js';
 import {
   createWebGpuEnvironmentBackgroundShader,
   createWebGpuOpaqueShader,
@@ -274,23 +275,26 @@ export function ensureWebGpuDeformedShadowPipelines(
 /**
  * Looks up or compiles a cached lit PBR pipeline variant for the requested raster and deformation state. The view
  * transform and `cascades` are fixed for one renderer, and `pipelines` belongs to one renderer, so neither is in the key.
+ * `wetness` is true while the frame is wet (lighting.wetness above 0): a wet frame draws with a `:wet` variant of the pipeline.
  */
 export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, colorFormat, depthFormat, samples, viewTransform, cascades = null },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, wetness = false, colorFormat, depthFormat, samples, viewTransform, cascades = null },
 ) {
-  const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}`;
+  const wetSuffix = wetness ? ':wet' : '';
+  const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}${wetSuffix}`;
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}${wetSuffix}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
+    const wetnessShader = wetness ? WEBGPU_WETNESS_SHADER : null;
     shaderModule = device.createShaderModule({
       label: `glaze-webgpu-lit-module-${moduleKey}`,
-      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, cascades, height }),
+      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, cascades, height, wetness: wetnessShader }),
     });
     pipelines.opaqueModules.set(moduleKey, shaderModule);
   }

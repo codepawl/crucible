@@ -224,3 +224,16 @@ export function uploadBaseMapTexture(device, mapDescriptor) {
   );
   return { texture, bytes: bytes.byteLength };
 }
+
+/** Binds a geometry's vertex buffers in the slots its pipeline reads and draws its indices once per instance. */
+export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv }) {
+  pass.setVertexBuffer(0, geometry.positionBuffer);
+  if (withNormal) {
+    pass.setVertexBuffer(1, geometry.normalBuffer);
+    if (withUv) pass.setVertexBuffer(2, geometry.uvBuffer);
+  } else if (withUv) {
+    pass.setVertexBuffer(1, geometry.uvBuffer);
+  }
+  pass.setIndexBuffer(geometry.indexBuffer, 'uint32');
+  pass.drawIndexed(geometry.indexCount, instanceCount, 0, 0, firstInstance);
+}

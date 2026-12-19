@@ -1,0 +1,1 @@
+- WebGPU draws wet ground (`environment.wetness`) as WebGL2 does: darker satin porous surfaces, road grit on rough ground and stone heights from a road's colour map. Puddles still draw on WebGL2.

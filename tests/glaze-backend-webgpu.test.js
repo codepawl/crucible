@@ -11,6 +11,7 @@ import {
   createWebGpuSkyShader,
   createWebGpuTintShadowShader,
   FRAME_UNIFORM_BYTES,
+  FRAME_UNIFORM_OFFSETS,
   WEBGPU_INSTANCE_BYTES,
 } from '../src/glaze-webgpu-shaders.js';
 import { createWebGpuEnvironmentResources, float32ToFloat16, packRgbaFloat16 } from '../src/glaze-webgpu-environment.js';
@@ -959,6 +960,45 @@ test('WebGPUGlazeRenderer draws a part given as ground, as WebGL2 does, and the 
     assert.equal(bare.groundPart, null);
     assert.equal(bare.sceneParts.length, 1);
     for (const renderer of [given, studio, bare]) renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('a wet frame draws with the wet pipeline and its response, and a dry frame goes back to the dry one (#4363)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1]),
+      normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      indices: new Uint32Array([0, 2, 1]),
+    };
+    const identity = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const parts = [{ name: 'road', geometry, matrix: identity, material: { color: [0.3, 0.3, 0.3], roughness: 0.8 } }];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { samples: 4, hdr: true, ground: false });
+    const frame = { eye: [0, 2, 3], target: [0, 0, 0], fov: 45 };
+    const wetnessSlot = FRAME_UNIFORM_OFFSETS.environmentBounce + 3;
+    const litPipelines = () => mock.created.pipelines.filter(pipeline => pipeline.label?.startsWith('glaze-webgpu-lit-'));
+    renderer.render(frame);
+    assert.ok(litPipelines().length > 0);
+    assert.ok(litPipelines().every(pipeline => !pipeline.label.endsWith(':wet') && !/wetCellHash/.test(pipeline.fragment.module.code)));
+    assert.equal(renderer.frameUniformFloats[wetnessSlot], 0);
+    renderer.render({ ...frame, environment: { wetness: 0.5 } });
+    const wet = litPipelines().filter(pipeline => pipeline.label.endsWith(':wet'));
+    assert.equal(wet.length, 1);
+    assert.match(wet[0].fragment.module.code, /fn wetCellHash/);
+    assert.equal(renderer.frameUniformFloats[wetnessSlot], 0.75, 'the response of wetness 0.5, as WebGL2 sets wetnessState.x');
+    const pipelineCount = mock.created.pipelines.length;
+    renderer.render(frame);
+    renderer.render({ ...frame, environment: { wetness: 0.5 } });
+    assert.equal(mock.created.pipelines.length, pipelineCount, 'both variants stay cached');
+    renderer.render(frame);
+    assert.equal(renderer.frameUniformFloats[wetnessSlot], 0);
+    renderer.dispose();
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
     resetSharedWebGpuDevice();
