@@ -899,6 +899,39 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return worlds;
   }
 
+  // A constraint writes only its owner's local frame, so only the owner and its descendants change world matrices.
+  // Each subtree lists a parent before its children, the order computeWorlds uses, so an update gives the same bits.
+  function subtreeFrom(rootIndex) {
+    const subtree = [];
+    const pending = [rootIndex];
+    while (pending.length) {
+      const index = pending.pop();
+      subtree.push(index);
+      pending.push(...childIndices[index]);
+    }
+    return subtree;
+  }
+
+  const ownerSubtrees = new Map(constraints.map(constraint => {
+    const ownerIndex = indexById.get(constraint.node);
+    return [ownerIndex, subtreeFrom(ownerIndex)];
+  }));
+
+  // Replaces matrices instead of writing into them, because a constraint's result may still hold the old ones.
+  function updateSubtreeWorlds(worlds, locals, ownerIndex) {
+    for (const index of ownerSubtrees.get(ownerIndex)) {
+      const parentWorld = parentIndices[index] >= 0 ? worlds[parentIndices[index]] : rootWorld;
+      worlds[index] = mat4.multiply(new Float64Array(16), parentWorld, compose(locals[index]));
+    }
+  }
+
+  function driverMovesNode(driver) {
+    const kind = driver.target.kind;
+    return !SCALAR_TARGET_KINDS.includes(kind) && kind !== 'camera' && kind !== 'material';
+  }
+
+  const driversMoveNodes = compiledDrivers.some(driverMovesNode);
+
   const restLocals = hierarchy.map(restFrame);
   const restWorlds = computeWorlds(restLocals);
   const spaceConverter = createSpaceConverter({
@@ -920,8 +953,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return decompose(worlds[indexById.get(id)]);
   }
 
-  function readContext(time, locals) {
-    const worlds = computeWorlds(locals);
+  function readContext(time, locals, worlds) {
     return {
       time,
       read: readFrom(locals, worlds),
@@ -1009,8 +1041,9 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return spaceConverter.out(constraint.ownerSpace, ownerIndex, LOCATION_ONLY_CONSTRAINTS.has(constraint.type) ? withTranslationOf(ownerMatrix, owner) : compose(owner), view);
   }
 
-  function applyConstraint(constraint, locals, context) {
-    const worlds = computeWorlds(locals);
+  // `currentWorlds` holds the world matrices of `locals` and is brought up to date before returning.
+  function applyConstraint(constraint, locals, context, currentWorlds) {
+    const worlds = currentWorlds.slice();
     const ownerIndex = indexById.get(constraint.node);
     const parentWorld = parentIndices[ownerIndex] >= 0 ? worlds[parentIndices[ownerIndex]] : rootWorld;
     const ownerWorld = worlds[ownerIndex];
@@ -1066,6 +1099,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     const blended = blendMatrices(ownerWorld, result, influence);
     const local = mat4.multiply(new Float64Array(16), mat4.invert(new Float64Array(16), parentWorld), blended);
     locals[ownerIndex] = decompose(local);
+    updateSubtreeWorlds(currentWorlds, locals, ownerIndex);
   }
 
   return Object.freeze({
@@ -1078,12 +1112,15 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
         if (base?.scale) frame.scale.set(base.scale);
         return frame;
       });
-      const context = readContext(time, baseLocals);
+      const baseWorlds = computeWorlds(baseLocals);
+      const context = readContext(time, baseLocals, baseWorlds);
       const locals = baseLocals.map(copyFrame);
       const touchedMaterials = new Map();
       const drivenLooks = [];
       for (const driver of compiledDrivers) applyDriver(driver, locals, context, touchedMaterials, drivenLooks);
-      for (const constraint of compiledConstraints) applyConstraint(constraint, locals, context);
+      // The context keeps reading the base pose, so the constraints work on their own copy of the slots.
+      const worlds = driversMoveNodes ? computeWorlds(locals) : baseWorlds.slice();
+      for (const constraint of compiledConstraints) applyConstraint(constraint, locals, context, worlds);
       const written = new Set([...compiledDrivers.filter(driver => driver.target.kind === 'node').map(driver => driver.target.id), ...compiledConstraints.map(constraint => constraint.node)]);
       const nodes = new Map([...written].map(id => [id, locals[indexById.get(id)]]));
       for (const [id, frame] of nodes) {
