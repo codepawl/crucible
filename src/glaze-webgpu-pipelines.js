@@ -27,6 +27,11 @@ const UV_VERTEX_LAYOUT = {
   attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }],
 };
 
+const SKY_VISIBILITY_VERTEX_LAYOUT = {
+  arrayStride: 4,
+  attributes: [{ shaderLocation: 6, offset: 0, format: 'float32' }],
+};
+
 const QUERY_RESOLVE_FLAG = 0x0200;
 const COPY_SRC_FLAG = 0x0004;
 const MAP_READ_FLAG = 0x0001;
@@ -280,8 +285,8 @@ export function ensureWebGpuDeformedShadowPipelines(
 }
 
 /** The key of a lit pipeline variant; the batches of the backend build theirs with it so the lookup and the creation agree. */
-export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, compositeMode = 0 }) {
-  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${compositeMode}`;
+export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, compositeMode = 0, waterVariant = 0 }) {
+  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${compositeMode}${waterVariant > 0 ? `:w${waterVariant}` : ''}`;
 }
 
 /**
@@ -292,18 +297,28 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, detail = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0 },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, detail = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null },
 ) {
-  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, compositeMode });
+  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, compositeMode, waterVariant });
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${compositeMode}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${compositeMode}${waterVariant > 0 ? `:w${waterVariant}` : ''}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     shaderModule = device.createShaderModule({
       label: `glaze-webgpu-lit-module-${moduleKey}`,
-      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, detail, cascades, height, clip, compositeMode }),
+      code: createWebGpuOpaqueShader({
+        viewTransform,
+        deformed,
+        hasBaseMap,
+        detail,
+        cascades,
+        height,
+        clip,
+        compositeMode,
+        water: waterVariant > 0 ? waterModule.waterShaderParts({ surface: waterVariant === 2, cascaded: Boolean(cascades) }) : null,
+      }),
     });
     pipelines.opaqueModules.set(moduleKey, shaderModule);
   }
@@ -314,6 +329,18 @@ export function getOrCreateWebGpuLitPipeline(
         layouts.instanceBindGroupLayout,
         layouts.materialBindGroupLayout,
         layouts.deformBindGroupLayout,
+      ],
+    });
+  }
+  // A batch of water, or under a water body, reads one more uniform block in its instance group (src/glaze-webgpu-water.js).
+  const waterLayoutKey = deformed ? 'deformedWaterLayout' : 'waterLayout';
+  if (waterVariant > 0 && !pipelines[waterLayoutKey]) {
+    pipelines[waterLayoutKey] = device.createPipelineLayout({
+      bindGroupLayouts: [
+        layouts.frameBindGroupLayout,
+        layouts.waterInstanceBindGroupLayout,
+        layouts.materialBindGroupLayout,
+        ...(deformed ? [layouts.deformBindGroupLayout] : []),
       ],
     });
   }
@@ -330,9 +357,14 @@ export function getOrCreateWebGpuLitPipeline(
   const buffers = hasBaseMap
     ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT]
     : [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT];
+  // Water foam reads the sky visibility the glTF-style `geometry.skyVisibility` carries, as a fourth vertex stream.
+  if (waterVariant === 2) buffers.push(SKY_VISIBILITY_VERTEX_LAYOUT);
+  const layout = waterVariant > 0
+    ? pipelines[waterLayoutKey]
+    : (deformed ? pipelines.deformedOpaqueLayout : pipelines.opaqueLayout);
   const pipeline = device.createRenderPipeline({
     label: `glaze-webgpu-lit-${pipelineKey}`,
-    layout: deformed ? pipelines.deformedOpaqueLayout : pipelines.opaqueLayout,
+    layout,
     vertex: { module: shaderModule, entryPoint: 'vertexMain', buffers },
     fragment: { module: shaderModule, entryPoint: 'fragmentMain', targets: [target] },
     primitive: { topology: 'triangle-list', cullMode, frontFace },
