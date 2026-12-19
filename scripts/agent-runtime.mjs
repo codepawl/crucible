@@ -68,6 +68,7 @@ import { createFrameEncoder, videoCaptureFormat } from './frame-encoder.mjs';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
 import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds, prepareStemMix } from './job-audio.mjs';
+import { chooseJobRenderer } from './agent-render-job-device.mjs';
 import { filmStageChangesFrame, filmTimelineDuration, filmTimelineHasOverlays, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
 import { OVERLAY_FONT_FILES, FRAME_OVERLAY_FONT_FILES } from '../src/overlay-fonts.js';
 import { frameOverlayImageIds, frameOverlayFontKeys } from '../src/frame-overlay.js';
@@ -1197,7 +1198,21 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return { artifacts: icons.artifacts, metrics: { ...metrics, ...icons.metrics } };
       }
       const needsRgba = Boolean(snapshot.recipe?.bake);
-      const input = { sessionId: jobId, recipe: recipeForFinalRender(snapshot.recipe), memoryBudgetMiB: memory, backend, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
+      // A timeline job reads one clock for the shot, the motion and the renderer, so a seek matches the frame in a video.
+      const jobTimeline = settings.timeline ? snapshot.recipe.timeline : undefined;
+      const frameClock = frame => {
+        const elapsed = settings.kind === 'video' ? frame / settings.fps
+          : settings.kind === 'stills' ? (settings.stillCount ? frame / settings.fps : settings.duration * frame / (settings.frameCount - 1)) : 0;
+        const timelineTime = jobTimeline ? Math.min(filmTimelineDuration(jobTimeline), settings.timeline.start + elapsed) : undefined;
+        return { elapsed, timelineTime };
+      };
+      // The device is chosen once, before the first frame, so every frame of a clip comes from the same renderer.
+      const jobRenderer = chooseJobRenderer({ previewRenderer, settings, highPrecision: HIGH_PRECISION_FORMATS.has(settings.format),
+        timelineSamples: (function* timelineSamples() {
+          if (!jobTimeline) return;
+          for (let frame = 0; frame < settings.frameCount; frame++) yield sampleFilmTimeline(jobTimeline, snapshot.recipe, frameClock(frame).timelineTime);
+        })() });
+      const input = { sessionId: jobId, recipe: recipeForFinalRender(snapshot.recipe), memoryBudgetMiB: memory, backend, renderer: jobRenderer.renderer, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
         ...(snapshot.assetBytes ? { data: snapshot.assetBytes.toString('base64'), ...(await motionSources([snapshot.recipe.motion])) } : await placedAssetData(snapshot.recipe, { transcodeKtx2: needsRgba })) };
       await loadFrameOverlayFonts(jobPage, snapshot.recipe, previewUrl);
       const created = await jobPage.evaluate(({ method, input }) => window.__agentPreview[method](input),
@@ -1276,10 +1291,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       for (let frame = 0; frame < settings.frameCount; frame++) {
         signal.throwIfAborted();
         frameIndex = frame;
-        const elapsed = settings.kind === 'video' ? frame / settings.fps
-          : settings.kind === 'stills' ? (settings.stillCount ? frame / settings.fps : settings.duration * frame / (settings.frameCount - 1)) : 0;
-        // A timeline job reads one clock for the shot, the motion and the renderer, so a seek matches the frame in a video.
-        const timelineTime = timeline ? Math.min(filmTimelineDuration(timeline), settings.timeline.start + elapsed) : undefined;
+        const { elapsed, timelineTime } = frameClock(frame);
         const shotSample = timeline ? sampleFilmTimeline(timeline, snapshot.recipe, timelineTime) : undefined;
         const frameInput = { sessionId: jobId, ...(highPrecision ? { floatOutput: true } : {}),
           rendererTime: (settings.rendererTime?.start ?? 0) + (timelineTime ?? elapsed) * (settings.rendererTime?.rate ?? 1),
@@ -1313,7 +1325,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         recordDrawDevice(rendered);
         metrics.graphics = rendered.graphics;
         metrics.renderer = rendered.renderer;
-        if (rendered.rendererFallback) metrics.rendererFallback = rendered.rendererFallback;
+        const rendererFallback = rendered.rendererFallback ?? (rendered.renderer === 'webgl2' ? jobRenderer.reason : undefined);
+        if (rendererFallback) metrics.rendererFallback = rendererFallback;
         else delete metrics.rendererFallback;
         metrics.width = width;
         metrics.height = height;

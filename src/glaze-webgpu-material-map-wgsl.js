@@ -26,6 +26,7 @@ struct MapParameters {
   // The detail normal map: scale x and y, then UV scale u and v. detailState holds its flag and roughness strength.
   detail: vec4<f32>,
   detailState: vec4<f32>,
+  light: vec4<f32>,
 };
 @group(2) @binding(10) var<uniform> mapParameters: MapParameters;
 

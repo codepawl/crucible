@@ -1,4 +1,5 @@
 import './site-chrome.js';
+import { prepareParts } from './program-preparation.js';
 import './site.css';
 import './showcase.css';
 import './pointer-light.js';
@@ -40,6 +41,12 @@ const SCENE_LABELS = {
   airport: 'Airport ramp',
   hydro: 'Hydroelectric dam',
   port: 'Container port',
+};
+// A phone has room for three short names in one row; the full name stays the button's accessible name.
+const SCENE_SHORT_LABELS = {
+  airport: 'Airport',
+  hydro: 'Dam',
+  port: 'Port',
 };
 const SCENE_GLOWS = {
   airport: '#ff6a2b',
@@ -128,6 +135,10 @@ let baseMap = null;
 let atmosphereState = createAtmosphereState('airport');
 let atmosphereRequest = 0;
 let continuousAnimation = false;
+// Draws that build shader programs run through prepareFrame while this is above zero, so the loop holds its own draws.
+let preparingFrames = 0;
+// A cold driver can take tens of seconds to link a world's programs; prepareFrame waits that long in short timers, not in one blocked task.
+const PREPARE_TIMEOUT_MILLISECONDS = 120000;
 let sceneHasAnimatedWater = false;
 let activeViewpoint = 'overview';
 const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -219,7 +230,12 @@ async function applyAtmosphere() {
   if (ticket !== atmosphereRequest || !renderer || !scene) return;
   continuousAnimation = resolved.needsAnimation;
   scene.frame = { ...scene.frame, environment: resolved.environment, effects: resolved.effects };
-  requestDraw();
+  // An effect can bring a program the driver has not built yet (rain, puddles), so its first frame is prepared, not drawn.
+  if (preparingFrames > 0) {
+    requestDraw();
+    return;
+  }
+  await whilePreparing(prepareCurrentFrame);
 }
 
 function setupAtmosphereControls() {
@@ -465,7 +481,7 @@ let canvasVisible = true;
 
 function draw(timestamp = performance.now()) {
   scheduledFrame = 0;
-  if (!renderer || !scene || document.hidden || !canvasVisible) return;
+  if (!renderer || !scene || document.hidden || !canvasVisible || preparingFrames > 0) return;
   const deltaSeconds = lastFrameTimestamp ? Math.min(0.1, Math.max(0.001, (timestamp - lastFrameTimestamp) / 1000)) : 0.016;
   lastFrameTimestamp = timestamp;
   if (atmosphereState.turntable && !orbitController.isTransitioning()) {
@@ -475,6 +491,23 @@ function draw(timestamp = performance.now()) {
   syncOrbit();
   renderer.render({ ...scene.frame, time: timestamp / 1000, eye: pose.eye, target: pose.target });
   if ((pose.active || shouldAnimateContinuously()) && !document.hidden && canvasVisible) requestDraw();
+}
+
+// Linking a program blocks the page until the driver is done with it. prepareFrame draws the current view the same way,
+// but waits for each program in short timers, so clicks, scrolling and the loading chip keep working while a world builds.
+async function whilePreparing(task) {
+  preparingFrames++;
+  try {
+    return await task();
+  } finally {
+    preparingFrames--;
+    requestDraw();
+  }
+}
+
+function prepareCurrentFrame() {
+  const pose = orbitController.step(0);
+  return renderer.prepareFrame({ ...scene.frame, time: performance.now() / 1000, eye: pose.eye, target: pose.target }, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
 }
 
 function requestDraw() {
@@ -512,6 +545,12 @@ function renderTabs() {
     button.type = 'button';
     button.dataset.scene = id;
     appendIconLabel(button, SCENE_ICONS[id], SCENE_LABELS[id]);
+    button.lastElementChild.className = 'scene-name';
+    const shortName = document.createElement('span');
+    shortName.className = 'scene-short-name';
+    shortName.textContent = SCENE_SHORT_LABELS[id];
+    button.append(shortName);
+    button.setAttribute('aria-label', SCENE_LABELS[id]);
     button.addEventListener('click', () => selectScene(id));
     tabs.append(button);
   }
@@ -572,14 +611,20 @@ async function finishWorld(world) {
     // The reflecting surface is found over the whole world, as in a one-piece load, so a part that arrives late can take the mirror.
     const reflection = description.waterReflection ? applyWaterReflection(allParts) : { parts: allParts, surface: null };
     sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
-    renderer.replaceParts(reflection.parts);
-    detachReflection();
-    attachWaterReflection(renderer, reflection.surface, WATER_REFLECTION_OPTIONS);
-    applyLimits(description, allParts, homeView);
-    // The renderer was built with the first part's lights; the lights of every part replace them here, under the scene file's own.
-    baseEnvironment = withSceneFileLights(mergePartLights(lightsPerPart), description.renderer?.environment);
-    if (fullMap) baseMap = fullMap;
-    await applyAtmosphere();
+    await whilePreparing(async () => {
+      // The new parts bring water and instancing into the main program; linking it here keeps replaceParts from blocking on it.
+      await prepareParts(renderer, reflection.parts, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
+      if (!isCurrent()) return;
+      renderer.replaceParts(reflection.parts);
+      detachReflection();
+      attachWaterReflection(renderer, reflection.surface, WATER_REFLECTION_OPTIONS);
+      applyLimits(description, allParts, homeView);
+      // The renderer was built with the first part's lights; the lights of every part replace them here, under the scene file's own.
+      baseEnvironment = withSceneFileLights(mergePartLights(lightsPerPart), description.renderer?.environment);
+      if (fullMap) baseMap = fullMap;
+      await applyAtmosphere();
+      if (isCurrent()) await prepareCurrentFrame();
+    });
     if (!isCurrent()) return;
     window.__showcase.complete = true;
     status.hidden = true;
@@ -658,7 +703,11 @@ async function selectScene(id) {
       ...rendererOptions,
       shadowCascades,
       environment,
+      deferProgramLink: true,
     });
+    showStatus('loading', `Preparing ${SCENE_LABELS[id]}…`);
+    await renderer.programsReady();
+    if (request !== loadingRequest) return;
     const detachReflection = attachWaterReflection(renderer, reflection.surface, WATER_REFLECTION_OPTIONS);
     baseEffects = structuredClone(description.frame?.effects ?? {});
     scene = { frame: { exposure: description.exposure ?? 1, ...(description.frame ?? {}) } };
@@ -709,8 +758,9 @@ async function selectScene(id) {
         return selectViewpoint(viewpointId);
       },
     };
+    await whilePreparing(prepareCurrentFrame);
+    if (request !== loadingRequest) return;
     setLoadingState(null);
-    requestDraw();
     if (!staged) {
       status.hidden = true;
       return;

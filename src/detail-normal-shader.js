@@ -7,7 +7,9 @@ export const DETAIL_UV_SCALE_MAX = 1024;
 export const DETAIL_ROUGHNESS_MIN = 0.04;
 export { DETAIL_NORMAL_UNIT, DETAIL_NORMAL_FEATURE };
 
-const MAPPED_NORMAL_ANCHOR = 'vec3 mappedNormal(vec3 normal) {';
+// The detail code goes above the first function that holds a normal fetch block. With glTF tangents that is suppliedMappedNormal, which is declared above mappedNormal, so
+// anchoring on mappedNormal left the names it uses undeclared and the shader did not compile (#4521).
+const DECLARATION_ANCHOR = 'vec3 boxMappedNormal(vec3 normal) {';
 const NORMAL_COORDS_LINE = '  vec2 normalCoordinates = mapUV(hasNormalMap);';
 const PRIMARY_FETCH_PATTERN = /  vec4 normalTexel = ([^\n]+);\n  vec3 sampled = normalTexel\.xyz \* 2\.0 - 1\.0;\n  normalMapVariance = mappedNormalVariance\(normalTexel\);\n  sampled\.xy \*= normalScale;/g;
 const MAIN_NORMAL_ANCHOR = '  if (USES_NORMAL_MAP) normal = ensureValidReflection(geometricNormal, viewDirection, ';
@@ -59,7 +61,7 @@ function spliceOnce(source, anchor, replacement) {
 /** Rewrites the main fragment shader to sample tiled detailNormalMap, RNM-blend with normalMap (or perturb directly), and modulate micro-roughness. */
 export function withDetailNormal(source) {
   const parallaxed = source.includes('vec2 mapGradientX(');
-  const withDeclarations = spliceOnce(source, MAPPED_NORMAL_ANCHOR, `${detailNormalDeclarations(parallaxed)}\n${MAPPED_NORMAL_ANCHOR}`);
+  const withDeclarations = spliceOnce(source, DECLARATION_ANCHOR, `${detailNormalDeclarations(parallaxed)}\n${DECLARATION_ANCHOR}`);
   const withCoords = withDeclarations.split(NORMAL_COORDS_LINE).join('  float activeNormalFlag = USES_NORMAL_MAP ? hasNormalMap : detailNormalState.x;\n  vec2 normalCoordinates = mapUV(activeNormalFlag);');
   const withFrame = parallaxed
     ? withCoords.replace('(hasNormalMap > 1.5 ? vec2(0.0) : parallaxShift)', '(activeNormalFlag > 1.5 ? vec2(0.0) : parallaxShift)')

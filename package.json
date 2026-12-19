@@ -226,6 +226,7 @@
     "smoke:agent-assets": "node scripts/smoke-agent-assets.mjs",
     "smoke:agent-vegetation": "node scripts/smoke-agent-vegetation.mjs",
     "smoke:agent-render-jobs": "node scripts/smoke-agent-render-jobs.mjs",
+    "smoke:render-job-device": "node scripts/smoke-render-job-device.mjs",
     "smoke:agent-post-pass": "node scripts/smoke-agent-post-pass.mjs",
     "smoke:agent-compositing": "node scripts/smoke-agent-compositing.mjs",
     "smoke:agent-material-snippet": "node scripts/smoke-agent-material-snippet.mjs",
