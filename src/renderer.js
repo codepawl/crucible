@@ -24,6 +24,7 @@ import { SHADOW_ATLAS_WIDTH, SHADOW_TILE_SIZE, SHADOW_TILES_PER_ROW, tileViewpor
 import { resolveVolumeFog, validateFogField } from './volumetric.js';
 import { requireEnvironmentSupport, DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { DIELECTRIC_GRAZING_STATE_INDEX, materialLayerState, materialLayerValue } from './material-layers.js';
+import { prepareSunTarget, drawSunDepth, releaseStaticDepth } from './static-sun-depth.js';
 import { commitInstance, copyVector3 } from './instance-data.js';
 import { MaterialSnapshot } from './material-snapshot.js';
 import { wearUniformValues } from './material-wear.js';
@@ -682,7 +683,8 @@ function packInstance(data, index, part, normalMatrix) {
   data[offset + OPACITY_OFFSET] = instanceOpacity(material, part);
 }
 
-// The objectId mode of RENDER_PASS_MODES in render-passes.js.
+// The modes of RENDER_PASS_MODES in render-passes.js.
+const NORMAL_PASS_MODE = 2;
 const OBJECT_ID_PASS_MODE = 5;
 const CRYPTOMATTE_PASS_MODE = 17;
 /** Alpha at or above which a blended texel counts as part of its object in the ID passes. */
@@ -1577,6 +1579,7 @@ export class CrucibleRenderer {
   // The code is in the texture-update addon, so a scene that never updates a texture does not carry it.
   updateTexture(descriptor, update = {}) {
     if (!textureUpdateSupport.update) throw new Error("updateTexture needs its code: add import '@codepawlhq/crucible/addons/texture-update'.");
+    this.passSupport?.invalidateNormals?.();
     textureUpdateSupport.update(this, descriptor, update);
   }
 
@@ -1978,6 +1981,8 @@ export class CrucibleRenderer {
     if (peakBytes > this.memoryBudgetMiB * 1024 * 1024 && !this.growAutomaticBudgetTo(peakBytes)) {
       throw memoryBudgetError(this.geometryBytes + newGeometryBytes + newInstanceBytes, this.textureBytes, frameBytes, this.memoryBudgetMiB, { maximumMemoryBudgetMiB: this.maximumMemoryBudgetMiB });
     }
+    const backend = backendFor(this);
+    releaseStaticDepth(this, backend);
     const previousLocations = this.partLocations;
     const previousBuffers = [...this.buffers];
     const previousGeometryBytes = this.geometryBytes;
@@ -1986,7 +1991,6 @@ export class CrucibleRenderer {
     const stagedLocations = new Map();
     const stagedBatches = [];
     this.partLocations = stagedLocations;
-    const backend = backendFor(this);
     try {
       for (const item of replacements) {
         if (item.batch) {
@@ -2194,6 +2198,7 @@ export class CrucibleRenderer {
       if (!batch.instanceDirty) continue;
       backend.updateBuffer(batch.instanceBuffer, batch.instanceData);
       batch.instanceDirty = false;
+      batch.instanceMoved = true;
     }
     for (const record of this.updateSkins) {
       // Each texture record belongs to one pose and keeps its padded upload buffer.
@@ -2229,27 +2234,14 @@ export class CrucibleRenderer {
   createShadowMap() {
     const backend = backendFor(this);
     const mapSize = this.shadowMapSizeWanted();
-    this.shadowTexture ??= backend.createTexture();
-    const sizeChanged = mapSize !== this.shadowMapSize;
-    if (sizeChanged) {
-      this.shadowMapSize = mapSize;
-      this.renderTargets.record('shadowMap', { width: mapSize, height: mapSize, format: 'DEPTH_COMPONENT24' });
-    }
-    // Compare on fetch (the default function is LEQUAL) with linear filtering gives a 2 x 2 percentage-closer result from one fetch.
-    backend.uploadDepthTexture2D(this.shadowTexture, sizeChanged ? mapSize : null, mapSize, { linear: true, compare: true, unit: 0 });
-    this.shadowFramebuffer ??= backend.createFramebuffer();
-    // The status is a round trip to the GPU process. The attachment only changes with the map size, so it is checked once per size,
-    // not on each of the several refreshes a second an animated world makes.
-    backend.attachDepthTexture(this.shadowFramebuffer, this.shadowTexture, this.shadowFramebufferCheckedSize !== mapSize ? 'Shadow' : null);
-    this.shadowFramebufferCheckedSize = mapSize;
+    prepareSunTarget(this, backend, mapSize);
     const resolvedLight = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
     const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, mapSize) : resolvedLight;
     writeShadowLightMatrix(this.lightProjection, light);
     backend.setViewport(mapSize, mapSize);
     backend.setRenderState({ depthTest: true, cullFace: true });
-    backend.clearDepthBuffer(1);
     this.shadowBiasPerSlope = shadowBiasPerSlope(light, mapSize);
-    this.drawShadowCasters(this.lightProjection, mapSize, true);
+    drawSunDepth(this, backend, mapSize);
     // The soft cascade filter widens the tint penumbra with the gap to the caster, in metres, so it needs the view's size and the bias of a tint texel.
     this.tintView = { depthRange: light.far - light.near, uvPerMetre: 1 / (2 * light.extent), biasPerSlope: shadowBiasPerSlope(light, TINT_MAP_SIZE) };
     this.drawTintedShadows();
@@ -2391,7 +2383,7 @@ export class CrucibleRenderer {
     return this.studioShadowMissCache.view;
   }
 
-  drawShadowCasters(lightMatrix = this.lightProjection, resolution = null, sunMap = false) {
+  drawShadowCasters(lightMatrix = this.lightProjection, resolution = null, sunMap = false, batches = this.batches) {
     const backend = backendFor(this);
     backend.useProgram(this.depthProgram);
     backend.uniformMatrix4fv(this.depthUniform, lightMatrix);
@@ -2406,7 +2398,7 @@ export class CrucibleRenderer {
     }
     backend.setRenderState({ polygonOffset: [1, 1] });
     // A one texel sun map (the cascades draw the opaque casters) stays cleared: one texel would cut the tint pass against whatever sits at its centre.
-    for (const batch of resolution === 1 ? [] : this.batches) {
+    for (const batch of resolution === 1 ? [] : batches) {
       if (batch.floor || !batch.castShadow) continue;
       const fades = batch.tintedShadow && Boolean(batch.parts?.some(part => part.opacityScale));
       if (batch.tintedShadow && (sunMap && this.tintedShadowsActive || batch.alphaMode === 'blend' && batch.parts[0].castShadow !== true && !fades)) continue;
@@ -2495,6 +2487,7 @@ export class CrucibleRenderer {
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
     if (!this.benchmark && targetsStale) {
+      releaseStaticDepth(this, backend);
       this.allocateFrameTargets(width, height);
       this.allocatedTargetWidth = width;
       this.allocatedTargetHeight = height;
@@ -3289,6 +3282,11 @@ export class CrucibleRenderer {
     }
     // The water reflection addon draws the scene a second time into its own smaller target (frame.reflectionTarget).
     const mirrorTarget = frame.reflectionTarget;
+    if (passMode === NORMAL_PASS_MODE && !mirrorTarget && this.passSupport.canReuseNormals?.(eye)) {
+      this.renderingPass = false;
+      this.endGpuTiming();
+      return;
+    }
     const directCanvas = !mirrorTarget && !passMode && this.canDrawDirectly(frame, effects, environment, volume);
     backend.bindFramebuffer(mirrorTarget ? mirrorTarget.framebuffer : passMode ? this.passSupport.framebuffer : this.benchmark || directCanvas ? null : this.multisampleFramebuffer);
     backend.setViewport(mirrorTarget?.width ?? this.canvas.width, mirrorTarget?.height ?? this.canvas.height);
@@ -3374,6 +3372,7 @@ export class CrucibleRenderer {
     }
     if (passMode) {
       if (!frame.emissionMaskPass) this.passSupport.copyToCanvas();
+      if (passMode === NORMAL_PASS_MODE) this.passSupport.rememberNormals?.(eye);
     } else if (!this.benchmark) {
       this.drawTranslucent(frame, environment, assemblyAmount, environmentMap);
       this.drawBlendBatches(frame);
@@ -3436,6 +3435,7 @@ export class CrucibleRenderer {
     this.fogFieldTexture?.dispose();
     this.releaseFrameTargets();
     this.shadowCascades?.dispose(context, this.renderTargets);
+    releaseStaticDepth(this, backend);
     viewTransformShader.dispose?.(this);
     for (const texture of [this.localShadowTexture, this.placeholderShadowTexture, this.tintTexture, this.shadowTexture, ...this.textures.values()]) if (texture) backend.deleteTexture(texture);
     for (const framebuffer of [this.localShadowFramebuffer, this.tintFramebuffer, this.shadowFramebuffer]) if (framebuffer) backend.deleteFramebuffer(framebuffer);

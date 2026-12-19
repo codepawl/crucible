@@ -26,6 +26,8 @@ test('the pass branch of the main shader is compiled out unless a pass is reques
   assert.match(createFragmentShader([]), /#define USES_RENDER_PASS false/);
   assert.match(createFragmentShader(['renderPass']), /#define USES_RENDER_PASS \(renderPassMode > 0\.5 && renderPassMode < 5\.5\)/);
   assert.match(createFragmentShader(['renderPass', 'lightingPass']), /cryptoHash/);
+  assert.doesNotMatch(createFragmentShader(['baseMap', 'normalMap']), /renderPassMode == 2\.0/);
+  assert.match(createFragmentShader(['renderPass', 'normalMap']), /renderPassMode == 2\.0/);
 });
 
 test('camera effects default off, validate ranges and survive look normalization', () => {
@@ -207,6 +209,66 @@ test('render passes need the addon, reject unknown names and bind per-pass unifo
   assert.equal(copies(), before + 1);
   assert.equal(renderer.passSupport.prepare({ pass: 'cryptomatte', passFloat: false }), RENDER_PASS_MODES.cryptomatte);
   renderer.passSupport.dispose(context);
+});
+
+test('a normal input can borrow the last pass target without owning it, with copies for later passes and volume masks', () => {
+  const bound = [];
+  const deleted = [];
+  const renderer = { passSupport: { texture: 'live' }, canvas: { width: 4, height: 4 } };
+  const inputs = createPassInputs(renderer, {
+    createDataTexture2D: () => 'copy',
+    copyFramebufferToTexture() {},
+    bindTextureUnit(unit, texture) { bound.push(texture); },
+    uniform1i() {},
+    deleteTexture(texture) { deleted.push(texture); },
+  });
+  const normal = { needs: ['normal'] };
+  function draw(frame = {}, pass = normal) {
+    inputs.draw(() => {}, frame, [pass]);
+    inputs.bind(normal, {});
+    return bound.at(-1);
+  }
+  assert.equal(draw(), 'live');
+  assert.equal(draw({}, { needs: ['normal', 'emission'] }), 'copy');
+  assert.equal(draw({}, { needs: ['normal', 'objectId'] }), 'copy');
+  assert.equal(draw({ passFloat: true }), 'copy');
+  assert.equal(draw({ environment: { localVolumes: [{}] } }), 'copy');
+  assert.equal(draw(), 'live');
+  inputs.dispose();
+  assert.deepEqual(deleted, ['copy']);
+});
+
+test('only a matching camera and unchanged rigid scene can reuse a completed normal input', () => {
+  const batch = { cullable: true, alphaMode: 'opaque', parts: [{ material: {} }], bounds: {} };
+  const renderer = { batches: [batch], viewProjection: new Float32Array(16), program: {}, partsMoveCount: 0 };
+  installRenderPasses(renderer);
+  const pass = renderer.passSupport;
+  const eye = [0, 2, 4];
+  pass.capturing = true;
+  assert.equal(pass.canReuseNormals(eye), false);
+  pass.rememberNormals(eye);
+  assert.equal(pass.canReuseNormals(eye), true);
+  assert.equal(pass.canReuseNormals([0, 1, 4]), false);
+  for (const change of [
+    () => renderer.viewProjection[12]++,
+    () => renderer.partsMoveCount++,
+    () => { batch.bounds = {}; },
+    () => { renderer.program = {}; },
+    () => { renderer.batches = [batch]; },
+    () => { renderer.lodPixelError = 2; },
+    () => pass.invalidateNormals(),
+  ]) {
+    pass.rememberNormals(eye);
+    change();
+    assert.equal(pass.canReuseNormals(eye), false);
+  }
+  batch.swayReach = 1;
+  pass.rememberNormals(eye);
+  assert.equal(pass.canReuseNormals(eye), false);
+  batch.swayReach = 0;
+  batch.parts[0].material.snippet = {};
+  pass.rememberNormals(eye);
+  assert.equal(pass.canReuseNormals(eye), false);
 });
 
 test('materials accept scalar or RGB aov values and material graphs bake aovMap descriptors', async () => {
