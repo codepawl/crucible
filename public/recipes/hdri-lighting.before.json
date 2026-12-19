@@ -1,8 +1,13 @@
 {
   "hdri": null,
   "world": false,
-  "lightDirection": [-0.4, 0.8, 0.5],
-  "keyColor": [1, 0.97, 0.92],
-  "keyIntensity": 2.4,
-  "ambientIntensity": 0.6
+  "environmentIntensity": 0.024,
+  "ambientMix": 1,
+  "ambientColor": [0.7, 0.7, 0.7],
+  "ambientIntensity": 1,
+  "lightDirection": [-0.5, 0.95, 0.44],
+  "keyColor": [1, 1, 1],
+  "keyIntensity": 0.75,
+  "sunAngularRadius": 0.18,
+  "environmentDiffuseScale": 1
 }

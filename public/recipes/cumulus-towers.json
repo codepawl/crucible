@@ -5,16 +5,45 @@
     {
       "id": "sea",
       "type": "mesh",
-      "base": { "type": "box", "bevel": 0.002 },
+      "base": {
+        "type": "box",
+        "bevel": 0.002
+      },
       "edits": [
-        { "op": "delete", "select": { "not": { "normal": [0, 1, 0], "maxAngle": 10 } } },
-        { "op": "subdivide_edges", "edges": { "all": true }, "cuts": 16 },
-        { "op": "subdivide", "levels": 3 },
-        { "op": "set_position", "position": { "mul": [{ "attr": "position" }, [600, 1, 600]] } },
+        {
+          "op": "delete",
+          "select": {
+            "not": {
+              "normal": [0, 1, 0],
+              "maxAngle": 10
+            }
+          }
+        },
+        {
+          "op": "subdivide_edges",
+          "edges": {
+            "all": true
+          },
+          "cuts": 16
+        },
+        {
+          "op": "subdivide",
+          "levels": 3
+        },
+        {
+          "op": "set_position",
+          "position": {
+            "mul": [
+              {
+                "attr": "position"
+              }, [600, 1, 600]
+            ]
+          }
+        },
         {
           "op": "ocean",
           "axis": "y",
-          "windSpeed": 10,
+          "windSpeed": 8,
           "direction": 100,
           "choppiness": 1,
           "size": 50,
@@ -27,49 +56,85 @@
     {
       "id": "tower-left",
       "type": "cloud",
-      "seed": 12,
-      "width": 52,
-      "height": 50,
+      "seed": 33,
+      "width": 74,
+      "height": 54,
       "flatBase": 1,
       "upBias": 0.5,
-      "unionSoftness": 0.3,
-      "resolution": 112,
+      "unionSoftness": 0.52,
+      "resolution": 92,
       "levels": [
-        { "count": 6, "sizeRatio": 1, "softness": 0.4 },
-        { "count": 60, "sizeRatio": 0.34, "softness": 0.28 },
-        { "count": 300, "sizeRatio": 0.15, "softness": 0.3 }
+        {
+          "count": 6,
+          "sizeRatio": 1,
+          "softness": 0.465
+        },
+        {
+          "count": 68,
+          "sizeRatio": 0.342,
+          "softness": 0.37
+        },
+        {
+          "count": 415,
+          "sizeRatio": 0.15,
+          "softness": 0.35
+        }
       ]
     },
     {
       "id": "tower-middle",
       "type": "cloud",
-      "seed": 7,
-      "width": 58,
-      "height": 62,
+      "seed": 21,
+      "width": 88,
+      "height": 105,
       "flatBase": 1,
       "upBias": 0.5,
-      "unionSoftness": 0.3,
-      "resolution": 112,
+      "unionSoftness": 0.52,
+      "resolution": 126,
       "levels": [
-        { "count": 6, "sizeRatio": 1, "softness": 0.4 },
-        { "count": 60, "sizeRatio": 0.34, "softness": 0.28 },
-        { "count": 300, "sizeRatio": 0.15, "softness": 0.3 }
+        {
+          "count": 6,
+          "sizeRatio": 1,
+          "softness": 0.465
+        },
+        {
+          "count": 68,
+          "sizeRatio": 0.342,
+          "softness": 0.4
+        },
+        {
+          "count": 415,
+          "sizeRatio": 0.15,
+          "softness": 0.37
+        }
       ]
     },
     {
       "id": "tower-right",
       "type": "cloud",
-      "seed": 33,
-      "width": 48,
-      "height": 46,
+      "seed": 57,
+      "width": 75,
+      "height": 66,
       "flatBase": 1,
       "upBias": 0.5,
-      "unionSoftness": 0.3,
-      "resolution": 112,
+      "unionSoftness": 0.52,
+      "resolution": 92,
       "levels": [
-        { "count": 6, "sizeRatio": 1, "softness": 0.4 },
-        { "count": 60, "sizeRatio": 0.34, "softness": 0.28 },
-        { "count": 300, "sizeRatio": 0.15, "softness": 0.3 }
+        {
+          "count": 6,
+          "sizeRatio": 1,
+          "softness": 0.465
+        },
+        {
+          "count": 68,
+          "sizeRatio": 0.342,
+          "softness": 0.37
+        },
+        {
+          "count": 415,
+          "sizeRatio": 0.15,
+          "softness": 0.35
+        }
       ]
     }
   ],
@@ -90,47 +155,78 @@
       "roughness": 1,
       "toon": 6,
       "toonColors": [
-        [0.3, 0.38, 0.52], [0.5, 0.58, 0.7], [0.72, 0.77, 0.86], [0.95, 0.94, 0.92],
-        [1.2, 1.1, 0.95], [1.4, 1.22, 1]
+        [0.25, 0.27, 0.36], [0.44, 0.52, 0.71], [0.785, 0.815, 0.94], [1.26, 1.18, 1.02],
+        [1.92, 1.64, 1.37], [2.76, 2.275, 1.67]
       ],
-      "toonRim": { "color": [1.58, 1.5, 1.36], "strength": 3.8, "power": 3.6 },
-      "toonBase": { "color": [0.82, 0.96, 1.12], "strength": 0.82 }
+      "toonRim": {
+        "color": [1.66, 1.48, 1.25],
+        "strength": 2.4,
+        "power": 3.4
+      },
+      "toonBase": {
+        "color": [0.77, 0.94, 1.26],
+        "strength": 0.53
+      },
+      "emission": 0.32,
+      "emissiveColor": [0.605, 0.69, 1]
     }
   ],
   "nodes": [
-    { "id": "sea", "geometry": "sea", "material": "water" },
+    {
+      "id": "sea",
+      "geometry": "sea",
+      "material": "water"
+    },
     {
       "id": "tower-left",
       "geometry": "tower-left",
       "material": "cumulus",
-      "translation": [-52, 10, -34]
+      "translation": [-46, 5.5, -85],
+      "receiveShadow": false
     },
     {
       "id": "tower-middle",
       "geometry": "tower-middle",
       "material": "cumulus",
-      "translation": [10, 10, -90]
+      "translation": [7, 5.5, -84],
+      "rotation": [0, 0.33, 0, 0.944],
+      "receiveShadow": false
     },
     {
       "id": "tower-right",
       "geometry": "tower-right",
       "material": "cumulus",
-      "translation": [66, 10, -50]
+      "translation": [58, 5.5, -101],
+      "receiveShadow": false
     }
   ],
-  "camera": { "eye": [0, 5, 72], "target": [0, 32, -40], "fov": 50 },
-  "effects": { "exposure": 0.85 },
+  "camera": {
+    "eye": [0, 5, 72],
+    "target": [0, 30, -48],
+    "fov": 45
+  },
+  "effects": {
+    "exposure": 0.677,
+    "vignette": 0.275,
+    "saturation": 1.265,
+    "bloom": {
+      "strength": 0.17,
+      "threshold": 1.1
+    },
+    "contrast": 1.17,
+    "dither": true
+  },
   "environment": {
     "sky": {
       "type": "physical",
-      "sunElevation": 19,
-      "sunRotation": 92,
-      "turbidity": 2,
-      "aerialPerspective": 0.3
+      "sunElevation": 26,
+      "sunRotation": 248,
+      "turbidity": 1.35,
+      "aerialPerspective": 0.69
     },
     "world": true,
     "ground": false,
-    "ambientIntensity": 0.3,
-    "keyIntensity": 2.3
+    "ambientIntensity": 0.385,
+    "keyIntensity": 1.18
   }
 }

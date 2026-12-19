@@ -3,158 +3,295 @@
   "schemaVersion": 2,
   "geometries": [
     {
+      "id": "sweep",
+      "type": "mesh",
+      "base": {
+        "type": "lathe",
+        "segments": 24,
+        "profile": [
+          [2.5, 4], [2.5, 1], [2.42, 0.62], [2.2, 0.29], [1.88, 0.08], [1.5, 0], [1.22, 0],
+          [0.36, 0], [0.3, 0], [0.255, 0], [0.23, 0], [0.196, 0], [0, 0]
+        ]
+      },
+      "edits": [
+        {
+          "op": "shade_smooth"
+        },
+        {
+          "op": "vertex_color",
+          "field": {
+            "mul": [
+              [1, 1, 1],
+              {
+                "smoothstep": [
+                  0.16,
+                  0.42,
+                  {
+                    "length": {
+                      "attr": "position"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "foot",
+      "type": "lathe",
+      "segments": 32,
+      "profile": [
+        [0, 0], [0.192, 0], [0.202, 0.01], [0.202, 0.024], [0.198, 0.03], [0, 0.03]
+      ]
+    },
+    {
       "id": "base",
       "type": "lathe",
       "segments": 40,
       "profile": [
-        [0, 0], [0.3, 0], [0.31, 0.022], [0.25, 0.05], [0.1, 0.075], [0.065, 0.1], [0, 0.1]
+        [0, 0.03], [0.202, 0.03], [0.215, 0.034], [0.222, 0.042], [0.223, 0.053], [0.22, 0.066],
+        [0.205, 0.087], [0.178, 0.114], [0.15, 0.148], [0.131, 0.18], [0.121, 0.216], [0.116, 0.26],
+        [0.11, 0.339], [0.101, 0.343], [0, 0.343]
       ]
     },
     {
-      "id": "arm",
-      "type": "tube",
-      "path": [
-        [0, 0.09, 0], [0, 0.46, -0.12], [0, 0.84, -0.08], [0, 0.97, 0.08], [0, 0.92, 0.2]
-      ],
-      "radius": 0.022,
-      "segments": 32,
-      "radialSegments": 10
-    },
-    {
-      "id": "neck",
+      "id": "collar",
       "type": "lathe",
       "segments": 28,
-      "profile": [[0, 0], [0.045, 0], [0.052, 0.035], [0.036, 0.058], [0, 0.058]]
+      "profile": [
+        [0, 0.342], [0.103, 0.342], [0.108, 0.358], [0.105, 0.362], [0.083, 0.364], [0.08, 0.368],
+        [0.08, 0.4], [0, 0.4]
+      ]
+    },
+    {
+      "id": "diffuser",
+      "type": "lathe",
+      "segments": 44,
+      "profile": [
+        [0.077, 0.393], [0.142, 0.4], [0.196, 0.419], [0.249, 0.452], [0.285, 0.489], [0.31, 0.532],
+        [0.312, 0.552], [0, 0.552]
+      ]
     },
     {
       "id": "shade",
-      "type": "lathe",
-      "segments": 40,
-      "profile": [
-        [0.045, 0.24], [0.095, 0.232], [0.15, 0.208], [0.205, 0.168], [0.255, 0.115],
-        [0.292, 0.055], [0.315, 0.012], [0.32, 0], [0.302, 0], [0.28, 0.05], [0.242, 0.105],
-        [0.195, 0.155], [0.14, 0.192], [0.088, 0.214], [0.042, 0.22]
+      "type": "mesh",
+      "base": {
+        "type": "lathe",
+        "segments": 108,
+        "profile": [
+          [0.484, 0.565], [0.48235, 0.59762], [0.4774, 0.63001], [0.46919, 0.66197],
+          [0.45778, 0.69326], [0.44323, 0.72367], [0.42567, 0.753], [0.40519, 0.78104],
+          [0.38194, 0.80761], [0.35609, 0.83253], [0.3278, 0.85561], [0.29728, 0.87671],
+          [0.26472, 0.89568], [0.23036, 0.91239], [0.19442, 0.92673], [0.15715, 0.9386],
+          [0.11881, 0.94791], [0.07966, 0.95461], [0.03997, 0.95865], [0, 0.96]
+        ]
+      },
+      "edits": [
+        {
+          "op": "set_position",
+          "position": {
+            "mul": [
+              {
+                "attr": "position"
+              },
+              {
+                "add": [
+                  [1, 1, 1],
+                  {
+                    "mul": [
+                      [0.016, 0, 0.016],
+                      {
+                        "mul": [
+                          {
+                            "cos": {
+                              "mul": [
+                                18,
+                                {
+                                  "atan2": [
+                                    {
+                                      "x": {
+                                        "attr": "position"
+                                      }
+                                    },
+                                    {
+                                      "z": {
+                                        "attr": "position"
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "smoothstep": [
+                              0.58,
+                              0.67,
+                              {
+                                "y": {
+                                  "attr": "position"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "op": "shade_smooth"
+        }
       ]
     },
-    { "id": "bulb", "type": "sphere", "segments": 24, "rings": 16 },
     {
-      "id": "cup",
+      "id": "lip",
       "type": "lathe",
-      "segments": 28,
+      "segments": 108,
       "profile": [
-        [0, 0], [0.085, 0], [0.095, 0.09], [0.098, 0.18], [0.09, 0.184], [0.082, 0.09],
-        [0.075, 0.015], [0, 0.015]
+        [0.477, 0.552], [0.49, 0.554], [0.49, 0.571], [0.476, 0.571]
       ]
     },
     {
-      "id": "cup-handle",
-      "type": "tube",
-      "path": [[0.085, 0.145, 0], [0.155, 0.14, 0], [0.15, 0.055, 0], [0.08, 0.05, 0]],
-      "radius": 0.012,
-      "segments": 18,
-      "radialSegments": 8
-    },
-    { "id": "book", "type": "box", "bevel": 0.04 },
-    { "id": "floor", "type": "box", "bevel": 0 }
+      "id": "button",
+      "type": "lathe",
+      "segments": 20,
+      "profile": [
+        [0, 0.957], [0.054, 0.957], [0.058, 0.96], [0.058, 0.97], [0.046, 0.977], [0, 0.977]
+      ]
+    }
   ],
   "materials": [
-    { "id": "brass", "color": [0.72, 0.48, 0.16], "metallic": 0.92, "roughness": 0.25 },
     {
-      "id": "shade",
-      "color": [0.92, 0.56, 0.2],
+      "id": "dusk",
+      "color": [0.129, 0.144, 0.225],
       "metallic": 0,
-      "roughness": 0.65,
-      "emission": 0.35,
-      "emissiveColor": [1, 0.4, 0.08]
+      "roughness": 0.82
     },
     {
-      "id": "glow",
-      "color": [1, 0.45, 0.12],
-      "emission": 4.2,
-      "emissiveColor": [1, 0.38, 0.07]
+      "id": "brass",
+      "color": [0.76, 0.39, 0.14],
+      "metallic": 0.94,
+      "roughness": 0.24
     },
-    { "id": "ceramic", "color": [0.16, 0.18, 0.2], "metallic": 0, "roughness": 0.35 },
-    { "id": "forest", "color": [0.11, 0.22, 0.16], "metallic": 0, "roughness": 0.72 },
-    { "id": "oxblood", "color": [0.34, 0.1, 0.09], "metallic": 0, "roughness": 0.65 },
-    { "id": "table", "color": [0.24, 0.14, 0.08], "metallic": 0, "roughness": 0.46 },
-    { "id": "wall", "color": [0.11, 0.1, 0.11], "metallic": 0, "roughness": 0.9 }
+    {
+      "id": "glaze",
+      "color": [0.047, 0.082, 0.123],
+      "metallic": 0.27,
+      "roughness": 0.29,
+      "clearcoat": 0.65
+    },
+    {
+      "id": "amber",
+      "color": [1, 0.19, 0.016],
+      "metallic": 0,
+      "roughness": 0.375,
+      "emission": 1.49,
+      "emissiveColor": [1, 0.138, 0.009]
+    },
+    {
+      "id": "opal",
+      "color": [1, 0.54, 0.175],
+      "metallic": 0,
+      "roughness": 0.38,
+      "emission": 5.5,
+      "emissiveColor": [1, 0.32, 0.045]
+    }
   ],
   "nodes": [
     {
-      "id": "table",
-      "geometry": "floor",
-      "material": "table",
-      "translation": [0, -0.05, 0],
-      "scale": [6, 0.1, 3.6]
+      "id": "sweep",
+      "geometry": "sweep",
+      "material": "dusk",
+      "castShadow": false
     },
     {
-      "id": "wall",
-      "geometry": "floor",
-      "material": "wall",
-      "translation": [0, 1.5, -1.35],
-      "scale": [8, 3.2, 0.1]
+      "id": "foot",
+      "geometry": "foot",
+      "material": "brass"
     },
-    { "id": "lamp", "translation": [-0.2, 0, -0.08], "rotation": [0, 0.1305, 0, 0.9914] },
-    { "id": "base", "parent": "lamp", "geometry": "base", "material": "brass" },
-    { "id": "arm", "parent": "lamp", "geometry": "arm", "material": "brass" },
     {
-      "id": "neck",
-      "parent": "lamp",
-      "geometry": "neck",
-      "material": "brass",
-      "translation": [0, 0.91, 0.2]
+      "id": "base",
+      "geometry": "base",
+      "material": "glaze"
+    },
+    {
+      "id": "collar",
+      "geometry": "collar",
+      "material": "brass"
+    },
+    {
+      "id": "diffuser",
+      "geometry": "diffuser",
+      "material": "opal"
     },
     {
       "id": "shade",
-      "parent": "lamp",
       "geometry": "shade",
-      "material": "shade",
-      "translation": [0, 0.72, 0.2]
+      "material": "amber"
     },
     {
-      "id": "bulb",
-      "parent": "lamp",
-      "geometry": "bulb",
-      "material": "glow",
-      "translation": [0, 0.8, 0.2],
-      "scale": [0.18, 0.21, 0.18]
+      "id": "lip",
+      "geometry": "lip",
+      "material": "glaze"
     },
     {
-      "id": "book-1",
-      "geometry": "book",
-      "material": "forest",
-      "translation": [0.46, 0.032, 0.18],
-      "rotation": [0, 0.12, 0, 0.9927],
-      "scale": [0.54, 0.064, 0.68]
-    },
-    {
-      "id": "book-2",
-      "geometry": "book",
-      "material": "oxblood",
-      "translation": [0.48, 0.09, 0.16],
-      "rotation": [0, -0.1, 0, 0.995],
-      "scale": [0.46, 0.052, 0.6]
-    },
-    {
-      "id": "weight",
-      "geometry": "bulb",
-      "material": "brass",
-      "translation": [0.46, 0.194, 0.22],
-      "scale": [0.156, 0.156, 0.156]
-    },
-    { "id": "mug", "translation": [-0.58, 0, 0.24], "rotation": [0, 0.42, 0, 0.9075] },
-    { "id": "mug-body", "parent": "mug", "geometry": "cup", "material": "ceramic" },
-    { "id": "mug-handle", "parent": "mug", "geometry": "cup-handle", "material": "ceramic" }
+      "id": "button",
+      "geometry": "button",
+      "material": "brass"
+    }
   ],
-  "camera": { "eye": [0.52, 0.92, 2.55], "target": [0.1, 0.46, 0.06], "fov": 32 },
-  "environment": {
-    "world": false,
-    "viewTransform": "agx",
-    "keyIntensity": 0.1,
-    "ambientIntensity": 0.1,
-    "pointLights": [
-      { "position": [-0.14, 0.8, 0.36], "color": [1, 0.52, 0.16], "intensity": 3.4 }
-    ]
+  "camera": {
+    "eye": [0, 0.91, 3.3],
+    "target": [0, 0.469, 0],
+    "fov": 22.4
   },
-  "effects": { "exposure": 1 }
+  "environment": {
+    "ground": false,
+    "world": true,
+    "environmentIntensity": 0.23,
+    "environmentRotation": 2.2,
+    "keyIntensity": 2.15,
+    "viewTransform": "agx",
+    "pointLights": [
+      {
+        "position": [-0.145, 0.456, 0.062],
+        "color": [1, 0.265, 0.05],
+        "intensity": 2.7
+      },
+      {
+        "position": [0.135, 0.44, 0.04],
+        "color": [1, 0.33, 0.085],
+        "intensity": 1.21
+      },
+      {
+        "position": [0, 0.47, -1.3],
+        "color": [1, 0.26, 0.135],
+        "intensity": 4.8
+      }
+    ],
+    "setup": "studio",
+    "fillIntensity": 0,
+    "keyColor": [0.78, 0.84, 1],
+    "sunAngularRadius": 0.2,
+    "lightDirection": [-0.86, 0.6, 0.38]
+  },
+  "effects": {
+    "exposure": 1.2,
+    "ambientOcclusion": 0.9,
+    "ambientOcclusionRadius": 0.4,
+    "vignette": 0.48,
+    "bloom": {
+      "strength": 0.215,
+      "threshold": 1.4,
+      "radius": 0.8
+    },
+    "dither": true
+  }
 }
