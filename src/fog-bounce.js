@@ -17,15 +17,16 @@ const GOLDEN_ANGLE =Math.PI * (3 - Math.sqrt(5));
  * ambient of a lit room already stands in for the sun's bounce. The mean over all rays is what isotropic scattering at the
  * cell sends toward the eye; rays that leave the scene add nothing, because the sky grid carries the sky. One bounce, built
  * once per scene and fog box. Null when the scene has a part the light bake cannot read, which leaves the fog without it.
- * `lighting` holds `pointLights`, `keyColor` and `lightDirection`, as the light bake takes them.
+ * `lighting` holds `pointLights`, `keyColor` and `lightDirection`, as the light bake takes them. `prebuiltWorld` is the
+ * `buildWorld` result for the same surfaces when the caller already built it (the sky grid shares it).
  */
-export function fogBounceGrid(parts, size, minimum, maximum, lighting) {
+export function fogBounceGrid(parts, size, minimum, maximum, lighting, prebuiltWorld = null) {
   const surfaces = parts.filter(part => !['blend', 'add'].includes(part.material?.alphaMode));
   let world;
   let lights;
   try {
     surfaces.forEach(validatePart);
-    world = buildWorld(surfaces);
+    world = prebuiltWorld ?? buildWorld(surfaces);
     lights = normalizeLights(lighting);
   } catch {
     return null;

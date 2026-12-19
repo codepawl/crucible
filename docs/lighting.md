@@ -355,6 +355,14 @@ const renderer = new CrucibleRenderer(canvas, applyLightLinks(parts, environment
 
 Linking changes what a light adds, not what it shadows. A part that a light does not reach still blocks that light for the others. The light bake honours it.
 
+### Lights that ride a node
+
+A point, spot or area light with `parent` (a node ID, or the label of a placed asset part) takes `position` and `direction` in that node's space and follows its animated world transform every frame, through parent nodes, motion tracks, constraints and physics. Spot lights scatter in `volumeFog` and cast shadows from the node's pose too. There is no separate `node` field. [Lights on parts](agent-scene.md#lights-on-parts) has the contract and the surface-light `face` form.
+
+```json
+{ "environment": { "spotLights": [ { "parent": "sub", "position": [2.1, -0.5, 0.5], "direction": [1, 0, 0], "angle": 0.4 } ] } }
+```
+
 Recipes use `affects` (a list of node IDs) on a point, spot or area light, and `environment.keyAffects` for the sun. A light without the list lights every node. Rules for the lists:
 
 - A name that is not a node with a geometry is refused. The error names the list you set and the names to check (`scene_inspect`).

@@ -1,4 +1,6 @@
-import { skyVisibilityGrid } from './closed-room.js';
+import { CLOSED_ROOM_MAXIMUM_TRIANGLES, skyVisibilityGrid } from './closed-room.js';
+import { buildWorld } from './light-bake.js';
+import { createTracer } from './ray-query.js';
 import { fogBounceGrid } from './fog-bounce.js';
 
 // The post pass (src/renderer.js) reads the grid from this texture unit.
@@ -38,6 +40,27 @@ function gridBounce(irradianceGrid, size, minimum, maximum) {
   return data;
 }
 
+// The triangles of the parts that light can fall on, with a BVH, built once for the sky rays and the bounce rays. Null when
+// the scene is empty or too large to test, or when a part cannot be read, which leaves the grids to their own checks.
+function surfaceWorld(parts) {
+  const surfaces = parts.filter(part => !['blend', 'add'].includes(part.material?.alphaMode));
+  const triangleCount = surfaces.reduce((total, part) => total + part.geometry.indices.length / 3, 0);
+  if (triangleCount === 0 || triangleCount > CLOSED_ROOM_MAXIMUM_TRIANGLES) {
+    return null;
+  }
+  try {
+    return buildWorld(surfaces);
+  } catch {
+    return null;
+  }
+}
+
+// Whether a ray from `point` along `direction` meets the front face of any triangle: the test the sky grid makes per ray.
+export function frontFaceBlocker(world) {
+  const tracer = createTracer(world);
+  return (point, direction) => tracer.trace(point[0], point[1], point[2], direction[0], direction[1], direction[2], Infinity, true, true).nearestTriangle >= 0;
+}
+
 function uploadGrid(context, grid, bounce) {
   const texture = context.createTexture();
   context.bindTexture(context.TEXTURE_3D, texture);
@@ -65,13 +88,14 @@ export function fogSkyVisibility(parts, volume, context, environment = {}) {
   const key = `${volume.minimum}|${volume.maximum}`;
   let entry = uploaded.get(parts);
   if (entry?.context !== context || entry.key !== key) {
-    const grid = skyVisibilityGrid(parts, volume.minimum, volume.maximum);
+    const world = surfaceWorld(parts);
+    const grid = skyVisibilityGrid(parts, volume.minimum, volume.maximum, world && frontFaceBlocker(world));
     // The sun is left out of the bounce: see docs/volumetric.md. A scene with an irradiance grid already holds the sun's
     // bounce, the lights and the emission over several bounces, so the fog reads the grid instead of tracing its own.
     const irradianceGrid = parts.find(part => part.material?.irradianceGrid && !part.material.irradianceGrid.skyOnly)?.material.irradianceGrid;
     const bounce = !grid ? null
       : irradianceGrid ? gridBounce(irradianceGrid, grid.size, volume.minimum, volume.maximum)
-        : fogBounceGrid(parts, grid.size, volume.minimum, volume.maximum, { pointLights: environment.pointLights });
+        : fogBounceGrid(parts, grid.size, volume.minimum, volume.maximum, { pointLights: environment.pointLights }, world);
     // The texture of the box this replaces would never be used again, so a fog box that moves would leak one texture per change.
     if (entry?.context === context && entry.texture) context.deleteTexture(entry.texture);
     entry = { context, key, texture: grid && uploadGrid(context, grid, bounce) };

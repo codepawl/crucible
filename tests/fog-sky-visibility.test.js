@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { buildWorld } from '../src/light-bake.js';
+import { frontFaceBlocker } from '../src/fog-sky-visibility.js';
 import { skyVisibilityGrid, skyGridSize, SKY_GRID_POINTS, SKY_GRID_LONGEST_AXIS } from '../src/closed-room.js';
 import { createPostFragment, postFragment } from '../src/post.js';
 import '../src/fog-shader.js';
@@ -45,4 +47,41 @@ test('the post shader without the sky step is the same program as before and com
   assert.equal(createPostFragment(), postFragment);
   assert.match(postFragment, /#define POST_SKY false/);
   assert.match(createPostFragment(['volume', 'sky']), /#define POST_SKY \(true\)/);
+});
+
+function triangleSoupPart(triangleCount) {
+  const positions = new Float32Array(triangleCount * 9);
+  let seed = 12345;
+  const next = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+  for (let triangle = 0; triangle < triangleCount; triangle++) {
+    const centre = [(next() - 0.5) * 8, next() * 3, (next() - 0.5) * 8];
+    for (let corner = 0; corner < 3; corner++) {
+      for (let axis = 0; axis < 3; axis++) {
+        positions[triangle * 9 + corner * 3 + axis] = centre[axis] + (next() - 0.5) * 1.5;
+      }
+    }
+  }
+  const indices = new Uint32Array(Array.from({ length: triangleCount * 3 }, (unused, index) => index));
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  return { name: 'soup', geometry: { positions, indices }, matrix: identity };
+}
+
+test('the sky grid through a BVH matches the brute-force grid byte for byte, and counts only front faces', () => {
+  const scenes = {
+    'a ceiling with a gap': [flatPart('floor', 0, false), flatPart('left', 3, true, 2, -6), flatPart('right', 3, true, 2, 6)],
+    'a ceiling seen from behind': [flatPart('floor', 0, false), flatPart('ceiling', 3, false)],
+    'a soup of triangles with both windings': [triangleSoupPart(400)],
+  };
+  for (const [name, parts] of Object.entries(scenes)) {
+    const brute = skyVisibilityGrid(parts, minimum, maximum);
+    const viaBvh = skyVisibilityGrid(parts, minimum, maximum, frontFaceBlocker(buildWorld(parts)));
+    assert.deepEqual(viaBvh, brute, name);
+  }
+  const behind = skyVisibilityGrid(scenes['a ceiling seen from behind'], minimum, maximum, frontFaceBlocker(buildWorld(scenes['a ceiling seen from behind'])));
+  assert.ok(behind.data.every(value => value === 255), 'a back face does not block the sky');
+  const soup = skyVisibilityGrid(scenes['a soup of triangles with both windings'], minimum, maximum);
+  assert.ok(soup.data.some(value => value < 255) && soup.data.some(value => value > 0), 'the soup blocks some rays and lets some through');
 });
