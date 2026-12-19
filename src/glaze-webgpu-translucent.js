@@ -2,6 +2,7 @@
 // src/renderer.js, #4363): blended parts back to front, then additive parts, then the same two again with the depth test
 // off for materials with `depthTest: false`, so an overlay shows through everything drawn before it.
 
+import { litVertexStreams } from './glaze-webgpu-tangents.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { isWebGpuGlass } from './glaze-webgpu-glass.js';
 
@@ -146,7 +147,7 @@ function drawTranslucentRange(backend, pass, state, batch, { instances, count, f
   }
   pass.setBindGroup(2, batch.materialBindGroup);
   if (batch.deformed) pass.setBindGroup(3, batch.deform.bindGroup);
-  drawIndexedGeometry(pass, batch, count, first, { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility: batch.water?.surface === true });
+  drawIndexedGeometry(pass, batch, count, first, litVertexStreams(batch));
   state.drawCalls += 1;
   state.trianglesDrawn += (batch.indexCount / 3) * count;
 }

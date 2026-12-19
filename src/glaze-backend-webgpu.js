@@ -44,6 +44,7 @@ import {
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, materialMapDescriptors, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
 import { lightMapOf } from './glaze-webgpu-light-map.js';
 import { createMaterialBindGroup, heightMapOf, heightShaderFor, loadHeightModule, materialBinding, packMaterialParameters } from './glaze-webgpu-material-resources.js';
+import { attachTangentCodes, drawsSuppliedTangents, litVertexStreams } from './glaze-webgpu-tangents.js';
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
 import { writeLocalLights } from './glaze-webgpu-area-lights.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
@@ -593,6 +594,8 @@ export class WebGPUGlazeRenderer {
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
       const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false } = getMaterialBindGroup(group.material);
+      const hasTangents = hasBaseMap && !hasDetail && drawsSuppliedTangents(group);
+      if (hasTangents) geometryBytes += attachTangentCodes(this, [group.geometry, ...extraLods.map(level => level.geometry)], levels, createBufferWithData, bufferUsage.VERTEX);
       const deformed = Boolean(group.skin || group.morph);
       let deform = null;
       if (deformed) {
@@ -685,9 +688,10 @@ export class WebGPUGlazeRenderer {
         waterKey: group.waterKey,
         water: group.waterVariant > 0 ? this.waterModule.createBatchWater(this, group.waterVariant, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, clipBuffer }) : null,
         hasDetail,
+        hasTangents,
         hasLightMap,
-        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, compositeMode, waterVariant: group.waterVariant }),
-        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, compositeMode, waterVariant: group.waterVariant }),
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, compositeMode, waterVariant: group.waterVariant }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, compositeMode, waterVariant: group.waterVariant }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1062,6 +1066,7 @@ export class WebGPUGlazeRenderer {
       hasBaseMap: batch.hasBaseMap,
       height: batch.hasHeight ? this.heightShader : null,
       detail: batch.hasDetail,
+      tangents: batch.hasTangents,
       lightMap: batch.hasLightMap,
       colorFormat: this.colorFormat,
       depthFormat: this.depthFormat,
@@ -1241,10 +1246,9 @@ export class WebGPUGlazeRenderer {
       opaquePass.setBindGroup(2, batch.materialBindGroup);
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
-      const withSkyVisibility = batch.water?.surface === true;
       if (!this.culling || batch.deformed) {
         opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
-        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility });
+        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, litVertexStreams(batch));
         drawCalls += 1;
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
         continue;
@@ -1264,7 +1268,7 @@ export class WebGPUGlazeRenderer {
       if (selection.visibleCount === 0) continue;
       if (selection.isEverything) {
         opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
-        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility });
+        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, litVertexStreams(batch));
         drawCalls += 1;
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
         continue;
@@ -1285,7 +1289,7 @@ export class WebGPUGlazeRenderer {
         const count = selection.counts[level];
         if (count === 0) continue;
         const levelGpu = batch.levels[level];
-        drawIndexedGeometry(opaquePass, levelGpu, count, batch.levelStarts[level], { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility });
+        drawIndexedGeometry(opaquePass, levelGpu, count, batch.levelStarts[level], litVertexStreams(batch));
         drawCalls += 1;
         trianglesDrawn += (levelGpu.indexCount / 3) * count;
       }

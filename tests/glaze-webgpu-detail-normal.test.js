@@ -98,7 +98,7 @@ test('what WebGL2 rejects or WebGPU cannot match keeps its refusal (#4360)', () 
 test('geometry with glTF tangents keeps a detail normal map on WebGL2 (#4360)', () => {
   const tangentPart = part({ ...surface, detailNormalMap: detailMap });
   tangentPart.geometry.tangents = new Float32Array(4);
-  assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /tangents.*\(#4360\)$/);
+  assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /detail normal map on geometry with glTF tangents.*\(#4360\)$/);
 });
 
 test('the refusal check leaves a material without detail fields alone', () => {
