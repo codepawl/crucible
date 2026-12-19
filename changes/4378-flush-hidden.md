@@ -1,1 +1,1 @@
-- A GLB placed next to a hidden or later-moved copy of itself now draws whole instead of as loose fragments: the flush-face cut no longer cuts one copy under the other, and a hidden part never cuts another one (#4378)
+- A part next to a copy of itself that is hidden or moved by a track now draws whole instead of as loose fragments: nodes with a transform track or hidden at rest are left out of the flush-face ranking, and a hidden part never cuts another one (#4378)

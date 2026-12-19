@@ -1,80 +1,78 @@
+import './support/load-agent-scene-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createAgentScene } from '../src/agent-scene.js';
 import { flushOrderOf } from '../src/depth-layer.js';
-import { resolveFlushParts } from '../src/coplanar-overlap.js';
+import { resolveFlush } from '../src/flush-resolve.js';
 
-// Issue #4378: two GLBs from one script (same mesh, same node transform) placed as two nodes. One is hidden, or parked
-// below the floor later by a translation track; the visible one drew as loose fragments, because its faces were cut away
-// under the twin's and only its faces too small to cut (under 1 cm2) were left.
+// Issue #4378: an intact panel and a dented copy of it, placed as two nodes with one transform. The copy is hidden, or a
+// STEP translation track parks it 50 m below the floor. The ranking ran on the rest pose, cut the intact panel's faces
+// away under the copy's and left the intact panel drawing loose fragments once the copy was gone.
+// The dented copy is a bevelled box: its flat faces lie flush inside the intact box's faces, and its vertices differ.
 
-const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-
-function quadCorners(x, z, width, depth, height) {
-  return [x, height, z, x, height, z + depth, x + width, height, z + depth, x + width, height, z];
+function panelsRecipe(copy) {
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [
+      { id: 'intact', type: 'box', bevel: 0 },
+      { id: 'dented', type: 'box', bevel: 0.02 },
+    ],
+    materials: [{ id: 'metal', color: [0.6, 0.6, 0.6] }],
+    nodes: [
+      { id: 'panel', geometry: 'intact', material: 'metal', translation: [0, 1, 0], scale: [1, 1, 0.1] },
+      { id: 'panel-dented', geometry: 'dented', material: 'metal', translation: [0, 1, 0], scale: [1, 1, 0.1], ...copy.node },
+    ],
+    camera: { eye: [3, 2, 3], target: [0, 1, 0] },
+    ...(copy.motion ? { motion: copy.motion } : {}),
+  };
 }
 
-// A panel: one large face and a small bevel face of 5 mm by 5 mm, which a flush pair ranks instead of cuts.
-// Each call makes new arrays, as two separately loaded GLBs do.
-function panelGeometry() {
-  const quads = [quadCorners(0, 0, 1, 1, 0), quadCorners(2, 0, 0.005, 0.005, 0)];
-  const indices = [];
-  for (let quad = 0; quad < quads.length; quad++) indices.push(quad * 4, quad * 4 + 1, quad * 4 + 2, quad * 4, quad * 4 + 2, quad * 4 + 3);
-  return { positions: new Float32Array(quads.flat()), indices: new Uint32Array(indices) };
+// The triangles a part draws: its cut geometry when it has one.
+function drawnTriangleCount(part) {
+  return (flushOrderOf(part)?.geometry ?? part.geometry).indices.length / 3;
 }
 
-function panelPart(name, extra = {}) {
-  return { name, geometry: panelGeometry(), matrix: new Float32Array(IDENTITY), material: {}, ...extra };
+function assertPanelWhole(scene) {
+  const panel = scene.parts.find(part => part.name === 'panel');
+  assert.equal(flushOrderOf(panel)?.geometry, undefined, 'the intact panel is not cut');
+  assert.equal(drawnTriangleCount(panel), panel.geometry.indices.length / 3, 'the intact panel draws every triangle');
 }
 
-// The triangles a part draws: its cut geometry when it has one, sorted so the rank order does not matter.
-function drawnTriangles(part) {
-  const { positions, indices } = flushOrderOf(part)?.geometry ?? part.geometry;
-  const triangles = [];
-  for (let index = 0; index < indices.length; index += 3) {
-    const corners = [0, 1, 2].map(corner => Array.from(positions.subarray(indices[index + corner] * 3, indices[index + corner] * 3 + 3)).join(','));
-    triangles.push(corners.join(' '));
+const PARKED_BELOW = {
+  node: {},
+  motion: {
+    duration: 2,
+    tracks: [{ kind: 'node', id: 'panel-dented', property: 'translation', interpolation: 'STEP', keyframes: [{ time: 0, value: [0, 1, 0] }, { time: 1, value: [0, -50, 0] }] }],
+  },
+};
+
+test('a dented copy hidden at rest does not cut the intact panel (#4378)', () => {
+  assertPanelWhole(createAgentScene(panelsRecipe({ node: { visible: false } })));
+});
+
+test('a dented copy a STEP translation track parks below the floor does not cut the intact panel (#4378)', () => {
+  const scene = createAgentScene(panelsRecipe(PARKED_BELOW));
+  assertPanelWhole(scene);
+  scene.sampleMotion(1.5);
+  assertPanelWhole(scene);
+});
+
+// The renderer's resolveCoplanar ranks the parts it is built with, and those can already be hidden.
+test('a hidden part handed to the ranking never cuts the face under it (#4378)', () => {
+  const quad = (x, width) => ({ positions: new Float32Array([x, 0, x, x, 0, x + width, x + width, 0, x + width, x + width, 0, x]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) });
+  const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  for (const hidden of [{ visible: false }, { visibility: { visible: false } }]) {
+    const wall = { name: 'wall', geometry: quad(0, 4), matrix: identity, material: {} };
+    const cover = { name: 'cover', geometry: quad(1, 1), matrix: identity, material: {}, ...hidden };
+    resolveFlush([wall, cover]);
+    assert.equal(flushOrderOf(wall)?.geometry, undefined, 'the wall is not cut under the hidden cover');
+    resolveFlush([wall, { ...cover, visible: true, visibility: undefined }]);
+    assert.ok(flushOrderOf(wall)?.geometry, 'a shown cover still cuts the wall');
   }
-  return triangles.sort();
-}
-
-function assertWhole(part) {
-  assert.deepEqual(drawnTriangles(part), drawnTriangles({ geometry: part.geometry }), `${part.name} must draw every triangle of its geometry`);
-}
-
-test('a hidden twin of a visible GLB part does not cut the visible one (#4378)', () => {
-  for (const hiddenField of [{ visible: false }, { visibility: { visible: false } }]) {
-    for (const hiddenFirst of [false, true]) {
-      const shown = panelPart('panel-shown');
-      const hidden = panelPart('panel-hidden', hiddenField);
-      resolveFlushParts(hiddenFirst ? [hidden, shown] : [shown, hidden]);
-      assertWhole(shown);
-    }
-  }
 });
 
-test('a hidden part never cuts the face under it, even when it is not a twin (#4378)', () => {
-  const wall = { name: 'wall', geometry: { positions: new Float32Array(quadCorners(0, 0, 4, 4, 0)), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }, matrix: new Float32Array(IDENTITY), material: {} };
-  const cover = { name: 'cover', geometry: { positions: new Float32Array(quadCorners(1, 1, 1, 1, 0)), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }, matrix: new Float32Array(IDENTITY), material: {}, visible: false };
-  resolveFlushParts([wall, cover]);
-  assertWhole(wall);
-});
-
-test('a twin that a translation track moves later does not leave the visible one in fragments (#4378)', () => {
-  // The scene ranks its rest parts before the pose is published, so the twin is ranked at the rest pose, where it covers
-  // the visible panel exactly, and nothing on the part says it moves.
-  const shown = panelPart('panel-shown');
-  const parked = panelPart('panel-parked');
-  resolveFlushParts([shown, parked]);
-  // The track parks the twin 50 m below the floor.
-  parked.matrix[13] = -50;
-  assertWhole(shown);
-  assertWhole(parked);
-});
-
-test('a cut still settles two different static visible parts on one plane (#4378)', () => {
-  const wall = { name: 'wall', geometry: { positions: new Float32Array(quadCorners(0, 0, 4, 4, 0)), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }, matrix: new Float32Array(IDENTITY), material: {} };
-  const plaque = { name: 'plaque', geometry: { positions: new Float32Array(quadCorners(1, 1, 1, 1, 0)), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }, matrix: new Float32Array(IDENTITY), material: {} };
-  resolveFlushParts([wall, plaque]);
-  assert.ok(flushOrderOf(wall)?.geometry, 'the wall under the plaque is cut');
-  assert.notDeepEqual(drawnTriangles(wall), drawnTriangles({ geometry: wall.geometry }));
+test('the same two panels with no track and nothing hidden are still settled by the cut (#4378)', () => {
+  const scene = createAgentScene(panelsRecipe({ node: {} }));
+  const panel = scene.parts.find(part => part.name === 'panel');
+  assert.ok(flushOrderOf(panel)?.geometry, 'the static intact panel is cut under the static copy');
 });

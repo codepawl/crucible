@@ -104,19 +104,10 @@ function canCut(pair, frontPart, backPart) {
   return backPart.material?.doubleSided !== true || frontPart.material?.doubleSided === true;
 }
 
-// The renderer's test for a part it does not draw (renderer.js isHidden). A hidden face covers nothing, so it never cuts;
-// and it may be shown later, so it is never cut either (#4378).
+// The renderer's test for a part it does not draw (renderer.js isHidden), for parts handed to the renderer's resolveCoplanar
+// already hidden. A hidden face covers nothing, so it never cuts; it may be shown later, so it is never cut either (#4378).
 function isHiddenPart(part) {
   return part.visible === false || part.visibility?.visible === false;
-}
-
-// Two parts that draw the same triangles at the same matrix: two copies of one asset (#4378). Which copy shows is decided
-// when the scene is drawn (a node hidden, a track that parks one far away), not when it is ranked, so the copies are
-// ranked and never cut: a cut would leave the earlier copy in fragments wherever the later one is not drawn.
-function isTwinPair(firstPart, secondPart) {
-  if (!sameNumbers(firstPart.matrix, secondPart.matrix)) return false;
-  if (firstPart.geometry === secondPart.geometry) return true;
-  return sameNumbers(firstPart.geometry.indices, secondPart.geometry.indices) && sameNumbers(firstPart.geometry.positions, secondPart.geometry.positions);
 }
 
 function columnLength(matrix, column) {
@@ -257,17 +248,6 @@ export function* resolveFlushSteps(parts, options) {
   const edges = [];
   const seamEdges = [];
   const cutPairs = found.parts.map(() => []);
-  const twinsByPartPair = new Map();
-  const twinParts = (firstIndex, secondIndex) => {
-    if (firstIndex === secondIndex) return false;
-    const key = Math.min(firstIndex, secondIndex) * found.parts.length + Math.max(firstIndex, secondIndex);
-    let twins = twinsByPartPair.get(key);
-    if (twins === undefined) {
-      twins = isTwinPair(found.parts[firstIndex], found.parts[secondIndex]);
-      twinsByPartPair.set(key, twins);
-    }
-    return twins;
-  };
   let pairIndex = 0;
   for (const pair of pairs) {
     if (++pairIndex % RESOLVE_CHECKPOINT_PAIRS === 0) yield;
@@ -282,7 +262,7 @@ export function* resolveFlushSteps(parts, options) {
     }
     const front = frontOf(pair, areas);
     const back = front === pair.first ? pair.second : pair.first;
-    if (!twinParts(owner[front], owner[back]) && canCut(pair, found.parts[owner[front]], found.parts[owner[back]])) cutPairs[owner[back]].push({ back, front });
+    if (canCut(pair, found.parts[owner[front]], found.parts[owner[back]])) cutPairs[owner[back]].push({ back, front });
     else edges.push(back, front);
   }
   const clippedParts = [];
