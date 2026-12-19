@@ -5,6 +5,7 @@
 
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
+import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
@@ -150,7 +151,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   retro: refuse('retro shading requires WebGL2 (#4363)'),
   ripples: refuse('water ripples require WebGL2 (#4363)'),
   splat: refuse('splat materials require WebGL2 (#4363)'),
-  subsurface: refuse('subsurface scattering requires WebGL2 (#4363)'),
+  subsurface: DRAWN,
   surfaceCover: refuse('surface cover requires WebGL2 (#4363)'),
   throughGlass: refuse('throughGlass requires WebGL2 (#4363)'),
   transmissionMap: refuse('transmission maps require WebGL2 (#4360)'),
@@ -395,6 +396,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
   for (const part of parts) checkPart(part, reasons);
+  reasons.push(...webGpuSubsurfaceOptionRefusals(parts, options ?? {}));
   return verdict(reasons);
 }
 
