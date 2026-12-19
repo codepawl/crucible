@@ -90,6 +90,27 @@ function sheenScene({ studio = false, hdri } = {}) {
   return recipe;
 }
 
+// Subsurface scattering (#4363) on the three large materials of the plain scene: skin on the ceramic cradle, a warm wax on the
+// walnut swatch and a deep, pale scatter on the plinth that fills the foreground. The back-lit variant puts the sun behind the
+// parts, so their shadowed sides show the light that passes through them, which the shadow map thickness measures.
+const BACK_SUN = [-0.35, 0.55, -0.75];
+
+function subsurfaceScene({ studio = false, backLit = false } = {}) {
+  const recipe = plainPbrScene();
+  const blocks = {
+    ceramic: { weight: 1, radius: [1, 0.2, 0.1], scale: 0.05 },
+    graphite: { weight: 0.7, radius: [1, 0.6, 0.4], scale: 0.2, color: [0.85, 0.75, 0.7] },
+    walnut: { weight: 1, radius: [1, 0.5, 0.25], scale: 0.1, color: [0.95, 0.6, 0.35] },
+  };
+  for (const material of recipe.materials) {
+    if (blocks[material.id]) material.subsurface = blocks[material.id];
+  }
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (backLit) recipe.environment = { ...recipe.environment, lightDirection: BACK_SUN };
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
 // Thin glass (#4363): the ceramic parts turn into clear glass with no thickness, so each pixel reads the opaque scene straight
 // behind it, takes a Fresnel reflection and casts a tinted shadow. The studio variant draws the plain backdrop and the HDRI
 // variant reflects an environment map. The camera is close, so missing glass shows in the mean FLIP.
@@ -219,6 +240,9 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-sheen', recipe: sheenScene },
   { name: 'plain-pbr-sheen-studio', recipe: () => sheenScene({ studio: true }) },
   { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },
+  { name: 'subsurface', recipe: subsurfaceScene },
+  { name: 'subsurface-back-lit', recipe: () => subsurfaceScene({ backLit: true }) },
+  { name: 'subsurface-studio', recipe: () => subsurfaceScene({ studio: true, backLit: true }) },
   { name: 'area-lights', recipe: areaLightScene },
   { name: 'area-lights-only', recipe: () => areaLightScene({ sunOff: true }) },
   { name: 'area-lights-portal', recipe: () => areaLightScene({ portal: true }) },
