@@ -9,7 +9,7 @@ import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { webGpuMemoryReport } from './glaze-webgpu-memory.js';
 import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from './glaze-webgpu-shadow-parts.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
-import { isWebGpuGlass, loadWebGpuGlassModule, requireWebGpuGlassModule, webGpuGlassBatchKey } from './glaze-webgpu-glass.js';
+import { loadWebGpuGlassModule, requireWebGpuGlassModule, webGpuBatchShadowFlags, webGpuGlassBatchKey } from './glaze-webgpu-glass.js';
 import {
   createWebGpuBatchDeformation,
   createWebGpuDeformationDefaults,
@@ -265,9 +265,8 @@ export class WebGPUGlazeRenderer {
     // Likewise a scene without a reflection probe never downloads the prefilter code for one.
     const probeModule = parts.some(part => probeMapOf(part)) ? await import('./glaze-webgpu-probes.js') : null;
     const heightModule = await loadHeightModule(parts);
-    const glassModule = await loadWebGpuGlassModule(parts);
     const backend = await WebGPUGlazeBackend.create(canvas, { transparent: Boolean(options.transparent) });
-    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, glassModule });
+    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, glassModule: await loadWebGpuGlassModule(parts) });
   }
 
   initializeResources() {
@@ -776,9 +775,7 @@ export class WebGPUGlazeRenderer {
         frontFace,
         cullMode,
         mirrored: group.mirrored,
-        castShadow: group.castShadow && group.alphaMode !== 'blend' && !isWebGpuGlass(group.parts[0].material),
-        castsTintedShadow: group.castShadow && (group.alphaMode === 'blend' || isWebGpuGlass(group.parts[0].material)),
-        glass: isWebGpuGlass(group.parts[0].material),
+        ...webGpuBatchShadowFlags(group),
         deformed,
         deform,
         floor: group.floor,
@@ -1350,27 +1347,22 @@ export class WebGPUGlazeRenderer {
       opaquePass.setBindGroup(2, batch.materialBindGroup);
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
-      if (!this.culling || batch.deformed) {
-        opaquePass.setBindGroup(1, batch.identityInstanceBindGroup);
-        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap });
-        drawCalls += 1;
-        trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
-        continue;
-      }
-
       const selection = batch.selection;
-      selectInstances(selection, {
-        instanceData: batch.instanceData,
-        instanceCount: batch.instanceCount,
-        stride: WEBGPU_INSTANCE_FLOATS,
-        bounds: batch.bounds,
-        levelErrors: batch.levelErrors,
-        planes: this.frustumPlanes,
-        viewProjection: this.viewProjection,
-        pixelsPerUnit,
-      });
-      if (selection.visibleCount === 0) continue;
-      if (selection.isEverything) {
+      const culled = this.culling && !batch.deformed;
+      if (culled) {
+        selectInstances(selection, {
+          instanceData: batch.instanceData,
+          instanceCount: batch.instanceCount,
+          stride: WEBGPU_INSTANCE_FLOATS,
+          bounds: batch.bounds,
+          levelErrors: batch.levelErrors,
+          planes: this.frustumPlanes,
+          viewProjection: this.viewProjection,
+          pixelsPerUnit,
+        });
+        if (selection.visibleCount === 0) continue;
+      }
+      if (!culled || selection.isEverything) {
         opaquePass.setBindGroup(1, batch.identityInstanceBindGroup);
         drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap });
         drawCalls += 1;
@@ -1399,10 +1391,7 @@ export class WebGPUGlazeRenderer {
       }
     }
 
-    if (glassPass) {
-      opaquePass = glassPass.follow(opaquePass, encoder, { resolveTarget: resolveDestination, depthOfFieldActive, frameBindGroup: activeFrameBindGroup });
-      activePipelineKey = null;
-    }
+    if (glassPass) [opaquePass, activePipelineKey] = [glassPass.follow(opaquePass, encoder, { resolveTarget: resolveDestination, depthOfFieldActive, frameBindGroup: activeFrameBindGroup }), null];
     if (this.blendBatches.length > 0) {
       const runTotal = this.translucentOrder.sort(this.blendBatches, this.view);
       this.blendBatchCursors.fill(0);

@@ -83,6 +83,13 @@ export function requireWebGpuGlassModule(parts, glassModule) {
   return hasGlass ? glassModule : null;
 }
 
+/** How a batch casts its shadow and which pass draws it: glass and blend parts cast a tinted shadow, the rest a depth shadow. */
+export function webGpuBatchShadowFlags({ castShadow, alphaMode, parts }) {
+  const glass = isWebGpuGlass(parts[0].material);
+  const tinted = alphaMode === 'blend' || glass;
+  return { castShadow: castShadow && !tinted, castsTintedShadow: castShadow && tinted, glass };
+}
+
 /** The per-batch glass values, which parts may share only when they agree, as WebGL2 batches its layer state. */
 export function webGpuGlassBatchKey(material) {
   if (!isWebGpuGlass(material)) return '';

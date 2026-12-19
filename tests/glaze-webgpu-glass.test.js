@@ -7,6 +7,7 @@ import {
   isWebGpuGlass,
   loadWebGpuGlassModule,
   requireWebGpuGlassModule,
+  webGpuBatchShadowFlags,
   webGpuGlassBatchKey,
   webGpuGlassOptionRefusals,
   webGpuGlassRefusals,
@@ -82,6 +83,14 @@ test('glass batches split by their glass values and the shadow passes what one f
   assert.ok(Math.abs(instance[23] - glassShadowTransmission(halfGlass)) < 1e-6);
   packWebGpuInstance(instance, 0, glassPart({ color: [1, 1, 1] }), false);
   assert.equal(instance[23], 0);
+});
+
+test('glass and blend batches cast a tinted shadow and only glass batches go to the glass pass', () => {
+  const flags = (alphaMode, material, castShadow = true) => webGpuBatchShadowFlags({ castShadow, alphaMode, parts: [{ material }] });
+  assert.deepEqual(flags('opaque', {}), { castShadow: true, castsTintedShadow: false, glass: false });
+  assert.deepEqual(flags('blend', { opacity: 0.5 }), { castShadow: false, castsTintedShadow: true, glass: false });
+  assert.deepEqual(flags('opaque', { transmission: 1 }), { castShadow: false, castsTintedShadow: true, glass: true });
+  assert.deepEqual(flags('opaque', { transmission: 1 }, false), { castShadow: false, castsTintedShadow: false, glass: true });
 });
 
 test('the glass uniforms and draw order follow WebGL2 drawGlassBatchFront', () => {
