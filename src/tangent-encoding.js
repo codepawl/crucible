@@ -63,6 +63,14 @@ export function packNormalsWithTangents(normals, tangents) {
   return packed;
 }
 
+/** `part "wall/0" (material "Brick")` for a geometry error, from whichever of the two names are known; empty when neither is. */
+export function describeGeometryOwner(part, material) {
+  const partName = part?.name ? `part ${JSON.stringify(String(part.name))}` : '';
+  const materialName = material?.name ? `material ${JSON.stringify(String(material.name))}` : '';
+  if (partName && materialName) return `${partName} (${materialName})`;
+  return partName || materialName;
+}
+
 function describeTangentsFound(tangents) {
   if (!(tangents instanceof Float32Array)) return `got ${tangents === null ? 'null' : Array.isArray(tangents) ? 'a plain array' : typeof tangents === 'object' ? tangents.constructor?.name ?? 'an object' : typeof tangents}`;
   return `got ${tangents.length} values, which fit ${tangents.length / 4} vertices`;

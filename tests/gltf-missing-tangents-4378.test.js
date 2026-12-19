@@ -4,8 +4,7 @@ import { parseGltf } from '../src/gltf.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { loadAllAgentSceneModules } from '../src/agent-scene-modules.js';
 import { assetCopyKey } from '../src/agent-scene-assets.js';
-import { validateGeometryTangents } from '../src/tangent-encoding.js';
-import { describeGeometryOwner } from '../src/renderer.js';
+import { describeGeometryOwner, validateGeometryTangents } from '../src/tangent-encoding.js';
 
 // Issue #4378: a GLB whose material has a normalTexture and whose primitives carry POSITION, NORMAL and TEXCOORD_0 but no
 // TANGENT failed scene_create with "Geometry tangents must be a Float32Array ...". The loader generates the tangents; this

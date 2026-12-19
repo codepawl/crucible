@@ -3,7 +3,7 @@ import { resolveBackground, clearColourFor } from './clear-colour.js';
 import { materialTags, MAX_MORPH_TARGETS, registeredFeatureCode, requireFeatureCode, requireHeightParallaxSupport, deformationSupport, requireDeformationSupport, texturedReplaceSupport, textureUpdateSupport, bloomPyramidSupport } from './shader-registry.js';
 import { mat4, mat3 } from 'gl-matrix';
 import { BLEND_FACTORS } from './blend-output.js';
-import { packNormalsWithTangents, validateGeometryTangents } from './tangent-encoding.js';
+import { describeGeometryOwner, packNormalsWithTangents, validateGeometryTangents } from './tangent-encoding.js';
 import { SPLAT_UNITS, requireSplatSupport, layerTextureSupport, LIGHT_SHADING_FEATURE, WETNESS_FEATURE, HEIGHT_MAP_FEATURE, DETAIL_NORMAL_FEATURE, FRAGMENT_SHADOW_POSITION_FEATURE, FADING_SHADOWS_FEATURE, VERTEX_OPACITY_FEATURE, SHADING_MODES, LIGHT_SHADING_MAXIMUM_SAMPLES, createVertexShader, TANGENT_FEATURE, vertexShader, liquidFragmentSource, createFragmentShader, liquidPassDrawer, createDepthFragmentShader, createBenchmarkVertexShader, benchmarkFragmentShader, viewTransformShader, createDepthVertexShader } from './shaders.js';
 import { asGlazeBackend, backendFor, createGlazeBackend, isGlazeBackend } from './glaze-backend.js';
 import { postFragment, createPostFragment, GRID_MOTION_STEP, GRID_DETAIL_STEP, NOISE_OCTAVES_STEP, localVolumeKindSteps, POST_STEPS, POST_STEPS_WITH_OPTIONAL_CODE, skyFragment } from './post.js';
@@ -1021,14 +1021,6 @@ function vertexAlphaLevel(value) {
 function vertexFourthComponent(geometry, vertex) {
   if (hasVertexAlpha(geometry)) return packVertexAlpha(geometry.colorAlpha[vertex], geometry.skyVisibility?.[vertex]);
   return vertexAlpha(geometry)[vertex];
-}
-
-/** `part "wall/0" (material "Brick")` for a geometry error, from whichever of the two names are known; empty when neither is. */
-export function describeGeometryOwner(part, material) {
-  const partName = part?.name ? `part ${JSON.stringify(String(part.name))}` : '';
-  const materialName = material?.name ? `material ${JSON.stringify(String(material.name))}` : '';
-  if (partName && materialName) return `${partName} (${materialName})`;
-  return partName || materialName;
 }
 
 export function interleaveColorsWithSkyVisibility(geometry) {
