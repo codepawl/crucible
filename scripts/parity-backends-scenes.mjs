@@ -41,6 +41,14 @@ function gradedScene() {
   return recipe;
 }
 
+// Depth of field (#4361) on the plain scene, focused near the plinth at the middle of the frame so the floor and the far wall
+// blur in front and behind it. The `look-depth-of-field` scene draws the same lens through camera.fStop, but with pattern textures.
+function depthOfFieldPlainScene() {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, depthOfField: { blur: 0.8, focusDistance: 4.9 } };
+  return recipe;
+}
+
 // Cascaded sun shadows (#4362). A low sun from the left throws long shadows across the visible floor. The port
 // measures the same FLIP as plain-pbr (about 0.003). With the WebGPU slices switched off the near scenes measure 0.008
 // to 0.022, so read the cascade rows against plain-pbr and not only against the 0.02 limit.
@@ -69,6 +77,7 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr', recipe: plainPbrScene },
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
   { name: 'pattern-box-mapped', recipe: patternScene },
+  { name: 'plain-pbr-depth-of-field', recipe: depthOfFieldPlainScene },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },

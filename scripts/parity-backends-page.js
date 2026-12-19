@@ -7,6 +7,7 @@ import { fitAgentShadow, resolveAgentShadow } from '../src/agent-look.js';
 import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { agentGroundPlacement, createAgentGround } from '../src/agent-ground.js';
 import { clayPartsFor } from '../src/clay-look.js';
+import { installCameraEffects, effectsWithFStop } from '../src/camera-effects.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import { loadViewTransformForRendererOptions } from '../src/view-transform-loading.js';
@@ -54,7 +55,14 @@ function rendererOptionsFor(scene, parts, placement) {
 // The renderers read the exposure from `frame.exposure`; `effects.exposure` is only the recipe's record of it, and the support check counts it as a post effect.
 function frameFor(scene, options, time) {
   const { exposure, ...effects } = scene.effects;
-  return { ...scene.camera, environment: options.environment, effects, exposure, time, lines: scene.environment.lines };
+  // A camera with an f-stop turns the lens blur on through effects, as the MCP preview does; neither renderer reads fStop off the frame.
+  return { ...scene.camera, environment: options.environment, effects: effectsWithFStop(effects, scene.camera), exposure, time, lines: scene.environment.lines };
+}
+
+// WebGL2 draws depth of field in an optional stage that reads the scene depth: the same installation the MCP preview makes.
+function createWebGl2Renderer(canvas, parts, options, frame) {
+  if (!(frame.effects.depthOfField?.blur > 0)) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
+  return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2', depth: true }).then(installCameraEffects);
 }
 
 function canvasPng(source, width, height) {
@@ -87,7 +95,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   canvas.width = width;
   canvas.height = height;
   document.body.append(canvas);
-  const renderer = await createGlazeRenderer(canvas, parts, { ...options, backend });
+  const renderer = backend === 'webgl2' ? await createWebGl2Renderer(canvas, parts, options, frame) : await createGlazeRenderer(canvas, parts, { ...options, backend });
   try {
     renderer.render(frame);
     return { support, png: canvasPng(canvas, width, height), drawnBy: renderer.constructor.name };
