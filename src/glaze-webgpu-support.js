@@ -9,6 +9,7 @@ import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
 import { lightMapRefusal } from './glaze-webgpu-light-map.js';
 import { webGpuTranslucentRefusals, webGpuTranslucentSceneRefusals } from './glaze-webgpu-translucent.js';
+import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
@@ -168,7 +169,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   retro: refuse('retro shading requires WebGL2 (#4363)'),
   ripples: DRAWN,
   splat: refuse('splat materials require WebGL2 (#4363)'),
-  subsurface: refuse('subsurface scattering requires WebGL2 (#4363)'),
+  subsurface: DRAWN,
   surfaceCover: refuse('surface cover requires WebGL2 (#4363)'),
   throughGlass: refuse('throughGlass requires WebGL2 (#4363)'),
   transmissionMap: refuse('transmission maps require WebGL2 (#4360)'),
@@ -215,7 +216,7 @@ const EFFECT_RULES = Object.freeze({
   ambientOcclusionRadius: DRAWN,
   vignette: DRAWN,
   grain: DRAWN,
-  autoExposure: refuse('auto exposure requires WebGL2 (#4361)'),
+  autoExposure: DRAWN,
   saturation: DRAWN,
   contrast: DRAWN,
   temperature: DRAWN,
@@ -237,6 +238,7 @@ const POST_PASS_EFFECTS = Object.freeze({
   temperature: value => value !== undefined && value !== 0,
   dither: value => value === true,
   depthOfField: blur => blur?.blur > 0,
+  autoExposure: value => value !== undefined,
   ambientOcclusion: value => value > 0,
 });
 
@@ -423,6 +425,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   checkEnvironment(options?.environment, reasons);
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}), ...webGpuTranslucentSceneRefusals(parts));
   for (const part of parts) checkPart(part, reasons);
+  reasons.push(...webGpuSubsurfaceOptionRefusals(parts, options ?? {}));
   return verdict(reasons);
 }
 

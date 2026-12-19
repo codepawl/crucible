@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { box, sphere } from '../src/geometry.js';
-import { attachWetMirror, flagWetMirrorParts, WET_MIRROR_SCALE, WET_MIRROR_OPTIONS, applyWaterReflection, attachWaterReflection, canReuseMirrorImage, findWaterSurface, waterMirrorLevel, waterMirrorWeight, WATER_BLUR_LIMIT_ROUGHNESS, WATER_MAXIMUM_BLUR_LEVEL, WATER_MIRROR_LOD_SCALE, WATER_MIRROR_MINIMUM_PIXEL_RADIUS } from '../src/water-reflection.js';
+import { createReflectionPacing, attachWetMirror, flagWetMirrorParts, WET_MIRROR_SCALE, WET_MIRROR_OPTIONS, applyWaterReflection, attachWaterReflection, canReuseMirrorImage, findWaterSurface, waterMirrorLevel, waterMirrorWeight, WATER_BLUR_LIMIT_ROUGHNESS, WATER_MAXIMUM_BLUR_LEVEL, WATER_MIRROR_LOD_SCALE, WATER_MIRROR_MINIMUM_PIXEL_RADIUS } from '../src/water-reflection.js';
 import { createTerrain } from '../src/terrain.js';
 import { createFragmentShader } from '../src/shaders.js';
 import { CrucibleRenderer } from '../src/renderer.js';
@@ -207,6 +207,41 @@ test('a part update, a lower camera and a changed canvas size each draw the mirr
   renderer.render(camera);
   assert.equal(mirrorFrames.length, 4);
   detach();
+});
+
+test('live pacing backs off under load and refreshes on reset, pause, recovery and exact frames', () => {
+  const pacing = createReflectionPacing({ targetFps: 30, windowSize: 2 });
+  const { renderer, mirrorFrames, detach } = reuseRig({ pacing });
+  function draw(milliseconds) {
+    pacing.sample(milliseconds);
+    renderer.render({ eye: [0, 20, 100], target: [0, 0, 0], time: ++time });
+  }
+  let time = 0;
+  [42, 42, 33, 33].forEach(draw);
+  assert.equal(pacing.updateEvery, 2);
+  assert.deepEqual(mirrorFrames.map(frame => frame.time), [1, 3]);
+  renderer.exactFrames = true;
+  [40, 40].forEach(draw);
+  assert.equal(mirrorFrames.length, 4);
+  renderer.exactFrames = false;
+  pacing.reset();
+  draw(40);
+  assert.equal(mirrorFrames.length, 5);
+  draw(40);
+  assert.equal(pacing.updateEvery, 2);
+  [20, 20].forEach(draw);
+  assert.equal(pacing.updateEvery, 1);
+  [40, 40, 1000].forEach(draw);
+  assert.equal(pacing.updateEvery, 1);
+  detach();
+});
+
+test('live pacing requires bounded numeric options and elapsed times', () => {
+  assert.throws(() => createReflectionPacing({ targetFps: 0 }), /targetFps/);
+  assert.throws(() => createReflectionPacing({ windowSize: 2.4 }), /windowSize/);
+  assert.throws(() => createReflectionPacing({ targetFps: [] }), /numbers/);
+  assert.throws(() => createReflectionPacing().sample(-1), /milliseconds/);
+  assert.throws(() => reuseRig({ pacing: true }), /createReflectionPacing/);
 });
 
 test('updateEvery 2 keeps the picture for one lit frame after each draw, and detaching puts updateParts back', () => {
