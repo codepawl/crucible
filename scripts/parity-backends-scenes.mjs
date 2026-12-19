@@ -221,7 +221,7 @@ const PLAIN_SCENES = Object.freeze([
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
-const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height', 'tex-box-mask', 'tex-box-blend', 'tex-blend']);
+const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height', 'tex-box-mask', 'tex-box-blend', 'tex-blend']);
 
 // Clip planes (#4362). The rig stands 1 m tall, so a plane at 0.55 m cuts the core, the drum and the ring open and their shadows with them.
 // `clip-part-planes` also gives the drum planes of its own, which replace the renderer's, and exempts the core with an empty list.
