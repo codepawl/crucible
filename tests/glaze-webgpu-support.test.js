@@ -182,7 +182,7 @@ test('the ported texture maps are allowed and a descriptor WebGPU cannot match i
   }
   const tangentGeometry = { ...plainPart.geometry, tangents: new Float32Array(4) };
   const tangentPart = { ...plainPart, geometry: tangentGeometry, material: { ...plainPart.material, normalMap: { image } } };
-  assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /tangents.*\(#4360\)$/);
+  assert.equal(supportsWebGpuGlazeScene([tangentPart]).supported, true, 'a normal map on glTF tangents is drawn with the supplied frame');
 });
 
 test('a height-mapped material draws parallax on WebGPU, with the cases WebGL2 throws on refused (#4360)', () => {
@@ -224,7 +224,7 @@ test('a box-mapped pattern material draws on WebGPU, with the cases WebGPU canno
   assert.match(badAxis.reason, /boxMapAxis.*\(#4360\)$/);
   for (const alphaMode of ['mask', 'blend']) {
     const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, alphaMode } }]);
-    assert.match(verdict.reason, /box mapping with alphaMode.*\(#4360\)$/, alphaMode);
+    assert.equal(verdict.supported, true, `a box-mapped ${alphaMode} material`);
   }
   const layered = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, layerMaps: [{}] } }]);
   assert.equal(layered.supported, false, 'a layered pattern still bakes layer maps WebGPU does not draw');
@@ -249,7 +249,7 @@ test('frames carrying fields the WebGPU renderer does not read are refused', () 
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const refusedEffects = { autoExposure: true, motionBlur: { shutter: 0.2 }, bloom: { strength: 1, keepHue: true } };
+  const refusedEffects = { motionBlur: { shutter: 0.2 }, bloom: { strength: 1, keepHue: true } };
   for (const [effect, value] of Object.entries(refusedEffects)) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
     assert.equal(verdict.supported, false, effect);
@@ -287,6 +287,15 @@ test('depth of field needs an hdr renderer like the other post effects (#4361)',
   const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { depthOfField: { blur: 0.5 } } }, { hdr: false });
   assert.equal(verdict.supported, false);
   assert.match(verdict.reason, /effects\.depthOfField is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
+});
+
+test('auto exposure is drawn by the WebGPU post pass and needs an hdr renderer (#4361)', () => {
+  for (const autoExposure of [{}, { metering: 'centre-weighted', key: 0.2, minimum: 0.5, maximum: 2, speed: 3 }]) {
+    assert.deepEqual(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { autoExposure } }, { hdr: true }), { supported: true, reasons: [], reason: null });
+  }
+  const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { autoExposure: {} } }, { hdr: false });
+  assert.equal(verdict.supported, false);
+  assert.match(verdict.reason, /effects\.autoExposure is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
 });
 
 test('a drawn post effect needs an hdr renderer', () => {

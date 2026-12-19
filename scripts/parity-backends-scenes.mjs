@@ -146,6 +146,14 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Auto exposure (#4361) on the plain scene. The defaults clamp at a limit on a dark frame, which a wrong meter would also reach, so each
+// scene sets limits wide enough that the exposure each backend chooses sits strictly between them. The run prints both choices.
+function autoExposureScene(autoExposure) {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, autoExposure: { minimum: 0.05, maximum: 16, ...autoExposure } };
+  return recipe;
+}
+
 // Opaque water (#4364): a small sea with ocean foam, ripples, a colour ramp and glint, a rock that stands in the water and one that
 // lies under it. The frame time is fixed, because the ripples, the swell and the sparkles move with it.
 const WATER_TIME = 1.7;
@@ -261,6 +269,10 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-depth-of-field', recipe: depthOfFieldPlainScene },
   { name: 'plain-pbr-ambient-occlusion', recipe: () => ambientOcclusionPlainScene(0.8, 0.5) },
   { name: 'plain-pbr-ambient-occlusion-wide', recipe: () => ambientOcclusionPlainScene(1, 1.4) },
+  { name: 'plain-pbr-auto-exposure', recipe: () => autoExposureScene({ key: 0.12 }) },
+  // The frame before this one looks at the model from close, so the exposure steps from its value and the adapt path runs, not the snap.
+  { name: 'plain-pbr-auto-exposure-adapting', recipe: () => autoExposureScene({ key: 0.12, speed: 1 }), warmup: { time: -0.5, eye: [-0.5, 0.8, 1.1], target: [0, 0.3, 0] } },
+  { name: 'plain-pbr-auto-exposure-centre', recipe: () => autoExposureScene({ key: 0.12, metering: 'centre-weighted' }) },
   { name: 'plain-pbr-clear-coat', recipe: clearCoatScene },
   { name: 'plain-pbr-clear-coat-studio', recipe: () => clearCoatScene({ studio: true }) },
   { name: 'plain-pbr-clear-coat-hdri', recipe: () => clearCoatScene({ hdri: 'studio-softbox' }) },
@@ -294,7 +306,7 @@ const PLAIN_SCENES = Object.freeze([
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
-const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height']);
+const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-normal-tangents', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height', 'tex-box-mask', 'tex-box-blend', 'tex-blend']);
 
 // Clip planes (#4362). The rig stands 1 m tall, so a plane at 0.55 m cuts the core, the drum and the ring open and their shadows with them.
 // `clip-part-planes` also gives the drum planes of its own, which replace the renderer's, and exempts the core with an empty list.
@@ -333,7 +345,7 @@ const PATCHED_SCENES = Object.freeze([
 /** Every scene for the parity check: name, recipe and the motion time to draw it at (0 for a still). */
 export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
-  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0 });
+  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
   return frames;
