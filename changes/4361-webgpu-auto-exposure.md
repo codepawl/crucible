@@ -1,0 +1,1 @@
+- Frames with `effects.autoExposure` draw on WebGPU, which meters and adapts the exposure on the GPU like WebGL2 (#4361)

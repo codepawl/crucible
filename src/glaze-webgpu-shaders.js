@@ -7,6 +7,7 @@ import {
   MATERIAL_MAP_ROUGHNESS_WGSL,
   MATERIAL_MAP_SAMPLES_WGSL,
 } from './glaze-webgpu-material-map-wgsl.js';
+import { TANGENT_FRAGMENT_WGSL, TANGENT_VERTEX_INPUT_WGSL, TANGENT_VERTEX_OUTPUT_WGSL, tangentVertexAssignWgsl, withSuppliedTangents } from './glaze-webgpu-tangents.js';
 import { LIGHT_BINDINGS_WGSL, LIGHT_RADIANCE_WGSL, LIGHT_SAMPLE_WGSL, LIGHT_VERTEX_ASSIGN_WGSL, LIGHT_VERTEX_INPUT_WGSL, LIGHT_VERTEX_OUTPUT_WGSL } from './glaze-webgpu-light-map.js';
 import { DETAIL_BINDINGS_WGSL, DETAIL_NORMAL_WGSL, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
 import {
@@ -25,6 +26,7 @@ import { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-re
 import { CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
 import { CLEAR_COAT_CALL_WGSL, CLEAR_COAT_WGSL } from './glaze-webgpu-surface-lobes.js';
 import { SHEEN_CALL_WGSL, SHEEN_WGSL } from './glaze-webgpu-sheen.js';
+import { SUBSURFACE_CALL_WGSL, SUBSURFACE_WGSL } from './glaze-webgpu-subsurface.js';
 import { AREA_LIGHT_FLOATS, AREA_LIGHT_LOOP_WGSL, AREA_LIGHT_STRUCT_WGSL, areaLightOffsets } from './glaze-webgpu-area-lights.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
@@ -161,6 +163,9 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   alphaAndMaterial: vec4<f32>,
   coatLobe: vec4<f32>,
   sheenLobe: vec4<f32>,
+  lightLinkingSlot: vec4<f32>,
+  subsurfaceLobe: vec4<f32>,
+  subsurfaceColor: vec4<f32>,
 };`;
 
 const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
@@ -528,7 +533,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -559,9 +564,10 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
     : '';
   if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
-  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') : '';
+  if (tangents && (!hasBaseMap || detail)) throw new Error('Supplied tangents shade a normal map of the textured shader without a detail map. Fix: pass hasBaseMap: true and detail: false with tangents: true.');
+  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') + (tangents ? TANGENT_FRAGMENT_WGSL : '') : '';
   const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') + (lightMap ? LIGHT_SAMPLE_WGSL : '') : '';
-  const normalBlock = detail ? DETAIL_NORMAL_WGSL : MATERIAL_MAP_NORMAL_WGSL;
+  const normalBlock = detail ? DETAIL_NORMAL_WGSL : (tangents ? withSuppliedTangents(MATERIAL_MAP_NORMAL_WGSL) : MATERIAL_MAP_NORMAL_WGSL);
   const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
     ? 'select(1.0, sampledBase.a, hasBaseMapFlag)'
@@ -594,13 +600,13 @@ struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) worldPosition: vec3<f32>,
   @location(1) @interpolate(perspective, centroid) worldNormal: vec3<f32>,
-  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${waterVertexField}
+  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${waterVertexField}${tangents ? TANGENT_VERTEX_OUTPUT_WGSL : ''}
 };
 
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @location(1) normal: vec3<f32>,${uvLocationArg}${waterVertexInput}
+  @location(1) normal: vec3<f32>,${uvLocationArg}${waterVertexInput}${tangents ? TANGENT_VERTEX_INPUT_WGSL : ''}
   @builtin(instance_index) instanceIndex: u32,
 ${vertexIndexArg}) -> VertexOutput {
   let instanceId = visibleIndices[instanceIndex];
@@ -617,7 +623,7 @@ ${deformVertexBody}
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
   output.worldNormal = normalize(normalMatrix * deformedNormal);
-  output.instanceId = instanceId;${uvAssign}${waterVertexAssign}
+  output.instanceId = instanceId;${uvAssign}${waterVertexAssign}${tangents ? tangentVertexAssignWgsl(deformed) : ''}
   return output;
 }
 
@@ -790,6 +796,7 @@ fn studioEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
 
 ${CLEAR_COAT_WGSL}
 ${SHEEN_WGSL}
+${SUBSURFACE_WGSL}
 ${transformWgsl}
 
 fn displayRadiance(radiance: vec3<f32>, exposure: f32, hdrEnabled: f32) -> vec3<f32> {
@@ -992,7 +999,7 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewD
     blendSpecular += surroundingsSpecular;
     radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;
   }
-${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
+${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
 ${water?.afterEmission ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
@@ -1029,12 +1036,13 @@ export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
 // resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
-// occlusion: strength, then the texel size of the half-resolution occlusion target.
+// occlusion: strength, then the texel size of the half-resolution occlusion target. exposure: the auto exposure scale (1 when off), then three free slots.
 struct PostUniforms {
   resolution: vec4<f32>,
   grade: vec4<f32>,
   finish: vec4<f32>,
   occlusion: vec4<f32>,
+  exposure: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> post: PostUniforms;
 @group(0) @binding(3) var bloomTexture: texture_2d<f32>;
@@ -1099,6 +1107,8 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   if (post.finish.y > 0.0) {
     color += textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
   }
+  // Auto exposure scales the frame, bloom included, before the tone map (src/auto-exposure.js).
+  color = color * post.exposure.x;
   let mapped = selectedViewTransform(color);
   color = pow(mapped, vec3<f32>(1.0 / 2.2));
   // The grade runs on the display colour, in the order of the WebGL2 post pass.
