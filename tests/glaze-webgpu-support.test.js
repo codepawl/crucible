@@ -224,7 +224,7 @@ test('a box-mapped pattern material draws on WebGPU, with the cases WebGPU canno
   assert.match(badAxis.reason, /boxMapAxis.*\(#4360\)$/);
   for (const alphaMode of ['mask', 'blend']) {
     const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, alphaMode } }]);
-    assert.match(verdict.reason, /box mapping with alphaMode.*\(#4360\)$/, alphaMode);
+    assert.equal(verdict.supported, true, `a box-mapped ${alphaMode} material`);
   }
   const layered = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, layerMaps: [{}] } }]);
   assert.equal(layered.supported, false, 'a layered pattern still bakes layer maps WebGPU does not draw');
