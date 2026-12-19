@@ -5,16 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" /><meta name="theme-color" content="#111114" media="(prefers-color-scheme: dark)" />
     <link rel="preload" href="/fonts/plus-jakarta-sans-latin-3.woff2" as="font" type="font/woff2" crossorigin /><link rel="preload" href="/fonts/inter-latin-6.woff2" as="font" type="font/woff2" crossorigin />
-    <meta name="description" content="Three seeded cloud meshes with soft lobes and a six-step cool-to-warm toon ramp over an ocean mesh." />
+    <meta name="description" content="Three cloud towers over the sea, shaded in six bands from cool shadow to warm light." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Crucible" />
-    <meta property="og:title" content="Cumulus towers: procedural cloud lobes over ocean waves - Crucible" />
-    <meta property="og:description" content="Three seeded cloud meshes with soft lobes and a six-step cool-to-warm toon ramp over an ocean mesh." />
+    <meta property="og:title" content="Cumulus towers: soft cloud lobes over the sea - Crucible" />
+    <meta property="og:description" content="Three cloud towers over the sea, shaded in six bands from cool shadow to warm light." />
     <meta property="og:url" content="https://crucible.codepawl.com/recipe-cumulus-towers" />
     <meta property="og:image" content="https://crucible.codepawl.com/recipes/cumulus-towers.webp" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href="https://crucible.codepawl.com/recipe-cumulus-towers" />
-    <title>Cumulus towers: procedural cloud lobes over ocean waves - Crucible</title>
+    <title>Cumulus towers: soft cloud lobes over the sea - Crucible</title>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" /><link rel="icon" href="/favicon.ico?v=2" sizes="48x48" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script defer src="/analytics.js" data-cf-site="d25c310f7f5c46049586a2ddc0e57b03"></script>
   </head>
@@ -41,63 +41,25 @@
     <main id="content">
       <header class="page-hero">
         <p class="recipe-back"><a href="/recipes"><svg class="icon" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M8.85 4.65a.5.5 0 0 0-.7 0l-5 5a.5.5 0 0 0 0 .7l5 5a.5.5 0 0 0 .7-.7L4.71 10.5H16.5a.5.5 0 0 0 0-1H4.71l4.14-4.15a.5.5 0 0 0 0-.7Z"/></svg>Recipes</a></p>
-        <h1>Cumulus towers: procedural cloud lobes over ocean waves</h1>
+        <h1>Cumulus towers: soft cloud lobes over the sea</h1>
       </header>
-      <figure class="recipe-still"><img src="/recipes/cumulus-towers.webp" width="960" height="540" alt="Cumulus towers: procedural cloud lobes over ocean waves: Cumulus towers" /></figure>
-      <div class="recipe-why"><p>Each cloud is a declarative cloud geometry with three nested levels of soft lobes and a flat base, seeded separately so the three towers read as distinct shapes.</p><p>A six-step toon ramp shifts shadows cool blue-grey and highlights warm cream under a physical sky.</p></div>
+      <figure class="recipe-still"><img src="/recipes/cumulus-towers.webp" width="1920" height="1080" alt="Cumulus towers: soft cloud lobes over the sea: Cumulus towers" /></figure>
+      <div class="recipe-why"><p>Each cloud is one cloud shape: three layers of soft lobes on a flat base. A different seed gives each tower its own outline.</p><p>Six flat shading bands turn the shadows a cool blue-grey and the lit sides a warm cream, under a physical sky.</p></div>
       <section class="recipe-code" aria-labelledby="scene-code-title">
         <div class="recipe-code-heading"><h2 id="scene-code-title">Scene code</h2><button type="button" data-copy-code="scene-code">Copy</button></div>
-        <pre data-highlight-lines="1-6"><code id="scene-code">{
+        <pre><code id="scene-code">{
   &quot;format&quot;: &quot;crucible.scene&quot;,
-  &quot;schemaVersion&quot;: 1,
+  &quot;schemaVersion&quot;: 2,
   &quot;geometries&quot;: [
     {
       &quot;id&quot;: &quot;sea&quot;,
       &quot;type&quot;: &quot;mesh&quot;,
-      &quot;base&quot;: {
-        &quot;type&quot;: &quot;box&quot;,
-        &quot;bevel&quot;: 0.002
-      },
+      &quot;base&quot;: { &quot;type&quot;: &quot;box&quot;, &quot;bevel&quot;: 0.002 },
       &quot;edits&quot;: [
-        {
-          &quot;op&quot;: &quot;delete&quot;,
-          &quot;select&quot;: {
-            &quot;not&quot;: {
-              &quot;normal&quot;: [
-                0,
-                1,
-                0
-              ],
-              &quot;maxAngle&quot;: 10
-            }
-          }
-        },
-        {
-          &quot;op&quot;: &quot;subdivide_edges&quot;,
-          &quot;edges&quot;: {
-            &quot;all&quot;: true
-          },
-          &quot;cuts&quot;: 16
-        },
-        {
-          &quot;op&quot;: &quot;subdivide&quot;,
-          &quot;levels&quot;: 3
-        },
-        {
-          &quot;op&quot;: &quot;set_position&quot;,
-          &quot;position&quot;: {
-            &quot;mul&quot;: [
-              {
-                &quot;attr&quot;: &quot;position&quot;
-              },
-              [
-                600,
-                1,
-                600
-              ]
-            ]
-          }
-        },
+        { &quot;op&quot;: &quot;delete&quot;, &quot;select&quot;: { &quot;not&quot;: { &quot;normal&quot;: [0, 1, 0], &quot;maxAngle&quot;: 10 } } },
+        { &quot;op&quot;: &quot;subdivide_edges&quot;, &quot;edges&quot;: { &quot;all&quot;: true }, &quot;cuts&quot;: 16 },
+        { &quot;op&quot;: &quot;subdivide&quot;, &quot;levels&quot;: 3 },
+        { &quot;op&quot;: &quot;set_position&quot;, &quot;position&quot;: { &quot;mul&quot;: [{ &quot;attr&quot;: &quot;position&quot; }, [600, 1, 600]] } },
         {
           &quot;op&quot;: &quot;ocean&quot;,
           &quot;axis&quot;: &quot;y&quot;,
@@ -122,21 +84,9 @@
       &quot;unionSoftness&quot;: 0.3,
       &quot;resolution&quot;: 112,
       &quot;levels&quot;: [
-        {
-          &quot;count&quot;: 6,
-          &quot;sizeRatio&quot;: 1,
-          &quot;softness&quot;: 0.4
-        },
-        {
-          &quot;count&quot;: 60,
-          &quot;sizeRatio&quot;: 0.34,
-          &quot;softness&quot;: 0.28
-        },
-        {
-          &quot;count&quot;: 300,
-          &quot;sizeRatio&quot;: 0.15,
-          &quot;softness&quot;: 0.3
-        }
+        { &quot;count&quot;: 6, &quot;sizeRatio&quot;: 1, &quot;softness&quot;: 0.4 },
+        { &quot;count&quot;: 60, &quot;sizeRatio&quot;: 0.34, &quot;softness&quot;: 0.28 },
+        { &quot;count&quot;: 300, &quot;sizeRatio&quot;: 0.15, &quot;softness&quot;: 0.3 }
       ]
     },
     {
@@ -150,21 +100,9 @@
       &quot;unionSoftness&quot;: 0.3,
       &quot;resolution&quot;: 112,
       &quot;levels&quot;: [
-        {
-          &quot;count&quot;: 6,
-          &quot;sizeRatio&quot;: 1,
-          &quot;softness&quot;: 0.4
-        },
-        {
-          &quot;count&quot;: 60,
-          &quot;sizeRatio&quot;: 0.34,
-          &quot;softness&quot;: 0.28
-        },
-        {
-          &quot;count&quot;: 300,
-          &quot;sizeRatio&quot;: 0.15,
-          &quot;softness&quot;: 0.3
-        }
+        { &quot;count&quot;: 6, &quot;sizeRatio&quot;: 1, &quot;softness&quot;: 0.4 },
+        { &quot;count&quot;: 60, &quot;sizeRatio&quot;: 0.34, &quot;softness&quot;: 0.28 },
+        { &quot;count&quot;: 300, &quot;sizeRatio&quot;: 0.15, &quot;softness&quot;: 0.3 }
       ]
     },
     {
@@ -178,21 +116,9 @@
       &quot;unionSoftness&quot;: 0.3,
       &quot;resolution&quot;: 112,
       &quot;levels&quot;: [
-        {
-          &quot;count&quot;: 6,
-          &quot;sizeRatio&quot;: 1,
-          &quot;softness&quot;: 0.4
-        },
-        {
-          &quot;count&quot;: 60,
-          &quot;sizeRatio&quot;: 0.34,
-          &quot;softness&quot;: 0.28
-        },
-        {
-          &quot;count&quot;: 300,
-          &quot;sizeRatio&quot;: 0.15,
-          &quot;softness&quot;: 0.3
-        }
+        { &quot;count&quot;: 6, &quot;sizeRatio&quot;: 1, &quot;softness&quot;: 0.4 },
+        { &quot;count&quot;: 60, &quot;sizeRatio&quot;: 0.34, &quot;softness&quot;: 0.28 },
+        { &quot;count&quot;: 300, &quot;sizeRatio&quot;: 0.15, &quot;softness&quot;: 0.3 }
       ]
     }
   ],
@@ -200,134 +126,49 @@
     {
       &quot;id&quot;: &quot;water&quot;,
       &quot;tag&quot;: &quot;water&quot;,
-      &quot;color&quot;: [
-        0.001,
-        0.014,
-        0.032
-      ],
+      &quot;color&quot;: [0.001, 0.014, 0.032],
       &quot;metallic&quot;: 0,
       &quot;roughness&quot;: 0.18,
-      &quot;absorption&quot;: [
-        0.7,
-        0.16,
-        0.04
-      ],
+      &quot;absorption&quot;: [0.7, 0.16, 0.04],
       &quot;turbidity&quot;: 0.04
     },
     {
       &quot;id&quot;: &quot;cumulus&quot;,
-      &quot;color&quot;: [
-        0.9,
-        0.9,
-        0.9
-      ],
+      &quot;color&quot;: [0.9, 0.9, 0.9],
       &quot;metallic&quot;: 0,
       &quot;roughness&quot;: 1,
       &quot;toon&quot;: 6,
       &quot;toonColors&quot;: [
-        [
-          0.3,
-          0.38,
-          0.52
-        ],
-        [
-          0.5,
-          0.58,
-          0.7
-        ],
-        [
-          0.72,
-          0.77,
-          0.86
-        ],
-        [
-          0.95,
-          0.94,
-          0.92
-        ],
-        [
-          1.2,
-          1.1,
-          0.95
-        ],
-        [
-          1.4,
-          1.22,
-          1
-        ]
+        [0.3, 0.38, 0.52], [0.5, 0.58, 0.7], [0.72, 0.77, 0.86], [0.95, 0.94, 0.92],
+        [1.2, 1.1, 0.95], [1.4, 1.22, 1]
       ],
-      &quot;toonRim&quot;: {
-        &quot;color&quot;: [
-          1.58,
-          1.5,
-          1.36
-        ],
-        &quot;strength&quot;: 3.8,
-        &quot;power&quot;: 3.6
-      },
-      &quot;toonBase&quot;: {
-        &quot;color&quot;: [
-          0.82,
-          0.96,
-          1.12
-        ],
-        &quot;strength&quot;: 0.82
-      }
+      &quot;toonRim&quot;: { &quot;color&quot;: [1.58, 1.5, 1.36], &quot;strength&quot;: 3.8, &quot;power&quot;: 3.6 },
+      &quot;toonBase&quot;: { &quot;color&quot;: [0.82, 0.96, 1.12], &quot;strength&quot;: 0.82 }
     }
   ],
   &quot;nodes&quot;: [
-    {
-      &quot;id&quot;: &quot;sea&quot;,
-      &quot;geometry&quot;: &quot;sea&quot;,
-      &quot;material&quot;: &quot;water&quot;
-    },
+    { &quot;id&quot;: &quot;sea&quot;, &quot;geometry&quot;: &quot;sea&quot;, &quot;material&quot;: &quot;water&quot; },
     {
       &quot;id&quot;: &quot;tower-left&quot;,
       &quot;geometry&quot;: &quot;tower-left&quot;,
       &quot;material&quot;: &quot;cumulus&quot;,
-      &quot;translation&quot;: [
-        -52,
-        10,
-        -34
-      ]
+      &quot;translation&quot;: [-52, 10, -34]
     },
     {
       &quot;id&quot;: &quot;tower-middle&quot;,
       &quot;geometry&quot;: &quot;tower-middle&quot;,
       &quot;material&quot;: &quot;cumulus&quot;,
-      &quot;translation&quot;: [
-        10,
-        10,
-        -90
-      ]
+      &quot;translation&quot;: [10, 10, -90]
     },
     {
       &quot;id&quot;: &quot;tower-right&quot;,
       &quot;geometry&quot;: &quot;tower-right&quot;,
       &quot;material&quot;: &quot;cumulus&quot;,
-      &quot;translation&quot;: [
-        66,
-        10,
-        -50
-      ]
+      &quot;translation&quot;: [66, 10, -50]
     }
   ],
-  &quot;camera&quot;: {
-    &quot;eye&quot;: [
-      0,
-      5,
-      72
-    ],
-    &quot;target&quot;: [
-      0,
-      32,
-      -40
-    ],
-    &quot;fov&quot;: 50
-  },
-  &quot;effects&quot;: {
-    &quot;exposure&quot;: 0.85
-  },
+  &quot;camera&quot;: { &quot;eye&quot;: [0, 5, 72], &quot;target&quot;: [0, 32, -40], &quot;fov&quot;: 50 },
+  &quot;effects&quot;: { &quot;exposure&quot;: 0.85 },
   &quot;environment&quot;: {
     &quot;sky&quot;: {
       &quot;type&quot;: &quot;physical&quot;,

@@ -1,54 +1,16 @@
 {
   "format": "crucible.scene",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "geometries": [
     {
       "id": "sea",
       "type": "mesh",
-      "base": {
-        "type": "box",
-        "bevel": 0.002
-      },
+      "base": { "type": "box", "bevel": 0.002 },
       "edits": [
-        {
-          "op": "delete",
-          "select": {
-            "not": {
-              "normal": [
-                0,
-                1,
-                0
-              ],
-              "maxAngle": 10
-            }
-          }
-        },
-        {
-          "op": "subdivide_edges",
-          "edges": {
-            "all": true
-          },
-          "cuts": 16
-        },
-        {
-          "op": "subdivide",
-          "levels": 3
-        },
-        {
-          "op": "set_position",
-          "position": {
-            "mul": [
-              {
-                "attr": "position"
-              },
-              [
-                600,
-                1,
-                600
-              ]
-            ]
-          }
-        },
+        { "op": "delete", "select": { "not": { "normal": [0, 1, 0], "maxAngle": 10 } } },
+        { "op": "subdivide_edges", "edges": { "all": true }, "cuts": 16 },
+        { "op": "subdivide", "levels": 3 },
+        { "op": "set_position", "position": { "mul": [{ "attr": "position" }, [600, 1, 600]] } },
         {
           "op": "ocean",
           "axis": "y",
@@ -73,21 +35,9 @@
       "unionSoftness": 0.3,
       "resolution": 112,
       "levels": [
-        {
-          "count": 6,
-          "sizeRatio": 1,
-          "softness": 0.4
-        },
-        {
-          "count": 60,
-          "sizeRatio": 0.34,
-          "softness": 0.28
-        },
-        {
-          "count": 300,
-          "sizeRatio": 0.15,
-          "softness": 0.3
-        }
+        { "count": 6, "sizeRatio": 1, "softness": 0.4 },
+        { "count": 60, "sizeRatio": 0.34, "softness": 0.28 },
+        { "count": 300, "sizeRatio": 0.15, "softness": 0.3 }
       ]
     },
     {
@@ -101,21 +51,9 @@
       "unionSoftness": 0.3,
       "resolution": 112,
       "levels": [
-        {
-          "count": 6,
-          "sizeRatio": 1,
-          "softness": 0.4
-        },
-        {
-          "count": 60,
-          "sizeRatio": 0.34,
-          "softness": 0.28
-        },
-        {
-          "count": 300,
-          "sizeRatio": 0.15,
-          "softness": 0.3
-        }
+        { "count": 6, "sizeRatio": 1, "softness": 0.4 },
+        { "count": 60, "sizeRatio": 0.34, "softness": 0.28 },
+        { "count": 300, "sizeRatio": 0.15, "softness": 0.3 }
       ]
     },
     {
@@ -129,21 +67,9 @@
       "unionSoftness": 0.3,
       "resolution": 112,
       "levels": [
-        {
-          "count": 6,
-          "sizeRatio": 1,
-          "softness": 0.4
-        },
-        {
-          "count": 60,
-          "sizeRatio": 0.34,
-          "softness": 0.28
-        },
-        {
-          "count": 300,
-          "sizeRatio": 0.15,
-          "softness": 0.3
-        }
+        { "count": 6, "sizeRatio": 1, "softness": 0.4 },
+        { "count": 60, "sizeRatio": 0.34, "softness": 0.28 },
+        { "count": 300, "sizeRatio": 0.15, "softness": 0.3 }
       ]
     }
   ],
@@ -151,134 +77,49 @@
     {
       "id": "water",
       "tag": "water",
-      "color": [
-        0.001,
-        0.014,
-        0.032
-      ],
+      "color": [0.001, 0.014, 0.032],
       "metallic": 0,
       "roughness": 0.18,
-      "absorption": [
-        0.7,
-        0.16,
-        0.04
-      ],
+      "absorption": [0.7, 0.16, 0.04],
       "turbidity": 0.04
     },
     {
       "id": "cumulus",
-      "color": [
-        0.9,
-        0.9,
-        0.9
-      ],
+      "color": [0.9, 0.9, 0.9],
       "metallic": 0,
       "roughness": 1,
       "toon": 6,
       "toonColors": [
-        [
-          0.3,
-          0.38,
-          0.52
-        ],
-        [
-          0.5,
-          0.58,
-          0.7
-        ],
-        [
-          0.72,
-          0.77,
-          0.86
-        ],
-        [
-          0.95,
-          0.94,
-          0.92
-        ],
-        [
-          1.2,
-          1.1,
-          0.95
-        ],
-        [
-          1.4,
-          1.22,
-          1
-        ]
+        [0.3, 0.38, 0.52], [0.5, 0.58, 0.7], [0.72, 0.77, 0.86], [0.95, 0.94, 0.92],
+        [1.2, 1.1, 0.95], [1.4, 1.22, 1]
       ],
-      "toonRim": {
-        "color": [
-          1.58,
-          1.5,
-          1.36
-        ],
-        "strength": 3.8,
-        "power": 3.6
-      },
-      "toonBase": {
-        "color": [
-          0.82,
-          0.96,
-          1.12
-        ],
-        "strength": 0.82
-      }
+      "toonRim": { "color": [1.58, 1.5, 1.36], "strength": 3.8, "power": 3.6 },
+      "toonBase": { "color": [0.82, 0.96, 1.12], "strength": 0.82 }
     }
   ],
   "nodes": [
-    {
-      "id": "sea",
-      "geometry": "sea",
-      "material": "water"
-    },
+    { "id": "sea", "geometry": "sea", "material": "water" },
     {
       "id": "tower-left",
       "geometry": "tower-left",
       "material": "cumulus",
-      "translation": [
-        -52,
-        10,
-        -34
-      ]
+      "translation": [-52, 10, -34]
     },
     {
       "id": "tower-middle",
       "geometry": "tower-middle",
       "material": "cumulus",
-      "translation": [
-        10,
-        10,
-        -90
-      ]
+      "translation": [10, 10, -90]
     },
     {
       "id": "tower-right",
       "geometry": "tower-right",
       "material": "cumulus",
-      "translation": [
-        66,
-        10,
-        -50
-      ]
+      "translation": [66, 10, -50]
     }
   ],
-  "camera": {
-    "eye": [
-      0,
-      5,
-      72
-    ],
-    "target": [
-      0,
-      32,
-      -40
-    ],
-    "fov": 50
-  },
-  "effects": {
-    "exposure": 0.85
-  },
+  "camera": { "eye": [0, 5, 72], "target": [0, 32, -40], "fov": 50 },
+  "effects": { "exposure": 0.85 },
   "environment": {
     "sky": {
       "type": "physical",

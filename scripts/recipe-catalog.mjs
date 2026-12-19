@@ -27,7 +27,7 @@ export const RECIPES = [
     summary: 'The same lamp, the same light, two display curves.',
     why: [
       'The view transform turns scene light into the pixels on screen. ACES pushes the bright orange of the bulb toward yellow and adds contrast. AgX keeps the shade orange and rolls the bulb off to a warm white.',
-      'Pick it on purpose: ACES is the default, AgX suits lit scenes and matches Blender, neutral keeps product colours as authored.',
+      'Pick one on purpose: ACES is the default, AgX holds the colour of bright lights, and neutral keeps product colours as authored.',
     ],
     frames: [
       { id: 'before', label: 'ACES', time: 0 },
@@ -50,11 +50,11 @@ export const RECIPES = [
   },
   {
     slug: 'cumulus-towers',
-    title: 'Cumulus towers: procedural cloud lobes over ocean waves',
-    summary: 'Three seeded cloud meshes with soft lobes and a six-step cool-to-warm toon ramp over an ocean mesh.',
+    title: 'Cumulus towers: soft cloud lobes over the sea',
+    summary: 'Three cloud towers over the sea, shaded in six bands from cool shadow to warm light.',
     why: [
-      'Each cloud is a declarative cloud geometry with three nested levels of soft lobes and a flat base, seeded separately so the three towers read as distinct shapes.',
-      'A six-step toon ramp shifts shadows cool blue-grey and highlights warm cream under a physical sky.',
+      'Each cloud is one cloud shape: three layers of soft lobes on a flat base. A different seed gives each tower its own outline.',
+      'Six flat shading bands turn the shadows a cool blue-grey and the lit sides a warm cream, under a physical sky.',
     ],
     frames: [
       { id: 'still', label: 'Cumulus towers', image: '/recipes/cumulus-towers.webp', time: 0 },
