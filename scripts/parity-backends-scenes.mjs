@@ -49,6 +49,22 @@ function depthOfFieldPlainScene() {
   return recipe;
 }
 
+// Sheen (#4363) on the three large materials of the plain scene: a pale violet fuzz on the ceramic cradle, a warm one on the
+// plinth that fills the foreground and a cool, tight one on the walnut swatch. The studio variant takes the plain backdrop and the
+// agent ground, and the HDRI variant lights the rim with an environment map. The camera is close, so a missing sheen shows in the mean FLIP.
+function sheenScene({ studio = false, hdri } = {}) {
+  const recipe = plainPbrScene();
+  const sheens = { ceramic: [[0.9, 0.8, 1], 0.35], graphite: [[1, 0.7, 0.5], 0.6], walnut: [[0.8, 0.9, 1], 0.2] };
+  for (const material of recipe.materials) {
+    const sheen = sheens[material.id];
+    if (sheen) Object.assign(material, { sheenColor: sheen[0], sheenRoughness: sheen[1] });
+  }
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (hdri) recipe.environment = { ...recipe.environment, world: false, hdri };
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
 // Cascaded sun shadows (#4362). A low sun from the left throws long shadows across the visible floor. The port
 // measures the same FLIP as plain-pbr (about 0.003). With the WebGPU slices switched off the near scenes measure 0.008
 // to 0.022, so read the cascade rows against plain-pbr and not only against the 0.02 limit.
@@ -78,6 +94,9 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
   { name: 'pattern-box-mapped', recipe: patternScene },
   { name: 'plain-pbr-depth-of-field', recipe: depthOfFieldPlainScene },
+  { name: 'plain-pbr-sheen', recipe: sheenScene },
+  { name: 'plain-pbr-sheen-studio', recipe: () => sheenScene({ studio: true }) },
+  { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },

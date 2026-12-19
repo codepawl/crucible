@@ -102,7 +102,10 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   emissiveMap: TEXTURE_MAP,
   transmission: refuse('transmission requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   coat: refuse('clear coat requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
-  sheen: refuse('sheen requires WebGL2 (#4363)'),
+  // The sheen colour and roughness ride in the instance record (src/glaze-webgpu-sheen.js). The sheen textures
+  // arrive through layerMaps, which stays refused below. The old `sheen` key named no field of the material.
+  sheenColor: DRAWN,
+  sheenRoughness: DRAWN,
   snippet: refuse('material snippets require WebGL2 (#4363)'),
   opacityBias: refuse('opacityBias requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   aov: refuse('aov requires WebGL2 (#4363)'),
