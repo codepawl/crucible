@@ -34,19 +34,42 @@ void materialHook(inout vec3 color,inout float alpha,vec2 uv,vec3 p,float t){
 `;
 
 export const poolFragment = noise + `
+// Cellular films in world space. Fade subpixel walls to their mean coverage.
+vec2 films(vec2 p){
+ vec2 cell=floor(p), f=fract(p);
+ float first=5., second=5.;
+ vec2 delta=vec2(0.);
+ for(int i=0;i<3;i++){
+  for(int j=0;j<3;j++){
+   vec2 k=vec2(float(i),float(j))-1.;
+   vec2 d=k+.12+.76*vec2(dropHash(cell+k),dropHash(cell+k+37.))-f;
+   float r=dot(d,d);
+   if(r<first){second=first;first=r;delta=d;}
+   else second=min(r,second);
+  }
+ }
+ float aa=clamp(fwidth(p.x)+fwidth(p.y),.045,1.);
+ float wall=1.-smoothstep(.014,.068+.35*aa,sqrt(second)-sqrt(first));
+ float glint=exp(-85.*dot(delta-vec2(.11,.16),delta-vec2(.11,.16)));
+ return mix(vec2(wall,glint),vec2(.26,.04),smoothstep(.45,1.,aa));
+}
 void materialHook(inout vec3 color,inout float alpha,vec2 uv,vec3 p,float t){
  vec2 q=p.xz;
- float grain=dropNoise(q*496.-vec2(t*.93,t*25.));
+ float grain=dropNoise(q*610.-vec2(t*.93,t*19.));
  float eddy=dropNoise(q*64.-vec2(grain,t*4.4));
  vec3 n=normalize(cross(dFdx(p),dFdy(p)));
  n*=sign(n.y);
  float slope=n.z+.065*(grain-.5)+.038*sin(510.*p.z+120.*p.x-26.*t);
  float sky=smoothstep(.0,.21,slope)*(.18+.82*eddy);
  float shine=exp(-abs(slope-.165)*44.)*smoothstep(.28,.81,grain);
- float crest=smoothstep(.145,.36,length(n.xz))*.38;
- float foam=smoothstep(.14,.91,uv.x*(.29+.94*eddy)+.46*(grain-.5)+crest);
- color=mix(vec3(.014,.031,.027)+vec3(.53,.67,.79)*(sky*.32+shine*.42+crest*.17),
-           vec3(.81,.95,1.)*(.21+.71*grain),foam);
+ float crest=smoothstep(.145,.36,length(n.xz))*.26;
+  vec2 drift=q-vec2(.003*sin(t*4.+q.y*38.),.034*t);
+ vec2 cells=films(drift*395.+.21*eddy);
+ vec2 fine=films(drift*832.+.27*grain);
+ float film=.49*cells.x+.51*fine.x;
+ float foam=smoothstep(.18,1.12,uv.x*(.27+.84*eddy)+.64*(grain-.5)+crest);
+ color=mix(vec3(.014,.031,.027)+vec3(.53,.67,.79)*(sky*.32+shine*.28+crest*.17),
+           vec3(.81,.95,1.)*(.036+.29*grain+.53*film+.39*cells.y+.25*fine.y),foam);
  alpha*=smoothstep(.01,.28,uv.y)*min(1.,.52+foam*.48+sky*.4);
 }
 `;

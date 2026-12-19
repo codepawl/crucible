@@ -1,5 +1,17 @@
 import { mat4 } from 'gl-matrix';
 
+// Two staggered rings keep the silhouettes round in a close camera.
+const vertices = [[0, 1.25, 0], [0, -1.25, 0]];
+const faces = [];
+for (let i = 0; i < 5; i++) {
+  const angle = i * 2 * Math.PI / 5;
+  vertices.push([.894 * Math.cos(angle), .55, .894 * Math.sin(angle)]);
+  vertices.push([.894 * Math.cos(angle + Math.PI / 5), -.55, .894 * Math.sin(angle + Math.PI / 5)]);
+  const a = 2 + 2 * i;
+  const b = 2 + 2 * ((i + 1) % 5);
+  faces.push(0, b, a, 1, a + 1, b + 1, a, b, a + 1, b, b + 1, a + 1);
+}
+
 // Four phase groups scatter the launch times. The hidden half of each
 // orbit returns below the surface, so scrubbing needs no particle history.
 export function spray(sources, snippet) {
@@ -8,15 +20,15 @@ export function spray(sources, snippet) {
   let state = 713;
   const random = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296);
   for (const { hit: [x, y, z], width } of sources) {
-    for (let i = 0; i < 340; i++) {
+    for (let i = 0; i < 245; i++) {
       const base = positions.length / 3;
       const angle = random() * Math.PI * 2, phase = random() * Math.PI * 2;
       const dx = Math.sin(angle), dz = Math.cos(angle);
       const spread = Math.min(.06, width) * (random() - .5);
       const reach = .004 + .031 * random();
       const height = .004 + .036 * random() ** 3;
-      const radius = .00028 + .001 * random() ** 3;
-      for (const [a, b, c] of [[1, 0, 0], [-.5, 0, .86], [-.5, 0, -.86], [0, 1.9, 0]]) {
+      const radius = .00016 + .00065 * random() ** 3;
+      for (const [a, b, c] of vertices) {
         positions.push(x + spread + dx * reach + radius * a, y + radius * b, z + dz * reach + radius * c);
         normals.push(0, 1, 0);
         uvs.push(y, height);
@@ -26,7 +38,7 @@ export function spray(sources, snippet) {
           else target.push(0, 0, 0);
         });
       }
-      for (const n of [0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0]) indices.push(base + n);
+      for (const n of faces) indices.push(base + n);
     }
   }
   const geometry = {

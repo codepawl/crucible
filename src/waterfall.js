@@ -1,3 +1,4 @@
+import { foamCaps } from './waterfall-foam.js';
 import { spray } from './waterfall-spray.js';
 import { mat4 } from 'gl-matrix';
 import { surface } from './geometry.js';
@@ -84,7 +85,7 @@ function basin(pool, jets) {
     Math.abs(hit[0] - x) < width / 2 && Math.abs(hit[2] - z) < depth / 2);
   if (!sources.length) throw new RangeError('Place at least one hit on the pool at the same height.');
   const rates = [18, 23, 29, 34];
-  const poolMesh = patch('waterfall-pool', 144, 88, rates, (u, v, wave) => {
+  const poolMesh = patch('waterfall-pool', 216, 132, rates, (u, v, wave) => {
     const px = x + width * (u - .5), pz = z + depth * (v - .5);
     const edge = Math.max(0, 1 - (2 * u - 1) ** 2 - (2 * v - 1) ** 2);
     let offset = 0, foam = 0;
@@ -93,7 +94,7 @@ function basin(pool, jets) {
       const power = Math.min(1, Math.sqrt(size / .04));
       const core = Math.exp(-((d / (.017 + size * .34)) ** 2));
       foam += core * power;
-      offset += power * (.004 * Math.exp(-(((d - .019) / .008) ** 2)) - .005 * Math.exp(-((d / .01) ** 2)));
+      offset += power * (.0011 * core * Math.sin(414 * px + 93 * pz) * Math.sin(571 * pz) + .004 * Math.exp(-(((d - .019) / .008) ** 2)) - .005 * Math.exp(-((d / .01) ** 2)));
       const k = i % rates.length;
       const phase = (106 + k * 19) * d + .38 * Math.sin(px * 160 + pz * 79 + i);
       wave(k, phase, 0, .0028 * power * Math.exp(-d / .087) * Math.min(1, edge * 5), 0);
@@ -104,10 +105,11 @@ function basin(pool, jets) {
 void materialHook(inout vec3 color,inout float alpha,vec2 uv,vec3 p){
  float h=(p.y-uv.x)/uv.y;
  if(h<0.) discard;
- color=vec3(.6,.79,.84);
+ vec3 n=normalize(cross(dFdx(p),dFdy(p)));
+ color=vec3(.62,.82,.9)*(.32+1.16*abs(dot(n,vec3(.42,.83,.36))));
  alpha*=.6*smoothstep(.0,.24,h);
 }` }));
-  return [poolMesh, drops];
+  return [poolMesh, drops, ...foamCaps(poolMesh.part, width, depth)];
 }
 
 /** WebGL2 cascade in metres. Pass the same seconds to seek and renderer.render. */

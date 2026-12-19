@@ -22,7 +22,7 @@ test('jet, pool and spray animate and reproduce the same pose on seek', () => {
   const fall = createWaterfall(options);
   const pose = t => fall.seek(t).map(p => [...p.morph.weights]);
   const start = pose(0), next = pose(.04);
-  assert.equal(start.length, 3);
+  assert.equal(start.length, 4);
   for (const [i, p] of fall.parts.entries()) {
     assert.notDeepEqual(start[i], next[i]);
     assert.ok(p.geometry.positions.every(Number.isFinite));
@@ -40,4 +40,30 @@ test('rejects unbounded or impossible waterfall inputs', () => {
     assert.throws(() => createWaterfall({ jets: [{ ...jet, ...change }] }));
   }
   assert.throws(() => createWaterfall({ ...options, pool: { ...pool, center: [0, .1, 0] } }), /height/);
+});
+
+
+test('foam follows the same wave pose and spray has round closed silhouettes', () => {
+  const falls = createWaterfall(options);
+  const [, basin, spray, foam] = falls.parts;
+  assert.equal(foam.name, 'waterfall-foam');
+  assert.ok(foam.geometry.positions.length > 0);
+  assert.ok(foam.geometry.positions.length <= 2600 * 9 * 3);
+  assert.equal(foam.morph, basin.morph);
+  for (const time of [0, .123, 1.5, .123]) {
+    falls.seek(time);
+    assert.deepEqual(foam.morph.weights, basin.morph.weights);
+  }
+  const edges = new Map();
+  const indices = spray.geometry.indices;
+  for (let i = 0; i < 60; i += 3) {
+    for (let j = 0; j < 3; j++) {
+      const x = indices[i + j];
+      const y = indices[i + (j + 1) % 3];
+      const pair = [Math.min(x, y), Math.max(x, y)].join(',');
+      edges.set(pair, (edges.get(pair) || 0) + 1);
+    }
+  }
+  assert.equal(edges.size, 30);
+  assert.ok([...edges.values()].every(count => count === 2));
 });

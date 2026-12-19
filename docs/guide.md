@@ -6,7 +6,7 @@ Crucible is an open, optimized 3D engine that you run in your own pages, with sh
 
 ## A waterfall that moves when you scrub
 
-Use the WebGL2 renderer. Add the returned parts before creating the renderer. Each jet travels from its lip to its hit point in metres, with Y up. A pool adds ripples and spray at the hits on its surface.
+Use the WebGL2 renderer. Add the returned parts before creating the renderer. Each jet travels from its lip to its hit point in metres, with Y up. A pool adds ripples, spray and foam at the hits on its surface. Small bubble caps share the wave motion, and distant films fade as they shrink below a pixel.
 
 ```js
 import { createWaterfall } from '@codepawlhq/crucible/addons/nature';
