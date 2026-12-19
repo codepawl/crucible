@@ -161,6 +161,7 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   alphaAndMaterial: vec4<f32>,
   coatLobe: vec4<f32>,
   sheenLobe: vec4<f32>,
+  lightLinkingSlot: vec4<f32>,
   subsurfaceLobe: vec4<f32>,
   subsurfaceColor: vec4<f32>,
 };`;

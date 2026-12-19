@@ -4,8 +4,11 @@
 
 import { subsurfaceUniformValues } from './subsurface-limits.js';
 
-/** Float offset of the subsurface vec4s in an instance record, after the sheen vec4: weight and mean free path, then colour. */
-export const SUBSURFACE_INSTANCE_OFFSET = 52;
+/**
+ * Float offset of the subsurface vec4s in an instance record: weight and mean free path, then colour. Floats 52 to 55,
+ * after the sheen vec4, belong to light linking (#4362).
+ */
+export const SUBSURFACE_INSTANCE_OFFSET = 56;
 export const SUBSURFACE_INSTANCE_FLOATS = 8;
 
 const NO_SUBSURFACE = Object.freeze([0, 0, 0, 0, -1, -1, -1, 0]);
