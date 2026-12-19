@@ -167,6 +167,8 @@ export function installRenderPasses(renderer) {
   function copyToCanvas() {
     // An addon finishes the pass in its target first, while the depth state of the pass is still set (wireframe-pass.js).
     renderer.passSupport.overlay?.();
+    // An intermediate pass feeds the next draw through its texture. The lit frame replaces the canvas.
+    if (renderer.passSupport.capturing && !renderer.pixelGrid?.active) return;
     backend().drawFullscreenTexture({
       framebuffer: null,
       width: renderer.canvas.width,

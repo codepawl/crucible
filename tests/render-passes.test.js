@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPassInputs } from '../src/user-pass-inputs.js';
 import { resolveEffects } from '../src/effects.js';
 import { normalizeAgentLook } from '../src/agent-look.js';
 import { RENDER_PASS_MODES, installRenderPasses, cryptomatteValue, cryptomatteHashHex } from '../src/render-passes.js';
@@ -192,7 +193,18 @@ test('render passes need the addon, reject unknown names and bind per-pass unifo
   );
   assert.equal(drawn.at(-1).tex4.id, 'trans-tex');
   assert.equal(batchGlass.textures[4], 'g4');
+  const inputs = createPassInputs(renderer, {
+    createDataTexture2D: () => ({}),
+    copyFramebufferToTexture: () => calls.push(['capture']),
+  });
+  const copies = () => calls.filter(call => call[0] === 'drawArrays').length;
+  const before = copies();
+  inputs.draw(() => renderer.passSupport.copyToCanvas(), {}, [{ needs: ['normal', 'objectId'] }]);
+  assert.equal(copies(), before);
+  assert.equal(calls.at(-1)[0], 'capture');
+  assert.throws(() => inputs.draw(() => { throw new Error('interrupted'); }, {}, [{ needs: ['normal'] }]), /interrupted/);
   renderer.passSupport.copyToCanvas();
+  assert.equal(copies(), before + 1);
   assert.equal(renderer.passSupport.prepare({ pass: 'cryptomatte', passFloat: false }), RENDER_PASS_MODES.cryptomatte);
   renderer.passSupport.dispose(context);
 });
