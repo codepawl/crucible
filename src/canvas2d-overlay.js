@@ -158,7 +158,8 @@ function evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio,
   const subtitleLines = layer.subtitle ? wrapLines(layer.subtitle, lineFits(measureSubtitle, textBudget)) : [];
   const lineHeightTitle = Math.round(titleFontPx * 1.22);
   const lineHeightSub = Math.round(subtitleFontPx * 1.35);
-  const boxHeight = paddingY * 2 + titleLines.length * lineHeightTitle + (subtitleLines.length ? 8 + subtitleLines.length * lineHeightSub : 0);
+  const subtitleGap = 8;
+  const boxHeight = paddingY * 2 + titleLines.length * lineHeightTitle + (subtitleLines.length ? subtitleGap + subtitleLines.length * lineHeightSub : 0);
   const box = boxForAnchor(layer.anchor ?? 'top-left', maxWidth, boxHeight, width, height, marginX, marginY);
   const reveal = easeOutCubic((shotTime - start) / 0.24);
   const fadeOut = end < 990 ? clamp((end - shotTime) / 0.18, 0, 1) : 1;
@@ -175,6 +176,7 @@ function evaluateTitleOverlay(layer, shotTime, { width, height, safeMarginRatio,
     subtitleFontPx,
     lineHeightTitle,
     lineHeightSub,
+    subtitleGap,
     paddingX,
     paddingY,
   };
@@ -217,7 +219,8 @@ function evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRati
   const paddingY = Math.round(8 * scaleFactor);
   const measureCallout = textMeasurer(measureText, fontPx, 500, 0.56);
   const textWidth = Math.min(Math.round(width * 0.36), Math.max(120, Math.round(measureCallout(layer.text ?? '') + paddingX * 2)));
-  const boxHeight = Math.round(fontPx * 1.4 + paddingY * 2);
+  const lineHeight = fontPx * 1.4;
+  const boxHeight = Math.round(lineHeight + paddingY * 2);
   const offsetRight = screenPoint.x < width * 0.62;
   const offsetDown = screenPoint.y > height * 0.32;
   const rawX = offsetRight ? screenPoint.x + 36 * scaleFactor : screenPoint.x - 36 * scaleFactor - textWidth;
@@ -238,6 +241,7 @@ function evaluateCalloutOverlay(layer, shotTime, { width, height, safeMarginRati
     box,
     text: String(layer.text ?? ''),
     fontPx,
+    lineHeight,
     paddingX,
     paddingY,
   };
@@ -579,6 +583,40 @@ function paintCalloutLine(context, item) {
   context.fill();
 }
 
+// 'H' is the reference capital: a label with and without descenders then shares one baseline. Contexts that cannot
+// measure glyph bounds (node tests with a fake context) get the ratio most sans-serif capitals sit at.
+const CAP_HEIGHT_FALLBACK_RATIO = 0.72;
+
+function capHeightPx(context, fontPx) {
+  const ascent = context.measureText?.('H')?.actualBoundingBoxAscent;
+  return Number.isFinite(ascent) && ascent > 0 ? ascent : fontPx * CAP_HEIGHT_FALLBACK_RATIO;
+}
+
+// Paints stacked text blocks so the capitals of the first line and the last line sit the same distance from the top and
+// the bottom of `box`. Each line sits in a slot of its own lineHeight with its cap band in the middle of that slot, so
+// a box sized as padding + lines * lineHeight + padding is centred without moving or resizing the box.
+function paintCentredTextStack(context, box, blocks, textX, fontFamily) {
+  const stackHeight = blocks.reduce((sum, block) => sum + block.gap + block.lines.length * block.lineHeight, 0);
+  const capHeights = blocks.map(block => {
+    context.font = `${block.weight} ${block.fontPx}px ${fontFamily}`;
+    return capHeightPx(context, block.fontPx);
+  });
+  const last = blocks.length - 1;
+  const firstSlack = (blocks[0].lineHeight - capHeights[0]) / 2;
+  const lastSlack = (blocks[last].lineHeight - capHeights[last]) / 2;
+  let slotTop = box.y + (box.height - stackHeight) / 2 + (lastSlack - firstSlack) / 2;
+  context.textBaseline = 'alphabetic';
+  blocks.forEach((block, blockIndex) => {
+    slotTop += block.gap;
+    context.font = `${block.weight} ${block.fontPx}px ${fontFamily}`;
+    context.fillStyle = block.color;
+    for (const line of block.lines) {
+      context.fillText(line, textX, Math.round(slotTop + block.lineHeight / 2 + capHeights[blockIndex] / 2));
+      slotTop += block.lineHeight;
+    }
+  });
+}
+
 function paintTimelineItem(context, item, fontFamily) {
   const { box } = item;
   if (item.type === 'callout') paintCalloutLine(context, item);
@@ -594,17 +632,7 @@ function paintTimelineItem(context, item, fontFamily) {
   }
   const textX = item.align === 'left' ? box.x + item.paddingX : item.align === 'right' ? box.x + box.width - item.paddingX : box.x + box.width / 2;
   context.textAlign = item.align;
-  context.textBaseline = 'top';
-  let lineTop = box.y + item.paddingY;
-  for (const block of item.blocks) {
-    lineTop += block.gap;
-    context.font = `${block.weight} ${block.fontPx}px ${fontFamily}`;
-    context.fillStyle = block.color;
-    for (const line of block.lines) {
-      context.fillText(line, textX, lineTop);
-      lineTop += block.lineHeight;
-    }
-  }
+  paintCentredTextStack(context, box, item.blocks, textX, fontFamily);
 }
 
 export function paintOverlayFrame(context, evaluatedLayers, {
@@ -671,20 +699,11 @@ export function paintOverlayFrame(context, evaluatedLayers, {
       context.stroke();
       const primaryColor = item.style === 'contrast' ? '#0d0d0d' : '#ffffff';
       const secondaryColor = item.style === 'contrast' ? 'rgba(13, 13, 13, 0.72)' : 'rgba(255, 255, 255, 0.78)';
-      context.textBaseline = 'top';
-      context.fillStyle = primaryColor;
-      context.font = `600 ${item.titleFontPx}px ${fontFamily}`;
-      item.titleLines.forEach((line, index) => {
-        context.fillText(line, box.x + item.paddingX, liftedY + item.paddingY + index * item.lineHeightTitle);
-      });
+      const titleBlocks = [{ lines: item.titleLines, fontPx: item.titleFontPx, lineHeight: item.lineHeightTitle, weight: 600, color: primaryColor, gap: 0 }];
       if (item.subtitleLines.length > 0) {
-        context.fillStyle = secondaryColor;
-        context.font = `400 ${item.subtitleFontPx}px ${fontFamily}`;
-        const subTop = liftedY + item.paddingY + item.titleLines.length * item.lineHeightTitle + 8;
-        item.subtitleLines.forEach((line, index) => {
-          context.fillText(line, box.x + item.paddingX, subTop + index * item.lineHeightSub);
-        });
+        titleBlocks.push({ lines: item.subtitleLines, fontPx: item.subtitleFontPx, lineHeight: item.lineHeightSub, weight: 400, color: secondaryColor, gap: item.subtitleGap });
       }
+      paintCentredTextStack(context, { ...box, y: liftedY }, titleBlocks, box.x + item.paddingX, fontFamily);
     } else if (item.type === 'callout') {
       const box = item.box;
       const elbowX = clamp(item.anchorScreen.x, box.x, box.x + box.width);
@@ -706,22 +725,16 @@ export function paintOverlayFrame(context, evaluatedLayers, {
       context.lineWidth = 1;
       context.strokeStyle = 'rgba(255, 255, 255, 0.22)';
       context.stroke();
-      context.fillStyle = '#ffffff';
-      context.font = `500 ${item.fontPx}px ${fontFamily}`;
-      context.textBaseline = 'top';
-      context.fillText(item.text, box.x + item.paddingX, box.y + item.paddingY);
+      const calloutBlock = { lines: [item.text], fontPx: item.fontPx, lineHeight: item.lineHeight, weight: 500, color: '#ffffff', gap: 0 };
+      paintCentredTextStack(context, box, [calloutBlock], box.x + item.paddingX, fontFamily);
     } else if (item.type === 'caption') {
       const box = item.box;
       drawRoundedRectPath(context, box.x, box.y, box.width, box.height, CARD_CORNER_RADIUS_PX);
       context.fillStyle = 'rgba(17, 17, 20, 0.86)';
       context.fill();
-      context.fillStyle = '#ffffff';
-      context.font = `500 ${item.fontPx}px ${fontFamily}`;
       context.textAlign = 'center';
-      context.textBaseline = 'top';
-      item.lines.forEach((line, index) => {
-        context.fillText(line, box.x + box.width / 2, box.y + 9 + index * item.lineHeight);
-      });
+      const captionBlock = { lines: item.lines, fontPx: item.fontPx, lineHeight: item.lineHeight, weight: 500, color: '#ffffff', gap: 0 };
+      paintCentredTextStack(context, box, [captionBlock], box.x + box.width / 2, fontFamily);
     }
     context.restore();
   }
