@@ -71,7 +71,7 @@ A value of `--memory` above the maximum is refused at launch with the maximum fo
 | Scene the budget cannot hold | The error gives fixes the agent can take in that call: set baked textures to 512, use fewer textures, or remove parts |
 | Scene still too big | The error names the `--memory` the operator restarts with, or says the machine cannot reach it |
 | Who sets it | No tool takes a memory argument, so the budget stays the operator's |
-| Which device draws | `scene_capabilities` `preview.renderer` is the renderer the server asks for and `preview.lastDraw` the device of the latest draw (`renderer`, `graphics`, `rendererFallback`); a job result carries `metrics.renderer` ([device policy](device-policy.md)) |
+| Which device draws | `scene_capabilities` `preview.renderer` is the renderer the server asks for and `preview.lastDraw` the device of the latest draw (`renderer`, `graphics`, `rendererFallback`); a job result carries `metrics.renderer` ([device policy](https://crucible.codepawl.com/device-policy.md)) |
 
 The memory guard of a render job or review follows `--memory`. The job fails when either limit passes. So 384 and below keep the old 512 and 256, and a larger `--memory` raises both. The error names the limit that tripped and, while `--memory` can still go up, the maximum for this machine.
 
