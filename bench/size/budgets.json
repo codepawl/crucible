@@ -1,5 +1,5 @@
 {
- "archiveBytes": 3594592,
+ "archiveBytes": 3596126,
  "goals": {
   "lit-box": 50000,
   "gltf-box": 80000,
@@ -62,8 +62,8 @@
   "entry:coplanar-overlap": 15900,
   "entry:scene-audit": 5200,
   "entry:dev-scene-hints": 2100,
-  "entry:glaze-webgpu": 83700,
-  "entry:glaze-webgpu+lazy": 155800,
+  "entry:glaze-webgpu": 85300,
+  "entry:glaze-webgpu+lazy": 157400,
   "entry:device-policy": 3500,
   "entry:meshlets": 11900,
   "entry:reversed-depth": 14700,

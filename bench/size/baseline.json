@@ -181,12 +181,12 @@
   "entry:crucible-scene": {
    "min": 13743,
    "gzip": 5551,
-   "brotli": 4924
+   "brotli": 4922
   },
   "entry:crucible-scene+lazy": {
-   "min": 649153,
-   "gzip": 213358,
-   "brotli": 188066
+   "min": 649143,
+   "gzip": 213354,
+   "brotli": 188091
   },
   "entry:ground-bounce": {
    "min": 74657,
@@ -209,9 +209,9 @@
    "brotli": 136833
   },
   "entry:agent-scene+lazy": {
-   "min": 3139205,
-   "gzip": 1136105,
-   "brotli": 1003769
+   "min": 3139198,
+   "gzip": 1136099,
+   "brotli": 1003750
   },
   "entry:agent-asset": {
    "min": 602386,
@@ -219,8 +219,8 @@
    "brotli": 190945
   },
   "entry:agent-asset+lazy": {
-   "min": 3180956,
-   "gzip": 1150148,
+   "min": 3180949,
+   "gzip": 1150141,
    "brotli": 1015038
   },
   "entry:hdri": {
@@ -229,9 +229,9 @@
    "brotli": 13916
   },
   "entry:camera-effects": {
-   "min": 49639,
-   "gzip": 15836,
-   "brotli": 13389
+   "min": 49627,
+   "gzip": 15827,
+   "brotli": 13426
   },
   "entry:water-reflection": {
    "min": 78321,
@@ -249,9 +249,9 @@
    "brotli": 285199
   },
   "entry:wireframe-pass+lazy": {
-   "min": 2977811,
-   "gzip": 1079384,
-   "brotli": 952775
+   "min": 2977804,
+   "gzip": 1079375,
+   "brotli": 952789
   },
   "entry:user-pass": {
    "min": 65911,
@@ -294,14 +294,14 @@
    "brotli": 1804
   },
   "entry:glaze-webgpu": {
-   "min": 272076,
-   "gzip": 82046,
-   "brotli": 72206
+   "min": 277951,
+   "gzip": 83593,
+   "brotli": 73591
   },
   "entry:glaze-webgpu+lazy": {
-   "min": 500455,
-   "gzip": 152727,
-   "brotli": 133775
+   "min": 506330,
+   "gzip": 154274,
+   "brotli": 135160
   },
   "entry:device-policy": {
    "min": 8911,
@@ -469,9 +469,9 @@
    "brotli": 162586
   },
   "entry:showcase+lazy": {
-   "min": 950495,
-   "gzip": 318835,
-   "brotli": 281366
+   "min": 950488,
+   "gzip": 318828,
+   "brotli": 281373
   },
   "entry:cru-v2-video": {
    "min": 25108,
@@ -519,9 +519,9 @@
    "brotli": 188909
   },
   "scene:agent-scene+lazy": {
-   "min": 3314248,
-   "gzip": 1191508,
-   "brotli": 1051964
+   "min": 3314241,
+   "gzip": 1191505,
+   "brotli": 1051963
   }
  }
 }
