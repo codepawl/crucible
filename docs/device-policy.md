@@ -46,7 +46,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 - Shadow parts: holdouts, shadow catchers, shadow-only parts and `shadowLods` (see [Shadow parts on WebGPU](#shadow-parts-on-webgpu)).
 - Clip planes on the renderer and on parts (see [Clip planes](clip-planes.md#on-webgpu)).
 - Area lights: rectangles lit by the closest point, without `castShadow` or an `ies` profile.
-- Post effects: ambient occlusion, depth of field, bloom, saturation, contrast, temperature, vignette, grain and dither. They need `hdr: true`, which every agent scene sets. `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it.
+- Post effects: ambient occlusion, auto exposure, depth of field, bloom, saturation, contrast, temperature, vignette, grain and dither. They need `hdr: true`, which every agent scene sets. `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it.
 - Distance fog: the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background.
 - Reflection probes (`material.environmentProbe`, which object reflections and baked reflections set): each probe is prefiltered once and its parts draw with it as the specular light, with the floor projection when the probe knows its floor, while the diffuse light stays the scene's. A probe that is not a well formed environment map goes to WebGL2 (#4363), and a probe cannot change after the renderer is built, as on WebGL2.
 - Clear coat (`material.clearcoat` and `clearcoatRoughness`): a second 0.04 specular lobe over the base that mirrors the environment map, the outdoor sky or the studio softboxes and takes the sun's highlight, as WebGL2 does. Coat textures (`layerMaps`) still go to WebGL2.
@@ -60,7 +60,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
 | Material maps | `lightMask`, layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, box mapping on mask or blend materials, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
-| Post and targets | frame `effects` auto exposure and motion blur, `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
+| Post and targets | frame `effects` motion blur, `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Shadows and clipping | area lights with `castShadow` or an `ies` profile, light linking (`keyAffects`) | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `water`, transmission other than thin smooth glass (thickness, roughness above about 0.14, `mediumContinues`, `dispersion`, `throughGlass`, clip planes, texture maps or a reflection probe on glass, glass without `hdr: true` or with `samples: 1`), snippets, volume fog, crowds, moss, wear, wind | #4363 |
 | Water | blended (refractive) water, `contactFoam`, `caustics`, `waterReflection` (and `reflectionTarget`, under passes) | #4364 |
@@ -100,6 +100,12 @@ WebGL2 runs the blur as an optional stage between the resolve and the post pass 
 
 WebGL2 needs `depth: true` for it and skips the pass without; the MCP preview and the parity page ask for it. On WebGPU (`src/glaze-webgpu-ambient-occlusion.js`) a frame with occlusion keeps the multisampled depth for that frame only (a frame without it still discards it) and reads the nearest sample of each pixel, so a silhouette does not speckle. It needs `hdr: true`, like the other post effects. A caller that passes the renderer option `depth: true` still goes to WebGL2 until the depth target readback is ported (#4361).
 
+## Auto exposure on both renderers
+
+`effects.autoExposure` (`metering`, `key`, `minimum`, `maximum`, `speed`) meters the frame and scales it before the tone map, with the same maths on both renderers (`src/auto-exposure-math.js`). A 16 x 16 grid of 4 x 4 taps averages the log luminance of the frame after depth of field and before bloom. The grid weights come from `metering`, the target is `key` over that luminance clamped to the limits, and the exposure steps toward it on `frame.time` as `exp(-speed * elapsed)`. The first frame, a repeated time and a seek back snap to the target, and a frame with the effect off forgets the exposure.
+
+WebGL2 reads the grid back with `readPixels` and adapts on the CPU. WebGPU cannot wait for a readback inside a frame, so `src/glaze-webgpu-auto-exposure.js` keeps the whole meter on the GPU: a meter pass writes the grid, a one-pixel adapt pass reads it and the last exposure, and a copy puts the scale into the post uniforms. It needs `hdr: true`, like the other post effects. `renderer.autoExposure` holds the choice on WebGL2 after the draw. On WebGPU `await renderer.readAutoExposure()` sets it and returns it, so `scene_inspect` keeps a frame with auto exposure on WebGL2, where it can read the exposure with no wait.
+
 ## Cascaded sun shadows on both renderers
 
 A scene whose shadow extent is above 40 m, or that sets `environment.sunAngularRadius` or `environment.shadowCascades`, draws its sun shadow with cascades: the view is cut into up to four slices, each with its own depth map. Both renderers take the same `shadowCascades` option, the object `createCascadedShadows({ count })` returns, and fit the slices with it, so they cut the view at the same depths and snap each slice to the same texels.
@@ -124,7 +130,7 @@ The WebGPU read is asynchronous, because a GPU buffer maps asynchronously. The M
 
 ```js
 { renderer: 'webgpu', graphics: 'WebGPU nvidia ampere', width: 960, height: 540, ... }
-{ renderer: 'webgl2', rendererFallback: 'auto exposure requires WebGL2 (#4361)', ... }
+{ renderer: 'webgl2', rendererFallback: 'motion blur requires WebGL2 (#4361)', ... }
 ```
 
 `rendererFallback` gives the first reason the scene or the frame stayed on WebGL2. The preview also keeps these on WebGL2 before it asks the support check: image sequences, imported GLB assets, reference images, live geometry, skins and morphs, frame overlays, wind, rain and line environments, post passes, the pixel grid, the wet mirror and mesh blends. Pattern textures and material snippets go through the support check like any other field. The WebGPU renderer uploads texture maps when it is built, so an edit that bakes new pattern maps builds a new one. A look with a `view` (wireframe, normals, depth, object ids), a timeline shot, object motion blur and `profile` draw on WebGL2 too.
