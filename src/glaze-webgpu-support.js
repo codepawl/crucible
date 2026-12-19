@@ -107,8 +107,12 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   opacityBias: refuse('opacityBias requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   aov: refuse('aov requires WebGL2 (#4363)'),
   aovMap: refuse('aovMap requires WebGL2 (#4360)'),
-  boxMapAxis: refuse('box mapping requires WebGL2 (#4360)'),
-  boxMapScale: refuse('box mapping requires WebGL2 (#4360)'),
+  // Box mapping projects the colour, normal, metallic-roughness and emissive maps along the object axes (#4360).
+  boxMapAxis: refuse('box mapping needs boxMapAxis 0, 1 or 2 (#4360)', value => isEmpty(value) || [0, 1, 2].includes(value)),
+  boxMapScale: DRAWN,
+  // The pattern description itself draws nothing: it is baked into the texture fields (map, normalMap, layerMaps and the others,
+  // src/material-patterns.js) and box mapping, and each of those is checked on its own.
+  pattern: IGNORED,
   contactFoam: refuse('water foam requires WebGL2 (#4363)'),
   depthTest: refuse('depthTest requires WebGL2 (#4363)', value => isEmpty(value) || value === true),
   detailNormalMap: refuse('detail normal maps require WebGL2 (#4360)'),
@@ -353,6 +357,8 @@ function hasSuppliedTangents(part) {
 function checkPart(part, reasons) {
   if (part?.material?.normalMap && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
+  // The WebGPU shadow and blend passes read texture alpha through UVs, so a box-mapped colour map's alpha would differ.
+  if (part?.material?.boxMapScale > 0 && ['mask', 'blend'].includes(part.material.alphaMode)) reasons.push('box mapping with alphaMode mask or blend requires WebGL2 (#4360)');
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }

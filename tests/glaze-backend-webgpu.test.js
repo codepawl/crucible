@@ -240,6 +240,26 @@ test('WebGPU shaders cover shadow, sky, environment background, post FXAA, and a
   assert.match(deformedTint, /skinTransform\(vertexIndex\)/);
   const deformedOpaque = createWebGpuOpaqueShader({ viewTransform: 'aces', deformed: true });
   assert.match(deformedOpaque, /deformedLinearNormal\(deformation, morphedNormal\(normal, vertexIndex\)\)/);
+  assert.doesNotMatch(untexturedOpaque, /boxPosition/);
+});
+
+test('the textured opaque shader box-maps pattern textures like the WebGL2 shader (#4360)', () => {
+  const textured = createWebGpuOpaqueShader({ viewTransform: 'aces', hasBaseMap: true });
+  assert.match(textured, /@location\(4\) @interpolate\(perspective, centroid\) boxPosition: vec3<f32>/);
+  assert.match(textured, /output\.boxPosition = objectPosition \* vec3<f32>\(length\(instance\.modelMatrix\[0\]\.xyz\)/);
+  assert.match(textured, /output\.boxNormal = deformedNormal;/);
+  assert.match(textured, /if \(boxScale > 0\.0\) \{\n    sampledBase = sampleBox\(baseMap/);
+  assert.match(textured, /mapped = boxMappedNormal\(normal, normalSample, normalSampleY, normalSampleZ/);
+  assert.match(textured, /let occlusionSample = textureSample\(occlusionMap, occlusionSampler, input\.textureUv\)/, 'occlusion stays on UVs, as in WebGL2');
+  const deformedTextured = createWebGpuOpaqueShader({ viewTransform: 'aces', hasBaseMap: true, deformed: true });
+  assert.match(deformedTextured, /let objectPosition = morphedPosition\(position, vertexIndex\);/, 'box mapping reads the morphed rest position, not the skinned one');
+});
+
+test('the normal map specular fade scales the environment specular colour, so the diffuse term gets the faded energy back (#4360)', () => {
+  const textured = createWebGpuOpaqueShader({ viewTransform: 'aces', hasBaseMap: true });
+  assert.match(textured, /let specularColor = singleScatter \* directSpecularGain \* normalMapSpecularFade;/);
+  assert.match(textured, /\(vec3<f32>\(1\.0\) - specularColor\)/, 'the diffuse term reads the faded specular colour, as WebGL2 specularWeight does');
+  assert.doesNotMatch(textured, /ambient \* normalMapSpecularFade/, 'the fade applies once');
 });
 
 test('float16 packing clamps and encodes environment maps and prefilters IBL passes', () => {

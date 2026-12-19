@@ -76,7 +76,7 @@ import { drawnBoundsOf } from '../src/posed-bounds.js';
 import { OVERLAY_FONT_FAMILY, OVERLAY_FONT_WEIGHTS } from '../src/overlay-fonts.js';
 import { paintFrameOverlay, frameOverlayImageIds } from '../src/frame-overlay.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
-import { createWebGpuPreviewRenderer, prepareWebGpuPreview, webGpuFrameRefusal, webGpuPreviewPrepared, webGpuRendererLost, webGpuSceneRefusal } from './agent-preview-webgpu.js';
+import { createWebGpuPreviewRenderer, prepareWebGpuPreview, webGpuFrameRefusal, webGpuMaterialMapKey, webGpuPreviewPrepared, webGpuRendererLost, webGpuSceneRefusal } from './agent-preview-webgpu.js';
 
 // Open scenes by sessionId, least recently used first. One canvas serves them all, so at most one record owns a renderer;
 // a call on another scene hands the canvas over (the scene data stays, the renderer is rebuilt).
@@ -587,6 +587,9 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
     record.rendererTopology = record.scene.topologyRevision;
     record.rendererClay = clayActive;
     record.renderer.resize();
+  } else if (record.renderer.previewBackend === 'webgpu' && record.renderer.materialMapKey !== webGpuMaterialMapKey(renderParts)) {
+    rebuildRenderer(record);
+    record.renderer.resize();
   } else {
     record.renderer.updateParts(renderParts);
   }
@@ -1050,7 +1053,8 @@ function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts =
   if (transparent) return 'a transparent preview grades its alpha on WebGL2';
   if (importedAsset) return 'imported GLB assets draw on WebGL2';
   if (referenceParts.length) return 'reference images draw on WebGL2';
-  if (sceneIsTextured(scene)) return 'pattern textures, image sequences and material snippets draw on WebGL2';
+  // Pattern textures bake into texture maps that the WebGPU support check reads one by one.
+  if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
   if (scene.parts.some(part => isLiveGeometry(part.geometry) || part.skin || part.morph)) return 'geometry that changes every frame draws on WebGL2';
   if (scene.environment.frameOverlay) return 'the frame overlay draws on WebGL2';
   if (scene.environment.wind) return 'wind draws on WebGL2';

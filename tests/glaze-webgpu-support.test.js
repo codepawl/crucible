@@ -166,6 +166,24 @@ test('the ported texture maps are allowed and a descriptor WebGPU cannot match i
   assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /tangents.*\(#4360\)$/);
 });
 
+test('a box-mapped pattern material draws on WebGPU, with the cases WebGPU cannot match refused (#4360)', () => {
+  const image = { width: 4, height: 4 };
+  const pattern = { type: 'bricks', scale: 1 };
+  const material = { ...plainPart.material, pattern, map: { image }, normalMap: { image, colorSpace: 'linear' }, metallicRoughnessMap: { image, colorSpace: 'linear' }, boxMapScale: 1.25, boxMapAxis: 1 };
+  assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material }]), { supported: true, reasons: [], reason: null });
+  for (const boxMapAxis of [0, 2]) {
+    assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, boxMapAxis } }]).supported, true, `axis ${boxMapAxis}`);
+  }
+  const badAxis = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, boxMapAxis: 3 } }]);
+  assert.match(badAxis.reason, /boxMapAxis.*\(#4360\)$/);
+  for (const alphaMode of ['mask', 'blend']) {
+    const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, alphaMode } }]);
+    assert.match(verdict.reason, /box mapping with alphaMode.*\(#4360\)$/, alphaMode);
+  }
+  const layered = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, layerMaps: [{}] } }]);
+  assert.equal(layered.supported, false, 'a layered pattern still bakes layer maps WebGPU does not draw');
+});
+
 test('a reflection probe draws on WebGPU and a malformed one is refused with #4363', () => {
   const probe = { kind: 'environment-map', width: 4, height: 2, channels: 3, data: new Float32Array(4 * 2 * 3), intensity: 1, rotation: 0, parallax: [0, 1, 0, 0] };
   const probed = material => supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, environmentProbe: material } }]);

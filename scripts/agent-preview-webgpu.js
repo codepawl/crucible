@@ -70,6 +70,27 @@ export function webGpuRendererLost(renderer) {
   return !runtime || runtime.unavailable !== undefined || runtime.session.device !== renderer.device;
 }
 
+const MAP_FIELDS = Object.freeze(['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap']);
+const mapIds = new WeakMap();
+let nextMapId = 1;
+
+function mapId(descriptor) {
+  if (!descriptor || typeof descriptor !== 'object') return 0;
+  if (!mapIds.has(descriptor)) mapIds.set(descriptor, nextMapId++);
+  return mapIds.get(descriptor);
+}
+
+/**
+ * The texture maps and box mapping every part draws with, as one string. The WebGPU renderer uploads maps when it is built and
+ * updateParts only rewrites instance data, so a pattern edit that bakes new maps needs a new renderer (see prepareDraw).
+ */
+export function webGpuMaterialMapKey(parts) {
+  return parts.map(part => {
+    const material = part.material ?? {};
+    return `${MAP_FIELDS.map(field => mapId(material[field])).join(',')}:${material.boxMapScale ?? 0}:${material.boxMapAxis ?? 1}`;
+  }).join(';');
+}
+
 /** A WebGPU renderer on the canvas, sharing the page's one device. Call only when webGpuSceneRefusal returned null. */
 export function createWebGpuPreviewRenderer(canvas, parts, options) {
   const { session, glaze, cascades, PreviewRenderer } = runtime;
@@ -80,6 +101,7 @@ export function createWebGpuPreviewRenderer(canvas, parts, options) {
   const backend = new glaze.WebGPUGlazeBackend({ ...session, context, format, canvas });
   const renderer = new PreviewRenderer(backend, parts, options, { cascadeModule: options.shadowCascades ? cascades : null });
   renderer.graphics = `WebGPU ${session.summary.description || session.gpu}`;
+  renderer.materialMapKey = webGpuMaterialMapKey(parts);
   return renderer;
 }
 
