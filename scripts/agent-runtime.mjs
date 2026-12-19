@@ -99,6 +99,8 @@ import { realismReport, reviewTilingFindings } from './review-realism.mjs';
 // The preview host decodes reference images with the map frames; a web export or pack never asks for them (src/reference-images.js).
 const sequenceFrameIds = value => [...sequenceFrameIdsOf(value), ...referenceImageIds(value), ...frameOverlayImageIds(value)];
 
+import { sceneResources, sendPreviewInput } from './large-scene-transfer.mjs';
+import { LARGE_SCENE } from '../src/large-scene.js';
 const SCENE_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
 const MAXIMUM_IMAGE_BYTES = 1024 * 1024;
 // A PNG grows about with its pixel count, so the retry aims at the budget (with 10 percent to spare) instead of stepping a fixed 0.75: a 1024x640 look that is 1.3 MiB comes back at about 870 wide, not 768 (#3056).
@@ -219,7 +221,7 @@ export function validateLaunchPaths({ browser, assets, packs, ffmpeg = 'ffmpeg',
 
 export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', browser: browserPath, memory = 192, assets: assetRoot, packs: packsRoot,
   jobs: jobRoot, ffmpeg = 'ffmpeg', audio: audioRoot, gpuQueue, openPage = openInDefaultBrowser, addons: addonSet = { addons: [], skipped: [] },
-  previewUrl = new URL(/* @vite-ignore */ '../build/mcp/preview.js', import.meta.url), totalMemoryBytes = totalmem(), askUserFixture, maxAssetBytes,
+  previewUrl = new URL(/* @vite-ignore */ '../build/mcp/preview.js', import.meta.url), totalMemoryBytes = totalmem(), askUserFixture, maxAssetBytes, largeScenes = false,
   nbv: nbvOption = 'on', nbvEnabled: nbvEnabledOption, renderer = 'auto' } = {}) {
   if (maxAssetBytes !== undefined) configureAssetByteLimit(maxAssetBytes);
   if (!PREVIEW_RENDERERS.includes(renderer)) {
@@ -1100,7 +1102,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     const maxAttempts = target === page && READ_ONLY_PREVIEW_METHODS.has(method) ? 2 : 1;
     let timer;
     let timedOut = false;
-    const evaluation = target.evaluate(({ method, input }) => window.__agentPreview[method](input), { method, input });
+    const evaluation = sendPreviewInput(target, method, input, largeScenes);
     evaluation.catch(() => {});
     try {
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -1215,8 +1217,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       const input = { sessionId: jobId, recipe: recipeForFinalRender(snapshot.recipe), memoryBudgetMiB: memory, backend, renderer: jobRenderer.renderer, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
         ...(snapshot.assetBytes ? { data: snapshot.assetBytes.toString('base64'), ...(await motionSources([snapshot.recipe.motion])) } : await placedAssetData(snapshot.recipe, { transcodeKtx2: needsRgba })) };
       await loadFrameOverlayFonts(jobPage, snapshot.recipe, previewUrl);
-      const created = await jobPage.evaluate(({ method, input }) => window.__agentPreview[method](input),
-        { method: snapshot.assetBytes ? 'createAsset' : 'create', input });
+      const created = await sendPreviewInput(jobPage, snapshot.assetBytes ? 'createAsset' : 'create', input, largeScenes);
       // The plan made at creation sees the requested size; later plans see the viewport already cut to the budget.
       metrics.requiredMemoryMiB = created.render.requiredMemoryMiB;
       const width = settings.kind === 'video' ? Math.floor(created.render.width / 2) * 2 : created.render.width;
@@ -1531,8 +1532,13 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     async capabilities() {
       const deviceTiers = () => tierReport({ backend });
       return {
-        scene: { ...AGENT_SCENE_CAPABILITIES, sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
-        sceneLimits: SCENE_LIMITS,
+        scene: { ...AGENT_SCENE_CAPABILITIES,
+          ...(largeScenes ? {
+            motionLimits: { maxTracks: LARGE_SCENE.maxTracks, maxKeyframesPerTrack: LARGE_SCENE.maxKeyframesPerTrack, maxKeyframes: LARGE_SCENE.maxKeyframes, maxDuration: 30 },
+            placedAssets: AGENT_SCENE_CAPABILITIES.placedAssets.replace('512 placements, 32 different', '4096 placements, 96 different'),
+          } : {}),
+          sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
+        sceneLimits: largeScenes ? { ...SCENE_LIMITS, ...LARGE_SCENE } : SCENE_LIMITS,
         preview: { backend, renderer: previewRenderer, lastDraw: lastDrawDevice, memoryBudgetMiB: memory, maximumWidth: 1024, maximumHeight: 1024, maximumImageBytes: MAXIMUM_IMAGE_BYTES, maximumActiveScenes: SCENE_STORE_LIMITS.maxOpenScenes, maximumOpenSceneBytes: SCENE_STORE_LIMITS.maxOpenSceneBytes, maximumQueuedCalls: MAXIMUM_QUEUED_CALLS, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS },
         review: { ...REVIEW_LIMITS, backend, memoryBudgetMiB: memory, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS,
           totalTimeoutMs: EVALUATION_TIMEOUT_MS,
@@ -1567,13 +1573,20 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         unsupported: ['remote asset providers', 'arbitrary code execution', 'imported morph track authoring'],
       };
     },
+    estimateScene({ recipe }) {
+      return enqueue(async () => {
+        await pinNamedAssets(recipe);
+        const sizes = recipeAssetNeeds(recipe).length ? await placedAssetSizes(recipe) : [];
+        return sceneResources(recipe, sizes, largeScenes, AGENT_ASSET_LIMITS.maxCombinedBytes);
+      });
+    },
     create({ recipe }) {
       const createScene = () => enqueue(async () => {
         await requirePreviewRenderer();
         await pinNamedAssets(recipe);
         await boot();
         const sessionId = randomUUID();
-        const createInput ={ recipe, sessionId, memoryBudgetMiB: memory, backend, renderer: previewRenderer, ...(await placedAssetData(recipe, { transcodeKtx2: Boolean(recipe?.bake) })) };
+        const createInput = { recipe, sessionId, memoryBudgetMiB: memory, backend, renderer: previewRenderer, ...(await placedAssetData(recipe, { transcodeKtx2: Boolean(recipe?.bake) })) };
         const createTimeoutMs = callTimeoutMs({ bakes: Boolean(recipe?.bake), addsGridVolume: recipeHasGridVolume(recipe), assetBytes: payloadAssetBytes(createInput) });
         const result = await evaluate('create', createInput, page, createTimeoutMs).catch(async error => {
           if (error?.message?.startsWith('The preview operation')) error.message += slowAssetsNote(await placedAssetSizes(recipe));
