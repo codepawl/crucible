@@ -7,6 +7,8 @@ import { webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-g
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
+import { lightMapRefusal } from './glaze-webgpu-light-map.js';
+import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
@@ -154,8 +156,9 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   irradianceGrid: refuse('irradiance grids require WebGL2 (#4363)'),
   layerMaps: refuse('layered materials require WebGL2 (#4363)'),
   layers: refuse('layered materials require WebGL2 (#4363)'),
-  lightMap: refuse('light maps require WebGL2 (#4360)'),
-  lightMapScale: refuse('light maps require WebGL2 (#4360)'),
+  // A baked light map (src/glaze-webgpu-light-map.js): checkPart refuses the geometry and values WebGL2 throws on.
+  lightMap: TEXTURE_MAP,
+  lightMapScale: DRAWN,
   // Light linking (src/glaze-webgpu-light-links.js): the lit shader tests the mask bit of the sun and of every point, spot and area light.
   lightMask: DRAWN,
   moss: refuse('moss cover requires WebGL2 (#4363)'),
@@ -165,7 +168,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   retro: refuse('retro shading requires WebGL2 (#4363)'),
   ripples: DRAWN,
   splat: refuse('splat materials require WebGL2 (#4363)'),
-  subsurface: refuse('subsurface scattering requires WebGL2 (#4363)'),
+  subsurface: DRAWN,
   surfaceCover: refuse('surface cover requires WebGL2 (#4363)'),
   throughGlass: refuse('throughGlass requires WebGL2 (#4363)'),
   transmissionMap: refuse('transmission maps require WebGL2 (#4360)'),
@@ -204,12 +207,12 @@ export const WEBGPU_PART_RULES = Object.freeze({
   sortMeanDepth: refuse('sortMeanDepth requires WebGL2 (#4363)'),
 });
 
-// Depth of field (src/glaze-webgpu-depth-of-field.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
+// Depth of field (src/glaze-webgpu-depth-of-field.js), ambient occlusion (src/glaze-webgpu-ambient-occlusion.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
 // the effects are refused unless they hold their neutral value. A drawn effect needs an hdr renderer (the post pass reads the HDR target).
 const EFFECT_RULES = Object.freeze({
   bloom: refuse('bloom.keepHue requires WebGL2 (#4361)', bloom => isEmpty(bloom) || !bloom.keepHue),
-  ambientOcclusion: refuse('ambient occlusion requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),
-  ambientOcclusionRadius: refuse('ambient occlusion requires WebGL2 (#4361)', () => true),
+  ambientOcclusion: DRAWN,
+  ambientOcclusionRadius: DRAWN,
   vignette: DRAWN,
   grain: DRAWN,
   autoExposure: refuse('auto exposure requires WebGL2 (#4361)'),
@@ -234,6 +237,7 @@ const POST_PASS_EFFECTS = Object.freeze({
   temperature: value => value !== undefined && value !== 0,
   dither: value => value === true,
   depthOfField: blur => blur?.blur > 0,
+  ambientOcclusion: value => value > 0,
 });
 
 function checkEffects(effects, hdr, reasons) {
@@ -397,6 +401,8 @@ function checkPart(part, reasons) {
   if (heightReason) reasons.push(heightReason);
   const detailReason = detailNormalRefusal(part?.material);
   if (detailReason) reasons.push(detailReason);
+  const lightMapReason = lightMapRefusal(part);
+  if (lightMapReason) reasons.push(lightMapReason);
   reasons.push(...webGpuGlassRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
@@ -418,6 +424,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   checkEnvironment(options?.environment, reasons);
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}));
   for (const part of parts) checkPart(part, reasons);
+  reasons.push(...webGpuSubsurfaceOptionRefusals(parts, options ?? {}));
   return verdict(reasons);
 }
 

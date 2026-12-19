@@ -5,9 +5,10 @@ import { materialTags } from './shader-registry.js';
 import { COAT_INSTANCE_OFFSET, coatLobeValues } from './glaze-webgpu-surface-lobes.js';
 import { SHEEN_INSTANCE_OFFSET, sheenLobeValues } from './glaze-webgpu-sheen.js';
 import { LIGHT_LINK_INSTANCE_OFFSET, lightLinkValues } from './glaze-webgpu-light-links.js';
+import { SUBSURFACE_INSTANCE_FLOATS, SUBSURFACE_INSTANCE_OFFSET, subsurfaceLobeValues } from './glaze-webgpu-subsurface.js';
 
-// 11 vec4s of base record, then one vec4 per surface lobe (glaze-webgpu-surface-lobes.js, glaze-webgpu-sheen.js) and the light link mask.
-export const WEBGPU_INSTANCE_FLOATS = Math.max(COAT_INSTANCE_OFFSET, SHEEN_INSTANCE_OFFSET, LIGHT_LINK_INSTANCE_OFFSET) + 4;
+// 11 vec4s of base record, then the surface lobes (glaze-webgpu-surface-lobes.js, glaze-webgpu-sheen.js, glaze-webgpu-subsurface.js) and the light link mask.
+export const WEBGPU_INSTANCE_FLOATS = Math.max(COAT_INSTANCE_OFFSET + 4, SHEEN_INSTANCE_OFFSET + 4, LIGHT_LINK_INSTANCE_OFFSET + 4, SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS);
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
 export const ALPHA_MODE_CODES = Object.freeze({ opaque: 0, mask: 1, blend: 2, add: 3 });
 
@@ -176,6 +177,10 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   const [maskLow, maskHigh] = lightLinkValues(material);
   changed = writeInstanceSlot(target, offset + LIGHT_LINK_INSTANCE_OFFSET, maskLow) || changed;
   changed = writeInstanceSlot(target, offset + LIGHT_LINK_INSTANCE_OFFSET + 1, maskHigh) || changed;
+  const subsurface = subsurfaceLobeValues(material);
+  for (let slot = 0; slot < subsurface.length; slot += 1) {
+    changed = writeInstanceSlot(target, offset + SUBSURFACE_INSTANCE_OFFSET + slot, subsurface[slot]) || changed;
+  }
   return changed;
 }
 
