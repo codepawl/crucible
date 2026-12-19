@@ -209,19 +209,19 @@
    "brotli": 136832
   },
   "entry:agent-scene+lazy": {
-   "min": 3136903,
-   "gzip": 1135406,
-   "brotli": 1003081
+   "min": 3138876,
+   "gzip": 1136070,
+   "brotli": 1003707
   },
   "entry:agent-asset": {
-   "min": 600413,
-   "gzip": 215589,
-   "brotli": 190300
+   "min": 602386,
+   "gzip": 216253,
+   "brotli": 190945
   },
   "entry:agent-asset+lazy": {
-   "min": 3178654,
-   "gzip": 1149450,
-   "brotli": 1014355
+   "min": 3180627,
+   "gzip": 1150113,
+   "brotli": 1014995
   },
   "entry:hdri": {
    "min": 49517,
@@ -249,9 +249,9 @@
    "brotli": 285199
   },
   "entry:wireframe-pass+lazy": {
-   "min": 2975509,
-   "gzip": 1078683,
-   "brotli": 952081
+   "min": 2977482,
+   "gzip": 1079350,
+   "brotli": 952721
   },
   "entry:user-pass": {
    "min": 65911,
@@ -294,14 +294,14 @@
    "brotli": 1804
   },
   "entry:glaze-webgpu": {
-   "min": 258611,
-   "gzip": 76532,
-   "brotli": 67246
+   "min": 267056,
+   "gzip": 80831,
+   "brotli": 71159
   },
   "entry:glaze-webgpu+lazy": {
-   "min": 473436,
-   "gzip": 142898,
-   "brotli": 124917
+   "min": 495032,
+   "gzip": 151451,
+   "brotli": 132678
   },
   "entry:device-policy": {
    "min": 8911,
@@ -464,14 +464,14 @@
    "brotli": 7345
   },
   "entry:showcase": {
-   "min": 562213,
-   "gzip": 185941,
-   "brotli": 162314
+   "min": 562709,
+   "gzip": 186143,
+   "brotli": 162599
   },
   "entry:showcase+lazy": {
-   "min": 949672,
-   "gzip": 318573,
-   "brotli": 281094
+   "min": 950168,
+   "gzip": 318775,
+   "brotli": 281379
   },
   "entry:cru-v2-video": {
    "min": 25108,
@@ -479,9 +479,9 @@
    "brotli": 7555
   },
   "entry:canvas2d-overlay": {
-   "min": 37943,
-   "gzip": 13610,
-   "brotli": 11376
+   "min": 38305,
+   "gzip": 13760,
+   "brotli": 11505
   },
   "entry:video-audio": {
    "min": 6618,
@@ -519,9 +519,9 @@
    "brotli": 188909
   },
   "scene:agent-scene+lazy": {
-   "min": 3311947,
-   "gzip": 1190814,
-   "brotli": 1051330
+   "min": 3313920,
+   "gzip": 1191477,
+   "brotli": 1051934
   }
  }
 }

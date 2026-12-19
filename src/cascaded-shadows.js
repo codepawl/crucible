@@ -3,6 +3,7 @@ import { asGlazeBackend, backendFor, resolveGlazeBackend } from './glaze-backend
 import { DETAIL_NORMAL_UNIT, HEIGHT_MAP_UNIT, registerShaderFeatureCode } from './shader-registry.js';
 import { resolveShadowLight } from './shadow-light.js';
 import { farthestDepthOfBounds } from './near-plane-fit.js';
+import { HARD_TAP_SPACING_LITERAL } from './cascade-filter.js';
 
 // Cascaded sun shadows. The camera frustum is cut into up to four slices by view depth; each slice gets its own depth
 // map, fitted to a bounding sphere of the slice, so a shadow near the camera is sharp and a far one is coarse. Pass
@@ -54,14 +55,17 @@ float cascadeTap(int layer, vec2 coordinates, float receiverDepth, ivec2 dimensi
   float upperRight = step(receiverDepth, texelFetch(cascadeShadowMap, ivec3(clamp(origin + ivec2(1, 1), ivec2(0), maximum), layer), 0).r);
   return mix(mix(lowerLeft, lowerRight, blend.x), mix(upperLeft, upperRight, blend.x), blend.y);
 }
+vec2 cascadeSlopePerTexel(int layer, vec3 normal) {
+  float slopeScale = min(1.0 / max(dot(normal, normalize(lightDirection)), 0.05), 4.0);
+  vec3 uAxis = normalize(vec3(cascadeMatrices[layer][0][0], cascadeMatrices[layer][1][0], cascadeMatrices[layer][2][0]));
+  vec3 vAxis = normalize(vec3(cascadeMatrices[layer][0][1], cascadeMatrices[layer][1][1], cascadeMatrices[layer][2][1]));
+  return vec2(dot(uAxis, normal), dot(vAxis, normal)) * (cascadeTexels[layer] * slopeScale / cascadeRanges[layer]);
+}
 float cascadeSoftVisibility(int layer, vec3 projected, float receiverDepth, ivec2 dimensions, vec3 normal) {
   float rotation = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float texelWorld = cascadeTexels[layer];
   float range = cascadeRanges[layer];
-  float slopeScale = min(1.0 / max(dot(normal, normalize(lightDirection)), 0.05), 4.0);
-  vec3 uAxis = normalize(vec3(cascadeMatrices[layer][0][0], cascadeMatrices[layer][1][0], cascadeMatrices[layer][2][0]));
-  vec3 vAxis = normalize(vec3(cascadeMatrices[layer][0][1], cascadeMatrices[layer][1][1], cascadeMatrices[layer][2][1]));
-  vec2 slopePerTexel = vec2(dot(uAxis, normal), dot(vAxis, normal)) * (texelWorld * slopeScale / range);
+  vec2 slopePerTexel = cascadeSlopePerTexel(layer, normal);
   float searchTexels = clamp(sunSoftness * 12.0 / texelWorld, 1.0, 48.0);
   float gapSum = 0.0;
   float blockers = 0.0;
@@ -99,10 +103,13 @@ float cascadeLayerVisibility(int layer, vec3 normal) {
   ivec2 dimensions = textureSize(cascadeShadowMap, 0).xy;
   if (sunSoftness > 0.0) return cascadeSoftVisibility(layer, projected, projected.z - bias, dimensions, normal);
   vec2 texel = 1.0 / vec2(dimensions);
+  vec2 slopePerTexel = cascadeSlopePerTexel(layer, normal);
   float visibility = 0.0;
   for (int row = -1; row <= 1; row++) {
     for (int column = -1; column <= 1; column++) {
-      visibility += cascadeTap(layer, projected.xy + vec2(column, row) * texel * 2.5, projected.z - bias, dimensions);
+      vec2 offsetTexels = vec2(column, row) * ${HARD_TAP_SPACING_LITERAL};
+      float tapDepth = projected.z - bias + min(dot(offsetTexels, slopePerTexel), 0.0);
+      visibility += cascadeTap(layer, projected.xy + offsetTexels * texel, tapDepth, dimensions);
     }
   }
   return visibility / 9.0;
