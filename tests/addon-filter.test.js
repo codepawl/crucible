@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ADDON_AREAS, ADDON_CATALOG } from '../src/addon-catalog.js';
-import { filterBuiltinAddons, parseFilterWords } from '../src/marketplace-filter.js';
+import { filterBuiltinAddons, parseFilterWords } from '../src/addon-filter.js';
 
 test('parseFilterWords splits multiple spaces and trims whitespace', () => {
   assert.deepEqual(parseFilterWords('  mesh   query  '), ['mesh', 'query']);

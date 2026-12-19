@@ -9,7 +9,7 @@ const exportedAddons = Object.keys(packageJson.exports)
   .map(key => key.slice('./addons/'.length));
 const areaIds = new Set(ADDON_AREAS.map(area => area.id));
 
-test('every addon export has a row in the marketplace catalog', () => {
+test('every addon export has a row in the addon catalog', () => {
   const listed = new Set(ADDON_CATALOG.map(addon => addon.name));
   const missing = exportedAddons.filter(name => !listed.has(name));
   assert.deepEqual(missing, [], `Add a row to src/addon-catalog.js (name, area, summary) for: ${missing.join(', ')}`);

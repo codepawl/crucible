@@ -2,7 +2,7 @@
 
 A code addon is an npm package that extends Crucible through the extension points it already has. Crucible's own addons (`crucible/addons/*`) are first-party. This page is the contract for third-party ones.
 
-The [Marketplace page](https://crucible.codepawl.com/marketplace.html#addons) lists every first-party addon by area with its import line. Each one needs a row in `src/addon-catalog.js` with a name, an area and a one-line summary. A test fails when an `./addons/*` export has none.
+The [addon list in the docs](https://crucible.codepawl.com/docs#addons-and-limits) shows every first-party addon by area with its import line. Each one needs a row in `src/addon-catalog.js` with a name, an area and a one-line summary. A test fails when an `./addons/*` export has none.
 
 Packages that ship in this repository under `packages/` and implement the registered-addon contract follow the same rules. [Reference fit](reference-fit.md) is not one of them: it is a standalone ES-module library you use through direct imports, and it fits a model to reference photos and checks it against them.
 

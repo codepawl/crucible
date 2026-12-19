@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the Marketplace downloads: validates every folder under packs/, zips it the same way every time and writes
+// Builds the pack downloads that old links point at: validates every folder under packs/, zips it the same way every time and writes
 // public/packs/<name>-<version>.zip, a preview image and public/packs/index.json. A pack that fails the pack check stops the build.
 // Usage: node scripts/build-pack-index.mjs [--packs <folder>] [--out <folder>]
 import { createHash } from 'node:crypto';

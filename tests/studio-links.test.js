@@ -162,6 +162,9 @@ test('site-worker forwards valid /get/* callbacks to the grant gate and serves s
     ['/getting-started.html', 'https://crucible.codepawl.com/docs#install'],
     ['/modeling', 'https://crucible.codepawl.com/docs#procedural-modeling'],
     ['/modeling.html', 'https://crucible.codepawl.com/docs#procedural-modeling'],
+    ['/marketplace', 'https://crucible.codepawl.com/docs#addons-and-limits'],
+    ['/marketplace.html', 'https://crucible.codepawl.com/docs#addons-and-limits'],
+    ['/marketplace/', 'https://crucible.codepawl.com/docs#addons-and-limits'],
   ]) {
     const legacyRedirect = await handleSiteRequest(new Request(`https://crucible.codepawl.com${legacyPath}`), env);
     assert.equal(legacyRedirect.status, 301, legacyPath);

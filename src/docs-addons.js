@@ -1,5 +1,5 @@
 import { ADDON_AREAS, ADDON_CATALOG, addonImportLine } from './addon-catalog.js';
-import { filterBuiltinAddons } from './marketplace-filter.js';
+import { filterBuiltinAddons } from './addon-filter.js';
 
 const REPOSITORY_URL = 'https://github.com/codepawl/crucible/blob/main';
 const PACKAGE_PREFIX = '@codepawlhq/crucible/addons/';
