@@ -330,7 +330,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   lines: IGNORED,
   clay: IGNORED,
   wind: IGNORED,
-  rain: IGNORED,
+  // Rain draws its streaks and splashes in the WebGL2 blend pass and wets the ground through rain.wetness (src/rain.js).
+  rain: refuse('rain (streaks, splashes and the wet ground it makes) requires WebGL2 (#4363)'),
   referenceImages: IGNORED,
   // Title type and a catalog image painted on a 2D canvas and laid over the frame by the WebGL2 frame compositor (#4379).
   frameOverlay: refuse('the frame overlay (title type and image) requires WebGL2 (#4361)', isEmpty),
