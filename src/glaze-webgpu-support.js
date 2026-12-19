@@ -3,6 +3,7 @@
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 
@@ -101,7 +102,14 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   metallicRoughnessMap: TEXTURE_MAP,
   occlusionMap: TEXTURE_MAP,
   emissiveMap: TEXTURE_MAP,
-  transmission: refuse('transmission requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  // Thin glass is drawn; checkPart refuses the transmissive parts the glass pass does not draw (src/glaze-webgpu-glass.js).
+  transmission: DRAWN,
+  ior: DRAWN,
+  thickness: DRAWN,
+  attenuationColor: DRAWN,
+  attenuationDistance: DRAWN,
+  mediumContinues: refuse('mediumContinues (a glass cap with no back face) requires WebGL2 (#4363)', value => isEmpty(value) || value === false),
+  dispersion: refuse('dispersion requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   // The coat strength and roughness ride in the instance record (src/glaze-webgpu-surface-lobes.js). The coat textures
   // (clearcoatTexture and the others) arrive through layerMaps, which stays refused below.
   clearcoat: DRAWN,
@@ -372,6 +380,7 @@ function checkPart(part, reasons) {
   if (part?.material?.boxMapScale > 0 && ['mask', 'blend'].includes(part.material.alphaMode)) reasons.push('box mapping with alphaMode mask or blend requires WebGL2 (#4360)');
   const heightReason = heightParallaxRefusal(part?.material);
   if (heightReason) reasons.push(heightReason);
+  reasons.push(...webGpuGlassRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }
@@ -390,6 +399,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   const reasons = [];
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
+  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}));
   for (const part of parts) checkPart(part, reasons);
   return verdict(reasons);
 }

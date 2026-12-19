@@ -1,4 +1,5 @@
 import { mat3, mat4 } from 'gl-matrix';
+import { glassShadowTransmission } from './glaze-webgpu-glass.js';
 import { geometryBoundingSphere } from './render-culling.js';
 import { materialTags } from './shader-registry.js';
 import { COAT_INSTANCE_OFFSET, coatLobeValues } from './glaze-webgpu-surface-lobes.js';
@@ -137,7 +138,7 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
       changed = writeInstanceSlot(target, offset + 20, SCRATCH_NORMAL_MATRIX[3]) || changed;
       changed = writeInstanceSlot(target, offset + 21, SCRATCH_NORMAL_MATRIX[4]) || changed;
       changed = writeInstanceSlot(target, offset + 22, SCRATCH_NORMAL_MATRIX[5]) || changed;
-      changed = writeInstanceSlot(target, offset + 23, 0) || changed;
+      changed = writeInstanceSlot(target, offset + 23, glassShadowTransmission(material)) || changed;
       changed = writeInstanceSlot(target, offset + 24, SCRATCH_NORMAL_MATRIX[6]) || changed;
       changed = writeInstanceSlot(target, offset + 25, SCRATCH_NORMAL_MATRIX[7]) || changed;
       changed = writeInstanceSlot(target, offset + 26, SCRATCH_NORMAL_MATRIX[8]) || changed;

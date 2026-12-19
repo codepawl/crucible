@@ -1,0 +1,1 @@
+- WebGPU now draws thin smooth glass (`transmission` with no thickness, low roughness) with its refraction of the opaque scene, Fresnel reflection and tinted shadow, so these scenes no longer fall back to WebGL2. Thick, rough, textured or dispersive glass still uses WebGL2 and says why.

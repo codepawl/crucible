@@ -66,6 +66,19 @@ function clearCoatScene({ studio = false, hdri } = {}) {
   return recipe;
 }
 
+// Thin glass (#4363): the ceramic parts turn into clear glass with no thickness, so each pixel reads the opaque scene straight
+// behind it, takes a Fresnel reflection and casts a tinted shadow. The studio variant draws the plain backdrop and the HDRI
+// variant reflects an environment map. The camera is close, so missing glass shows in the mean FLIP.
+function thinGlassScene({ studio = false, hdri } = {}) {
+  const recipe = plainPbrScene();
+  const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+  Object.assign(ceramic, { color: [0.9, 0.96, 1], metallic: 0, roughness: 0.05, transmission: 1, ior: 1.5 });
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (hdri) recipe.environment = { ...recipe.environment, world: false, hdri };
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
 // Cascaded sun shadows (#4362). A low sun from the left throws long shadows across the visible floor. The port
 // measures the same FLIP as plain-pbr (about 0.003). With the WebGPU slices switched off the near scenes measure 0.008
 // to 0.022, so read the cascade rows against plain-pbr and not only against the 0.02 limit.
@@ -106,6 +119,9 @@ const PLAIN_SCENES = Object.freeze([
   // A shadow extent above 40 m switches three hard slices on by itself (effectiveShadowCascades), with a far slice of long depth range.
   { name: 'cascades-auto-extent', recipe: () => cascadeScene({ shadow: { extent: 48, distance: 115, near: 1, far: 240 }, eye: [3.6, 2.2, 5.2] }) },
   { name: 'cascades-soft-tint', recipe: () => cascadeScene({ sunAngularRadius: 0.08, tintedCaster: true }) },
+  { name: 'thin-glass', recipe: thinGlassScene },
+  { name: 'thin-glass-studio', recipe: () => thinGlassScene({ studio: true }) },
+  { name: 'thin-glass-hdri', recipe: () => thinGlassScene({ hdri: 'studio-softbox' }) },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.

@@ -199,7 +199,8 @@ test('WebGPU shaders cover shadow, sky, environment background, post FXAA, and a
   const maskShadow = createWebGpuShadowShader({ alphaMask: true });
   assert.match(maskShadow, /fn fragmentMaskMain/);
   const tintShadow = createWebGpuTintShadowShader();
-  assert.match(tintShadow, /1\.0 - coverage/);
+  // WebGL2's tint shadow: what the caster lets through, blended toward white by its coverage (0 passes for blend casters, #4363).
+  assert.match(tintShadow, /mix\(vec3<f32>\(1\.0\), passing, coverage\)/);
   assert.match(tintShadow, /dpdx\(input\.clipPosition\.z\)/);
   assert.match(tintShadow, /biasedDepth/);
   assert.match(tintShadow, /textureSampleCompareLevel/);

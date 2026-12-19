@@ -5,6 +5,7 @@ import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { fittedFogDensity } from './fog-fit.js';
 import { WebGL2GlazeBackend } from './glaze-backend-webgl2.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
+import { isWebGpuGlass, webGpuGlassBatchKey } from './glaze-webgpu-glass.js';
 import {
   createWebGpuBatchDeformation,
   createWebGpuDeformationDefaults,
@@ -180,7 +181,7 @@ export class WebGPUGlazeRenderer {
    * Use WebGPUGlazeRenderer.create, which loads the cascade module when `options.shadowCascades` is set. A caller that
    * constructs the renderer itself with cascades passes that module, `await import('./glaze-webgpu-cascades.js')`.
    */
-  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null } = {}) {
+  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, glassModule = null } = {}) {
     this.backend = backend;
     this.device = backend.device;
     this.gpu = backend.gpu;
@@ -204,6 +205,11 @@ export class WebGPUGlazeRenderer {
     }
     this.probeModule = probeModule;
     this.heightShader = heightShaderFor(parts, heightModule);
+    if (parts.some(part => isWebGpuGlass(part?.material)) && !glassModule) {
+      throw new TypeError('WebGPUGlazeRenderer: parts with transmission need the glass module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    }
+    this.glassModule = glassModule;
+    this.glassPass = null;
     // The cascade fit reads these WebGL2 renderer fields: the sun it follows, the camera's forward axis and the receivers' box.
     this.activeLightDirection = [...(this.environment.lightDirection ?? [-3, 6, 4])];
     this.viewForward = [0, 0, -1];
@@ -268,8 +274,10 @@ export class WebGPUGlazeRenderer {
     // Likewise a scene without a reflection probe never downloads the prefilter code for one.
     const probeModule = parts.some(part => probeMapOf(part)) ? await import('./glaze-webgpu-probes.js') : null;
     const heightModule = await loadHeightModule(parts);
+    // And a scene without glass never downloads the glass pass.
+    const glassModule = parts.some(part => isWebGpuGlass(part?.material)) ? await import('./glaze-webgpu-glass-pass.js') : null;
     const backend = await WebGPUGlazeBackend.create(canvas, { transparent: Boolean(options.transparent) });
-    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule });
+    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, glassModule });
   }
 
   initializeResources() {
@@ -671,7 +679,8 @@ export class WebGPUGlazeRenderer {
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
-      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0}`;
+      const glass = isWebGpuGlass(part.material);
+      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${webGpuGlassBatchKey(part.material)}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -685,6 +694,7 @@ export class WebGPUGlazeRenderer {
           mirrored,
           castShadow,
           floor,
+          glass,
           probeData: probeMap?.data ?? null,
           parts: [],
           partIndices: [],
@@ -773,8 +783,10 @@ export class WebGPUGlazeRenderer {
         frontFace,
         cullMode,
         mirrored: group.mirrored,
-        castShadow: group.castShadow && group.alphaMode !== 'blend',
-        castsTintedShadow: group.castShadow && group.alphaMode === 'blend',
+        // Glass tints the light it lets through, as blended parts do (castsTintedShadow in src/renderer.js).
+        castShadow: group.castShadow && group.alphaMode !== 'blend' && !group.glass,
+        castsTintedShadow: group.castShadow && (group.alphaMode === 'blend' || group.glass),
+        glass: group.glass,
         deformed,
         deform,
         floor: group.floor,
@@ -800,6 +812,7 @@ export class WebGPUGlazeRenderer {
     this.tintedShadowBatches = this.batches.filter(batch => !batch.floor && batch.castsTintedShadow);
     this.hasOpaqueCasters = this.opaqueShadowBatches.length > 0;
     this.hasTintedCasters = this.tintedShadowBatches.length > 0;
+    this.glassBatches = this.batches.filter(batch => batch.glass);
     this.hasDeformedShadow = this.batches.some(batch => batch.deformed && !batch.floor && (batch.castShadow || batch.castsTintedShadow));
     this.stats.geometryBytes = geometryBytes;
     this.stats.textureBytes = textureBytes;
@@ -1292,17 +1305,22 @@ export class WebGPUGlazeRenderer {
           loadOp: 'clear',
           storeOp: 'store',
         };
+    // Glass reads the opaque scene, so a frame with glass resolves it into the glass pass's texture and keeps colour and depth.
+    const glassPass = this.glassBatches.length > 0 ? (this.glassPass ??= new this.glassModule.WebGpuGlassPass(this)) : null;
+    if (glassPass) glassPass.prepareOpaquePass(colorAttachment, width, height);
+    const depthStoreOp = depthOfFieldActive ? 'store' : 'discard';
 
-    const opaquePass = encoder.beginRenderPass({
+    // With glass this variable moves on to the glass pass, which draws the blended parts after the glass, as on WebGL2.
+    let opaquePass = encoder.beginRenderPass({
       label: 'glaze-webgpu-opaque-pass',
       colorAttachments: [colorAttachment],
       depthStencilAttachment: {
         view: this.msaaDepthView,
         depthClearValue: 1.0,
         depthLoadOp: 'clear',
-        depthStoreOp: depthOfFieldActive ? 'store' : 'discard',
+        depthStoreOp: glassPass ? 'store' : depthStoreOp,
       },
-      timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0, !this.hdr),
+      timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0, !this.hdr && !glassPass),
     });
     const showEnvironmentBackground = Boolean(environment.map?.showBackground) && !this.activeEnvironment?.isFallback;
     if (showEnvironmentBackground) {
@@ -1323,6 +1341,7 @@ export class WebGPUGlazeRenderer {
     this.blendBatches.length = 0;
 
     for (const batch of this.batches) {
+      if (batch.glass) continue;
       if (batch.alphaMode === 'blend') {
         this.blendBatches.push(batch);
         continue;
@@ -1387,6 +1406,19 @@ export class WebGPUGlazeRenderer {
         drawCalls += 1;
         trianglesDrawn += (levelGpu.indexCount / 3) * count;
       }
+    }
+
+    if (glassPass) {
+      opaquePass.end();
+      opaquePass = glassPass.record(encoder, this.glassBatches, {
+        resolveTarget: resolveDestination,
+        depthStoreOp,
+        timestampWrites: this.gpuTimer?.timestampWrites(false, !this.hdr),
+      });
+      drawCalls += glassPass.drawCalls;
+      trianglesDrawn += glassPass.trianglesDrawn;
+      activePipelineKey = null;
+      activeFrameBindGroup = null;
     }
 
     if (this.blendBatches.length > 0) {
@@ -1502,6 +1534,7 @@ export class WebGPUGlazeRenderer {
     this.fallbackTintTexture?.destroy?.();
     this.cascades?.dispose();
     this.probes?.dispose();
+    this.glassPass?.dispose();
     this.noProbeUniforms?.destroy?.();
     this.fallbackCascadeTexture?.destroy?.();
     this.fallbackCascadeUniforms?.destroy?.();
