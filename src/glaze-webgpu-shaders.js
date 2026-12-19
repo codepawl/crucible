@@ -464,6 +464,8 @@ struct TintVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
   @location(1) @interpolate(flat) alphaFlags: vec4<f32>,${clip ? '\n  @location(2) worldPosition: vec3<f32>,' : ''}
+  // The colour a caster lets through: its transmission share (normalColumn1.w, 0 unless it is glass) times its colour.
+  @location(3) @interpolate(flat) passing: vec3<f32>,
 };
 
 @vertex
@@ -485,6 +487,7 @@ ${vertexIndexArg}) -> TintVertexOutput {
     instance.alphaAndMaterial.z,
     instance.emissiveAndBaseMap.w,
   );${clip ? '\n  output.worldPosition = world.xyz;' : ''}
+  output.passing = instance.normalColumn1.w * instance.colorAndMetallic.rgb;
   return output;
 }
 
@@ -508,7 +511,8 @@ fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n
   if (coverage < 0.02 || opaqueVisibility < 0.5) {
     discard;
   }
-  return vec4<f32>(vec3<f32>(1.0 - coverage), biasedDepth);
+  let passing = input.passing * select(vec3<f32>(1.0), sampledBase.rgb, hasBaseMap);
+  return vec4<f32>(mix(vec3<f32>(1.0), passing, coverage), biasedDepth);
 }`;
 }
 
