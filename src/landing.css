@@ -70,6 +70,7 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   padding: 7px 2px;
   resize: none;
   field-sizing: content;
+  max-height: 200px;
   background: transparent;
   color: var(--fg);
   font: 400 16px/1.5 var(--body);
@@ -135,6 +136,23 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   transition: color 180ms var(--ease-out), border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
 }
 .landing .starter-btn:hover { color: var(--fg); border-color: var(--fg); }
+.landing .prompt-starters { transition: opacity 180ms var(--ease-out), visibility 180ms; }
+.landing .prompt-starters[data-idle="false"] { opacity: 0; visibility: hidden; }
+/* On a phone the starters sit in one row that scrolls sideways, bleeding to the screen edges. */
+@media (max-width: 600px) {
+  .landing .prompt-starters {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: calc(-1 * var(--side-left)) calc(-1 * var(--side-right));
+    padding-inline: var(--side-left) var(--side-right);
+    scroll-padding-inline: var(--side-left);
+    scroll-snap-type: x proximity;
+  }
+  .landing .prompt-starters::-webkit-scrollbar { display: none; }
+  .landing .starter-btn { flex: none; scroll-snap-align: start; white-space: nowrap; }
+}
 
 /* OpenAI Asymmetric Visual Mosaic & 3-Column Strips */
 .landing .mosaic-section { padding-top: 0; }
@@ -194,6 +212,7 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 }
 .landing .tile-title.big { font-size: clamp(24px, 2.5vw, 28px); line-height: 1.18; }
 .landing .tile-meta {
+  text-wrap: pretty;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -305,11 +324,11 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   padding: 0 22px;
   font-size: 15px;
 }
-.landing .section h2:not(.tile-title):not(.story-title) { font: var(--heading-weight) clamp(26px, 3vw, 36px)/1.12 var(--display); letter-spacing: var(--display-tracking); }
+.landing .section h2:not(.tile-title):not(.story-title) { font: var(--heading-weight) clamp(26px, 3vw, 36px)/1.12 var(--display); letter-spacing: var(--display-tracking); text-wrap: balance; }
 .landing .section h3:not(.tile-title) { font: 600 20px/1.2 var(--display); letter-spacing: -0.015em; }
 .landing .heading-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
-.landing .heading-row nav { display: flex; gap: 18px; font-size: 14.5px; color: var(--soft); }
-.landing .heading-row nav a { text-decoration: none; transition: color 140ms ease; }
+.landing .heading-row nav { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14.5px; color: var(--soft); }
+.landing .heading-row nav a { text-decoration: none; white-space: nowrap; transition: color 140ms ease; }
 .landing .heading-row nav a:hover { color: var(--fg); }
 .landing .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 44px; align-items: start; }
 .landing .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: start; min-width: 0; }
@@ -409,9 +428,18 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 .landing .code-wrap .copy { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; }
 .landing .code-block { box-sizing: border-box; width: 100%; max-width: 100%; padding: 16px; border: 1px solid var(--code-border); border-radius: var(--card-round); background: var(--code-bg); color: var(--code-fg); font: 400 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; }
 .landing .code-wrap .code-block { padding-right: 44px; }
+/* The home sample keeps each line whole and scrolls sideways, so an import path never breaks mid-string. */
+.landing .code-wrap .code-block { white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: var(--code-border) transparent; }
+/* Lines scroll under the copy button, so it carries the block colour to stay readable. */
+.landing .code-wrap .copy { background: var(--code-bg); border-radius: var(--control-round, 8px); }
+.landing .code-wrap .code-line { width: auto; min-width: calc(100% + 60px); margin-inline: -16px -44px; padding-inline: 16px 44px; }
+@media (max-width: 600px) {
+  .landing #code .oat-band { padding: 20px 16px; }
+  .landing .code-wrap .code-block { font-size: 12px; padding: 14px 40px 14px 14px; }
+  .landing .code-wrap .code-line { min-width: calc(100% + 54px); margin-inline: -14px -40px; padding-inline: 14px 40px; }
+}
 .landing .shot { position: relative; display: block; overflow: hidden; border-radius: var(--media-round); border: 0; box-shadow: none; background: var(--layer-oat); aspect-ratio: 16 / 9; }
 .landing .shot img, .landing .shot canvas, .landing .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.landing .trailer-shot { background: var(--code-bg); }
 .landing .shot canvas { image-rendering: pixelated; }
 .landing .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .landing .fine { font-size: 13px; color: var(--soft); max-width: 90ch; }
@@ -466,6 +494,10 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   .landing .story.is-static .still { grid-column: 1; grid-row: auto; max-height: 46vh; }
 }
 @media (max-width: 520px) {
+  /* The section, its band and the card each pad the install command; trimming the card and the code keeps the scoped
+     package name and its version on one line in the phone install card. */
+  .landing .setup-card { padding: 18px 16px; }
+  .landing .command code { padding-inline: 8px; font-size: 11.5px; }
   .landing .frame .poster { height: 36%; }
   .landing .pin { grid-template-rows: minmax(0, 36%) minmax(0, 1fr); }
   .landing .words { margin-bottom: 56px; }

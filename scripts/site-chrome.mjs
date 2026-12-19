@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MCP_GUIDE_PATH, STUDIO_URL } from '../src/studio-links.js';
 
-export const CHROME_PAGES = ['index', 'pricing', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
+export const CHROME_PAGES = ['index', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
 
 // Full-screen viewer pages have no scroll area to end in, so they carry the top bar and no footer. Modeling scrolls and keeps its footer.
 export const FOOTERLESS_PAGES = new Set(['film', 'motion', 'nature', 'object', 'view2d', 'assets']);
@@ -13,7 +13,6 @@ export const FOOTERLESS_PAGES = new Set(['film', 'motion', 'nature', 'object', '
 const CURRENT_LINK = {
   docs: '/docs',
   changelog: '/changelog',
-  pricing: '/pricing',
   showcase: '/showcase',
 };
 
@@ -27,7 +26,6 @@ const THEME_COLOR_PAIR_PATTERN = /<meta name="theme-color"[^>]*media="\(prefers-
 const NAV_LINKS = [
   { href: '/docs', label: 'Docs', wide: false },
   { href: '/showcase', label: 'Showcase', wide: true },
-  { href: '/pricing', label: 'Pricing', wide: true },
   { href: '/changelog', label: 'Changelog', wide: true },
 ];
 
@@ -38,7 +36,6 @@ const FOOTER_COLUMNS = [
       { href: '/docs', label: 'Docs' },
       { href: '/recipes', label: 'Recipes' },
       { href: '/showcase', label: 'Showcase' },
-      { href: '/pricing', label: 'Pricing' },
       { href: '/changelog', label: 'Changelog' },
     ],
   },
@@ -84,6 +81,27 @@ const SOCIAL_LINKS = [
 
 const BRAND = '<a class="brand" href="/" aria-label="Crucible home"><picture><source media="(prefers-color-scheme: dark)" srcset="/brand/crucible-mark-64-dark.webp"><img src="/brand/crucible-mark-64.webp" alt="" width="20" height="20" decoding="async"></picture>Crucible</a>';
 
+// The CodePawl account button (accounts.codepawl.com/widget.js), the same avatar, menu and Account dialog as
+// codepawl.com and Crucible Studio. Until the script runs, and when it cannot, the slot holds a plain sign-in link;
+// once it runs, its own Sign in link comes back to the page the person is on.
+export const ACCOUNT_WIDGET = 'https://accounts.codepawl.com/widget.js';
+export const ACCOUNT_SIGN_IN = 'https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2F';
+const ACCOUNT_SLOT = `    <div class="site-account" data-codepawl-account><a class="site-account-fallback" href="${ACCOUNT_SIGN_IN}">Sign in</a></div>`;
+
+// Below 820 px the page links fold into this menu so the top bar keeps one row; the footer repeats them too.
+function renderNavMenu(current) {
+  const items = [...NAV_LINKS, { href: 'https://github.com/codepawl/crucible', label: 'GitHub' }].map((link) => {
+    const currentAttribute = link.href === current ? ' aria-current="page"' : '';
+    return `<a href="${link.href}"${currentAttribute}>${link.label}</a>`;
+  });
+  return [
+    '    <details class="nav-menu" data-nav-menu>',
+    '      <summary><span class="nav-menu-label">Menu</span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5h13M3.5 13.5h13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></summary>',
+    `      <div class="nav-menu-panel">${items.join('')}</div>`,
+    '    </details>',
+  ].join('\n');
+}
+
 export function renderHeader(pageName) {
   const current = CURRENT_LINK[pageName];
   const links = NAV_LINKS.map((link) => {
@@ -94,12 +112,14 @@ export function renderHeader(pageName) {
   return [
     '<header class="nav">',
     `  ${BRAND}`,
-    '  <span class="version" data-release-version>Loading release</span>',
     '  <nav class="nav-links" aria-label="Site">',
     ...links,
-    '    <a href="https://github.com/codepawl/crucible">GitHub</a>',
+    '    <a class="github" href="https://github.com/codepawl/crucible">GitHub</a>',
+    renderNavMenu(current),
+    ACCOUNT_SLOT,
     `    <a class="button" href="${STUDIO_URL}">Open Studio</a>`,
     '  </nav>',
+    `  <script type="module" src="${ACCOUNT_WIDGET}"></script>`,
     '</header>',
   ].join('\n');
 }

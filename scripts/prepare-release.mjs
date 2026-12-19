@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir, copyFile, cp } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, copyFile, cp, readdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { changelogWithUnreleased, readChangelogData } from './changelog-fragments.mjs';
 import { plainGuide } from './plain-guide.mjs';
 import { buildApiReference } from './api-reference.mjs';
-import { publishedDocuments } from './published-documents.mjs';
+import { publishedDocuments, staleDocumentCopies } from './published-documents.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const metadata = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
@@ -52,6 +52,10 @@ await writeFile(resolve(root, 'public/api-reference.json'), `${JSON.stringify(aw
 `);
 await copyFile(resolve(root, 'docs/gltf.md'), resolve(root, 'public/gltf.md'));
 
+for (const name of staleDocumentCopies(await readdir(resolve(root, 'public')))) {
+  await rm(resolve(root, 'public', name));
+  console.log(`Removed public/${name}: its guide is no longer published.`);
+}
 for (const name of publishedDocuments) {
   await copyFile(resolve(root, 'docs', name), resolve(root, 'public', name));
 }

@@ -53,7 +53,7 @@ Rotation uses incremental shortest-arc spherical interpolation in action registr
 Quaternion antipodes represent the same rotation and therefore blend without cancellation.
 Three or more rotations can produce different results with different registration orders.
 The weighting and rotation rules follow the installed Three.js `PropertyMixer` implementation.
-Regression tests compare scalar and quaternion output against the installed Three.js mixer.
+Regression tests check that scalar and quaternion output match the installed Three.js mixer.
 
 Scale and roughness remain at least `1e-8`.
 Metallic and roughness remain at most one. Metallic and emission remain nonnegative.

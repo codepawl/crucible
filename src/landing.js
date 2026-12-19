@@ -5,11 +5,14 @@ import './site-shell.css';
 import './landing.css';
 import { initSiteShell } from './site-shell.js';
 import { highlightElement } from './code-highlight.js';
+import { initNavMenu } from './site-nav-menu.js';
 
 initSiteShell();
+initNavMenu();
 import { observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
 import { STUDIO_URL, legacyHomeRedirectUrl } from './studio-links.js';
+import { pickStarters } from './landing-starters.js';
 
 const legacyHomeTarget = legacyHomeRedirectUrl(window.location);
 if (legacyHomeTarget) {
@@ -39,15 +42,17 @@ function validateRelease(data) {
   return data;
 }
 
+// The command installs under the scoped name, which the code sample on the page imports. A release that is not on npm yet
+// installs from the site tarball that release.json names.
 function installCommandText() {
-  return release.data.installCommand.replace(/^npm install/, PACKAGE_COMMANDS[release.packageManager]);
+  const { packageName, version, installCommand } = release.data;
+  const fromTarball = /https?:\/\//.test(installCommand) || !packageName;
+  const target = fromTarball ? installCommand.replace(/^npm install /, '') : `${packageName}@${version}`;
+  return `${PACKAGE_COMMANDS[release.packageManager]} ${target}`;
 }
 
 function showRelease() {
   const ready = release.status === 'ready';
-  for (const element of document.querySelectorAll('[data-release-version]')) {
-    element.textContent = ready ? `v${release.data.version}` : release.status === 'error' ? 'Release unavailable' : 'Loading release';
-  }
   const installCommand = document.getElementById('package-command');
   if (ready && installCommand) {
     installCommand.textContent = installCommandText();
@@ -113,6 +118,8 @@ observeCodeBlocks(page);
 
 const promptForm = document.getElementById('prompt-form');
 const promptInput = document.getElementById('prompt-input');
+const promptStarters = document.getElementById('prompt-starters');
+const STARTER_COUNT = 4;
 
 function launchInStudio(rawPrompt) {
   const cleanPrompt = rawPrompt.trim();
@@ -124,13 +131,48 @@ function launchInStudio(rawPrompt) {
   window.location.assign(`${STUDIO_URL}/?prompt=${encodedPrompt}&autosend=1`);
 }
 
-if (promptForm && promptInput) {
-  for (const starter of document.querySelectorAll('.starter-btn')) {
-    starter.addEventListener('click', () => {
-      promptInput.value = starter.dataset.prompt ?? '';
-      promptInput.focus();
-    });
+// Safari has no field-sizing: content, so the composer grows with its text here instead.
+function fitPromptHeight() {
+  promptInput.style.height = 'auto';
+  promptInput.style.height = `${promptInput.scrollHeight}px`;
+}
+
+// Each visit shows a different few suggestions from the pool. The markup keeps four so the row works without script.
+function showStarters() {
+  const buttons = pickStarters(STARTER_COUNT).map(({ label, prompt }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'starter-btn';
+    button.dataset.prompt = prompt;
+    button.textContent = label;
+    return button;
+  });
+  promptStarters.replaceChildren(...buttons);
+}
+
+function useStarter(starter) {
+  promptInput.value = starter.dataset.prompt ?? '';
+  promptInput.dispatchEvent(new Event('input'));
+  promptInput.focus();
+  promptInput.setSelectionRange(promptInput.value.length, promptInput.value.length);
+}
+
+// The suggestions step aside once the person writes their own prompt, and come back when the box is empty.
+function syncStartersToInput() {
+  promptStarters.dataset.idle = String(!promptInput.value.trim());
+}
+
+if (promptForm && promptInput && promptStarters) {
+  if (!globalThis.CSS?.supports?.('field-sizing', 'content')) {
+    promptInput.addEventListener('input', fitPromptHeight);
   }
+  showStarters();
+  syncStartersToInput();
+  promptInput.addEventListener('input', syncStartersToInput);
+  promptStarters.addEventListener('click', (event) => {
+    const starter = event.target.closest('.starter-btn');
+    if (starter) useStarter(starter);
+  });
   promptInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();

@@ -22,15 +22,19 @@
     <!-- site-chrome:header -->
 <header class="nav">
   <a class="brand" href="/" aria-label="Crucible home"><picture><source media="(prefers-color-scheme: dark)" srcset="/brand/crucible-mark-64-dark.webp"><img src="/brand/crucible-mark-64.webp" alt="" width="20" height="20" decoding="async"></picture>Crucible</a>
-  <span class="version" data-release-version>Loading release</span>
   <nav class="nav-links" aria-label="Site">
     <a href="/docs">Docs</a>
     <a class="wide" href="/showcase" aria-current="page">Showcase</a>
-    <a class="wide" href="/pricing">Pricing</a>
     <a class="wide" href="/changelog">Changelog</a>
-    <a href="https://github.com/codepawl/crucible">GitHub</a>
+    <a class="github" href="https://github.com/codepawl/crucible">GitHub</a>
+    <details class="nav-menu" data-nav-menu>
+      <summary><span class="nav-menu-label">Menu</span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5h13M3.5 13.5h13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></summary>
+      <div class="nav-menu-panel"><a href="/docs">Docs</a><a href="/showcase" aria-current="page">Showcase</a><a href="/changelog">Changelog</a><a href="https://github.com/codepawl/crucible">GitHub</a></div>
+    </details>
+    <div class="site-account" data-codepawl-account><a class="site-account-fallback" href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2F">Sign in</a></div>
     <a class="button" href="https://studio.codepawl.com">Open Studio</a>
   </nav>
+  <script type="module" src="https://accounts.codepawl.com/widget.js"></script>
 </header>
 <!-- /site-chrome:header -->
     <main id="content">
@@ -103,7 +107,7 @@
         </details>
       </section>
       <section class="showcase-cook" aria-labelledby="showcase-cook-title">
-        <h2 id="showcase-cook-title"><svg class="icon section-icon" viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M10 2.5a.6.6 0 0 1 .57.42l1.45 4.46 4.46 1.45a.6.6 0 0 1 0 1.14l-4.46 1.45-1.45 4.46a.6.6 0 0 1-1.14 0l-1.45-4.46-4.46-1.45a.6.6 0 0 1 0-1.14l4.46-1.45 1.45-4.46A.6.6 0 0 1 10 2.5Z"/></svg><span>Rendered with Glaze</span></h2>
+        <h2 id="showcase-cook-title">Rendered with Glaze</h2>
         <div class="showcase-cook-grid">
           <figure>
             <img src="./previews/hero-teahouse.webp" alt="A timber teahouse beside a reflection pond and lantern path, rendered in Crucible" width="1280" height="720" loading="lazy" />
@@ -120,15 +124,9 @@
         </div>
       </section>
       <section id="community" class="showcase-community" aria-labelledby="community-title">
-        <h2 id="community-title"><svg class="icon section-icon" viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M10 2.5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15Zm0 1.2a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6ZM4.3 9.4h11.4v1.2H4.3V9.4Z"/></svg><span>Made with Crucible</span></h2>
+        <h2 id="community-title">Made with Crucible</h2>
         <div id="community-grid" class="community-grid" hidden></div>
         <div id="community-empty" class="community-empty-slot">
-          <svg class="doodle-svg" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path class="doodle-wash" stroke="none" d="M18 21c9-8 24-7 30 3 6 10 2 24-9 28-11 4-23-2-26-12-3-8 0-14 5-19Z"/>
-            <path d="M32.2 13.5 49 22.4c.4 8.2.2 15.4-.6 21.2L31.6 52 15.4 43.2c-.5-6.6-.4-13.9.4-20.8l16.4-8.9Z"/>
-            <path d="M15.8 22.8c5.5 3.1 11 5.9 16.4 8.4 5.6-2.8 11.2-5.7 16.6-8.6"/>
-            <path d="M32.2 31.2c-.2 7-.4 14-.5 20.6"/>
-          </svg>
           <p><strong>No featured community scenes yet.</strong></p>
           <p>Share a render, scene recipe or interactive world built with Crucible in Show and tell.</p>
         </div>
@@ -147,7 +145,6 @@
         <a href="/docs">Docs</a>
         <a href="/recipes">Recipes</a>
         <a href="/showcase">Showcase</a>
-        <a href="/pricing">Pricing</a>
         <a href="/changelog">Changelog</a>
       </nav>
       <nav class="footer-col" aria-label="CodePawl">

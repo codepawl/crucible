@@ -6,7 +6,7 @@ import { CAMERA_LENS_FIELDS } from './camera.js';
 import { createSkeletonPose } from './skeleton-pose.js';
 import { checkOnePathSource } from './curve-id-check.js';
 import { resolveMotionCurves } from './curve-by-id.js';
-import { createNodeConstraintEvaluator, normalizeConstraints, normalizeDrivers } from './node-constraints.js';
+import { checkConstraintOrder, createNodeConstraintEvaluator, normalizeConstraints, normalizeDrivers } from './node-constraints.js';
 import { normalizeProperties, propertyKinds } from './motion-properties.js';
 import { IK_SOLVER_TYPE_NAMES } from './motion-ik-solver-types.js';
 import { normalizeClipLayers } from './agent-clip-layers.js';
@@ -690,6 +690,7 @@ export function normalizeAgentMotion(input, recipe) {
   }
   if (input.constraints !== undefined) {
     result.constraints = normalizeConstraints(input.constraints, nodes, visibleIds, propertyKinds(result.properties), recipe.armatures ?? []);
+    checkConstraintOrder(result.constraints, ikHierarchy(recipe));
   }
   if (input.drivers !== undefined) {
     const lights = new Set(recipe.environment ? lightIds(recipe.environment) : []);

@@ -73,6 +73,35 @@ test('links to plain-text contracts point at files the site publishes', async ()
     for (const [, file] of page.text.matchAll(/\]\(\/([\w-]+\.md)(?:#[\w-]+)?\)/g)) {
       assert.ok(published.has(file), `${page.id} links to /${file}, which the site does not publish`);
     }
+    for (const [link] of page.text.matchAll(/\]\(\.\.?\/[^)]*\)/g)) {
+      assert.fail(`${page.id} has the relative link ${link}: the docs page resolves it against /docs, so write /<file>.md instead`);
+    }
+  }
+});
+
+const OTHER_ENGINE = /three\.?js|babylon|playcanvas|unity|unreal|godot|filament|bevy/i;
+const COMPARISON = /\b(replace[sd]?|compatible|faster|slower|against|versus|vs\.?|benchmark\w*|outperform\w*|superior\w*|advantage|better than|worse than|\d+(\.\d+)?x)\b/i;
+
+test('the docs describe Crucible without measuring it against another engine', async () => {
+  const { publishedDocuments } = await import('../scripts/published-documents.mjs');
+  const published = publishedDocuments.filter(file => file.endsWith('.md')).map(file => ({
+    id: file,
+    text: readFileSync(new URL(`../docs/${file}`, import.meta.url), 'utf8'),
+  }));
+  for (const page of [...pages, ...published, { id: 'guide.md', text: guide }]) {
+    for (const sentence of page.text.split(/(?<=[.!?])\s+|\n/)) {
+      if (OTHER_ENGINE.test(sentence) && COMPARISON.test(sentence)) {
+        assert.fail(`${page.id} compares Crucible with another engine: "${sentence.slice(0, 160)}". Say what Crucible does instead; naming another engine is fine for a file format, a decoder you pass in or a reference a test checks against`);
+      }
+    }
+  }
+});
+
+test('links to files in the repository on GitHub point at files that exist', () => {
+  for (const page of pages) {
+    for (const [, file] of page.text.matchAll(/\]\(https:\/\/github\.com\/codepawl\/crucible\/(?:blob|tree)\/main\/([^)#?]+)/g)) {
+      assert.ok(existsSync(new URL(`../${file}`, import.meta.url)), `${page.id} links to ${file} on GitHub, which no longer exists: link the page that replaced it`);
+    }
   }
 });
 

@@ -8,6 +8,8 @@ import { createApiReference } from './docs-api.js';
 import { createBuiltinAddonsBrowser } from './docs-addons.js';
 import { topicAliases, topicSlug, guideTopics, orderTopics } from './documentation-topics.js';
 import { figureMatch } from './documentation-figure.js';
+import { markdownTableMarkup } from './documentation-table.js';
+import { escapeHtml, inline } from './documentation-inline.js';
 import { parseDocumentationHash } from './documentation-hash.js';
 import learnIndex from 'virtual:doc-learn-index';
 
@@ -57,26 +59,6 @@ function doodleForTopic(topicId) {
 
 function icon(name) {
   return `<svg class="icon" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">${iconPaths[name]}</svg>`;
-}
-
-function escapeHtml(value) {
-  return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
-}
-
-function inlineText(value) {
-  return escapeHtml(value)
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, href) => {
-      const external = /^https?:/.test(href) && new URL(href, 'https://crucible.codepawl.com').origin !== 'https://crucible.codepawl.com';
-      return `<a href="${href}"${external ? ' rel="noopener"' : ''}>${label}</a>`;
-    });
-}
-
-// Code spans are cut out first, so `**` or `[x](y)` inside code stays literal.
-function inline(value) {
-  return value.split(/(`[^`]+`)/g).map(piece => piece.startsWith('`') && piece.endsWith('`') && piece.length > 1
-    ? `<code>${escapeHtml(piece.slice(1, -1))}</code>`
-    : inlineText(piece)).join('');
 }
 
 const loaderById = new Map(Object.entries(learnLoaders).map(([filePath, load]) => [filePath.match(/([\w-]+)\.md$/)[1], load]));
@@ -155,11 +137,39 @@ function fenceInfo(block) {
   return { language, options, source: block.replace(/^```[^\n]*\n/, '').replace(/```\s*$/, '').trimEnd() };
 }
 
+// Commands and program output wrap instead of hiding their end past the right edge; the copy button still copies one line.
+const WRAPPED_CODE_LANGUAGES = new Set(['sh', 'shell', 'bash', 'zsh', 'console', 'powershell', 'ps1', 'text']);
+
+// A flag such as --backend stays on one line in a wrapped command, so it never splits after its dashes. A long path may
+// still break. Selected text keeps the real characters; only the line breaking changes.
+function keepWordsWhole(code) {
+  const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  for (const textNode of textNodes) {
+    if (!textNode.data.includes('-')) continue;
+    const pieces = textNode.data.split(/(\s+)/);
+    const fragment = document.createDocumentFragment();
+    for (const piece of pieces) {
+      if (/^-+\w\S*$/.test(piece)) {
+        const word = document.createElement('span');
+        word.className = 'code-word';
+        word.textContent = piece;
+        fragment.append(word);
+      } else if (piece) {
+        fragment.append(piece);
+      }
+    }
+    textNode.replaceWith(fragment);
+  }
+}
+
 function codeBlock({ language: sourceLanguage, options, source }, title) {
   const language = languages[sourceLanguage];
   const label = options.file ?? (sourceLanguage === 'text' ? 'Output' : languageLabels[language] ?? (sourceLanguage || 'Plain text'));
   const container = document.createElement('div');
   container.className = sourceLanguage === 'text' ? 'code-block code-output' : 'code-block';
+  if (WRAPPED_CODE_LANGUAGES.has(sourceLanguage)) container.classList.add('code-soft-wrap');
   const header = document.createElement('div');
   header.className = 'code-header';
   const languageLabel = document.createElement('span');
@@ -177,6 +187,11 @@ function codeBlock({ language: sourceLanguage, options, source }, title) {
     button.setAttribute('aria-label', `Copy ${label} code from ${title}`);
     button.addEventListener('click', () => copyText(button, source, code));
     header.append(button);
+  }
+  if (container.classList.contains('code-soft-wrap')) {
+    keepWordsWhole(code);
+    // site-code.js re-highlights any pre code it has not marked, which would drop the word spans.
+    code.dataset.highlightedText = code.textContent;
   }
   pre.append(code);
   container.append(header, pre);
@@ -325,17 +340,21 @@ function heading(paragraph) {
   return element;
 }
 
+function markdownTable(paragraph) {
+  const { html, wide } = markdownTableMarkup(paragraph, inline, escapeHtml);
+  const table = document.createElement('table');
+  table.innerHTML = html;
+  const scroll = document.createElement('div');
+  scroll.className = wide ? 'table-scroll table-wide' : 'table-scroll';
+  scroll.append(table);
+  return scroll;
+}
+
 function renderParagraph(paragraph, section) {
   if (/^#{2,4}\s/.test(paragraph) && !paragraph.includes('\n')) {
     section.append(heading(paragraph));
   } else if (paragraph.startsWith('|')) {
-    const table = document.createElement('table');
-    const rows = paragraph.split('\n').filter(row => !/^\|[\s:|-]+\|$/.test(row));
-    table.innerHTML = rows.map((row, rowIndex) => `<tr>${row.split('|').slice(1, -1).map(cell => `<${rowIndex ? 'td' : 'th'}>${inline(cell.trim())}</${rowIndex ? 'td' : 'th'}>`).join('')}</tr>`).join('');
-    const scroll = document.createElement('div');
-    scroll.className = 'table-scroll';
-    scroll.append(table);
-    section.append(scroll);
+    section.append(markdownTable(paragraph));
   } else if (figureMatch(paragraph)) {
     section.append(figure(paragraph));
   } else if (paragraph.startsWith('>')) {

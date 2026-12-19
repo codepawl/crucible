@@ -16,11 +16,12 @@ export const SCENE_VIEWPOINTS = Object.freeze({
   airport: [
     { id: 'overview', label: 'Overview', useHome: true },
     { id: 'walkin', label: 'Walk-in', eye: [34, 2.4, 24], target: [0, 3.2, -6] },
-    { id: 'closeup', label: 'Close-up', eye: [4.2, 1.4, -22.5], target: [-0.2, 0.9, -28.6] },
+    { id: 'closeup', label: 'Close-up', eye: [21.55, 3.52, 1.15], target: [9, 3.3, -10] },
   ],
   hydro: [
     { id: 'overview', label: 'Overview', useHome: true },
-    { id: 'walkin', label: 'Walk-in', eye: [-68, 41.2, 5.2], target: [16, 36.5, -10] },
+    // Standing on the crest road: backing away would put the eye out over the basin, so this one never moves.
+    { id: 'walkin', label: 'Walk-in', eye: [-68, 41.2, 5.2], target: [16, 36.5, -10], maximumPullback: 1 },
     { id: 'closeup', label: 'Close-up', eye: [-22, 5.8, 72], target: [10, 12, 18] },
   ],
   port: [
@@ -29,6 +30,22 @@ export const SCENE_VIEWPOINTS = Object.freeze({
     { id: 'closeup', label: 'Close-up', eye: [120, 18, 120], target: [-20, 12, 24] },
   ],
 });
+
+// The viewpoints are framed for the wide desktop canvas. The field of view is vertical, so a narrow
+// canvas sees less from side to side; the eye backs away along its line of sight until the frame is
+// about as wide as the one the shot was framed for, up to a limit. A pose that stands on something
+// sets its own lower limit.
+export const VIEWPOINT_FRAMED_ASPECT = 1.6;
+export const VIEWPOINT_MAXIMUM_PULLBACK = 2.2;
+
+export function fitViewpointToAspect(eye, target, aspect, maximumPullback = VIEWPOINT_MAXIMUM_PULLBACK) {
+  if (!Number.isFinite(aspect) || aspect <= 0) {
+    throw new TypeError(`fitViewpointToAspect needs the canvas width divided by its height as a positive number, got ${aspect}.`);
+  }
+  const pullback = Math.min(maximumPullback, Math.max(1, VIEWPOINT_FRAMED_ASPECT / aspect));
+  if (pullback === 1) return [...eye];
+  return eye.map((value, axis) => target[axis] + (value - target[axis]) * pullback);
+}
 
 export const LOOK_PRESETS = Object.freeze([
   { id: '', label: 'Default' },
