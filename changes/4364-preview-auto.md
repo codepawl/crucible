@@ -1,0 +1,1 @@
+- `scene_look` draws on WebGPU when the scene allows it. `crucible-mcp --renderer auto` is the default on `--backend gpu`. `--renderer webgl2` keeps every look on WebGL2. The look metadata names the `renderer` and the `rendererFallback` reason.

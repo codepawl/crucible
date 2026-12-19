@@ -47,7 +47,7 @@ import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, MAX_AREA_LIGHTS } from '../src/light
 import { MINIMUM_SPOT_ANGLE, MAXIMUM_SPOT_ANGLE, spotAngleExpectation } from '../src/spot-angle-advice.js';
 import { annotateViewHtml, clientSupportsMcpApps, ANNOTATE_VIEW_URI, MCP_APPS_MIME_TYPE } from './annotate-app-view.mjs';
 import { loadAskUserFixture, describeAskUserFixture } from './ask-user-fixture.mjs';
-import { MCP_OPTION_NAMES, MCP_TOOL_PRESETS, MCP_TOOL_PRESET_NAMES, mcpOptionSummary } from '../bin/crucible-mcp-flags.mjs';
+import { MCP_OPTION_NAMES, MCP_TOOL_PRESETS, MCP_TOOL_PRESET_NAMES, PREVIEW_RENDERERS, mcpOptionSummary } from '../bin/crucible-mcp-flags.mjs';
 import { resolvePacksOption } from '../bin/crucible-pack-folder.mjs';
 import { FOLDED_APPLY_OPERATION_TYPES } from '../src/apply-operation-notes.js';
 import { FIT_PARAMETER_NAMES } from '../src/look-fit-parameters.js';
@@ -1829,6 +1829,9 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   }
   if (!['cpu', 'gpu'].includes(options.backend)) {
     throw new Error('Backend must be cpu or gpu.');
+  }
+  if (options.renderer !== undefined && !PREVIEW_RENDERERS.includes(options.renderer)) {
+    throw new Error(`--renderer must be ${PREVIEW_RENDERERS.join(' or ')}, got "${options.renderer}".`);
   }
   const maximumMemory = maximumMemoryMiB(totalmem());
   if (!Number.isInteger(options.memory) || options.memory < 32 || options.memory > maximumMemory) {

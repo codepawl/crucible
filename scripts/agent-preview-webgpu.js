@@ -1,0 +1,151 @@
+// The preview's WebGPU renderer (#4364). With `renderer: 'auto'` the preview draws a scene on WebGPU when the WebGPU support
+// check (src/glaze-webgpu-support.js) passes it, and on WebGL2 otherwise, with the reason in the look metadata. The WebGPU code
+// loads on the first `auto` scene, so a page that only draws on WebGL2 never downloads it.
+import { frameDiagnostics } from '../src/frame-diagnostics.js';
+import { planRenderSize } from '../src/budget.js';
+
+// The support check reads `hdr` to judge the post effects of a frame; the preview always draws HDR.
+const FRAME_SUPPORT_OPTIONS = Object.freeze({ hdr: true });
+
+let runtime = null;
+let pendingRuntime = null;
+
+/** Opens the shared WebGPU device and loads the renderer once. Resolves to the runtime, or `{ unavailable: reason }`. */
+export function prepareWebGpuPreview() {
+  if (runtime) return Promise.resolve(runtime);
+  pendingRuntime ??= openRuntime().then(opened => {
+    runtime = opened;
+    pendingRuntime = null;
+    return opened;
+  });
+  return pendingRuntime;
+}
+
+async function openRuntime() {
+  if (typeof navigator === 'undefined' || !navigator.gpu) return { unavailable: 'this browser has no WebGPU (navigator.gpu)' };
+  try {
+    const deviceModule = await import('../src/webgpu-device.js');
+    const session = await deviceModule.acquireWebGpuDevice({ purpose: 'The preview WebGPU renderer', fallbackHint: 'The preview draws on WebGL2.' });
+    if (session.summary.software) return { unavailable: `the WebGPU adapter is a software renderer (${session.gpu})` };
+    const [glaze, support, cascades] = await Promise.all([
+      import('../src/glaze-backend-webgpu.js'),
+      import('../src/glaze-webgpu-support.js'),
+      import('../src/glaze-webgpu-cascades.js'),
+    ]);
+    const opened = { session, glaze, support, cascades, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
+    // A lost device ends this runtime: the next scene opens a new one, and a renderer on the old device reports itself lost.
+    deviceModule.onWebGpuDeviceLost(() => {
+      if (runtime === opened) runtime = null;
+    });
+    return opened;
+  } catch (error) {
+    return { unavailable: error.message };
+  }
+}
+
+/** True once prepareWebGpuPreview has settled, so a scene can choose its renderer without waiting. */
+export function webGpuPreviewPrepared() {
+  return runtime !== null;
+}
+
+/** Why a scene with these parts and renderer options cannot draw on WebGPU now, or null when it can. */
+export function webGpuSceneRefusal(parts, options) {
+  if (!runtime) {
+    // After a lost device the page opens a fresh one in the background; the first check after it opens can pass.
+    prepareWebGpuPreview();
+    return 'WebGPU is reopening on this page after a lost device';
+  }
+  if (runtime.unavailable) return runtime.unavailable;
+  return runtime.support.supportsWebGpuGlazeScene(parts, options).reason;
+}
+
+/** Why WebGPU cannot draw this frame, or null when it can. */
+export function webGpuFrameRefusal(frame) {
+  if (!runtime || runtime.unavailable) return 'WebGPU is not open on this page';
+  return runtime.support.supportsWebGpuGlazeFrame(frame, FRAME_SUPPORT_OPTIONS).reason;
+}
+
+/** True when the device the renderer draws with is gone. */
+export function webGpuRendererLost(renderer) {
+  return !runtime || runtime.unavailable !== undefined || runtime.session.device !== renderer.device;
+}
+
+/** A WebGPU renderer on the canvas, sharing the page's one device. Call only when webGpuSceneRefusal returned null. */
+export function createWebGpuPreviewRenderer(canvas, parts, options) {
+  const { session, glaze, cascades, PreviewRenderer } = runtime;
+  const context = canvas.getContext('webgpu');
+  if (!context) throw new Error('the preview canvas gave no WebGPU context');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  context.configure({ device: session.device, format, alphaMode: 'opaque' });
+  const backend = new glaze.WebGPUGlazeBackend({ ...session, context, format, canvas });
+  const renderer = new PreviewRenderer(backend, parts, options, { cascadeModule: options.shadowCascades ? cascades : null });
+  renderer.graphics = `WebGPU ${session.summary.description || session.gpu}`;
+  return renderer;
+}
+
+// The members the preview reads from its renderer that the engine's WebGPU renderer has no reason to carry.
+function previewRendererClass(WebGPUGlazeRenderer) {
+  return class WebGpuPreviewRenderer extends WebGPUGlazeRenderer {
+    constructor(backend, parts, options, modules) {
+      super(backend, parts, options, modules);
+      this.previewBackend = 'webgpu';
+      this.lastFrame = null;
+      this.memoryBudgetMiB = options.memoryBudgetMiB;
+      this.maximumMemoryBudgetMiB = options.maximumMemoryBudgetMiB;
+      // The preview uploads sequence frames into renderer.textures; a WebGPU scene has none (sequences draw on WebGL2).
+      this.textures = new Map();
+      this.memoryPlan = null;
+    }
+
+    get capabilities() {
+      return { samples: this.samples, hdr: this.hdr };
+    }
+
+    // With no size, the canvas takes the page's size of it through the same memory plan as the WebGL2 renderer's resize(), so
+    // both renderers draw a look at the same size and a budget too small for it fails with the same message.
+    resize(width, height) {
+      if (width !== undefined) {
+        super.resize(width, height);
+        return;
+      }
+      this.memoryPlan = planRenderSize({
+        width: Math.max(1, this.canvas.clientWidth),
+        height: Math.max(1, this.canvas.clientHeight),
+        pixelRatio: this.pixelRatio,
+        samples: this.samples,
+        memoryBudgetMiB: this.memoryBudgetMiB,
+        geometryBytes: this.stats.geometryBytes,
+        textureBytes: this.stats.textureBytes,
+        hdr: this.hdr,
+        bloom: true,
+        depth: false,
+        maximumSize: this.device.limits?.maxTextureDimension2D ?? 8192,
+        maximumMemoryBudgetMiB: this.maximumMemoryBudgetMiB,
+      });
+      const { width: planWidth, height: planHeight } = this.memoryPlan;
+      if (this.canvas.width !== planWidth) this.canvas.width = planWidth;
+      if (this.canvas.height !== planHeight) this.canvas.height = planHeight;
+    }
+
+    render(frame) {
+      super.render(frame);
+      this.lastFrame = frame;
+    }
+
+    /** Warnings about the last frame drawn, as the WebGL2 renderer gives them. */
+    get diagnostics() {
+      const frame = this.lastFrame;
+      if (!frame) return [];
+      return frameDiagnostics({
+        world: this.world,
+        depth: false,
+        effects: frame.effects ?? {},
+        requestedEffects: frame.effects,
+        requestedExposure: frame.exposure,
+        lightDirection: this.activeLightDirection,
+        shadowBounds: this.shadowBounds,
+        coplanarProblems: this.coplanarDiagnostics?.(this.batches) ?? null,
+      });
+    }
+  };
+}

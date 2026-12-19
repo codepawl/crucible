@@ -14,6 +14,7 @@ import {
   WEBGPU_INSTANCE_BYTES,
 } from '../src/glaze-webgpu-shaders.js';
 import { createWebGpuEnvironmentResources, float32ToFloat16, packRgbaFloat16 } from '../src/glaze-webgpu-environment.js';
+import { PROBE_BINDING, packProbeUniforms } from '../src/glaze-webgpu-probe-wgsl.js';
 import { CASCADE_UNIFORM_BYTES, createPreferredGlazeBackend, createWebGpuGlazeRenderer, supportsWebGpuGlazeScene, WebGPUGlazeRenderer } from '../src/glaze-backend-webgpu.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
 import { createSkinPose } from '../src/skinning.js';
@@ -123,11 +124,14 @@ function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}
             indexedDraws: 0,
             drawRecords: [],
             viewports: [],
+            frameBindGroups: [],
           };
           created.renderPasses.push(passRecord);
           return {
             setPipeline() {},
-            setBindGroup() {},
+            setBindGroup(index, group) {
+              if (index === 0) passRecord.frameBindGroups.push(group);
+            },
             setVertexBuffer() {},
             setIndexBuffer() {},
             setViewport(x, y, width, height, minDepth, maxDepth) {
@@ -733,6 +737,146 @@ test('WebGPUGlazeRenderer draws the bloom pyramid before the post pass and refus
     const flatRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: false });
     assert.throws(() => flatRenderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, effects: { vignette: 0.2 } }), /hdr: true/);
     renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('the lit shader swaps in a reflection probe for the specular light only (#4363)', () => {
+  const lit = createWebGpuOpaqueShader({ viewTransform: 'aces' });
+  assert.match(lit, new RegExp(`@group\\(0\\) @binding\\(${PROBE_BINDING}\\) var<uniform> probe: ProbeUniforms;`));
+  assert.match(lit, /reflected = probeSampleDirection\(reflected, input\.worldPosition\)/);
+  assert.match(lit, /environmentRadiance\(reflected, roughness \* specularLevelMax\(\)\) \/ probeSurroundingsWeight\(daylight, worldMode\)/);
+  assert.match(lit, /fn specularRotation\(\) -> vec2<f32> \{\s*return select\(frame\.environmentRotationAndBg\.xy, probe\.state\.yz, probeActive\(\)\)/);
+  // The background shader reads the frame's own rotation and intensity: a probe never reaches it.
+  assert.doesNotMatch(createWebGpuEnvironmentBackgroundShader({ viewTransform: 'aces' }), /probe/);
+});
+
+test('the diffuse irradiance of a surface facing straight up reads the grid column WebGL2 reads (#4363)', () => {
+  const lit = createWebGpuOpaqueShader({ viewTransform: 'aces' });
+  assert.match(lit, /let nearPole = abs\(mapped\.x\) \+ abs\(mapped\.z\) < 0\.00002;\s*let column = select\(coordinates\.x, 0\.5, nearPole\)/);
+});
+
+test('packProbeUniforms writes the state, the rotation and the floor of a probe, and zeros for none (#4363)', () => {
+  const data = new Float32Array(8 * 4 * 3).fill(0.3);
+  const plain = createEnvironmentMap({ width: 8, height: 4, data, rotation: 0.5 });
+  const withFloor = { ...plain, parallax: [1, 2, 3, 0.25] };
+  assert.deepEqual([...packProbeUniforms(plain, 4)], [1, Math.cos(0.5), Math.sin(0.5), 3, 0, 0, 0, 0].map(Math.fround));
+  assert.deepEqual([...packProbeUniforms(withFloor, 4)], [2, Math.cos(0.5), Math.sin(0.5), 3, 1, 2, 3, 0.25].map(Math.fround));
+  assert.deepEqual([...packProbeUniforms(null, 4)], new Array(8).fill(0));
+});
+
+test('WebGPUGlazeRenderer draws each reflection probe with its own prefiltered specular map (#4363)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const at = x => Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1]);
+    const roomMap = value => createEnvironmentMap({ width: 8, height: 4, data: new Float32Array(8 * 4 * 3).fill(value) });
+    const probeA = { ...roomMap(0.2), parallax: [0, 0.5, 0, 0] };
+    const probeB = roomMap(0.6);
+    const partWith = (name, x, environmentProbe) => ({ name, geometry, matrix: at(x), material: { color: [0.8, 0.8, 0.8], roughness: 0.3, metallic: 1, ...(environmentProbe ? { environmentProbe } : {}) } });
+    const parts = [partWith('a1', 0, probeA), partWith('a2', 2, probeA), partWith('b', 4, probeB), partWith('plain', 6, null)];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { samples: 4, hdr: true, ground: false });
+
+    // Two distinct probes, prefiltered for specular only: no second lookup table is built for them.
+    assert.equal(renderer.probes.count, 2);
+    assert.equal(mock.created.textures.filter(texture => texture.label === 'glaze-webgpu-env-specular').length, 2);
+    assert.equal(mock.created.textures.filter(texture => texture.label === 'glaze-webgpu-env-brdf').length, 0);
+    assert.deepEqual(renderer.batches.map(batch => batch.probeData), [probeA.data, probeB.data, null]);
+    assert.equal(renderer.batches[0].parts.length, 2);
+
+    const probeGroups = [probeA, probeB].map(probe => renderer.probeFrameBindGroups.get(probe.data));
+    for (const group of probeGroups) {
+      assert.equal(group.entries.find(entry => entry.binding === 3).resource.textureLabel, 'glaze-webgpu-env-specular');
+      assert.equal(group.entries.find(entry => entry.binding === PROBE_BINDING).resource.buffer.label, 'glaze-webgpu-probe-uniforms');
+    }
+    assert.notEqual(probeGroups[0], probeGroups[1]);
+    assert.equal(renderer.frameBindGroupFor(renderer.batches[2]), renderer.frameBindGroup);
+    assert.equal(renderer.frameBindGroup.entries.find(entry => entry.binding === PROBE_BINDING).resource.buffer.label, 'glaze-webgpu-no-probe-uniforms');
+
+    const before = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 2, 8], target: [3, 0, 0], fov: 45 });
+    const opaque = mock.created.renderPasses.slice(before).find(pass => pass.label === 'glaze-webgpu-opaque-pass');
+    assert.deepEqual(new Set(opaque.frameBindGroups), new Set([renderer.frameBindGroup, ...probeGroups]), 'each batch draws with its own probe, the plain one with the scene');
+    assert.equal(opaque.frameBindGroups.at(-1), renderer.frameBindGroup);
+
+    const litPipeline = mock.created.pipelines.find(pipeline => pipeline.label?.startsWith('glaze-webgpu-lit-'));
+    assert.match(litPipeline.fragment.module.code, /probeSampleDirection/);
+    assert.ok(renderer.memoryReport().environmentBytes >= renderer.probes.byteLength());
+
+    // A probe is baked into its batch, as on WebGL2: a re-placed probe needs a new renderer.
+    const replaced = [partWith('a1', 0, probeB), ...parts.slice(1)];
+    assert.throws(() => renderer.updateParts(replaced), /Reflection probe changes require a new renderer: a1/);
+    renderer.updateParts(parts);
+
+    renderer.dispose();
+    assert.ok(mock.created.buffers.every(buffer => buffer.destroyed));
+    assert.ok(mock.created.textures.filter(texture => texture.label === 'glaze-webgpu-env-specular').every(texture => texture.destroyed));
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('a scene with no reflection probe draws with a zero probe block and never builds a probe (#4363)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const parts = [{ name: 'plain', geometry, matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [0.5, 0.5, 0.5], roughness: 0.5 } }];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { samples: 4, hdr: true, ground: false });
+    assert.equal(renderer.probes, null);
+    assert.equal(renderer.probeFrameBindGroups.size, 0);
+    assert.equal(renderer.batches[0].probeData, null);
+    const probed = [{ ...parts[0], material: { ...parts[0].material, environmentProbe: createEnvironmentMap({ width: 8, height: 4, data: new Float32Array(8 * 4 * 3) }) } }];
+    assert.throws(() => new WebGPUGlazeRenderer({ device: mock.device }, probed, {}), /WebGPUGlazeRenderer\.create/);
+    renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('WebGPUGlazeRenderer draws a part given as ground, as WebGL2 does, and the studio floor for true', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { gpu: { async requestAdapter() { return mock.adapter; }, getPreferredCanvasFormat() { return 'bgra8unorm'; } } },
+      configurable: true,
+    });
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const identity = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const parts = [{ name: 'triangle', geometry, matrix: identity, material: { color: [0.5, 0.7, 0.9], roughness: 0.4 } }];
+    const fittedFloor = { name: 'Fitted floor', geometry, matrix: identity, material: { color: [0.3, 0.3, 0.3], roughness: 0.9 } };
+    const given = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: fittedFloor, hdr: false });
+    assert.equal(given.groundPart, fittedFloor);
+    assert.equal(given.sceneParts.at(-1), fittedFloor, 'the given floor is drawn in place of the studio floor');
+    const studio = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: true, hdr: false });
+    assert.equal(studio.groundPart.name, 'Studio floor');
+    const bare = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: false });
+    assert.equal(bare.groundPart, null);
+    assert.equal(bare.sceneParts.length, 1);
+    for (const renderer of [given, studio, bare]) renderer.dispose();
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
     resetSharedWebGpuDevice();
