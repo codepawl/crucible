@@ -1,5 +1,6 @@
 import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { createWebGpuDeformationBindGroupLayout } from './glaze-webgpu-deformation.js';
+import { HEIGHT_MAP_SAMPLER_BINDING, HEIGHT_MAP_TEXTURE_BINDING } from './glaze-webgpu-height-map.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING } from './glaze-webgpu-material-maps.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
 import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
@@ -91,6 +92,9 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
         { binding: slot * 2 + 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ]).flat(),
       { binding: MATERIAL_MAP_PARAMETER_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      // The height texture of a parallax relief (src/glaze-webgpu-height-map.js); a shader without a height map declares neither binding.
+      { binding: HEIGHT_MAP_TEXTURE_BINDING, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: HEIGHT_MAP_SAMPLER_BINDING, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
     ],
   });
   const deformBindGroupLayout = createWebGpuDeformationBindGroupLayout(device);
@@ -279,18 +283,18 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false },
 ) {
-  const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}`;
+  const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}`;
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     shaderModule = device.createShaderModule({
       label: `glaze-webgpu-lit-module-${moduleKey}`,
-      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, cascades, clip }),
+      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, cascades, height, clip }),
     });
     pipelines.opaqueModules.set(moduleKey, shaderModule);
   }

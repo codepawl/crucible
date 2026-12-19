@@ -1028,3 +1028,28 @@ All of these are closed-form in the time asked, so a seek or a frame-range rende
 - `type: "trail"`: `{ node, follow, offset, lifetime, segments, width, alpha, color, repeat, fade }`. Ring `i` reads the pose of `follow` at `time - lifetime * i / segments`, so frame N never depends on earlier frames; ages before time 0 are hidden.
 
 Limits: beams 64 segments, trails 128, trail lifetime 0.05 to 10 s, at most 4 systems and the existing vertex budget.
+
+## Play an existing recording
+
+Use `importPhysicsRecording` from `crucible/addons/physics` to seek through packed poses without loading the solver.
+
+```js
+import { importPhysicsRecording } from 'crucible/addons/physics';
+
+const recording = importPhysicsRecording({
+  bodyNames: ['crate'],
+  timestep: 1 / 24,
+  poses: new Float32Array([
+    0, 2, 0, 0, 0, 0, 1,
+    0, 1, 0, 0, 0, 0, 1,
+  ]),
+});
+const pose = recording.sample(1 / 48); // Halfway down at y = 1.5
+recording.dispose();
+```
+
+Pack complete frames in time order. Each frame contains seven floats per body in `bodyNames` order. Give the position as XYZ and the quaternion as XYZW in scene coordinates. Convert axes and units before import. The importer copies the input and normalizes each finite, nonzero quaternion. Names must be unique, nonempty strings.
+
+Supply 1 to 4096 bodies, 1 to 1,000,000 frames and a positive timestep in seconds up to 1. The `maxMemoryBytes` option limits the owned timeline to 128 MiB by default. Allow separate space for the input buffer. Reuse an output array with `sample(time, output)` or call `recording.bindParts([{ body: 'crate', part }])` once and use its `apply(time)` on each render. Exact frames copy directly. Fractional times use the same interpolation as baked scenes.
+
+Imports carry no collider, joint or contact data. Rest frames are unknown (-1). Call `dispose()` when done to release the timeline.
