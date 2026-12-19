@@ -34,7 +34,10 @@ function drawFrameRanges(pass, geometry, count, first) {
         calls++;
       }
     } else {
-      calls += drawRanked(pass, geometry.levels[0], 1, first + slot);
+      let end = slot + 1;
+      while (end < count && !geometry.frameRanges[geometry.instanceOrder?.[end] ?? end]) end++;
+      calls += drawRanked(pass, geometry.levels[0], end - slot, first + slot);
+      slot = end - 1;
     }
   }
   return calls;

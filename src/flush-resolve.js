@@ -52,10 +52,14 @@ function nearFlushCutGap(sharedArea) {
 // Kept between runs, so a part whose ranks and cuts did not change keeps its order object and the renderer keeps its batch.
 const ordersByGeometry = new WeakMap();
 
-// Which triangle of a pair draws in front. A real gap decides; on one plane the smaller triangle is the detail (a plaque,
-// a trim, a duplicate face) and wins, then the later one.
-function frontOf(pair, areas) {
+function blends(part) {
+  return part.material?.alphaMode === 'blend' || part.material?.alphaMode === 'add';
+}
+
+// A flush film needs the solid colour underneath it. Among like surfaces prefer the smaller detail, then the later face.
+function frontOf(pair, areas, first, second) {
   if (!pair.flush) return pair.gap > 0 ? pair.second : pair.first;
+  if (!pair.opposite && blends(first) !== blends(second)) return blends(first) ? pair.first : pair.second;
   if (areas[pair.first] !== areas[pair.second]) return areas[pair.first] < areas[pair.second] ? pair.first : pair.second;
   return pair.second;
 }
@@ -315,7 +319,7 @@ export function* resolveFlushSteps(parts, options, pose = null) {
       note('double-sided-gap', secondPart);
       continue;
     }
-    const front = frontOf(pair, areas);
+    const front = frontOf(pair, areas, firstPart, secondPart);
     const back = front === pair.first ? pair.second : pair.first;
     if (coverage && pair.flush && owner[front] !== owner[back] && canCut(pair, found.parts[owner[front]], found.parts[owner[back]])) coverage[owner[back]].push({ back, front });
     if (!pose && canCut(pair, found.parts[owner[front]], found.parts[owner[back]])) cutPairs[owner[back]].push({ back, front });

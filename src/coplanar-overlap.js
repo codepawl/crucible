@@ -1,5 +1,6 @@
 import { depthLayerOf, flushOrderOf, setFlushOrder } from './depth-layer.js';
 import { registerFrameFlush } from './flush-frame.js';
+export { setCrowdFlushSampler } from './flush-frame.js';
 import { isLiveGeometry } from './live-geometry.js';
 import { resolveFlush, resolveFlushSteps } from './flush-resolve.js';
 import { createFlushSearchRunner } from './flush-search-runner.js';

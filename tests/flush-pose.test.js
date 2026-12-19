@@ -118,3 +118,25 @@ test('WebGPU combines rank ranges with explicit layers and preserves the visible
   assert.deepEqual(calls, [[3, 2, 0, 0, 32 * 2 ** 24 + 7], [3, 2, 3, 0, 35 * 2 ** 24 + 7]]);
   assert.throws(() => drawRanked(pass, gpu, 2, 2 ** 24 - 1), /Split the WebGPU batch/);
 });
+
+test('two moving meshes over the combined budget retain a contact at either end', () => {
+  const count = 9000;
+  const first = triangle('left');
+  const positions = new Float32Array(count * 9);
+  for (let index = 0; index < count; index++) {
+    const x = index * 2;
+    positions.set([x, 0, 0, x + 1, 0, 0, x, 1, 0], index * 9);
+  }
+  first.geometry = { positions, indices: Uint32Array.from({ length: count * 3 }, (_, index) => index) };
+  const second = { ...first, name: 'right', matrix: mat4.create() };
+  const parts = [first, second];
+  const sample = ranker(parts, parts.map(part => ({ kind: 'node', id: part.name, property: 'translation' })));
+  for (const direction of [1, -1, 1]) {
+    second.matrix[12] = direction * (count - 1) * 2;
+    const result = sample();
+    assert.equal(result.leftovers[0].reason, 'unchecked');
+    const ranks = flushOrderOf(result.parts[1]).triangleRanks;
+    assert.equal(ranks[direction > 0 ? 0 : count - 1], 1);
+    assert.equal(ranks[direction > 0 ? count - 1 : 0], 0);
+  }
+});

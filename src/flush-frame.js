@@ -11,6 +11,26 @@ import { loopPhaseTime, loopSecondsOf, snapAngularFrequency } from './seamless-l
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const MAX_FRAME_DRAWS = 512;
 
+// A custom shader owns its pose format. Only the host that installed it can supply its final world vertices.
+const crowdSamplers = new WeakMap();
+
+export function setCrowdFlushSampler(crowd, sample) {
+  if (!crowd || typeof crowd !== 'object' || (sample !== null && typeof sample !== 'function')) {
+    throw new TypeError('Pass the crowd object and a world position function, or null to remove it.');
+  }
+  if (sample) crowdSamplers.set(crowd, sample);
+  else crowdSamplers.delete(crowd);
+}
+
+function sampleCrowd(part, frame) {
+  const positions = crowdSamplers.get(part.crowd)?.(part, frame);
+  if (positions == null) return null;
+  if (!(positions instanceof Float32Array) || positions.length !== part.geometry.positions.length || !positions.every(Number.isFinite)) {
+    throw new TypeError('Return one finite world XYZ per crowd vertex in a Float32Array, or null to skip this frame.');
+  }
+  return positions;
+}
+
 function clock(frame, effect) {
   const period = loopSecondsOf(frame, effect);
   const time = frame.time ?? 0;
@@ -27,10 +47,10 @@ function windAt(frame, heading, scale) {
   const wanderPhase = phase(0.23, 0);
   const bladePhase = phase(4.7);
   const strength = (frame.wind ?? 0.3) * scale;
-  const c = Math.cos(heading);
-  const s = Math.sin(heading);
-  const dx = 0.94 * c - 0.34 * s;
-  const dz = 0.94 * s + 0.34 * c;
+  const cosine = Math.cos(heading);
+  const sine = Math.sin(heading);
+  const dx = 0.94 * cosine - 0.34 * sine;
+  const dz = 0.94 * sine + 0.34 * cosine;
   return (out, offset, local, u, v, grass) => {
     const x = out[offset];
     const z = out[offset + 2];
@@ -49,8 +69,8 @@ function windAt(frame, heading, scale) {
     const reach = Math.min(Math.max(y + 0.5, 0), 2.5) * (1 + 0.3 * Math.min(Math.hypot(local[offset], local[offset + 2]), 3));
     const sway = Math.sin(swayPhase + z * 0.31 + x * 0.17) * strength * 0.1 * reach;
     const flutter = Math.sin(flutterPhase + x * 1.7 + z * 1.3 + y * 2) * strength * 0.08 * tip;
-    out[offset] += c * (sway + flutter) - s * flutter * 0.6;
-    out[offset + 2] += s * (sway + flutter) + c * flutter * 0.6;
+    out[offset] += cosine * (sway + flutter) - sine * flutter * 0.6;
+    out[offset + 2] += sine * (sway + flutter) + cosine * flutter * 0.6;
   };
 }
 
@@ -110,10 +130,19 @@ function splitInstances(renderer, batch, selection, ranges, base) {
       renderer.drawSelectedLevels(batch, { counts, indices: selection.indices });
       continue;
     }
-    for (let slot = 0; slot < count; slot++) {
-      const index = selected ? selection.indices[0][slot] : slot;
+    const order = renderer.translucentOrder;
+    const source = slot => batch.blendStart === undefined
+      ? (selected ? selection.indices[0][slot] : slot)
+      : order.instances[order.order[batch.blendStart + slot]];
+    for (let slot = 0; slot < count;) {
+      const index = source(slot++);
+      const indices = [index];
+      // Untouched neighbours can still use instancing. Object ID passes draw the full, unsorted list.
+      if (!ranges[index]) {
+        while (slot < count && !ranges[source(slot)]) indices.push(source(slot++));
+      }
       if (renderer.renderingPass) renderer.backend.uniform1f(renderer.uniforms.renderPassObjectBase, base + index);
-      renderer.drawSelectedLevels(batch, { counts: [1], indices: [[index]] }, batch, ranges[index] ?? batch.flushOrder?.ranges);
+      renderer.drawSelectedLevels(batch, { counts: [indices.length], indices: [indices] }, batch, ranges[index] ?? batch.flushOrder?.ranges);
     }
   }
   if (renderer.renderingPass) renderer.backend.uniform1f(renderer.uniforms.renderPassObjectBase, base);
@@ -128,18 +157,21 @@ function frameDraws(renderer, ranks, leftovers) {
     if (renderer.renderingPass && renderer.takesObjectIds(batch)) nextObject += batch.instanceCount;
     if (!batch.parts.some(part => ranks.has(part))) continue;
     const multiple = batch.parts.length > 1;
-    const sorted = batch.alphaMode === 'blend' || batch.alphaMode === 'add';
     const ranges = [];
     let available = remaining;
-    if (!(multiple && sorted) && batch.parts.length <= remaining) {
-      for (const part of batch.parts) {
-        const runs = ranks.has(part) ? runsOf(ranks.get(part), available, batch.indexCount) : undefined;
-        available -= runs?.length ?? batch.flushOrder?.ranges.length ?? 1;
-        if (runs === null || available < 0) break;
-        ranges.push(runs);
-      }
+    let untouched = 0;
+    for (const part of batch.parts) {
+      const runs = ranks.has(part) ? runsOf(ranks.get(part), available, batch.indexCount) : undefined;
+      if (runs === null) break;
+      if (runs) available -= runs.length;
+      else untouched++;
+      if (available < 0) break;
+      ranges.push(runs);
     }
-    if (ranges.length !== batch.parts.length) {
+    // Each changed instance can split one plain run. A sorted blend can also interleave with other batches.
+    const groups = batch.alphaMode === 'blend' ? untouched : Math.min(untouched, ranges.length - untouched + 1);
+    available -= groups * (batch.flushOrder?.ranges.length ?? batch.levels?.[0]?.draws?.length ?? 1);
+    if (available < 0 || ranges.length !== batch.parts.length) {
       leftovers.push({ reason: 'unchecked', part: batch.parts[0].name, triangles: batch.indexCount / 3 });
       continue;
     }
@@ -188,13 +220,15 @@ function atFrame(renderer, frame, environment, dynamic, report, measure) {
     if (order && !order.ranges.length) continue;
     const geometry = order?.geometry ?? part.geometry;
     const view = { name: part.name, material: part.material, matrix: part.matrix, geometry, depthLayer: part.depthLayer, decal: part.decal };
-    const deformed = part.skin || part.morph;
+    const deformed = part.crowd || part.skin || part.morph;
     if (dynamic(part) || deformed) {
       const shader = DEFORMING_TAGS.has(part.material?.tag);
       const count = geometry.positions.length / 3;
       const fits = !(shader || deformed) || count <= vertices;
-      const posed = fits && deformed && !shader && !part.crowd ? measure?.(part) : null;
-      if (!fits || part.crowd || part.assembly || (deformed && !posed)) {
+      let posed;
+      if (fits && part.crowd) posed = sampleCrowd(part, frame);
+      else if (fits && deformed && !shader) posed = measure?.(part);
+      if (!fits || (part.assembly && !part.crowd) || (deformed && !posed)) {
         leftovers.push({ reason: 'unchecked', part: part.name, triangles: geometry.indices.length / 3 });
         continue;
       }
@@ -203,7 +237,7 @@ function atFrame(renderer, frame, environment, dynamic, report, measure) {
         const positions = posed ?? framePositions(part, frame, renderer.windHeading ?? 0, environment);
         view.geometry = { positions, indices: geometry.indices };
         view.matrix = IDENTITY;
-        view.material = { doubleSided: part.material?.doubleSided };
+        view.material = { doubleSided: part.material?.doubleSided, alphaMode: part.material?.alphaMode };
       }
       // A seek rewrites the same buffers. Never reuse their block bounds from a previous frame.
       if (!shader && !posed && isLiveGeometry(geometry)) view.geometry = { positions: geometry.positions, indices: geometry.indices };

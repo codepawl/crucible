@@ -136,11 +136,6 @@ function bindAlphaPassState(renderer) {
 function drawBlendedGroup(renderer, group, order) {
   const view = renderer.view ?? IDENTITY_VIEW;
   const singleBatch = renderer.translucentSingle ??= [null];
-  if (group.length === 1) {
-    order.sort(group, view);
-    drawBlendedRun(renderer, group[0], 0, group[0].instanceCount);
-    return;
-  }
   if (order.sort(group, view) > MAXIMUM_BLEND_RUNS) {
     // Past the run budget each batch draws whole in its own order, farthest mean depth first.
     for (const batch of group) {
@@ -163,16 +158,16 @@ function drawBlendedGroup(renderer, group, order) {
 
 /** Draws `count` instances of a blended batch from the sorted copy in translucentOrder, starting at instance `start` of that copy. */
 function drawBlendedRun(renderer, batch, start, count) {
-  const backend = backendFor(renderer);
   const whole = batch.instanceCount;
-  // A lone instance is already what its buffer holds.
   if (whole > 1) {
-    backend.updateBuffer(batch.instanceBuffer, renderer.translucentOrder.gathered, start * INSTANCE_STRIDE, count * INSTANCE_STRIDE);
+    backendFor(renderer).updateBuffer(batch.instanceBuffer, renderer.translucentOrder.gathered, start * INSTANCE_STRIDE, count * INSTANCE_STRIDE);
   }
   batch.instanceCount = count;
+  batch.blendStart = start;
   try {
     renderer.drawAlphaBatch(batch, true);
   } finally {
+    batch.blendStart = undefined;
     batch.instanceCount = whole;
   }
 }

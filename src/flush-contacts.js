@@ -65,14 +65,16 @@ export function selectContacts(views, pose, envelope) {
   for (const view of views.values()) total += view.geometry.indices.length / 3;
   if (total <= POSE_BUDGET.triangleBudget) return skipped;
   let remaining = 2_000_000;
-  for (const view of views.values()) {
+  // Cull static blocks first. Preserve self-contact tests on moving meshes whenever the rest fits.
+  const ordered = [...views.values()].sort((a, b) => Number(pose.moving.has(a)) - Number(pose.moving.has(b)));
+  for (const view of ordered) {
+    if (total <= POSE_BUDGET.triangleBudget) break;
     const { geometry } = view;
     const count = geometry.indices.length / 3;
     if (count < 256 || count > remaining || isLiveGeometry(geometry)) continue;
     const moving = pose.moving.has(view);
-    // A moving mesh can also fight itself. Only trim one that would otherwise be skipped entirely.
-    if (moving && (count <= POSE_BUDGET.triangleBudget || views.size === 1)) continue;
-    remaining -= count;
+    if (moving && (views.size === 1 || count + views.size > remaining)) continue;
+    remaining -= count + (moving ? views.size : 0);
     const region = moving ? combinedBounds(views.values(), null, view) : envelope;
     const offsets = [];
     for (const { box, start, end } of triangleBlocks(geometry)) {
@@ -80,7 +82,8 @@ export function selectContacts(views, pose, envelope) {
       for (let offset = start; offset < end; offset += 3) offsets.push(offset);
       if (offsets.length > POSE_BUDGET.triangleBudget) break;
     }
-    if (offsets.length > POSE_BUDGET.triangleBudget) continue;
+    if (offsets.length > POSE_BUDGET.triangleBudget || offsets.length === count) continue;
+    total -= count - offsets.length;
     pose.selection.set(view, offsets);
     if (moving) skipped.push({ reason: 'unchecked', part: view.name, triangles: count - offsets.length });
   }
