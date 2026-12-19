@@ -1,0 +1,61 @@
+// A bounded depth-only A-buffer. Each atomic insertion keeps the largest distinct
+// depth in the slot and carries the smaller one forward. After replaying the block
+// the last depth becomes the exclusive bound for the next gather.
+import { gpuBufferUsageFlags } from './glaze-webgpu-resources.js';
+
+export const BLOCK = 8;
+
+export const GATHER_DEPTH = `
+@group(3) @binding(6) var<storage, read_write> depths: array<atomic<u32>>;
+fn gather(z: f32, address: u32) {
+  var key = bitcast<u32>(z);
+  for (var i = 0u; i < ${BLOCK}u; i++) {
+    let prior = atomicMax(&depths[address * ${BLOCK}u + i], key);
+    if (prior == 0u || prior == key) { break; }
+    key = min(key, prior);
+  }
+}
+`;
+
+export function depthBlock(renderer, reservedBytes) {
+  const { canvas: { width, height }, device, samples } = renderer;
+  const size = width * height * samples * BLOCK * 4;
+  const available = (renderer.memoryBudgetMiB ?? Infinity) * 1048576 - (renderer.memoryPlan?.estimatedBytes ?? 0);
+  if (size > Math.min(64 * 1048576, device.limits.maxStorageBufferBindingSize, available - reservedBytes)) return null;
+  const usage = gpuBufferUsageFlags();
+  const buffer = device.createBuffer({ size, usage: usage.STORAGE | usage.COPY_DST });
+  const module = device.createShaderModule({ code: `
+struct Vertex {
+  @builtin(position) position: vec4<f32>,
+  @location(0) @interpolate(flat) slot: u32,
+};
+@vertex
+fn vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32) -> Vertex {
+  let corner = vec2<f32>(f32(index & 1u), f32(index >> 1u));
+  return Vertex(vec4<f32>(corner * 4.0 - 1.0, 0.0, 1.0), slot);
+}
+@group(0) @binding(0) var<storage, read> depths: array<u32>;
+@fragment
+fn fragment(input: Vertex${samples > 1 ? ', @builtin(sample_index) sample: u32' : ''}) -> @builtin(frag_depth) f32 {
+  let pixel = u32(input.position.y) * ${width}u + u32(input.position.x);
+  let address = pixel * ${samples}u + ${samples > 1 ? 'sample' : '0u'};
+  return bitcast<f32>(depths[address * ${BLOCK}u + input.slot]);
+}` });
+  const pipeline = device.createRenderPipeline({
+    layout: 'auto', vertex: { module, entryPoint: 'vertex' },
+    fragment: { module, entryPoint: 'fragment', targets: [] },
+    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'always' },
+    multisample: { count: samples },
+  });
+  const group = device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer } }],
+  });
+  return {
+    buffer,
+    extract(pass, slot) {
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.draw(3, 1, 0, slot);
+    },
+  };
+}

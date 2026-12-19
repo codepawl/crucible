@@ -1,4 +1,5 @@
 import { depthLayerOf, flushOrderOf, frameFlushes } from './depth-layer.js';
+import { uploadCrowdPoses } from './glaze-webgpu-crowd-pose.js';
 import { WebGpuDepthLayers } from './glaze-webgpu-depth-layers.js';
 import { webGpuDepthRefusal } from './glaze-webgpu-support.js';
 import { rankedLevel, updateWaterRanks } from './glaze-webgpu-flush.js';
@@ -544,8 +545,9 @@ export class WebGPUGlazeRenderer {
       const normals = ensureFloat32Buffer(geometry.normals, vertexCount, 3);
       const uvs = ensureFloat32Buffer(geometry.uvs, vertexCount, 2);
       const indices = ensureUint32Indices(order ?? geometry);
-      const positionBuffer = createBufferWithData(device, positions, bufferUsage.VERTEX, 'glaze-webgpu-pos');
-      const normalBuffer = createBufferWithData(device, normals, bufferUsage.VERTEX, 'glaze-webgpu-norm');
+      const streamUsage = bufferUsage.VERTEX | (this.frameFlush?.mode ? bufferUsage.STORAGE : 0);
+      const positionBuffer = createBufferWithData(device, positions, streamUsage, 'glaze-webgpu-pos');
+      const normalBuffer = createBufferWithData(device, normals, streamUsage, 'glaze-webgpu-norm');
       const uvBuffer = createBufferWithData(device, uvs, bufferUsage.VERTEX, 'glaze-webgpu-uv');
       const indexBuffer = createBufferWithData(device, indices, bufferUsage.INDEX, 'glaze-webgpu-idx');
       this.gpuBuffers.push(positionBuffer, normalBuffer, uvBuffer, indexBuffer);
@@ -601,7 +603,7 @@ export class WebGPUGlazeRenderer {
       const mapDescriptors = materialMapDescriptors(part.material);
       const mapKey = `${[...mapDescriptors, part.material?.detailNormalMap].map(idFor).join(':')}:${idFor(heightMapOf(part.material))}:${packMaterialParameters(part.material).join(',')}`;
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
-      const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
+      const deformKey = `${part.crowd ? idFor(part) : 0},${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
       // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
       const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true}`;
@@ -634,7 +636,9 @@ export class WebGPUGlazeRenderer {
     this.batches = [];
     let blendBatchCount = 0;
     for (const group of groups.values()) {
-      const levelZeroGpu = rankedLevel(group.parts[0], getGeometryGpu);
+      const levelZeroGpu = group.parts[0].crowd
+        ? getGeometryGpu({ ...group.geometry })
+        : rankedLevel(group.parts[0], getGeometryGpu);
       const extraLods = group.lods.filter(level => level?.geometry && level.geometry !== group.geometry && level.level !== 0);
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
       if (group.waterVariant === this.waterModule?.WATER_VARIANT.surface) geometryBytes += this.waterModule.attachSkyVisibility(this, [group.geometry, ...extraLods.map(level => level.geometry)], levels, createBufferWithData);
@@ -1162,6 +1166,7 @@ export class WebGPUGlazeRenderer {
     const lightDirection = environment.lightDirection;
     const lightKey = `${lightDirection[0]},${lightDirection[1]},${lightDirection[2]}|${this.world ? 1 : 0}|${this.shadowBounds?.extent ?? ''}|${this.shadowBounds?.target?.join(',') ?? ''}`;
     if (this.clip.update(this.batches)) this.shadowsDirty = true;
+    uploadCrowdPoses(this, frame);
     const redrawShadows = this.shadowsDirty || this.cachedShadowKey !== lightKey;
     if (redrawShadows) {
       const fitted = this.fittedShadowView(lightDirection);
@@ -1293,7 +1298,7 @@ export class WebGPUGlazeRenderer {
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
       const withSkyVisibility = batch.water?.surface === true;
-      if (!this.culling || batch.deformed || batch.liveWater || batch.deepSlot !== undefined) {
+      if (!this.culling || batch.deformed || batch.crowdPose || batch.liveWater || batch.deepSlot !== undefined) {
         opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
         drawCalls += drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility });
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;

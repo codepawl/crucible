@@ -1,3 +1,4 @@
+import { fitsLayerWork } from './flush-budget.js';
 import { mat4 } from 'gl-matrix';
 import { applyProjection } from './camera.js';
 
@@ -74,12 +75,14 @@ export function layerPlan(renderer, frame) {
   if (!batches.length) return { batches, bound };
   const { width, height } = renderer.canvas;
   const slices = batches.reduce((sum, batch) => sum + (batch.glass && batch.parts[0].material.thickness > 0 ? batch.instanceCount : 0), 0);
-  const bytes = width * height * (renderer.samples * 8 + (slices ? 4 + 16 * slices : 0));
+  const posedBytes = batches.reduce((sum, batch) => sum + (batch.deform?.vertexCount ?? 0) * 24, 0);
+  const rayBytes = renderer.rayTree?.byteLength ?? 0;
+  const bytes = posedBytes + rayBytes + width * height * (renderer.samples * 8 + (slices ? 4 + 16 * slices : 0));
   if (bytes > 256 * 1048576 || slices > renderer.device.limits.maxTextureArrayLayers ||
-      bytes + (renderer.memoryPlan?.estimatedBytes ?? 0) > renderer.memoryBudgetMiB * 1048576) {
+      bytes + (renderer.memoryPlan?.estimatedBytes ?? 0) > (renderer.memoryBudgetMiB ?? Infinity) * 1048576) {
     return { reason: 'WebGPU depth layers need a smaller frame or fewer glass bodies. Use WebGL2 (#4378).' };
   }
-  if (renderer.frameFlush.mode === 'accurate' && bound > 16) {
+  if (bound > 16 && !sorted.some(batch => batch.deformed || batch.parts.some(part => part.crowd))) {
     let projection = renderer.viewProjection;
     if (frame) {
       const view = mat4.lookAt(mat4.create(), frame.eye, frame.target ?? [0, 1.2, 0], frame.up ?? [0, 1, 0]);
@@ -88,7 +91,12 @@ export function layerPlan(renderer, frame) {
       mat4.multiply(projection, projection, view);
     }
     bound = projectedLayerBound(sorted, projection, width, height);
-    if (bound > 256) return { reason: 'Over 256 potential layers in a screen region. Use WebGL2 coverage readback (#4378).' };
   }
-  return { batches, bound };
+  if (renderer.frameFlush.mode === 'accurate') {
+    const triangles = sorted.reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
+    if (!fitsLayerWork(bound, triangles, sorted.length)) {
+      return { reason: 'Accurate depth exceeds the frame work budget. Use WebGL2 coverage readback (#4378).' };
+    }
+  }
+  return { batches, bound, bytes };
 }

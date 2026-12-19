@@ -1,4 +1,9 @@
+import { glassTree } from './flush-glass-tree.js';
+import { traceGlassShader } from './flush-glass-rays.js';
+import { bindGlassMaps, mapGlass } from './flush-glass-maps.js';
 import { depthLayerOf, frameFlushes, MAXIMUM_FLUSH_RANK, setFlushOrder } from './depth-layer.js';
+import { worldPositionsOf } from './posed-bounds.js';
+import { skinPositionsDualQuaternion } from './skinning-dual-quaternion.js';
 import { drawRuns, framePositions, sampleCrowd, splitInstances } from './flush-frame.js';
 import { rankIslands } from './flush-islands.js';
 import { capturePositions, layerShader, peelLayers, startDepthProgram } from './flush-peel.js';
@@ -23,11 +28,16 @@ function measuredViews(renderer, frame, environment, measure, accurate, notes) {
         const count = geometry.positions.length / 3;
         let positions;
         if (count <= remaining || captured) {
-          if (part.crowd) positions = sampleCrowd(part, frame);
-          else if (!part.assembly && !shader) positions = measure?.(part);
-          else if (!part.assembly && !part.skin && !part.morph) positions = framePositions(part, frame, renderer.windHeading ?? 0, environment);
+          if (part.crowd) positions = batch.crowdPose ?? sampleCrowd(part, frame);
+          else if (!part.assembly && !shader) {
+            positions = measure?.(part);
+            if (!positions && renderer.device) {
+              const dual = part.skin?.preserveVolume || part.skin?.mode === 2;
+              positions = worldPositionsOf(part, dual ? skinPositionsDualQuaternion : undefined);
+            }
+          } else if (!part.assembly && !part.skin && !part.morph) positions = framePositions(part, frame, renderer.windHeading ?? 0, environment);
           if (positions) remaining -= count;
-          else if (captured || count * batch.instanceCount <= remaining) {
+          else if (!renderer.device && (captured || count * batch.instanceCount <= remaining)) {
             if (!captured) {
               captured = capturePositions(renderer, batch);
               remaining -= count * batch.instanceCount;
@@ -99,6 +109,10 @@ export function orderedRuns(values, indices, blended) {
     merged.push({ start, count: offset - start, rank });
   }
   return { indices: sorted, ranges: merged };
+}
+
+function glassShader(source) {
+  return layerShader(traceGlassShader(source));
 }
 
 function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
@@ -177,7 +191,9 @@ function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
       renderer.applyDepthRank(0);
     }
   }
-  draws.glassShader = layerShader;
+  draws.glassShader = glassShader;
+  draws.bindGlassMaps = bindGlassMaps;
+  draws.mapGlass = mapGlass;
   draws.peel = (batches, lights) => peelLayers(renderer, batches, lights, accurate, incomplete);
   return draws;
 }
@@ -201,7 +217,11 @@ export function activateDepthMode(parts, mode, report = () => {}, measure) {
     }
     const missing = notes.find(note => note.reason === 'unchecked' || note.reason === 'rank-overflow');
     if (accurate && missing) throw new RangeError('Accurate depth could not resolve ' + missing.part + '. Simplify the contact or select realtime.');
-    return commands(renderer, frame, ranked, accurate, incomplete, passMode);
+    const draws = commands(renderer, frame, ranked, accurate, incomplete, passMode);
+    if (renderer.batches.some(batch => batch.parts.some(({ material }) => material.transmission > 0 && material.thickness > 0))) {
+      draws.rayTree = glassTree(views, accurate, incomplete);
+    }
+    return draws;
   }
   resolve.mode = mode;
   resolve.program = startDepthProgram;

@@ -140,7 +140,7 @@ test('depth modes draw intersecting films, high opaque ranks and GPU crowd poses
       assert.equal(msaa.gaps, 0, JSON.stringify(msaa));
       assert.equal(thick.error, 0);
       assert.ok(thick.left[2] > thick.left[0], JSON.stringify(thick));
-      assert.equal(thick.report.leftovers.some(note => note.part === 'transparent layer limit'), mode === 'realtime');
+      assert.equal(thick.report.leftovers.some(note => note.part === 'transparent layer limit'), false);
       assert.equal(tied.error, 0);
       assert.ok(tied.left[2] > tied.left[0] && tied.left[0] > 0, JSON.stringify(tied));
       for (const frame of [films, swapped, solid, ...crowd, ...instanced]) assert.equal(frame.error, 0);

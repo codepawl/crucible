@@ -19,6 +19,7 @@ export function rankedLevel(part, upload) {
 export function updateWaterRanks(renderer, frame) {
   if (!renderer.frameFlush) return;
   const runs = renderer.frameFlush(renderer, frame, renderer.environment);
+  renderer.rayTree = runs?.rayTree;
   for (const batch of renderer.batches) batch.frameRanges = runs?.get(batch.parts);
   renderer.rankedBatches = runs?.fronts?.length ? runs.fronts.concat(renderer.batches) : renderer.batches;
 }

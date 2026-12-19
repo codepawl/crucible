@@ -5,6 +5,10 @@ import { mat4 } from 'gl-matrix';
 import { createAgentScene } from '../src/agent-scene.js';
 import { coplanarMode } from '../src/coplanar-overlap.js';
 import { carryFrameFlush, frameFlushes } from '../src/depth-layer.js';
+import { layerBudget } from '../src/flush-budget.js';
+import { glassTree } from '../src/flush-glass-tree.js';
+import { depthBlock } from '../src/glaze-webgpu-depth-block.js';
+import { setCrowdFlushSampler } from '../src/flush-frame.js';
 import { orderedRuns } from '../src/flush-mode.js';
 import { rankIslands, wideRanks } from '../src/flush-islands.js';
 import { layerPlan } from '../src/glaze-webgpu-layer-plan.js';
@@ -51,7 +55,7 @@ test('a mode follows a scene and is explicit about backend support', () => {
       frameFlush: { mode }, samples: 4, viewProjection: mat4.create(),
     };
     if (mode === 'accurate') {
-      assert.match(layerPlan(renderer).reason, /256.*4378/);
+      assert.equal(layerPlan(renderer).bound, 257);
       sheets.pop();
       renderer.batches[0].instanceCount--;
       assert.equal(layerPlan(renderer).bound, 256);
@@ -112,4 +116,52 @@ test('realtime reports an oversized pose and accurate refuses incomplete output'
     else resolve();
     assert.equal(renderer.depthReport.leftovers[0].reason, 'unchecked');
   }
+});
+
+test('adaptive layers keep the accurate bound and reject excessive work before dispatch', () => {
+  assert.equal(layerBudget(false, 12, 160 * 128, 12, 6), 12);
+  assert.equal(layerBudget(false, 1024, 4096 * 4096, 4096, 1024), 4);
+  assert.equal(layerBudget(true, 1024, 4096, 1024, 1), 1024);
+  assert.throws(() => layerBudget(true, 65536, 4096, 65536, 1), /work budget.*realtime/);
+  const device = { limits: { maxStorageBufferBindingSize: 128 * 1048576 } };
+  const renderer = { canvas: { width: 1920, height: 1080 }, device, samples: 4 };
+  assert.equal(depthBlock(renderer, 0), null);
+  renderer.samples = 1;
+  renderer.memoryBudgetMiB = 64;
+  assert.equal(depthBlock(renderer, 8 * 1048576), null);
+});
+
+test('sampled crowds and mapped transmissive poses require an explicit depth mode', () => {
+  const actor = { ...tile('actor', 0, 1), crowd: {} };
+  const options = { hdr: true, resolveCoplanar: coplanarMode('accurate') };
+  assert.equal(supportsWebGpuGlazeScene([actor], options).supported, false);
+  setCrowdFlushSampler(actor.crowd, part => part.geometry.positions);
+  assert.equal(supportsWebGpuGlazeScene([actor], options).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([actor]).supported, false);
+  setCrowdFlushSampler(actor.crowd, null);
+  assert.equal(supportsWebGpuGlazeScene([actor], options).supported, false);
+  const glass = tile('glass', 0, 1);
+  glass.material = { transmission: 1, thickness: 0.5, map: { image: { width: 2, height: 2 } } };
+  glass.morph = { weights: new Float32Array([1]) };
+  assert.equal(supportsWebGpuGlazeScene([glass], options).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glass], { hdr: true }).supported, false);
+});
+
+test('ray tree skips transparent objects, encodes exits and refreshes moved vertices', () => {
+  const left = tile('left', -5, 1);
+  const right = tile('right', 5, 1);
+  const film = tile('film', 0, 1);
+  film.material.alphaMode = 'blend';
+  const views = [film, right, left].map(source => ({ ...source, source }));
+  const data = glassTree(views, true, assert.fail);
+  assert.equal(data[0], 3);
+  assert.equal(data[16 + 15], 4);
+  assert.equal(data[32], -5);
+  assert.equal(data[48], 5);
+  right.matrix[12] = -8;
+  assert.equal(glassTree(views, true, assert.fail)[32], -8);
+  const large = tile('large', 0, 1, 182);
+  const calls = [];
+  glassTree([{ ...large, source: large }], false, name => calls.push(name));
+  assert.deepEqual(calls, ['glass ray geometry']);
 });

@@ -1,3 +1,5 @@
+import { fitsLayerWork, layerBudget } from './flush-budget.js';
+
 // Each pass finds the farthest remaining surface per pixel. Replay all fragments at that
 // depth in stable scene order into the real target. Its opaque depth and MSAA stay intact.
 const PEEL = `
@@ -120,6 +122,16 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const saved = gl.getParameter(gl.TEXTURE_BINDING_2D);
   gl.activeTexture(gl.TEXTURE0 + unit - 1);
   const savedReplay = gl.getParameter(gl.TEXTURE_BINDING_2D);
+  gl.activeTexture(gl.TEXTURE0 + unit - 2);
+  const savedRays = gl.getParameter(gl.TEXTURE_BINDING_2D);
+  const tree = renderer.frameDraws.rayTree;
+  const rays = glass && tree ? gl.createTexture() : null;
+  if (rays) {
+    gl.bindTexture(gl.TEXTURE_2D, rays);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1024, tree.length / 4096, 0, gl.RGBA, gl.FLOAT, tree);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  }
   gl.activeTexture(gl.TEXTURE0 + unit);
   const destination = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
   const depthFunc = gl.getParameter(gl.DEPTH_FUNC);
@@ -133,7 +145,9 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const far = new Float32Array([reversed ? 1 : 0]);
   const readback = accurate ? new Uint8Array(pixels * 4) : null;
   const triangles = [...batches, ...additive, ...(glass?.batches ?? [])].reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
-  const limit = Math.min(accurate ? 256 : 4, triangles);
+  const draws = batches.length + additive.length + (glass?.batches.length ?? 0);
+  const limit = accurate ? triangles : layerBudget(false, triangles, pixels * (renderer.samples || 1), triangles, draws);
+  renderer.depthReport.layers = { bound: triangles, limit, block: 1 };
   // throughGlass lights deliberately bypass attenuation and remain in the final light pass.
   let kept = 0;
   for (const batch of lights) if (batch.throughGlass) lights[kept++] = batch;
@@ -142,6 +156,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     const location = name => gl.getUniformLocation(renderer.liquidProgram, name);
     gl.useProgram(renderer.liquidProgram);
     if (step) {
+      gl.uniform1i(location('rayTree'), unit - 2);
       gl.uniform1i(location('previousLayer'), unit);
       gl.uniform1i(location('replayLayer'), unit - 1);
       gl.uniform1i(location('nearerSign'), reversed ? 1 : -1);
@@ -187,9 +202,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     gl.uniform1i(uniform('nearerSign'), reversed ? 1 : -1);
     gl.uniform1i(uniform('tieSteps'), renderer.samples > 1 ? 2 : 0);
     gl.uniform1i(uniform('replayLayer'), unit - 1);
-    // One final visibility probe distinguishes exactly 256 layers from an incomplete export.
-    const passes = accurate && triangles > limit ? limit + 1 : limit;
-    for (let layer = 0; layer < passes; layer++) {
+    for (let layer = 0; layer < limit; layer++) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, textures[1 - layer % 2]);
@@ -202,11 +215,11 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
       gl.clearBufferfv(gl.COLOR, 0, empty);
       gl.clearBufferfv(gl.DEPTH, 0, far);
       draw(layer ? 2 : 1);
-      if (accurate) {
+      if (accurate && layer % 8 === 0) {
         gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, readback);
         if (gl.getError() !== gl.NO_ERROR) throw new Error('Cannot read a transparency layer. Reduce resolution or select realtime.');
         if (!new Uint32Array(readback.buffer).some(Boolean)) return true;
-        if (layer === limit) incomplete('transparent layer limit');
+        if (!fitsLayerWork(layer + 1, triangles, draws)) incomplete('transparent layer work budget');
       }
       composite();
       gl.activeTexture(gl.TEXTURE0 + unit - 1);
@@ -230,6 +243,9 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     gl.bindTexture(gl.TEXTURE_2D, savedReplay);
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, saved);
+    gl.activeTexture(gl.TEXTURE0 + unit - 2);
+    gl.bindTexture(gl.TEXTURE_2D, savedRays);
+    if (rays) gl.deleteTexture(rays);
     gl.activeTexture(active);
     gl.bindRenderbuffer(gl.RENDERBUFFER, previousRenderbuffer);
     gl.deleteFramebuffer(frame);

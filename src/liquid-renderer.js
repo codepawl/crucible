@@ -65,9 +65,12 @@ function vertexSourceForLiquid(renderer, vertexSource) {
 // The program compiles when the first liquid or foam batch draws, so a renderer without them never builds it.
 function ensureLiquidProgram(renderer, environmentSpecularUnit, vertexSource, fragmentSource, backend = backendFor(renderer)) {
   const layerShader = renderer.frameDraws?.glassShader;
-  if (renderer.liquidProgram && layerShader === renderer.liquidLayerShader) return;
+  const mapped = Boolean(layerShader && renderer.batches.some(batch => batch.layerState?.[9] > 0 && batch.mapState?.slice(0, 5).some(Boolean)));
+  if (renderer.liquidProgram && layerShader === renderer.liquidLayerShader && mapped === renderer.mappedGlass) return;
   if (renderer.liquidProgram) backend.deleteProgram(renderer.liquidProgram);
   renderer.liquidLayerShader = layerShader;
+  renderer.mappedGlass = mapped;
+  if (mapped) fragmentSource = renderer.frameDraws.mapGlass(fragmentSource);
   if (layerShader) fragmentSource = layerShader(fragmentSource);
   const clipped = renderer.shaderFeatures?.has(CLIP_PLANES_FEATURE) && !renderer.benchmark;
   renderer.liquidProgram = backend.compileProgram(vertexSourceForLiquid(renderer, vertexSource), renderer.withViewTransform(clipped ? addClipPlanesToLiquidShader(fragmentSource) : fragmentSource, 'liquid'));
@@ -412,6 +415,14 @@ function bindRefractionTargets(backend, uniforms, sceneTexture, sceneDepthTextur
 function drawGlassBatchFront(renderer, uniforms, batch, backFirstInstances, maximumDistance, instanceIndex = null, skipDepthWrite = false, backend = backendFor(renderer)) {
   const part = batch.parts[instanceIndex ?? 0];
   bindLiquidMorph(renderer, batch, uniforms, backend);
+  if (renderer.mappedGlass) renderer.frameDraws.bindGlassMaps(renderer, batch);
+  if (renderer.hasSkins && uniforms.skinEnabled) {
+    backend.uniform1f(uniforms.skinEnabled, batch.skin ? (batch.skin.mode || 1) : 0);
+    if (batch.skin) {
+      backend.bindTextureUnit(6, batch.influenceTexture.texture);
+      backend.bindTextureUnit(7, batch.skinTexture.texture);
+    }
+  }
   const layers = batch.layerState;
   backend.uniform4f(uniforms.glassState, layers[9], layers[10], layers[11] * partScale(part.matrix), Math.min(layers[12], maximumDistance));
   backend.uniform3f(uniforms.glassTint, layers[13], layers[14], layers[15]);

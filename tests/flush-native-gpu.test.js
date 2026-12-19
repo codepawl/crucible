@@ -37,6 +37,9 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
         };
         return { name, material, geometry, matrix: identity(), castShadow: false };
       }
+      const { createSkinPose } = await import('/src/skinning.js');
+      const { createMorphPose } = await import('/src/morph.js');
+      const { setCrowdFlushSampler } = await import('/src/coplanar-overlap.js');
       const { box } = await import('/src/geometry.js');
       const results = [];
       const frame = { eye: [0, 0, 3], target: [0, 0, 0], time: 0, fov: 45 };
@@ -51,8 +54,25 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
         try {
           const device = renderer.device;
           device?.pushErrorScope('validation');
+          const moving = parts.find(part => part.name === 'outside');
+          if (moving) {
+            moving.matrix[12] *= -1;
+            renderer.updateParts(parts);
+          }
           renderer.render(frame);
+          if (moving) {
+            const before = document.createElement('canvas').getContext('2d');
+            before.drawImage(canvas, 0, 0);
+            const pixel = before.getImageData(110, 64, 1, 1).data;
+            if (pixel[0] > pixel[2] + 40) throw Error('Stale glass ray hit');
+            moving.matrix[12] *= -1;
+            renderer.updateParts(parts);
+          }
           renderer.render(frame);
+          if (parts.length === 257) {
+            const layers = renderer.depthReport.layers;
+            if (layers.limit !== 257 || (native && layers.block !== 8)) throw Error(JSON.stringify(layers));
+          }
           const copy = document.createElement('canvas');
           copy.width = canvas.width;
           copy.height = canvas.height;
@@ -73,6 +93,50 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
       }
       for (const native of [true, false]) {
         for (const mode of ['realtime', 'accurate']) {
+          const white = [1, 1, 1];
+          const wall = panel('white', white);
+          wall.matrix[14] = -0.1;
+          const pane = panel('mapped', white);
+          pane.material.transmission = 1;
+          pane.material.roughness = 0.03;
+          const image = document.createElement('canvas');
+          image.width = image.height = 2;
+          const paint = image.getContext('2d');
+          paint.fillStyle = '#00ff00';
+          paint.fillRect(0, 0, 2, 2);
+          pane.material.map = { image };
+          pane.geometry.uvs = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
+          const mapped = await draw(native, mode, [wall, pane]);
+          // The right ray exits the pane beyond the viewport. Even the nearest
+          // edge of the backdrop lies outside the camera frustum (x > 5.18).
+          const prism = panel('prism', white);
+          prism.geometry.normals = new Float32Array(Array(4).fill([-0.94, 0, 0.341]).flat());
+          Object.assign(prism.material, { transmission: 1, roughness: 0.025, thickness: 6.5, ior: 2.4 });
+          const backdrop = panel('outside', red);
+          backdrop.matrix[0] = 4;
+          backdrop.matrix[5] = 3;
+          backdrop.matrix[12] = 9.3;
+          backdrop.matrix[14] = -7;
+          backdrop.material.emission = 2;
+          backdrop.material.emissiveColor = red;
+          const outside = await draw(native, mode, [prism, backdrop]);
+          const actor = panel('avatar', blue, 0, 0.92);
+          actor.geometry.skinIndices = new Uint16Array(16);
+          actor.geometry.skinWeights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+          actor.geometry.morphTargets = [{ positions: new Float32Array([0, 0, 0.6, 0, 0, 0.6, 0, 0, 0.6, 0, 0, 0.6]) }];
+          actor.morph = createMorphPose(1);
+          actor.skin = createSkinPose(1);
+          actor.skin.jointMatrices[14] = 0.5;
+          actor.matrix[14] = -0.8;
+          actor.morph.weights[0] = 1;
+          const posed = await draw(native, mode, [wall, actor]);
+          if (native) {
+            const crowd = panel('actor', blue);
+            crowd.crowd = {};
+            setCrowdFlushSampler(crowd.crowd, part => part.geometry.positions.map((value, i) => i % 3 === 2 ? -1 : value));
+            const hidden = await draw(native, mode, [crowd, wall]);
+            if (hidden[0][0] < 120) throw Error('Crowd stayed in front ' + JSON.stringify(hidden));
+          }
           const film = panel('film', blue, -0.35, 0.7);
           const light = panel('light', red, 0.35, 0.65);
           light.material.alphaMode = 'add';
@@ -100,12 +164,29 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
           const stack = Array.from({ length: 40 }, (_, i) => panel('face' + i, i === 39 ? blue : red));
           for (const face of stack) face.geometry = stack[0].geometry;
           const solid = await draw(native, mode, stack);
-          results.push({ native, mode, crossed, mixed, swapped, single, solid, volume, bypass, foreground });
+          if (mode === 'accurate') {
+            const triangle = panel('single', white).geometry;
+            triangle.positions = new Float32Array([-2, -2, 0, 2, -2, 0, 0, 2, 0]);
+            triangle.normals = triangle.normals.slice(0, 9);
+            triangle.indices = new Uint32Array([0, 1, 2]);
+            const deep = Array.from({ length: 257 }, (_, i) => {
+              const sheet = panel('sheet' + i, i === 256 ? blue : red, 0, 0.85);
+              sheet.geometry = triangle;
+              sheet.matrix[14] = i * 0.004;
+              return sheet;
+            });
+            const front = await draw(native, mode, deep, 1);
+            if (front[0][2] < front[0][0] + 25) throw Error('Missing layer 257 ' + JSON.stringify(front));
+          }
+          results.push({ native, mode, outside, mapped, posed, crossed, mixed, swapped, single, solid, volume, bypass, foreground });
         }
       }
       return results;
     });
-    for (const { crossed, mixed, swapped, single, solid, volume, bypass, foreground } of results) {
+    for (const { outside, mapped, posed, crossed, mixed, swapped, single, solid, volume, bypass, foreground } of results) {
+      assert.ok(outside[1][0] > outside[1][2] + 40, JSON.stringify(outside));
+      assert.ok(mapped[0][1] > mapped[0][0] + 30, JSON.stringify(mapped));
+      assert.ok(posed[0][2] > posed[0][0] + 30, JSON.stringify(posed));
       assert.ok(bypass[0][0] > mixed[0][0] + 20, JSON.stringify(bypass));
       assert.ok(foreground[0][2] > foreground[0][0], JSON.stringify(foreground));
       assert.ok(volume[0][0] < crossed[0][0] && volume[1][0] > volume[0][0], JSON.stringify(volume));
@@ -116,7 +197,7 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
     }
     for (const native of results.filter(entry => entry.native)) {
       const reference = results.find(entry => !entry.native && entry.mode === native.mode);
-      for (const scene of ['crossed', 'mixed', 'single', 'solid', 'volume', 'bypass', 'foreground']) {
+      for (const scene of ['outside', 'mapped', 'posed', 'crossed', 'mixed', 'single', 'solid', 'volume', 'bypass', 'foreground']) {
         const expected = reference[scene].flat();
         native[scene].flat().forEach((value, i) => assert.ok(Math.abs(value - expected[i]) <= 5, scene + ' ' + value + ' vs ' + expected[i]));
       }

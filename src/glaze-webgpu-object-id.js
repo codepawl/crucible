@@ -1,3 +1,4 @@
+import { uploadCrowdPoses } from './glaze-webgpu-crowd-pose.js';
 // Object ID readback on WebGPU (#4364). It draws the same ID image as the WebGL2 object ID pass: one ID per part, numbered
 // by `objectIdOrder`, written as red + 256 * green + 65536 * blue into an 8-bit target without multisampling, background 0.
 // The pixels come back as `gl.readPixels` returns them, so a caller decodes both backends with the same code.
@@ -134,6 +135,7 @@ export async function webGpuObjectIdTable(renderer) {
  */
 export async function readWebGpuObjectIds(renderer, frame) {
   await ensureObjectIds(renderer);
+  uploadCrowdPoses(renderer, frame);
   if (renderer.waterModule || renderer.frameFlush?.mode) updateWaterRanks(renderer, frame);
   // The planes reach the GPU in render() and here, whichever comes first; a moved plane also changes the next frame's shadow map.
   if (renderer.clip.update(renderer.batches)) renderer.shadowsDirty = true;

@@ -3,6 +3,7 @@
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { hasCrowdSampler } from './flush-crowd.js';
 import { frameFlushes } from './depth-layer.js';
 import { isLiveGeometry } from './live-geometry.js';
 import { webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
@@ -390,6 +391,12 @@ function hasSuppliedTangents(part) {
 
 const LAYERED_LIGHT_RULES = Object.freeze({ ...WEBGPU_MATERIAL_RULES, alphaMode: DRAWN, throughGlass: DRAWN });
 
+const SAMPLED_PART_RULES = Object.freeze({ ...WEBGPU_PART_RULES, crowd: DRAWN });
+
+function sampledCrowd(part) {
+  return hasCrowdSampler(part) && !part.skin && !part.morph && !part.lods?.length;
+}
+
 function checkPart(part, reasons, mode) {
   if (isLiveGeometry(part?.geometry) && part?.material?.tag !== 'water') reasons.push('live vertex and index updates require WebGL2 (#4364)');
   if ((part?.material?.normalMap || part?.material?.detailNormalMap) && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
@@ -403,7 +410,7 @@ function checkPart(part, reasons, mode) {
   const detailReason = detailNormalRefusal(part?.material);
   if (detailReason) reasons.push(detailReason);
   reasons.push(...webGpuGlassRefusals(part, Boolean(mode)));
-  checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
+  checkFields(part, mode && part?.crowd && sampledCrowd(part) ? SAMPLED_PART_RULES : WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   // The layer pipeline implements additive light, including explicit through-glass lights.
   const rules = mode && part?.material?.alphaMode === 'add' ? LAYERED_LIGHT_RULES : WEBGPU_MATERIAL_RULES;
   checkFields(part?.material, rules, 'this material', reasons, 'material field');
@@ -415,7 +422,7 @@ export function webGpuDepthRefusal(parts, mode) {
   if (!mode) return null;
   let triangles = 0;
   for (const part of parts) {
-    if (part?.skin || part?.morph || part?.crowd || part?.assembly) return 'deformed depth modes require WebGL2 (#4378)';
+    if ((part?.skin && !part.skin.jointMatrices) || (part?.morph && !part.morph.weights) || (part?.crowd && !sampledCrowd(part)) || part?.assembly) return 'deformed depth modes require WebGL2 (#4378)';
     const material = part?.material;
     if (material?.transmission > 0 || material?.alphaMode === 'blend' || material?.alphaMode === 'add') {
       triangles += (part.geometry?.indices?.length ?? 0) / 3;

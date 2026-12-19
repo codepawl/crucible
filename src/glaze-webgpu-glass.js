@@ -38,9 +38,9 @@ function glassMaterialRefusals(part, material, layered) {
   if (!layered && material.thickness > 0) reasons.push('transmission through a thick body (thickness above 0) requires WebGL2 (#4363)');
   if (!layered && roughGlass(material)) reasons.push('rough transmission (roughness above about 0.14 at ior 1.5) requires WebGL2 (#4363)');
   if ((material.alphaMode ?? 'opaque') !== 'opaque') reasons.push('transmission with alphaMode mask or blend requires WebGL2 (#4363)');
-  if (MATERIAL_MAP_FIELDS.some(field => material[field])) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
+  if ((!layered && MATERIAL_MAP_FIELDS.some(field => material[field])) || (layered && (material.heightMap || material.detailNormalMap))) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
   if (material.environmentProbe) reasons.push('transmission with a reflection probe requires WebGL2 (#4363)');
-  if (part.skin || part.morph) reasons.push('skinned or morphed transmission requires WebGL2 (#4363)');
+  if (!layered && (part.skin || part.morph)) reasons.push('skinned or morphed transmission requires WebGL2 (#4363)');
   if (part.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
   return reasons;
 }

@@ -1,3 +1,7 @@
+import { GLASS_RAYS_WGSL } from './flush-glass-rays.js';
+import {
+  MATERIAL_MAP_NORMAL_WGSL, MATERIAL_MAP_OCCLUSION_WGSL, MATERIAL_MAP_ROUGHNESS_WGSL, MATERIAL_MAP_SAMPLES_WGSL,
+} from './glaze-webgpu-material-map-wgsl.js';
 import { FULLSCREEN_TRIANGLE_WGSL } from './glaze-webgpu-shaders.js';
 import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { MARCH_STEPS, REFINE_STEPS, MARCH_REACH_PER_THICKNESS } from './glass-depth-march.js';
@@ -56,7 +60,7 @@ fn march(origin: vec3<f32>, direction: vec3<f32>, reach: f32, slice: i32) -> vec
   return last;
 }
 
-fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickness: f32, ior: f32) -> vec2<f32> {
+fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickness: f32, ior: f32, outside: ptr<function, vec4<f32>>) -> vec2<f32> {
   let size = vec2<f32>(textureDimensions(solidDepth));
   let screen = input.clipPosition.xy / size;
   let position = input.worldPosition;
@@ -94,19 +98,34 @@ fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickn
   }
   direction = normalize(direction);
   let hit = march(origin, direction, thickness * ${MARCH_REACH_PER_THICKNESS}.0, -1);
+  if (hit.z < 0.75) { *outside = traceGlass(origin, direction); }
   if (hit.z > 0.25) { return hit.xy; }
   let projected = projectRay(origin + direction * thickness * ${SCENE_REACH_PER_THICKNESS});
   return select(projected.xy, screen, projected.z < 0.0);
 }
 `;
 
-export function refractiveShader(source, volume) {
+function texturedGlass(source) {
+  return source
+    .replace('  let instance =', MATERIAL_MAP_SAMPLES_WGSL + '  let instance =')
+    .replace('  let facing =', '  let geometricNormal = normal;\n' + MATERIAL_MAP_NORMAL_WGSL +
+      '  var occlusion = 1.0;\n' + MATERIAL_MAP_OCCLUSION_WGSL + '  let facing =')
+    .replace('let color = instance.colorAndMetallic.rgb;', 'let color = instance.colorAndMetallic.rgb * select(vec3<f32>(1.0), sampledBase.rgb, instance.emissiveAndBaseMap.w > 0.5);')
+    .replace('let roughness = clamp(instance', 'var roughness = clamp(instance')
+    .replace('let metallic = instance.colorAndMetallic.w;', 'var metallic = instance.colorAndMetallic.w;\n' + MATERIAL_MAP_ROUGHNESS_WGSL)
+    .replace('coverage * (glassAmbientLight(normal)', 'coverage * (occlusion * glassAmbientLight(normal)')
+    .replace('surfaceLight += instance.emissiveAndBaseMap.rgb', 'surfaceLight += select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5) * instance.emissiveAndBaseMap.rgb');
+}
+
+export function refractiveShader(source, volume, mapped) {
+  if (mapped) source = texturedGlass(source);
   const thickness = volume ? `glass.state.z * (length(instance.modelMatrix[0].xyz) + length(instance.modelMatrix[1].xyz) + length(instance.modelMatrix[2].xyz)) / 3.0` : '0.0';
-  const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction)' : 'input.clipPosition.xy / sceneSize';
-  return (volume ? OPTICS : '') + source.replace(/  let thickness = glass.state.z;[\s\S]+?  let absorption =/, `  let thickness = ${thickness};
+  const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction, &outside)' : 'input.clipPosition.xy / sceneSize';
+  return (volume ? OPTICS + GLASS_RAYS_WGSL : '') + source.replace(/  let thickness = glass.state.z;[\s\S]+?  let absorption =/, `  let thickness = ${thickness};
+  var outside = vec4<f32>(0.0);
   let uv = clamp(${uv}, vec2<f32>(0.001), vec2<f32>(0.999));
   let blur = log2(max(sceneSize.x, sceneSize.y)) * roughness * roughness * clamp((indexOfRefraction - 1.0) * 2.0, 0.0, 1.0);
-  let behind = textureSampleLevel(glassSceneColor, glassSceneSampler, uv, blur).rgb;
+  let behind = select(textureSampleLevel(glassSceneColor, glassSceneSampler, uv, blur).rgb, outside.rgb, outside.w > 0.0);
   let absorption =`);
 }
 
@@ -143,6 +162,7 @@ export class WebGpuGlassExits {
       pass.setBindGroup(2, batch.materialBindGroup);
       pass.setVertexBuffer(0, batch.positionBuffer);
       pass.setVertexBuffer(1, batch.normalBuffer);
+      if (batch.hasBaseMap) pass.setVertexBuffer(2, batch.uvBuffer);
       pass.setIndexBuffer(batch.indexBuffer, 'uint32');
       pass.drawIndexed(batch.indexCount, 1, 0, 0, index);
       pass.end();
