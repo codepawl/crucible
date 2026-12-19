@@ -71,6 +71,59 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Opaque water (#4364): a small sea with ocean foam, ripples, a colour ramp and glint, a rock that stands in the water and one that
+// lies under it. The frame time is fixed, because the ripples, the swell and the sparkles move with it.
+const WATER_TIME = 1.7;
+
+function waterScene({ ramp = false, glint = false, plain = false } = {}) {
+  const recipe = plainPbrScene();
+  const water = { id: 'water', tag: 'water', color: [0.02, 0.05, 0.08], metallic: 0, roughness: 0.1 };
+  if (!plain) Object.assign(water, { ripples: { strength: 0.8, speed: 1 }, foamWidth: 1.4, foamVeins: { amount: 0.6, scale: 1 }, foamColor: [0.9, 0.97, 1] });
+  if (ramp) water.waterRamp = { colors: ['#0b3a52', '#1f7a8c', '#7fd1c9'], drivers: { height: 1, sun: 0.4 }, heightRange: [-0.4, 0.4], steps: 'soft', crestTint: { color: [0.8, 0.95, 1], strength: 0.3 } };
+  if (glint) water.waterGlint = { edge: { threshold: 0.45 }, sparkle: { shape: 'star', size: 0.3, density: 0.4 } };
+  recipe.geometries = [
+    {
+      id: 'sea', type: 'mesh', base: { type: 'box', bevel: 0.002 },
+      edits: [
+        { op: 'delete', select: { not: { normal: [0, 1, 0], maxAngle: 10 } } },
+        { op: 'subdivide_edges', edges: { all: true }, cuts: 16 },
+        { op: 'subdivide', levels: 2 },
+        { op: 'set_position', position: { mul: [{ attr: 'position' }, [14, 1, 14]] } },
+      ],
+      stack: [{ op: 'ocean', axis: 'y', windSpeed: 9, direction: 100, choppiness: 1.6, size: 12, seed: 5, time: WATER_TIME, resolution: 5, foamMemory: 1 }],
+    },
+    { id: 'rock', type: 'box', bevel: 0.08, subdivisions: 1 },
+  ];
+  recipe.materials = [water, { id: 'stone', color: [0.34, 0.32, 0.3], metallic: 0, roughness: 0.8 }];
+  recipe.nodes = [
+    { id: 'sea', geometry: 'sea', material: 'water' },
+    { id: 'rock-above', geometry: 'rock', material: 'stone', translation: [-1.4, 0.15, -0.6], scale: [0.9, 0.9, 0.9] },
+    { id: 'rock-below', geometry: 'rock', material: 'stone', translation: [1.2, -0.7, 0.2], scale: [1.2, 0.5, 1.2] },
+  ];
+  // A motion track makes the recipe sampleable, so frame.time can be pinned; the sea keeps the same shape at every time.
+  recipe.motion = { duration: 4, tracks: [{ kind: 'geometry', id: 'sea', property: 'oceanTime', keyframes: [{ time: 0, value: WATER_TIME }, { time: 4, value: WATER_TIME }] }] };
+  recipe.camera = { eye: [0, 2.4, 6.5], target: [0, 0, -0.5], fov: 40, near: 0.1, far: 200 };
+  recipe.environment = { world: true, ground: false, lightDirection: [-0.25, 0.42, -0.85], keyColor: [3.2, 3, 2.7], fillIntensity: 0.3, ambientIntensity: 0.32, viewTransform: 'aces' };
+  recipe.shadow = { extent: 14, distance: 24, far: 40 };
+  recipe.effects = { exposure: 1, bloom: { strength: 0 } };
+  return recipe;
+}
+
+// A flat pond sets a water level and casts no sun shadow (castsShadow in src/renderer.js), so the bank around it stays lit.
+function waterPondScene() {
+  const recipe = waterScene({ plain: true });
+  recipe.geometries = [{ id: 'sheet', type: 'box' }, { id: 'rock', type: 'box', bevel: 0.08, subdivisions: 1 }];
+  recipe.materials[0] = { ...recipe.materials[0], waterPreset: 'river', turbidity: 0.5 };
+  recipe.nodes = [
+    { id: 'pond', geometry: 'sheet', material: 'water', scale: [6, 0.02, 6] },
+    { id: 'bank', geometry: 'rock', material: 'stone', translation: [0, -0.8, 0], scale: [9, 0.2, 9] },
+    { id: 'rock-above', geometry: 'rock', material: 'stone', translation: [-1.4, 0.15, -0.6], scale: [0.9, 0.9, 0.9] },
+    { id: 'rock-below', geometry: 'rock', material: 'stone', translation: [1.2, -0.45, 0.4], scale: [1.2, 0.5, 1.2] },
+  ];
+  delete recipe.motion;
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
@@ -86,6 +139,11 @@ const PLAIN_SCENES = Object.freeze([
   // A shadow extent above 40 m switches three hard slices on by itself (effectiveShadowCascades), with a far slice of long depth range.
   { name: 'cascades-auto-extent', recipe: () => cascadeScene({ shadow: { extent: 48, distance: 115, near: 1, far: 240 }, eye: [3.6, 2.2, 5.2] }) },
   { name: 'cascades-soft-tint', recipe: () => cascadeScene({ sunAngularRadius: 0.08, tintedCaster: true }) },
+  { name: 'water-plain', recipe: () => waterScene({ plain: true }), time: WATER_TIME },
+  { name: 'water-foam-ripples', recipe: () => waterScene(), time: WATER_TIME },
+  { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
+  { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
+  { name: 'water-pond', recipe: waterPondScene },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
@@ -94,7 +152,7 @@ const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rou
 /** Every scene for the parity check: name, recipe and the motion time to draw it at (0 for a still). */
 export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
-  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0 });
+  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0 });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
   return frames;
 }

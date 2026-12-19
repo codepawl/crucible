@@ -86,7 +86,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   opacity: DRAWN,
   alphaCutoff: DRAWN,
   alphaMode: refuse('alphaMode requires WebGL2 unless it is opaque, mask or blend (#4363)', value => isEmpty(value) || ['opaque', 'mask', 'blend'].includes(value)),
-  tag: refuse('material tags other than surface, gltf, floor and unlit require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit'].includes(value)),
+  tag: refuse('material tags other than surface, gltf, floor, unlit and water require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'water'].includes(value)),
   doubleSided: DRAWN,
   name: IGNORED,
   id: IGNORED,
@@ -113,17 +113,22 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   // The pattern description itself draws nothing: it is baked into the texture fields (map, normalMap, layerMaps and the others,
   // src/material-patterns.js) and box mapping, and each of those is checked on its own.
   pattern: IGNORED,
-  contactFoam: refuse('water foam requires WebGL2 (#4363)'),
+  contactFoam: refuse('contact foam needs the blended water WebGPU does not draw yet (#4364)'),
   depthTest: refuse('depthTest requires WebGL2 (#4363)', value => isEmpty(value) || value === true),
   detailNormalMap: refuse('detail normal maps require WebGL2 (#4360)'),
   detailNormalScale: refuse('detail normal maps require WebGL2 (#4360)'),
   detailRoughnessStrength: refuse('detail normal maps require WebGL2 (#4360)'),
   detailUvScale: refuse('detail normal maps require WebGL2 (#4360)'),
   environmentProbe: REFLECTION_PROBE,
-  foamColor: refuse('water foam requires WebGL2 (#4363)'),
-  foamEdge: refuse('water foam requires WebGL2 (#4363)'),
-  foamVeins: refuse('water foam requires WebGL2 (#4363)'),
-  foamWidth: refuse('water foam requires WebGL2 (#4363)'),
+  // Opaque water is drawn (src/glaze-webgpu-water.js, #4364). Its fields act on the water tag only, as in the WebGL2 shader.
+  foamColor: DRAWN,
+  foamEdge: DRAWN,
+  foamVeins: DRAWN,
+  foamWidth: DRAWN,
+  waterPreset: DRAWN,
+  absorption: DRAWN,
+  turbidity: DRAWN,
+  caustics: refuse('water caustics require WebGL2 (#4364)'),
   heightMap: refuse('height maps require WebGL2 (#4360)'),
   heightScale: refuse('height maps require WebGL2 (#4360)'),
   irradianceGrid: refuse('irradiance grids require WebGL2 (#4363)'),
@@ -137,15 +142,15 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   normalScale: DRAWN,
   occlusionStrength: DRAWN,
   retro: refuse('retro shading requires WebGL2 (#4363)'),
-  ripples: refuse('water ripples require WebGL2 (#4363)'),
+  ripples: DRAWN,
   splat: refuse('splat materials require WebGL2 (#4363)'),
   subsurface: refuse('subsurface scattering requires WebGL2 (#4363)'),
   surfaceCover: refuse('surface cover requires WebGL2 (#4363)'),
   throughGlass: refuse('throughGlass requires WebGL2 (#4363)'),
   transmissionMap: refuse('transmission maps require WebGL2 (#4360)'),
-  waterGlint: refuse('water glint requires WebGL2 (#4363)'),
-  waterRamp: refuse('water ramps require WebGL2 (#4363)'),
-  waterReflection: refuse('water reflection requires WebGL2 (#4363)'),
+  waterGlint: DRAWN,
+  waterRamp: DRAWN,
+  waterReflection: refuse('water reflection needs the mirror pass WebGPU does not draw yet (#4364)'),
   wear: refuse('wear requires WebGL2 (#4363)'),
   windScale: refuse('wind sway requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
 });
@@ -261,8 +266,8 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   armorColor: refuse('armor shading requires WebGL2 (#4363)', isEmpty),
   armorSurface: refuse('armor shading requires WebGL2 (#4363)', isEmpty),
   inspection: refuse('inspection shading requires WebGL2 (#4363)'),
-  waterRipple: refuse('water ripples require WebGL2 (#4363)', isEmpty),
-  rippleTime: refuse('water ripples require WebGL2 (#4363)', isEmpty),
+  waterRipple: DRAWN,
+  rippleTime: DRAWN,
   // The thin lens fields reach the renderer through effects.depthOfField (effectsWithFStop folds fStop and focusDistance into
   // it), which both backends draw. Neither backend reads these four off the frame: the polygonal blades belong to resolveThinLens,
   // which no Glaze draw path calls, so the round blur is what WebGL2 draws too.
@@ -360,6 +365,8 @@ function hasSuppliedTangents(part) {
 
 function checkPart(part, reasons) {
   if (part?.material?.normalMap && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
+  // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
+  if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
   // The WebGPU shadow and blend passes read texture alpha through UVs, so a box-mapped colour map's alpha would differ.
   if (part?.material?.boxMapScale > 0 && ['mask', 'blend'].includes(part.material.alphaMode)) reasons.push('box mapping with alphaMode mask or blend requires WebGL2 (#4360)');

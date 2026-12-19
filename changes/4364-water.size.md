@@ -1,0 +1,1 @@
+- entry:glaze-webgpu+lazy: the water look on WebGPU (its WGSL and uniform packing) is a lazy chunk that only a scene with a water part downloads, so water scenes stop falling back to WebGL2

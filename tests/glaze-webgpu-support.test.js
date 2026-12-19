@@ -144,11 +144,24 @@ test('materials, parts and environments outside the allowlist are refused', () =
     const material = { ...plainPart.material, [field]: numeric.has(field) ? 0.5 : {} };
     assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, false, field);
   }
-  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, tag: 'water' } }]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, tag: 'fire' } }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, crowd: {} }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { areaLights: [{}] } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene('nope').supported, false);
+});
+
+test('opaque water draws on WebGPU, and the water features it does not draw yet are refused with #4364', () => {
+  const water = { ...plainPart.material, tag: 'water', waterPreset: 'sea', turbidity: 0.4, ripples: { strength: 0.6 }, foamEdge: 'hard', foamWidth: 1.2, foamColor: [1, 0.9, 0.8], foamVeins: { amount: 0.5 }, waterRamp: { colors: ['#000000', '#ffffff'] }, waterGlint: { sparkle: { density: 0.3 } } };
+  assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material: water }]), { supported: true, reasons: [], reason: null });
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], target: [0, 0, 0], time: 2, waterRipple: [1, 0, 2], rippleTime: 1.5 }).supported, true);
+  const refused = [{ contactFoam: {} }, { caustics: {} }, { waterReflection: {} }, { alphaMode: 'blend', opacity: 0.6 }];
+  for (const extra of refused) {
+    const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...water, ...extra } }]);
+    assert.equal(verdict.supported, false, Object.keys(extra)[0]);
+    assert.match(verdict.reason, /\(#4364\)$/, Object.keys(extra)[0]);
+  }
+  assert.match(supportsWebGpuGlazeFrame({ reflectionTarget: {} }).reason, /\(#4364\)$/);
 });
 
 test('the ported texture maps are allowed and a descriptor WebGPU cannot match is refused with #4360', () => {

@@ -474,17 +474,24 @@ fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {
  * `cascades` is null for the single sun map, or the cascade WGSL of src/glaze-webgpu-cascades.js (`{ bindings, functions }`),
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, cascades = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, cascades = null, water = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
+  // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
+  const waterHeader = water?.header ?? '';
+  const waterVertexInput = water?.vertexInput ?? '';
+  const waterVertexField = water?.vertexOutputField ?? '';
+  const waterVertexAssign = water?.vertexAssign ?? '';
+  const fogScale = water ? ` * (1.0 - ${water.fogOwned})` : '';
   const { deformHead, vertexIndexArg } = vertexDeformConfig(deformed);
+  const worldBinding = water?.vertexDisplace ? 'var' : 'let';
   const deformVertexBody = deformed
     ? `  let deformation = skinTransform(vertexIndex);
   let objectPosition = morphedPosition(position, vertexIndex);
-  let world = instance.modelMatrix * deformation * vec4<f32>(objectPosition, 1.0);
-  let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));`
+  ${worldBinding} world = instance.modelMatrix * deformation * vec4<f32>(objectPosition, 1.0);
+  let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));${water?.vertexDisplace ?? ''}`
     : `  let objectPosition = position;
-  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
-  let deformedNormal = normal;`;
+  ${worldBinding} world = instance.modelMatrix * vec4<f32>(position, 1.0);
+  let deformedNormal = normal;${water?.vertexDisplace ?? ''}`;
   // Box mapping reads metres along the object's own axes, so a pattern follows its node and ignores scale (src/shaders.js).
   const uvOutputField = hasBaseMap
     ? '\n  @location(3) textureUv: vec2<f32>,\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,'
@@ -507,7 +514,7 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   }
 `
     : '';
-  return `${FRAME_UNIFORMS_WGSL}
+  return `${waterHeader}${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(0) @binding(1) var shadowMap: texture_depth_2d;
@@ -519,7 +526,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(7) var tintShadowMap: texture_2d<f32>;
 ${PROBE_BINDINGS_WGSL}${cascades ? cascades.bindings : ''}@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
-${baseBindings}${deformHead}
+${water?.bindings ?? ''}${baseBindings}${deformHead}
 const PI: f32 = 3.14159265359;
 const ENVIRONMENT_LOOKUP_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_LOOKUP_WIDTH}.0, ${ENVIRONMENT_LOOKUP_HEIGHT}.0);
 const ENVIRONMENT_IRRADIANCE_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_IRRADIANCE_WIDTH}.0, ${ENVIRONMENT_IRRADIANCE_HEIGHT}.0);
@@ -529,13 +536,13 @@ struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) worldPosition: vec3<f32>,
   @location(1) @interpolate(perspective, centroid) worldNormal: vec3<f32>,
-  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}
+  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${waterVertexField}
 };
 
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @location(1) normal: vec3<f32>,${uvLocationArg}
+  @location(1) normal: vec3<f32>,${uvLocationArg}${waterVertexInput}
   @builtin(instance_index) instanceIndex: u32,
 ${vertexIndexArg}) -> VertexOutput {
   let instanceId = visibleIndices[instanceIndex];
@@ -552,7 +559,7 @@ ${deformVertexBody}
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
   output.worldNormal = normalize(normalMatrix * deformedNormal);
-  output.instanceId = instanceId;${uvAssign}
+  output.instanceId = instanceId;${uvAssign}${waterVertexAssign}
   return output;
 }
 
@@ -741,6 +748,7 @@ fn blendedOutput(displayed: vec3<f32>, displayedDiffuse: vec3<f32>, alpha: f32, 
   return vec4<f32>(displayed, alpha);
 }
 
+${water?.functions ?? ''}
 fn pointLightRadiusAt(index: u32) -> f32 {
   return frame.pointRadiiPacked[index >> 2u][index & 3u];
 }
@@ -800,7 +808,7 @@ ${hasBaseMap ? MATERIAL_MAP_ROUGHNESS_WGSL : ''}  let specularAntiAliasing = fra
     let widening = min(2.0 * screenVariance + 0.5 * normalVariance, 0.25);
     roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
   }
-${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
+${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
   let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
   let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
@@ -816,7 +824,7 @@ ${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
   let daylight = frame.ambientAndWorld.z;
   let ambientIntensity = frame.ambientAndWorld.x;
   let fillIntensity = frame.keyColorAndFill.w;
-  let keyColor = frame.keyColorAndFill.xyz;
+  ${water ? 'var' : 'let'} keyColor = frame.keyColorAndFill.xyz;
   let lightDirection = frame.lightDirectionAndBias.xyz;
   let shadowBlind = instance.surfaceAndFlags.w > 0.5 || frame.ambientAndWorld.w > 0.5;
   let hasSunKey = dot(keyColor, vec3<f32>(1.0)) > 0.0;
@@ -827,6 +835,7 @@ ${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
     visibility = ${cascades ? 'cascadeVisibility(input.worldPosition, normal, input.clipPosition.xy)' : 'shadowVisibility(input.worldPosition, normal, shadowBlind)'};
   }
 
+${water?.visibility ?? ''}
   var radiance = vec3<f32>(0.0);
   var blendSpecular = vec3<f32>(0.0);
 
@@ -924,10 +933,10 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewD
     radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;
   }
   radiance += emission;
-
+${water?.afterEmission ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
-  let fogAmount = 1.0 - exp(-length(input.worldPosition - eye) * frame.fogAndFloor.w);
+  let fogAmount = 1.0 - exp(-length(input.worldPosition - eye) * frame.fogAndFloor.w${fogScale});
   let fogScatter = frame.fogAndFloor.xyz + keyColor * 0.05 * pow(max(dot(fogDirection, normalize(lightDirection)), 0.0), 6.0) * daylight;
   var fogTarget = fogScatter;
   if (frame.hdrAndEnvironment.y > 1.5) {

@@ -43,7 +43,8 @@ The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materia
 | Material maps | height, light and detail maps, layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, box mapping on mask or blend materials, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
 | Post and targets | frame `effects` ambient occlusion, auto exposure and motion blur, `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Shadows and clipping | `clipPlanes`, area lights, light linking (`keyAffects`), shadow catchers and shadow-only parts | #4362 |
-| World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
+| World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `water`, transmission, coat, sheen, snippets, volume fog, crowds, moss, wear, wind | #4363 |
+| Water | blended (refractive) water, `contactFoam`, `caustics`, `waterReflection` | #4364 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
 | Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
 
@@ -64,6 +65,12 @@ WebGL2 runs the blur as an optional stage between the resolve and the post pass 
 A scene whose shadow extent is above 40 m, or that sets `environment.sunAngularRadius` or `environment.shadowCascades`, draws its sun shadow with cascades: the view is cut into up to four slices, each with its own depth map. Both renderers take the same `shadowCascades` option, the object `createCascadedShadows({ count })` returns, and fit the slices with it, so they cut the view at the same depths and snap each slice to the same texels.
 
 On WebGPU the slices are layers of one `depth32float` array. A slice is drawn again only when its fit moved, a caster moved or the sun turned. The lit shader is a WGSL copy of the WebGL2 filter: the 3 x 3 hard filter, the soft sun's blocker search and disc filter, the blend over the last tenth of each slice, and the soft filter for light that passes through translucent casters. WebGPU counts texel rows and screen rows from the top, and WebGL2 from the bottom, so the WGSL flips both and every pixel reads the same texels and the same noise. WebGPU has no static caster cache yet, so a scene with moving casters redraws every slice when one moves.
+
+## Water on both renderers
+
+Opaque water (`tag: 'water'`) draws the same on both renderers: the slow swell that moves every water vertex, the eight wind ripples and the dropped ripple (`waterRipple`, `rippleTime`), foam from the ocean's foam mask with its edge, width, veins and colour, `waterRamp`, `waterGlint`, `waterPreset`, `absorption` and `turbidity`. A part under a flat water sheet takes the underwater look: the column above it dims and tints it, the sun reaches it along the refracted ray, and murky water widens its shadow. A water sheet casts no sun shadow unless the part sets `castShadow: true`, on both renderers. The WGSL lives in `src/glaze-webgpu-water-wgsl.js` and copies the WebGL2 slots of `src/world-material-shader.js`, and `tests/glaze-webgpu-water.test.js` checks that both keep the same constants.
+
+Blended water refracts the opaque scene, and `contactFoam`, `caustics` and `waterReflection` read the depth buffer or a mirror pass, so those stay on WebGL2 (#4364).
 
 ## Object ids on both renderers
 
