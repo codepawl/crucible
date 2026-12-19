@@ -947,6 +947,14 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
       publish(recipe, false, false, time);
       return motionTime;
     },
+    // The preview calls this before every timeline frame. An asset has no node tree to hide, so an empty list is nothing to do
+    // and a shot that names nodes is refused instead of drawing them anyway.
+    setStageHiddenNodes(nodeIds) {
+      if (nodeIds.length > 0) {
+        throw invalidField('stageOverride.hiddenNodes', nodeIds, 'an empty list, because a placed asset scene has no nodes to hide; build a recipe scene to hide nodes');
+      }
+      return false;
+    },
     sampleFrame(input) {
       const frame = copiedJson(input);
       knownKeys(frame, ['animation', 'motionTime'], 'asset frame');

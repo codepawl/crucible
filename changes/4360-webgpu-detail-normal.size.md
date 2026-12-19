@@ -1,0 +1,2 @@
+- entry:glaze-webgpu: the detail normal map adds a second normal blend, a micro-roughness step and one texture binding to the textured shader, and costs about 860 bytes gzip over main (90099 to 90957), which lets every frame with a detail normal map stay on WebGPU instead of falling back to WebGL2 (#4360)
+- entry:glaze-webgpu+lazy: the same detail code, with the height-map read at the shifted UV, costs about 820 bytes gzip over main (162023 to 162841) (#4360)
