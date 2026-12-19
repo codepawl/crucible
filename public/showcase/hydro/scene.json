@@ -1,7 +1,7 @@
 {
   "id": "hydro",
   "title": "Hydroelectric dam",
-  "blurb": "A curved concrete arch dam releasing four open spillways into a boiling alpine stilling basin and reflective river gorge, with AgX tone mapping, ray-marched volumetric mist, depth refraction, caustics and contact foam.",
+  "blurb": "A curved arch dam pouring four spillways into a misty basin and a quiet river gorge.",
   "glb": "/showcase/hydro/scene.glb",
   "glbRest": [
     "/showcase/hydro/scene.rest.glb"

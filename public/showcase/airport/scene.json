@@ -1,7 +1,7 @@
 {
   "id": "airport",
   "title": "Airport ramp",
-  "blurb": "A 787 on its stand at dusk with the turnaround crew, fuel truck, loaders and light towers, drawn by Crucible.",
+  "blurb": "A 787 on its stand at dusk with the turnaround crew, fuel truck, loaders and light towers.",
   "glb": "/showcase/airport/scene.glb",
   "glbRest": ["/showcase/airport/scene.rest.glb"],
   "hdriPreview": "/showcase/airport/sky.preview.hdr",

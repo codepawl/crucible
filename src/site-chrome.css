@@ -243,9 +243,9 @@
   .themed .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 /* At 320 px the header ran past the screen and the page scrolled sideways; tighten it so Open Studio stays on one line. */
-/* At 320 px the bar with the account button still ran 23 px past the screen and cut Open Studio, so the wordmark
+/* Below 380 px the bar with the account button ran past the screen (23 px at 320, 9 px at 360) and cut Open Studio, so the wordmark
    leaves and the mark stays; the link keeps its "Crucible home" name. */
-@media (max-width: 340px) {
+@media (max-width: 380px) {
   .themed .nav { gap: 8px; padding: 0 10px; }
   .themed .brand { font-size: 0; gap: 0; }
   .themed .nav-links { gap: 4px; }
