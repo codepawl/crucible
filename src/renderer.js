@@ -1023,6 +1023,14 @@ function vertexFourthComponent(geometry, vertex) {
   return vertexAlpha(geometry)[vertex];
 }
 
+/** `part "wall/0" (material "Brick")` for a geometry error, from whichever of the two names are known; empty when neither is. */
+export function describeGeometryOwner(part, material) {
+  const partName = part?.name ? `part ${JSON.stringify(String(part.name))}` : '';
+  const materialName = material?.name ? `material ${JSON.stringify(String(material.name))}` : '';
+  if (partName && materialName) return `${partName} (${materialName})`;
+  return partName || materialName;
+}
+
 export function interleaveColorsWithSkyVisibility(geometry) {
   const vertexCount = vertexAlpha(geometry).length;
   const combined = new Float32Array(vertexCount * 4);
@@ -1674,10 +1682,10 @@ export class CrucibleRenderer {
     backend.uniform2fv(uniforms.wearDirtShape, values.dirtShape);
   }
 
-  /** Binds the geometry's vertex buffers and attributes into the bound vertex array. */
-  bindGeometryAttributes(geometry, material) {
+  /** Binds the geometry's vertex buffers and attributes into the bound vertex array. `part`, when given, names the mesh in a tangent error. */
+  bindGeometryAttributes(geometry, material, part = null) {
     const backend = backendFor(this);
-    if (geometry.tangents !== undefined) validateGeometryTangents(geometry.tangents, geometry.positions.length / 3);
+    if (geometry.tangents !== undefined) validateGeometryTangents(geometry.tangents, geometry.positions.length / 3, describeGeometryOwner(part, material));
     let geometryBuffers = this.geometryBuffers.get(geometry);
     if (!geometryBuffers) {
       geometryBuffers = new Map();
@@ -1753,7 +1761,7 @@ export class CrucibleRenderer {
     const geometry = (ranked && batch.flushOrder?.geometry) || levelSet.levelGeometries[level];
     const vertexArray = backend.createVertexArray();
     backend.bindVertexArray(vertexArray);
-    this.bindGeometryAttributes(geometry, batch.parts[0].material);
+    this.bindGeometryAttributes(geometry, batch.parts[0].material, batch.parts[0]);
     if (batch.flushIndexBuffer && ranked) backend.bindElementBuffer(batch.flushIndexBuffer);
     const instanceBuffer = backend.createBuffer();
     this.buffers.push(instanceBuffer);
@@ -1860,7 +1868,7 @@ export class CrucibleRenderer {
     const flushOrder = flushOrderOf(parts[0]);
     // A cut geometry carries the ranked order as its own indices. Without cuts the ranked order replaces the geometry's
     // index buffer in this vertex array only; the vertex buffers stay shared.
-    this.bindGeometryAttributes(flushOrder?.geometry ?? geometry, parts[0].material);
+    this.bindGeometryAttributes(flushOrder?.geometry ?? geometry, parts[0].material, parts[0]);
     const flushIndexBuffer = flushOrder && !flushOrder.geometry ? this.uploadBuffer('element', flushOrder.indices) : null;
     const stride = INSTANCE_STRIDE;
     const instanceData = new Float32Array(parts.length * stride);
