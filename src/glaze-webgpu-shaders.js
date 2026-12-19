@@ -7,6 +7,7 @@ import {
   MATERIAL_MAP_ROUGHNESS_WGSL,
   MATERIAL_MAP_SAMPLES_WGSL,
 } from './glaze-webgpu-material-map-wgsl.js';
+import { VERTEX_COLOR_ASSIGN_WGSL, VERTEX_COLOR_FILL_WGSL, VERTEX_COLOR_INPUT_WGSL, VERTEX_COLOR_OCCLUSION_WGSL, VERTEX_COLOR_OUTPUT_WGSL, VERTEX_COLOR_TINT_WGSL } from './glaze-webgpu-vertex-colors.js';
 import { LIGHT_BINDINGS_WGSL, LIGHT_RADIANCE_WGSL, LIGHT_SAMPLE_WGSL, LIGHT_VERTEX_ASSIGN_WGSL, LIGHT_VERTEX_INPUT_WGSL, LIGHT_VERTEX_OUTPUT_WGSL } from './glaze-webgpu-light-map.js';
 import { DETAIL_BINDINGS_WGSL, DETAIL_NORMAL_WGSL, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
 import {
@@ -528,7 +529,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, vertexColors = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -594,13 +595,13 @@ struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) worldPosition: vec3<f32>,
   @location(1) @interpolate(perspective, centroid) worldNormal: vec3<f32>,
-  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${waterVertexField}
+  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${waterVertexField}${vertexColors ? VERTEX_COLOR_OUTPUT_WGSL : ''}
 };
 
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @location(1) normal: vec3<f32>,${uvLocationArg}${waterVertexInput}
+  @location(1) normal: vec3<f32>,${uvLocationArg}${waterVertexInput}${vertexColors ? VERTEX_COLOR_INPUT_WGSL : ''}
   @builtin(instance_index) instanceIndex: u32,
 ${vertexIndexArg}) -> VertexOutput {
   let instanceId = visibleIndices[instanceIndex];
@@ -617,7 +618,7 @@ ${deformVertexBody}
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
   output.worldNormal = normalize(normalMatrix * deformedNormal);
-  output.instanceId = instanceId;${uvAssign}${waterVertexAssign}
+  output.instanceId = instanceId;${uvAssign}${waterVertexAssign}${vertexColors ? VERTEX_COLOR_ASSIGN_WGSL : ''}
   return output;
 }
 
@@ -848,7 +849,7 @@ ${hasBaseMap ? normalBlock : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must r
   let normalDeltaY = dpdy(normal);
 
   var color = instance.colorAndMetallic.rgb;
-${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
+${vertexColors ? VERTEX_COLOR_TINT_WGSL : ''}${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
   let tag = instance.surfaceAndFlags.z;
   if (tag > 9.5 && tag < 10.5) {
     let unlitRadiance = color * exposure + emission;
@@ -907,8 +908,8 @@ ${water?.visibility ?? ''}
   }
 
   if (fillIntensity > 0.0) {
-    let fill0 = mix(frame.fillColor0.xyz, vec3<f32>(0.12, 0.17, 0.20) * daylight, worldMode) * fillIntensity;
-    let fill1 = frame.fillColor1.xyz * mix(1.0, 0.25 * daylight, worldMode) * fillIntensity;
+    let fill0 = mix(frame.fillColor0.xyz, vec3<f32>(0.12, 0.17, 0.20) * daylight, worldMode) * fillIntensity${vertexColors ? VERTEX_COLOR_FILL_WGSL : ''};
+    let fill1 = frame.fillColor1.xyz * mix(1.0, 0.25 * daylight, worldMode) * fillIntensity${vertexColors ? VERTEX_COLOR_FILL_WGSL : ''};
     let fillTerm0 = illuminate(normal, viewDirection, normalize(vec3<f32>(4.0, 2.0, -3.0)), fill0, color, metallic, roughness, grazingReflectance, directSpecularGain);
     let fillTerm1 = illuminate(normal, viewDirection, normalize(vec3<f32>(1.0, 2.0, 5.0)), fill1, color, metallic, roughness, grazingReflectance, directSpecularGain);
     radiance += fillTerm0.radiance + fillTerm1.radiance;
@@ -953,7 +954,7 @@ ${water?.visibility ?? ''}
   }
 
 ${AREA_LIGHT_LOOP_WGSL}  var occlusion = 1.0;
-${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewDirection, normal);
+${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}${vertexColors ? VERTEX_COLOR_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewDirection, normal);
   reflected = probeSampleDirection(reflected, input.worldPosition);
   if (environmentEnabled) {
     occlusion *= mix(1.0, mix(0.25, 1.0, visibility), room * (1.0 - metallic));

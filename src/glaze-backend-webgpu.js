@@ -4,7 +4,7 @@ import { clearColourFor, resolveBackground } from './clear-colour.js';
 import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { fittedFogDensity } from './fog-fit.js';
 import { CLIP_BINDING, WebGpuClipPlanes } from './glaze-webgpu-clip-planes.js';
-import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
+import { attachVertexColors, drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { webGpuMemoryReport } from './glaze-webgpu-memory.js';
 import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from './glaze-webgpu-shadow-parts.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
@@ -625,7 +625,7 @@ export class WebGPUGlazeRenderer {
       const levelZeroGpu = getGeometryGpu(group.geometry);
       const extraLods = group.lods.filter(level => level?.geometry && level.geometry !== group.geometry && level.level !== 0);
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
-      if (group.waterVariant === this.waterModule?.WATER_VARIANT.surface) geometryBytes += this.waterModule.attachSkyVisibility(this, [group.geometry, ...extraLods.map(level => level.geometry)], levels, createBufferWithData);
+      geometryBytes += (group.waterVariant === this.waterModule?.WATER_VARIANT.surface ? this.waterModule.attachSkyVisibility : attachVertexColors)(this, [group.geometry, ...extraLods.map(level => level.geometry)], levels, createBufferWithData);
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
       const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false } = getMaterialBindGroup(group.material);
@@ -720,9 +720,9 @@ export class WebGPUGlazeRenderer {
         waterKey: group.waterKey,
         water: group.waterVariant > 0 ? this.waterModule.createBatchWater(this, group.waterVariant, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, clipBuffer }) : null,
         hasDetail,
-        hasLightMap,
-        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, compositeMode, waterVariant: group.waterVariant }),
-        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, compositeMode, waterVariant: group.waterVariant }),
+        hasLightMap, hasVertexColors: Boolean(levelZeroGpu.vertexColorBuffer),
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, vertexColors: Boolean(levelZeroGpu.vertexColorBuffer), compositeMode, waterVariant: group.waterVariant }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, vertexColors: Boolean(levelZeroGpu.vertexColorBuffer), compositeMode, waterVariant: group.waterVariant }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1097,7 +1097,7 @@ export class WebGPUGlazeRenderer {
       hasBaseMap: batch.hasBaseMap,
       height: batch.hasHeight ? this.heightShader : null,
       detail: batch.hasDetail,
-      lightMap: batch.hasLightMap,
+      lightMap: batch.hasLightMap, vertexColors: batch.hasVertexColors,
       colorFormat: this.colorFormat,
       depthFormat: this.depthFormat,
       samples: this.samples,

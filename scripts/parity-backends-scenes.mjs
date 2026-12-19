@@ -170,6 +170,16 @@ function waterPondScene() {
   return recipe;
 }
 
+// Sky visibility (#4490): the pond as a stone slab that casts no shadow, seen from beside it and a little below its top. The floor
+// sky trace darkens the bank under the slab through geometry.skyVisibility, which the ambient light and the fill lights read.
+function stoneSheetScene() {
+  const recipe = waterPondScene();
+  recipe.materials[0] = { id: 'water', color: [0.34, 0.32, 0.3], metallic: 0, roughness: 0.8 };
+  recipe.nodes[0] = { ...recipe.nodes[0], castShadow: false };
+  recipe.camera = { ...recipe.camera, eye: [5.5, -0.25, 4.5], target: [0, -0.6, 0] };
+  return recipe;
+}
+
 // Area lights (#4362): a warm panel from the front left and a cool one from the right, one of them facing away so its cosine term is zero for the rig.
 // A portal panel marks a window and emits nothing, so it must change no pixel. `sunOff` leaves the panels as the key light.
 function areaLightScene({ sunOff = false, portal = false } = {}) {
@@ -218,6 +228,7 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
   { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
   { name: 'water-pond', recipe: waterPondScene },
+  { name: 'sky-visibility-under-slab', recipe: stoneSheetScene },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
@@ -257,11 +268,20 @@ const PATCHED_SCENES = Object.freeze([
   },
 ]);
 
+// Vertex colours (#4490): the lamp look scene, whose floor sweep darkens round the lamp base through a vertex_color edit. Its screen space
+// occlusion keeps the look scene on WebGL2, so this copy turns it off and WebGPU draws the tint of geometry.colors.
+function vertexColourLampFrame(frames) {
+  const lamp = structuredClone(frames.find(frame => frame.name === 'view-transform-before'));
+  lamp.recipe.effects.ambientOcclusion = 0;
+  return { ...lamp, name: 'vertex-colours-lamp-floor' };
+}
+
 /** Every scene for the parity check: name, recipe and the motion time to draw it at (0 for a still). */
 export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0 });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
+  frames.push(vertexColourLampFrame(frames));
   return frames;
 }
