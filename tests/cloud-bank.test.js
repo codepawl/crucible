@@ -126,7 +126,7 @@ test('sun columns integrate metres to the voxel center from either side of all a
   assert.ok(diagonal[16] < diagonal[13]);
 });
 
-test('clouds share sample distances and filter fine detail in the post and glow passes', async () => {
+test('clouds anchor slices to the bank and filter fine detail in the post and glow passes', async () => {
   await import('../src/fog-shader.js');
   const { createPostFragment, createLocalVolumeCompositeFragment, localVolumeKindSteps, GRID_DETAIL_STEP } = await import('../src/post.js');
   for (const detail of [false, true]) {
@@ -134,10 +134,14 @@ test('clouds share sample distances and filter fine detail in the post and glow 
     if (detail) steps.push(GRID_DETAIL_STEP);
     for (const shader of [createPostFragment(steps), createLocalVolumeCompositeFragment(false, 'grid', false, detail, true)]) {
       assert.doesNotMatch(shader, /float gridJitter/);
-      assert.match(shader, /clamp\(reach, gridSpan, 4\.0 \* gridSpan\)/);
-      assert.match(shader, /min\(gridSpan, u \* mix\(nearSpan, reach, u \* u\)\)/);
+      assert.match(shader, /origin - localVolumeCenters\[nearest\]\.xyz \+ direction \* entry/);
+      assert.match(shader, /1\.0 - fract\(phase\)/);
+      assert.match(shader, /min\(gridSpan, \(first \+ float\(step\)\) \* stride\)/);
+      assert.match(shader, /gridSteps = 3 \* gridSteps \+ 2/);
+      assert.match(shader, /step < 1154/);
       assert.match(shader, /gridCursor \+ 0\.5 \* gridStepSize/);
       assert.equal(shader.includes('cloudDetailWeight = inversesqrt'), detail);
+      assert.equal(shader.includes('footprint = stride *'), detail);
     }
   }
   const fileGrid = createPostFragment(['local', ...localVolumeKindSteps('grid')]);

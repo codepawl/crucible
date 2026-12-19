@@ -553,6 +553,8 @@ const LOCAL_MOTION_SHADOW_PROFILE = `vec3 tapPosition = position + towardSun * (
 // With `motion` the grid march reads the point its shutter time selects; without it the source is exactly what it was before the blur existed.
 // The fractal noise of a grid volume sits in a narrow band around 0.5; stretching it by this much before a smoothstep gives the clumps crisp edges (#2289).
 const GRID_DETAIL_CONTRAST = 1.1;
+// Keep slices nearly cubic on the 3:1:3 field but bound work on arbitrarily thin banks.
+const CLOUD_SLICE_RATIO = 3;
 const localVolumeFunctions = (motion, kind = 'both', noiseOctaves = false, gridDetail = false, cloud = false) => {
   const withGrid = kind !== 'shape';
   const withShape = kind !== 'grid';
@@ -850,30 +852,37 @@ vec3 localVolumes(vec3 background) {
     }
 ${withGrid ? `    if (localVolumeGrid[nearest].x > 0.5) {
       int gridSteps = int(localVolumeSteps[nearest].x);
-      ${cloud ? `// Keep adjacent rays on the same sampling shells. Varying their
-      // spacing with each ray's box exit streaks the image along box edges.
-      vec3 halfSize = localVolumeExtents[nearest].xyz;
-      vec3 centerOffset = abs(origin - localVolumeCenters[nearest].xyz);
-      float reach = length(centerOffset + halfSize) - length(max(vec3(0.0), centerOffset - halfSize));
-      // Clamp the bound on short, clipped or grazing paths. A thin slab
-      // still gets at least one quarter of the requested samples.
+      ${cloud ? `// In cloud coordinates each axis has fixed slice planes. Choose the
+      // axis crossed fastest, including on thin banks and near grazing angles.
+      vec3 boxSize = 2.0 * localVolumeExtents[nearest].xyz;
+      float shortest = min(boxSize.x, min(boxSize.y, boxSize.z));
+      float longest = max(boxSize.x, max(boxSize.y, boxSize.z));
+      float span = max(shortest, longest / ${CLOUD_SLICE_RATIO}.0);
+      vec3 spacing = min(boxSize, vec3(span)) / float(gridSteps);
+      vec3 rate = direction / spacing;
+      vec3 speed = abs(rate);
+      int axis = speed.z >= max(speed.x, speed.y) ? 2 : (speed.x >= speed.y ? 0 : 1);
+      float stride = 1.0 / speed[axis];
+      vec3 start = origin - localVolumeCenters[nearest].xyz + direction * entry;
+      float phase = sign(rate[axis]) * start[axis] / spacing[axis];
+      float first = 1.0 - fract(phase);
+      if (first == 0.0) first = 1.0;
       float gridSpan = exitDistance - entry;
-      reach = clamp(reach, gridSpan, 4.0 * gridSpan);
-      float nearSpan = min(0.55 * max(max(halfSize.x, halfSize.y), halfSize.z), reach);
+      // Allow a partial interval at each end, including a surface inside the grid.
+      gridSteps = ${CLOUD_SLICE_RATIO} * gridSteps + 2;
       float gridCursor = 0.0;` : `float gridStepSize = (exitDistance - entry) / float(gridSteps);
       float gridJitter = fract(localVolumeJitter() + float(nearest) * 0.618034);`}
       float gridScatter = localVolumeSteps[nearest].z;
-      for (int step = 0; step < ${cloud ? CLOUD_MAXIMUM_STEPS : LOCAL_VOLUME_GRID_MAXIMUM_STEPS}; step++) {
+      for (int step = 0; step < ${cloud ? CLOUD_SLICE_RATIO * CLOUD_MAXIMUM_STEPS + 2 : LOCAL_VOLUME_GRID_MAXIMUM_STEPS}; step++) {
         if (step >= gridSteps) break;
         ${cloud ? 'if (all(lessThan(transmittance, vec3(0.0001)))) break;' : ''}
-        ${cloud ? `float u = float(step + 1) / float(gridSteps);
-        float nextDistance = min(gridSpan, u * mix(nearSpan, reach, u * u));
+        ${cloud ? `float nextDistance = min(gridSpan, (first + float(step)) * stride);
         float gridStepSize = nextDistance - gridCursor;
         if (gridStepSize <= 0.0) break;
         vec3 position = origin + direction * (entry + gridCursor + 0.5 * gridStepSize);
         gridCursor = nextDistance;
         ${withGridDetail ? `// Attenuate sub-step detail equally for extinction and lighting.
-        float footprint = gridStepSize * localVolumeEmission[nearest].w;
+        float footprint = stride * localVolumeEmission[nearest].w;
         cloudDetailWeight = inversesqrt(1.0 + footprint * footprint);` : ''}` : 'vec3 position = origin + direction * (entry + (float(step) + gridJitter) * gridStepSize);'}
         ${motion ? LOCAL_MOTION_SAMPLE_POSITION : 'vec3 cell = localGridSample(nearest, position);'}
         ${cloud ? 'if (cell.x == 0.0 && localVolumeRampSetup[nearest].y < 0.5) continue;' : ''}
