@@ -7,6 +7,7 @@ import {
   MATERIAL_MAP_ROUGHNESS_WGSL,
   MATERIAL_MAP_SAMPLES_WGSL,
 } from './glaze-webgpu-material-map-wgsl.js';
+import { LIGHT_BINDINGS_WGSL, LIGHT_RADIANCE_WGSL, LIGHT_SAMPLE_WGSL, LIGHT_VERTEX_ASSIGN_WGSL, LIGHT_VERTEX_INPUT_WGSL, LIGHT_VERTEX_OUTPUT_WGSL } from './glaze-webgpu-light-map.js';
 import { DETAIL_BINDINGS_WGSL, DETAIL_NORMAL_WGSL, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
 import {
   ENVIRONMENT_BRDF_SIZE,
@@ -461,6 +462,8 @@ struct TintVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
   @location(1) @interpolate(flat) alphaFlags: vec4<f32>,${clip ? '\n  @location(2) worldPosition: vec3<f32>,' : ''}
+  // The colour a caster lets through: its transmission share (normalColumn1.w, 0 unless it is glass) times its colour.
+  @location(3) @interpolate(flat) passing: vec3<f32>,
 };
 
 @vertex
@@ -482,6 +485,7 @@ ${vertexIndexArg}) -> TintVertexOutput {
     instance.alphaAndMaterial.z,
     instance.emissiveAndBaseMap.w,
   );${clip ? '\n  output.worldPosition = world.xyz;' : ''}
+  output.passing = instance.normalColumn1.w * instance.colorAndMetallic.rgb;
   return output;
 }
 
@@ -505,7 +509,8 @@ fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n
   if (coverage < 0.02 || opaqueVisibility < 0.5) {
     discard;
   }
-  return vec4<f32>(vec3<f32>(1.0 - coverage), biasedDepth);
+  let passing = input.passing * select(vec3<f32>(1.0), sampledBase.rgb, hasBaseMap);
+  return vec4<f32>(mix(vec3<f32>(1.0), passing, coverage), biasedDepth);
 }`;
 }
 
@@ -524,7 +529,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * frame, or WEBGPU_WETNESS_SHADER of src/glaze-webgpu-wetness-wgsl.js, so a dry frame compiles the same shader as before.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, wetness = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, wetness = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -544,19 +549,19 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   let deformedNormal = normal;${water?.vertexDisplace ?? ''}`;
   // Box mapping reads metres along the object's own axes, so a pattern follows its node and ignores scale (src/shaders.js).
   const uvOutputField = hasBaseMap
-    ? '\n  @location(3) textureUv: vec2<f32>,\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,'
+    ? '\n  @location(3) textureUv: vec2<f32>,\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,' + (lightMap ? LIGHT_VERTEX_OUTPUT_WGSL : '')
     : '';
-  const uvLocationArg = hasBaseMap ? '\n  @location(2) uv: vec2<f32>,' : '';
+  const uvLocationArg = hasBaseMap ? '\n  @location(2) uv: vec2<f32>,' + (lightMap ? LIGHT_VERTEX_INPUT_WGSL : '') : '';
   const uvAssign = hasBaseMap
     ? `
   output.textureUv = uv;
   output.boxPosition = objectPosition * vec3<f32>(length(instance.modelMatrix[0].xyz), length(instance.modelMatrix[1].xyz), length(instance.modelMatrix[2].xyz));
-  output.boxNormal = deformedNormal;`
+  output.boxNormal = deformedNormal;${lightMap ? LIGHT_VERTEX_ASSIGN_WGSL : ''}`
     : '';
   if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
-  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') : '';
-  const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') : '';
+  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') : '';
+  const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') + (lightMap ? LIGHT_SAMPLE_WGSL : '') : '';
   const normalBlock = detail ? DETAIL_NORMAL_WGSL : MATERIAL_MAP_NORMAL_WGSL;
   const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
@@ -988,7 +993,7 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}${wetness?.occlusion ?? ''}  var
     blendSpecular += surroundingsSpecular;
     radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;
   }
-${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
+${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
 ${water?.afterEmission ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
