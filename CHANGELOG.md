@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.29.0
+## 0.29.1
 
 - Added the device policy module: one `backend` vocabulary (`auto`, `webgpu`, `webgl2`, `wasm`, `cpu`), one probe, one fallback order and a `device` run report, with the shared WebGPU device opened at the engine-wide limits so a bake and a renderer share it (#4351)
 - Made the WebGPU scene check fail closed: a renderer option, material field, part field, frame field or installed pass that WebGPU does not draw now sends `auto` to WebGL2 with a reason, so a scene never loses an effect or a colour texture; the verdict is `{ supported, reasons }` and `createPreferredGlazeBackend` resolves through the device policy and reports `deviceReport` (#4357)
