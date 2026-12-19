@@ -173,6 +173,43 @@ function areaLightScene({ sunOff = false, portal = false } = {}) {
   return recipe;
 }
 
+const SKIN_TIME = 1;
+
+// A subdivided bar skinned to a two bone armature, bent by a motion track: skinning rewrites the drawn positions every frame (#4350).
+function skinnedBarScene() {
+  const bendAboutZ = degrees => [0, 0, Math.sin(degrees * Math.PI / 360), Math.cos(degrees * Math.PI / 360)];
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'block', type: 'mesh', base: { type: 'box', bevel: 0 }, stack: [{ op: 'subdivide', levels: 3 }] }],
+    materials: [{ id: 'cloth', color: [0.55, 0.5, 0.45] }],
+    armatures: [{ id: 'rig', bones: [
+      { name: 'root', parent: null, head: [0, 0, 0], tail: [0, 1, 0] },
+      { name: 'tip', parent: 'root', head: [0, 1, 0], tail: [0, 2, 0] },
+    ] }],
+    nodes: [{ id: 'bar', geometry: 'block', material: 'cloth', skin: { armature: 'rig' }, translation: [0, 1, 0], scale: [0.2 / 0.8492, 2 / 0.8492, 0.2 / 0.8492] }],
+    camera: { eye: [0, 1.2, 4.5], target: [-0.4, 1, 0], fov: 45 },
+    environment: { world: true, lightDirection: [0.58, 0.72, 0.44], keyColor: [2.6, 2.46, 2.26], fillIntensity: 0.26, ambientIntensity: 0.28 },
+    effects: { exposure: 1.06, bloom: { strength: 0 } },
+    motion: { duration: 2, tracks: [{ kind: 'node', id: 'tip', property: 'rotation', interpolation: 'SMOOTH', keyframes: [{ time: 0, value: bendAboutZ(0) }, { time: 1, value: bendAboutZ(90) }] }] },
+  };
+}
+
+const MORPH_TIME = 1;
+
+// A subdivided box whose top lifts by a shape key: a morph target adds its offsets to the positions on the GPU (#4350).
+function morphedBoxScene() {
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'face', type: 'mesh', base: { type: 'box', bevel: 0, subdivisions: 4 }, shapeKeys: [{ name: 'lift', offsets: [{ select: { tag: 'top' }, offset: [0.2, 0.7, 0] }] }] }],
+    materials: [{ id: 'paint', color: [0.55, 0.5, 0.45] }],
+    nodes: [{ id: 'head', geometry: 'face', material: 'paint', translation: [0, 0.5, 0] }],
+    camera: { eye: [2.4, 1.6, 3.4], target: [0, 0.9, 0], fov: 40 },
+    environment: { world: true, lightDirection: [0.58, 0.72, 0.44], keyColor: [2.6, 2.46, 2.26], fillIntensity: 0.26, ambientIntensity: 0.28 },
+    effects: { exposure: 1.06, bloom: { strength: 0 } },
+    motion: { duration: 2, tracks: [{ kind: 'morph', id: 'lift', property: 'weight', keyframes: [{ time: 0, value: 0 }, { time: MORPH_TIME, value: 1 }] }] },
+  };
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
@@ -197,6 +234,8 @@ const PLAIN_SCENES = Object.freeze([
   // A shadow extent above 40 m switches three hard slices on by itself (effectiveShadowCascades), with a far slice of long depth range.
   { name: 'cascades-auto-extent', recipe: () => cascadeScene({ shadow: { extent: 48, distance: 115, near: 1, far: 240 }, eye: [3.6, 2.2, 5.2] }) },
   { name: 'cascades-soft-tint', recipe: () => cascadeScene({ sunAngularRadius: 0.08, tintedCaster: true }) },
+  { name: 'skinned-bar-bent', recipe: skinnedBarScene, time: SKIN_TIME },
+  { name: 'morphed-box-lifted', recipe: morphedBoxScene, time: MORPH_TIME },
   { name: 'water-plain', recipe: () => waterScene({ plain: true }), time: WATER_TIME },
   { name: 'water-foam-ripples', recipe: () => waterScene(), time: WATER_TIME },
   { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },

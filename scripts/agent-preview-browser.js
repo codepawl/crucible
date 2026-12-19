@@ -1051,11 +1051,10 @@ function sceneRendererOptions(scene, { memoryBudgetMiB, backend, transparent = f
 // frame asks for (a pass, a post effect, line art, rain) is judged per frame by webGpuFrameRefusal instead.
 function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts = [], importedAsset = false }) {
   if (transparent) return 'a transparent preview grades its alpha on WebGL2';
-  if (importedAsset) return 'imported GLB assets draw on WebGL2';
   if (referenceParts.length) return 'reference images draw on WebGL2';
   // Pattern textures bake into texture maps that the WebGPU support check reads one by one.
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
-  if (scene.parts.some(part => isLiveGeometry(part.geometry) || part.skin || part.morph)) return 'geometry that changes every frame draws on WebGL2';
+  if (scene.parts.some(part => isLiveGeometry(part.geometry))) return 'geometry that changes every frame draws on WebGL2';
   if (scene.environment.frameOverlay) return 'the frame overlay draws on WebGL2';
   if (scene.environment.wind) return 'wind draws on WebGL2';
   if (scene.environment.rain) return 'rain draws on WebGL2';
@@ -1990,6 +1989,8 @@ window.__agentPreview = {
     return afterMeshBooleans(input.recipe, () => (input.sequenceData ? loadSequenceFrames(new Map(), input.sequenceData).then(build) : build(new Map())));
   },
   async createAsset(input) {
+    // An asset scene asks the page for WebGPU like any other `auto` scene (#4350).
+    if (input.renderer === 'auto') await prepareWebGpuPreview();
     const bytes = bytesFromBase64(input.data);
     let asset;
     try {
