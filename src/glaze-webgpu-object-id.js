@@ -4,6 +4,7 @@
 
 import { applyProjection } from './camera.js';
 import { mat4 } from 'gl-matrix';
+import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
 import { INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
 import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, idPassAlphaFactor, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
@@ -13,7 +14,7 @@ const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, off
 const UV_LAYOUT = { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] };
 
 /** WGSL for the object ID pass: the alpha-mask shadow shader's vertex path, a cutout test and the ID as colour. */
-export function createWebGpuObjectIdShader({ deformed = false } = {}) {
+export function createWebGpuObjectIdShader({ deformed = false, clip = false } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
   return `struct FrameUniforms { viewProjection: mat4x4<f32> };
 ${INSTANCE_STRUCT_WGSL}
@@ -22,12 +23,12 @@ ${INSTANCE_STRUCT_WGSL}
 @group(1) @binding(1) var<storage, read> objectIds: array<vec2<f32>>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-${deformHead}
+${clip ? CLIP_BINDINGS_WGSL : ''}${deformHead}
 struct IdVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
   @location(1) @interpolate(flat) identifier: u32,
-  @location(2) @interpolate(flat) alphaFlags: vec4<f32>,
+  @location(2) @interpolate(flat) alphaFlags: vec4<f32>,${clip ? '\n  @location(3) worldPosition: vec3<f32>,' : ''}
 };
 
 @vertex
@@ -44,12 +45,12 @@ ${vertexIndexArg}) -> IdVertexOutput {
   output.clipPosition = clipPosition;
   output.textureUv = uv;
   output.identifier = u32(objectIds[instanceIndex].x);
-  output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, objectIds[instanceIndex].y);
+  output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, objectIds[instanceIndex].y);${clip ? '\n  output.worldPosition = world.xyz;' : ''}
   return output;
 }
 
 @fragment
-fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {
+fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n  discardClipped(input.worldPosition);' : ''}
   let alphaMode = input.alphaFlags.y;
   let sampledAlpha = textureSample(baseMap, baseSampler, input.textureUv).a;
   if (alphaMode > 0.5 && alphaMode < 2.5) {
@@ -73,7 +74,7 @@ function objectIdPipeline(renderer, batch) {
   const layouts = renderer.layouts;
   const bindGroupLayouts = [layouts.skyFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
   if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
-  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed }) });
+  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled }) });
   const pipeline = device.createRenderPipeline({
     label: 'glaze-webgpu-object-id-pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts }),
@@ -104,7 +105,11 @@ async function ensureObjectIds(renderer) {
     renderer.device.queue.writeBuffer(batch.objectIdBuffer, 0, identifiers);
     batch.objectIdBindGroup = renderer.device.createBindGroup({
       layout: renderer.layouts.instanceBindGroupLayout,
-      entries: [{ binding: 0, resource: { buffer: batch.instanceBuffer } }, { binding: 1, resource: { buffer: batch.objectIdBuffer } }],
+      entries: [
+        { binding: 0, resource: { buffer: batch.instanceBuffer } },
+        { binding: 1, resource: { buffer: batch.objectIdBuffer } },
+        { binding: CLIP_BINDING, resource: { buffer: batch.clipBuffer } },
+      ],
     });
   }
   renderer.objectIdCache = { parts: renderer.sceneParts.length, batches: renderer.batches, orderedParts };
@@ -123,6 +128,8 @@ export async function webGpuObjectIdTable(renderer) {
  */
 export async function readWebGpuObjectIds(renderer, frame) {
   await ensureObjectIds(renderer);
+  // The planes reach the GPU in render() and here, whichever comes first; a moved plane also changes the next frame's shadow map.
+  if (renderer.clip.update(renderer.batches)) renderer.shadowsDirty = true;
   const device = renderer.device;
   const width = Math.max(1, renderer.canvas.width || 300);
   const height = Math.max(1, renderer.canvas.height || 150);

@@ -43,6 +43,10 @@ A renderer built without `clipPlanes` compiles its colour, shadow and liquid pro
 
 - The colour pass, the shadow pass, the liquid and foam pass, and the depth and object-ID render passes (they draw with the colour program).
 
+## On WebGPU
+
+The WebGPU renderer takes the same `clipPlanes` option, part `clipPlanes` and `setClipPlanes`, and cuts the colour pass, the sun shadow map (the cascade slices too), the tinted shadow pass and the object ID image at the same points. Each batch binds one small uniform block with the planes that cut it, so a moved plane costs one 80 byte write per batch, and a renderer without planes binds one shared block of zeros and compiles no plane code. WebGPU has no `replaceParts`, so a renderer needs `clipPlanes: []` in its options, or a part that has `clipPlanes`, when it is built; giving a part another array later throws and says to build a new renderer. Liquid and foam stay on WebGL2 (#4363), so a scene with water and clip planes draws with WebGL2.
+
 ## Not cut yet
 
 - Line art and wireframe passes: they draw their own edges from the model, so a cut model keeps its outline.

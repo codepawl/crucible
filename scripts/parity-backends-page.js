@@ -65,6 +65,17 @@ function createWebGl2Renderer(canvas, parts, options, frame) {
   return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2', depth: true }).then(installCameraEffects);
 }
 
+// A scene's `patch` sets what a recipe cannot: renderer options (`rendererOptions`) and part fields (`partFields`, a list of
+// { names, fields }). The fields object is shared by the parts it names, so a clipPlanes array given there is one array for
+// all of them, which is what the batching by array needs, and both backends get the same.
+function applyParityPatch(parts, patch) {
+  const fieldsByName = new Map();
+  for (const { names, fields } of patch.partFields ?? []) {
+    for (const name of names) fieldsByName.set(name, fields);
+  }
+  return parts.map(part => (fieldsByName.has(part.name) ? { ...part, ...fieldsByName.get(part.name) } : part));
+}
+
 function canvasPng(source, width, height) {
   const copy = document.createElement('canvas');
   copy.width = width;
@@ -76,14 +87,15 @@ function canvasPng(source, width, height) {
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
-async function parityRender({ recipe, lookData, backend, width, height, time, textures }) {
+async function parityRender({ recipe, lookData, backend, width, height, time, textures, patch }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   const scene = buildScene(recipe, time);
   const surfaceParts = textures ? applyParityTextures(scene.parts, textures) : scene.parts;
-  const parts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
+  const clayParts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
+  const parts = patch ? applyParityPatch(clayParts, patch) : clayParts;
   const placement = agentGroundPlacement(scene.parts, scene.environment);
-  const options = rendererOptionsFor(scene, parts, placement);
+  const options = { ...rendererOptionsFor(scene, parts, placement), ...patch?.rendererOptions };
   const frame = frameFor(scene, options, time);
   const sceneVerdict = supportsWebGpuGlazeScene(parts, options);
   const frameVerdict = supportsWebGpuGlazeFrame(frame, options);
@@ -124,13 +136,14 @@ function idStressParts(parts, groups) {
   ];
 }
 
-async function parityObjectIds({ recipe, lookData, backend, width, height, time, textures, stress }) {
+async function parityObjectIds({ recipe, lookData, backend, width, height, time, textures, stress, patch }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   const scene = buildScene(recipe, time);
   const surfaceParts = textures ? applyParityTextures(scene.parts, textures) : scene.parts;
-  const parts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
-  const options = rendererOptionsFor(scene, parts, agentGroundPlacement(scene.parts, scene.environment));
+  const clayParts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
+  const parts = patch ? applyParityPatch(clayParts, patch) : clayParts;
+  const options = { ...rendererOptionsFor(scene, parts, agentGroundPlacement(scene.parts, scene.environment)), ...patch?.rendererOptions };
   const frame = frameFor(scene, options, time);
   await loadViewTransformForRendererOptions(options);
   const canvas = document.createElement('canvas');

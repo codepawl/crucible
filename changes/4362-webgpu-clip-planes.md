@@ -1,0 +1,1 @@
+- The WebGPU renderer draws `clipPlanes` on the renderer and on parts, cutting the colour pass, the sun shadow, the tinted shadow and the object ID image like WebGL2 does (#4362)

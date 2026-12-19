@@ -1,0 +1,1 @@
+- entry:glaze-webgpu: clip planes need plane code in five shaders (colour, shadow, tinted shadow, object id and the deformed variants) and a per-batch uniform block, which lets scenes with clipPlanes stay on WebGPU instead of falling back to WebGL2

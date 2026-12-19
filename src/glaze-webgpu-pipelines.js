@@ -1,3 +1,4 @@
+import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { createWebGpuDeformationBindGroupLayout } from './glaze-webgpu-deformation.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING } from './glaze-webgpu-material-maps.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
@@ -79,6 +80,7 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
     entries: [
       { binding: 0, visibility: shaderStage.VERTEX | shaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
       { binding: 1, visibility: shaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: CLIP_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
     ],
   });
   const materialBindGroupLayout = device.createBindGroupLayout({
@@ -116,7 +118,7 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
   };
 }
 
-function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBiasSlopeScale }) {
+function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBiasSlopeScale, clip = false }) {
   const shadowLayoutGroups = [layouts.shadowFrameBindGroupLayout, layouts.instanceBindGroupLayout];
   const shadowBindGroups = deformed
     ? [...shadowLayoutGroups, layouts.materialBindGroupLayout, layouts.deformBindGroupLayout]
@@ -126,11 +128,11 @@ function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBias
     : [...shadowLayoutGroups, layouts.materialBindGroupLayout];
   const shadowModule = device.createShaderModule({
     label: deformed ? 'glaze-webgpu-deform-shadow' : 'glaze-webgpu-shadow',
-    code: createWebGpuShadowShader({ alphaMask: false, deformed }),
+    code: createWebGpuShadowShader({ alphaMask: false, deformed, clip }),
   });
   const shadowMaskModule = device.createShaderModule({
     label: deformed ? 'glaze-webgpu-deform-shadow-mask' : 'glaze-webgpu-shadow-mask',
-    code: createWebGpuShadowShader({ alphaMask: true, deformed }),
+    code: createWebGpuShadowShader({ alphaMask: true, deformed, clip }),
   });
   const depthStencil = {
     format: 'depth32float',
@@ -143,6 +145,7 @@ function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBias
     label: deformed ? 'glaze-webgpu-deform-shadow-pipeline' : 'glaze-webgpu-shadow-pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts: shadowBindGroups }),
     vertex: { module: shadowModule, entryPoint: 'vertexMain', buffers: [POSITION_VERTEX_LAYOUT] },
+    ...(clip ? { fragment: { module: shadowModule, entryPoint: 'fragmentClipMain', targets: [] } } : {}),
     primitive: { topology: 'triangle-list', cullMode: 'none' },
     depthStencil,
   });
@@ -161,12 +164,13 @@ function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBias
 export function createWebGpuBasePipelines(
   device,
   layouts,
-  { colorFormat, swapFormat, depthFormat, samples, hdr, viewTransform, depthBias, depthBiasSlopeScale },
+  { colorFormat, swapFormat, depthFormat, samples, hdr, viewTransform, depthBias, depthBiasSlopeScale, clip = false },
 ) {
   const { shadowPipeline, shadowMaskPipeline } = shadowPipelineEntries(device, layouts, {
     deformed: false,
     depthBias,
     depthBiasSlopeScale,
+    clip,
   });
   const skyModule = device.createShaderModule({ label: 'glaze-webgpu-sky', code: createWebGpuSkyShader() });
   const envBgModule = device.createShaderModule({
@@ -222,12 +226,12 @@ export function createWebGpuBasePipelines(
 }
 
 /** Creates the WebGPU translucent tint-shadow pipeline for static or deformed casters. */
-export function createWebGpuTintShadowPipeline(device, layouts, { deformed = false } = {}) {
+export function createWebGpuTintShadowPipeline(device, layouts, { deformed = false, clip = false } = {}) {
   const bindGroupLayouts = [layouts.tintFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
   if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
   const tintModule = device.createShaderModule({
     label: deformed ? 'glaze-webgpu-deform-tint-shadow' : 'glaze-webgpu-tint-shadow',
-    code: createWebGpuTintShadowShader({ deformed }),
+    code: createWebGpuTintShadowShader({ deformed, clip }),
   });
   return device.createRenderPipeline({
     label: deformed ? 'glaze-webgpu-deform-tint-shadow-pipeline' : 'glaze-webgpu-tint-shadow-pipeline',
@@ -253,16 +257,16 @@ export function ensureWebGpuDeformedShadowPipelines(
   device,
   pipelines,
   layouts,
-  { depthBias, depthBiasSlopeScale, needsTint },
+  { depthBias, depthBiasSlopeScale, needsTint, clip = false },
 ) {
   if (!pipelines.deformedShadowPipelines) {
     pipelines.deformedShadowPipelines = {
-      ...shadowPipelineEntries(device, layouts, { deformed: true, depthBias, depthBiasSlopeScale }),
+      ...shadowPipelineEntries(device, layouts, { deformed: true, depthBias, depthBiasSlopeScale, clip }),
       tintShadowPipeline: null,
     };
   }
   if (needsTint && !pipelines.deformedShadowPipelines.tintShadowPipeline) {
-    pipelines.deformedShadowPipelines.tintShadowPipeline = createWebGpuTintShadowPipeline(device, layouts, { deformed: true });
+    pipelines.deformedShadowPipelines.tintShadowPipeline = createWebGpuTintShadowPipeline(device, layouts, { deformed: true, clip });
   }
   return pipelines.deformedShadowPipelines;
 }
@@ -275,7 +279,7 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, colorFormat, depthFormat, samples, viewTransform, cascades = null },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false },
 ) {
   const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}`;
   const cached = pipelines.litPipelines.get(pipelineKey);
@@ -286,7 +290,7 @@ export function getOrCreateWebGpuLitPipeline(
   if (!shaderModule) {
     shaderModule = device.createShaderModule({
       label: `glaze-webgpu-lit-module-${moduleKey}`,
-      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, cascades }),
+      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, cascades, clip }),
     });
     pipelines.opaqueModules.set(moduleKey, shaderModule);
   }
