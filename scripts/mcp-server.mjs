@@ -1901,7 +1901,11 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
     },
   });
   for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.once(signal, () => handle.close().catch(error => console.error(`Crucible shutdown failed: ${error.message}`)));
+    process.once(signal, () => {
+      process.stdin.unpipe(input);
+      process.stdin.pause();
+      handle.close().catch(error => console.error(`Crucible shutdown failed: ${error.message}`));
+    });
   }
 }
 

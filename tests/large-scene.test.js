@@ -1,10 +1,29 @@
 import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { normalizeAgentMotion } from '../src/agent-motion.js';
 import { expandAssetPlacements } from '../src/agent-scene-assets.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { boundedInput, requestLimit, sceneResources, sendPreviewInput } from '../scripts/large-scene-transfer.mjs';
+
+test('shutdown releases the input pipe even if the client keeps stdin open', async context => {
+  // Simulate signal delivery so Windows exercises the handler too.
+  const source = `
+    import { runMcpCli } from './scripts/mcp-server.mjs';
+    await runMcpCli({ argumentsValue: ['--warm-preview', 'off'] });
+    process.emit('SIGTERM');
+  `;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', source], {
+    cwd: new URL('../', import.meta.url), stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true, timeout: 30000, killSignal: 'SIGKILL',
+  });
+  context.after(() => child.kill('SIGKILL'));
+  let errors = '';
+  child.stderr.on('data', chunk => { errors += chunk; });
+  const [code, signal] = await once(child, 'close');
+  assert.equal(code, 0, `MCP shutdown failed (${signal}): ${errors}`);
+});
 
 test('discard an oversized line without splicing its tail onto the next request', async () => {
   assert.equal(requestLimit(false), 2 * 1024 * 1024);
