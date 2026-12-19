@@ -1,12 +1,14 @@
 # Changelog
 
-## 0.29.1
+## 0.29.2
 
 - Added the device policy module: one `backend` vocabulary (`auto`, `webgpu`, `webgl2`, `wasm`, `cpu`), one probe, one fallback order and a `device` run report, with the shared WebGPU device opened at the engine-wide limits so a bake and a renderer share it (#4351)
 - Made the WebGPU scene check fail closed: a renderer option, material field, part field, frame field or installed pass that WebGPU does not draw now sends `auto` to WebGL2 with a reason, so a scene never loses an effect or a colour texture; the verdict is `{ supported, reasons }` and `createPreferredGlazeBackend` resolves through the device policy and reports `deviceReport` (#4357)
 - The mesh-map and light bakes report what ran in a `device` field, the light bake accepts `backend: "auto"` and refuses `gpu`, `webgpu` and `native` when its options are checked (#4358)
 - Draw the colour `map`, normal, metallic-roughness, occlusion and emissive texture maps on the WebGPU renderer, so most glTF scenes no longer fall back to WebGL2 (#4360).
 - Drew bloom, saturation, contrast, temperature, vignette, grain, dither and distance fog on the WebGPU Glaze renderer with the same thresholds, mip chain, curves, noise and fog as WebGL2, so default recipes (default bloom 0.12) pass the WebGPU support check and run on WebGPU; ambient occlusion, motion blur, depth of field, auto exposure, fade and `bloom.keepHue` still go to WebGL2 (#4361); every environment key is now classified, and wet surfaces, puddles, light linking and shadow cascades in an environment go to WebGL2 (#4361)
+- The WebGPU renderer draws depth of field (`effects.depthOfField`, or a camera `fStop`), so scenes with a blurred lens run on WebGPU too (#4361)
+- WebGPU draws pattern materials: their baked colour, normal and metallic-roughness maps are box-mapped along the object axes as on WebGL2, and the MCP preview no longer sends every pattern scene to WebGL2. The reflection a fine normal map dims now goes back to the diffuse light as on WebGL2, so normal-mapped floors no longer draw darker on WebGPU. Layered patterns and box mapping on mask or blend materials still draw on WebGL2 (#4360)
 - The WebGPU renderer draws cascaded sun shadows, hard or with a soft sun, so wide and soft-sun scenes run on WebGPU too (#4362)
 - The WebGPU Glaze renderer draws reflection probes and scenes lit by an HDRI, so a reflecting object or an HDRI room looks the same on both backends, floors facing straight up included (#4363)
 - The MCP preview awaits object ids for `scene_look` and `scene_review` labels and overlays, and the WebGL2 renderer reads ids through the same `readObjectIds` and `objectIdTable` calls as WebGPU (#4364)
@@ -26,6 +28,7 @@
 - A node hidden for a frame (a shot's `hiddenNodes`, `visible: false`, a hidden collection) now also leaves the light bake of scenes that settle their bake in slices after an edit and of scenes with `bake.rebake`, so it leaves no bounce light there either (#4413)
 - A timeline callout on a skinned or morphed node now points at the mesh as drawn instead of its rest pose, and all callouts of a frame share one bounds measurement instead of one each (#4414)
 - The site top bar shows the CodePawl account button, with Account and Plan opening in a dialog on the page (#4415)
+- Hard cascaded sun shadows keep a flat floor clean under a low sun, on both WebGL2 and WebGPU, instead of drawing ring stripes (#4416)
 - Docs links whose text holds code render as links, every table becomes labelled cards on phones, long paths in shell blocks wrap, and the FAQ points to Crucible Studio on the web (#4422)
 - The site top bar no longer shows the release version next to the logo.
 - crucible.codepawl.com/pricing now redirects to the Crucible Studio plans on studio.codepawl.com/pricing, and the engine site drops its Pricing page and nav link (#4425)
