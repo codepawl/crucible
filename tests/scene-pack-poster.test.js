@@ -46,7 +46,7 @@ test('a packed scene gets a WebP poster of the requested size, and index.html us
   const folder = mkdtempSync(join(tmpdir(), 'crucible-poster-'));
   try {
     const runtimeFolder = join(folder, 'runtime');
-    await build({ entryPoints: ['src/crucible-scene.js'], bundle: true, format: 'esm', splitting: true, outdir: runtimeFolder, logLevel: 'error' });
+    await build({ entryPoints: ['src/crucible-scene.js'], bundle: true, format: 'esm', splitting: true, minify: true, outdir: runtimeFolder, logLevel: 'error' });
     const outDir = join(folder, 'out');
     await packRecipeFile({ recipePath: RECIPE_PATH, outDir, runtimePath: join(runtimeFolder, 'crucible-scene.js'), packageRoot: folder });
     assert.ok(!existsSync(join(outDir, 'poster.webp')), 'pack alone writes no poster');

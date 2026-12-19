@@ -1,0 +1,1 @@
+- `<crucible-scene>` draws on WebGPU when the page has it and the scene allows it, falls back to WebGL2, and rebuilds itself when the WebGPU device is lost; `element.device` and the `crucible-scene-ready` event say which device ran, and a `backend` attribute picks one (#4350)

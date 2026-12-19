@@ -48,6 +48,16 @@ Packing the same recipe twice writes the same `scene.pack` bytes.
 - The `state` attribute is `loading`, `live` or `error`. The element fires `crucible-scene-ready` or `crucible-scene-error` (with `detail.message`). After an error the poster stays.
 - Changing `src` or `poster` reloads it. It draws again when it changes size.
 
+### Which device draws
+
+The element follows the [device policy](device-policy.md): it draws on WebGPU when the page has a hardware WebGPU adapter and the support check passes the packed scene, and on WebGL2 otherwise. A page on WebGL2 never downloads the WebGPU code, and a page on WebGPU never downloads the WebGL2 renderer unless it falls back. Nothing draws while the element is still, so an idle or offscreen element costs no GPU time on either device.
+
+- `element.device` is `{ requested, backend, gpu, software, tried }`; `tried` lists each device it skipped with the reason, such as `{ backend: 'webgpu', reason: 'volume fog requires WebGL2 (#4363)' }`. The `crucible-scene-ready` event carries it as `detail.device`.
+- The `backend` attribute picks a device: `auto` (the default, or the page preference from `?backend=` or `setBackendPreference`), `webgpu` or `webgl2`. A `webgpu` that cannot run puts the element in the `error` state and says why. It never falls back quietly.
+- A lost WebGPU device rebuilds the renderer from the scene already in memory, on a fresh WebGPU device the first time and on WebGL2 after a second loss. A WebGPU frame that throws moves the scene to WebGL2 for good. The old picture stays up until the new renderer is ready, and the element fires `crucible-scene-device` with `detail.device` and `detail.reason`. If no device can rebuild it, the element goes to the `error` state.
+
+`npm run smoke:crucible-scene` packs reference scenes, draws each on both devices in headless Chrome, prints the mean FLIP between them and destroys the WebGPU device under a live element to check the recovery.
+
 `crucible-scene.js` imports no `agent-scene` module and none of the MCP capability lists in `agent-scene-capabilities.js`; the names and limits the runtime needs live in small leaf modules. `tests/scene-pack.test.js` checks the import graph.
 
 ## Baked light
