@@ -639,6 +639,7 @@ ${withGridDetail ? `// The fine detail a grid volume with noiseAmount adds to it
 // one of the box and sphere volumes, in world metres) breaks them into the small clumps a close camera expects. It averages 1, so the far look keeps its optical depth.
 // A march step reads the density and the blackbody at one point, so the second read takes the detail the first one computed (#2301: the
 // fractal noise ran twice per step and doubled the CPU preview look). The result is the same number either way.
+${cloud ? 'float cloudDetailWeight = 1.0;' : ''}
 vec3 localGridDetailPosition = vec3(1e30);
 int localGridDetailIndex = -1;
 float localGridDetailValue = 1.0;
@@ -651,7 +652,7 @@ float localGridDetail(int index, vec3 position) {
   float stretched = clamp((noise - 0.5) * ${GRID_DETAIL_CONTRAST.toFixed(1)} + 0.5, 0.0, 1.0);
   localGridDetailIndex = index;
   localGridDetailPosition = position;
-  localGridDetailValue = 1.0 + (2.0 * (stretched * stretched * (3.0 - 2.0 * stretched)) - 1.0) * noiseAmount;
+  localGridDetailValue = 1.0 + (2.0 * (stretched * stretched * (3.0 - 2.0 * stretched)) - 1.0) * noiseAmount${cloud ? ' * cloudDetailWeight' : ''};
   return localGridDetailValue;
 }
 ` : ''}vec4 localGridTexel(int index, vec3 position) {
@@ -849,18 +850,31 @@ vec3 localVolumes(vec3 background) {
     }
 ${withGrid ? `    if (localVolumeGrid[nearest].x > 0.5) {
       int gridSteps = int(localVolumeSteps[nearest].x);
-      float gridStepSize = (exitDistance - entry) / float(gridSteps);
-      float gridJitter = fract(localVolumeJitter() + float(nearest) * 0.618034);
-      ${cloud ? `{
-        vec3 pixel = fract(gl_FragCoord.xyx * vec3(0.1031, 0.11369, 0.13787));
-        pixel += dot(pixel, pixel.yzx + 19.19);
-        gridJitter = fract((pixel.x + pixel.y) * pixel.z);
-      }` : ''}
+      ${cloud ? `// Keep adjacent rays on the same sampling shells. Varying their
+      // spacing with each ray's box exit streaks the image along box edges.
+      vec3 halfSize = localVolumeExtents[nearest].xyz;
+      vec3 centerOffset = abs(origin - localVolumeCenters[nearest].xyz);
+      float reach = length(centerOffset + halfSize) - length(max(vec3(0.0), centerOffset - halfSize));
+      // Clamp the bound on short, clipped or grazing paths. A thin slab
+      // still gets at least one quarter of the requested samples.
+      float gridSpan = exitDistance - entry;
+      reach = clamp(reach, gridSpan, 4.0 * gridSpan);
+      float nearSpan = min(0.55 * max(max(halfSize.x, halfSize.y), halfSize.z), reach);
+      float gridCursor = 0.0;` : `float gridStepSize = (exitDistance - entry) / float(gridSteps);
+      float gridJitter = fract(localVolumeJitter() + float(nearest) * 0.618034);`}
       float gridScatter = localVolumeSteps[nearest].z;
       for (int step = 0; step < ${cloud ? CLOUD_MAXIMUM_STEPS : LOCAL_VOLUME_GRID_MAXIMUM_STEPS}; step++) {
         if (step >= gridSteps) break;
         ${cloud ? 'if (all(lessThan(transmittance, vec3(0.0001)))) break;' : ''}
-        vec3 position = origin + direction * (entry + (float(step) + gridJitter) * gridStepSize);
+        ${cloud ? `float u = float(step + 1) / float(gridSteps);
+        float nextDistance = min(gridSpan, u * mix(nearSpan, reach, u * u));
+        float gridStepSize = nextDistance - gridCursor;
+        if (gridStepSize <= 0.0) break;
+        vec3 position = origin + direction * (entry + gridCursor + 0.5 * gridStepSize);
+        gridCursor = nextDistance;
+        ${withGridDetail ? `// Attenuate sub-step detail equally for extinction and lighting.
+        float footprint = gridStepSize * localVolumeEmission[nearest].w;
+        cloudDetailWeight = inversesqrt(1.0 + footprint * footprint);` : ''}` : 'vec3 position = origin + direction * (entry + (float(step) + gridJitter) * gridStepSize);'}
         ${motion ? LOCAL_MOTION_SAMPLE_POSITION : 'vec3 cell = localGridSample(nearest, position);'}
         ${cloud ? 'if (cell.x == 0.0 && localVolumeRampSetup[nearest].y < 0.5) continue;' : ''}
         vec3 extinction = localVolumeAbsorption[nearest].rgb * (cell.x * gridStepSize);
@@ -871,6 +885,7 @@ ${withGrid ? `    if (localVolumeGrid[nearest].x > 0.5) {
         transmittance *= exp(-extinction);
         blurDepth += localVolumeSteps[nearest].w * dot(extinction, vec3(0.3333));
       }
+      ${cloud && withGridDetail ? 'cloudDetailWeight = 1.0; localGridDetailIndex = -1;' : ''}
       blurEntry = min(blurEntry, entry);
       continue;
     }
