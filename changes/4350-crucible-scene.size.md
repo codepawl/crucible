@@ -1,0 +1,2 @@
+- entry:crucible-scene: the element creates its canvas itself so each renderer attempt gets a fresh one, and it exposes `device`; 220 bytes gzip for the device report and the `backend` attribute.
+- entry:crucible-scene+lazy: the element now loads the WebGPU Glaze renderer (about 64 KB gzip, with its WGSL shaders) beside the WebGL2 one. It is a lazy chunk, fetched only when the page has WebGPU and the scene passes the support check, so a WebGL2-only page and the poster paint pay nothing.

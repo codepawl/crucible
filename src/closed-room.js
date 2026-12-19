@@ -206,11 +206,13 @@ export function skyGridSize(minimum, maximum) {
  * Sky visibility at the centres of a grid of cells over the box `minimum`..`maximum`, as bytes (255 = every upward ray
  * escapes), x fastest then y then z. Null when the scene is empty or too large to test. A fixed spiral of rays and fixed cell
  * centres, so the same scene gives the same bytes. `createSkyVisibility` (fog-sky-visibility.js) uploads it as a texture.
+ * Pass `isBlocked(point, direction)` (fog-sky-visibility.js answers it from a BVH that stops at the first front face) and a
+ * mesh of tens of thousands of triangles takes milliseconds, not minutes. Without it every ray tests every triangle, which
+ * suits the small scenes of a test. Both give the same bytes.
  */
-export function skyVisibilityGrid(parts, minimum, maximum) {
-  const worldMatrices = partMatrixLookup(parts);
-  const triangles = worldTriangles(parts.filter(part => !['blend', 'add'].includes(part.material?.alphaMode)), worldMatrices);
-  if (!triangles) {
+export function skyVisibilityGrid(parts, minimum, maximum, isBlocked = null) {
+  const triangles = isBlocked ? null : worldTriangles(parts.filter(part => !['blend', 'add'].includes(part.material?.alphaMode)), partMatrixLookup(parts));
+  if (!isBlocked && !triangles) {
     return null;
   }
   const size = skyGridSize(minimum, maximum);
@@ -227,10 +229,7 @@ export function skyVisibilityGrid(parts, minimum, maximum) {
         }
         let escaped = 0;
         for (const direction of directions) {
-          let blocked = false;
-          for (let triangle = 0; triangle < triangles.triangleCount && !blocked; triangle++) {
-            blocked = hitsFrontFace(triangles.corners, triangle * 9, point, direction);
-          }
+          const blocked = isBlocked ? isBlocked(point, direction) : blockedByAnyTriangle(triangles, point, direction);
           if (!blocked) {
             escaped++;
           }
@@ -240,4 +239,13 @@ export function skyVisibilityGrid(parts, minimum, maximum) {
     }
   }
   return { size, data };
+}
+
+function blockedByAnyTriangle(triangles, point, direction) {
+  for (let triangle = 0; triangle < triangles.triangleCount; triangle++) {
+    if (hitsFrontFace(triangles.corners, triangle * 9, point, direction)) {
+      return true;
+    }
+  }
+  return false;
 }

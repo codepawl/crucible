@@ -7,6 +7,7 @@ import {
   MATERIAL_MAP_ROUGHNESS_WGSL,
   MATERIAL_MAP_SAMPLES_WGSL,
 } from './glaze-webgpu-material-map-wgsl.js';
+import { DETAIL_BINDINGS_WGSL, DETAIL_NORMAL_WGSL, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
 import {
   ENVIRONMENT_BRDF_SIZE,
   ENVIRONMENT_IRRADIANCE_HEIGHT,
@@ -20,7 +21,10 @@ import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
 import { WEBGPU_DEFORM_WGSL } from './glaze-webgpu-deformation.js';
 import { PROBE_BINDINGS_WGSL, PROBE_FUNCTIONS_WGSL } from './glaze-webgpu-probe-wgsl.js';
 import { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-resources.js';
+import { CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
 import { CLEAR_COAT_CALL_WGSL, CLEAR_COAT_WGSL } from './glaze-webgpu-surface-lobes.js';
+import { SHEEN_CALL_WGSL, SHEEN_WGSL } from './glaze-webgpu-sheen.js';
+import { AREA_LIGHT_FLOATS, AREA_LIGHT_LOOP_WGSL, AREA_LIGHT_STRUCT_WGSL, areaLightOffsets } from './glaze-webgpu-area-lights.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
 
@@ -58,8 +62,9 @@ export const FRAME_UNIFORM_OFFSETS = Object.freeze({
   environmentBounce: ENV_BLOCK_START + 12,
   sunMapDirection: ENV_BLOCK_START + 16,
   sunDiscRadiance: ENV_BLOCK_START + 20,
+  ...areaLightOffsets(ENV_BLOCK_START + 24),
 });
-export const FRAME_UNIFORM_FLOATS = ENV_BLOCK_START + 24;
+export const FRAME_UNIFORM_FLOATS = ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS;
 export const FRAME_UNIFORM_BYTES = FRAME_UNIFORM_FLOATS * 4;
 
 const FORMAT_NUMBER = value => (Number.isInteger(value) ? `${value}.0` : String(value));
@@ -154,6 +159,7 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   emissiveAndBaseMap: vec4<f32>,
   alphaAndMaterial: vec4<f32>,
   coatLobe: vec4<f32>,
+  sheenLobe: vec4<f32>,
 };`;
 
 const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
@@ -185,7 +191,7 @@ const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
   environmentBounce: vec4<f32>,
   sunMapDirection: vec4<f32>,
   sunDiscRadiance: vec4<f32>,
-};`;
+${AREA_LIGHT_STRUCT_WGSL}};`;
 
 export const EQUIRECTANGULAR_WGSL = `
 fn directionFromEquirectangular(coordinates: vec2<f32>) -> vec3<f32> {
@@ -337,8 +343,39 @@ fn fragmentMain(input: EnvBackgroundVertexOutput) -> @location(0) vec4<f32> {
 }
 
 /** WGSL vertex + optional alpha-mask shadow pass shader using indirect visible instance indices. */
-export function createWebGpuShadowShader({ alphaMask = false, deformed = false } = {}) {
+export function createWebGpuShadowShader({ alphaMask = false, deformed = false, clip = false } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
+  const clipBindings = clip ? CLIP_BINDINGS_WGSL : '';
+  if (!alphaMask && clip) {
+    // A caster that may be cut needs a fragment stage for the plane test, so the vertex stage also passes the world position.
+    return `${FRAME_UNIFORMS_WGSL}
+${INSTANCE_STRUCT_WGSL}
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
+@group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
+${clipBindings}${deformHead}
+struct ClipShadowOutput {
+  @builtin(position) clipPosition: vec4<f32>,
+  @location(0) worldPosition: vec3<f32>,
+};
+
+@vertex
+fn vertexMain(
+  @location(0) position: vec3<f32>,
+  @builtin(instance_index) instanceIndex: u32,
+${vertexIndexArg}) -> ClipShadowOutput {
+  let instance = instances[visibleIndices[instanceIndex]];
+  ${worldExpr}
+  var clipPosition = frame.lightProjection * world;
+  clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
+  return ClipShadowOutput(clipPosition, world.xyz);
+}
+
+@fragment
+fn fragmentClipMain(input: ClipShadowOutput) {
+  discardClipped(input.worldPosition);
+}`;
+  }
   if (!alphaMask) {
     return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
@@ -365,11 +402,11 @@ ${INSTANCE_STRUCT_WGSL}
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-${deformHead}
+${clipBindings}${deformHead}
 struct ShadowVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
-  @location(1) @interpolate(flat) alphaFlags: vec4<f32>,
+  @location(1) @interpolate(flat) alphaFlags: vec4<f32>,${clip ? '\n  @location(2) worldPosition: vec3<f32>,' : ''}
 };
 
 @vertex
@@ -390,12 +427,12 @@ ${vertexIndexArg}) -> ShadowVertexOutput {
     instance.alphaAndMaterial.y,
     instance.alphaAndMaterial.z,
     instance.emissiveAndBaseMap.w,
-  );
+  );${clip ? '\n  output.worldPosition = world.xyz;' : ''}
   return output;
 }
 
 @fragment
-fn fragmentMaskMain(input: ShadowVertexOutput) {
+fn fragmentMaskMain(input: ShadowVertexOutput) {${clip ? '\n  discardClipped(input.worldPosition);' : ''}
   let sampledAlpha = textureSample(baseMap, baseSampler, input.textureUv).a;
   if (input.alphaFlags.z > 0.5 && input.alphaFlags.z < 1.5) {
     let textureAlpha = select(1.0, sampledAlpha, input.alphaFlags.w > 0.5);
@@ -407,8 +444,9 @@ fn fragmentMaskMain(input: ShadowVertexOutput) {
 }
 
 /** WGSL translucent shadow tint pass matching `TINT_FRAGMENT_BRANCH` in `src/shaders.js`. */
-export function createWebGpuTintShadowShader({ deformed = false } = {}) {
+export function createWebGpuTintShadowShader({ deformed = false, clip = false } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
+  const clipBindings = clip ? CLIP_BINDINGS_WGSL : '';
   return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -418,11 +456,11 @@ ${INSTANCE_STRUCT_WGSL}
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-${deformHead}
+${clipBindings}${deformHead}
 struct TintVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
-  @location(1) @interpolate(flat) alphaFlags: vec4<f32>,
+  @location(1) @interpolate(flat) alphaFlags: vec4<f32>,${clip ? '\n  @location(2) worldPosition: vec3<f32>,' : ''}
 };
 
 @vertex
@@ -443,12 +481,12 @@ ${vertexIndexArg}) -> TintVertexOutput {
     instance.alphaAndMaterial.y,
     instance.alphaAndMaterial.z,
     instance.emissiveAndBaseMap.w,
-  );
+  );${clip ? '\n  output.worldPosition = world.xyz;' : ''}
   return output;
 }
 
 @fragment
-fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {
+fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n  discardClipped(input.worldPosition);' : ''}
   // Match WebGL2's polygonOffset(1, 1) slope bias in drawTintedShadows so grazing casters do not self-shadow.
   let depthSlope = max(abs(dpdx(input.clipPosition.z)), abs(dpdy(input.clipPosition.z)));
   let biasedDepth = min(input.clipPosition.z + depthSlope, 1.0);
@@ -471,22 +509,38 @@ fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {
 }`;
 }
 
+// The last line of the WebGL2 fragment shader: a holdout (mode 1) writes nothing, not even alpha; a shadow catcher (mode 2) writes black
+// whose premultiplied alpha is the shadow it receives. The mode is fixed per batch, so each mode is its own shader.
+const COMPOSITE_WGSL = Object.freeze([
+  '',
+  '  outputColor = vec4<f32>(0.0);\n',
+  '  outputColor = vec4<f32>(0.0, 0.0, 0.0, 1.0 - visibility);\n',
+]);
+
 /** WGSL opaque + alpha mask/blend PBR, HDRI IBL, and directional shadow shader matching `src/shaders.js`. */
 /**
  * `cascades` is null for the single sun map, or the cascade WGSL of src/glaze-webgpu-cascades.js (`{ bindings, functions }`),
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
+ * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, cascades = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
+  // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
+  const waterHeader = water?.header ?? '';
+  const waterVertexInput = water?.vertexInput ?? '';
+  const waterVertexField = water?.vertexOutputField ?? '';
+  const waterVertexAssign = water?.vertexAssign ?? '';
+  const fogScale = water ? ` * (1.0 - ${water.fogOwned})` : '';
   const { deformHead, vertexIndexArg } = vertexDeformConfig(deformed);
+  const worldBinding = water?.vertexDisplace ? 'var' : 'let';
   const deformVertexBody = deformed
     ? `  let deformation = skinTransform(vertexIndex);
   let objectPosition = morphedPosition(position, vertexIndex);
-  let world = instance.modelMatrix * deformation * vec4<f32>(objectPosition, 1.0);
-  let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));`
+  ${worldBinding} world = instance.modelMatrix * deformation * vec4<f32>(objectPosition, 1.0);
+  let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));${water?.vertexDisplace ?? ''}`
     : `  let objectPosition = position;
-  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
-  let deformedNormal = normal;`;
+  ${worldBinding} world = instance.modelMatrix * vec4<f32>(position, 1.0);
+  let deformedNormal = normal;${water?.vertexDisplace ?? ''}`;
   // Box mapping reads metres along the object's own axes, so a pattern follows its node and ignores scale (src/shaders.js).
   const uvOutputField = hasBaseMap
     ? '\n  @location(3) textureUv: vec2<f32>,\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,'
@@ -498,8 +552,12 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   output.boxPosition = objectPosition * vec3<f32>(length(instance.modelMatrix[0].xyz), length(instance.modelMatrix[1].xyz), length(instance.modelMatrix[2].xyz));
   output.boxNormal = deformedNormal;`
     : '';
-  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL : '';
-  const baseSampleLine = hasBaseMap ? MATERIAL_MAP_SAMPLES_WGSL : '';
+  if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
+  // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
+  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') : '';
+  const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') : '';
+  const normalBlock = detail ? DETAIL_NORMAL_WGSL : MATERIAL_MAP_NORMAL_WGSL;
+  const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
     ? 'select(1.0, sampledBase.a, hasBaseMapFlag)'
     : '1.0';
@@ -509,7 +567,7 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   }
 `
     : '';
-  return `${FRAME_UNIFORMS_WGSL}
+  return `${waterHeader}${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(0) @binding(1) var shadowMap: texture_depth_2d;
@@ -521,7 +579,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(7) var tintShadowMap: texture_2d<f32>;
 ${PROBE_BINDINGS_WGSL}${cascades ? cascades.bindings : ''}@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
-${baseBindings}${deformHead}
+${clip ? CLIP_BINDINGS_WGSL : ''}${water?.bindings ?? ''}${baseBindings}${hasBaseMap ? (height?.functions ?? '') : ''}${deformHead}
 const PI: f32 = 3.14159265359;
 const ENVIRONMENT_LOOKUP_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_LOOKUP_WIDTH}.0, ${ENVIRONMENT_LOOKUP_HEIGHT}.0);
 const ENVIRONMENT_IRRADIANCE_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_IRRADIANCE_WIDTH}.0, ${ENVIRONMENT_IRRADIANCE_HEIGHT}.0);
@@ -531,13 +589,13 @@ struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) worldPosition: vec3<f32>,
   @location(1) @interpolate(perspective, centroid) worldNormal: vec3<f32>,
-  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}
+  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${waterVertexField}
 };
 
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @location(1) normal: vec3<f32>,${uvLocationArg}
+  @location(1) normal: vec3<f32>,${uvLocationArg}${waterVertexInput}
   @builtin(instance_index) instanceIndex: u32,
 ${vertexIndexArg}) -> VertexOutput {
   let instanceId = visibleIndices[instanceIndex];
@@ -554,7 +612,7 @@ ${deformVertexBody}
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
   output.worldNormal = normalize(normalMatrix * deformedNormal);
-  output.instanceId = instanceId;${uvAssign}
+  output.instanceId = instanceId;${uvAssign}${waterVertexAssign}
   return output;
 }
 
@@ -726,6 +784,7 @@ fn studioEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
 }
 
 ${CLEAR_COAT_WGSL}
+${SHEEN_WGSL}
 ${transformWgsl}
 
 fn displayRadiance(radiance: vec3<f32>, exposure: f32, hdrEnabled: f32) -> vec3<f32> {
@@ -744,13 +803,14 @@ fn blendedOutput(displayed: vec3<f32>, displayedDiffuse: vec3<f32>, alpha: f32, 
   return vec4<f32>(displayed, alpha);
 }
 
+${water?.functions ?? ''}
 fn pointLightRadiusAt(index: u32) -> f32 {
   return frame.pointRadiiPacked[index >> 2u][index & 3u];
 }
 
 @fragment
 fn fragmentMain(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
-${baseSampleLine}  let instance = instances[input.instanceId];
+${clip ? '  discardClipped(input.worldPosition);\n' : ''}${baseSampleLine}  let instance = instances[input.instanceId];
   let hasBaseMapFlag = instance.emissiveAndBaseMap.w > 0.5;
   let textureAlpha = ${textureAlphaExpr};
   let alphaMode = instance.alphaAndMaterial.z;
@@ -778,7 +838,7 @@ ${baseSampleLine}  let instance = instances[input.instanceId];
   let hdrEnabled = frame.hdrAndEnvironment.x;
   let viewDirection = normalize(eye - input.worldPosition);
   let geometricNormal = normal;
-${hasBaseMap ? MATERIAL_MAP_NORMAL_WGSL : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
+${hasBaseMap ? normalBlock : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
   let normalDeltaX = dpdx(normal);
   let normalDeltaY = dpdy(normal);
 
@@ -803,7 +863,7 @@ ${hasBaseMap ? MATERIAL_MAP_ROUGHNESS_WGSL : ''}  let specularAntiAliasing = fra
     let widening = min(2.0 * screenVariance + 0.5 * normalVariance, 0.25);
     roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
   }
-${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
+${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
   let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
   let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
@@ -819,17 +879,18 @@ ${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
   let daylight = frame.ambientAndWorld.z;
   let ambientIntensity = frame.ambientAndWorld.x;
   let fillIntensity = frame.keyColorAndFill.w;
-  let keyColor = frame.keyColorAndFill.xyz;
+  ${water ? 'var' : 'let'} keyColor = frame.keyColorAndFill.xyz;
   let lightDirection = frame.lightDirectionAndBias.xyz;
   let shadowBlind = instance.surfaceAndFlags.w > 0.5 || frame.ambientAndWorld.w > 0.5;
   let hasSunKey = dot(keyColor, vec3<f32>(1.0)) > 0.0;
   let room = frame.sunDiscRadiance.w;
-  let needsVisibility = !shadowBlind && frame.lightCounts.w != 0u && (hasSunKey || (environmentEnabled && room > 0.0) || (tag > 1.5 && tag < 2.5));
+  let needsVisibility = !shadowBlind && frame.lightCounts.w != 0u && (hasSunKey || (environmentEnabled && room > 0.0) || (tag > 1.5 && tag < 2.5)${compositeMode === 2 ? ' || true' : ''});
   var visibility = 1.0;
   if (needsVisibility) {
     visibility = ${cascades ? 'cascadeVisibility(input.worldPosition, normal, input.clipPosition.xy)' : 'shadowVisibility(input.worldPosition, normal, shadowBlind)'};
   }
 
+${water?.visibility ?? ''}
   var radiance = vec3<f32>(0.0);
   var blendSpecular = vec3<f32>(0.0);
 
@@ -886,7 +947,7 @@ ${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
     blendSpecular += spotTerm.specular;
   }
 
-  var occlusion = 1.0;
+${AREA_LIGHT_LOOP_WGSL}  var occlusion = 1.0;
 ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewDirection, normal);
   reflected = probeSampleDirection(reflected, input.worldPosition);
   if (environmentEnabled) {
@@ -926,11 +987,11 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewD
     blendSpecular += surroundingsSpecular;
     radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;
   }
-${CLEAR_COAT_CALL_WGSL}  radiance += emission;
-
+${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
+${water?.afterEmission ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
-  let fogAmount = 1.0 - exp(-length(input.worldPosition - eye) * frame.fogAndFloor.w);
+  let fogAmount = 1.0 - exp(-length(input.worldPosition - eye) * frame.fogAndFloor.w${fogScale});
   let fogScatter = frame.fogAndFloor.xyz + keyColor * 0.05 * pow(max(dot(fogDirection, normalize(lightDirection)), 0.0), 6.0) * daylight;
   var fogTarget = fogScatter;
   if (frame.hdrAndEnvironment.y > 1.5) {
@@ -953,7 +1014,7 @@ ${CLEAR_COAT_CALL_WGSL}  radiance += emission;
     let result = floorColor * (0.72 + 0.28 * visibility) * contact;
     outputColor = vec4<f32>(select(result, pow(result, vec3<f32>(2.2)), hdrEnabled > 0.5), 1.0);
   }
-  return outputColor;
+${COMPOSITE_WGSL[compositeMode]}  return outputColor;
 }`;
 }
 
@@ -963,16 +1024,17 @@ export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
 // resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
-// reserved: room for the occlusion pass. exposure: the auto exposure scale (1 when off), then three free slots.
+// occlusion: strength, then the texel size of the half-resolution occlusion target. exposure: the auto exposure scale (1 when off), then three free slots.
 struct PostUniforms {
   resolution: vec4<f32>,
   grade: vec4<f32>,
   finish: vec4<f32>,
-  reserved: vec4<f32>,
+  occlusion: vec4<f32>,
   exposure: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> post: PostUniforms;
 @group(0) @binding(3) var bloomTexture: texture_2d<f32>;
+@group(0) @binding(4) var occlusionTexture: texture_2d<f32>;
 ${transformWgsl}
 ${FULLSCREEN_TRIANGLE_WGSL}
 fn luminance(color: vec3<f32>) -> f32 {
@@ -1018,6 +1080,17 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   var color = select(second, first, secondLuma < minimumLuma || secondLuma > maximumLuma);
   if (maximumLuma - minimumLuma < max(0.03, maximumLuma * 0.125)) {
     color = center;
+  }
+  if (post.occlusion.x > 0.0) {
+    var visibility = 0.0;
+    for (var row = -1; row <= 1; row++) {
+      for (var column = -1; column <= 1; column++) {
+        visibility += textureSampleLevel(occlusionTexture, frameSampler, uv + vec2<f32>(f32(column), f32(row)) * post.occlusion.yz, 0.0).r;
+      }
+    }
+    // Occlusion belongs to indirect light, so pixels already bright from direct light keep less of it.
+    let directShare = 1.0 / (1.0 + 0.4 * luminance(color));
+    color = color * mix(1.0, visibility / 9.0, post.occlusion.x * directShare);
   }
   if (post.finish.y > 0.0) {
     color += textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;

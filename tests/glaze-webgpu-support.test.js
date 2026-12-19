@@ -122,8 +122,15 @@ test('a plain PBR scene stays supported', () => {
   assert.equal(supportsWebGpuGlazeFrame(sceneFrame).supported, true, 'effects.exposure is a copy of frame.exposure, not a post effect');
 });
 
+test('clip planes on the renderer and on a part are drawn (#4362)', () => {
+  const planes = [{ normal: [0, 1, 0], constant: 0 }];
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { clipPlanes: planes }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, clipPlanes: planes }], {}).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, clipPlanes: [] }], { clipPlanes: [] }).supported, true);
+});
+
 test('options outside the allowlist are refused with the issue that ports them', () => {
-  const refusedOptions = { clipPlanes: [[0, 1, 0, 0]], shading: 'flat', look: {}, reversedDepth: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
+  const refusedOptions = { denseSamples: 2, shading: 'flat', look: {}, reversedDepth: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
   for (const [name, value] of Object.entries(refusedOptions)) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { [name]: value });
     assert.equal(verdict.supported, false, name);
@@ -140,15 +147,27 @@ test('options outside the allowlist are refused with the issue that ports them',
 
 test('materials, parts and environments outside the allowlist are refused', () => {
   const numeric = new Set(['transmission']);
-  for (const field of ['baseMap', 'heightMap', 'lightMap', 'detailNormalMap', 'transmission', 'sheen', 'snippet']) {
+  for (const field of ['baseMap', 'lightMap', 'transmission', 'snippet']) {
     const material = { ...plainPart.material, [field]: numeric.has(field) ? 0.5 : {} };
     assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, false, field);
   }
-  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, tag: 'water' } }]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, tag: 'fire' } }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, crowd: {} }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
-  assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { areaLights: [{}] } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene('nope').supported, false);
+});
+
+test('opaque water draws on WebGPU, and the water features it does not draw yet are refused with #4364', () => {
+  const water = { ...plainPart.material, tag: 'water', waterPreset: 'sea', absorption: [0.4, 0.06, 0.02], turbidity: 0.4, ripples: { strength: 0.6 }, foamEdge: 'hard', foamWidth: 1.2, foamColor: [1, 0.9, 0.8], foamVeins: { amount: 0.5 }, waterRamp: { colors: ['#000000', '#ffffff'] }, waterGlint: { sparkle: { density: 0.3 } } };
+  assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material: water }]), { supported: true, reasons: [], reason: null });
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], target: [0, 0, 0], time: 2, waterRipple: [1, 0, 2], rippleTime: 1.5 }).supported, true);
+  const refused = [{ contactFoam: {} }, { caustics: {} }, { waterReflection: {} }, { alphaMode: 'blend', opacity: 0.6 }];
+  for (const extra of refused) {
+    const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...water, ...extra } }]);
+    assert.equal(verdict.supported, false, Object.keys(extra)[0]);
+    assert.match(verdict.reason, /\(#4364\)$/, Object.keys(extra)[0]);
+  }
+  assert.match(supportsWebGpuGlazeFrame({ reflectionTarget: {} }).reason, /\(#4364\)$/);
 });
 
 test('the ported texture maps are allowed and a descriptor WebGPU cannot match is refused with #4360', () => {
@@ -164,6 +183,33 @@ test('the ported texture maps are allowed and a descriptor WebGPU cannot match i
   const tangentGeometry = { ...plainPart.geometry, tangents: new Float32Array(4) };
   const tangentPart = { ...plainPart, geometry: tangentGeometry, material: { ...plainPart.material, normalMap: { image } } };
   assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /tangents.*\(#4360\)$/);
+});
+
+test('a height-mapped material draws parallax on WebGPU, with the cases WebGL2 throws on refused (#4360)', () => {
+  const image = { width: 4, height: 4 };
+  const heightMap = { image, colorSpace: 'linear' };
+  const relief = { ...plainPart.material, map: { image }, normalMap: { image, colorSpace: 'linear' }, heightMap, heightScale: 0.05 };
+  const verdictFor = material => supportsWebGpuGlazeScene([{ ...plainPart, material }]);
+  assert.deepEqual(verdictFor({ ...relief, heightFade: 20, heightSteps: 24 }), { supported: true, reasons: [], reason: null });
+  assert.equal(verdictFor({ ...relief, heightScale: 0 }).supported, true, 'a heightMap without a depth is ignored by WebGL2');
+  assert.equal(verdictFor({ ...plainPart.material, heightMap: {} }).supported, true);
+  const refused = [
+    { heightScale: 0.9 },
+    { heightFade: 0 },
+    { heightSteps: 3 },
+    { heightSteps: 8.5 },
+    { boxMapScale: 1 },
+    { tag: 'water' },
+    { tag: 'unlit' },
+    { alphaMode: 'mask' },
+    { heightMap: { image } },
+    { heightMap: { image, colorSpace: 'linear', uvChannel: 1 } },
+  ];
+  for (const change of refused) {
+    const verdict = verdictFor({ ...relief, ...change });
+    assert.equal(verdict.supported, false, JSON.stringify(change));
+    assert.match(verdict.reason, /\(#4360\)|\(#4363\)/, JSON.stringify(change));
+  }
 });
 
 test('a box-mapped pattern material draws on WebGPU, with the cases WebGPU cannot match refused (#4360)', () => {
@@ -203,7 +249,7 @@ test('frames carrying fields the WebGPU renderer does not read are refused', () 
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const refusedEffects = { ambientOcclusion: 0.5, motionBlur: { shutter: 0.2 }, bloom: { strength: 1, keepHue: true } };
+  const refusedEffects = { motionBlur: { shutter: 0.2 }, bloom: { strength: 1, keepHue: true } };
   for (const [effect, value] of Object.entries(refusedEffects)) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
     assert.equal(verdict.supported, false, effect);
@@ -227,6 +273,14 @@ test('depth of field is drawn on WebGPU, with the thin lens fields the preview c
   const lensFrame = { eye: [0, 1, 3], fStop: 2, focusDistance: 4.5, apertureBlades: 6, apertureRotation: 15, effects: { depthOfField: blur } };
   assert.equal(supportsWebGpuGlazeFrame(lensFrame, { hdr: true }).supported, true);
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { depthOfField: { blur: 0, focusDistance: 5 } } }, { hdr: false }).supported, true, 'a lens that is off needs no HDR target');
+});
+
+test('ambient occlusion is drawn on WebGPU and needs an hdr renderer like the other post effects (#4361)', () => {
+  const occluded = { eye: [0, 1, 3], effects: { ambientOcclusion: 0.8, ambientOcclusionRadius: 1.4 } };
+  assert.deepEqual(supportsWebGpuGlazeFrame(occluded, { hdr: true }), { supported: true, reasons: [], reason: null });
+  assert.equal(supportsWebGpuGlazeFrame(occluded, { hdr: false }).supported, false);
+  assert.match(supportsWebGpuGlazeFrame(occluded, { hdr: false }).reason, /hdr/);
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { ambientOcclusion: 0, ambientOcclusionRadius: 2 } }, { hdr: false }).supported, true, 'an occlusion that is off needs no HDR target');
 });
 
 test('depth of field needs an hdr renderer like the other post effects (#4361)', () => {
