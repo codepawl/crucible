@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { glassFaceTransmittance } from '../src/glass-shadow.js';
-import { glassShadowTransmission, isWebGpuGlass, webGpuGlassBatchKey, webGpuGlassOptionRefusals, webGpuGlassRefusals } from '../src/glaze-webgpu-glass.js';
+import {
+  glassShadowTransmission,
+  isWebGpuGlass,
+  loadWebGpuGlassModule,
+  requireWebGpuGlassModule,
+  webGpuGlassBatchKey,
+  webGpuGlassOptionRefusals,
+  webGpuGlassRefusals,
+} from '../src/glaze-webgpu-glass.js';
 import { GLASS_WGSL, glassDrawOrder, packGlassUniforms } from '../src/glaze-webgpu-glass-pass.js';
 import { WEBGPU_INSTANCE_FLOATS, packWebGpuInstance } from '../src/glaze-webgpu-resources.js';
 import { createWebGpuOpaqueShader, createWebGpuTintShadowShader } from '../src/glaze-webgpu-shaders.js';
@@ -37,6 +45,17 @@ test('glass the thin glass pass does not draw keeps the scene on WebGL2 with its
     assert.ok(verdict.reasons.some(text => reason.test(text) && /\(#43\d\d\)$/.test(text)), verdict.reasons.join('; '));
   }
   assert.match(webGpuGlassRefusals(glassPart(clearGlass, { skin: {} }))[0], /skinned or morphed/);
+  assert.match(webGpuGlassRefusals(glassPart(clearGlass, { clipPlanes: [[0, 1, 0, 0]] }))[0], /clip planes/);
+  assert.match(supportsWebGpuGlazeScene([glassPart()], { hdr: true, clipPlanes: [[0, 1, 0, 0]] }).reason, /transmission with clip planes/);
+});
+
+test('only a scene with glass loads the glass pass, and a renderer without it refuses glass', async () => {
+  assert.equal(loadWebGpuGlassModule([glassPart({ color: [1, 1, 1] })]), null);
+  const glassModule = await loadWebGpuGlassModule([glassPart()]);
+  assert.equal(typeof glassModule.WebGpuGlassPass, 'function');
+  assert.equal(requireWebGpuGlassModule([glassPart()], glassModule), glassModule);
+  assert.equal(requireWebGpuGlassModule([glassPart({ color: [1, 1, 1] })], glassModule), null);
+  assert.throws(() => requireWebGpuGlassModule([glassPart()], null), /need the glass module/);
 });
 
 test('glass needs hdr and multisampling, and other materials keep ior 1.5 and no thickness', () => {

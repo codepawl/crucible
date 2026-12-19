@@ -3,7 +3,7 @@
 // a second pass loads them, draws the glass, which reads that texture behind each pixel, and then the blended parts.
 // The renderer loads this module only for a scene with glass, so other scenes never download it.
 
-import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
+import { drawIndexedGeometry, gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { createWebGpuOpaqueShader } from './glaze-webgpu-shaders.js';
 
 // WebGL2 clamps the attenuation distance to the frame's largest distance; at thickness 0 any finite value absorbs nothing.
@@ -177,6 +177,8 @@ export class WebGpuGlassPass {
     this.sceneView = null;
     this.drawCalls = 0;
     this.trianglesDrawn = 0;
+    this.batchSource = null;
+    this.glassBatches = [];
   }
 
   ensureSceneTexture(width, height) {
@@ -193,11 +195,20 @@ export class WebGpuGlassPass {
     for (const state of this.batchStates.values()) state.bindGroup = null;
   }
 
-  /** Points the opaque pass at the scene texture and keeps its multisampled colour, so the glass pass can load it. */
+  /**
+   * Points the opaque pass at the scene texture and keeps its multisampled colour, so the glass pass can load it. The
+   * renderer keeps the opaque depth too. Returns this pass, or null when the renderer has no glass batch.
+   */
   prepareOpaquePass(colorAttachment, width, height) {
+    if (this.batchSource !== this.renderer.batches) {
+      this.batchSource = this.renderer.batches;
+      this.glassBatches = this.batchSource.filter(batch => batch.glass);
+    }
+    if (this.glassBatches.length === 0) return null;
     this.ensureSceneTexture(width, height);
     colorAttachment.resolveTarget = this.sceneView;
     colorAttachment.storeOp = 'store';
+    return this;
   }
 
   pipelineFor(batch) {
@@ -242,9 +253,15 @@ export class WebGpuGlassPass {
     return state;
   }
 
-  /** Ends nothing: the caller ended the opaque pass. Begins the pass that draws the glass and returns it for the blended parts. */
-  record(encoder, glassBatches, { resolveTarget, depthStoreOp, timestampWrites }) {
+  /**
+   * Ends the opaque pass, begins the pass that draws the glass and returns it, so the renderer draws its blended parts after
+   * the glass, as WebGL2 draws its liquid pass between them. The returned pass has `frameBindGroup` bound as group 0 again.
+   */
+  follow(opaquePass, encoder, { resolveTarget, depthOfFieldActive, frameBindGroup }) {
+    opaquePass.end();
     const renderer = this.renderer;
+    const depthStoreOp = depthOfFieldActive ? 'store' : 'discard';
+    const timestampWrites = renderer.gpuTimer?.timestampWrites(false, !renderer.hdr);
     const pass = encoder.beginRenderPass({
       label: 'glaze-webgpu-glass-pass',
       colorAttachments: [{ view: renderer.msaaColorView, resolveTarget, loadOp: 'load', storeOp: 'discard' }],
@@ -253,7 +270,7 @@ export class WebGpuGlassPass {
     });
     this.drawCalls = 0;
     this.trianglesDrawn = 0;
-    for (const batch of glassDrawOrder(glassBatches, renderer.view)) {
+    for (const batch of glassDrawOrder(this.glassBatches, renderer.view)) {
       const state = this.stateFor(batch);
       this.device.queue.writeBuffer(state.buffer, 0, packGlassUniforms(this.uniformScratch, batch.parts[0].material));
       pass.setPipeline(this.pipelineFor(batch));
@@ -261,13 +278,11 @@ export class WebGpuGlassPass {
       pass.setBindGroup(1, batch.identityInstanceBindGroup);
       pass.setBindGroup(2, batch.materialBindGroup);
       pass.setBindGroup(3, state.bindGroup);
-      pass.setVertexBuffer(0, batch.positionBuffer);
-      pass.setVertexBuffer(1, batch.normalBuffer);
-      pass.setIndexBuffer(batch.indexBuffer, 'uint32');
-      pass.drawIndexed(batch.indexCount, batch.instanceCount, 0, 0, 0);
+      drawIndexedGeometry(pass, batch, batch.instanceCount, 0, { withNormal: true, withUv: false });
       this.drawCalls += 1;
       this.trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
     }
+    pass.setBindGroup(0, frameBindGroup);
     return pass;
   }
 

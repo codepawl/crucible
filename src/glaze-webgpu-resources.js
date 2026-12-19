@@ -81,6 +81,19 @@ export function alignBytes4(byteLength) {
   return Math.max(4, Math.ceil(byteLength / 4) * 4);
 }
 
+/** Binds a batch's vertex buffers (position, then normal and UV as asked) and its index buffer, and draws it. */
+export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv }) {
+  pass.setVertexBuffer(0, geometry.positionBuffer);
+  if (withNormal) {
+    pass.setVertexBuffer(1, geometry.normalBuffer);
+    if (withUv) pass.setVertexBuffer(2, geometry.uvBuffer);
+  } else if (withUv) {
+    pass.setVertexBuffer(1, geometry.uvBuffer);
+  }
+  pass.setIndexBuffer(geometry.indexBuffer, 'uint32');
+  pass.drawIndexed(geometry.indexCount, instanceCount, 0, 0, firstInstance);
+}
+
 const SCRATCH_NORMAL_MATRIX = mat3.create();
 
 export function createBufferWithData(device, typedArray, usage, label, minimumBytes = 4) {

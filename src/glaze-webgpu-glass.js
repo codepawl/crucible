@@ -42,6 +42,7 @@ function glassMaterialRefusals(part, material) {
   if (MATERIAL_MAP_FIELDS.some(field => material[field])) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
   if (material.environmentProbe) reasons.push('transmission with a reflection probe requires WebGL2 (#4363)');
   if (part.skin || part.morph) reasons.push('skinned or morphed transmission requires WebGL2 (#4363)');
+  if (part.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
   return reasons;
 }
 
@@ -64,7 +65,22 @@ export function webGpuGlassOptionRefusals(parts, options = {}) {
   const reasons = [];
   if (!options.hdr) reasons.push('transmission needs hdr: true on WebGPU, so this scene uses WebGL2 (#4363)');
   if (options.samples === 1) reasons.push('transmission with samples: 1 requires WebGL2 (#4363)');
+  if (options.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
   return reasons;
+}
+
+/** The glass pass module for a scene with glass, or null, so a scene without glass never downloads it. */
+export function loadWebGpuGlassModule(parts) {
+  return parts.some(part => isWebGpuGlass(part?.material)) ? import('./glaze-webgpu-glass-pass.js') : null;
+}
+
+/** The glass pass module the renderer was given, checked against its parts: null for a scene without glass. */
+export function requireWebGpuGlassModule(parts, glassModule) {
+  const hasGlass = parts.some(part => isWebGpuGlass(part?.material));
+  if (hasGlass && !glassModule) {
+    throw new TypeError('WebGPUGlazeRenderer: parts with transmission need the glass module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+  }
+  return hasGlass ? glassModule : null;
 }
 
 /** The per-batch glass values, which parts may share only when they agree, as WebGL2 batches its layer state. */
