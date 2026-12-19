@@ -30,10 +30,13 @@ void main() {
   }
 }`;
 
+export function layerShader(fragment) {
+  return fragment.replace('void main() {', 'void shadeSurface() {') + PEEL;
+}
+
 export function startDepthProgram(renderer, vertex, fragment) {
   if (renderer.benchmark) return null;
-  const blend = renderer.shaderFeatures.has('alphaMode');
-  const source = blend ? fragment.replace('void main() {', 'void shadeSurface() {') + PEEL : fragment;
+  const source = layerShader(fragment);
   // A split draw starts gl_InstanceID at zero again. Keep a custom crowd shader on its
   // original palette entry when a per-instance contact forces that draw to split.
   if (renderer.shaderFeatures.has('crowd') && vertex.includes('gl_InstanceID')) {
@@ -96,8 +99,10 @@ function layerTexture(gl, width, height) {
   return texture;
 }
 
-export function peelLayers(renderer, batches, accurate, incomplete) {
-  if (!batches.length) return true;
+export function peelLayers(renderer, batches, lights, accurate, incomplete) {
+  const glass = renderer.frameDraws.glass;
+  const additive = lights.filter(batch => !batch.throughGlass);
+  if (!batches.length && !glass && !additive.length) return true;
   const gl = renderer.context;
   const { width, height } = renderer.canvas;
   const pixels = width * height;
@@ -106,6 +111,7 @@ export function peelLayers(renderer, batches, accurate, incomplete) {
   const required = (renderer.memoryPlan?.estimatedBytes ?? 0) + pixels * 12;
   if (!phase || pixels * 12 > 256 * 1048576 || (required > renderer.memoryBudgetMiB * 1048576 && !renderer.growAutomaticBudgetTo(required))) {
     incomplete('transparent layer storage');
+    if (glass) drawGlass(0);
     return false;
   }
   const unit = gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) - 1;
@@ -126,11 +132,45 @@ export function peelLayers(renderer, batches, accurate, incomplete) {
   const empty = new Float32Array(4);
   const far = new Float32Array([reversed ? 1 : 0]);
   const readback = accurate ? new Uint8Array(pixels * 4) : null;
-  const triangles = batches.reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
+  const triangles = [...batches, ...additive, ...(glass?.batches ?? [])].reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
   const limit = Math.min(accurate ? 256 : 4, triangles);
-  const draw = () => {
-    for (const batch of batches) renderer.drawAlphaBatch(batch, true);
-  };
+  // throughGlass lights deliberately bypass attenuation and remain in the final light pass.
+  let kept = 0;
+  for (const batch of lights) if (batch.throughGlass) lights[kept++] = batch;
+  lights.length = kept;
+  function drawGlass(step) {
+    const location = name => gl.getUniformLocation(renderer.liquidProgram, name);
+    gl.useProgram(renderer.liquidProgram);
+    if (step) {
+      gl.uniform1i(location('previousLayer'), unit);
+      gl.uniform1i(location('replayLayer'), unit - 1);
+      gl.uniform1i(location('nearerSign'), reversed ? 1 : -1);
+      gl.uniform1i(location('tieSteps'), renderer.samples > 1 ? 2 : 0);
+      gl.uniform1i(location('layerPass'), step);
+    }
+    const search = step === 1 || step === 2;
+    gl.disable(gl.BLEND);
+    try {
+      glass.draw(search);
+    } finally {
+      gl.uniform1i(location('layerPass'), 0);
+      gl.uniform1i(location('previousLayer'), 1);
+      gl.uniform1i(location('replayLayer'), 1);
+      gl.useProgram(renderer.program);
+      renderer.backend.bindTextureUnit(0, renderer.shadowTexture);
+      if (!search) gl.enable(gl.BLEND);
+    }
+  }
+  function draw(step) {
+    const search = step === 1 || step === 2;
+    if (glass) drawGlass(step);
+    gl.uniform1i(phase, step);
+    if (!search) renderer.backend.setRenderState({ blendMode: 'premultiplied' });
+    if (step === 4) renderer.drawBlendedInOrder(batches);
+    else for (const batch of batches) renderer.drawAlphaBatch(batch, true);
+    if (!search && additive.length) renderer.backend.setRenderState({ blendMode: 'srcAlphaOne' });
+    for (const batch of additive) renderer.drawAlphaBatch(batch, true);
+  }
   function composite() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, destination);
     gl.depthFunc(depthFunc);
@@ -161,8 +201,7 @@ export function peelLayers(renderer, batches, accurate, incomplete) {
       gl.depthFunc(reversed ? gl.LEQUAL : gl.GEQUAL);
       gl.clearBufferfv(gl.COLOR, 0, empty);
       gl.clearBufferfv(gl.DEPTH, 0, far);
-      gl.uniform1i(phase, layer ? 2 : 1);
-      draw();
+      draw(layer ? 2 : 1);
       if (accurate) {
         gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, readback);
         if (gl.getError() !== gl.NO_ERROR) throw new Error('Cannot read a transparency layer. Reduce resolution or select realtime.');
@@ -172,16 +211,14 @@ export function peelLayers(renderer, batches, accurate, incomplete) {
       composite();
       gl.activeTexture(gl.TEXTURE0 + unit - 1);
       gl.bindTexture(gl.TEXTURE_2D, textures[layer % 2]);
-      gl.uniform1i(phase, layer ? 3 : 5);
-      draw();
+      draw(layer ? 3 : 5);
     }
     if (limit < triangles) {
       // Realtime retains all remaining fragments using the normal sorted blend.
       incomplete('transparent layer limit');
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, textures[(limit - 1) % 2]);
-      gl.uniform1i(phase, 4);
-      renderer.drawBlendedInOrder(batches);
+      draw(4);
     }
     return true;
   } finally {

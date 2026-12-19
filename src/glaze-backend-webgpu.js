@@ -1,4 +1,6 @@
 import { depthLayerOf, flushOrderOf, frameFlushes } from './depth-layer.js';
+import { WebGpuDepthLayers } from './glaze-webgpu-depth-layers.js';
+import { webGpuDepthRefusal } from './glaze-webgpu-support.js';
 import { rankedLevel, updateWaterRanks } from './glaze-webgpu-flush.js';
 import { mat4 } from 'gl-matrix';
 import { applyProjection } from './camera.js';
@@ -63,6 +65,7 @@ const DEFAULT_SHADOW_DEPTH_BIAS = 1;
 const DEFAULT_SHADOW_SLOPE_BIAS = 1;
 const TINT_SHADOW_MAP_SIZE = 1024;
 const DEFAULT_DEPTH_FORMAT = 'depth24plus';
+export { layerPlan } from './glaze-webgpu-layer-plan.js';
 export { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from './glaze-webgpu-support.js';
 import { WebGPUGlazeBackend } from './glaze-webgpu-canvas-backend.js';
 export { WebGPUGlazeBackend, createPreferredGlazeBackend, createWebGpuGlazeBackend } from './glaze-webgpu-canvas-backend.js';
@@ -105,7 +108,8 @@ export class WebGPUGlazeRenderer {
     this.canvas = backend.canvas;
     if (options.resolveCoplanar && typeof options.resolveCoplanar !== 'function') throw new TypeError('resolveCoplanar is resolveFlushParts from crucible/addons/coplanar-overlap.');
     if (options.resolveCoplanar) options.resolveCoplanar(parts);
-    if (frameFlushes.get(parts)?.program) throw new Error('Per-pixel coplanar modes require WebGL2 (#4378).');
+    const depthReason = webGpuDepthRefusal(parts, frameFlushes.get(parts)?.mode);
+    if (depthReason) throw new Error(depthReason);
     this.world = Boolean(options.world);
     this.ground = options.ground ?? true;
     this.hdr = Boolean(options.hdr);
@@ -151,6 +155,7 @@ export class WebGPUGlazeRenderer {
 
     this.groundPart = groundPartFor(this.ground, this.world, parts);
     this.frameFlush = frameFlushes.get(parts);
+    this.memoryBudgetMiB = options.memoryBudgetMiB;
     this.sceneParts = this.groundPart ? [...parts, this.groundPart] : [...parts];
     this.fitParts = [...parts];
     // A world scene that sets no fogDensity gets the density fitted to its size, as in the WebGL2 renderer.
@@ -599,7 +604,7 @@ export class WebGPUGlazeRenderer {
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
       // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
-      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)}`;
+      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -709,6 +714,7 @@ export class WebGPUGlazeRenderer {
         parts: group.parts,
         partIndices: group.partIndices,
         alphaMode: group.alphaMode,
+        throughGlass: group.alphaMode === 'add' && first.material?.throughGlass === true,
         frontFace,
         cullMode,
         mirrored: group.mirrored,
@@ -1183,7 +1189,7 @@ export class WebGPUGlazeRenderer {
     const cascadeLayers = this.updateCascades(redrawShadows, height);
 
     this.writeFrameUniforms(frame, environment, this.cachedShadowBias, this.hasOpaqueCasters, this.hasTintedCasters);
-    if (this.waterModule) updateWaterRanks(this, frame);
+    if (this.waterModule || this.frameFlush?.mode) updateWaterRanks(this, frame);
     if (this.waterModule) this.waterModule.writeWaterUniforms(this, frame);
 
     const effects = resolveEffects(frame.effects);
@@ -1233,6 +1239,9 @@ export class WebGPUGlazeRenderer {
           loadOp: 'clear',
           storeOp: 'store',
         };
+    const layers = this.frameFlush?.mode && this.batches.some(batch => batch.glass || batch.alphaMode === 'blend' || batch.alphaMode === 'add')
+      ? (this.depthLayers ??= new WebGpuDepthLayers(this)) : null;
+    if (layers && this.samples > 1) colorAttachment.storeOp = 'store';
     const glassPass = this.glassModule ? (this.glassPass ??= new this.glassModule.WebGpuGlassPass(this)).prepareOpaquePass(colorAttachment, width, height) : null;
 
     let opaquePass = encoder.beginRenderPass({
@@ -1242,9 +1251,9 @@ export class WebGPUGlazeRenderer {
         view: this.msaaDepthView,
         depthClearValue: 1.0,
         depthLoadOp: 'clear',
-        depthStoreOp: depthOfFieldActive || glassPass ? 'store' : 'discard',
+        depthStoreOp: depthOfFieldActive || glassPass || layers ? 'store' : 'discard',
       },
-      timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0, !this.hdr && !glassPass),
+      timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0, !this.hdr && !glassPass && !layers),
     });
     const showEnvironmentBackground = Boolean(environment.map?.showBackground) && !this.activeEnvironment?.isFallback;
     if (showEnvironmentBackground) {
@@ -1264,8 +1273,8 @@ export class WebGPUGlazeRenderer {
     let activePipelineKey = null;
     this.blendBatches.length = 0;
 
-    for (const batch of this.batches) {
-      if (batch.shadowOnly || batch.glass) continue;
+    for (const batch of this.rankedBatches ?? this.batches) {
+      if (batch.shadowOnly || batch.glass || (layers && (batch.alphaMode === 'add' || batch.alphaMode === 'blend'))) continue;
       if (batch.alphaMode === 'blend') {
         this.blendBatches.push(batch);
         continue;
@@ -1284,7 +1293,7 @@ export class WebGPUGlazeRenderer {
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
       const withSkyVisibility = batch.water?.surface === true;
-      if (!this.culling || batch.deformed || batch.liveWater) {
+      if (!this.culling || batch.deformed || batch.liveWater || batch.deepSlot !== undefined) {
         opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
         drawCalls += drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility });
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
@@ -1330,7 +1339,12 @@ export class WebGPUGlazeRenderer {
       }
     }
 
-    if (glassPass) [opaquePass, activePipelineKey] = [glassPass.follow(opaquePass, encoder, { resolveTarget: resolveDestination, depthOfFieldActive, frameBindGroup: activeFrameBindGroup }), null];
+    if (layers) {
+      opaquePass.end();
+      opaquePass = layers.record(encoder, resolveDestination, glassPass);
+      drawCalls += layers.drawCalls;
+      trianglesDrawn += layers.triangles;
+    } else if (glassPass) [opaquePass, activePipelineKey] = [glassPass.follow(opaquePass, encoder, { resolveTarget: resolveDestination, depthOfFieldActive, frameBindGroup: activeFrameBindGroup }), null];
     if (this.blendBatches.length > 0) {
       const runTotal = this.translucentOrder.sort(this.blendBatches, this.view);
       this.blendBatchCursors.fill(0);
@@ -1448,6 +1462,7 @@ export class WebGPUGlazeRenderer {
     this.fallbackTintTexture?.destroy?.();
     this.cascades?.dispose();
     this.probes?.dispose();
+    this.depthLayers?.dispose();
     this.glassPass?.dispose();
     this.noProbeUniforms?.destroy?.();
     this.fallbackCascadeTexture?.destroy?.();

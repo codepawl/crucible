@@ -20,6 +20,7 @@ export function updateWaterRanks(renderer, frame) {
   if (!renderer.frameFlush) return;
   const runs = renderer.frameFlush(renderer, frame, renderer.environment);
   for (const batch of renderer.batches) batch.frameRanges = runs?.get(batch.parts);
+  renderer.rankedBatches = runs?.fronts?.length ? runs.fronts.concat(renderer.batches) : renderer.batches;
 }
 
 function drawFrameRanges(pass, geometry, count, first) {
@@ -45,7 +46,7 @@ function drawFrameRanges(pass, geometry, count, first) {
 
 export function drawRanked(pass, geometry, count, first) {
   if (first + count > INSTANCE_STRIDE) throw new RangeError('Split the WebGPU batch into groups of at most 16777216 instances.');
-  if (geometry.frameRanges) return drawFrameRanges(pass, geometry, count, first);
+  if (geometry.frameRanges) return drawFrameRanges(pass, geometry, count, geometry.deepSlot ?? first);
   if (!geometry.draws) {
     pass.drawIndexed(geometry.indexCount, count, 0, 0, first);
     return 1;

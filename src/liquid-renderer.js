@@ -64,12 +64,17 @@ function vertexSourceForLiquid(renderer, vertexSource) {
 
 // The program compiles when the first liquid or foam batch draws, so a renderer without them never builds it.
 function ensureLiquidProgram(renderer, environmentSpecularUnit, vertexSource, fragmentSource, backend = backendFor(renderer)) {
-  if (renderer.liquidProgram) return;
+  const layerShader = renderer.frameDraws?.glassShader;
+  if (renderer.liquidProgram && layerShader === renderer.liquidLayerShader) return;
+  if (renderer.liquidProgram) backend.deleteProgram(renderer.liquidProgram);
+  renderer.liquidLayerShader = layerShader;
+  if (layerShader) fragmentSource = layerShader(fragmentSource);
   const clipped = renderer.shaderFeatures?.has(CLIP_PLANES_FEATURE) && !renderer.benchmark;
   renderer.liquidProgram = backend.compileProgram(vertexSourceForLiquid(renderer, vertexSource), renderer.withViewTransform(clipped ? addClipPlanesToLiquidShader(fragmentSource) : fragmentSource, 'liquid'));
   renderer.liquidClipLocations = clipped ? clipPlaneLocations(renderer.context ?? backend.context, renderer.liquidProgram) : null;
   renderer.liquidUniforms = Object.fromEntries(LIQUID_UNIFORMS.map(name => [name, backend.uniformLocation(renderer.liquidProgram, name)]));
   backend.useProgram(renderer.liquidProgram);
+  if (layerShader) backend.initializeSampler2DUniforms(renderer.liquidProgram, 1);
   backend.uniform1i(renderer.liquidUniforms.metallicRoughnessMap, METALLIC_ROUGHNESS_UNIT);
   backend.uniform1i(renderer.liquidUniforms.sceneDepth, SCENE_DEPTH_UNIT);
   backend.uniform1i(renderer.liquidUniforms.glassBackDepth, BACK_DEPTH_UNIT);
@@ -337,7 +342,7 @@ function drawBackLayer(renderer, target, items, firstInstances, width, height, f
   if (far) backend.setRenderState({ depthFunc: nearestFunction });
 }
 
-function bindBackFaceTarget(backend, renderer, target, farTarget = null) {
+function bindBackFaceTarget(backend, renderer, target, farTarget = null, restoreFrame = true) {
   // With no second layer the far units hold the first one, which the shader never reads there; they only keep the samplers valid.
   const farSource = farTarget ?? target;
   const bindings = [[BACK_DEPTH_UNIT, target.depthTexture], [BACK_NORMAL_UNIT, target.normalTexture], [BACK_FAR_DEPTH_UNIT, farSource.depthTexture], [BACK_FAR_NORMAL_UNIT, farSource.normalTexture]];
@@ -345,7 +350,7 @@ function bindBackFaceTarget(backend, renderer, target, farTarget = null) {
     backend.bindTextureUnit(unit, texture);
   }
   backend.activeTextureUnit(0);
-  backend.bindFramebuffer(renderer.multisampleFramebuffer);
+  if (restoreFrame) backend.bindFramebuffer(renderer.multisampleFramebuffer);
 }
 
 /**
@@ -414,7 +419,7 @@ function drawGlassBatchFront(renderer, uniforms, batch, backFirstInstances, maxi
   backend.uniform1f(uniforms.glassBackFirst, backFirstInstances?.get(batch) ?? 0);
   backend.uniform1f(uniforms.glassMediumContinues, part.material.mediumContinues === true ? 1 : 0);
   backend.uniform1f(uniforms.materialEmissionFresnel, layers[24]);
-  const covering = batch.opacity < 1;
+  const covering = batch.opacity < 1 && !renderer.findingGlassLayer;
   backend.uniform1f(uniforms.glassCoverage, covering ? batch.opacity : 1);
   if (covering) backend.setRenderState({ blend: true, blendMode: 'premultiplied' });
   if (skipDepthWrite) backend.setRenderState({ depthWrite: false });
@@ -447,6 +452,15 @@ function batchViewDepth(batch, view) {
 
 export function drawLiquidPass(renderer, { frame, environment, assemblyAmount, environmentMap, liquids, foams, environmentSpecularUnit, maximumDistance, vertexSource, fragmentSource }) {
   const backend = backendFor(renderer);
+  if (renderer.frameDraws?.glassShader) {
+    const glass = liquids.filter(batch => batch.layerState[9] > 0);
+    if (glass.length && glass.length < liquids.length) {
+      const water = liquids.filter(batch => !(batch.layerState[9] > 0));
+      drawLiquidPass(renderer, { frame, environment, assemblyAmount, environmentMap, liquids: water, foams, environmentSpecularUnit, maximumDistance, vertexSource, fragmentSource });
+      liquids = glass;
+      foams = [];
+    }
+  }
   const optics = resolveLiquidOptics({ ...environment.liquid, ...frame.liquid });
   ensureLiquidProgram(renderer, environmentSpecularUnit, vertexSource, fragmentSource, backend);
   const width = renderer.canvas.width;
@@ -491,7 +505,30 @@ export function drawLiquidPass(renderer, { frame, environment, assemblyAmount, e
   const skipDepthWriteFor = batch => hasThroughGlass || (hasAdditiveAfter && batch.alphaMode === 'blend');
   const metadata = sceneDepthTexture ? resolveClosedGlassMetadata(renderer, liquids) : null;
   const refractionLayers = metadata && metadata.closedBatches.length > 0 ? planGlassRefractionLayers(metadata.shells, viewProjection, frame.eye) : null;
-  if (refractionLayers) {
+  if (renderer.liquidLayerShader && hasGlass && liquids.every(batch => batch.layerState[9] > 0)) {
+    // Keep the volume and roughness calculations of the liquid shader. Each replay samples
+    // the accumulated colour behind it, including films and light already composited there.
+    const back = sceneDepthTexture ? drawGlassBackFaces(renderer, liquids, width, height, metadata) : null;
+    backend.uniform1f(uniforms.glassBackEnabled, back ? 1 : 0);
+    backend.uniform1f(uniforms.glassBackFarEnabled, back?.farLayer ? 1 : 0);
+    renderer.frameDraws.glass = {
+      batches: liquids,
+      draw(search) {
+        const targets = search ? { sceneTexture, sceneDepthTexture } : resolveRefractionTargets(renderer, width, height, needsRefractionMips, true, backend);
+        backend.useProgram(renderer.liquidProgram);
+        renderer.applyEnvironmentUniforms(environmentMap, uniforms);
+        bindRefractionTargets(backend, uniforms, targets.sceneTexture, targets.sceneDepthTexture, reversed);
+        if (back) bindBackFaceTarget(backend, renderer, renderer.glassBackFaces, back.farLayer ? renderer.glassBackFarFaces : null, false);
+        renderer.findingGlassLayer = search;
+        try {
+          for (const batch of liquids) drawGlassBatchFront(renderer, uniforms, batch, back?.firstInstances, maximumDistance, null, false, backend);
+        } finally {
+          renderer.findingGlassLayer = false;
+          liquidProbeSupport.finish?.(renderer, uniforms);
+        }
+      },
+    };
+  } else if (refractionLayers) {
     const closedSet = new Set(metadata.closedBatches);
     const otherLiquids = liquids.filter(batch => !closedSet.has(batch));
     backend.uniform1f(uniforms.glassBackEnabled, 1);

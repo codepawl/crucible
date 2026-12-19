@@ -1,7 +1,7 @@
 import { depthLayerOf, frameFlushes, MAXIMUM_FLUSH_RANK, setFlushOrder } from './depth-layer.js';
 import { drawRuns, framePositions, sampleCrowd, splitInstances } from './flush-frame.js';
 import { rankIslands } from './flush-islands.js';
-import { capturePositions, peelLayers, startDepthProgram } from './flush-peel.js';
+import { capturePositions, layerShader, peelLayers, startDepthProgram } from './flush-peel.js';
 import { DEFORMING_TAGS } from './flush-search.js';
 import { isLiveGeometry } from './live-geometry.js';
 
@@ -11,6 +11,7 @@ function measuredViews(renderer, frame, environment, measure, accurate, notes) {
   let remaining = accurate ? 786432 : 49152;
   const views = [];
   for (const batch of renderer.batches) {
+    if (batch.glass || batch.shadowOnly) continue;
     if (batch.pass && batch.pass !== 'opaque') continue;
     let captured;
     for (const [slot, part] of batch.parts.entries()) {
@@ -103,6 +104,7 @@ export function orderedRuns(values, indices, blended) {
 function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
   const draws = new Map();
   const deep = [];
+  const native = Boolean(renderer.device);
   let remaining = accurate ? 65536 : 512;
   let base = 0;
   // Reserve the final physical step for a film over an opaque stack. All logical ranks
@@ -123,7 +125,7 @@ function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
         continue;
       }
       const original = part.geometry.indices;
-      const plan = orderedRuns(values, original, blend);
+      const plan = orderedRuns(values, original, native || blend);
       cost += plan.ranges.length;
       const normal = [];
       for (const range of plan.ranges) {
@@ -140,11 +142,17 @@ function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
     }
     remaining -= cost;
     for (const entry of overflow) deep.push(entry);
-    draws.set(batch.parts, ranges.length > 1
+    draws.set(batch.parts, native ? ranges : ranges.length > 1
       ? (draw, selection) => splitInstances(renderer, draw, selection, ranges, first)
       : (draw, selection) => drawRuns(renderer, draw, selection, ranges[0]));
   }
-  if (deep.some(entry => entry.range.rank > ceiling)) {
+  const overflow = deep.some(entry => entry.range.rank > ceiling);
+  if (native) {
+    draws.fronts = overflow ? deep.sort((a, b) => b.range.rank - a.range.rank).map(({ batch, slot, range }) =>
+      ({ ...batch, deepSlot: slot, instanceCount: 1, frameRanges: [[{ ...range, rank: ceiling }]] })) : [];
+    return draws;
+  }
+  if (overflow) {
     const previous = renderer.frameDraws;
     try {
       for (const { batch, slot, first, range, indices, original } of deep.sort((a, b) => b.range.rank - a.range.rank)) {
@@ -169,7 +177,8 @@ function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
       renderer.applyDepthRank(0);
     }
   }
-  draws.peel = batches => peelLayers(renderer, batches, accurate, incomplete);
+  draws.glassShader = layerShader;
+  draws.peel = (batches, lights) => peelLayers(renderer, batches, lights, accurate, incomplete);
   return draws;
 }
 
@@ -194,6 +203,7 @@ export function activateDepthMode(parts, mode, report = () => {}, measure) {
     if (accurate && missing) throw new RangeError('Accurate depth could not resolve ' + missing.part + '. Simplify the contact or select realtime.');
     return commands(renderer, frame, ranked, accurate, incomplete, passMode);
   }
+  resolve.mode = mode;
   resolve.program = startDepthProgram;
   frameFlushes.set(parts, resolve);
 }

@@ -7,6 +7,7 @@ import { coplanarMode } from '../src/coplanar-overlap.js';
 import { carryFrameFlush, frameFlushes } from '../src/depth-layer.js';
 import { orderedRuns } from '../src/flush-mode.js';
 import { rankIslands, wideRanks } from '../src/flush-islands.js';
+import { layerPlan } from '../src/glaze-webgpu-layer-plan.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 
 function tile(name, x, size, side = 1) {
@@ -35,8 +36,28 @@ test('a mode follows a scene and is explicit about backend support', () => {
     const scene = createAgentScene(recipe);
     assert.equal(typeof frameFlushes.get(scene.parts).program, 'function');
     const parts = carryFrameFlush(scene.parts, [...scene.parts]);
-    assert.match(supportsWebGpuGlazeScene(parts).reason, /WebGL2.*4378/);
-    assert.match(supportsWebGpuGlazeScene([], { resolveCoplanar: coplanarMode(mode) }).reason, /4378/);
+    assert.equal(supportsWebGpuGlazeScene(parts).supported, true);
+    const actor = { ...parts[0], skin: {} };
+    assert.match(supportsWebGpuGlazeScene(carryFrameFlush(parts, [actor])).reason, /WebGL2.*4378/);
+    const options = { resolveCoplanar: coplanarMode(mode), hdr: true };
+    const light = { ...parts[0], material: { alphaMode: 'add' } };
+    const glass = { ...parts[0], material: { transmission: 1, thickness: 0.25, roughness: 0.45 } };
+    assert.equal(supportsWebGpuGlazeScene([light, glass], options).supported, true);
+    assert.equal(supportsWebGpuGlazeScene([light, glass], { hdr: true }).supported, false);
+    const sheets = Array.from({ length: 257 }, (_, i) => tile('sheet' + i, 0, 0.1));
+    const renderer = {
+      canvas: { width: 640, height: 480 }, device: { limits: { maxTextureArrayLayers: 256 } },
+      batches: [{ parts: sheets, alphaMode: 'blend', indexCount: 3, instanceCount: 257 }],
+      frameFlush: { mode }, samples: 4, viewProjection: mat4.create(),
+    };
+    if (mode === 'accurate') {
+      assert.match(layerPlan(renderer).reason, /256.*4378/);
+      sheets.pop();
+      renderer.batches[0].instanceCount--;
+      assert.equal(layerPlan(renderer).bound, 256);
+      for (const [i, sheet] of sheets.entries()) sheet.matrix[12] = (i % 8) * 0.2 - 0.8;
+      assert.equal(layerPlan(renderer).bound, 32);
+    } else assert.equal(layerPlan(renderer).bound, 257);
   }
 });
 

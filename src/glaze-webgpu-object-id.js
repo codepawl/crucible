@@ -95,7 +95,10 @@ function objectIdPipeline(renderer, batch) {
 async function ensureObjectIds(renderer) {
   if (renderer.objectIdCache?.parts === renderer.sceneParts.length && renderer.objectIdCache.batches === renderer.batches) return renderer.objectIdCache;
   const { groupParts } = await import('./renderer.js');
-  const order = objectIdOrder(renderer.sceneParts, groupParts, renderer.batching !== false);
+  const order = objectIdOrder(renderer.sceneParts, groupParts, renderer.batching !== false).filter(index => {
+    const material = renderer.sceneParts[index].material;
+    return material?.alphaMode !== 'add' && !(renderer.frameFlush?.mode && material?.transmission > 0);
+  });
   const idByScene = new Map(order.map((sceneIndex, index) => [sceneIndex, index + 1]));
   const orderedParts = order.map(sceneIndex => renderer.sceneParts[sceneIndex]);
   const usage = gpuBufferUsageFlags();
@@ -131,7 +134,7 @@ export async function webGpuObjectIdTable(renderer) {
  */
 export async function readWebGpuObjectIds(renderer, frame) {
   await ensureObjectIds(renderer);
-  if (renderer.waterModule) updateWaterRanks(renderer, frame);
+  if (renderer.waterModule || renderer.frameFlush?.mode) updateWaterRanks(renderer, frame);
   // The planes reach the GPU in render() and here, whichever comes first; a moved plane also changes the next frame's shadow map.
   if (renderer.clip.update(renderer.batches)) renderer.shadowsDirty = true;
   const device = renderer.device;
@@ -156,8 +159,8 @@ export async function readWebGpuObjectIds(renderer, frame) {
     depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
   });
   pass.setBindGroup(0, renderer.skyFrameBindGroup);
-  for (const batch of renderer.batches) {
-    if (!batch.parts.some(part => part.shadowOnly !== true)) continue;
+  for (const batch of renderer.rankedBatches ?? renderer.batches) {
+    if (batch.alphaMode === 'add' || (renderer.frameFlush?.mode && batch.glass) || !batch.parts.some(part => part.shadowOnly !== true)) continue;
     batch.parts.forEach((part, slot) => { batch.objectIdValues[slot * 2 + 1] = idPassAlphaFactor(part); });
     device.queue.writeBuffer(batch.objectIdBuffer, 0, batch.objectIdValues);
     pass.setPipeline(objectIdPipeline(renderer, batch));

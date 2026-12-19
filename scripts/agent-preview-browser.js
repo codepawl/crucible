@@ -634,7 +634,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
   const stagedEffects = stage?.exposure === undefined ? drawnEffects : { ...drawnEffects, exposure: stage.exposure };
   const frame = { ...camera, environment: agentLitEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: stage?.exposure ?? effects.exposure, ...(stage?.flatBackground ? { flatBackground: displayExactClear(stage.flatBackground, record.renderer.hdr).slice(0, 3) } : {}), time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(stagedEffects, camera) };
   // passTime only sets the clock of user passes, which a WebGPU scene never has, so it does not hold the frame back.
-  const frameRefusal = record.renderer.previewBackend === 'webgpu' ? webGpuFrameRefusal({ ...frame, passTime: undefined }) : null;
+  const frameRefusal = record.renderer.previewBackend === 'webgpu' ? webGpuFrameRefusal({ ...frame, passTime: undefined }, record.renderer) : null;
   if (frameRefusal) {
     pinWebGl2(record, frameRefusal);
     return prepareDraw(record, time, camera, frameOptions);
@@ -1073,7 +1073,7 @@ function previewRendererChoice(scene, options, pin = null) {
   if (options.renderer !== 'auto') return { renderer: 'webgl2' };
   if (pin && pin.revision === scene.revision) return { renderer: 'webgl2', reason: pin.reason };
   const reason = webGl2OnlyPreviewFeature(scene, options)
-    ?? webGpuSceneRefusal([...drawnSceneParts(scene), ...placedGroundParts(scene)], sceneRendererOptions(scene, options));
+    ?? webGpuSceneRefusal(carryFrameFlush(scene.parts, [...drawnSceneParts(scene), ...placedGroundParts(scene)]), sceneRendererOptions(scene, options));
   return reason ? { renderer: 'webgl2', reason } : { renderer: 'webgpu' };
 }
 

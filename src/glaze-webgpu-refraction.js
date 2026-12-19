@@ -1,0 +1,185 @@
+import { FULLSCREEN_TRIANGLE_WGSL } from './glaze-webgpu-shaders.js';
+import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
+import { MARCH_STEPS, REFINE_STEPS, MARCH_REACH_PER_THICKNESS } from './glass-depth-march.js';
+import { BACK_REACH_PER_THICKNESS } from './glass-back-face.js';
+import { BODY_REACH_PER_THICKNESS, SCENE_REACH_PER_THICKNESS, SPHERE_SLAB_BLEND_BAND } from './glass-ball-lens.js';
+
+// The exit texture holds one slice per instance. A nested shell cannot claim another shell's
+// exit, even if the two front faces share a draw. UVs here start at the top left.
+const OPTICS = `
+@group(3) @binding(4) var solidDepth: texture_depth_multisampled_2d;
+@group(3) @binding(5) var glassExits: texture_2d_array<f32>;
+
+@fragment
+fn exitSurface(input: VertexOutput) -> @location(0) vec4<f32> {
+  return vec4<f32>(normalize(input.worldNormal), input.clipPosition.z);
+}
+
+fn projectRay(point: vec3<f32>) -> vec3<f32> {
+  let clip = frame.viewProjection * vec4<f32>(point, 1.0);
+  if (clip.w <= 0.0) { return vec3<f32>(-1.0); }
+  return clip.xyz / clip.w * vec3<f32>(0.5, -0.5, 0.5) + vec3<f32>(0.5);
+}
+
+fn rayBehind(uvz: vec3<f32>, slice: i32) -> bool {
+  let pixel = vec2<i32>(uvz.xy * vec2<f32>(textureDimensions(solidDepth)));
+  if (slice < 0) { return uvz.z > textureLoad(solidDepth, pixel, 0); }
+  return uvz.z > textureLoad(glassExits, pixel, slice, 0).w;
+}
+
+// Same quadratic spacing and bisection as marchDepthTexture in glass-depth-march.js.
+// Return uv, hit status (0 off screen, 0.5 miss, 1 hit), and travelled distance.
+fn march(origin: vec3<f32>, direction: vec3<f32>, reach: f32, slice: i32) -> vec4<f32> {
+  var last = vec4<f32>(0.0);
+  for (var i = 1; i <= ${MARCH_STEPS}; i++) {
+    let t = f32(i) / ${MARCH_STEPS}.0;
+    var end = reach * t * t;
+    let point = projectRay(origin + direction * end);
+    if (any(point.xy < vec2<f32>(0.0)) || any(point.xy >= vec2<f32>(1.0))) { break; }
+    if (rayBehind(point, slice)) {
+      var start = last.w;
+      var hit = point.xy;
+      for (var j = 0; j < ${REFINE_STEPS}; j++) {
+        let mid = (start + end) * 0.5;
+        let samplePoint = projectRay(origin + direction * mid);
+        if (rayBehind(samplePoint, slice)) {
+          end = mid;
+          hit = samplePoint.xy;
+        } else {
+          start = mid;
+        }
+      }
+      return vec4<f32>(hit, 1.0, end);
+    }
+    last = vec4<f32>(point.xy, 0.5, end);
+  }
+  return last;
+}
+
+fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickness: f32, ior: f32) -> vec2<f32> {
+  let size = vec2<f32>(textureDimensions(solidDepth));
+  let screen = input.clipPosition.xy / size;
+  let position = input.worldPosition;
+  let curvature = length(fwidth(position)) / max(length(fwidth(normal)), 0.00001);
+  if (thickness <= 0.0) { return screen; }
+  let slice = i32(input.instanceId);
+  var inside = refract(-view, normal, 1.0 / ior);
+  if (dot(inside, inside) < 0.5) { inside = -view; }
+  let back = march(position, inside, thickness * ${BACK_REACH_PER_THICKNESS}, slice);
+  var origin = position + back.w * inside;
+  var direction = vec3<f32>(0.0);
+  if (back.z > 0.75) {
+    let outward = textureLoad(glassExits, vec2<i32>(back.xy * size), slice, 0).xyz;
+    if (dot(outward, outward) > 0.5) { direction = refract(inside, -normalize(outward), ior); }
+  }
+  // A missing exit (an open sheet or a ray outside the viewport) uses the same curved
+  // lens to flat slab transition as the liquid shader.
+  if (dot(direction, direction) < 0.5) {
+    let radius = clamp(curvature, thickness * 0.5, thickness * 1000.0);
+    let cosine = max(-dot(inside, normal), 0.001);
+    let chord = 2.0 * radius * cosine;
+    let slab = thickness / cosine;
+    var weight = smoothstep(1.0, 1.0 + ${SPHERE_SLAB_BLEND_BAND}, chord / slab);
+    if (textureLoad(glassExits, vec2<i32>(input.clipPosition.xy), slice, 0).w < 1.0) {
+      let reach = thickness * ${BODY_REACH_PER_THICKNESS}.0;
+      let body = march(position, -normal, reach, slice);
+      weight = max(weight, 1.0 - smoothstep(0.15, 0.30, radius / select(reach, body.w, body.z > 0.75)));
+    }
+    var curved = refract(inside, -normalize(inside * chord + normal * radius), ior);
+    var flat = refract(inside, normal, ior);
+    if (dot(curved, curved) < 0.5) { curved = inside; }
+    if (dot(flat, flat) < 0.5) { flat = inside; }
+    origin = position + inside * mix(chord, slab, weight);
+    direction = mix(curved, flat, weight);
+  }
+  direction = normalize(direction);
+  let hit = march(origin, direction, thickness * ${MARCH_REACH_PER_THICKNESS}.0, -1);
+  if (hit.z > 0.25) { return hit.xy; }
+  let projected = projectRay(origin + direction * thickness * ${SCENE_REACH_PER_THICKNESS});
+  return select(projected.xy, screen, projected.z < 0.0);
+}
+`;
+
+export function refractiveShader(source, volume) {
+  const thickness = volume ? `glass.state.z * (length(instance.modelMatrix[0].xyz) + length(instance.modelMatrix[1].xyz) + length(instance.modelMatrix[2].xyz)) / 3.0` : '0.0';
+  const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction)' : 'input.clipPosition.xy / sceneSize';
+  return (volume ? OPTICS : '') + source.replace(/  let thickness = glass.state.z;[\s\S]+?  let absorption =/, `  let thickness = ${thickness};
+  let uv = clamp(${uv}, vec2<f32>(0.001), vec2<f32>(0.999));
+  let blur = log2(max(sceneSize.x, sceneSize.y)) * roughness * roughness * clamp((indexOfRefraction - 1.0) * 2.0, 0.0, 1.0);
+  let behind = textureSampleLevel(glassSceneColor, glassSceneSampler, uv, blur).rgb;
+  let absorption =`);
+}
+
+export class WebGpuGlassExits {
+  constructor(renderer) {
+    const { device, canvas: { width, height } } = renderer;
+    this.device = device;
+    this.size = [width, height];
+    const usage = gpuTextureUsageFlags();
+    this.depth = device.createTexture({ size: this.size, format: 'depth32float', usage: usage.RENDER_ATTACHMENT });
+    this.depthView = this.depth.createView();
+    this.targets = new Map();
+  }
+
+  draw(encoder, renderer, batch, pipeline) {
+    let target = this.targets.get(batch);
+    if (!target) {
+      const usage = gpuTextureUsageFlags();
+      const texture = this.device.createTexture({
+        size: [...this.size, batch.instanceCount], format: 'rgba32float', usage: usage.TEXTURE_BINDING | usage.RENDER_ATTACHMENT,
+      });
+      const slices = batch.parts.map((_, baseArrayLayer) => texture.createView({ dimension: '2d', baseArrayLayer, arrayLayerCount: 1 }));
+      target = { texture, slices, view: texture.createView({ dimension: '2d-array' }) };
+      this.targets.set(batch, target);
+    }
+    for (const [index, view] of target.slices.entries()) {
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }],
+        depthStencilAttachment: { view: this.depthView, depthLoadOp: 'clear', depthClearValue: 1, depthStoreOp: 'discard' },
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, renderer.frameBindGroupFor(batch));
+      pass.setBindGroup(1, batch.identityInstanceBindGroup);
+      pass.setBindGroup(2, batch.materialBindGroup);
+      pass.setVertexBuffer(0, batch.positionBuffer);
+      pass.setVertexBuffer(1, batch.normalBuffer);
+      pass.setIndexBuffer(batch.indexBuffer, 'uint32');
+      pass.drawIndexed(batch.indexCount, 1, 0, 0, index);
+      pass.end();
+    }
+    return target.view;
+  }
+
+  dispose() {
+    this.depth.destroy();
+    for (const target of this.targets.values()) target.texture.destroy();
+  }
+}
+
+export function glassMipChain(device, texture, sampler) {
+  if (texture.mipLevelCount === 1) return null;
+  const module = device.createShaderModule({ code: FULLSCREEN_TRIANGLE_WGSL + `
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var linearSampler: sampler;
+@fragment
+fn downsample(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+  return textureSampleLevel(source, linearSampler, input.textureCoordinate, 0.0);
+}` });
+  const pipeline = device.createRenderPipeline({
+    layout: 'auto', vertex: { module, entryPoint: 'vertexMain' },
+    fragment: { module, entryPoint: 'downsample', targets: [{ format: texture.format }] },
+  });
+  const levels = Array.from({ length: texture.mipLevelCount }, (_, baseMipLevel) => texture.createView({ baseMipLevel, mipLevelCount: 1 }));
+  const groups = levels.slice(0, -1).map(resource => device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource }, { binding: 1, resource: sampler }],
+  }));
+  return encoder => {
+    for (const [index, group] of groups.entries()) {
+      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: levels[index + 1], loadOp: 'clear', storeOp: 'store' }] });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.draw(3);
+      pass.end();
+    }
+  };
+}

@@ -1,0 +1,94 @@
+import { mat4 } from 'gl-matrix';
+import { applyProjection } from './camera.js';
+
+// A triangle covers a given sample at most once. Count overlapping projected rectangles
+// with four corner updates each, then a 2D prefix sum. Overestimates cost an extra pass,
+// underestimates would drop a layer. An eye-plane crossing covers the whole grid.
+export function projectedLayerBound(batches, projection, width, height) {
+  const columns = Math.min(512, width);
+  const rows = Math.min(512, height);
+  const stride = columns + 1;
+  const coverage = new Int32Array(stride * (rows + 1));
+  const transform = mat4.create();
+  let full = 0;
+  let maximum = 0;
+  for (const batch of batches) {
+    for (const part of batch.parts) {
+      mat4.multiply(transform, projection, part.matrix);
+      const { positions, indices } = part.geometry;
+      for (let triangle = 0; triangle < indices.length; triangle += 3) {
+        let left = Infinity;
+        let bottom = Infinity;
+        let right = -Infinity;
+        let top = -Infinity;
+        for (let vertex = 0; vertex < 3; vertex++) {
+          const offset = 3 * indices[triangle + vertex];
+          const x = positions[offset];
+          const y = positions[offset + 1];
+          const z = positions[offset + 2];
+          const w = x * transform[3] + y * transform[7] + z * transform[11] + transform[15];
+          if (!(w > 0)) {
+            left = -Infinity;
+            break;
+          }
+          const u = (1 + (x * transform[0] + y * transform[4] + z * transform[8] + transform[12]) / w) * columns * 0.5;
+          const v = (1 + (x * transform[1] + y * transform[5] + z * transform[9] + transform[13]) / w) * rows * 0.5;
+          left = Math.min(left, u);
+          right = Math.max(right, u);
+          bottom = Math.min(bottom, v);
+          top = Math.max(top, v);
+        }
+        if (!Number.isFinite(left + bottom + right + top)) {
+          full++;
+          continue;
+        }
+        // Include neighbouring tiles for subpixel raster snapping and multisampling.
+        const first = Math.max(0, Math.floor(left) - 1);
+        const last = Math.min(columns, Math.floor(right) + 2);
+        const low = Math.max(0, Math.floor(bottom) - 1);
+        const high = Math.min(rows, Math.floor(top) + 2);
+        if (first >= last || low >= high) continue;
+        coverage[low * stride + first]++;
+        coverage[low * stride + last]--;
+        coverage[high * stride + first]--;
+        coverage[high * stride + last]++;
+      }
+    }
+  }
+  for (let y = 0; y < rows; y++) {
+    let horizontal = 0;
+    for (let x = 0; x < columns; x++) {
+      const index = y * stride + x;
+      horizontal += coverage[index];
+      coverage[index] = horizontal + (y ? coverage[index - stride] : 0);
+      maximum = Math.max(maximum, coverage[index]);
+    }
+  }
+  return maximum + full;
+}
+
+export function layerPlan(renderer, frame) {
+  const batches = renderer.batches.filter(batch => !batch.shadowOnly && (batch.glass || batch.alphaMode === 'blend' || batch.alphaMode === 'add'));
+  const sorted = batches.filter(batch => !batch.throughGlass);
+  let bound = sorted.reduce((count, batch) => count + batch.indexCount / 3 * batch.instanceCount, 0);
+  if (!batches.length) return { batches, bound };
+  const { width, height } = renderer.canvas;
+  const slices = batches.reduce((sum, batch) => sum + (batch.glass && batch.parts[0].material.thickness > 0 ? batch.instanceCount : 0), 0);
+  const bytes = width * height * (renderer.samples * 8 + (slices ? 4 + 16 * slices : 0));
+  if (bytes > 256 * 1048576 || slices > renderer.device.limits.maxTextureArrayLayers ||
+      bytes + (renderer.memoryPlan?.estimatedBytes ?? 0) > renderer.memoryBudgetMiB * 1048576) {
+    return { reason: 'WebGPU depth layers need a smaller frame or fewer glass bodies. Use WebGL2 (#4378).' };
+  }
+  if (renderer.frameFlush.mode === 'accurate' && bound > 16) {
+    let projection = renderer.viewProjection;
+    if (frame) {
+      const view = mat4.lookAt(mat4.create(), frame.eye, frame.target ?? [0, 1.2, 0], frame.up ?? [0, 1, 0]);
+      projection = mat4.create();
+      applyProjection(projection, renderer.withFittedNear({ projection: 'perspective', ...frame }), width / height, { world: renderer.world });
+      mat4.multiply(projection, projection, view);
+    }
+    bound = projectedLayerBound(sorted, projection, width, height);
+    if (bound > 256) return { reason: 'Over 256 potential layers in a screen region. Use WebGL2 coverage readback (#4378).' };
+  }
+  return { batches, bound };
+}

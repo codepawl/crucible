@@ -1,6 +1,5 @@
-// Which transmissive parts the WebGPU renderer draws (#4363). It draws thin glass: transmission with no thickness, so the
-// ray reads the opaque scene straight behind the pixel as WebGL2's liquid pass does (src/liquid-shader.js). A thick body
-// needs the depth march and the back-face layers, and rough glass needs the blurred mip chain, so those stay on WebGL2.
+// The standard pass draws thin, smooth glass. The two depth modes also march through
+// closed shells and sample rough glass from the resolved colour pyramid (#4378).
 // This module holds only the checks and the batch key: the pass itself is src/glaze-webgpu-glass-pass.js, which the
 // renderer loads only for a scene with glass.
 
@@ -34,10 +33,10 @@ function roughGlass(material) {
   return transmissionBlurLevel(roughness, indexOfRefraction, LARGEST_CANVAS_SIDE, LARGEST_CANVAS_SIDE) >= MINIMUM_BLUR_LEVEL;
 }
 
-function glassMaterialRefusals(part, material) {
+function glassMaterialRefusals(part, material, layered) {
   const reasons = [];
-  if (material.thickness > 0) reasons.push('transmission through a thick body (thickness above 0) requires WebGL2 (#4363)');
-  if (roughGlass(material)) reasons.push('rough transmission (roughness above about 0.14 at ior 1.5) requires WebGL2 (#4363)');
+  if (!layered && material.thickness > 0) reasons.push('transmission through a thick body (thickness above 0) requires WebGL2 (#4363)');
+  if (!layered && roughGlass(material)) reasons.push('rough transmission (roughness above about 0.14 at ior 1.5) requires WebGL2 (#4363)');
   if ((material.alphaMode ?? 'opaque') !== 'opaque') reasons.push('transmission with alphaMode mask or blend requires WebGL2 (#4363)');
   if (MATERIAL_MAP_FIELDS.some(field => material[field])) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
   if (material.environmentProbe) reasons.push('transmission with a reflection probe requires WebGL2 (#4363)');
@@ -50,10 +49,10 @@ function glassMaterialRefusals(part, material) {
  * The reasons a part's transmission fields keep the scene on WebGL2, or an empty list. `ior` sets the reflectance of a
  * material without transmission too, which the WebGPU lit pass does not read, so there it is refused unless it is 1.5.
  */
-export function webGpuGlassRefusals(part) {
+export function webGpuGlassRefusals(part, layered = false) {
   const material = part?.material;
   if (!material || typeof material !== 'object') return [];
-  if (isWebGpuGlass(material)) return glassMaterialRefusals(part, material);
+  if (isWebGpuGlass(material)) return glassMaterialRefusals(part, material, layered);
   if (material.ior !== undefined && material.ior !== 1.5) return ['ior other than 1.5 without transmission requires WebGL2 (#4359)'];
   if (material.thickness > 0) return ['thickness without transmission requires WebGL2 (#4363)'];
   return [];

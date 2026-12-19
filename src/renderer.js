@@ -2925,7 +2925,7 @@ export class CrucibleRenderer {
     const foams = this.batches.filter(batch => batchPass(batch) === 'foam');
     this.additiveBehindShells = null;
     if (liquids.length === 0 && foams.length === 0) { this.glassBackCache = null; this.refractionDepth?.release(); this.refractionChain?.release(); return; }
-    this.drawAdditiveBehindShells(liquids);
+    if (!this.frameDraws?.glassShader) this.drawAdditiveBehindShells(liquids);
     liquidPassDrawer()(this, { frame, environment, assemblyAmount, environmentMap, liquids, foams, environmentSpecularUnit: ENVIRONMENT_SPECULAR_UNIT, maximumDistance: MAX_FINITE_DISTANCE, vertexSource: vertexShader, fragmentSource: liquidFragmentSource() });
   }
 
@@ -3025,7 +3025,7 @@ export class CrucibleRenderer {
       if (batch.alphaMode === 'blend') (overlay ? overlayOrdered : depthOrdered).push(batch);
       if (batch.alphaMode === 'add' && !this.additiveBehindShells?.has(batch)) (overlay ? overlayAddBatches : depthAddBatches).push(batch);
     }
-    if (!depthOrdered.length && !overlayOrdered.length && !depthAddBatches.length && !overlayAddBatches.length) return;
+    if (!this.frameDraws?.glass && !depthOrdered.length && !overlayOrdered.length && !depthAddBatches.length && !overlayAddBatches.length) return;
     bindAlphaPassState(this);
     // Fully opaque texels (most of a baked scene exported as BLEND) draw first as a cutout that writes depth, so they hide
     // whatever lies behind them in any draw order. The blend pass below then shades only the translucent texels (depth LESS).
@@ -3033,7 +3033,7 @@ export class CrucibleRenderer {
       if (blendBatchDrawsCutoutFirst(batch)) this.drawAlphaBatch({ ...batch, alphaMode: 'mask', alphaCutoff: 0.999 }, true);
     }
     backend.setRenderState({ blend: true, blendMode: 'premultiplied', depthWrite: false });
-    if (!this.frameDraws?.peel?.(depthOrdered)) drawBlendedBatchesInOrder(this, depthOrdered);
+    if (!this.frameDraws?.peel?.(depthOrdered, depthAddBatches)) drawBlendedBatchesInOrder(this, depthOrdered);
     drawAdditive(this, depthAddBatches);
     if (overlayOrdered.length || overlayAddBatches.length) {
       backend.setRenderState({ depthTest: false, blendMode: 'premultiplied' });
