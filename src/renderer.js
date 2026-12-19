@@ -24,6 +24,7 @@ import { SHADOW_ATLAS_WIDTH, SHADOW_TILE_SIZE, SHADOW_TILES_PER_ROW, tileViewpor
 import { resolveVolumeFog, validateFogField } from './volumetric.js';
 import { requireEnvironmentSupport, DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { DIELECTRIC_GRAZING_STATE_INDEX, materialLayerState, materialLayerValue } from './material-layers.js';
+import { commitInstance, copyVector3 } from './instance-data.js';
 import { MaterialSnapshot } from './material-snapshot.js';
 import { wearUniformValues } from './material-wear.js';
 import { wetnessKeepOutBoxes, wetnessGroundHeight } from './wetness-keep-out.js';
@@ -647,13 +648,6 @@ function validateTransform(part, normalMatrix = mat3.create(), hidden = false) {
   }
   if (!finiteFloat(part.material.metallic) || !finiteFloat(part.material.roughness) || !finiteFloat(part.material.emission ?? 0)) throw new Error(`Invalid material: ${part.name}`);
   return normalMatrix;
-}
-
-// TypedArray.set costs more per call than three stores, and a loop shared by every vector length reads its source through a slow polymorphic path.
-function copyVector3(target, offset, source) {
-  target[offset] = source[0];
-  target[offset + 1] = source[1];
-  target[offset + 2] = source[2];
 }
 
 /**
@@ -1740,6 +1734,7 @@ export class CrucibleRenderer {
     const levels = first.lods ?? [{ geometry: first.geometry, error: 0 }];
     const sphere = first.crowd?.bounds ?? geometryBoundingSphere(first.geometry);
     const bounds = { center: sphere.center, radius: sphere.radius + Math.max(...levels.map(level => level.error)) };
+    if (!first.crowd && !first.lods && !first.shadowLods) bounds.halfSize = sphere.maximum.map((value, axis) => value - sphere.center[axis]);
     const shadowLevels = first.shadowLods ? createLevelSet(first.shadowLods, parts.length) : null;
     const swayReach = SWAYING_TAGS.has(first.material.tag) ? SWAY_REACH_PER_STRENGTH : 0;
     return { cullable, bounds, swayReach, ...createLevelSet(levels, parts.length), shadowLevels };
@@ -2180,20 +2175,25 @@ export class CrucibleRenderer {
         morphSupport().validateMorphTransform(location.morph, location.batch.morphTexture.info, committedMatrix, location.skin);
       }
     }
-    this.updateBatches.clear();
     for (let partIndex = 0; partIndex < parts.length; partIndex++) {
       const part = parts[partIndex];
-      const location = locations[partIndex];
+      const { batch, index, normalMatrix } = locations[partIndex];
       // A tag can change between frames without a new batch, so its shader code may not be compiled yet.
       if (TAG_SHADER_FEATURES.has(part.material.tag) && !this.shaderFeatures?.has(part.material.tag)) this.requireShaderFeatures([part]);
-      packInstance(location.batch.instanceData, location.index, part, location.normalMatrix);
-      this.updateBatches.add(location.batch);
+      const scratch = this.instanceScratch ??= new Float32Array(INSTANCE_STRIDE);
+      if (batch.instanceDirty) packInstance(batch.instanceData, index, part, normalMatrix);
+      else {
+        packInstance(scratch, 0, part, normalMatrix);
+        batch.instanceDirty = commitInstance(batch.instanceData, index, scratch);
+      }
+      this.updateBatches.add(batch);
     }
-    // updateParts repacks the instances in place and keeps this.batches, so the shadow-miss check keys on this count too.
     this.partsMoveCount = (this.partsMoveCount ?? 0) + 1;
     const backend = backendFor(this);
     for (const batch of this.updateBatches) {
+      if (!batch.instanceDirty) continue;
       backend.updateBuffer(batch.instanceBuffer, batch.instanceData);
+      batch.instanceDirty = false;
     }
     for (const record of this.updateSkins) {
       // Each texture record belongs to one pose and keeps its padded upload buffer.
