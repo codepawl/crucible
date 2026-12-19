@@ -143,7 +143,7 @@ A spot and a point light of the same candela give the same light inside the cone
 
 ## Area lights
 
-`environment.areaLights` holds at most seven rectangles.
+`environment.areaLights` holds at most seven rectangles. WebGPU draws them like WebGL2. An area light with `castShadow` or an `ies` profile still goes to WebGL2 (#4362).
 
 | Field | What it does |
 | --- | --- |
@@ -357,7 +357,7 @@ const renderer = new CrucibleRenderer(canvas, applyLightLinks(parts, environment
 
 Linking changes what a light adds, not what it shadows. A part that a light does not reach still blocks that light for the others. The light bake honours it.
 
-The WebGPU renderer draws light linking for the sun, point lights and spot lights the same way. Each part carries its mask in its own instance record, so parts of one batch can differ. A scene that links parts under area lights stays on WebGL2 for now (#4362).
+The WebGPU renderer draws light linking for the sun and for point, spot and area lights the same way. Each part carries its mask in its own instance record, so parts of one batch can differ.
 
 ### Lights that ride a node
 

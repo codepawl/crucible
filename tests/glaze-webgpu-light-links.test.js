@@ -4,7 +4,7 @@ import test from 'node:test';
 import { applyLightLinks } from '../src/light-linking.js';
 import { ALL_LIGHTS_MASK } from '../src/material-layers.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from '../src/light-limits.js';
-import { ALL_LIGHTS, LIGHT_LINK_INSTANCE_OFFSET, LIGHT_LINK_WGSL, POINT_FIRST_BIT, SPOT_FIRST_BIT, lightLinkValues } from '../src/glaze-webgpu-light-links.js';
+import { ALL_LIGHTS, AREA_FIRST_BIT, LIGHT_LINK_INSTANCE_OFFSET, LIGHT_LINK_WGSL, POINT_FIRST_BIT, SPOT_FIRST_BIT, lightLinkValues } from '../src/glaze-webgpu-light-links.js';
 import { WEBGPU_INSTANCE_FLOATS, packWebGpuInstance } from '../src/glaze-webgpu-resources.js';
 import { INSTANCE_STRUCT_WGSL, createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 import { createWebGpuObjectIdShader } from '../src/glaze-webgpu-object-id.js';
@@ -73,7 +73,7 @@ test('the agent scene masks reach the instance record: the sun and the named lig
   assert.equal(MAX_SPOT_LIGHTS, 8);
 });
 
-test('the lit shader skips the sun, each point light and each spot light whose bit is clear', () => {
+test('the lit shader skips the sun, each point light, spot light and area light whose bit is clear', () => {
   assert.match(INSTANCE_STRUCT_WGSL, /lightLink: vec4<f32>/);
   assert.match(createWebGpuObjectIdShader(), /lightLink: vec4<f32>/, 'the object id shader reads the same record layout');
   assert.match(LIGHT_LINK_WGSL, /u32\(link\.x\) \| \(u32\(link\.y\) << 16u\)/);
@@ -82,16 +82,14 @@ test('the lit shader skips the sun, each point light and each spot light whose b
     assert.match(shader, /let linkMask = lightLinkMask\(instance\.lightLink\);/);
     assert.match(shader, /keyColor \* visibility \* shadowTint \* f32\(lightLinked\(linkMask, 0u\)\)/, 'the sun colour is scaled by its bit');
     assert.match(shader, new RegExp(`index < pointCount; index \\+= 1u\\) \\{\\n    if \\(!lightLinked\\(linkMask, ${POINT_FIRST_BIT}u \\+ index\\)\\) \\{\\n      continue;`));
+    assert.match(shader, new RegExp(`index < areaCount; index \\+= 1u\\) \\{\\n    if \\(!lightLinked\\(linkMask, ${AREA_FIRST_BIT}u \\+ index\\)\\) \\{\\n      continue;`));
     assert.match(shader, new RegExp(`index < spotCount; index \\+= 1u\\) \\{\\n    if \\(!lightLinked\\(linkMask, ${SPOT_FIRST_BIT}u \\+ index\\)\\) \\{\\n      continue;`));
   }
 });
 
-test('support: masks and keyAffects are drawn, but not under area lights, whose loop does not read the mask yet', () => {
-  assert.equal(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { keyAffects: ['part'] } }).supported, true);
+test('support: masks and keyAffects are drawn, with or without area lights', () => {
   const panel = { position: [0, 2, 0], direction: [0, -1, 0], width: 1, height: 1 };
-  const linked = supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { areaLights: [panel] } });
-  assert.equal(linked.supported, false);
-  assert.match(linked.reasons.join(' '), /light linking with area lights requires WebGL2 \(#4362\)/);
-  assert.match(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { areaLights: [panel] } }).reason, /\(#\d{4}\)$/);
-  assert.equal(supportsWebGpuGlazeScene([part({ lightMask: ALL_LIGHTS })], { environment: { areaLights: [] } }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { keyAffects: ['part'] } }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { areaLights: [{ ...panel, affects: ['part'] }] } }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { areaLights: [{ ...panel, castShadow: true }] } }).supported, false, 'a shadow casting area light still needs WebGL2');
 });

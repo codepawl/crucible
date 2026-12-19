@@ -82,6 +82,19 @@ function sheenScene({ studio = false, hdri } = {}) {
   return recipe;
 }
 
+// Thin glass (#4363): the ceramic parts turn into clear glass with no thickness, so each pixel reads the opaque scene straight
+// behind it, takes a Fresnel reflection and casts a tinted shadow. The studio variant draws the plain backdrop and the HDRI
+// variant reflects an environment map. The camera is close, so missing glass shows in the mean FLIP.
+function thinGlassScene({ studio = false, hdri } = {}) {
+  const recipe = plainPbrScene();
+  const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+  Object.assign(ceramic, { color: [0.9, 0.96, 1], metallic: 0, roughness: 0.05, transmission: 1, ior: 1.5 });
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (hdri) recipe.environment = { ...recipe.environment, world: false, hdri };
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
 // Cascaded sun shadows (#4362). A low sun from the left throws long shadows across the visible floor. The port
 // measures the same FLIP as plain-pbr (about 0.003). With the WebGPU slices switched off the near scenes measure 0.008
 // to 0.022, so read the cascade rows against plain-pbr and not only against the 0.02 limit.
@@ -123,6 +136,76 @@ function lightLinkScene({ sunUnlinked = false } = {}) {
   return recipe;
 }
 
+// Opaque water (#4364): a small sea with ocean foam, ripples, a colour ramp and glint, a rock that stands in the water and one that
+// lies under it. The frame time is fixed, because the ripples, the swell and the sparkles move with it.
+const WATER_TIME = 1.7;
+
+function waterScene({ ramp = false, glint = false, plain = false } = {}) {
+  const recipe = plainPbrScene();
+  const water = { id: 'water', tag: 'water', color: [0.02, 0.05, 0.08], metallic: 0, roughness: 0.1 };
+  if (!plain) Object.assign(water, { ripples: { strength: 0.8, speed: 1 }, foamWidth: 1.4, foamVeins: { amount: 0.6, scale: 1 }, foamColor: [0.9, 0.97, 1] });
+  if (ramp) water.waterRamp = { colors: ['#0b3a52', '#1f7a8c', '#7fd1c9'], drivers: { height: 1, sun: 0.4 }, heightRange: [-0.4, 0.4], steps: 'soft', crestTint: { color: [0.8, 0.95, 1], strength: 0.3 } };
+  if (glint) water.waterGlint = { edge: { threshold: 0.45 }, sparkle: { shape: 'star', size: 0.3, density: 0.4 } };
+  recipe.geometries = [
+    {
+      id: 'sea', type: 'mesh', base: { type: 'box', bevel: 0.002 },
+      edits: [
+        { op: 'delete', select: { not: { normal: [0, 1, 0], maxAngle: 10 } } },
+        { op: 'subdivide_edges', edges: { all: true }, cuts: 16 },
+        { op: 'subdivide', levels: 2 },
+        { op: 'set_position', position: { mul: [{ attr: 'position' }, [14, 1, 14]] } },
+      ],
+      stack: [{ op: 'ocean', axis: 'y', windSpeed: 9, direction: 100, choppiness: 1.6, size: 12, seed: 5, time: WATER_TIME, resolution: 5, foamMemory: 1 }],
+    },
+    { id: 'rock', type: 'box', bevel: 0.08, subdivisions: 1 },
+  ];
+  recipe.materials = [water, { id: 'stone', color: [0.34, 0.32, 0.3], metallic: 0, roughness: 0.8 }];
+  recipe.nodes = [
+    { id: 'sea', geometry: 'sea', material: 'water' },
+    { id: 'rock-above', geometry: 'rock', material: 'stone', translation: [-1.4, 0.15, -0.6], scale: [0.9, 0.9, 0.9] },
+    { id: 'rock-below', geometry: 'rock', material: 'stone', translation: [1.2, -0.7, 0.2], scale: [1.2, 0.5, 1.2] },
+  ];
+  // A motion track makes the recipe sampleable, so frame.time can be pinned; the sea keeps the same shape at every time.
+  recipe.motion = { duration: 4, tracks: [{ kind: 'geometry', id: 'sea', property: 'oceanTime', keyframes: [{ time: 0, value: WATER_TIME }, { time: 4, value: WATER_TIME }] }] };
+  recipe.camera = { eye: [0, 2.4, 6.5], target: [0, 0, -0.5], fov: 40, near: 0.1, far: 200 };
+  recipe.environment = { world: true, ground: false, lightDirection: [-0.25, 0.42, -0.85], keyColor: [3.2, 3, 2.7], fillIntensity: 0.3, ambientIntensity: 0.32, viewTransform: 'aces' };
+  recipe.shadow = { extent: 14, distance: 24, far: 40 };
+  recipe.effects = { exposure: 1, bloom: { strength: 0 } };
+  return recipe;
+}
+
+// A flat pond sets a water level and casts no sun shadow (castsShadow in src/renderer.js), so the bank around it stays lit.
+function waterPondScene() {
+  const recipe = waterScene({ plain: true });
+  recipe.geometries = [{ id: 'sheet', type: 'box' }, { id: 'rock', type: 'box', bevel: 0.08, subdivisions: 1 }];
+  recipe.materials[0] = { ...recipe.materials[0], waterPreset: 'river', turbidity: 0.5 };
+  recipe.nodes = [
+    { id: 'pond', geometry: 'sheet', material: 'water', scale: [6, 0.02, 6] },
+    { id: 'bank', geometry: 'rock', material: 'stone', translation: [0, -0.8, 0], scale: [9, 0.2, 9] },
+    { id: 'rock-above', geometry: 'rock', material: 'stone', translation: [-1.4, 0.15, -0.6], scale: [0.9, 0.9, 0.9] },
+    { id: 'rock-below', geometry: 'rock', material: 'stone', translation: [1.2, -0.45, 0.4], scale: [1.2, 0.5, 1.2] },
+  ];
+  delete recipe.motion;
+  return recipe;
+}
+
+// Area lights (#4362): `linked` limits the warm panel to the left half of the rig and the cool one to the plinth and the swatch tray, so the area bits of the part mask show.
+// A warm panel from the front left and a cool one from the right, one of them facing away so its cosine term is zero for the rig.
+// A portal panel marks a window and emits nothing, so it must change no pixel. `sunOff` leaves the panels as the key light.
+function areaLightScene({ sunOff = false, portal = false, linked = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.environment = {
+    ...recipe.environment,
+    ...(sunOff ? { keyIntensity: 0, fillIntensity: 0.15 } : { keyIntensity: 0.35 }),
+    areaLights: [
+      { position: [-1.8, 2.4, 1.8], direction: [0.5, -0.8, -0.45], width: 2.4, height: 1.2, color: [1, 0.85, 0.7], intensity: 22, ...(linked ? { affects: LINK_LEFT } : {}) },
+      { position: [2.6, 1.6, 1.2], direction: [-0.8, -0.3, -0.4], up: [0, 0, 1], width: 1.4, height: 2, color: [0.6, 0.75, 1], intensity: 16, ...(linked ? { affects: LINK_GROUND } : {}) },
+      { position: [0, 2.8, -2.5], direction: [0, 0.3, 1], width: 3, height: 1, color: [1, 1, 1], intensity: 20, ...(portal ? { portal: true } : {}) },
+    ],
+  };
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
@@ -138,6 +221,10 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },
   { name: 'light-linking', recipe: lightLinkScene },
   { name: 'light-linking-sun-unlinked', recipe: () => lightLinkScene({ sunUnlinked: true }) },
+  { name: 'area-lights', recipe: areaLightScene },
+  { name: 'area-lights-only', recipe: () => areaLightScene({ sunOff: true }) },
+  { name: 'area-lights-portal', recipe: () => areaLightScene({ portal: true }) },
+  { name: 'area-lights-linked', recipe: () => areaLightScene({ linked: true }) },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },
@@ -146,6 +233,14 @@ const PLAIN_SCENES = Object.freeze([
   // A shadow extent above 40 m switches three hard slices on by itself (effectiveShadowCascades), with a far slice of long depth range.
   { name: 'cascades-auto-extent', recipe: () => cascadeScene({ shadow: { extent: 48, distance: 115, near: 1, far: 240 }, eye: [3.6, 2.2, 5.2] }) },
   { name: 'cascades-soft-tint', recipe: () => cascadeScene({ sunAngularRadius: 0.08, tintedCaster: true }) },
+  { name: 'thin-glass', recipe: thinGlassScene },
+  { name: 'thin-glass-studio', recipe: () => thinGlassScene({ studio: true }) },
+  { name: 'thin-glass-hdri', recipe: () => thinGlassScene({ hdri: 'studio-softbox' }) },
+  { name: 'water-plain', recipe: () => waterScene({ plain: true }), time: WATER_TIME },
+  { name: 'water-foam-ripples', recipe: () => waterScene(), time: WATER_TIME },
+  { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
+  { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
+  { name: 'water-pond', recipe: waterPondScene },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
@@ -188,7 +283,7 @@ const PATCHED_SCENES = Object.freeze([
 /** Every scene for the parity check: name, recipe and the motion time to draw it at (0 for a still). */
 export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
-  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0 });
+  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0 });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
   return frames;
