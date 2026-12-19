@@ -3,6 +3,7 @@
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { frameFlushes } from './depth-layer.js';
 import { isLiveGeometry } from './live-geometry.js';
 import { webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
@@ -353,7 +354,7 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   volumeTime: IGNORED,
   volumeShutter: IGNORED,
   explosionCenter: IGNORED,
-  resolveCoplanar: DRAWN,
+  resolveCoplanar: refuse('per-pixel coplanar modes require WebGL2 (#4378)', value => value !== 'accurate' && value !== 'realtime'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
@@ -416,6 +417,7 @@ function verdict(reasons) {
 export function supportsWebGpuGlazeScene(parts, options = {}) {
   if (!Array.isArray(parts)) return verdict(['parts must be an array']);
   const reasons = [];
+  if (frameFlushes.get(parts)?.program || options?.resolveCoplanar?.mode) reasons.push('per-pixel coplanar modes require WebGL2 (#4378)');
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}));

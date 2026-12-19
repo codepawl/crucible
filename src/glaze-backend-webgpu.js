@@ -105,6 +105,7 @@ export class WebGPUGlazeRenderer {
     this.canvas = backend.canvas;
     if (options.resolveCoplanar && typeof options.resolveCoplanar !== 'function') throw new TypeError('resolveCoplanar is resolveFlushParts from crucible/addons/coplanar-overlap.');
     if (options.resolveCoplanar) options.resolveCoplanar(parts);
+    if (frameFlushes.get(parts)?.program) throw new Error('Per-pixel coplanar modes require WebGL2 (#4378).');
     this.world = Boolean(options.world);
     this.ground = options.ground ?? true;
     this.hdr = Boolean(options.hdr);
@@ -512,7 +513,6 @@ export class WebGPUGlazeRenderer {
     });
   }
 
-  // The bloom targets are made on the first frame that blooms, so a scene without bloom pays nothing for them.
   ensureBloomChain() {
     if (this.bloomChain) return;
     this.bloomChain = new WebGpuBloomChain(this.device, { sampler: this.postSampler, sourceView: this.hdrResolveView, width: this.targetWidth, height: this.targetHeight });

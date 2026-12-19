@@ -22,7 +22,7 @@ const flushOrders = new WeakMap();
 export const frameFlushes = new WeakMap();
 
 export function carryFrameFlush(parts, drawn) {
-  if (parts !== drawn && frameFlushes.has(parts)) frameFlushes.set(drawn, (...args) => frameFlushes.get(parts)?.(...args));
+  if (parts !== drawn && frameFlushes.has(parts)) frameFlushes.set(drawn, Object.assign((...args) => frameFlushes.get(parts)?.(...args), frameFlushes.get(parts)));
   return drawn;
 }
 

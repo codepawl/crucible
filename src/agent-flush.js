@@ -5,6 +5,7 @@ import { resolveFlushSteps } from './flush-resolve.js';
 import { isDeformingPart, worldBounds } from './flush-search.js';
 import { drainSteps } from './flush-search-runner.js';
 import { combinedBounds, drawnRanks, nearBox, POSE_BUDGET, selectContacts } from './flush-contacts.js';
+import { activateDepthMode } from './flush-mode.js';
 import { registerFrameFlush } from './flush-frame.js';
 import { isLiveGeometry } from './live-geometry.js';
 import { worldPositionsOf } from './posed-bounds.js';
@@ -278,7 +279,22 @@ export function createSceneFlush(moduleFor, options, deferInitialFlush, currentS
 
   function stageCoplanarOffsets(recipe, parts, { rest = false } = {}) {
     const state = currentState();
-    if (recipe.environment.resolveCoplanar === false) {
+    const mode = recipe.environment.resolveCoplanar;
+    if (mode === 'accurate' || mode === 'realtime') {
+      cancelPendingFlush();
+      if (flushCache?.mode !== mode) {
+        rankCache.clear();
+        stagedByParts = new WeakMap();
+      }
+      const cache = flushCache = { mode, ranked: 0, leftovers: [] };
+      activateDepthMode(parts, mode, result => Object.assign(cache, result), part => measuredPositions(part, moduleFor));
+      return parts;
+    }
+    if (flushCache?.mode) {
+      registerFrameFlush(parts, null);
+      flushCache = null;
+    }
+    if (mode === false) {
       registerFrameFlush(parts, null);
       cancelPendingFlush();
       rankCache.clear();
@@ -311,6 +327,7 @@ export function createSceneFlush(moduleFor, options, deferInitialFlush, currentS
   }
 
   function* stageSettled(recipe, linked) {
+    if (['accurate', 'realtime'].includes(recipe.environment.resolveCoplanar)) return;
     const rankedParts = flushPlan(recipe).staticParts(linked);
     if (!rankCache.find(rankedParts)) {
       rankAndStage(recipe, linked, true, yield* resolveFlushPartsSteps(rankedParts));

@@ -297,7 +297,9 @@ export function* resolveFlushSteps(parts, options, pose = null) {
   const edges = [];
   const seamEdges = [];
   const cutPairs = found.parts.map(() => []);
-  const initial = new Uint8Array(count);
+  const wide = pose?.wide;
+  if (wide) Object.assign(pose, { boxTests: found.boxTests ?? 0, searched: count, pairs: pairs.length, candidates: found.testedPairs });
+  const initial = wide ? new Uint32Array(count) : new Uint8Array(count);
   if (pose) {
     for (let id = 0; id < count; id++) initial[id] = pose.base.get(found.parts[owner[id]])?.[local[id]] ?? 0;
   }
@@ -314,6 +316,7 @@ export function* resolveFlushSteps(parts, options, pose = null) {
       if (initial[pair.first] > initial[pair.second]) edges.push(pair.second, pair.first);
       continue;
     }
+    if (wide && blends(firstPart) && blends(secondPart)) continue;
     if (pair.opposite && !pair.flush) {
       // Which of the two is in front depends on the side the camera is on, so no fixed rank is right.
       note('double-sided-gap', secondPart);
@@ -329,13 +332,13 @@ export function* resolveFlushSteps(parts, options, pose = null) {
   for (let partIndex = 0; partIndex < found.parts.length; partIndex++) {
     clippedParts.push(yield* clipPart(found, partIndex, cutPairs[partIndex], edges, seamEdges));
   }
-  const { ranks, overflow } = yield* rankTriangles(initial, edges, seamEdges);
+  const { ranks, overflow } = wide ? wide(initial, edges) : yield* rankTriangles(initial, edges, seamEdges);
   const partRanks = found.parts.map(() => null);
   for (let id = 0; id < count; id++) {
     if (overflow[id]) note('rank-overflow', found.parts[owner[id]]);
     if (ranks[id] === 0) continue;
     const part = found.parts[owner[id]];
-    partRanks[owner[id]] ??= pose?.base.get(part)?.slice() ?? new Uint8Array(part.geometry.indices.length / 3);
+    partRanks[owner[id]] ??= pose?.base.get(part)?.slice() ?? new initial.constructor(part.geometry.indices.length / 3);
     partRanks[owner[id]][local[id]] = ranks[id];
   }
   const searched = new Map(found.parts.map((part, index) => [part, index]));

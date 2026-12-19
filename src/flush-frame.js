@@ -11,7 +11,7 @@ import { loopPhaseTime, loopSecondsOf, snapAngularFrequency } from './seamless-l
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const MAX_FRAME_DRAWS = 512;
 
-// A custom shader owns its pose format. Only the host that installed it can supply its final world vertices.
+// A matching host pose avoids reading deformed positions back from the GPU.
 const crowdSamplers = new WeakMap();
 
 export function setCrowdFlushSampler(crowd, sample) {
@@ -22,7 +22,7 @@ export function setCrowdFlushSampler(crowd, sample) {
   else crowdSamplers.delete(crowd);
 }
 
-function sampleCrowd(part, frame) {
+export function sampleCrowd(part, frame) {
   const positions = crowdSamplers.get(part.crowd)?.(part, frame);
   if (positions == null) return null;
   if (!(positions instanceof Float32Array) || positions.length !== part.geometry.positions.length || !positions.every(Number.isFinite)) {
@@ -110,7 +110,7 @@ function runsOf(ranks, remaining, count) {
   return runs;
 }
 
-function drawRuns(renderer, batch, selection, ranges) {
+export function drawRuns(renderer, batch, selection, ranges) {
   if (selection && !selection.isEverything) return renderer.drawSelectedLevels(batch, selection, batch, ranges);
   renderer.backend.bindVertexArray(batch.vertexArray);
   renderer.drawFlushRanges(batch, ranges, batch.instanceCount);
@@ -118,7 +118,8 @@ function drawRuns(renderer, batch, selection, ranges) {
 
 // Instances of a blade may touch different surfaces. Reuse the renderer's selected-instance buffer, keeping
 // the original object number for picking. A blended draw already has its own back-to-front instance order.
-function splitInstances(renderer, batch, selection, ranges, base) {
+export function splitInstances(renderer, batch, selection, ranges, base) {
+  const crowdBase = batch.crowd && renderer.flushProgram ? renderer.context.getUniformLocation(renderer.program, 'crowdBase') : null;
   const selected = selection && !selection.isEverything;
   const levels = selected ? selection.counts.length : 1;
   for (let level = 0; level < levels; level++) {
@@ -138,13 +139,15 @@ function splitInstances(renderer, batch, selection, ranges, base) {
       const index = source(slot++);
       const indices = [index];
       // Untouched neighbours can still use instancing. Object ID passes draw the full, unsorted list.
-      if (!ranges[index]) {
+      if (!ranges[index] && !crowdBase) {
         while (slot < count && !ranges[source(slot)]) indices.push(source(slot++));
       }
+      if (crowdBase) renderer.context.uniform1i(crowdBase, index);
       if (renderer.renderingPass) renderer.backend.uniform1f(renderer.uniforms.renderPassObjectBase, base + index);
       renderer.drawSelectedLevels(batch, { counts: [indices.length], indices: [indices] }, batch, ranges[index] ?? batch.flushOrder?.ranges);
     }
   }
+  if (crowdBase) renderer.context.uniform1i(crowdBase, 0);
   if (renderer.renderingPass) renderer.backend.uniform1f(renderer.uniforms.renderPassObjectBase, base);
 }
 

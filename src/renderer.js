@@ -2,7 +2,6 @@ import { LIGHT_DATA_BLOCK, uniformBlockOf, disposeUniformBlocks } from './light-
 import { resolveBackground, clearColourFor } from './clear-colour.js';
 import { materialTags, MAX_MORPH_TARGETS, registeredFeatureCode, requireFeatureCode, requireHeightParallaxSupport, deformationSupport, requireDeformationSupport, texturedReplaceSupport, textureUpdateSupport, bloomPyramidSupport } from './shader-registry.js';
 import { mat4, mat3 } from 'gl-matrix';
-import { BLEND_FACTORS } from './blend-output.js';
 import { packNormalsWithTangents, validateGeometryTangents } from './tangent-encoding.js';
 import { SPLAT_UNITS, requireSplatSupport, layerTextureSupport, LIGHT_SHADING_FEATURE, WETNESS_FEATURE, HEIGHT_MAP_FEATURE, DETAIL_NORMAL_FEATURE, FRAGMENT_SHADOW_POSITION_FEATURE, FADING_SHADOWS_FEATURE, VERTEX_OPACITY_FEATURE, SHADING_MODES, LIGHT_SHADING_MAXIMUM_SAMPLES, createVertexShader, TANGENT_FEATURE, vertexShader, liquidFragmentSource, createFragmentShader, liquidPassDrawer, createDepthFragmentShader, createBenchmarkVertexShader, benchmarkFragmentShader, viewTransformShader, createDepthVertexShader } from './shaders.js';
 import { asGlazeBackend, backendFor, createGlazeBackend, isGlazeBackend } from './glaze-backend.js';
@@ -121,7 +120,13 @@ export function additiveBatchesBehindShells(renderer, additiveBatches, shells) {
   });
 }
 
-/** The liquid and foam pass may have switched program, texture unit 0 and the viewport; blend and add draws restore them. */
+function drawAdditive(renderer, batches) {
+  if (!batches.length) return;
+  backendFor(renderer).setRenderState({ blendMode: 'srcAlphaOne' });
+  for (const batch of batches) renderer.drawAlphaBatch(batch, true);
+}
+
+// The liquid and foam pass may have changed the program, texture unit 0 and viewport.
 function bindAlphaPassState(renderer) {
   const backend = backendFor(renderer);
   backend.bindFramebuffer(renderer.multisampleFramebuffer);
@@ -308,8 +313,8 @@ function validateGeometryForMaterial(geometry, material, checkFiniteUvs = false)
   if (geometry.colors && geometry.colors.length !== geometry.positions.length) throw new Error('Geometry colors must contain RGB for every vertex.');
 }
 
-function batchAlphaState(batch) {
-  return [batch.alphaMode, batch.alphaCutoff, batch.opacity, batch.doubleSided, batch.retro, batch.waterGlint, batch.depthTest !== false, batch.throughGlass === true];
+function batchAlphaState(batch, mode = batch.alphaMode, cutoff = batch.alphaCutoff, opacity = batch.opacity) {
+  return [mode, cutoff, opacity, batch.doubleSided === true, batch.retro, batch.waterGlint, batch.depthTest !== false, batch.throughGlass === true];
 }
 
 function requireNewRenderer(reason, part) {
@@ -539,7 +544,7 @@ function validateAlphaMaterial(material) {
   if (!Object.hasOwn(ALPHA_MODES, alphaMode)) throw new Error("alphaMode must be 'opaque', 'mask', 'blend' or 'add'.");
   for (const field of ['alphaCutoff', 'opacity']) {
     const value = material[field] ?? 1;
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) throw new Error(`${field} must be a number within zero and one.`);
+    if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error(`${field} must be a number within zero and one.`);
   }
   for (const flag of ['doubleSided', 'depthTest', 'throughGlass']) if (material[flag] !== undefined && typeof material[flag] !== 'boolean') throw new TypeError(`${flag} must be a boolean`);
 }
@@ -557,7 +562,7 @@ function materialAlphaState(material) {
   const alphaCutoff = alphaMode === 'mask' ? material.alphaCutoff ?? 0.5 : 0;
   // Glass that blends keeps its alpha as coverage over the refracted picture (the liquid pass reads it); other blend parts carry alpha in the shader.
   const opacity = alphaMode === 'mask' || (alphaMode === 'blend' && material.transmission > 0) ? (material.opacity ?? 1) + (material.opacityBias ?? 0) : 1;
-  return [alphaMode, alphaCutoff, opacity, material.doubleSided === true, material.retro, material.waterGlint, material.depthTest !== false, material.throughGlass === true];
+  return batchAlphaState(material, alphaMode, alphaCutoff, opacity);
 }
 
 // A decal or depth layer draws with a scoped polygon offset so it wins against the surface it lies on (z-fighting).
@@ -1455,11 +1460,12 @@ export class CrucibleRenderer {
     return viewTransformShader.apply(source, kind, this.viewTransform, Boolean(this.look));
   }
 
-  // Compiles the main program with only the shader features that this renderer's parts use, and finds its uniforms.
   startMainProgram() {
     const benchmark = this.benchmark;
     const fragmentSource = benchmark ? benchmarkFragmentShader : this.withViewTransform(createFragmentShader(this.shaderFeatures), 'main');
-    return this.backend.startProgram(benchmark ? createBenchmarkVertexShader(this.shaderFeatures) : createVertexShader(this.shaderFeatures), fragmentSource);
+    const vertex = benchmark ? createBenchmarkVertexShader(this.shaderFeatures) : createVertexShader(this.shaderFeatures);
+    this.flushProgram = frameFlushes.get(this.sceneParts)?.program;
+    return this.flushProgram?.(this, vertex, fragmentSource) ?? this.backend.startProgram(vertex, fragmentSource);
   }
 
   // While a context is being prepared, a main program that is still linking stays started (ProgramNotReady). The draw that comes
@@ -1683,7 +1689,8 @@ export class CrucibleRenderer {
     }
     const bindAttribute = (location, field, size) => backend.bindVertexAttributes(geometryBuffers.get(field), [{ location, size }]);
     // A geometry with tangents keeps each tangent code in the fourth float of its normal (src/tangent-encoding.js).
-    for (const [location, field, size] of [[0, 'positions', 3], [1, 'normals', geometry.tangents ? 4 : 3]]) bindAttribute(location, field, size);
+    bindAttribute(0, 'positions', 3);
+    bindAttribute(1, 'normals', geometry.tangents ? 4 : 3);
     validateGeometryForMaterial(geometry, material);
     if (geometry.lightUvs && geometry.lightUvs.length !== geometry.positions.length / 3 * 2) throw new Error('Geometry lightUvs count must match the vertex count.');
     if (geometry.uvs || geometry.lightUvs) {
@@ -1706,10 +1713,8 @@ export class CrucibleRenderer {
   /** Points the instance attributes of the bound vertex array at the bound array buffer. */
   pointInstanceAttributes() {
     const stride = INSTANCE_STRIDE;
-    for (let column = 0; column < 4; column++) this.attribute(2 + column, 4, stride * 4, column * 16);
-    // The normal matrix (9 floats) and colour (3) are read as three vec4s (floats 16 to 27) so slot 9 stays empty (#2042).
-    for (let slot = 0; slot < 3; slot++) this.attribute(6 + slot, 4, stride * 4, 64 + slot * 16);
-    this.attribute(10, 4, stride * 4, 112);
+    // Four columns, then three vec4s for normals and colour. Skip slot 9 before the surface (#2042).
+    for (let slot = 0; slot < 8; slot++) this.attribute(slot === 7 ? 10 : 2 + slot, 4, stride * 4, slot * 16);
     this.attribute(11, 3, stride * 4, 128);
     this.attribute(12, 3, stride * 4, 140);
     this.attribute(15, 4, stride * 4, 152);
@@ -1832,8 +1837,8 @@ export class CrucibleRenderer {
     }
   }
 
-  /** Draws a batch rank by rank from its ranked index order (flush-resolve.js), each rank a little closer in depth. */
   drawFlushRanges(batch, ranges, instanceCount) {
+    if (ranges.draw) return ranges.draw(this, batch, instanceCount);
     const base = depthLayerOf(batch) * RANKS_PER_LAYER;
     for (const range of ranges) {
       this.applyDepthRank(base + range.rank);
@@ -2994,8 +2999,8 @@ export class CrucibleRenderer {
     this.additiveBehindShells = new Set(behind);
     const backend = backendFor(this);
     bindAlphaPassState(this);
-    backend.setRenderState({ blend: true, blendMode: 'srcAlphaOne', depthWrite: false });
-    for (const batch of behind) this.drawAlphaBatch(batch, true);
+    backend.setRenderState({ blend: true, depthWrite: false });
+    drawAdditive(this, behind);
     backend.setRenderState({ depthWrite: true });
     this.applyDepthRank(0);
     backend.setRenderState({ blend: false, cullFace: true });
@@ -3010,40 +3015,30 @@ export class CrucibleRenderer {
   /** Alpha-blended batches draw after opaque and masked geometry, farthest first, without writing depth. Additive batches draw last. */
   drawBlendBatches(frame) {
     const backend = backendFor(this);
-    const blendBatches = this.batches.filter(batch => batch.alphaMode === 'blend' && batchPass(batch) === 'opaque');
-    // Light adds in any order, so additive batches need no sort.
-    const addBatches = this.batches.filter(batch => batch.alphaMode === 'add' && batchPass(batch) === 'opaque' && !this.additiveBehindShells?.has(batch));
-    if (blendBatches.length === 0 && addBatches.length === 0) return;
-    // The liquid and foam pass may have switched program, texture unit 0 and the viewport.
+    const depthOrdered = [];
+    const overlayOrdered = [];
+    const depthAddBatches = [];
+    const overlayAddBatches = [];
+    for (const batch of this.batches) {
+      if (batchPass(batch) !== 'opaque') continue;
+      const overlay = batch.depthTest === false;
+      if (batch.alphaMode === 'blend') (overlay ? overlayOrdered : depthOrdered).push(batch);
+      if (batch.alphaMode === 'add' && !this.additiveBehindShells?.has(batch)) (overlay ? overlayAddBatches : depthAddBatches).push(batch);
+    }
+    if (!depthOrdered.length && !overlayOrdered.length && !depthAddBatches.length && !overlayAddBatches.length) return;
     bindAlphaPassState(this);
-    const depthOrdered = blendBatches.filter(batch => batch.depthTest !== false);
-    const overlayOrdered = blendBatches.filter(batch => batch.depthTest === false);
-    const depthAddBatches = addBatches.filter(batch => batch.depthTest !== false);
-    const overlayAddBatches = addBatches.filter(batch => batch.depthTest === false);
     // Fully opaque texels (most of a baked scene exported as BLEND) draw first as a cutout that writes depth, so they hide
     // whatever lies behind them in any draw order. The blend pass below then shades only the translucent texels (depth LESS).
     for (const batch of depthOrdered) {
       if (blendBatchDrawsCutoutFirst(batch)) this.drawAlphaBatch({ ...batch, alphaMode: 'mask', alphaCutoff: 0.999 }, true);
     }
-    const premultipliedBlend = [BLEND_FACTORS.sourceColor, BLEND_FACTORS.destinationColor, BLEND_FACTORS.sourceAlpha, BLEND_FACTORS.destinationAlpha];
-    // The program writes a blended part premultiplied, so its specular is not faded by alpha (blend-output.js).
-    backend.setRenderState({ blend: true, blendMode: premultipliedBlend, depthWrite: false });
-    drawBlendedBatchesInOrder(this, depthOrdered);
-    if (depthAddBatches.length > 0) {
-      // Source colour times opacity is added to the frame; the destination alpha is kept.
-      backend.setRenderState({ blendMode: 'srcAlphaOne' });
-      for (const batch of depthAddBatches) this.drawAlphaBatch(batch, true);
-    }
-    if (overlayOrdered.length > 0 || overlayAddBatches.length > 0) {
-      backend.setRenderState({ depthTest: false });
-      if (overlayOrdered.length > 0) {
-        backend.setRenderState({ blendMode: premultipliedBlend });
-        drawBlendedBatchesInOrder(this, overlayOrdered);
-      }
-      if (overlayAddBatches.length > 0) {
-        backend.setRenderState({ blendMode: 'srcAlphaOne' });
-        for (const batch of overlayAddBatches) this.drawAlphaBatch(batch, true);
-      }
+    backend.setRenderState({ blend: true, blendMode: 'premultiplied', depthWrite: false });
+    if (!this.frameDraws?.peel?.(depthOrdered)) drawBlendedBatchesInOrder(this, depthOrdered);
+    drawAdditive(this, depthAddBatches);
+    if (overlayOrdered.length || overlayAddBatches.length) {
+      backend.setRenderState({ depthTest: false, blendMode: 'premultiplied' });
+      drawBlendedBatchesInOrder(this, overlayOrdered);
+      drawAdditive(this, overlayAddBatches);
       backend.setRenderState({ depthTest: true });
     }
     backend.setRenderState({ depthWrite: true });
@@ -3215,6 +3210,7 @@ export class CrucibleRenderer {
   }
 
   renderFrame(frame) {
+    if (frameFlushes.get(this.sceneParts)?.program !== this.flushProgram) this.rebuildMainProgram();
     this.localEmissionMaskReady = false;
     if (frame.pass === undefined && !frame.reflectionTarget && (frame.environment?.localVolumes ?? this.environment?.localVolumes)?.length > 0) {
       this.localEmissionMaskReady = requireFeatureCode('volumeFog').support.drawEmissionMask(this, frame);

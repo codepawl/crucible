@@ -83,6 +83,19 @@ Quaternion tangents retain their authored values.
 Other interpolation modes reject tangents.
 A `visible` track takes `STEP` only, since it is 1 or 0 and cannot blend, and both `scene_create` and `set-motion` accept `visible` tracks and up to 256 keyframes per track.
 
+### Depth modes
+
+When transparent panels cross, each pixel can have a different panel in front. On WebGL2, set `environment.resolveCoplanar` to `"realtime"` for a preview or `"accurate"` for an export. Both modes also check GPU crowd poses and stacks deeper than 16 faces. Existing scenes keep the default `"offset"`. Set the field to `false` to opt out. WebGPU reports these two new modes as unsupported so automatic selection can use WebGL2.
+
+- **Realtime** separates up to four transparent depths per pixel, then blends the rest in sorted order. A layer-limit warning means more layers were possible. The search shares 32,768 triangles, 49,152 deformed vertices and 512 contact draws across the frame. Look for `unchecked` in the diagnostics.
+- **Accurate** reads back a coverage image to stop when no layers remain. It allows up to 256 depths, 262,144 triangles, 786,432 deformed vertices and 65,536 contact draws. It stops on incomplete searches, cyclic ordering or exhausted layer storage. Reduce the overlap or frame size before retrying. GPU readback can stall playback.
+
+Both modes group independent regions and sort a temporary copy of opaque indices when alternating ranks would split a mesh into many draws. Deep opaque stacks share a bounded depth offset and draw the highest ranks first. The renderer replays blended fragments at equal depth in stable draw order. These modes cover ordinary depth-tested alpha blending. Refractive glass, additive light and overlays keep their own passes. The layer test uses one depth per pixel even with multisampling. A crowd sampler avoids GPU readback when the host already knows the pose.
+
+For raw parts, import `coplanarMode` from `@codepawlhq/crucible/addons/coplanar-overlap` and pass `resolveCoplanar: coplanarMode('accurate')` to the WebGL2 renderer. Read `renderer.depthReport` after drawing for the ranked part count and remaining warnings.
+
+### Default face ordering
+
 To swap two versions of a panel, key one visible and the other hidden at the same time. A panel that moves or disappears leaves the face behind it whole. With [coplanar resolution](agent-look.md) active, visible faces on nodes with translation, rotation, scale or visibility tracks, their children and nodes hidden by a shot are ranked at the sampled pose. They never cut the underlying surface. A finer opaque mesh that covers every triangle of a panel on exactly the same plane can leave a one-pixel rim at the outline. The renderer skips the covered panel for that pose and restores it when the cover moves. Morph targets and skinning are applied before the contact check. The renderer still draws the original animated mesh. A seek with the same rigid pose reuses the draw order. A changed order can cause the renderer to regroup parts.
 
 Particles and billboards use their sampled geometry. On WebGL2, a live sea or cloth keeps its own vertex and index buffers. WebGPU also updates the buffers for opaque water and applies the same ranks to its colour and object ID passes. The renderer checks the current triangles at draw time, including the sway of foliage and grass, water swell and the expansion of fire and smoke. It budgets 512 draw runs across the frame. Neighbouring instances without contacts can share one run, so a single contact in a group of 600 blades can take just three draws. A skinned or morphed panel touching a live surface is checked in its drawn pose. A blended film on the same plane as a solid face stays visible over it. WebGL2 keeps each instance's own contacts when sorting a transparent batch back to front. Intersecting translucent layers still use the renderer's normal blend order.

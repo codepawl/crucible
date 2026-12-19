@@ -815,7 +815,7 @@ export function* findFlushPairsSteps(parts, options = {}, posed = false) {
   if (table.count < 2) return result;
   yield;
   if (posed) {
-    searchPose(table, entries, sceneBounds, reach, pairBudget, testedPairLimit, result);
+    searchPose(table, entries, sceneBounds, reach, pairBudget, testedPairLimit, result, posed.boxBudget);
     result.pairs.sort((first, second) => first.first - second.first || first.second - second.second);
     return result;
   }
@@ -836,7 +836,7 @@ export function* findFlushPairsSteps(parts, options = {}, posed = false) {
 
 // For a small moving neighbourhood, sweep once along the widest axis. This avoids rebuilding the normal grids every
 // frame and leaves the last static search available for the next edit. Cap even the work on boxes that fail the test.
-function searchPose(table, entries, bounds, reach, pairBudget, testedPairLimit, result) {
+function searchPose(table, entries, bounds, reach, pairBudget, testedPairLimit, result, boxBudget = MAXIMUM_POSE_BOX_TESTS) {
   const { boxes, count } = table;
   let axis = 0;
   for (let candidate = 1; candidate < 3; candidate++) {
@@ -845,7 +845,7 @@ function searchPose(table, entries, bounds, reach, pairBudget, testedPairLimit, 
   const ids = Uint32Array.from({ length: count }, (_, index) => index);
   ids.sort((a, b) => boxes[a * 6 + axis] - boxes[b * 6 + axis]);
   const test = createPairTest(table, entries, reach, pairBudget, testedPairLimit, result);
-  let remaining = MAXIMUM_POSE_BOX_TESTS;
+  let remaining = boxBudget;
   for (let index = 0; index < count && !result.truncated; index++) {
     const id = ids[index];
     const end = boxes[id * 6 + axis + 3] + reach;
@@ -857,6 +857,7 @@ function searchPose(table, entries, bounds, reach, pairBudget, testedPairLimit, 
       break;
     }
   }
+  result.boxTests = boxBudget - remaining;
   result.searched = count;
   result.testedPairs = test.testedCount();
 }
