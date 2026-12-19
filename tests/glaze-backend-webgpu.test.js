@@ -908,6 +908,16 @@ test('WebGPUGlazeRenderer draws water with its own uniform block and the parts u
     assert.equal(waterPipeline.vertex.buffers.at(-1).attributes[0].shaderLocation, 6);
     assert.ok(mock.created.pipelines.some(pipeline => pipeline.label?.endsWith(':w1')), 'the bed draws with the underwater variant');
 
+    // A lone water part may change its look, since its block is packed from it each frame. A part that becomes or stops being water may not.
+    renderer.updateParts([{ ...water, material: { ...water.material, foamWidth: 0.4 } }, bed]);
+    assert.throws(() => renderer.updateParts([{ ...water, material: bed.material }, bed]), /Water changes require a new renderer: pond/);
+    assert.throws(() => renderer.updateParts([water, { ...bed, material: water.material }]), /Water changes require a new renderer: bed/);
+    renderer.updateParts([water, bed]);
+    const dry = await createWebGpuGlazeRenderer(mock.canvas, [bed], { samples: 4, hdr: true, ground: false });
+    assert.equal(dry.waterModule, null);
+    assert.throws(() => dry.updateParts([{ ...bed, material: water.material }]), /Water changes require a new renderer: bed/);
+
+    dry.dispose();
     renderer.dispose();
     assert.ok(mock.created.buffers.every(buffer => buffer.destroyed));
     assert.throws(() => new WebGPUGlazeRenderer({ device: mock.device }, [water], {}), /water module/);

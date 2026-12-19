@@ -84,6 +84,7 @@ function groundPartFor(ground, world, parts) {
 }
 
 const isWaterTagged = part => part?.material?.tag === 'water';
+const waterKeyOf = (waterModule, part) => waterModule?.waterBatchKey(part) ?? (isWaterTagged(part) ? 'water' : 0);
 // The floor casts no sun shadow, and water only when asked: it dims the sun beneath itself (castsShadow, src/renderer.js).
 export const castsWebGpuShadow = part => part.material?.tag !== 'floor' && (isWaterTagged(part) ? part.castShadow === true : part.castShadow !== false);
 
@@ -610,7 +611,7 @@ export class WebGPUGlazeRenderer {
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
       // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
-      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${this.waterModule?.waterBatchKey(part) ?? 0}`;
+      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${waterKeyOf(this.waterModule, part)}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -626,6 +627,7 @@ export class WebGPUGlazeRenderer {
           floor,
           probeData: probeMap?.data ?? null,
           waterVariant: this.waterModule?.waterVariantOf(part) ?? 0,
+          waterKey: waterKeyOf(this.waterModule, part),
           parts: [],
           partIndices: [],
         };
@@ -721,6 +723,7 @@ export class WebGPUGlazeRenderer {
         probeData: group.probeData,
         hasBaseMap,
         hasColorMap,
+        waterKey: group.waterKey,
         water: group.waterVariant > 0 ? this.waterModule.createBatchWater(this, group.waterVariant, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer }) : null,
         opaquePipelineKey: `${frontFace}:${cullMode}:opaque:${deformFlag}:${baseFlag}${group.waterVariant > 0 ? `:w${group.waterVariant}` : ''}`,
         blendPipelineKey: `${frontFace}:${cullMode}:blend:${deformFlag}:${baseFlag}${group.waterVariant > 0 ? `:w${group.waterVariant}` : ''}`,
@@ -762,6 +765,13 @@ export class WebGPUGlazeRenderer {
         const part = this.sceneParts[batch.partIndices[slot]];
         if ((probeMapOf(part)?.data ?? null) !== batch.probeData) {
           throw new Error(`Reflection probe changes require a new renderer: ${part.name}. Fix: build a new WebGPUGlazeRenderer for the re-placed probes.`);
+        }
+        // A batch bakes in whether its parts are water, as it bakes in a probe. A lone water part may change its look, since its
+        // uniform block is packed from it each frame, but water parts sharing a batch share one look.
+        const waterKey = waterKeyOf(this.waterModule, part);
+        if (waterKey !== batch.waterKey) {
+          if (batch.instanceCount === 1 && batch.water?.surface && isWaterTagged(part)) batch.waterKey = waterKey;
+          else throw new Error(`Water changes require a new renderer: ${part.name}. Fix: build a new WebGPUGlazeRenderer when a part becomes or stops being water, or changes its ripples, foam, ramp or glint.`);
         }
         batch.parts[slot] = part;
         if (packWebGpuInstance(batch.instanceData, slot, part, batch.hasColorMap)) {
