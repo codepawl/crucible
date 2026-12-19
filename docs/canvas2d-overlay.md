@@ -15,12 +15,18 @@ const shot = {
 paintOverlayShot(context, shot, 1.2, { width: 1280, height: 720, camera, mediaLookup: slotId => videoElements[slotId] });
 ```
 
+## Text in its box
+
+Text is centred on the height of the capitals, not on the line box. The painter measures `H` once per font, puts the capitals of the first line as far from the top of the box as the capitals of the last line sit from the bottom, and uses `0.72` of the font size when the context cannot measure glyph bounds. Letters with descenders such as `Gyp` hang below that baseline and stay inside the box, and the box size and position do not change.
+
 ## Media frames
 
 `frame2d` draws the media of its `slotId` (from `mediaLookup`) inside a device frame. `fit` decides how the media meets the frame, with the same meaning as CSS `object-fit`:
 
 - `cover` (the default) fills the frame and crops the overflow from the centre. Media is never stretched.
 - `contain` shows the whole media and leaves bars on the short side.
+
+An empty slot shows `placeholderTitle` and `placeholderHint` as one pair centred the same way in the dashed drop area, below the bar of a `browser` bezel.
 
 Any other value throws and names the allowed ones. Before the media reports a size (a video that has not loaded its first frame), it is drawn to fill the frame. `fitMediaRects(media, box, fit)` returns the source and destination rectangles for a custom painter, or `null` when the size is unknown.
 
