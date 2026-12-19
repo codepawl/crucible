@@ -7,6 +7,7 @@ import {
   drawsHeightParallax,
   packHeightParameters,
 } from './glaze-webgpu-height-map.js';
+import { detailBindEntries } from './glaze-webgpu-detail-normal.js';
 import { MATERIAL_MAP_PARAMETER_BINDING, packMaterialMapParameters } from './glaze-webgpu-material-maps.js';
 
 /** The map scales and flags, then the height block of the same uniform buffer. */
@@ -39,8 +40,8 @@ export function heightShaderFor(parts, heightModule) {
   return heightModule?.heightShaderSource() ?? null;
 }
 
-/** Group 2: one texture and sampler per material map (white and the default sampler for a missing one), the map parameters and the height map. */
-export function createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload = null) {
+/** Group 2: one texture and sampler per material map (white and the default sampler for a missing one), the map parameters, the height map and the detail normal map. */
+export function createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload = null, detailUpload = null) {
   const entries = uploads.flatMap((upload, slot) => [
     { binding: slot * 2, resource: (upload?.texture ?? renderer.whiteTexture).createView() },
     { binding: slot * 2 + 1, resource: upload?.sampler ?? renderer.baseSampler },
@@ -48,5 +49,6 @@ export function createMaterialBindGroup(renderer, uploads, parametersBuffer, hei
   entries.push({ binding: MATERIAL_MAP_PARAMETER_BINDING, resource: { buffer: parametersBuffer } });
   entries.push({ binding: HEIGHT_MAP_TEXTURE_BINDING, resource: (heightUpload?.texture ?? renderer.whiteTexture).createView() });
   entries.push({ binding: HEIGHT_MAP_SAMPLER_BINDING, resource: heightUpload?.sampler ?? renderer.baseSampler });
+  entries.push(...detailBindEntries(detailUpload, renderer.whiteTexture, renderer.baseSampler));
   return renderer.device.createBindGroup({ layout: renderer.layouts.materialBindGroupLayout, entries });
 }

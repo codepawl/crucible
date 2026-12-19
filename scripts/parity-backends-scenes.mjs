@@ -116,6 +116,22 @@ function wetScene({ wetness, close = false }) {
   return recipe;
 }
 
+// Area lights (#4362): a warm panel from the front left and a cool one from the right, one of them facing away so its cosine term is zero for the rig.
+// A portal panel marks a window and emits nothing, so it must change no pixel. `sunOff` leaves the panels as the key light.
+function areaLightScene({ sunOff = false, portal = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.environment = {
+    ...recipe.environment,
+    ...(sunOff ? { keyIntensity: 0, fillIntensity: 0.15 } : { keyIntensity: 0.35 }),
+    areaLights: [
+      { position: [-1.8, 2.4, 1.8], direction: [0.5, -0.8, -0.45], width: 2.4, height: 1.2, color: [1, 0.85, 0.7], intensity: 22 },
+      { position: [2.6, 1.6, 1.2], direction: [-0.8, -0.3, -0.4], up: [0, 0, 1], width: 1.4, height: 2, color: [0.6, 0.75, 1], intensity: 16 },
+      { position: [0, 2.8, -2.5], direction: [0, 0.3, 1], width: 3, height: 1, color: [1, 1, 1], intensity: 20, ...(portal ? { portal: true } : {}) },
+    ],
+  };
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
@@ -129,6 +145,9 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-sheen', recipe: sheenScene },
   { name: 'plain-pbr-sheen-studio', recipe: () => sheenScene({ studio: true }) },
   { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },
+  { name: 'area-lights', recipe: areaLightScene },
+  { name: 'area-lights-only', recipe: () => areaLightScene({ sunOff: true }) },
+  { name: 'area-lights-portal', recipe: () => areaLightScene({ portal: true }) },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },
@@ -148,12 +167,16 @@ const WET_TEXTURE_SCENES = Object.freeze([
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
-const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-all', 'tex-height']);
+const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height']);
 
 // Clip planes (#4362). The rig stands 1 m tall, so a plane at 0.55 m cuts the core, the drum and the ring open and their shadows with them.
 // `clip-part-planes` also gives the drum planes of its own, which replace the renderer's, and exempts the core with an empty list.
 const CLIP_HEIGHT = { normal: [0, -1, 0], constant: 0.55 };
 const CLIP_PART_PLANES = [{ normal: [0.7071, 0, 0.7071], constant: 0.3 }, { normal: [0, -1, 0], constant: 0.7 }];
+
+// Shadow parts (#4362). The sun map of the plain scene holds about 290 texels per metre, so a box level that is wrong by 3 mm is within one texel
+// and the shadow draws from it. Its shadow differs from the part's own, so a backend that picks another level shows a different picture.
+const BOX_SHADOW_PARTS = ['drum', 'brass-ring', 'core'];
 
 /** Scenes that need renderer options or part fields a recipe cannot hold: name, recipe, and the `patch` the page applies on both backends. */
 const PATCHED_SCENES = Object.freeze([
@@ -165,6 +188,18 @@ const PATCHED_SCENES = Object.freeze([
       rendererOptions: { clipPlanes: [CLIP_HEIGHT] },
       partFields: [{ names: ['drum', 'brass-ring'], fields: { clipPlanes: CLIP_PART_PLANES } }, { names: ['core', 'core-bezel'], fields: { clipPlanes: [] } }],
     }),
+  },
+  { name: 'shadow-only', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['drum'], fields: { shadowOnly: true } }] }) },
+  {
+    name: 'holdout-shadow-catcher',
+    recipe: plainPbrScene,
+    patch: () => ({ partFields: [{ names: ['swatch-tray'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }] }),
+  },
+  { name: 'shadow-lods-box', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }) },
+  {
+    name: 'shadow-lods-box-cascades',
+    recipe: () => cascadeScene({ count: 3 }),
+    patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }),
   },
 ]);
 

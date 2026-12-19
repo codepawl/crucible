@@ -6,6 +6,8 @@ const STACK_SIZE = 160;
 const MINIMUM_DIRECTION = 1e-30;
 const BOX_TOLERANCE = 1e-12;
 const TRIANGLE_STRIDE = 9;
+// A triangle whose determinant is below this faces away from the ray (or is parallel to it).
+const FRONT_FACE_MINIMUM_DETERMINANT = 1e-9;
 // Indexed by whether a box was hit: a miss lifts its entry distance to Infinity without a branch.
 const MISS_PENALTY = new Float64Array([Infinity, 0]);
 
@@ -33,7 +35,8 @@ function safeInverse(component) {
 
 /**
  * Ray queries with preallocated state. `trace` returns a shared state object, so read it before the next query.
- * Visits nodes nearest first and skips any whose box starts past the nearest hit found so far.
+ * Visits nodes nearest first and skips any whose box starts past the nearest hit found so far. With `frontFacesOnly` a
+ * triangle counts only when its front face looks at the ray, which is how a ceiling blocks the sky and a back face does not.
  *
  * The box tests and the triangle test are written out inside `trace` on purpose: they run per node and per triangle of every
  * ray, and under test coverage each call and each branch also pays a counter, so the sky trace of a room (millions of rays)
@@ -48,7 +51,8 @@ export function createTracer(world) {
   const entryStack = new Float64Array(STACK_SIZE);
   const state = { nearestDistance: Infinity, nearestTriangle: -1, stopAtAnyHit: false };
 
-  function trace(originX, originY, originZ, directionX, directionY, directionZ, limit, stopAtAnyHit) {
+  function trace(originX, originY, originZ, directionX, directionY, directionZ, limit, stopAtAnyHit, frontFacesOnly = false) {
+    const minimumDeterminant = frontFacesOnly ? FRONT_FACE_MINIMUM_DETERMINANT : -Infinity;
     let nearestDistance = limit;
     let nearestTriangle = -1;
     const inverseX = safeInverse(directionX);
@@ -87,7 +91,7 @@ export function createTracer(world) {
           const secondWeight = (directionX * queryX + directionY * queryY + directionZ * queryZ) / determinant;
           const distance = (edgeSecondX * queryX + edgeSecondY * queryY + edgeSecondZ * queryZ) / determinant;
           // One test for the whole triangle (a parallel triangle divides by zero and fails it too): each separate early exit would cost a counter under coverage.
-          if ((firstWeight >= 0) & (firstWeight <= 1) & (secondWeight >= 0) & (firstWeight + secondWeight <= 1) & (distance >= 0) & (distance < nearestDistance)) {
+          if ((firstWeight >= 0) & (firstWeight <= 1) & (secondWeight >= 0) & (firstWeight + secondWeight <= 1) & (distance >= 0) & (distance < nearestDistance) & (determinant > minimumDeterminant)) {
             nearestDistance = distance;
             nearestTriangle = triangleOrder[slot];
             if (stopAtAnyHit) break search;
