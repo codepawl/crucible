@@ -29,11 +29,35 @@ test('a bloom wider than 1.5 switches the output dither on like the WebGL2 post 
 
 test('the post uniforms pack resolution, grade, grain, bloom strength, time and the dither switch in the order the shader reads', () => {
   const effects = resolveEffects({ saturation: 0.88, contrast: 1.08, temperature: 0.08, vignette: 0.16, grain: 0.012, bloom: { strength: 0.25, radius: 2 } });
-  const packed = packPostUniforms(new Float32Array(12), { width: 960, height: 540, effects, time: 1.5 });
-  const expected = [960, 540, 0, 0, 0.88, 1.08, 0.08, 0.16, 0.012, 0.25, 1.5, 1];
+  const packed = packPostUniforms(new Float32Array(16), { width: 960, height: 540, effects, time: 1.5 });
+  const expected = [960, 540, 0, 0, 0.88, 1.08, 0.08, 0.16, 0.012, 0.25, 1.5, 1, 0, 1 / 480, 1 / 270, 0];
   expected.forEach((value, index) => assert.ok(Math.abs(packed[index] - value) < 1e-6, `slot ${index}`));
-  const plain = packPostUniforms(new Float32Array(12), { width: 4, height: 2, effects: resolveEffects({}) });
-  assert.deepEqual([...plain], [4, 2, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0]);
+  const plain = packPostUniforms(new Float32Array(16), { width: 4, height: 2, effects: resolveEffects({}) });
+  assert.deepEqual([...plain], [4, 2, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, Math.fround(1 / 2), Math.fround(1), 0]);
+});
+
+test('the post uniforms carry the occlusion strength and the texel size of the half resolution occlusion target', () => {
+  const effects = resolveEffects({ ambientOcclusion: 0.8 });
+  assert.equal(webGpuPostEffectsActive(effects), true);
+  const packed = packPostUniforms(new Float32Array(16), { width: 961, height: 540, effects });
+  assert.ok(Math.abs(packed[12] - 0.8) < 1e-6);
+  assert.ok(Math.abs(packed[13] - 1 / 481) < 1e-7, 'the target is ceil(width / 2) wide');
+  assert.ok(Math.abs(packed[14] - 1 / 270) < 1e-7);
+  const off = packPostUniforms(new Float32Array(16), { width: 960, height: 540, effects: resolveEffects({}) });
+  assert.equal(off[12], 0, 'no occlusion packs a zero strength');
+});
+
+test('the post shader applies occlusion after the edge select and before bloom like the WebGL2 post pass', () => {
+  const shader = createWebGpuPostShader({ viewTransform: 'aces' });
+  assert.match(shader, /@binding\(4\) var occlusionTexture: texture_2d<f32>/);
+  const order = ['occlusionTexture', 'directShare', 'bloomTexture, frameSampler'];
+  let position = -1;
+  for (const marker of order) {
+    const found = shader.indexOf(marker, position + 1);
+    assert.ok(found > position, `${marker} comes after the step before it`);
+    position = found;
+  }
+  assert.match(shader, /1\.0 \/ \(1\.0 \+ 0\.4 \* /);
 });
 
 test('a bloom pass packs its texel size, threshold, mode and weight and clears the padding', () => {

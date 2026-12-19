@@ -178,12 +178,12 @@ export const WEBGPU_PART_RULES = Object.freeze({
   sortMeanDepth: refuse('sortMeanDepth requires WebGL2 (#4363)'),
 });
 
-// Depth of field (src/glaze-webgpu-depth-of-field.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
+// Depth of field (src/glaze-webgpu-depth-of-field.js), ambient occlusion (src/glaze-webgpu-ambient-occlusion.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
 // the effects are refused unless they hold their neutral value. A drawn effect needs an hdr renderer (the post pass reads the HDR target).
 const EFFECT_RULES = Object.freeze({
   bloom: refuse('bloom.keepHue requires WebGL2 (#4361)', bloom => isEmpty(bloom) || !bloom.keepHue),
-  ambientOcclusion: refuse('ambient occlusion requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),
-  ambientOcclusionRadius: refuse('ambient occlusion requires WebGL2 (#4361)', () => true),
+  ambientOcclusion: DRAWN,
+  ambientOcclusionRadius: DRAWN,
   vignette: DRAWN,
   grain: DRAWN,
   autoExposure: refuse('auto exposure requires WebGL2 (#4361)'),
@@ -208,6 +208,7 @@ const POST_PASS_EFFECTS = Object.freeze({
   temperature: value => value !== undefined && value !== 0,
   dither: value => value === true,
   depthOfField: blur => blur?.blur > 0,
+  ambientOcclusion: value => value > 0,
 });
 
 function checkEffects(effects, hdr, reasons) {

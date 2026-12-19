@@ -8,6 +8,7 @@ import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { agentGroundPlacement, createAgentGround } from '../src/agent-ground.js';
 import { clayPartsFor } from '../src/clay-look.js';
 import { installCameraEffects, effectsWithFStop } from '../src/camera-effects.js';
+import { effectsNeedingDepth } from '../src/file-scene-depth.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import { loadViewTransformForRendererOptions } from '../src/view-transform-loading.js';
@@ -59,9 +60,10 @@ function frameFor(scene, options, time) {
   return { ...scene.camera, environment: options.environment, effects: effectsWithFStop(effects, scene.camera), exposure, time, lines: scene.environment.lines };
 }
 
-// WebGL2 draws depth of field in an optional stage that reads the scene depth: the same installation the MCP preview makes.
+// WebGL2 draws depth of field in an optional stage that reads the scene depth, and skips ambient occlusion without a depth target:
+// the MCP preview builds its WebGL2 renderer with depth and the stages for every frame, so a frame that reads the depth does here.
 function createWebGl2Renderer(canvas, parts, options, frame) {
-  if (!(frame.effects.depthOfField?.blur > 0)) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
+  if (effectsNeedingDepth(frame.effects).length === 0) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
   return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2', depth: true }).then(installCameraEffects);
 }
 

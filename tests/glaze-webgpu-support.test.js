@@ -203,7 +203,7 @@ test('frames carrying fields the WebGPU renderer does not read are refused', () 
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const refusedEffects = { ambientOcclusion: 0.5, autoExposure: true, motionBlur: { shutter: 0.2 }, bloom: { strength: 1, keepHue: true } };
+  const refusedEffects = { autoExposure: true, motionBlur: { shutter: 0.2 }, bloom: { strength: 1, keepHue: true } };
   for (const [effect, value] of Object.entries(refusedEffects)) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
     assert.equal(verdict.supported, false, effect);
@@ -227,6 +227,14 @@ test('depth of field is drawn on WebGPU, with the thin lens fields the preview c
   const lensFrame = { eye: [0, 1, 3], fStop: 2, focusDistance: 4.5, apertureBlades: 6, apertureRotation: 15, effects: { depthOfField: blur } };
   assert.equal(supportsWebGpuGlazeFrame(lensFrame, { hdr: true }).supported, true);
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { depthOfField: { blur: 0, focusDistance: 5 } } }, { hdr: false }).supported, true, 'a lens that is off needs no HDR target');
+});
+
+test('ambient occlusion is drawn on WebGPU and needs an hdr renderer like the other post effects (#4361)', () => {
+  const occluded = { eye: [0, 1, 3], effects: { ambientOcclusion: 0.8, ambientOcclusionRadius: 1.4 } };
+  assert.deepEqual(supportsWebGpuGlazeFrame(occluded, { hdr: true }), { supported: true, reasons: [], reason: null });
+  assert.equal(supportsWebGpuGlazeFrame(occluded, { hdr: false }).supported, false);
+  assert.match(supportsWebGpuGlazeFrame(occluded, { hdr: false }).reason, /hdr/);
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { ambientOcclusion: 0, ambientOcclusionRadius: 2 } }, { hdr: false }).supported, true, 'an occlusion that is off needs no HDR target');
 });
 
 test('depth of field needs an hdr renderer like the other post effects (#4361)', () => {

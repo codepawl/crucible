@@ -960,13 +960,16 @@ export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
 // resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
+// occlusion: strength, then the texel size of the half-resolution occlusion target.
 struct PostUniforms {
   resolution: vec4<f32>,
   grade: vec4<f32>,
   finish: vec4<f32>,
+  occlusion: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> post: PostUniforms;
 @group(0) @binding(3) var bloomTexture: texture_2d<f32>;
+@group(0) @binding(4) var occlusionTexture: texture_2d<f32>;
 ${transformWgsl}
 ${FULLSCREEN_TRIANGLE_WGSL}
 fn luminance(color: vec3<f32>) -> f32 {
@@ -1012,6 +1015,17 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   var color = select(second, first, secondLuma < minimumLuma || secondLuma > maximumLuma);
   if (maximumLuma - minimumLuma < max(0.03, maximumLuma * 0.125)) {
     color = center;
+  }
+  if (post.occlusion.x > 0.0) {
+    var visibility = 0.0;
+    for (var row = -1; row <= 1; row++) {
+      for (var column = -1; column <= 1; column++) {
+        visibility += textureSampleLevel(occlusionTexture, frameSampler, uv + vec2<f32>(f32(column), f32(row)) * post.occlusion.yz, 0.0).r;
+      }
+    }
+    // Occlusion belongs to indirect light, so pixels already bright from direct light keep less of it.
+    let directShare = 1.0 / (1.0 + 0.4 * luminance(color));
+    color = color * mix(1.0, visibility / 9.0, post.occlusion.x * directShare);
   }
   if (post.finish.y > 0.0) {
     color += textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;

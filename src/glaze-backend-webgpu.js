@@ -47,8 +47,10 @@ import { TranslucentOrder } from './translucent-order.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 import { acquireWebGpuDevice } from './webgpu-device.js';
 import { isBloomActive, resolveEffects } from './effects.js';
-import { WebGpuDepthOfField, isDepthOfFieldActive } from './glaze-webgpu-depth-of-field.js';
-import { WebGpuBloomChain, packPostUniforms, POST_UNIFORM_BYTES, POST_UNIFORM_FLOATS, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
+import { isAmbientOcclusionActive } from './glaze-webgpu-ambient-occlusion.js';
+import { isDepthOfFieldActive } from './glaze-webgpu-depth-of-field.js';
+import { postTargetMethods } from './glaze-webgpu-post-targets.js';
+import { packPostUniforms, POST_UNIFORM_BYTES, POST_UNIFORM_FLOATS, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
 import { probeDevices, resolveBackends, runWithBackends } from './device-policy.js';
 
 const DEFAULT_MSAA_SAMPLES = 4;
@@ -234,6 +236,7 @@ export class WebGPUGlazeRenderer {
     this.projection = mat4.create();
     this.viewProjection = mat4.create();
     this.inverseViewProjection = mat4.create();
+    this.inverseProjectionScratch = mat4.create();
     this.lightProjection = mat4.create();
     this.frustumPlanes = new Float32Array(24);
     this.translucentOrder = new TranslucentOrder(WEBGPU_INSTANCE_FLOATS);
@@ -500,8 +503,7 @@ export class WebGPUGlazeRenderer {
     this.msaaColorTexture?.destroy?.();
     this.msaaDepthTexture?.destroy?.();
     this.hdrResolveTexture?.destroy?.();
-    this.releaseBloomChain();
-    this.releaseDepthOfField();
+    this.releasePostTargets();
     this.targetWidth = width;
     this.targetHeight = height;
 
@@ -537,55 +539,12 @@ export class WebGPUGlazeRenderer {
       });
       this.hdrResolveView = this.hdrResolveTexture.createView();
       device.queue.writeBuffer(this.postUniformBuffer, 0, new Float32Array([width, height, 0, 0]));
-      this.postBindGroup = this.createPostBindGroup(this.fallbackBloomTexture.createView());
+      this.postBindGroup = this.createPostBindGroup();
     } else {
       this.hdrResolveTexture = null;
       this.hdrResolveView = null;
       this.postBindGroup = null;
     }
-  }
-
-  createPostBindGroup(bloomView) {
-    return this.device.createBindGroup({
-      label: 'glaze-webgpu-post-bind-group',
-      layout: this.layouts.postBindGroupLayout,
-      entries: [
-        { binding: 0, resource: this.hdrResolveView },
-        { binding: 1, resource: this.postSampler },
-        { binding: 2, resource: { buffer: this.postUniformBuffer } },
-        { binding: 3, resource: bloomView },
-      ],
-    });
-  }
-
-  releaseBloomChain() {
-    this.bloomChain?.dispose();
-    this.bloomChain = null;
-  }
-
-  releaseDepthOfField() {
-    this.depthOfField?.dispose();
-    this.depthOfField = null;
-  }
-
-  // The depth of field scene texture and pipeline are made on the first frame that blurs, so a scene without it pays nothing.
-  ensureDepthOfField() {
-    this.depthOfField ??= new WebGpuDepthOfField(this.device, {
-      sampler: this.postSampler,
-      depthView: this.msaaDepthView,
-      samples: this.samples,
-      width: this.targetWidth,
-      height: this.targetHeight,
-      colorFormat: this.hdrColorFormat,
-      bytesPerPixel: this.hdrColorFormat === 'rgba16float' ? 8 : 4,
-    });
-  }
-
-  // The bloom targets are made on the first frame that blooms, so a scene without bloom pays nothing for them.
-  ensureBloomChain() {
-    if (this.bloomChain) return;
-    this.bloomChain = new WebGpuBloomChain(this.device, { sampler: this.postSampler, sourceView: this.hdrResolveView, width: this.targetWidth, height: this.targetHeight });
-    this.postBindGroup = this.createPostBindGroup(this.bloomChain.resultView);
   }
 
   /** Group 2: one texture and sampler per material map (white and the default sampler for a missing one) and the map parameters. */
@@ -876,7 +835,7 @@ export class WebGPUGlazeRenderer {
     const depthTargetBytes = this.targetWidth * this.targetHeight * 4 * msaaFactor;
     const shadowBytes = this.shadowMapSize * this.shadowMapSize * 4;
     const tintShadowBytes = this.tintShadowTexture ? TINT_SHADOW_MAP_SIZE * TINT_SHADOW_MAP_SIZE * 8 : 0;
-    const bloomBytes = (this.bloomChain?.byteLength() ?? 0) + (this.depthOfField?.byteLength() ?? 0);
+    const bloomBytes = (this.bloomChain?.byteLength() ?? 0) + (this.depthOfField?.byteLength() ?? 0) + (this.ambientOcclusion?.byteLength() ?? 0);
     const cascadeBytes = this.cascades?.byteLength() ?? 0;
     const targetBytes = colorTargetBytes + hdrResolveBytes + bloomBytes + depthTargetBytes + shadowBytes + tintShadowBytes + cascadeBytes;
     const environmentBytes = (this.activeEnvironment?.bytes ?? 0) + (this.probes?.byteLength() ?? 0);
@@ -1251,12 +1210,14 @@ export class WebGPUGlazeRenderer {
     const effects = resolveEffects(frame.effects);
     const postEffects = webGpuPostEffectsActive(effects);
     if (postEffects && !this.hdr) {
-      throw new Error('Post effects (depth of field, bloom, grade, vignette, grain, dither) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
+      throw new Error('Post effects (depth of field, ambient occlusion, bloom, grade, vignette, grain, dither) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
     }
     const bloomActive = isBloomActive(effects);
     if (bloomActive) this.ensureBloomChain();
     const depthOfFieldActive = isDepthOfFieldActive(effects);
     if (depthOfFieldActive) this.ensureDepthOfField();
+    const ambientOcclusionActive = isAmbientOcclusionActive(effects);
+    if (ambientOcclusionActive) this.ensureAmbientOcclusion();
 
     const clearColor = clearColourFor(this.background, this.transparent);
     const encoder = this.device.createCommandEncoder({ label: 'glaze-webgpu-frame' });
@@ -1303,7 +1264,8 @@ export class WebGPUGlazeRenderer {
         view: this.msaaDepthView,
         depthClearValue: 1.0,
         depthLoadOp: 'clear',
-        depthStoreOp: depthOfFieldActive ? 'store' : 'discard',
+        // Depth of field and occlusion read the scene depth after the pass, so a frame that uses either keeps it.
+        depthStoreOp: depthOfFieldActive || ambientOcclusionActive ? 'store' : 'discard',
       },
       timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0, !this.hdr),
     });
@@ -1452,6 +1414,15 @@ export class WebGPUGlazeRenderer {
         blur: effects.depthOfField.blur,
       });
     }
+    if (ambientOcclusionActive) {
+      drawCalls += this.ambientOcclusion.record(encoder, {
+        inverseProjection: mat4.invert(this.inverseProjectionScratch, this.projection),
+        radius: effects.ambientOcclusionRadius,
+        projectionScale: 0.5 * this.projection[5],
+        aspect: width / height,
+        orthographic: frame.projection === 'orthographic',
+      });
+    }
     if (bloomActive) drawCalls += this.bloomChain.record(encoder, effects.bloom);
 
     if (this.hdr) {
@@ -1511,8 +1482,7 @@ export class WebGPUGlazeRenderer {
     this.msaaColorTexture?.destroy?.();
     this.msaaDepthTexture?.destroy?.();
     this.hdrResolveTexture?.destroy?.();
-    this.releaseBloomChain();
-    this.releaseDepthOfField();
+    this.releasePostTargets();
     this.fallbackBloomTexture?.destroy?.();
     this.whiteTexture?.destroy?.();
     this.defaultMaterialParameters?.destroy?.();
@@ -1527,6 +1497,8 @@ export class WebGPUGlazeRenderer {
     this.backend.dispose();
   }
 }
+
+Object.assign(WebGPUGlazeRenderer.prototype, postTargetMethods);
 
 export async function createWebGpuGlazeRenderer(canvas, parts, options = {}) {
   return WebGPUGlazeRenderer.create(canvas, parts, options);

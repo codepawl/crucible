@@ -100,6 +100,7 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
           { binding: 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
           { binding: 2, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
           { binding: 3, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+          { binding: 4, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         ],
       })
     : null;
