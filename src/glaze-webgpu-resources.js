@@ -1,5 +1,6 @@
 import { mat3, mat4 } from 'gl-matrix';
 import { glassShadowTransmission } from './glaze-webgpu-glass.js';
+import { webGpuInstanceOpacity } from './glaze-webgpu-translucent.js';
 import { geometryBoundingSphere } from './render-culling.js';
 import { materialTags } from './shader-registry.js';
 import { COAT_INSTANCE_OFFSET, coatLobeValues } from './glaze-webgpu-surface-lobes.js';
@@ -149,7 +150,6 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   }
   const color = material.color ?? [0.8, 0.8, 0.8];
   const emissiveColor = material.emissiveColor ?? color;
-  const opacityScale = part.opacityScale?.value ?? 1;
   changed = writeInstanceSlot(target, offset + 28, color[0]) || changed;
   changed = writeInstanceSlot(target, offset + 29, color[1]) || changed;
   changed = writeInstanceSlot(target, offset + 30, color[2]) || changed;
@@ -162,7 +162,7 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   changed = writeInstanceSlot(target, offset + 37, emissiveColor[1]) || changed;
   changed = writeInstanceSlot(target, offset + 38, emissiveColor[2]) || changed;
   changed = writeInstanceSlot(target, offset + 39, hasBaseMap ? 1 : 0) || changed;
-  changed = writeInstanceSlot(target, offset + 40, (material.opacity ?? 1) * opacityScale) || changed;
+  changed = writeInstanceSlot(target, offset + 40, webGpuInstanceOpacity(material, part)) || changed;
   changed = writeInstanceSlot(target, offset + 41, material.alphaCutoff ?? 0.5) || changed;
   changed = writeInstanceSlot(target, offset + 42, ALPHA_MODE_CODES[material.alphaMode ?? 'opaque'] ?? 0) || changed;
   changed = writeInstanceSlot(target, offset + 43, Math.min(material.specular ?? 1, 1)) || changed;

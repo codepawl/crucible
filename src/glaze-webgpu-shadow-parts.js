@@ -26,9 +26,9 @@ export function shadowPartKey(part, idFor) {
   return `${shadowStateOf(part)}${levels}`;
 }
 
-/** Whether a part draws a shadow when `castShadow` is unset: a shadow catcher does not, as on WebGL2. */
+/** Whether a part draws a shadow when `castShadow` is unset: a shadow catcher and additive light do not, as on WebGL2. */
 export function castsShadowByDefault(part) {
-  return part.castShadow ?? part.shadowCatcher !== true;
+  return part.castShadow ?? !(part.shadowCatcher === true || part.material?.alphaMode === 'add');
 }
 
 function validateShadowLods(part, deformed, alphaMode) {

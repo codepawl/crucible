@@ -142,7 +142,7 @@ async function main() {
     }
     const stressFrame = frames.find(frame => frame.name === 'plain-pbr');
     if (stressFrame) {
-      for (const groups of [['repeats'], ['mirrored'], ['mask'], ['blend'], ['single-sided'], ['repeats', 'mirrored', 'mask', 'blend', 'single-sided']]) {
+      for (const groups of [['repeats'], ['mirrored'], ['mask'], ['blend'], ['additive'], ['single-sided'], ['repeats', 'mirrored', 'mask', 'blend', 'additive', 'single-sided']]) {
         const name = groups.length > 1 ? 'ids-stress all' : `ids-stress ${groups[0]}`;
         try {
           const ids = await compareObjectIds(page, stressFrame, options, groups);

@@ -7,9 +7,12 @@ export const OBJECT_ID_BACKGROUND = Object.freeze([0, 0, 0, 255]);
 /** The alpha at or above which a texel of a blended part writes its ID, as in the WebGL2 ID pass. */
 export const OBJECT_ID_BLEND_CUTOFF = 0.5;
 
-/** A shadow-only part joins no colour, depth or ID pass. Every other part the WebGPU renderer draws takes an ID. */
+/**
+ * A shadow-only part joins no colour, depth or ID pass, and an additive part only adds light, so WebGL2 gives it no ID
+ * (`takesObjectIds` in renderer.js). Every other part the WebGPU renderer draws takes an ID.
+ */
 export function partTakesObjectId(part) {
-  return part.shadowOnly !== true;
+  return part.shadowOnly !== true && part.material?.alphaMode !== 'add';
 }
 
 /**
