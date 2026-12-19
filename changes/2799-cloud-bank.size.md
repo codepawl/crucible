@@ -10,3 +10,5 @@
 - scene:gltf-box: The built-in sky shares the existing angular radius with imported lights when looking through a field.
 - scene:gltf-box+lazy: The same sky pass keeps the sun behind clouds after loading a model or the volume addon.
 - entry:crucible-scene+lazy: The optional cloud shader anchors samples in the cloud grid and filters fine detail at long steps so a moving camera can cross the bank without a second render pass.
+- entry:core: The renderer selects cloud sampling for generated grids and releases their cached texture even when bloom is off.
+- entry:core+lazy: The same selection and cleanup work when the scene loads the volume addon on demand.
