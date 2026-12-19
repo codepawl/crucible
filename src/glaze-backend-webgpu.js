@@ -38,7 +38,7 @@ import {
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING, MATERIAL_MAP_PARAMETER_FLOATS, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, createLightingState, updateLightingState } from './lighting.js';
-import { fittedNearPlane, sceneBoundsOfParts } from './near-plane-fit.js';
+import { boundsGrownByParts, fittedNearPlane, sceneBoundsOfParts } from './near-plane-fit.js';
 import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, selectInstances } from './render-culling.js';
 import { fitWorldShadowView, resolveShadowLight, shadowBiasPerSlope, sunShadowMapSize, writeShadowLightMatrix } from './shadow-light.js';
 import { fitStudioShadowView } from './studio-shadow-fit.js';
@@ -140,6 +140,19 @@ export async function createPreferredGlazeBackend(canvas, { backend = 'auto', tr
   return value;
 }
 
+// The byte size of the cascade uniform block (CASCADE_UNIFORM_FLOATS in src/glaze-webgpu-cascades.js), which a renderer
+// without cascades still binds, empty, so it never loads that module.
+export const CASCADE_UNIFORM_BYTES = 352;
+
+/** `shadowCascades` is the object createCascadedShadows returns: the WebGPU renderer reuses its slice fit. */
+function requireCascades(cascades) {
+  if (cascades === null) return null;
+  if (typeof cascades?.fitToCamera !== 'function' || !(cascades.matrices instanceof Float32Array)) {
+    throw new TypeError('shadowCascades must be the object createCascadedShadows({ count }) returns, or null for the single sun map.');
+  }
+  return cascades;
+}
+
 function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv }) {
   pass.setVertexBuffer(0, geometry.positionBuffer);
   if (withNormal) {
@@ -154,7 +167,11 @@ function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { wit
 
 /** WebGPU Glaze renderer supporting opaque/mask/blend PBR, HDRI IBL, compact HDR post, shadows, culling, LODs and deformation (#901). */
 export class WebGPUGlazeRenderer {
-  constructor(backend, parts, options = {}) {
+  /**
+   * Use WebGPUGlazeRenderer.create, which loads the cascade module when `options.shadowCascades` is set. A caller that
+   * constructs the renderer itself with cascades passes that module, `await import('./glaze-webgpu-cascades.js')`.
+   */
+  constructor(backend, parts, options = {}, { cascadeModule = null } = {}) {
     this.backend = backend;
     this.device = backend.device;
     this.gpu = backend.gpu;
@@ -167,6 +184,17 @@ export class WebGPUGlazeRenderer {
     this.samples = Math.max(1, options.samples ?? DEFAULT_MSAA_SAMPLES);
     this.environment = options.environment ?? {};
     this.shadowBounds = options.shadowBounds ?? {};
+    this.shadowCascades = requireCascades(options.shadowCascades ?? null);
+    if (this.shadowCascades && !cascadeModule) {
+      throw new TypeError('WebGPUGlazeRenderer: shadowCascades needs the cascade module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    }
+    this.cascadeModule = this.shadowCascades ? cascadeModule : null;
+    this.cascadeShader = this.cascadeModule?.cascadeShaderSource() ?? null;
+    // The cascade fit reads these WebGL2 renderer fields: the sun it follows, the camera's forward axis and the receivers' box.
+    this.activeLightDirection = [...(this.environment.lightDirection ?? [-3, 6, 4])];
+    this.viewForward = [0, 0, -1];
+    this.receiverBox = undefined;
+    this.tintView = null;
     this.background = options.background ? resolveBackground(options.background) : null;
     this.transparent = Boolean(options.transparent);
     this.viewTransform = options.viewTransform ?? 'aces';
@@ -220,8 +248,10 @@ export class WebGPUGlazeRenderer {
   }
 
   static async create(canvas, parts, options = {}) {
+    // A scene without cascades never downloads the slice code and its WGSL.
+    const cascadeModule = requireCascades(options.shadowCascades ?? null) ? await import('./glaze-webgpu-cascades.js') : null;
     const backend = await WebGPUGlazeBackend.create(canvas, { transparent: Boolean(options.transparent) });
-    return new WebGPUGlazeRenderer(backend, parts, options);
+    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule });
   }
 
   initializeResources() {
@@ -245,6 +275,7 @@ export class WebGPUGlazeRenderer {
     }
 
     this.layouts = createWebGpuBindGroupLayouts(device, { hdr: this.hdr });
+    this.createCascadeResources();
     this.deformDefaults = createWebGpuDeformationDefaults(device);
 
     this.baseSampler = device.createSampler({
@@ -322,6 +353,31 @@ export class WebGPUGlazeRenderer {
     return true;
   }
 
+  /** The slice array of `shadowCascades`, or a one-texel array and an empty block that fill frame bindings 8 and 9 without them. */
+  createCascadeResources() {
+    if (this.shadowCascades) {
+      this.cascades = new this.cascadeModule.WebGpuCascades(this.device, this.shadowCascades, {
+        frameUniformBytes: FRAME_UNIFORM_BYTES,
+        shadowFrameBindGroupLayout: this.layouts.shadowFrameBindGroupLayout,
+      });
+      return;
+    }
+    this.cascades = null;
+    const usage = gpuTextureUsageFlags();
+    this.fallbackCascadeTexture = this.device.createTexture({
+      label: 'glaze-webgpu-cascade-fallback',
+      size: [1, 1, 1],
+      format: 'depth32float',
+      usage: usage.TEXTURE_BINDING | usage.RENDER_ATTACHMENT,
+    });
+    this.fallbackCascadeView = this.fallbackCascadeTexture.createView({ dimension: '2d-array', arrayLayerCount: 1 });
+    this.fallbackCascadeUniforms = this.device.createBuffer({
+      label: 'glaze-webgpu-cascade-fallback-uniforms',
+      size: CASCADE_UNIFORM_BYTES,
+      usage: gpuBufferUsageFlags().UNIFORM,
+    });
+  }
+
   rebuildFrameBindGroups() {
     const environment = this.activeEnvironment ?? this.fallbackEnvironment;
     const tintView = this.tintShadowTextureView ?? this.fallbackTintTextureView;
@@ -338,6 +394,8 @@ export class WebGPUGlazeRenderer {
         { binding: 5, resource: brdfView },
         { binding: 6, resource: environment.clampSampler },
         { binding: 7, resource: tintView },
+        { binding: 8, resource: this.cascades?.arrayView ?? this.fallbackCascadeView },
+        { binding: 9, resource: { buffer: this.cascades?.uniformBuffer ?? this.fallbackCascadeUniforms } },
       ],
     });
     this.tintFrameBindGroup = this.device.createBindGroup({
@@ -727,6 +785,7 @@ export class WebGPUGlazeRenderer {
       }
     }
     this.fitBounds = undefined;
+    if (this.receiverBox) this.receiverBox = boundsGrownByParts(this.receiverBox, parts, { includeMoving: true });
     if (dirtyCaster) {
       this.shadowsDirty = true;
       this.cachedShadowKey = null;
@@ -754,7 +813,8 @@ export class WebGPUGlazeRenderer {
     const shadowBytes = this.shadowMapSize * this.shadowMapSize * 4;
     const tintShadowBytes = this.tintShadowTexture ? TINT_SHADOW_MAP_SIZE * TINT_SHADOW_MAP_SIZE * 8 : 0;
     const bloomBytes = this.bloomChain?.byteLength() ?? 0;
-    const targetBytes = colorTargetBytes + hdrResolveBytes + bloomBytes + depthTargetBytes + shadowBytes + tintShadowBytes;
+    const cascadeBytes = this.cascades?.byteLength() ?? 0;
+    const targetBytes = colorTargetBytes + hdrResolveBytes + bloomBytes + depthTargetBytes + shadowBytes + tintShadowBytes + cascadeBytes;
     const environmentBytes = this.activeEnvironment?.bytes ?? 0;
     return {
       geometryBytes: this.stats.geometryBytes,
@@ -775,8 +835,16 @@ export class WebGPUGlazeRenderer {
   }
 
   computeShadowMapSize(lightDirection = this.environment.lightDirection) {
+    // As on WebGL2, the cascades replace the opaque sun map; the one-texel map stays for the tint pass to test against.
+    if (this.cascades) return 1;
     const resolvedLight = resolveShadowLight(this.world, lightDirection, this.shadowBounds, this.fittedShadowView(lightDirection));
     return sunShadowMapSize(resolvedLight.extent);
+  }
+
+  /** The box around every part where it rests, skinned parts included: where the sun's receivers end, which the cascades read. */
+  receiverBounds() {
+    if (this.receiverBox === undefined) this.receiverBox = sceneBoundsOfParts(this.fitParts, { includeMoving: true });
+    return this.receiverBox;
   }
 
   withFittedNear(frame) {
@@ -942,14 +1010,48 @@ export class WebGPUGlazeRenderer {
     this.createColorDepthTargets(safeWidth, safeHeight);
   }
 
+  deformedShadowPipelines() {
+    if (!this.hasDeformedShadow) return null;
+    return ensureWebGpuDeformedShadowPipelines(this.device, this.pipelines, this.layouts, {
+      depthBias: DEFAULT_SHADOW_DEPTH_BIAS,
+      depthBiasSlopeScale: DEFAULT_SHADOW_SLOPE_BIAS,
+      needsTint: this.hasTintedCasters,
+    });
+  }
+
+  /** Draws the opaque and masked sun casters into a depth pass whose group 0 is already set. Returns the draw calls. */
+  drawOpaqueCasters(pass) {
+    const deformedShadows = this.deformedShadowPipelines();
+    let drawCalls = 0;
+    let activeShadowKey = null;
+    for (const batch of this.opaqueShadowBatches) {
+      const maskMode = batch.alphaMode === 'mask' ? 'mask' : 'opaque';
+      const shadowKey = `${maskMode}:${batch.deformed ? 1 : 0}`;
+      if (shadowKey !== activeShadowKey) {
+        const targetPipeline = batch.deformed
+          ? (maskMode === 'mask' ? deformedShadows.shadowMaskPipeline : deformedShadows.shadowPipeline)
+          : (maskMode === 'mask' ? this.pipelines.shadowMaskPipeline : this.pipelines.shadowPipeline);
+        pass.setPipeline(targetPipeline);
+        activeShadowKey = shadowKey;
+      }
+      pass.setBindGroup(1, batch.identityInstanceBindGroup);
+      if (batch.deformed) {
+        pass.setBindGroup(2, maskMode === 'mask' ? batch.materialBindGroup : this.defaultMaterialBindGroup);
+        pass.setBindGroup(3, batch.deform.bindGroup);
+      } else if (maskMode === 'mask') {
+        pass.setBindGroup(2, batch.materialBindGroup);
+      }
+      drawIndexedGeometry(pass, batch, batch.instanceCount, 0, {
+        withNormal: false,
+        withUv: maskMode === 'mask',
+      });
+      drawCalls += 1;
+    }
+    return drawCalls;
+  }
+
   recordShadowPasses(encoder, { isFirstFramePass, isLastFramePass }) {
-    const deformedShadows = this.hasDeformedShadow
-      ? ensureWebGpuDeformedShadowPipelines(this.device, this.pipelines, this.layouts, {
-          depthBias: DEFAULT_SHADOW_DEPTH_BIAS,
-          depthBiasSlopeScale: DEFAULT_SHADOW_SLOPE_BIAS,
-          needsTint: this.hasTintedCasters,
-        })
-      : null;
+    const deformedShadows = this.deformedShadowPipelines();
     let drawCalls = 0;
 
     const shadowPass = encoder.beginRenderPass({
@@ -963,32 +1065,10 @@ export class WebGPUGlazeRenderer {
       },
       timestampWrites: this.gpuTimer?.timestampWrites(isFirstFramePass, isLastFramePass && !this.hasTintedCasters),
     });
-    if (this.hasOpaqueCasters) {
+    // With cascades the sun map stays cleared, as on WebGL2: the slices hold the opaque casters.
+    if (this.hasOpaqueCasters && !this.cascades) {
       shadowPass.setBindGroup(0, this.shadowFrameBindGroup);
-      let activeShadowKey = null;
-      for (const batch of this.opaqueShadowBatches) {
-        const maskMode = batch.alphaMode === 'mask' ? 'mask' : 'opaque';
-        const shadowKey = `${maskMode}:${batch.deformed ? 1 : 0}`;
-        if (shadowKey !== activeShadowKey) {
-          const targetPipeline = batch.deformed
-            ? (maskMode === 'mask' ? deformedShadows.shadowMaskPipeline : deformedShadows.shadowPipeline)
-            : (maskMode === 'mask' ? this.pipelines.shadowMaskPipeline : this.pipelines.shadowPipeline);
-          shadowPass.setPipeline(targetPipeline);
-          activeShadowKey = shadowKey;
-        }
-        shadowPass.setBindGroup(1, batch.identityInstanceBindGroup);
-        if (batch.deformed) {
-          shadowPass.setBindGroup(2, maskMode === 'mask' ? batch.materialBindGroup : this.defaultMaterialBindGroup);
-          shadowPass.setBindGroup(3, batch.deform.bindGroup);
-        } else if (maskMode === 'mask') {
-          shadowPass.setBindGroup(2, batch.materialBindGroup);
-        }
-        drawIndexedGeometry(shadowPass, batch, batch.instanceCount, 0, {
-          withNormal: false,
-          withUv: maskMode === 'mask',
-        });
-        drawCalls += 1;
-      }
+      drawCalls += this.drawOpaqueCasters(shadowPass);
     }
     shadowPass.end();
 
@@ -1035,8 +1115,19 @@ export class WebGPUGlazeRenderer {
       depthFormat: this.depthFormat,
       samples: this.samples,
       viewTransform: this.viewTransform,
+      cascades: this.cascadeShader,
     });
     return { key, pipeline };
+  }
+
+  /** Fits the slices to this frame's camera and uploads them. Returns the layers whose casters must be drawn again. */
+  updateCascades(castersChanged, viewportHeight) {
+    if (!this.cascades) return [];
+    this.viewForward = [-this.view[2], -this.view[6], -this.view[10]];
+    const { layers, reallocated } = this.cascades.update(this, castersChanged);
+    if (reallocated) this.rebuildFrameBindGroups();
+    this.cascades.writeUniforms({ sunAngularRadius: this.environment.sunAngularRadius, tintView: this.tintView, viewportHeight });
+    return layers;
   }
 
   render(frame) {
@@ -1069,7 +1160,7 @@ export class WebGPUGlazeRenderer {
     if (redrawShadows) {
       const fitted = this.fittedShadowView(lightDirection);
       const resolvedLight = resolveShadowLight(this.world, lightDirection, this.shadowBounds, fitted);
-      const wantedShadowSize = sunShadowMapSize(resolvedLight.extent);
+      const wantedShadowSize = this.cascades ? 1 : sunShadowMapSize(resolvedLight.extent);
       if (wantedShadowSize !== this.shadowMapSize) {
         this.shadowMapSize = wantedShadowSize;
         this.createShadowResources(wantedShadowSize);
@@ -1077,7 +1168,10 @@ export class WebGPUGlazeRenderer {
       }
       writeShadowLightMatrix(this.lightProjection, resolvedLight);
       this.cachedShadowBias = shadowBiasPerSlope(resolvedLight, this.shadowMapSize);
+      // The soft cascade filter widens the tint penumbra with the gap to the caster, in metres, as on WebGL2.
+      this.tintView = { depthRange: resolvedLight.far - resolvedLight.near, uvPerMetre: 1 / (2 * resolvedLight.extent), biasPerSlope: shadowBiasPerSlope(resolvedLight, TINT_SHADOW_MAP_SIZE) };
     }
+    for (let axis = 0; axis < 3; axis++) this.activeLightDirection[axis] = lightDirection[axis];
     if (rebindFrame) this.rebuildFrameBindGroups();
 
     mat4.lookAt(this.view, frame.eye, frame.target ?? [0, 1.2, 0], frame.up ?? [0, 1, 0]);
@@ -1086,6 +1180,7 @@ export class WebGPUGlazeRenderer {
     mat4.invert(this.inverseViewProjection, this.viewProjection);
     extractFrustumPlanes(this.viewProjection, this.frustumPlanes);
     const pixelsPerUnit = 0.5 * height * this.projection[5];
+    const cascadeLayers = this.updateCascades(redrawShadows, height);
 
     this.writeFrameUniforms(frame, environment, this.cachedShadowBias, this.hasOpaqueCasters, this.hasTintedCasters);
 
@@ -1107,6 +1202,14 @@ export class WebGPUGlazeRenderer {
       drawCalls += this.recordShadowPasses(encoder, { isFirstFramePass: true, isLastFramePass: false });
       this.shadowsDirty = false;
       this.cachedShadowKey = lightKey;
+    }
+    if (cascadeLayers.length > 0) {
+      drawCalls += this.cascades.record(encoder, cascadeLayers, {
+        frameFloats: this.frameUniformFloats,
+        lightProjectionOffset: FRAME_UNIFORM_OFFSETS.lightProjection,
+        drawCasters: pass => (this.hasOpaqueCasters ? this.drawOpaqueCasters(pass) : 0),
+        timestampWrites: this.gpuTimer ? first => this.gpuTimer.timestampWrites(first && !redrawShadows, false) : null,
+      });
     }
 
     const swapView = this.backend.context.getCurrentTexture().createView();
@@ -1135,7 +1238,7 @@ export class WebGPUGlazeRenderer {
         depthLoadOp: 'clear',
         depthStoreOp: 'discard',
       },
-      timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows, !this.hdr),
+      timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0, !this.hdr),
     });
     const showEnvironmentBackground = Boolean(environment.map?.showBackground) && !this.activeEnvironment?.isFallback;
     if (showEnvironmentBackground) {
@@ -1313,6 +1416,9 @@ export class WebGPUGlazeRenderer {
     this.shadowTexture?.destroy?.();
     this.tintShadowTexture?.destroy?.();
     this.fallbackTintTexture?.destroy?.();
+    this.cascades?.dispose();
+    this.fallbackCascadeTexture?.destroy?.();
+    this.fallbackCascadeUniforms?.destroy?.();
     this.msaaColorTexture?.destroy?.();
     this.msaaDepthTexture?.destroy?.();
     this.hdrResolveTexture?.destroy?.();

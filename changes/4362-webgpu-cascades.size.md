@@ -1,0 +1,1 @@
+- entry:glaze-webgpu+lazy: cascaded sun shadows on WebGPU (the slice passes and the WGSL soft filter) load only for a scene with cascades, so a scene without them downloads 1.5 KB more and not 5 KB

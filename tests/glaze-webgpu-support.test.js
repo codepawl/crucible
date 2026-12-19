@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { createCascadedShadows } from '../src/cascaded-shadows.js';
 import { ENVIRONMENT_FIELDS } from '../src/agent-look.js';
 
 import {
@@ -80,12 +81,19 @@ test('every environment key the renderer, the lighting state and the recipe reso
 });
 
 test('environments carrying wetness, puddles or light linking are refused', () => {
-  for (const environment of [{ wetness: 0.5 }, { puddles: { coverage: 0.3 } }, { keyAffects: ['a'] }, { shadowCascades: 3 }, { frameOverlay: { text: [{ text: 'TITLE' }] } }]) {
+  for (const environment of [{ wetness: 0.5 }, { puddles: { coverage: 0.3 } }, { keyAffects: ['a'] }, { frameOverlay: { text: [{ text: 'TITLE' }] } }]) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { environment });
     assert.equal(verdict.supported, false, Object.keys(environment)[0]);
     assert.match(verdict.reason, /\(#\d{4}\)$/);
   }
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { fogDensity: 0.02, fogColor: [0.4, 0.5, 0.6], wetness: 0, sky: {} } }).supported, true);
+});
+
+test('cascaded sun shadows draw on WebGPU (#4362)', () => {
+  const cascades = createCascadedShadows({ count: 3 });
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { shadowCascades: cascades }).supported, true);
+  // The environment count only picks the renderer option upstream (effectiveShadowCascades), so it is not refused either.
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { shadowCascades: cascades, environment: { shadowCascades: 3, sunAngularRadius: 0.02 } }).supported, true);
 });
 
 test('every refused entry names the issue that will port it', () => {
@@ -115,7 +123,7 @@ test('a plain PBR scene stays supported', () => {
 });
 
 test('options outside the allowlist are refused with the issue that ports them', () => {
-  const refusedOptions = { clipPlanes: [[0, 1, 0, 0]], shadowCascades: {}, shading: 'flat', look: {}, reversedDepth: true, exactFrames: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
+  const refusedOptions = { clipPlanes: [[0, 1, 0, 0]], shading: 'flat', look: {}, reversedDepth: true, exactFrames: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
   for (const [name, value] of Object.entries(refusedOptions)) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { [name]: value });
     assert.equal(verdict.supported, false, name);

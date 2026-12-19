@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.29.0
+
+- Added the device policy module: one `backend` vocabulary (`auto`, `webgpu`, `webgl2`, `wasm`, `cpu`), one probe, one fallback order and a `device` run report, with the shared WebGPU device opened at the engine-wide limits so a bake and a renderer share it (#4351)
+- Made the WebGPU scene check fail closed: a renderer option, material field, part field, frame field or installed pass that WebGPU does not draw now sends `auto` to WebGL2 with a reason, so a scene never loses an effect or a colour texture; the verdict is `{ supported, reasons }` and `createPreferredGlazeBackend` resolves through the device policy and reports `deviceReport` (#4357)
+- The mesh-map and light bakes report what ran in a `device` field, the light bake accepts `backend: "auto"` and refuses `gpu`, `webgpu` and `native` when its options are checked (#4358)
+- Draw the colour `map`, normal, metallic-roughness, occlusion and emissive texture maps on the WebGPU renderer, so most glTF scenes no longer fall back to WebGL2 (#4360).
+- Drew bloom, saturation, contrast, temperature, vignette, grain, dither and distance fog on the WebGPU Glaze renderer with the same thresholds, mip chain, curves, noise and fog as WebGL2, so default recipes (default bloom 0.12) pass the WebGPU support check and run on WebGPU; ambient occlusion, motion blur, depth of field, auto exposure, fade and `bloom.keepHue` still go to WebGL2 (#4361); every environment key is now classified, and wet surfaces, puddles, light linking and shadow cascades in an environment go to WebGL2 (#4361)
+- The MCP preview awaits object ids for `scene_look` and `scene_review` labels and overlays, and the WebGL2 renderer reads ids through the same `readObjectIds` and `objectIdTable` calls as WebGPU (#4364)
+- Read object ids back on the WebGPU renderer with `await renderer.readObjectIds(frame)`, which returns the same bytes as the WebGL2 object ID pass, so scene_look labels, review pins and picking have a WebGPU path (#4364).
+- A second `crucible-mcp` started with a `--jobs` folder another live server owns now renders in its own slot under `servers/`, and a render job that `--memory` cannot hold at the size asked for, 1080p included, fails with the `--memory` it needs instead of coming back smaller (#4377)
+- Breaking: a `--jobs` folder whose `servers/` slots still hold jobs cannot be opened by crucible-mcp 0.28.0 or older; release those jobs, or delete `servers/`, before you downgrade (#4377)
+- Finish a title still inside Crucible: `chromaticAberration` and `scanlines` post steps, `environment.frameOverlay` for tracked type in three bundled fonts and a catalog image mask or overlay, up to 8 post passes of 12 KB each that share two full-size targets and count in the memory budget, and `bloom.keepHue` waits for its program instead of drawing plain bloom on the first frames.
+- Recipe errors say when a geo type needs `schemaVersion: 2` and how to size a mesh base, `set-material` takes `pattern: null` to remove a pattern, `sweep.resolution` goes up to 256, and floating checks leave parts alone on scenes with `environment.ground: false` (#4381)
+- Agent notes no longer mention the removed path tracer: the `fresnel`, `material.retro`, `material.waterGlint`, `wetness`, texture set, texture sequence and post pass notes, and the local volume winding error, which now says to flip the faces.
+- A node hidden by a shot's `hiddenNodes`, by `visible: false` or by a hidden collection no longer lights the scene: it leaves the light bake, the floor sky and the chrome reflections of the frames where it is hidden, and a crossfade between two shots that hide different nodes stages each set once (#4396)
+- The site drops its separate /install page: setup lives in the MCP guide in the docs, and old /install links open that guide or Crucible Studio (#4402)
+- Fixed a crossfade between shots that hide different nodes in a baked scene: the preview now swaps the textured staged parts in place instead of rebuilding its renderer twice per frame, so the crossfade takes about 1.2 times a hidden shot (it draws two shots a frame) instead of 2 times, and its first frames are the outgoing shot instead of black (#4405)
+- A scene recipe with `uv_unwrap` method `semantic` now builds in the browser preview, in `edits` and in `stack`, instead of failing with a missing foil_wasm error (#4406)
+- Semantic `uv_unwrap` (foil) now maps flat charts exactly: a flat chart with a hole no longer comes out sheared, so planar faces on boolean parts keep square texels (#4406)
+- Docs tables fit their column on desktop and turn into labelled cards on phones, shell commands wrap instead of running off the edge, and learn-page links no longer point at unpublished or relative files (#4412)
+- A node hidden for a frame (a shot's `hiddenNodes`, `visible: false`, a hidden collection) now also leaves the light bake of scenes that settle their bake in slices after an edit and of scenes with `bake.rebake`, so it leaves no bounce light there either (#4413)
+- A timeline callout on a skinned or morphed node now points at the mesh as drawn instead of its rest pose, and all callouts of a frame share one bounds measurement instead of one each (#4414)
+- The site top bar shows the CodePawl account button, with Account and Plan opening in a dialog on the page (#4415)
+- Docs links whose text holds code render as links, every table becomes labelled cards on phones, long paths in shell blocks wrap, and the FAQ points to Crucible Studio on the web (#4422)
+- The site top bar no longer shows the release version next to the logo.
+- crucible.codepawl.com/pricing now redirects to the Crucible Studio plans on studio.codepawl.com/pricing, and the engine site drops its Pricing page and nav link (#4425)
+- The docs and the site describe Crucible on its own terms: the FAQ, the guide intro, the web bundle and level-of-detail guides no longer measure it against another engine, and the WebGPU decision record leaves the site (#4430)
+- Build a folded five- or seven-lobed maple leaf with `createMapleLeaf` in the vegetation addon (#4431).
+- The site pages use the CodePawl brand kit's slim monochrome scrollbar, the same one codepawl.com and Crucible Studio use (#4433)
+- A release build removes copies of guides that are no longer published from public/, so a deploy stops serving a page that was taken down (#4435)
+- The site top bar no longer flashes Sign in before the account button draws the avatar, and the account button now sits before Open Studio as it does on codepawl.com (#4439)
+- Added a slow ambient backdrop to the site pages: low alpha pastel fields that drift and change colour over about a minute with transform and opacity only, static under reduced motion (#4444)
+- Fit the vertical field of view and lens shift to landmarks in one photo with `fitLens` in the reference-fit addon (#4445).
+- The homepage code sample no longer shows a blank line under every line, a phone gets a menu for the page links the top bar hides, the install card shows the scoped package name its code sample imports, and the image tiles lose their label pills (#4448)
+
 ## 0.28.0
 
 - Replace the showcase data center scene with a hydroelectric dam showcase (keep airport and port) and blend live planar reflections onto `tag: 'water'` materials in `waterHook` (#2758)

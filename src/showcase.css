@@ -1,5 +1,5 @@
 /* The showcase page: one live scene at a time, picked with quiet icon+text tabs. */
-.showcase-stage { display: grid; gap: 16px; }
+.showcase-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .showcase-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 24px; }
 .showcase-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .showcase-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -320,6 +320,8 @@ body.site .atmosphere-reset .icon { width: 13px; height: 13px; flex: none; }
   pointer-events: none;
 }
 #showcase-status[data-kind=error] { border-radius: 10px; color: var(--error); }
+/* Once the first part is on screen the rest loads behind it, so the chip moves to a corner and leaves the scene in view. */
+#showcase-status[data-phase=rest] { left: 16px; top: 16px; padding: 8px 12px; transform: none; font-size: 13px; }
 /* Stays after the scene loads; sits at the top so it covers neither the loading chip nor the reset button. */
 #showcase-notice {
   position: absolute;
@@ -358,12 +360,9 @@ body.site .atmosphere-reset .icon { width: 13px; height: 13px; flex: none; }
 body.site .showcase-credits .section-icon { width: 16px; height: 16px; flex: none; }
 .showcase-credits ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 body.site .showcase-credits a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-body.site.showcase > main { grid-template-columns: minmax(0, 1fr); }
+/* The footer keeps its own top margin, so the page adds none under the last section. */
+body.site.showcase > main { grid-template-columns: minmax(0, 1fr); padding-bottom: 0; }
 .showcase-cook { display: grid; gap: 20px; }
-#showcase-cook-title,
-#community-title { display: inline-flex; align-items: center; gap: 10px; }
-body.site #showcase-cook-title .section-icon,
-body.site #community-title .section-icon { width: 22px; height: 22px; flex: none; opacity: .82; }
 #community-email { display: inline-flex; align-items: center; gap: 7px; }
 body.site #community-email .icon { width: 15px; height: 15px; flex: none; }
 .showcase-cook-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
@@ -377,7 +376,7 @@ body.site .showcase-cook figcaption a { color: var(--text); text-decoration: und
 .showcase-community { display: grid; gap: 20px; }
 .community-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .community-grid[hidden] { display: none; }
-.community-empty-slot { display: grid; gap: 6px; padding: 24px; border: 1px dashed var(--border); border-radius: var(--panel-radius); color: var(--muted); font-size: 14px; }
+.community-empty-slot { display: grid; gap: 4px; padding: 20px 24px; border: 1px dashed var(--border); border-radius: var(--panel-radius); color: var(--muted); font-size: 14px; }
 .community-empty-slot strong { color: var(--text); font-weight: 600; font-size: 15px; }
 .community-grid figure { margin: 0; display: grid; gap: 12px; }
 .community-grid img { display: block; width: 100%; height: auto; border: 0; border-radius: var(--media-round); background: var(--layer-oat); }
@@ -400,6 +399,15 @@ body.site .community-grid figcaption a { color: var(--text); text-decoration: un
   .showcase-cook-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
+  /* The three scene names do not fit one row on a phone, so the row scrolls instead of leaving one name alone below. */
+  .showcase-controls, .showcase-tabs { flex-wrap: nowrap; max-width: 100%; min-width: 0; }
+  .showcase-controls { overflow-x: auto; scrollbar-width: none; margin-inline: -4px; padding-inline: 4px; }
+  .site .showcase-controls button { flex: none; padding: 6px 12px; font-size: 13.5px; }
+  /* A 4:5 frame keeps the aircraft from being cropped to a sliver in portrait. */
+  #showcase-viewport { height: auto; aspect-ratio: 4 / 5; max-height: 62vh; }
+  #showcase-status[data-phase=rest] { left: 10px; top: 10px; max-width: calc(100% - 150px); }
+  .site .showcase-toolbar .showcase-reset span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .site .showcase-toolbar .showcase-reset { padding: 4px 8px; }
   .showcase-frame { border-radius: var(--media-round); }
   .showcase-toolbar { left: 10px; right: 10px; bottom: 10px; max-width: none; justify-content: space-between; padding: 3px; }
   .showcase-viewpoints { flex: 1 1 auto; display: flex; }
@@ -411,4 +419,11 @@ body.site .community-grid figcaption a { color: var(--text); text-decoration: un
 }
 @media (max-width: 600px) {
   .community-grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* On the narrowest phones the camera buttons drop their icons so the three names and Reset stay on one row,
+   and the lede keeps room for three lines so the frame does not move when the scene changes. */
+@media (max-width: 380px) {
+  body.site .showcase-viewpoints .icon { display: none; }
+  .site .showcase-toolbar button { padding: 4px 6px; }
+  .showcase-head .page-lede { min-height: 3lh; }
 }
