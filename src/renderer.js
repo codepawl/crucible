@@ -10,6 +10,7 @@ import { postFragment, createPostFragment, GRID_MOTION_STEP, GRID_DETAIL_STEP, N
 let bloomPyramidPromise = null;
 const loadBloomPyramid = () => (bloomPyramidPromise ??= import('./bloom-pyramid.js'));
 import { fullscreenVertex, ProgramNotReady } from './gl-program.js';
+import { retryUntilLinked } from './program-preparation.js';
 import { ambientOcclusionFragment } from './ambient-occlusion.js';
 import { planRenderSize, estimateTextureBytes, estimateFrameBytes, memoryBudgetError, automaticBudgetCeilingMiB } from './budget.js';
 import { applyProjection } from './camera.js';
@@ -395,34 +396,6 @@ export function shaderFeatureRepresentatives(parts) {
   }
   if (instancedPair) for (const part of instancedPair) if (!representatives.includes(part)) representatives.push(part);
   return representatives.length > 0 ? representatives : parts.slice(0, 1);
-}
-
-// Runs `attempt` while the context is being prepared: each program it meets that the driver has not finished stops it
-// (ProgramNotReady), the driver's thread keeps building while this waits in short timers, then it runs again. Past the
-// deadline it runs once more outside preparing, which links what is left in one block.
-async function retryUntilLinked(renderer, attempt, timeoutMilliseconds) {
-  const backend = backendFor(renderer);
-  const deadline = performance.now() + timeoutMilliseconds;
-  backend.setPreparing(true);
-  try {
-    for (;;) {
-      // dispose() may have run during any wait below: its programs are deleted and a draw would leak and raise GL errors.
-      if (renderer.disposed) return false;
-      try {
-        attempt();
-        return true;
-      } catch (error) {
-        if (!(error instanceof ProgramNotReady)) throw error;
-        while (!renderer.disposed && !backend.isProgramLinkComplete(error.program) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 8));
-        if (renderer.disposed) return false;
-        if (performance.now() >= deadline) break;
-      }
-    }
-  } finally {
-    backend.setPreparing(false);
-  }
-  attempt();
-  return false;
 }
 
 export function shaderFeaturesOfParts(parts) {
