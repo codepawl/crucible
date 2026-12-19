@@ -9,3 +9,4 @@
 - scene:lit-box+lazy: The same sky pass works when the volume module loads after the first frame.
 - scene:gltf-box: The built-in sky shares the existing angular radius with imported lights when looking through a field.
 - scene:gltf-box+lazy: The same sky pass keeps the sun behind clouds after loading a model or the volume addon.
+- entry:crucible-scene+lazy: The optional cloud shader shares sample distances between adjacent rays and filters fine detail at long steps so moving cameras avoid screen-space speckles without a second render pass.
