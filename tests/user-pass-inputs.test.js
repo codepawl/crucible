@@ -149,6 +149,64 @@ test('objectIdAt reads the raw 24-bit part ID, past the 16 part cap of the objec
   });
 });
 
+test('dense normal passes match the material program as the camera moves', async context => {
+  await withDevServerPage(context, async page => {
+    const results = await page.evaluate(async camera => {
+      const { sphere, box } = await import('/src/geometry.js');
+      const { CrucibleRenderer } = await import('/src/renderer.js');
+      const { installRenderPasses } = await import('/src/render-passes.js');
+      const material = { tag: 'surface', color: [0.6, 0.7, 0.8], metallic: 0, roughness: 0.9 };
+      const matrix = x => new Float32Array([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, x, 0, 0, 1]);
+      const dense = sphere(96, 72);
+      const parts = [
+        { name: 'dense', geometry: dense, matrix: matrix(-1), material: { ...material, doubleSided: true } },
+        { name: 'small', geometry: box(0, 1), matrix: matrix(1), material },
+      ];
+      const results = [];
+      for (const reversedDepth of [false, 'auto']) {
+        const canvas = document.createElement('canvas');
+        canvas.style.cssText = 'width:96px;height:96px;display:block';
+        document.body.append(canvas);
+        const renderer = new CrucibleRenderer(canvas, parts, { ground: false, pixelRatio: 1, samples: 1, reversedDepth });
+        renderer.resize();
+        installRenderPasses(renderer);
+        const pass = renderer.passSupport;
+        pass.capturing = true;
+        const draw = pass.drawRigidNormal;
+        let fast = 0;
+        const gl = canvas.getContext('webgl2');
+        function capture(frame, enabled) {
+          pass.drawRigidNormal = (...args) => {
+            const used = enabled && draw(...args);
+            if (used) fast++;
+            return used;
+          };
+          pass.invalidateNormals();
+          renderer.render(frame);
+          const pixels = new Uint8Array(canvas.width * canvas.height * 4);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pass.framebuffer);
+          gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          return pixels;
+        }
+        for (const x of [1, 4]) {
+          const frame = { ...camera, eye: [x, 5, 9], pass: 'normal' };
+          const reference = capture(frame, false);
+          const actual = capture(frame, true);
+          results.push([fast, actual.every((value, i) => value === reference[i]), new Set(actual).size > 8, gl.getError()]);
+        }
+        capture({ ...camera, pass: 'albedo' }, true);
+        results.push(fast);
+        renderer.dispose();
+        canvas.remove();
+      }
+      return results;
+    }, CAMERA);
+    const oneMode = [[1, true, true, 0], [2, true, true, 0], 2];
+    assert.deepEqual(results, [...oneMode, ...oneMode]);
+  });
+});
+
 test('a repeated static normal input skips the geometry draw until the camera or parts move', async context => {
   await withDevServerPage(context, async page => {
     const fragment = 'vec4 userPass(vec2 uv) { return vec4(normalAt(uv) * 0.5 + 0.5, 1.0); }';

@@ -3084,6 +3084,7 @@ export class CrucibleRenderer {
   }
 
   drawBatch(batch, textured = false, selection = null, levelSet = batch) {
+    if (textured && this.renderingPass && this.passSupport?.drawRigidNormal?.(batch, selection, createVertexShader)) return;
     const backend = backendFor(this);
     if (this.hasMorphs) {
       const uniforms = textured ? this.uniforms : this.depthMorphUniforms;
@@ -3150,6 +3151,11 @@ export class CrucibleRenderer {
       }
     }
     if (textured && !this.benchmark && this.shaderFeatures?.has('instanced') === false)this.setSingleInstanceUniforms(batch.instanceData);
+    this.drawBatchGeometry(batch, textured, selection, levelSet);
+  }
+
+  drawBatchGeometry(batch, textured, selection, levelSet) {
+    const backend = backendFor(this);
     // A reflecting matrix reverses screen winding: clockwise triangles are the front faces of a mirrored batch.
     if (batch.mirrored) backend.setFrontFaceClockwise(true);
     // The shadow pass (not textured) draws the whole index buffer; its order does not matter there.
