@@ -8,6 +8,8 @@ import { clearFlushParts, resolveFlushParts } from '../src/coplanar-overlap.js';
 import { carryFrameFlush, flushOrderOf, frameFlushes } from '../src/depth-layer.js';
 import { framePositions, registerFrameFlush } from '../src/flush-frame.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
+import { drawRanked, updateWaterRanks } from '../src/glaze-webgpu-flush.js';
+import { uploadLiveWater } from '../src/glaze-webgpu-water.js';
 import { markLiveGeometry } from '../src/live-geometry.js';
 
 function sheet(name, scale = 1, tag = 'surface') {
@@ -163,4 +165,28 @@ test('two sampled particle systems can overlap, expire and return on a seek', ()
     if (time === 2) assert.equal(order, null);
     else assert.deepEqual(order.ranges, [{ ...raised, count: 36 }]);
   }
+});
+
+test('a live water batch updates all four streams, and the culled draw reads the surviving instance rank', () => {
+  const first = sheet('first', 1, 'water');
+  markLiveGeometry(first.geometry, { reindexed: true });
+  const parts = [first, { ...first, name: 'second', matrix: mat4.create() }];
+  resolveFlushParts(parts);
+  const batch = {
+    parts, instanceCount: 2, depthLayer: 0, indexCount: 3, water: { surface: true },
+    positionBuffer: 'positions', normalBuffer: 'normals', indexBuffer: 'indices', skyVisibilityBuffer: 'sky',
+  };
+  const writes = [];
+  const device = { queue: { writeBuffer: (buffer, offset, data) => writes.push([buffer, data.length]) } };
+  const renderer = { device, waterModule: {}, sceneParts: parts, batches: [batch], frameFlush: frameFlushes.get(parts) };
+  assert.equal(uploadLiveWater(renderer, batch), true);
+  assert.deepEqual(writes, [['positions', 9], ['normals', 9], ['indices', 3], ['sky', 3]]);
+  updateWaterRanks(renderer, { time: 1 });
+  const calls = [];
+  const pass = { drawIndexed: (...args) => calls.push(args) };
+  assert.equal(drawRanked(pass, { ...batch, instanceOrder: [1] }, 1, 0), 1);
+  assert.deepEqual(calls, [[3, 1, 0, 0, 2 ** 24]]);
+  parts[1].matrix[14] = 4;
+  updateWaterRanks(renderer, { time: 2 });
+  assert.equal(batch.frameRanges, undefined);
 });

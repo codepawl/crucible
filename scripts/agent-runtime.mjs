@@ -290,6 +290,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   // Set by submitJob for the one job that may run; runJob takes it. Kept in the job folder, the history never leaves the machine.
   let estimateForNextJob;
   let softwareWebGlFallback = false;
+  let lastDrawDevice = null;
   let cachedSkillSyncMismatch;
   function resolveBundledPackageRoot() {
     let candidate = dirname(fileURLToPath(import.meta.url));
@@ -341,6 +342,11 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     }
     cachedSkillSyncMismatch = mismatched.length > 0 ? `${mismatched.join(', ')} differ from ${packageMetadata.version}` : null;
     return cachedSkillSyncMismatch;
+  }
+  // The device of the latest draw, for scene_capabilities (epic #4350 step 6).
+  function recordDrawDevice({ renderer: drawn, graphics, rendererFallback }) {
+    if (typeof drawn === 'string') lastDrawDevice = { renderer: drawn, ...(typeof graphics === 'string' ? { graphics } : {}), ...(rendererFallback ? { rendererFallback } : {}) };
+    recordRendererGraphics(graphics);
   }
   function recordRendererGraphics(graphics) {
     if (backend === 'gpu' && typeof graphics === 'string' && /swiftshader|llvmpipe|software/i.test(graphics)) {
@@ -1031,6 +1037,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     }
     openSessionIds.add(sessionId);
     if (hasBake) bakedSessionIds.add(sessionId);
+    if (result.render) recordDrawDevice(result.render);
   }
 
   // Streamed texture sequences: reads the frames a motion time needs from the catalog and sends them to the page, which decodes
@@ -1303,8 +1310,11 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         metrics.renderSeconds += drawSeconds;
         metrics.captureSeconds += roundTripSeconds - drawSeconds;
         if (backend === 'cpu' && !/swiftshader/i.test(rendered.graphics)) throw new Error('CPU job did not select SwiftShader.');
-        recordRendererGraphics(rendered.graphics);
+        recordDrawDevice(rendered);
         metrics.graphics = rendered.graphics;
+        metrics.renderer = rendered.renderer;
+        if (rendered.rendererFallback) metrics.rendererFallback = rendered.rendererFallback;
+        else delete metrics.rendererFallback;
         metrics.width = width;
         metrics.height = height;
         metrics.estimatedBytes = rendered.estimatedBytes;
@@ -1510,7 +1520,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return {
         scene: { ...AGENT_SCENE_CAPABILITIES, sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
         sceneLimits: SCENE_LIMITS,
-        preview: { backend, memoryBudgetMiB: memory, maximumWidth: 1024, maximumHeight: 1024, maximumImageBytes: MAXIMUM_IMAGE_BYTES, maximumActiveScenes: SCENE_STORE_LIMITS.maxOpenScenes, maximumOpenSceneBytes: SCENE_STORE_LIMITS.maxOpenSceneBytes, maximumQueuedCalls: MAXIMUM_QUEUED_CALLS, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS },
+        preview: { backend, renderer: previewRenderer, lastDraw: lastDrawDevice, memoryBudgetMiB: memory, maximumWidth: 1024, maximumHeight: 1024, maximumImageBytes: MAXIMUM_IMAGE_BYTES, maximumActiveScenes: SCENE_STORE_LIMITS.maxOpenScenes, maximumOpenSceneBytes: SCENE_STORE_LIMITS.maxOpenSceneBytes, maximumQueuedCalls: MAXIMUM_QUEUED_CALLS, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS },
         review: { ...REVIEW_LIMITS, backend, memoryBudgetMiB: memory, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS,
           totalTimeoutMs: EVALUATION_TIMEOUT_MS,
           sourcePreserved: true, defaultMotionTime: null, defaultRendererTime: 0, branches: BRANCH_LIMITS },
@@ -1718,7 +1728,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         result.metadata.requestedWidth = width;
         result.metadata.requestedHeight = height;
         result.metadata.backend = backend;
-        recordRendererGraphics(result.metadata.graphics);
+        recordDrawDevice(result.metadata);
         const capped = stepWidth !== width || stepHeight !== height;
         result.metadata.size = { requested: { width, height }, returned: { width: stepWidth, height: stepHeight }, capped, maximumBytes: MAXIMUM_IMAGE_BYTES };
         if (capped) {
@@ -1921,7 +1931,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
                 ...(settings.overlays?.length ? { overlays: settings.overlays } : {}),
                 ...(nbvEnabled ? {} : { nbvEnabled: false }) });
               if (backend === 'cpu' && !/swiftshader/i.test(rendered.graphics)) throw new Error('CPU review did not select SwiftShader.');
-              recordRendererGraphics(rendered.graphics);
+              recordDrawDevice(rendered);
               peakNodeBytes = Math.max(peakNodeBytes, process.memoryUsage().rss);
               peakBrowserHeap = Math.max(peakBrowserHeap, await sampleBrowserHeap(session, memoryGuardLimits(memory).browserHeapBytes));
               const sample = { nodeBytes: peakNodeBytes, browserHeapBytes: peakBrowserHeap, memoryMiB: memory };

@@ -14,21 +14,35 @@ export function rankedLevel(part, upload) {
   return { ...gpu, draws: ranges.map(({ start, count, rank }) => ({ start, count, offset: (base + rank) * INSTANCE_STRIDE })) };
 }
 
-export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv }) {
-  pass.setVertexBuffer(0, geometry.positionBuffer);
-  if (withNormal) {
-    pass.setVertexBuffer(1, geometry.normalBuffer);
-    if (withUv) pass.setVertexBuffer(2, geometry.uvBuffer);
-  } else if (withUv) {
-    pass.setVertexBuffer(1, geometry.uvBuffer);
+// The same runs the WebGL2 pass draws, in the current triangle order. A visible list can be
+// shorter than the batch. Look up the source instance before putting the rank in the high byte.
+export function updateWaterRanks(renderer, frame) {
+  if (!renderer.frameFlush) return;
+  const runs = renderer.frameFlush(renderer, frame, renderer.environment);
+  for (const batch of renderer.batches) batch.frameRanges = runs?.get(batch.parts);
+}
+
+function drawFrameRanges(pass, geometry, count, first) {
+  let calls = 0;
+  for (let slot = 0; slot < count; slot++) {
+    const index = geometry.instanceOrder?.[slot] ?? slot;
+    const ranges = geometry.frameRanges[index];
+    if (ranges) {
+      for (const range of ranges) {
+        const rank = geometry.depthLayer * RANKS_PER_LAYER + range.rank;
+        pass.drawIndexed(range.count, 1, range.start, 0, first + slot + rank * INSTANCE_STRIDE);
+        calls++;
+      }
+    } else {
+      calls += drawRanked(pass, geometry.levels[0], 1, first + slot);
+    }
   }
-  pass.setIndexBuffer(geometry.indexBuffer, 'uint32');
-  if (withNormal) return drawRanked(pass, geometry, instanceCount, firstInstance);
-  pass.drawIndexed(geometry.indexCount, instanceCount, 0, 0, firstInstance);
+  return calls;
 }
 
 export function drawRanked(pass, geometry, count, first) {
   if (first + count > INSTANCE_STRIDE) throw new RangeError('Split the WebGPU batch into groups of at most 16777216 instances.');
+  if (geometry.frameRanges) return drawFrameRanges(pass, geometry, count, first);
   if (!geometry.draws) {
     pass.drawIndexed(geometry.indexCount, count, 0, 0, first);
     return 1;

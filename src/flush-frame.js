@@ -144,6 +144,10 @@ function frameDraws(renderer, ranks, leftovers) {
       continue;
     }
     remaining = available;
+    if (renderer.waterModule) {
+      draws.set(batch.parts, ranges);
+      continue;
+    }
     draws.set(batch.parts, multiple
       ? (draw, selection) => splitInstances(renderer, draw, selection, ranges, base)
       : (draw, selection) => drawRuns(renderer, draw, selection, ranges[0]));

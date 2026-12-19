@@ -2,11 +2,11 @@
 // by `objectIdOrder`, written as red + 256 * green + 65536 * blue into an 8-bit target without multisampling, background 0.
 // The pixels come back as `gl.readPixels` returns them, so a caller decodes both backends with the same code.
 
-import { drawRanked, RANKED_POSITION_WGSL } from './glaze-webgpu-flush.js';
+import { drawRanked, RANKED_POSITION_WGSL, updateWaterRanks } from './glaze-webgpu-flush.js';
 import { applyProjection } from './camera.js';
 import { mat4 } from 'gl-matrix';
 import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
-import { INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
+import { FRAME_UNIFORM_OFFSETS, INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
 import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, idPassAlphaFactor, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
 
@@ -15,9 +15,9 @@ const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, off
 const UV_LAYOUT = { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] };
 
 /** WGSL for the object ID pass: the alpha-mask shadow shader's vertex path, a cutout test and the ID as colour. */
-export function createWebGpuObjectIdShader({ deformed = false, clip = false } = {}) {
+export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '' } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
-  return `struct FrameUniforms { viewProjection: mat4x4<f32> };
+  return `struct FrameUniforms { viewProjection: mat4x4<f32>,${swell ? ' padding: array<vec4<f32>, 13>, skyTopAndTime: vec4<f32>,' : ''} };
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
@@ -40,7 +40,7 @@ fn vertexMain(
 ${vertexIndexArg}) -> IdVertexOutput {
   let instanceIndex = drawIndex & 0xffffffu;
   let instance = instances[instanceIndex];
-  ${worldExpr}
+  ${swell ? worldExpr.replace('let world', 'var world') + swell : worldExpr}
 ${RANKED_POSITION_WGSL}
   var output: IdVertexOutput;
   output.clipPosition = clipPosition;
@@ -68,14 +68,16 @@ fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n  
 
 function objectIdPipeline(renderer, batch) {
   const { deformed, frontFace, cullMode } = batch;
-  const key = `${deformed ? 1 : 0}:${frontFace}:${cullMode}`;
+  const surface = batch.water?.surface === true;
+  const key = `${surface}:${deformed ? 1 : 0}:${frontFace}:${cullMode}`;
   const cache = renderer.objectIdPipelines ??= new Map();
   if (cache.has(key)) return cache.get(key);
   const device = renderer.device;
   const layouts = renderer.layouts;
   const bindGroupLayouts = [layouts.skyFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
   if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
-  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled }) });
+  const swell = surface ? renderer.waterModule.waterShaderParts({ surface }).vertexDisplace : '';
+  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell }) });
   const pipeline = device.createRenderPipeline({
     label: 'glaze-webgpu-object-id-pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts }),
@@ -129,6 +131,7 @@ export async function webGpuObjectIdTable(renderer) {
  */
 export async function readWebGpuObjectIds(renderer, frame) {
   await ensureObjectIds(renderer);
+  if (renderer.waterModule) updateWaterRanks(renderer, frame);
   // The planes reach the GPU in render() and here, whichever comes first; a moved plane also changes the next frame's shadow map.
   if (renderer.clip.update(renderer.batches)) renderer.shadowsDirty = true;
   const device = renderer.device;
@@ -139,6 +142,7 @@ export async function readWebGpuObjectIds(renderer, frame) {
   applyProjection(projection, renderer.withFittedNear({ projection: 'perspective', ...frame }), width / height, { world: renderer.world });
   const viewProjection = mat4.multiply(mat4.create(), projection, view);
   device.queue.writeBuffer(renderer.frameUniformBuffer, 0, new Float32Array(viewProjection));
+  if (renderer.waterModule) device.queue.writeBuffer(renderer.frameUniformBuffer, (FRAME_UNIFORM_OFFSETS.skyTopAndTime + 3) * 4, new Float32Array([frame.time ?? 0]));
 
   const textureUsage = gpuTextureUsageFlags();
   const color = device.createTexture({ label: 'glaze-webgpu-object-id-color', size: [width, height, 1], format: 'rgba8unorm', usage: textureUsage.RENDER_ATTACHMENT | (textureUsage.COPY_SRC ?? 0x01) });

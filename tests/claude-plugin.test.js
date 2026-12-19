@@ -53,3 +53,10 @@ test('the plugin README is long enough for the Claude directory', () => {
   const wordCount = readme.split(/\s+/).filter(Boolean).length;
   assert.ok(wordCount >= 40, `skills/README.md has ${wordCount} words; the directory needs at least 40`);
 });
+
+test('the Install page pins the package version from package.json', () => {
+  const installPage = readFileSync(new URL('../docs/learn/install.md', import.meta.url), 'utf8');
+  const pins = [...installPage.matchAll(/@codepawlhq\/crucible@(\d+\.\d+\.\d+)/g)].map(match => match[1]);
+  assert.ok(pins.length >= 2, 'The Install page should show the npm ls output and the jsdelivr URL with a version.');
+  for (const version of pins) assert.equal(version, packageMetadata.version, syncHint);
+});

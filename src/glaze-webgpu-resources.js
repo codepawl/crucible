@@ -229,3 +229,9 @@ export function uploadBaseMapTexture(device, mapDescriptor) {
   );
   return { texture, bytes: bytes.byteLength };
 }
+
+// A part given as `ground` (the agent preview's fitted floor) is drawn as given, as on WebGL2. `true` draws the studio floor.
+export function groundPartFor(ground, world, parts) {
+  if (ground && typeof ground === 'object') return ground;
+  return ground && !world ? createStudioFloorPart(computeStudioFloorHeight(parts)) : null;
+}

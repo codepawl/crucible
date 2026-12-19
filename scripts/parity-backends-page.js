@@ -9,6 +9,7 @@ import { agentGroundPlacement, createAgentGround } from '../src/agent-ground.js'
 import { clayPartsFor } from '../src/clay-look.js';
 import { installCameraEffects, effectsWithFStop } from '../src/camera-effects.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
+import { geometryBoundingSphere } from '../src/render-culling.js';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import { loadViewTransformForRendererOptions } from '../src/view-transform-loading.js';
 import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-catalog.js';
@@ -73,7 +74,26 @@ function applyParityPatch(parts, patch) {
   for (const { names, fields } of patch.partFields ?? []) {
     for (const name of names) fieldsByName.set(name, fields);
   }
-  return parts.map(part => (fieldsByName.has(part.name) ? { ...part, ...fieldsByName.get(part.name) } : part));
+  return parts.map(part => (fieldsByName.has(part.name) ? withPatchedFields(part, fieldsByName.get(part.name)) : part));
+}
+
+// The eight corners of a box (bit 0 is x, bit 1 is y, bit 2 is z) and two outward triangles for each of its six faces.
+const BOX_TRIANGLES = new Uint32Array([1, 3, 7, 1, 7, 5, 0, 4, 6, 0, 6, 2, 2, 6, 7, 2, 7, 3, 0, 1, 5, 0, 5, 4, 4, 5, 7, 4, 7, 6, 0, 2, 3, 0, 3, 1]);
+
+// The coarse shadow level of `shadowLodsBox`: the bounding box of the part's own geometry. Geometry cannot cross from the harness as JSON.
+function boundingBoxGeometry(geometry) {
+  const { minimum, maximum } = geometryBoundingSphere(geometry);
+  const positions = new Float32Array(24);
+  for (let corner = 0; corner < 8; corner++) {
+    for (let axis = 0; axis < 3; axis++) positions[corner * 3 + axis] = (corner >> axis) & 1 ? maximum[axis] : minimum[axis];
+  }
+  return { positions, normals: new Float32Array(24), uvs: new Float32Array(16), indices: BOX_TRIANGLES };
+}
+
+// `shadowLodsBox: error` gives the part shadow levels: its own geometry, then its bounding box with that error.
+function withPatchedFields(part, { shadowLodsBox, ...fields }) {
+  const shadowLods = shadowLodsBox === undefined ? {} : { shadowLods: [{ geometry: part.geometry, error: 0 }, { geometry: boundingBoxGeometry(part.geometry), error: shadowLodsBox }] };
+  return { ...part, ...fields, ...shadowLods };
 }
 
 function canvasPng(source, width, height) {
