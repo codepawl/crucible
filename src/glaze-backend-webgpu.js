@@ -9,12 +9,7 @@ import { webGpuMemoryReport } from './glaze-webgpu-memory.js';
 import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from './glaze-webgpu-shadow-parts.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
 import { loadWebGpuGlassModule, requireWebGpuGlassModule, webGpuBatchShadowFlags, webGpuGlassBatchKey } from './glaze-webgpu-glass.js';
-import {
-  createWebGpuBatchDeformation,
-  createWebGpuDeformationDefaults,
-  disposeWebGpuDeformationDefaults,
-  updateWebGpuBatchDeformation,
-} from './glaze-webgpu-deformation.js';
+import { createWebGpuBatchDeformation, createWebGpuDeformationDefaults, disposeWebGpuDeformationDefaults, updateWebGpuBatchDeformation } from './glaze-webgpu-deformation.js';
 import {
   createWebGpuBasePipelines,
   createWebGpuBindGroupLayouts,
