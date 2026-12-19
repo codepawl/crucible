@@ -1,6 +1,7 @@
 // The WebGPU side of bloom and the colour grade (#4361). The WebGL2 post pass lives in src/post.js and src/bloom-pyramid.js;
 // these functions keep the same thresholds, mip chain, curves and order so both backends draw the same pixels.
 import { isBloomActive, isDitherActive } from './effects.js';
+import { isDepthOfFieldActive } from './glaze-webgpu-depth-of-field.js';
 import { bloomMipDimensions, bloomPyramidPlan } from './bloom-pyramid-plan.js';
 import { BLOOM_PASS_MODES, BLOOM_PASS_UNIFORM_FLOATS, createWebGpuBloomShader } from './glaze-webgpu-bloom-shader.js';
 import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
@@ -11,9 +12,9 @@ const BLOOM_FORMAT = 'rgba16float';
 // WebGL2 turns the output dither on by itself for a wide bloom, because a wide soft glow bands on 8 bits (src/renderer.js postStepsOf).
 const BLOOM_DITHER_RADIUS = 1.5;
 
-/** True when the frame needs more than the plain tone map: bloom, a grade, a vignette, grain or dither. */
+/** True when the frame needs more than the plain tone map: depth of field, bloom, a grade, a vignette, grain or dither. All of them read the HDR frame. */
 export function webGpuPostEffectsActive(effects) {
-  return isBloomActive(effects) || isDitherActive(effects)
+  return isDepthOfFieldActive(effects) || isBloomActive(effects) || isDitherActive(effects)
     || effects.saturation !== 1 || effects.contrast !== 1 || effects.temperature !== 0 || effects.vignette !== 0 || effects.grain !== 0;
 }
 

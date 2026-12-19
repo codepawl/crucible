@@ -1,0 +1,1 @@
+- entry:glaze-webgpu: depth of field is the lens effect that keeps scenes with a blurred lens from falling back to WebGL2, and it adds one WGSL shader and a small pass class, about 3 KB gzip

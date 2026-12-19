@@ -178,7 +178,7 @@ export const WEBGPU_PART_RULES = Object.freeze({
   sortMeanDepth: refuse('sortMeanDepth requires WebGL2 (#4363)'),
 });
 
-// Bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post pass (#4361); the rest of
+// Depth of field (src/glaze-webgpu-depth-of-field.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
 // the effects are refused unless they hold their neutral value. A drawn effect needs an hdr renderer (the post pass reads the HDR target).
 const EFFECT_RULES = Object.freeze({
   bloom: refuse('bloom.keepHue requires WebGL2 (#4361)', bloom => isEmpty(bloom) || !bloom.keepHue),
@@ -191,7 +191,7 @@ const EFFECT_RULES = Object.freeze({
   contrast: DRAWN,
   temperature: DRAWN,
   motionBlur: refuse('motion blur requires WebGL2 (#4361)', blur => isEmpty(blur) || (!(blur.shutter > 0) && !(blur.objects > 0))),
-  depthOfField: refuse('depth of field requires WebGL2 (#4361)', blur => isEmpty(blur) || !(blur.blur > 0)),
+  depthOfField: DRAWN,
   dither: DRAWN,
   // Callers copy effects.exposure to frame.exposure, which both renderers draw; the copy inside effects is not read.
   exposure: DRAWN,
@@ -207,6 +207,7 @@ const POST_PASS_EFFECTS = Object.freeze({
   contrast: value => value !== undefined && value !== 1,
   temperature: value => value !== undefined && value !== 0,
   dither: value => value === true,
+  depthOfField: blur => blur?.blur > 0,
 });
 
 function checkEffects(effects, hdr, reasons) {
@@ -262,10 +263,13 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   inspection: refuse('inspection shading requires WebGL2 (#4363)'),
   waterRipple: refuse('water ripples require WebGL2 (#4363)', isEmpty),
   rippleTime: refuse('water ripples require WebGL2 (#4363)', isEmpty),
-  apertureBlades: refuse('depth of field requires WebGL2 (#4361)', isEmpty),
-  apertureRotation: refuse('depth of field requires WebGL2 (#4361)', isEmpty),
-  fStop: refuse('depth of field requires WebGL2 (#4361)', isEmpty),
-  focusDistance: refuse('depth of field requires WebGL2 (#4361)', isEmpty),
+  // The thin lens fields reach the renderer through effects.depthOfField (effectsWithFStop folds fStop and focusDistance into
+  // it), which both backends draw. Neither backend reads these four off the frame: the polygonal blades belong to resolveThinLens,
+  // which no Glaze draw path calls, so the round blur is what WebGL2 draws too.
+  apertureBlades: IGNORED,
+  apertureRotation: IGNORED,
+  fStop: IGNORED,
+  focusDistance: IGNORED,
   volumeExplosion: refuse('volume fog requires WebGL2 (#4363)', isEmpty),
   // A timeline shot's stage background: a clear colour that replaces the sky (#4382).
   flatBackground: refuse('a flat stage background colour requires WebGL2 (#4361)', isEmpty),

@@ -1,0 +1,1 @@
+- The WebGPU renderer draws depth of field (`effects.depthOfField`, or a camera `fStop`), so scenes with a blurred lens run on WebGPU too (#4361)

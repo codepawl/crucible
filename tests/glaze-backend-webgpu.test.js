@@ -119,6 +119,8 @@ function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}
           const passRecord = {
             label: passDescriptor.label,
             resolveTarget: passDescriptor.colorAttachments?.[0]?.resolveTarget ?? null,
+            colorView: passDescriptor.colorAttachments?.[0]?.view ?? null,
+            depthStoreOp: passDescriptor.depthStencilAttachment?.depthStoreOp ?? null,
             timestampWrites: passDescriptor.timestampWrites ?? null,
             drawCalls: 0,
             indexedDraws: 0,
@@ -865,6 +867,66 @@ test('a scene with no reflection probe draws with a zero probe block and never b
     const probed = [{ ...parts[0], material: { ...parts[0].material, environmentProbe: createEnvironmentMap({ width: 8, height: 4, data: new Float32Array(8 * 4 * 3) }) } }];
     assert.throws(() => new WebGPUGlazeRenderer({ device: mock.device }, probed, {}), /WebGPUGlazeRenderer\.create/);
     renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('WebGPUGlazeRenderer blurs through the depth of field pass between the scene and bloom, and keeps the depth only for that frame (#4361)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment({ features: ['rg11b10ufloat-renderable'] });
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { gpu: { async requestAdapter() { return mock.adapter; }, getPreferredCanvasFormat() { return 'bgra8unorm'; } } },
+      configurable: true,
+    });
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const parts = [{ name: 'triangle', geometry, matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [0.5, 0.7, 0.9], roughness: 0.4 } }];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: true, samples: 4 });
+    const TEXTURE_BINDING = 0x04;
+    assert.ok(mock.created.textures.find(texture => texture.label === 'glaze-webgpu-msaa-depth').usage & TEXTURE_BINDING, 'the depth can be bound for the blur pass');
+
+    const sharpBefore = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45 });
+    const sharp = mock.created.renderPasses.slice(sharpBefore);
+    assert.equal(renderer.depthOfField, null, 'a frame without depth of field allocates nothing for it');
+    assert.equal(sharp.some(pass => pass.label.startsWith('glaze-webgpu-depth-of-field')), false);
+    assert.equal(sharp.find(pass => pass.label === 'glaze-webgpu-opaque-pass').depthStoreOp, 'discard');
+    assert.equal(sharp.find(pass => pass.label === 'glaze-webgpu-opaque-pass').resolveTarget.textureLabel, 'glaze-webgpu-hdr-resolve');
+    const sharpBytes = renderer.memoryReport().targetBytes;
+
+    const blurBefore = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, effects: { depthOfField: { blur: 0.6, focusDistance: 3 }, bloom: { strength: 0.12, threshold: 1, radius: 1 } } });
+    const blurred = mock.created.renderPasses.slice(blurBefore);
+    const labels = blurred.map(pass => pass.label);
+    const sceneIndex = labels.indexOf('glaze-webgpu-opaque-pass');
+    assert.equal(labels[sceneIndex + 1], 'glaze-webgpu-depth-of-field-pass', 'the blur follows the scene and precedes bloom');
+    assert.equal(labels[sceneIndex + 2].startsWith('glaze-webgpu-bloom-pass'), true);
+    assert.equal(labels.at(-1), 'glaze-webgpu-post-pass');
+    assert.equal(blurred[sceneIndex].depthStoreOp, 'store');
+    assert.equal(blurred[sceneIndex].resolveTarget.textureLabel, 'glaze-webgpu-depth-of-field-scene', 'the scene resolves into the texture the blur reads');
+    assert.equal(blurred[sceneIndex + 1].colorView.textureLabel, 'glaze-webgpu-hdr-resolve', 'the blur writes where bloom and the post pass read');
+    assert.equal(blurred[sceneIndex + 1].drawCalls, 1);
+    assert.ok(renderer.memoryReport().targetBytes > sharpBytes, 'the blur target is counted');
+
+    const afterBefore = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45 });
+    const after = mock.created.renderPasses.slice(afterBefore);
+    assert.equal(after.find(pass => pass.label === 'glaze-webgpu-opaque-pass').depthStoreOp, 'discard', 'a sharp frame discards the depth again');
+    assert.equal(after.find(pass => pass.label === 'glaze-webgpu-opaque-pass').resolveTarget.textureLabel, 'glaze-webgpu-hdr-resolve');
+
+    const scene = mock.created.textures.find(texture => texture.label === 'glaze-webgpu-depth-of-field-scene');
+    renderer.dispose();
+    assert.equal(scene.destroyed, true);
+
+    const flatRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: false });
+    assert.throws(() => flatRenderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, effects: { depthOfField: { blur: 0.6 } } }), /hdr: true/);
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
     resetSharedWebGpuDevice();
