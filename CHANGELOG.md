@@ -2,6 +2,10 @@
 
 ## 0.29.0
 
+- The WebGPU renderer draws cascaded sun shadows, hard or with a soft sun, so wide and soft-sun scenes run on WebGPU too (#4362)
+- The home page composer keeps its placeholder on one line on phones and grows with typed text in Safari. Its suggestions change on each visit, step aside while you type, and scroll in one row on narrow screens. The code sample keeps each line whole and scrolls sideways instead of wrapping, and the old Studio trailer section is gone.
+- The showcase airport Close-up frames the engine, camera shots back away on a narrow phone frame so the subject stays in view, the scene titles keep the frame still, the phone controls stay on one row, and the loading chip moves to a corner once the scene is on screen (#4459)
+- The showcase section headings Rendered with Glaze and Made with Crucible are plain text, without decorative icons (#4463)
 - Added the device policy module: one `backend` vocabulary (`auto`, `webgpu`, `webgl2`, `wasm`, `cpu`), one probe, one fallback order and a `device` run report, with the shared WebGPU device opened at the engine-wide limits so a bake and a renderer share it (#4351)
 - Made the WebGPU scene check fail closed: a renderer option, material field, part field, frame field or installed pass that WebGPU does not draw now sends `auto` to WebGL2 with a reason, so a scene never loses an effect or a colour texture; the verdict is `{ supported, reasons }` and `createPreferredGlazeBackend` resolves through the device policy and reports `deviceReport` (#4357)
 - The mesh-map and light bakes report what ran in a `device` field, the light bake accepts `backend: "auto"` and refuses `gpu`, `webgpu` and `native` when its options are checked (#4358)

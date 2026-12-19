@@ -294,14 +294,14 @@
    "brotli": 1804
   },
   "entry:glaze-webgpu": {
-   "min": 258611,
-   "gzip": 76532,
-   "brotli": 67246
+   "min": 262323,
+   "gzip": 78006,
+   "brotli": 68660
   },
   "entry:glaze-webgpu+lazy": {
-   "min": 473436,
-   "gzip": 142898,
-   "brotli": 124917
+   "min": 488970,
+   "gzip": 148013,
+   "brotli": 129681
   },
   "entry:device-policy": {
    "min": 8911,
@@ -464,14 +464,14 @@
    "brotli": 7345
   },
   "entry:showcase": {
-   "min": 562213,
-   "gzip": 185941,
-   "brotli": 162314
+   "min": 562709,
+   "gzip": 186143,
+   "brotli": 162599
   },
   "entry:showcase+lazy": {
-   "min": 949672,
-   "gzip": 318573,
-   "brotli": 281094
+   "min": 950168,
+   "gzip": 318775,
+   "brotli": 281379
   },
   "entry:cru-v2-video": {
    "min": 25108,

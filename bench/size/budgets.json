@@ -1,5 +1,5 @@
 {
- "archiveBytes": 3582432,
+ "archiveBytes": 3587274,
  "goals": {
   "lit-box": 50000,
   "gltf-box": 80000,
@@ -62,8 +62,8 @@
   "entry:coplanar-overlap": 15900,
   "entry:scene-audit": 5200,
   "entry:dev-scene-hints": 2100,
-  "entry:glaze-webgpu": 78100,
-  "entry:glaze-webgpu+lazy": 145800,
+  "entry:glaze-webgpu": 79600,
+  "entry:glaze-webgpu+lazy": 151000,
   "entry:device-policy": 3500,
   "entry:meshlets": 11900,
   "entry:reversed-depth": 14700,
@@ -96,8 +96,8 @@
   "entry:rain": 5800,
   "entry:morph": 9900,
   "entry:skinning": 9300,
-  "entry:showcase": 189700,
-  "entry:showcase+lazy": 325000,
+  "entry:showcase": 189900,
+  "entry:showcase+lazy": 325200,
   "entry:cru-v2-video": 8600,
   "entry:canvas2d-overlay": 13900,
   "entry:video-audio": 3200,
