@@ -104,6 +104,22 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Area lights (#4362): a warm panel from the front left and a cool one from the right, one of them facing away so its cosine term is zero for the rig.
+// A portal panel marks a window and emits nothing, so it must change no pixel. `sunOff` leaves the panels as the key light.
+function areaLightScene({ sunOff = false, portal = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.environment = {
+    ...recipe.environment,
+    ...(sunOff ? { keyIntensity: 0, fillIntensity: 0.15 } : { keyIntensity: 0.35 }),
+    areaLights: [
+      { position: [-1.8, 2.4, 1.8], direction: [0.5, -0.8, -0.45], width: 2.4, height: 1.2, color: [1, 0.85, 0.7], intensity: 22 },
+      { position: [2.6, 1.6, 1.2], direction: [-0.8, -0.3, -0.4], up: [0, 0, 1], width: 1.4, height: 2, color: [0.6, 0.75, 1], intensity: 16 },
+      { position: [0, 2.8, -2.5], direction: [0, 0.3, 1], width: 3, height: 1, color: [1, 1, 1], intensity: 20, ...(portal ? { portal: true } : {}) },
+    ],
+  };
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
@@ -117,6 +133,9 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-sheen', recipe: sheenScene },
   { name: 'plain-pbr-sheen-studio', recipe: () => sheenScene({ studio: true }) },
   { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },
+  { name: 'area-lights', recipe: areaLightScene },
+  { name: 'area-lights-only', recipe: () => areaLightScene({ sunOff: true }) },
+  { name: 'area-lights-portal', recipe: () => areaLightScene({ portal: true }) },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },

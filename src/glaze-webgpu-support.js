@@ -341,7 +341,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
-  areaLights: refuse('area lights require WebGL2 (#4362)', isEmptyList),
+  // The rectangle lights draw. Their soft shadow (castShadow) and their IES profile need the local shadow atlas and the profile table.
+  areaLights: refuse('area lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
   // The count is read before the renderer exists, by effectiveShadowCascades, to build the shadowCascades renderer option.
   shadowCascades: IGNORED,
   keyAffects: refuse('light linking (keyAffects) requires WebGL2 (#4362)', isEmpty),
