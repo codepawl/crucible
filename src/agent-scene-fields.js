@@ -1,3 +1,4 @@
+import { LARGE_SCENE } from './large-scene.js';
 import { invalidField, rejectThreeObject, withFieldPrefix } from './field-error.js';
 
 export function knownKeys(value, allowed, label) {
@@ -96,7 +97,7 @@ export function assignOperationField(target, operation, field) {
   target[field] = operation[field];
 }
 
-export function resolveLimits(input, defaultLimits) {
+export function resolveLimits(input, defaultLimits, largeScene = false) {
   knownKeys(input, Object.keys(defaultLimits), 'limits');
   const result = { ...defaultLimits, ...input };
   for (const [key, value] of Object.entries(result)) {
@@ -106,6 +107,11 @@ export function resolveLimits(input, defaultLimits) {
   }
   if (result.maxNodes > 4096) {
     throw new RangeError('maxNodes cannot exceed 4096.');
+  }
+  if (largeScene === true) {
+    result.maxRecipeBytes = LARGE_SCENE.maxRecipeBytes;
+    result.maxExpandedNodes = LARGE_SCENE.maxExpandedNodes;
+    result.largeScene = true;
   }
   return Object.freeze(result);
 }

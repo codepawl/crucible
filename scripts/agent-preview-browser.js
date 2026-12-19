@@ -1230,8 +1230,9 @@ function previewKtx2Decoder(preferRgba = false) {
 }
 
 // An agent cannot pass loadGltf options, so a limit error names the catalog limits instead of "Fix: pass { ... }".
-async function parseCatalogAsset(buffer, { checkMesh = false } = {}) {
-  const options = checkMesh ? ASSET_DECODE_LIMITS_WITH_MESH_CHECKS : ASSET_DECODE_LIMITS;
+async function parseCatalogAsset(buffer, { checkMesh = false, largeScene = false } = {}) {
+  const defaults = checkMesh ? ASSET_DECODE_LIMITS_WITH_MESH_CHECKS : ASSET_DECODE_LIMITS;
+  const options = largeScene ? { ...defaults, maxVertices: 3000000, maxBytes: 256 * 1024 * 1024 } : defaults;
   try {
     try {
       return await parseGltf(buffer, { ...options, decoders: { ktx2: previewKtx2Decoder() } });
@@ -1251,13 +1252,13 @@ function disposePlacedAssets(pool) {
 
 // A recipe that places catalog assets arrives with their bytes, keyed by asset id. Copy 0 serves every still placement and
 // each placement that plays a clip takes a copy of its own, since a pose is state of one decoded asset.
-async function loadPlacedAssets(pool, value, assetData) {
+async function loadPlacedAssets(pool, value, assetData, largeScene = false) {
   for (const { id, copies } of recipeAssetNeeds(value)) {
     for (let copy = 0; copy < copies; copy++) {
       const key = assetCopyKey(id, copy);
       if (pool.has(key)) continue;
       if (!assetData?.[id]) throw new Error(`Asset ${id.slice(0, 12)} was not supplied. Check asset_catalog for its id.`);
-      pool.set(key, await parseCatalogAsset(bytesFromBase64(assetData[id]).buffer));
+      pool.set(key, await parseCatalogAsset(bytesFromBase64(assetData[id]).buffer, { largeScene }));
     }
   }
 }
@@ -1954,13 +1955,13 @@ window.__agentPreview = {
     const pool = new Map();
     try {
       await loadAllAgentSceneModules();
-      await loadPlacedAssets(pool, input.recipe, input.assetData);
+      await loadPlacedAssets(pool, input.recipe, input.assetData, input.largeScene);
       const sequenceFrames = await loadSequenceFrames(new Map(), input.sequenceData);
       // Placed assets are decoded on this thread, so the scene is built here and not on the kernel worker.
       return await afterMeshBooleans(input.recipe, () => {
         startBuildReport();
         const startedAt = performance.now();
-        const scene = createAgentScene(input.recipe, {}, { assets: pool, sequenceFrames, bvhCache: createSceneBvhCache() });
+        const scene = createAgentScene(input.recipe, {}, { assets: pool, largeScene: input.largeScene, sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, pool, sequenceFrames);
       });
@@ -1979,8 +1980,8 @@ window.__agentPreview = {
     const build = sequenceFrames => {
       startBuildReport();
       const startedAt = performance.now();
-      if (!useKernelWorkers()) {
-        const scene = createAgentScene(input.recipe, {}, { sequenceFrames, bvhCache: createSceneBvhCache() });
+      if (input.largeScene || !useKernelWorkers()) {
+        const scene = createAgentScene(input.recipe, {}, { largeScene: input.largeScene, sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, undefined, sequenceFrames);
       }
