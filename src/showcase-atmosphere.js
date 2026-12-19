@@ -17,13 +17,13 @@ export const SCENE_VIEWPOINTS = Object.freeze({
     { id: 'overview', label: 'Overview', useHome: true },
     { id: 'walkin', label: 'Walk-in', eye: [34, 2.4, 24], target: [0, 3.2, -6] },
     // Far enough back that the engine, gear and livery read together; nearer, the nozzle edge looked like a torn mesh.
-    { id: 'closeup', label: 'Close-up', eye: [28.5, 5.0, -6], target: [6, 3.6, -12] },
+    { id: 'closeup', label: 'Close-up', eye: [28.5, 5.0, -6], target: [6, 4.4, -12] },
   ],
   hydro: [
     { id: 'overview', label: 'Overview', useHome: true },
-    // Standing on the crest road, looking past the gantry to the reservoir and intake tower: backing away would put the eye
-    // out over the basin, so this one never moves.
-    { id: 'walkin', label: 'Walk-in', eye: [-75, 42, 0], target: [40, 34, -12], maximumPullback: 1 },
+    // Standing on the crest road with the gantry in the middle distance and the reservoir and intake tower to the left:
+    // backing away would put the eye out over the basin, so this one never moves.
+    { id: 'walkin', label: 'Walk-in', eye: [-75, 40.5, 0], target: [40, 34, 10], maximumPullback: 1 },
     { id: 'closeup', label: 'Close-up', eye: [-22, 5.8, 72], target: [10, 12, 18] },
   ],
   port: [
@@ -400,13 +400,13 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
     };
   }
   if (sunRays) {
-    nextEffects.sunRays = baseEffects?.sunRays ? { ...baseEffects.sunRays } : { intensity: 0.8, spread: 0.8 };
+    nextEffects.sunRays = baseEffects?.sunRays ? { ...baseEffects.sunRays } : { intensity: 0.45, spread: 0.72 };
   }
   if (glare) {
     nextEffects.glare = baseEffects?.glare ? { ...baseEffects.glare } : { streaks: 0.85, count: 6, angle: 15, fogGlow: 0.35, threshold: 0.9, size: 0.3 };
   }
   if (grain) {
-    nextEffects.grain = Math.max(baseEffects?.grain ?? 0, 0.07);
+    nextEffects.grain = Math.max(baseEffects?.grain ?? 0, 0.05);
     nextEffects.vignette = Math.max(baseEffects?.vignette ?? 0, 0.34);
   }
 

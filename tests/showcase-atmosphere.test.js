@@ -120,9 +120,9 @@ test('viewpoints and VFX defaults match expected schema and resolve post effects
   assert.deepEqual(enabled.environment.puddles, { coverage: 0.8, from: 'height' });
   assert.ok(enabled.environment.wetness >= 0.72);
   assert.equal(enabled.effects.bloom.strength, 0.52);
-  assert.deepEqual(enabled.effects.sunRays, { intensity: 0.8, spread: 0.8 });
+  assert.deepEqual(enabled.effects.sunRays, { intensity: 0.45, spread: 0.72 });
   assert.equal(enabled.effects.glare.count, 6);
-  assert.ok(enabled.effects.grain >= 0.07);
+  assert.ok(enabled.effects.grain >= 0.05);
   assert.ok(enabled.effects.vignette >= 0.34);
 
   const disabled = resolveShowcaseAtmosphere({}, null, { ...activeState, sunRays: false, glare: false, puddles: false, grain: false, turntable: false }, baseEffects);
