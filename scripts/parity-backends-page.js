@@ -147,7 +147,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
 
 // The raw object ID bytes of one backend, as base64: WebGL2 reads the pass target with gl.readPixels, WebGPU awaits readObjectIds (#4364).
 // Parts that make the id numbering, the cutout rules and face culling visible: repeated instances, a mirrored part, mask and blend
-// parts with an opacity scale, and two single-sided quads facing opposite ways so one is seen from behind.
+// parts with an opacity scale, an additive and an overlay part, and two single-sided quads facing opposite ways so one is seen from behind.
 function idStressParts(parts, groups) {
   const template = parts.find(part => part.material?.alphaMode === undefined || part.material.alphaMode === 'opaque') ?? parts[0];
   const quad = { positions: new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) };
@@ -160,6 +160,8 @@ function idStressParts(parts, groups) {
     ...(groups.includes('mirrored') ? [make('stress-mirrored', template.geometry, at(0, 0.2, -2, -1), {})] : []),
     ...(groups.includes('mask') ? [make('stress-mask', quad, at(-1, 0, 1.2), { ...single, alphaMode: 'mask', alphaCutoff: 0.5, opacity: 0.7 })] : []),
     ...(groups.includes('blend') ? [make('stress-blend', quad, at(0.2, 0, 1.4), { ...single, alphaMode: 'blend', opacity: 0.6 }, { opacityScale: { value: 0.9 } })] : []),
+    // An additive part takes no ID on WebGL2 (takesObjectIds in src/renderer.js), and an overlay blend part is a depth-tested cutout like any blend part.
+    ...(groups.includes('additive') ? [make('stress-add', quad, at(-0.6, 0, 1.5), { ...single, alphaMode: 'add', opacity: 0.8 }), make('stress-overlay', quad, at(0.8, 0, -0.4), { ...single, alphaMode: 'blend', opacity: 0.8, depthTest: false })] : []),
     ...(groups.includes('single-sided') ? [make('stress-front', quad, at(1.2, 0, 1.2), single), make('stress-back', quad, [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, -0.6, 0, 1.7, 1], single)] : []),
   ];
 }
