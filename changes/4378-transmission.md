@@ -1,1 +1,0 @@
-- A GLB with transmissive glass shells nested one inside another renders instead of failing `scene_create` with `WebGL render failed with error 1282` (#4378)

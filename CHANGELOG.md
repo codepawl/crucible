@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.3
+
+- The WebGPU renderer draws a material's clear coat (`clearcoat`, `clearcoatRoughness`) like WebGL2, so coated scenes no longer fall back (#4363)
+- A part next to a copy of itself that is hidden or moved by a track now draws whole instead of as loose fragments: nodes with a transform track or hidden at rest are left out of the flush-face ranking, and a hidden part never cuts another one (#4378)
+- A normal-mapped glTF room without TANGENT no longer fails `scene_create`: the floor sky trace keeps its tangents when it cuts the floor (#4378)
+- A GLB with transmissive glass shells nested one inside another renders instead of failing `scene_create` with `WebGL render failed with error 1282` (#4378)
+- The recipes pages show schemaVersion 2 blueprints laid out to fit the page, list the four recipes in a two by two grid with level text, name the picture each code block draws, and carry sharper 1920x1080 pictures (#4470)
+
 ## 0.29.2
 
 - Added the device policy module: one `backend` vocabulary (`auto`, `webgpu`, `webgl2`, `wasm`, `cpu`), one probe, one fallback order and a `device` run report, with the shared WebGPU device opened at the engine-wide limits so a bake and a renderer share it (#4351)

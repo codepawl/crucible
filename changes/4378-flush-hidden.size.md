@@ -1,2 +1,0 @@
-- scene:agent-scene+lazy: leaving moving and hidden nodes out of the flush ranking costs 130 bytes gzip, and stops a part next to a hidden or parked copy from drawing as fragments (#4378)
-- goal:agent-scene: 15 bytes gzip for the hidden-at-rest check in the ranking, which the issue case needs and which cannot live in a lazy module (#4378)
