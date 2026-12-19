@@ -125,7 +125,7 @@ const PLAIN_SCENES = Object.freeze([
 // Wet ground on mapped surfaces: a UV colour map gives the road its stone heights from its tone, and the relief reads it at the shifted UV.
 const WET_TEXTURE_SCENES = Object.freeze([
   { name: 'wet-tex-colour-close', textures: 'tex-colour', recipe: () => wetScene({ wetness: 0.8, close: true }) },
-  { name: 'wet-tex-height', textures: 'tex-height', recipe: () => wetScene({ wetness: 0.6 }) },
+  { name: 'wet-tex-height-close', textures: 'tex-height', recipe: () => wetScene({ wetness: 0.9, close: true }) },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
