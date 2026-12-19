@@ -15,6 +15,7 @@ import { normalizeFootLock } from './foot-lock.js';
 import { bounded, denseArray, finite, keyframeTime, knownKeys, valueFrom, MAX_KEYS_PER_TRACK } from './motion-validation.js';
 import { agentSceneModule } from './agent-scene-modules.js';
 import { markLiveGeometry } from './live-geometry.js';
+import { nodesUnderTrack } from './agent-node-visibility.js';
 
 const PHYSICAL_SKY_TRACK_PROPERTIES = new Set(['sunElevation', 'sunRotation', 'turbidity', 'groundAlbedo', 'aerialPerspective', 'ozone']);
 
@@ -1268,6 +1269,12 @@ export function oceanTimeGeometries(stagedState, sampled, time, { generateOceanG
 export function oceanTrackNodeIds(recipe) {
   const animatedGeometries = new Set((recipe.motion?.tracks ?? []).filter(track => track.kind === 'geometry' && (track.property === 'oceanTime' || track.property === 'waveTime')).map(track => track.id));
   return new Set(recipe.nodes.filter(node => animatedGeometries.has(node.geometry)).map(node => node.id));
+}
+
+// The nodes the flush ranking leaves out because motion moves them away from the pose it sees: an animated sea, and every
+// node under a translation, rotation or scale track with its children (#4378).
+export function unrankedMotionNodeIds(recipe) {
+  return new Set([...oceanTrackNodeIds(recipe), ...['translation', 'rotation', 'scale'].flatMap(property => [...nodesUnderTrack(recipe, property)])]);
 }
 
 function seaOnlyMoved(live, next) {

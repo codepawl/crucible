@@ -1793,11 +1793,11 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   // runs again only when the parts are new objects.
   // Particle parts are left out (#2728): their specks move every frame, so a rank found for one frame is wrong for the next,
   // and searching thousands of small coplanar boxes on every seek took minutes at the 2,000 particle limit.
-  // A sea with an oceanTime track is left out too (#2730): its waves move every frame, and each new frame searched the whole
-  // still scene again, seconds per frame, so playback could not run.
+  // A sea with an oceanTime track (#2730), a node a transform track moves or one hidden at rest (#4378) are left out too: the
+  // ranking sees one pose, so a sea searched again every frame, and a copy hidden or parked later left its twin in fragments.
   let flushCache = null;
   function partsToRank(recipe, parts) {
-    const movingNodes = new Set([...(recipe.particles?.systems.map(system => system.node) ?? []), ...(recipe.motion ? agentSceneModule('motion').oceanTrackNodeIds(recipe) : [])]);
+    const movingNodes = new Set([...(recipe.particles?.systems.map(system => system.node) ?? []), ...(recipe.motion ? agentSceneModule('motion').unrankedMotionNodeIds(recipe) : []), ...hiddenNodeIds(recipe, null, recipe.collections && agentSceneModule('collections').hiddenCollectionIds(recipe.collections))]);
     // Scattered clutter and blade grass are left out as well: thousands of irregular stones and blades have no flush faces, and ranking them took seconds per edit.
     const clutterPrefixes = recipe.nodes.filter(node => node.clutter || node.grass).map(node => `${node.id}/`);
     if (movingNodes.size === 0 && clutterPrefixes.length === 0) {

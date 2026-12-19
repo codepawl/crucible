@@ -22,6 +22,7 @@ struct MapParameters {
   scales: vec4<f32>,
   flags: vec4<f32>,
   box: vec4<f32>,
+  height: vec4<f32>,
 };
 @group(2) @binding(10) var<uniform> mapParameters: MapParameters;
 
@@ -170,7 +171,9 @@ fn ensureValidReflection(geometricNormal: vec3<f32>, viewDirection: vec3<f32>, m
 
 // The box branch reads a uniform, so every textureSample in it stays in uniform control flow. The occlusion map reads UVs in
 // both branches, as WebGL2 does.
-export const MATERIAL_MAP_SAMPLES_WGSL = `  let boxScale = mapParameters.box.x;
+// `read(map, sampler)` is the expression that reads a map at the pixel's own UV; the height variant reads at the shifted UV instead.
+export function materialMapSamplesWgsl(read = (map, sampler) => `textureSample(${map}, ${sampler}, input.textureUv)`) {
+  return `  let boxScale = mapParameters.box.x;
   let boxAxis = i32(round(mapParameters.box.y));
   let boxCoordinates = boxAxisSwap(input.boxPosition, boxAxis) * boxScale;
   let boxDirection = boxAxisSwap(normalize(input.boxNormal), boxAxis);
@@ -189,13 +192,17 @@ export const MATERIAL_MAP_SAMPLES_WGSL = `  let boxScale = mapParameters.box.x;
     metallicRoughnessSample = sampleBox(metallicRoughnessMap, metallicRoughnessSampler, boxCoordinates, boxWeight);
     emissiveSample = sampleBox(emissiveMap, emissiveSampler, boxCoordinates, boxWeight);
   } else {
-    sampledBase = textureSample(baseMap, baseSampler, input.textureUv);
-    normalSample = textureSample(normalMap, normalSampler, input.textureUv);
-    metallicRoughnessSample = textureSample(metallicRoughnessMap, metallicRoughnessSampler, input.textureUv);
-    emissiveSample = textureSample(emissiveMap, emissiveSampler, input.textureUv);
+    sampledBase = ${read('baseMap', 'baseSampler')};
+    normalSample = ${read('normalMap', 'normalSampler')};
+    metallicRoughnessSample = ${read('metallicRoughnessMap', 'metallicRoughnessSampler')};
+    emissiveSample = ${read('emissiveMap', 'emissiveSampler')};
   }
-  let occlusionSample = textureSample(occlusionMap, occlusionSampler, input.textureUv);
+  let occlusionSample = ${read('occlusionMap', 'occlusionSampler')};
 `;
+}
+
+export const MATERIAL_MAP_SAMPLES_WGSL = materialMapSamplesWgsl();
+
 
 export const MATERIAL_MAP_NO_NORMAL_WGSL = '  let normalVariance = 0.0;\n';
 

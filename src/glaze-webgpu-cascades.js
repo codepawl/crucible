@@ -314,8 +314,8 @@ export class WebGpuCascades {
 
   /**
    * Records one depth pass per layer in `layers`. `frameFloats` is the frame uniform block of this frame and
-   * `lightProjectionOffset` the float offset of its lightProjection; `drawCasters(pass)` draws the opaque casters with
-   * group 0 already set. Returns the number of draw calls.
+   * `lightProjectionOffset` the float offset of its lightProjection; `drawCasters(pass, view)` draws the opaque casters with
+   * group 0 already set, and `view` is `layerView(layer)`. Returns the number of draw calls.
    */
   record(encoder, layers, { frameFloats, lightProjectionOffset, drawCasters, timestampWrites }) {
     const savedProjection = frameFloats.slice(lightProjectionOffset, lightProjectionOffset + MATRIX_FLOATS);
@@ -335,11 +335,16 @@ export class WebGpuCascades {
         timestampWrites: timestampWrites?.(index === 0, false),
       });
       pass.setBindGroup(0, this.layerBindGroups[layer]);
-      drawCalls += drawCasters(pass);
+      drawCalls += drawCasters(pass, this.layerView(layer));
       pass.end();
     });
     frameFloats.set(savedProjection, lightProjectionOffset);
     return drawCalls;
+  }
+
+  /** What a caster draw needs to know of one slice: its light matrix, its map size and its pass slot (the layer number). */
+  layerView(layer) {
+    return { lightMatrix: this.cascades.matrices.subarray(layer * MATRIX_FLOATS, (layer + 1) * MATRIX_FLOATS), resolution: this.cascades.resolution, slot: layer };
   }
 
   /** Bytes of the slice depth array, for memoryReport. */
