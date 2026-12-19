@@ -1,4 +1,5 @@
 import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
+import { HARD_TAP_SPACING_LITERAL } from './cascade-filter.js';
 
 // Cascaded sun shadows on the WebGPU renderer (#4362). The slices are fitted by the same CascadedShadows object the WebGL2
 // renderer uses (src/cascaded-shadows.js: fitToCamera, planCascadeSplits, the texel snap and the hold margin), so both
@@ -66,15 +67,19 @@ fn cascadeTap(layer: i32, coordinates: vec2<f32>, receiverDepth: f32, dimensions
   return mix(mix(lowerLeft, lowerRight, blend.x), mix(upperLeft, upperRight, blend.x), blend.y);
 }
 
-fn cascadeSoftVisibility(layer: i32, projected: vec3<f32>, receiverDepth: f32, dimensions: vec2<i32>, normal: vec3<f32>, lightDirection: vec3<f32>, rotation: f32) -> f32 {
-  let sunSoftness = cascades.softnessAndTintView.x;
-  let texelWorld = cascades.texels[layer];
-  let range = cascades.ranges[layer];
+fn cascadeSlopePerTexel(layer: i32, normal: vec3<f32>, lightDirection: vec3<f32>) -> vec2<f32> {
   let slopeScale = min(1.0 / max(dot(normal, lightDirection), 0.05), 4.0);
   let matrix = cascades.matrices[layer];
   let uAxis = normalize(vec3<f32>(matrix[0][0], matrix[1][0], matrix[2][0]));
   let vAxis = normalize(vec3<f32>(matrix[0][1], matrix[1][1], matrix[2][1]));
-  let slopePerTexel = vec2<f32>(dot(uAxis, normal), dot(vAxis, normal)) * (texelWorld * slopeScale / range);
+  return vec2<f32>(dot(uAxis, normal), dot(vAxis, normal)) * (cascades.texels[layer] * slopeScale / cascades.ranges[layer]);
+}
+
+fn cascadeSoftVisibility(layer: i32, projected: vec3<f32>, receiverDepth: f32, dimensions: vec2<i32>, normal: vec3<f32>, lightDirection: vec3<f32>, rotation: f32) -> f32 {
+  let sunSoftness = cascades.softnessAndTintView.x;
+  let texelWorld = cascades.texels[layer];
+  let range = cascades.ranges[layer];
+  let slopePerTexel = cascadeSlopePerTexel(layer, normal, lightDirection);
   let searchTexels = clamp(sunSoftness * 12.0 / texelWorld, 1.0, 48.0);
   let mapSize = vec2<f32>(dimensions);
   var gapSum = 0.0;
@@ -119,10 +124,13 @@ fn cascadeLayerVisibility(layer: i32, worldPosition: vec3<f32>, normal: vec3<f32
     return cascadeSoftVisibility(layer, projected, projected.z - bias, dimensions, normal, lightDirection, rotation);
   }
   let texel = vec2<f32>(1.0) / vec2<f32>(dimensions);
+  let slopePerTexel = cascadeSlopePerTexel(layer, normal, lightDirection);
   var visibility = 0.0;
   for (var row = -1; row <= 1; row += 1) {
     for (var column = -1; column <= 1; column += 1) {
-      visibility += cascadeTap(layer, projected.xy + vec2<f32>(f32(column), f32(row)) * texel * 2.5, projected.z - bias, dimensions);
+      let offsetTexels = vec2<f32>(f32(column), f32(row)) * ${HARD_TAP_SPACING_LITERAL};
+      let tapDepth = projected.z - bias + min(dot(offsetTexels, slopePerTexel), 0.0);
+      visibility += cascadeTap(layer, projected.xy + offsetTexels * texel, tapDepth, dimensions);
     }
   }
   return visibility / 9.0;

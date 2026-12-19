@@ -1,0 +1,1 @@
+- Hard cascaded sun shadows keep a flat floor clean under a low sun, on both WebGL2 and WebGPU, instead of drawing ring stripes (#4416)

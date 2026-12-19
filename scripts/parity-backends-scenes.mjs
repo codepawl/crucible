@@ -46,9 +46,12 @@ function gradedScene() {
 // to 0.022, so read the cascade rows against plain-pbr and not only against the 0.02 limit.
 const LOW_SUN = [-0.7, 0.55, 0.45];
 
-function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, studio = false, shadow }) {
+// A sun about 20 degrees above the horizon draws acne stripes on a flat floor when the slice bias is too small (#4416).
+const GRAZING_SUN = [0.78, 0.34, 0.52];
+
+function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, studio = false, shadow, lightDirection = LOW_SUN }) {
   const recipe = plainPbrScene();
-  recipe.environment = { ...recipe.environment, lightDirection: LOW_SUN, ...(count === undefined ? {} : { shadowCascades: count }), ...(sunAngularRadius ? { sunAngularRadius } : {}) };
+  recipe.environment = { ...recipe.environment, lightDirection, ...(count === undefined ? {} : { shadowCascades: count }), ...(sunAngularRadius ? { sunAngularRadius } : {}) };
   // A studio scene draws the plain backdrop and the agent ground instead of the world sky, which is the common agent case.
   if (studio) recipe.environment.world = false;
   if (shadow) recipe.shadow = shadow;
@@ -67,6 +70,7 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
   { name: 'pattern-box-mapped', recipe: patternScene },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
+  { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },
   { name: 'cascades-soft-studio', recipe: () => cascadeScene({ sunAngularRadius: 0.05, studio: true }) },
   { name: 'cascades-soft-wide', recipe: () => cascadeScene({ count: 3, sunAngularRadius: 0.02, eye: [7.5, 4.2, 10.5] }) },
