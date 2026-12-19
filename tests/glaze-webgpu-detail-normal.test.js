@@ -4,6 +4,7 @@ import { DETAIL_ROUGHNESS_MIN, DETAIL_UV_SCALE_MAX, detailNormalState } from '..
 import { clearEmptyMapFlags, detailBindEntries, detailNormalRefusal } from '../src/glaze-webgpu-detail-normal.js';
 import { DETAIL_SAMPLER_BINDING, DETAIL_TEXTURE_BINDING } from '../src/glaze-webgpu-detail-wgsl.js';
 import { DETAIL_PARAMETER_OFFSET, MATERIAL_MAP_PARAMETER_FLOATS, packMaterialMapParameters } from '../src/glaze-webgpu-material-maps.js';
+import { heightShaderSource } from '../src/glaze-webgpu-height-wgsl.js';
 import { createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 
@@ -41,6 +42,13 @@ test('the shader holds the detail code only in the variant that draws a detail m
   assert.match(detailed, /hasDetail && dot\(detailSampled/, 'with no detail flag the blend sees a flat detail, since an empty upload reads as white');
   assert.match(detailed, new RegExp(`clamp\\(roughness \\+ mapParameters\\.detailState\\.y \\* detailRoughnessDelta, ${DETAIL_ROUGHNESS_MIN}, 1\\.0\\)`));
   assert.throws(() => createWebGpuOpaqueShader({ hasBaseMap: false, detail: true }), /hasBaseMap: true/);
+});
+
+test('with a height map the detail map is read at the shifted UV with the scaled gradients of the unshifted one', () => {
+  const relief = createWebGpuOpaqueShader({ hasBaseMap: true, detail: true, height: heightShaderSource() });
+  assert.match(relief, /textureSampleGrad\(detailNormalMap, detailSampler, shiftedUv \* mapParameters\.detail\.zw, textureGradientX \* mapParameters\.detail\.zw/);
+  const flat = createWebGpuOpaqueShader({ hasBaseMap: true, detail: true });
+  assert.match(flat, /textureSample\(detailNormalMap, detailSampler, input\.textureUv/);
 });
 
 test('the detail bind group entries use the white texture and default sampler when no map was uploaded', () => {

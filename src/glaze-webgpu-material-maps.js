@@ -7,8 +7,9 @@ import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 export const MATERIAL_MAP_COUNT = 5;
 /** Bindings of group 2: texture then sampler for each map in this order, then one uniform buffer. */
 export const MATERIAL_MAP_PARAMETER_BINDING = 10;
+/** 12 floats of scales and flags (packMaterialMapParameters), 4 of the height block (src/glaze-webgpu-height-map.js), then 8 of the detail block. */
 export const MATERIAL_MAP_PARAMETER_FLOATS = 24;
-/** Floats 12 to 15 belong to the height map; the detail normal map takes 16 to 23 (see packDetailParameters). */
+/** The detail normal map takes floats 16 to 23 (see packDetailParameters). */
 export const DETAIL_PARAMETER_OFFSET = 16;
 const MAXIMUM_ANISOTROPY = 16;
 const LINEAR_MIPMAP_NEAREST = 9985;

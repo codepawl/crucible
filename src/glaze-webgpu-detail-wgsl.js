@@ -64,7 +64,11 @@ fn detailMappedNormal(normal: vec3<f32>, texel: vec4<f32>, hasPrimary: bool, has
 }
 `;
 
-export const DETAIL_SAMPLE_WGSL = '  let detailSample = textureSample(detailNormalMap, detailSampler, input.textureUv * mapParameters.detail.zw);\n';
+// With a height map the maps are read at the shifted UV with the gradients of the unshifted one, and so is the detail map (src/detail-normal-shader.js, parallaxed).
+export function detailSampleWgsl(parallaxed) {
+  if (!parallaxed) return '  let detailSample = textureSample(detailNormalMap, detailSampler, input.textureUv * mapParameters.detail.zw);\n';
+  return '  let detailSample = textureSampleGrad(detailNormalMap, detailSampler, shiftedUv * mapParameters.detail.zw, textureGradientX * mapParameters.detail.zw, textureGradientY * mapParameters.detail.zw);\n';
+}
 
 // The same block as MATERIAL_MAP_NORMAL_WGSL with the detail blend. A box-mapped material is refused with a detail map, so no box branch.
 export const DETAIL_NORMAL_WGSL = `  let positionDeltaX = dpdx(input.worldPosition);
