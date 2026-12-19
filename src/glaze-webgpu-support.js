@@ -67,7 +67,8 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   benchmark: refuse('benchmark mode requires WebGL2 (#4359)'),
   // The WebGPU renderer reuses the slice fit of createCascadedShadows and draws the slices itself (src/glaze-webgpu-cascades.js).
   shadowCascades: DRAWN,
-  clipPlanes: refuse('clipPlanes require WebGL2 (#4362)', isEmpty),
+  // Planes cut the colour, shadow and object ID passes (src/glaze-webgpu-clip-planes.js).
+  clipPlanes: DRAWN,
   shading: refuse('shading modes other than "full" require WebGL2 (#4359)', value => isEmpty(value) || value === 'full'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
@@ -178,12 +179,12 @@ export const WEBGPU_PART_RULES = Object.freeze({
   userData: IGNORED,
   extras: IGNORED,
   assembly: refuse('assembly animation requires WebGL2 (#4363)'),
-  clipPlanes: refuse('part clipPlanes require WebGL2 (#4362)'),
+  clipPlanes: DRAWN,
   crowd: refuse('crowd deformation requires WebGL2 (#4363)'),
-  holdout: refuse('holdout parts require WebGL2 (#4363)'),
-  shadowCatcher: refuse('shadow catchers require WebGL2 (#4362)'),
-  shadowLods: refuse('shadowLods require WebGL2 (#4362)'),
-  shadowOnly: refuse('shadow-only parts require WebGL2 (#4362)'),
+  holdout: DRAWN,
+  shadowCatcher: DRAWN,
+  shadowLods: DRAWN,
+  shadowOnly: DRAWN,
   sortFarthest: refuse('sortFarthest requires WebGL2 (#4363)'),
   sortMeanDepth: refuse('sortMeanDepth requires WebGL2 (#4363)'),
 });
