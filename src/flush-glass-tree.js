@@ -1,8 +1,10 @@
+import { packClipPlanes } from './clip-plane-pack.js';
+import { rayMaterials, triangleMaterial } from './flush-ray-materials.js';
 import { vec3 } from 'gl-matrix';
 
 function raySurface(view) {
-  const { material, clipPlanes } = view.source;
-  return !(material.transmission > 0 || ['blend', 'add'].includes(material.alphaMode) || clipPlanes?.length);
+  const { material } = view.source;
+  return !(material.transmission > 0 || ['blend', 'add'].includes(material.alphaMode));
 }
 
 // The camera can move without changing the world tree. Animated and live views
@@ -10,10 +12,16 @@ function raySurface(view) {
 export function cachedGlassTree(accurate) {
   let previous;
   let tree;
-  return (views, incomplete) => {
-    const surfaces = views.filter(raySurface);
-    const keys = surfaces.map(({ geometry, matrix, source: { material } }) => [
-      geometry, ...matrix, ...(material.color ?? []), ...(material.emissiveColor ?? []), material.emission,
+  return (views, incomplete, globalPlanes) => {
+    const surfaces = views.filter(raySurface).map(view => {
+      const own = view.source.clipPlanes;
+      if (own == null) return { ...view, planes: globalPlanes };
+      const planes = new Float32Array(own.length * 4);
+      packClipPlanes(own, planes);
+      return { ...view, planes };
+    });
+    const keys = surfaces.map(({ geometry, matrix, planes, source: { material, castShadow } }) => [
+      geometry, ...matrix, ...(material.color ?? []), ...(material.emissiveColor ?? []), material.emission, material.metallic, material.roughness, material.map, castShadow, ...(planes ?? []),
     ]);
     if (previous?.length === keys.length && keys.every((key, i) =>
       key.length === previous[i].length && key.every((value, j) => value === previous[i][j]))) return tree;
@@ -32,6 +40,9 @@ export function cachedGlassTree(accurate) {
 // emissive colours. Both shaders walk this without a recursion stack.
 export function glassTree(views, accurate, incomplete) {
   const triangles = [];
+  const materials = [];
+  const maps = rayMaterials();
+  const clips = [];
   const maximum = accurate ? 262144 : 32768;
   const point = vec3.create();
   for (const view of views) {
@@ -42,6 +53,13 @@ export function glassTree(views, accurate, incomplete) {
     if (triangles.length + indices.length / 3 > maximum) {
       incomplete('glass ray geometry', indices.length / 3);
       continue;
+    }
+    const map = maps.texture(material.map);
+    // The sign of the plane address carries the shadow flag. 1 means no planes.
+    let clip = 1;
+    if (view.planes?.length) {
+      clip = 2 + clips.length / 4;
+      clips.push(view.planes.length / 4, 0, 0, 0, ...view.planes);
     }
     const color = material.color ?? [1, 1, 1];
     const emission = material.emissiveColor ?? color;
@@ -56,13 +74,21 @@ export function glassTree(views, accurate, incomplete) {
         record[offset + 3] = emission[corner] * (material.emission ?? 0);
         record[12 + corner] = color[corner];
       }
-      record[15] = -1;
+      materials.push(triangleMaterial(view, face, map, clip));
+      record[15] = -materials.length;
       triangles.push(record);
     }
   }
   const count = Math.max(0, triangles.length * 2 - 1);
-  const data = new Float32Array(Math.ceil((count + 1) / 256) * 4096);
-  data[0] = count;
+  const metadata = (count + 1) * 16;
+  const clipStart = metadata + materials.length * 12;
+  const texels = clipStart + clips.length;
+  const data = new Float32Array(Math.ceil((texels + maps.length) / 4096) * 4096);
+  data.set([count, metadata / 4, texels / 4, accurate ? 5 : 2]);
+  for (const [index, record] of materials.entries()) data.set(record, metadata + index * 12);
+  data[4] = clipStart / 4;
+  data.set(clips, clipStart);
+  maps.append(data, texels);
   let cursor = 1;
   function emit(first, last) {
     const base = cursor++ * 16;

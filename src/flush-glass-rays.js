@@ -2,9 +2,9 @@
 // the picture. Preserve accumulated film, light and glass for on-screen hits.
 export const GLASS_RAYS_WGSL = `
 @group(3) @binding(7) var<storage, read> rayTree: array<vec4<f32>>;
-fn traceGlass(origin: vec3<f32>, direction: vec3<f32>) -> vec4<f32> {
+fn closestGlassHit(origin: vec3<f32>, direction: vec3<f32>, shadow: bool) -> vec4<f32> {
   var nearest = 1e30;
-  var color = vec4<f32>(0.0);
+  var hit = vec4<f32>(0.0);
   let inverseRay = 1.0 / select(direction, vec3<f32>(1e-12), abs(direction) < vec3<f32>(1e-12));
   var index = 1u;
   let count = u32(rayTree[0].x);
@@ -36,17 +36,69 @@ fn traceGlass(origin: vec3<f32>, direction: vec3<f32>) -> vec4<f32> {
     let v = dot(direction, q) / determinant;
     let t = dot(ac, q) / determinant;
     if (min(u, v) < 0.0 || u + v > 1.0 || t < 0.0001 || t >= nearest) { continue; }
+    let clipId = rayTree[u32(rayTree[0].y) + 3u * (u32(-leaf.w) - 1u)].z;
+    if (shadow && clipId < 0.0) { continue; }
+    if (abs(clipId) > 1.0) {
+      let start = u32(rayTree[1].x + abs(clipId) - 2.0);
+      var clipped = false;
+      for (var i = 1u; i <= u32(rayTree[start].x); i++) {
+        let plane = rayTree[start + i];
+        clipped = clipped || dot(plane.xyz, origin + direction * t) + plane.w < 0.0;
+      }
+      if (clipped) { continue; }
+    }
     nearest = t;
-    let n = normalize(cross(ab, ac)) * sign(determinant);
-    let light = max(0.0, dot(n, normalize(frame.lightDirectionAndBias.xyz)));
+    hit = vec4<f32>(f32(offset), u, v, t);
+    if (shadow) { return hit; }
+  }
+  return hit;
+}
+
+fn traceGlass(start: vec3<f32>, incident: vec3<f32>) -> vec4<f32> {
+  var origin = start;
+  var direction = incident;
+  var radiance = vec3<f32>(0.0);
+  var throughput = vec3<f32>(1.0);
+  let sun = normalize(frame.lightDirectionAndBias.xyz);
+  for (var bounce = 0u; bounce < u32(rayTree[0].w); bounce++) {
+    let hit = closestGlassHit(origin, direction, false);
+    if (hit.x == 0.0) {
+      if (bounce == 0u) { return vec4<f32>(0.0); }
+      radiance += throughput * glassEnvironmentColor(direction, 0.0);
+      break;
+    }
+    let point = origin + hit.w * direction;
+    if (bounce == 0u) {
+      let uv = projectRay(point).xy;
+      if (all(uv >= vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0))) { return vec4<f32>(0.0); }
+    }
+    let offset = u32(hit.x);
+    let a = rayTree[offset];
+    let b = rayTree[offset + 1u];
+    let c = rayTree[offset + 2u];
+    let leaf = rayTree[offset + 3u];
+    let info = u32(rayTree[0].y) + 3u * (u32(-leaf.w) - 1u);
+    let surface = rayTree[info];
+    let mapping = rayTree[info + 1u];
+    var albedo = leaf.rgb;
+    if (mapping.x > 0.0) {
+      let coords = rayTree[info + 2u];
+      let uv = mapping.zw * (1.0 - hit.y - hit.z) + coords.xy * hit.y + coords.zw * hit.z;
+      let pixel = vec2<u32>(fract(uv) * mapping.xy);
+      albedo *= rayTree[u32(rayTree[0].z + surface.w) + pixel.y * u32(mapping.x) + pixel.x].rgb;
+    }
+    let face = normalize(cross(b.xyz - a.xyz, c.xyz - a.xyz));
+    let n = faceForward(face, direction, face);
+    origin = point + n * 0.0002;
+    var light = max(dot(n, sun), 0.0);
+    if (light > 0.0 && closestGlassHit(origin, sun, true).x > 0.0) { light = 0.0; }
     let diffuse = glassAmbientLight(n) + frame.keyColorAndFill.xyz * light / PI;
-    color = vec4<f32>(glassDisplayed(leaf.rgb * diffuse + vec3<f32>(a.w, b.w, c.w)), 1.0);
+    radiance += throughput * (albedo * diffuse * (1.0 - surface.x) + vec3<f32>(a.w, b.w, c.w));
+    throughput *= albedo * surface.x * (1.0 - surface.y * surface.y);
+    if (max(max(throughput.x, throughput.y), throughput.z) < 0.001) { break; }
+    direction = reflect(direction, n);
   }
-  if (color.w > 0.0) {
-    let uv = projectRay(origin + direction * nearest).xy;
-    if (all(uv >= vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0))) { color.w = 0.0; }
-  }
-  return color;
+  return vec4<f32>(glassDisplayed(radiance), 1.0);
 }
 `;
 
@@ -55,9 +107,9 @@ uniform highp sampler2D rayTree;
 vec4 treeNode(int offset) {
   return texelFetch(rayTree, ivec2(offset & 1023, offset >> 10), 0);
 }
-vec4 traceGlass(vec3 origin, vec3 direction) {
+vec4 closestGlassHit(vec3 origin, vec3 direction, bool shadow) {
   float nearest = 1e30;
-  vec4 color = vec4(0.0);
+  vec4 hit = vec4(0.0);
   vec3 inverseRay = 1.0 / mix(direction, vec3(1e-12), lessThan(abs(direction), vec3(1e-12)));
   int index = 1;
   int count = int(treeNode(0).x);
@@ -89,17 +141,69 @@ vec4 traceGlass(vec3 origin, vec3 direction) {
     float v = dot(direction, q) / det;
     float t = dot(ac, q) / det;
     if (min(u, v) < 0.0 || u + v > 1.0 || t < 0.0001 || t >= nearest) continue;
+    float clipId = treeNode(int(treeNode(0).y) + 3 * (int(-leaf.w) - 1)).z;
+    if (shadow && clipId < 0.0) continue;
+    if (abs(clipId) > 1.0) {
+      int start = int(treeNode(1).x + abs(clipId) - 2.0);
+      bool clipped = false;
+      for (int i = 1; i <= int(treeNode(start).x); i++) {
+        vec4 plane = treeNode(start + i);
+        clipped = clipped || dot(plane.xyz, origin + direction * t) + plane.w < 0.0;
+      }
+      if (clipped) continue;
+    }
     nearest = t;
-    vec3 n = normalize(cross(ab, ac)) * sign(det);
-    float light = max(0.0, dot(n, normalize(lightDirection)));
+    hit = vec4(float(offset), u, v, t);
+    if (shadow) { return hit; }
+  }
+  return hit;
+}
+
+vec4 traceGlass(vec3 start, vec3 incident) {
+  vec3 origin = start;
+  vec3 direction = incident;
+  vec3 radiance = vec3(0.0);
+  vec3 throughput = vec3(1.0);
+  vec3 sun = normalize(lightDirection);
+  for (int bounce = 0; bounce < int(treeNode(0).w); bounce++) {
+    vec4 hit = closestGlassHit(origin, direction, false);
+    if (hit.x == 0.0) {
+      if (bounce == 0) { return vec4(0.0); }
+      radiance += throughput * environmentColor(direction, 0.0);
+      break;
+    }
+    vec3 point = origin + hit.w * direction;
+    if (bounce == 0) {
+      vec4 clip = viewProjection * vec4(point, 1.0);
+      if (clip.w > 0.0 && all(lessThan(abs(clip.xy), vec2(clip.w)))) { return vec4(0.0); }
+    }
+    int offset = int(hit.x);
+    vec4 a = treeNode(offset);
+    vec4 b = treeNode(offset + 1);
+    vec4 c = treeNode(offset + 2);
+    vec4 leaf = treeNode(offset + 3);
+    int info = int(treeNode(0).y) + 3 * (int(-leaf.w) - 1);
+    vec4 surface = treeNode(info);
+    vec4 mapping = treeNode(info + 1);
+    vec3 albedo = leaf.rgb;
+    if (mapping.x > 0.0) {
+      vec4 coords = treeNode(info + 2);
+      vec2 uv = mapping.zw * (1.0 - hit.y - hit.z) + coords.xy * hit.y + coords.zw * hit.z;
+      ivec2 pixel = ivec2(fract(uv) * mapping.xy);
+      albedo *= treeNode(int(treeNode(0).z + surface.w) + pixel.y * int(mapping.x) + pixel.x).rgb;
+    }
+    vec3 face = normalize(cross(b.xyz - a.xyz, c.xyz - a.xyz));
+    vec3 n = faceforward(face, direction, face);
+    origin = point + n * 0.0002;
+    float light = max(dot(n, sun), 0.0);
+    if (light > 0.0 && closestGlassHit(origin, sun, true).x > 0.0) { light = 0.0; }
     vec3 diffuse = ambientLight(n) + keyColor * light / PI;
-    color = vec4(displayed(leaf.rgb * diffuse + vec3(a.w, b.w, c.w)), 1.0);
+    radiance += throughput * (albedo * diffuse * (1.0 - surface.x) + vec3(a.w, b.w, c.w));
+    throughput *= albedo * surface.x * (1.0 - surface.y * surface.y);
+    if (max(max(throughput.x, throughput.y), throughput.z) < 0.001) { break; }
+    direction = reflect(direction, n);
   }
-  if (color.w > 0.0) {
-    vec4 clip = viewProjection * vec4(origin + direction * nearest, 1.0);
-    if (clip.w > 0.0 && all(lessThan(abs(clip.xy), vec2(clip.w)))) color.w = 0.0;
-  }
-  return color;
+  return vec4(displayed(radiance), 1.0);
 }
 `;
 

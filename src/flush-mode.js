@@ -1,3 +1,4 @@
+import { crowdFeedback } from './flush-crowd-feedback.js';
 import { cachedGlassTree } from './flush-glass-tree.js';
 import { traceGlassShader } from './flush-glass-rays.js';
 import { bindGlassMaps, mapGlass } from './flush-glass-maps.js';
@@ -50,10 +51,10 @@ function measuredViews(renderer, frame, environment, measure, accurate, notes) {
           continue;
         }
         view.matrix = IDENTITY;
-        view.geometry = { positions, indices: geometry.indices };
+        view.geometry = { positions, indices: geometry.indices, uvs: geometry.uvs };
         view.material = { alphaMode: material.alphaMode, doubleSided: material.doubleSided };
       } else if (isLiveGeometry(geometry)) {
-        view.geometry = { positions: geometry.positions, indices: geometry.indices };
+        view.geometry = { positions: geometry.positions, indices: geometry.indices, uvs: geometry.uvs };
       }
       views.push(view);
     }
@@ -220,12 +221,15 @@ export function activateDepthMode(parts, mode, report = () => {}, measure) {
     if (accurate && missing) throw new RangeError('Accurate depth could not resolve ' + missing.part + '. Simplify the contact or select realtime.');
     const draws = commands(renderer, frame, ranked, accurate, incomplete, passMode);
     if (renderer.batches.some(batch => batch.parts.some(({ material }) => material.transmission > 0 && material.thickness > 0))) {
-      draws.rayTree = rayTree(views, incomplete);
+      const planes = renderer.clip?.values ?? renderer.clipPlaneValues;
+      const count = renderer.clip?.count ?? renderer.clipPlaneCount ?? 0;
+      draws.rayTree = rayTree(views, incomplete, planes?.subarray(0, count * 4));
     }
     return draws;
   }
   resolve.mode = mode;
   resolve.program = startDepthProgram;
+  resolve.crowdFeedback = crowdFeedback;
   frameFlushes.set(parts, resolve);
 }
 

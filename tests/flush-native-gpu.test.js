@@ -37,12 +37,15 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
         };
         return { name, material, geometry, matrix: identity(), castShadow: false };
       }
+      const { installCrowdShader } = await import('/src/shaders.js');
+      installCrowdShader('uniform float crowdEnabled; mat4 crowdTransform(){ mat4 pose = jointMatrix(0); pose[3].z += time + float(gl_InstanceID); return pose; }');
       const { createSkinPose } = await import('/src/skinning.js');
       const { createMorphPose } = await import('/src/morph.js');
       const { setCrowdFlushSampler } = await import('/src/coplanar-overlap.js');
       const { box } = await import('/src/geometry.js');
       const results = [];
       const frame = { eye: [0, 0, 3], target: [0, 0, 0], time: 0, fov: 45 };
+      let fullFrame;
       async function draw(native, mode, parts, samples = 4, smallBudget = false) {
         const canvas = document.createElement('canvas');
         canvas.width = 160;
@@ -50,9 +53,13 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
         canvas.style.cssText = 'width:160px;height:128px';
         document.body.append(canvas);
         const options = { resolveCoplanar: coplanarMode(mode), ground: false, pixelRatio: 1, hdr: true, depth: true, samples };
-        if (smallBudget) options.memoryBudgetMiB = 2;
+        if (smallBudget === true) options.memoryBudgetMiB = 2;
         const renderer = native ? await WebGPUGlazeRenderer.create(canvas, parts, options) : new CrucibleRenderer(canvas, parts, options);
         try {
+          if (smallBudget === 'strip') {
+            renderer.memoryBudgetFollowsScene = false;
+            renderer.memoryBudgetMiB = ((renderer.memoryPlan?.estimatedBytes ?? 0) + 65536) / 1048576;
+          }
           const device = renderer.device;
           device?.pushErrorScope('validation');
           const moving = parts.find(part => part.name === 'outside');
@@ -70,7 +77,9 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
             renderer.updateParts(parts);
           }
           renderer.render(frame);
+          if (smallBudget === 'strip' && !(renderer.depthReport.layers.rows < 128)) throw Error('Missing strips');
           if (smallBudget && renderer.depthReport.layers.block !== 1) throw Error('Expected single-depth fallback');
+          if (parts.length === 1025 && renderer.depthReport.layers.ordered !== 1025) throw Error(JSON.stringify(renderer.depthReport.layers));
           if (parts.length === 257) {
             const layers = renderer.depthReport.layers;
             if (layers.limit !== 257 || (native && layers.block !== 8)) throw Error(JSON.stringify(layers));
@@ -85,6 +94,11 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
           if (parts.length === 40 && native) {
             const ids = await renderer.readObjectIds(frame);
             if (ids[(64 * 160 + 80) * 4] !== 40) throw Error('Wrong front ID ' + ids[(64 * 160 + 80) * 4]);
+          }
+          if (parts.length === 2 && parts[0].name === 'film' && samples === 4 && parts[1].name === 'light') {
+            const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            if (!smallBudget) fullFrame = pixels;
+            else if (!fullFrame || pixels.some((value, i) => Math.abs(value - fullFrame[i]) > 1)) throw Error('Strip seam or wrong coverage');
           }
           const read = x => Array.from(context.getImageData(x, 64, 1, 1).data).slice(0, 3);
           return [read(50), read(110)];
@@ -126,6 +140,37 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
           backdrop.material.emission = 2;
           backdrop.material.emissiveColor = red;
           const outside = await draw(native, mode, [prism, backdrop]);
+          pane.clipPlanes = [{ normal: [1, 0, 0], constant: 0 }];
+          const clipped = await draw(native, mode, [wall, pane]);
+          if (clipped[0][0] <= clipped[1][0] + 40) throw Error('Clip ignored ' + JSON.stringify(clipped));
+          const texturedWall = panel('textured', white);
+          texturedWall.geometry.uvs = pane.geometry.uvs;
+          texturedWall.matrix.set(backdrop.matrix);
+          texturedWall.material.map = { image };
+          const textureHit = await draw(native, mode, [prism, texturedWall]);
+          if (textureHit[1][1] < textureHit[1][0] + 20) throw Error('Missing reflected map ' + JSON.stringify(textureHit));
+          const blocker = panel('blocker', white);
+          blocker.castShadow = true;
+          blocker.matrix[0] = 3;
+          blocker.matrix[5] = 1.3;
+          blocker.matrix[12] = 5;
+          blocker.matrix[13] = 3;
+          blocker.matrix[14] = -5;
+          const shadowHit = await draw(native, mode, [prism, texturedWall, blocker]);
+          if (shadowHit[1][1] > textureHit[1][1] - 20) throw Error('Missing shadow ' + JSON.stringify({ shadowHit, textureHit }));
+          blocker.clipPlanes = [{ normal: [0, -1, 0], constant: 0 }];
+          const removedShadow = await draw(native, mode, [prism, texturedWall, blocker]);
+          if (Math.abs(removedShadow[1][1] - textureHit[1][1]) > 2) throw Error('Clipped object still casts a shadow');
+          const mirror = panel('mirror', white);
+          mirror.matrix.set(backdrop.matrix);
+          mirror.material.metallic = 1;
+          mirror.material.roughness = 0;
+          const lightCard = panel('return', blue);
+          lightCard.matrix.set(backdrop.matrix);
+          lightCard.matrix[14] = -1;
+          lightCard.material.emission = 2;
+          const bounced = await draw(native, mode, [prism, mirror, lightCard]);
+          if (bounced[1][2] < bounced[1][0] + 50) throw Error('Missing second ray ' + JSON.stringify(bounced));
           const actor = panel('avatar', blue, 0, 0.92);
           actor.geometry.skinIndices = new Uint16Array(16);
           actor.geometry.skinWeights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
@@ -143,12 +188,22 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
             const hidden = await draw(native, mode, [crowd, wall]);
             if (hidden[0][0] < 120) throw Error('Crowd stayed in front ' + JSON.stringify(hidden));
           }
+          const first = panel('first', red);
+          const second = panel('second', blue);
+          second.geometry = first.geometry;
+          const palette = identity();
+          palette[14] = -0.5;
+          first.crowd = second.crowd = { data: palette };
+          const actors = await draw(native, mode, [wall, first, second]);
+          if (actors[0][2] < actors[0][0] + 40) throw Error('Custom crowd lost its instance slot ' + JSON.stringify(actors));
           const film = panel('film', blue, -0.35, 0.7);
           const light = panel('light', red, 0.35, 0.65);
           light.material.alphaMode = 'add';
           const glass = panel('glass', [0.06, 0.8, 0.8], 0);
           Object.assign(glass.material, { transmission: 1, roughness: 0.02, ior: 1.5 });
           const crossed = await draw(native, mode, [film, light]);
+          const strips = await draw(native, mode, [film, light], 4, 'strip');
+          if (JSON.stringify(strips) !== JSON.stringify(crossed)) throw Error('Strip mismatch ' + JSON.stringify({ strips, crossed }));
           const mixed = await draw(native, mode, [glass, light, film]);
           const swapped = await draw(native, mode, [film, light, glass]);
           const bright = { ...light, material: { ...light.material, throughGlass: true } };
@@ -174,7 +229,7 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
           const stack = Array.from({ length: 40 }, (_, i) => panel('face' + i, i === 39 ? blue : red));
           for (const face of stack) face.geometry = stack[0].geometry;
           const solid = await draw(native, mode, stack);
-          if (mode === 'accurate') {
+          {
             const triangle = panel('single', white).geometry;
             triangle.positions = new Float32Array([-2, -2, 0, 2, -2, 0, 0, 2, 0]);
             triangle.normals = triangle.normals.slice(0, 9);
@@ -186,6 +241,14 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
               return sheet;
             });
             const front = await draw(native, mode, deep, 1);
+            const stack = Array.from({ length: 1025 }, (_, i) => {
+              const sheet = panel('stack' + i, i === 1024 ? blue : red, 0, 0.85);
+              sheet.geometry = triangle;
+              sheet.matrix[14] = i * 0.001;
+              return sheet;
+            });
+            const ordered = await draw(native, mode, stack.reverse(), 1);
+            if (ordered[0][2] < ordered[0][0] + 25) throw Error('Wrong foreground in sorted stack ' + JSON.stringify(ordered));
             if (front[0][2] < front[0][0] + 25) throw Error('Missing layer 257 ' + JSON.stringify(front));
           }
           results.push({ native, mode, outside, mapped, posed, crossed, mixed, swapped, single, solid, volume, bypass, foreground });

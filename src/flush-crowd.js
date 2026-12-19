@@ -1,3 +1,18 @@
+let source;
+
+export function recordCrowdSource(code) {
+  source = code;
+}
+
+export function crowdSource() {
+  return source;
+}
+
+export function canCaptureCrowd(part) {
+  const data = part.crowd?.data;
+  return Boolean(source && globalThis.OffscreenCanvas && data instanceof Float32Array && data.length > 0 && data.length % 16 === 0);
+}
+
 // A matching host pose avoids reading deformed positions back from the GPU.
 const crowdSamplers = new WeakMap();
 

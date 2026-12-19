@@ -1458,6 +1458,7 @@ export class WebGPUGlazeRenderer {
     if (this.disposed) return;
     this.disposed = true;
     for (const batch of this.batches ?? []) batch.objectIdBuffer?.destroy?.();
+    this.crowdFeedback?.dispose();
     this.clip?.dispose();
     this.gpuTimer?.dispose?.();
     this.frameUniformBuffer?.destroy?.();

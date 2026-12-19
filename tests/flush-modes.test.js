@@ -5,6 +5,7 @@ import { mat4 } from 'gl-matrix';
 import { createAgentScene } from '../src/agent-scene.js';
 import { coplanarMode } from '../src/coplanar-overlap.js';
 import { carryFrameFlush, frameFlushes } from '../src/depth-layer.js';
+import { sheetOrder } from '../src/flush-sheet-order.js';
 import { layerBudget } from '../src/flush-budget.js';
 import { cachedGlassTree, glassTree } from '../src/flush-glass-tree.js';
 import { depthBlock } from '../src/glaze-webgpu-depth-block.js';
@@ -168,4 +169,40 @@ test('ray tree skips transparent objects, encodes exits and refreshes moved vert
   const calls = [];
   glassTree([{ ...large, source: large }], false, name => calls.push(name));
   assert.deepEqual(calls, ['glass ray geometry']);
+});
+
+test('the ordered path follows the camera and rejects intersections or motion', () => {
+  const front = tile('near', 0, 1);
+  const back = tile('far', 0, 1);
+  front.matrix[14] = -2;
+  back.matrix[14] = -4;
+  const renderer = { view: mat4.create() };
+  const batches = [{ parts: [front, back] }];
+  const slots = () => sheetOrder(renderer, batches)?.map(entry => entry.slot);
+  assert.deepEqual(slots(), [1, 0]);
+  mat4.lookAt(renderer.view, [0, 0, -6], [0, 0, 0], [0, 1, 0]);
+  assert.deepEqual(slots(), [0, 1]);
+  front.geometry.positions[2] = -3;
+  assert.equal(sheetOrder(renderer, batches), null);
+  front.geometry.positions[2] = 0;
+  front.skin = {};
+  assert.equal(sheetOrder(renderer, batches), null);
+  assert.equal(layerBudget(false, 96, 128 * 160, 96, 1), 96);
+});
+
+test('glass ray material data follows maps and moving clip planes', () => {
+  const wall = tile('wall', 0, 1);
+  wall.geometry.uvs = new Float32Array([0, 0, 1, 0, 0, 1]);
+  wall.material.map = { image: { width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) } };
+  wall.clipPlanes = [{ normal: [1, 0, 0], constant: 0 }];
+  const views = [{ ...wall, source: wall }];
+  const cache = cachedGlassTree(false);
+  const data = cache(views, assert.fail);
+  assert.deepEqual(Array.from(data.slice(data[2] * 4, data[2] * 4 + 4)), [1, 0, 0, 1]);
+  assert.equal(data[3], 2);
+  wall.clipPlanes[0].constant = 2;
+  const updated = cache(views, assert.fail);
+  assert.notEqual(updated, data);
+  assert.equal(updated[updated[4] * 4 + 7], 2);
+  assert.equal(cachedGlassTree(true)(views, assert.fail)[3], 5);
 });

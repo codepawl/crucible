@@ -12,5 +12,5 @@ export function layerBudget(accurate, bound, pixels, triangles, draws) {
     return bound;
   }
   const passes = Math.floor(Math.min(33554432 / pixels, 4194304 / triangles, 8192 / draws));
-  return Math.min(bound, Math.max(4, Math.min(64, passes)));
+  return Math.min(bound, Math.max(4, passes));
 }

@@ -1,18 +1,25 @@
 import { mat4, vec3 } from 'gl-matrix';
-import { sampleCrowd } from './flush-crowd.js';
+import { hasCrowdSampler, sampleCrowd } from './flush-crowd.js';
 
 // A registered sampler returns world positions. Use a private stream per actor
 // so the usual model matrix, picking and shadows all see the same pose.
 export function uploadCrowdPoses(renderer, frame) {
   if (!renderer.frameFlush?.mode) return;
+  const slots = new Map();
   for (const batch of renderer.batches) {
-    if (batch.parts[0].crowd) uploadCrowdPose(renderer, batch, frame);
+    const part = batch.parts[0];
+    if (!part.crowd) continue;
+    const key = part.crowd;
+    const slot = slots.get(key) ?? 0;
+    slots.set(key, slot + 1);
+    uploadCrowdPose(renderer, batch, frame, slot);
   }
 }
 
-function uploadCrowdPose(renderer, batch, frame) {
+function uploadCrowdPose(renderer, batch, frame, slot) {
   const part = batch.parts[0];
-  const positions = sampleCrowd(part, frame);
+  const positions = hasCrowdSampler(part) ? sampleCrowd(part, frame)
+    : (renderer.crowdFeedback ??= renderer.frameFlush.crowdFeedback()).sample(part, frame, slot);
   const inverse = mat4.invert(mat4.create(), part.matrix);
   if (!positions || !inverse) throw new RangeError('WebGPU crowd depth needs a sampled pose and an invertible part matrix. Supply both or use WebGL2.');
   batch.crowdPose = positions;

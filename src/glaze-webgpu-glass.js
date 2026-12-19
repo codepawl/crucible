@@ -41,7 +41,7 @@ function glassMaterialRefusals(part, material, layered) {
   if ((!layered && MATERIAL_MAP_FIELDS.some(field => material[field])) || (layered && (material.heightMap || material.detailNormalMap))) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
   if (material.environmentProbe) reasons.push('transmission with a reflection probe requires WebGL2 (#4363)');
   if (!layered && (part.skin || part.morph)) reasons.push('skinned or morphed transmission requires WebGL2 (#4363)');
-  if (part.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
+  if (!layered && part.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
   return reasons;
 }
 
@@ -59,12 +59,12 @@ export function webGpuGlassRefusals(part, layered = false) {
 }
 
 /** Glass is drawn from the resolved HDR scene of a multisampled pass, so it needs hdr: true and the default 4 samples. */
-export function webGpuGlassOptionRefusals(parts, options = {}) {
+export function webGpuGlassOptionRefusals(parts, options = {}, layered = false) {
   if (!parts.some(part => isWebGpuGlass(part?.material))) return [];
   const reasons = [];
   if (!options.hdr) reasons.push('transmission needs hdr: true on WebGPU, so this scene uses WebGL2 (#4363)');
   if (options.samples === 1) reasons.push('transmission with samples: 1 requires WebGL2 (#4363)');
-  if (options.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
+  if (!layered && options.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
   return reasons;
 }
 

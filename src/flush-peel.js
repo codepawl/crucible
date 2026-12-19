@@ -1,3 +1,4 @@
+import { drawSheets, sheetOrder } from './flush-sheet-order.js';
 import { fitsLayerWork, layerBudget } from './flush-budget.js';
 
 // Each pass finds the farthest remaining surface per pixel. Replay all fragments at that
@@ -9,7 +10,9 @@ uniform highp int layerPass;
 uniform highp int tieSteps;
 uniform highp int nearerSign;
 highp int layerKey(highp sampler2D image) {
-  highp vec4 packedDepth = texelFetch(image, ivec2(gl_FragCoord.xy), 0);
+  highp ivec2 pixel = ivec2(gl_FragCoord.xy);
+  pixel.y %= textureSize(image, 0).y;
+  highp vec4 packedDepth = texelFetch(image, pixel, 0);
   highp uvec4 bytes = uvec4(round(packedDepth * 255.0));
   return int(bytes.x | (bytes.y << 8u) | (bytes.z << 16u) | (bytes.w << 24u));
 }
@@ -112,7 +115,26 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const phase = uniform('layerPass');
   const tree = glass && renderer.frameDraws.rayTree;
   const required = (renderer.memoryPlan?.estimatedBytes ?? 0) + pixels * 12 + (tree?.byteLength ?? 0);
-  if (!phase || pixels * 12 > 256 * 1048576 || (required > renderer.memoryBudgetMiB * 1048576 && !renderer.growAutomaticBudgetTo(required))) {
+  const surfaces = [...batches, ...additive, ...(glass?.batches ?? [])];
+  const triangles = surfaces.reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
+  const draws = surfaces.length;
+  const budget = layerBudget(false, triangles, pixels * (renderer.samples || 1), triangles, draws);
+  if (!glass && (triangles > budget || triangles > 512 || required > renderer.memoryBudgetMiB * 1048576)) {
+    const ordered = sheetOrder(renderer, surfaces);
+    if (ordered) {
+      drawSheets(renderer, ordered);
+      renderer.depthReport.layers = { bound: triangles, limit: triangles, block: 0, ordered: ordered.length };
+      const bypass = lights.filter(batch => batch.throughGlass);
+      lights.length = 0;
+      for (const batch of bypass) lights.push(batch);
+      return true;
+    }
+  }
+  const overBudget = required > renderer.memoryBudgetMiB * 1048576 && !renderer.growAutomaticBudgetTo(required);
+  const available = overBudget ? renderer.memoryBudgetMiB * 1048576 - (renderer.memoryPlan?.estimatedBytes ?? 0) : Infinity;
+  const rows = Math.min(height, Math.floor(Math.min(available, 256 * 1048576) / (width * 12)));
+  const striped = rows < height;
+  if (!phase || rows < 1 || (glass && (striped || overBudget))) {
     incomplete('transparent layer storage');
     if (glass) drawGlass(0);
     return false;
@@ -140,14 +162,15 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const previousRenderbuffer = gl.getParameter(gl.RENDERBUFFER_BINDING);
   const frame = gl.createFramebuffer();
   const depth = gl.createRenderbuffer();
-  const textures = [layerTexture(gl, width, height), layerTexture(gl, width, height)];
+  const textures = [layerTexture(gl, width, rows), layerTexture(gl, width, rows)];
+  const viewport = striped && gl.getParameter(gl.VIEWPORT);
+  const scissor = striped && gl.getParameter(gl.SCISSOR_BOX);
+  const scissored = striped && gl.isEnabled(gl.SCISSOR_TEST);
   const empty = new Float32Array(4);
   const far = new Float32Array([reversed ? 1 : 0]);
-  const readback = accurate ? new Uint8Array(pixels * 4) : null;
-  const triangles = [...batches, ...additive, ...(glass?.batches ?? [])].reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
-  const draws = batches.length + additive.length + (glass?.batches.length ?? 0);
-  const limit = accurate ? triangles : layerBudget(false, triangles, pixels * (renderer.samples || 1), triangles, draws);
-  renderer.depthReport.layers = { bound: triangles, limit, block: 1 };
+  const readback = accurate ? new Uint8Array(width * rows * 4) : null;
+  const limit = accurate ? triangles : budget;
+  renderer.depthReport.layers = { bound: triangles, limit, block: 1, rows };
   // throughGlass lights deliberately bypass attenuation and remain in the final light pass.
   let kept = 0;
   for (const batch of lights) if (batch.throughGlass) lights[kept++] = batch;
@@ -193,16 +216,13 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     gl.enable(gl.BLEND);
     if (dither) gl.enable(gl.DITHER);
   }
-  try {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT32F, width, height);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-    gl.uniform1i(uniform('previousLayer'), unit);
-    gl.uniform1i(uniform('nearerSign'), reversed ? 1 : -1);
-    gl.uniform1i(uniform('tieSteps'), renderer.samples > 1 ? 2 : 0);
-    gl.uniform1i(uniform('replayLayer'), unit - 1);
+  function peelStrip(y) {
+    const count = Math.min(rows, height - y);
     for (let layer = 0; layer < limit; layer++) {
+      if (striped) {
+        gl.disable(gl.SCISSOR_TEST);
+        gl.viewport(0, -y, width, height);
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, textures[1 - layer % 2]);
@@ -216,10 +236,15 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
       gl.clearBufferfv(gl.DEPTH, 0, far);
       draw(layer ? 2 : 1);
       if (accurate && layer % 8 === 0) {
-        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, readback);
+        gl.readPixels(0, 0, width, count, gl.RGBA, gl.UNSIGNED_BYTE, readback);
         if (gl.getError() !== gl.NO_ERROR) throw new Error('Cannot read a transparency layer. Reduce resolution or select realtime.');
-        if (!new Uint32Array(readback.buffer).some(Boolean)) return true;
+        if (!new Uint32Array(readback.buffer, 0, width * count).some(Boolean)) return;
         if (!fitsLayerWork(layer + 1, triangles, draws)) incomplete('transparent layer work budget');
+      }
+      if (striped) {
+        gl.viewport(...viewport);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, y, width, count);
       }
       composite();
       gl.activeTexture(gl.TEXTURE0 + unit - 1);
@@ -228,13 +253,29 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     }
     if (limit < triangles) {
       // Realtime retains all remaining fragments using the normal sorted blend.
-      incomplete('transparent layer limit');
+      if (y === 0) incomplete('transparent layer limit');
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, textures[(limit - 1) % 2]);
       draw(4);
     }
+  }
+  try {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT32F, width, rows);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.uniform1i(uniform('previousLayer'), unit);
+    gl.uniform1i(uniform('nearerSign'), reversed ? 1 : -1);
+    gl.uniform1i(uniform('tieSteps'), renderer.samples > 1 ? 2 : 0);
+    gl.uniform1i(uniform('replayLayer'), unit - 1);
+    for (let y = 0; y < height; y += rows) peelStrip(y);
     return true;
   } finally {
+    if (striped) {
+      gl.viewport(...viewport);
+      gl.scissor(...scissor);
+      if (!scissored) gl.disable(gl.SCISSOR_TEST);
+    }
     composite();
     gl.uniform1i(phase, 0);
     gl.uniform1i(uniform('previousLayer'), 1);

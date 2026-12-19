@@ -3,7 +3,7 @@
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
-import { hasCrowdSampler } from './flush-crowd.js';
+import { hasCrowdSampler, canCaptureCrowd } from './flush-crowd.js';
 import { frameFlushes } from './depth-layer.js';
 import { isLiveGeometry } from './live-geometry.js';
 import { webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
@@ -394,7 +394,7 @@ const LAYERED_LIGHT_RULES = Object.freeze({ ...WEBGPU_MATERIAL_RULES, alphaMode:
 const SAMPLED_PART_RULES = Object.freeze({ ...WEBGPU_PART_RULES, crowd: DRAWN });
 
 function sampledCrowd(part) {
-  return hasCrowdSampler(part) && !part.skin && !part.morph && !part.lods?.length;
+  return (hasCrowdSampler(part) || canCaptureCrowd(part)) && !part.skin && !part.morph && !part.lods?.length;
 }
 
 function checkPart(part, reasons, mode) {
@@ -450,7 +450,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   if (!mode && ['accurate', 'realtime'].includes(options?.environment?.resolveCoplanar)) reasons.push('unregistered depth modes require WebGL2 (#4378)');
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
-  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}));
+  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}, Boolean(mode)));
   for (const part of parts) checkPart(part, reasons, mode);
   return verdict(reasons);
 }

@@ -1,4 +1,5 @@
-import { fitsLayerWork } from './flush-budget.js';
+import { sheetOrder } from './flush-sheet-order.js';
+import { fitsLayerWork, layerBudget } from './flush-budget.js';
 import { mat4 } from 'gl-matrix';
 import { applyProjection } from './camera.js';
 
@@ -78,9 +79,20 @@ export function layerPlan(renderer, frame) {
   const posedBytes = batches.reduce((sum, batch) => sum + (batch.deform?.vertexCount ?? 0) * 24, 0);
   const rayBytes = renderer.rayTree?.byteLength ?? 0;
   const bytes = posedBytes + rayBytes + width * height * (renderer.samples * 8 + (slices ? 4 + 16 * slices : 0));
-  if (bytes > 256 * 1048576 || slices > renderer.device.limits.maxTextureArrayLayers ||
-      bytes + (renderer.memoryPlan?.estimatedBytes ?? 0) > (renderer.memoryBudgetMiB ?? Infinity) * 1048576) {
-    return { reason: 'WebGPU depth layers need a smaller frame or fewer glass bodies. Use WebGL2 (#4378).' };
+  const available = Math.min(256 * 1048576, (renderer.memoryBudgetMiB ?? Infinity) * 1048576 - (renderer.memoryPlan?.estimatedBytes ?? 0));
+  const budget = layerBudget(false, bound, width * height * renderer.samples, bound, sorted.length);
+  if (!batches.some(batch => batch.glass) && (bound > budget || bound > 512 || bytes > available)) {
+    const view = frame ? mat4.lookAt(mat4.create(), frame.eye, frame.target ?? [0, 1.2, 0], frame.up ?? [0, 1, 0]) : renderer.view;
+    const ordered = sheetOrder(renderer, sorted, view);
+    if (ordered) return { batches, bound, bytes: renderer.samples * 8, ordered };
+  }
+  let rows = 0;
+  if (bytes > available || slices > renderer.device.limits.maxTextureArrayLayers) {
+    const scratch = Math.min(available - posedBytes, renderer.device.limits.maxStorageBufferBindingSize * 2);
+    rows = Math.floor(scratch / (width * renderer.samples * 8));
+    if (batches.some(batch => batch.glass) || !(rows >= 1)) {
+      return { reason: 'WebGPU depth layers need a smaller frame or fewer glass bodies. Use WebGL2 (#4378).' };
+    }
   }
   if (bound > 16 && !sorted.some(batch => batch.deformed || batch.parts.some(part => part.crowd))) {
     let projection = renderer.viewProjection;
@@ -92,11 +104,11 @@ export function layerPlan(renderer, frame) {
     }
     bound = projectedLayerBound(sorted, projection, width, height);
   }
-  if (renderer.frameFlush.mode === 'accurate') {
+  if (rows || renderer.frameFlush.mode === 'accurate') {
     const triangles = sorted.reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
-    if (!fitsLayerWork(bound, triangles, sorted.length)) {
+    if (!fitsLayerWork(bound * (rows ? Math.ceil(height / rows) : 1), triangles, sorted.length)) {
       return { reason: 'Accurate depth exceeds the frame work budget. Use WebGL2 coverage readback (#4378).' };
     }
   }
-  return { batches, bound, bytes };
+  return { batches, bound, bytes, rows };
 }

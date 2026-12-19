@@ -117,11 +117,17 @@ function texturedGlass(source) {
     .replace('surfaceLight += instance.emissiveAndBaseMap.rgb', 'surfaceLight += select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5) * instance.emissiveAndBaseMap.rgb');
 }
 
-export function refractiveShader(source, volume, mapped) {
+export function refractiveShader(source, volume, mapped, clipped) {
+  let optics = OPTICS;
+  if (clipped) {
+    const clip = '  discardClipped(input.worldPosition);\n';
+    source = source.replace('  let instance =', clip + '  let instance =');
+    optics = optics.replace('  return vec4<f32>(normalize(input.worldNormal)', clip + '  return vec4<f32>(normalize(input.worldNormal)');
+  }
   if (mapped) source = texturedGlass(source);
   const thickness = volume ? `glass.state.z * (length(instance.modelMatrix[0].xyz) + length(instance.modelMatrix[1].xyz) + length(instance.modelMatrix[2].xyz)) / 3.0` : '0.0';
   const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction, &outside)' : 'input.clipPosition.xy / sceneSize';
-  return (volume ? OPTICS + GLASS_RAYS_WGSL : '') + source.replace(/  let thickness = glass.state.z;[\s\S]+?  let absorption =/, `  let thickness = ${thickness};
+  return (volume ? optics + GLASS_RAYS_WGSL : '') + source.replace(/  let thickness = glass.state.z;[\s\S]+?  let absorption =/, `  let thickness = ${thickness};
   var outside = vec4<f32>(0.0);
   let uv = clamp(${uv}, vec2<f32>(0.001), vec2<f32>(0.999));
   let blur = log2(max(sceneSize.x, sceneSize.y)) * roughness * roughness * clamp((indexOfRefraction - 1.0) * 2.0, 0.0, 1.0);

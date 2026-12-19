@@ -1,3 +1,4 @@
+import { recordCrowdSource } from './flush-crowd.js';
 import { LOOP_SHADER_FUNCTIONS } from './seamless-loop.js';
 import { blendOutputGlsl, withBlendCoverage } from './blend-output.js';
 import { WETNESS_CODE } from './wetness-shader.js';
@@ -23,6 +24,7 @@ let crowdShaderCode = CROWD_SHADER_STUB;
 /** Installs the vertex code that skins a crowd batch from a baked joint-matrix texture. Called by the crowd addon on import. */
 export function installCrowdShader(code) {
   crowdShaderCode = code;
+  recordCrowdSource(code);
 }
 
 // The skin and morph GLSL registers from skinning.js and morph.js. A vertex shader for a renderer without those parts gets these stubs,
