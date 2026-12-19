@@ -13,8 +13,8 @@ export const RECIPES = [
     title: 'HDRI lighting against a flat key light',
     summary: 'A metal kettle lit by one key light and flat ambient, then by a studio HDRI.',
     why: [
-      'Metal shows what is around it. With one light and flat ambient there is nothing to reflect, so steel reads as grey plastic.',
-      'An HDRI gives the metal a room to reflect: soft boxes, a bright window, a dark floor. Set the key light to 0, because the HDRI already carries the light.',
+      'Under one light the kettle looks like grey plastic. Switch to the studio HDRI and two bright reflections wrap around its shoulders. The steel stays the same.',
+      'An HDRI is a picture of the light around the kettle. Turn it to move the reflections along the spout. Set the key light to 0 so the studio provides all the light.',
     ],
     frames: [
       { id: 'before', label: 'Flat key and ambient', time: 0 },
@@ -24,10 +24,10 @@ export const RECIPES = [
   {
     slug: 'view-transform',
     title: 'View transform: ACES against AgX on a warm lamp',
-    summary: 'The same lamp, the same light, two display curves.',
+    summary: 'See how ACES and AgX show the warm glow of a ribbed lamp shade.',
     why: [
-      'The view transform turns scene light into the pixels on screen. ACES pushes the bright orange of the bulb toward yellow and adds contrast. AgX keeps the shade orange and rolls the bulb off to a warm white.',
-      'Pick it on purpose: ACES is the default, AgX suits lit scenes and matches Blender, neutral keeps product colours as authored.',
+      'Look just above the dark rim. The bright orange light turns yellow under ACES and soft peach under AgX. The ribs are visible in both pictures.',
+      'The view transform decides how to show bright light on screen. Change only viewTransform and leave the lamp and exposure alone to see what each one does.',
     ],
     frames: [
       { id: 'before', label: 'ACES', time: 0 },
@@ -37,10 +37,10 @@ export const RECIPES = [
   {
     slug: 'dolly-zoom',
     title: 'Field of view: a dolly zoom from FOV 75 to FOV 20',
-    summary: 'The figure keeps its size while the room behind it changes shape.',
+    summary: 'A red vase holds its place while five arches seem to move towards it.',
     why: [
-      'A wide lens up close and a long lens far away frame the subject the same, but the background does not agree: the colonnade is stretched at FOV 75 and squeezed flat at FOV 20.',
-      'Two camera tracks do it. One animates the FOV. The other moves the camera back to distance 1.35 / tan(FOV / 2) from the figure, so the frame always covers 2.7 m at the figure and the figure keeps its size.',
+      'Watch the space between the columns. At FOV 75 the arches stretch into the distance. At FOV 20 they crowd together behind the vase.',
+      'One camera track narrows the field of view. A second moves the camera back to a distance of 1.35 / tan(FOV / 2) metres. The frame stays 2.7 m tall at the centre of the vase.',
     ],
     clip: { duration: 4.8, fps: 30 },
     frames: [
@@ -50,11 +50,11 @@ export const RECIPES = [
   },
   {
     slug: 'cumulus-towers',
-    title: 'Cumulus towers: procedural cloud lobes over ocean waves',
-    summary: 'Three seeded cloud meshes with soft lobes and a six-step cool-to-warm toon ramp over an ocean mesh.',
+    title: 'Cumulus towers: soft cloud lobes over the sea',
+    summary: 'Sunlit clouds rise above the sea in six bands of blue and cream.',
     why: [
-      'Each cloud is a declarative cloud geometry with three nested levels of soft lobes and a flat base, seeded separately so the three towers read as distinct shapes.',
-      'A six-step toon ramp shifts shadows cool blue-grey and highlights warm cream under a physical sky.',
+      'The middle cloud rises high above its neighbours. Give each cloud a different seed for its outline and line up their flat bases above the sea.',
+      'Start with large round shapes and add two layers of smaller puffs. Light them from the side so the six bands of colour trace the curves from cool blue shadow to warm cream.',
     ],
     frames: [
       { id: 'still', label: 'Cumulus towers', image: '/recipes/cumulus-towers.webp', time: 0 },

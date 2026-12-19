@@ -1,56 +1,671 @@
 {
   "format": "crucible.scene",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "geometries": [
-    { "id": "plinth", "type": "box", "bevel": 0.05 },
-    { "id": "pedestal", "type": "lathe", "segments": 64, "profile": [[0,0],[0.24,0],[0.24,0.035],[0.20,0.055],[0.175,0.085],[0.155,0.50],[0.185,0.54],[0.23,0.57],[0.23,0.60],[0,0.60]] },
-    { "id": "urn", "type": "lathe", "segments": 72, "profile": [[0,0],[0.13,0],[0.135,0.03],[0.075,0.08],[0.185,0.22],[0.21,0.34],[0.165,0.44],[0.088,0.52],[0.132,0.58],[0.118,0.60],[0.065,0.555],[0,0.555]] },
-    { "id": "urn-handle", "type": "tube", "path": [[0.15,0.39,0],[0.265,0.43,0],[0.235,0.55,0],[0.10,0.53,0]], "radius": 0.02, "segments": 32, "radialSegments": 14 },
-    { "id": "column", "type": "lathe", "segments": 48, "profile": [[0,0],[0.32,0],[0.32,0.14],[0.265,0.22],[0.23,0.32],[0.215,1.2],[0.185,2.28],[0.225,2.38],[0.30,2.46],[0.30,2.60],[0,2.60]] },
-    { "id": "floor", "type": "box", "bevel": 0 }
+    {
+      "id": "plinth",
+      "type": "lathe",
+      "segments": 96,
+      "profile": [
+        [0, 0], [0.356, 0], [0.356, 0.08], [0.356, 0.605], [0.356, 0.643], [0.353, 0.655],
+        [0.355, 0.655], [0.355, 0.681], [0.344, 0.685], [0.32, 0.685], [0.234, 0.685],
+        [0.226, 0.685], [0, 0.685]
+      ]
+    },
+    {
+      "id": "trim",
+      "type": "lathe",
+      "segments": 96,
+      "profile": [
+        [0.35, 0.128], [0.358, 0.13], [0.358, 0.15], [0.35, 0.152]
+      ]
+    },
+    {
+      "id": "cap",
+      "type": "lathe",
+      "segments": 96,
+      "profile": [
+        [0.349, 0.66], [0.37, 0.66], [0.38, 0.666], [0.38, 0.68], [0.37, 0.685], [0.352, 0.685],
+        [0.35, 0.68]
+      ]
+    },
+    {
+      "id": "amphora",
+      "type": "lathe",
+      "segments": 112,
+      "profile": [
+        [0, 0.685], [0.18, 0.685], [0.195, 0.688], [0.2, 0.696], [0.2, 0.713], [0.196, 0.722],
+        [0.175, 0.733], [0.149, 0.743], [0.138, 0.753], [0.135, 0.765], [0.14, 0.787],
+        [0.161, 0.82], [0.201, 0.868], [0.248, 0.929], [0.293, 0.999], [0.333, 1.08],
+        [0.362, 1.166], [0.377, 1.251], [0.379, 1.317], [0.371, 1.38], [0.35, 1.432],
+        [0.319, 1.475], [0.278, 1.51], [0.23, 1.537], [0.19, 1.559], [0.162, 1.584], [0.147, 1.611],
+        [0.14, 1.647], [0.139, 1.693], [0.144, 1.744], [0.157, 1.788], [0.18, 1.824], [0.21, 1.842],
+        [0.221, 1.851], [0.224, 1.862], [0.224, 1.877], [0.221, 1.884], [0.211, 1.888],
+        [0.192, 1.884], [0.174, 1.865], [0.135, 1.8], [0.117, 1.73], [0.116, 1.648], [0.14, 1.56],
+        [0, 1.46]
+      ]
+    },
+    {
+      "id": "lip",
+      "type": "lathe",
+      "segments": 96,
+      "profile": [
+        [0.22, 1.853], [0.225, 1.854], [0.226, 1.86], [0.226, 1.875], [0.223, 1.879], [0.221, 1.88]
+      ]
+    },
+    {
+      "id": "belt",
+      "type": "lathe",
+      "segments": 96,
+      "profile": [
+        [0.375, 1.26], [0.379, 1.262], [0.38, 1.282], [0.377, 1.285]
+      ]
+    },
+    {
+      "id": "thread",
+      "type": "lathe",
+      "segments": 96,
+      "profile": [
+        [0.377, 1.295], [0.381, 1.296], [0.381, 1.302], [0.377, 1.304]
+      ]
+    },
+    {
+      "type": "tube",
+      "id": "handle",
+      "path": [
+        [0.144, 1.785, 0], [0.259, 1.762, 0], [0.399, 1.783, 0], [0.484, 1.758, 0],
+        [0.519, 1.682, 0], [0.499, 1.589, 0], [0.422, 1.51, 0], [0.33, 1.435, 0]
+      ],
+      "radius": 0.031,
+      "segments": 56,
+      "radialSegments": 16
+    },
+    {
+      "type": "box",
+      "id": "slab",
+      "bevel": 0.01
+    },
+    {
+      "id": "column",
+      "type": "lathe",
+      "segments": 48,
+      "profile": [
+        [0, 0], [0.344, 0], [0.346, 0.024], [0.346, 0.145], [0.34, 0.154], [0.3, 0.16],
+        [0.286, 0.17], [0.272, 0.198], [0.267, 0.22], [0.267, 0.33], [0.24, 2.26], [0.248, 2.32],
+        [0.26, 2.34], [0.3, 2.358], [0.328, 2.375], [0.344, 2.398], [0.345, 2.431], [0.34, 2.447],
+        [0.325, 2.46], [0.325, 2.49], [0, 2.49]
+      ]
+    },
+    {
+      "type": "extrude",
+      "id": "arch",
+      "depth": 0.56,
+      "bevel": 0.018,
+      "bevelSegments": 2,
+      "contour": [
+        [-2.02, 2.52], [-2.0157, 2.6521], [-2.0027, 2.7837], [-1.9812, 2.9141], [-1.9512, 3.0428],
+        [-1.9128, 3.1693], [-1.8662, 3.293], [-1.8117, 3.4134], [-1.7494, 3.53], [-1.6796, 3.6423],
+        [-1.6026, 3.7497], [-1.5187, 3.8519], [-1.4284, 3.9484], [-1.3319, 4.0387],
+        [-1.2297, 4.1226], [-1.1223, 4.1996], [-1.01, 4.2694], [-0.8934, 4.3317], [-0.773, 4.3862],
+        [-0.6493, 4.4328], [-0.5228, 4.4712], [-0.3941, 4.5012], [-0.2637, 4.5227],
+        [-0.1321, 4.5357], [0, 4.54], [0.1321, 4.5357], [0.2637, 4.5227], [0.3941, 4.5012],
+        [0.5228, 4.4712], [0.6493, 4.4328], [0.773, 4.3862], [0.8934, 4.3317], [1.01, 4.2694],
+        [1.1223, 4.1996], [1.2297, 4.1226], [1.3319, 4.0387], [1.4284, 3.9484], [1.5187, 3.8519],
+        [1.6026, 3.7497], [1.6796, 3.6423], [1.7494, 3.53], [1.8117, 3.4134], [1.8662, 3.293],
+        [1.9128, 3.1693], [1.9512, 3.0428], [1.9812, 2.9141], [2.0027, 2.7837], [2.0157, 2.6521],
+        [2.02, 2.52], [2.76, 2.52], [2.7541, 2.7005], [2.7364, 2.8803], [2.707, 3.0584],
+        [2.666, 3.2343], [2.6135, 3.4072], [2.5499, 3.5762], [2.4754, 3.7407], [2.3902, 3.9],
+        [2.2949, 4.0534], [2.1897, 4.2002], [2.0751, 4.3398], [1.9516, 4.4716], [1.8198, 4.5951],
+        [1.6802, 4.7097], [1.5334, 4.8149], [1.38, 4.9102], [1.2207, 4.9954], [1.0562, 5.0699],
+        [0.8872, 5.1335], [0.7143, 5.186], [0.5384, 5.227], [0.3603, 5.2564], [0.1805, 5.2741],
+        [0, 5.28], [-0.1805, 5.2741], [-0.3603, 5.2564], [-0.5384, 5.227], [-0.7143, 5.186],
+        [-0.8872, 5.1335], [-1.0562, 5.0699], [-1.2207, 4.9954], [-1.38, 4.9102], [-1.5334, 4.8149],
+        [-1.6802, 4.7097], [-1.8198, 4.5951], [-1.9516, 4.4716], [-2.0751, 4.3398],
+        [-2.1897, 4.2002], [-2.2949, 4.0534], [-2.3902, 3.9], [-2.4754, 3.7407], [-2.5499, 3.5762],
+        [-2.6135, 3.4072], [-2.666, 3.2343], [-2.707, 3.0584], [-2.7364, 2.8803], [-2.7541, 2.7005],
+        [-2.76, 2.52]
+      ]
+    },
+    {
+      "type": "box",
+      "id": "capital",
+      "bevel": 0.035
+    }
   ],
   "materials": [
-    { "id": "terracotta", "color": [0.84, 0.34, 0.14], "metallic": 0.05, "roughness": 0.42 },
-    { "id": "marble", "color": [0.82, 0.79, 0.74], "metallic": 0, "roughness": 0.35 },
-    { "id": "stone", "color": [0.64, 0.61, 0.56], "metallic": 0, "roughness": 0.78 },
-    { "id": "ground", "color": [0.30, 0.32, 0.35], "metallic": 0, "roughness": 0.88 }
+    {
+      "id": "basalt",
+      "color": [0.032, 0.069, 0.091],
+      "metallic": 0.1,
+      "roughness": 0.45,
+      "pattern": {
+        "type": "graph",
+        "mapping": "uv",
+        "graph": {
+          "color": {
+            "ramp": {
+              "value": {
+                "uv": "v"
+              },
+              "stops": [
+                [0, 0.07], [0.1, 0.14], [0.2, 0.32], [0.25, 0.73], [0.33, 1]
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "gold",
+      "color": [0.88, 0.48, 0.135],
+      "metallic": 0.86,
+      "roughness": 0.24
+    },
+    {
+      "id": "vermilion",
+      "color": [0.47, 0.046, 0.018],
+      "metallic": 0.08,
+      "roughness": 0.3,
+      "clearcoat": 0.55
+    },
+    {
+      "id": "plaster",
+      "color": [0.89, 0.685, 0.525],
+      "metallic": 0,
+      "roughness": 0.85
+    },
+    {
+      "id": "stone",
+      "color": [0.395, 0.32, 0.29],
+      "metallic": 0,
+      "roughness": 0.55
+    }
   ],
   "nodes": [
-    { "id": "ground", "geometry": "floor", "material": "ground", "translation": [0, -0.05, -8], "scale": [16, 0.1, 32] },
-    { "id": "walkway", "geometry": "plinth", "material": "stone", "translation": [0, 0.008, -7], "scale": [3.0, 0.016, 20] },
-    { "id": "plinth", "geometry": "plinth", "material": "marble", "translation": [0, 0.11, 0], "scale": [0.60, 0.22, 0.60] },
-    { "id": "pedestal", "geometry": "pedestal", "material": "marble", "translation": [0, 0.22, 0] },
-    { "id": "urn", "geometry": "urn", "material": "terracotta", "translation": [0, 0.82, 0] },
-    { "id": "urn-handle-r", "geometry": "urn-handle", "material": "terracotta", "translation": [0, 0.82, 0] },
-    { "id": "urn-handle-l", "geometry": "urn-handle", "material": "terracotta", "translation": [0, 0.82, 0], "rotation": [0, 1, 0, 0] },
-    { "id": "left-1", "geometry": "column", "material": "stone", "translation": [-2.35, 0, -2] },
-    { "id": "left-2", "geometry": "column", "material": "stone", "translation": [-2.35, 0, -5] },
-    { "id": "left-3", "geometry": "column", "material": "stone", "translation": [-2.35, 0, -8] },
-    { "id": "left-4", "geometry": "column", "material": "stone", "translation": [-2.35, 0, -11] },
-    { "id": "right-1", "geometry": "column", "material": "stone", "translation": [2.35, 0, -2] },
-    { "id": "right-2", "geometry": "column", "material": "stone", "translation": [2.35, 0, -5] },
-    { "id": "right-3", "geometry": "column", "material": "stone", "translation": [2.35, 0, -8] },
-    { "id": "right-4", "geometry": "column", "material": "stone", "translation": [2.35, 0, -11] },
-    { "id": "lintel-l", "geometry": "plinth", "material": "stone", "translation": [-2.35, 2.77, -6.5], "scale": [0.64, 0.34, 10.6] },
-    { "id": "lintel-r", "geometry": "plinth", "material": "stone", "translation": [2.35, 2.77, -6.5], "scale": [0.64, 0.34, 10.6] },
-    { "id": "arch-l", "geometry": "plinth", "material": "stone", "translation": [-1.5, 1.45, -14.2], "scale": [0.74, 2.9, 0.74] },
-    { "id": "arch-r", "geometry": "plinth", "material": "stone", "translation": [1.5, 1.45, -14.2], "scale": [0.74, 2.9, 0.74] },
-    { "id": "arch-top", "geometry": "plinth", "material": "stone", "translation": [0, 3.15, -14.2], "scale": [4.1, 0.54, 0.84] }
+    {
+      "id": "floor",
+      "geometry": "slab",
+      "material": "stone",
+      "translation": [0, -0.11, -70],
+      "scale": [160, 0.22, 200]
+    },
+    {
+      "id": "plinth",
+      "geometry": "plinth",
+      "material": "basalt",
+      "scale": [1.14, 1, 1.14]
+    },
+    {
+      "id": "trim",
+      "geometry": "trim",
+      "material": "gold",
+      "scale": [1.14, 1, 1.14],
+      "translation": [0, 0.427, 0]
+    },
+    {
+      "id": "cap",
+      "geometry": "cap",
+      "material": "gold",
+      "scale": [1.15, 1, 1.15]
+    },
+    {
+      "id": "amphora",
+      "geometry": "amphora",
+      "material": "vermilion",
+      "scale": [1.25, 1.3, 1.25],
+      "translation": [0, -0.2055, 0],
+      "receiveShadow": false
+    },
+    {
+      "id": "lip",
+      "geometry": "lip",
+      "material": "gold",
+      "scale": [1.25, 1.3, 1.25],
+      "translation": [0, -0.2055, 0]
+    },
+    {
+      "id": "belt",
+      "geometry": "belt",
+      "material": "gold",
+      "scale": [1.25, 1.3, 1.25],
+      "translation": [0, -0.2055, 0]
+    },
+    {
+      "id": "thread",
+      "geometry": "thread",
+      "material": "gold",
+      "scale": [1.25, 1.3, 1.25],
+      "translation": [0, -0.2055, 0]
+    },
+    {
+      "id": "right",
+      "geometry": "handle",
+      "material": "vermilion",
+      "scale": [1.25, 1.3, 1.25],
+      "translation": [0, -0.2055, 0]
+    },
+    {
+      "id": "left",
+      "geometry": "handle",
+      "material": "vermilion",
+      "rotation": [0, 1, 0, 0],
+      "scale": [1.25, 1.3, 1.25],
+      "translation": [0, -0.2055, 0]
+    },
+    {
+      "id": "arch-1",
+      "geometry": "arch",
+      "material": "plaster",
+      "translation": [0, 0, -1.43]
+    },
+    {
+      "id": "left-1",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [-2.39, 0, -1.15]
+    },
+    {
+      "id": "right-1",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [2.39, 0, -1.15]
+    },
+    {
+      "id": "arch-2",
+      "geometry": "arch",
+      "material": "plaster",
+      "translation": [0, 0, -4.27]
+    },
+    {
+      "id": "left-2",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [-2.39, 0, -3.99]
+    },
+    {
+      "id": "right-2",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [2.39, 0, -3.99]
+    },
+    {
+      "id": "arch-3",
+      "geometry": "arch",
+      "material": "plaster",
+      "translation": [0, 0, -7.11]
+    },
+    {
+      "id": "left-3",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [-2.39, 0, -6.83]
+    },
+    {
+      "id": "right-3",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [2.39, 0, -6.83]
+    },
+    {
+      "id": "arch-4",
+      "geometry": "arch",
+      "material": "plaster",
+      "translation": [0, 0, -9.95]
+    },
+    {
+      "id": "left-4",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [-2.39, 0, -9.67]
+    },
+    {
+      "id": "right-4",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [2.39, 0, -9.67]
+    },
+    {
+      "id": "arch-5",
+      "geometry": "arch",
+      "material": "plaster",
+      "translation": [0, 0, -12.79]
+    },
+    {
+      "id": "left-5",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [-2.39, 0, -12.51]
+    },
+    {
+      "id": "right-5",
+      "geometry": "column",
+      "material": "plaster",
+      "translation": [2.39, 0, -12.51]
+    },
+    {
+      "id": "cap-left-1",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [-2.39, 2.477, -1.15],
+      "scale": [0.83, 0.086, 0.74]
+    },
+    {
+      "id": "cap-right-1",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [2.39, 2.477, -1.15],
+      "scale": [0.83, 0.086, 0.74]
+    },
+    {
+      "id": "cap-left-2",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [-2.39, 2.477, -3.99],
+      "scale": [0.83, 0.086, 0.74]
+    },
+    {
+      "id": "cap-right-2",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [2.39, 2.477, -3.99],
+      "scale": [0.83, 0.086, 0.74]
+    },
+    {
+      "id": "cap-left-3",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [-2.39, 2.477, -6.83],
+      "scale": [0.83, 0.086, 0.74]
+    },
+    {
+      "id": "cap-right-3",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [2.39, 2.477, -6.83],
+      "scale": [0.83, 0.086, 0.74]
+    },
+    {
+      "id": "cap-left-4",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [-2.39, 2.477, -9.67],
+      "scale": [0.83, 0.086, 0.74]
+    },
+    {
+      "id": "cap-right-4",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [2.39, 2.477, -9.67],
+      "scale": [0.83, 0.086, 0.74]
+    },
+    {
+      "id": "cap-left-5",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [-2.39, 2.477, -12.51],
+      "scale": [0.83, 0.086, 0.74]
+    },
+    {
+      "id": "cap-right-5",
+      "geometry": "capital",
+      "material": "plaster",
+      "translation": [2.39, 2.477, -12.51],
+      "scale": [0.83, 0.086, 0.74]
+    }
   ],
-  "camera": { "eye": [0, 0.8, 1.759], "target": [0, 0.8, 0], "fov": 75 },
-  "environment": { "world": true, "lightDirection": [-0.5, 1, 0.6], "keyIntensity": 1.6, "ambientIntensity": 0.5, "skyTop": [0.55, 0.7, 0.9], "skyBottom": [0.85, 0.88, 0.9] },
+  "camera": {
+    "eye": [0, 1.43, 1.75935],
+    "target": [0, 1.43, 0],
+    "fov": 75
+  },
+  "environment": {
+    "ground": false,
+    "objectReflections": false,
+    "world": true,
+    "lightDirection": [-0.85, 0.94, 0.63],
+    "keyColor": [1, 0.76, 0.51],
+    "keyIntensity": 4.15,
+    "ambientColor": [0.285, 0.303, 0.395],
+    "ambientMix": 0.7,
+    "ambientIntensity": 0.68,
+    "sunAngularRadius": 0.081,
+    "fogDensity": 0.00045,
+    "environmentIntensity": 0.97,
+    "skyTop": [0.22, 0.49, 0.794],
+    "skyBottom": [0.73, 0.795, 0.91],
+    "fogColor": [0.36, 0.455, 0.58]
+  },
   "motion": {
     "duration": 4.8,
     "loop": false,
     "tracks": [
       {
-        "kind": "camera", "property": "fov", "interpolation": "LINEAR",
-        "keyframes": [{ "time": 0, "value": 75 }, { "time": 0.4, "value": 70.42 }, { "time": 0.8, "value": 65.83 }, { "time": 1.2, "value": 61.25 }, { "time": 1.6, "value": 56.67 }, { "time": 2, "value": 52.08 }, { "time": 2.4, "value": 47.5 }, { "time": 2.8, "value": 42.92 }, { "time": 3.2, "value": 38.33 }, { "time": 3.6, "value": 33.75 }, { "time": 4, "value": 29.17 }, { "time": 4.4, "value": 24.58 }, { "time": 4.8, "value": 20 }]
+        "kind": "camera",
+        "property": "fov",
+        "interpolation": "LINEAR",
+        "keyframes": [
+          {
+            "time": 0,
+            "value": 75
+          },
+          {
+            "time": 0.2,
+            "value": 72.7083
+          },
+          {
+            "time": 0.4,
+            "value": 70.4167
+          },
+          {
+            "time": 0.6,
+            "value": 68.125
+          },
+          {
+            "time": 0.8,
+            "value": 65.8333
+          },
+          {
+            "time": 1,
+            "value": 63.5417
+          },
+          {
+            "time": 1.2,
+            "value": 61.25
+          },
+          {
+            "time": 1.4,
+            "value": 58.9583
+          },
+          {
+            "time": 1.6,
+            "value": 56.6667
+          },
+          {
+            "time": 1.8,
+            "value": 54.375
+          },
+          {
+            "time": 2,
+            "value": 52.0833
+          },
+          {
+            "time": 2.2,
+            "value": 49.7917
+          },
+          {
+            "time": 2.4,
+            "value": 47.5
+          },
+          {
+            "time": 2.6,
+            "value": 45.2083
+          },
+          {
+            "time": 2.8,
+            "value": 42.9167
+          },
+          {
+            "time": 3,
+            "value": 40.625
+          },
+          {
+            "time": 3.2,
+            "value": 38.3333
+          },
+          {
+            "time": 3.4,
+            "value": 36.0417
+          },
+          {
+            "time": 3.6,
+            "value": 33.75
+          },
+          {
+            "time": 3.8,
+            "value": 31.4583
+          },
+          {
+            "time": 4,
+            "value": 29.1667
+          },
+          {
+            "time": 4.2,
+            "value": 26.875
+          },
+          {
+            "time": 4.4,
+            "value": 24.5833
+          },
+          {
+            "time": 4.6,
+            "value": 22.2917
+          },
+          {
+            "time": 4.8,
+            "value": 20
+          }
+        ]
       },
       {
-        "kind": "camera", "property": "eye", "interpolation": "LINEAR",
-        "keyframes": [{ "time": 0, "value": [0, 0.8, 1.759] }, { "time": 0.4, "value": [0, 0.8, 1.913] }, { "time": 0.8, "value": [0, 0.8, 2.086] }, { "time": 1.2, "value": [0, 0.8, 2.28] }, { "time": 1.6, "value": [0, 0.8, 2.504] }, { "time": 2, "value": [0, 0.8, 2.763] }, { "time": 2.4, "value": [0, 0.8, 3.068] }, { "time": 2.8, "value": [0, 0.8, 3.434] }, { "time": 3.2, "value": [0, 0.8, 3.884] }, { "time": 3.6, "value": [0, 0.8, 4.45] }, { "time": 4, "value": [0, 0.8, 5.188] }, { "time": 4.4, "value": [0, 0.8, 6.197] }, { "time": 4.8, "value": [0, 0.8, 7.656] }]
+        "kind": "camera",
+        "property": "eye",
+        "interpolation": "LINEAR",
+        "keyframes": [
+          {
+            "time": 0,
+            "value": [0, 1.43, 1.75935]
+          },
+          {
+            "time": 0.2,
+            "value": [0, 1.43, 1.83417]
+          },
+          {
+            "time": 0.4,
+            "value": [0, 1.43, 1.91316]
+          },
+          {
+            "time": 0.6,
+            "value": [0, 1.43, 1.99676]
+          },
+          {
+            "time": 0.8,
+            "value": [0, 1.43, 2.08545]
+          },
+          {
+            "time": 1,
+            "value": [0, 1.43, 2.1798]
+          },
+          {
+            "time": 1.2,
+            "value": [0, 1.43, 2.28045]
+          },
+          {
+            "time": 1.4,
+            "value": [0, 1.43, 2.38814]
+          },
+          {
+            "time": 1.6,
+            "value": [0, 1.43, 2.50373]
+          },
+          {
+            "time": 1.8,
+            "value": [0, 1.43, 2.62823]
+          },
+          {
+            "time": 2,
+            "value": [0, 1.43, 2.76281]
+          },
+          {
+            "time": 2.2,
+            "value": [0, 1.43, 2.90888]
+          },
+          {
+            "time": 2.4,
+            "value": [0, 1.43, 3.06811]
+          },
+          {
+            "time": 2.6,
+            "value": [0, 1.43, 3.2425]
+          },
+          {
+            "time": 2.8,
+            "value": [0, 1.43, 3.4345]
+          },
+          {
+            "time": 3,
+            "value": [0, 1.43, 3.64708]
+          },
+          {
+            "time": 3.2,
+            "value": [0, 1.43, 3.88395]
+          },
+          {
+            "time": 3.4,
+            "value": [0, 1.43, 4.14974]
+          },
+          {
+            "time": 3.6,
+            "value": [0, 1.43, 4.45035]
+          },
+          {
+            "time": 3.8,
+            "value": [0, 1.43, 4.79341]
+          },
+          {
+            "time": 4,
+            "value": [0, 1.43, 5.18892]
+          },
+          {
+            "time": 4.2,
+            "value": [0, 1.43, 5.6503]
+          },
+          {
+            "time": 4.4,
+            "value": [0, 1.43, 6.19599]
+          },
+          {
+            "time": 4.6,
+            "value": [0, 1.43, 6.85199]
+          },
+          {
+            "time": 4.8,
+            "value": [0, 1.43, 7.65623]
+          }
+        ]
       }
     ]
+  },
+  "effects": {
+    "ambientOcclusion": 0.85,
+    "ambientOcclusionRadius": 0.43,
+    "exposure": 0.995,
+    "vignette": 0.31,
+    "bloom": {
+      "strength": 0.065,
+      "threshold": 1.1
+    },
+    "saturation": 1.065,
+    "dither": true,
+    "contrast": 1.055
   }
 }
