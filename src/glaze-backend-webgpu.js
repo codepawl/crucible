@@ -953,7 +953,7 @@ export class WebGPUGlazeRenderer {
     floats[offsets.environmentBounce] = bounceX;
     floats[offsets.environmentBounce + 1] = bounceY;
     floats[offsets.environmentBounce + 2] = bounceZ;
-    floats[offsets.environmentBounce + 3] = 0;
+    floats[offsets.environmentBounce + 3] = lighting.wetness; // the wet surface response (src/glaze-webgpu-wetness-wgsl.js)
 
     let room = 0;
     if (envActive) {
@@ -1086,7 +1086,7 @@ export class WebGPUGlazeRenderer {
   }
 
   ensureLitPipeline(batch, blendMode) {
-    const key = blendMode === 'blend' ? batch.blendPipelineKey : batch.opaquePipelineKey;
+    const key = `${blendMode === 'blend' ? batch.blendPipelineKey : batch.opaquePipelineKey}${this.lighting.wetness > 0 ? ':wet' : ''}`;
     const cached = this.pipelines.litPipelines.get(key);
     if (cached) return { key, pipeline: cached };
     const pipeline = getOrCreateWebGpuLitPipeline(this.device, this.pipelines, this.layouts, {
@@ -1096,7 +1096,7 @@ export class WebGPUGlazeRenderer {
       deformed: batch.deformed,
       hasBaseMap: batch.hasBaseMap,
       height: batch.hasHeight ? this.heightShader : null,
-      detail: batch.hasDetail,
+      detail: batch.hasDetail, wetness: this.lighting.wetness > 0,
       lightMap: batch.hasLightMap,
       colorFormat: this.colorFormat,
       depthFormat: this.depthFormat,

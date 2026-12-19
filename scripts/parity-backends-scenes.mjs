@@ -117,6 +117,18 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Wet ground (#4363). The graphite plinth is the road: rough, dark and facing up, so it takes the grit, the stone tilt and the
+// cavity shading; the ceramic is too light for any of it and the metals stay dry. The close camera sees the plinth top at about
+// 1 mm a pixel, where all three stone octaves draw.
+const PLINTH_CLOSE_CAMERA = Object.freeze({ eye: [0.95, 0.62, 1.25], target: [0.55, 0.16, 0.45] });
+
+function wetScene({ wetness, close = false }) {
+  const recipe = plainPbrScene();
+  recipe.environment = { ...recipe.environment, wetness };
+  if (close) recipe.camera = { ...recipe.camera, ...PLINTH_CLOSE_CAMERA };
+  return recipe;
+}
+
 // Opaque water (#4364): a small sea with ocean foam, ripples, a colour ramp and glint, a rock that stands in the water and one that
 // lies under it. The frame time is fixed, because the ripples, the swell and the sparkles move with it.
 const WATER_TIME = 1.7;
@@ -218,6 +230,14 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
   { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
   { name: 'water-pond', recipe: waterPondScene },
+  { name: 'wet-damp', recipe: () => wetScene({ wetness: 0.35 }) },
+  { name: 'wet-soaked-close', recipe: () => wetScene({ wetness: 1, close: true }) },
+]);
+
+// Wet ground on mapped surfaces: a UV colour map gives the road its stone heights from its tone, and the relief reads it at the shifted UV.
+const WET_TEXTURE_SCENES = Object.freeze([
+  { name: 'wet-tex-colour-close', textures: 'tex-colour', recipe: () => wetScene({ wetness: 0.8, close: true }) },
+  { name: 'wet-tex-height-close', textures: 'tex-height', recipe: () => wetScene({ wetness: 0.9, close: true }) },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
@@ -263,5 +283,6 @@ export function parityFrames({ width, height }) {
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0 });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
+  for (const scene of WET_TEXTURE_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, textures: scene.textures });
   return frames;
 }

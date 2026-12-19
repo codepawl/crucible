@@ -345,7 +345,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   lines: IGNORED,
   clay: IGNORED,
   wind: IGNORED,
-  rain: IGNORED,
+  // Rain draws its streaks and splashes in the WebGL2 blend pass and wets the ground through rain.wetness (src/rain.js).
+  rain: refuse('rain (streaks, splashes and the wet ground it makes) requires WebGL2 (#4363)'),
   referenceImages: IGNORED,
   // Title type and a catalog image painted on a 2D canvas and laid over the frame by the WebGL2 frame compositor (#4379).
   frameOverlay: refuse('the frame overlay (title type and image) requires WebGL2 (#4361)', isEmpty),
@@ -361,8 +362,10 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   // The count is read before the renderer exists, by effectiveShadowCascades, to build the shadowCascades renderer option.
   shadowCascades: IGNORED,
   keyAffects: refuse('light linking (keyAffects) requires WebGL2 (#4362)', isEmpty),
-  wetness: refuse('wet surfaces (environment.wetness) require WebGL2 (#4363)', value => isEmpty(value) || value === 0),
-  puddles: refuse('puddles require WebGL2 (#4363)', isEmpty),
+  // Wet ground draws on WebGPU (src/glaze-webgpu-wetness-wgsl.js). Standing water stays on WebGL2: it mirrors the scene through the
+  // planar wet mirror (src/water-reflection.js), which WebGPU does not draw.
+  wetness: DRAWN,
+  puddles: refuse('puddles (standing water that mirrors the scene) require WebGL2 (#4363)', isEmpty),
 });
 
 function checkFields(subject, rules, kind, reasons, label) {
