@@ -933,30 +933,129 @@ uniform float orthographic;
 uniform highp sampler3D fogSkyVisibility;
 `,
   postFunctions: `
-float fogLightAttenuation(float distanceSquared, float range, float radius) {
-  float cutoff = 1.0;
-  if (range > 0.0) {
-    float squaredRatio = distanceSquared / (range * range);
-    float fade = max(1.0 - squaredRatio * squaredRatio, 0.0);
-    cutoff = fade * fade;
-  }
-  return cutoff / max(distanceSquared, radius * radius);
+// The range window of a light: 1 at the lamp, 0 at its range (0 means no range).
+float fogLightRangeCutoff(float distanceSquared, float range) {
+  if (range <= 0.0) return 1.0;
+  float squaredRatio = distanceSquared / (range * range);
+  float fade = max(1.0 - squaredRatio * squaredRatio, 0.0);
+  return fade * fade;
 }
-vec3 fogLightScattering(vec3 position, vec3 direction) {
+// The integral of 1 / max(h^2 + u^2, radius^2) du from 0 to u, for u >= 0 and h the distance of the ray to the light. Inside the
+// radius the light is flat; outside it is the airlight integral of a point light in a homogeneous medium (Sun et al. 2005), an arctangent.
+// The two arctangents are joined with the difference formula so a ray through the lamp keeps its precision.
+float fogRadialIntegralHalf(float u, float closest, float radius) {
+  float inner = sqrt(max(radius * radius - closest * closest, 0.0));
+  float reach = max(closest, 1e-3);
+  float result = min(u, inner) / (radius * radius);
+  if (u > inner) result += atan((u - inner) * reach / (reach * reach + u * inner)) / reach;
+  return result;
+}
+// The same integral from 0 to a signed u: odd in u, so the integral over [from, to] is the difference of two of these.
+float fogRadialHalfSigned(float u, float closest, float radius) {
+  return sign(u) * fogRadialIntegralHalf(abs(u), closest, radius);
+}
+// Per light, the stretch of the ray [rayStart, rayEnd] where the light reaches: all of it for a point light, the chord of the ray
+// through the spot's outer cone for a spot light. A solid cone is convex, so a line meets it in one stretch; its ends are the roots of
+// (s)^2 = cos^2 |v|^2 on the cone's near nappe. Steps outside the chord add no light, and inside it the integral below is exact for the
+// radial part, so a thin beam near the lamp is seen by the whole step and not by one jittered sample.
+float fogChordStart[8];
+float fogChordEnd[8];
+float fogClosestAlong[8];
+float fogClosest[8];
+void fogLightChords(vec3 origin, vec3 direction, float rayStart, float rayEnd) {
+  for (int index = 0; index < 8; index++) {
+    fogChordStart[index] = rayStart;
+    fogChordEnd[index] = rayEnd;
+    if (index >= volumeLightCount) break;
+    vec3 rayToLight = origin - volumeLightPositions[index].xyz;
+    fogClosestAlong[index] = -dot(rayToLight, direction);
+    fogClosest[index] = sqrt(max(dot(rayToLight, rayToLight) - fogClosestAlong[index] * fogClosestAlong[index], 0.0));
+    float cosine = volumeLightDirections[index].w;
+    if (volumeLightCones[index].y < 0.5 || cosine <= 0.001) continue;
+    vec3 axis = normalize(volumeLightDirections[index].xyz);
+    vec3 toOrigin = rayToLight;
+    float axisOrigin = dot(toOrigin, axis);
+    float axisDirection = dot(direction, axis);
+    float squaredCosine = cosine * cosine;
+    float quadratic = axisDirection * axisDirection - squaredCosine;
+    float crossTerm = axisOrigin * axisDirection - squaredCosine * dot(toOrigin, direction);
+    float apexTerm = axisOrigin * axisOrigin - squaredCosine * dot(toOrigin, toOrigin);
+    float points[4];
+    int count = 0;
+    points[count++] = rayStart;
+    float roots[2];
+    int rootCount = 0;
+    if (abs(quadratic) < 1e-7) {
+      if (abs(crossTerm) > 1e-9) roots[rootCount++] = -apexTerm / (2.0 * crossTerm);
+    } else {
+      float discriminant = crossTerm * crossTerm - quadratic * apexTerm;
+      if (discriminant >= 0.0) {
+        float root = sqrt(discriminant);
+        float first = (-crossTerm - root) / quadratic;
+        float second = (-crossTerm + root) / quadratic;
+        roots[rootCount++] = min(first, second);
+        roots[rootCount++] = max(first, second);
+      }
+    }
+    for (int rootIndex = 0; rootIndex < 2; rootIndex++) {
+      if (rootIndex >= rootCount) break;
+      float root = roots[rootIndex];
+      if (root > rayStart && root < rayEnd) points[count++] = root;
+    }
+    points[count++] = rayEnd;
+    float chordStart = 1e30;
+    float chordEnd = -1e30;
+    for (int piece = 0; piece < 3; piece++) {
+      if (piece + 1 >= count) break;
+      float middle = 0.5 * (points[piece] + points[piece + 1]);
+      float axisDepth = axisOrigin + middle * axisDirection;
+      bool inside = axisDepth >= 0.0 && quadratic * middle * middle + 2.0 * crossTerm * middle + apexTerm >= 0.0;
+      if (!inside) continue;
+      chordStart = min(chordStart, points[piece]);
+      chordEnd = max(chordEnd, points[piece + 1]);
+    }
+    fogChordStart[index] = chordStart;
+    fogChordEnd[index] = chordEnd;
+  }
+}
+// The light the point and spot lights scatter toward the eye along one march step, as an average over the step so it replaces a point sample.
+// The radial fall-off is integrated exactly over the stretch of the step the light reaches; the cone, the phase and the range window are
+// read at the middle of each of FOG_LIGHT_SUBSEGMENTS pieces of it. No jitter, so the beam has no speckle and no dependence on the step count.
+const int FOG_LIGHT_SUBSEGMENTS = 3;
+vec3 fogLightScattering(vec3 origin, vec3 direction, float segmentStart, float segmentEnd) {
   vec3 total = vec3(0);
   for (int index = 0; index < 8; index++) {
     if (index >= volumeLightCount) break;
-    vec3 offset = volumeLightPositions[index].xyz - position;
-    float distanceSquared = dot(offset, offset);
-    if (distanceSquared < 1e-12) continue;
-    vec3 toLight = offset * inversesqrt(distanceSquared);
-    float attenuation = fogLightAttenuation(distanceSquared, volumeLightPositions[index].w, volumeLightColors[index].w);
-    if (volumeLightCones[index].y > 0.5) attenuation *= smoothstep(volumeLightDirections[index].w, volumeLightCones[index].x, dot(-toLight, volumeLightDirections[index].xyz));
-    if (attenuation <= 0.0) continue;
-    float denominator = 1.0 + volumeAnisotropy * volumeAnisotropy - 2.0 * volumeAnisotropy * dot(direction, toLight);
-    total += volumeLightColors[index].rgb * (attenuation * (1.0 - volumeAnisotropy * volumeAnisotropy) / (12.5663706 * denominator * sqrt(denominator)));
+    float start = max(segmentStart, fogChordStart[index]);
+    float end = min(segmentEnd, fogChordEnd[index]);
+    if (end <= start) continue;
+    vec3 lightPosition = volumeLightPositions[index].xyz;
+    float closestAlong = fogClosestAlong[index];
+    float closest = fogClosest[index];
+    float radius = volumeLightColors[index].w;
+    float width = (end - start) / float(FOG_LIGHT_SUBSEGMENTS);
+    float weighted = 0.0;
+    float previousIntegral = fogRadialHalfSigned(start - closestAlong, closest, radius);
+    for (int piece = 0; piece < FOG_LIGHT_SUBSEGMENTS; piece++) {
+      float from = start + width * float(piece);
+      float middle = from + 0.5 * width;
+      float nextIntegral = fogRadialHalfSigned(from + width - closestAlong, closest, radius);
+      float radial = nextIntegral - previousIntegral;
+      previousIntegral = nextIntegral;
+      vec3 offset = lightPosition - (origin + direction * middle);
+      float distanceSquared = dot(offset, offset);
+      if (distanceSquared < 1e-12) continue;
+      vec3 toLight = offset * inversesqrt(distanceSquared);
+      float weight = fogLightRangeCutoff(distanceSquared, volumeLightPositions[index].w);
+      if (volumeLightCones[index].y > 0.5) weight *= smoothstep(volumeLightDirections[index].w, volumeLightCones[index].x, dot(-toLight, volumeLightDirections[index].xyz));
+      if (weight <= 0.0) continue;
+      float denominator = 1.0 + volumeAnisotropy * volumeAnisotropy - 2.0 * volumeAnisotropy * dot(direction, toLight);
+      float phase = (1.0 - volumeAnisotropy * volumeAnisotropy) / (12.5663706 * denominator * sqrt(denominator));
+      weighted += weight * phase * radial;
+    }
+    total += volumeLightColors[index].rgb * weighted;
   }
-  return total;
+  return total / max(segmentEnd - segmentStart, 1e-6);
 }
 float flowedNoise(vec3 samplePosition, vec2 velocity, float noiseScale) {
   float firstPhase = fract(time / volumeFlowPeriod);
@@ -1093,6 +1192,7 @@ vec3 volumeFog(vec3 background) {
   vec3 towardSun = lightDirection;
   bool sunTransmittance = volumeKeyTransmittance > 0.0 || volumeScatterOctaves > 1;
   float jitter = hash(vec3(gl_FragCoord.xy, 0));
+  if (POST_LIGHTS) fogLightChords(origin, direction, entry, exitDistance);
   float transmittance = 1.0;
   vec3 accumulated = vec3(0);
   for (int index = 0; index < 48; index++) {
@@ -1111,7 +1211,7 @@ vec3 volumeFog(vec3 background) {
     if (volumeBeamRadius > 0.0 && volumeScatterOctaves > 1 && visibility > 0.001) octaveShare = beamShare(position, towardSun);
     float phase = keyInScatter(cosine, opticalDepth, octaveShare);
     vec3 scattering = volumeColor * (volumeAmbient * ambientShare + 0.6 * skyCell.gba + volumeLightColor * (phase * visibility * volumeKeyScattering));
-    if (POST_LIGHTS) scattering += volumeColor * fogLightScattering(position, direction);
+    if (POST_LIGHTS) scattering += volumeColor * fogLightScattering(origin, direction, entry + float(index) * stepSize, entry + float(index + 1) * stepSize);
     accumulated += transmittance * opacity * scattering;
     transmittance *= 1.0 - opacity;
     if (transmittance < 0.001) break;
