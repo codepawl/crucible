@@ -1,6 +1,7 @@
 // Shadow catchers, holdouts, shadow-only parts and shadowLods on the WebGPU Glaze renderer (#4362, #4363). The WebGL2 rules live in
 // src/renderer.js (compositeModeOf, castsShadow, selectShadowInstances); this file holds the batch state so the renderer stays small.
 
+import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { InstanceSelection, extractFrustumPlanes, selectInstances } from './render-culling.js';
 import { WEBGPU_INSTANCE_FLOATS, alignBytes4, gpuBufferUsageFlags } from './glaze-webgpu-resources.js';
@@ -52,7 +53,7 @@ function validateShadowLods(part, deformed, alphaMode) {
  * frame's commands run, so one shared range would hold only the last pass.
  */
 export class WebGpuShadowLevels {
-  constructor(device, { part, deformed, alphaMode, instanceCount, instanceBuffer, layout, getGeometryGpu, gpuBuffers }) {
+  constructor(device, { part, deformed, alphaMode, instanceCount, instanceBuffer, clipBuffer, layout, getGeometryGpu, gpuBuffers }) {
     validateShadowLods(part, deformed, alphaMode);
     this.geometries = part.shadowLods.map(level => getGeometryGpu(level.geometry));
     this.levelErrors = part.shadowLods.map(level => level.error);
@@ -68,7 +69,12 @@ export class WebGpuShadowLevels {
     });
     this.bindGroup = device.createBindGroup({
       layout,
-      entries: [{ binding: 0, resource: { buffer: instanceBuffer } }, { binding: 1, resource: { buffer: this.indexBuffer } }],
+      entries: [
+        { binding: 0, resource: { buffer: instanceBuffer } },
+        { binding: 1, resource: { buffer: this.indexBuffer } },
+        // The instance layout carries the batch's clip planes, so a coarse shadow level is clipped like level 0.
+        { binding: CLIP_BINDING, resource: { buffer: clipBuffer } },
+      ],
     });
     this.bytes = instanceCount * SHADOW_PASS_SLOTS * 4;
     gpuBuffers.push(this.indexBuffer);
