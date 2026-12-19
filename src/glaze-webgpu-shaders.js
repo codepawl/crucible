@@ -533,10 +533,11 @@ const COMPOSITE_WGSL = Object.freeze([
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
+  const colorField = vertexColors ? '\n  @location(8) vertexTint: vec3<f32>,' : '';
   const waterVertexInput = water?.vertexInput ?? '';
   const waterVertexField = water?.vertexOutputField ?? '';
   const waterVertexAssign = water?.vertexAssign ?? '';
@@ -600,13 +601,13 @@ struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) worldPosition: vec3<f32>,
   @location(1) @interpolate(perspective, centroid) worldNormal: vec3<f32>,
-  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${waterVertexField}${tangents ? TANGENT_VERTEX_OUTPUT_WGSL : ''}
+  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${colorField}${waterVertexField}${tangents ? TANGENT_VERTEX_OUTPUT_WGSL : ''}
 };
 
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @location(1) normal: vec3<f32>,${uvLocationArg}${waterVertexInput}${tangents ? TANGENT_VERTEX_INPUT_WGSL : ''}
+  @location(1) normal: vec3<f32>,${uvLocationArg}${colorField}${waterVertexInput}${tangents ? TANGENT_VERTEX_INPUT_WGSL : ''}
   @builtin(instance_index) instanceIndex: u32,
 ${vertexIndexArg}) -> VertexOutput {
   let instanceId = visibleIndices[instanceIndex];
@@ -623,7 +624,7 @@ ${deformVertexBody}
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
   output.worldNormal = normalize(normalMatrix * deformedNormal);
-  output.instanceId = instanceId;${uvAssign}${waterVertexAssign}${tangents ? tangentVertexAssignWgsl(deformed) : ''}
+  output.instanceId = instanceId;${uvAssign}${vertexColors ? '\n  output.vertexTint = vertexTint;' : ''}${waterVertexAssign}${tangents ? tangentVertexAssignWgsl(deformed) : ''}
   return output;
 }
 
@@ -854,7 +855,7 @@ ${hasBaseMap ? normalBlock : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must r
   let normalDeltaX = dpdx(normal);
   let normalDeltaY = dpdy(normal);
 
-  var color = instance.colorAndMetallic.rgb;
+  var color = instance.colorAndMetallic.rgb${vertexColors ? ' * input.vertexTint' : ''};
 ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
   let tag = instance.surfaceAndFlags.z;
   if (tag > 9.5 && tag < 10.5) {

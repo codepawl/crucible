@@ -180,6 +180,17 @@ export function createPassInputs(renderer, backend = backendFor(renderer)) {
     return new Set(passes.flatMap(pass => pass.needs ?? []));
   }
 
+  function drawInput(renderPass, frame) {
+    const support = renderer.passSupport;
+    const previous = support.capturing;
+    support.capturing = true;
+    try {
+      renderPass(frame);
+    } finally {
+      support.capturing = previous;
+    }
+  }
+
   function capture(need, width, height) {
     let copy = captured.get(need);
     if (copy && (copy.width !== width || copy.height !== height)) {
@@ -203,10 +214,10 @@ export function createPassInputs(renderer, backend = backendFor(renderer)) {
       if (!renderer.passSupport) throw new Error('A pass with needs or objects reads the render passes. Fix: call installRenderPasses(renderer) from crucible/addons/render-passes first.');
       const { width, height } = renderer.canvas;
       for (const need of capturedNeeds) {
-        renderPass({ ...frame, pass: need, previousCamera: undefined });
+        drawInput(renderPass, { ...frame, pass: need, previousCamera: undefined });
         capture(need, width, height);
       }
-      if (drawsObjectIds) renderPass({ ...frame, pass: 'objectId', previousCamera: undefined });
+      if (drawsObjectIds) drawInput(renderPass, { ...frame, pass: 'objectId', previousCamera: undefined });
     },
 
     /** Binds the captured passes and palettes of `pass` to their units and points the uniforms at them. */

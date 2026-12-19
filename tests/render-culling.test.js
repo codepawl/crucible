@@ -48,6 +48,18 @@ test('instances behind, beside and beyond the camera are culled and the rest sta
   assert.equal(selection.visibleCount, 2);
 });
 
+test('a tall narrow box outside a side plane stays visible when rotated, swaying or using alternate levels', () => {
+  const bounds = { center: [0, 0, 0], radius: 4.1, halfSize: [0.1, 4, 0.1] };
+  const positions = [[9, 0, 0]];
+  assert.equal(selectionFor(positions, { bounds }).visibleCount, 0);
+  assert.equal(selectionFor(positions, { bounds, margin: 2 }).visibleCount, 1);
+  assert.equal(selectionFor(positions, { bounds, levelErrors: [0, 1] }).visibleCount, 1);
+  const matrix = instanceData(positions);
+  mat4.rotateZ(matrix, matrix, Math.PI / 2);
+  assert.equal(selectionFor(positions, { bounds, instanceData: matrix }).visibleCount, 1);
+  assert.equal(selectionFor([[7.4, 0, 0]], { bounds }).visibleCount, 1);
+});
+
 test('a sphere that only touches the frustum edge is kept, and scale grows its reach', () => {
   const nearEdge = [[9.5, 0, 0]];
   assert.equal(selectionFor(nearEdge).visibleCount, 0);
