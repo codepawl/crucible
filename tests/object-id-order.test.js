@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
-import { groupParts } from '../src/renderer.js';
+import { CrucibleRenderer, groupParts } from '../src/renderer.js';
 import { bottomUpPixels, idPassAlphaFactor, encodeObjectId, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from '../src/object-id-order.js';
 import { compareObjectIdImages } from '../scripts/parity-backends-ids.mjs';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
@@ -43,7 +42,9 @@ test('additive parts take no object id, as WebGL2 skips them in its id pass', ()
   assert.equal(order.length, parts.length - 1);
   assert.ok(!order.includes(0), 'the additive part must not consume an id');
   assert.ok(order.includes(parts.length - 1), 'an overlay blend part keeps its id');
-  assert.match(readFileSync(new URL('../src/renderer.js', import.meta.url), 'utf8'), /takesObjectIds\(batch\) \{\n    return this\.drawsInOpaqueLoop\(batch\) \|\| \(batchPass\(batch\) === 'opaque' && batch\.alphaMode === 'blend'\);/);
+  const webgl = CrucibleRenderer.prototype;
+  const expected = groupParts(parts, true).flat().filter(entry => webgl.takesObjectIds(entry.material));
+  assert.deepEqual(order.map(index => parts[index]), expected);
 });
 
 test('without batching the ids follow the part order', () => {
