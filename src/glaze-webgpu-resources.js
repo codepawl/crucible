@@ -1,8 +1,10 @@
 import { mat3, mat4 } from 'gl-matrix';
 import { geometryBoundingSphere } from './render-culling.js';
 import { materialTags } from './shader-registry.js';
+import { COAT_INSTANCE_OFFSET, coatLobeValues } from './glaze-webgpu-surface-lobes.js';
 
-export const WEBGPU_INSTANCE_FLOATS = 44;
+// 11 vec4s of base record, then one vec4 per surface lobe (glaze-webgpu-surface-lobes.js).
+export const WEBGPU_INSTANCE_FLOATS = COAT_INSTANCE_OFFSET + 4;
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
 export const ALPHA_MODE_CODES = Object.freeze({ opaque: 0, mask: 1, blend: 2, add: 3 });
 
@@ -161,6 +163,9 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   changed = writeInstanceSlot(target, offset + 41, material.alphaCutoff ?? 0.5) || changed;
   changed = writeInstanceSlot(target, offset + 42, ALPHA_MODE_CODES[material.alphaMode ?? 'opaque'] ?? 0) || changed;
   changed = writeInstanceSlot(target, offset + 43, Math.min(material.specular ?? 1, 1)) || changed;
+  const [coatStrength, coatRoughness] = coatLobeValues(material);
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET, coatStrength) || changed;
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 1, coatRoughness) || changed;
   return changed;
 }
 

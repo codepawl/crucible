@@ -1,0 +1,1 @@
+- The WebGPU renderer draws a material's clear coat (`clearcoat`, `clearcoatRoughness`) like WebGL2, so coated scenes no longer fall back (#4363)
