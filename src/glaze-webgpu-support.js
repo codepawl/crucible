@@ -3,9 +3,11 @@
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
+import { lightMapRefusal } from './glaze-webgpu-light-map.js';
 
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
@@ -103,7 +105,14 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   metallicRoughnessMap: TEXTURE_MAP,
   occlusionMap: TEXTURE_MAP,
   emissiveMap: TEXTURE_MAP,
-  transmission: refuse('transmission requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  // Thin glass is drawn; checkPart refuses the transmissive parts the glass pass does not draw (src/glaze-webgpu-glass.js).
+  transmission: DRAWN,
+  ior: DRAWN,
+  thickness: DRAWN,
+  attenuationColor: DRAWN,
+  attenuationDistance: DRAWN,
+  mediumContinues: refuse('mediumContinues (a glass cap with no back face) requires WebGL2 (#4363)', value => isEmpty(value) || value === false),
+  dispersion: refuse('dispersion requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   // The coat strength and roughness ride in the instance record (src/glaze-webgpu-surface-lobes.js). The coat textures
   // (clearcoatTexture and the others) arrive through layerMaps, which stays refused below.
   clearcoat: DRAWN,
@@ -146,8 +155,9 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   irradianceGrid: refuse('irradiance grids require WebGL2 (#4363)'),
   layerMaps: refuse('layered materials require WebGL2 (#4363)'),
   layers: refuse('layered materials require WebGL2 (#4363)'),
-  lightMap: refuse('light maps require WebGL2 (#4360)'),
-  lightMapScale: refuse('light maps require WebGL2 (#4360)'),
+  // A baked light map (src/glaze-webgpu-light-map.js): checkPart refuses the geometry and values WebGL2 throws on.
+  lightMap: TEXTURE_MAP,
+  lightMapScale: DRAWN,
   lightMask: refuse('light masks require WebGL2 (#4360)'),
   moss: refuse('moss cover requires WebGL2 (#4363)'),
   mossColor: refuse('moss cover requires WebGL2 (#4363)'),
@@ -389,6 +399,9 @@ function checkPart(part, reasons) {
   if (heightReason) reasons.push(heightReason);
   const detailReason = detailNormalRefusal(part?.material);
   if (detailReason) reasons.push(detailReason);
+  const lightMapReason = lightMapRefusal(part);
+  if (lightMapReason) reasons.push(lightMapReason);
+  reasons.push(...webGpuGlassRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }
@@ -407,6 +420,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   const reasons = [];
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
+  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}));
   for (const part of parts) checkPart(part, reasons);
   return verdict(reasons);
 }

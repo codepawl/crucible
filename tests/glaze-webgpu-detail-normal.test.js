@@ -16,12 +16,12 @@ const part = material => ({ geometry: { positions: new Float32Array(9), normals:
 test('the detail floats follow the layout the shader reads (#4360)', () => {
   const packed = packMaterialMapParameters({ detailNormalMap: detailMap, detailNormalScale: [0.5, 2], detailUvScale: [4, 8], detailRoughnessStrength: 0.25 });
   assert.equal(packed.length, MATERIAL_MAP_PARAMETER_FLOATS);
-  assert.deepEqual([...packed.slice(DETAIL_PARAMETER_OFFSET)], [0.5, 2, 4, 8, 1, 0.25, 0, 0]);
+  assert.deepEqual([...packed.slice(DETAIL_PARAMETER_OFFSET, DETAIL_PARAMETER_OFFSET + 8)], [0.5, 2, 4, 8, 1, 0.25, 0, 0]);
   const numbers = packMaterialMapParameters({ detailNormalMap: detailMap, detailNormalScale: 3, detailUvScale: 6 });
-  assert.deepEqual([...numbers.slice(DETAIL_PARAMETER_OFFSET)], [3, 3, 6, 6, 1, 0, 0, 0]);
+  assert.deepEqual([...numbers.slice(DETAIL_PARAMETER_OFFSET, DETAIL_PARAMETER_OFFSET + 8)], [3, 3, 6, 6, 1, 0, 0, 0]);
   const defaults = packMaterialMapParameters({ detailNormalMap: detailMap });
-  assert.deepEqual([...defaults.slice(DETAIL_PARAMETER_OFFSET)], [1, 1, 1, 1, 1, 0, 0, 0], 'WebGL2 defaults: scale [1, 1], UV scale [1, 1], strength 0');
-  assert.deepEqual([...packMaterialMapParameters({}).slice(DETAIL_PARAMETER_OFFSET)], Array(8).fill(0));
+  assert.deepEqual([...defaults.slice(DETAIL_PARAMETER_OFFSET, DETAIL_PARAMETER_OFFSET + 8)], [1, 1, 1, 1, 1, 0, 0, 0], 'WebGL2 defaults: scale [1, 1], UV scale [1, 1], strength 0');
+  assert.deepEqual([...packMaterialMapParameters({}).slice(DETAIL_PARAMETER_OFFSET, DETAIL_PARAMETER_OFFSET + 8)], Array(8).fill(0));
 });
 
 test('the packed values equal what the WebGL2 renderer uploads', () => {
