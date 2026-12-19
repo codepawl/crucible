@@ -1,3 +1,5 @@
+import { depthLayerOf, flushOrderOf } from './depth-layer.js';
+import { drawIndexedGeometry, rankedLevel } from './glaze-webgpu-flush.js';
 import { mat4 } from 'gl-matrix';
 import { applyProjection } from './camera.js';
 import { clearColourFor, resolveBackground } from './clear-colour.js';
@@ -164,18 +166,6 @@ function groundPartFor(ground, world, parts) {
   return ground && !world ? createStudioFloorPart(computeStudioFloorHeight(parts)) : null;
 }
 
-function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv }) {
-  pass.setVertexBuffer(0, geometry.positionBuffer);
-  if (withNormal) {
-    pass.setVertexBuffer(1, geometry.normalBuffer);
-    if (withUv) pass.setVertexBuffer(2, geometry.uvBuffer);
-  } else if (withUv) {
-    pass.setVertexBuffer(1, geometry.uvBuffer);
-  }
-  pass.setIndexBuffer(geometry.indexBuffer, 'uint32');
-  pass.drawIndexed(geometry.indexCount, instanceCount, 0, 0, firstInstance);
-}
-
 /** WebGPU Glaze renderer supporting opaque/mask/blend PBR, HDRI IBL, compact HDR post, shadows, culling, LODs and deformation (#901). */
 export class WebGPUGlazeRenderer {
   /**
@@ -187,6 +177,8 @@ export class WebGPUGlazeRenderer {
     this.device = backend.device;
     this.gpu = backend.gpu;
     this.canvas = backend.canvas;
+    if (options.resolveCoplanar && typeof options.resolveCoplanar !== 'function') throw new TypeError('resolveCoplanar is resolveFlushParts from crucible/addons/coplanar-overlap.');
+    if (options.resolveCoplanar) options.resolveCoplanar(parts);
     this.world = Boolean(options.world);
     this.ground = options.ground ?? true;
     this.hdr = Boolean(options.hdr);
@@ -606,14 +598,14 @@ export class WebGPUGlazeRenderer {
     let geometryBytes = 0;
     let textureBytes = 0;
 
-    const getGeometryGpu = (geometry) => {
-      let cached = geometryCache.get(geometry);
+    const getGeometryGpu = (geometry, order) => {
+      let cached = geometryCache.get(order ?? geometry);
       if (cached) return cached;
       const vertexCount = Math.floor(geometry.positions.length / 3);
       const positions = ensureFloat32Buffer(geometry.positions, vertexCount, 3);
       const normals = ensureFloat32Buffer(geometry.normals, vertexCount, 3);
       const uvs = ensureFloat32Buffer(geometry.uvs, vertexCount, 2);
-      const indices = ensureUint32Indices(geometry);
+      const indices = ensureUint32Indices(order ?? geometry);
       const positionBuffer = createBufferWithData(device, positions, bufferUsage.VERTEX, 'glaze-webgpu-pos');
       const normalBuffer = createBufferWithData(device, normals, bufferUsage.VERTEX, 'glaze-webgpu-norm');
       const uvBuffer = createBufferWithData(device, uvs, bufferUsage.VERTEX, 'glaze-webgpu-uv');
@@ -621,7 +613,7 @@ export class WebGPUGlazeRenderer {
       this.gpuBuffers.push(positionBuffer, normalBuffer, uvBuffer, indexBuffer);
       geometryBytes += positions.byteLength + normals.byteLength + uvs.byteLength + indices.byteLength;
       cached = { positionBuffer, normalBuffer, uvBuffer, indexBuffer, indexCount: indices.length };
-      geometryCache.set(geometry, cached);
+      geometryCache.set(order ?? geometry, cached);
       return cached;
     };
 
@@ -675,7 +667,7 @@ export class WebGPUGlazeRenderer {
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
-      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${idFor(part.clipPlanes)}`;
+      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${idFor(part.clipPlanes)}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -703,7 +695,7 @@ export class WebGPUGlazeRenderer {
     this.batches = [];
     let blendBatchCount = 0;
     for (const group of groups.values()) {
-      const levelZeroGpu = getGeometryGpu(group.geometry);
+      const levelZeroGpu = rankedLevel(group.parts[0], getGeometryGpu);
       const extraLods = group.lods.filter(level => level?.geometry && level.geometry !== group.geometry && level.level !== 0);
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
@@ -768,6 +760,8 @@ export class WebGPUGlazeRenderer {
 
       this.batches.push({
         ...levelZeroGpu,
+        order: flushOrderOf(group.parts[0]),
+        depthLayer: depthLayerOf(group.parts[0]),
         levels,
         levelErrors,
         levelStarts: new Uint32Array(levels.length),
@@ -832,6 +826,7 @@ export class WebGPUGlazeRenderer {
         if ((probeMapOf(part)?.data ?? null) !== batch.probeData) {
           throw new Error(`Reflection probe changes require a new renderer: ${part.name}. Fix: build a new WebGPUGlazeRenderer for the re-placed probes.`);
         }
+        if (flushOrderOf(part) !== batch.order || depthLayerOf(part) !== batch.depthLayer) throw new Error('Changed face ranks or depth layers require a new WebGPUGlazeRenderer.');
         this.clip.checkSameArray(part, batch);
         batch.parts[slot] = part;
         if (packWebGpuInstance(batch.instanceData, slot, part, batch.hasColorMap)) {
@@ -1336,8 +1331,7 @@ export class WebGPUGlazeRenderer {
 
       if (!this.culling || batch.deformed) {
         opaquePass.setBindGroup(1, batch.identityInstanceBindGroup);
-        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap });
-        drawCalls += 1;
+        drawCalls += drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap });
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
         continue;
       }
@@ -1356,8 +1350,7 @@ export class WebGPUGlazeRenderer {
       if (selection.visibleCount === 0) continue;
       if (selection.isEverything) {
         opaquePass.setBindGroup(1, batch.identityInstanceBindGroup);
-        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap });
-        drawCalls += 1;
+        drawCalls += drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap });
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
         continue;
       }
@@ -1377,8 +1370,7 @@ export class WebGPUGlazeRenderer {
         const count = selection.counts[level];
         if (count === 0) continue;
         const levelGpu = batch.levels[level];
-        drawIndexedGeometry(opaquePass, levelGpu, count, batch.levelStarts[level], { withNormal: true, withUv: batch.hasBaseMap });
-        drawCalls += 1;
+        drawCalls += drawIndexedGeometry(opaquePass, levelGpu, count, batch.levelStarts[level], { withNormal: true, withUv: batch.hasBaseMap });
         trianglesDrawn += (levelGpu.indexCount / 3) * count;
       }
     }
@@ -1427,8 +1419,7 @@ export class WebGPUGlazeRenderer {
         }
         opaquePass.setBindGroup(2, batch.materialBindGroup);
         if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
-        drawIndexedGeometry(opaquePass, batch, count, this.blendRunStarts[run], { withNormal: true, withUv: batch.hasBaseMap });
-        drawCalls += 1;
+        drawCalls += drawIndexedGeometry(opaquePass, batch, count, this.blendRunStarts[run], { withNormal: true, withUv: batch.hasBaseMap });
         trianglesDrawn += (batch.indexCount / 3) * count;
       }
     }

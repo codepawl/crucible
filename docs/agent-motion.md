@@ -83,6 +83,12 @@ Quaternion tangents retain their authored values.
 Other interpolation modes reject tangents.
 A `visible` track takes `STEP` only, since it is 1 or 0 and cannot blend, and both `scene_create` and `set-motion` accept `visible` tracks and up to 256 keyframes per track.
 
+To swap two versions of a panel, key one visible and the other hidden at the same time. A panel that moves or disappears leaves the face behind it whole. With [coplanar resolution](agent-look.md) active, visible faces on nodes with translation, rotation, scale or visibility tracks, their children and nodes hidden by a shot are ranked at the sampled pose. They never cut the underlying surface. A finer opaque mesh that covers every triangle of a panel on exactly the same plane can leave a one-pixel rim at the outline. The renderer skips the covered panel for that pose and restores it when the cover moves. Morph targets and skinning are applied before the contact check. The renderer still draws the original animated mesh. A seek with the same rigid pose reuses the draw order. A changed order can cause the renderer to regroup parts.
+
+Particles and billboards use their sampled geometry. On WebGL2, a live sea or cloth keeps its own vertex and index buffers. The renderer checks the current triangles at draw time, including the sway of foliage and grass, water swell and the expansion of fire and smoke. It splits a draw into at most 512 runs across the frame. A skinned or morphed panel touching a live surface is checked in its drawn pose. A custom crowd shader or a sorted batch of transparent instances can leave contacts unchecked. These ranks cannot sort translucent layers that do not write depth.
+
+For a small detail on a large surface the search checks blocks of 64 triangles near the contact. This preserves the original triangle numbers. On a moving mesh too large to check in full, faces away from the contact can still overlap one another. The extra search checks up to 16,384 nearby triangles, 32,768 overlapping pairs and 65,536 candidate pairs per pose. It measures up to 49,152 deformed vertices. A `coplanar-overlap` warning with reason `unchecked` means the search reached a limit or the volume-preserving skin used a joint with scale or shear that could not be measured as a rigid transform. A stack of up to 16 identical opaque live meshes can exceed that budget. When the scene contains only those copies, the renderer ranks each copy in one draw and reports the unchecked interior of the source mesh. Explicit depth layers still take precedence.
+
 A track takes `muted: true` (a boolean, or left out). A muted track keeps its keys and still counts toward the clip length, but it is never sampled: the part, material or camera holds its base value in playback, scrubbing, previews and renders, and a GLB export leaves the track out and lists it among the motion tracks it did not write. Set `muted` back to false, or leave it out, to play the track again. A bake-motion on a part with a muted track is refused and names the track: unmute it first.
 
 A motion is checked when it is set: every track is sampled at 33 evenly spaced times across the clip, so interpolation,
@@ -519,7 +525,7 @@ bones with `set-armatures`, not `set-node`. Node rotation tracks and `motion.ik`
 to the bone head, and at rest it is the identity. Positive X rotation swings a hanging limb backward, so a thigh swings from
 negative to positive and a shin folds with positive values.
 
-A mesh node binds with `skin: { armature, maxInfluences, maxDistance }`. Weights are the distance from each vertex to each bone
+A mesh node binds with `skin: { armature, maxInfluences, maxDistance, preserveVolume }`. To keep a twisted limb from narrowing, set `preserveVolume: true` for dual quaternion skinning. It defaults to false. Weights are the distance from each vertex to each bone
 segment, `((nearest + softness) / (distance + softness))^4`, with the nearest four kept and normalised. Bone heat diffusion
 is smoother where two limbs pass close but needs a sparse solve per bone; it exists as the opt-in library function `computeHeatSkinWeights` (docs/skinning.md), not wired to `skin`. This method depends only on
 position, so vertices split at a hard edge get identical weights and seams never open. A vertex farther than `maxDistance`

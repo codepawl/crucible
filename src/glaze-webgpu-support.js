@@ -3,6 +3,7 @@
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { isLiveGeometry } from './live-geometry.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 
@@ -71,7 +72,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   clipPlanes: DRAWN,
   shading: refuse('shading modes other than "full" require WebGL2 (#4359)', value => isEmpty(value) || value === 'full'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
-  resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
+  resolveCoplanar: DRAWN,
   reversedDepth: refuse('reversedDepth requires WebGL2 (#4359)', value => isEmpty(value) || value === 'auto' || value === false),
   // The WebGPU renderer builds every pipeline with the synchronous createRenderPipeline, so no frame draws with a stand-in.
   exactFrames: IGNORED,
@@ -163,6 +164,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
 
 export const WEBGPU_PART_RULES = Object.freeze({
   geometry: DRAWN,
+  depthLayer: DRAWN,
+  decal: DRAWN,
   matrix: DRAWN,
   material: DRAWN,
   castShadow: DRAWN,
@@ -336,7 +339,7 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   volumeTime: IGNORED,
   volumeShutter: IGNORED,
   explosionCenter: IGNORED,
-  resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
+  resolveCoplanar: DRAWN,
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
@@ -370,6 +373,7 @@ function hasSuppliedTangents(part) {
 }
 
 function checkPart(part, reasons) {
+  if (isLiveGeometry(part?.geometry)) reasons.push('live vertex and index updates require WebGL2 (#4364)');
   if (part?.material?.normalMap && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
   // The WebGPU shadow and blend passes read texture alpha through UVs, so a box-mapped colour map's alpha would differ.

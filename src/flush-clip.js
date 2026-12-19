@@ -178,6 +178,17 @@ function cornerPoints(geometry, frame, pointSet) {
   return frame.offsets.map((offset, corner) => pointSet.add(geometry.positions[offset + frame.axisU], geometry.positions[offset + frame.axisV], [0, 1, 2].map(index => (index === corner ? 1 : 0)), offset / 3));
 }
 
+// The pose search only needs a yes or no. Stop at the first gap and never build a cut mesh.
+export function fullyCovered(geometry, cuts, step) {
+  let end = 0;
+  for (let triangle = 0; triangle < geometry.indices.length / 3; triangle++) {
+    const start = end;
+    while (end * FLUSH_CUT_STRIDE < cuts.length && cuts[end * FLUSH_CUT_STRIDE] === triangle) end++;
+    if (end === start || end - start > 32 || cutTriangle(geometry, triangle, cuts, start, end, step)?.pieces.length !== 0) return false;
+  }
+  return true;
+}
+
 // One triangle after its cuts as `{ frame, pointSet, pieces, corners }`, or null when no cut reached it.
 function cutTriangle(geometry, triangle, cuts, cutStart, cutEnd, coordinateStep) {
   const frame = triangleFrame(geometry, triangle);

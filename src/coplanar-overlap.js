@@ -1,4 +1,6 @@
 import { depthLayerOf, flushOrderOf, setFlushOrder } from './depth-layer.js';
+import { registerFrameFlush } from './flush-frame.js';
+import { isLiveGeometry } from './live-geometry.js';
 import { resolveFlush, resolveFlushSteps } from './flush-resolve.js';
 import { createFlushSearchRunner } from './flush-search-runner.js';
 import { boundsDiagonal as diagonal, determinantSign, nearTolerance, worldBounds } from './flush-search.js';
@@ -530,7 +532,13 @@ export function installCoplanarDiagnostics(renderer, onOverlaps = null, carry = 
  * built, as its `resolveCoplanar` option. Returns `{ ranked, leftovers }` (see resolveFlush in flush-resolve.js).
  */
 export function resolveFlushParts(parts, options) {
-  return resolveFlush(parts, options);
+  return resolveFlush(fixedGeometryParts(parts), options);
+}
+
+function fixedGeometryParts(parts) {
+  registerFrameFlush(parts, new Set());
+  if (!parts.some(part => isLiveGeometry(part.geometry))) return parts;
+  return parts.filter(part => !isLiveGeometry(part.geometry));
 }
 
 /**
@@ -539,16 +547,17 @@ export function resolveFlushParts(parts, options) {
  * returns, byte for byte, and no part has a rank before that.
  */
 export function startFlushParts(parts, runnerOptions, options) {
-  return createFlushSearchRunner({ ...runnerOptions, steps: resolveFlushSteps(parts, options) });
+  return createFlushSearchRunner({ ...runnerOptions, steps: resolveFlushSteps(fixedGeometryParts(parts), options) });
 }
 
 /** resolveFlushParts as steps (#3052), for a settling bake that ranks the baked parts in slices before it lands. */
 export function* resolveFlushPartsSteps(parts, options) {
-  return yield* resolveFlushSteps(parts, options);
+  return yield* resolveFlushSteps(fixedGeometryParts(parts), options);
 }
 
 /** Drops the ranks resolveFlushParts gave these parts, for a scene that switches the resolution off. */
 export function clearFlushParts(parts) {
+  registerFrameFlush(parts, null);
   for (const part of parts) setFlushOrder(part, null);
 }
 

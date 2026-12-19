@@ -4,6 +4,8 @@ import test from 'node:test';
 
 import { createCascadedShadows } from '../src/cascaded-shadows.js';
 import { ENVIRONMENT_FIELDS } from '../src/agent-look.js';
+import { flushOrderOf, setFlushOrder } from '../src/depth-layer.js';
+import { clayPartsFor } from '../src/clay-look.js';
 
 import {
   WEBGPU_ENVIRONMENT_RULES,
@@ -110,6 +112,18 @@ const plainPart = {
   matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
   material: { color: [0.8, 0.2, 0.2], roughness: 0.4, metallic: 0.1 },
 };
+
+test('WebGPU supports automatic coplanar ranks and clay views retain the current order', () => {
+  const part = { ...plainPart };
+  const clay = clayPartsFor([part], true)[0];
+  setFlushOrder(part, { indices: part.geometry.indices, ranges: [{ start: 0, count: 3, rank: 1 }] });
+  assert.equal(supportsWebGpuGlazeScene([part], { environment: { resolveCoplanar: 'offset' } }).supported, true);
+  assert.equal(flushOrderOf(clayPartsFor([part], true)[0]), flushOrderOf(part));
+  setFlushOrder(part, null);
+  assert.equal(clayPartsFor([part], true)[0], clay);
+  assert.equal(flushOrderOf(clay), null);
+  assert.equal(supportsWebGpuGlazeScene([clay]).supported, true);
+});
 
 test('a plain PBR scene stays supported', () => {
   assert.deepEqual(supportsWebGpuGlazeScene([plainPart]), { supported: true, reasons: [], reason: null });

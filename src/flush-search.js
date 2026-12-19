@@ -33,6 +33,7 @@ const READ_CHECKPOINT_TRIANGLES = 8192;
 const LIST_CHECKPOINT_TRIANGLES = 512;
 const FLATTEN_CHECKPOINT_CELLS = 16384;
 const TEST_CHECKPOINT_WORK = 16384;
+const MAXIMUM_POSE_BOX_TESTS = 2_000_000;
 const SWEEP_WORK_CAP = 256;
 const GRID_LEVEL_SCALE = 16;
 const GRID_LEVELS = 2;
@@ -45,7 +46,7 @@ const PART_BOX_SLACK = 1e-6;
 const MAXIMUM_GRID_ENTRIES = 16_000_000;
 const MAXIMUM_GRID_COARSENINGS = 8;
 // Tags whose vertex shader moves vertices (renderer.js DEFORMING_TAGS): their triangles are not where the geometry says.
-const DEFORMING_TAGS = new Set(['foliage', 'grass', 'water', 'fire', 'smoke']);
+export const DEFORMING_TAGS = new Set(['foliage', 'grass', 'water', 'fire', 'smoke']);
 
 const localBoundsByGeometry = new WeakMap();
 
@@ -66,8 +67,7 @@ export function localBounds(geometry) {
   return bounds;
 }
 
-export function worldBounds(part) {
-  const local = localBounds(part.geometry);
+export function worldBounds(part, local = localBounds(part.geometry)) {
   const matrix = part.matrix;
   const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (let corner = 0; corner < 8; corner++) {
@@ -118,7 +118,7 @@ export function isDeformingPart(part) {
 
 // Parts with one geometry and one matrix are stacked copies (hundreds of dust motes parked at one spot). They draw the same
 // depth bit for bit, so two of them stand for the stack.
-function searchableParts(parts) {
+function searchableParts(parts, posed) {
   const stacks = new Map();
   const searchable = [];
   for (const part of parts) {
@@ -127,7 +127,8 @@ function searchableParts(parts) {
     stacks.set(part.geometry, stack);
     const pose = Array.prototype.join.call(part.matrix, ',');
     const copies = stack.get(pose) ?? 0;
-    if (copies >= 2) continue;
+    // A moving stack cannot be cut. Every visible copy needs its own rank or an overflow warning.
+    if (!posed && copies >= 2) continue;
     stack.set(pose, copies + 1);
     searchable.push(part);
   }
@@ -135,8 +136,11 @@ function searchableParts(parts) {
 }
 
 // Past the budget the largest parts are searched, since a large flush face is the one people see; the rest is `unchecked`.
-function withinTriangleBudget(parts, triangleBudget) {
-  const entries = parts.map((part, order) => ({ part, order, bounds: worldBounds(part), triangles: part.geometry.indices.length / 3 }));
+function withinTriangleBudget(parts, triangleBudget, selection) {
+  const entries = parts.map((part, order) => {
+    const offsets = selection?.get(part);
+    return { part, order, bounds: worldBounds(part), offsets, triangles: offsets?.length ?? part.geometry.indices.length / 3 };
+  });
   const total = entries.reduce((sum, entry) => sum + entry.triangles, 0);
   if (total <= triangleBudget) return { entries, unchecked: [] };
   const bySize = [...entries].sort((first, second) => boundsDiagonal(second.bounds) - boundsDiagonal(first.bounds));
@@ -177,7 +181,8 @@ function* readTriangles(entries) {
   table.starts = new Uint32Array(entries.length + 1);
   table.loaded = new Uint8Array(entries.length).fill(1);
   for (let partIndex = 0; partIndex < entries.length; partIndex++) {
-    table.count = yield* readPartTriangles(table, entries[partIndex].part, partIndex, table.count);
+    const { part, offsets } = entries[partIndex];
+    table.count = yield* readPartTriangles(table, part, partIndex, table.count, offsets);
     table.starts[partIndex + 1] = table.count;
   }
   return table;
@@ -229,10 +234,16 @@ function writeTriangleRow(table, part, partIndex, triangle, row, flip) {
 }
 
 // Writes the rows of one part from `firstRow` on and returns the row after its last one.
-function* readPartTriangles(table, part, partIndex, firstRow) {
+function* readPartTriangles(table, part, partIndex, firstRow, offsets) {
   let row = firstRow;
   const { indices } = part.geometry;
   const flip = determinantSign(part.matrix);
+  if (offsets) {
+    for (const triangle of offsets) {
+      if (writeTriangleRow(table, part, partIndex, triangle, row, flip)) row++;
+    }
+    return row;
+  }
   for (let triangle = 0; triangle < indices.length; triangle += 3) {
     if (triangle > 0 && triangle % (READ_CHECKPOINT_TRIANGLES * 3) === 0) yield;
     if (writeTriangleRow(table, part, partIndex, triangle, row, flip)) row++;
@@ -720,7 +731,7 @@ const PLANE_AXIS_V = [2, 0, 1];
 // box in locals: the reach test, then the overlap across the plane's two axes (triangles that only touch along an edge share no
 // area, which drops the neighbours of one dense flat mesh before they cost a plane test, a pair entry and a clip, issue #1216;
 // the plane is the one of the lower triangle, as in measurePair). A native is swept against the natives after it and stops at the first one past `sweepEnd`; a guest list has no such order.
-function measureCandidates(pairTest, boxes, native, candidates, from, reach, sweepFrom, sweepEnd, sweeping) {
+function measureCandidates(pairTest, boxes, native, candidates, from, reach, sweepFrom, sweepEnd, sweeping, limit = candidates.length) {
   const { droppedAxes, measure } = pairTest;
   const nativeBox = native * 6;
   const lowX = boxes[nativeBox];
@@ -729,7 +740,8 @@ function measureCandidates(pairTest, boxes, native, candidates, from, reach, swe
   const highX = boxes[nativeBox + 3];
   const highY = boxes[nativeBox + 4];
   const highZ = boxes[nativeBox + 5];
-  for (let index = from; index < candidates.length; index++) {
+  let index = from;
+  for (; index < limit; index++) {
     const candidate = candidates[index];
     const candidateBox = candidate * 6;
     if (sweeping && boxes[candidateBox + sweepFrom] > sweepEnd) break;
@@ -743,6 +755,7 @@ function measureCandidates(pairTest, boxes, native, candidates, from, reach, swe
     if (boxes[nativeBox + 3 + axisV] <= boxes[candidateBox + axisV] || boxes[candidateBox + 3 + axisV] <= boxes[nativeBox + axisV]) continue;
     measure(native, candidate);
   }
+  return index - from;
 }
 
 function testNativeRange(cell, boxes, sweepAxis, from, to, reach, pairTest) {
@@ -775,9 +788,9 @@ export function findFlushPairs(parts, options) {
  * of them and go on later, and the result is the one findFlushPairs returns. Nothing outside the search is changed before it
  * returns, so a search that is dropped at a checkpoint leaves no trace; another search may run between two checkpoints.
  */
-export function* findFlushPairsSteps(parts, options = {}) {
+export function* findFlushPairsSteps(parts, options = {}, posed = false) {
   const { triangleBudget = DEFAULT_TRIANGLE_BUDGET, pairBudget = DEFAULT_PAIR_BUDGET, testedPairLimit = MAXIMUM_TESTED_PAIRS } = options;
-  const { entries, unchecked } = withinTriangleBudget(searchableParts(parts), triangleBudget);
+  const { entries, unchecked } = withinTriangleBudget(searchableParts(parts, posed), triangleBudget, posed?.selection);
   yield;
   const sceneBounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (const { bounds } of entries) {
@@ -788,9 +801,9 @@ export function* findFlushPairsSteps(parts, options = {}) {
   }
   // No pair of parts spans more than the scene, so this is the widest gap any pair is tested with.
   const reach = nearTolerance(boundsDiagonal(sceneBounds));
-  const signatures = entries.map(entry => partSignature(entry.part));
+  const signatures = posed ? null : entries.map(entry => partSignature(entry.part));
   const limitsKey = `${triangleBudget}|${pairBudget}|${testedPairLimit}`;
-  const match = unchecked.length === 0 ? matchRemembered(signatures, reach, limitsKey) : null;
+  const match = !posed && unchecked.length === 0 ? matchRemembered(signatures, reach, limitsKey) : null;
   const reading = match ? yield* readTrianglesForReuse(entries, match, reach + PART_BOX_SLACK * boundsDiagonal(sceneBounds)) : null;
   if (match && !reading) {
     forgetSearch();
@@ -801,6 +814,11 @@ export function* findFlushPairsSteps(parts, options = {}) {
   const result = { parts: entries.map(entry => entry.part), count: table.count, owner: table.owner, local: table.local, areas: table.areas, corners: table.corners, pairs: [], unchecked, truncated: false, searched: 0, testedPairs: 0 };
   if (table.count < 2) return result;
   yield;
+  if (posed) {
+    searchPose(table, entries, sceneBounds, reach, pairBudget, testedPairLimit, result);
+    result.pairs.sort((first, second) => first.first - second.first || first.second - second.second);
+    return result;
+  }
   if (!(reused && (yield* searchChangedParts(table, entries, reused, reach, { pairBudget, testedPairLimit }, result)))) {
     result.pairs = [];
     result.truncated = false;
@@ -814,6 +832,33 @@ export function* findFlushPairsSteps(parts, options = {}) {
   result.pairs.sort((first, second) => first.first - second.first || first.second - second.second);
   rememberSearch({ signatures, starts: table.starts, pairs: result.pairs, testedPairs: result.testedPairs, reach, complete: !result.truncated && unchecked.length === 0, limitsKey });
   return result;
+}
+
+// For a small moving neighbourhood, sweep once along the widest axis. This avoids rebuilding the normal grids every
+// frame and leaves the last static search available for the next edit. Cap even the work on boxes that fail the test.
+function searchPose(table, entries, bounds, reach, pairBudget, testedPairLimit, result) {
+  const { boxes, count } = table;
+  let axis = 0;
+  for (let candidate = 1; candidate < 3; candidate++) {
+    if (bounds[candidate + 3] - bounds[candidate] > bounds[axis + 3] - bounds[axis]) axis = candidate;
+  }
+  const ids = Uint32Array.from({ length: count }, (_, index) => index);
+  ids.sort((a, b) => boxes[a * 6 + axis] - boxes[b * 6 + axis]);
+  const test = createPairTest(table, entries, reach, pairBudget, testedPairLimit, result);
+  let remaining = MAXIMUM_POSE_BOX_TESTS;
+  for (let index = 0; index < count && !result.truncated; index++) {
+    const id = ids[index];
+    const end = boxes[id * 6 + axis + 3] + reach;
+    const limit = Math.min(count, index + 1 + remaining);
+    remaining -= measureCandidates(test, boxes, id, ids, index + 1, reach, axis, end, true, limit);
+    if (!remaining && index + 2 < count) {
+      result.truncated = true;
+      result.truncatedAt = entries[table.owner[id]].part.name;
+      break;
+    }
+  }
+  result.searched = count;
+  result.testedPairs = test.testedCount();
 }
 
 function* searchAllParts(table, entries, reach, { pairBudget, testedPairLimit }, result) {

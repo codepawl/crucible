@@ -17,7 +17,7 @@ import { boundsGrownByParts, fittedNearPlane, sceneBoundsOfParts } from './near-
 import { installReversedDepth, prepareCameraRelativeProgram } from './reversed-depth.js';
 import { isBloomActive, isDitherActive, resolveEffects } from './effects.js';
 import { frameDiagnostics, everyCasterOutsideShadowView } from './frame-diagnostics.js';
-import { depthLayerOf, flushOrderOf, RANKS_PER_LAYER } from './depth-layer.js';
+import { depthLayerOf, FLUSH_CLIP_STEP, FLUSH_RELATIVE_STEP, FLUSH_SLOPE_STEP, FLUSH_STEP, flushOrderOf, frameFlushes, RANKS_PER_LAYER } from './depth-layer.js';
 import { createLightingState, updateLightingState } from './lighting.js';
 import { RenderTargetLedger } from './render-target-ledger.js';
 import { SHADOW_ATLAS_WIDTH, SHADOW_TILE_SIZE, SHADOW_TILES_PER_ROW, tileViewport, writeShadowTile } from './local-shadows.js';
@@ -224,15 +224,9 @@ const PROCEDURAL_MATERIAL_TAGS = new Set(['water', 'foliage', 'grass', 'terrain'
 
 // Tags whose vertices sway in the wind; the shadow pass must be redrawn when time moves.
 const SWAYING_TAGS = new Set(['foliage', 'grass']);
-// One depth rank (applyDepthRank): 0.1 mm, plus 2^-19 of the distance (2 mm at 1 km), plus a quarter of a subpixel of
-// slope. On the 24-bit fallback a rank also moves two depth steps, since that buffer cannot hold the metric step far away.
-const FLUSH_STEP = 1e-4;
-const FLUSH_RELATIVE_STEP = 2 ** -19;
-const FLUSH_CLIP_STEP = 2 ** -22;
-const FLUSH_SLOPE_STEP = 4 / 256;
 const clipPerMetreScratch = new Float32Array(4);
 // Tags whose vertex shader moves vertices away from the instance matrix, so a bounding sphere would not hold.
-const DEFORMING_TAGS = new Set(['foliage', 'grass', 'water', 'fire', 'smoke']);
+const UNBOUNDED_TAGS = new Set(['water', 'fire', 'smoke']);
 // The farthest a vertex of a swaying tag moves in the world, per unit of wind strength (windOffset in shaders.js): foliage
 // reaches 0.1 * 2.5 * 1.9 + 0.08 = 0.555 and grass 0.42 + 0.05 + 0.04 = 0.51. Their bounds grow by this much times the
 // strength, so they can be culled and given levels like rigid parts.
@@ -327,7 +321,6 @@ function requireNewRenderer(reason, part) {
   throw new Error(`${reason} require a new renderer: ${part.name}`);
 }
 
-const MAP_SHADER_FEATURES = ['baseMap', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'];
 // Part or material fields that name their shader feature and switch it on when set.
 const PRESENT_SHADER_FEATURES = [
   CLIP_PLANES_FEATURE,
@@ -405,7 +398,7 @@ export function shaderFeaturesOfParts(parts) {
       if (part[name] || material[name]) features.add(name);
     }
     MATERIAL_MAPS.forEach((field, index) => {
-      if (material[field]) features.add(MAP_SHADER_FEATURES[index]);
+      if (material[field]) features.add(MAP_UNIFORMS[index]);
     });
     if (castsTintedShadow(part)) features.add('tintedShadows');
     if (part.opacityScale && castsTintedShadow(part)) features.add(FADING_SHADOWS_FEATURE);
@@ -430,13 +423,14 @@ export function shaderFeaturesOfParts(parts) {
     if (materialLayerValue(material, 'clearcoat') > 0) features.add('clearcoat');
     if (materialLayerValue(material, 'sheenColor').some(channel => channel !== 0)) features.add('sheen');
     if (TAG_SHADER_FEATURES.has(material.tag)) features.add(material.tag);
+    const levels = [part.geometry, ...(part.lods ?? []).map(level => level.geometry)];
     // Without vertex colours the tint and sky visibility are the constants of the unbound attribute, so no varying carries them.
-    if ([part.geometry, ...(part.lods ?? []).map(level => level.geometry)].some(geometry => geometry.colors || vertexAlpha(geometry))) features.add('vertexColors');
+    if (levels.some(geometry => geometry.colors || vertexAlpha(geometry))) features.add('vertexColors');
     // Particles that fade by opacity carry it in the fourth colour component; the shader reads it as the alpha of a blend draw.
     if (part.geometry.vertexOpacity) features.add(VERTEX_OPACITY_FEATURE);
-    else if ([part.geometry, ...(part.lods ?? []).map(level => level.geometry)].some(geometry => hasVertexAlpha(geometry))) features.add('vertexAlpha');
+    else if (levels.some(geometry => hasVertexAlpha(geometry))) features.add('vertexAlpha');
     // Vertex tangents replace the screen-derivative frame of a normal map; a box-mapped material projects its map and has no UV frame.
-    if ((material.normalMap || material.detailNormalMap) && !material.boxMapScale && [part.geometry, ...(part.lods ?? []).map(level => level.geometry)].some(geometry => geometry.tangents)) features.add(TANGENT_FEATURE);
+    if ((material.normalMap || material.detailNormalMap) && !material.boxMapScale && levels.some(geometry => geometry.tangents)) features.add(TANGENT_FEATURE);
   }
   return features;
 }
@@ -697,7 +691,7 @@ const ID_PASS_BLEND_CUTOFF = 0.5;
 function isCullable(parts) {
   const first = parts[0];
   if (first.skin || first.morph) return false;
-  if (DEFORMING_TAGS.has(first.material.tag) && !SWAYING_TAGS.has(first.material.tag)) return false;
+  if (UNBOUNDED_TAGS.has(first.material.tag)) return false;
   if (renderPass(first.material) !== 'opaque' || isTranslucentMode(materialAlphaState(first.material)[0])) return false;
   return parts.every(part => !part.assembly || part.crowd);
 }
@@ -1845,7 +1839,7 @@ export class CrucibleRenderer {
 
   /** Draws a batch rank by rank from its ranked index order (flush-resolve.js), each rank a little closer in depth. */
   drawFlushRanges(batch, ranges, instanceCount) {
-    const base = (batch.depthLayer ?? 0) * RANKS_PER_LAYER;
+    const base = depthLayerOf(batch) * RANKS_PER_LAYER;
     for (const range of ranges) {
       this.applyDepthRank(base + range.rank);
       this.backend.drawIndexedInstanced(range.count, instanceCount, range.start);
@@ -1948,7 +1942,7 @@ export class CrucibleRenderer {
       const sameParts = batch?.parts.length === group.length && batch.parts.every((part, index) => part === group[index]);
       const alphaState = materialAlphaState(first.material);
       // A batch keeps its winding: a group that flipped sign with the same members is a new batch, or the update would regroup forever (#3059).
-      const sameState = location?.geometry === first.geometry && batch?.castShadow === castsShadow(first) && batch.mirrored === isMirroredMatrix(first.matrix) && batch.receivesShadow === receivesShadow(first) && batch.compositeMode === compositeModeOf(first) && (batch.depthLayer ?? 0) === depthLayerOf(first) && (batch.flushOrder ?? null) === flushOrderOf(first) &&
+      const sameState = location?.geometry === first.geometry && batch?.castShadow === castsShadow(first) && batch.mirrored === isMirroredMatrix(first.matrix) && batch.receivesShadow === receivesShadow(first) && batch.compositeMode === compositeModeOf(first) && depthLayerOf(batch) === depthLayerOf(first) && (batch.flushOrder ?? null) === flushOrderOf(first) &&
         batch.floor === (first.material.tag === 'floor') && batchPass(batch) === partPass(first) &&
         batchAlphaState(batch).every((value, index) => value === alphaState[index]) &&
         batch.mapState.every((value, index) => value === mapState[index]) &&
@@ -2108,7 +2102,7 @@ export class CrucibleRenderer {
       validatePartFlags(part);
       if (castsShadow(part) !== location.batch.castShadow) requireNewRenderer('Shadow casting changes', part);
       if (receivesShadow(part) !== location.batch.receivesShadow || (part.shadowOnly === true) !== (batchPass(location.batch) === 'shadowOnly') || compositeModeOf(part) !== location.batch.compositeMode) throw new Error(`receiveShadow, holdout, shadowCatcher and shadowOnly changes require replaceParts: ${part.name}`);
-      if (depthLayerOf(part) !== (location.batch.depthLayer ?? 0)) throw new Error(`depthLayer changes require replaceParts: ${part.name}`);
+      if (depthLayerOf(part) !== depthLayerOf(location.batch)) throw new Error(`depthLayer changes require replaceParts: ${part.name}`);
       if ((part.clipPlanes ?? null) !== (location.batch.clipPlanes ?? null)) throw new Error(`Giving a part another clipPlanes array requires replaceParts: ${part.name}. Fix: edit the planes of the same array in place.`);
       // A material whose fields still equal the ones that passed the full checks below needs none of them again.
       const materialUnchanged = location.materialSnapshot?.matches(part.material) === true;
@@ -2159,7 +2153,7 @@ export class CrucibleRenderer {
     // A part that crossed a mirror (a flip animation, a toggled billboard) belongs to the other winding batch: regroup every part once.
     // replaceParts packs all parts again, so the rest of this update is done.
     if (mirrorChanged) {
-      this.replaceParts([...this.partLocations.keys()].filter(part => part !== this.groundPart), { regroupOnly: true });
+      this.replaceParts(this.sceneParts ?? [...this.partLocations.keys()].filter(part => part !== this.groundPart), { regroupOnly: true });
       return parts.length;
     }
     // A palette upload also changes consumers absent from the submitted part list.
@@ -2964,7 +2958,7 @@ export class CrucibleRenderer {
       if (masked || batch.tintedShadow) backend.bindTextureUnit(1, batch.textures[0]);
       return;
     }
-    this.applyDepthRank((batch.depthLayer ?? 0) * RANKS_PER_LAYER);
+    this.applyDepthRank(depthLayerOf(batch) * RANKS_PER_LAYER);
     const useCoverage = masked && this.samples > 1 && !this.benchmark && !this.renderingPass;
     backend.setRenderState({ sampleAlphaToCoverage: useCoverage });
     const uniforms = this.uniforms;
@@ -2990,9 +2984,8 @@ export class CrucibleRenderer {
   /** Tells the main program how clip space moves per metre along the view direction, for the depth ranks. */
   setFlushProjection(viewProjection) {
     const view = this.view;
-    const forward = [-view[2], -view[6], -view[10]];
     for (let row = 0; row < 4; row++) {
-      clipPerMetreScratch[row] = viewProjection[row] * forward[0] + viewProjection[4 + row] * forward[1] + viewProjection[8 + row] * forward[2];
+      clipPerMetreScratch[row] = -(viewProjection[row] * view[2] + viewProjection[4 + row] * view[6] + viewProjection[8 + row] * view[10]);
     }
     backendFor(this).uniform4fv(this.uniforms.clipPerMetre, clipPerMetreScratch);
   }
@@ -3121,47 +3114,50 @@ export class CrucibleRenderer {
       }
     }
     if (textured && !this.benchmark) {
-      backend.uniform1f(this.uniforms.shadowBlind, batch.receivesShadow === false || this.shadowsHidden ? 1 : 0);
-      backend.uniform1f(this.uniforms.tintBlind, batch.tintBlind ? 1 : 0);
-      backend.uniform1f(this.uniforms.compositeMode, batch.compositeMode ?? 0);
+      const uniforms = this.uniforms;
+      backend.uniform1f(uniforms.shadowBlind, batch.receivesShadow === false || this.shadowsHidden ? 1 : 0);
+      backend.uniform1f(uniforms.tintBlind, batch.tintBlind ? 1 : 0);
+      backend.uniform1f(uniforms.compositeMode, batch.compositeMode ?? 0);
       for (let index = 0; index < MATERIAL_MAPS.length; index++) {
         backend.bindTextureUnit(index + 1, batch.textures[index]);
-        backend.uniform1i(this.uniforms[MAP_UNIFORMS[index]], index + 1);
-        backend.uniform1f(this.uniforms[MAP_FLAGS[index]], batch.mapState[index] ? 1 + (batch.mapState[index].uvChannel ?? 0) : 0);
+        backend.uniform1i(uniforms[MAP_UNIFORMS[index]], index + 1);
+        backend.uniform1f(uniforms[MAP_FLAGS[index]], batch.mapState[index] ? 1 + (batch.mapState[index].uvChannel ?? 0) : 0);
       }
-      backend.uniform2f(this.uniforms.normalScale, batch.mapState[5], batch.mapState[6]);
-      backend.uniform1f(this.uniforms.occlusionStrength, batch.mapState[7]);
-      backend.uniform4f(this.uniforms.materialMoss, batch.mapState[8], batch.mapState[9], batch.mapState[10], batch.mapState[11]);
+      backend.uniform2f(uniforms.normalScale, batch.mapState[5], batch.mapState[6]);
+      backend.uniform1f(uniforms.occlusionStrength, batch.mapState[7]);
+      backend.uniform4f(uniforms.materialMoss, batch.mapState[8], batch.mapState[9], batch.mapState[10], batch.mapState[11]);
       this.bindSurfaceWear(batch.wear);
       const layers = batch.layerState;
-      backend.uniform4f(this.uniforms.materialDielectric, layers[0], layers[1], layers[2], layers[DIELECTRIC_GRAZING_STATE_INDEX]);
-      backend.uniform2f(this.uniforms.materialCoat, layers[3], layers[4]);
-      backend.uniform4f(this.uniforms.materialSheen, layers[5], layers[6], layers[7], layers[8]);
-      backend.uniform2f(this.uniforms.materialAnisotropy, layers[16], layers[17]);
-      backend.uniform3f(this.uniforms.materialIridescence, layers[18], layers[19], layers[20]);
-      backend.uniform1i(this.uniforms.lightLinkMask, layers[21]);
-      backend.uniform1f(this.uniforms.materialToon, layers[22]);
-      backend.uniform1f(this.uniforms.materialEmissionFresnel, layers[24]);
-      backend.uniform1f(this.uniforms.materialSoftEdge, layers[28]);
-      backend.uniform1f(this.uniforms.boxMapScale, batch.mapState[12]);
-      backend.uniform1i(this.uniforms.boxMapAxis, batch.mapState[13]);
+      backend.uniform4f(uniforms.materialDielectric, layers[0], layers[1], layers[2], layers[DIELECTRIC_GRAZING_STATE_INDEX]);
+      backend.uniform2f(uniforms.materialCoat, layers[3], layers[4]);
+      backend.uniform4f(uniforms.materialSheen, layers[5], layers[6], layers[7], layers[8]);
+      backend.uniform2f(uniforms.materialAnisotropy, layers[16], layers[17]);
+      backend.uniform3f(uniforms.materialIridescence, layers[18], layers[19], layers[20]);
+      backend.uniform1i(uniforms.lightLinkMask, layers[21]);
+      backend.uniform1f(uniforms.materialToon, layers[22]);
+      backend.uniform1f(uniforms.materialEmissionFresnel, layers[24]);
+      backend.uniform1f(uniforms.materialSoftEdge, layers[28]);
+      backend.uniform1f(uniforms.boxMapScale, batch.mapState[12]);
+      backend.uniform1i(uniforms.boxMapAxis, batch.mapState[13]);
       if (this.shaderFeatures?.has('splat')) requireSplatSupport().bind(this, batch.splat);
       layerTextureSupport.bind?.(this, batch.mapState, layers, batch);
       this.bindHeightParallax(batch);
       this.bindBatchWind(batch);
-      backend.uniform1f(this.uniforms.hasLightMap, batch.lightMapTexture ? 1 : 0);
+      backend.uniform1f(uniforms.hasLightMap, batch.lightMapTexture ? 1 : 0);
       if (batch.lightMapTexture) {
         backend.bindTextureUnit(LIGHT_MAP_UNIT, batch.lightMapTexture);
-        backend.uniform1i(this.uniforms.lightMap, LIGHT_MAP_UNIT);
-        backend.uniform1f(this.uniforms.lightMapScale, batch.mapState[15]);
+        backend.uniform1i(uniforms.lightMap, LIGHT_MAP_UNIT);
+        backend.uniform1f(uniforms.lightMapScale, batch.mapState[15]);
       }
     }
     if (textured && !this.benchmark && this.shaderFeatures?.has('instanced') === false)this.setSingleInstanceUniforms(batch.instanceData);
     // A reflecting matrix reverses screen winding: clockwise triangles are the front faces of a mirrored batch.
     if (batch.mirrored) backend.setFrontFaceClockwise(true);
-    // The shadow pass (not textured) draws the whole index buffer; its order does not matter there.
-    const flushRanges = textured && !this.benchmark ? batch.flushOrder?.ranges ?? null : null;
-    if (selection && !selection.isEverything) {
+    const flushRanges = textured && !this.benchmark && batch.flushOrder?.ranges;
+    const drawFrame = textured && this.frameDraws?.get(batch.parts);
+    if (drawFrame) {
+      drawFrame(batch, selection);
+    } else if (selection && !selection.isEverything) {
       this.drawSelectedLevels(batch, selection, levelSet, levelSet === batch ? flushRanges : null);
     } else {
       backend.bindVertexArray(batch.vertexArray);
@@ -3346,6 +3342,7 @@ export class CrucibleRenderer {
     backend.uniform1f(this.uniforms.renderPassMode, passMode);
     backend.uniform1f(this.uniforms.renderPassDepthRange, frame.passDepthRange ?? 100);
     if (passMode > 5) this.passSupport.bindFrame(frame, environment, volume);
+    this.frameDraws = frameFlushes.get(this.sceneParts)?.(this, frame, environment);
     let objectBase = 0;
     const idPass = passMode === OBJECT_ID_PASS_MODE || passMode === CRYPTOMATTE_PASS_MODE;
     for (const batch of this.batches) {
@@ -3355,7 +3352,7 @@ export class CrucibleRenderer {
       }
       const drawn = idPass ? this.takesObjectIds(batch) : (passMode > 5 ? this.passSupport.drawsInPass(batch, passMode) : this.drawsInOpaqueLoop(batch));
       const firstObject = objectBase;
-      // A batch that takes object IDs keeps its numbers even when this pass does not draw it, so IDs agree across passes.
+      // Even when this pass skips a batch, later batches keep their object IDs.
       if (drawn || this.takesObjectIds(batch)) objectBase += batch.instanceCount;
       if (!drawn || (mirrorTarget && batch.mapState[20])) continue;
       backend.uniform1f(this.uniforms.renderPassObjectBase, firstObject);

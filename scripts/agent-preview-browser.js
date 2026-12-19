@@ -15,6 +15,7 @@ import { environmentPatchWithSetup, fitAgentShadow, resolveAgentShadow } from '.
 import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { encodedColour } from '../src/film-timeline.js';
 import { displayExactClear } from '../src/clear-colour.js';
+import { carryFrameFlush } from '../src/depth-layer.js';
 import { clayPartsFor } from '../src/clay-look.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
 import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
@@ -1053,7 +1054,6 @@ function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts =
   if (transparent) return 'a transparent preview grades its alpha on WebGL2';
   if (importedAsset) return 'imported GLB assets draw on WebGL2';
   if (referenceParts.length) return 'reference images draw on WebGL2';
-  // Pattern textures bake into texture maps that the WebGPU support check reads one by one.
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
   if (scene.parts.some(part => isLiveGeometry(part.geometry) || part.skin || part.morph)) return 'geometry that changes every frame draws on WebGL2';
   if (scene.environment.frameOverlay) return 'the frame overlay draws on WebGL2';
@@ -1112,7 +1112,7 @@ function initializeWebGl2Renderer(scene, options) {
   canvasContext = 'webgl2';
   const { referenceParts = [] } = options;
   const renderParts = drawnSceneParts(scene);
-  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...renderParts, ...referenceParts], {
+  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, referenceParts.length ? carryFrameFlush(renderParts, [...renderParts, ...referenceParts]) : renderParts, {
     ...sceneRendererOptions(scene, options),
     depth: true,
   }))), null, coplanarCarryFor(scene));

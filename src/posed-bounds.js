@@ -19,10 +19,12 @@ function morphedPositions(part) {
   return moved;
 }
 
-function worldPositionsOf(part) {
+export function worldPositionsOf(part, dualSkin) {
   const geometry = part.geometry;
-  if (!(part.morph && geometry.morphTargets)) return posedVertexPositions(part);
-  return posedVertexPositions({ ...part, geometry: { ...geometry, positions: morphedPositions(part) } });
+  const mesh = part.morph && geometry.morphTargets ? { ...geometry, positions: morphedPositions(part) } : geometry;
+  if (!dualSkin) return posedVertexPositions({ ...part, geometry: mesh });
+  const { positions } = dualSkin({ ...mesh, normals: undefined }, part.skin.jointMatrices);
+  return posedVertexPositions({ geometry: { positions }, matrix: part.matrix });
 }
 
 /** The axis-aligned world bounds { min, max } of a drawn part with its current skin palette and morph weights applied. */

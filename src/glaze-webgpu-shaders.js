@@ -1,3 +1,4 @@
+import { RANKED_POSITION_WGSL } from './glaze-webgpu-flush.js';
 import {
   MATERIAL_MAP_BINDINGS_WGSL,
   MATERIAL_MAP_FADE_WGSL,
@@ -574,18 +575,16 @@ struct VertexOutput {
 fn vertexMain(
   @location(0) position: vec3<f32>,
   @location(1) normal: vec3<f32>,${uvLocationArg}
-  @builtin(instance_index) instanceIndex: u32,
+  @builtin(instance_index) drawIndex: u32,
 ${vertexIndexArg}) -> VertexOutput {
-  let instanceId = visibleIndices[instanceIndex];
+  let instanceId = visibleIndices[drawIndex & 0xffffffu];
   let instance = instances[instanceId];
   let normalMatrix = mat3x3<f32>(
     instance.normalColumn0.xyz,
     instance.normalColumn1.xyz,
     instance.normalColumn2.xyz,
   );
-${deformVertexBody}
-  var clipPosition = frame.viewProjection * world;
-  clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
+${deformVertexBody}${RANKED_POSITION_WGSL}
   var output: VertexOutput;
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;

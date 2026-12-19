@@ -2,6 +2,7 @@
 // by `objectIdOrder`, written as red + 256 * green + 65536 * blue into an 8-bit target without multisampling, background 0.
 // The pixels come back as `gl.readPixels` returns them, so a caller decodes both backends with the same code.
 
+import { drawRanked, RANKED_POSITION_WGSL } from './glaze-webgpu-flush.js';
 import { applyProjection } from './camera.js';
 import { mat4 } from 'gl-matrix';
 import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
@@ -35,12 +36,12 @@ struct IdVertexOutput {
 fn vertexMain(
   @location(0) position: vec3<f32>,
   @location(2) uv: vec2<f32>,
-  @builtin(instance_index) instanceIndex: u32,
+  @builtin(instance_index) drawIndex: u32,
 ${vertexIndexArg}) -> IdVertexOutput {
+  let instanceIndex = drawIndex & 0xffffffu;
   let instance = instances[instanceIndex];
   ${worldExpr}
-  var clipPosition = frame.viewProjection * world;
-  clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
+${RANKED_POSITION_WGSL}
   var output: IdVertexOutput;
   output.clipPosition = clipPosition;
   output.textureUv = uv;
@@ -162,7 +163,7 @@ export async function readWebGpuObjectIds(renderer, frame) {
     pass.setVertexBuffer(0, batch.positionBuffer);
     pass.setVertexBuffer(1, batch.uvBuffer);
     pass.setIndexBuffer(batch.indexBuffer, 'uint32');
-    pass.drawIndexed(batch.indexCount, batch.instanceCount, 0, 0, 0);
+    drawRanked(pass, batch, batch.instanceCount, 0);
   }
   pass.end();
   encoder.copyTextureToBuffer({ texture: color }, { buffer: readback, bytesPerRow }, [width, height, 1]);
