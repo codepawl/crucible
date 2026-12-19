@@ -3140,7 +3140,7 @@ export class CrucibleRenderer {
         backend.uniform1f(uniforms.lightMapScale, batch.mapState[15]);
       }
     }
-    if (textured && !this.benchmark && this.shaderFeatures?.has('instanced') === false)this.setSingleInstanceUniforms(batch.instanceData);
+    if (textured && !this.benchmark && this.shaderFeatures?.has('instanced') === false) this.setSingleInstanceUniforms(batch.instanceData);
     // A reflecting matrix reverses screen winding: clockwise triangles are the front faces of a mirrored batch.
     if (batch.mirrored) backend.setFrontFaceClockwise(true);
     const flushRanges = textured && !this.benchmark && batch.flushOrder?.ranges;
@@ -3333,7 +3333,7 @@ export class CrucibleRenderer {
     backend.uniform1f(this.uniforms.renderPassMode, passMode);
     backend.uniform1f(this.uniforms.renderPassDepthRange, frame.passDepthRange ?? 100);
     if (passMode > 5) this.passSupport.bindFrame(frame, environment, volume);
-    this.frameDraws = frameFlushes.get(this.sceneParts)?.(this, frame, environment);
+    this.frameDraws = frameFlushes.get(this.sceneParts)?.(this, frame, environment, passMode);
     let objectBase = 0;
     const idPass = passMode === OBJECT_ID_PASS_MODE || passMode === CRYPTOMATTE_PASS_MODE;
     for (const batch of this.batches) {

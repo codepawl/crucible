@@ -2,20 +2,30 @@
 // depth in stable scene order into the real target. Its opaque depth and MSAA stay intact.
 const PEEL = `
 uniform highp sampler2D previousLayer;
+uniform highp sampler2D replayLayer;
 uniform highp int layerPass;
-uniform highp float nearerSign;
+uniform highp int tieSteps;
+uniform highp int nearerSign;
+highp int layerKey(highp sampler2D image) {
+  highp vec4 packedDepth = texelFetch(image, ivec2(gl_FragCoord.xy), 0);
+  highp uvec4 bytes = uvec4(round(packedDepth * 255.0));
+  return int(bytes.x | (bytes.y << 8u) | (bytes.z << 16u) | (bytes.w << 24u));
+}
 void main() {
-  if (layerPass >= 2) {
-    highp vec4 packedDepth = texelFetch(previousLayer, ivec2(gl_FragCoord.xy), 0);
-    highp uvec4 bytes = uvec4(round(packedDepth * 255.0));
-    highp uint bits = bytes.x | (bytes.y << 8u) | (bytes.z << 16u) | (bytes.w << 24u);
-    if (bits == 0u) discard;
-    highp float previous = uintBitsToFloat(bits - 1u);
-    if (layerPass == 3 ? gl_FragCoord.z != previous : (gl_FragCoord.z - previous) * nearerSign <= 0.0) discard;
+  highp int key = floatBitsToInt(gl_FragCoord.z) + 1;
+  // A multisample replay can round a centre depth differently from the single-sample search.
+  // Exclude the preceding tie group as well so an edge fragment never contributes twice.
+  if (layerPass >= 2 && layerPass != 5) {
+    highp int previous = layerKey(previousLayer);
+    if (previous == 0 || (key - previous) * nearerSign <= tieSteps) discard;
+  }
+  if (layerPass == 3 || layerPass == 5) {
+    highp int current = layerKey(replayLayer);
+    if (current == 0 || abs(key - current) > tieSteps) discard;
   }
   shadeSurface();
   if (layerPass == 1 || layerPass == 2) {
-    highp uint bits = floatBitsToUint(gl_FragCoord.z) + 1u;
+    highp uint bits = uint(key);
     outputColor = vec4(uvec4(bits, bits >> 8u, bits >> 16u, bits >> 24u) & 255u) / 255.0;
   }
 }`;
@@ -102,6 +112,9 @@ export function peelLayers(renderer, batches, accurate, incomplete) {
   const active = gl.getParameter(gl.ACTIVE_TEXTURE);
   gl.activeTexture(gl.TEXTURE0 + unit);
   const saved = gl.getParameter(gl.TEXTURE_BINDING_2D);
+  gl.activeTexture(gl.TEXTURE0 + unit - 1);
+  const savedReplay = gl.getParameter(gl.TEXTURE_BINDING_2D);
+  gl.activeTexture(gl.TEXTURE0 + unit);
   const destination = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
   const depthFunc = gl.getParameter(gl.DEPTH_FUNC);
   const reversed = depthFunc === gl.GREATER;
@@ -131,7 +144,9 @@ export function peelLayers(renderer, batches, accurate, incomplete) {
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT32F, width, height);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
     gl.uniform1i(uniform('previousLayer'), unit);
-    gl.uniform1f(uniform('nearerSign'), reversed ? 1 : -1);
+    gl.uniform1i(uniform('nearerSign'), reversed ? 1 : -1);
+    gl.uniform1i(uniform('tieSteps'), renderer.samples > 1 ? 2 : 0);
+    gl.uniform1i(uniform('replayLayer'), unit - 1);
     // One final visibility probe distinguishes exactly 256 layers from an incomplete export.
     const passes = accurate && triangles > limit ? limit + 1 : limit;
     for (let layer = 0; layer < passes; layer++) {
@@ -155,14 +170,16 @@ export function peelLayers(renderer, batches, accurate, incomplete) {
         if (layer === limit) incomplete('transparent layer limit');
       }
       composite();
-      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.activeTexture(gl.TEXTURE0 + unit - 1);
       gl.bindTexture(gl.TEXTURE_2D, textures[layer % 2]);
-      gl.uniform1i(phase, 3);
+      gl.uniform1i(phase, layer ? 3 : 5);
       draw();
     }
     if (limit < triangles) {
       // Realtime retains all remaining fragments using the normal sorted blend.
       incomplete('transparent layer limit');
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, textures[(limit - 1) % 2]);
       gl.uniform1i(phase, 4);
       renderer.drawBlendedInOrder(batches);
     }
@@ -171,6 +188,9 @@ export function peelLayers(renderer, batches, accurate, incomplete) {
     composite();
     gl.uniform1i(phase, 0);
     gl.uniform1i(uniform('previousLayer'), 1);
+    gl.uniform1i(uniform('replayLayer'), 1);
+    gl.activeTexture(gl.TEXTURE0 + unit - 1);
+    gl.bindTexture(gl.TEXTURE_2D, savedReplay);
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, saved);
     gl.activeTexture(active);

@@ -51,7 +51,17 @@ test('depth modes draw intersecting films, high opaque ranks and GPU crowd poses
             const pixels = new Uint8Array(160 * 128 * 4);
             gl.readPixels(0, 0, 160, 128, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
             const read = x => [...pixels.slice((64 * 160 + x) * 4, (64 * 160 + x) * 4 + 3)];
-            return { error: gl.getError(), left: read(50), right: read(110), report: renderer.depthReport };
+            let gaps = 0;
+            for (let y = 40; y < 88; y++) {
+              for (let x = 48; x < 112; x++) {
+                if (Math.abs(x - 80) < 3) continue;
+                const index = (y * 160 + x) * 4;
+                const back = pixels[index + (x < 80 ? 0 : 2)];
+                const front = pixels[index + (x < 80 ? 2 : 0)];
+                if (front <= back || back < 10) gaps++;
+              }
+            }
+            return { error: gl.getError(), gaps, left: read(50), right: read(110), report: renderer.depthReport };
           });
         } finally {
           renderer.dispose();
@@ -63,16 +73,46 @@ test('depth modes draw intersecting films, high opaque ranks and GPU crowd poses
           const sheets = [panel('red', red, 0.25, 0.55), panel('blue', blue, -0.25, 0.55)];
           const films = draw(sheets, mode, reversed)[0];
           const swapped = draw(sheets.reverse(), mode, reversed)[0];
+          const tilted = [panel('red', red, 0.47, 0.55), panel('blue', blue, -0.47, 0.55)];
+          const msaa = draw(tilted, mode, reversed, [0], 4)[0];
+          const layers = Array.from({ length: 20 }, (_, index) => {
+            const part = panel('film' + index, index === 19 ? blue : red, 0, 0.8);
+            part.matrix[14] = index * 0.01;
+            return part;
+          });
+          const thick = draw(layers.reverse(), mode, reversed)[0];
+          // Only the left half touches the wall. Interleave both halves to force a temporary
+          // index buffer on every frame, then verify both parts of the mesh survive a redraw.
+          const wall = panel('half', red);
+          wall.matrix[0] = 0.5;
+          wall.matrix[12] = -0.5;
+          const split = panel('split', blue);
+          const { positions, normals } = split.geometry;
+          const halves = [-0.5, 0.5].flatMap(center => [...positions].map((value, index) =>
+            index % 3 === 0 ? center + value * 0.5 : value));
+          split.geometry = {
+            positions: new Float32Array(halves),
+            normals: new Float32Array([...normals, ...normals]),
+            indices: new Uint32Array([0, 1, 2, 4, 5, 6, 0, 2, 3, 4, 6, 7]),
+          };
+          const grouped = draw([wall, split], mode, reversed, [0, 1]);
           const stack = Array.from({ length: 40 }, (_, index) => panel('layer' + index, index === 39 ? blue : red));
           for (const part of stack) part.geometry = stack[0].geometry;
           const solid = draw(stack, mode, reversed)[0];
+          for (const part of stack) part.material.aov = part.material.color;
           const idRenderer = installRenderPasses(new CrucibleRenderer(canvas, stack, {
             resolveCoplanar: coplanarMode(mode), ground: false, pixelRatio: 1, samples: 1, reversedDepth: reversed,
           }));
           let id;
+          let aov;
           try {
             const pixels = await idRenderer.readObjectIds({ eye: [0, 0, 3], target: [0, 0, 0], time: 0, fov: 45 });
             id = pixels[(64 * 160 + 80) * 4];
+            idRenderer.render({ eye: [0, 0, 3], target: [0, 0, 0], time: 0, fov: 45, pass: 'aov' });
+            const gl = idRenderer.context;
+            const color = new Uint8Array(4);
+            gl.readPixels(80, 64, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, color);
+            aov = [...color];
           } finally {
             idRenderer.dispose();
           }
@@ -83,13 +123,24 @@ test('depth modes draw intersecting films, high opaque ranks and GPU crowd poses
           const neighbour = { ...actor, matrix: identity(), name: 'neighbour' };
           actor.matrix[12] = -4;
           const instanced = draw([panel('wall', red), actor, neighbour], mode, reversed, [-1, -2, -1]);
-          output.push({ films, swapped, solid, crowd, instanced, id, tied });
+          output.push({ films, swapped, solid, crowd, instanced, id, aov, tied, msaa, thick, grouped, mode });
         }
       }
       return output;
     });
-    for (const { films, swapped, solid, crowd, instanced, id, tied } of results) {
+    for (const { films, swapped, solid, crowd, instanced, id, aov, tied, msaa, thick, grouped, mode } of results) {
+      for (const frame of grouped) {
+        assert.equal(frame.error, 0);
+        assert.equal(frame.report.ranked, 1);
+        assert.ok(frame.left[2] > frame.left[0] && frame.right[2] > frame.right[0], JSON.stringify(frame));
+      }
       assert.equal(id, 40);
+      assert.ok(aov[2] > aov[0], JSON.stringify(aov));
+      assert.equal(msaa.error, 0);
+      assert.equal(msaa.gaps, 0, JSON.stringify(msaa));
+      assert.equal(thick.error, 0);
+      assert.ok(thick.left[2] > thick.left[0], JSON.stringify(thick));
+      assert.equal(thick.report.leftovers.some(note => note.part === 'transparent layer limit'), mode === 'realtime');
       assert.equal(tied.error, 0);
       assert.ok(tied.left[2] > tied.left[0] && tied.left[0] > 0, JSON.stringify(tied));
       for (const frame of [films, swapped, solid, ...crowd, ...instanced]) assert.equal(frame.error, 0);

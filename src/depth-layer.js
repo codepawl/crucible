@@ -2,7 +2,7 @@
 export const MAXIMUM_DEPTH_LAYER = 4;
 /** Draw ranks one depth layer spans: ranks 0 to 15 order near-coplanar triangles, and a layer clears all of them. */
 export const RANKS_PER_LAYER = 16;
-/** Highest rank the flush search gives a triangle; a deeper stack is reported as `rank-overflow`. */
+/** Highest physical rank. The offset mode reports deeper stacks as `rank-overflow`. */
 export const MAXIMUM_FLUSH_RANK = RANKS_PER_LAYER - 1;
 
 // One depth rank (applyDepthRank): 0.1 mm, plus 2^-19 of the distance (2 mm at 1 km), plus a quarter of a subpixel of

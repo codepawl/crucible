@@ -100,7 +100,7 @@ export function orderedRuns(values, indices, blended) {
   return { indices: sorted, ranges: merged };
 }
 
-function commands(renderer, frame, ranked, accurate, incomplete) {
+function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
   const draws = new Map();
   const deep = [];
   let remaining = accurate ? 65536 : 512;
@@ -151,13 +151,17 @@ function commands(renderer, frame, ranked, accurate, incomplete) {
         if (frame.reflectionTarget && batch.mapState[20]) continue;
         const run = [{ ...range, rank: ceiling }];
         const selected = { counts: [1], indices: [[slot]] };
-        renderer.frameDraws = new Map([[batch.parts, () => {
+        // A split pass starts gl_InstanceID at zero. Bind the selected material and motion
+        // uniforms at slot zero too, while drawing the original instance and index buffers.
+        const draw = passMode > 5 ? { ...batch, parts: [batch.parts[slot]] } : batch;
+        renderer.frameDraws = new Map([[draw.parts, () => {
           if (renderer.renderingPass) renderer.backend.uniform1f(renderer.uniforms.renderPassObjectBase, first + slot);
           renderer.drawSelectedLevels(batch, selected, batch, indices === original ? run : indexed(indices, run));
         }]]);
         const crowdBase = batch.crowd ? renderer.context.getUniformLocation(renderer.program, 'crowdBase') : null;
         if (crowdBase) renderer.context.uniform1i(crowdBase, slot);
-        renderer.drawAlphaBatch(batch, true);
+        if (passMode > 5) renderer.passSupport.drawBatch(draw, passMode, frame, first + slot);
+        else renderer.drawAlphaBatch(draw, true);
         if (crowdBase) renderer.context.uniform1i(crowdBase, 0);
       }
     } finally {
@@ -172,7 +176,7 @@ function commands(renderer, frame, ranked, accurate, incomplete) {
 export function activateDepthMode(parts, mode, report = () => {}, measure) {
   const accurate = mode === 'accurate';
   for (const part of parts) setFlushOrder(part, null);
-  function resolve(renderer, frame, environment) {
+  function resolve(renderer, frame, environment, passMode) {
     if (renderer.benchmark) return null;
     const notes = [];
     const views = measuredViews(renderer, frame, environment, measure, accurate, notes);
@@ -188,7 +192,7 @@ export function activateDepthMode(parts, mode, report = () => {}, measure) {
     }
     const missing = notes.find(note => note.reason === 'unchecked' || note.reason === 'rank-overflow');
     if (accurate && missing) throw new RangeError('Accurate depth could not resolve ' + missing.part + '. Simplify the contact or select realtime.');
-    return commands(renderer, frame, ranked, accurate, incomplete);
+    return commands(renderer, frame, ranked, accurate, incomplete, passMode);
   }
   resolve.program = startDepthProgram;
   frameFlushes.set(parts, resolve);
