@@ -23,6 +23,23 @@ const view = selectLevels(forest.instances, camera.eye, { cullDistance: 120 });
 const renderer = new CrucibleRenderer(canvas, [terrain, ...view.parts], options);
 ```
 
+## Individual maple leaves
+
+Place the base of a maple leaf on a twig and reuse its geometry along the branch.
+
+```js
+import { createMapleLeaf } from 'crucible/addons/vegetation';
+
+const geometry = createMapleLeaf({ lobes: 5, length: 0.08, fold: 0.25 });
+```
+
+The blade faces +Y. Its stem attachment sits at the origin and the central tip points along −Z.
+Use a double-sided material to see the underside. The mesh includes normals and UVs, with 20 triangles for five lobes or 28 for seven.
+
+- `lobes` accepts 5 or 7 and defaults to 7.
+- `length` measures the central vein in metres, from 0.001 to 10. The default is 0.1.
+- `fold` bends the sides down from the vein. It ranges from 0 (flat) to 1 and defaults to 0.18.
+
 ## Trees
 
 `createTree(species | { species, height, leaves }, seed)` grows one tree. The same species and seed always give the same tree.

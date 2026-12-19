@@ -2,7 +2,7 @@
 
 This page connects the Crucible MCP server to an AI agent harness, the program that runs the agent, such as Claude Code or Cursor. Then the agent builds a scene and shows you a picture of it.
 
-![The first look that an agent gets back from scene_look: a table top on one leg](/docs-media/agent-scene-look.webp "The agent builds the scene with tool calls and reads this picture to check it.")
+![A wooden table with a top and four legs on a dark floor](/docs-media/connect-mcp-table.webp "The table from the test prompt below, built with tool calls.")
 
 ## The shortest path
 
@@ -27,7 +27,7 @@ For another harness, add this entry to its config file. The table below names th
 }
 ```
 
-To check that the server starts, run this command. It downloads the package and prints its version, for example `0.27.0`:
+To check that the server starts, run this command. It downloads the package and prints its version number:
 
 ```sh
 npx -y --package @codepawlhq/crucible crucible-mcp --version
@@ -126,16 +126,16 @@ The server holds a few open scenes and uses the last one you used when a call ha
 
 | Option | Value | What it does |
 | --- | --- | --- |
-| `--renderer` | `auto` or `webgl2` | With `--backend gpu`, `auto` (the default) draws `scene_look` on WebGPU when the scene allows it and on WebGL2 otherwise. `webgl2` keeps every look on WebGL2. See [the device policy](../device-policy.md#the-mcp-preview). |
+| `--renderer` | `auto` or `webgl2` | With `--backend gpu`, `auto` (the default) draws `scene_look` on WebGPU when the scene allows it and on WebGL2 otherwise. `webgl2` keeps every look on WebGL2. See [the device policy](/device-policy.md#the-mcp-preview). |
 | `--browser` | Path to a Chrome or Chromium executable | Use a browser other than the installed Google Chrome. |
 | `--assets` | Absolute path to a folder of GLB files | Lets the agent place those models. |
 | `--jobs` | Absolute path to a private folder | Turns on the render job tools for PNG, image sequences and MP4. |
-| `--gpu-queue` | Absolute path to a queue command, or a JSON array such as `["bash","/path/queue.sh"]` | Looks, reviews, bakes and render jobs wait for your own GPU queue before they use the card. Details in [the MCP guide](../mcp.md). |
+| `--gpu-queue` | Absolute path to a queue command, or a JSON array such as `["bash","/path/queue.sh"]` | Looks, reviews, bakes and render jobs wait for your own GPU queue before they use the card. Details in [the MCP reference](/mcp-reference.md#paths-and-the-gpu-queue). |
 | `--gpu-queue-wait` | Seconds, 1 to 3600 | Longest wait for the queue. The default is 600. |
 | `--ffmpeg` | Absolute path to FFmpeg | Sets the encoder for MP4 jobs. FFmpeg on `PATH` works without it. |
 | `--audio` | Absolute path to a folder of sound files | Lets video jobs add sound. |
 
-`crucible-mcp --help` prints the same list. Add `@<version>` after the package name to pin a version, as in `@codepawlhq/crucible@0.27.0`.
+`crucible-mcp --help` prints the same list. Add `@<version>` after the package name to pin a version, with the number that `--version` printed.
 
 ### The node form
 

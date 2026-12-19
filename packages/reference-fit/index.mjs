@@ -12,3 +12,4 @@ export { nearestBothWays } from './src/camera-solve/match.mjs';
 export { prepareInput } from './src/camera-solve/prepare-input.mjs';
 export { solveCameras } from './src/camera-solve/solve-cameras.mjs';
 export { DEFAULT_SEED_COUNT, MAXIMUM_SEED_COUNT, solveCamerasFromPhotos } from './src/camera-solve/solve-from-photos.mjs';
+export { fitLens } from './src/fit-lens.mjs';

@@ -2,7 +2,7 @@
 
 Build a scene once. Make it interactive. Export the frame or film.
 
-Crucible is a WebGL2 graphics toolkit with shared geometry, deterministic animation and a bounded media pipeline. It is not API-compatible with Three.js and does not provide a Blender-style modeling editor.
+Crucible is an open, optimized 3D engine that you run in your own pages, with shared geometry, deterministic animation and a bounded media pipeline.
 
 ## Render a PNG from a script without MCP
 
