@@ -8,7 +8,7 @@
 // GPUBufferUsage.VERTEX, read when the buffer is made so the module loads where WebGPU does not exist.
 const vertexUsage = () => globalThis.GPUBufferUsage?.VERTEX ?? 0x0020;
 
-/** The shader location of the stream, at the vertex input and between the stages: after the light map's second UV set (6). */
+/** The shader location of the stream, at the vertex input and between the stages: after the tangent code (7). */
 export const VERTEX_COLOR_LOCATION = 8;
 
 export const VERTEX_COLOR_VERTEX_LAYOUT = {

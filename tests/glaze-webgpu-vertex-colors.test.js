@@ -79,6 +79,11 @@ test('the lit pipeline takes the stream last, and a water surface never takes it
   getOrCreateWebGpuLitPipeline(device, pipelines, layouts, { ...base, vertexColors: true });
   getOrCreateWebGpuLitPipeline(device, pipelines, layouts, { ...base, vertexColors: true, lightMap: true });
   getOrCreateWebGpuLitPipeline(device, pipelines, layouts, { ...base, vertexColors: true, hasBaseMap: false });
+  getOrCreateWebGpuLitPipeline(device, pipelines, layouts, { ...base, vertexColors: true, tangents: true });
+  const combined = created.pop().vertex.buffers;
+  assert.equal(combined.length, 5);
+  assert.equal(new Set(combined.map(buffer => buffer.attributes[0].shaderLocation)).size, 5);
+  assert.equal(combined[3].attributes[0].shaderLocation, VERTEX_COLOR_LOCATION);
   const slots = created.map(descriptor => descriptor.vertex.buffers.findIndex(buffer => buffer.attributes[0].shaderLocation === VERTEX_COLOR_LOCATION));
   assert.deepEqual(slots, [3, 4, 2]);
   assert.deepEqual(slots, [vertexColorSlot({ withUv: true, lightMap: false }), vertexColorSlot({ withUv: true, lightMap: true }), vertexColorSlot({ withUv: false })]);
@@ -102,6 +107,9 @@ test('the draw binds the stream at the slot its pipeline reads, and not for a wa
   bound.length = 0;
   drawIndexedGeometry(pass, buffers, 1, 0, { withNormal: true, withUv: false });
   assert.deepEqual(bound, [[0, 'p'], [1, 'n'], [2, 'c']]);
+  bound.length = 0;
+  drawIndexedGeometry(pass, { ...buffers, tangentBuffer: 't' }, 1, 0, { withNormal: true, withUv: true, withTangent: true });
+  assert.deepEqual(bound.slice(-2), [[3, 'c'], [4, 't']]);
   bound.length = 0;
   drawIndexedGeometry(pass, { ...buffers, skyVisibilityBuffer: 's' }, 1, 0, { withNormal: true, withUv: true, withSkyVisibility: true });
   assert.deepEqual(bound.at(-1), [3, 's']);
