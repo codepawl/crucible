@@ -49,6 +49,81 @@ function depthOfFieldPlainScene() {
   return recipe;
 }
 
+// Ambient occlusion (#4361) on the plain scene: the contact shade where the plinth and the props meet the floor, from the half-resolution
+// depth pass. The wide one reaches further across the floor and the wall.
+function ambientOcclusionPlainScene(strength, radius) {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, ambientOcclusion: strength, ambientOcclusionRadius: radius };
+  return recipe;
+}
+
+// Clear coat (#4363) on the three large materials of the plain scene: a glossy lacquer on the ceramic cradle, a rough one on the
+// plinth that fills the foreground and a medium one on the walnut swatch. The studio variant takes the plain backdrop and the
+// agent ground, so the coat mirrors the studio softboxes instead of the outdoor sky, and the HDRI variant mirrors an environment map.
+function clearCoatScene({ studio = false, hdri } = {}) {
+  const recipe = plainPbrScene();
+  const coats = { ceramic: [1, 0.04], graphite: [0.7, 0.3], walnut: [1, 0.12] };
+  for (const material of recipe.materials) {
+    const coat = coats[material.id];
+    if (coat) Object.assign(material, { clearcoat: coat[0], clearcoatRoughness: coat[1] });
+  }
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (hdri) recipe.environment = { ...recipe.environment, world: false, hdri };
+  // Close on the cradle and the swatches, so the coat covers most of the frame and a missing coat shows in the mean FLIP.
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
+// Sheen (#4363) on the three large materials of the plain scene: a pale violet fuzz on the ceramic cradle, a warm one on the
+// plinth that fills the foreground and a cool, tight one on the walnut swatch. The studio variant takes the plain backdrop and the
+// agent ground, and the HDRI variant lights the rim with an environment map. The camera is close, so a missing sheen shows in the mean FLIP.
+function sheenScene({ studio = false, hdri } = {}) {
+  const recipe = plainPbrScene();
+  const sheens = { ceramic: [[0.9, 0.8, 1], 0.35], graphite: [[1, 0.7, 0.5], 0.6], walnut: [[0.8, 0.9, 1], 0.2] };
+  for (const material of recipe.materials) {
+    const sheen = sheens[material.id];
+    if (sheen) Object.assign(material, { sheenColor: sheen[0], sheenRoughness: sheen[1] });
+  }
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (hdri) recipe.environment = { ...recipe.environment, world: false, hdri };
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
+// Subsurface scattering (#4363) on the three large materials of the plain scene: skin on the ceramic cradle, a warm wax on the
+// walnut swatch and a deep, pale scatter on the plinth that fills the foreground. The back-lit variant puts the sun behind the
+// parts, so their shadowed sides show the light that passes through them, which the shadow map thickness measures.
+const BACK_SUN = [-0.35, 0.55, -0.75];
+
+function subsurfaceScene({ studio = false, backLit = false } = {}) {
+  const recipe = plainPbrScene();
+  const blocks = {
+    ceramic: { weight: 1, radius: [1, 0.2, 0.1], scale: 0.05 },
+    graphite: { weight: 0.7, radius: [1, 0.6, 0.4], scale: 0.2, color: [0.85, 0.75, 0.7] },
+    walnut: { weight: 1, radius: [1, 0.5, 0.25], scale: 0.1, color: [0.95, 0.6, 0.35] },
+  };
+  for (const material of recipe.materials) {
+    if (blocks[material.id]) material.subsurface = blocks[material.id];
+  }
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (backLit) recipe.environment = { ...recipe.environment, lightDirection: BACK_SUN };
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
+// Thin glass (#4363): the ceramic parts turn into clear glass with no thickness, so each pixel reads the opaque scene straight
+// behind it, takes a Fresnel reflection and casts a tinted shadow. The studio variant draws the plain backdrop and the HDRI
+// variant reflects an environment map. The camera is close, so missing glass shows in the mean FLIP.
+function thinGlassScene({ studio = false, hdri } = {}) {
+  const recipe = plainPbrScene();
+  const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+  Object.assign(ceramic, { color: [0.9, 0.96, 1], metallic: 0, roughness: 0.05, transmission: 1, ior: 1.5 });
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (hdri) recipe.environment = { ...recipe.environment, world: false, hdri };
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
 // Cascaded sun shadows (#4362). A low sun from the left throws long shadows across the visible floor. The port
 // measures the same FLIP as plain-pbr (about 0.003). With the WebGPU slices switched off the near scenes measure 0.008
 // to 0.022, so read the cascade rows against plain-pbr and not only against the 0.02 limit.
@@ -71,6 +146,83 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Auto exposure (#4361) on the plain scene. The defaults clamp at a limit on a dark frame, which a wrong meter would also reach, so each
+// scene sets limits wide enough that the exposure each backend chooses sits strictly between them. The run prints both choices.
+function autoExposureScene(autoExposure) {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, autoExposure: { minimum: 0.05, maximum: 16, ...autoExposure } };
+  return recipe;
+}
+
+// Opaque water (#4364): a small sea with ocean foam, ripples, a colour ramp and glint, a rock that stands in the water and one that
+// lies under it. The frame time is fixed, because the ripples, the swell and the sparkles move with it.
+const WATER_TIME = 1.7;
+
+function waterScene({ ramp = false, glint = false, plain = false } = {}) {
+  const recipe = plainPbrScene();
+  const water = { id: 'water', tag: 'water', color: [0.02, 0.05, 0.08], metallic: 0, roughness: 0.1 };
+  if (!plain) Object.assign(water, { ripples: { strength: 0.8, speed: 1 }, foamWidth: 1.4, foamVeins: { amount: 0.6, scale: 1 }, foamColor: [0.9, 0.97, 1] });
+  if (ramp) water.waterRamp = { colors: ['#0b3a52', '#1f7a8c', '#7fd1c9'], drivers: { height: 1, sun: 0.4 }, heightRange: [-0.4, 0.4], steps: 'soft', crestTint: { color: [0.8, 0.95, 1], strength: 0.3 } };
+  if (glint) water.waterGlint = { edge: { threshold: 0.45 }, sparkle: { shape: 'star', size: 0.3, density: 0.4 } };
+  recipe.geometries = [
+    {
+      id: 'sea', type: 'mesh', base: { type: 'box', bevel: 0.002 },
+      edits: [
+        { op: 'delete', select: { not: { normal: [0, 1, 0], maxAngle: 10 } } },
+        { op: 'subdivide_edges', edges: { all: true }, cuts: 16 },
+        { op: 'subdivide', levels: 2 },
+        { op: 'set_position', position: { mul: [{ attr: 'position' }, [14, 1, 14]] } },
+      ],
+      stack: [{ op: 'ocean', axis: 'y', windSpeed: 9, direction: 100, choppiness: 1.6, size: 12, seed: 5, time: WATER_TIME, resolution: 5, foamMemory: 1 }],
+    },
+    { id: 'rock', type: 'box', bevel: 0.08, subdivisions: 1 },
+  ];
+  recipe.materials = [water, { id: 'stone', color: [0.34, 0.32, 0.3], metallic: 0, roughness: 0.8 }];
+  recipe.nodes = [
+    { id: 'sea', geometry: 'sea', material: 'water' },
+    { id: 'rock-above', geometry: 'rock', material: 'stone', translation: [-1.4, 0.15, -0.6], scale: [0.9, 0.9, 0.9] },
+    { id: 'rock-below', geometry: 'rock', material: 'stone', translation: [1.2, -0.7, 0.2], scale: [1.2, 0.5, 1.2] },
+  ];
+  // A motion track makes the recipe sampleable, so frame.time can be pinned; the sea keeps the same shape at every time.
+  recipe.motion = { duration: 4, tracks: [{ kind: 'geometry', id: 'sea', property: 'oceanTime', keyframes: [{ time: 0, value: WATER_TIME }, { time: 4, value: WATER_TIME }] }] };
+  recipe.camera = { eye: [0, 2.4, 6.5], target: [0, 0, -0.5], fov: 40, near: 0.1, far: 200 };
+  recipe.environment = { world: true, ground: false, lightDirection: [-0.25, 0.42, -0.85], keyColor: [3.2, 3, 2.7], fillIntensity: 0.3, ambientIntensity: 0.32, viewTransform: 'aces' };
+  recipe.shadow = { extent: 14, distance: 24, far: 40 };
+  recipe.effects = { exposure: 1, bloom: { strength: 0 } };
+  return recipe;
+}
+
+// A flat pond sets a water level and casts no sun shadow (castsShadow in src/renderer.js), so the bank around it stays lit.
+function waterPondScene() {
+  const recipe = waterScene({ plain: true });
+  recipe.geometries = [{ id: 'sheet', type: 'box' }, { id: 'rock', type: 'box', bevel: 0.08, subdivisions: 1 }];
+  recipe.materials[0] = { ...recipe.materials[0], waterPreset: 'river', turbidity: 0.5 };
+  recipe.nodes = [
+    { id: 'pond', geometry: 'sheet', material: 'water', scale: [6, 0.02, 6] },
+    { id: 'bank', geometry: 'rock', material: 'stone', translation: [0, -0.8, 0], scale: [9, 0.2, 9] },
+    { id: 'rock-above', geometry: 'rock', material: 'stone', translation: [-1.4, 0.15, -0.6], scale: [0.9, 0.9, 0.9] },
+    { id: 'rock-below', geometry: 'rock', material: 'stone', translation: [1.2, -0.45, 0.4], scale: [1.2, 0.5, 1.2] },
+  ];
+  delete recipe.motion;
+  return recipe;
+}
+
+// Area lights (#4362): a warm panel from the front left and a cool one from the right, one of them facing away so its cosine term is zero for the rig.
+// A portal panel marks a window and emits nothing, so it must change no pixel. `sunOff` leaves the panels as the key light.
+function areaLightScene({ sunOff = false, portal = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.environment = {
+    ...recipe.environment,
+    ...(sunOff ? { keyIntensity: 0, fillIntensity: 0.15 } : { keyIntensity: 0.35 }),
+    areaLights: [
+      { position: [-1.8, 2.4, 1.8], direction: [0.5, -0.8, -0.45], width: 2.4, height: 1.2, color: [1, 0.85, 0.7], intensity: 22 },
+      { position: [2.6, 1.6, 1.2], direction: [-0.8, -0.3, -0.4], up: [0, 0, 1], width: 1.4, height: 2, color: [0.6, 0.75, 1], intensity: 16 },
+      { position: [0, 2.8, -2.5], direction: [0, 0.3, 1], width: 3, height: 1, color: [1, 1, 1], intensity: 20, ...(portal ? { portal: true } : {}) },
+    ],
+  };
+  return recipe;
+}
+
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
@@ -78,6 +230,24 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
   { name: 'pattern-box-mapped', recipe: patternScene },
   { name: 'plain-pbr-depth-of-field', recipe: depthOfFieldPlainScene },
+  { name: 'plain-pbr-ambient-occlusion', recipe: () => ambientOcclusionPlainScene(0.8, 0.5) },
+  { name: 'plain-pbr-ambient-occlusion-wide', recipe: () => ambientOcclusionPlainScene(1, 1.4) },
+  { name: 'plain-pbr-auto-exposure', recipe: () => autoExposureScene({ key: 0.12 }) },
+  // The frame before this one looks at the model from close, so the exposure steps from its value and the adapt path runs, not the snap.
+  { name: 'plain-pbr-auto-exposure-adapting', recipe: () => autoExposureScene({ key: 0.12, speed: 1 }), warmup: { time: -0.5, eye: [-0.5, 0.8, 1.1], target: [0, 0.3, 0] } },
+  { name: 'plain-pbr-auto-exposure-centre', recipe: () => autoExposureScene({ key: 0.12, metering: 'centre-weighted' }) },
+  { name: 'plain-pbr-clear-coat', recipe: clearCoatScene },
+  { name: 'plain-pbr-clear-coat-studio', recipe: () => clearCoatScene({ studio: true }) },
+  { name: 'plain-pbr-clear-coat-hdri', recipe: () => clearCoatScene({ hdri: 'studio-softbox' }) },
+  { name: 'plain-pbr-sheen', recipe: sheenScene },
+  { name: 'plain-pbr-sheen-studio', recipe: () => sheenScene({ studio: true }) },
+  { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },
+  { name: 'subsurface', recipe: subsurfaceScene },
+  { name: 'subsurface-back-lit', recipe: () => subsurfaceScene({ backLit: true }) },
+  { name: 'subsurface-studio', recipe: () => subsurfaceScene({ studio: true, backLit: true }) },
+  { name: 'area-lights', recipe: areaLightScene },
+  { name: 'area-lights-only', recipe: () => areaLightScene({ sunOff: true }) },
+  { name: 'area-lights-portal', recipe: () => areaLightScene({ portal: true }) },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },
@@ -86,15 +256,58 @@ const PLAIN_SCENES = Object.freeze([
   // A shadow extent above 40 m switches three hard slices on by itself (effectiveShadowCascades), with a far slice of long depth range.
   { name: 'cascades-auto-extent', recipe: () => cascadeScene({ shadow: { extent: 48, distance: 115, near: 1, far: 240 }, eye: [3.6, 2.2, 5.2] }) },
   { name: 'cascades-soft-tint', recipe: () => cascadeScene({ sunAngularRadius: 0.08, tintedCaster: true }) },
+  { name: 'thin-glass', recipe: thinGlassScene },
+  { name: 'thin-glass-studio', recipe: () => thinGlassScene({ studio: true }) },
+  { name: 'thin-glass-hdri', recipe: () => thinGlassScene({ hdri: 'studio-softbox' }) },
+  { name: 'water-plain', recipe: () => waterScene({ plain: true }), time: WATER_TIME },
+  { name: 'water-foam-ripples', recipe: () => waterScene(), time: WATER_TIME },
+  { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
+  { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
+  { name: 'water-pond', recipe: waterPondScene },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
-const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-all']);
+const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-normal-tangents', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height', 'tex-box-mask', 'tex-box-blend', 'tex-blend']);
+
+// Clip planes (#4362). The rig stands 1 m tall, so a plane at 0.55 m cuts the core, the drum and the ring open and their shadows with them.
+// `clip-part-planes` also gives the drum planes of its own, which replace the renderer's, and exempts the core with an empty list.
+const CLIP_HEIGHT = { normal: [0, -1, 0], constant: 0.55 };
+const CLIP_PART_PLANES = [{ normal: [0.7071, 0, 0.7071], constant: 0.3 }, { normal: [0, -1, 0], constant: 0.7 }];
+
+// Shadow parts (#4362). The sun map of the plain scene holds about 290 texels per metre, so a box level that is wrong by 3 mm is within one texel
+// and the shadow draws from it. Its shadow differs from the part's own, so a backend that picks another level shows a different picture.
+const BOX_SHADOW_PARTS = ['drum', 'brass-ring', 'core'];
+
+/** Scenes that need renderer options or part fields a recipe cannot hold: name, recipe, and the `patch` the page applies on both backends. */
+const PATCHED_SCENES = Object.freeze([
+  { name: 'clip-renderer-plane', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] } }) },
+  {
+    name: 'clip-part-planes',
+    recipe: plainPbrScene,
+    patch: () => ({
+      rendererOptions: { clipPlanes: [CLIP_HEIGHT] },
+      partFields: [{ names: ['drum', 'brass-ring'], fields: { clipPlanes: CLIP_PART_PLANES } }, { names: ['core', 'core-bezel'], fields: { clipPlanes: [] } }],
+    }),
+  },
+  { name: 'shadow-only', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['drum'], fields: { shadowOnly: true } }] }) },
+  {
+    name: 'holdout-shadow-catcher',
+    recipe: plainPbrScene,
+    patch: () => ({ partFields: [{ names: ['swatch-tray'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }] }),
+  },
+  { name: 'shadow-lods-box', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }) },
+  {
+    name: 'shadow-lods-box-cascades',
+    recipe: () => cascadeScene({ count: 3 }),
+    patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }),
+  },
+]);
 
 /** Every scene for the parity check: name, recipe and the motion time to draw it at (0 for a still). */
 export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
-  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0 });
+  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
+  for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
   return frames;
 }

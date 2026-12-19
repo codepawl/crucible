@@ -12,6 +12,9 @@
 .site .showcase-tabs button:disabled { opacity: 1; cursor: default; }
 .site .showcase-tabs button[aria-pressed=false]:disabled { opacity: .5; }
 body.site .showcase-tabs .icon { width: 15px; height: 15px; flex: none; }
+.showcase-tabs .scene-short-name { display: none; }
+/* Focus or a scroll into view stops below the sticky site header instead of under it. */
+.showcase-frame, .showcase-frame :is(button, summary, select, input) { scroll-margin-top: calc(var(--navigation-height, 80px) + 12px); }
 .showcase-frame {
   --showcase-chip-bg: rgba(23, 22, 26, 0.90);
   --showcase-chip-hover: rgba(23, 22, 26, 0.96);
@@ -399,7 +402,9 @@ body.site .community-grid figcaption a { color: var(--text); text-decoration: un
   .showcase-cook-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  /* The three scene names do not fit one row on a phone, so the row scrolls instead of leaving one name alone below. */
+  /* The full scene names do not fit one row on a phone, so the tabs show short names; the row still scrolls if a font runs wide. */
+  .showcase-tabs .scene-name { display: none; }
+  .showcase-tabs .scene-short-name { display: inline; }
   .showcase-controls, .showcase-tabs { flex-wrap: nowrap; max-width: 100%; min-width: 0; }
   .showcase-controls { overflow-x: auto; scrollbar-width: none; margin-inline: -4px; padding-inline: 4px; }
   .site .showcase-controls button { flex: none; padding: 6px 12px; font-size: 13.5px; }

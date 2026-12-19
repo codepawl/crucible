@@ -78,17 +78,23 @@ function lookDataFor(recipe) {
 }
 
 async function renderOnBackend(page, frame, backend, options) {
-  return page.evaluate(parameters => window.parityRender(parameters), { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), backend, width: options.width, height: options.height, time: frame.time, textures: frame.textures });
+  return page.evaluate(parameters => window.parityRender(parameters), { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), backend, width: options.width, height: options.height, time: frame.time, textures: frame.textures, patch: frame.patch, warmup: frame.warmup });
 }
 
 // Scenes whose object ID images are compared byte for byte (#4364).
-const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom']);
+const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom', 'clip-renderer-plane', 'clip-part-planes', 'shadow-only', 'holdout-shadow-catcher']);
 
 async function compareObjectIds(page, frame, options, stress = null) {
-  const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures, stress };
+  const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures, stress, patch: frame.patch };
   const webgl2 = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgl2' });
   const webgpu = await page.evaluate(argument => window.parityObjectIds(argument), { ...parameters, backend: 'webgpu' });
   return compareObjectIdImages(Buffer.from(webgl2.base64, 'base64'), Buffer.from(webgpu.base64, 'base64'), options.width, options.height);
+}
+
+// The exposure each backend chose for an auto exposure scene, so a flat clamp at the limit cannot pass for a working meter.
+function exposureSummary({ webgl2, webgpu }) {
+  const show = chosen => (chosen ? `${chosen.exposure.toFixed(4)} (target ${chosen.target.toFixed(4)}, luminance ${chosen.luminance.toFixed(4)})` : 'none');
+  return `WebGL2 ${show(webgl2)}, WebGPU ${show(webgpu)}`;
 }
 
 async function compareScene(page, frame, options) {
@@ -106,7 +112,8 @@ async function compareScene(page, frame, options) {
   writeFileSync(join(options.out, `${frame.name}.png`), panels);
   for (const path of [webgl2Path, webgpuPath, heatPath]) rmSync(path);
   const ids = OBJECT_ID_SCENES.has(frame.name) ? await compareObjectIds(page, frame, options) : undefined;
-  return { ...row, meanFlip: flip, ids, status: parityStatus({ ...row, meanFlip: flip }) };
+  const exposures = webgl2.autoExposure ? { webgl2: webgl2.autoExposure, webgpu: webgpu.autoExposure } : undefined;
+  return { ...row, meanFlip: flip, ids, exposures, status: parityStatus({ ...row, meanFlip: flip }) };
 }
 
 async function main() {
@@ -131,7 +138,7 @@ async function main() {
       } catch (error) {
         rows.push({ name: frame.name, supported: false, error: error.message.split('\n')[0], status: 'error' });
       }
-      console.log(`${frame.name}: ${rows.at(-1).status}${rows.at(-1).meanFlip === undefined ? '' : ` (FLIP ${rows.at(-1).meanFlip.toFixed(4)})`}${rows.at(-1).ids ? ` ids: ${objectIdSummary(rows.at(-1).ids)}` : ''}`);
+      console.log(`${frame.name}: ${rows.at(-1).status}${rows.at(-1).meanFlip === undefined ? '' : ` (FLIP ${rows.at(-1).meanFlip.toFixed(4)})`}${rows.at(-1).ids ? ` ids: ${objectIdSummary(rows.at(-1).ids)}` : ''}${rows.at(-1).exposures ? ` exposure: ${exposureSummary(rows.at(-1).exposures)}` : ''}`);
     }
     const stressFrame = frames.find(frame => frame.name === 'plain-pbr');
     if (stressFrame) {

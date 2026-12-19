@@ -545,7 +545,7 @@ function compile(recipe, geometries, localBounds, limits) {
       matrix: node.assetPart ? mat4.clone(node.assetPart.matrix) : mat4.fromRotationTranslationScale(mat4.create(), node.rotation, node.translation, node.scale),
       ...(node.pivot ? { pivot: node.pivot } : {}),
       geometry: geometries.get(node.geometry), material: materials.get(node.material) };
-  }), limits);
+  }), limits.largeScene ? { ...limits, maxNodes: limits.maxExpandedNodes } : limits);
   validateGraph(graph, localBounds);
   return graph;
 }
@@ -725,7 +725,7 @@ function normalizeSharedSections(recipe, limits, alreadyCopied) {
   checkLineNodeNames(recipe);
   if (recipe.effects?.distortion || recipe.effects?.flash) agentSceneModule('postSteps').checkAirStepNodes(recipe);
   if (Object.hasOwn(recipe, 'motion')) {
-    recipe.motion = recipe.motion === null || recipe.motion === undefined ? null : agentSceneModule('motion').normalizeAgentMotion(recipe.motion, recipe);
+    recipe.motion = recipe.motion === null || recipe.motion === undefined ? null : agentSceneModule('motion').normalizeAgentMotion(recipe.motion, recipe, limits.largeScene);
   }
   for (const [section, moduleName, normalizer] of [
     ['physics', 'physics', 'normalizeAgentPhysics'],
@@ -1272,7 +1272,7 @@ function removeNode(candidate, operation) {
 
 /** A bounded CPU authoring session. Render adapters must treat geometry as immutable. */
 export function createAgentScene(input, inputLimits = {}, options = {}) {
-  const limits = resolveLimits(inputLimits, DEFAULT_LIMITS);
+  const limits = resolveLimits(inputLimits, DEFAULT_LIMITS, options.largeScene);
   const deferInitialFlush = optionalBoolean(options.deferInitialFlush, 'deferInitialFlush', false);
   const assetOutputCache = new Map();
   // The on-demand modules this scene's recipe and edits named. Default stages (flush ranking, floor sky) run only for these.
@@ -1794,11 +1794,11 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   // runs again only when the parts are new objects.
   // Particle parts are left out (#2728): their specks move every frame, so a rank found for one frame is wrong for the next,
   // and searching thousands of small coplanar boxes on every seek took minutes at the 2,000 particle limit.
-  // A sea with an oceanTime track is left out too (#2730): its waves move every frame, and each new frame searched the whole
-  // still scene again, seconds per frame, so playback could not run.
+  // A sea with an oceanTime track (#2730), a node a transform track moves or one hidden at rest (#4378) are left out too: the
+  // ranking sees one pose, so a sea searched again every frame, and a copy hidden or parked later left its twin in fragments.
   let flushCache = null;
   function partsToRank(recipe, parts) {
-    const movingNodes = new Set([...(recipe.particles?.systems.map(system => system.node) ?? []), ...(recipe.motion ? agentSceneModule('motion').oceanTrackNodeIds(recipe) : [])]);
+    const movingNodes = new Set([...(recipe.particles?.systems.map(system => system.node) ?? []), ...(recipe.motion ? agentSceneModule('motion').unrankedMotionNodeIds(recipe) : []), ...hiddenNodeIds(recipe, null, recipe.collections && agentSceneModule('collections').hiddenCollectionIds(recipe.collections))]);
     // Scattered clutter and blade grass are left out as well: thousands of irregular stones and blades have no flush faces, and ranking them took seconds per edit.
     const clutterPrefixes = recipe.nodes.filter(node => node.clutter || node.grass).map(node => `${node.id}/`);
     if (movingNodes.size === 0 && clutterPrefixes.length === 0) {

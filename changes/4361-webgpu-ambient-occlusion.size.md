@@ -1,0 +1,1 @@
+- entry:glaze-webgpu: the occlusion pass, its WGSL shader and the post shader taps are the WebGPU twin of the WebGL2 occlusion code, and load only with the WebGPU renderer

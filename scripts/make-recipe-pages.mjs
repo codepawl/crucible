@@ -58,11 +58,11 @@ ${body}
   return applyChrome(page, path.replace(/^\//, '').replace(/\.html$/, ''));
 }
 
-function codeBlock({ id, heading, source, highlightLines = '' }) {
-  const highlightAttribute = highlightLines ? ` data-highlight-lines="${escapeHtml(highlightLines)}"` : '';
+function codeBlock({ id, heading, note = '', source }) {
+  const noteLine = note ? `\n        <p class="recipe-code-note">${note}</p>` : '';
   return `      <section class="recipe-code" aria-labelledby="${id}-title">
-        <div class="recipe-code-heading"><h2 id="${id}-title">${escapeHtml(heading)}</h2><button type="button" data-copy-code="${id}">Copy</button></div>
-        <pre${highlightAttribute}><code id="${id}">${escapeHtml(source)}</code></pre>
+        <div class="recipe-code-heading"><h2 id="${id}-title">${escapeHtml(heading)}</h2><button type="button" data-copy-code="${id}">Copy</button></div>${noteLine}
+        <pre><code id="${id}">${escapeHtml(source)}</code></pre>
       </section>`;
 }
 
@@ -71,40 +71,53 @@ function cardImageOf(recipe) {
   return `/recipes/${recipe.slug}-after.webp`;
 }
 
-function mediaSection(recipe) {
-  if (recipe.frames.length === 1) {
-    const [frame] = recipe.frames;
-    return `      <figure class="recipe-still"><img src="${cardImageOf(recipe)}" width="960" height="540" alt="${escapeHtml(`${recipe.title}: ${frame.label}`)}" /></figure>`;
-  }
+function stillFigure(recipe) {
+  const [frame] = recipe.frames;
+  return `      <figure class="recipe-still"><img src="${cardImageOf(recipe)}" width="1920" height="1080" alt="${escapeHtml(`${recipe.title}: ${frame.label}`)}" /></figure>`;
+}
+
+function compareFigure(recipe) {
   const [before, after] = recipe.frames;
-  const compare = `      <div class="recipe-compare" data-recipe-compare style="--compare: 50%">
-        <img class="recipe-compare-after" src="/recipes/${recipe.slug}-${after.id}.webp" width="960" height="540" alt="${escapeHtml(`${recipe.title}: ${after.label}`)}" />
+  return `      <div class="recipe-compare" data-recipe-compare style="--compare: 50%">
+        <img class="recipe-compare-after" src="/recipes/${recipe.slug}-${after.id}.webp" width="1920" height="1080" alt="${escapeHtml(`${recipe.title}: ${after.label}`)}" />
         <div class="recipe-compare-before">
-          <img src="/recipes/${recipe.slug}-${before.id}.webp" width="960" height="540" alt="${escapeHtml(`${recipe.title}: ${before.label}`)}" />
+          <img src="/recipes/${recipe.slug}-${before.id}.webp" width="1920" height="1080" alt="${escapeHtml(`${recipe.title}: ${before.label}`)}" />
         </div>
         <div class="recipe-compare-line" aria-hidden="true"><span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4-4 4 4 4M10 4l4 4-4 4"/></svg></span></div>
         <span class="recipe-compare-label before">${escapeHtml(before.label)}</span>
         <span class="recipe-compare-label after">${escapeHtml(after.label)}</span>
         <input class="recipe-compare-slider" type="range" min="0" max="100" value="50" aria-label="Compare ${escapeHtml(before.label)} and ${escapeHtml(after.label)}" />
       </div>`;
-  if (!recipe.clip) return compare;
-  const poster = `/recipes/${recipe.slug}-${before.id}.webp`;
-  const clip = `<video class="recipe-clip" src="/recipes/${recipe.slug}.mp4" poster="${poster}" width="960" height="540" muted loop playsinline autoplay aria-label="${escapeHtml(`${recipe.title}, rendered by Crucible`)}"></video>`;
-  return `      ${clip}\n${compare}`;
+}
+
+// The page opens on one picture: the clip when the recipe has one, else the comparison or the still. A clip's comparison
+// follows the notes, so every page reads picture, notes, code.
+function mediaSections(recipe) {
+  if (recipe.frames.length === 1) return { hero: stillFigure(recipe), afterNotes: '' };
+  if (!recipe.clip) return { hero: compareFigure(recipe), afterNotes: '' };
+  const poster = `/recipes/${recipe.slug}-${recipe.frames[0].id}.webp`;
+  const clip = `      <video class="recipe-clip" src="/recipes/${recipe.slug}.mp4" poster="${poster}" width="960" height="540" muted loop playsinline autoplay aria-label="${escapeHtml(`${recipe.title}, rendered by Crucible`)}"></video>`;
+  return { hero: clip, afterNotes: `\n${compareFigure(recipe)}` };
 }
 
 export function renderRecipePage(recipe) {
   const path = pagePath(recipe.slug);
   const whyLines = recipe.why.map(line => `<p>${escapeHtml(line)}</p>`).join('');
   const before = beforeSource(recipe.slug);
-  const blocks = [codeBlock({ id: 'scene-code', heading: 'Scene code', source: recipeSource(recipe.slug), highlightLines: '1-6' })];
-  if (before) blocks.push(codeBlock({ id: 'before-code', heading: `Merge into the environment for “${recipe.frames[0].label}”`, source: before, highlightLines: '1-4' }));
+  const [beforeFrame, afterFrame] = recipe.frames;
+  const sceneHeading = before ? `Scene code for “${afterFrame.label}”` : 'Scene code';
+  const blocks = [codeBlock({ id: 'scene-code', heading: sceneHeading, source: recipeSource(recipe.slug) })];
+  if (before) {
+    const note = `Send these environment fields in a <code>scene_apply</code> <code>set-environment</code> operation to get the “${escapeHtml(beforeFrame.label)}” picture.`;
+    blocks.push(codeBlock({ id: 'before-code', heading: `Change it to “${beforeFrame.label}”`, note, source: before }));
+  }
+  const { hero, afterNotes } = mediaSections(recipe);
   const body = `      <header class="page-hero">
         <p class="recipe-back"><a href="/recipes"><svg class="icon" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M8.85 4.65a.5.5 0 0 0-.7 0l-5 5a.5.5 0 0 0 0 .7l5 5a.5.5 0 0 0 .7-.7L4.71 10.5H16.5a.5.5 0 0 0 0-1H4.71l4.14-4.15a.5.5 0 0 0 0-.7Z"/></svg>Recipes</a></p>
         <h1>${escapeHtml(recipe.title)}</h1>
       </header>
-${mediaSection(recipe)}
-      <div class="recipe-why">${whyLines}</div>
+${hero}
+      <div class="recipe-why">${whyLines}</div>${afterNotes}
 ${blocks.join('\n')}
       <p class="recipe-file"><a href="/recipes/${recipe.slug}.json" download><svg class="icon" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 3a.6.6 0 0 1 .6.6v8.15l2.78-2.77a.6.6 0 1 1 .84.84l-3.8 3.8a.6.6 0 0 1-.84 0l-3.8-3.8a.6.6 0 0 1 .84-.84l2.78 2.77V3.6A.6.6 0 0 1 10 3ZM4.2 15.6a.6.6 0 0 1 .6-.6h10.4a.6.6 0 1 1 0 1.2H4.8a.6.6 0 0 1-.6-.6Z"/></svg>Download ${recipe.slug}.json</a><span>Paste it into <code>scene_create</code> as <code>recipe</code>.</span></p>`;
   return pageShell({ title: recipe.title, description: recipe.summary, path, image: cardImageOf(recipe), body });
@@ -112,15 +125,13 @@ ${blocks.join('\n')}
 
 export function renderIndexPage() {
   const arrowRight = '<svg class="icon" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M11.15 4.65a.5.5 0 0 1 .7 0l5 5a.5.5 0 0 1 0 .7l-5 5a.5.5 0 0 1-.7-.7L15.29 10.5H3.5a.5.5 0 0 1 0-1h11.79l-4.14-4.15a.5.5 0 0 1 0-.7Z"/></svg>';
-  const openDocsDoodle = '<svg class="doodle-svg" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="doodle-wash" stroke="none" d="M14 22c7-8 23-9 34-3 9 5 11 18 3 26-9 8-25 8-34 0-6-5-7-17-3-23Z"/><path d="M13 21.5c6.5-2.2 13-1.8 19 1.6 6-3.4 12.5-3.8 19-1.6.5 8.8.4 17.6-.4 26-6.2-2.2-12.5-1.8-18.6 1.5-6.1-3.3-12.4-3.7-18.6-1.5-.8-8.4-.9-17.2-.4-26Z"/><path d="M32 23.1c-.1 8.4-.1 17 0 25.8"/><path d="M18.5 30.2c3.2-.5 6.4-.3 9.2.6M36.5 30.8c2.8-.9 6-1.1 9.2-.6"/></svg>';
   const cards = RECIPES.map(recipe => `        <a class="recipe-card" href="${pagePath(recipe.slug)}">
-          <img src="${cardImageOf(recipe)}" width="960" height="540" alt="" loading="lazy" />
+          <img src="${cardImageOf(recipe)}" width="1920" height="1080" alt="" loading="lazy" />
           <h2>${escapeHtml(recipe.title)}</h2>
           <p>${escapeHtml(recipe.summary)}</p>
           <span class="recipe-card-meta"><span>Inspect blueprint</span>${arrowRight}</span>
         </a>`).join('\n');
   const body = `      <header class="page-hero">
-        ${openDocsDoodle}
         <h1>Recipes</h1>
         <p class="page-lede lede">Short scene blueprints rendered by Crucible. Scrub before and after, inspect the JSON, or drop it into <code>scene_create</code>.</p>
       </header>

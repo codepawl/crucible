@@ -1,0 +1,1 @@
+- Render jobs (`scene_render_submit`, stills and video) draw on WebGPU when the scene passes the support check, and ask for WebGL2 up front for transparent, pass, matte, float output, loop and timeline stage, dip, crossfade or overlay jobs, so a clip never changes device halfway.

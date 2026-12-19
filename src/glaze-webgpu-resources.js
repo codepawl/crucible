@@ -1,8 +1,13 @@
 import { mat3, mat4 } from 'gl-matrix';
+import { glassShadowTransmission } from './glaze-webgpu-glass.js';
 import { geometryBoundingSphere } from './render-culling.js';
 import { materialTags } from './shader-registry.js';
+import { COAT_INSTANCE_OFFSET, coatLobeValues } from './glaze-webgpu-surface-lobes.js';
+import { SHEEN_INSTANCE_OFFSET, sheenLobeValues } from './glaze-webgpu-sheen.js';
+import { SUBSURFACE_INSTANCE_FLOATS, SUBSURFACE_INSTANCE_OFFSET, subsurfaceLobeValues } from './glaze-webgpu-subsurface.js';
 
-export const WEBGPU_INSTANCE_FLOATS = 44;
+// 11 vec4s of base record, then the surface lobes (glaze-webgpu-surface-lobes.js, glaze-webgpu-sheen.js, glaze-webgpu-subsurface.js).
+export const WEBGPU_INSTANCE_FLOATS = Math.max(COAT_INSTANCE_OFFSET + 4, SHEEN_INSTANCE_OFFSET + 4, SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS);
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
 export const ALPHA_MODE_CODES = Object.freeze({ opaque: 0, mask: 1, blend: 2, add: 3 });
 
@@ -135,7 +140,7 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
       changed = writeInstanceSlot(target, offset + 20, SCRATCH_NORMAL_MATRIX[3]) || changed;
       changed = writeInstanceSlot(target, offset + 21, SCRATCH_NORMAL_MATRIX[4]) || changed;
       changed = writeInstanceSlot(target, offset + 22, SCRATCH_NORMAL_MATRIX[5]) || changed;
-      changed = writeInstanceSlot(target, offset + 23, 0) || changed;
+      changed = writeInstanceSlot(target, offset + 23, glassShadowTransmission(material)) || changed;
       changed = writeInstanceSlot(target, offset + 24, SCRATCH_NORMAL_MATRIX[6]) || changed;
       changed = writeInstanceSlot(target, offset + 25, SCRATCH_NORMAL_MATRIX[7]) || changed;
       changed = writeInstanceSlot(target, offset + 26, SCRATCH_NORMAL_MATRIX[8]) || changed;
@@ -161,6 +166,17 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   changed = writeInstanceSlot(target, offset + 41, material.alphaCutoff ?? 0.5) || changed;
   changed = writeInstanceSlot(target, offset + 42, ALPHA_MODE_CODES[material.alphaMode ?? 'opaque'] ?? 0) || changed;
   changed = writeInstanceSlot(target, offset + 43, Math.min(material.specular ?? 1, 1)) || changed;
+  const [coatStrength, coatRoughness] = coatLobeValues(material);
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET, coatStrength) || changed;
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 1, coatRoughness) || changed;
+  const sheen = sheenLobeValues(material);
+  for (let channel = 0; channel < sheen.length; channel += 1) {
+    changed = writeInstanceSlot(target, offset + SHEEN_INSTANCE_OFFSET + channel, sheen[channel]) || changed;
+  }
+  const subsurface = subsurfaceLobeValues(material);
+  for (let slot = 0; slot < subsurface.length; slot += 1) {
+    changed = writeInstanceSlot(target, offset + SUBSURFACE_INSTANCE_OFFSET + slot, subsurface[slot]) || changed;
+  }
   return changed;
 }
 

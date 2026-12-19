@@ -1,0 +1,1 @@
+- `scene_capabilities` reports the preview renderer it asks for and the device of the latest draw (`preview.renderer`, `preview.lastDraw`), and a render job result carries `metrics.renderer` and `metrics.rendererFallback`, so a result says whether WebGPU or WebGL2 drew it and why it stayed on WebGL2.

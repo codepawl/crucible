@@ -1,5 +1,6 @@
 /* The recipe pages: interactive before/after comparison, concise notes, and dark-surface scene code. */
-body.recipes > main { gap: 28px; }
+/* The footer keeps its own top margin, so the page adds no bottom padding of its own. */
+body.recipes > main { gap: 28px; padding-bottom: 0; }
 body.site.recipes .page-hero h1 { max-width: 24ch; }
 
 .recipe-back a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: none; }
@@ -32,6 +33,8 @@ body.site.recipes .page-hero h1 { max-width: 24ch; }
 body.site.recipes .recipe-code h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.015em; }
 .recipe-code-heading button { min-height: 32px; padding: 0 12px; border: var(--edge-width) solid var(--edge); border-radius: var(--round); background: var(--surface); color: var(--text); font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .recipe-code-heading button:hover { background: var(--tint-strong); }
+.recipe-code-note { margin: -4px 0 0; max-width: 68ch; color: var(--muted); font-size: 15px; }
+.recipe-code-note code { color: var(--text); font-size: 13px; }
 .recipe-code pre {
   --syntax-keyword: var(--code-fg);
   --syntax-string: var(--accent);
@@ -50,8 +53,10 @@ body.site.recipes .recipe-code h2 { margin: 0; font-size: 20px; font-weight: 600
 .recipe-file a:hover { background: var(--tint-strong); }
 .recipe-file code { color: var(--text); font-size: 13px; }
 
-.recipe-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 20px; }
-.recipe-card { display: grid; align-content: start; gap: 12px; padding: 16px 16px 22px; border: 0; border-radius: var(--plate-radius); background: var(--layer-oat); text-decoration: none; color: inherit; transition: background-color 140ms ease; }
+/* Two cards a row, so four recipes make a full grid; each card takes four rows of the list (picture, title, summary, link) so
+   titles of one or two lines leave the summaries and links of a row level. */
+.recipe-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.recipe-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-content: start; gap: 12px; padding: 16px 16px 22px; border: 0; border-radius: var(--plate-radius); background: var(--layer-oat); text-decoration: none; color: inherit; transition: background-color 140ms ease; }
 .recipe-card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 0; border-radius: var(--media-round); background: var(--layer-oat); object-fit: cover; }
 body.site.recipes .recipe-card h2 { margin: 2px 0 0; padding-inline: 4px; font-size: 19px; font-weight: 600; letter-spacing: -0.015em; }
 .recipe-card p { margin: 0; padding-inline: 4px; color: var(--muted); font-size: 15px; line-height: 1.45; }
@@ -64,6 +69,12 @@ body.site.recipes .recipe-card h2 { margin: 2px 0 0; padding-inline: 4px; font-s
 .recipes-cta-band .molten-cta { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 18px; border-radius: var(--round); background: var(--button-bg); color: var(--button-fg); font-size: 14px; font-weight: 500; text-decoration: none; transition: background-color 140ms ease; }
 .recipes-cta-band .molten-cta:hover { background: var(--button-bg-hover); }
 
+@media (max-width: 720px) {
+  .recipe-list { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 640px) {
   .recipe-code pre { padding: 14px; font-size: 12px; }
+  .recipe-code-heading { align-items: flex-start; }
+  body.site.recipes .recipe-code h2 { font-size: 18px; }
 }

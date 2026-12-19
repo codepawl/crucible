@@ -128,10 +128,11 @@ const harnessProcess = new Proxy(process, {
 });
 
 async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = false, deadlineMs,
-  failDispose = false, heapSize = 1024, stallPrivatePage = false, blockPrivateCreate = false, resumeDelayMs = 0, suspendDelayMs = 0, failResume = false, hangMethod, delayMethod, methodDelayMs = 0, failPrivateCreate = false, failPrivateCreateMessage, failSourceCreateMessage, disposeGate, disposeLostBridge = false, disposeWithoutScene = false, hangBrowserClose = false, closeTimeoutMs, failFirstGoto = false, jobRender, sceneBake, exportedRecipe, runtimeOptions = {}, contextOverrides = {}, lookBytesPerPixel = 0, inspection, snapshotRecipe } = {}) {
+  failDispose = false, heapSize = 1024, stallPrivatePage = false, blockPrivateCreate = false, resumeDelayMs = 0, suspendDelayMs = 0, failResume = false, hangMethod, delayMethod, methodDelayMs = 0, failPrivateCreate = false, failPrivateCreateMessage, failSourceCreateMessage, disposeGate, disposeLostBridge = false, disposeWithoutScene = false, hangBrowserClose = false, closeTimeoutMs, failFirstGoto = false, jobRender, sceneBake, exportedRecipe, runtimeOptions = {}, contextOverrides = {}, sourceRender, lookBytesPerPixel = 0, inspection, snapshotRecipe } = {}) {
   const events = [];
   let sourceCreates = 0;
   const sourceCalls = [];
+  const privateCalls = [];
   const sandboxTimers = new Set();
   const viewports = [];
   const deadlines = [];
@@ -166,6 +167,7 @@ async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = fa
       const { method, input } = typeof argument === 'string' ? { method: 'dispose', input: { sessionId: argument } } : argument;
       events.push(`${this.privateTarget ? 'private' : 'source'}:${method}`);
       if (!this.privateTarget) sourceCalls.push({ method, input });
+      else privateCalls.push({ method, input });
       if (method === hangMethod && !this.privateTarget) return new Promise(() => {});
       if (method === delayMethod && methodDelayMs && !this.privateTarget) await new Promise(resolve => setTimeout(resolve, methodDelayMs));
       if (method === 'create' && !this.privateTarget && failSourceCreateMessage && sourceCreates++ > 0) throw new Error(failSourceCreateMessage);
@@ -178,7 +180,7 @@ async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = fa
       if (method === 'dispose' && disposeGate) await disposeGate;
       if (method === 'resume' && failResume) throw new Error('Injected resume failure');
       if (method === 'create' && this.privateTarget && blockPrivateCreate) return new Promise((resolve, reject) => { this.rejectShot = reject; });
-      if (method === 'create') return { sessionId: input.sessionId, revision: 0, ...(jobRender && this.privateTarget ? { render: jobRender } : {}) };
+      if (method === 'create') return { sessionId: input.sessionId, revision: 0, ...(jobRender && this.privateTarget ? { render: jobRender } : {}), ...(sourceRender && !this.privateTarget ? { render: sourceRender } : {}) };
       if (method === 'inspect' && inspection) return inspection;
       if (method === 'exportRecipe') return { recipe: exportedRecipe, revision: 1 };
       if (method === 'exportGlb') return { data: emptyGlb().toString('base64') };
@@ -260,7 +262,7 @@ async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = fa
   openHarnesses.push({ runtime, sandboxTimers, releasePages: () => { resolvePrivatePage(); privatePage?.rejectShot?.(new Error('Harness cleanup')); } });
   const created = await runtime.create({ recipe });
   const disconnectBrowser = () => { browserConnected = false; };
-  return { runtime, sessionId: created.sessionId, disconnectBrowser, deadlines, events, sourceCalls, viewports, shotStarted, acquisitionStarted, resolvePrivatePage };
+  return { runtime, sessionId: created.sessionId, disconnectBrowser, deadlines, events, sourceCalls, privateCalls, viewports, shotStarted, acquisitionStarted, resolvePrivatePage };
 }
 
 function boundedResult(promise) {
@@ -1679,4 +1681,49 @@ runTest('the preview renderer is auto on the GPU backend, webgl2 when asked or o
       await runtime.close();
     }
   }
+});
+
+runTest('scene_capabilities reports the renderer the preview asks for and the device of its latest draw (#4350)', async () => {
+  const fresh = await reviewRuntimeHarness();
+  try {
+    const { preview } = await fresh.runtime.capabilities();
+    assert.equal(preview.renderer, 'webgl2');
+    assert.equal(preview.lastDraw, null, 'a scene whose result carries no render info leaves the device unknown');
+  } finally {
+    await fresh.runtime.close();
+  }
+  const sourceRender = { renderer: 'webgl2', graphics: 'ANGLE (test)', rendererFallback: 'ambient occlusion requires WebGL2 (#4361)', width: 8 };
+  const drawn = await reviewRuntimeHarness({ sourceRender });
+  try {
+    const { preview } = await drawn.runtime.capabilities();
+    assert.deepEqual(JSON.parse(JSON.stringify(preview.lastDraw)), { renderer: 'webgl2', graphics: 'ANGLE (test)', rendererFallback: 'ambient occlusion requires WebGL2 (#4361)' });
+  } finally {
+    await drawn.runtime.close();
+  }
+});
+
+// The page reads the renderer a job asks for from the create call, so the choice is checked there (#4350).
+async function renderJobCreateRenderer({ runtimeOptions, settings }) {
+  let runJob;
+  const controller = { list: () => [], close: async () => {}, submit: async () => ({ jobId: 'job' }) };
+  const plan = { width: 64, height: 64, samples: 4, hdr: false, bloom: true, depth: false, estimatedBytes: estimateFrameBytes(64, 64, 4, 2048, { bloom: true }) };
+  const { runtime, sessionId, privateCalls } = await reviewRuntimeHarness({ jobRender: plan,
+    runtimeOptions: { memory: 192, jobs: join(tmpdir(), 'crucible-job-root-test'), ...runtimeOptions },
+    contextOverrides: { createAgentRenderJobs: async ({ run }) => { runJob = run; return controller; } } });
+  try {
+    await runtime.submitJob({ sessionId, expectedRevision: 0, settings: { kind: 'image', width: 64, height: 64 } });
+    await runJob({ jobId: randomUUID(), sessionId, directory: tmpdir(), snapshot: { recipe: {} },
+      settings: { kind: 'image', width: 64, height: 64, ...settings }, signal: new AbortController().signal, progress: async () => {} }).catch(() => {});
+    return privateCalls.find(call => call.method === 'create').input.renderer;
+  } finally { await runtime.close(); }
+}
+
+runTest('a render job asks the page for the renderer the server runs with, and WebGL2 when its settings need it (#4350)', async () => {
+  const gpu = { backend: 'gpu' };
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: gpu, settings: {} }), 'auto');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: gpu, settings: { transparent: true } }), 'webgl2');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: gpu, settings: { format: 'exr' } }), 'webgl2');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: gpu, settings: { passes: ['depth'] } }), 'webgl2');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: { backend: 'gpu', renderer: 'webgl2' }, settings: {} }), 'webgl2');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: { backend: 'cpu' }, settings: {} }), 'webgl2');
 });
