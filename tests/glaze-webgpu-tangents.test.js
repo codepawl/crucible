@@ -117,13 +117,17 @@ test('the draw binds the tangent buffer in the slot after the other streams', ()
   drawIndexedGeometry(pass, geometry, 1, 0, { withNormal: true, withUv: true, withSkyVisibility: true, withTangent: true });
   assert.deepEqual(bound, [[0, 'p'], [1, 'n'], [2, 'u'], [3, 's'], [4, 't']]);
   bound.length = 0;
+  drawIndexedGeometry(pass, { ...geometry, lightUvBuffer: 'l' }, 1, 0, { withNormal: true, withUv: true, withTangent: true, withLightMap: true });
+  assert.deepEqual(bound, [[0, 'p'], [1, 'n'], [2, 'u'], [3, 'l'], [4, 't']], 'the tangent codes follow the light UVs');
+  bound.length = 0;
   drawIndexedGeometry(pass, geometry, 1, 0, { withNormal: true, withUv: true });
   assert.deepEqual(bound.map(([slot]) => slot), [0, 1, 2]);
 });
 
 test('the lit streams of a batch come from one place', () => {
-  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, water: { surface: true } }), { withNormal: true, withUv: true, withSkyVisibility: true, withTangent: true });
-  assert.deepEqual(litVertexStreams({ hasBaseMap: false }), { withNormal: true, withUv: false, withSkyVisibility: false, withTangent: false });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, water: { surface: true } }), { withNormal: true, withUv: true, withSkyVisibility: true, withTangent: true, withLightMap: false });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, hasLightMap: true }), { withNormal: true, withUv: true, withSkyVisibility: false, withTangent: true, withLightMap: true });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: false }), { withNormal: true, withUv: false, withSkyVisibility: false, withTangent: false, withLightMap: false });
 });
 
 test('a normal map on glTF tangents is supported, a detail map on them keeps its refusal (#4360)', () => {
@@ -131,4 +135,12 @@ test('a normal map on glTF tangents is supported, a detail map on them keeps its
   const detailed = supportsWebGpuGlazeScene([part({ material: { ...surface, detailNormalMap: normalMap } })]);
   assert.equal(detailed.supported, false);
   assert.match(detailed.reason, /detail normal map on geometry with glTF tangents.*\(#4360\)$/);
+});
+
+test('a shader with tangents and a light map keeps each stream in its own location (#4360)', () => {
+  const both = createWebGpuOpaqueShader({ hasBaseMap: true, tangents: true, lightMap: true });
+  assert.match(both, /@location\(3\) lightUv: vec2<f32>/);
+  assert.match(both, /@location\(7\) tangentCode: f32/);
+  assert.match(both, /@location\(7\) @interpolate\(perspective, centroid\) worldTangent: vec4<f32>/);
+  assert.match(both, /@location\(6\) lightUv: vec2<f32>/);
 });

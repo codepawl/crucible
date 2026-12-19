@@ -1,6 +1,7 @@
 import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { createWebGpuDeformationBindGroupLayout } from './glaze-webgpu-deformation.js';
 import { HEIGHT_MAP_SAMPLER_BINDING, HEIGHT_MAP_TEXTURE_BINDING } from './glaze-webgpu-height-map.js';
+import { LIGHT_MAP_SAMPLER_BINDING, LIGHT_MAP_TEXTURE_BINDING, LIGHT_UV_VERTEX_LAYOUT } from './glaze-webgpu-light-map.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING } from './glaze-webgpu-material-maps.js';
 import { DETAIL_SAMPLER_BINDING, DETAIL_TEXTURE_BINDING } from './glaze-webgpu-detail-wgsl.js';
 import { TANGENT_VERTEX_LAYOUT } from './glaze-webgpu-tangents.js';
@@ -104,6 +105,9 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
       { binding: HEIGHT_MAP_SAMPLER_BINDING, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       { binding: DETAIL_TEXTURE_BINDING, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: DETAIL_SAMPLER_BINDING, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      // The light texture of a baked light map (src/glaze-webgpu-light-map.js), declared by a shader with a light map only.
+      { binding: LIGHT_MAP_TEXTURE_BINDING, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: LIGHT_MAP_SAMPLER_BINDING, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
     ],
   });
   const deformBindGroupLayout = createWebGpuDeformationBindGroupLayout(device);
@@ -115,6 +119,7 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
           { binding: 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
           { binding: 2, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
           { binding: 3, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+          { binding: 4, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         ],
       })
     : null;
@@ -285,8 +290,8 @@ export function ensureWebGpuDeformedShadowPipelines(
 }
 
 /** The key of a lit pipeline variant; the batches of the backend build theirs with it so the lookup and the creation agree. */
-export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, tangents = false, compositeMode = 0, waterVariant = 0 }) {
-  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${waterVariant > 0 ? `:w${waterVariant}` : ''}`;
+export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, compositeMode = 0, waterVariant = 0 }) {
+  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${waterVariant > 0 ? `:w${waterVariant}` : ''}`;
 }
 
 /**
@@ -297,13 +302,13 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, detail = false, tangents = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null },
 ) {
-  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, tangents, compositeMode, waterVariant });
+  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, compositeMode, waterVariant });
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${waterVariant > 0 ? `:w${waterVariant}` : ''}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${waterVariant > 0 ? `:w${waterVariant}` : ''}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     shaderModule = device.createShaderModule({
@@ -313,6 +318,7 @@ export function getOrCreateWebGpuLitPipeline(
         deformed,
         hasBaseMap,
         detail,
+        lightMap,
         tangents,
         cascades,
         height,
@@ -356,7 +362,7 @@ export function getOrCreateWebGpuLitPipeline(
       }
     : { format: colorFormat };
   const buffers = hasBaseMap
-    ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT]
+    ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT, ...(lightMap ? [LIGHT_UV_VERTEX_LAYOUT] : [])]
     : [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT];
   // Water foam reads the sky visibility the glTF-style `geometry.skyVisibility` carries, as a fourth vertex stream.
   if (waterVariant === 2) buffers.push(SKY_VISIBILITY_VERTEX_LAYOUT);

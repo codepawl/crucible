@@ -10,6 +10,8 @@ const MAP_SETS = Object.freeze({
   'tex-metal-rough': ['metallicRoughnessMap'],
   'tex-occlusion': ['occlusionMap'],
   'tex-emissive': ['emissiveMap'],
+  // A baked light map alone: it adds light on its own second UV set (lightUvs), whatever the colour of the surface.
+  'tex-light': ['lightMap'],
   'tex-detail': ['map', 'normalMap', 'detailNormalMap'],
   'tex-detail-only': ['detailNormalMap'],
   'tex-height-detail': ['map', 'normalMap', 'heightMap', 'detailNormalMap'],
@@ -22,6 +24,8 @@ const MAP_SETS = Object.freeze({
 const PARITY_HEIGHT_SCALE = 0.12;
 // The scene that also has a detail map sinks deeper, so a detail read at the wrong UV shows.
 const PARITY_HEIGHT_SCALE_WITH_DETAIL = 0.3;
+// The scene is lit already, so the light map adds a visible share of its colour, enough for the check to see the map.
+const PARITY_LIGHT_MAP_SCALE = 1.5;
 
 export const PARITY_TEXTURE_SET_NAMES = Object.freeze(Object.keys(MAP_SETS));
 
@@ -175,6 +179,25 @@ function heightMap() {
   });
 }
 
+// A warm glow around the middle with a cold diagonal band across it: strongly uneven, so a wrong UV or a wrong scale moves many pixels.
+function lightMap() {
+  return paintedCanvas(context => {
+    const glow = context.createRadialGradient(SIZE * 0.45, SIZE * 0.5, SIZE * 0.02, SIZE * 0.45, SIZE * 0.5, SIZE * 0.6);
+    glow.addColorStop(0, '#ffb066');
+    glow.addColorStop(0.5, '#7a4a2a');
+    glow.addColorStop(1, '#101820');
+    context.fillStyle = glow;
+    context.fillRect(0, 0, SIZE, SIZE);
+    context.fillStyle = 'rgba(90, 150, 255, 0.55)';
+    context.beginPath();
+    context.moveTo(0, SIZE * 0.7);
+    context.lineTo(SIZE, SIZE * 0.2);
+    context.lineTo(SIZE, SIZE * 0.4);
+    context.lineTo(0, SIZE * 0.9);
+    context.fill();
+  });
+}
+
 const BUILDERS = Object.freeze({
   heightMap: () => ({ image: heightMap(), colorSpace: 'linear' }),
   map: () => ({ image: colourMap() }),
@@ -184,6 +207,7 @@ const BUILDERS = Object.freeze({
   occlusionMap: () => ({ image: occlusionMap(), colorSpace: 'linear' }),
   emissiveMap: () => ({ image: emissiveMap() }),
   detailNormalMap: () => ({ image: detailNormalMap(), colorSpace: 'linear' }),
+  lightMap: () => ({ image: lightMap() }),
 });
 
 // The detail map tiles three times over the surface and also roughens it.
@@ -231,16 +255,39 @@ function withTurnedTangents(geometry, cache) {
   return cache.get(geometry);
 }
 
+// The light map reads its own UV set: the same box projection, spread over the unit square and not tiled, which is how a baked light map lies on a part.
+function withLightUvs(geometry, cache) {
+  if (!cache.has(geometry)) {
+    const vertexCount = geometry.positions.length / 3;
+    const lightUvs = new Float32Array(vertexCount * 2);
+    for (let vertex = 0; vertex < vertexCount; vertex++) {
+      const [x, y, z] = geometry.positions.subarray(vertex * 3, vertex * 3 + 3);
+      const [normalX, normalY, normalZ] = geometry.normals.subarray(vertex * 3, vertex * 3 + 3).map(Math.abs);
+      const projected = normalX >= normalY && normalX >= normalZ ? [z, y] : normalY >= normalZ ? [x, z] : [x, y];
+      lightUvs[vertex * 2] = projected[0] * 0.5 + 0.5;
+      lightUvs[vertex * 2 + 1] = projected[1] * 0.5 + 0.5;
+    }
+    cache.set(geometry, { ...geometry, lightUvs });
+  }
+  return cache.get(geometry);
+}
+
 /** Returns `parts` with the maps of the named set on every surface part (the scene's own parts are frozen). Both renderers read the same descriptors. */
 export function applyParityTextures(parts, setName) {
   const fields = MAP_SETS[setName];
   if (!fields) throw new Error(`Unknown texture set ${setName}. Names: ${PARITY_TEXTURE_SET_NAMES.join(', ')}.`);
   const descriptors = Object.fromEntries(fields.map(field => [field === 'stripeNormalMap' ? 'normalMap' : field, BUILDERS[field]()]));
   const geometryCache = new Map();
+  const lightGeometryCache = new Map();
   const tangentCache = new Map();
-  const geometryOf = geometry => (setName === 'tex-normal-tangents' ? withTurnedTangents(withProjectedUvs(geometry, geometryCache), tangentCache) : withProjectedUvs(geometry, geometryCache));
   const emissive = fields.includes('emissiveMap') ? { emissiveColor: [1, 1, 1], emission: 1.5 } : {};
   const relief = fields.includes('heightMap') ? { heightScale: fields.includes('detailNormalMap') ? PARITY_HEIGHT_SCALE_WITH_DETAIL : PARITY_HEIGHT_SCALE } : {};
   const detail = fields.includes('detailNormalMap') ? DETAIL_OPTIONS : {};
-  return parts.map(part => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: geometryOf(part.geometry), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail } }));
+  const light = fields.includes('lightMap') ? { lightMapScale: PARITY_LIGHT_MAP_SCALE } : {};
+  const projectedOf = geometry => withProjectedUvs(geometry, geometryCache);
+  const geometryFor = geometry => {
+    if (setName === 'tex-normal-tangents') return withTurnedTangents(projectedOf(geometry), tangentCache);
+    return fields.includes('lightMap') ? withLightUvs(projectedOf(geometry), lightGeometryCache) : projectedOf(geometry);
+  };
+  return parts.map(part => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: geometryFor(part.geometry), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail, ...light } }));
 }
