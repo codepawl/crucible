@@ -7,8 +7,11 @@
 - The mesh-map and light bakes report what ran in a `device` field, the light bake accepts `backend: "auto"` and refuses `gpu`, `webgpu` and `native` when its options are checked (#4358)
 - Draw the colour `map`, normal, metallic-roughness, occlusion and emissive texture maps on the WebGPU renderer, so most glTF scenes no longer fall back to WebGL2 (#4360).
 - Drew bloom, saturation, contrast, temperature, vignette, grain, dither and distance fog on the WebGPU Glaze renderer with the same thresholds, mip chain, curves, noise and fog as WebGL2, so default recipes (default bloom 0.12) pass the WebGPU support check and run on WebGPU; ambient occlusion, motion blur, depth of field, auto exposure, fade and `bloom.keepHue` still go to WebGL2 (#4361); every environment key is now classified, and wet surfaces, puddles, light linking and shadow cascades in an environment go to WebGL2 (#4361)
+- The WebGPU renderer draws cascaded sun shadows, hard or with a soft sun, so wide and soft-sun scenes run on WebGPU too (#4362)
+- The WebGPU Glaze renderer draws reflection probes and scenes lit by an HDRI, so a reflecting object or an HDRI room looks the same on both backends, floors facing straight up included (#4363)
 - The MCP preview awaits object ids for `scene_look` and `scene_review` labels and overlays, and the WebGL2 renderer reads ids through the same `readObjectIds` and `objectIdTable` calls as WebGPU (#4364)
 - Read object ids back on the WebGPU renderer with `await renderer.readObjectIds(frame)`, which returns the same bytes as the WebGL2 object ID pass, so scene_look labels, review pins and picking have a WebGPU path (#4364).
+- `scene_look` draws on WebGPU when the scene allows it. `crucible-mcp --renderer auto` is the default on `--backend gpu`. `--renderer webgl2` keeps every look on WebGL2. The look metadata names the `renderer` and the `rendererFallback` reason (#4364)
 - A second `crucible-mcp` started with a `--jobs` folder another live server owns now renders in its own slot under `servers/`, and a render job that `--memory` cannot hold at the size asked for, 1080p included, fails with the `--memory` it needs instead of coming back smaller (#4377)
 - Breaking: a `--jobs` folder whose `servers/` slots still hold jobs cannot be opened by crucible-mcp 0.28.0 or older; release those jobs, or delete `servers/`, before you downgrade (#4377)
 - Finish a title still inside Crucible: `chromaticAberration` and `scanlines` post steps, `environment.frameOverlay` for tracked type in three bundled fonts and a catalog image mask or overlay, up to 8 post passes of 12 KB each that share two full-size targets and count in the memory budget, and `bloom.keepHue` waits for its program instead of drawing plain bloom on the first frames.
@@ -26,6 +29,7 @@
 - Docs links whose text holds code render as links, every table becomes labelled cards on phones, long paths in shell blocks wrap, and the FAQ points to Crucible Studio on the web (#4422)
 - The site top bar no longer shows the release version next to the logo.
 - crucible.codepawl.com/pricing now redirects to the Crucible Studio plans on studio.codepawl.com/pricing, and the engine site drops its Pricing page and nav link (#4425)
+- Motion constraints recompute world matrices only for the subtree each constraint moves, so large scenes sample up to 20 times faster with the same pose (#4426)
 - The docs and the site describe Crucible on its own terms: the FAQ, the guide intro, the web bundle and level-of-detail guides no longer measure it against another engine, and the WebGPU decision record leaves the site (#4430)
 - Build a folded five- or seven-lobed maple leaf with `createMapleLeaf` in the vegetation addon (#4431).
 - The site pages use the CodePawl brand kit's slim monochrome scrollbar, the same one codepawl.com and Crucible Studio use (#4433)
@@ -34,6 +38,11 @@
 - Added a slow ambient backdrop to the site pages: low alpha pastel fields that drift and change colour over about a minute with transform and opacity only, static under reduced motion (#4444)
 - Fit the vertical field of view and lens shift to landmarks in one photo with `fitLens` in the reference-fit addon (#4445).
 - The homepage code sample no longer shows a blank line under every line, a phone gets a menu for the page links the top bar hides, the install card shows the scoped package name its code sample imports, and the image tiles lose their label pills (#4448)
+- Breaking: a motion constraint that reads a node a later constraint moves is now refused, with an error that says which constraint to list first (#4452)
+- The home page composer keeps its placeholder on one line on phones and grows with typed text in Safari. Its suggestions change on each visit, step aside while you type, and scroll in one row on narrow screens. The code sample keeps each line whole and scrolls sideways instead of wrapping, and the old Studio trailer section is gone.
+- The showcase airport Close-up frames the engine, camera shots back away on a narrow phone frame so the subject stays in view, the scene titles keep the frame still, the phone controls stay on one row, and the loading chip moves to a corner once the scene is on screen (#4459)
+- The showcase section headings Rendered with Glaze and Made with Crucible are plain text, without decorative icons (#4463)
+- Callout, caption and title text now sits in the vertical middle of its box instead of riding high, and an empty media slot centres its placeholder text in the dashed drop area (#4467)
 
 ## 0.28.0
 
