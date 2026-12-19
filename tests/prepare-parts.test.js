@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CrucibleRenderer } from '../src/renderer.js';
+import { prepareParts as prepare } from '../src/program-preparation.js';
 import { ProgramNotReady } from '../src/gl-program.js';
 
 const COMPLETION_STATUS_KHR = 0x91b1;
@@ -24,7 +24,7 @@ function fakeRenderer(context, requireFeatureNames) {
 }
 
 const waterPart = { material: { tag: 'water' }, geometry: {} };
-const prepareParts = (renderer, parts, options) => CrucibleRenderer.prototype.prepareParts.call(renderer, parts, options);
+const prepareParts = (renderer, parts, options) => prepare(renderer, parts, options);
 
 test('prepareParts waits for a main program that is still linking and asks again once it is built', async () => {
   const context = fakeContext(3);

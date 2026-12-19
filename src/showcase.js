@@ -1,4 +1,5 @@
 import './site-chrome.js';
+import { prepareParts } from './program-preparation.js';
 import './site.css';
 import './showcase.css';
 import './pointer-light.js';
@@ -612,7 +613,7 @@ async function finishWorld(world) {
     sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
     await whilePreparing(async () => {
       // The new parts bring water and instancing into the main program; linking it here keeps replaceParts from blocking on it.
-      await renderer.prepareParts(reflection.parts, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
+      await prepareParts(renderer, reflection.parts, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
       if (!isCurrent()) return;
       renderer.replaceParts(reflection.parts);
       detachReflection();

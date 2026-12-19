@@ -10,7 +10,6 @@ import { postFragment, createPostFragment, GRID_MOTION_STEP, GRID_DETAIL_STEP, N
 let bloomPyramidPromise = null;
 const loadBloomPyramid = () => (bloomPyramidPromise ??= import('./bloom-pyramid.js'));
 import { fullscreenVertex, ProgramNotReady } from './gl-program.js';
-import { retryUntilLinked } from './program-preparation.js';
 import { ambientOcclusionFragment } from './ambient-occlusion.js';
 import { planRenderSize, estimateTextureBytes, estimateFrameBytes, memoryBudgetError, automaticBudgetCeilingMiB } from './budget.js';
 import { applyProjection } from './camera.js';
@@ -1407,22 +1406,29 @@ export class CrucibleRenderer {
       if (this.disposed) return false;
       this.ensureBloomTargets();
     }
-    return retryUntilLinked(this, () => this.render(frame), timeoutMilliseconds);
+    const backend = backendFor(this);
+    const deadline = performance.now() + timeoutMilliseconds;
+    backend.setPreparing(true);
+    try {
+      for (;;) {
+        // dispose() may have run during any wait below: its programs are deleted and a draw would leak and raise GL errors.
+        if (this.disposed) return false;
+        try {
+          this.render(frame);
+          return true;
+        } catch (error) {
+          if (!(error instanceof ProgramNotReady)) throw error;
+          while (!this.disposed && !backend.isProgramLinkComplete(error.program) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 8));
+          if (this.disposed) return false;
+          if (performance.now() >= deadline) break;
+        }
+      }
+    } finally {
+      backend.setPreparing(false);
+    }
+    this.render(frame);
+    return false;
   }
-
-  /**
-   * Links the main program with the shader code `parts` need before `replaceParts` takes them, without freezing the page: a
-   * world that streams in water or instanced parts would otherwise relink inside replaceParts, once for each new feature.
-   * Resolves true when it never had to block, false past `timeoutMilliseconds` (it then links at once) or after dispose().
-   */
-  async prepareParts(parts, { timeoutMilliseconds = 6000 } = {}) {
-    if (!Array.isArray(parts)) throw new TypeError(`prepareParts needs the array of parts you will pass to replaceParts, got ${parts === null ? 'null' : typeof parts}.`);
-    await this.programsReady();
-    if (this.disposed) return false;
-    const features = [...shaderFeaturesOfParts(parts), ...(parts.length > 1 ? ['instanced'] : [])];
-    return retryUntilLinked(this, () => this.requireFeatureNames(features), timeoutMilliseconds);
-  }
-
 
   selectViewTransform(viewTransform, lookSource) {
     if ((viewTransform !== 'aces' || lookSource) && !viewTransformShader.apply) throw new Error("viewTransform and look need their shader code: add import '@codepawlhq/crucible/addons/view-transform-shader' (a recipe: await loadAgentSceneModules(recipe)).");

@@ -416,7 +416,6 @@ Starting on `shaderFeatureRepresentatives` matters. A scene whose first parts la
 | --- | --- |
 | `programsReady()` | Polls `KHR_parallel_shader_compile`, then finishes construction. A renderer made with `deferProgramLink` must not render before it resolves. After `dispose()` it resolves at once. |
 | `prepareFrame(frame)` | Draws `frame` once without freezing the page for the programs a first draw links. Resolves `true`, or `false` after `timeoutMilliseconds` (6000 by default) when it draws the frame in one block. After `dispose()` it resolves `false`. Start the next scene's `prepareFrame` while the current scene plays and fade when it resolves. |
-| `prepareParts(parts)` | Links the shader code `parts` need before you pass them to `replaceParts`, without freezing the page. A world that streams in water or instanced parts would otherwise relink inside `replaceParts`, which can block for seconds on a cold driver. Resolves like `prepareFrame`, with the same `timeoutMilliseconds`. |
 | `preloadTextures(parts)` | Uploads textures larger than `maximumBytes` (1 MiB by default) a band of rows at a time, with `checkpoint` (an async function that yields, `createSlicer()` by default) after each band. Call it before `replaceParts`. |
 | `replaceParts(prefix, { retainedUnchanged: true })` | For a world that arrives in growing prefixes. Only parts appended since the last call are grouped and checked. A prefix that changes, reorders or removes earlier parts groups the whole list. |
 

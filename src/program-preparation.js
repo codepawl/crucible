@@ -1,25 +1,35 @@
-// The wait shared by CrucibleRenderer.prepareFrame and prepareParts, kept out of renderer.js so the renderer does not grow.
+// Links the shader code of parts before renderer.replaceParts takes them, without freezing the page. A world that streams in
+// water or instanced parts would otherwise relink the main program inside replaceParts, once for each new feature, which
+// blocks for seconds on a cold driver. Kept outside the renderer so the core bundle does not grow for pages that never stream.
 
 import { backendFor } from './glaze-backend.js';
 import { ProgramNotReady } from './gl-program.js';
+import { shaderFeaturesOfParts } from './renderer.js';
 
-// Runs `attempt` while the context is being prepared: each program it meets that the driver has not finished stops it
-// (ProgramNotReady), the driver's thread keeps building while this waits in short timers, then it runs again. Past the
-// deadline it runs once more outside preparing, which links what is left in one block.
-export async function retryUntilLinked(renderer, attempt, timeoutMilliseconds) {
+const LINK_POLL_MILLISECONDS = 8;
+
+/**
+ * Resolves true when the program was ready without blocking, false past `timeoutMilliseconds` (it then links at once) or
+ * on a renderer disposed while it waited.
+ */
+export async function prepareParts(renderer, parts, { timeoutMilliseconds = 6000 } = {}) {
+  if (!Array.isArray(parts)) throw new TypeError(`prepareParts needs the array of parts you will pass to replaceParts, got ${parts === null ? 'null' : typeof parts}.`);
+  await renderer.programsReady();
+  if (renderer.disposed) return false;
+  const features = [...shaderFeaturesOfParts(parts), ...(parts.length > 1 ? ['instanced'] : [])];
   const backend = backendFor(renderer);
   const deadline = performance.now() + timeoutMilliseconds;
+  // While preparing, a program the driver has not finished throws ProgramNotReady instead of blocking, and stays started for the next try.
   backend.setPreparing(true);
   try {
     for (;;) {
-      // dispose() may have run during any wait below: its programs are deleted and a draw would leak and raise GL errors.
       if (renderer.disposed) return false;
       try {
-        attempt();
+        renderer.requireFeatureNames(features);
         return true;
       } catch (error) {
         if (!(error instanceof ProgramNotReady)) throw error;
-        while (!renderer.disposed && !backend.isProgramLinkComplete(error.program) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 8));
+        while (!renderer.disposed && !backend.isProgramLinkComplete(error.program) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, LINK_POLL_MILLISECONDS));
         if (renderer.disposed) return false;
         if (performance.now() >= deadline) break;
       }
@@ -27,6 +37,6 @@ export async function retryUntilLinked(renderer, attempt, timeoutMilliseconds) {
   } finally {
     backend.setPreparing(false);
   }
-  attempt();
+  renderer.requireFeatureNames(features);
   return false;
 }
