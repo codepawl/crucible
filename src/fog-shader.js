@@ -1,3 +1,5 @@
+import { memoryBudgetError } from './budget.js';
+import { cloudLightDepth } from './cloud-light.js';
 import { registerShaderFeatureCode } from './shader-registry.js';
 import { resolveLocalVolumes, createLocalVolumeBuffers, packLocalVolumes, LOCAL_VOLUME_MAXIMUM_STEPS, LOCAL_VOLUME_MAXIMUM_OCTAVE_STEPS, LOCAL_VOLUME_DETAIL_SHADOW_TAPS, LOCAL_VOLUME_STEPS_PER_NOISE_CELL, LOCAL_VOLUME_BLUR_PIXELS, LOCAL_VOLUME_BLUR_RATE, LOCAL_VOLUME_EDGE_WARP, LOCAL_VOLUME_KEY_GAIN, LOCAL_VOLUME_LIGHT_DEPTH_SATURATION, LOCAL_VOLUME_SHADOW_STRENGTH, LOCAL_VOLUME_SKY_GAIN, LOCAL_VOLUME_SUN_FLATTEN, LOCAL_VOLUME_GRID_MAXIMUM_STEPS, LOCAL_VOLUME_SURFACE_SHADOW_TAPS, LOCAL_VOLUME_GRID_SHADOW_TAPS, LOCAL_VOLUME_MAXIMUM_SCATTER_OCTAVES, LOCAL_VOLUME_MAXIMUM_NOISE_OCTAVES, LOCAL_VOLUME_MULTI_SCATTER, LOCAL_VOLUME_MULTI_EXTINCTION, LOCAL_VOLUME_MULTI_ANISOTROPY, MAX_LOCAL_VOLUMES } from './local-volumes.js';
 import { createLocalVolumeCompositeFragment } from './post.js';
@@ -126,7 +128,8 @@ function compositeLocalVolumes(renderer, frame, environment, sourceTexture) {
   const kind = renderer.localVolumeBuffers.kind;
   const noiseOctaves = renderer.localVolumeBuffers.noiseOctaves;
   const gridDetail = renderer.localVolumeBuffers.gridDetail;
-  if (composite.program && (composite.motion !== motion || composite.kind !== kind || composite.noiseOctaves !== noiseOctaves || composite.gridDetail !== gridDetail)) {
+  const cloud = Boolean(renderer.localVolumeBuffers.gridVolume?.cloud);
+  if (composite.program && (composite.motion !== motion || composite.kind !== kind || composite.noiseOctaves !== noiseOctaves || composite.gridDetail !== gridDetail || Boolean(composite.cloud) !== cloud)) {
     backend.deleteProgram(composite.program);
     composite.program = null;
     composite.uniforms = {};
@@ -136,7 +139,8 @@ function compositeLocalVolumes(renderer, frame, environment, sourceTexture) {
     composite.kind = kind;
     composite.noiseOctaves = noiseOctaves;
     composite.gridDetail = gridDetail;
-    composite.program = backend.compileProgram(fullscreenVertex, createLocalVolumeCompositeFragment(motion, kind, noiseOctaves, gridDetail));
+    composite.cloud = cloud;
+    composite.program = backend.compileProgram(fullscreenVertex, createLocalVolumeCompositeFragment(motion, kind, noiseOctaves, gridDetail, cloud));
     for (const name of ['frameTexture', 'sceneDepth', 'resolution', 'inverseViewProjection', 'eye']) composite.uniforms[name] = backend.uniformLocation(composite.program, name);
   }
   if (!composite.target) composite.target = createCompositeTarget(backend, renderer.canvas);
@@ -174,8 +178,17 @@ function createCompositeTarget(backend, { width, height }) {
 // Frees the composite target (at a resize or a release) or the target and the program (at dispose).
 function releaseLocalVolumeComposite(renderer, disposeProgram) {
   const composite = renderer.localVolumeComposite;
-  if (!composite) return;
   const backend = backendFor(renderer);
+  if (disposeProgram) {
+    for (const key of ['localGridTextureCache', 'localGridVelocityCache']) {
+      if (renderer[key]) backend.deleteTexture(renderer[key].texture);
+      renderer[key] = null;
+    }
+    if (renderer.localGridBlackbodyTable) backend.deleteTexture(renderer.localGridBlackbodyTable);
+    renderer.localGridBlackbodyTable = null;
+    renderer.localVolumeBuffers = null;
+  }
+  if (!composite) return;
   if (composite.target) {
     backend.deleteTexture(composite.target.texture);
     backend.deleteFramebuffer(composite.target.framebuffer);
@@ -201,7 +214,10 @@ function bindLocalVolumes(renderer, post, frame, environment) {
   backend.uniform4fv(locate('localVolumeEmission[0]'), buffers.emission);
   backend.uniform4fv(locate('localVolumeSteps[0]'), buffers.steps);
   backend.uniform4fv(locate('localVolumeAxes[0]'), buffers.axes);
-  const gridTexture = localGridTexture(renderer, buffers.gridVolume?.gridData ?? null, buffers.gridVolume?.flameTemperature ?? null);
+  const volume = buffers.gridVolume;
+  const gridTexture = volume?.cloud
+    ? cloudTexture(renderer, volume, environment.lightDirection)
+    : localGridTexture(renderer, volume?.gridData ?? null, volume?.flameTemperature ?? null);
   const blackbodyTable = localGridBlackbodyTable(backend, renderer);
   const gridVelocity = buffers.gridShutter > 0 ? localGridVelocityTexture(renderer, buffers.gridVolume) : null;
   // The sampler always gets a texture of its own type, so the program is valid in a frame with no mesh volume.
@@ -260,6 +276,22 @@ function drawEmissionMask(renderer, frame) {
   return true;
 }
 
+// A cloud has no heat or flame. Its two temperature slots hold column densities
+// toward the zenith and sun. The cloud program reads this layout.
+function cloudTexture(renderer, { gridData, size }, sun) {
+  const key = 'cloud/' + [...size, ...sun].join('/');
+  const cache = renderer.localGridTextureCache;
+  if (cache?.grid === gridData && cache.scale === key) return cache.texture;
+  const sunlight = cloudLightDepth(gridData, size, sun);
+  const skylight = cloudLightDepth(gridData, size, [0, 1, 0]);
+  return uploadGridTexture(renderer, 'localGridTextureCache', gridData, key, (texels, voxel, texel) => {
+    texels[texel] = gridData.channels.density[voxel];
+    texels[texel + 1] = floatToHalf(skylight[voxel]);
+    texels[texel + 2] = texels[texel];
+    texels[texel + 3] = floatToHalf(sunlight[voxel]);
+  });
+}
+
 // The 3D texture of a grid volume, RGBA16F, linear and clamped, uploaded once per grid (and flame remap): r density, g temperature, b flame
 // (the density when the grid has no flame channel) and a the emission temperature (remapped flame when `flameTemperature` is set, else temperature),
 // so the march interpolates temperature before evaluating blackbody radiance (#1735). Carries GRID_BORDER_VOXELS empty voxels on every face.
@@ -309,6 +341,26 @@ function localGridVelocityTexture(renderer, volume) {
   });
 }
 
+// Grid textures arrive after the renderer planned the frame. Charge the padded
+// RGBA16F texture once, including when a cloud replaces a smaller file grid.
+function reserveGridTexture(renderer, bytes, cached) {
+  const plan = renderer.memoryPlan;
+  if (!plan) return;
+  const delta = bytes - (cached?.texels?.byteLength ?? 0);
+  if (!delta) return;
+  const peak = plan.estimatedBytes + delta;
+  if (peak > renderer.memoryBudgetMiB * 1048576 && !renderer.growAutomaticBudgetTo(peak)) {
+    const frameBytes = plan.estimatedBytes - plan.textureBytes - renderer.geometryBytes;
+    throw memoryBudgetError(renderer.geometryBytes, plan.textureBytes + delta, frameBytes, renderer.memoryBudgetMiB,
+      { maximumMemoryBudgetMiB: renderer.maximumMemoryBudgetMiB });
+  }
+  renderer.textureBytes += delta;
+  plan.textureBytes += delta;
+  plan.estimatedBytes = peak;
+  plan.memoryBudgetMiB = renderer.memoryBudgetMiB;
+  if (!plan.reduced) plan.requiredMemoryMiB = Math.ceil(peak / 1048576);
+}
+
 function uploadGridTexture(renderer, cacheName, grid, scale, writeVoxel) {
   const backend = backendFor(renderer);
   const cached = renderer[cacheName];
@@ -322,11 +374,12 @@ function uploadGridTexture(renderer, cacheName, grid, scale, writeVoxel) {
     renderer[cacheName] = { ...cached, grid, scale };
     return cached.texture;
   }
-  if (cached && !reuse) backend.deleteTexture(cached.texture);
   const padded = resolution.map(count => count + 2 * GRID_BORDER_VOXELS);
   // The padded buffer is kept with the texture: its border is never written, and a frame with the same resolution overwrites every interior voxel, so a
   // sequence allocates it once instead of once per frame (#1045).
   const texelCount = padded[0] * padded[1] * padded[2] * 4;
+  reserveGridTexture(renderer, texelCount * Uint16Array.BYTES_PER_ELEMENT, cached);
+  if (cached && !reuse) backend.deleteTexture(cached.texture);
   const texels = reuse && cached.texels ? cached.texels : new Uint16Array(texelCount);
   if (!filled) texels.fill(0);
   if (filled) {
@@ -379,7 +432,7 @@ function bindKeyLight(renderer, locate, environment, backend = backendFor(render
 // a grid scene built in 23 to 32 s on ANGLE d3d11 when both shared one copy (#1768).
 // A grid never has the detail shadow, so its light-depth loop stops at the 3 taps it takes.
 const GRID_LIGHT_DEPTH_TAPS = 3;
-function scatterFunctions(kind) {
+function depthFunctions(kind) {
   return `// The optical depth of a volume between a point inside it and its far side along a direction, from midpoint taps of its profile.
 vec3 localVolumeDepth${kind}(int index, vec3 position, vec3 direction, int taps, bool withNoise) {
   float exitDistance = max(localVolumeInterval(index, position, direction).y, 0.0);
@@ -406,15 +459,24 @@ vec3 localVolumeSkyLight${kind}(int index, vec3 position) {
   }
   return localSkyAmbient * (open * ${(0.2 * LOCAL_VOLUME_SKY_GAIN).toFixed(3)});
 }
+`;
+}
+
+function scatterFunctions(kind, cloud = false, gridDetail = false) {
+  return `${cloud ? '' : depthFunctions(kind)}
 // The light a scattering volume receives at a point: the sky term and the key light through the shadow map, each through the volume's own depth.
 vec3 localVolumeInScatter${kind}(int index, vec3 position, vec3 direction) {
   vec3 towardSun = normalize(volumeLightDirection);
   float visibility = keyVisibility(position);
   vec3 sunLight = vec3(0.0);
+  ${cloud ? `vec2 columns = localGridTexel(index, position).ga;
+  ${gridDetail ? `// Dense tufts screen more light than the gaps between them. Limit the correction to one detail cell.
+    float tuft = localGridDetail(index, position) - 1.0;
+    columns = max(vec2(0.0), columns + min(columns, vec2(1.0 / localVolumeEmission[index].w)) * tuft * 0.65);` : ''}` : ''}
   if (visibility > 0.001) {
-    vec3 lightDirection = normalize(vec3(towardSun.x, towardSun.y * ${LOCAL_VOLUME_SUN_FLATTEN.toFixed(3)}, towardSun.z));
+    ${cloud ? 'vec3 lightDepth = localVolumeAbsorption[index].rgb * columns.y;' : `vec3 lightDirection = normalize(vec3(towardSun.x, towardSun.y * ${LOCAL_VOLUME_SUN_FLATTEN.toFixed(3)}, towardSun.z));
     bool detailShadow = localVolumeGrid[index].y > 0.5 && localVolumeGrid[index].x < 0.5;
-    vec3 lightDepth = localVolumeDepth${kind}(index, position, lightDirection, detailShadow ? ${LOCAL_VOLUME_DETAIL_SHADOW_TAPS} : 3, detailShadow) * ${LOCAL_VOLUME_SHADOW_STRENGTH.toFixed(3)};
+    vec3 lightDepth = localVolumeDepth${kind}(index, position, lightDirection, detailShadow ? ${LOCAL_VOLUME_DETAIL_SHADOW_TAPS} : 3, detailShadow) * ${LOCAL_VOLUME_SHADOW_STRENGTH.toFixed(3)};`}
     // The octave sum of multiple scattering (scatterOctaves, in the free fourth component of the first axis row, as the octaves beyond the first so a volume without it keeps its bytes); one octave is the single scatter.
     float cosine = dot(direction, towardSun);
     int octaves = 1 + int(localVolumeAxes[index * 3].w + 0.5);
@@ -431,7 +493,9 @@ vec3 localVolumeInScatter${kind}(int index, vec3 position, vec3 direction) {
     }
     sunLight = volumeLightColor * (visibility * ${LOCAL_VOLUME_KEY_GAIN.toFixed(3)}) * phaseSum;
   }
-  return localVolumeSkyLight${kind}(index, position) + sunLight;
+  ${cloud ? `vec3 skyDepth = localVolumeAbsorption[index].rgb * columns.x;
+    return sunLight + localSkyAmbient * (0.085 + 0.75 * exp(-0.52 * skyDepth));
+  ` : `return localVolumeSkyLight${kind}(index, position) + sunLight;`}
 }`;
 }
 
@@ -488,7 +552,7 @@ const LOCAL_MOTION_SHADOW_PROFILE = `vec3 tapPosition = position + towardSun * (
 // With `motion` the grid march reads the point its shutter time selects; without it the source is exactly what it was before the blur existed.
 // The fractal noise of a grid volume sits in a narrow band around 0.5; stretching it by this much before a smoothstep gives the clumps crisp edges (#2289).
 const GRID_DETAIL_CONTRAST = 1.1;
-const localVolumeFunctions =(motion, kind = 'both', noiseOctaves = false, gridDetail = false) => {
+const localVolumeFunctions = (motion, kind = 'both', noiseOctaves = false, gridDetail = false, cloud = false) => {
   const withGrid = kind !== 'shape';
   const withShape = kind !== 'grid';
   // A frame whose grid volume asks for fine detail (#2289) compiles the noise into the grid march; every other grid program keeps the source it had.
@@ -581,7 +645,8 @@ float localGridDetail(int index, vec3 position) {
   float noiseAmount = localVolumeAbsorption[index].w;
   if (noiseAmount <= 0.0) return 1.0;
   if (index == localGridDetailIndex && position == localGridDetailPosition) return localGridDetailValue;
-  float noise = ${noiseOctaves ? 'localVolumeFractalNoise(position * localVolumeEmission[index].w, 1 + int(localVolumeAxes[index * 3 + 1].w + 0.5))' : 'localVolumeNoise(position * localVolumeEmission[index].w)'};
+  vec3 point = ${cloud ? 'position - localVolumeCenters[index].xyz' : 'position'};
+  float noise = ${noiseOctaves ? 'localVolumeFractalNoise(point * localVolumeEmission[index].w, 1 + int(localVolumeAxes[index * 3 + 1].w + 0.5))' : 'localVolumeNoise(point * localVolumeEmission[index].w)'};
   float stretched = clamp((noise - 0.5) * ${GRID_DETAIL_CONTRAST.toFixed(1)} + 0.5, 0.0, 1.0);
   localGridDetailIndex = index;
   localGridDetailPosition = position;
@@ -597,6 +662,7 @@ vec3 localGridSample(int index, vec3 position) {
   vec3 cell = localGridTexel(index, position).rgb;
   ${withGridDetail ? `if (cell.x == 0.0 && cell.z == 0.0) return cell;
   float detail = localGridDetail(index, position);
+  ${cloud ? 'detail *= smoothstep(0.0, 0.6, cell.x + (detail - 1.0) * 0.55);' : ''}
   return vec3(cell.x * detail, cell.y, cell.z * detail);` : 'return cell;'}
 }
 ` : ''}${withGrid ? `vec3 localGridBlackbody(int index, vec3 position) {
@@ -652,7 +718,7 @@ ${withGrid ? `float localVolumeGridProfile(int index, vec3 position) {
 ` : ''}float localVolumeProfile(int index, vec3 position, bool withNoise) {
   ${profileSelection}
 }
-${withGrid ? scatterFunctions('Grid') : ''}${withShape ? scatterFunctions('Shape') : ''}
+${withGrid ? scatterFunctions('Grid', cloud, withGridDetail) : ''}${withShape ? scatterFunctions('Shape') : ''}
 // The share of the key light a surface keeps under the volumes that cast shadows (#1047): exp of the optical depth the volumes put between it and the sun.
 vec3 localVolumeSurfaceShadow(vec3 position, vec3 towardSun) {
   vec3 depthSum = vec3(0.0);
@@ -784,13 +850,19 @@ ${withGrid ? `    if (localVolumeGrid[nearest].x > 0.5) {
       int gridSteps = int(localVolumeSteps[nearest].x);
       float gridStepSize = (exitDistance - entry) / float(gridSteps);
       float gridJitter = fract(localVolumeJitter() + float(nearest) * 0.618034);
+      ${cloud ? `{
+        vec3 pixel = fract(gl_FragCoord.xyx * vec3(0.1031, 0.11369, 0.13787));
+        pixel += dot(pixel, pixel.yzx + 19.19);
+        gridJitter = fract((pixel.x + pixel.y) * pixel.z);
+      }` : ''}
       float gridScatter = localVolumeSteps[nearest].z;
       for (int step = 0; step < ${LOCAL_VOLUME_GRID_MAXIMUM_STEPS}; step++) {
         if (step >= gridSteps) break;
+        ${cloud ? 'if (all(lessThan(transmittance, vec3(0.0001)))) break;' : ''}
         vec3 position = origin + direction * (entry + (float(step) + gridJitter) * gridStepSize);
         ${motion ? LOCAL_MOTION_SAMPLE_POSITION : 'vec3 cell = localGridSample(nearest, position);'}
         vec3 extinction = localVolumeAbsorption[nearest].rgb * (cell.x * gridStepSize);
-        vec3 gridStepLight = (localVolumeEmission[nearest].rgb * cell.z + localGridBlackbody(nearest, ${motion ? 'samplePosition' : 'position'}) * localVolumeGrid[nearest].z) * gridStepSize;
+        vec3 gridStepLight = (localVolumeEmission[nearest].rgb * cell.z${cloud ? '' : ` + localGridBlackbody(nearest, ${motion ? 'samplePosition' : 'position'}) * localVolumeGrid[nearest].z`}) * gridStepSize;
         if (localVolumeRampSetup[nearest].y > 0.5) gridStepLight += localVolumeRampLight(nearest, localVolumeRampSetup[nearest].x < 1.5 ? cell.x : (localVolumeRampSetup[nearest].x < 2.5 ? cell.y : cell.z)) * gridStepSize;
         radiance += transmittance * gridStepLight * volumeStepIntegral(extinction);
         if (gridScatter > 0.0 && cell.x > 0.0) radiance += transmittance * (gridScatter * (1.0 - exp(-extinction))) * localVolumeInScatterGrid(nearest, position, direction);

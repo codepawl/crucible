@@ -68,7 +68,7 @@ import { wedgeOperation } from '../src/agent-wedge.js';
 import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-asset-limits.js';
 import { describeMarks, validateMarks } from '../src/agent-annotate.js';
 import { createSceneQuery } from '../src/scene-query.js';
-import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
+import { MOTION_NOT_SET_HINT, recipeMoves, volumeMoves } from '../src/motion-hint.js';
 import { blendSnapshotOver, drawOverlayCanvas, mixFrameTowardColour, snapshotFrame } from './frame-compositor.js';
 import { auditOverlayLayout, paintOverlayShot, projectWithViewProjection } from '../src/canvas2d-overlay.js';
 import { createCalloutCentres } from '../src/film-overlays.js';
@@ -2295,7 +2295,7 @@ window.__agentPreview = {
     const recipe = typeof record.scene.exportRecipe === 'function' ? record.scene.exportRecipe() : null;
     const canSample = typeof record.scene.sampleMotion === 'function' && Boolean(
       info?.motion || info?.physics || info?.particles || info?.billboards || info?.textureSequences?.length
-      || recipe?.motion || recipe?.physics || recipe?.particles || recipe?.environment?.localVolumes?.some(volume => volume.frames),
+      || recipe?.motion || recipe?.physics || recipe?.particles || recipe?.environment?.localVolumes?.some(volumeMoves),
     );
     if (!hasPerMarkTime || !canSample) {
       const query = sceneQueryFor(record);

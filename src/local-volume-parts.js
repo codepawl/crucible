@@ -3,6 +3,7 @@
 // A volume that fits the closed mesh keeps the part: the rasterizer draws the mesh itself (prepareMeshVolume) into a depth buffer first
 // (mesh-volume-pass.js).
 import { missingPartMessage } from './local-volume-resolve.js';
+import { cloudBankGrid } from './cloud-bank.js';
 import { findVolumeGrid, hasGridVelocity } from './volume-grid.js';
 import { findVolumeGridSequence, volumeGridFrameIndex } from './volume-grid-sequence.js';
 
@@ -126,6 +127,10 @@ function bindLocalVolumeGrids(volumes, label, time, shutter) {
   return volumes.map((volume, index) => {
     if (volume.shape !== 'grid') return volume;
     const field = `${label}[${index}]`;
+    if (volume.cloud) {
+      const center = volume.center.map((coordinate, axis) => coordinate + volume.cloud.wind[axis] * time);
+      return { ...volume, center, gridData: cloudBankGrid(volume.cloud) };
+    }
     // A sequence binds every frame (budget checked) and the one `time` selects; a still grid binds its one grid.
     const gridFrames = volume.frames ? findVolumeGridSequence(volume.frames, field) : null;
     const gridData = gridFrames ? gridFrames[volumeGridFrameIndex(gridFrames.length, volume.fps, time, volume.loop)] : findVolumeGrid(volume.grid, field);

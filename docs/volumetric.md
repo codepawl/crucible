@@ -205,6 +205,41 @@ At each step the light added per unit length is `ramp(t) * exposure * emissionSt
 
 `node bench/reference/local-volumes.mjs gpu` draws a smoky room (a haze box with noise and a glowing noisy puff, `bench/reference/images/local-volumes.png`) and the same room without volumes (`local-volumes-plain.png`), and times both: 960 x 540, 4x MSAA, median of 200 frames with readback, three rounds with the order alternating. On the RTX 3060 shared with other jobs (2026-11-10) the room without volumes took 1.34, 1.25 and 1.07 ms, and with the two volumes 2.13, 2.11 and 1.54 ms, so the pair costs about 0.5 to 0.9 ms at this size (noisy; treat it as a range).
 
+### Fly through a cloud bank
+
+Put a cumulus bank in front of the camera with a local grid volume. The sky shows through the gaps, the tops catch the sun and the camera can enter the cloud. For a distant layer that stays on the horizon, use `environment.sky.clouds` instead.
+
+```json
+{
+  "format": "crucible.scene", "schemaVersion": 2, "nodes": [],
+  "camera": { "eye": [0, 0, 31], "target": [0, 3.8, 0], "fov": 39, "near": 0.05, "far": 250 },
+  "environment": {
+    "ground": false, "world": true, "viewTransform": "agx",
+    "skyTop": [0.48, 0.31, 0.52], "skyBottom": [0.99, 0.64, 0.56],
+    "lightDirection": [-0.2, 0.32, -1], "keyColor": [1, 0.48, 0.32],
+    "keyIntensity": 4.2, "ambientIntensity": 0.66,
+    "localVolumes": [{
+      "shape": "grid", "center": [0, 0, 0], "size": [45, 30, 26],
+      "cloud": { "seed": 2, "resolution": 192, "coverage": 0.56, "erosion": 1, "wind": [0.16, 0, 0] },
+      "density": 2.25, "noiseAmount": 0.72, "noiseScale": 2.7, "noiseOctaves": 4,
+      "scatterOctaves": 4, "steps": 128
+    }]
+  }
+}
+```
+
+Use `cloud: {}` for defaults. Choose exactly one of `cloud`, `grid` and `frames`. A cloud takes the scene's single grid slot and needs no asset file. Its box defaults to [40, 18, 32] metres. The cloud defaults are scatter 1, scatterOctaves 3, anisotropy 0.55, blur 0 and steps 96. It has only a density channel. Set `castShadow: true` to darken surfaces under it.
+
+| Cloud field | Default | Effect |
+| --- | --- | --- |
+| `seed` | 1 | A whole number from 0 to 2147483647 selects the clusters of lobes. |
+| `resolution` | 96 | 32 to 192 cells per axis, whole numbers. Doubling it uses eight times as many voxels. |
+| `coverage` | 0.55 | 0 to 1 controls cluster count and size. Zero clears the bank. |
+| `erosion` | 0.7 | 0 to 1 breaks up the edges. Use the volume's noise controls for detail below the grid spacing. |
+| `wind` | [0, 0, 0] | World velocity [x, y, z], each from -200 to 200 m/s. At motion time t the center is center + wind × t. The whole bank drifts together. |
+
+The WebGL2 rasterizer integrates density toward the sun and straight up through the grid. It interpolates from the previous plane at each step, so very long shadows soften. It reuses those two columns while the camera or bank moves. Changing the sun direction or box size recomputes them. WebGPU falls back to WebGL2 for local volumes. Use a lower resolution for interactive edits, then raise it and the march steps for a close shot.
+
 ### Grid volumes
 
 A simulated explosion, fire or smoke plume is a grid of numbers, not a noise box. `shape: "grid"` fills a box with a 3D texture of `density` and, optionally, `temperature` and `flame`, so a frame exported from a fluid simulator draws in the rasterizer. `node bench/reference/volume-grid.mjs <grid file> <png>` draws one converted frame of the CC0 "Ground Explosion" by JangaFX over a sandy ground and prints the frame time.

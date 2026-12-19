@@ -1,0 +1,7 @@
+- entry:fog-shader: The volume addon builds seeded density and integrates sunlight and skylight into two channels of the existing 3D texture so a moving camera reuses the lighting.
+- entry:fog-shader+lazy: The same grid builder and light sweep are included in the addon with its lazy modules.
+- scene:agent-scene: Detect generated grids and drifting clouds so a v2 recipe opens without preloading the entire library and can play with wind alone.
+- scene:agent-scene+lazy: Includes the cloud generator, light sweep, validation and grid texture budgeting for scenes that load the volume addon.
+- goal:lit-box: Select the cloud shader only for a generated grid and release a cached grid even when bloom was off.
+- goal:gltf-box: The shared post pass selects the cloud variant and releases its texture on disposal.
+- goal:agent-scene: Include grid detection on cold load and the wind clock while keeping the voxel builder in the volume addon.

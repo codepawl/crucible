@@ -2800,7 +2800,7 @@ export class CrucibleRenderer {
     if (volume.density > 0 && this.fogLightBuffers?.count > 0) steps.push('lights');
     if (localVolumes) steps.push('local');
     if (localVolumes && this.localVolumeBuffers.gridShutter > 0) steps.push(GRID_MOTION_STEP);
-    if (localVolumes) steps.push(...localVolumeKindSteps(this.localVolumeBuffers.kind));
+    if (localVolumes) steps.push(...localVolumeKindSteps(this.localVolumeBuffers.kind, this.localVolumeBuffers.gridVolume?.cloud));
     if (localVolumes && this.localVolumeBuffers.noiseOctaves) steps.push(NOISE_OCTAVES_STEP);
     if (localVolumes && this.localVolumeBuffers.gridDetail) steps.push(GRID_DETAIL_STEP);
     if (fogSky) steps.push('sky');
@@ -3450,7 +3450,7 @@ export class CrucibleRenderer {
     for (const program of [this.program, this.liquidProgram, this.depthProgram, this.postProgram, this.skyProgram, this.bloomProgram, this.occlusionProgram, this.environmentBackgroundProgram]) if (program) backend.deleteProgram(program);
     this.passSupport?.dispose(context);
     for (const stage of this.postStages ?? []) stage.dispose(context);
-    if (this.localVolumeComposite) requireFeatureCode('volumeFog').support.releaseLocalVolumeComposite(this, true);
+    if (this.localVolumeComposite || this.localGridTextureCache) requireFeatureCode('volumeFog').support.releaseLocalVolumeComposite(this, true);
     this.environmentResources?.dispose();
     if (this.splatPlaceholder) requireSplatSupport().dispose(this);
     this.textures.clear();
