@@ -11,6 +11,7 @@ import {
   textureHasMipmaps,
   textureSamplerDescriptor,
 } from '../src/glaze-webgpu-material-maps.js';
+import { createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 
 test('the colour texture is map, with baseMap as the older name', () => {
   const map = { image: {} };
@@ -58,4 +59,12 @@ test('descriptors WebGPU cannot match are refused with the issue number', () => 
   for (const descriptor of [{ image: { compressed: {} } }, { uvChannel: 1 }, { minFilter: 9985 }, { magFilter: 1 }, { wrapT: 5 }]) {
     assert.match(materialMapRefusal(descriptor), /\(#4360\)$/);
   }
+});
+
+test('the mask cut and the blend alpha of a textured shader read the box-projected colour sample (#4360)', () => {
+  const shader = createWebGpuOpaqueShader({ hasBaseMap: true });
+  assert.match(shader, /sampledBase = sampleBox\(baseMap, baseSampler, boxCoordinates, boxWeight\)/, 'a box scale samples the colour map three times');
+  assert.match(shader, /let textureAlpha = select\(1\.0, sampledBase\.a, hasBaseMapFlag\)/, 'the alpha is the one of that sample');
+  assert.match(shader, /let rawAlpha = opacity \* textureAlpha/);
+  assert.match(shader, /if \(rawAlpha < alphaCutoff\)/);
 });

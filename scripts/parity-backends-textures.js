@@ -11,9 +11,22 @@ const MAP_SETS = Object.freeze({
   'tex-detail': ['map', 'normalMap', 'detailNormalMap'],
   'tex-detail-only': ['detailNormalMap'],
   'tex-height-detail': ['map', 'normalMap', 'heightMap', 'detailNormalMap'],
+  // A colour map with see-through squares, box-projected, so the mask cut and the blend alpha come from the projection (the geometry has no UVs).
+  'tex-box-mask': ['cutoutMap', 'normalMap'],
+  'tex-box-blend': ['cutoutMap', 'normalMap'],
+  'tex-blend': ['cutoutMap', 'normalMap'],
   'tex-all': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
   // The colour and normal maps are what the relief shifts; the height map is the deep grooves between rounded bricks.
   'tex-height': ['map', 'normalMap', 'heightMap'],
+});
+
+// Material fields a set adds on top of its maps. A box-mapped set keeps the geometry as it is, since box mapping needs no UVs.
+// A blend set blends one part in ${BLEND_PART_STRIDE}, so the picture tests the alpha of the map and not the order of a scene made only of blended parts.
+const BLEND_PART_STRIDE = 3;
+const SET_MATERIAL_FIELDS = Object.freeze({
+  'tex-box-mask': { boxMapScale: 1.5, alphaMode: 'mask', alphaCutoff: 0.5 },
+  'tex-box-blend': { boxMapScale: 1.5, alphaMode: 'blend', opacity: 0.9 },
+  'tex-blend': { alphaMode: 'blend', opacity: 0.9 },
 });
 
 // Metres the height map sinks below the surface (a visible 12 cm on the scene's metre-sized parts).
@@ -41,6 +54,25 @@ function colourMap() {
         context.fillRect(column * 16, row * 16, 16, 16);
       }
     }
+  });
+}
+
+// Squares that are opaque or mostly see-through, with a soft edge so the blend and the cut are not the same picture.
+function cutoutMap() {
+  return paintedCanvas(context => {
+    const image = context.createImageData(SIZE, SIZE);
+    for (let row = 0; row < SIZE; row++) {
+      for (let column = 0; column < SIZE; column++) {
+        const solid = (Math.floor(row / 64) + Math.floor(column / 64)) % 2 === 0;
+        const edge = Math.min(1, Math.abs(Math.sin(column * 0.05) + Math.cos(row * 0.04)) * 0.5 + 0.35);
+        const offset = (row * SIZE + column) * 4;
+        image.data[offset] = solid ? 220 - row / 4 : 70;
+        image.data[offset + 1] = solid ? 150 + column / 8 : 110;
+        image.data[offset + 2] = solid ? 90 : 200;
+        image.data[offset + 3] = Math.round((solid ? 1 : 0.25 * edge + 0.2) * 255);
+      }
+    }
+    context.putImageData(image, 0, 0);
   });
 }
 
@@ -157,6 +189,7 @@ function heightMap() {
 const BUILDERS = Object.freeze({
   heightMap: () => ({ image: heightMap(), colorSpace: 'linear' }),
   map: () => ({ image: colourMap() }),
+  cutoutMap: () => ({ image: cutoutMap() }),
   normalMap: () => ({ image: normalMap(), colorSpace: 'linear' }),
   metallicRoughnessMap: () => ({ image: metallicRoughnessMap(), colorSpace: 'linear' }),
   occlusionMap: () => ({ image: occlusionMap(), colorSpace: 'linear' }),
@@ -189,10 +222,13 @@ function withProjectedUvs(geometry, cache) {
 export function applyParityTextures(parts, setName) {
   const fields = MAP_SETS[setName];
   if (!fields) throw new Error(`Unknown texture set ${setName}. Names: ${PARITY_TEXTURE_SET_NAMES.join(', ')}.`);
-  const descriptors = Object.fromEntries(fields.map(field => [field, BUILDERS[field]()]));
+  const descriptors = Object.fromEntries(fields.map(field => [field === 'cutoutMap' ? 'map' : field, BUILDERS[field]()]));
+  const setFields = SET_MATERIAL_FIELDS[setName] ?? {};
+  const geometryOf = geometry => (setFields.boxMapScale ? geometry : withProjectedUvs(geometry, geometryCache));
   const geometryCache = new Map();
   const emissive = fields.includes('emissiveMap') ? { emissiveColor: [1, 1, 1], emission: 1.5 } : {};
   const relief = fields.includes('heightMap') ? { heightScale: fields.includes('detailNormalMap') ? PARITY_HEIGHT_SCALE_WITH_DETAIL : PARITY_HEIGHT_SCALE } : {};
   const detail = fields.includes('detailNormalMap') ? DETAIL_OPTIONS : {};
-  return parts.map(part => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: withProjectedUvs(part.geometry, geometryCache), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail } }));
+  const fieldsOf = index => (setFields.alphaMode !== 'blend' || index % BLEND_PART_STRIDE === 0 ? setFields : { ...setFields, alphaMode: undefined, opacity: undefined });
+  return parts.map((part, index) => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: geometryOf(part.geometry), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail, ...fieldsOf(index) } }));
 }
