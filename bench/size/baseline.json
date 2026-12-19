@@ -16,12 +16,12 @@
   "entry:core": {
    "min": 401783,
    "gzip": 125821,
-   "brotli": 107318
+   "brotli": 107335
   },
   "entry:core+lazy": {
    "min": 411136,
    "gzip": 129540,
-   "brotli": 110650
+   "brotli": 110667
   },
   "entry:model": {
    "min": 2333,
@@ -206,12 +206,12 @@
   "entry:agent-scene": {
    "min": 418832,
    "gzip": 153982,
-   "brotli": 136832
+   "brotli": 136833
   },
   "entry:agent-scene+lazy": {
-   "min": 3138876,
-   "gzip": 1136070,
-   "brotli": 1003707
+   "min": 3139205,
+   "gzip": 1136105,
+   "brotli": 1003769
   },
   "entry:agent-asset": {
    "min": 602386,
@@ -219,9 +219,9 @@
    "brotli": 190945
   },
   "entry:agent-asset+lazy": {
-   "min": 3180627,
-   "gzip": 1150113,
-   "brotli": 1014995
+   "min": 3180956,
+   "gzip": 1150148,
+   "brotli": 1015038
   },
   "entry:hdri": {
    "min": 49517,
@@ -249,9 +249,9 @@
    "brotli": 285199
   },
   "entry:wireframe-pass+lazy": {
-   "min": 2977482,
-   "gzip": 1079350,
-   "brotli": 952721
+   "min": 2977811,
+   "gzip": 1079384,
+   "brotli": 952775
   },
   "entry:user-pass": {
    "min": 65911,
@@ -294,14 +294,14 @@
    "brotli": 1804
   },
   "entry:glaze-webgpu": {
-   "min": 267056,
-   "gzip": 80831,
-   "brotli": 71159
+   "min": 272076,
+   "gzip": 82046,
+   "brotli": 72206
   },
   "entry:glaze-webgpu+lazy": {
-   "min": 495032,
-   "gzip": 151451,
-   "brotli": 132678
+   "min": 500455,
+   "gzip": 152727,
+   "brotli": 133775
   },
   "entry:device-policy": {
    "min": 8911,
@@ -399,9 +399,9 @@
    "brotli": 1414
   },
   "entry:cascaded-shadows": {
-   "min": 65869,
-   "gzip": 20093,
-   "brotli": 17099
+   "min": 66196,
+   "gzip": 20152,
+   "brotli": 17168
   },
   "entry:light-shapes": {
    "min": 11093,
@@ -464,14 +464,14 @@
    "brotli": 7345
   },
   "entry:showcase": {
-   "min": 562709,
-   "gzip": 186143,
-   "brotli": 162599
+   "min": 563036,
+   "gzip": 186203,
+   "brotli": 162586
   },
   "entry:showcase+lazy": {
-   "min": 950168,
-   "gzip": 318775,
-   "brotli": 281379
+   "min": 950495,
+   "gzip": 318835,
+   "brotli": 281366
   },
   "entry:cru-v2-video": {
    "min": 25108,
@@ -519,9 +519,9 @@
    "brotli": 188909
   },
   "scene:agent-scene+lazy": {
-   "min": 3313920,
-   "gzip": 1191477,
-   "brotli": 1051934
+   "min": 3314248,
+   "gzip": 1191508,
+   "brotli": 1051964
   }
  }
 }

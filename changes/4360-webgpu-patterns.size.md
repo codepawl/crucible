@@ -1,1 +1,0 @@
-- entry:glaze-webgpu: box mapping in the textured WGSL shader lets pattern materials (bricks, wood, tiles, graph) draw on WebGPU instead of sending the whole scene to WebGL2; it adds about 1.2 KB gzip, and the rest of the growth against main comes from the cascades and preview branches this one is stacked on
