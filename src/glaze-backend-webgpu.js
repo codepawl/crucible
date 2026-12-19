@@ -3,7 +3,6 @@ import { applyProjection } from './camera.js';
 import { clearColourFor, resolveBackground } from './clear-colour.js';
 import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { fittedFogDensity } from './fog-fit.js';
-import { WebGL2GlazeBackend } from './glaze-backend-webgl2.js';
 import { CLIP_BINDING, WebGpuClipPlanes } from './glaze-webgpu-clip-planes.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { webGpuMemoryReport } from './glaze-webgpu-memory.js';
@@ -54,11 +53,9 @@ import { fitWorldShadowView, resolveShadowLight, shadowBiasPerSlope, sunShadowMa
 import { fitStudioShadowView } from './studio-shadow-fit.js';
 import { TranslucentOrder } from './translucent-order.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
-import { acquireWebGpuDevice } from './webgpu-device.js';
 import { isBloomActive, resolveEffects } from './effects.js';
 import { WebGpuDepthOfField, isDepthOfFieldActive } from './glaze-webgpu-depth-of-field.js';
 import { WebGpuBloomChain, packPostUniforms, POST_UNIFORM_BYTES, POST_UNIFORM_FLOATS, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
-import { probeDevices, resolveBackends, runWithBackends } from './device-policy.js';
 
 const DEFAULT_MSAA_SAMPLES = 4;
 const DEFAULT_SHADOW_DEPTH_BIAS = 1;
@@ -66,89 +63,14 @@ const DEFAULT_SHADOW_SLOPE_BIAS = 1;
 const TINT_SHADOW_MAP_SIZE = 1024;
 const DEFAULT_DEPTH_FORMAT = 'depth24plus';
 export { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from './glaze-webgpu-support.js';
+import { WebGPUGlazeBackend } from './glaze-webgpu-canvas-backend.js';
+export { WebGPUGlazeBackend, createPreferredGlazeBackend, createWebGpuGlazeBackend } from './glaze-webgpu-canvas-backend.js';
 
-/** WebGPU backend handle holding the shared GPUDevice and configured canvas context (#901). */
 // The object ID pass loads on the first read, so scenes that never ask for ids do not carry its pipeline (#4364).
 let objectIdModule = null;
 function loadObjectIdModule() {
   objectIdModule ??= import('./glaze-webgpu-object-id.js');
   return objectIdModule;
-}
-
-export class WebGPUGlazeBackend {
-  constructor({ adapter, device, gpu, context, format, canvas }) {
-    this.name = 'webgpu';
-    this.adapter = adapter;
-    this.device = device;
-    this.gpu = gpu;
-    this.context = context;
-    this.format = format;
-    this.canvas = canvas;
-    this.disposed = false;
-  }
-
-  /** Acquires the shared GPUDevice via `webgpu-device.js` and configures `canvas.getContext('webgpu')`. */
-  static async create(canvas, { transparent = false, purpose = 'Glaze WebGPU backend', ...deviceOptions } = {}) {
-    if (!canvas || typeof canvas.getContext !== 'function') {
-      throw new TypeError('WebGPUGlazeBackend.create: pass a canvas with getContext("webgpu").');
-    }
-    const session = await acquireWebGpuDevice({
-      purpose,
-      fallbackHint: 'Use backend "webgl2" instead.',
-      ...deviceOptions,
-    });
-    const context = canvas.getContext('webgpu');
-    if (!context) {
-      throw new Error(`${purpose} could not open a WebGPU canvas context. Use backend "webgl2" instead.`);
-    }
-    const format = navigator.gpu?.getPreferredCanvasFormat?.() ?? 'bgra8unorm';
-    context.configure({
-      device: session.device,
-      format,
-      alphaMode: transparent ? 'premultiplied' : 'opaque',
-    });
-    return new WebGPUGlazeBackend({ ...session, context, format, canvas });
-  }
-
-  resize(width, height, { transparent = false } = {}) {
-    if (width !== undefined) this.canvas.width = width;
-    if (height !== undefined) this.canvas.height = height;
-    this.context.configure({
-      device: this.device,
-      format: this.format,
-      alphaMode: transparent ? 'premultiplied' : 'opaque',
-    });
-  }
-
-  dispose() {
-    if (this.disposed) return;
-    this.disposed = true;
-    // Shared GPUDevice stays open for other Crucible callers (for example another renderer in the same page); unconfigure only our canvas.
-    this.context.unconfigure?.();
-  }
-}
-
-export async function createWebGpuGlazeBackend(canvas, options = {}) {
-  return WebGPUGlazeBackend.create(canvas, options);
-}
-
-/**
- * Selects the requested Glaze graphics backend (`'auto'`, `'webgpu'`, or `'webgl2'`) through the device policy. Pass
- * `support` (the result of `supportsWebGpuGlazeScene`) to keep a scene that WebGPU cannot draw on WebGL2. The returned
- * backend carries `deviceReport`: `{ requested, backend, gpu, software, tried: [{ backend, reason }] }`.
- */
-export async function createPreferredGlazeBackend(canvas, { backend = 'auto', transparent = false, support = null, ...rest } = {}) {
-  const probe = { webgpu: (await probeDevices()).webgpu, webgl2: { available: true } };
-  const blocked = support && support.supported === false
-    ? { webgpu: (support.reasons ?? [support.reason]).join('; ') }
-    : undefined;
-  const plan = resolveBackends({ kind: 'render', requested: backend, probe, blocked, feature: 'Glaze' });
-  const { value, device } = await runWithBackends(plan.candidates, {
-    webgpu: () => WebGPUGlazeBackend.create(canvas, { transparent, ...rest }),
-    webgl2: () => WebGL2GlazeBackend.create(canvas, { transparent }),
-  }, { requested: plan.requested, probe, skipped: plan.skipped });
-  value.deviceReport = device;
-  return value;
 }
 
 // The byte size of the cascade uniform block (CASCADE_UNIFORM_FLOATS in src/glaze-webgpu-cascades.js), which a renderer
@@ -170,13 +92,18 @@ function groundPartFor(ground, world, parts) {
   return ground && !world ? createStudioFloorPart(computeStudioFloorHeight(parts)) : null;
 }
 
+const isWaterTagged = part => part?.material?.tag === 'water';
+const waterKeyOf = (waterModule, part) => waterModule?.waterBatchKey(part) ?? (isWaterTagged(part) ? 'water' : 0);
+// The floor casts no sun shadow, and water only when asked: it dims the sun beneath itself (castsShadow, src/renderer.js).
+export const castsWebGpuShadow = part => part.material?.tag !== 'floor' && (isWaterTagged(part) ? part.castShadow === true : castsShadowByDefault(part));
+
 /** WebGPU Glaze renderer supporting opaque/mask/blend PBR, HDRI IBL, compact HDR post, shadows, culling, LODs and deformation (#901). */
 export class WebGPUGlazeRenderer {
   /**
    * Use WebGPUGlazeRenderer.create, which loads the cascade module when `options.shadowCascades` is set. A caller that
    * constructs the renderer itself with cascades passes that module, `await import('./glaze-webgpu-cascades.js')`.
    */
-  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, glassModule = null } = {}) {
+  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, waterModule = null, glassModule = null } = {}) {
     this.backend = backend;
     this.device = backend.device;
     this.gpu = backend.gpu;
@@ -199,6 +126,8 @@ export class WebGPUGlazeRenderer {
       throw new TypeError('WebGPUGlazeRenderer: parts with an environmentProbe need the probe module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
     }
     this.probeModule = probeModule;
+    if (parts.some(isWaterTagged) && !waterModule) throw new TypeError('WebGPUGlazeRenderer: water parts need the water module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    this.waterModule = waterModule;
     this.heightShader = heightShaderFor(parts, heightModule);
     this.glassModule = requireWebGpuGlassModule(parts, glassModule);
     // The cascade fit reads these WebGL2 renderer fields: the sun it follows, the camera's forward axis and the receivers' box.
@@ -263,11 +192,12 @@ export class WebGPUGlazeRenderer {
   static async create(canvas, parts, options = {}) {
     // A scene without cascades never downloads the slice code and its WGSL.
     const cascadeModule = requireCascades(options.shadowCascades ?? null) ? await import('./glaze-webgpu-cascades.js') : null;
-    // Likewise a scene without a reflection probe never downloads the prefilter code for one.
+    // Likewise a scene without a reflection probe never downloads the prefilter code for one, nor one without water the water look.
     const probeModule = parts.some(part => probeMapOf(part)) ? await import('./glaze-webgpu-probes.js') : null;
     const heightModule = await loadHeightModule(parts);
+    const waterModule = parts.some(isWaterTagged) ? await import('./glaze-webgpu-water.js') : null;
     const backend = await WebGPUGlazeBackend.create(canvas, { transparent: Boolean(options.transparent) });
-    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, glassModule: await loadWebGpuGlassModule(parts) });
+    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, waterModule, glassModule: await loadWebGpuGlassModule(parts) });
   }
 
   initializeResources() {
@@ -291,6 +221,7 @@ export class WebGPUGlazeRenderer {
     }
 
     this.layouts = createWebGpuBindGroupLayouts(device, { hdr: this.hdr });
+    if (this.waterModule) this.layouts.waterInstanceBindGroupLayout = this.waterModule.createWaterInstanceLayout(device);
     this.createCascadeResources();
     this.deformDefaults = createWebGpuDeformationDefaults(device);
 
@@ -598,6 +529,7 @@ export class WebGPUGlazeRenderer {
     const textureCache = new Map();
     this.gpuBuffers = [];
     this.gpuTextures = [];
+    this.waterBodyUniformBuffer = null;
     let geometryBytes = 0;
     let textureBytes = 0;
 
@@ -660,7 +592,7 @@ export class WebGPUGlazeRenderer {
       const part = this.sceneParts[sceneIndex];
       const mirrored = isMirroredMatrix(part.matrix);
       const floor = part.material?.tag === 'floor';
-      const castShadow = castsShadowByDefault(part) && !floor;
+      const castShadow = castsWebGpuShadow(part);
       const doubleSided = Boolean(part.material?.doubleSided);
       const alphaMode = part.material?.alphaMode ?? 'opaque';
       const mapDescriptors = materialMapDescriptors(part.material);
@@ -668,7 +600,8 @@ export class WebGPUGlazeRenderer {
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
-      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${webGpuGlassBatchKey(part.material)}`;
+      // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
+      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -683,6 +616,8 @@ export class WebGPUGlazeRenderer {
           castShadow,
           floor,
           probeData: probeMap?.data ?? null,
+          waterVariant: this.waterModule?.waterVariantOf(part) ?? 0,
+          waterKey: waterKeyOf(this.waterModule, part),
           parts: [],
           partIndices: [],
         };
@@ -699,6 +634,7 @@ export class WebGPUGlazeRenderer {
       const levelZeroGpu = getGeometryGpu(group.geometry);
       const extraLods = group.lods.filter(level => level?.geometry && level.geometry !== group.geometry && level.level !== 0);
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
+      if (group.waterVariant === this.waterModule?.WATER_VARIANT.surface) geometryBytes += this.waterModule.attachSkyVisibility(this, [group.geometry, ...extraLods.map(level => level.geometry)], levels, createBufferWithData);
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
       const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false } = getMaterialBindGroup(group.material);
@@ -790,9 +726,11 @@ export class WebGPUGlazeRenderer {
         hasBaseMap,
         hasColorMap,
         hasHeight,
+        waterKey: group.waterKey,
+        water: group.waterVariant > 0 ? this.waterModule.createBatchWater(this, group.waterVariant, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, clipBuffer }) : null,
         hasDetail,
-        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, compositeMode }),
-        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, compositeMode }),
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, compositeMode, waterVariant: group.waterVariant }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, compositeMode, waterVariant: group.waterVariant }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -831,6 +769,13 @@ export class WebGPUGlazeRenderer {
         const part = this.sceneParts[batch.partIndices[slot]];
         if ((probeMapOf(part)?.data ?? null) !== batch.probeData) {
           throw new Error(`Reflection probe changes require a new renderer: ${part.name}. Fix: build a new WebGPUGlazeRenderer for the re-placed probes.`);
+        }
+        // A batch bakes in whether its parts are water, as it bakes in a probe. A lone water part may change its look, since its
+        // uniform block is packed from it each frame, but water parts sharing a batch share one look.
+        const waterKey = waterKeyOf(this.waterModule, part);
+        if (waterKey !== batch.waterKey) {
+          if (batch.instanceCount === 1 && batch.water?.surface && isWaterTagged(part)) batch.waterKey = waterKey;
+          else throw new Error(`Water changes require a new renderer: ${part.name}. Fix: build a new WebGPUGlazeRenderer when a part becomes or stops being water, or changes its ripples, foam, ramp or glint.`);
         }
         if (shadowStateOf(part) !== batch.shadowState) {
           throw new Error(`holdout, shadowCatcher and shadowOnly changes require a new renderer: ${part.name}. Fix: build a new WebGPUGlazeRenderer for the changed parts.`);
@@ -1165,6 +1110,7 @@ export class WebGPUGlazeRenderer {
       samples: this.samples,
       viewTransform: this.viewTransform,
       cascades: this.cascadeShader,
+      waterVariant: batch.water?.variant ?? 0, waterModule: this.waterModule,
       compositeMode: batch.compositeMode,
       clip: this.clip.enabled,
     });
@@ -1235,6 +1181,7 @@ export class WebGPUGlazeRenderer {
     const cascadeLayers = this.updateCascades(redrawShadows, height);
 
     this.writeFrameUniforms(frame, environment, this.cachedShadowBias, this.hasOpaqueCasters, this.hasTintedCasters);
+    if (this.waterModule) this.waterModule.writeWaterUniforms(this, frame);
 
     const effects = resolveEffects(frame.effects);
     const postEffects = webGpuPostEffectsActive(effects);
@@ -1333,24 +1280,30 @@ export class WebGPUGlazeRenderer {
       opaquePass.setBindGroup(2, batch.materialBindGroup);
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
-      const selection = batch.selection;
-      const culled = this.culling && !batch.deformed;
-      if (culled) {
-        selectInstances(selection, {
-          instanceData: batch.instanceData,
-          instanceCount: batch.instanceCount,
-          stride: WEBGPU_INSTANCE_FLOATS,
-          bounds: batch.bounds,
-          levelErrors: batch.levelErrors,
-          planes: this.frustumPlanes,
-          viewProjection: this.viewProjection,
-          pixelsPerUnit,
-        });
-        if (selection.visibleCount === 0) continue;
+      const withSkyVisibility = batch.water?.surface === true;
+      if (!this.culling || batch.deformed) {
+        opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
+        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility });
+        drawCalls += 1;
+        trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
+        continue;
       }
-      if (!culled || selection.isEverything) {
-        opaquePass.setBindGroup(1, batch.identityInstanceBindGroup);
-        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap });
+
+      const selection = batch.selection;
+      selectInstances(selection, {
+        instanceData: batch.instanceData,
+        instanceCount: batch.instanceCount,
+        stride: WEBGPU_INSTANCE_FLOATS,
+        bounds: batch.bounds,
+        levelErrors: batch.levelErrors,
+        planes: this.frustumPlanes,
+        viewProjection: this.viewProjection,
+        pixelsPerUnit,
+      });
+      if (selection.visibleCount === 0) continue;
+      if (selection.isEverything) {
+        opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
+        drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility });
         drawCalls += 1;
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
         continue;
@@ -1366,12 +1319,12 @@ export class WebGPUGlazeRenderer {
         }
       }
       this.device.queue.writeBuffer(batch.visibleIndicesBuffer, 0, batch.visibleIndicesData.buffer, 0, writeCursor * 4);
-      opaquePass.setBindGroup(1, batch.visibleInstanceBindGroup);
+      opaquePass.setBindGroup(1, batch.water?.visible ?? batch.visibleInstanceBindGroup);
       for (let level = 0; level < batch.levels.length; level++) {
         const count = selection.counts[level];
         if (count === 0) continue;
         const levelGpu = batch.levels[level];
-        drawIndexedGeometry(opaquePass, levelGpu, count, batch.levelStarts[level], { withNormal: true, withUv: batch.hasBaseMap });
+        drawIndexedGeometry(opaquePass, levelGpu, count, batch.levelStarts[level], { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility });
         drawCalls += 1;
         trianglesDrawn += (levelGpu.indexCount / 3) * count;
       }
@@ -1414,7 +1367,7 @@ export class WebGPUGlazeRenderer {
           opaquePass.setPipeline(resolved.pipeline);
           activePipelineKey = resolved.key;
         }
-        opaquePass.setBindGroup(1, batch.visibleInstanceBindGroup);
+        opaquePass.setBindGroup(1, batch.water?.visible ?? batch.visibleInstanceBindGroup);
         const blendFrameBindGroup = this.frameBindGroupFor(batch);
         if (blendFrameBindGroup !== activeFrameBindGroup) {
           opaquePass.setBindGroup(0, blendFrameBindGroup);
@@ -1422,7 +1375,7 @@ export class WebGPUGlazeRenderer {
         }
         opaquePass.setBindGroup(2, batch.materialBindGroup);
         if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
-        drawIndexedGeometry(opaquePass, batch, count, this.blendRunStarts[run], { withNormal: true, withUv: batch.hasBaseMap });
+        drawIndexedGeometry(opaquePass, batch, count, this.blendRunStarts[run], { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility: batch.water?.surface === true });
         drawCalls += 1;
         trianglesDrawn += (batch.indexCount / 3) * count;
       }
