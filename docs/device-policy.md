@@ -34,7 +34,7 @@ A feature lists the backends it implements in `supports`; the rest are skipped. 
 
 ## What runs on WebGPU today
 
-The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, texture maps (colour `map`, normal, metallic-roughness, occlusion and emissive), skins, morphs, LODs, HDR with an environment map, shadows, and the post effects bloom, saturation, contrast, temperature, vignette, grain and dither (they need `hdr: true`, which every agent scene sets; `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it). Distance fog (the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background) is drawn too. Every default recipe carries the default bloom, so default recipes run on WebGPU. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
+The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, texture maps (colour `map`, normal, metallic-roughness, occlusion and emissive), skins, morphs, LODs, HDR with an environment map, shadows (cascaded sun shadows too, hard or with a soft sun), and the post effects bloom, saturation, contrast, temperature, vignette, grain and dither (they need `hdr: true`, which every agent scene sets; `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it). Distance fog (the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background) is drawn too. Every default recipe carries the default bloom, so default recipes run on WebGPU. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
 
 `supportsWebGpuGlazeScene(parts, options)` and `supportsWebGpuGlazeFrame(frame, options)` return `{ supported, reasons }`. They are an allowlist: a field they do not know counts as unsupported. A field is allowed when WebGPU draws it, when ignoring it changes nothing (memory budgets, timers), or when it holds its neutral value.
 
@@ -42,7 +42,7 @@ The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materia
 | --- | --- | --- |
 | Material maps | height, light and detail maps, `aovMap`, `transmissionMap`, box mapping, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
 | Post and targets | frame `effects` ambient occlusion, auto exposure, motion blur and depth of field, `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
-| Shadows and clipping | `shadowCascades`, `clipPlanes`, area lights, shadow catchers and shadow-only parts | #4362 |
+| Shadows and clipping | `clipPlanes`, area lights, light linking (`keyAffects`), shadow catchers and shadow-only parts | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
 | Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `exactFrames`, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
@@ -52,6 +52,12 @@ WebGPU draws the colour texture `material.map` (the WebGL2 name) with the same s
 Run `npm run parity:backends` to see the state on your machine: it draws the look diff scenes and plain PBR scenes with both renderers at 960x540, prints the mean LDR FLIP per scene against the limit of 0.02, and lists each scene the support check keeps on WebGL2 with its issues. A scene or page moves to WebGPU by default only at 0.02 or less and after a side-by-side review ([CONTRIBUTING.md](https://github.com/codepawl/crucible/blob/main/CONTRIBUTING.md#webgpu-and-webgl2-stay-in-sync)).
 
 To port a field, teach the WebGPU renderer to draw it, then move it to the drawn list in `src/glaze-webgpu-support.js`. `tests/glaze-webgpu-support.test.js` fails when a renderer option, frame field or environment key (`WEBGPU_ENVIRONMENT_RULES`) is not classified, or a refused entry has no issue number.
+
+## Cascaded sun shadows on both renderers
+
+A scene whose shadow extent is above 40 m, or that sets `environment.sunAngularRadius` or `environment.shadowCascades`, draws its sun shadow with cascades: the view is cut into up to four slices, each with its own depth map. Both renderers take the same `shadowCascades` option, the object `createCascadedShadows({ count })` returns, and fit the slices with it, so they cut the view at the same depths and snap each slice to the same texels.
+
+On WebGPU the slices are layers of one `depth32float` array. A slice is drawn again only when its fit moved, a caster moved or the sun turned. The lit shader is a WGSL copy of the WebGL2 filter: the 3 x 3 hard filter, the soft sun's blocker search and disc filter, the blend over the last tenth of each slice, and the soft filter for light that passes through translucent casters. WebGPU counts texel rows and screen rows from the top, and WebGL2 from the bottom, so the WGSL flips both and every pixel reads the same texels and the same noise. WebGPU has no static caster cache yet, so a scene with moving casters redraws every slice when one moves.
 
 ## Object ids on both renderers
 

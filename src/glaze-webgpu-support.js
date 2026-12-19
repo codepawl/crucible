@@ -50,7 +50,8 @@ export const WEBGPU_OPTION_RULES = Object.freeze({
   depth: refuse('depth target readback requires WebGL2 (#4361)'),
   transparent: refuse('transparent canvas grading requires WebGL2 (#4361)'),
   benchmark: refuse('benchmark mode requires WebGL2 (#4359)'),
-  shadowCascades: refuse('shadowCascades require WebGL2 (#4362)', isEmpty),
+  // The WebGPU renderer reuses the slice fit of createCascadedShadows and draws the slices itself (src/glaze-webgpu-cascades.js).
+  shadowCascades: DRAWN,
   clipPlanes: refuse('clipPlanes require WebGL2 (#4362)', isEmpty),
   shading: refuse('shading modes other than "full" require WebGL2 (#4359)', value => isEmpty(value) || value === 'full'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
@@ -306,7 +307,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
   areaLights: refuse('area lights require WebGL2 (#4362)', isEmptyList),
-  shadowCascades: refuse('shadowCascades require WebGL2 (#4362)', isEmpty),
+  // The count is read before the renderer exists, by effectiveShadowCascades, to build the shadowCascades renderer option.
+  shadowCascades: IGNORED,
   keyAffects: refuse('light linking (keyAffects) requires WebGL2 (#4362)', isEmpty),
   wetness: refuse('wet surfaces (environment.wetness) require WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   puddles: refuse('puddles require WebGL2 (#4363)', isEmpty),

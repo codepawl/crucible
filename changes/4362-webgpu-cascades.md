@@ -1,0 +1,1 @@
+- The WebGPU renderer draws cascaded sun shadows, hard or with a soft sun, so wide and soft-sun scenes run on WebGPU too (#4362)
