@@ -13,6 +13,9 @@ import {
   FRAME_UNIFORM_BYTES,
   WEBGPU_INSTANCE_BYTES,
 } from '../src/glaze-webgpu-shaders.js';
+import { COAT_INSTANCE_OFFSET } from '../src/glaze-webgpu-surface-lobes.js';
+import { SHEEN_INSTANCE_OFFSET } from '../src/glaze-webgpu-sheen.js';
+import { LIGHT_LINK_INSTANCE_OFFSET } from '../src/glaze-webgpu-light-links.js';
 import { createWebGpuEnvironmentResources, float32ToFloat16, packRgbaFloat16 } from '../src/glaze-webgpu-environment.js';
 import { PROBE_BINDING, packProbeUniforms } from '../src/glaze-webgpu-probe-wgsl.js';
 import { CASCADE_UNIFORM_BYTES, createPreferredGlazeBackend, createWebGpuGlazeRenderer, supportsWebGpuGlazeScene, WebGPUGlazeRenderer } from '../src/glaze-backend-webgpu.js';
@@ -192,7 +195,9 @@ function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}
 
 test('WebGPU shaders cover shadow, sky, environment background, post FXAA, and all view transforms', () => {
   assert.equal(FRAME_UNIFORM_BYTES % 16, 0);
-  assert.equal(WEBGPU_INSTANCE_BYTES, 224, '11 base vec4s, then the coat and sheen lobes and the light link mask');
+  const lastSlotStart = Math.max(COAT_INSTANCE_OFFSET, SHEEN_INSTANCE_OFFSET, LIGHT_LINK_INSTANCE_OFFSET);
+  assert.equal(WEBGPU_INSTANCE_BYTES, (lastSlotStart + 4) * 4, 'the record ends after its last vec4 slot, whichever lane added it');
+  assert.ok(LIGHT_LINK_INSTANCE_OFFSET >= 52, 'the light link mask sits after the coat and sheen lobes');
   const shadow = createWebGpuShadowShader();
   assert.match(shadow, /clipPosition\.z = 0\.5 \* \(clipPosition\.z \+ clipPosition\.w\)/);
   assert.match(shadow, /visibleIndices\[instanceIndex\]/);
