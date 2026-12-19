@@ -12,7 +12,7 @@
       "name": "crucible",
       "source": "./skills",
       "description": "Build, light and animate 3D scenes with the Crucible MCP server, then render them to PNG stills and MP4 video.",
-      "version": "0.29.2",
+      "version": "0.29.3",
       "category": "development",
       "homepage": "https://crucible.codepawl.com",
       "repository": "https://github.com/codepawl/crucible",
