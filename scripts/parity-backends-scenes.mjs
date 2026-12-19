@@ -49,6 +49,14 @@ function depthOfFieldPlainScene() {
   return recipe;
 }
 
+// Ambient occlusion (#4361) on the plain scene: the contact shade where the plinth and the props meet the floor, from the half-resolution
+// depth pass. The wide one reaches further across the floor and the wall.
+function ambientOcclusionPlainScene(strength, radius) {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, ambientOcclusion: strength, ambientOcclusionRadius: radius };
+  return recipe;
+}
+
 // Clear coat (#4363) on the three large materials of the plain scene: a glossy lacquer on the ceramic cradle, a rough one on the
 // plinth that fills the foreground and a medium one on the walnut swatch. The studio variant takes the plain backdrop and the
 // agent ground, so the coat mirrors the studio softboxes instead of the outdoor sky, and the HDRI variant mirrors an environment map.
@@ -203,6 +211,8 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
   { name: 'pattern-box-mapped', recipe: patternScene },
   { name: 'plain-pbr-depth-of-field', recipe: depthOfFieldPlainScene },
+  { name: 'plain-pbr-ambient-occlusion', recipe: () => ambientOcclusionPlainScene(0.8, 0.5) },
+  { name: 'plain-pbr-ambient-occlusion-wide', recipe: () => ambientOcclusionPlainScene(1, 1.4) },
   { name: 'plain-pbr-clear-coat', recipe: clearCoatScene },
   { name: 'plain-pbr-clear-coat-studio', recipe: () => clearCoatScene({ studio: true }) },
   { name: 'plain-pbr-clear-coat-hdri', recipe: () => clearCoatScene({ hdri: 'studio-softbox' }) },

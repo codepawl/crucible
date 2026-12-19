@@ -587,7 +587,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
     record.rendererTopology = record.scene.topologyRevision;
     record.rendererClay = clayActive;
     record.renderer.resize();
-  } else if (record.renderer.previewBackend === 'webgpu' && record.renderer.materialMapKey !== webGpuMaterialMapKey(renderParts)) {
+  } else if (record.renderer.previewBackend === 'webgpu' && record.renderer.materialMapKey !== webGpuMaterialMapKey(renderParts, record.scene.environment.viewTransform)) {
     rebuildRenderer(record);
     record.renderer.resize();
   } else {
@@ -1103,7 +1103,7 @@ function initializeRenderer(scene, options, pin = null) {
 function initializeWebGpuRenderer(scene, options) {
   if (canvasContext && canvasContext !== 'webgpu') resetCanvas();
   canvasContext = 'webgpu';
-  const renderer = createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), sceneRendererOptions(scene, options));
+  const renderer = createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), { ...sceneRendererOptions(scene, options), viewTransform: scene.environment.viewTransform });
   return installCoplanarDiagnostics(renderer, null, coplanarCarryFor(scene));
 }
 
@@ -1898,7 +1898,7 @@ window.__agentPreview = {
       ? { ...record.scene.effects, depthOfField: { ...record.scene.effects.depthOfField, ...depthOfFieldOverrides } }
       : undefined;
     const outputFramebuffer = floatOutput && !pass ? record.floatModule.outputFor(record, canvas).framebuffer : undefined;
-    const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, passFloat, previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
+    const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, ...(passFloat ? { passFloat } : {}), previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
       ...(brightness === 1 || dipColor ? {} : { fade: 1 - brightness }), ...(shotEffects ? { effects: shotEffects } : {}), ...(loop ? { loop } : {}), ...(stage ? { stage } : {}) });
     const wireframe = pass === 'wireframe' ? record.wireframeModule.withWireframe(record.renderer, drawFrame) : drawFrame();
     // One composite point: the saved outgoing frame goes over the incoming one, then a coloured dip mixes toward its colour.
