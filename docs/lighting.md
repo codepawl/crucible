@@ -143,7 +143,7 @@ A spot and a point light of the same candela give the same light inside the cone
 
 ## Area lights
 
-`environment.areaLights` holds at most seven rectangles.
+`environment.areaLights` holds at most seven rectangles. WebGPU draws them like WebGL2. An area light with `castShadow` or an `ies` profile still goes to WebGL2 (#4362).
 
 | Field | What it does |
 | --- | --- |

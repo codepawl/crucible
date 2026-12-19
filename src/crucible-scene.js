@@ -19,7 +19,6 @@ const TEMPLATE = `
   :host([state="live"]) img { opacity: 0; pointer-events: none; }
 </style>
 <img part="poster" alt="" hidden>
-<canvas part="canvas"></canvas>
 `;
 
 async function fetchPack(url) {
@@ -29,25 +28,40 @@ async function fetchPack(url) {
 }
 
 // The renderer and its lighting load after the poster is on screen, so the first paint never waits for them.
-async function createLiveRenderer(canvas, scene) {
-  const [{ CrucibleRenderer }, map] = await Promise.all([
-    import('./renderer.js'),
+async function loadLiveScene(scene) {
+  const [{ createPackRenderer }, map] = await Promise.all([
+    import('./scene-pack-renderer.js'),
     createPackEnvironmentMap(scene),
     loadPackShaderModules(scene.shaderModules),
   ]);
   const environment = { ...scene.environment, map };
   // Baked lightmaps arrive as plain bytes; the renderer uploads ImageData.
   const hasBlendedWater = scene.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
-  const renderer = new CrucibleRenderer(canvas, partsWithImageData(scene.parts), {
-    ground: false,
-    hdr: true,
-    compactColor: !hasBlendedWater,
-    depth: true,
-    world: scene.environment.world,
+  return {
     environment,
-    shadowBounds: scene.shadowBounds,
-  });
-  return { renderer, environment };
+    parts: partsWithImageData(scene.parts),
+    createPackRenderer,
+    rendererOptions: {
+      ground: false,
+      hdr: true,
+      compactColor: !hasBlendedWater,
+      depth: true,
+      world: scene.environment.world,
+      environment,
+      shadowBounds: scene.shadowBounds,
+      // The WebGPU renderer reads its curve from its options; the WebGL2 renderer takes it from each frame environment.
+      viewTransform: scene.environment.viewTransform,
+    },
+  };
+}
+
+// A canvas keeps the context type it was first asked for, so every renderer attempt draws on a canvas of its own. The old canvas
+// stays under the new one until the renderer is ready, so a rebuild never blinks.
+function mountCanvas(root) {
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('part', 'canvas');
+  root.append(canvas);
+  return canvas;
 }
 
 // The package is imported in Node too (server rendering, the package smoke), where there is no DOM;
@@ -55,9 +69,10 @@ async function createLiveRenderer(canvas, scene) {
 const ElementBase = typeof HTMLElement === 'undefined' ? class {} : HTMLElement;
 
 export class CrucibleSceneElement extends ElementBase {
-  static observedAttributes = ['src', 'poster', 'scroll', 'hover-tilt', 'view'];
+  static observedAttributes = ['src', 'poster', 'scroll', 'hover-tilt', 'view', 'backend'];
 
   #renderer = null;
+  #requestFrame = null;
   #frame = null;
   #resizeObserver = null;
   #triggers = null;
@@ -84,13 +99,18 @@ export class CrucibleSceneElement extends ElementBase {
   attributeChangedCallback(name) {
     if (!this.#started) return;
     if (name === 'poster') this.#showPoster();
-    if (name === 'src') this.#load();
+    if (name === 'src' || name === 'backend') this.#load();
     if (name === 'view') this.#triggers?.changeView();
     if (name === 'scroll' || name === 'hover-tilt') this.#triggers?.configure();
   }
 
   get state() {
     return this.getAttribute('state');
+  }
+
+  /** What the device policy chose: `{ requested, backend, gpu, software, tried }`, or null before the scene is live. */
+  get device() {
+    return this.#renderer?.device ?? null;
   }
 
   #showPoster() {
@@ -108,8 +128,9 @@ export class CrucibleSceneElement extends ElementBase {
     this.#triggers = null;
     if (this.#frame !== null) cancelAnimationFrame(this.#frame);
     this.#frame = null;
-    this.#renderer?.dispose?.();
+    this.#renderer?.dispose();
     this.#renderer = null;
+    this.#requestFrame = null;
   }
 
   async #load() {
@@ -120,16 +141,36 @@ export class CrucibleSceneElement extends ElementBase {
     try {
       if (!source) throw new Error('<crucible-scene> needs a src attribute: the scene.pack that crucible pack wrote.');
       const scene = await fetchPack(source);
-      const canvas = this.shadowRoot.querySelector('canvas');
-      const { renderer, environment } = await createLiveRenderer(canvas, scene);
+      const live = await loadLiveScene(scene);
+      const root = this.shadowRoot;
+      // The device policy picks WebGPU or WebGL2 for this scene. A lost WebGPU device or a failed WebGPU frame rebuilds the renderer
+      // from the scene already in memory (see createPackRenderer).
+      const renderer = await live.createPackRenderer({
+        parts: live.parts,
+        rendererOptions: live.rendererOptions,
+        frame: { ...scene.camera, environment: live.environment, effects: scene.effects, exposure: scene.effects.exposure, time: 0 },
+        backend: this.getAttribute('backend') || undefined,
+        createCanvas: () => mountCanvas(root),
+        discardCanvas: canvas => canvas.remove(),
+        onRebuilt: ({ device, reason }) => {
+          if (token !== this.#loadToken) return;
+          this.#requestFrame?.();
+          this.dispatchEvent(new CustomEvent('crucible-scene-device', { detail: { device, reason } }));
+        },
+        onFailed: error => {
+          if (token !== this.#loadToken) return;
+          this.setAttribute('state', 'error');
+          this.dispatchEvent(new CustomEvent('crucible-scene-error', { detail: { message: error.message } }));
+        },
+      });
       if (token !== this.#loadToken) {
-        renderer.dispose?.();
+        renderer.dispose();
         return;
       }
       this.#renderer = renderer;
-      this.#startDrawing(scene, environment);
+      this.#startDrawing(scene, live.environment);
       this.setAttribute('state', 'live');
-      this.dispatchEvent(new CustomEvent('crucible-scene-ready', { detail: { parts: scene.parts.length } }));
+      this.dispatchEvent(new CustomEvent('crucible-scene-ready', { detail: { parts: scene.parts.length, device: renderer.device } }));
     } catch (error) {
       if (token !== this.#loadToken) return;
       this.setAttribute('state', 'error');
@@ -145,11 +186,14 @@ export class CrucibleSceneElement extends ElementBase {
     const triggers = new SceneTriggers(this, schedule, message => this.#reportTriggerError(message));
     const draw = now => {
       this.#frame = null;
-      this.#renderer.resize();
+      const renderer = this.#renderer;
+      if (renderer === null) return;
       const { camera, animating } = triggers.frame(scene.camera, now);
-      this.#renderer.render({ ...camera, environment, effects: scene.effects, exposure: scene.effects.exposure, time: 0 });
-      if (animating) schedule();
+      // False while the renderer is rebuilding; onRebuilt asks for the next frame.
+      const drawn = renderer.draw({ ...camera, environment, effects: scene.effects, exposure: scene.effects.exposure, time: 0 });
+      if (drawn && animating) schedule();
     };
+    this.#requestFrame = schedule;
     this.#triggers = triggers;
     triggers.configure();
     this.#resizeObserver = new ResizeObserver(schedule);

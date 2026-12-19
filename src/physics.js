@@ -1442,3 +1442,5 @@ export function requireRapier() {
   if (!rapierEngine) throw new Error('Physics engine is not loaded. Await loadPhysicsEngine() first.');
   return rapierEngine;
 }
+
+export { sampleWaterJet } from './physics-water-jet.js';

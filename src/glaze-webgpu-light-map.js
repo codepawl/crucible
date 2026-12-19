@@ -39,6 +39,7 @@ export function lightMapRefusal(part) {
   if (part.skin || part.morph || !geometry?.lightUvs) return 'a light map on skinned or morphed geometry, or on geometry without lightUvs, is an error on WebGL2 (#4360)';
   if (geometry.lightUvs.length !== geometry.positions.length / 3 * 2) return 'geometry lightUvs that do not match the vertex count are an error on WebGL2 (#4360)';
   if (part.lods?.length) return 'a light map on a part with levels of detail requires WebGL2 (#4360)';
+  if (material.tag === 'water') return 'a light map on water requires WebGL2 (#4360)';
   return materialMapRefusal(material.lightMap);
 }
 

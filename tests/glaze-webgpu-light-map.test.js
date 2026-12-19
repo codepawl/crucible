@@ -119,6 +119,7 @@ test('a light map the renderer draws is supported, and one WebGL2 throws on is r
     ['a linear texture', part({ material: { ...surface, lightMap: { ...lightMap, colorSpace: 'linear' } } }), /sRGB/],
     ['a negative scale', part({ material: { ...surface, lightMapScale: -1 } }), /nonnegative/],
     ['an infinite scale', part({ material: { ...surface, lightMapScale: Infinity } }), /nonnegative/],
+    ['water', part({ material: { ...surface, tag: 'water' } }), /light map on water/],
     ['levels of detail', part({ lods: [{ geometry, error: 1 }] }), /levels of detail/],
     ['a texture on UV channel 1', part({ material: { ...surface, lightMap: { ...lightMap, uvChannel: 1 } } }), /UV channel 1|texture map/],
   ];

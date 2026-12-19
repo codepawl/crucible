@@ -7,9 +7,10 @@ import {
   drawsHeightParallax,
   packHeightParameters,
 } from './glaze-webgpu-height-map.js';
+import { clearEmptyMapFlags, detailBindEntries } from './glaze-webgpu-detail-normal.js';
 import { lightBindEntries, packLightParameters, uploadLightMap } from './glaze-webgpu-light-map.js';
-import { createBufferWithData } from './glaze-webgpu-resources.js';
 import { MATERIAL_MAP_PARAMETER_BINDING, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters } from './glaze-webgpu-material-maps.js';
+import { createBufferWithData } from './glaze-webgpu-resources.js';
 
 /** The map scales and flags, then the height and light blocks of the same uniform buffer. */
 export function packMaterialParameters(material) {
@@ -41,8 +42,8 @@ export function heightShaderFor(parts, heightModule) {
   return heightModule?.heightShaderSource() ?? null;
 }
 
-/** Group 2: one texture and sampler per material map (white and the default sampler for a missing one), the map parameters and the height map. */
-export function createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload = null, lightUpload = null) {
+/** Group 2: one texture and sampler per material map (white and the default sampler for a missing one), the map parameters, the height map and the detail normal map. */
+export function createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload = null, detailUpload = null, lightUpload = null) {
   const entries = uploads.flatMap((upload, slot) => [
     { binding: slot * 2, resource: (upload?.texture ?? renderer.whiteTexture).createView() },
     { binding: slot * 2 + 1, resource: upload?.sampler ?? renderer.baseSampler },
@@ -50,6 +51,7 @@ export function createMaterialBindGroup(renderer, uploads, parametersBuffer, hei
   entries.push({ binding: MATERIAL_MAP_PARAMETER_BINDING, resource: { buffer: parametersBuffer } });
   entries.push({ binding: HEIGHT_MAP_TEXTURE_BINDING, resource: (heightUpload?.texture ?? renderer.whiteTexture).createView() });
   entries.push({ binding: HEIGHT_MAP_SAMPLER_BINDING, resource: heightUpload?.sampler ?? renderer.baseSampler });
+  entries.push(...detailBindEntries(detailUpload, renderer.whiteTexture, renderer.baseSampler));
   entries.push(...lightBindEntries(lightUpload, renderer.whiteTexture, renderer.baseSampler));
   return renderer.device.createBindGroup({ layout: renderer.layouts.materialBindGroupLayout, entries });
 }
@@ -59,13 +61,19 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   if (!hasMaterialMaps(material)) return { bindGroup: renderer.defaultMaterialBindGroup, hasMaterialMaps: false, hasColorMap: false, hasHeight: false, hasLightMap: false };
   const uploads = materialMapDescriptors(material).map((descriptor, slot) => uploadMap(descriptor, slot === 1));
   const parameters = packMaterialParameters(material);
-  uploads.forEach((upload, slot) => {
-    if (!upload && slot > 0) parameters[4 + slot - 1] = 0;
-  });
   const heightUpload = uploadHeightMap(material, uploadMap, parameters);
+  const detailUpload = uploadMap(material.detailNormalMap, true);
   const lightUpload = uploadLightMap(material, uploadMap, parameters);
+  clearEmptyMapFlags(parameters, uploads, detailUpload);
   const parametersBuffer = createBufferWithData(renderer.device, parameters, uniformUsage, 'glaze-webgpu-material-maps');
   renderer.gpuBuffers.push(parametersBuffer);
-  const bindGroup = createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload, lightUpload);
-  return { bindGroup, hasMaterialMaps: true, hasColorMap: Boolean(uploads[0]), hasHeight: Boolean(heightUpload), hasLightMap: Boolean(lightUpload) };
+  const bindGroup = createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload, detailUpload, lightUpload);
+  return {
+    bindGroup,
+    hasMaterialMaps: true,
+    hasColorMap: Boolean(uploads[0]),
+    hasHeight: Boolean(heightUpload),
+    hasDetail: Boolean(detailUpload),
+    hasLightMap: Boolean(lightUpload),
+  };
 }

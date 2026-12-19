@@ -8,16 +8,21 @@ const MAP_SETS = Object.freeze({
   'tex-metal-rough': ['metallicRoughnessMap'],
   'tex-occlusion': ['occlusionMap'],
   'tex-emissive': ['emissiveMap'],
-  'tex-all': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
   // A baked light map alone: it adds light on its own second UV set (lightUvs), whatever the colour of the surface.
   'tex-light': ['lightMap'],
+  'tex-detail': ['map', 'normalMap', 'detailNormalMap'],
+  'tex-detail-only': ['detailNormalMap'],
+  'tex-height-detail': ['map', 'normalMap', 'heightMap', 'detailNormalMap'],
+  'tex-all': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
   // The colour and normal maps are what the relief shifts; the height map is the deep grooves between rounded bricks.
   'tex-height': ['map', 'normalMap', 'heightMap'],
 });
 
 // Metres the height map sinks below the surface (a visible 12 cm on the scene's metre-sized parts).
 const PARITY_HEIGHT_SCALE = 0.12;
-// The light map adds this much of its colour; the scene is lit, so a visible share of it is needed for the check to see the map.
+// The scene that also has a detail map sinks deeper, so a detail read at the wrong UV shows.
+const PARITY_HEIGHT_SCALE_WITH_DETAIL = 0.3;
+// The scene is lit already, so the light map adds a visible share of its colour, enough for the check to see the map.
 const PARITY_LIGHT_MAP_SCALE = 1.5;
 
 export const PARITY_TEXTURE_SET_NAMES = Object.freeze(Object.keys(MAP_SETS));
@@ -107,6 +112,26 @@ function emissiveMap() {
   });
 }
 
+// A second bump pattern, wider than normalMap so it survives the mip chain at this distance, which blends with it into something neither shows alone.
+function detailNormalMap() {
+  return paintedCanvas(context => {
+    const image = context.createImageData(SIZE, SIZE);
+    for (let row = 0; row < SIZE; row++) {
+      for (let column = 0; column < SIZE; column++) {
+        const slopeX = 0.9 * Math.sin(column * 0.07 + row * 0.02);
+        const slopeY = 0.9 * Math.cos(row * 0.06 - column * 0.02);
+        const length = Math.hypot(slopeX, slopeY, 1);
+        const offset = (row * SIZE + column) * 4;
+        image.data[offset] = Math.round((slopeX / length * 0.5 + 0.5) * 255);
+        image.data[offset + 1] = Math.round((slopeY / length * 0.5 + 0.5) * 255);
+        image.data[offset + 2] = Math.round((1 / length * 0.5 + 0.5) * 255);
+        image.data[offset + 3] = 255;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  });
+}
+
 // Rounded bricks: 1 on a brick face, falling to 0 in the mortar grooves, a few texels of ramp so the march has a slope to follow.
 function heightMap() {
   return paintedCanvas(context => {
@@ -159,8 +184,12 @@ const BUILDERS = Object.freeze({
   metallicRoughnessMap: () => ({ image: metallicRoughnessMap(), colorSpace: 'linear' }),
   occlusionMap: () => ({ image: occlusionMap(), colorSpace: 'linear' }),
   emissiveMap: () => ({ image: emissiveMap() }),
-  lightMap: () => ({ image: lightMap(), wrapS: 33071, wrapT: 33071 }),
+  detailNormalMap: () => ({ image: detailNormalMap(), colorSpace: 'linear' }),
+  lightMap: () => ({ image: lightMap() }),
 });
+
+// The detail map tiles three times over the surface and also roughens it.
+const DETAIL_OPTIONS = Object.freeze({ detailUvScale: 3, detailNormalScale: [3, 3], detailRoughnessStrength: 0.8 });
 
 // A geometry without texture coordinates gets a box projection (the axis the normal faces most), once per geometry so parts that share one still share it.
 function withProjectedUvs(geometry, cache) {
@@ -205,8 +234,9 @@ export function applyParityTextures(parts, setName) {
   const geometryCache = new Map();
   const lightGeometryCache = new Map();
   const emissive = fields.includes('emissiveMap') ? { emissiveColor: [1, 1, 1], emission: 1.5 } : {};
+  const relief = fields.includes('heightMap') ? { heightScale: fields.includes('detailNormalMap') ? PARITY_HEIGHT_SCALE_WITH_DETAIL : PARITY_HEIGHT_SCALE } : {};
+  const detail = fields.includes('detailNormalMap') ? DETAIL_OPTIONS : {};
   const light = fields.includes('lightMap') ? { lightMapScale: PARITY_LIGHT_MAP_SCALE } : {};
   const geometryFor = geometry => (fields.includes('lightMap') ? withLightUvs(withProjectedUvs(geometry, geometryCache), lightGeometryCache) : withProjectedUvs(geometry, geometryCache));
-  const relief = fields.includes('heightMap') ? { heightScale: PARITY_HEIGHT_SCALE } : {};
-  return parts.map(part => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: geometryFor(part.geometry), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...light } }));
+  return parts.map(part => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: geometryFor(part.geometry), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail, ...light } }));
 }
