@@ -1,0 +1,1 @@
+- A GLB placed next to a hidden or later-moved copy of itself now draws whole instead of as loose fragments: the flush-face cut no longer cuts one copy under the other, and a hidden part never cuts another one (#4378)
