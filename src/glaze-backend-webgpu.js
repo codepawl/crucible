@@ -35,7 +35,8 @@ import {
   packWebGpuInstance,
   uploadBaseMapTexture,
 } from './glaze-webgpu-resources.js';
-import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING, MATERIAL_MAP_PARAMETER_FLOATS, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
+import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, hasMaterialMaps, materialMapDescriptors, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
+import { createMaterialBindGroup, heightMapOf, heightShaderFor, loadHeightModule, packMaterialParameters, uploadHeightMap } from './glaze-webgpu-material-resources.js';
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, createLightingState, updateLightingState } from './lighting.js';
@@ -179,7 +180,7 @@ export class WebGPUGlazeRenderer {
    * Use WebGPUGlazeRenderer.create, which loads the cascade module when `options.shadowCascades` is set. A caller that
    * constructs the renderer itself with cascades passes that module, `await import('./glaze-webgpu-cascades.js')`.
    */
-  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null } = {}) {
+  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null } = {}) {
     this.backend = backend;
     this.device = backend.device;
     this.gpu = backend.gpu;
@@ -202,6 +203,7 @@ export class WebGPUGlazeRenderer {
       throw new TypeError('WebGPUGlazeRenderer: parts with an environmentProbe need the probe module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
     }
     this.probeModule = probeModule;
+    this.heightShader = heightShaderFor(parts, heightModule);
     // The cascade fit reads these WebGL2 renderer fields: the sun it follows, the camera's forward axis and the receivers' box.
     this.activeLightDirection = [...(this.environment.lightDirection ?? [-3, 6, 4])];
     this.viewForward = [0, 0, -1];
@@ -265,8 +267,9 @@ export class WebGPUGlazeRenderer {
     const cascadeModule = requireCascades(options.shadowCascades ?? null) ? await import('./glaze-webgpu-cascades.js') : null;
     // Likewise a scene without a reflection probe never downloads the prefilter code for one.
     const probeModule = parts.some(part => probeMapOf(part)) ? await import('./glaze-webgpu-probes.js') : null;
+    const heightModule = await loadHeightModule(parts);
     const backend = await WebGPUGlazeBackend.create(canvas, { transparent: Boolean(options.transparent) });
-    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule });
+    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule });
   }
 
   initializeResources() {
@@ -307,7 +310,7 @@ export class WebGPUGlazeRenderer {
     });
     this.whiteTexture = createSolidWhiteTexture(device);
     this.defaultMaterialParameters = createBufferWithData(device, new Float32Array(MATERIAL_MAP_PARAMETER_FLOATS), gpuBufferUsageFlags().UNIFORM, 'glaze-webgpu-default-material-maps');
-    this.defaultMaterialBindGroup = this.createMaterialBindGroup(Array(MATERIAL_MAP_COUNT).fill(null), this.defaultMaterialParameters);
+    this.defaultMaterialBindGroup = createMaterialBindGroup(this, Array(MATERIAL_MAP_COUNT).fill(null), this.defaultMaterialParameters);
 
     this.fallbackEnvironment = createFallbackWebGpuEnvironment(device);
     this.activeEnvironment = this.fallbackEnvironment;
@@ -588,16 +591,6 @@ export class WebGPUGlazeRenderer {
     this.postBindGroup = this.createPostBindGroup(this.bloomChain.resultView);
   }
 
-  /** Group 2: one texture and sampler per material map (white and the default sampler for a missing one) and the map parameters. */
-  createMaterialBindGroup(uploads, parametersBuffer) {
-    const entries = uploads.flatMap((upload, slot) => [
-      { binding: slot * 2, resource: (upload?.texture ?? this.whiteTexture).createView() },
-      { binding: slot * 2 + 1, resource: upload?.sampler ?? this.baseSampler },
-    ]);
-    entries.push({ binding: MATERIAL_MAP_PARAMETER_BINDING, resource: { buffer: parametersBuffer } });
-    return this.device.createBindGroup({ layout: this.layouts.materialBindGroupLayout, entries });
-  }
-
   buildBatches() {
     const device = this.device;
     const bufferUsage = gpuBufferUsageFlags();
@@ -642,16 +635,17 @@ export class WebGPUGlazeRenderer {
     };
 
     const getMaterialBindGroup = (material) => {
-      if (!hasMaterialMaps(material)) return { bindGroup: this.defaultMaterialBindGroup, hasMaterialMaps: false, hasColorMap: false };
+      if (!hasMaterialMaps(material)) return { bindGroup: this.defaultMaterialBindGroup, hasMaterialMaps: false, hasColorMap: false, hasHeight: false };
       const descriptors = materialMapDescriptors(material);
       const uploads = descriptors.map((descriptor, slot) => uploadMap(descriptor, slot === 1));
-      const parameters = packMaterialMapParameters(material);
+      const parameters = packMaterialParameters(material);
       uploads.forEach((upload, slot) => {
         if (!upload && slot > 0) parameters[4 + slot - 1] = 0;
       });
+      const heightUpload = uploadHeightMap(material, uploadMap, parameters);
       const parametersBuffer = createBufferWithData(device, parameters, bufferUsage.UNIFORM, 'glaze-webgpu-material-maps');
       this.gpuBuffers.push(parametersBuffer);
-      return { bindGroup: this.createMaterialBindGroup(uploads, parametersBuffer), hasMaterialMaps: true, hasColorMap: Boolean(uploads[0]) };
+      return { bindGroup: createMaterialBindGroup(this, uploads, parametersBuffer, heightUpload), hasMaterialMaps: true, hasColorMap: Boolean(uploads[0]), hasHeight: Boolean(heightUpload) };
     };
 
     const ids = new Map();
@@ -673,7 +667,7 @@ export class WebGPUGlazeRenderer {
       const doubleSided = Boolean(part.material?.doubleSided);
       const alphaMode = part.material?.alphaMode ?? 'opaque';
       const mapDescriptors = materialMapDescriptors(part.material);
-      const mapKey = `${mapDescriptors.map(idFor).join(':')}:${packMaterialMapParameters(part.material).join(',')}`;
+      const mapKey = `${mapDescriptors.map(idFor).join(':')}:${idFor(heightMapOf(part.material))}:${packMaterialParameters(part.material).join(',')}`;
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
@@ -710,7 +704,7 @@ export class WebGPUGlazeRenderer {
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
-      const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap } = getMaterialBindGroup(group.material);
+      const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight } = getMaterialBindGroup(group.material);
       const deformed = Boolean(group.skin || group.morph);
       let deform = null;
       if (deformed) {
@@ -762,6 +756,7 @@ export class WebGPUGlazeRenderer {
       const cullMode = group.doubleSided ? 'none' : 'back';
       const deformFlag = deformed ? 1 : 0;
       const baseFlag = hasBaseMap ? 1 : 0;
+      const heightFlag = hasHeight ? 1 : 0;
       if (group.alphaMode === 'blend') blendBatchCount += 1;
 
       this.batches.push({
@@ -786,8 +781,9 @@ export class WebGPUGlazeRenderer {
         probeData: group.probeData,
         hasBaseMap,
         hasColorMap,
-        opaquePipelineKey: `${frontFace}:${cullMode}:opaque:${deformFlag}:${baseFlag}`,
-        blendPipelineKey: `${frontFace}:${cullMode}:blend:${deformFlag}:${baseFlag}`,
+        hasHeight,
+        opaquePipelineKey: `${frontFace}:${cullMode}:opaque:${deformFlag}:${baseFlag}:${heightFlag}`,
+        blendPipelineKey: `${frontFace}:${cullMode}:blend:${deformFlag}:${baseFlag}:${heightFlag}`,
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1175,6 +1171,7 @@ export class WebGPUGlazeRenderer {
       blendMode,
       deformed: batch.deformed,
       hasBaseMap: batch.hasBaseMap,
+      height: batch.hasHeight ? this.heightShader : null,
       colorFormat: this.colorFormat,
       depthFormat: this.depthFormat,
       samples: this.samples,

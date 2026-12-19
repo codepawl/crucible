@@ -3,6 +3,7 @@
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 
 const isEmpty = value => value === undefined || value === null;
@@ -101,8 +102,14 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   occlusionMap: TEXTURE_MAP,
   emissiveMap: TEXTURE_MAP,
   transmission: refuse('transmission requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
-  coat: refuse('clear coat requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
-  sheen: refuse('sheen requires WebGL2 (#4363)'),
+  // The coat strength and roughness ride in the instance record (src/glaze-webgpu-surface-lobes.js). The coat textures
+  // (clearcoatTexture and the others) arrive through layerMaps, which stays refused below.
+  clearcoat: DRAWN,
+  clearcoatRoughness: DRAWN,
+  // The sheen colour and roughness ride in the instance record (src/glaze-webgpu-sheen.js). The sheen textures
+  // arrive through layerMaps, which stays refused below. The old `sheen` key named no field of the material.
+  sheenColor: DRAWN,
+  sheenRoughness: DRAWN,
   snippet: refuse('material snippets require WebGL2 (#4363)'),
   opacityBias: refuse('opacityBias requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   aov: refuse('aov requires WebGL2 (#4363)'),
@@ -124,8 +131,11 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   foamEdge: refuse('water foam requires WebGL2 (#4363)'),
   foamVeins: refuse('water foam requires WebGL2 (#4363)'),
   foamWidth: refuse('water foam requires WebGL2 (#4363)'),
-  heightMap: refuse('height maps require WebGL2 (#4360)'),
-  heightScale: refuse('height maps require WebGL2 (#4360)'),
+  // Parallax relief (src/glaze-webgpu-height-map.js): checkPart refuses the combinations WebGL2 throws on.
+  heightMap: DRAWN,
+  heightScale: DRAWN,
+  heightFade: DRAWN,
+  heightSteps: DRAWN,
   irradianceGrid: refuse('irradiance grids require WebGL2 (#4363)'),
   layerMaps: refuse('layered materials require WebGL2 (#4363)'),
   layers: refuse('layered materials require WebGL2 (#4363)'),
@@ -363,6 +373,8 @@ function checkPart(part, reasons) {
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
   // The WebGPU shadow and blend passes read texture alpha through UVs, so a box-mapped colour map's alpha would differ.
   if (part?.material?.boxMapScale > 0 && ['mask', 'blend'].includes(part.material.alphaMode)) reasons.push('box mapping with alphaMode mask or blend requires WebGL2 (#4360)');
+  const heightReason = heightParallaxRefusal(part?.material);
+  if (heightReason) reasons.push(heightReason);
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }
