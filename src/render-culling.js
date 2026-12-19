@@ -157,3 +157,15 @@ export function selectInstances(selection, { instanceData, instanceCount, stride
   }
   return selection;
 }
+
+export function validateLods(part, levels) {
+  if (!Array.isArray(levels) || levels.length < 2 || levels[0].geometry !== part.geometry) {
+    throw new TypeError(`lods must list level 0 (the own geometry of the part) and at least one coarser level: ${part.name}`);
+  }
+  levels.forEach((level, index) => {
+    if (!level.geometry?.positions || !level.geometry.indices) throw new TypeError(`Every lods entry needs a geometry: ${part.name}`);
+    if (!Number.isFinite(level.error) || level.error < 0 || (index > 0 && level.error < levels[index - 1].error)) {
+      throw new RangeError(`lods errors must be finite and not decrease from level to level: ${part.name}`);
+    }
+  });
+}

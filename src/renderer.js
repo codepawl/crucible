@@ -32,7 +32,7 @@ import { wetnessKeepOutBoxes, wetnessGroundHeight } from './wetness-keep-out.js'
 import { fittedFogDensity } from './fog-fit.js';
 import { canUseCompactColor, respecifyColorTargets } from './compact-color.js';
 import { TranslucentOrder } from './translucent-order.js';
-import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, selectInstances } from './render-culling.js';
+import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, selectInstances, validateLods } from './render-culling.js';
 import { countDraws } from './draw-counter.js';
 import { glassFaceTransmittance } from './glass-shadow.js';
 import { fitStudioShadowView } from './studio-shadow-fit.js';
@@ -701,18 +701,6 @@ function isCullable(parts) {
 /** Whether a part may take `lods`: rigid or swaying and opaque, without assembly motion (the parts that culling can choose levels for). */
 export function partTakesLods(part) {
   return isCullable([part]);
-}
-
-function validateLods(part, levels) {
-  if (!Array.isArray(levels) || levels.length < 2 || levels[0].geometry !== part.geometry) {
-    throw new TypeError(`lods must list level 0 (the own geometry of the part) and at least one coarser level: ${part.name}`);
-  }
-  levels.forEach((level, index) => {
-    if (!level.geometry?.positions || !level.geometry.indices) throw new TypeError(`Every lods entry needs a geometry: ${part.name}`);
-    if (!Number.isFinite(level.error) || level.error < 0 || (index > 0 && level.error < levels[index - 1].error)) {
-      throw new RangeError(`lods errors must be finite and not decrease from level to level: ${part.name}`);
-    }
-  });
 }
 
 /** Every geometry a part can draw: its own, the levels of `lods` and the levels of `shadowLods`. */
