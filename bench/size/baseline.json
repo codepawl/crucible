@@ -104,24 +104,24 @@
    "brotli": 11252
   },
   "entry:physics": {
-   "min": 79502,
-   "gzip": 26266,
-   "brotli": 22749
+   "min": 80904,
+   "gzip": 26664,
+   "brotli": 23096
   },
   "entry:physics+lazy": {
-   "min": 95079,
-   "gzip": 33319,
-   "brotli": 29128
+   "min": 96481,
+   "gzip": 33717,
+   "brotli": 29475
   },
   "entry:settle": {
-   "min": 88104,
-   "gzip": 29274,
-   "brotli": 25402
+   "min": 88105,
+   "gzip": 29285,
+   "brotli": 25444
   },
   "entry:settle+lazy": {
-   "min": 103681,
-   "gzip": 36327,
-   "brotli": 31781
+   "min": 103682,
+   "gzip": 36338,
+   "brotli": 31823
   },
   "entry:retarget": {
    "min": 57421,
@@ -209,9 +209,9 @@
    "brotli": 136873
   },
   "entry:agent-scene+lazy": {
-   "min": 3140030,
-   "gzip": 1136391,
-   "brotli": 1003950
+   "min": 3140031,
+   "gzip": 1136415,
+   "brotli": 1003909
   },
   "entry:agent-asset": {
    "min": 602654,
@@ -219,9 +219,9 @@
    "brotli": 191010
   },
   "entry:agent-asset+lazy": {
-   "min": 3181815,
-   "gzip": 1150446,
-   "brotli": 1015291
+   "min": 3181816,
+   "gzip": 1150470,
+   "brotli": 1015255
   },
   "entry:hdri": {
    "min": 49517,
@@ -249,9 +249,9 @@
    "brotli": 285199
   },
   "entry:wireframe-pass+lazy": {
-   "min": 2978719,
-   "gzip": 1079830,
-   "brotli": 953208
+   "min": 2978720,
+   "gzip": 1079853,
+   "brotli": 953160
   },
   "entry:user-pass": {
    "min": 65911,
@@ -519,9 +519,9 @@
    "brotli": 188900
   },
   "scene:agent-scene+lazy": {
-   "min": 3315073,
-   "gzip": 1191779,
-   "brotli": 1052179
+   "min": 3315074,
+   "gzip": 1191802,
+   "brotli": 1052142
   }
  }
 }

@@ -1,5 +1,5 @@
 {
- "archiveBytes": 3596677,
+ "archiveBytes": 3597668,
  "goals": {
   "lit-box": 50000,
   "gltf-box": 80000,
@@ -24,8 +24,8 @@
   "entry:mesh+lazy": 625400,
   "entry:shrinkwrap": 19000,
   "entry:surface-attachment": 13800,
-  "entry:physics": 26800,
-  "entry:physics+lazy": 34000,
+  "entry:physics": 27200,
+  "entry:physics+lazy": 34400,
   "entry:settle": 29900,
   "entry:settle+lazy": 37100,
   "entry:retarget": 20100,

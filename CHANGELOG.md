@@ -7,6 +7,7 @@
 - A normal-mapped glTF room without TANGENT no longer fails `scene_create`: the floor sky trace keeps its tangents when it cuts the floor (#4378)
 - A GLB with transmissive glass shells nested one inside another renders instead of failing `scene_create` with `WebGL render failed with error 1282` (#4378)
 - The recipes pages show schemaVersion 2 blueprints laid out to fit the page, list the four recipes in a two by two grid with level text, name the picture each code block draws, and carry sharper 1920x1080 pictures (#4470)
+- Play packed rigid body poses with `importPhysicsRecording` and seek to recorded frames without running a solver (#4484)
 
 ## 0.29.2
 
