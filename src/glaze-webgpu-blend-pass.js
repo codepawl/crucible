@@ -1,3 +1,4 @@
+import { litVertexStreams } from './glaze-webgpu-tangents.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-resources.js';
 
@@ -120,7 +121,7 @@ function bindBlendBatch(renderer, pass, state, batch, pipelineMode) {
 }
 
 function drawBlendBatch(pass, batch, instanceCount, firstInstance, state) {
-  drawIndexedGeometry(pass, batch, instanceCount, firstInstance, { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility: batch.water?.surface === true });
+  drawIndexedGeometry(pass, batch, instanceCount, firstInstance, litVertexStreams(batch));
   state.drawCalls += 1;
   state.trianglesDrawn += (batch.indexCount / 3) * instanceCount;
 }

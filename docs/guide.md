@@ -4,6 +4,39 @@ Build a scene once. Make it interactive. Export the frame or film.
 
 Crucible is an open, optimized 3D engine that you run in your own pages, with shared geometry, deterministic animation and a bounded media pipeline.
 
+## A pond with weathered rocks and intersecting ripples
+
+Use the same world coordinates for the waterline on every rock. A ripple stays where the fish struck the water even after the fish moves on. These optional JavaScript helpers leave the scene and its materials under your control.
+
+```js
+import { createRockWeathering, createPondRipples } from '@codepawlhq/crucible/addons/nature';
+import { createReflectionPacing, attachWaterReflection } from '@codepawlhq/crucible/addons/water-reflection';
+
+const stone = createRockWeathering({ seed: 42, waterLevel: 0, scale: 0.25 });
+const { wear, joint, wetness, moss } = stone(0.23, 0.03, -1, 0.85);
+const waves = createPondRipples([
+  { x: 0, z: 1, time: 0.1, amplitude: 0.002 },
+  { x: 0.2, z: 1, time: 0.3, amplitude: 0.001 },
+]);
+const { height, slopeX, slopeZ } = waves(0.6).sample(0.1, 1);
+```
+
+- For each vertex pass world X, Y and Z in metres and the up component of its unit normal (defaults to 1). Subtract `wear` in metres along that normal, then rebuild mesh normals. Use the 0–1 masks to darken joints and wet edges and tint moss. `scale` is the approximate spacing in metres between cracks. Keep it small relative to the rock. `erosion`, `fracture` and `moss` range from 0 to 1 and default to 0.7, 0.6 and 0.5. Seed is an unsigned 32-bit integer. Wear estimates an aged surface at one water level.
+- Pass up to 256 impacts. Give each a fixed origin and start time in seconds. Defaults are 0.002 m signed amplitude, 0.35 m/s speed, 0.12 m width and 2 s duration. For each time, sample the summed height in metres and use the normalized vector `[-slopeX, 1, -slopeZ]` as the surface normal. For GPU use, `waves(t).rings` lists active centres, radii, widths and attenuated amplitudes. The analytic waves cross freely and do not reflect off banks.
+
+### Spend less time drawing live reflections
+
+```js
+const pacing = createReflectionPacing({ targetFps: 30, windowSize: 12 });
+const detach = attachWaterReflection(renderer, surface, { pacing });
+// At the start of a live frame, using the interval from the previous frame
+pacing.sample(elapsedMilliseconds);
+// Before a camera cut, a still or a sharp turn
+pacing.reset();
+```
+
+Feed one elapsed time per live frame. Every complete window, an average above 105% of the budget switches to alternate frames. Below 80% it returns to every frame. A one-second pause resets the window. `targetFps` accepts 1–240 and `windowSize` accepts 2–240 whole frames. Pacing takes precedence over `updateEvery` and can leave the reflection one frame behind. With pacing enabled, renderers using `exactFrames` always refresh changed views. Leave pacing out to retain the fixed interval.
+
 ## Render a PNG from a script without MCP
 
 A coding agent that has no MCP client can still produce an image from the installed package. This script writes the picture below to `box.png`.

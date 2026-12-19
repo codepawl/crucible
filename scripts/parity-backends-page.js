@@ -8,6 +8,7 @@ import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { agentGroundPlacement, createAgentGround } from '../src/agent-ground.js';
 import { clayPartsFor } from '../src/clay-look.js';
 import { installCameraEffects, effectsWithFStop } from '../src/camera-effects.js';
+import { effectsNeedingDepth } from '../src/file-scene-depth.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
 import { geometryBoundingSphere } from '../src/render-culling.js';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
@@ -60,9 +61,10 @@ function frameFor(scene, options, time) {
   return { ...scene.camera, environment: options.environment, effects: effectsWithFStop(effects, scene.camera), exposure, time, lines: scene.environment.lines };
 }
 
-// WebGL2 draws depth of field in an optional stage that reads the scene depth: the same installation the MCP preview makes.
+// WebGL2 draws depth of field in an optional stage that reads the scene depth, and skips ambient occlusion without a depth target:
+// the MCP preview builds its WebGL2 renderer with depth and the stages for every frame, so a frame that reads the depth does here.
 function createWebGl2Renderer(canvas, parts, options, frame) {
-  if (!(frame.effects.depthOfField?.blur > 0)) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
+  if (effectsNeedingDepth(frame.effects).length === 0) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
   return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2', depth: true }).then(installCameraEffects);
 }
 
@@ -107,7 +109,7 @@ function canvasPng(source, width, height) {
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
-async function parityRender({ recipe, lookData, backend, width, height, time, textures, patch }) {
+async function parityRender({ recipe, lookData, backend, width, height, time, textures, patch, warmup }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   const scene = buildScene(recipe, time);
@@ -129,8 +131,13 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   document.body.append(canvas);
   const renderer = backend === 'webgl2' ? await createWebGl2Renderer(canvas, parts, options, frame) : await createGlazeRenderer(canvas, parts, { ...options, backend });
   try {
+    // A warm-up frame draws first from another view at an earlier time, so an adapting effect (auto exposure) arrives at the frame with history.
+    if (warmup) renderer.render({ ...frame, ...warmup });
     renderer.render(frame);
-    return { support, png: canvasPng(canvas, width, height), drawnBy: renderer.constructor.name };
+    // The canvas is copied before the readback awaits, because a WebGPU canvas is blank once the page yields.
+    const png = canvasPng(canvas, width, height);
+    const autoExposure = backend === 'webgpu' ? await renderer.readAutoExposure() : renderer.autoExposure;
+    return { support, png, drawnBy: renderer.constructor.name, autoExposure: autoExposure ?? undefined };
   } finally {
     renderer.dispose?.();
     canvas.remove();

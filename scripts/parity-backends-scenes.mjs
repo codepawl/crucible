@@ -49,6 +49,14 @@ function depthOfFieldPlainScene() {
   return recipe;
 }
 
+// Ambient occlusion (#4361) on the plain scene: the contact shade where the plinth and the props meet the floor, from the half-resolution
+// depth pass. The wide one reaches further across the floor and the wall.
+function ambientOcclusionPlainScene(strength, radius) {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, ambientOcclusion: strength, ambientOcclusionRadius: radius };
+  return recipe;
+}
+
 // Clear coat (#4363) on the three large materials of the plain scene: a glossy lacquer on the ceramic cradle, a rough one on the
 // plinth that fills the foreground and a medium one on the walnut swatch. The studio variant takes the plain backdrop and the
 // agent ground, so the coat mirrors the studio softboxes instead of the outdoor sky, and the HDRI variant mirrors an environment map.
@@ -78,6 +86,27 @@ function sheenScene({ studio = false, hdri } = {}) {
   }
   if (studio) recipe.environment = { ...recipe.environment, world: false };
   if (hdri) recipe.environment = { ...recipe.environment, world: false, hdri };
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
+// Subsurface scattering (#4363) on the three large materials of the plain scene: skin on the ceramic cradle, a warm wax on the
+// walnut swatch and a deep, pale scatter on the plinth that fills the foreground. The back-lit variant puts the sun behind the
+// parts, so their shadowed sides show the light that passes through them, which the shadow map thickness measures.
+const BACK_SUN = [-0.35, 0.55, -0.75];
+
+function subsurfaceScene({ studio = false, backLit = false } = {}) {
+  const recipe = plainPbrScene();
+  const blocks = {
+    ceramic: { weight: 1, radius: [1, 0.2, 0.1], scale: 0.05 },
+    graphite: { weight: 0.7, radius: [1, 0.6, 0.4], scale: 0.2, color: [0.85, 0.75, 0.7] },
+    walnut: { weight: 1, radius: [1, 0.5, 0.25], scale: 0.1, color: [0.95, 0.6, 0.35] },
+  };
+  for (const material of recipe.materials) {
+    if (blocks[material.id]) material.subsurface = blocks[material.id];
+  }
+  if (studio) recipe.environment = { ...recipe.environment, world: false };
+  if (backLit) recipe.environment = { ...recipe.environment, lightDirection: BACK_SUN };
   recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
   return recipe;
 }
@@ -114,6 +143,14 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
     const ceramic = recipe.materials.find(material => material.id === 'ceramic');
     Object.assign(ceramic, { alphaMode: 'blend', opacity: 0.45 });
   }
+  return recipe;
+}
+
+// Auto exposure (#4361) on the plain scene. The defaults clamp at a limit on a dark frame, which a wrong meter would also reach, so each
+// scene sets limits wide enough that the exposure each backend chooses sits strictly between them. The run prints both choices.
+function autoExposureScene(autoExposure) {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, autoExposure: { minimum: 0.05, maximum: 16, ...autoExposure } };
   return recipe;
 }
 
@@ -247,12 +284,21 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
   { name: 'pattern-box-mapped', recipe: patternScene },
   { name: 'plain-pbr-depth-of-field', recipe: depthOfFieldPlainScene },
+  { name: 'plain-pbr-ambient-occlusion', recipe: () => ambientOcclusionPlainScene(0.8, 0.5) },
+  { name: 'plain-pbr-ambient-occlusion-wide', recipe: () => ambientOcclusionPlainScene(1, 1.4) },
+  { name: 'plain-pbr-auto-exposure', recipe: () => autoExposureScene({ key: 0.12 }) },
+  // The frame before this one looks at the model from close, so the exposure steps from its value and the adapt path runs, not the snap.
+  { name: 'plain-pbr-auto-exposure-adapting', recipe: () => autoExposureScene({ key: 0.12, speed: 1 }), warmup: { time: -0.5, eye: [-0.5, 0.8, 1.1], target: [0, 0.3, 0] } },
+  { name: 'plain-pbr-auto-exposure-centre', recipe: () => autoExposureScene({ key: 0.12, metering: 'centre-weighted' }) },
   { name: 'plain-pbr-clear-coat', recipe: clearCoatScene },
   { name: 'plain-pbr-clear-coat-studio', recipe: () => clearCoatScene({ studio: true }) },
   { name: 'plain-pbr-clear-coat-hdri', recipe: () => clearCoatScene({ hdri: 'studio-softbox' }) },
   { name: 'plain-pbr-sheen', recipe: sheenScene },
   { name: 'plain-pbr-sheen-studio', recipe: () => sheenScene({ studio: true }) },
   { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },
+  { name: 'subsurface', recipe: subsurfaceScene },
+  { name: 'subsurface-back-lit', recipe: () => subsurfaceScene({ backLit: true }) },
+  { name: 'subsurface-studio', recipe: () => subsurfaceScene({ studio: true, backLit: true }) },
   { name: 'area-lights', recipe: areaLightScene },
   { name: 'area-lights-only', recipe: () => areaLightScene({ sunOff: true }) },
   { name: 'area-lights-portal', recipe: () => areaLightScene({ portal: true }) },
@@ -280,7 +326,7 @@ const PLAIN_SCENES = Object.freeze([
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
-const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height']);
+const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-normal-tangents', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height', 'tex-box-mask', 'tex-box-blend', 'tex-blend']);
 
 // Clip planes (#4362). The rig stands 1 m tall, so a plane at 0.55 m cuts the core, the drum and the ring open and their shadows with them.
 // `clip-part-planes` also gives the drum planes of its own, which replace the renderer's, and exempts the core with an empty list.
@@ -319,7 +365,7 @@ const PATCHED_SCENES = Object.freeze([
 /** Every scene for the parity check: name, recipe and the motion time to draw it at (0 for a still). */
 export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
-  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0 });
+  for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
   return frames;
