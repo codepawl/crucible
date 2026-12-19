@@ -69,12 +69,12 @@ function createWebGl2Renderer(canvas, parts, options, frame) {
 }
 
 // A scene's `patch` sets what a recipe cannot: renderer options (`rendererOptions`) and part fields (`partFields`, a list of
-// { names, fields }). The fields object is shared by the parts it names, so a clipPlanes array given there is one array for
+// { names, fields, materialFields }, the last merged into a copy of each part's material). The fields object is shared by the parts it names, so a clipPlanes array given there is one array for
 // all of them, which is what the batching by array needs, and both backends get the same.
 function applyParityPatch(parts, patch) {
   const fieldsByName = new Map();
-  for (const { names, fields } of patch.partFields ?? []) {
-    for (const name of names) fieldsByName.set(name, fields);
+  for (const { names, fields = {}, materialFields } of patch.partFields ?? []) {
+    for (const name of names) fieldsByName.set(name, { ...fields, materialFields });
   }
   return parts.map(part => (fieldsByName.has(part.name) ? withPatchedFields(part, fieldsByName.get(part.name)) : part));
 }
@@ -93,9 +93,10 @@ function boundingBoxGeometry(geometry) {
 }
 
 // `shadowLodsBox: error` gives the part shadow levels: its own geometry, then its bounding box with that error.
-function withPatchedFields(part, { shadowLodsBox, ...fields }) {
+function withPatchedFields(part, { shadowLodsBox, materialFields, ...fields }) {
   const shadowLods = shadowLodsBox === undefined ? {} : { shadowLods: [{ geometry: part.geometry, error: 0 }, { geometry: boundingBoxGeometry(part.geometry), error: shadowLodsBox }] };
-  return { ...part, ...fields, ...shadowLods };
+  const material = materialFields === undefined ? {} : { material: { ...part.material, ...materialFields } };
+  return { ...part, ...fields, ...shadowLods, ...material };
 }
 
 function canvasPng(source, width, height) {

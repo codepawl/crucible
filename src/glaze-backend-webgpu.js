@@ -9,6 +9,7 @@ import { webGpuMemoryReport } from './glaze-webgpu-memory.js';
 import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from './glaze-webgpu-shadow-parts.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
 import { loadWebGpuGlassModule, requireWebGpuGlassModule, webGpuBatchShadowFlags, webGpuGlassBatchKey } from './glaze-webgpu-glass.js';
+import { recordTranslucentDraws, translucentBlendMode } from './glaze-webgpu-translucent.js';
 import {
   createWebGpuBatchDeformation,
   createWebGpuDeformationDefaults,
@@ -545,13 +546,14 @@ export class WebGPUGlazeRenderer {
       const castShadow = castsWebGpuShadow(part);
       const doubleSided = Boolean(part.material?.doubleSided);
       const alphaMode = part.material?.alphaMode ?? 'opaque';
+      const blendMode = translucentBlendMode(part.material);
       const mapDescriptors = materialMapDescriptors(part.material);
       const mapKey = `${[...mapDescriptors, part.material?.detailNormalMap].map(idFor).join(':')}:${idFor(heightMapOf(part.material))}:${idFor(lightMapOf(part.material))}:${packMaterialParameters(part.material).join(',')}`;
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
       // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
-      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)}`;
+      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -561,6 +563,7 @@ export class WebGPUGlazeRenderer {
           skin: part.skin ?? null,
           morph: part.morph ?? null,
           alphaMode,
+          blendMode,
           doubleSided,
           mirrored,
           castShadow,
@@ -640,7 +643,7 @@ export class WebGPUGlazeRenderer {
 
       const frontFace = group.mirrored ? 'cw' : 'ccw';
       const cullMode = group.doubleSided ? 'none' : 'back';
-      if (group.alphaMode === 'blend') blendBatchCount += 1;
+      if (group.blendMode !== 'opaque') blendBatchCount += 1;
       const first = group.parts[0];
       const shadowLevels = first.shadowLods
         ? new WebGpuShadowLevels(device, { part: first, deformed, alphaMode: group.alphaMode, instanceCount, instanceBuffer, clipBuffer, layout: this.layouts.instanceBindGroupLayout, getGeometryGpu, gpuBuffers: this.gpuBuffers })
@@ -659,6 +662,7 @@ export class WebGPUGlazeRenderer {
         parts: group.parts,
         partIndices: group.partIndices,
         alphaMode: group.alphaMode,
+        blendMode: group.blendMode,
         frontFace,
         cullMode,
         mirrored: group.mirrored,
@@ -681,7 +685,7 @@ export class WebGPUGlazeRenderer {
         hasDetail,
         hasLightMap,
         opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, compositeMode, waterVariant: group.waterVariant }),
-        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, compositeMode, waterVariant: group.waterVariant }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, compositeMode, waterVariant: group.waterVariant }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1045,7 +1049,7 @@ export class WebGPUGlazeRenderer {
   }
 
   ensureLitPipeline(batch, blendMode) {
-    const key = blendMode === 'blend' ? batch.blendPipelineKey : batch.opaquePipelineKey;
+    const key = blendMode === 'opaque' ? batch.opaquePipelineKey : batch.blendPipelineKey;
     const cached = this.pipelines.litPipelines.get(key);
     if (cached) return { key, pipeline: cached };
     const pipeline = getOrCreateWebGpuLitPipeline(this.device, this.pipelines, this.layouts, {
@@ -1218,7 +1222,7 @@ export class WebGPUGlazeRenderer {
 
     for (const batch of this.batches) {
       if (batch.shadowOnly || batch.glass) continue;
-      if (batch.alphaMode === 'blend') {
+      if (batch.blendMode !== 'opaque') {
         this.blendBatches.push(batch);
         continue;
       }
@@ -1287,53 +1291,9 @@ export class WebGPUGlazeRenderer {
 
     if (glassPass) [opaquePass, activePipelineKey] = [glassPass.follow(opaquePass, encoder, { resolveTarget: resolveDestination, depthOfFieldActive, frameBindGroup: activeFrameBindGroup }), null];
     if (this.blendBatches.length > 0) {
-      const runTotal = this.translucentOrder.sort(this.blendBatches, this.view);
-      this.blendBatchCursors.fill(0);
-      if (runTotal > this.blendRunStarts.length) {
-        this.blendRunStarts = new Uint32Array(runTotal);
-      }
-      const sortedOrder = this.translucentOrder.order;
-      const ownerInstanceIndices = this.translucentOrder.instances;
-      let sortedOffset = 0;
-      for (let run = 0; run < runTotal; run++) {
-        const batchIndex = this.translucentOrder.runBatches[run];
-        const count = this.translucentOrder.runCounts[run];
-        const batch = this.blendBatches[batchIndex];
-        this.blendRunStarts[run] = this.blendBatchCursors[batchIndex];
-        for (let slot = 0; slot < count; slot++) {
-          const orderedSlot = sortedOrder[sortedOffset + slot];
-          batch.visibleIndicesData[this.blendBatchCursors[batchIndex]++] = ownerInstanceIndices[orderedSlot];
-        }
-        sortedOffset += count;
-      }
-      for (let batchIndex = 0; batchIndex < this.blendBatches.length; batchIndex++) {
-        const written = this.blendBatchCursors[batchIndex];
-        if (written > 0) {
-          const batch = this.blendBatches[batchIndex];
-          this.device.queue.writeBuffer(batch.visibleIndicesBuffer, 0, batch.visibleIndicesData.buffer, 0, written * 4);
-        }
-      }
-      for (let run = 0; run < runTotal; run++) {
-        const batchIndex = this.translucentOrder.runBatches[run];
-        const count = this.translucentOrder.runCounts[run];
-        const batch = this.blendBatches[batchIndex];
-        const resolved = this.ensureLitPipeline(batch, 'blend');
-        if (resolved.key !== activePipelineKey) {
-          opaquePass.setPipeline(resolved.pipeline);
-          activePipelineKey = resolved.key;
-        }
-        opaquePass.setBindGroup(1, batch.water?.visible ?? batch.visibleInstanceBindGroup);
-        const blendFrameBindGroup = this.frameBindGroupFor(batch);
-        if (blendFrameBindGroup !== activeFrameBindGroup) {
-          opaquePass.setBindGroup(0, blendFrameBindGroup);
-          activeFrameBindGroup = blendFrameBindGroup;
-        }
-        opaquePass.setBindGroup(2, batch.materialBindGroup);
-        if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
-        drawIndexedGeometry(opaquePass, batch, count, this.blendRunStarts[run], { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility: batch.water?.surface === true });
-        drawCalls += 1;
-        trianglesDrawn += (batch.indexCount / 3) * count;
-      }
+      const translucent = { pipelineKey: activePipelineKey, frameBindGroup: activeFrameBindGroup, drawCalls, trianglesDrawn };
+      recordTranslucentDraws(this, opaquePass, translucent);
+      ({ drawCalls, trianglesDrawn } = translucent);
     }
     opaquePass.end();
 
