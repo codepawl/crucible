@@ -215,7 +215,7 @@ const EFFECT_RULES = Object.freeze({
   ambientOcclusionRadius: DRAWN,
   vignette: DRAWN,
   grain: DRAWN,
-  autoExposure: refuse('auto exposure requires WebGL2 (#4361)'),
+  autoExposure: DRAWN,
   saturation: DRAWN,
   contrast: DRAWN,
   temperature: DRAWN,
@@ -237,6 +237,7 @@ const POST_PASS_EFFECTS = Object.freeze({
   temperature: value => value !== undefined && value !== 0,
   dither: value => value === true,
   depthOfField: blur => blur?.blur > 0,
+  autoExposure: value => value !== undefined,
   ambientOcclusion: value => value > 0,
 });
 
@@ -385,18 +386,17 @@ function checkEnvironment(environment, reasons) {
   checkFields(environment, WEBGPU_ENVIRONMENT_RULES, 'this environment', reasons, 'environment key');
 }
 
-// A normal map on geometry that carries glTF tangents is shaded with the supplied tangent frame in WebGL2; WebGPU builds the frame from derivatives.
+// A normal map on geometry that carries glTF tangents uses the supplied tangent frame on both backends (src/glaze-webgpu-tangents.js).
+// A detail normal map on such geometry stays on WebGL2: its fragment shader calls the detail blend before declaring it.
 function hasSuppliedTangents(part) {
   return [part.geometry, ...(part.lods ?? []).map(level => level?.geometry)].some(geometry => Boolean(geometry?.tangents));
 }
 
 function checkPart(part, reasons) {
-  if ((part?.material?.normalMap || part?.material?.detailNormalMap) && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
+  if (part?.material?.detailNormalMap && hasSuppliedTangents(part)) reasons.push('a detail normal map on geometry with glTF tangents requires WebGL2 (#4360)');
   // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
   if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
-  // The WebGPU shadow and blend passes read texture alpha through UVs, so a box-mapped colour map's alpha would differ.
-  if (part?.material?.boxMapScale > 0 && ['mask', 'blend'].includes(part.material.alphaMode)) reasons.push('box mapping with alphaMode mask or blend requires WebGL2 (#4360)');
   const heightReason = heightParallaxRefusal(part?.material);
   if (heightReason) reasons.push(heightReason);
   const detailReason = detailNormalRefusal(part?.material);
