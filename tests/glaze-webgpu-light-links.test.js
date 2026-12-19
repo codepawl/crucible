@@ -74,12 +74,12 @@ test('the agent scene masks reach the instance record: the sun and the named lig
 });
 
 test('the lit shader skips the sun, each point light, spot light and area light whose bit is clear', () => {
-  assert.match(INSTANCE_STRUCT_WGSL, /lightLink: vec4<f32>/);
-  assert.match(createWebGpuObjectIdShader(), /lightLink: vec4<f32>/, 'the object id shader reads the same record layout');
+  assert.match(INSTANCE_STRUCT_WGSL, /lightLinkingSlot: vec4<f32>/);
+  assert.match(createWebGpuObjectIdShader(), /lightLinkingSlot: vec4<f32>/, 'the object id shader reads the same record layout');
   assert.match(LIGHT_LINK_WGSL, /u32\(link\.x\) \| \(u32\(link\.y\) << 16u\)/);
   for (const hasBaseMap of [true, false]) {
     const shader = createWebGpuOpaqueShader({ hasBaseMap });
-    assert.match(shader, /let linkMask = lightLinkMask\(instance\.lightLink\);/);
+    assert.match(shader, /let linkMask = lightLinkMask\(instance\.lightLinkingSlot\);/);
     assert.match(shader, /keyColor \* visibility \* shadowTint \* f32\(lightLinked\(linkMask, 0u\)\)/, 'the sun colour is scaled by its bit');
     assert.match(shader, new RegExp(`index < pointCount; index \\+= 1u\\) \\{\\n    if \\(!lightLinked\\(linkMask, ${POINT_FIRST_BIT}u \\+ index\\)\\) \\{\\n      continue;`));
     assert.match(shader, new RegExp(`index < areaCount; index \\+= 1u\\) \\{\\n    if \\(!lightLinked\\(linkMask, ${AREA_FIRST_BIT}u \\+ index\\)\\) \\{\\n      continue;`));

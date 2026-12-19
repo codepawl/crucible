@@ -163,7 +163,7 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   alphaAndMaterial: vec4<f32>,
   coatLobe: vec4<f32>,
   sheenLobe: vec4<f32>,
-  lightLink: vec4<f32>,
+  lightLinkingSlot: vec4<f32>,
   subsurfaceLobe: vec4<f32>,
   subsurfaceColor: vec4<f32>,
 };`;
@@ -902,7 +902,7 @@ ${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${water ? `${wa
   }
 
 ${water?.visibility ?? ''}
-  let linkMask = lightLinkMask(instance.lightLink);
+  let linkMask = lightLinkMask(instance.lightLinkingSlot);
   var radiance = vec3<f32>(0.0);
   var blendSpecular = vec3<f32>(0.0);
 
