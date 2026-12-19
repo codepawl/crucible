@@ -76,7 +76,7 @@ function canvasPng(source, width, height) {
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
-async function parityRender({ recipe, lookData, backend, width, height, time, textures }) {
+async function parityRender({ recipe, lookData, backend, width, height, time, textures, warmup }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   const scene = buildScene(recipe, time);
@@ -97,8 +97,13 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   document.body.append(canvas);
   const renderer = backend === 'webgl2' ? await createWebGl2Renderer(canvas, parts, options, frame) : await createGlazeRenderer(canvas, parts, { ...options, backend });
   try {
+    // A warm-up frame draws first from another view at an earlier time, so an adapting effect (auto exposure) arrives at the frame with history.
+    if (warmup) renderer.render({ ...frame, ...warmup });
     renderer.render(frame);
-    return { support, png: canvasPng(canvas, width, height), drawnBy: renderer.constructor.name };
+    // The canvas is copied before the readback awaits, because a WebGPU canvas is blank once the page yields.
+    const png = canvasPng(canvas, width, height);
+    const autoExposure = backend === 'webgpu' ? await renderer.readAutoExposure() : renderer.autoExposure;
+    return { support, png, drawnBy: renderer.constructor.name, autoExposure: autoExposure ?? undefined };
   } finally {
     renderer.dispose?.();
     canvas.remove();

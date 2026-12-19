@@ -189,7 +189,7 @@ const EFFECT_RULES = Object.freeze({
   ambientOcclusionRadius: refuse('ambient occlusion requires WebGL2 (#4361)', () => true),
   vignette: DRAWN,
   grain: DRAWN,
-  autoExposure: refuse('auto exposure requires WebGL2 (#4361)'),
+  autoExposure: DRAWN,
   saturation: DRAWN,
   contrast: DRAWN,
   temperature: DRAWN,
@@ -211,6 +211,7 @@ const POST_PASS_EFFECTS = Object.freeze({
   temperature: value => value !== undefined && value !== 0,
   dither: value => value === true,
   depthOfField: blur => blur?.blur > 0,
+  autoExposure: value => value !== undefined,
 });
 
 function checkEffects(effects, hdr, reasons) {

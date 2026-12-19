@@ -840,9 +840,11 @@ function syncMeshBlend(record) {
 const PROFILE_FRAME_SECONDS = 1 / 60;
 
 // effects.autoExposure picks its exposure from a drawn frame, so scene_inspect draws one at time 0 and reports what the meter chose.
+// The WebGPU meter runs on the GPU and answers only through an asynchronous read, so this synchronous report measures on WebGL2 until the next edit.
 function reportChosenExposure(record, inspection) {
   const autoExposure = inspection.look?.autoExposure;
   if (!autoExposure || !record.renderer) return;
+  if (record.renderer.previewBackend === 'webgpu') pinWebGl2(record, 'the chosen exposure is read from the WebGL2 meter');
   draw(record, 0);
   const chosen = record.renderer.autoExposure;
   if (chosen) autoExposure.chosen = { exposure: chosen.exposure, target: chosen.target, meteredLuminance: chosen.luminance };

@@ -963,10 +963,13 @@ export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
 // resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
+// reserved: room for the occlusion pass. exposure: the auto exposure scale (1 when off), then three free slots.
 struct PostUniforms {
   resolution: vec4<f32>,
   grade: vec4<f32>,
   finish: vec4<f32>,
+  reserved: vec4<f32>,
+  exposure: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> post: PostUniforms;
 @group(0) @binding(3) var bloomTexture: texture_2d<f32>;
@@ -1019,6 +1022,8 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   if (post.finish.y > 0.0) {
     color += textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
   }
+  // Auto exposure scales the frame, bloom included, before the tone map (src/auto-exposure.js).
+  color = color * post.exposure.x;
   let mapped = selectedViewTransform(color);
   color = pow(mapped, vec3<f32>(1.0 / 2.2));
   // The grade runs on the display colour, in the order of the WebGL2 post pass.
