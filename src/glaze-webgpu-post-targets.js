@@ -1,8 +1,9 @@
-// The optional targets of the WebGPU post pass: the bloom pyramid, the depth of field scene texture and the occlusion target. Each is made
+// The optional targets of the WebGPU post pass: the bloom pyramid, the depth of field and motion blur scene textures and the occlusion target. Each is made
 // on the first frame that needs it, so a scene without the effect pays nothing, and all are released when the frame size changes. The
 // methods are installed on `WebGPUGlazeRenderer` so the renderer file stays at its size (#3381); they read the renderer's own fields.
 import { WebGpuAmbientOcclusion } from './glaze-webgpu-ambient-occlusion.js';
 import { WebGpuDepthOfField } from './glaze-webgpu-depth-of-field.js';
+import { WebGpuMotionBlur } from './glaze-webgpu-motion-blur.js';
 import { WebGpuBloomChain } from './glaze-webgpu-post.js';
 
 export const postTargetMethods = {
@@ -25,9 +26,11 @@ export const postTargetMethods = {
   releasePostTargets() {
     this.bloomChain?.dispose();
     this.depthOfField?.dispose();
+    this.motionBlur?.dispose();
     this.ambientOcclusion?.dispose();
     this.bloomChain = null;
     this.depthOfField = null;
+    this.motionBlur = null;
     this.ambientOcclusion = null;
   },
 
@@ -39,6 +42,18 @@ export const postTargetMethods = {
 
   ensureDepthOfField() {
     this.depthOfField ??= new WebGpuDepthOfField(this.device, {
+      sampler: this.postSampler,
+      depthView: this.msaaDepthView,
+      samples: this.samples,
+      width: this.targetWidth,
+      height: this.targetHeight,
+      colorFormat: this.hdrColorFormat,
+      bytesPerPixel: this.hdrColorFormat === 'rgba16float' ? 8 : 4,
+    });
+  },
+
+  ensureMotionBlur() {
+    this.motionBlur ??= new WebGpuMotionBlur(this.device, {
       sampler: this.postSampler,
       depthView: this.msaaDepthView,
       samples: this.samples,
