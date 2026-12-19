@@ -876,6 +876,62 @@ test('a scene with no reflection probe draws with a zero probe block and never b
   }
 });
 
+test('WebGPUGlazeRenderer draws water with its own uniform block and the parts under it with a shared one (#4364)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const quad = {
+      positions: new Float32Array([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1]),
+      normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      indices: new Uint32Array([0, 2, 1, 0, 3, 2]),
+    };
+    const at = y => Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, y, 0, 1]);
+    const water = { name: 'pond', geometry: quad, matrix: at(0), material: { tag: 'water', color: [0.02, 0.05, 0.08], roughness: 0.1, absorption: [0.4, 0.1, 0.05], turbidity: 0.3 } };
+    const bed = { name: 'bed', geometry: quad, matrix: at(-1), material: { color: [0.5, 0.5, 0.5], roughness: 0.8 } };
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, [water, bed], { samples: 4, hdr: true, ground: false });
+
+    const waterBatch = renderer.batches.find(batch => batch.parts[0] === water);
+    const bedBatch = renderer.batches.find(batch => batch.parts[0] === bed);
+    assert.equal(waterBatch.water.surface, true);
+    assert.equal(bedBatch.water.surface, false);
+    assert.equal(waterBatch.water.uniformBuffer.label, 'glaze-webgpu-water-uniforms');
+    assert.equal(bedBatch.water.uniformBuffer, renderer.waterBodyUniformBuffer);
+    assert.equal(waterBatch.castShadow, false, 'a water sheet casts no sun shadow unless asked, as on WebGL2');
+    assert.ok(waterBatch.levels[0].skyVisibilityBuffer, 'the foam reads one sky visibility value per vertex');
+    // Binding 2 is the clip plane block every lit batch binds, so the water uniforms take binding 3.
+    assert.equal(waterBatch.water.identity.entries.find(entry => entry.binding === 3).resource.buffer, waterBatch.water.uniformBuffer);
+    assert.equal(waterBatch.water.identity.entries.find(entry => entry.binding === 2).resource.buffer, waterBatch.clipBuffer);
+
+    const writesBefore = mock.created.writeBuffers.length;
+    renderer.render({ eye: [0, 2, 4], target: [0, 0, 0], fov: 45, rippleTime: 0.5, waterRipple: [0, 0, 0] });
+    const waterWrites = mock.created.writeBuffers.slice(writesBefore).filter(write => write.label.startsWith('glaze-webgpu-water'));
+    assert.deepEqual(waterWrites.map(write => write.label).sort(), ['glaze-webgpu-water-body-uniforms', 'glaze-webgpu-water-uniforms']);
+    const waterPipeline = mock.created.pipelines.find(pipeline => pipeline.label?.endsWith(':w2'));
+    assert.match(waterPipeline.vertex.module.code, /@location\(6\) skyVisibility: f32/);
+    assert.equal(waterPipeline.vertex.buffers.at(-1).attributes[0].shaderLocation, 6);
+    assert.ok(mock.created.pipelines.some(pipeline => pipeline.label?.endsWith(':w1')), 'the bed draws with the underwater variant');
+
+    // A lone water part may change its look, since its block is packed from it each frame. A part that becomes or stops being water may not.
+    renderer.updateParts([{ ...water, material: { ...water.material, foamWidth: 0.4 } }, bed]);
+    assert.throws(() => renderer.updateParts([{ ...water, material: bed.material }, bed]), /Water changes require a new renderer: pond/);
+    assert.throws(() => renderer.updateParts([water, { ...bed, material: water.material }]), /Water changes require a new renderer: bed/);
+    renderer.updateParts([water, bed]);
+    const dry = await createWebGpuGlazeRenderer(mock.canvas, [bed], { samples: 4, hdr: true, ground: false });
+    assert.equal(dry.waterModule, null);
+    assert.throws(() => dry.updateParts([{ ...bed, material: water.material }]), /Water changes require a new renderer: bed/);
+
+    dry.dispose();
+    renderer.dispose();
+    assert.ok(mock.created.buffers.every(buffer => buffer.destroyed));
+    assert.throws(() => new WebGPUGlazeRenderer({ device: mock.device }, [water], {}), /water module/);
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
 test('WebGPUGlazeRenderer blurs through the depth of field pass between the scene and bloom, and keeps the depth only for that frame (#4361)', async () => {
   const originalNavigator = globalThis.navigator;
   resetSharedWebGpuDevice();
