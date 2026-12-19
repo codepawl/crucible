@@ -617,6 +617,14 @@ function paintCentredTextStack(context, box, blocks, textX, fontFamily) {
   });
 }
 
+// The empty media slot's two lines, centred as a pair in the dashed drop area below the slot's top bar.
+function placeholderBlocks(item) {
+  return [
+    { lines: [item.placeholderTitle], fontPx: 18, lineHeight: 24, weight: 600, color: '#ffffff', gap: 0 },
+    { lines: [item.placeholderHint], fontPx: 13, lineHeight: 18, weight: 400, color: 'rgba(255, 255, 255, 0.65)', gap: 2 },
+  ];
+}
+
 function paintTimelineItem(context, item, fontFamily) {
   const { box } = item;
   if (item.type === 'callout') paintCalloutLine(context, item);
@@ -680,13 +688,9 @@ export function paintOverlayFrame(context, evaluatedLayers, {
         context.strokeStyle = 'rgba(255, 255, 255, 0.28)';
         context.stroke();
         context.setLineDash([]);
-        context.fillStyle = '#ffffff';
-        context.font = `600 18px ${fontFamily}`;
         context.textAlign = 'center';
-        context.fillText(item.placeholderTitle, x + boxW / 2, y + boxH / 2 - 8);
-        context.fillStyle = 'rgba(255, 255, 255, 0.65)';
-        context.font = `400 13px ${fontFamily}`;
-        context.fillText(item.placeholderHint, x + boxW / 2, y + boxH / 2 + 16);
+        const dropArea = { x: innerX, y: innerY, width: innerW, height: innerH };
+        paintCentredTextStack(context, dropArea, placeholderBlocks(item), innerX + innerW / 2, fontFamily);
       }
     } else if (item.type === 'title') {
       const box = item.box;

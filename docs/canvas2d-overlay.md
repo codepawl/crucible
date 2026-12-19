@@ -26,6 +26,8 @@ Text is centred on the height of the capitals, not on the line box. The painter 
 - `cover` (the default) fills the frame and crops the overflow from the centre. Media is never stretched.
 - `contain` shows the whole media and leaves bars on the short side.
 
+An empty slot shows `placeholderTitle` and `placeholderHint` as one pair centred the same way in the dashed drop area, below the bar of a `browser` bezel.
+
 Any other value throws and names the allowed ones. Before the media reports a size (a video that has not loaded its first frame), it is drawn to fill the frame. `fitMediaRects(media, box, fit)` returns the source and destination rectangles for a custom painter, or `null` when the size is unknown.
 
 Before this option `frame2d` stretched the media to the frame, so a clip that is not the frame's shape now looks cropped. Set `fit: 'contain'` to keep the old whole-picture view without the stretch.

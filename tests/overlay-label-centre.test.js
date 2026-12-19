@@ -77,6 +77,16 @@ test('a legacy title card centres the stack of title and subtitle lines', () => 
   assertCentred(layers[0], texts);
 });
 
+test('an empty media slot centres its placeholder pair in the drop area below a browser bar', () => {
+  const { layers, texts } = paintOne({ overlays: [{ id: 'slot', type: 'frame2d', bezel: 'browser', start: 0, end: 5 }] });
+  const { box } = layers[0];
+  const browserBarHeight = 28;
+  const dropArea = { x: box.x + 6, y: box.y + browserBarHeight + 6, width: box.width - 12, height: box.height - browserBarHeight - 12 };
+  assert.deepEqual(texts.map(entry => entry.text), ['Drop media clip', 'MP4, WebM, or PNG']);
+  assertCentred({ box: dropArea }, texts);
+  for (const entry of texts) assert.equal(entry.x, dropArea.x + dropArea.width / 2);
+});
+
 test('a timeline callout centres its capitals', () => {
   const { layers, texts } = paintOne({ overlays: [{ id: 'pin', type: 'callout', text: 'Bar', target: [0, 0, 0], ...TIMELINE }] });
   assert.equal(texts.length, 1);
