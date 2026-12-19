@@ -363,10 +363,6 @@ body.site .showcase-credits a { color: var(--text); text-decoration: underline; 
 /* The footer keeps its own top margin, so the page adds none under the last section. */
 body.site.showcase > main { grid-template-columns: minmax(0, 1fr); padding-bottom: 0; }
 .showcase-cook { display: grid; gap: 20px; }
-#showcase-cook-title,
-#community-title { display: inline-flex; align-items: center; gap: 10px; }
-body.site #showcase-cook-title .section-icon,
-body.site #community-title .section-icon { width: 22px; height: 22px; flex: none; opacity: .82; }
 #community-email { display: inline-flex; align-items: center; gap: 7px; }
 body.site #community-email .icon { width: 15px; height: 15px; flex: none; }
 .showcase-cook-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }

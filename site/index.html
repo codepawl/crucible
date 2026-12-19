@@ -119,18 +119,18 @@
           id="prompt-input"
           class="composer-textarea"
           rows="1"
-          placeholder="Describe a 3D scene, lighting setup, or mesh edit..."
+          placeholder="Describe a 3D scene to build"
           aria-label="Describe a 3D scene, lighting setup, or mesh edit"
         ></textarea>
         <button type="submit" class="composer-send" aria-label="Prepare 3D prompt">
           <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-up"/></svg>
         </button>
       </form>
-      <div class="prompt-starters" role="group" aria-label="Starter prompts">
-        <button type="button" class="starter-btn" data-prompt="Build a sunlit forest cabin with volumetric god rays, pine trees, and morning mist">Sunlit forest cabin</button>
-        <button type="button" class="starter-btn" data-prompt="Create an exploded cutaway of a vintage brass microscope on a clean studio backdrop">Exploded microscope</button>
-        <button type="button" class="starter-btn" data-prompt="Retopologize a scanned sculpture into clean quads, unwrap UV islands, and bake normal maps">Clean quad retopo + UV</button>
-        <button type="button" class="starter-btn" data-prompt="Set up a 6-second turntable render of a matte ceramic coffee dripper with soft rim lighting">Studio product turntable</button>
+      <div class="prompt-starters" id="prompt-starters" role="group" aria-label="Suggested prompts">
+        <button type="button" class="starter-btn" data-prompt="A small timber cabin in a pine forest at sunrise, soft fog between the trees, slow push-in">Forest cabin at sunrise</button>
+        <button type="button" class="starter-btn" data-prompt="A matte ceramic coffee dripper on a turntable with soft rim light, one slow 360 degree orbit">Product turntable</button>
+        <button type="button" class="starter-btn" data-prompt="A rainy city street at night, neon shop signs reflecting in the puddles, camera gliding along the curb">Neon street in the rain</button>
+        <button type="button" class="starter-btn" data-prompt="An exploded view of a mechanical wristwatch, the parts float apart and settle back together">Exploded wristwatch</button>
       </div>
     </div>
   </section>
@@ -237,21 +237,6 @@
     </div>
   </section>
 
-  <section class="section" id="trailer" aria-labelledby="trailer-title">
-    <div class="inner">
-      <div class="heading-row">
-        <h2 id="trailer-title">Crucible Studio in 60 seconds</h2>
-        <nav aria-label="Trailer links"><a href="https://studio.codepawl.com">Open Crucible Studio</a><a href="https://studio.codepawl.com/pricing">Plans and pricing</a></nav>
-      </div>
-      <figure class="shot trailer-shot">
-        <video controls playsinline preload="metadata" poster="/previews/crucible-studio-trailer-poster.jpg" width="1280" height="720">
-          <source src="/previews/crucible-studio-trailer.mp4" type="video/mp4">
-          Your browser does not support video playback.
-        </video>
-      </figure>
-    </div>
-  </section>
-
   <section class="section" id="code" aria-labelledby="code-title">
     <div class="inner oat-band">
       <div class="editorial-head">
@@ -261,17 +246,23 @@
         </div>
       </div>
       <div class="split">
-        <div class="code-wrap"><pre class="code-block" data-language="javascript" data-highlight-lines="6-10">import { Glaze } from '@codepawlhq/crucible';
+        <div class="code-wrap"><pre class="code-block" data-language="javascript" data-highlight-lines="8-12">import { Glaze } from '@codepawlhq/crucible';
 import { loadGltf } from '@codepawlhq/crucible/addons/gltf';
 import { loadHdri } from '@codepawlhq/crucible/addons/hdri';
+
 const { parts } = await loadGltf('/airport.glb');
 const map = await loadHdri('/sky.hdr');
+
 const renderer = new Glaze(canvas, parts, {
   hdr: true,
   ground: false,
   environment: { map },
 });
-renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class="copy" type="button" aria-label="Copy the code example"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
+
+renderer.render({
+  eye: [58, 31, 84],
+  target: [-8, 3, -18],
+});</pre><button class="copy" type="button" aria-label="Copy the code example"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
         <figure class="shot"><img src="/previews/hero-teahouse.webp" width="1280" height="720" alt="A timber teahouse beside a reflection pond, rendered by Crucible from a GLB and an HDRI" loading="lazy"></figure>
       </div>
     </div>
