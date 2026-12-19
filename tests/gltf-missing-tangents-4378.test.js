@@ -4,7 +4,7 @@ import { parseGltf } from '../src/gltf.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { loadAllAgentSceneModules } from '../src/agent-scene-modules.js';
 import { assetCopyKey } from '../src/agent-scene-assets.js';
-import { describeGeometryOwner, validateGeometryTangents } from '../src/tangent-encoding.js';
+import { validateGeometryTangents } from '../src/tangent-encoding.js';
 
 // Issue #4378: a GLB whose material has a normalTexture and whose primitives carry POSITION, NORMAL and TEXCOORD_0 but no
 // TANGENT failed scene_create with "Geometry tangents must be a Float32Array ...". The loader generates the tangents; this
@@ -137,20 +137,6 @@ function assertDrawableTangents(scene) {
     assert.doesNotThrow(() => validateGeometryTangents(tangents, positions.length / 3));
   }
 }
-
-test('a tangent error names the part and material, what it found and how to fix it (#4378)', () => {
-  const owner = describeGeometryOwner({ name: 'wall/0' }, { name: 'Brick' });
-  assert.equal(owner, 'part "wall/0" (material "Brick")');
-  assert.equal(describeGeometryOwner(null, { name: 'Brick' }), 'material "Brick"');
-  assert.equal(describeGeometryOwner(null, {}), '');
-  assert.throws(() => validateGeometryTangents(new Float32Array(16), 2113, owner), error => {
-    assert.match(error.message, /^Geometry tangents of part "wall\/0" \(material "Brick"\) must be a Float32Array/);
-    assert.match(error.message, /for each of the 2113 vertices; got 16 values, which fit 4 vertices\./);
-    assert.match(error.message, /regenerate them for the new vertices, or drop geometry\.tangents/);
-    return true;
-  });
-  assert.throws(() => validateGeometryTangents([1, 0, 0, 1], 1), /got a plain array/);
-});
 
 test('a normal-mapped GLB without TANGENT places with generated tangents (#4378)', async () => {
   const scene = await sceneOf([square(2, 0)]);

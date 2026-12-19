@@ -1,1 +1,1 @@
-- A normal-mapped glTF room without TANGENT no longer fails `scene_create`: the floor sky trace keeps its tangents when it cuts the floor, and a tangent error names the part and material (#4378)
+- A normal-mapped glTF room without TANGENT no longer fails `scene_create`: the floor sky trace keeps its tangents when it cuts the floor (#4378)

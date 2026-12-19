@@ -3,7 +3,7 @@ import { resolveBackground, clearColourFor } from './clear-colour.js';
 import { materialTags, MAX_MORPH_TARGETS, registeredFeatureCode, requireFeatureCode, requireHeightParallaxSupport, deformationSupport, requireDeformationSupport, texturedReplaceSupport, textureUpdateSupport, bloomPyramidSupport } from './shader-registry.js';
 import { mat4, mat3 } from 'gl-matrix';
 import { BLEND_FACTORS } from './blend-output.js';
-import { describeGeometryOwner, packNormalsWithTangents, validateGeometryTangents } from './tangent-encoding.js';
+import { packNormalsWithTangents, validateGeometryTangents } from './tangent-encoding.js';
 import { SPLAT_UNITS, requireSplatSupport, layerTextureSupport, LIGHT_SHADING_FEATURE, WETNESS_FEATURE, HEIGHT_MAP_FEATURE, DETAIL_NORMAL_FEATURE, FRAGMENT_SHADOW_POSITION_FEATURE, FADING_SHADOWS_FEATURE, VERTEX_OPACITY_FEATURE, SHADING_MODES, LIGHT_SHADING_MAXIMUM_SAMPLES, createVertexShader, TANGENT_FEATURE, vertexShader, liquidFragmentSource, createFragmentShader, liquidPassDrawer, createDepthFragmentShader, createBenchmarkVertexShader, benchmarkFragmentShader, viewTransformShader, createDepthVertexShader } from './shaders.js';
 import { asGlazeBackend, backendFor, createGlazeBackend, isGlazeBackend } from './glaze-backend.js';
 import { postFragment, createPostFragment, GRID_MOTION_STEP, GRID_DETAIL_STEP, NOISE_OCTAVES_STEP, localVolumeKindSteps, POST_STEPS, POST_STEPS_WITH_OPTIONAL_CODE, skyFragment } from './post.js';
@@ -1674,10 +1674,10 @@ export class CrucibleRenderer {
     backend.uniform2fv(uniforms.wearDirtShape, values.dirtShape);
   }
 
-  /** Binds the geometry's vertex buffers and attributes into the bound vertex array. `part`, when given, names the mesh in a tangent error. */
-  bindGeometryAttributes(geometry, material, part = null) {
+  /** Binds the geometry's vertex buffers and attributes into the bound vertex array. */
+  bindGeometryAttributes(geometry, material) {
     const backend = backendFor(this);
-    if (geometry.tangents !== undefined) validateGeometryTangents(geometry.tangents, geometry.positions.length / 3, describeGeometryOwner(part, material));
+    if (geometry.tangents !== undefined) validateGeometryTangents(geometry.tangents, geometry.positions.length / 3);
     let geometryBuffers = this.geometryBuffers.get(geometry);
     if (!geometryBuffers) {
       geometryBuffers = new Map();
@@ -1753,7 +1753,7 @@ export class CrucibleRenderer {
     const geometry = (ranked && batch.flushOrder?.geometry) || levelSet.levelGeometries[level];
     const vertexArray = backend.createVertexArray();
     backend.bindVertexArray(vertexArray);
-    this.bindGeometryAttributes(geometry, batch.parts[0].material, batch.parts[0]);
+    this.bindGeometryAttributes(geometry, batch.parts[0].material);
     if (batch.flushIndexBuffer && ranked) backend.bindElementBuffer(batch.flushIndexBuffer);
     const instanceBuffer = backend.createBuffer();
     this.buffers.push(instanceBuffer);
@@ -1860,7 +1860,7 @@ export class CrucibleRenderer {
     const flushOrder = flushOrderOf(parts[0]);
     // A cut geometry carries the ranked order as its own indices. Without cuts the ranked order replaces the geometry's
     // index buffer in this vertex array only; the vertex buffers stay shared.
-    this.bindGeometryAttributes(flushOrder?.geometry ?? geometry, parts[0].material, parts[0]);
+    this.bindGeometryAttributes(flushOrder?.geometry ?? geometry, parts[0].material);
     const flushIndexBuffer = flushOrder && !flushOrder.geometry ? this.uploadBuffer('element', flushOrder.indices) : null;
     const stride = INSTANCE_STRIDE;
     const instanceData = new Float32Array(parts.length * stride);

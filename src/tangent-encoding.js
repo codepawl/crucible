@@ -63,26 +63,9 @@ export function packNormalsWithTangents(normals, tangents) {
   return packed;
 }
 
-/** `part "wall/0" (material "Brick")` for a geometry error, from whichever of the two names are known; empty when neither is. */
-export function describeGeometryOwner(part, material) {
-  const partName = part?.name ? `part ${JSON.stringify(String(part.name))}` : '';
-  const materialName = material?.name ? `material ${JSON.stringify(String(material.name))}` : '';
-  if (partName && materialName) return `${partName} (${materialName})`;
-  return partName || materialName;
-}
-
-function describeTangentsFound(tangents) {
-  if (!(tangents instanceof Float32Array)) return `got ${tangents === null ? 'null' : Array.isArray(tangents) ? 'a plain array' : typeof tangents === 'object' ? tangents.constructor?.name ?? 'an object' : typeof tangents}`;
-  return `got ${tangents.length} values, which fit ${tangents.length / 4} vertices`;
-}
-
-/**
- * Throws with what to pass when `tangents` is not four floats for each of the `vertexCount` vertices. `owner` names the part
- * and material (such as `part "wall/0" (material "Brick")`), so the error says which mesh to look at (#4378).
- */
-export function validateGeometryTangents(tangents, vertexCount, owner = '') {
+/** Throws with what to pass when `tangents` is not four floats for each of the `vertexCount` vertices. */
+export function validateGeometryTangents(tangents, vertexCount) {
   if (!(tangents instanceof Float32Array) || tangents.length !== vertexCount * 4) {
-    const subject = owner ? `Geometry tangents of ${owner}` : 'Geometry tangents';
-    throw new TypeError(`${subject} must be a Float32Array of four values (x, y, z, handedness) for each of the ${vertexCount} vertices; ${describeTangentsFound(tangents)}. A step that rebuilds the mesh (a cut, weld or simplify) kept the tangents of the old vertices: regenerate them for the new vertices, or drop geometry.tangents so the normal map shades with screen derivatives.`);
+    throw new TypeError(`Geometry tangents must be a Float32Array of four values (x, y, z, handedness) for each of the ${vertexCount} vertices.`);
   }
 }
