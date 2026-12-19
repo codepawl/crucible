@@ -58,6 +58,10 @@ test('the body of a flat water sheet packs its level, optics and footprint', () 
   assert.deepEqual(slot(packed, 2), [-3, -3, 3, 3]);
   assert.equal(packed[10 * 4], Math.fround(0.2), 'the first volume level');
   assert.deepEqual(slot(packed, 27), [1, 0, 2, 1.5]);
+  // An explicit absorption beats the preset, as resolveWaterMaterial decides for WebGL2.
+  packWaterUniforms(packed, { body: findSceneWaterBody([sheetPart({ material: { waterPreset: 'river', absorption: [0.1, 0.2, 0.3] } })]) });
+  assert.deepEqual(slot(packed, 1).slice(0, 3), [0.1, 0.2, 0.3].map(Math.fround));
+  assert.equal(packed[1], 0.75, 'the river preset turbidity');
   assert.equal(findSceneWaterBody([sheetPart({ material: { tag: 'surface' } })]), null);
 });
 
