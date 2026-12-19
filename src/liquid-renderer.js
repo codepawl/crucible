@@ -66,7 +66,7 @@ function vertexSourceForLiquid(renderer, vertexSource) {
 function ensureLiquidProgram(renderer, environmentSpecularUnit, vertexSource, fragmentSource, backend = backendFor(renderer)) {
   const layerShader = renderer.frameDraws?.glassShader;
   const mapped = Boolean(layerShader && renderer.batches.some(batch => batch.layerState?.[9] > 0 && batch.mapState?.slice(0, 5).some(Boolean)));
-  if (renderer.liquidProgram && layerShader === renderer.liquidLayerShader && mapped === renderer.mappedGlass) return;
+  if (renderer.liquidProgram && layerShader === renderer.liquidLayerShader && mapped === Boolean(renderer.mappedGlass)) return;
   if (renderer.liquidProgram) backend.deleteProgram(renderer.liquidProgram);
   renderer.liquidLayerShader = layerShader;
   renderer.mappedGlass = mapped;

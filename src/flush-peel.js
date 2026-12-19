@@ -110,7 +110,8 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const pixels = width * height;
   const uniform = name => gl.getUniformLocation(renderer.program, name);
   const phase = uniform('layerPass');
-  const required = (renderer.memoryPlan?.estimatedBytes ?? 0) + pixels * 12;
+  const tree = glass && renderer.frameDraws.rayTree;
+  const required = (renderer.memoryPlan?.estimatedBytes ?? 0) + pixels * 12 + (tree?.byteLength ?? 0);
   if (!phase || pixels * 12 > 256 * 1048576 || (required > renderer.memoryBudgetMiB * 1048576 && !renderer.growAutomaticBudgetTo(required))) {
     incomplete('transparent layer storage');
     if (glass) drawGlass(0);
@@ -124,7 +125,6 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const savedReplay = gl.getParameter(gl.TEXTURE_BINDING_2D);
   gl.activeTexture(gl.TEXTURE0 + unit - 2);
   const savedRays = gl.getParameter(gl.TEXTURE_BINDING_2D);
-  const tree = renderer.frameDraws.rayTree;
   const rays = glass && tree ? gl.createTexture() : null;
   if (rays) {
     gl.bindTexture(gl.TEXTURE_2D, rays);

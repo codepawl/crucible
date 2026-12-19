@@ -1,5 +1,32 @@
 import { vec3 } from 'gl-matrix';
 
+function raySurface(view) {
+  const { material, clipPlanes } = view.source;
+  return !(material.transmission > 0 || ['blend', 'add'].includes(material.alphaMode) || clipPlanes?.length);
+}
+
+// The camera can move without changing the world tree. Animated and live views
+// carry fresh geometry. Snapshot mutable matrices and material channels by value.
+export function cachedGlassTree(accurate) {
+  let previous;
+  let tree;
+  return (views, incomplete) => {
+    const surfaces = views.filter(raySurface);
+    const keys = surfaces.map(({ geometry, matrix, source: { material } }) => [
+      geometry, ...matrix, ...(material.color ?? []), ...(material.emissiveColor ?? []), material.emission,
+    ]);
+    if (previous?.length === keys.length && keys.every((key, i) =>
+      key.length === previous[i].length && key.every((value, j) => value === previous[i][j]))) return tree;
+    let complete = true;
+    tree = glassTree(surfaces, accurate, (part, count) => {
+      complete = false;
+      incomplete(part, count);
+    });
+    previous = complete ? keys : null;
+    return tree;
+  };
+}
+
 // Preorder, four RGBA texels per node. A box carries the first index after
 // its subtree. A leaf carries a triangle and the material's diffuse and
 // emissive colours. Both shaders walk this without a recursion stack.
@@ -10,7 +37,7 @@ export function glassTree(views, accurate, incomplete) {
   for (const view of views) {
     const { geometry, matrix, source } = view;
     const material = source.material;
-    if (material.transmission > 0 || ['blend', 'add'].includes(material.alphaMode) || source.clipPlanes?.length) continue;
+    if (!raySurface(view)) continue;
     const { indices, positions } = geometry;
     if (triangles.length + indices.length / 3 > maximum) {
       incomplete('glass ray geometry', indices.length / 3);

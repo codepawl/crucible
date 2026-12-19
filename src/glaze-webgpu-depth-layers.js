@@ -117,6 +117,7 @@ export class WebGpuDepthLayers {
     this.targets = [];
     this.rays?.destroy();
     this.rays = null;
+    this.rayData = null;
     this.block?.buffer.destroy();
     this.block = null;
     this.exits?.dispose();
@@ -188,7 +189,8 @@ export class WebGpuDepthLayers {
         this.rays = renderer.device.createBuffer({ size: data.byteLength, usage: usage.STORAGE | usage.COPY_DST });
         this.bindings = new WeakMap();
       }
-      renderer.device.queue.writeBuffer(this.rays, 0, data);
+      if (this.rayData !== data) renderer.device.queue.writeBuffer(this.rays, 0, data);
+      this.rayData = data;
     }
     renderer.depthReport.layers = { bound, limit, block: this.block ? BLOCK : 1 };
     const order = batch => batch.glass ? 0 : batch.alphaMode === 'add' ? 2 : 1;

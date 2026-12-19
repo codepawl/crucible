@@ -43,13 +43,14 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
       const { box } = await import('/src/geometry.js');
       const results = [];
       const frame = { eye: [0, 0, 3], target: [0, 0, 0], time: 0, fov: 45 };
-      async function draw(native, mode, parts, samples = 4) {
+      async function draw(native, mode, parts, samples = 4, smallBudget = false) {
         const canvas = document.createElement('canvas');
         canvas.width = 160;
         canvas.height = 128;
         canvas.style.cssText = 'width:160px;height:128px';
         document.body.append(canvas);
         const options = { resolveCoplanar: coplanarMode(mode), ground: false, pixelRatio: 1, hdr: true, depth: true, samples };
+        if (smallBudget) options.memoryBudgetMiB = 2;
         const renderer = native ? await WebGPUGlazeRenderer.create(canvas, parts, options) : new CrucibleRenderer(canvas, parts, options);
         try {
           const device = renderer.device;
@@ -69,6 +70,7 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
             renderer.updateParts(parts);
           }
           renderer.render(frame);
+          if (smallBudget && renderer.depthReport.layers.block !== 1) throw Error('Expected single-depth fallback');
           if (parts.length === 257) {
             const layers = renderer.depthReport.layers;
             if (layers.limit !== 257 || (native && layers.block !== 8)) throw Error(JSON.stringify(layers));
@@ -106,6 +108,10 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
           paint.fillRect(0, 0, 2, 2);
           pane.material.map = { image };
           pane.geometry.uvs = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
+          pane.morph = createMorphPose(1);
+          pane.geometry.morphTargets = [{ positions: new Float32Array(12).fill(0.01) }];
+          pane.morph.weights[0] = 1;
+          pane.material.thickness = 0.03;
           const mapped = await draw(native, mode, [wall, pane]);
           // The right ray exits the pane beyond the viewport. Even the nearest
           // edge of the backdrop lies outside the camera frustum (x > 5.18).
@@ -161,6 +167,10 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
             return layer;
           });
           const foreground = await draw(native, mode, layers.reverse());
+          if (native) {
+            const fallback = await draw(native, mode, layers, 4, true);
+            if (JSON.stringify(fallback) !== JSON.stringify(foreground)) throw Error('Depth block changed the result');
+          }
           const stack = Array.from({ length: 40 }, (_, i) => panel('face' + i, i === 39 ? blue : red));
           for (const face of stack) face.geometry = stack[0].geometry;
           const solid = await draw(native, mode, stack);

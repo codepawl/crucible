@@ -1,4 +1,4 @@
-import { glassTree } from './flush-glass-tree.js';
+import { cachedGlassTree } from './flush-glass-tree.js';
 import { traceGlassShader } from './flush-glass-rays.js';
 import { bindGlassMaps, mapGlass } from './flush-glass-maps.js';
 import { depthLayerOf, frameFlushes, MAXIMUM_FLUSH_RANK, setFlushOrder } from './depth-layer.js';
@@ -200,6 +200,7 @@ function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
 
 export function activateDepthMode(parts, mode, report = () => {}, measure) {
   const accurate = mode === 'accurate';
+  const rayTree = cachedGlassTree(accurate);
   for (const part of parts) setFlushOrder(part, null);
   function resolve(renderer, frame, environment, passMode) {
     if (renderer.benchmark) return null;
@@ -219,7 +220,7 @@ export function activateDepthMode(parts, mode, report = () => {}, measure) {
     if (accurate && missing) throw new RangeError('Accurate depth could not resolve ' + missing.part + '. Simplify the contact or select realtime.');
     const draws = commands(renderer, frame, ranked, accurate, incomplete, passMode);
     if (renderer.batches.some(batch => batch.parts.some(({ material }) => material.transmission > 0 && material.thickness > 0))) {
-      draws.rayTree = glassTree(views, accurate, incomplete);
+      draws.rayTree = rayTree(views, incomplete);
     }
     return draws;
   }
