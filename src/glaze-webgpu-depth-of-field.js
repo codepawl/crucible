@@ -55,7 +55,12 @@ fn pixelRotation(glPixel: vec2<f32>) -> f32 {
 fn depthAt(coordinate: vec2<f32>) -> f32 {
   let size = vec2<i32>(lens.resolution.xy);
   let texel = clamp(vec2<i32>(floor(coordinate * lens.resolution.xy)), vec2<i32>(0), size - vec2<i32>(1));
-  return textureLoad(sceneDepth, vec2<i32>(texel.x, size.y - 1 - texel.y), 0);
+  let pixel = vec2<i32>(texel.x, size.y - 1 - texel.y);
+${multisampled ? `  var nearest = 1.0;
+  for (var index = 0u; index < textureNumSamples(sceneDepth); index++) {
+    nearest = min(nearest, textureLoad(sceneDepth, pixel, i32(index)));
+  }
+  return nearest;` : '  return textureLoad(sceneDepth, pixel, 0);'}
 }
 
 fn worldPointAt(coordinate: vec2<f32>) -> vec3<f32> {

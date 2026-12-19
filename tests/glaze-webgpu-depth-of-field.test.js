@@ -58,6 +58,15 @@ test('the depth texture type follows the sample count', () => {
   assert.doesNotMatch(single, /multisampled/);
 });
 
+test('a multisampled depth takes the nearest sample, so an edge pixel keeps the depth of the object in front', () => {
+  const multisampled = createWebGpuDepthOfFieldShader({ multisampled: true });
+  assert.match(multisampled, /index < textureNumSamples\(sceneDepth\)/);
+  assert.match(multisampled, /nearest = min\(nearest, textureLoad\(sceneDepth, pixel, i32\(index\)\)\)/);
+  const single = createWebGpuDepthOfFieldShader({ multisampled: false });
+  assert.doesNotMatch(single, /textureNumSamples/);
+  assert.match(single, /return textureLoad\(sceneDepth, pixel, 0\);/);
+});
+
 function fakeDevice() {
   const record = { textures: [], buffers: [], passes: [], writes: [], layouts: [], bindGroups: [], pipelines: [] };
   const device = {
