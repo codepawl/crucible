@@ -1,3 +1,5 @@
+import { LIGHT_UV_LOCATION } from './glaze-webgpu-light-map.js';
+
 // The indexed draw the WebGPU Glaze passes share: bind the vertex streams a pass reads, then draw `instanceCount` instances from `firstInstance`.
 
 // A water surface also reads its sky visibility stream (src/glaze-webgpu-water.js).
@@ -6,6 +8,7 @@ export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance
   if (withNormal) {
     pass.setVertexBuffer(1, geometry.normalBuffer);
     if (withUv) pass.setVertexBuffer(2, geometry.uvBuffer);
+    if (withUv && geometry.lightUvBuffer) pass.setVertexBuffer(LIGHT_UV_LOCATION, geometry.lightUvBuffer);
   } else if (withUv) {
     pass.setVertexBuffer(1, geometry.uvBuffer);
   }
