@@ -15,6 +15,8 @@ import { readEnvironmentVariable } from '../src/environment-variable.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { resolveJobRoot } from './agent-job-root.mjs';
 import { createGpuQueueFromFlags } from './agent-gpu-queue.mjs';
+import { boundedInput, requestLimit } from './large-scene-transfer.mjs';
+import { LARGE_SCENE } from '../src/large-scene.js';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import { describeSchemaInputsWithReceivedValues } from './mcp-input-errors.mjs';
@@ -812,7 +814,7 @@ function motionTrack(kind, property, value, tangent) {
       time: z.number().min(0).max(30), value,
       inTangent: tangent.optional(), outTangent: tangent.optional(),
       easing: easingField,
-    })).min(1).max(MAX_KEYS_PER_TRACK),
+    })).min(1).max(LARGE_SCENE.maxKeyframesPerTrack),
     ...trackEffectFields,
   });
 }
@@ -989,7 +991,7 @@ const motion = z.strictObject({
     motionTrack('morph', 'weight', unit, finite),
     motionTrack('geometry', 'oceanTime', finite.min(-1e6).max(1e6), finite),
     lookTrack,
-  ], { error: motionTrackUnionMessage })).max(128).optional().describe('Keyframe tracks; leave out for a motion made only of drivers, ik or constraints.'),
+  ], { error: motionTrackUnionMessage })).max(LARGE_SCENE.maxTracks).optional().describe('Keyframe tracks; leave out for a motion made only of drivers, ik or constraints.'),
 }).describe('One absolute-time procedural clip. Local node transforms propagate through parents. Cubic tangents are derivatives per second. Backend checks references, duplicate tracks, 2048 total keys and every sampled pose.');
 const physicsCompoundPart = z.strictObject({
   shape: z.enum(['box', 'ball', 'capsule', 'cylinder', 'cone']),
@@ -1536,6 +1538,9 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
       } catch (error) {
         const message = withVersionHint(readableErrorMessage(error), version);
         const sceneMissing = CREATE_TOOLS.has(name);
+        if (sceneMissing && /Target page, context or browser has been closed|Target crashed/.test(message)) {
+          return { isError: true, content: [{ type: 'text', text: `${name} failed: ${message} The preview closed. Check the local GPU and available memory, reduce asset sizes and retry creation.` }] };
+        }
         return { isError: true, content: [{ type: 'text', text: `${name} failed: ${message}${sceneMissing ? ` ${SCENE_NOT_CREATED_ADVICE}` : ''}` }] };
       }
       };
@@ -1586,13 +1591,14 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
       structuredContent: payload,
     };
   };
-  register('scene_create', 'Create a scene from a JSON recipe; returns sessionId.', z.strictObject({ recipe: activeRecipeSchema }), { ...edit, destructiveHint: false }, async argumentsValue => {
+  register('scene_create', 'Create a scene or estimate its resource needs.', z.strictObject({ recipe: activeRecipeSchema, estimateOnly: z.boolean().optional() }), { ...edit, destructiveHint: false }, async argumentsValue => {
     if (argumentsValue.recipe?.schemaVersion === 2) {
       const preflight = compileSceneV2(argumentsValue.recipe);
       if (!preflight.ok) {
         return diagnosticFailureResult('scene_create', preflight, SCENE_NOT_CREATED_ADVICE);
       }
     }
+    if (argumentsValue.estimateOnly) return jsonResult(await runtime.estimateScene(argumentsValue));
     const created = stripLintIfDisabled(await runtime.create(argumentsValue));
     if (created?.sessionId) {
       sessionSchemaVersions.delete(created.sessionId);
@@ -1801,6 +1807,11 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
     if (name === '--allow-addon') allowedAddonNames.push(value);
     else options[name.slice(2)] = name === '--memory' || name === '--max-asset-bytes' ? Number(value) : value;
   }
+  if (options['large-scenes'] !== undefined && !['on', 'off'].includes(options['large-scenes'])) {
+    throw new RangeError('Pass --large-scenes on or --large-scenes off.');
+  }
+  options.largeScenes = options['large-scenes'] === 'on';
+  delete options['large-scenes'];
   options.packs = resolvePacksOption(options.packs);
   options.gpuQueue = createGpuQueueFromFlags({ queue: options['gpu-queue'], wait: options['gpu-queue-wait'] });
   delete options['gpu-queue'];
@@ -1874,8 +1885,14 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
     return createAgentMcpServer(runtime, { ...serverOptions, onToolsListed: warmAfterToolsList });
   };
   const serverOptions = { version, tools: selectedTools, branches: options.branches !== 'off', relations: options.relations !== 'off', findings: options.findings !== 'off', linter: options.linter !== 'off', v2: options.v2 !== 'off', nbv: options.nbv !== 'off', schemaCompat, updateAvailable: updateCheck.current, onLifecycleEvent: recordLifecycleEvent };
+  const limit = requestLimit(options.largeScenes);
+  const input = boundedInput(limit, bytes => {
+    const message = `MCP request of ${bytes} bytes exceeds the ${limit} byte limit. Split the request or use --large-scenes on.`;
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message } }) + '\n');
+  });
+  process.stdin.pipe(input);
   const handle = serveStdio(startServer, {
-    transport: new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 2 * 1024 * 1024 }),
+    transport: new StdioServerTransport(input, process.stdout, { maxBufferSize: limit + 1 }),
     onerror: error => {
       console.error(`Crucible MCP error: ${error.message}`);
       if (!askUserFixture) {

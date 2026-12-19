@@ -301,7 +301,15 @@ export async function createCrucibleMcpClient({
     if (closed || stdinBroken || !child.stdin || child.stdin.destroyed) {
       throw new Error('MCP server connection is closed.');
     }
-    child.stdin.write(`${JSON.stringify(payload)}\n`);
+    const line = JSON.stringify(payload);
+    const flags = serverArgs ?? defaultArgs;
+    const large = flags.some((flag, index) => flag === '--large-scenes' && flags[index + 1] === 'on');
+    const limit = (large ? 16 : 2) * 1024 * 1024;
+    const bytes = Buffer.byteLength(line);
+    if (bytes > limit) {
+      throw new RangeError(`MCP request has ${bytes} bytes, above the ${limit} byte stdio limit. Split the request${large ? '' : ' or start the local server with --large-scenes on'}.`);
+    }
+    child.stdin.write(`${line}\n`);
   };
 
   const request = (method, params) => {

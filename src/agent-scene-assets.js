@@ -1,5 +1,6 @@
 import { normalizeEmissionMask } from './emission-mask.js';
 import { invalidField } from './field-error.js';
+import { LARGE_SCENE } from './large-scene.js';
 import { mat4 } from 'gl-matrix';
 
 // Placing decoded glTF assets inside a procedural recipe scene. A node with an `asset` field is a group: the scene
@@ -289,9 +290,10 @@ export function expandAssetPlacements(recipe, assets, limits, outputCache = new 
   const distinct = new Set(placed.map(node => node.asset.id));
   const isAnimated = node => Boolean(node.asset.clip);
   const animated = placed.filter(isAnimated);
-  if (placed.length > ASSET_PLACEMENT_LIMITS.maxPlacements || distinct.size > ASSET_PLACEMENT_LIMITS.maxAssets ||
+  const placementLimits = limits.largeScene ? LARGE_SCENE : ASSET_PLACEMENT_LIMITS;
+  if (placed.length > placementLimits.maxPlacements || distinct.size > placementLimits.maxAssets ||
       animated.length > ASSET_PLACEMENT_LIMITS.maxAnimatedPlacements) {
-    throw new RangeError(`A scene places at most ${ASSET_PLACEMENT_LIMITS.maxPlacements} assets, ${ASSET_PLACEMENT_LIMITS.maxAssets} different ones, ${ASSET_PLACEMENT_LIMITS.maxAnimatedPlacements} of them playing a clip; this recipe places ${placed.length}, ${distinct.size} and ${animated.length}. Reuse an asset id for repeats or merge props into one GLB. ${describePlacedAssets(placed)}`);
+    throw new RangeError(`A scene places at most ${placementLimits.maxPlacements} assets, ${placementLimits.maxAssets} different ones, ${ASSET_PLACEMENT_LIMITS.maxAnimatedPlacements} of them playing a clip; this recipe places ${placed.length}, ${distinct.size} and ${animated.length}. Reuse an asset id for repeats or merge props into one GLB. ${describePlacedAssets(placed)}`);
   }
   const copyCounter = new Map();
   const geometryIds = new Set();
@@ -370,8 +372,9 @@ export function expandAssetPlacements(recipe, assets, limits, outputCache = new 
     runtime.placements.push(record);
     if (clip) runtime.animators.push(record);
   }
-  if (recipe.nodes.length + generatedNodes.length > limits.maxNodes) {
-    throw new RangeError(`Placed assets expand to ${generatedNodes.length} part nodes, which with the ${recipe.nodes.length} authored nodes exceeds maxNodes ${limits.maxNodes}. Place fewer copies or simpler assets.`);
+  const maximum = limits.largeScene ? LARGE_SCENE.maxExpandedNodes : limits.maxNodes;
+  if (recipe.nodes.length + generatedNodes.length > maximum) {
+    throw new RangeError(`Placed assets expand to ${generatedNodes.length} part nodes, which with the ${recipe.nodes.length} authored nodes exceeds maxNodes ${maximum}. Place fewer copies or simpler assets.`);
   }
   recipe.nodes.push(...generatedNodes);
   return runtime;
