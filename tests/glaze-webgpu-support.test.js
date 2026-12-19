@@ -122,8 +122,15 @@ test('a plain PBR scene stays supported', () => {
   assert.equal(supportsWebGpuGlazeFrame(sceneFrame).supported, true, 'effects.exposure is a copy of frame.exposure, not a post effect');
 });
 
+test('clip planes on the renderer and on a part are drawn (#4362)', () => {
+  const planes = [{ normal: [0, 1, 0], constant: 0 }];
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { clipPlanes: planes }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, clipPlanes: planes }], {}).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, clipPlanes: [] }], { clipPlanes: [] }).supported, true);
+});
+
 test('options outside the allowlist are refused with the issue that ports them', () => {
-  const refusedOptions = { clipPlanes: [[0, 1, 0, 0]], shading: 'flat', look: {}, reversedDepth: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
+  const refusedOptions = { denseSamples: 2, shading: 'flat', look: {}, reversedDepth: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
   for (const [name, value] of Object.entries(refusedOptions)) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { [name]: value });
     assert.equal(verdict.supported, false, name);
