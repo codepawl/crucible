@@ -135,6 +135,10 @@ const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rou
 const CLIP_HEIGHT = { normal: [0, -1, 0], constant: 0.55 };
 const CLIP_PART_PLANES = [{ normal: [0.7071, 0, 0.7071], constant: 0.3 }, { normal: [0, -1, 0], constant: 0.7 }];
 
+// Shadow parts (#4362). The sun map of the plain scene holds about 290 texels per metre, so a box level that is wrong by 3 mm is within one texel
+// and the shadow draws from it. Its shadow differs from the part's own, so a backend that picks another level shows a different picture.
+const BOX_SHADOW_PARTS = ['drum', 'brass-ring', 'core'];
+
 /** Scenes that need renderer options or part fields a recipe cannot hold: name, recipe, and the `patch` the page applies on both backends. */
 const PATCHED_SCENES = Object.freeze([
   { name: 'clip-renderer-plane', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] } }) },
@@ -145,6 +149,18 @@ const PATCHED_SCENES = Object.freeze([
       rendererOptions: { clipPlanes: [CLIP_HEIGHT] },
       partFields: [{ names: ['drum', 'brass-ring'], fields: { clipPlanes: CLIP_PART_PLANES } }, { names: ['core', 'core-bezel'], fields: { clipPlanes: [] } }],
     }),
+  },
+  { name: 'shadow-only', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['drum'], fields: { shadowOnly: true } }] }) },
+  {
+    name: 'holdout-shadow-catcher',
+    recipe: plainPbrScene,
+    patch: () => ({ partFields: [{ names: ['swatch-tray'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }] }),
+  },
+  { name: 'shadow-lods-box', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }) },
+  {
+    name: 'shadow-lods-box-cascades',
+    recipe: () => cascadeScene({ count: 3 }),
+    patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }),
   },
 ]);
 

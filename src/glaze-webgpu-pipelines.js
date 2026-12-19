@@ -279,8 +279,8 @@ export function ensureWebGpuDeformedShadowPipelines(
 }
 
 /** The key of a lit pipeline variant; the batches of the backend build theirs with it so the lookup and the creation agree. */
-export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false }) {
-  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}`;
+export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, compositeMode = 0 }) {
+  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${compositeMode}`;
 }
 
 /**
@@ -291,18 +291,18 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, detail = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, detail = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0 },
 ) {
-  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail });
+  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, compositeMode });
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${compositeMode}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     shaderModule = device.createShaderModule({
       label: `glaze-webgpu-lit-module-${moduleKey}`,
-      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, detail, cascades, height, clip }),
+      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, detail, cascades, height, clip, compositeMode }),
     });
     pipelines.opaqueModules.set(moduleKey, shaderModule);
   }
