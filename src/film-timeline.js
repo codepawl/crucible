@@ -42,7 +42,7 @@ function plainObject(value, label) {
 
 function rejectUnknownKeys(value, allowed, label) {
   for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) throw new TypeError(`${label} has unsupported field ${JSON.stringify(key.slice(0, 48))}.`);
+    if (!allowed.includes(key)) throw new TypeError(`${label} has unsupported field ${JSON.stringify(key.slice(0, 48))}. Use ${allowed.join(', ')}.`);
   }
 }
 

@@ -165,3 +165,32 @@ test('the Studio layer validates its timeline through the shared standard', () =
   assert.equal(sampleCruVideo(BASE_RECIPE, 2.0).blend.mix, 0);
   assert.equal(sampleCruVideo(BASE_RECIPE, 3.0).blend, null);
 });
+
+function recipeWithShotFields(fields) {
+  const [first, ...rest] = BASE_RECIPE.timeline.shots;
+  return { ...BASE_RECIPE, timeline: { ...BASE_RECIPE.timeline, shots: [{ ...first, ...fields }, ...rest] } };
+}
+
+test('a shot keeps app data under app, and the sample hands it back', () => {
+  const app = { label: 'Opening', mediaSlot: 'hero', ownTransition: { seconds: 0.25 } };
+  const recipe = recipeWithShotFields({ app });
+  assert.deepEqual(validateCruVideo(recipe), { ok: true, problems: [] });
+  const sample = sampleCruVideo(recipe, 0.5);
+  assert.equal(sample.shotIndex, 0);
+  assert.deepEqual(sample.shot.app, app);
+});
+
+test('a misspelled standard shot field still fails and names the accepted fields and app', () => {
+  const recipe = recipeWithShotFields({ duratoin: 2 });
+  const expected = /Shot 0 has unsupported field "duratoin"\. Use name, duration, .*Keep your own data under the shot's "app" object/;
+  assert.throws(() => sampleCruVideo(recipe, 0), expected);
+  const result = validateCruVideo(recipe);
+  assert.equal(result.ok, false);
+  assert.match(result.problems[0].message, expected);
+});
+
+test('app data must be an object', () => {
+  const result = validateCruVideo(recipeWithShotFields({ app: 'Opening' }));
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.problems.map(problem => problem.path), ['timeline.shots[0].app']);
+});

@@ -15,6 +15,10 @@ export const ASPECT_RATIOS = Object.freeze({
 });
 
 const STUDIO_TIMELINE_FIELDS = ['fps'];
+// An app keeps its own shot data (a label, a media slot, its own timing) under this one field. The shared check never sees it, so a
+// misspelled standard field still fails, and the sample hands the shot back with it.
+const SHOT_APP_FIELD = 'app';
+const UNKNOWN_SHOT_FIELD = /^Shot \d+ has unsupported field /;
 
 function isFiniteTriple(value) {
   return Array.isArray(value) && value.length === 3 && value.every(item => typeof item === 'number' && Number.isFinite(item));
@@ -154,7 +158,7 @@ function lenientStageOverride(override, nodeIds) {
 }
 
 function sharedShot(shot, shotSeconds, nodeIds) {
-  const kept = withoutFields(shot, ['mode', 'stageOverride']);
+  const kept = withoutFields(shot, ['mode', 'stageOverride', SHOT_APP_FIELD]);
   // A field that is not a list was never read by the old adapter either, so it is left out of the copy instead of reaching the strict check.
   if (Array.isArray(shot.overlays)) kept.overlays = lenientOverlays(shot.overlays, shotSeconds);
   else delete kept.overlays;
@@ -169,6 +173,15 @@ function sharedTimeline(timeline, recipe) {
   const seconds = resolvedShotSeconds(timeline);
   const nodeIds = new Set((recipe?.nodes ?? []).map(node => node.id));
   return { ...withoutFields(timeline, STUDIO_TIMELINE_FIELDS), shots: timeline.shots.map((shot, index) => sharedShot(shot, seconds[index], nodeIds)) };
+}
+
+function normalizeSharedTimeline(timeline, recipe) {
+  try {
+    return normalizeFilmTimeline(sharedTimeline(timeline, recipe), recipe);
+  } catch (error) {
+    if (!UNKNOWN_SHOT_FIELD.test(error.message)) throw error;
+    throw new TypeError(`${error.message} Keep your own data under the shot's "${SHOT_APP_FIELD}" object.`);
+  }
 }
 
 
@@ -208,10 +221,13 @@ export function validateCruVideo(recipe) {
         problems.push({ path: `timeline.shots[${index}].stageOverride.hiddenNodes`, message: `Unknown node "${hiddenId}" in hiddenNodes.` });
       }
     }
+    if (shot?.[SHOT_APP_FIELD] !== undefined && !isObject(shot[SHOT_APP_FIELD])) {
+      problems.push({ path: `timeline.shots[${index}].${SHOT_APP_FIELD}`, message: `Shot ${index + 1} ${SHOT_APP_FIELD} must be an object of your own fields.` });
+    }
   });
   if (problems.length === 0) {
     try {
-      normalizeFilmTimeline(sharedTimeline(timeline, recipe), recipe);
+      normalizeSharedTimeline(timeline, recipe);
     } catch (error) {
       problems.push({ path: 'timeline', message: error.message });
     }
@@ -230,7 +246,7 @@ export function sampleCruVideo(recipe, requestedTime = 0) {
   if (!studioTimeline?.shots?.length) {
     throw new RangeError('sampleCruVideo requires recipe.timeline.shots.');
   }
-  const timeline = normalizeFilmTimeline(sharedTimeline(studioTimeline, recipe), recipe);
+  const timeline = normalizeSharedTimeline(studioTimeline, recipe);
   const totalDuration = filmTimelineDuration(timeline);
   const clampedTime = clamp(Number(requestedTime) || 0, 0, totalDuration);
   const baseSample = sampleFilmTimeline(timeline, recipe, clampedTime);
