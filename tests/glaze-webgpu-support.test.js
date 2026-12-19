@@ -182,7 +182,7 @@ test('the ported texture maps are allowed and a descriptor WebGPU cannot match i
   }
   const tangentGeometry = { ...plainPart.geometry, tangents: new Float32Array(4) };
   const tangentPart = { ...plainPart, geometry: tangentGeometry, material: { ...plainPart.material, normalMap: { image } } };
-  assert.match(supportsWebGpuGlazeScene([tangentPart]).reason, /tangents.*\(#4360\)$/);
+  assert.equal(supportsWebGpuGlazeScene([tangentPart]).supported, true, 'a normal map on glTF tangents is drawn with the supplied frame');
 });
 
 test('a height-mapped material draws parallax on WebGPU, with the cases WebGL2 throws on refused (#4360)', () => {

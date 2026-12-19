@@ -7,6 +7,7 @@ import {
   MATERIAL_MAP_ROUGHNESS_WGSL,
   MATERIAL_MAP_SAMPLES_WGSL,
 } from './glaze-webgpu-material-map-wgsl.js';
+import { TANGENT_FRAGMENT_WGSL, TANGENT_VERTEX_INPUT_WGSL, TANGENT_VERTEX_OUTPUT_WGSL, tangentVertexAssignWgsl, withSuppliedTangents } from './glaze-webgpu-tangents.js';
 import { DETAIL_BINDINGS_WGSL, DETAIL_NORMAL_WGSL, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
 import {
   ENVIRONMENT_BRDF_SIZE,
@@ -523,7 +524,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, tangents = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -554,9 +555,10 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
     : '';
   if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
-  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') : '';
+  if (tangents && (!hasBaseMap || detail)) throw new Error('Supplied tangents shade a normal map of the textured shader without a detail map. Fix: pass hasBaseMap: true and detail: false with tangents: true.');
+  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (tangents ? TANGENT_FRAGMENT_WGSL : '') : '';
   const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') : '';
-  const normalBlock = detail ? DETAIL_NORMAL_WGSL : MATERIAL_MAP_NORMAL_WGSL;
+  const normalBlock = detail ? DETAIL_NORMAL_WGSL : (tangents ? withSuppliedTangents(MATERIAL_MAP_NORMAL_WGSL) : MATERIAL_MAP_NORMAL_WGSL);
   const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
     ? 'select(1.0, sampledBase.a, hasBaseMapFlag)'
@@ -589,13 +591,13 @@ struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) worldPosition: vec3<f32>,
   @location(1) @interpolate(perspective, centroid) worldNormal: vec3<f32>,
-  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${waterVertexField}
+  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${waterVertexField}${tangents ? TANGENT_VERTEX_OUTPUT_WGSL : ''}
 };
 
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @location(1) normal: vec3<f32>,${uvLocationArg}${waterVertexInput}
+  @location(1) normal: vec3<f32>,${uvLocationArg}${waterVertexInput}${tangents ? TANGENT_VERTEX_INPUT_WGSL : ''}
   @builtin(instance_index) instanceIndex: u32,
 ${vertexIndexArg}) -> VertexOutput {
   let instanceId = visibleIndices[instanceIndex];
@@ -612,7 +614,7 @@ ${deformVertexBody}
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
   output.worldNormal = normalize(normalMatrix * deformedNormal);
-  output.instanceId = instanceId;${uvAssign}${waterVertexAssign}
+  output.instanceId = instanceId;${uvAssign}${waterVertexAssign}${tangents ? tangentVertexAssignWgsl(deformed) : ''}
   return output;
 }
 

@@ -7,8 +7,9 @@ import {
   drawsHeightParallax,
   packHeightParameters,
 } from './glaze-webgpu-height-map.js';
-import { detailBindEntries } from './glaze-webgpu-detail-normal.js';
-import { MATERIAL_MAP_PARAMETER_BINDING, packMaterialMapParameters } from './glaze-webgpu-material-maps.js';
+import { clearEmptyMapFlags, detailBindEntries } from './glaze-webgpu-detail-normal.js';
+import { MATERIAL_MAP_PARAMETER_BINDING, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters } from './glaze-webgpu-material-maps.js';
+import { createBufferWithData } from './glaze-webgpu-resources.js';
 
 /** The map scales and flags, then the height block of the same uniform buffer. */
 export function packMaterialParameters(material) {
@@ -51,4 +52,20 @@ export function createMaterialBindGroup(renderer, uploads, parametersBuffer, hei
   entries.push({ binding: HEIGHT_MAP_SAMPLER_BINDING, resource: heightUpload?.sampler ?? renderer.baseSampler });
   entries.push(...detailBindEntries(detailUpload, renderer.whiteTexture, renderer.baseSampler));
   return renderer.device.createBindGroup({ layout: renderer.layouts.materialBindGroupLayout, entries });
+}
+
+/**
+ * The group 2 bind group of a material and what its maps tell the batch: whether it has maps, a colour map, a height map and a
+ * detail map. A material without maps shares the renderer's default bind group.
+ */
+export function materialBinding(renderer, material, uploadMap, uniformUsage) {
+  if (!hasMaterialMaps(material)) return { bindGroup: renderer.defaultMaterialBindGroup, hasMaterialMaps: false, hasColorMap: false, hasHeight: false };
+  const uploads = materialMapDescriptors(material).map((descriptor, slot) => uploadMap(descriptor, slot === 1));
+  const parameters = packMaterialParameters(material);
+  const heightUpload = uploadHeightMap(material, uploadMap, parameters);
+  const detailUpload = uploadMap(material.detailNormalMap, true);
+  clearEmptyMapFlags(parameters, uploads, detailUpload);
+  const parametersBuffer = createBufferWithData(renderer.device, parameters, uniformUsage, 'glaze-webgpu-material-maps');
+  renderer.gpuBuffers.push(parametersBuffer);
+  return { bindGroup: createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload, detailUpload), hasMaterialMaps: true, hasColorMap: Boolean(uploads[0]), hasHeight: Boolean(heightUpload), hasDetail: Boolean(detailUpload) };
 }
