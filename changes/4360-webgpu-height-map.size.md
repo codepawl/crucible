@@ -1,2 +1,2 @@
-- entry:glaze-webgpu: the height binding pair, the pipeline key and the support check for parallax relief add about 0.7 KB gzip to the core; the march itself (about 1.4 KB gzip of WGSL) loads only for a scene with a height map, and the rest of the figure comes from the cascade and preview code already on main
-- entry:glaze-webgpu+lazy: the lazy height module (WGSL and the parallax march) is counted here, 1.4 KB gzip, and loads only when a part has a height map
+- entry:glaze-webgpu: parallax relief adds the height binding pair, its parameter block, the support check with its refusal reasons and the shader hooks for the march, about 2.2 KB gzip over main; the march itself is a lazy module, so a scene without a height map never downloads it
+- entry:glaze-webgpu+lazy: counts the lazy height module (the WGSL parallax march, about 1.4 KB gzip) on top of the core growth, 3.7 KB gzip over main in all
