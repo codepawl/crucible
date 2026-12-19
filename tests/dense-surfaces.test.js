@@ -29,7 +29,7 @@ test('specialized programs follow the source program, rebind each frame and rest
   const renderer = {
     shaderFeatures: new Set(['normalMap', 'vertexColors', 'instanced', 'unlit']),
     program: 'main', uniforms,
-    backend: { useProgram: p => bound.push(p), deleteProgram: p => deleted.push(p) },
+    backend: { useProgram: program => bound.push(program), deleteProgram: program => deleted.push(program) },
     drawAlphaBatch() { throw new Error('draw failed'); },
   };
   const cache = prepareDenseSurfaces(renderer);
