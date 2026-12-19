@@ -7,8 +7,8 @@ import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 export const MATERIAL_MAP_COUNT = 5;
 /** Bindings of group 2: texture then sampler for each map in this order, then one uniform buffer. */
 export const MATERIAL_MAP_PARAMETER_BINDING = 10;
-/** 12 floats of scales and flags (packMaterialMapParameters), 4 of the height block (src/glaze-webgpu-height-map.js), then 8 of the detail block. */
-export const MATERIAL_MAP_PARAMETER_FLOATS = 24;
+/** 12 floats of scales and flags (packMaterialMapParameters), 4 of the height block (src/glaze-webgpu-height-map.js), 8 of the detail block, then 4 of the light block (src/glaze-webgpu-light-map.js). */
+export const MATERIAL_MAP_PARAMETER_FLOATS = 28;
 /** The detail normal map takes floats 16 to 23 (see packDetailParameters). */
 export const DETAIL_PARAMETER_OFFSET = 16;
 const MAXIMUM_ANISOTROPY = 16;
@@ -41,7 +41,7 @@ export function materialMapDescriptors(material) {
 
 /** True when the material takes the textured path: any of the five maps, or a detail normal map (which needs the UVs and the frame). */
 export function hasMaterialMaps(material) {
-  return materialMapDescriptors(material).some(Boolean) || Boolean(material?.detailNormalMap);
+  return materialMapDescriptors(material).some(Boolean) || Boolean(material?.detailNormalMap) || Boolean(material?.lightMap);
 }
 
 /** The reason one descriptor cannot be drawn exactly as WebGL2 draws it, or null. */
@@ -122,7 +122,7 @@ const pairOf = (value, fallback) => (Array.isArray(value) ? value : [value ?? fa
  * without a detail map leaves them zero, which the shader reads as no detail.
  */
 function packDetailParameters(material, target) {
-  target.fill(0, DETAIL_PARAMETER_OFFSET, MATERIAL_MAP_PARAMETER_FLOATS);
+  target.fill(0, DETAIL_PARAMETER_OFFSET, DETAIL_PARAMETER_OFFSET + 8);
   if (!material?.detailNormalMap) return;
   const [scaleX, scaleY] = pairOf(material.detailNormalScale, 1);
   const [uvScaleX, uvScaleY] = pairOf(material.detailUvScale, 1);
