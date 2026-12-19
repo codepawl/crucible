@@ -147,7 +147,7 @@ test('options outside the allowlist are refused with the issue that ports them',
 
 test('materials, parts and environments outside the allowlist are refused', () => {
   const numeric = new Set(['transmission']);
-  for (const field of ['baseMap', 'lightMap', 'detailNormalMap', 'transmission', 'snippet']) {
+  for (const field of ['baseMap', 'lightMap', 'transmission', 'snippet']) {
     const material = { ...plainPart.material, [field]: numeric.has(field) ? 0.5 : {} };
     assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, false, field);
   }

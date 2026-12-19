@@ -6,6 +6,7 @@
 import { webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
+import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
 
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
@@ -131,10 +132,10 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   pattern: IGNORED,
   contactFoam: refuse('water foam requires WebGL2 (#4363)'),
   depthTest: refuse('depthTest requires WebGL2 (#4363)', value => isEmpty(value) || value === true),
-  detailNormalMap: refuse('detail normal maps require WebGL2 (#4360)'),
-  detailNormalScale: refuse('detail normal maps require WebGL2 (#4360)'),
-  detailRoughnessStrength: refuse('detail normal maps require WebGL2 (#4360)'),
-  detailUvScale: refuse('detail normal maps require WebGL2 (#4360)'),
+  detailNormalMap: DRAWN,
+  detailNormalScale: DRAWN,
+  detailRoughnessStrength: DRAWN,
+  detailUvScale: DRAWN,
   environmentProbe: REFLECTION_PROBE,
   foamColor: refuse('water foam requires WebGL2 (#4363)'),
   foamEdge: refuse('water foam requires WebGL2 (#4363)'),
@@ -189,10 +190,10 @@ export const WEBGPU_PART_RULES = Object.freeze({
   assembly: refuse('assembly animation requires WebGL2 (#4363)'),
   clipPlanes: DRAWN,
   crowd: refuse('crowd deformation requires WebGL2 (#4363)'),
-  holdout: refuse('holdout parts require WebGL2 (#4363)'),
-  shadowCatcher: refuse('shadow catchers require WebGL2 (#4362)'),
-  shadowLods: refuse('shadowLods require WebGL2 (#4362)'),
-  shadowOnly: refuse('shadow-only parts require WebGL2 (#4362)'),
+  holdout: DRAWN,
+  shadowCatcher: DRAWN,
+  shadowLods: DRAWN,
+  shadowOnly: DRAWN,
   sortFarthest: refuse('sortFarthest requires WebGL2 (#4363)'),
   sortMeanDepth: refuse('sortMeanDepth requires WebGL2 (#4363)'),
 });
@@ -378,12 +379,14 @@ function hasSuppliedTangents(part) {
 }
 
 function checkPart(part, reasons) {
-  if (part?.material?.normalMap && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
+  if ((part?.material?.normalMap || part?.material?.detailNormalMap) && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
   // The WebGPU shadow and blend passes read texture alpha through UVs, so a box-mapped colour map's alpha would differ.
   if (part?.material?.boxMapScale > 0 && ['mask', 'blend'].includes(part.material.alphaMode)) reasons.push('box mapping with alphaMode mask or blend requires WebGL2 (#4360)');
   const heightReason = heightParallaxRefusal(part?.material);
   if (heightReason) reasons.push(heightReason);
+  const detailReason = detailNormalRefusal(part?.material);
+  if (detailReason) reasons.push(detailReason);
   reasons.push(...webGpuGlassRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');

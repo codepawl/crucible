@@ -7,6 +7,7 @@ import {
   MATERIAL_MAP_ROUGHNESS_WGSL,
   MATERIAL_MAP_SAMPLES_WGSL,
 } from './glaze-webgpu-material-map-wgsl.js';
+import { DETAIL_BINDINGS_WGSL, DETAIL_NORMAL_WGSL, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
 import {
   ENVIRONMENT_BRDF_SIZE,
   ENVIRONMENT_IRRADIANCE_HEIGHT,
@@ -510,12 +511,21 @@ fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n
 }`;
 }
 
+// The last line of the WebGL2 fragment shader: a holdout (mode 1) writes nothing, not even alpha; a shadow catcher (mode 2) writes black
+// whose premultiplied alpha is the shadow it receives. The mode is fixed per batch, so each mode is its own shader.
+const COMPOSITE_WGSL = Object.freeze([
+  '',
+  '  outputColor = vec4<f32>(0.0);\n',
+  '  outputColor = vec4<f32>(0.0, 0.0, 0.0, 1.0 - visibility);\n',
+]);
+
 /** WGSL opaque + alpha mask/blend PBR, HDRI IBL, and directional shadow shader matching `src/shaders.js`. */
 /**
  * `cascades` is null for the single sun map, or the cascade WGSL of src/glaze-webgpu-cascades.js (`{ bindings, functions }`),
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
+ * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, cascades = null, height = null, clip = false } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, cascades = null, height = null, clip = false, compositeMode = 0 } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   const { deformHead, vertexIndexArg } = vertexDeformConfig(deformed);
   const deformVertexBody = deformed
@@ -537,9 +547,12 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   output.boxPosition = objectPosition * vec3<f32>(length(instance.modelMatrix[0].xyz), length(instance.modelMatrix[1].xyz), length(instance.modelMatrix[2].xyz));
   output.boxNormal = deformedNormal;`
     : '';
+  if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
-  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') : '';
-  const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) : '';
+  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') : '';
+  const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') : '';
+  const normalBlock = detail ? DETAIL_NORMAL_WGSL : MATERIAL_MAP_NORMAL_WGSL;
+  const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
     ? 'select(1.0, sampledBase.a, hasBaseMapFlag)'
     : '1.0';
@@ -819,7 +832,7 @@ ${clip ? '  discardClipped(input.worldPosition);\n' : ''}${baseSampleLine}  let 
   let hdrEnabled = frame.hdrAndEnvironment.x;
   let viewDirection = normalize(eye - input.worldPosition);
   let geometricNormal = normal;
-${hasBaseMap ? MATERIAL_MAP_NORMAL_WGSL : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
+${hasBaseMap ? normalBlock : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
   let normalDeltaX = dpdx(normal);
   let normalDeltaY = dpdy(normal);
 
@@ -844,7 +857,7 @@ ${hasBaseMap ? MATERIAL_MAP_ROUGHNESS_WGSL : ''}  let specularAntiAliasing = fra
     let widening = min(2.0 * screenVariance + 0.5 * normalVariance, 0.25);
     roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
   }
-${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
+${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
   let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
   let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
@@ -865,7 +878,7 @@ ${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}
   let shadowBlind = instance.surfaceAndFlags.w > 0.5 || frame.ambientAndWorld.w > 0.5;
   let hasSunKey = dot(keyColor, vec3<f32>(1.0)) > 0.0;
   let room = frame.sunDiscRadiance.w;
-  let needsVisibility = !shadowBlind && frame.lightCounts.w != 0u && (hasSunKey || (environmentEnabled && room > 0.0) || (tag > 1.5 && tag < 2.5));
+  let needsVisibility = !shadowBlind && frame.lightCounts.w != 0u && (hasSunKey || (environmentEnabled && room > 0.0) || (tag > 1.5 && tag < 2.5)${compositeMode === 2 ? ' || true' : ''});
   var visibility = 1.0;
   if (needsVisibility) {
     visibility = ${cascades ? 'cascadeVisibility(input.worldPosition, normal, input.clipPosition.xy)' : 'shadowVisibility(input.worldPosition, normal, shadowBlind)'};
@@ -994,7 +1007,7 @@ ${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
     let result = floorColor * (0.72 + 0.28 * visibility) * contact;
     outputColor = vec4<f32>(select(result, pow(result, vec3<f32>(2.2)), hdrEnabled > 0.5), 1.0);
   }
-  return outputColor;
+${COMPOSITE_WGSL[compositeMode]}  return outputColor;
 }`;
 }
 

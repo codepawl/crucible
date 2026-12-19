@@ -144,12 +144,16 @@ const PLAIN_SCENES = Object.freeze([
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
-const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-all', 'tex-height']);
+const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height']);
 
 // Clip planes (#4362). The rig stands 1 m tall, so a plane at 0.55 m cuts the core, the drum and the ring open and their shadows with them.
 // `clip-part-planes` also gives the drum planes of its own, which replace the renderer's, and exempts the core with an empty list.
 const CLIP_HEIGHT = { normal: [0, -1, 0], constant: 0.55 };
 const CLIP_PART_PLANES = [{ normal: [0.7071, 0, 0.7071], constant: 0.3 }, { normal: [0, -1, 0], constant: 0.7 }];
+
+// Shadow parts (#4362). The sun map of the plain scene holds about 290 texels per metre, so a box level that is wrong by 3 mm is within one texel
+// and the shadow draws from it. Its shadow differs from the part's own, so a backend that picks another level shows a different picture.
+const BOX_SHADOW_PARTS = ['drum', 'brass-ring', 'core'];
 
 /** Scenes that need renderer options or part fields a recipe cannot hold: name, recipe, and the `patch` the page applies on both backends. */
 const PATCHED_SCENES = Object.freeze([
@@ -161,6 +165,18 @@ const PATCHED_SCENES = Object.freeze([
       rendererOptions: { clipPlanes: [CLIP_HEIGHT] },
       partFields: [{ names: ['drum', 'brass-ring'], fields: { clipPlanes: CLIP_PART_PLANES } }, { names: ['core', 'core-bezel'], fields: { clipPlanes: [] } }],
     }),
+  },
+  { name: 'shadow-only', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['drum'], fields: { shadowOnly: true } }] }) },
+  {
+    name: 'holdout-shadow-catcher',
+    recipe: plainPbrScene,
+    patch: () => ({ partFields: [{ names: ['swatch-tray'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }] }),
+  },
+  { name: 'shadow-lods-box', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }) },
+  {
+    name: 'shadow-lods-box-cascades',
+    recipe: () => cascadeScene({ count: 3 }),
+    patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }),
   },
 ]);
 

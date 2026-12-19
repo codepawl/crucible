@@ -3,7 +3,8 @@
 // a second pass loads them, draws the glass, which reads that texture behind each pixel, and then the blended parts.
 // The renderer loads this module only for a scene with glass, so other scenes never download it.
 
-import { drawIndexedGeometry, gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
+import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
+import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { createWebGpuOpaqueShader } from './glaze-webgpu-shaders.js';
 
 // WebGL2 clamps the attenuation distance to the frame's largest distance; at thickness 0 any finite value absorbs nothing.
