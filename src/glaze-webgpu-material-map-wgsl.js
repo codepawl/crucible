@@ -22,6 +22,11 @@ struct MapParameters {
   scales: vec4<f32>,
   flags: vec4<f32>,
   box: vec4<f32>,
+  // Floats 12 to 15 belong to the height map.
+  reservedForHeight: vec4<f32>,
+  // The detail normal map: scale x and y, then UV scale u and v. detailState holds its flag and roughness strength.
+  detail: vec4<f32>,
+  detailState: vec4<f32>,
 };
 @group(2) @binding(10) var<uniform> mapParameters: MapParameters;
 
@@ -82,35 +87,49 @@ fn boxMappedNormal(normal: vec3<f32>, texelX: vec4<f32>, texelY: vec4<f32>, texe
   return MappedNormal(select(unit, -unit, dot(unit, normal) < 0.0), variance, spread);
 }
 
-// A glTF normal map decoded in a frame built from the screen derivatives of the position and the texture coordinates. The texel
-// alpha holds the baked spread of the normals its mip level averages; an unbaked texture (alpha 1) reads as spread 0.
-fn mappedNormal(normal: vec3<f32>, texel: vec4<f32>, positionX: vec3<f32>, positionY: vec3<f32>, uvDeltaX: vec2<f32>, uvDeltaY: vec2<f32>, scale: vec2<f32>) -> MappedNormal {
+struct TangentFrame {
+  tangent: vec3<f32>,
+  bitangent: vec3<f32>,
+  valid: bool,
+};
+
+// The frame of a glTF normal map, built from the screen derivatives of the position and the texture coordinates. Degenerate texture
+// coordinates have no frame, and the geometric normal stays.
+fn tangentFrame(normal: vec3<f32>, positionX: vec3<f32>, positionY: vec3<f32>, uvDeltaX: vec2<f32>, uvDeltaY: vec2<f32>) -> TangentFrame {
   let uvScale = max(max(abs(uvDeltaX.x), abs(uvDeltaX.y)), max(abs(uvDeltaY.x), abs(uvDeltaY.y)));
   if (uvScale == 0.0) {
-    return MappedNormal(normal, 0.0, 0.0);
+    return TangentFrame(vec3<f32>(0.0), vec3<f32>(0.0), false);
   }
   let uvX = uvDeltaX / uvScale;
   let uvY = uvDeltaY / uvScale;
   let determinant = uvX.x * uvY.y - uvX.y * uvY.x;
   if (abs(determinant) < 1e-7) {
-    return MappedNormal(normal, 0.0, 0.0);
+    return TangentFrame(vec3<f32>(0.0), vec3<f32>(0.0), false);
   }
   var tangent = (positionX * uvY.y - positionY * uvX.y) / determinant;
   let bitangentSource = (positionY * uvX.x - positionX * uvY.x) / determinant;
   tangent -= normal * dot(normal, tangent);
   let tangentScale = max(max(abs(tangent.x), abs(tangent.y)), abs(tangent.z));
   if (tangentScale == 0.0) {
-    return MappedNormal(normal, 0.0, 0.0);
+    return TangentFrame(vec3<f32>(0.0), vec3<f32>(0.0), false);
   }
   tangent = normalize(tangent / tangentScale);
   let handedness = select(1.0, -1.0, dot(cross(normal, tangent), bitangentSource) < 0.0);
-  let bitangent = normalize(cross(normal, tangent)) * handedness;
+  return TangentFrame(tangent, normalize(cross(normal, tangent)) * handedness, true);
+}
+
+// A glTF normal map decoded in that frame. The texel alpha holds the baked spread of the normals its mip level averages; an unbaked
+// texture (alpha 1) reads as spread 0.
+fn mappedNormal(normal: vec3<f32>, texel: vec4<f32>, positionX: vec3<f32>, positionY: vec3<f32>, uvDeltaX: vec2<f32>, uvDeltaY: vec2<f32>, scale: vec2<f32>) -> MappedNormal {
+  let frame = tangentFrame(normal, positionX, positionY, uvDeltaX, uvDeltaY);
+  if (!frame.valid) {
+    return MappedNormal(normal, 0.0, 0.0);
+  }
   var sampled = texel.xyz * 2.0 - 1.0;
-  let spread = select(texel.w * texel.w, 0.0, texel.w > 0.999);
-  let storedLength = clamp(length(sampled), 0.05, 1.0);
-  let variance = (1.0 - storedLength) / storedLength;
+  let spread = normalTexelSpread(texel);
+  let variance = normalTexelVariance(texel);
   sampled = vec3<f32>(sampled.xy * scale, sampled.z);
-  let mapped = tangent * sampled.x + bitangent * sampled.y + normal * sampled.z;
+  let mapped = frame.tangent * sampled.x + frame.bitangent * sampled.y + normal * sampled.z;
   let usable = dot(mapped, mapped) > 1e-12;
   return MappedNormal(select(normal, normalize(mapped), usable), variance, spread);
 }
@@ -205,7 +224,8 @@ export const MATERIAL_MAP_NORMAL_WGSL = `  let positionDeltaX = dpdx(input.world
   let uvDeltaY = dpdy(input.textureUv);
   var normalVariance = 0.0;
   var normalSpread = 0.0;
-  if (mapParameters.flags.x > 0.5) {
+  let usesNormalMap = mapParameters.flags.x > 0.5;
+  if (usesNormalMap) {
     var mapped: MappedNormal;
     if (boxScale > 0.0) {
       let boxNormalMatrix = mat3x3<f32>(instance.normalColumn0.xyz, instance.normalColumn1.xyz, instance.normalColumn2.xyz);
@@ -227,7 +247,7 @@ export const MATERIAL_MAP_ROUGHNESS_WGSL = `  if (mapParameters.flags.y > 0.5) {
 
 // Detail finer than a pixel lowers the direct and environment specular (the same fade as the WebGL2 shader, #3142).
 export const MATERIAL_MAP_FADE_WGSL = `  normalMapSpecularFade = 1.0;
-  if (mapParameters.flags.x > 0.5 && specularAntiAliasing > 0.0) {
+  if (usesNormalMap && specularAntiAliasing > 0.0) {
     let fadeVariance = specularAntiAliasing * (0.5 * (dot(normalDeltaX, normalDeltaX) + dot(normalDeltaY, normalDeltaY)) + ${SPREAD_GAIN}.0 * normalSpread);
     normalMapSpecularFade = 1.0 / (1.0 + ${FADE_STRENGTH}.0 * fadeVariance + pow(fadeVariance / ${FADE_KNEE}, 3.0));
   }
@@ -236,7 +256,7 @@ export const MATERIAL_MAP_FADE_WGSL = `  normalMapSpecularFade = 1.0;
 export const MATERIAL_MAP_OCCLUSION_WGSL = `  if (mapParameters.flags.z > 0.5) {
     occlusion = mix(1.0, occlusionSample.r, mapParameters.scales.z);
   }
-  if (mapParameters.flags.x > 0.5) {
+  if (usesNormalMap) {
     occlusion *= pow(0.5 + 0.5 * dot(normal, geometricNormal), 2.0);
   }
 `;

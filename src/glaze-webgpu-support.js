@@ -4,6 +4,7 @@
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
+import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
 
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
@@ -115,10 +116,10 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   pattern: IGNORED,
   contactFoam: refuse('water foam requires WebGL2 (#4363)'),
   depthTest: refuse('depthTest requires WebGL2 (#4363)', value => isEmpty(value) || value === true),
-  detailNormalMap: refuse('detail normal maps require WebGL2 (#4360)'),
-  detailNormalScale: refuse('detail normal maps require WebGL2 (#4360)'),
-  detailRoughnessStrength: refuse('detail normal maps require WebGL2 (#4360)'),
-  detailUvScale: refuse('detail normal maps require WebGL2 (#4360)'),
+  detailNormalMap: DRAWN,
+  detailNormalScale: DRAWN,
+  detailRoughnessStrength: DRAWN,
+  detailUvScale: DRAWN,
   environmentProbe: REFLECTION_PROBE,
   foamColor: refuse('water foam requires WebGL2 (#4363)'),
   foamEdge: refuse('water foam requires WebGL2 (#4363)'),
@@ -359,10 +360,12 @@ function hasSuppliedTangents(part) {
 }
 
 function checkPart(part, reasons) {
-  if (part?.material?.normalMap && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
+  if ((part?.material?.normalMap || part?.material?.detailNormalMap) && hasSuppliedTangents(part)) reasons.push('normal maps on geometry with glTF tangents require WebGL2 (#4360)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
   // The WebGPU shadow and blend passes read texture alpha through UVs, so a box-mapped colour map's alpha would differ.
   if (part?.material?.boxMapScale > 0 && ['mask', 'blend'].includes(part.material.alphaMode)) reasons.push('box mapping with alphaMode mask or blend requires WebGL2 (#4360)');
+  const detailReason = detailNormalRefusal(part?.material);
+  if (detailReason) reasons.push(detailReason);
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }

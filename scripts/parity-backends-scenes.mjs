@@ -89,7 +89,7 @@ const PLAIN_SCENES = Object.freeze([
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
-const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-all']);
+const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-detail', 'tex-detail-only', 'tex-all']);
 
 /** Every scene for the parity check: name, recipe and the motion time to draw it at (0 for a still). */
 export function parityFrames({ width, height }) {

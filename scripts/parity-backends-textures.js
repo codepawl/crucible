@@ -8,6 +8,8 @@ const MAP_SETS = Object.freeze({
   'tex-metal-rough': ['metallicRoughnessMap'],
   'tex-occlusion': ['occlusionMap'],
   'tex-emissive': ['emissiveMap'],
+  'tex-detail': ['map', 'normalMap', 'detailNormalMap'],
+  'tex-detail-only': ['detailNormalMap'],
   'tex-all': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
 });
 
@@ -98,13 +100,37 @@ function emissiveMap() {
   });
 }
 
+// A second bump pattern, wider than normalMap so it survives the mip chain at this distance, which blends with it into something neither shows alone.
+function detailNormalMap() {
+  return paintedCanvas(context => {
+    const image = context.createImageData(SIZE, SIZE);
+    for (let row = 0; row < SIZE; row++) {
+      for (let column = 0; column < SIZE; column++) {
+        const slopeX = 0.9 * Math.sin(column * 0.07 + row * 0.02);
+        const slopeY = 0.9 * Math.cos(row * 0.06 - column * 0.02);
+        const length = Math.hypot(slopeX, slopeY, 1);
+        const offset = (row * SIZE + column) * 4;
+        image.data[offset] = Math.round((slopeX / length * 0.5 + 0.5) * 255);
+        image.data[offset + 1] = Math.round((slopeY / length * 0.5 + 0.5) * 255);
+        image.data[offset + 2] = Math.round((1 / length * 0.5 + 0.5) * 255);
+        image.data[offset + 3] = 255;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  });
+}
+
 const BUILDERS = Object.freeze({
   map: () => ({ image: colourMap() }),
   normalMap: () => ({ image: normalMap(), colorSpace: 'linear' }),
   metallicRoughnessMap: () => ({ image: metallicRoughnessMap(), colorSpace: 'linear' }),
   occlusionMap: () => ({ image: occlusionMap(), colorSpace: 'linear' }),
   emissiveMap: () => ({ image: emissiveMap() }),
+  detailNormalMap: () => ({ image: detailNormalMap(), colorSpace: 'linear' }),
 });
+
+// The detail map tiles three times over the surface and also roughens it.
+const DETAIL_OPTIONS = Object.freeze({ detailUvScale: 3, detailNormalScale: [3, 3], detailRoughnessStrength: 0.8 });
 
 // A geometry without texture coordinates gets a box projection (the axis the normal faces most), once per geometry so parts that share one still share it.
 function withProjectedUvs(geometry, cache) {
@@ -131,5 +157,6 @@ export function applyParityTextures(parts, setName) {
   const descriptors = Object.fromEntries(fields.map(field => [field, BUILDERS[field]()]));
   const geometryCache = new Map();
   const emissive = fields.includes('emissiveMap') ? { emissiveColor: [1, 1, 1], emission: 1.5 } : {};
-  return parts.map(part => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: withProjectedUvs(part.geometry, geometryCache), lods: undefined, material: { ...part.material, ...descriptors, ...emissive } }));
+  const detail = fields.includes('detailNormalMap') ? DETAIL_OPTIONS : {};
+  return parts.map(part => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: withProjectedUvs(part.geometry, geometryCache), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...detail } }));
 }

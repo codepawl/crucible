@@ -18,6 +18,7 @@ import {
   createWebGpuTintShadowPipeline,
   ensureWebGpuDeformedShadowPipelines,
   getOrCreateWebGpuLitPipeline,
+  litPipelineKey,
 } from './glaze-webgpu-pipelines.js';
 import {
   WEBGPU_INSTANCE_FLOATS,
@@ -36,6 +37,7 @@ import {
   uploadBaseMapTexture,
 } from './glaze-webgpu-resources.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING, MATERIAL_MAP_PARAMETER_FLOATS, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
+import { clearEmptyMapFlags, detailBindEntries } from './glaze-webgpu-detail-normal.js';
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, createLightingState, updateLightingState } from './lighting.js';
@@ -588,13 +590,13 @@ export class WebGPUGlazeRenderer {
     this.postBindGroup = this.createPostBindGroup(this.bloomChain.resultView);
   }
 
-  /** Group 2: one texture and sampler per material map (white and the default sampler for a missing one) and the map parameters. */
-  createMaterialBindGroup(uploads, parametersBuffer) {
+  /** Group 2: one texture and sampler per material map (white and the default sampler for a missing one), the map parameters and the detail normal map. */
+  createMaterialBindGroup(uploads, parametersBuffer, detailUpload = null) {
     const entries = uploads.flatMap((upload, slot) => [
       { binding: slot * 2, resource: (upload?.texture ?? this.whiteTexture).createView() },
       { binding: slot * 2 + 1, resource: upload?.sampler ?? this.baseSampler },
     ]);
-    entries.push({ binding: MATERIAL_MAP_PARAMETER_BINDING, resource: { buffer: parametersBuffer } });
+    entries.push({ binding: MATERIAL_MAP_PARAMETER_BINDING, resource: { buffer: parametersBuffer } }, ...detailBindEntries(detailUpload, this.whiteTexture, this.baseSampler));
     return this.device.createBindGroup({ layout: this.layouts.materialBindGroupLayout, entries });
   }
 
@@ -643,15 +645,13 @@ export class WebGPUGlazeRenderer {
 
     const getMaterialBindGroup = (material) => {
       if (!hasMaterialMaps(material)) return { bindGroup: this.defaultMaterialBindGroup, hasMaterialMaps: false, hasColorMap: false };
-      const descriptors = materialMapDescriptors(material);
-      const uploads = descriptors.map((descriptor, slot) => uploadMap(descriptor, slot === 1));
+      const uploads = materialMapDescriptors(material).map((descriptor, slot) => uploadMap(descriptor, slot === 1));
       const parameters = packMaterialMapParameters(material);
-      uploads.forEach((upload, slot) => {
-        if (!upload && slot > 0) parameters[4 + slot - 1] = 0;
-      });
+      const detailUpload = uploadMap(material.detailNormalMap, true);
+      clearEmptyMapFlags(parameters, uploads, detailUpload);
       const parametersBuffer = createBufferWithData(device, parameters, bufferUsage.UNIFORM, 'glaze-webgpu-material-maps');
       this.gpuBuffers.push(parametersBuffer);
-      return { bindGroup: this.createMaterialBindGroup(uploads, parametersBuffer), hasMaterialMaps: true, hasColorMap: Boolean(uploads[0]) };
+      return { bindGroup: this.createMaterialBindGroup(uploads, parametersBuffer, detailUpload), hasMaterialMaps: true, hasColorMap: Boolean(uploads[0]), hasDetail: Boolean(detailUpload) };
     };
 
     const ids = new Map();
@@ -673,7 +673,7 @@ export class WebGPUGlazeRenderer {
       const doubleSided = Boolean(part.material?.doubleSided);
       const alphaMode = part.material?.alphaMode ?? 'opaque';
       const mapDescriptors = materialMapDescriptors(part.material);
-      const mapKey = `${mapDescriptors.map(idFor).join(':')}:${packMaterialMapParameters(part.material).join(',')}`;
+      const mapKey = `${[...mapDescriptors, part.material?.detailNormalMap].map(idFor).join(':')}:${packMaterialMapParameters(part.material).join(',')}`;
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
@@ -710,7 +710,7 @@ export class WebGPUGlazeRenderer {
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
-      const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap } = getMaterialBindGroup(group.material);
+      const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasDetail = false } = getMaterialBindGroup(group.material);
       const deformed = Boolean(group.skin || group.morph);
       let deform = null;
       if (deformed) {
@@ -760,8 +760,6 @@ export class WebGPUGlazeRenderer {
 
       const frontFace = group.mirrored ? 'cw' : 'ccw';
       const cullMode = group.doubleSided ? 'none' : 'back';
-      const deformFlag = deformed ? 1 : 0;
-      const baseFlag = hasBaseMap ? 1 : 0;
       if (group.alphaMode === 'blend') blendBatchCount += 1;
 
       this.batches.push({
@@ -786,8 +784,9 @@ export class WebGPUGlazeRenderer {
         probeData: group.probeData,
         hasBaseMap,
         hasColorMap,
-        opaquePipelineKey: `${frontFace}:${cullMode}:opaque:${deformFlag}:${baseFlag}`,
-        blendPipelineKey: `${frontFace}:${cullMode}:blend:${deformFlag}:${baseFlag}`,
+        hasDetail,
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, detail: hasDetail }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, detail: hasDetail }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1175,6 +1174,7 @@ export class WebGPUGlazeRenderer {
       blendMode,
       deformed: batch.deformed,
       hasBaseMap: batch.hasBaseMap,
+      detail: batch.hasDetail,
       colorFormat: this.colorFormat,
       depthFormat: this.depthFormat,
       samples: this.samples,

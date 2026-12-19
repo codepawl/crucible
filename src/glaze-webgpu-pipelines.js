@@ -1,5 +1,6 @@
 import { createWebGpuDeformationBindGroupLayout } from './glaze-webgpu-deformation.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING } from './glaze-webgpu-material-maps.js';
+import { DETAIL_SAMPLER_BINDING, DETAIL_TEXTURE_BINDING } from './glaze-webgpu-detail-wgsl.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
 import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
 import {
@@ -89,6 +90,8 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
         { binding: slot * 2 + 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ]).flat(),
       { binding: MATERIAL_MAP_PARAMETER_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: DETAIL_TEXTURE_BINDING, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: DETAIL_SAMPLER_BINDING, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
     ],
   });
   const deformBindGroupLayout = createWebGpuDeformationBindGroupLayout(device);
@@ -267,6 +270,11 @@ export function ensureWebGpuDeformedShadowPipelines(
   return pipelines.deformedShadowPipelines;
 }
 
+/** The key of a lit pipeline variant; the batches of the backend build theirs with it so the lookup and the creation agree. */
+export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, detail = false }) {
+  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${detail ? 1 : 0}`;
+}
+
 /**
  * Looks up or compiles a cached lit PBR pipeline variant for the requested raster and deformation state. The view
  * transform and `cascades` are fixed for one renderer, and `pipelines` belongs to one renderer, so neither is in the key.
@@ -275,18 +283,18 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, colorFormat, depthFormat, samples, viewTransform, cascades = null },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, detail = false, colorFormat, depthFormat, samples, viewTransform, cascades = null },
 ) {
-  const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}`;
+  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, detail });
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${detail ? 1 : 0}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     shaderModule = device.createShaderModule({
       label: `glaze-webgpu-lit-module-${moduleKey}`,
-      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, cascades }),
+      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap, detail, cascades }),
     });
     pipelines.opaqueModules.set(moduleKey, shaderModule);
   }

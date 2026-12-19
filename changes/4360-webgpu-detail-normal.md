@@ -1,0 +1,1 @@
+- WebGPU draws `detailNormalMap` with `detailNormalScale`, `detailUvScale` and `detailRoughnessStrength` like WebGL2, so a frame with a detail normal map no longer falls back (#4360)
