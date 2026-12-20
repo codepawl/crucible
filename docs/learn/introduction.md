@@ -60,7 +60,7 @@ A Crucible scene has three pieces. You make them in this order.
 
 To move something, change the part and call `renderer.updateParts(parts)`. Then draw the next frame. The renderer keeps the uploaded geometry, so a frame costs little.
 
-You build scenes in code, or an AI agent builds them through the MCP server. The [Crucible Studio](https://studio.codepawl.com) web workspace edits the same scene recipe visually.
+You build scenes in code, or an AI agent builds them through the MCP server. You can also inspect live scenes directly in the browser on the [showcase](/showcase).
 
 ## How these docs are organized
 
