@@ -41,7 +41,7 @@ test('support check allows armor, hair, fire, smoke, retro, inspection, explosio
   for (const tag of ['armor', 'hair', 'fire', 'smoke']) {
     assert.deepEqual(supportsWebGpuGlazeScene([part({ tag })]).reasons, [], tag);
   }
-  assert.equal(supportsWebGpuGlazeScene([part({ tag: 'liquid' })]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([part({ tag: 'glitter' })]).supported, false);
   assert.deepEqual(supportsWebGpuGlazeScene([part({ retro: { vertexSnap: [160, 120] } })]).reasons, []);
   assert.deepEqual(supportsWebGpuGlazeScene([part({ retro: { affineUV: true } })]).reasons, []);
   assert.deepEqual(supportsWebGpuGlazeScene([part({ retro: { vertexSnap: [320, 240], affineUV: true } })]).reasons, []);

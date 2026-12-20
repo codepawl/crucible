@@ -94,6 +94,24 @@ function parityAuxTexture() {
   return { image: surface, colorSpace: 'linear', minFilter: 9729, magFilter: 9729 };
 }
 
+function parityProbeMap() {
+  const width = 64;
+  const height = 32;
+  const data = new Float32Array(width * height * 4);
+  for (let row = 0; row < height; row++) {
+    const sky = 1 - row / (height - 1);
+    for (let column = 0; column < width; column++) {
+      const band = Math.sin((column / width) * Math.PI * 4) * 0.5 + 0.5;
+      const offset = (row * width + column) * 4;
+      data[offset] = 0.25 + 1.8 * sky + 0.6 * band;
+      data[offset + 1] = 0.35 + 1.1 * sky;
+      data[offset + 2] = 0.45 + 0.8 * (1 - sky) + 0.9 * (1 - band);
+      data[offset + 3] = 1;
+    }
+  }
+  return { kind: 'environment-map', width, height, channels: 4, data, floorY: 0, intensity: 1.2, rotation: 0, backgroundBlur: 0, showBackground: false };
+}
+
 function shiftedPreviousMatrices(parts, { names, offset }) {
   const nameSet = new Set(names);
   const previous = sampleWorldMatrices(parts);
@@ -505,6 +523,7 @@ function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, hillMesh, 
   }
   if (materialFields?.aovMap === 'checker') material.material.aovMap = parityAuxTexture();
   if (materialFields?.transmissionMap === 'checker') material.material.transmissionMap = parityAuxTexture();
+  if (materialFields?.environmentProbe === 'room') material.material.environmentProbe = parityProbeMap();
   if (materialFields?.layerMapsPreset) {
     material.material.layerMaps = parityLayerMapsPreset(materialFields.layerMapsPreset);
     delete material.material.layerMapsPreset;

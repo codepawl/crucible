@@ -98,7 +98,7 @@ export function createMockWebGpuEnvironment({ features = [], timestampPairs = []
       return { ...descriptor };
     },
     createRenderPipeline(descriptor) {
-      const pipeline = { ...descriptor };
+      const pipeline = { ...descriptor, getBindGroupLayout(index) { return { autoLayout: index }; } };
       created.pipelines.push(pipeline);
       return pipeline;
     },

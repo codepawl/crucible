@@ -118,11 +118,11 @@ export const postTargetMethods = {
   },
 
   drawsInOpaqueLoop(batch) {
-    return !batch.shadowOnly && !batch.glass && batch.blendMode === 'opaque';
+    return !batch.shadowOnly && !(batch.inLiquidPass ?? batch.glass) && batch.blendMode === 'opaque';
   },
 
   takesObjectIds(batch) {
-    return !batch.shadowOnly && !batch.glass && batch.alphaMode !== 'add' && batch.parts.some(partTakesObjectId);
+    return !batch.shadowOnly && !(batch.inLiquidPass ?? batch.glass) && batch.alphaMode !== 'add' && batch.parts.some(partTakesObjectId);
   },
 
   validatePass(frame) {

@@ -176,7 +176,7 @@ export function drawWebGpuWireframe(renderer, encoder, target, style) {
   device.queue.writeBuffer(state.styleBuffer, 0, styleFloats);
 
   const drawnParts = renderer.batches
-    .filter(batch => !batch.shadowOnly && !batch.glass && batch.blendMode === 'opaque')
+    .filter(batch => !batch.shadowOnly && !(batch.inLiquidPass ?? batch.glass) && batch.blendMode === 'opaque')
     .flatMap(batch => batch.parts)
     .filter(part => !partIsHidden(part));
 

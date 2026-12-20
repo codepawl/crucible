@@ -12,7 +12,8 @@ export const OBJECT_ID_BLEND_CUTOFF = 0.5;
  * the liquid pass, so WebGL2 gives none of them an ID (`takesObjectIds` in renderer.js). Every other part takes an ID.
  */
 export function partTakesObjectId(part) {
-  return part.shadowOnly !== true && part.material?.alphaMode !== 'add' && !(part.material?.transmission > 0);
+  return part.shadowOnly !== true && part.material?.alphaMode !== 'add' && !(part.material?.transmission > 0)
+    && part.material?.tag !== 'liquid' && part.material?.tag !== 'foam';
 }
 
 function isMirrored(matrix) {
@@ -90,7 +91,7 @@ export function syncObjectIdOrder(parts, batching = true) {
       part.holdout === true ? 1 : part.shadowCatcher === true ? 2 : 0,
       part.shadowOnly === true, part.depthLayer ?? (part.decal ? 1 : 0),
       part.lods ?? null, part.shadowLods ?? null, isMirrored(part.matrix), part.clipPlanes ?? null,
-      material.transmission > 0 ? 'liquid' : 'opaque',
+      material.transmission > 0 || material.tag === 'liquid' || material.tag === 'foam' ? 'liquid' : 'opaque',
       alphaMode, alphaCutoff, opacity, Boolean(material.doubleSided), material.depthTest !== false,
       Boolean(material.throughGlass),
       material.aovMap ?? null, material.transmissionMap ?? null, vectorKey(material.aov, [0, 0, 0]),
