@@ -95,14 +95,20 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
       { binding: CLIP_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
     ],
   });
+  // Glass samples the scene, two depths and an exit array. Binding the
+  // unused height, detail and baked light maps here would need 17 textures.
+  const baseMapEntries = [
+    ...Array.from({ length: MATERIAL_MAP_COUNT }, (_, slot) => [
+      { binding: slot * 2, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: slot * 2 + 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+    ]).flat(),
+    { binding: MATERIAL_MAP_PARAMETER_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+  ];
+  let glassMaterialLayout;
   const materialBindGroupLayout = device.createBindGroupLayout({
     label: 'glaze-webgpu-material-layout',
     entries: [
-      ...Array.from({ length: MATERIAL_MAP_COUNT }, (_, slot) => [
-        { binding: slot * 2, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: slot * 2 + 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      ]).flat(),
-      { binding: MATERIAL_MAP_PARAMETER_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      ...baseMapEntries,
       // The height texture of a parallax relief (src/glaze-webgpu-height-map.js); a shader without a height map declares neither binding.
       { binding: HEIGHT_MAP_TEXTURE_BINDING, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: HEIGHT_MAP_SAMPLER_BINDING, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
@@ -134,6 +140,9 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
     envBackgroundBindGroupLayout,
     instanceBindGroupLayout,
     materialBindGroupLayout,
+    get glassMaterialBindGroupLayout() {
+      return glassMaterialLayout ??= device.createBindGroupLayout({ label: 'glaze-glass-maps', entries: baseMapEntries });
+    },
     deformBindGroupLayout,
     postBindGroupLayout,
   };

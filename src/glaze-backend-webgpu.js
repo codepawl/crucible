@@ -625,7 +625,7 @@ export class WebGPUGlazeRenderer {
       if (waterSurface || groundVisibility) geometryBytes += attachSkyVisibility(this, geometries, levels, createBufferWithData);
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
-      const { bindGroup: materialBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false } = getMaterialBindGroup(group.material);
+      const { bindGroup: materialBindGroup, glassBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false } = getMaterialBindGroup(group.material);
       const hasTangents = hasBaseMap && drawsSuppliedTangents(group);
       if (hasTangents) geometryBytes += attachTangentCodes(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
       const deformed = Boolean(group.skin || group.morph);
@@ -738,6 +738,7 @@ export class WebGPUGlazeRenderer {
         identityInstanceBindGroup,
         visibleInstanceBindGroup,
         materialBindGroup,
+        glassBindGroup,
       });
     }
 
