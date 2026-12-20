@@ -98,7 +98,7 @@ test('shaders without detailNormalMap emit byte-for-byte identical GLSL even aft
   const reliefHash = createHash('sha256')
     .update(createFragmentShader(['baseMap', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap', 'heightMap']))
     .digest('hex');
-  assert.equal(reliefHash, '629ac8afd1b39f3a2bad525bf394d643c51cbfe528567078e053abf03889c1e6');
+  assert.equal(reliefHash, 'b380d160537880179909ff26802c90f4b8abaef210b15ea354a5d9d6710f47aa');
 });
 
 test('DETAIL_NORMAL_UNIT sits cleanly past HEIGHT_MAP_UNIT and PUDDLE_MASK_UNIT without collisions', () => {

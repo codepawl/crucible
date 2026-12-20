@@ -1252,6 +1252,10 @@ test('a wet frame draws with the wet pipeline and its response, and a dry frame 
     assert.equal(wet.length, 1);
     assert.match(wet[0].fragment.module.code, /fn wetCellHash/);
     assert.equal(renderer.frameUniformFloats[wetnessSlot], 0.75, 'the response of wetness 0.5, as WebGL2 sets wetnessState.x');
+    renderer.render({ ...frame, environment: { wetness: 0.5, fogStart: 80, fogUnlit: true } });
+    assert.equal(renderer.frameUniformFloats[wetnessSlot], 0.75);
+    assert.equal(renderer.frameUniformFloats[FRAME_UNIFORM_OFFSETS.fillColor1 + 3], 80);
+    assert.equal(renderer.frameUniformFloats[FRAME_UNIFORM_OFFSETS.fillColor0 + 3], 1);
     const pipelineCount = mock.created.pipelines.length;
     renderer.render(frame);
     renderer.render({ ...frame, environment: { wetness: 0.5 } });

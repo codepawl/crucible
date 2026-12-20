@@ -25,6 +25,13 @@ function plainMetalScene() {
   return recipe;
 }
 
+function aerialFogScene() {
+  const recipe = plainPbrScene();
+  recipe.materials[0].tag = 'unlit';
+  recipe.environment = { ...recipe.environment, fogStart: 4, fogDensity: 0.8, fogUnlit: true, fogColor: [0.6, 0.7, 1] };
+  return recipe;
+}
+
 // The preview fixture with its pattern materials kept: baked colour, normal and metallic-roughness maps, box-mapped (#4360).
 function patternScene() {
   const recipe = createAgentPreviewFixture();
@@ -389,6 +396,7 @@ function morphedBoxScene() {
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
+  { name: 'aerial-fog', recipe: aerialFogScene },
   { name: 'plain-pbr', recipe: plainPbrScene },
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
   { name: 'blend-tinted-shadows', recipe: tintedShadowScene },

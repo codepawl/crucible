@@ -934,6 +934,9 @@ export class WebGPUGlazeRenderer {
     floats[offsets.environmentBounce + 1] = bounceY;
     floats[offsets.environmentBounce + 2] = bounceZ;
     floats[offsets.environmentBounce + 3] = lighting.wetness; // the wet surface response (src/glaze-webgpu-wetness-wgsl.js)
+    // These two RGB vectors have spare fourth components in the shared frame layout.
+    floats[offsets.fillColor1 + 3] = environment.fogStart ?? 0;
+    floats[offsets.fillColor0 + 3] = environment.fogUnlit ? 1 : 0;
 
     let room = 0;
     if (envActive) {

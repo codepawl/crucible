@@ -863,11 +863,20 @@ ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.
   let tag = instance.surfaceAndFlags.z;
   if (tag > 9.5 && tag < 10.5) {
     let unlitRadiance = color * exposure + emission;
-    let unlitColor = select(
+    var unlitColor = select(
       pow(max(unlitRadiance, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)),
       unlitRadiance,
       hdrEnabled > 0.5,
     );
+    if (frame.fillColor0.w > 0.5) {
+      let distanceInFog = max(length(input.worldPosition - eye) - frame.fillColor1.w, 0.0);
+      var horizon = frame.fogAndFloor.xyz;
+      if (frame.hdrAndEnvironment.y > 1.5) {
+        horizon = environmentRadiance(-viewDirection, 0.0);
+      }
+      let horizonColor = select(displayRadiance(horizon, exposure, hdrEnabled), vec3<f32>(0.0), alphaMode > 2.5);
+      unlitColor = mix(unlitColor, horizonColor, (1.0 - exp(-distanceInFog * frame.fogAndFloor.w)) * frame.ambientAndWorld.y);
+    }
     return blendedOutput(unlitColor, unlitColor, alpha, clamp(textureAlpha, 0.0, 1.0), alphaMode);
   }
 
@@ -1008,7 +1017,7 @@ ${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${SHEEN_CALL_WGSL}$
 ${water?.afterEmission ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
-  let fogAmount = 1.0 - exp(-length(input.worldPosition - eye) * frame.fogAndFloor.w${fogScale});
+  let fogAmount = 1.0 - exp(-max(length(input.worldPosition - eye) - frame.fillColor1.w, 0.0) * frame.fogAndFloor.w${fogScale});
   let fogScatter = frame.fogAndFloor.xyz + keyColor * 0.05 * pow(max(dot(fogDirection, normalize(lightDirection)), 0.0), 6.0) * daylight;
   var fogTarget = fogScatter;
   if (frame.hdrAndEnvironment.y > 1.5) {
