@@ -32,7 +32,7 @@ The MCP server takes input from AI agents, and that input can come from a prompt
 The command line agent reads model provider keys from the environment.
 
 - Requests that carry keys never follow redirects.
-- A provider bundle imported with `crucible providers import` cannot redirect a built-in provider's key to a different host or use a shared CLI key. It changes the default provider only with `--set-default`.
+- Imported bundles cannot redirect built-in provider keys or use a shared CLI key. Only `crucible providers import --set-default` changes the default during import.
 - The agent removes key variables for built-in, saved and active providers before starting the scene server.
 
 ## Dependencies

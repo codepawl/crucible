@@ -654,7 +654,7 @@ test('crucible providers models formats per-1M pricing and test --all surfaces r
     const allHuman = await captureRun(['test', '--all']);
     const humanOutput = allHuman.logs.join('\n');
     assert.match(humanOutput, /1 free/);
-    assert.match(humanOutput, /Recommended fastest: lmteam/);
+    assert.match(humanOutput, /Recommended fastest: lmstudio/);
     assert.match(humanOutput, /Recommended free: lmstudio \(1 free, e\.g\. free-coder/);
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
