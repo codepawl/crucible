@@ -91,7 +91,7 @@ export function sphere(segments = 64, rings = 40) {
     const position = [radial * Math.cos(angle), Math.cos(elevation), radial * Math.sin(angle)];
     return { position, normal: position };
   }));
-  return rememberConvex(mesh, () => sphere(segments, rings));
+  return rememberConvex(mesh, () => sphere(segments, rings), true);
 }
 
 // A flat unit sheet in XY facing +Z with a regular grid of vertices: the rest shape for cloth and for flat banners.

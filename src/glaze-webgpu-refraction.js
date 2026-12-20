@@ -1,3 +1,4 @@
+import { MINIMUM_BLUR_LEVEL } from './transmission-blur.js';
 import { GLASS_RAYS_WGSL } from './flush-glass-rays.js';
 import {
   MATERIAL_MAP_NORMAL_WGSL, MATERIAL_MAP_OCCLUSION_WGSL, MATERIAL_MAP_ROUGHNESS_WGSL, MATERIAL_MAP_SAMPLES_WGSL,
@@ -60,7 +61,8 @@ fn march(origin: vec3<f32>, direction: vec3<f32>, reach: f32, slice: i32) -> vec
   return last;
 }
 
-fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickness: f32, ior: f32, outside: ptr<function, vec4<f32>>) -> vec2<f32> {
+override directBall: bool = false;
+fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickness: f32, ior: f32, blur: f32, outside: ptr<function, vec4<f32>>) -> vec2<f32> {
   let size = vec2<f32>(textureDimensions(solidDepth));
   let screen = input.clipPosition.xy / size;
   let position = input.worldPosition;
@@ -97,8 +99,14 @@ fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickn
     direction = mix(curved, flat, weight);
   }
   direction = normalize(direction);
-  let hit = march(origin, direction, thickness * ${MARCH_REACH_PER_THICKNESS}.0, -1);
-  if (hit.z < 0.75) { *outside = traceGlass(origin, direction); }
+  let primary = directBall && blur < ${MINIMUM_BLUR_LEVEL} && rayTree[2].z > 0.0 && frame.hdrAndEnvironment.y > 0.5;
+  var hit = vec4<f32>(0.0);
+  if (!primary) { hit = march(origin, direction, thickness * ${MARCH_REACH_PER_THICKNESS}.0, -1); }
+  if (hit.z < 0.75) {
+    let result = traceGlass(origin, direction, primary);
+    *outside = result;
+    if (result.w < 0.0) { return result.xy; }
+  }
   if (hit.z > 0.25) { return hit.xy; }
   let projected = projectRay(origin + direction * thickness * ${SCENE_REACH_PER_THICKNESS});
   return select(projected.xy, screen, projected.z < 0.0);
@@ -122,16 +130,29 @@ function texturedGlass(source) {
 function compactOptics(source) {
   return source.replace(/@group\(3\) @binding\(5\).*;/, '')
     .replace('return uvz.z > textureLoad(glassExits, pixel, slice, 0).w;', 'return false;')
-    .replace(/  let back = march[\s\S]*?  \/\/ A missing exit/, `  let shell = u32(glass.tint.w) + input.instanceId;
-  let back = closestGlassHit(position, inside, false, shell);
-  var origin = position + back.w * inside;
+    .replace(/  let back = march[\s\S]*?  \/\/ A missing exit/, `  let sphere = rayTree[3];
+  var origin = position;
   var direction = vec3<f32>(0.0);
-  if (back.x > 0.0) {
-    let i = u32(back.x);
-    let ab = rayTree[i + 1u].xyz - rayTree[i].xyz;
-    let ac = rayTree[i + 2u].xyz - rayTree[i].xyz;
-    let face = normalize(cross(ab, ac));
-    direction = refract(inside, faceForward(face, inside, face), ior);
+  if (sphere.w > 0.0) {
+    let delta = position - sphere.xyz;
+    let along = dot(delta, view);
+    let height = sqrt(max(0.0, along * along + sphere.w * sphere.w - dot(delta, delta)));
+    let entry = delta + (height - along) * view;
+    inside = refract(-view, normalize(entry), 1.0 / ior);
+    let exitPoint = entry - 2.0 * dot(entry, inside) * inside;
+    origin = sphere.xyz + exitPoint;
+    direction = refract(inside, -normalize(exitPoint), ior);
+  } else {
+    let shell = u32(glass.tint.w) + input.instanceId;
+    let back = closestGlassHit(position, inside, false, shell, false);
+    if (back.x > 0.0) {
+      origin += back.w * inside;
+      let i = u32(back.x);
+      let ab = rayTree[i + 1u].xyz - rayTree[i].xyz;
+      let ac = rayTree[i + 2u].xyz - rayTree[i].xyz;
+      let face = normalize(cross(ab, ac));
+      direction = refract(inside, faceForward(face, inside, face), ior);
+    }
   }
   // A missing exit`)
     .replace(/    if \(textureLoad\(glassExits[\s\S]*?    }\n/, '');
@@ -148,11 +169,11 @@ export function refractiveShader(source, volume, mapped, clipped, compact = fals
   // The layer pass always has full coverage. Its spare uniform channel carries the first shell ID.
   if (compact) source = source.replace('let coverage = glass.tint.a;', 'let coverage = 1.0;');
   const thickness = volume ? `glass.state.z * (length(instance.modelMatrix[0].xyz) + length(instance.modelMatrix[1].xyz) + length(instance.modelMatrix[2].xyz)) / 3.0` : '0.0';
-  const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction, &outside)' : 'input.clipPosition.xy / sceneSize';
+  const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction, blur, &outside)' : 'input.clipPosition.xy / sceneSize';
   return (volume ? optics + GLASS_RAYS_WGSL : '') + source.replace(/  let thickness = glass.state.z;[\s\S]+?  let absorption =/, `  let thickness = ${thickness};
   var outside = vec4<f32>(0.0);
-  let uv = clamp(${uv}, vec2<f32>(0.001), vec2<f32>(0.999));
   let blur = log2(max(sceneSize.x, sceneSize.y)) * roughness * roughness * clamp((indexOfRefraction - 1.0) * 2.0, 0.0, 1.0);
+  let uv = clamp(${uv}, vec2<f32>(0.001), vec2<f32>(0.999));
   let behind = select(textureSampleLevel(glassSceneColor, glassSceneSampler, uv, blur).rgb, outside.rgb, outside.w > 0.0);
   let absorption =`);
 }

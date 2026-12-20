@@ -95,6 +95,48 @@ test('only rigid, unchanged convex primitives can bound transparent layers by fa
   assert.equal(bound(), 192);
 });
 
+test('only a single uncut smooth sphere keeps the analytic glass exit across updates', () => {
+  const part = { geometry: sphere(12, 8), matrix: mat4.create(), material: { transmission: 1, thickness: 1 } };
+  const cube = { geometry: box(0), matrix: mat4.create(), material: {} };
+  const cached = cachedGlassTree(true);
+  const tree = (...parts) => cached(parts.map(source => ({ ...source, source })), assert.fail);
+  mat4.translate(part.matrix, part.matrix, [1, 2, 3]);
+  mat4.rotateY(part.matrix, part.matrix, 0.5);
+  mat4.scale(part.matrix, part.matrix, [2, 2, 2]);
+  const data = tree(part, cube);
+  assert.deepEqual([...data.slice(12, 16)], [1, 2, 3, 2]);
+  assert.equal(data[10], 24);
+  assert.equal(data[9], 1);
+  assert.equal(tree(part, cube), data);
+  assert.equal(tree(part, { ...part })[15], 0);
+  cube.material.alphaMode = 'mask';
+  assert.equal(tree(part, cube)[10], 0);
+  part.material.normalMap = {};
+  assert.equal(tree(part)[15], 0);
+  delete part.material.normalMap;
+  part.material.doubleSided = true;
+  assert.equal(tree(part)[15], 0);
+  part.material.doubleSided = false;
+  part.geometry.normals[0] = 1;
+  assert.equal(tree(part)[15], 0);
+  part.geometry.normals[0] = 0;
+  assert.equal(tree(part)[15], 2);
+  part.clipPlanes = [{ normal: [0, 1, 0], constant: 0 }];
+  assert.equal(tree(part)[15], 0);
+  delete part.clipPlanes;
+  mat4.identity(part.matrix);
+  part.matrix[4] = 0.6;
+  part.matrix[5] = 0.8;
+  assert.equal(tree(part)[15], 0);
+  mat4.identity(part.matrix);
+  part.matrix[10] = 2;
+  assert.equal(tree(part)[15], 0);
+  mat4.identity(part.matrix);
+  assert.equal(tree(part)[15], 1);
+  part.geometry.indices[0]++;
+  assert.equal(tree(part)[15], 0);
+});
+
 test('WebGL2 reuses layer storage and refreshes changing indirect light samples', () => {
   let uploads = 0;
   let reads = 0;

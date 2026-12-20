@@ -131,7 +131,7 @@ try {
   async function run(config, { server, folder, results, commit, dirty, baseline }) {
     const page = await browser.newPage();
     const label = Object.values(config).join('-');
-    const heavy = baseline && config.name === 'glass' && config.mode === 'accurate' && config.backend === 'webgpu';
+    const heavy = baseline && process.env.SHORT_BASELINE === '1' && config.name === 'glass' && config.mode === 'accurate' && config.backend === 'webgpu';
     const count = heavy ? Math.min(5, samples) : samples;
     const settle = heavy ? Math.min(2, warmup) : warmup;
     try {

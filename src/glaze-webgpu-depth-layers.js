@@ -41,7 +41,14 @@ fn findLayer(input: VertexOutput${sample}) -> @builtin(frag_depth) f32 {
   gather(input.clipPosition.z, pixel * ${renderer.samples}u + ${multisample ? 'sampleIndex' : '0u'});` : ''}
   return input.clipPosition.z;
 }`;
-  return shade + search + `
+  // A direct glass draw still uses MSAA coverage, but shades once per pixel.
+  const plain = batch.glass ? `
+@fragment
+fn directGlass(${input}) -> @location(0) vec4<f32> {
+  return shadeLayer(input, frontFacing);
+}
+` : '';
+  return shade + plain + search + `
 override remaining: bool = false;
 override throughGlass: bool = false;
 @fragment
@@ -93,7 +100,8 @@ function pipelineSet(renderer, batch, block, rows, compact) {
       label: search ? 'glaze-find-layer' : 'glaze-replay-layer', layout,
       vertex: { module, entryPoint: 'vertexMain', buffers },
       fragment: search ? { module, entryPoint: 'findLayer', constants: rows ? { firstLayer } : {}, targets: [] } : {
-        module, entryPoint: 'replayLayer', constants: { remaining, throughGlass: direct || Boolean(batch.throughGlass) },
+        module, entryPoint: direct && batch.glass ? 'directGlass' : 'replayLayer',
+        constants: direct && batch.glass ? { directBall: true } : { remaining, throughGlass: direct || Boolean(batch.throughGlass) },
         targets: [{ format: renderer.colorFormat, blend: layerBlend(batch) }],
       },
       primitive: { topology: 'triangle-list', frontFace: batch.frontFace, cullMode: batch.cullMode },
@@ -267,6 +275,8 @@ export class WebGpuDepthLayers {
     }
     if (ordered) {
       renderer.depthReport.layers = { bound, limit, block: 0, ordered: ordered.length };
+      if (compact) renderer.depthReport.layers.rayExits = true;
+      glass?.generateMips?.(encoder);
       const pass = composite(true);
       const byBatch = new Map(draws.map(entry => [entry.batch, entry]));
       const list = ordered.map(({ batch, slot }) => ({ ...byBatch.get(batch), slot }));

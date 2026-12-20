@@ -14,10 +14,13 @@ async function exerciseLayers(extended) {
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',
     headless: true,
-    args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-webgl'],
+    args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-audio-output'],
   });
   try {
     const page = await browser.newPage();
+    await page.addInitScript(() => {
+      Element.prototype.requestPointerLock = async () => {};
+    });
     page.on('console', message => {
       if (message.type() === 'error' || message.text().includes('INVALID_')) console.error(message.text());
     });
@@ -46,7 +49,7 @@ async function exerciseLayers(extended) {
       const { createSkinPose } = await import('/src/skinning.js');
       const { createMorphPose } = await import('/src/morph.js');
       const { setCrowdFlushSampler } = await import('/src/coplanar-overlap.js');
-      const { box } = await import('/src/geometry.js');
+      const { box, sphere } = await import('/src/geometry.js');
       const results = [];
       const frame = { eye: [0, 0, 3], target: [0, 0, 0], time: 0, fov: 45 };
       let fullFrame;
@@ -124,6 +127,23 @@ async function exerciseLayers(extended) {
         for (const native of [true, false]) {
           let reference;
           for (const mode of ['realtime', 'accurate']) {
+            const ball = panel('ball', [0, 1, 1]);
+            ball.geometry = sphere(36, 24);
+            Object.assign(ball.material, { transmission: 1, roughness: 0.02, ior: 1.5, thickness: 2 });
+            const backdrop = panel('backdrop', [1, 1, 1]);
+            backdrop.material.emission = 1;
+            backdrop.matrix[14] = -2;
+            backdrop.matrix[0] = 5;
+            backdrop.matrix[5] = 5;
+            const lens = await draw(native, mode, [backdrop, ball]);
+            if (!lens.layers.rayExits || lens.layers.ordered !== 1) throw Error('Expected direct glass sphere');
+            // A dropped MSAA sample lets white background through a cyan filter.
+            for (let y = 38; y < 90; y++) {
+              for (let x = 54; x < 106; x++) {
+                const pixel = (160 * y + x) * 4;
+                if (lens.pixels[pixel + 1] - lens.pixels[pixel] < 55) throw Error('Glass seam at ' + x + ',' + y);
+              }
+            }
             const first = panel('first', red);
             const second = panel('second', blue);
             second.geometry = first.geometry;

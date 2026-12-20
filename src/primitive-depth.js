@@ -5,8 +5,8 @@ import { isLiveGeometry } from './live-geometry.js';
 // must not inherit a bound that could drop a layer.
 const primitives = new WeakMap();
 
-export function rememberConvex(mesh, rebuild) {
-  if (mesh.positions.length <= 3 * 65536) primitives.set(mesh, { rebuild });
+export function rememberConvex(mesh, rebuild, sphere = false) {
+  if (mesh.positions.length <= 3 * 65536) primitives.set(mesh, { rebuild, sphere });
   return mesh;
 }
 
@@ -26,6 +26,26 @@ function rigidSolid(part) {
   // vertices or winding after construction. Never trust just an array length.
   const original = entry.original ??= entry.rebuild();
   return matches(geometry.positions, original.positions) && matches(geometry.indices, original.indices);
+}
+
+// Only a similarity transform preserves a sphere. Check the Gram matrix
+// so equal column lengths alone cannot admit shear.
+export function glassSphereRadius({ source, geometry, matrix, planes }) {
+  const entry = primitives.get(geometry);
+  const { material } = source;
+  if (!entry?.sphere || geometry !== source.geometry || !(material.transmission > 0 && material.thickness > 0) ||
+      planes?.length || source.lods?.length || material.doubleSided || material.normalMap ||
+      !rigidSolid(source) || !geometry.normals || !matches(geometry.normals, entry.original.normals)) return 0;
+  if (matrix[3] || matrix[7] || matrix[11] || matrix[15] !== 1) return 0;
+  const radius = Math.hypot(matrix[0], matrix[1], matrix[2]);
+  const squared = radius * radius;
+  for (let i = 0; i <= 8; i += 4) {
+    for (let j = i; j <= 8; j += 4) {
+      const dot = matrix[i] * matrix[j] + matrix[i + 1] * matrix[j + 1] + matrix[i + 2] * matrix[j + 2];
+      if (!(Math.abs(dot - (i === j ? squared : 0)) <= squared * 1e-6)) return 0;
+    }
+  }
+  return radius;
 }
 
 export function solidLayerBound(batches, triangles) {

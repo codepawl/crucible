@@ -119,15 +119,17 @@ function layerTargets(renderer, width, rows, tree) {
   let targets = renderer.peelTargets;
   if (!targets || targets.width !== width || targets.rows !== rows || Boolean(targets.rays) !== Boolean(tree)) {
     releaseLayers(renderer);
-    const frame = gl.createFramebuffer();
-    const depth = gl.createRenderbuffer();
-    const textures = [layerTexture(gl, width, rows), layerTexture(gl, width, rows)];
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT32F, width, rows);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-    renderer.renderTargets?.record('peelLayers', { width, height: rows, format: 'RGBA8', layers: 2 });
-    renderer.renderTargets?.record('peelDepth', { width, height: rows, format: 'DEPTH_COMPONENT32F' });
+    const frame = rows ? gl.createFramebuffer() : null;
+    const depth = rows ? gl.createRenderbuffer() : null;
+    const textures = rows ? [layerTexture(gl, width, rows), layerTexture(gl, width, rows)] : [];
+    if (rows) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT32F, width, rows);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+      renderer.renderTargets?.record('peelLayers', { width, height: rows, format: 'RGBA8', layers: 2 });
+      renderer.renderTargets?.record('peelDepth', { width, height: rows, format: 'DEPTH_COMPONENT32F' });
+    }
     const rays = tree ? gl.createTexture() : null;
     targets = { width, rows, frame, textures, rays, dispose() {
       renderer.renderTargets?.release('peelLayers', 'peelDepth');
@@ -165,9 +167,12 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const uniform = name => gl.getUniformLocation(renderer.program, name);
   const phase = uniform('layerPass');
   const tree = glass && renderer.frameDraws.rayTree;
-  const required = (renderer.memoryPlan?.estimatedBytes ?? 0) + pixels * 12 + (tree?.byteLength ?? 0);
   const surfaces = [...batches, ...additive, ...(glass?.batches ?? [])];
   const triangles = surfaces.reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
+  // With one front face per ray, replaying a single-sample key on MSAA
+  // would only reject covered samples along triangle boundaries.
+  const direct = glass?.rayExits && tree?.[15] > 0 && surfaces.length === 1 && solidLayerBound(surfaces, triangles) === 1;
+  const required = (renderer.memoryPlan?.estimatedBytes ?? 0) + (direct ? 0 : pixels * 12) + (tree?.byteLength ?? 0);
   const draws = surfaces.length;
   const budget = layerBudget(false, triangles, pixels * (renderer.samples || 1), triangles, draws);
   if (!glass && (triangles > budget || triangles > 512 || required > renderer.memoryBudgetMiB * 1048576)) {
@@ -184,13 +189,13 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   }
   const overBudget = required > renderer.memoryBudgetMiB * 1048576 && !renderer.growAutomaticBudgetTo(required);
   const available = overBudget ? renderer.memoryBudgetMiB * 1048576 - (renderer.memoryPlan?.estimatedBytes ?? 0) : Infinity;
-  const rows = Math.min(height, Math.floor(Math.min(available - (tree?.byteLength ?? 0), 256 * 1048576) / (width * 12)));
+  const rows = direct ? (overBudget ? 0 : height) : Math.min(height, Math.floor(Math.min(available - (tree?.byteLength ?? 0), 256 * 1048576) / (width * 12)));
   const striped = rows < height;
   let reuseBackground = false;
   if (!phase || rows < 1) {
     releaseLayers(renderer);
     incomplete('transparent layer storage');
-    if (glass) drawGlass(0);
+    if (glass) drawGlass(0, false);
     return false;
   }
   const unit = gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) - 1;
@@ -206,7 +211,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const reversed = depthFunc === gl.GREATER;
   const dither = gl.isEnabled(gl.DITHER);
   const previousRenderbuffer = gl.getParameter(gl.RENDERBUFFER_BINDING);
-  const { frame, textures } = layerTargets(renderer, width, rows, tree);
+  const { frame, textures } = layerTargets(renderer, width, direct ? 0 : rows, tree);
   if (!tree) gl.bindTexture(gl.TEXTURE_2D, savedRays);
   gl.activeTexture(gl.TEXTURE0 + unit);
   const viewport = striped && gl.getParameter(gl.VIEWPORT);
@@ -214,7 +219,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const scissored = striped && gl.isEnabled(gl.SCISSOR_TEST);
   const empty = new Float32Array(4);
   const far = new Float32Array([reversed ? 1 : 0]);
-  const bound = solidLayerBound(surfaces, triangles);
+  const bound = direct ? 1 : solidLayerBound(surfaces, triangles);
   const limit = accurate ? bound : Math.min(budget, bound);
   // A synchronous readback at layer zero only pays off if there are
   // enough later passes to skip. A proven short stack needs no probe.
@@ -225,10 +230,10 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   let kept = 0;
   for (const batch of lights) if (batch.throughGlass) lights[kept++] = batch;
   lights.length = kept;
-  function drawGlass(step) {
+  function drawGlass(step, useTree = true) {
     const location = name => gl.getUniformLocation(renderer.liquidProgram, name);
     gl.useProgram(renderer.liquidProgram);
-    if (step) {
+    if (useTree) {
       gl.uniform1i(location('rayTree'), unit - 2);
       gl.uniform1i(location('previousLayer'), unit);
       gl.uniform1i(location('replayLayer'), unit - 1);
@@ -250,7 +255,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
           gl.enable(gl.SCISSOR_TEST);
         }
       }
-      glass.draw(search, reuseBackground || refresh, Boolean(step));
+      glass.draw(search, reuseBackground || refresh, useTree, direct && useTree);
       if (!search && striped) reuseBackground = true;
     } finally {
       gl.uniform1i(location('layerPass'), 0);
@@ -325,6 +330,13 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     }
   }
   try {
+    if (direct) {
+      renderer.depthReport.layers.block = 0;
+      renderer.depthReport.layers.ordered = 1;
+      composite();
+      drawGlass(0);
+      return true;
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
     gl.uniform1i(uniform('previousLayer'), unit);
     gl.uniform1i(uniform('nearerSign'), reversed ? 1 : -1);

@@ -531,15 +531,15 @@ export function drawLiquidPass(renderer, { frame, environment, assemblyAmount, e
       refresh() {
         resolveRefractionTargets(renderer, width, height, needsRefractionMips, true, backend);
       },
-      draw(search, reuseBackground, layered) {
-        const targets = search || reuseBackground ? { sceneTexture, sceneDepthTexture } : resolveRefractionTargets(renderer, width, height, needsRefractionMips, true, backend);
+      draw(search, reuseBackground, layered, direct) {
+        const targets = search || reuseBackground || (direct && !foams.length) ? { sceneTexture, sceneDepthTexture } : resolveRefractionTargets(renderer, width, height, needsRefractionMips, true, backend);
         backend.useProgram(renderer.liquidProgram);
         renderer.applyEnvironmentUniforms(environmentMap, uniforms);
         bindRefractionTargets(backend, uniforms, targets.sceneTexture, targets.sceneDepthTexture, reversed);
         if (back) bindBackFaceTarget(backend, renderer, renderer.glassBackFaces, back.farLayer ? renderer.glassBackFarFaces : null, false);
         renderer.findingGlassLayer = search;
         try {
-          if (rayExits) backend.uniform1f(uniforms.glassBackEnabled, layered ? -1 : 0);
+          if (rayExits) backend.uniform1f(uniforms.glassBackEnabled, direct && !needsRefractionMips && !foams.length ? -2 : layered ? -1 : 0);
           for (const batch of liquids) drawGlassBatchFront(renderer, uniforms, batch, firstShells ?? back?.firstInstances, maximumDistance, null, false, backend);
         } finally {
           renderer.findingGlassLayer = false;

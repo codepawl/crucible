@@ -98,6 +98,14 @@ Camera moves reuse contact ranks while parts stay still. A changed transform or 
 An unmodified sphere or unbevelled box needs at most one transparency layer per visible side.
 The engine checks positions and indices before using this shortcut. Other meshes retain the general layer search.
 
+A single glass sphere can refract the scene without showing triangle edges.
+Both modes compute exact entry and exit points for a uniformly scaled, single-sided sphere with its original normals.
+Clipping the sphere, adding a normal map or nesting another glass shell restores the general exit calculation.
+If no other transparent layer needs sorting, both backends draw that sphere directly with the camera's multisample coverage.
+
+For sharp glass with an environment map and up to 1,024 opaque triangles, the outgoing ray can hit geometry hidden from the camera.
+Masked geometry or a larger scene keeps the screen depth search and its offscreen fallback.
+
 For large rigid assemblies, the engine compares part bounds before checking individual triangles.
 When every part has at most 32 triangles, realtime can check up to 65,536 triangles within its usual comparison budget.
 The first frame still pays for the search. A moving part can trigger it again.
@@ -109,13 +117,14 @@ Run `node bench/runtime/depth-modes.mjs` in the repository root with Chrome inst
 It writes stills and frame timings to `artifacts/depth-bench` for four reference scenes at 1080p, 1440p and 2160p.
 Set `SCENES` to `megacity-dusk` to measure the larger city separately.
 Set `BASELINE` to a second checkout with dependencies installed to alternate the two versions for each case.
+Both versions use the same sample count by default. For very slow older builds, set `SHORT_BASELINE=1` to cap the WebGPU accurate glass baseline at two warmups and five measured frames.
 Each measurement includes the wait for GPU completion. The timings describe frame latency and include synchronization overhead.
 
 For deep stacks, the engine tests the camera-space depth ranges of rigid flat sheets. When the ranges do not overlap, it draws them in order without a full-frame depth search. For deeper intersections WebGL2 can collect the nearest and farthest remaining depth together when floating-point blending and storage allow it. Glass keeps its back-to-front order. When memory is tight, films, lights and glass can reuse depth storage across horizontal strips. Glass resolves the background once per layer, so refraction can cross strip boundaries. The engine can find a shell's exit by tracing its triangles instead of storing back faces for every body. Faceted exits can differ from the screen estimate near edges. The output and a resolved background still have to fit. Replaying strips increases draw work.
 
 WebGL2 checks coverage every eight passes in accurate mode and stops when the check finds no remaining layers. It tests one depth per pixel and treats multisample depths within two floating-point steps as tied to allow for rounding at edges. A crowd sampler avoids GPU readback when the host knows the pose. Both backends group independent regions and draw the highest ranks of deep opaque stacks first with a bounded depth offset.
 
-For raw parts, import `coplanarMode` from `@codepawlhq/crucible/addons/coplanar-overlap` and pass `resolveCoplanar: coplanarMode('accurate')` to the WebGL2 renderer or to `WebGPUGlazeRenderer.create`. Read `renderer.depthReport` after drawing for the ranked part count and remaining warnings. For transparent draws, `layers.bound` is a conservative estimate, `layers.limit` is the pass budget and `layers.block` is the number of depths collected together. A block of zero and an `ordered` count indicate directly sorted sheets. The optional `rows` field gives the strip height. `dual` marks two-sided depth peeling and `rayExits` marks triangle-based glass exits.
+For raw parts, import `coplanarMode` from `@codepawlhq/crucible/addons/coplanar-overlap` and pass `resolveCoplanar: coplanarMode('accurate')` to the WebGL2 renderer or to `WebGPUGlazeRenderer.create`. Read `renderer.depthReport` after drawing for the ranked part count and remaining warnings. For transparent draws, `layers.bound` is a conservative estimate, `layers.limit` is the pass budget and `layers.block` is the number of depths collected together. A block of zero and an `ordered` count indicate a direct draw for sorted sheets or a lone glass sphere. The optional `rows` field gives the strip height. `dual` marks two-sided depth peeling and `rayExits` marks exits computed from rays, including the smooth sphere.
 
 ### Default face ordering
 

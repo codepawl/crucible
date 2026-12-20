@@ -87,6 +87,11 @@ export function layerPlan(renderer, frame) {
     const ordered = sheetOrder(renderer, sorted, view);
     if (ordered) return { batches, bound, bytes: renderer.samples * 8, ordered };
   }
+  const directBytes = posedBytes + rayBytes + renderer.samples * 8;
+  if (renderer.rayTree?.[15] > 0 && slices === 1 && sorted.length === 1 && sorted[0].glass &&
+      directBytes <= available && solidLayerBound(sorted, bound) === 1) {
+    return { batches, bound: 1, bytes: directBytes, compact: true, ordered: [{ batch: sorted[0], slot: 0 }] };
+  }
   let rows = 0;
   const compact = slices > 0 && (renderer.rayTree?.[9] === 1 || bytes > available || slices > renderer.device.limits.maxTextureArrayLayers);
   if (compact) bytes = posedBytes + rayBytes + width * height * renderer.samples * 8;

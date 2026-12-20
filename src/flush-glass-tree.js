@@ -1,3 +1,4 @@
+import { glassSphereRadius } from './primitive-depth.js';
 import { diffuseHistory } from './flush-indirect.js';
 import { packClipPlanes } from './clip-plane-pack.js';
 import { rayMaterials, triangleMaterial } from './flush-ray-materials.js';
@@ -22,9 +23,10 @@ export function cachedGlassTree(accurate) {
       packClipPlanes(own, planes);
       return { ...view, planes };
     });
-    const keys = surfaces.map(({ geometry, matrix, planes, source: { material, castShadow } }) => [
-      geometry, ...matrix, ...(material.color ?? []), ...(material.emissiveColor ?? []), material.emission, material.metallic, material.roughness, material.transmission, material.ior, material.thickness, material.map, castShadow, ...(planes ?? []),
-    ]);
+    const keys = surfaces.map(view => {
+      const { geometry, matrix, planes, source: { material, castShadow } } = view;
+      return [geometry, glassSphereRadius(view), ...matrix, ...(material.color ?? []), ...(material.emissiveColor ?? []), material.emission, material.metallic, material.roughness, material.transmission, material.ior, material.thickness, material.alphaMode, material.map, castShadow, ...(planes ?? [])];
+    });
     if (previous?.length === keys.length && keys.every((key, i) =>
       key.length === previous[i].length && key.every((value, j) => value === previous[i][j]))) {
       accumulate?.(tree);
@@ -51,6 +53,8 @@ export function glassTree(views, accurate, incomplete, recordHistory) {
   const media = [];
   let shell = 0;
   let flatShells = true;
+  let sphere;
+  let traceOpaque = true;
   const maps = rayMaterials();
   const clips = [];
   const maximum = accurate ? 262144 : 32768;
@@ -60,12 +64,16 @@ export function glassTree(views, accurate, incomplete, recordHistory) {
     const material = source.material;
     if (!raySurface(view)) continue;
     const id = material.transmission > 0 ? ++shell : 0;
+    const radius = id === 1 ? glassSphereRadius(view) : 0;
     const { indices, positions } = geometry;
+    if (!id && material.alphaMode === 'mask') traceOpaque = false;
     if (triangles.length + indices.length / 3 > maximum) {
+      traceOpaque = false;
       if (id) flatShells = false;
       incomplete('glass ray geometry', indices.length / 3);
       continue;
     }
+    if (radius) sphere = { centerRadius: [matrix[12], matrix[13], matrix[14], radius], first: triangles.length, count: indices.length / 3 };
     // A facet normal is exact for flat-shaded glass. Preserve smooth back-face
     // normals from the raster pass whenever memory allows.
     if (id && material.thickness > 0 && flatShells) {
@@ -118,6 +126,12 @@ export function glassTree(views, accurate, incomplete, recordHistory) {
   data[6] = indirectStart / 4;
   data[7] = shell;
   data[9] = Number(shell > 0 && flatShells && triangles.length <= 1024);
+  // A single smooth ball has an exact exit. Keep its triangles for secondary
+  // rays and shadows, which can still hit it from elsewhere in the scene.
+  if (shell === 1 && sphere) {
+    data[9] = 1;
+    data.set(sphere.centerRadius, 12);
+  }
   data.set(media, mediumStart);
   data.set(clips, clipStart);
   maps.append(data, texels);
@@ -150,6 +164,15 @@ export function glassTree(views, accurate, incomplete, recordHistory) {
     data[base + 15] = cursor;
   }
   if (!clips.length) recordHistory?.(diffuseHistory(triangles, media, accurate));
-  if (count) emit(0, triangles.length);
+  if (data[15] && traceOpaque && triangles.length - sphere.count <= 1024) {
+    // An outgoing ray cannot re-enter its own sphere. Put the opaque tree
+    // first, then keep the full range available to reflected rays.
+    const ball = triangles.splice(sphere.first, sphere.count);
+    if (triangles.length) emit(0, triangles.length);
+    data[10] = cursor;
+    for (const face of ball) triangles.push(face);
+    emit(triangles.length - ball.length, triangles.length);
+    data[0] = cursor - 1;
+  } else if (count) emit(0, triangles.length);
   return data;
 }
