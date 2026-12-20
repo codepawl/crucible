@@ -120,7 +120,7 @@ function pipelineSet(renderer, batch, block, rows, compact, queued) {
   const group = device.createBindGroupLayout({ entries });
   const layout = device.createPipelineLayout({ bindGroupLayouts: [
     layouts.frameBindGroupLayout, batch.water ? layouts.waterInstanceBindGroupLayout : layouts.instanceBindGroupLayout,
-    batch.glass ? layouts.glassMaterialBindGroupLayout : layouts.materialBindGroupLayout, group,
+    batch.glass ? layouts.glassMaterialBindGroupLayout : (batch.litMaterialLayout ?? layouts.materialBindGroupLayout), group,
   ] });
   const code = layerSource(renderer, batch, block, rows, compact);
   const module = device.createShaderModule({ label: 'glaze-depth-layers', code: queued ? renderer.glassModule.queuedGlass(code) : code });
@@ -301,7 +301,7 @@ export class WebGpuDepthLayers {
         pass.setPipeline(pipelines[stage === 'light' ? 'replay' : stage]);
         pass.setBindGroup(0, renderer.frameBindGroupFor(batch));
         pass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
-        pass.setBindGroup(2, batch.glassBindGroup ?? batch.materialBindGroup);
+        pass.setBindGroup(2, batch.glassBindGroup ?? batch.litMaterialBindGroup ?? batch.materialBindGroup);
         pass.setBindGroup(3, groups[index]);
         this.drawCalls += drawIndexedGeometry(pass, geometry, count, slot ?? 0, litVertexStreams(batch));
         this.triangles += batch.indexCount / 3 * count;

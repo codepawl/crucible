@@ -1,5 +1,16 @@
 import { WEAR_NOISE_WGSL } from './glaze-webgpu-wetness-wgsl.js';
 import { WEAR_FIELDS_WGSL, WEAR_VERTEX_WGSL, WEAR_SURFACE_WGSL } from './glaze-webgpu-wear.js';
+import { SURFACE_COVER_FIELDS_WGSL, SURFACE_COVER_FOOTPRINT_WGSL, SURFACE_COVER_FUNCTIONS_WGSL, surfaceCoverSurfaceWgsl } from './glaze-webgpu-surface-cover.js';
+import {
+  LAYER_FIELDS_WGSL,
+  layerClearCoatCallWgsl,
+  layerEmissionHookWgsl,
+  layerFunctionsWgsl,
+  layerMainSetupWgsl,
+  layerMapBindingsWgsl,
+  layerMapSamplesWgsl,
+  layerSheenCallWgsl,
+} from './glaze-webgpu-layers.js';
 import { rankedPositionWgsl } from './glaze-webgpu-flush.js';
 import { PROFILE_FLOATS, PROFILE_TABLE_WGSL, PROFILE_GAIN_WGSL } from './glaze-webgpu-light-profiles.js';
 import { GROUND_FOOTPRINT_WGSL, GROUND_SURFACE_WGSL, MOSS_LIGHT_WGSL } from './glaze-webgpu-ground-detail.js';
@@ -605,7 +616,14 @@ const FULL_REFLECTION = `  let levelMax = specularLevelMax();
  * frame, or WEBGPU_WETNESS_SHADER of src/glaze-webgpu-wetness-wgsl.js, so a dry frame compiles the same shader as before.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, cutout = false, reversedDepth = false, retro = 0, hair = false, pass = null } = {}) {
+function withNormalMapTransform(samplesWgsl) {
+  return samplesWgsl.replace(
+    /normalSample = textureSample\(normalMap, normalSampler, (?!boxCoordinates)([^;]+)\);/,
+    'normalSample = textureSample(normalMap, normalSampler, ($1) * clip.layerNormalUv.xy + clip.layerNormalUv.zw);',
+  );
+}
+
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, surfaceCover = false, layers = null, splat = null, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, cutout = false, reversedDepth = false, retro = 0, hair = false, pass = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -638,8 +656,15 @@ ${worldDeformVertexWgsl('instance.modelMatrix * vec4<f32>(position, 1.0)', mutab
   if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
   if (tangents && !hasBaseMap) throw new Error('Supplied tangents need the textured shader. Fix: pass hasBaseMap: true with tangents: true.');
-  const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') + (tangents ? TANGENT_FRAGMENT_WGSL : '') : '';
-  const baseSampleLine = hasBaseMap ? (height?.samples ?? (lightMap ? SECOND_UV_SAMPLES_WGSL : MATERIAL_MAP_SAMPLES_WGSL)) + (detail ? detailSampleWgsl(Boolean(height), lightMap) : '') + (lightMap ? LIGHT_SAMPLE_WGSL : '') : '';
+  const clipExtraFields = (wear ? WEAR_FIELDS_WGSL : '') + (surfaceCover ? SURFACE_COVER_FIELDS_WGSL : '') + (layers?.any ? LAYER_FIELDS_WGSL : '');
+  const clipBindings = clipExtraFields ? batchBindingsWgsl(clipExtraFields) : (clip ? CLIP_BINDINGS_WGSL : '');
+  const rawBaseSamples = height?.samples ?? (lightMap ? SECOND_UV_SAMPLES_WGSL : MATERIAL_MAP_SAMPLES_WGSL);
+  const baseBindings = splat
+    ? splat.bindings
+    : (hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') + layerMapBindingsWgsl(layers?.layerMapNames) + (tangents ? TANGENT_FRAGMENT_WGSL : '') : '');
+  const baseSampleLine = splat
+    ? splat.samples
+    : (hasBaseMap ? (layers?.normalMapTransform ? withNormalMapTransform(rawBaseSamples) : rawBaseSamples) + (detail ? detailSampleWgsl(Boolean(height), lightMap) : '') + (lightMap ? LIGHT_SAMPLE_WGSL : '') + layerMapSamplesWgsl(layers?.layerMapNames, lightMap) : '');
   const normalBlock = detail ? detailNormalWgsl(tangents) : (tangents ? withSuppliedTangents(MATERIAL_MAP_NORMAL_WGSL) : MATERIAL_MAP_NORMAL_WGSL);
   const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
@@ -663,7 +688,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(7) var tintShadowMap: texture_2d<f32>;
 ${PROBE_BINDINGS_WGSL}${LOCAL_SHADOW_BINDINGS_WGSL}${cascades ? cascades.bindings : ''}${pass?.frameBindings ?? ''}@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
-${wear ? batchBindingsWgsl(WEAR_FIELDS_WGSL) : clip ? CLIP_BINDINGS_WGSL : ''}${water?.bindings ?? ''}${pass?.instanceBindings ?? ''}${baseBindings}${hasBaseMap ? (height?.functions ?? '') : ''}${deformHead}${wetness?.functions ?? (wear ? WEAR_NOISE_WGSL : '')}${pass?.helperFunctions ?? ''}
+${clipBindings}${water?.bindings ?? ''}${pass?.instanceBindings ?? ''}${baseBindings}${hasBaseMap ? (height?.functions ?? '') : ''}${deformHead}${wetness?.functions ?? (wear ? WEAR_NOISE_WGSL : '')}${pass?.helperFunctions ?? ''}
 const PI: f32 = 3.14159265359;
 const ENVIRONMENT_LOOKUP_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_LOOKUP_WIDTH}.0, ${ENVIRONMENT_LOOKUP_HEIGHT}.0);
 const ENVIRONMENT_IRRADIANCE_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_IRRADIANCE_WIDTH}.0, ${ENVIRONMENT_IRRADIANCE_HEIGHT}.0);
@@ -708,7 +733,7 @@ struct LitContribution {
 };
 
 var<private> normalMapSpecularFade: f32 = 1.0;
-${LIGHT_LINK_WGSL}
+${layerFunctionsWgsl(layers)}${LIGHT_LINK_WGSL}
 fn illuminate(
   normal: vec3<f32>,
   viewDirection: vec3<f32>,
@@ -732,7 +757,7 @@ fn illuminate(
   let denominator = normalHalf * normalHalf * (alpha * alpha - 1.0) + 1.0;
   let distribution = alpha * alpha / max(PI * denominator * denominator, 0.00001);
 ${lightShading ? LIGHT_VISIBILITY : FULL_VISIBILITY}  let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance, grazingReflectance);
-  let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade;
+  ${layers?.anisotropy ? 'var specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade;\n  if (anisotropyStrength > 0.0) {\n    specular = anisotropicSpecular(normal, viewDirection, lightDirection, halfway, max(alpha, 0.002)) * reflectance;\n  }' : 'let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade;'}
   let diffuse = (vec3<f32>(1.0) - reflectance) * (1.0 - metallic) * color / PI;
   let incident = radiance * normalLight;
   return LitContribution((diffuse + specular) * incident, specular * incident);
@@ -871,7 +896,7 @@ fn blendedOutput(displayed: vec3<f32>, displayedDiffuse: vec3<f32>, alpha: f32, 
   return vec4<f32>(displayed, alpha);
 }
 
-${water?.functions ?? ''}${groundDetail ? TERRAIN_NOISE_WGSL : ''}
+${water?.functions ?? ''}${groundDetail || (splat && !water) ? TERRAIN_NOISE_WGSL : ''}${splat?.functions ?? ''}${surfaceCover ? SURFACE_COVER_FUNCTIONS_WGSL : ''}
 ${PROFILE_GAIN_WGSL}
 fn pointLightRadiusAt(index: u32) -> f32 {
   return frame.pointRadiiPacked[index >> 2u][index & 3u];
@@ -907,17 +932,17 @@ ${pass ? pass.idBlendCutout : '      alpha = rawAlpha;'}
   let hdrEnabled = frame.hdrAndEnvironment.x;
   let viewDirection = normalize(eye - input.worldPosition);
   let geometricNormal = normal;
-${hasBaseMap ? normalUvWgsl(normalBlock, lightMap, detail) : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
+${hasBaseMap ? normalUvWgsl(normalBlock, lightMap, detail) : MATERIAL_MAP_NO_NORMAL_WGSL}${splat?.preNormal ?? ''}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
   let normalDeltaX = dpdx(normal);
   let normalDeltaY = dpdy(normal);
-${wetness?.footprint ?? ''}${groundDetail ? GROUND_FOOTPRINT_WGSL : ''}
+${wetness?.footprint ?? ''}${groundDetail ? GROUND_FOOTPRINT_WGSL : ''}${surfaceCover ? SURFACE_COVER_FOOTPRINT_WGSL : ''}
   let tag = instance.surfaceAndFlags.z;
-  var color = instance.colorAndMetallic.rgb${vertexColors ? ' * input.vertexTint.rgb' : ''};
+  var color = instance.colorAndMetallic.rgb${vertexColors && !splat ? ' * input.vertexTint.rgb' : ''};
   if (tag > 0.5 && tag < 1.5) {
-    color = frame.armorColorAndInspection.xyz${vertexColors ? ' * input.vertexTint.rgb' : ''};
+    color = frame.armorColorAndInspection.xyz${vertexColors && !splat ? ' * input.vertexTint.rgb' : ''};
   }
-${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
-${pass?.rawBranch ?? ''}
+${baseColorMultiply}${splat?.colorApply ?? ''}  ${layers?.emissionFresnel || layers?.emissionMask ? 'var' : 'let'} emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
+${layerEmissionHookWgsl(layers)}${pass?.rawBranch ?? ''}
   if (tag > 9.5 && tag < 10.5) {
     let unlitRadiance = color * exposure + emission;
     var unlitColor = select(
@@ -943,7 +968,7 @@ ${pass?.rawBranch ?? ''}
     metallic = frame.armorSurfaceAndDeform.x;
     roughness = frame.armorSurfaceAndDeform.y;
   }
-${hasBaseMap ? materialMapRoughnessWgsl(wear) : ''}${wear ? WEAR_SURFACE_WGSL : ''}  let specularAntiAliasing = frame.ambientGroundDelta.w;
+${hasBaseMap ? materialMapRoughnessWgsl(wear) : ''}${splat?.roughnessApply ?? ''}${wear ? WEAR_SURFACE_WGSL : ''}  let specularAntiAliasing = frame.ambientGroundDelta.w;
   if (specularAntiAliasing > 0.0) {
     let screenVariance = 0.25 * (dot(normalDeltaX, normalDeltaX) + dot(normalDeltaY, normalDeltaY));
     let widening = min(2.0 * screenVariance + 0.5 * normalVariance, 0.25);
@@ -951,10 +976,10 @@ ${hasBaseMap ? materialMapRoughnessWgsl(wear) : ''}${wear ? WEAR_SURFACE_WGSL : 
   }
   let shadowBlind = instance.surfaceAndFlags.w > 0.5 || frame.ambientAndWorld.w > 0.5;
 ${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${hair && !pass ? HAIR_BRANCH_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
-${groundDetail ? GROUND_SURFACE_WGSL : ''}${wetness ? wetness.surface({ hasBaseMap, height }) : ''}${pass?.lightingSurface ?? ''}  let dielectric = vec3<f32>(instance.coatLobe.zw, instance.lightLinkingSlot.z);
-  let baseReflectance = mix(dielectric, color, metallic);
+${groundDetail ? GROUND_SURFACE_WGSL : ''}${surfaceCover ? surfaceCoverSurfaceWgsl(wear) : ''}${wetness ? wetness.surface({ hasBaseMap, height }) : ''}${pass?.lightingSurface ?? ''}  let dielectric = vec3<f32>(instance.coatLobe.zw, instance.lightLinkingSlot.z);
+  ${layers?.iridescence ? 'var' : 'let'} baseReflectance = mix(dielectric, color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
-  let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
+${layers?.anisotropy ? '  var specularNormal = normal;\n' : ''}${layerMainSetupWgsl(layers)}  let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
   let normalView = clamp(dot(normal, viewDirection), 0.001, 1.0);
   var brdfLookup = vec2<f32>(0.0);
   var directSpecularGain = vec3<f32>(1.0);
@@ -1043,7 +1068,7 @@ ${lightLinkSkipWgsl(SPOT_FIRST_BIT)}    let offset = frame.spotPositions[index].
   }
 
 ${AREA_LIGHT_LOOP_WGSL}  var occlusion = 1.0;
-${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}${groundVisibility ? '  occlusion *= input.groundSky;\n' : ''}${wetness?.occlusion ?? ''}${pass?.envLightDecl ?? ''}  var reflected = reflect(-viewDirection, normal);
+${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}${splat ? '  occlusion *= splatCavity;\n' : ''}${groundVisibility ? '  occlusion *= input.groundSky;\n' : ''}${wetness?.occlusion ?? ''}${pass?.envLightDecl ?? ''}  var reflected = reflect(-viewDirection, ${layers?.anisotropy ? 'specularNormal' : 'normal'});
   reflected = probeSampleDirection(reflected, input.worldPosition);
   if (environmentEnabled) {
     occlusion *= mix(1.0, mix(0.25, 1.0, visibility), room * (1.0 - metallic));
@@ -1081,7 +1106,7 @@ ${pass?.envLightIbl ?? ''}    let keyReach = visibility * smoothstep(0.0, 0.12, 
     radiance += surroundingsSpecular;
     blendSpecular += surroundingsSpecular;
 ${pass?.envLightStudio ? pass.envLightStudio : '    radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;\n'}  }
-${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${groundDetail ? MOSS_LIGHT_WGSL : ''}${SHEEN_CALL_WGSL}${clearCoatCallWgsl(wear)}  radiance += emission;
+${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${groundDetail ? MOSS_LIGHT_WGSL : ''}${layerSheenCallWgsl(layers) ?? SHEEN_CALL_WGSL}${layerClearCoatCallWgsl(layers, wear || surfaceCover) ?? clearCoatCallWgsl(wear || surfaceCover)}  radiance += emission;
 ${water?.afterEmission ?? ''}${FIRE_SMOKE_FRAGMENT_WGSL}${pass?.worldFinal ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
