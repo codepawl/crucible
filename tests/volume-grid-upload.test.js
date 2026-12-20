@@ -70,3 +70,27 @@ test('the same frame twice uploads once', () => {
   localGridTexture(renderer, grid);
   assert.equal(calls.length, 1);
 });
+
+test('the padded grid counts once against the frame budget and is released without a glow pass', () => {
+  const { localGridTexture, releaseLocalVolumeComposite } = requireFeatureCode('volumeFog').support;
+  const { context, calls } = recordingContext();
+  const deleted = [];
+  context.deleteTexture = texture => deleted.push(texture);
+  const renderer = {
+    context, textureBytes: 64, geometryBytes: 0, memoryBudgetMiB: 1,
+    memoryPlan: { estimatedBytes: 1024, textureBytes: 64 }, growAutomaticBudgetTo: () => false,
+  };
+  const paddedBytes = (3 + 2) * (2 + 2) * (2 + 2) * 8;
+  localGridTexture(renderer, gridOf(0.5, 2));
+  const texture = localGridTexture(renderer, gridOf(0.1, 3));
+  assert.equal(renderer.textureBytes, 64 + paddedBytes);
+  assert.equal(renderer.memoryPlan.estimatedBytes, 1024 + paddedBytes);
+  const large = { resolution: [64, 64, 64], channels: { density: new Uint16Array(64 ** 3) } };
+  assert.throws(() => localGridTexture(renderer, large), /memoryBudgetMiB/);
+  assert.equal(calls.length, 2);
+  assert.equal(renderer.textureBytes, 64 + paddedBytes);
+  assert.deepEqual(deleted, []);
+  releaseLocalVolumeComposite(renderer, true);
+  assert.deepEqual(deleted, [texture]);
+  assert.equal(renderer.localGridTextureCache, null);
+});

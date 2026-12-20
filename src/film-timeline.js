@@ -3,6 +3,7 @@
 // Not a video sequence editor: no layers and no clip trimming. A shot starts with a hard cut unless it names a transition:
 // a dip through a colour (black by default) or a crossfade from the live outgoing shot.
 
+import { volumeMoves } from './motion-hint.js';
 import { FILM_OVERLAY_LIMITS, activeOverlaysAt, normalizeShotOverlays } from './film-overlays.js';
 import { FILM_LOOK_PRESET_IDS, filmLookPreset } from './film-look-presets.js';
 
@@ -54,7 +55,7 @@ function numberBetween(value, minimum, maximum, label) {
 }
 
 function hasAnimatedScene(recipe) {
-  return Boolean(recipe?.motion || recipe?.physics || recipe?.cloth || recipe?.environment?.localVolumes?.some(volume => volume?.frames));
+  return Boolean(recipe?.motion || recipe?.physics || recipe?.cloth || recipe?.environment?.localVolumes?.some(volumeMoves));
 }
 
 function checkedMarkerList(markers) {

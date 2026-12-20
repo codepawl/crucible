@@ -121,7 +121,7 @@ npx crucible-mcp
 | `--packs <absolute folder>` | Read a different folder for one server |
 | `--packs none` | Load no packs |
 
-The [Marketplace page](https://crucible.codepawl.com/marketplace.html) lists other published packs with a checksum. Unzip each into its own subfolder of the packs folder by hand.
+Published packs and demos are listed on the [showcase](https://crucible.codepawl.com/showcase). Unzip each into its own subfolder of the packs folder by hand.
 
 A pack that fails the checks is skipped and listed with its error under `packs.rejected` in `scene_asset_catalog`. The other packs still load. Changed files need a server restart, like `--assets`.
 

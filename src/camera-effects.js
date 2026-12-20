@@ -220,3 +220,5 @@ export function effectsWithFStop(effects, camera) {
   const focusDistance = camera.focusDistance ?? Math.max(0.01, Math.hypot(...(camera.target ?? DEFAULT_TARGET).map((component, axis) => component - camera.eye[axis])));
   return { ...effects, depthOfField: { blur: Math.min(1, FULL_BLUR_F_STOP / camera.fStop), focusDistance } };
 }
+
+export { createProgressiveAA, progressiveShift } from './progressive-aa.js';

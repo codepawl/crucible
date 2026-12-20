@@ -880,6 +880,33 @@ test('a scene with no reflection probe draws with a zero probe block and never b
   }
 });
 
+test('a painted mesh and plain mesh with the same material select distinct lit modules (#4535)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const geometry = {
+      positions: new Float32Array([-1, 0, -1, 1, 0, -1, 0, 0, 1]),
+      normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      indices: new Uint32Array([0, 2, 1]),
+    };
+    const plain = { name: 'plain', geometry, material: { color: [1, 1, 1] }, matrix: Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) };
+    const painted = { ...plain, name: 'painted', geometry: { ...geometry, colors: new Float32Array([0, 0, 0, 1, 1, 1, 0.5, 0.5, 0.5]) } };
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, [plain, painted], { hdr: true, ground: false });
+    renderer.render({ eye: [0, 3, 3], target: [0, 0, 0], fov: 45 });
+    const colored = mock.created.pipelines.find(pipeline => pipeline.vertex?.module.code.includes('output.vertexTint'));
+    assert.equal(colored.vertex.buffers.at(-1).attributes[0].shaderLocation, 8);
+    assert.equal(renderer.batches.filter(batch => batch.colorBuffer).length, 1);
+    assert.equal(mock.created.buffers.filter(buffer => buffer.label === 'glaze-webgpu-vertex-colors').length, 1);
+    renderer.dispose();
+    assert.ok(mock.created.buffers.every(buffer => buffer.destroyed));
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
 test('WebGPUGlazeRenderer draws water with its own uniform block and the parts under it with a shared one (#4364)', async () => {
   const originalNavigator = globalThis.navigator;
   resetSharedWebGpuDevice();

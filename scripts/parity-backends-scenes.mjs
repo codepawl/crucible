@@ -207,6 +207,16 @@ function waterPondScene() {
   return recipe;
 }
 
+// Sky visibility (#4490): the pond as a stone slab that casts no shadow, seen from beside it and a little below its top. The floor
+// sky trace darkens the bank under the slab through geometry.skyVisibility, which the ambient light and the fill lights read.
+function stoneSheetScene() {
+  const recipe = waterPondScene();
+  recipe.materials[0] = { id: 'water', color: [0.34, 0.32, 0.3], metallic: 0, roughness: 0.8 };
+  recipe.nodes[0] = { ...recipe.nodes[0], castShadow: false };
+  recipe.camera = { ...recipe.camera, eye: [5.5, -0.25, 4.5], target: [0, -0.6, 0] };
+  return recipe;
+}
+
 // Area lights (#4362): a warm panel from the front left and a cool one from the right, one of them facing away so its cosine term is zero for the rig.
 // A portal panel marks a window and emits nothing, so it must change no pixel. `sunOff` leaves the panels as the key light.
 function areaLightScene({ sunOff = false, portal = false } = {}) {
@@ -221,6 +231,43 @@ function areaLightScene({ sunOff = false, portal = false } = {}) {
     ],
   };
   return recipe;
+}
+
+const SKIN_TIME = 1;
+
+// A subdivided bar skinned to a two bone armature, bent by a motion track: skinning rewrites the drawn positions every frame (#4350).
+function skinnedBarScene() {
+  const bendAboutZ = degrees => [0, 0, Math.sin(degrees * Math.PI / 360), Math.cos(degrees * Math.PI / 360)];
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'block', type: 'mesh', base: { type: 'box', bevel: 0 }, stack: [{ op: 'subdivide', levels: 3 }] }],
+    materials: [{ id: 'cloth', color: [0.55, 0.5, 0.45] }],
+    armatures: [{ id: 'rig', bones: [
+      { name: 'root', parent: null, head: [0, 0, 0], tail: [0, 1, 0] },
+      { name: 'tip', parent: 'root', head: [0, 1, 0], tail: [0, 2, 0] },
+    ] }],
+    nodes: [{ id: 'bar', geometry: 'block', material: 'cloth', skin: { armature: 'rig' }, translation: [0, 1, 0], scale: [0.2 / 0.8492, 2 / 0.8492, 0.2 / 0.8492] }],
+    camera: { eye: [0, 1.2, 4.5], target: [-0.4, 1, 0], fov: 45 },
+    environment: { world: true, lightDirection: [0.58, 0.72, 0.44], keyColor: [2.6, 2.46, 2.26], fillIntensity: 0.26, ambientIntensity: 0.28 },
+    effects: { exposure: 1.06, bloom: { strength: 0 } },
+    motion: { duration: 2, tracks: [{ kind: 'node', id: 'tip', property: 'rotation', interpolation: 'SMOOTH', keyframes: [{ time: 0, value: bendAboutZ(0) }, { time: 1, value: bendAboutZ(90) }] }] },
+  };
+}
+
+const MORPH_TIME = 1;
+
+// A subdivided box whose top lifts by a shape key: a morph target adds its offsets to the positions on the GPU (#4350).
+function morphedBoxScene() {
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'face', type: 'mesh', base: { type: 'box', bevel: 0, subdivisions: 4 }, shapeKeys: [{ name: 'lift', offsets: [{ select: { tag: 'top' }, offset: [0.2, 0.7, 0] }] }] }],
+    materials: [{ id: 'paint', color: [0.55, 0.5, 0.45] }],
+    nodes: [{ id: 'head', geometry: 'face', material: 'paint', translation: [0, 0.5, 0] }],
+    camera: { eye: [2.4, 1.6, 3.4], target: [0, 0.9, 0], fov: 40 },
+    environment: { world: true, lightDirection: [0.58, 0.72, 0.44], keyColor: [2.6, 2.46, 2.26], fillIntensity: 0.26, ambientIntensity: 0.28 },
+    effects: { exposure: 1.06, bloom: { strength: 0 } },
+    motion: { duration: 2, tracks: [{ kind: 'morph', id: 'lift', property: 'weight', keyframes: [{ time: 0, value: 0 }, { time: MORPH_TIME, value: 1 }] }] },
+  };
 }
 
 const PLAIN_SCENES = Object.freeze([
@@ -256,6 +303,8 @@ const PLAIN_SCENES = Object.freeze([
   // A shadow extent above 40 m switches three hard slices on by itself (effectiveShadowCascades), with a far slice of long depth range.
   { name: 'cascades-auto-extent', recipe: () => cascadeScene({ shadow: { extent: 48, distance: 115, near: 1, far: 240 }, eye: [3.6, 2.2, 5.2] }) },
   { name: 'cascades-soft-tint', recipe: () => cascadeScene({ sunAngularRadius: 0.08, tintedCaster: true }) },
+  { name: 'skinned-bar-bent', recipe: skinnedBarScene, time: SKIN_TIME },
+  { name: 'morphed-box-lifted', recipe: morphedBoxScene, time: MORPH_TIME },
   { name: 'thin-glass', recipe: thinGlassScene },
   { name: 'thin-glass-studio', recipe: () => thinGlassScene({ studio: true }) },
   { name: 'thin-glass-hdri', recipe: () => thinGlassScene({ hdri: 'studio-softbox' }) },
@@ -264,6 +313,7 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
   { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
   { name: 'water-pond', recipe: waterPondScene },
+  { name: 'sky-visibility-under-slab', recipe: stoneSheetScene },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
@@ -328,11 +378,20 @@ const PATCHED_SCENES = Object.freeze([
   },
 ]);
 
+// Vertex colours (#4490): the lamp look scene, whose floor sweep darkens round the lamp base through a vertex_color edit. Its screen space
+// occlusion keeps the look scene on WebGL2, so this copy turns it off and WebGPU draws the tint of geometry.colors.
+function vertexColourLampFrame(frames) {
+  const lamp = structuredClone(frames.find(frame => frame.name === 'view-transform-before'));
+  lamp.recipe.effects.ambientOcclusion = 0;
+  return { ...lamp, name: 'vertex-colours-lamp-floor' };
+}
+
 /** Every scene for the parity check: name, recipe and the motion time to draw it at (0 for a still). */
 export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
+  frames.push(vertexColourLampFrame(frames));
   return frames;
 }

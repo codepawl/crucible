@@ -5,7 +5,7 @@ import { TANGENT_CODE_MINIMUM, encodeTangentCode } from './tangent-encoding.js';
 
 /** Vertex input and inter-stage location of the tangent: 0 to 5 are the lit shader's, 6 the water sky visibility. */
 export const TANGENT_LOCATION = 7;
-/** The tangent code stream, after every other stream of the lit pipeline. */
+/** The tangent code stream follows the UVs and water sky visibility. */
 export const TANGENT_VERTEX_LAYOUT = {
   arrayStride: 4,
   attributes: [{ shaderLocation: TANGENT_LOCATION, offset: 0, format: 'float32' }],
@@ -51,7 +51,7 @@ export function attachTangentCodes(renderer, geometries, levels, createBuffer, v
 
 /** The vertex streams a lit batch draws with: the one list the opaque, culled and blended draws share. */
 export function litVertexStreams(batch) {
-  return { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility: batch.water?.surface === true, withTangent: batch.hasTangents === true, withLightMap: batch.hasLightMap === true };
+  return { withNormal: true, withUv: batch.hasBaseMap, withSkyVisibility: batch.water?.surface === true, withTangent: batch.hasTangents === true, withColor: batch.hasVertexColors === true, groundVisibility: batch.groundVisibility === true, withLightMap: batch.hasLightMap === true };
 }
 
 export const TANGENT_VERTEX_INPUT_WGSL = `\n  @location(${TANGENT_LOCATION}) tangentCode: f32,`;
