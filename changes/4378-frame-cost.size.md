@@ -7,3 +7,4 @@
 - goal:lit-box: Keep the primitive marker available to both backends
 - goal:gltf-box: Release the cached peel targets with the other frame buffers
 - goal:agent-scene: Avoid redundant contact searches and depth passes on static geometry
+- entry:coplanar-overlap: Cull distant parts before testing triangles so large rigid scenes fit the comparison budget
