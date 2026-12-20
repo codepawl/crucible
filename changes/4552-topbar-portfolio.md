@@ -1,0 +1,1 @@
+- `crucible.codepawl.com` keeps the `Portfolio` link in the topbar nav only, sets the topbar CTA to `Open showcase`, and keeps hero, help, and footer copy focused on Crucible and CodePawl (#4552)

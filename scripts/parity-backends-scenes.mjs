@@ -265,6 +265,60 @@ function areaLightScene({ sunOff = false, portal = false, linked = false } = {})
   return recipe;
 }
 
+// Blended panes (#4363): the panes alternate between two geometries, so they fall in two batches and every pane is its own run. The
+// renderers must interleave the batches to draw the panes back to front. A pane count of 60 or more makes a run list longer than the
+// 48 runs WebGL2 draws before it falls back to whole batches in mean depth order.
+function blendOrderScene({ count = 9, materialCount = 3 } = {}) {
+  const recipe = plainPbrScene();
+  const colors = [[0.9, 0.18, 0.12], [0.12, 0.45, 0.9], [0.95, 0.8, 0.15]];
+  recipe.geometries = [{ id: 'pane-0', type: 'box', bevel: 0.01 }, { id: 'pane-1', type: 'box', bevel: 0.012 }, { id: 'floor', type: 'box' }];
+  recipe.materials = [
+    { id: 'ground', color: [0.3, 0.3, 0.32], metallic: 0, roughness: 0.85 },
+    ...Array.from({ length: materialCount }, (_, index) => ({ id: `glass-${index}`, color: colors[index], metallic: 0, roughness: 0.3, alphaMode: 'blend', opacity: 0.7 })),
+  ];
+  recipe.nodes = [
+    { id: 'ground', geometry: 'floor', material: 'ground', translation: [0, -0.03, -2], scale: [8, 0.06, 9] },
+    ...Array.from({ length: count }, (_, index) => ({
+      id: `pane-${index}`,
+      geometry: `pane-${index % 2}`,
+      material: `glass-${index % materialCount}`,
+      translation: [-2.4 + (index * 4.8) / Math.max(count - 1, 1), 0.7, -index * (6 / count)],
+      scale: [1.1, 1.3, 0.04],
+    })),
+  ];
+  recipe.camera = { eye: [0, 1.4, 7.5], target: [0, 0.7, -2], fov: 40, near: 0.1, far: 60 };
+  recipe.environment = { ...recipe.environment, ground: false, pointLights: [] };
+  delete recipe.motion;
+  return recipe;
+}
+
+// Every material of the rig blended: the parts overlap in depth, so the order they draw in decides every overlap, and a part at opacity 1
+// draws as a cutout first (src/glaze-webgpu-blend-pass.js). `shadows: false` leaves the tinted shadows out (#4363).
+function blendRigScene({ opacity = 0.9, shadows = true } = {}) {
+  const recipe = plainPbrScene();
+  for (const material of recipe.materials) Object.assign(material, { alphaMode: 'blend', opacity });
+  if (!shadows) for (const node of recipe.nodes) if (node.geometry) Object.assign(node, { castShadow: false, receiveShadow: false });
+  return recipe;
+}
+
+// A pale block of opacity `blockOpacity` on a dark blended slab: at 1 the block is a cutout that hides the slab whatever the draw order (#4363).
+function blendStackScene({ opacity = 0.9, blockOpacity = opacity } = {}) {
+  const recipe = plainPbrScene();
+  recipe.geometries = [{ id: 'slab', type: 'box', bevel: 0.02 }];
+  recipe.materials = [
+    { id: 'dark', color: [0.12, 0.14, 0.2], metallic: 0, roughness: 0.6, alphaMode: 'blend', opacity },
+    { id: 'pale', color: [0.85, 0.82, 0.76], metallic: 0, roughness: 0.5, alphaMode: 'blend', opacity: blockOpacity },
+  ];
+  recipe.nodes = [
+    { id: 'slab', geometry: 'slab', material: 'dark', translation: [0, 0.1, 0], scale: [3.6, 0.2, 2.4] },
+    { id: 'block', geometry: 'slab', material: 'pale', translation: [-0.4, 0.55, 0], scale: [1.4, 0.7, 1.0] },
+  ];
+  recipe.camera = { eye: [2.6, 2.4, 4.4], target: [0, 0.4, 0], fov: 40, near: 0.1, far: 60 };
+  recipe.environment = { ...recipe.environment, ground: false, pointLights: [] };
+  delete recipe.motion;
+  return recipe;
+}
+
 const SKIN_TIME = 1;
 
 // A subdivided bar skinned to a two bone armature, bent by a motion track: skinning rewrites the drawn positions every frame (#4350).
@@ -327,6 +381,11 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'subsurface-back-lit', recipe: () => subsurfaceScene({ backLit: true }) },
   { name: 'subsurface-studio', recipe: () => subsurfaceScene({ studio: true, backLit: true }) },
   { name: 'area-lights', recipe: areaLightScene },
+  { name: 'blend-order', recipe: blendOrderScene },
+  { name: 'blend-order-rig', recipe: () => blendRigScene({ shadows: false }) },
+  { name: 'blend-cutout-rig', recipe: () => blendRigScene({ opacity: 1 }) },
+  { name: 'blend-cutout-stack', recipe: () => blendStackScene({ blockOpacity: 1 }) },
+  { name: 'blend-order-many-runs', recipe: () => blendOrderScene({ count: 60, materialCount: 2 }) },
   { name: 'area-lights-only', recipe: () => areaLightScene({ sunOff: true }) },
   { name: 'area-lights-portal', recipe: () => areaLightScene({ portal: true }) },
   { name: 'area-lights-linked', recipe: () => areaLightScene({ linked: true }) },
