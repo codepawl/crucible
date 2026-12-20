@@ -77,7 +77,8 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
       : null;
     return { bindGroup: renderer.defaultMaterialBindGroup, glassBindGroup, hasMaterialMaps: false, hasColorMap: false, hasHeight: false, hasLightMap: false };
   }
-  const uploads = materialMapDescriptors(material).map((descriptor, slot) => uploadMap(descriptor, slot === 1));
+  const descriptors = materialMapDescriptors(material);
+  const uploads = descriptors.map((descriptor, slot) => uploadMap(descriptor, slot === 1));
   const parameters = packMaterialParameters(material);
   const heightUpload = uploadHeightMap(material, uploadMap, parameters);
   const detailUpload = uploadMap(material.detailNormalMap, true);
@@ -93,6 +94,7 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
     hasColorMap: Boolean(uploads[0]),
     hasHeight: Boolean(heightUpload),
     hasDetail: Boolean(detailUpload),
-    hasLightMap: Boolean(lightUpload),
+    // The light map pipeline already binds the second UV stream. Its radiance flag stays off without a bake.
+    hasLightMap: Boolean(lightUpload) || descriptors.some(map => map?.uvChannel === 1),
   };
 }

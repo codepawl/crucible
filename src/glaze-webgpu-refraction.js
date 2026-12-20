@@ -2,6 +2,7 @@ import { MINIMUM_BLUR_LEVEL } from './transmission-blur.js';
 import { GLASS_RAYS_WGSL } from './flush-glass-rays.js';
 import {
   MATERIAL_MAP_NORMAL_WGSL, MATERIAL_MAP_OCCLUSION_WGSL, MATERIAL_MAP_ROUGHNESS_WGSL, MATERIAL_MAP_SAMPLES_WGSL,
+  SECOND_UV_SAMPLES_WGSL, normalUvWgsl,
 } from './glaze-webgpu-material-map-wgsl.js';
 import { FULLSCREEN_TRIANGLE_WGSL } from './glaze-webgpu-shaders.js';
 import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
@@ -113,10 +114,11 @@ fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickn
 }
 `;
 
-function texturedGlass(source) {
+function texturedGlass(source, secondUv) {
+  const samples = secondUv ? SECOND_UV_SAMPLES_WGSL : MATERIAL_MAP_SAMPLES_WGSL;
   return source
-    .replace('  let instance =', MATERIAL_MAP_SAMPLES_WGSL + '  let instance =')
-    .replace('  let facing =', '  let geometricNormal = normal;\n' + MATERIAL_MAP_NORMAL_WGSL +
+    .replace('  let instance =', samples + '  let instance =')
+    .replace('  let facing =', '  let geometricNormal = normal;\n' + normalUvWgsl(MATERIAL_MAP_NORMAL_WGSL, secondUv) +
       '  var occlusion = 1.0;\n' + MATERIAL_MAP_OCCLUSION_WGSL + '  let facing =')
     .replace('let color = instance.colorAndMetallic.rgb;', 'let color = instance.colorAndMetallic.rgb * select(vec3<f32>(1.0), sampledBase.rgb, instance.emissiveAndBaseMap.w > 0.5);')
     .replace('let roughness = clamp(instance', 'var roughness = clamp(instance')
@@ -164,14 +166,14 @@ function compactOptics(source) {
     .replace(/    if \(textureLoad\(glassExits[\s\S]*?    }\n/, '');
 }
 
-export function refractiveShader(source, volume, mapped, clipped, compact = false) {
+export function refractiveShader(source, volume, mapped, clipped, compact = false, secondUv = false) {
   let optics = compact ? compactOptics(OPTICS) : OPTICS;
   if (clipped) {
     const clip = '  discardClipped(input.worldPosition);\n';
     source = source.replace('  let instance =', clip + '  let instance =');
     optics = optics.replace('  return vec4<f32>(normalize(input.worldNormal)', clip + '  return vec4<f32>(normalize(input.worldNormal)');
   }
-  if (mapped) source = texturedGlass(source);
+  if (mapped) source = texturedGlass(source, secondUv);
   // The layer pass always has full coverage. Its spare uniform channel carries the first shell ID.
   if (compact) source = source.replace('let coverage = glass.tint.a;', 'let coverage = 1.0;');
   const thickness = volume ? `glass.state.z * (length(instance.modelMatrix[0].xyz) + length(instance.modelMatrix[1].xyz) + length(instance.modelMatrix[2].xyz)) / 3.0` : '0.0';

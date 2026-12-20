@@ -14,6 +14,9 @@ const MAP_SETS = Object.freeze({
   'tex-emissive': ['emissiveMap'],
   // A baked light map alone: it adds light on its own second UV set (lightUvs), whatever the colour of the surface.
   'tex-light': ['lightMap'],
+  'tex-uv1-mask': ['cutoutMap', 'normalMap'],
+  'tex-uv1-mixed': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
+  'tex-uv1-baked': ['map', 'metallicRoughnessMap', 'lightMap'],
   'tex-detail': ['map', 'normalMap', 'detailNormalMap'],
   'tex-detail-tangents': ['stripeNormalMap', 'detailNormalMap'],
   'tex-detail-only-tangents': ['detailNormalMap'],
@@ -34,6 +37,7 @@ const BLEND_PART_STRIDE = 3;
 // Builders whose texture lands under another material field name.
 const DESCRIPTOR_FIELD_NAMES = Object.freeze({ stripeNormalMap: 'normalMap', cutoutMap: 'map' });
 const SET_MATERIAL_FIELDS = Object.freeze({
+  'tex-uv1-mask': { alphaMode: 'mask', alphaCutoff: 0.5 },
   'tex-box-mask': { boxMapScale: 1.5, alphaMode: 'mask', alphaCutoff: 0.5 },
   'tex-box-blend': { boxMapScale: 1.5, alphaMode: 'blend', opacity: 0.9 },
   'tex-blend': { alphaMode: 'blend', opacity: 0.9 },
@@ -318,6 +322,13 @@ export function applyParityTextures(parts, setName) {
   const descriptors = Object.fromEntries(fields.map(field => [DESCRIPTOR_FIELD_NAMES[field] ?? field, BUILDERS[field]()]));
   if (setName === 'tex-nearest-mip') descriptors.map.minFilter = 9985;
   if (setName === 'tex-nearest-mag') Object.assign(descriptors.map, { minFilter: 9985, magFilter: 9728 });
+  if (setName === 'tex-uv1-mask') descriptors.map.uvChannel = 1;
+  if (setName === 'tex-uv1-mixed') {
+    descriptors.normalMap.uvChannel = 1;
+    descriptors.occlusionMap.uvChannel = 1;
+    descriptors.emissiveMap.uvChannel = 1;
+  }
+  if (setName === 'tex-uv1-baked') descriptors.metallicRoughnessMap.uvChannel = 1;
   const setFields = SET_MATERIAL_FIELDS[setName] ?? {};
   const geometryCache = new Map();
   const lightGeometryCache = new Map();
@@ -329,7 +340,7 @@ export function applyParityTextures(parts, setName) {
   const projectedOf = geometry => withProjectedUvs(geometry, geometryCache);
   const geometryFor = geometry => {
     if (setName.endsWith('-tangents')) return withTurnedTangents(projectedOf(geometry), tangentCache);
-    if (fields.includes('lightMap')) return withLightUvs(projectedOf(geometry), lightGeometryCache);
+    if (fields.includes('lightMap') || setName.startsWith('tex-uv1-')) return withLightUvs(projectedOf(geometry), lightGeometryCache);
     return setFields.boxMapScale ? geometry : projectedOf(geometry);
   };
   const fieldsOf = index => (setFields.alphaMode !== 'blend' || index % BLEND_PART_STRIDE === 0 ? setFields : { ...setFields, alphaMode: undefined, opacity: undefined });

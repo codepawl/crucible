@@ -336,6 +336,20 @@ async function exerciseLayers(extended) {
           pane.morph.weights[0] = 1;
           pane.material.thickness = 0.03;
           const mapped = await draw(native, mode, [wall, pane]);
+          const secondUvPane = panel('second-uv-glass', white);
+          const split = document.createElement('canvas');
+          split.width = 2;
+          split.height = 1;
+          const swatches = split.getContext('2d');
+          swatches.fillStyle = '#ff0000';
+          swatches.fillRect(0, 0, 1, 1);
+          swatches.fillStyle = '#00ff00';
+          swatches.fillRect(1, 0, 1, 1);
+          secondUvPane.material = { ...pane.material, map: { image: split, uvChannel: 1 } };
+          secondUvPane.geometry.uvs = new Float32Array([0.25, 0.5, 0.25, 0.5, 0.25, 0.5, 0.25, 0.5]);
+          secondUvPane.geometry.lightUvs = new Float32Array([0.75, 0.5, 0.75, 0.5, 0.75, 0.5, 0.75, 0.5]);
+          const secondUv = await draw(native, mode, [wall, secondUvPane]);
+          if (secondUv[0][1] <= secondUv[0][0] + 30) throw Error('Glass must sample UV1 on ' + mode + ': ' + JSON.stringify(secondUv));
           // The right ray exits the pane beyond the viewport. Even the nearest
           // edge of the backdrop lies outside the camera frustum (x > 5.18).
           const prism = panel('prism', white);
