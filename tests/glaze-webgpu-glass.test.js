@@ -61,7 +61,6 @@ test('glass the thin glass pass does not draw keeps the scene on WebGL2 with its
     [{ environmentProbe: {} }, /reflection probe/],
     [{ mediumContinues: true }, /mediumContinues/],
     [{ dispersion: 0.3 }, /dispersion/],
-    [{ transmissionMap: {} }, /transmission maps/],
     [{ throughGlass: true }, /throughGlass/],
   ];
   for (const [fields, reason] of cases) {
@@ -69,6 +68,7 @@ test('glass the thin glass pass does not draw keeps the scene on WebGL2 with its
     assert.equal(verdict.supported, false, JSON.stringify(fields));
     assert.ok(verdict.reasons.some(text => reason.test(text) && /\(#43\d\d\)$/.test(text)), verdict.reasons.join('; '));
   }
+  assert.equal(supportsWebGpuGlazeScene([glassPart({ ...clearGlass, transmissionMap: {} })], { hdr: true }).supported, true);
   assert.match(webGpuGlassRefusals(glassPart(clearGlass, { skin: {} }))[0], /skinned or morphed/);
   assert.match(webGpuGlassRefusals(glassPart(clearGlass, { clipPlanes: [[0, 1, 0, 0]] }))[0], /clip planes/);
   assert.match(supportsWebGpuGlazeScene([glassPart()], { hdr: true, clipPlanes: [[0, 1, 0, 0]] }).reason, /transmission with clip planes/);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  WEBGPU_COMPRESSED_FORMATS,
   bakesNormalSpread,
   hasMaterialMaps,
   materialMapDescriptors,
@@ -12,6 +13,7 @@ import {
   textureSamplerDescriptor,
   uploadMaterialMapTexture,
 } from '../src/glaze-webgpu-material-maps.js';
+import { describeCompressedImage } from '../src/compressed-texture.js';
 import { createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 
 test('the colour texture is map, with baseMap as the older name', () => {
@@ -120,4 +122,74 @@ test('each glTF map chooses its own UV set without changing the material buffer 
     const detailed = createWebGpuOpaqueShader({ lightMap: true, detail: true });
     assert.ok(detailed.includes(derivative + '(select(input.textureUv, input.lightUv, ' + active + ' > 1.5))'));
   }
+});
+
+test('precompressed KTX2 textures map to WebGPU formats, check device features and upload aligned mip chains (#4360)', () => {
+  const bc7Levels = [
+    { width: 8, height: 8, data: new Uint8Array(4 * 16) },
+    { width: 4, height: 4, data: new Uint8Array(16) },
+    { width: 2, height: 2, data: new Uint8Array(16) },
+    { width: 1, height: 1, data: new Uint8Array(16) },
+  ];
+  const bc7Srgb = { image: describeCompressedImage(0x8e8c, bc7Levels, 'map', 'srgb'), colorSpace: 'srgb' };
+  const bc7Linear = { image: describeCompressedImage(0x8e8c, [bc7Levels[0]], 'normalMap', 'linear'), colorSpace: 'linear' };
+  const etc2Rgb = { image: describeCompressedImage(0x9274, [{ width: 4, height: 4, data: new Uint8Array(8) }], 'map', 'srgb'), colorSpace: 'srgb' };
+  const astc = { image: describeCompressedImage(0x93b0, [{ width: 4, height: 4, data: new Uint8Array(16) }], 'map', 'linear'), colorSpace: 'linear' };
+  const bc1Rgb = { image: describeCompressedImage(0x83f0, [{ width: 4, height: 4, data: new Uint8Array(8) }], 'map', 'srgb'), colorSpace: 'srgb' };
+  const nonMultiple = { image: describeCompressedImage(0x8e8c, [{ width: 6, height: 4, data: new Uint8Array(32) }], 'map', 'srgb'), colorSpace: 'srgb' };
+
+  assert.equal(Object.keys(WEBGPU_COMPRESSED_FORMATS).length, 6);
+  assert.equal(materialMapRefusal(bc7Srgb, 16, false, new Set(['texture-compression-bc'])), null);
+  assert.equal(materialMapRefusal(etc2Rgb, 16, false, new Set(['texture-compression-etc2'])), null);
+  assert.equal(materialMapRefusal(astc, 16, false, new Set(['texture-compression-astc'])), null);
+  assert.match(materialMapRefusal(bc7Srgb, 16, false, new Set()), /\(#4360\)$/);
+  assert.match(materialMapRefusal(bc1Rgb, 16, false, new Set(['texture-compression-bc'])), /\(#4360\)$/);
+  assert.match(materialMapRefusal(nonMultiple, 16, false, new Set(['texture-compression-bc'])), /\(#4360\)$/);
+
+  assert.equal(textureFormatFor(bc7Srgb), 'bc7-rgba-unorm-srgb');
+  assert.equal(textureFormatFor(bc7Linear), 'bc7-rgba-unorm');
+  assert.equal(textureFormatFor(etc2Rgb), 'etc2-rgb8unorm-srgb');
+  assert.equal(textureFormatFor(astc), 'astc-4x4-unorm');
+  assert.equal(textureHasMipmaps(bc7Srgb), true);
+  assert.equal(textureHasMipmaps(bc7Linear), false);
+  assert.equal(bakesNormalSpread(bc7Linear, true), false);
+  assert.equal(bakesNormalSpread({ ...bc7Srgb, colorSpace: 'linear' }, true), false);
+  // Single-level compressed texture drops mip filtering, so LINEAR_MIPMAP_NEAREST is no longer refused.
+  assert.equal(materialMapRefusal({ ...bc7Linear, minFilter: 9985 }, 16, false, new Set(['texture-compression-bc'])), null);
+  assert.equal(textureSamplerDescriptor(bc7Linear, 16).maxAnisotropy, undefined);
+  assert.equal(textureSamplerDescriptor(bc7Srgb, 8).maxAnisotropy, 8);
+
+  const created = [];
+  const writes = [];
+  const device = {
+    features: new Set(['texture-compression-bc']),
+    createTexture: descriptor => {
+      created.push(descriptor);
+      return { descriptor };
+    },
+    createSampler: descriptor => descriptor,
+    queue: {
+      writeTexture: (destination, data, layout, size) => writes.push({ level: destination.mipLevel, bytes: data.byteLength, layout, size }),
+    },
+  };
+  const uploaded = uploadMaterialMapTexture(device, bc7Srgb, { isNormalMap: false, maxAnisotropy: 8 });
+  assert.equal(uploaded.bytes, 112);
+  assert.equal(created[0].format, 'bc7-rgba-unorm-srgb');
+  assert.equal(created[0].mipLevelCount, 4);
+  assert.equal(created[0].usage & 0x10, 0, 'compressed textures must not request RENDER_ATTACHMENT usage');
+  assert.deepEqual(writes, [
+    { level: 0, bytes: 64, layout: { bytesPerRow: 32, rowsPerImage: 2 }, size: [8, 8, 1] },
+    { level: 1, bytes: 16, layout: { bytesPerRow: 16, rowsPerImage: 1 }, size: [4, 4, 1] },
+    { level: 2, bytes: 16, layout: { bytesPerRow: 16, rowsPerImage: 1 }, size: [4, 4, 1] },
+    { level: 3, bytes: 16, layout: { bytesPerRow: 16, rowsPerImage: 1 }, size: [4, 4, 1] },
+  ]);
+
+  assert.throws(
+    () => uploadMaterialMapTexture({ ...device, features: new Set() }, bc7Srgb),
+    /texture-compression-bc/,
+  );
+  assert.throws(
+    () => uploadMaterialMapTexture(device, bc1Rgb),
+    /BC7, BC1-RGBA, BC3, ASTC 4x4 or ETC2/,
+  );
 });
