@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mat4 } from 'gl-matrix';
+import { ProgramNotReady, setPreparing } from '../src/gl-program.js';
 import { installUserPasses } from '../src/user-pass.js';
 
 // Post passes share a pool of targets (#4379): a pass reads only the output before it, so 8 passes at 4K hold two full-size
@@ -10,8 +11,10 @@ const passNamed = (name, extra = {}) => ({ name, fragment: 'vec4 userPass(vec2 u
 
 // A WebGL2 stand-in that hands out a distinct object per texture and framebuffer, and records what each draw reads and writes.
 function trackingContext() {
-  const state = { framebuffers: 0, textures: 0, attached: new Map(), boundFramebuffer: null, activeUnit: 0, units: new Map(), draws: [] };
+  const state = { compiling: false, framebuffers: 0, textures: 0, attached: new Map(), boundFramebuffer: null, activeUnit: 0, units: new Map(), draws: [] };
   const methods = {
+    getExtension: name => name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 2 } : null,
+    getProgramParameter: (_program, field) => field !== 2 || !state.compiling,
     createTexture: () => ({ texture: ++state.textures }),
     createFramebuffer: () => ({ framebuffer: ++state.framebuffers }),
     deleteFramebuffer: () => { state.framebuffers -= 1; },
@@ -47,6 +50,21 @@ function rendererWith(passes, { width = 16, height = 9 } = {}) {
   renderer.userPasses.set(passes);
   return { renderer, state };
 }
+
+test('a pending user pass link reaches prepareFrame and can finish on the next draw', () => {
+  const { renderer, state } = rendererWith([passNamed('mist')]);
+  setPreparing(renderer.context, true);
+  try {
+    state.compiling = true;
+    assert.throws(() => renderer.resolveFrame({ time: 0 }), ProgramNotReady);
+    state.compiling = false;
+    renderer.resolveFrame({ time: 0 });
+    assert.ok(state.draws.length > 0);
+  } finally {
+    setPreparing(renderer.context, false);
+    renderer.postStages.find(stage => stage.name === 'User passes').dispose();
+  }
+});
 
 test('eight full-size passes take two targets, and no pass reads the target it draws into', () => {
   const { renderer, state } = rendererWith(Array.from({ length: 8 }, (_, index) => passNamed(`pass${index}`)));

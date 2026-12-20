@@ -1,7 +1,7 @@
 /* The showcase page: one live scene at a time, picked with quiet icon+text tabs. */
 .showcase-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .showcase-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 24px; }
-.showcase-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.showcase-controls { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .showcase-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .site .showcase-controls button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 14px; background: transparent; color: var(--muted); font-size: 14px; }
 @media (hover: hover) {
@@ -403,12 +403,22 @@ body.site .community-grid figcaption a { color: var(--text); text-decoration: un
 @media (max-width: 900px) {
   .showcase-cook-grid { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 640px) {
-  /* The full scene names do not fit one row on a phone, so the tabs show short names; the row still scrolls if a font runs wide. */
+@media (min-width: 641px) {
+  .showcase-tabs { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+  .showcase-tabs button { justify-content: center; }
+}
+@media (min-width: 960px) {
+  .showcase-tabs { grid-template-columns: repeat(9, 1fr); }
   .showcase-tabs .scene-name { display: none; }
   .showcase-tabs .scene-short-name { display: inline; }
-  .showcase-controls, .showcase-tabs { flex-wrap: nowrap; max-width: 100%; min-width: 0; }
-  .showcase-controls { overflow-x: auto; scrollbar-width: none; margin-inline: -4px; padding-inline: 4px; }
+  .site .showcase-controls button { padding-inline: 6px; }
+}
+@media (max-width: 640px) {
+  /* Keep every scene visible without a horizontal swipe. */
+  .showcase-tabs .scene-name { display: none; }
+  .showcase-tabs .scene-short-name { display: inline; }
+  .showcase-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .showcase-controls { min-width: 0; }
   .site .showcase-controls button { flex: none; padding: 6px 8px; font-size: 13.5px; }
   @media (max-width: 405px) {
     body.site .showcase-tabs .icon { display: none; }
