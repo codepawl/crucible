@@ -83,14 +83,15 @@ function fakeBatch(blendMode, instanceCount, depths) {
 test('sorted phases draw back to front and additive phases draw every instance once, each with its own pipeline', () => {
   const blend = fakeBatch('blend', 2, [-1, -5]);
   const add = fakeBatch('add', 3, [-2, -3, -4]);
+  const overlayBlend = fakeBatch('blend-overlay', 2, [-6, -1]);
   const overlay = fakeBatch('add-overlay', 1, [-1]);
   const writes = [];
   const commands = [];
   const backend = {
-    blendBatches: [overlay, add, blend],
+    blendBatches: [overlay, add, overlayBlend, blend],
     translucentOrder: new TranslucentOrder(WEBGPU_INSTANCE_FLOATS),
     view: identity,
-    blendBatchCursors: new Uint32Array(3),
+    blendBatchCursors: new Uint32Array(4),
     device: { queue: { writeBuffer: (buffer, offset, data, start, bytes) => writes.push([buffer, [...new Uint32Array(data, start, bytes / 4)]]) } },
     ensureLitPipeline: (batch, blendMode) => ({ key: blendMode, pipeline: `pipeline-${blendMode}` }),
     frameBindGroupFor: () => 'frame',
@@ -108,15 +109,19 @@ test('sorted phases draw back to front and additive phases draw every instance o
   const runCount = sortBlendRuns(backend, [blend]);
   drawBlendCutouts(backend, pass, state, [blend]);
   recordTranslucentDraws(backend, pass, state, runCount);
-  assert.deepEqual(writes, [['blend-visible-buffer', [1, 0]]], 'the farther blended instance (z -5) draws first');
+  assert.deepEqual(writes, [
+    ['blend-visible-buffer', [1, 0]],
+    ['blend-overlay-visible-buffer', [0, 1]],
+  ], 'each phase sorts its own instances once');
   assert.deepEqual(commands.filter(command => command.startsWith('pipeline') || command.startsWith('draw') || command.startsWith('1:')), [
     'pipeline-cutout', '1:blend-visible', 'draw 2 from 0',
     'pipeline-blend', '1:blend-visible', 'draw 2 from 0',
     'pipeline-add', '1:add-identity', 'draw 3 from 0',
+    'pipeline-blend-overlay', '1:blend-overlay-visible', 'draw 2 from 0',
     'pipeline-add-overlay', '1:add-overlay-identity', 'draw 1 from 0',
   ]);
-  assert.equal(state.drawCalls, 4);
-  assert.equal(state.trianglesDrawn, 8);
+  assert.equal(state.drawCalls, 5);
+  assert.equal(state.trianglesDrawn, 10);
 });
 
 test('instance opacity adds opacityBias and scales blended and additive parts only, as WebGL2 does', () => {

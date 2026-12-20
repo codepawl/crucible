@@ -1,0 +1,1 @@
+- entry:glaze-webgpu: the motion blur pass and its WGSL shader are the WebGPU twin of the WebGL2 stage, and load only with the WebGPU renderer
