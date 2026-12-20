@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createGlazeRenderer } from '../src/glaze-webgpu.js';
 import { createWebGpuGlazeRenderer } from '../src/glaze-backend-webgpu.js';
 import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from '../src/glaze-webgpu-shadow-parts.js';
 import { createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
@@ -94,6 +95,58 @@ test('holdouts and shadow catchers get their own lit pipeline, shader and batch 
     assert.equal(passNamed(mock, 'glaze-webgpu-shadow-pass')[0].indexedDraws, 2);
     assert.throws(() => renderer.updateParts([part('plain'), part('hole'), part('catcher', { shadowCatcher: true }), part('catcher-two', { shadowCatcher: true })]), /holdout, shadowCatcher and shadowOnly changes require a new renderer: hole/);
     renderer.dispose();
+  });
+});
+
+test('auto applies the dense sample cap again after a resize (#4571)', async () => {
+  await withMockRenderer(async mock => {
+    const { canvas } = mock;
+    canvas.clientWidth = 1;
+    canvas.clientHeight = 1;
+    const parts = [part('two triangles')];
+    const options = { samples: 4, denseSamples: 1, pixelRatio: 1, ground: false };
+    const renderer = await createGlazeRenderer(canvas, parts, options);
+    assert.equal(renderer.device, mock.device);
+    for (const [side, samples] of [[1, 1], [2, 4], [3, 4], [1, 1]]) {
+      canvas.clientWidth = side;
+      canvas.clientHeight = side;
+      const previous = renderer.pipelines;
+      const changed = samples !== renderer.samples;
+      renderer.resize(side, side);
+      renderer.render(frame);
+      assert.equal(renderer.samples, samples);
+      assert.equal(renderer.pipelines !== previous, changed);
+      assert.equal(Boolean(renderer.msaaColorTexture), samples > 1);
+    }
+    renderer.dispose();
+    await assert.rejects(createWebGpuGlazeRenderer(canvas, parts, { denseSamples: 2 }), /denseSamples must be 1, 4 or null/);
+  });
+});
+
+test('auto uses the same pixel error for the visible mesh and its shadow (#4571)', async () => {
+  await withMockRenderer(async mock => {
+    const levels = [{ geometry: fine, error: 0 }, { geometry: coarse, error: 0.001 }];
+    const parts = [part('tree', { lods: levels, shadowLods: levels })];
+    for (const [lodPixelError, indices] of [[0, 6], [4, 3]]) {
+      const options = { ground: false, shadowBounds: FIXED_SHADOW, lodPixelError };
+      assert.equal(supportsWebGpuGlazeScene(parts, options).supported, true);
+      const renderer = await createGlazeRenderer(mock.canvas, parts, options);
+      assert.equal(renderer.device, mock.device);
+      renderer.render(frame);
+      for (const label of ['glaze-webgpu-opaque-pass', 'glaze-webgpu-shadow-pass']) {
+        const draw = passNamed(mock, label).at(-1);
+        assert.deepEqual(draw.drawRecords.map(record => record.indexCount), [indices], label);
+      }
+      renderer.dispose();
+    }
+  });
+});
+
+test('WebGPU rejects invalid pixel error values like WebGL2 (#4571)', async () => {
+  await withMockRenderer(async mock => {
+    for (const lodPixelError of [-1, NaN, null, '1']) {
+      await assert.rejects(createWebGpuGlazeRenderer(mock.canvas, [part('tree')], { lodPixelError }), /lodPixelError must be a number of 0 or more pixels/);
+    }
   });
 });
 

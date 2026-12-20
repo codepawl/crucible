@@ -33,7 +33,7 @@ import { wetnessKeepOutBoxes, wetnessGroundHeight } from './wetness-keep-out.js'
 import { fittedFogDensity } from './fog-fit.js';
 import { canUseCompactColor, respecifyColorTargets } from './compact-color.js';
 import { TranslucentOrder } from './translucent-order.js';
-import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, selectInstances, validateLods } from './render-culling.js';
+import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, samplesForDensity, selectInstances, validateLods } from './render-culling.js';
 import { countDraws } from './draw-counter.js';
 import { glassFaceTransmittance } from './glass-shadow.js';
 import { fitStudioShadowView } from './studio-shadow-fit.js';
@@ -1058,16 +1058,7 @@ function allFinite(values) {
   return true;
 }
 
-// Triangles per pixel above which `denseSamples` replaces `samples`: past one triangle per pixel every pixel is shaded about once per sample anyway, so the extra samples cost fragment work and buy little edge quality (#1163).
-export const DENSE_TRIANGLES_PER_PIXEL = 1;
-
-export function samplesForDensity(parts, canvas, pixelRatio, samples, denseSamples) {
-  if (!Number.isInteger(denseSamples) || denseSamples < 1) throw new Error('denseSamples must be a positive integer or null.');
-  let triangles = 0;
-  for (const part of parts) triangles += part.geometry.indices.length / 3;
-  const pixels = Math.max(1, canvas.clientWidth) * Math.max(1, canvas.clientHeight) * pixelRatio * pixelRatio;
-  return triangles / pixels > DENSE_TRIANGLES_PER_PIXEL ? Math.min(samples, denseSamples) : samples;
-}
+export { DENSE_TRIANGLES_PER_PIXEL, samplesForDensity } from './render-culling.js';
 
 function sameVector3(first, second) {
   return Boolean(first && second) && first[0] === second[0] && first[1] === second[1] && first[2] === second[2];
