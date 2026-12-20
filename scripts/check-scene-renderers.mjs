@@ -39,7 +39,9 @@ morph.motion = { duration: 1, tracks: [{ kind: 'morph', id: 'lift', property: 'w
   keyframes: [{ time: 0, value: 0 }, { time: 0.5, value: 1 }, { time: 1, value: 0 }] }] };
 const specular = structuredClone(control);
 specular.materials[0].specular = 0.4;
-const cases = { control, glb: placed, morph, specular };
+const anisotropy = structuredClone(control);
+anisotropy.materials[0].anisotropy = 0.4;
+const cases = { control, glb: placed, morph, specular, anisotropy };
 const settings = { kind: 'video', width: 320, height: 180, fps: 12, duration: 1, encoder: 'cpu' };
 
 async function waitForJob(runtime, jobId) {
@@ -84,10 +86,10 @@ for (const renderer of ['auto', 'webgl2']) {
   }
 }
 for (const row of results) {
-  const expected = row.requested === 'auto' && row.name !== 'specular' ? 'webgpu' : 'webgl2';
+  const expected = row.requested === 'auto' && row.name !== 'anisotropy' ? 'webgpu' : 'webgl2';
   assert.equal(row.preview, expected, JSON.stringify(row));
   assert.equal(row.renderer, expected, JSON.stringify(row));
   assert.equal(row.encoder, 'libx264');
-  if (row.name === 'specular' && row.requested === 'auto') assert.match(row.rendererFallback, /specular/);
+  if (row.name === 'anisotropy' && row.requested === 'auto') assert.match(row.rendererFallback, /anisotropy/);
   else assert.equal(row.rendererFallback, null);
 }
