@@ -76,6 +76,6 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
     hasHeight: Boolean(heightUpload),
     hasDetail: Boolean(detailUpload),
     // The light map pipeline already binds the second UV stream. Its radiance flag stays off without a bake.
-    hasLightMap: Boolean(lightUpload) || descriptors.some(map => map?.uvChannel === 1),
+    hasLightMap: Boolean(lightUpload) || material.detailNormalMap?.uvChannel === 1 || descriptors.some(map => map?.uvChannel === 1),
   };
 }

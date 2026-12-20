@@ -577,7 +577,7 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
   if (tangents && !hasBaseMap) throw new Error('Supplied tangents need the textured shader. Fix: pass hasBaseMap: true with tangents: true.');
   const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') + (tangents ? TANGENT_FRAGMENT_WGSL : '') : '';
-  const baseSampleLine = hasBaseMap ? (height?.samples ?? (lightMap ? SECOND_UV_SAMPLES_WGSL : MATERIAL_MAP_SAMPLES_WGSL)) + (detail ? detailSampleWgsl(Boolean(height)) : '') + (lightMap ? LIGHT_SAMPLE_WGSL : '') : '';
+  const baseSampleLine = hasBaseMap ? (height?.samples ?? (lightMap ? SECOND_UV_SAMPLES_WGSL : MATERIAL_MAP_SAMPLES_WGSL)) + (detail ? detailSampleWgsl(Boolean(height), lightMap) : '') + (lightMap ? LIGHT_SAMPLE_WGSL : '') : '';
   const normalBlock = detail ? detailNormalWgsl(tangents) : (tangents ? withSuppliedTangents(MATERIAL_MAP_NORMAL_WGSL) : MATERIAL_MAP_NORMAL_WGSL);
   const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
@@ -862,7 +862,7 @@ ${clip ? '  discardClipped(input.worldPosition);\n' : ''}${baseSampleLine}  let 
   let hdrEnabled = frame.hdrAndEnvironment.x;
   let viewDirection = normalize(eye - input.worldPosition);
   let geometricNormal = normal;
-${hasBaseMap ? normalUvWgsl(normalBlock, lightMap) : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
+${hasBaseMap ? normalUvWgsl(normalBlock, lightMap, detail) : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
   let normalDeltaX = dpdx(normal);
   let normalDeltaY = dpdy(normal);
 ${wetness?.footprint ?? ''}${groundDetail ? GROUND_FOOTPRINT_WGSL : ''}

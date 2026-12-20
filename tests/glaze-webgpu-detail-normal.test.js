@@ -24,6 +24,27 @@ test('the detail floats follow the layout the shader reads (#4360)', () => {
   assert.deepEqual([...packMaterialMapParameters({}).slice(DETAIL_PARAMETER_OFFSET, DETAIL_PARAMETER_OFFSET + 8)], Array(8).fill(0));
 });
 
+test('detail can use UV1 alone or alongside a normal map on UV0', () => {
+  const detailNormalMap = { ...detailMap, uvChannel: 1 };
+  const mesh = part({ ...surface, detailNormalMap });
+  mesh.geometry.lightUvs = new Float32Array(6);
+  assert.equal(supportsWebGpuGlazeScene([mesh]).supported, true);
+  const material = { ...mesh.material, normalMap: detailMap };
+  assert.equal(supportsWebGpuGlazeScene([{ ...mesh, material }]).supported, true);
+  const packed = packMaterialMapParameters(material);
+  assert.equal(packed[4], 1);
+  assert.equal(packed[DETAIL_PARAMETER_OFFSET + 4], 2);
+  const shader = createWebGpuOpaqueShader({ lightMap: true, detail: true });
+  assert.ok(shader.includes('textureSample(detailNormalMap, detailSampler, select(input.textureUv, input.lightUv, mapParameters.detailState.x > 1.5) * mapParameters.detail.zw)'));
+  for (const patch of [
+    { lods: [{ geometry: part(material).geometry }] },
+    { material: { ...material, detailNormalMap: { ...detailMap, uvChannel: 2 } } },
+    { material: { ...material, heightMap: detailMap, heightScale: 0.05 } },
+  ]) {
+    assert.match(supportsWebGpuGlazeScene([{ ...mesh, ...patch }]).reason, /#4360/);
+  }
+});
+
 test('the packed values equal what the WebGL2 renderer uploads', () => {
   const material = { detailNormalMap: detailMap, detailNormalScale: [0.5, 2], detailUvScale: 8, detailRoughnessStrength: 0.4 };
   const [, scaleX, scaleY, uvScaleX, uvScaleY, strength] = detailNormalState(material, new Set());
@@ -86,7 +107,7 @@ test('what WebGL2 rejects or WebGPU cannot match keeps its refusal (#4360)', () 
     'a UV scale of zero': { ...surface, detailNormalMap: detailMap, detailUvScale: 0 },
     'a UV scale past the limit': { ...surface, detailNormalMap: detailMap, detailUvScale: DETAIL_UV_SCALE_MAX + 1 },
     'a roughness strength above 1': { ...surface, detailNormalMap: detailMap, detailRoughnessStrength: 1.5 },
-    'a descriptor on UV channel 1': { ...surface, detailNormalMap: { ...detailMap, uvChannel: 1 } },
+    'UV channel 1 without lightUvs': { ...surface, detailNormalMap: { ...detailMap, uvChannel: 1 } },
   };
   for (const [name, material] of Object.entries(refused)) {
     const verdict = supportsWebGpuGlazeScene([part(material)]);

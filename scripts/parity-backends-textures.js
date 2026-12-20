@@ -17,6 +17,10 @@ const MAP_SETS = Object.freeze({
   'tex-uv1-mask': ['cutoutMap', 'normalMap'],
   'tex-uv1-mixed': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
   'tex-uv1-baked': ['map', 'metallicRoughnessMap', 'lightMap'],
+  'tex-uv1-detail-only': ['detailNormalMap'],
+  'tex-uv1-detail': ['normalMap', 'detailNormalMap'],
+  'tex-uv1-detail-tangents': ['stripeNormalMap', 'detailNormalMap'],
+  'tex-uv1-primary-detail': ['normalMap', 'detailNormalMap'],
   'tex-detail': ['map', 'normalMap', 'detailNormalMap'],
   'tex-detail-tangents': ['stripeNormalMap', 'detailNormalMap'],
   'tex-detail-only-tangents': ['detailNormalMap'],
@@ -322,6 +326,8 @@ export function applyParityTextures(parts, setName) {
   const descriptors = Object.fromEntries(fields.map(field => [DESCRIPTOR_FIELD_NAMES[field] ?? field, BUILDERS[field]()]));
   if (setName === 'tex-nearest-mip') descriptors.map.minFilter = 9985;
   if (setName === 'tex-nearest-mag') Object.assign(descriptors.map, { minFilter: 9985, magFilter: 9728 });
+  if (setName.startsWith('tex-uv1-detail')) descriptors.detailNormalMap.uvChannel = 1;
+  if (setName === 'tex-uv1-primary-detail') descriptors.normalMap.uvChannel = 1;
   if (setName === 'tex-uv1-mask') descriptors.map.uvChannel = 1;
   if (setName === 'tex-uv1-mixed') {
     descriptors.normalMap.uvChannel = 1;
@@ -339,9 +345,10 @@ export function applyParityTextures(parts, setName) {
   const light = fields.includes('lightMap') ? { lightMapScale: PARITY_LIGHT_MAP_SCALE } : {};
   const projectedOf = geometry => withProjectedUvs(geometry, geometryCache);
   const geometryFor = geometry => {
-    if (setName.endsWith('-tangents')) return withTurnedTangents(projectedOf(geometry), tangentCache);
-    if (fields.includes('lightMap') || setName.startsWith('tex-uv1-')) return withLightUvs(projectedOf(geometry), lightGeometryCache);
-    return setFields.boxMapScale ? geometry : projectedOf(geometry);
+    if (setFields.boxMapScale) return geometry;
+    const projected = projectedOf(geometry);
+    const mesh = setName.endsWith('-tangents') ? withTurnedTangents(projected, tangentCache) : projected;
+    return fields.includes('lightMap') || setName.startsWith('tex-uv1-') ? withLightUvs(mesh, lightGeometryCache) : mesh;
   };
   const fieldsOf = index => (setFields.alphaMode !== 'blend' || index % BLEND_PART_STRIDE === 0 ? setFields : { ...setFields, alphaMode: undefined, opacity: undefined });
   return parts.map((part, index) => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: geometryFor(part.geometry), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail, ...light, ...fieldsOf(index) } }));

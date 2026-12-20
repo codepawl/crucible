@@ -232,9 +232,11 @@ const SECOND_UV = {
 export const SECOND_UV_SAMPLES_WGSL = materialMapSamplesWgsl((map, sampler) =>
   `textureSample(${map}, ${sampler}, select(input.textureUv, input.lightUv, ${SECOND_UV[map]}))`);
 
-export function normalUvWgsl(block, secondUv) {
+export function normalUvWgsl(block, secondUv, detail) {
   if (!secondUv) return block;
-  return block.replaceAll('input.textureUv', 'select(input.textureUv, input.lightUv, ' + SECOND_UV.normalMap + ')');
+  // The primary map defines the frame when both maps contribute (src/detail-normal-shader.js).
+  const useSecond = detail ? 'select(mapParameters.detailState.x, mapParameters.flags.x, mapParameters.flags.x > 0.5) > 1.5' : SECOND_UV.normalMap;
+  return block.replaceAll('input.textureUv', 'select(input.textureUv, input.lightUv, ' + useSecond + ')');
 }
 
 
