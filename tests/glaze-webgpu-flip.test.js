@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createTriangleBins } from '../src/glaze-webgpu.js';
 import { createWebGpuFlip } from '../src/glaze-webgpu-flip.js';
 
 const particles = new Float32Array([.015, .015, .015, 0, 0, 0, 0, 0]);
@@ -58,4 +59,19 @@ test('scatter, project and gather in order with a pausable fractional inlet', co
   assert.deepEqual(stages.slice(2, 7), ['smoothLiquid', 'liquidNormal', 'curvature', 'liquidForces', 'divergence']);
   water.dispose();
   assert.equal(freed.size, 25);
+  assert.throws(() => createWebGpuFlip(device, { ...settings, refinePressure: true }), /meshPressure/);
+  const triangles = createTriangleBins({
+    size: settings.size, origin: settings.origin, cellSize: settings.cellSize, meshPressure: true,
+    meshes: [{ positions: [.012, .011, .011, .012, .018, .011, .012, .011, .018], indices: [0, 1, 2] }],
+  });
+  stages.length = 0;
+  const refined = createWebGpuFlip(device, { ...settings, triangles, refinePressure: true, iterations: 2 });
+  refined.advance();
+  assert.equal(refined.refinement.count, 8);
+  assert.equal(refined.refinement.cellSize, .005);
+  assert.equal(stages[0], 'prepareLinks');
+  assert.deepEqual(stages.slice(-2), ['fineProject', 'gather']);
+  assert.equal(stages.filter(stage => stage === 'fineJacobi').length, 16);
+  refined.dispose();
+  assert.equal(freed.size, 46);
 });

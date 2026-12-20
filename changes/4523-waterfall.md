@@ -16,3 +16,4 @@
 - Share triangle shell collisions with the liquid mesh and transport thin films on moving surfaces.
 - Sweep FLIP markers against static triangles, slide along faces and stop spray at the mesh.
 - Project pressure through partially blocked mesh faces and connect narrow streams along the flow.
+- Refine pressure in cells cut by triangles and reconstruct narrow falling streams from nearby particle trajectories.

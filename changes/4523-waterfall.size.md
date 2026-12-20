@@ -18,3 +18,4 @@
 - entry:glaze-webgpu: Include triangle voxelization, density masking and conservative surface film transport.
 - entry:glaze-webgpu: Index static triangles and share swept contacts with marker, spray and mesh passes.
 - entry:glaze-webgpu: Include mesh pressure sampling and directional surface reconstruction.
+- entry:glaze-webgpu: Include the optional local pressure solve and particle trajectory sampling.

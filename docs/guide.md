@@ -26,6 +26,16 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Refine pressure along a static triangle mesh
+
+Pass `meshPressure: true` to `createTriangleBins` and `refinePressure: true` to `createWebGpuFlip`. The solver splits each interior cell that intersects a triangle and has an open face into eight children. A 9 mm grid gives 4.5 mm children. The mesh determines the layout once. Water occupancy determines which parents participate at each step.
+
+The local solve samples each shared child face with four triangle sweeps. It holds the coarse flux fixed at the outer edges of the refined region. After 16 weighted Jacobi iterations, the solver transfers a velocity correction to the particles. The coarse pressure remains unchanged during this step.
+
+`volume.refinement` is null when no cells qualify. Otherwise, `count` includes dry children. The first three floats in each four-float `openings` record give the open fractions on the positive X, Y and Z faces. The GPU buffer `residual` holds two floats per child for flux imbalance before and after projection. The four floats in `field` hold the velocity correction and the local pressure in pascals.
+
+With `adaptive` and `strands` enabled, the surface pass searches along the falling trajectory for particles moving in the same direction. It extends the surface toward their center and stops at the first mesh contact.
+
 ## Resolve pressure and narrow streams near rock
 
 Set `meshPressure: true` in `createTriangleBins` to estimate the open fraction of each link between neighbouring pressure cells.

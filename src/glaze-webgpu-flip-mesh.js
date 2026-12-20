@@ -19,7 +19,7 @@ fn value(i:u32)->f32{return f32(atomicLoad(&density[i]))/1024.;}
 fn corner(i:u32)->vec3u{return vec3u(i&1u,(i>>1u)&1u,i>>2u);}
 fn binIndex(point:vec3u)->u32{
  let size=(grid.size+3u)/4u;
- return (point.x+size.x*(point.y+size.y*point.z))*select(1u,4u,strands);
+ return (point.x+size.x*(point.y+size.y*point.z))*select(1u,7u,strands);
 }
 @compute @workgroup_size(64)
 fn classify(@builtin(global_invocation_id) id:vec3u){
@@ -32,9 +32,52 @@ fn classify(@builtin(global_invocation_id) id:vec3u){
   let velocity=markers[id.x].velocity.xyz;
   let unit=velocity/max(.0001,length(velocity));
   for(var k=0u;k<3u;k++){
+   atomicAdd(&population[bin+4u+k],u32(round(256.*(center[k]-4.*floor(center[k]/4.)))));
    atomicAdd(&population[bin+1u+k],bitcast<u32>(i32(round(512.*unit[k]))));
   }
  }
+}
+// Find the next occupied bin along a falling trajectory. A coherent
+// downstream centroid provides a second endpoint even across an empty bin.
+fn streamLink(center:vec3f,velocity:vec3f,tangent:vec3f)->vec4f{
+ let speed=length(velocity);
+ if(speed<.5||velocity.y>-.18){return vec4f(0.);}
+ var best=vec4f(0.);
+ var score=1e5;
+ for(var j=2u;j<=8u;j++){
+  let distance=f32(j)*3.5;
+  let seconds=distance*grid.cell/speed;
+  let predicted=center+distance*tangent-vec3f(0.,4.905*seconds*seconds/grid.cell,0.);
+  let across=normalize(cross(tangent,select(vec3f(0.,0.,1.),vec3f(1.,0.,0.),abs(tangent.z)>.85)));
+  let other=cross(across,tangent);
+  for(var probe=0u;probe<5u;probe++){
+   var point=predicted;
+   if(probe>0u){point+=select(across,other,probe>2u)*select(-2.,2.,(probe&1u)==1u);}
+   if(any(point<vec3f(0.))||any(point>=vec3f(grid.size))){continue;}
+   let which=vec3u(point)/4u;
+   let bin=binIndex(which);
+   let count=f32(atomicLoad(&population[bin]));
+   if(count==0.){continue;}
+   var mean=vec3f(0.);
+   var centroid=vec3f(which*4u);
+   for(var k=0u;k<3u;k++){
+    mean[k]=f32(bitcast<i32>(atomicLoad(&population[bin+1u+k])))/(512.*count);
+    centroid[k]+=f32(atomicLoad(&population[bin+4u+k]))/(256.*count);
+   }
+   let path=centroid-center;
+   let span=length(path);
+   if(span<5.||span>28.){continue;}
+   let alignment=dot(mean,path/span);
+   let drift=length(path-dot(path,tangent)*tangent);
+   if(alignment<.68||drift>4.2||dot(path/span,tangent)<.89){continue;}
+   let cost=drift-.105*span+2.*(1.-alignment);
+   if(cost<score){
+    score=cost;
+    best=vec4f(path/span,span);
+   }
+  }
+ }
+ return best;
 }
 override adaptive:bool=false;
 override strands:bool=false;
@@ -46,6 +89,7 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
  let speed=length(marker.velocity.xyz);
  if(speed<grid.speed||any(center<vec3f(0.))||any(center>=vec3f(grid.size))){return;}
  var continuity=0.;
+ var reach=0.;
  var tangent=marker.velocity.xyz/max(.00001,speed);
  var support=1.;
  if(adaptive){
@@ -82,13 +126,21 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
    let sparsity=1.-smoothstep(8.,38.,f32(neighbors));
    continuity=smoothstep(1.,4.,samples)*(.53*max(ahead,behind)+.47*min(ahead,behind))*sparsity;
    tangent=normalize(tangent+sum*(.88*continuity/max(samples,1.)));
+   if(neighbors<46u){
+    let link=streamLink(center,marker.velocity.xyz,tangent);
+    if(link.w>0.){
+     tangent=normalize(mix(tangent,link.xyz,.97));
+     reach=link.w+1.5;
+     continuity=max(continuity,max(.72,.98*sparsity));
+    }
+   }
    support=max(support,continuity);
   }
  }
  let radius=grid.radius/grid.cell*mix(.68,1.,support)*(1.+.13*continuity);
  let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell)*mix(.43,1.,support)*(1.+.52*continuity);
  ${triangles ? clipStretch : ''}
- let bounds=vec3f(radius)+abs(tangent)*extent;
+ let bounds=vec3f(radius)+abs(tangent)*max(extent,reach);
  let low=max(vec3i(1),vec3i(floor(center-bounds)));
  let high=min(vec3i(grid.size)-2,vec3i(ceil(center+bounds)));
  for(var z=low.z;z<=high.z;z++){
@@ -102,7 +154,12 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
     let ratio=axial/extent;
     let cap=max(0.,abs(axial)-.54*(extent-radius))/radius;
     let axialFalloff=mix(ratio*ratio*ratio*ratio,cap*cap,grid.rounding);
-    let weight=1.-dot(radial,radial)/(radius*radius)-axialFalloff;
+    var weight=1.-dot(radial,radial)/(radius*radius)-axialFalloff;
+    if(reach>0.&&axial>=0.&&axial<=reach){
+     let taper=smoothstep(0.,.25,axial/reach)*(1.-smoothstep(.8,1.,axial/reach));
+     let core=1.-dot(radial,radial)/(radius*radius*1.12);
+     weight=max(weight,core*(1.23+.19*taper));
+    }
     if(weight>0.${boundary ? " && !insideRock(grid.origin+vec3f(coordinate)*grid.cell)" : ""}){atomicAdd(&density[address(coordinate)],u32(round(1024.*weight*weight*mix(weight,1.,.75*continuity)*(1.+.65*continuity))));}
    }
   }
@@ -223,7 +280,7 @@ export function createWebGpuFlipMesh(device, options) {
   const vertices = allocate(capacity * 32, usage.VERTEX);
   const indices = allocate(capacity * 18 * 4, usage.INDEX);
   const indirect = allocate(28, usage.INDIRECT);
-  const population = adaptive ? allocate(size.reduce((bytes, value) => bytes * Math.ceil(value / 4), strands ? 16 : 4)) : lookup;
+  const population = adaptive ? allocate(size.reduce((bytes, value) => bytes * Math.ceil(value / 4), strands ? 28 : 4)) : lookup;
   const buffers = [grid, particles, density, lookup, vertices, indices, indirect, population];
   if (volume) buffers.push(volume.grid, volume.bed);
   const triangles = volume?.boundary;
@@ -283,7 +340,7 @@ fn insideRock(point:vec3f)->bool{
 `;
 
 const clipStretch = `
- let sweep=tangent*extent*grid.cell;
- let forward=extent*firstFace(marker.position.xyz,sweep).w;
- let backward=-extent*firstFace(marker.position.xyz,-sweep).w;
+ let sweep=tangent*max(extent,reach)*grid.cell;
+ let forward=max(extent,reach)*firstFace(marker.position.xyz,sweep).w;
+ let backward=-max(extent,reach)*firstFace(marker.position.xyz,-sweep).w;
 `;
