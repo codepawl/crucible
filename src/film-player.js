@@ -1,3 +1,4 @@
+import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
 import './site-chrome.js';
 import './film-style.css';
 import { CrucibleRenderer } from './renderer.js';
@@ -57,6 +58,7 @@ function renderAt(time) {
     activeScene = null;
     const parts = sample.scene === 'ignition' ? scene.parts.filter(part => !['fire', 'smoke'].includes(part.material.tag)) : scene.parts;
     renderer = new CrucibleRenderer(canvas, parts, {
+      createGpuTimer: exporting ? null : createGpuTimer,
       world: true,
       ground: scene.ground,
       environment: scene.environment,
@@ -71,6 +73,7 @@ function renderAt(time) {
   }
   scene.animate?.(sample.sceneTime);
   if (scene.animate) renderer.updateParts(scene.parts);
+  tuneViewerResolution(renderer, exporting);
   renderer.render({
     ...sample.camera,
     time: sample.sceneTime,

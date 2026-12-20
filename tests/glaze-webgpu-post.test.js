@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createGlazeRenderer, supportsWebGpuGlazeScene } from '../src/glaze-webgpu.js';
+import { resetSharedWebGpuDevice } from '../src/webgpu-device.js';
+import { createMockWebGpuEnvironment, installMockNavigator } from './helpers/webgpu-mock.js';
 import { resolveEffects } from '../src/effects.js';
 import { bloomMipDimensions, bloomPyramidPlan } from '../src/bloom-pyramid-plan.js';
 import { bloomMipDimensions as exportedMipDimensions, bloomPyramidPlan as exportedPlan } from '../src/bloom-pyramid.js';
@@ -145,4 +148,48 @@ test('frame finishing uses spare slots and resets them for the next frame (#4361
   packPostUniforms(target, { width: 8, height: 8, effects: resolveEffects({}) });
   assert.deepEqual([...target.slice(16)], [1, 0, 0, 0]);
   assert.deepEqual([...target.slice(7, 9)], [0, 0]);
+});
+
+test('transparent HDR grades straight colour and restores coverage after finishing (#4361)', () => {
+  const shader = createWebGpuPostShader({ transparent: true });
+  const markers = [
+    'let coverage = center.a',
+    'center.rgb / max(coverage, 0.00001)',
+    'selectedViewTransform(color)',
+    'outputDither(glPixel',
+    'color * coverage, coverage',
+  ];
+  let last = -1;
+  for (const marker of markers) {
+    const index = shader.indexOf(marker, last + 1);
+    assert.ok(index > last, marker);
+    last = index;
+  }
+  assert.ok(!shader.includes('northwestLuma'));
+  const opaque = createWebGpuPostShader();
+  assert.ok(opaque.includes('northwestLuma'));
+  assert.ok(!opaque.includes('center.a'));
+});
+
+test('auto keeps transparent HDR frames on WebGPU and preserves alpha on resize (#4361)', async () => {
+  const options = { transparent: true, hdr: true, ground: false };
+  assert.equal(supportsWebGpuGlazeScene([], options).supported, true);
+  assert.match(supportsWebGpuGlazeScene([], { ...options, hdr: false }).reason, /hdr: true/);
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const renderer = await createGlazeRenderer(mock.canvas, [], options);
+    assert.equal(renderer.device, mock.device);
+    assert.equal(mock.webgpuContext.configured.alphaMode, 'premultiplied');
+    assert.equal(renderer.hdrColorFormat, 'rgba16float');
+    assert.ok(renderer.pipelines.postPipeline.fragment.module.code.includes('color * coverage, coverage'));
+    renderer.resize(320, 240);
+    assert.equal(mock.webgpuContext.configured.alphaMode, 'premultiplied');
+    renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
 });
