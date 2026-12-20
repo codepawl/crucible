@@ -45,7 +45,8 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 - Materials: opaque, mask, blend and additive materials, colour, metallic, roughness, emission and double-sided.
 - Additive and overlay parts (`alphaMode: 'add'`, `depthTest: false` and `opacityBias`): they draw in WebGL2's order. Blended parts go back to front, then additive ones, then both kinds again with the depth test off. Additive parts cast no shadow unless `castShadow` is set. Additive parts beside glass, additive water and box-mapped additive materials still go to WebGL2.
 - Texture maps: colour `map`, normal, metallic-roughness, occlusion and emissive (see [Texture maps on WebGPU](#texture-maps-on-webgpu)).
-- Geometry: skins, morphs and LODs.
+- Geometry: skins, morphs and levels of detail. Both renderers apply [`lodPixelError`](culling-lod.md) to visible meshes and their shadow levels.
+- Sampling: WebGPU accepts `denseSamples` of 1 or 4. Glass that needs transmission still uses WebGL2 with a cap of 1.
 - Light: HDR with an environment map.
 - Shadows: cascaded sun shadows too, hard or with a soft sun.
 - Shadow parts: holdouts, shadow catchers, shadow-only parts and `shadowLods` (see [Shadow parts on WebGPU](#shadow-parts-on-webgpu)).

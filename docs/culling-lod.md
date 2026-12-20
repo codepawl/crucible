@@ -28,6 +28,8 @@ const parts = positions.map((position, index) => ({ name: `rock-${index}`, geome
 const renderer = new CrucibleRenderer(canvas, parts, { lodPixelError: 1 });
 ```
 
+WebGPU and WebGL2 use the same `lodPixelError` for the visible mesh and its shadow. The shadow pass measures the error in shadow texels.
+
 An instance uses the coarsest level whose `error` (the farthest its vertices lie from level 0, in geometry units, times the instance's largest scale) covers at most `lodPixelError` pixels on screen at its distance. The default is 1 pixel. Level 0 is always allowed, so a close instance is never reduced.
 
 `lods` is refused for the parts that culling skips (the list above), because their levels could not be chosen from a bounding sphere.
@@ -51,6 +53,8 @@ The selection is a pure function of the geometry, the instance matrices, the cam
 See `bench/runtime/README.md`, scene `large-outdoor`.
 
 ## Fewer MSAA samples on dense meshes
+
+WebGPU accepts `denseSamples: 1` or `denseSamples: 4`. A scene with transmission and a cap of 1 stays on WebGL2, even before a resize makes it dense.
 
 A scan with about one triangle per pixel or more is shaded once per sample at nearly every pixel, so the extra MSAA samples cost fragment work and buy little edge quality. `denseSamples` (renderer option, default `null`, a positive integer) names the sample count to use instead of `samples` when the scene has more than one triangle per pixel of the canvas (triangles over `clientWidth * clientHeight * pixelRatio^2`, `DENSE_TRIANGLES_PER_PIXEL`). It never raises the count, and `null` changes nothing. Every part counts, so one geometry placed many times is as dense as many meshes. `resize()` judges the density again at the new canvas size, so a canvas that grows past the point goes back to `samples` and one that shrinks drops to `denseSamples`, each with new render targets. On a 1.6 million triangle terrain at 1280 by 720, HDR, 4 samples, the frame took 3.7 to 3.8 ms (10th to 90th percentile 3.2 to 4.0) and 3.0 to 3.1 ms (2.7 to 3.4) with `denseSamples: 2`, 2.1 ms with `denseSamples: 1`; 1 percent of the pixels differ by more than 11 of 255 against 4 samples at 2, and 14 at 1 (#1163).
 

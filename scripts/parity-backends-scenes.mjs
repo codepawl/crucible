@@ -537,6 +537,22 @@ const PATCHED_SCENES = Object.freeze([
     recipe: plainPbrScene,
     patch: () => ({ partFields: [{ names: ['swatch-tray'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }] }),
   },
+  {
+    name: 'dense-samples',
+    recipe: plainPbrScene,
+    patch: () => ({
+      rendererOptions: { denseSamples: 1 },
+      partFields: [{ names: ['drum'], fields: { denseMesh: true } }],
+    }),
+  },
+  ...[0, 4].map(lodPixelError => ({
+    name: 'lod-pixel-error-' + lodPixelError,
+    recipe: plainPbrScene,
+    patch: () => ({
+      rendererOptions: { lodPixelError },
+      partFields: [{ names: BOX_SHADOW_PARTS, fields: { lodsBox: 0.006, shadowLodsBox: 0.003 } }],
+    }),
+  })),
   { name: 'shadow-lods-box', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }) },
   {
     name: 'shadow-lods-box-cascades',

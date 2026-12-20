@@ -131,7 +131,7 @@ test('each render pass has a WebGPU decision, including the composed wireframe p
 });
 
 test('renderer tuning and specular refusals point to the renderer options issue', () => {
-  for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'lodPixelError', 'benchmark', 'shading', 'reversedDepth']) {
+  for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'benchmark', 'shading', 'reversedDepth']) {
     assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4571\)$/, name);
   }
   assert.match(WEBGPU_MATERIAL_RULES.specular.reason, /\(#4571\)$/);

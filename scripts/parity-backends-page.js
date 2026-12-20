@@ -10,6 +10,7 @@ import { clayPartsFor } from '../src/clay-look.js';
 import { installCameraEffects, effectsWithFStop } from '../src/camera-effects.js';
 import { effectsNeedingDepth } from '../src/file-scene-depth.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
+import { box } from '../src/geometry.js';
 import { geometryBoundingSphere } from '../src/render-culling.js';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import { loadViewTransformForRendererOptions } from '../src/view-transform-loading.js';
@@ -93,7 +94,21 @@ function boundingBoxGeometry(geometry) {
 }
 
 // `shadowLodsBox: error` gives the part shadow levels: its own geometry, then its bounding box with that error.
-function withPatchedFields(part, { shadowLodsBox, materialFields, ...fields }) {
+function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, materialFields, ...fields }) {
+  if (denseMesh) {
+    // Degenerate triangles raise the density above one triangle per pixel without changing the reference picture.
+    const indices = new Uint32Array(part.geometry.indices.length + 960 * 540 * 3);
+    indices.set(part.geometry.indices);
+    fields.geometry = { ...part.geometry, indices };
+  }
+  if (lodsBox !== undefined) {
+    const coarse = box(0);
+    const { minimum, maximum } = geometryBoundingSphere(part.geometry);
+    for (let index = 0; index < coarse.positions.length; index++) {
+      coarse.positions[index] = (coarse.positions[index] > 0 ? maximum : minimum)[index % 3];
+    }
+    fields.lods = [{ geometry: part.geometry, error: 0 }, { geometry: coarse, error: lodsBox }];
+  }
   const shadowLods = shadowLodsBox === undefined ? {} : { shadowLods: [{ geometry: part.geometry, error: 0 }, { geometry: boundingBoxGeometry(part.geometry), error: shadowLodsBox }] };
   const material = materialFields === undefined ? {} : { material: { ...part.material, ...materialFields } };
   return { ...part, ...fields, ...shadowLods, ...material };
