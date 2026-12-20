@@ -41,8 +41,11 @@ setManifoldModuleLoader(async () => {
           return instance;
         };
         module.Manifold = function CompatFakeManifold(input) {
-          if (throwMode === 'manifold-error') {
+          if (throwMode === 'mesh-error' || (throwMode === 'cutter-error' && input.faceID[0] > 0)) {
             throw new ManifoldError('Not manifold');
+          }
+          if (throwMode === 'manifold-error') {
+            return { status: () => 0, subtract() { throw new ManifoldError('Not manifold'); } };
           }
           if (throwMode === 'unexpected-error') {
             throw new TypeError('Unexpected failure');
@@ -60,6 +63,14 @@ await loadMeshBooleans();
 test('meshBoolean wraps ManifoldError into RangeError, rethrows unexpected errors, and supports in-place merge', () => {
   const base = meshFromGeometry(box(0, 1));
   const shifted = transformMesh(meshFromGeometry(box(0, 1)), { translation: [0.5, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+
+  for (const label of ['mesh', 'cutter']) {
+    throwMode = `${label}-error`;
+    assert.throws(
+      () => meshBoolean(base, shifted, 'difference'),
+      error => error instanceof RangeError && error.message.includes(`rejected the ${label} for difference (Not manifold)`) && error.message.includes('mesh_inspect'),
+    );
+  }
 
   throwMode = 'manifold-error';
   assert.throws(
