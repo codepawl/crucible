@@ -13,6 +13,31 @@ export const VFX_TOGGLES = Object.freeze([
 ]);
 
 export const SCENE_VIEWPOINTS = Object.freeze({
+  pagoda: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [0.1, 1.7, -1], target: [0, 2, -35], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [0.05, 1.75, -3.2], target: [-1.4, 3.15, -10.7], maximumPullback: 1 },
+  ],
+  garden: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [-0.39, 2.63, 3.42], target: [0.53, 3.52, -6.8], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [0.19, 3.25, -0.45], target: [0.49, 3.43, -6.8], maximumPullback: 1 },
+  ],
+  tea: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [-0.13, 0.37, 0.74], target: [-0.01, 0.081, 0.04], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [0.21, 0.32, 0.51], target: [0.04, 0.091, 0], maximumPullback: 1 },
+  ],
+  hillside: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [0.4, -0.55, -3.6], target: [0, -2.1, -24], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [-0.51, -0.32, -2.2], target: [0.92, -0.87, -9.2], maximumPullback: 1 },
+  ],
+  koi: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [-0.85, 1.59, -1.37], target: [0, 0.41, -10.1], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [0.48, 1.36, -2.8], target: [0.41, 0.015, -6.45], maximumPullback: 1 },
+  ],
   kyoto: [
     { id: 'overview', label: 'Overview', useHome: true },
     { id: 'walkin', label: 'Walk-in', eye: [0.36, 1.68, -4.9], target: [-0.32, 1.86, -19], maximumPullback: 1 },
@@ -63,6 +88,11 @@ export const LOOK_PRESETS = Object.freeze([
 ]);
 
 export const DEFAULT_SCENE_HOURS = Object.freeze({
+  pagoda: 16.75,
+  garden: 14,
+  tea: 10,
+  hillside: 17,
+  koi: 16,
   kyoto: 16.75,
   airport: 17.75,
   hydro: 16.5,

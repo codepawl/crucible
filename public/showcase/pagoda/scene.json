@@ -1,0 +1,1295 @@
+{
+  "id": "pagoda",
+  "title": "Pagoda street",
+  "blurb": "Evening light falls on the stone steps below the pagoda.",
+  "glb": "/showcase/pagoda/model-1.bin",
+  "gzipParts": [],
+  "eye": [
+    0,
+    1.6,
+    5
+  ],
+  "target": [
+    0,
+    1.6,
+    -35
+  ],
+  "minPitch": -0.62,
+  "minDistance": 0.65,
+  "maxDistance": 49.6,
+  "renderer": {
+    "world": true,
+    "compactColor": false,
+    "environment": {
+      "world": true,
+      "setup": "sunset",
+      "environmentIntensity": 1,
+      "environmentRotation": 0,
+      "lightDirection": [
+        0.125,
+        0.44,
+        -1
+      ],
+      "keyColor": [
+        1,
+        0.675,
+        0.336
+      ],
+      "keyIntensity": 10.7,
+      "fillIntensity": 0.08,
+      "ambientIntensity": 0.43,
+      "daylight": 1,
+      "pointLights": [
+        {
+          "position": [
+            -1.2,
+            3.24,
+            -13.3
+          ],
+          "color": [
+            1,
+            0.58,
+            0.26
+          ],
+          "intensity": 10.671999999999999,
+          "range": 6,
+          "radius": 0.79
+        },
+        {
+          "position": [
+            0,
+            4.83,
+            -29.7
+          ],
+          "color": [
+            0.82,
+            0.91,
+            1
+          ],
+          "intensity": 2.1924,
+          "range": 8,
+          "radius": 1.23
+        },
+        {
+          "position": [
+            -0.5,
+            2,
+            -8.3
+          ],
+          "color": [
+            1,
+            0.79,
+            0.57
+          ],
+          "intensity": 2.436,
+          "range": 4.5,
+          "radius": 0.66
+        },
+        {
+          "position": [
+            -0.78,
+            2.2,
+            -15.6
+          ],
+          "color": [
+            1,
+            0.48,
+            0.12
+          ],
+          "intensity": 1.1367999999999998,
+          "range": 2.1,
+          "radius": 0.35
+        },
+        {
+          "position": [
+            0.5,
+            3.55,
+            -13.2
+          ],
+          "color": [
+            1,
+            0.76,
+            0.51
+          ],
+          "intensity": 0.5428799999999999,
+          "range": 4,
+          "radius": 0.6
+        },
+        {
+          "position": [
+            -0.51,
+            5.5,
+            -10.2
+          ],
+          "color": [
+            1,
+            0.61,
+            0.26
+          ],
+          "intensity": 1.9719999999999998,
+          "range": 4,
+          "radius": 0.67
+        },
+        {
+          "position": [
+            1.61,
+            1.78,
+            -10.2
+          ],
+          "color": [
+            1,
+            0.69,
+            0.39
+          ],
+          "intensity": 2.9347999999999996,
+          "range": 4.8,
+          "radius": 0.76
+        },
+        {
+          "position": [
+            0.16,
+            3.25,
+            -4.7
+          ],
+          "color": [
+            1,
+            0.81,
+            0.59
+          ],
+          "intensity": 1.7515999999999998,
+          "range": 6.9,
+          "radius": 0.98
+        },
+        {
+          "position": [
+            -0.56,
+            1.37,
+            -16.88
+          ],
+          "color": [
+            1,
+            0.58,
+            0.16
+          ],
+          "intensity": 0.9396,
+          "range": 2.06,
+          "radius": 0.33
+        },
+        {
+          "position": [
+            1.05,
+            3.2,
+            -19
+          ],
+          "color": [
+            1,
+            0.62,
+            0.3
+          ],
+          "intensity": 5.2,
+          "range": 8,
+          "radius": 1.6
+        },
+        {
+          "position": [
+            0.2,
+            4.6,
+            -6
+          ],
+          "color": [
+            1,
+            0.62,
+            0.3
+          ],
+          "intensity": 4.8,
+          "range": 9,
+          "radius": 1
+        },
+        {
+          "position": [
+            -1,
+            28,
+            -55
+          ],
+          "color": [
+            0.78,
+            0.86,
+            1
+          ],
+          "intensity": 234,
+          "range": 20,
+          "radius": 4
+        },
+        {
+          "position": [
+            1,
+            20,
+            -49
+          ],
+          "color": [
+            1,
+            0.62,
+            0.3
+          ],
+          "intensity": 142,
+          "range": 15,
+          "radius": 2
+        },
+        {
+          "position": [
+            -0.2,
+            3,
+            -30
+          ],
+          "color": [
+            0.74,
+            0.82,
+            1
+          ],
+          "intensity": 16,
+          "range": 15,
+          "radius": 2.5
+        },
+        {
+          "position": [
+            -2.1,
+            1.25,
+            -16
+          ],
+          "color": [
+            1,
+            0.62,
+            0.3
+          ],
+          "intensity": 4.8,
+          "range": 5,
+          "radius": 0.7
+        },
+        {
+          "position": [
+            1.32,
+            2.26,
+            -14.6
+          ],
+          "color": [
+            1,
+            0.62,
+            0.3
+          ],
+          "intensity": 1.82,
+          "range": 5,
+          "radius": 1.1
+        }
+      ],
+      "skyTop": [
+        0.74,
+        0.81,
+        0.91
+      ],
+      "skyBottom": [
+        1,
+        0.99,
+        0.942
+      ],
+      "fogColor": [
+        0.28,
+        0.245,
+        0.19
+      ],
+      "fogDensity": 0.000105,
+      "volumeFog": {
+        "density": 0,
+        "minimum": [
+          -100,
+          0,
+          -100
+        ],
+        "maximum": [
+          100,
+          20,
+          100
+        ],
+        "color": [
+          0.8,
+          0.85,
+          0.9
+        ],
+        "ambient": [
+          0.03,
+          0.035,
+          0.04
+        ],
+        "drift": [
+          0.03,
+          0,
+          0
+        ],
+        "steps": 16,
+        "anisotropy": 0.3,
+        "noiseAmount": 0.5,
+        "noiseScale": 0.3,
+        "maxDistance": 100,
+        "heightFalloff": 0
+      },
+      "ground": false,
+      "ambientColor": [
+        0.63,
+        0.68,
+        0.78
+      ],
+      "ambientMix": 0.84,
+      "shadowCascades": 2,
+      "viewTransform": "aces",
+      "sunAngularRadius": 0.008
+    },
+    "shadowBounds": {
+      "eye": [
+        10.912586202045269,
+        47.41230343119934,
+        -124.30068961636215
+      ],
+      "target": [
+        0,
+        9,
+        -37
+      ],
+      "up": [
+        0,
+        1,
+        0
+      ],
+      "extent": 47,
+      "near": 0.1,
+      "far": 206
+    },
+    "memoryBudgetMiB": 896,
+    "pixelRatio": 1
+  },
+  "frame": {
+    "near": 0.15,
+    "far": 220,
+    "fov": 37.69571446200782,
+    "shift": [
+      0.04223442285953333,
+      0.1711631607188926
+    ],
+    "effects": {
+      "depthOfField": {
+        "blur": 0,
+        "focusDistance": 5
+      },
+      "motionBlur": {
+        "shutter": 0
+      },
+      "saturation": 0.87,
+      "contrast": 1.102,
+      "temperature": 0,
+      "vignette": 0.062,
+      "grain": 0,
+      "ambientOcclusion": 0.89,
+      "ambientOcclusionRadius": 0.66,
+      "bloom": {
+        "strength": 0.028,
+        "radius": 1.4,
+        "threshold": 0.94
+      },
+      "exposure": 1.092
+    },
+    "exposure": 1.092
+  },
+  "credits": [
+    {
+      "model": "Pagoda street",
+      "author": "CodePawl",
+      "licence": "MIT",
+      "source": "https://crucible.codepawl.com"
+    },
+    {
+      "model": "rough wood",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/rough_wood"
+    },
+    {
+      "model": "rock face 03",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/rock_face_03"
+    },
+    {
+      "model": "clay plaster",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/clay_plaster"
+    },
+    {
+      "model": "concrete floor worn 001",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/concrete_floor_worn_001"
+    },
+    {
+      "model": "bark brown 02",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/bark_brown_02"
+    }
+  ],
+  "irradiance": {
+    "url": "/showcase/pagoda/irradiance.bin",
+    "manifest": {
+      "ishi-0|rock": [
+        0,
+        12160
+      ],
+      "ishi-0|paving": [
+        24320,
+        105374
+      ],
+      "ishi-0|iron": [
+        235068,
+        3168
+      ],
+      "machiya0-1|oak": [
+        241404,
+        3144
+      ],
+      "machiya0-1|rock": [
+        247692,
+        24
+      ],
+      "machiya0-1|wood": [
+        247740,
+        4416
+      ],
+      "machiya0-1|paper": [
+        256572,
+        168
+      ],
+      "machiya0-1|lit": [
+        256908,
+        24
+      ],
+      "machiya0-1|tile": [
+        256956,
+        8555
+      ],
+      "machiya0-1|iron": [
+        274066,
+        816
+      ],
+      "machiya1-2|paper": [
+        275698,
+        120
+      ],
+      "machiya1-2|rock": [
+        275938,
+        24
+      ],
+      "machiya1-2|wood": [
+        275986,
+        2904
+      ],
+      "machiya1-2|oak": [
+        281794,
+        2328
+      ],
+      "machiya1-2|lit": [
+        286450,
+        24
+      ],
+      "machiya1-2|tile": [
+        286498,
+        8555
+      ],
+      "machiya1-2|iron": [
+        303608,
+        816
+      ],
+      "machiya2-3|oak": [
+        305240,
+        3144
+      ],
+      "machiya2-3|rock": [
+        311528,
+        24
+      ],
+      "machiya2-3|wood": [
+        311576,
+        4416
+      ],
+      "machiya2-3|paper": [
+        320408,
+        168
+      ],
+      "machiya2-3|lit": [
+        320744,
+        24
+      ],
+      "machiya2-3|tile": [
+        320792,
+        8555
+      ],
+      "machiya2-3|iron": [
+        337902,
+        816
+      ],
+      "machiya3-4|paper": [
+        339534,
+        216
+      ],
+      "machiya3-4|rock": [
+        339966,
+        24
+      ],
+      "machiya3-4|wood": [
+        340014,
+        3192
+      ],
+      "machiya3-4|oak": [
+        346398,
+        3120
+      ],
+      "machiya3-4|tile": [
+        352638,
+        8555
+      ],
+      "machiya3-4|iron": [
+        369748,
+        816
+      ],
+      "machiya0-5|oak": [
+        371380,
+        3144
+      ],
+      "machiya0-5|rock": [
+        377668,
+        24
+      ],
+      "machiya0-5|wood": [
+        377716,
+        4416
+      ],
+      "machiya0-5|paper": [
+        386548,
+        168
+      ],
+      "machiya0-5|lit": [
+        386884,
+        24
+      ],
+      "machiya0-5|tile": [
+        386932,
+        8555
+      ],
+      "machiya0-5|iron": [
+        404042,
+        816
+      ],
+      "machiya1-6|paper": [
+        405674,
+        120
+      ],
+      "machiya1-6|rock": [
+        405914,
+        24
+      ],
+      "machiya1-6|wood": [
+        405962,
+        2904
+      ],
+      "machiya1-6|oak": [
+        411770,
+        2328
+      ],
+      "machiya1-6|lit": [
+        416426,
+        24
+      ],
+      "machiya1-6|tile": [
+        416474,
+        8555
+      ],
+      "machiya1-6|iron": [
+        433584,
+        816
+      ],
+      "machiya1-7|paper": [
+        435216,
+        120
+      ],
+      "machiya1-7|rock": [
+        435456,
+        24
+      ],
+      "machiya1-7|wood": [
+        435504,
+        2904
+      ],
+      "machiya1-7|oak": [
+        441312,
+        2328
+      ],
+      "machiya1-7|lit": [
+        445968,
+        24
+      ],
+      "machiya1-7|tile": [
+        446016,
+        8555
+      ],
+      "machiya1-7|iron": [
+        463126,
+        816
+      ],
+      "machiya2-8|oak": [
+        464758,
+        3144
+      ],
+      "machiya2-8|rock": [
+        471046,
+        24
+      ],
+      "machiya2-8|wood": [
+        471094,
+        4416
+      ],
+      "machiya2-8|paper": [
+        479926,
+        168
+      ],
+      "machiya2-8|lit": [
+        480262,
+        24
+      ],
+      "machiya2-8|tile": [
+        480310,
+        8555
+      ],
+      "machiya2-8|iron": [
+        497420,
+        816
+      ],
+      "machiya3-9|paper": [
+        499052,
+        216
+      ],
+      "machiya3-9|rock": [
+        499484,
+        24
+      ],
+      "machiya3-9|wood": [
+        499532,
+        3192
+      ],
+      "machiya3-9|oak": [
+        505916,
+        3120
+      ],
+      "machiya3-9|tile": [
+        512156,
+        8555
+      ],
+      "machiya3-9|iron": [
+        529266,
+        816
+      ],
+      "machiya1-10|paper": [
+        530898,
+        120
+      ],
+      "machiya1-10|rock": [
+        531138,
+        24
+      ],
+      "machiya1-10|wood": [
+        531186,
+        2904
+      ],
+      "machiya1-10|oak": [
+        536994,
+        2328
+      ],
+      "machiya1-10|lit": [
+        541650,
+        24
+      ],
+      "machiya1-10|tile": [
+        541698,
+        8555
+      ],
+      "machiya1-10|iron": [
+        558808,
+        816
+      ],
+      "machiya2-11|oak": [
+        560440,
+        3144
+      ],
+      "machiya2-11|rock": [
+        566728,
+        24
+      ],
+      "machiya2-11|wood": [
+        566776,
+        4416
+      ],
+      "machiya2-11|paper": [
+        575608,
+        168
+      ],
+      "machiya2-11|lit": [
+        575944,
+        24
+      ],
+      "machiya2-11|tile": [
+        575992,
+        8555
+      ],
+      "machiya2-11|iron": [
+        593102,
+        816
+      ],
+      "signboard0-12|dark": [
+        594734,
+        96
+      ],
+      "signboard0-12|sign0": [
+        594926,
+        24
+      ],
+      "signboard0-12|iron": [
+        594974,
+        148
+      ],
+      "signboard1-14|dark": [
+        595270,
+        96
+      ],
+      "signboard1-14|sign1": [
+        595462,
+        24
+      ],
+      "signboard1-14|iron": [
+        595510,
+        148
+      ],
+      "signboard2-16|dark": [
+        595806,
+        96
+      ],
+      "signboard2-16|sign2": [
+        595998,
+        24
+      ],
+      "signboard2-16|iron": [
+        596046,
+        148
+      ],
+      "signboard3-18|dark": [
+        596342,
+        96
+      ],
+      "signboard3-18|sign3": [
+        596534,
+        24
+      ],
+      "signboard3-18|iron": [
+        596582,
+        148
+      ],
+      "signboard4-20|dark": [
+        596878,
+        96
+      ],
+      "signboard4-20|sign4": [
+        597070,
+        24
+      ],
+      "signboard4-20|iron": [
+        597118,
+        148
+      ],
+      "signboard5-22|dark": [
+        597414,
+        96
+      ],
+      "signboard5-22|sign5": [
+        597606,
+        24
+      ],
+      "signboard5-22|iron": [
+        597654,
+        148
+      ],
+      "gate-24|wood": [
+        597950,
+        1104
+      ],
+      "gate-24|oak": [
+        600158,
+        72
+      ],
+      "gate-24|tile": [
+        600302,
+        6358
+      ],
+      "gate-24|iron": [
+        613018,
+        76
+      ],
+      "yasaka-49|rock": [
+        613170,
+        24
+      ],
+      "yasaka-49|oak": [
+        613218,
+        16220
+      ],
+      "yasaka-49|wood": [
+        645658,
+        68976
+      ],
+      "yasaka-49|tile": [
+        783610,
+        162624
+      ],
+      "yasaka-49|iron": [
+        1108858,
+        18487
+      ],
+      "yasaka-49|brass": [
+        1145832,
+        4309
+      ],
+      "gardenWall|mgardenWall": [
+        1154450,
+        24
+      ],
+      "last-house|oak": [
+        1154498,
+        3144
+      ],
+      "last-house|rock": [
+        1160786,
+        24
+      ],
+      "last-house|wood": [
+        1160834,
+        4416
+      ],
+      "last-house|paper": [
+        1169666,
+        168
+      ],
+      "last-house|lit": [
+        1170002,
+        24
+      ],
+      "last-house|tile": [
+        1170050,
+        8555
+      ],
+      "last-house|iron": [
+        1187160,
+        816
+      ],
+      "brackets|iron": [
+        1188792,
+        638
+      ],
+      "brackets|brass": [
+        1190068,
+        603
+      ],
+      "street-front|paper": [
+        1191274,
+        120
+      ],
+      "street-front|iron": [
+        1191514,
+        21688
+      ],
+      "street-front|rock": [
+        1234890,
+        24
+      ],
+      "street-front|wood": [
+        1234938,
+        984
+      ],
+      "street-front|oak": [
+        1236906,
+        408
+      ],
+      "street-front|tile": [
+        1237722,
+        4104
+      ],
+      "bend|oak": [
+        1245930,
+        3144
+      ],
+      "bend|rock": [
+        1252218,
+        24
+      ],
+      "bend|wood": [
+        1252266,
+        4416
+      ],
+      "bend|paper": [
+        1261098,
+        168
+      ],
+      "bend|lit": [
+        1261434,
+        24
+      ],
+      "bend|tile": [
+        1261482,
+        8555
+      ],
+      "bend|iron": [
+        1278592,
+        816
+      ],
+      "rear|paper": [
+        1280224,
+        120
+      ],
+      "rear|rock": [
+        1280464,
+        24
+      ],
+      "rear|wood": [
+        1280512,
+        2904
+      ],
+      "rear|oak": [
+        1286320,
+        2328
+      ],
+      "rear|lit": [
+        1290976,
+        24
+      ],
+      "rear|tile": [
+        1291024,
+        8555
+      ],
+      "rear|iron": [
+        1308134,
+        816
+      ],
+      "garden|bark": [
+        1309766,
+        2054
+      ],
+      "garden|leaf": [
+        1313874,
+        13464
+      ],
+      "boards|oak": [
+        1340802,
+        5664
+      ],
+      "boards|wood": [
+        1352130,
+        16536
+      ],
+      "boards|iron": [
+        1385202,
+        6288
+      ],
+      "boards|rock": [
+        1397778,
+        48
+      ],
+      "staggered|paper": [
+        1397874,
+        96
+      ],
+      "staggered|wood": [
+        1398066,
+        1824
+      ],
+      "staggered|oak": [
+        1401714,
+        576
+      ],
+      "staggered|tile": [
+        1402866,
+        2736
+      ],
+      "clerestory|oak": [
+        1408338,
+        120
+      ],
+      "clerestory|iron": [
+        1408578,
+        152
+      ],
+      "clerestory|tile": [
+        1408882,
+        684
+      ],
+      "clerestory|wood": [
+        1410250,
+        432
+      ],
+      "fittings|iron": [
+        1411114,
+        3351
+      ],
+      "fittings|wood": [
+        1417816,
+        1296
+      ],
+      "fittings|oak": [
+        1420408,
+        288
+      ],
+      "fittings|brass": [
+        1420984,
+        4410
+      ],
+      "fittings|paper": [
+        1429804,
+        48
+      ],
+      "fittings|dark": [
+        1429900,
+        1858
+      ],
+      "fittings|silk": [
+        1433616,
+        672
+      ],
+      "spire|brass": [
+        1434960,
+        2496
+      ],
+      "spire|iron": [
+        1439952,
+        1143
+      ],
+      "spire|wood": [
+        1442238,
+        3600
+      ],
+      "spire|oak": [
+        1449438,
+        48
+      ],
+      "gutter|oak": [
+        1449534,
+        144
+      ],
+      "gutter|tile": [
+        1449822,
+        8680
+      ],
+      "gutter|wood": [
+        1467182,
+        3360
+      ],
+      "gutter|iron": [
+        1473902,
+        528
+      ],
+      "gutter|brass": [
+        1474958,
+        2352
+      ],
+      "corner|tile": [
+        1479662,
+        972
+      ],
+      "corner|iron": [
+        1481606,
+        2582
+      ],
+      "corner|wood": [
+        1486770,
+        480
+      ],
+      "corner|oak": [
+        1487730,
+        24
+      ],
+      "landing-1-0|oak": [
+        1487778,
+        3144
+      ],
+      "landing-1-0|rock": [
+        1494066,
+        24
+      ],
+      "landing-1-0|wood": [
+        1494114,
+        4416
+      ],
+      "landing-1-0|paper": [
+        1502946,
+        168
+      ],
+      "landing-1-0|lit": [
+        1503282,
+        24
+      ],
+      "landing-1-0|tile": [
+        1503330,
+        8555
+      ],
+      "landing-1-0|iron": [
+        1520440,
+        816
+      ],
+      "landing-1-1|paper": [
+        1522072,
+        120
+      ],
+      "landing-1-1|rock": [
+        1522312,
+        24
+      ],
+      "landing-1-1|wood": [
+        1522360,
+        2904
+      ],
+      "landing-1-1|oak": [
+        1528168,
+        2328
+      ],
+      "landing-1-1|lit": [
+        1532824,
+        24
+      ],
+      "landing-1-1|tile": [
+        1532872,
+        8555
+      ],
+      "landing-1-1|iron": [
+        1549982,
+        816
+      ],
+      "landing-1-2|oak": [
+        1551614,
+        3144
+      ],
+      "landing-1-2|rock": [
+        1557902,
+        24
+      ],
+      "landing-1-2|wood": [
+        1557950,
+        4416
+      ],
+      "landing-1-2|paper": [
+        1566782,
+        168
+      ],
+      "landing-1-2|lit": [
+        1567118,
+        24
+      ],
+      "landing-1-2|tile": [
+        1567166,
+        8555
+      ],
+      "landing-1-2|iron": [
+        1584276,
+        816
+      ],
+      "landing1-0|oak": [
+        1585908,
+        3144
+      ],
+      "landing1-0|rock": [
+        1592196,
+        24
+      ],
+      "landing1-0|wood": [
+        1592244,
+        4416
+      ],
+      "landing1-0|paper": [
+        1601076,
+        168
+      ],
+      "landing1-0|lit": [
+        1601412,
+        24
+      ],
+      "landing1-0|tile": [
+        1601460,
+        8555
+      ],
+      "landing1-0|iron": [
+        1618570,
+        816
+      ],
+      "landing1-1|paper": [
+        1620202,
+        120
+      ],
+      "landing1-1|rock": [
+        1620442,
+        24
+      ],
+      "landing1-1|wood": [
+        1620490,
+        2904
+      ],
+      "landing1-1|oak": [
+        1626298,
+        2328
+      ],
+      "landing1-1|lit": [
+        1630954,
+        24
+      ],
+      "landing1-1|tile": [
+        1631002,
+        8555
+      ],
+      "landing1-1|iron": [
+        1648112,
+        816
+      ],
+      "landing1-2|oak": [
+        1649744,
+        3144
+      ],
+      "landing1-2|rock": [
+        1656032,
+        24
+      ],
+      "landing1-2|wood": [
+        1656080,
+        4416
+      ],
+      "landing1-2|paper": [
+        1664912,
+        168
+      ],
+      "landing1-2|lit": [
+        1665248,
+        24
+      ],
+      "landing1-2|tile": [
+        1665296,
+        8555
+      ],
+      "landing1-2|iron": [
+        1682406,
+        816
+      ]
+    }
+  },
+  "landscape": {
+    "width": 65,
+    "shift": 0.27
+  }
+}
