@@ -9,6 +9,7 @@ import {
   WATER_VARIANT,
   WATER_VOLUME_COUNT,
   findSceneWaterBody,
+  hasBlendedWater,
   isWaterPart,
   packWaterUniforms,
   skyVisibilityOf,
@@ -36,8 +37,8 @@ test('the WGSL keeps as many water volumes as the GLSL, and the uniform block is
   assert.equal(WATER_VOLUME_COUNT, WATER_VOLUME_LIMIT);
   assert.equal(WATER_UNIFORM_BYTES, WATER_UNIFORM_VEC4S * 16);
   const block = waterShaderParts({ surface: true }).bindings;
-  const fields = [...block.matchAll(/^\s+\w+: (vec4<f32>|array<vec4<f32>, (\d+)>),$/gm)];
-  const vec4Count = fields.reduce((total, match) => total + Number(match[2] ?? 1), 0);
+  const fields = [...block.matchAll(/^\s+\w+: (vec4<f32>|mat4x4<f32>|array<vec4<f32>, (\d+)>),$/gm)];
+  const vec4Count = fields.reduce((total, match) => total + (match[1] === 'mat4x4<f32>' ? 4 : Number(match[2] ?? 1)), 0);
   assert.equal(vec4Count, WATER_UNIFORM_VEC4S);
 });
 
@@ -158,5 +159,22 @@ test('the lit shader splices the water blocks only into water batches', () => {
   const body = createWebGpuOpaqueShader({ viewTransform, deformed: false, hasBaseMap: false, cascades: null, water: waterShaderParts({ surface: false }) });
   assert.match(body, /fn waterLevelAt/);
   assert.doesNotMatch(body, /skyVisibility|fn waterDetailSlope/);
-  for (const shader of [surface, body]) assert.doesNotMatch(shader, /undefined/);
+  const refractive = createWebGpuOpaqueShader({ viewTransform, deformed: false, hasBaseMap: false, cascades: null, water: waterShaderParts({ surface: true, refractive: true }) });
+  assert.match(refractive, /@group\(1\) @binding\(6\) var waterSceneTexture: texture_2d<f32>;/);
+  assert.match(refractive, /fn waterContactFoam\(/);
+  for (const shader of [surface, body, refractive]) assert.doesNotMatch(shader, /undefined/);
+});
+
+test('blended water packs contact foam, refracts flag and viewProjection, and splits batch keys on contactFoam and blend mode', () => {
+  const blended = sheetPart({ material: { alphaMode: 'blend', opacity: 0.4, contactFoam: { width: 10, hardness: 0.8, noise: 0.3, drift: 0.25, rim: true, color: [0.9, 0.95, 1] } } });
+  assert.equal(hasBlendedWater([sheetPart()]), false);
+  assert.equal(hasBlendedWater([blended]), true);
+  assert.notEqual(waterMaterialKey(blended.material), waterMaterialKey(sheetPart().material));
+  const packed = new Float32Array(WATER_UNIFORM_VEC4S * 4);
+  const viewProjection = Float32Array.from({ length: 16 }, (_, index) => index + 1);
+  packWaterUniforms(packed, { body: findSceneWaterBody([blended]), material: blended.material, refracts: true, viewProjection });
+  assert.equal(slot(packed, 1)[3], 1, 'absorption.w carries the refracts flag');
+  assert.deepEqual(slot(packed, 29), [10, 0.8, 0.3, 1].map(Math.fround), 'contact packs width, hardness, noise, rim');
+  assert.deepEqual(slot(packed, 30), [0.9, 0.95, 1, 0.25].map(Math.fround), 'contactColor packs rgb + drift');
+  assert.deepEqual([...packed.slice(31 * 4, 35 * 4)], [...viewProjection]);
 });

@@ -958,6 +958,118 @@ const PATCHED_SCENES = Object.freeze([
       frame: { assemblyAmount: 0.7 },
     }),
   },
+  // Blended (refractive) water, contact foam, planar water reflections and standing-water puddles (#4364, #4363).
+  {
+    name: 'water-blended',
+    recipe: () => {
+      const recipe = waterPondScene();
+      recipe.materials[0] = { ...recipe.materials[0], alphaMode: 'blend', opacity: 0.38 };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'water-contact-foam',
+    recipe: () => {
+      const recipe = waterPondScene();
+      recipe.materials[0] = {
+        ...recipe.materials[0],
+        alphaMode: 'blend',
+        opacity: 0.45,
+        contactFoam: { width: 12, hardness: 0.85, noise: 0.35, drift: 0.4, rim: true, color: [0.95, 0.98, 1] },
+      };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'water-reflection-lake',
+    recipe: () => {
+      const recipe = waterPondScene();
+      recipe.nodes.push({ id: 'beacon', geometry: 'rock', material: 'stone', translation: [0.4, 0.9, -1.6], scale: [0.8, 1.8, 0.8] });
+      recipe.camera = { ...recipe.camera, eye: [2.8, 1.8, 4.2], target: [0, 0.2, -0.4] };
+      return recipe;
+    },
+    patch: () => ({ waterReflection: true }),
+  },
+  {
+    name: 'water-reflection-blended',
+    recipe: () => {
+      const recipe = waterPondScene();
+      recipe.materials[0] = {
+        ...recipe.materials[0],
+        alphaMode: 'blend',
+        opacity: 0.45,
+        contactFoam: { width: 10, hardness: 0.8, noise: 0.3, drift: 0.25, rim: true, color: [0.94, 0.97, 1] },
+      };
+      recipe.nodes.push({ id: 'beacon', geometry: 'rock', material: 'stone', translation: [0.4, 0.9, -1.6], scale: [0.8, 1.8, 0.8] });
+      recipe.camera = { ...recipe.camera, eye: [2.8, 1.8, 4.2], target: [0, 0.2, -0.4] };
+      return recipe;
+    },
+    patch: () => ({ waterReflection: true }),
+  },
+  {
+    name: 'water-reflection-floor',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      const plinth = recipe.materials.find(material => material.id === 'graphite');
+      Object.assign(plinth, { roughness: 0.08, metallic: 0.05 });
+      const plinthNode = recipe.nodes.find(node => node.id === 'plinth');
+      if (plinthNode) {
+        plinthNode.translation = [0, 0.12, 0];
+        plinthNode.scale = [6, 0.08, 6];
+      }
+      recipe.camera = { ...recipe.camera, eye: [1.9, 1.1, 2.6], target: [0, 0.35, 0] };
+      return recipe;
+    },
+    patch: () => ({ waterReflection: true }),
+  },
+  {
+    name: 'puddles-height',
+    recipe: () => {
+      const recipe = wetScene({ wetness: 0.9 });
+      recipe.environment = { ...recipe.environment, puddles: { coverage: 0.85, from: 'height' } };
+      const plinthNode = recipe.nodes.find(node => node.id === 'plinth');
+      if (plinthNode) {
+        plinthNode.translation = [0, 0.12, 0];
+        plinthNode.scale = [6, 0.08, 6];
+      }
+      recipe.camera = { ...recipe.camera, eye: [1.8, 1.05, 2.5], target: [0, 0.25, 0] };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'puddles-cavity',
+    recipe: () => {
+      const recipe = wetScene({ wetness: 0.9 });
+      recipe.environment = { ...recipe.environment, puddles: { coverage: 0.85, from: 'cavity' } };
+      const plinthNode = recipe.nodes.find(node => node.id === 'plinth');
+      if (plinthNode) {
+        plinthNode.translation = [0, 0.12, 0];
+        plinthNode.scale = [6, 0.08, 6];
+      }
+      recipe.camera = { ...recipe.camera, eye: [1.8, 1.05, 2.5], target: [0, 0.25, 0] };
+      return recipe;
+    },
+    textures: 'tex-all',
+    patch: () => ({}),
+  },
+  {
+    name: 'puddles-mask',
+    recipe: () => {
+      const recipe = wetScene({ wetness: 0.9 });
+      recipe.environment = { ...recipe.environment, puddles: { coverage: 0.85, from: 'mask', mask: 'a'.repeat(64) } };
+      const plinthNode = recipe.nodes.find(node => node.id === 'plinth');
+      if (plinthNode) {
+        plinthNode.translation = [0, 0.12, 0];
+        plinthNode.scale = [6, 0.08, 6];
+      }
+      recipe.camera = { ...recipe.camera, eye: [1.8, 1.05, 2.5], target: [0, 0.25, 0] };
+      return recipe;
+    },
+    patch: () => ({ puddleMaskId: 'a'.repeat(64) }),
+  },
 ]);
 
 // Vertex colours (#4490): the lamp look scene, whose floor sweep darkens round the lamp base through a vertex_color edit. Its screen space

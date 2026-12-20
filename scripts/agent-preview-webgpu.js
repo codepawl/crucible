@@ -28,14 +28,16 @@ async function openRuntime() {
     const deviceModule = await import('../src/webgpu-device.js');
     const session = await deviceModule.acquireWebGpuDevice({ purpose: 'The preview WebGPU renderer', fallbackHint: 'The preview draws on WebGL2.' });
     if (session.summary.software) return { unavailable: `the WebGPU adapter is a software renderer (${session.gpu})` };
-    const [glaze, support, cascades, probes, glassModule] = await Promise.all([
+    const [glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule] = await Promise.all([
       import('../src/glaze-backend-webgpu.js'),
       import('../src/glaze-webgpu-support.js'),
       import('../src/glaze-webgpu-cascades.js'),
       import('../src/glaze-webgpu-probes.js'),
       import('../src/glaze-webgpu-glass-pass.js'),
+      import('../src/glaze-webgpu-water.js'),
+      import('../src/glaze-webgpu-water-reflection.js'),
     ]);
-    const opened = { session, glaze, support, cascades, probes, glassModule, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
+    const opened = { session, glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
     // A lost device ends this runtime: the next scene opens a new one, and a renderer on the old device reports itself lost.
     deviceModule.onWebGpuDeviceLost(() => {
       if (runtime === opened) runtime = null;
@@ -98,10 +100,12 @@ export function webGpuMaterialMapKey(parts, viewTransform) {
 }
 
 // The preview builds synchronously on a shared device, bypassing WebGPUGlazeRenderer.create.
-export function webGpuPreviewModules(parts, options, { cascades, probes, glassModule }) {
+export function webGpuPreviewModules(parts, options, { cascades, probes, glassModule, waterModule, waterReflectionModule }) {
   return {
     cascadeModule: options.shadowCascades ? cascades : null,
     probeModule: parts.some(part => part.material?.environmentProbe) ? probes : null,
+    ...(waterModule ? { waterModule: parts.some(part => part.material?.tag === 'water') ? waterModule : null } : {}),
+    ...(waterReflectionModule ? { waterReflectionModule: parts.some(part => part.material?.waterReflection === true) ? waterReflectionModule : null } : {}),
     ...(glassModule ? { glassModule } : {}),
   };
 }

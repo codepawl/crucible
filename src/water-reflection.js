@@ -490,6 +490,9 @@ export function attachWaterReflection(renderer, surface, { scale = WATER_REFLECT
   if (!surface) {
     return () => {};
   }
+  if (typeof renderer?.attachWebGpuWaterReflection === 'function') {
+    return renderer.attachWebGpuWaterReflection(surface, { scale, updateEvery, pacing, levelOfDetailScale, minimumPixelRadius });
+  }
   const state = { height: surface.height, scale, levelOfDetailScale, minimumPixelRadius, updateEvery: Math.max(1, Math.floor(updateEvery)), partsRevision: 0, drawnRevision: -1, drawnFrame: null, framesSinceDraw: 0, target: null, ready: false, drawing: false, matrix: new Float32Array(16), program: null, locations: null };
   rendererStates.set(renderer, state);
   renderer.batches?.forEach(hideMirrorOnlyLevels);

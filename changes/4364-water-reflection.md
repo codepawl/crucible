@@ -1,0 +1,1 @@
+- WebGPU now draws planar water reflections (`waterReflection`, `attachWaterReflection`, `attachWetMirror`, `frame.reflectionTarget`), blended refractive water, `contactFoam` and standing-water puddles (`environment.puddles` from height, cavity or mask) (#4364)

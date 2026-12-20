@@ -1,15 +1,33 @@
-// The optional targets of the WebGPU post pass: the bloom pyramid, the depth of field and motion blur scene textures and the occlusion target. Each is made
-// on the first frame that needs it, so a scene without the effect pays nothing, and all are released when the frame size changes. The
-// methods are installed on `WebGPUGlazeRenderer` so the renderer file stays at its size (#3381); they read the renderer's own fields.
+// The optional targets of the WebGPU post pass: the bloom pyramid, the depth of field and motion blur scene textures,
+// occlusion target, built-in render passes, planar water reflection mirror and standing-water puddles. Each is created
+// lazily so scenes without the effect pay nothing. Mixed onto `WebGPUGlazeRenderer.prototype` so the main renderer stays compact.
 import { isBloomActive } from './effects.js';
 import { isAmbientOcclusionActive, WebGpuAmbientOcclusion } from './glaze-webgpu-ambient-occlusion.js';
 import { isAutoExposureActive } from './glaze-webgpu-auto-exposure.js';
 import { isDepthOfFieldActive, WebGpuDepthOfField } from './glaze-webgpu-depth-of-field.js';
+import { LOCAL_SHADOW_ATLAS_BINDING, LOCAL_SHADOW_UNIFORM_BINDING } from './glaze-webgpu-local-shadows.js';
 import { createFallbackLookTexture, createWebGpuLookTexture, resolveWebGpuLook } from './glaze-webgpu-look.js';
 import { isAnyMotionBlurActive, isObjectMotionBlurActive, previousViewProjectionOf, WebGpuMotionBlur } from './glaze-webgpu-motion-blur.js';
 import { compositeWebGpuOverlay } from './glaze-webgpu-overlay.js';
 import { ensureWebGpuPassSupport, validateWebGpuPassFrame } from './glaze-webgpu-passes.js';
+import { getOrCreateWebGpuLitPipeline } from './glaze-webgpu-pipelines.js';
 import { WebGpuBloomChain, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
+import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
+import {
+  PUDDLE_MASK_BINDING,
+  PUDDLE_UNIFORM_BINDING,
+  PUDDLE_UNIFORM_BYTES,
+  WATER_MIRROR_SAMPLER_BINDING,
+  WATER_MIRROR_TEXTURE_BINDING,
+  WATER_MIRROR_UNIFORM_BINDING,
+  WATER_MIRROR_UNIFORM_BYTES,
+  WebGpuPuddles,
+  createWaterMirrorFrameLayout,
+  hasActivePuddles,
+  hasPuddleMask,
+  puddleShaderParts,
+} from './glaze-webgpu-puddles.js';
+import { gpuBufferUsageFlags } from './glaze-webgpu-resources.js';
 import { partTakesObjectId } from './object-id-order.js';
 
 let floatOutputModulePromise = null;
@@ -25,6 +43,17 @@ function loadDepthReadbackModule() {
   return depthReadbackModulePromise;
 }
 
+function frameKindFor(renderer, batch, mirror) {
+  if (batch.glass) return { puddles: false, puddleMask: false, waterReflect: false, kind: 'base' };
+  const waterVariant = batch.water?.variant ?? 0;
+  const wet = renderer.lighting.wetness > 0;
+  const puddles = wet && Boolean(renderer.activePuddles) && waterVariant !== 2;
+  const puddleMask = puddles && Boolean(renderer.activePuddleMask);
+  const waterReflect = !mirror && Boolean(batch.waterReflection && renderer.waterMirror);
+  const kind = puddleMask ? 'pmask' : (mirror || puddles || waterReflect) ? 'wmir' : 'base';
+  return { puddles, puddleMask, waterReflect, kind };
+}
+
 export const postTargetMethods = {
   initPostOptions(options) {
     this.depth = Boolean(options.depth && !this.benchmark);
@@ -33,6 +62,18 @@ export const postTargetMethods = {
     this.lookSource = null;
     this.lookTexture = null;
     this.lookView = null;
+    this.waterMirror = null;
+    this.puddles = null;
+    this.waterScene = null;
+    this.activePuddles = false;
+    this.activePuddleMask = false;
+    this.waterMirrorFrameBindGroup = null;
+    this.waterMirrorProbeFrameBindGroups = new Map();
+    this.puddleMaskFrameBindGroup = null;
+    this.puddleMaskProbeFrameBindGroups = new Map();
+    this.fallbackMirrorUniforms = null;
+    this.fallbackMirrorSampler = null;
+    this.fallbackPuddleUniforms = null;
   },
 
   get depthTexture() {
@@ -86,6 +127,16 @@ export const postTargetMethods = {
     this.releasePostTargets();
     this.webGpuPasses?.dispose?.();
     this.webGpuPasses = null;
+    this.waterMirror?.dispose?.();
+    this.waterMirror = null;
+    this.puddles?.dispose?.();
+    this.puddles = null;
+    this.waterScene?.dispose?.();
+    this.waterScene = null;
+    this.fallbackMirrorUniforms?.destroy?.();
+    this.fallbackPuddleUniforms?.destroy?.();
+    this.fallbackMirrorUniforms = null;
+    this.fallbackPuddleUniforms = null;
     this.lookTexture?.destroy?.();
     this.fallbackLookTexture?.destroy?.();
     this.overlayCompositor?.dispose?.();
@@ -96,6 +147,176 @@ export const postTargetMethods = {
     this.overlayCompositor = null;
     this.look = null;
     this.lookSource = null;
+  },
+
+  ensureExtendedFrameLayouts() {
+    this.layouts.waterMirrorFrameLayout ??= createWaterMirrorFrameLayout(this.device, { hasPuddleMask: false });
+    this.layouts.puddleMaskFrameLayout ??= createWaterMirrorFrameLayout(this.device, { hasPuddleMask: true });
+    const usage = gpuBufferUsageFlags().UNIFORM | gpuBufferUsageFlags().COPY_DST;
+    this.fallbackMirrorUniforms ??= this.device.createBuffer({ label: 'glaze-webgpu-mirror-fallback', size: WATER_MIRROR_UNIFORM_BYTES, usage });
+    this.fallbackPuddleUniforms ??= this.device.createBuffer({ label: 'glaze-webgpu-puddle-fallback', size: PUDDLE_UNIFORM_BYTES, usage });
+    this.fallbackMirrorSampler ??= this.device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+  },
+
+  ensureWaterMirror() {
+    if (!this.waterReflectionModule) {
+      throw new TypeError('WebGPUGlazeRenderer: waterReflection needs the water reflection module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    }
+    this.ensureExtendedFrameLayouts();
+    if (!this.waterMirror) {
+      this.waterMirror = new this.waterReflectionModule.WebGpuWaterMirror(this);
+      this.rebuildExtendedFrameBindGroups();
+    }
+    return this.waterMirror;
+  },
+
+  ensurePuddles() {
+    this.ensureExtendedFrameLayouts();
+    if (!this.puddles) {
+      this.puddles = new WebGpuPuddles(this);
+      this.rebuildExtendedFrameBindGroups();
+    }
+    return this.puddles;
+  },
+
+  syncWebGpuPuddles(environment) {
+    const active = hasActivePuddles(environment, this.lighting.wetness);
+    this.activePuddles = active;
+    this.activePuddleMask = active && hasPuddleMask(environment, this.lighting.wetness);
+    if (!active) return;
+    const puddles = this.ensurePuddles();
+    const maskChanged = puddles.update(environment);
+    if (maskChanged || !this.waterMirrorFrameBindGroup) this.rebuildExtendedFrameBindGroups();
+  },
+
+  rebuildExtendedFrameBindGroups({ drawingMirror = Boolean(this.mirrorCulling) } = {}) {
+    if (!this.waterMirror && !this.puddles) return;
+    this.ensureExtendedFrameLayouts();
+    const environment = this.activeEnvironment ?? this.fallbackEnvironment;
+    const tintView = this.tintShadowTextureView ?? this.fallbackTintTextureView;
+    const specularView = environment.specularView ?? environment.specularTexture.createView();
+    const brdfView = environment.brdfView ?? environment.brdfTexture.createView();
+    const mirrorView = !drawingMirror && this.waterMirror?.target ? this.waterMirror.sampleView : this.whiteTexture.createView();
+    const mirrorSampler = this.waterMirror?.sampler ?? this.fallbackMirrorSampler;
+    const mirrorBuffer = this.waterMirror?.uniformBuffer ?? this.fallbackMirrorUniforms;
+    const puddleBuffer = this.puddles?.uniformBuffer ?? this.fallbackPuddleUniforms;
+    const maskView = this.puddles ? this.puddles.maskView : this.whiteTexture.createView();
+    const buildGroup = (layout, withMask, frameSpecularView, probeUniforms) => this.device.createBindGroup({
+      layout,
+      entries: [
+        { binding: 0, resource: { buffer: this.frameUniformBuffer } },
+        { binding: 1, resource: this.shadowTextureView },
+        { binding: 2, resource: this.shadowSampler },
+        { binding: 3, resource: frameSpecularView },
+        { binding: 4, resource: environment.repeatSampler },
+        { binding: 5, resource: brdfView },
+        { binding: 6, resource: environment.clampSampler },
+        { binding: 7, resource: tintView },
+        { binding: 8, resource: this.cascades?.arrayView ?? this.fallbackCascadeView },
+        { binding: 9, resource: { buffer: this.cascades?.uniformBuffer ?? this.fallbackCascadeUniforms } },
+        { binding: PROBE_BINDING, resource: { buffer: probeUniforms } },
+        { binding: LOCAL_SHADOW_ATLAS_BINDING, resource: this.localShadows.atlasView },
+        { binding: LOCAL_SHADOW_UNIFORM_BINDING, resource: { buffer: this.localShadows.uniformBuffer } },
+        { binding: WATER_MIRROR_TEXTURE_BINDING, resource: mirrorView },
+        { binding: WATER_MIRROR_SAMPLER_BINDING, resource: mirrorSampler },
+        { binding: WATER_MIRROR_UNIFORM_BINDING, resource: { buffer: mirrorBuffer } },
+        { binding: PUDDLE_UNIFORM_BINDING, resource: { buffer: puddleBuffer } },
+        ...(withMask ? [{ binding: PUDDLE_MASK_BINDING, resource: maskView }] : []),
+      ],
+    });
+    this.waterMirrorFrameBindGroup = buildGroup(this.layouts.waterMirrorFrameLayout, false, specularView, this.noProbeUniforms);
+    this.puddleMaskFrameBindGroup = buildGroup(this.layouts.puddleMaskFrameLayout, true, specularView, this.noProbeUniforms);
+    this.waterMirrorProbeFrameBindGroups.clear();
+    this.puddleMaskProbeFrameBindGroups.clear();
+    for (const entry of this.probes?.entries() ?? []) {
+      this.waterMirrorProbeFrameBindGroups.set(entry.probeMap.data, buildGroup(this.layouts.waterMirrorFrameLayout, false, entry.specularView, entry.uniformBuffer));
+      this.puddleMaskProbeFrameBindGroups.set(entry.probeMap.data, buildGroup(this.layouts.puddleMaskFrameLayout, true, entry.specularView, entry.uniformBuffer));
+    }
+  },
+
+  frameBindGroupForBatch(batch, { mirror = false } = {}) {
+    if (this.waterMirror || this.activePuddles) {
+      const { kind } = frameKindFor(this, batch, mirror);
+      if (kind === 'pmask') return batch.probeData ? this.puddleMaskProbeFrameBindGroups.get(batch.probeData) : this.puddleMaskFrameBindGroup;
+      if (kind === 'wmir') return batch.probeData ? this.waterMirrorProbeFrameBindGroups.get(batch.probeData) : this.waterMirrorFrameBindGroup;
+    }
+    return batch.probeData ? this.probeFrameBindGroups.get(batch.probeData) : this.frameBindGroup;
+  },
+
+  ensureLitPipeline(batch, blendMode, { mirror = false, colorFormat = this.colorFormat, samples = this.samples } = {}) {
+    const waterVariant = batch.water?.variant ?? 0;
+    const waterRefract = !mirror && Boolean(batch.water?.refractive);
+    const wet = this.lighting.wetness > 0;
+    const { puddles, puddleMask, waterReflect, kind: frameLayoutKey } = frameKindFor(this, batch, mirror);
+    const baseKey = blendMode === 'cutout' ? batch.cutoutPipelineKey : blendMode === 'opaque' ? batch.opaquePipelineKey : batch.blendPipelineKey;
+    const sampleTag = mirror ? `:m${colorFormat}` : '';
+    const key = `${baseKey}${waterRefract ? ':wrefr' : ''}${wet ? ':wet' : ''}${puddles ? (puddleMask ? ':pmask' : ':pud') : ''}${waterReflect ? ':wref' : ''}${mirror ? ':mclip' : ''}${batch.groundDetail ? ':ground' : ''}${sampleTag}`;
+    const cached = this.pipelines.litPipelines.get(key);
+    if (cached) return { key, pipeline: cached };
+    const frameLayout = frameLayoutKey === 'pmask'
+      ? this.layouts.puddleMaskFrameLayout
+      : frameLayoutKey === 'wmir'
+        ? this.layouts.waterMirrorFrameLayout
+        : this.layouts.frameBindGroupLayout;
+    const wetnessShader = puddles ? puddleShaderParts({ hasMask: puddleMask, hasWaterReflection: waterReflect }) : null;
+    const waterMirror = (waterReflect || mirror)
+      ? this.waterReflectionModule.waterMirrorShaderParts({ waterReflect, mirrorClip: mirror, lightShading: this.shading === 'light' })
+      : null;
+    const pipeline = getOrCreateWebGpuLitPipeline(this.device, this.pipelines, this.layouts, {
+      lightShading: this.shading === 'light',
+      frontFace: batch.frontFace,
+      cullMode: batch.cullMode,
+      blendMode,
+      deformed: batch.deformed,
+      hasBaseMap: batch.hasBaseMap,
+      height: batch.hasHeight ? this.heightShader : null,
+      groundDetail: batch.groundDetail,
+      detail: batch.hasDetail,
+      wetness: wet,
+      puddles,
+      puddleMask,
+      wetnessShader,
+      waterReflect,
+      mirrorClip: mirror,
+      waterMirror,
+      tangents: batch.hasTangents,
+      vertexColors: batch.hasVertexColors,
+      groundVisibility: batch.groundVisibility,
+      wear: Boolean(batch.wear),
+      lightMap: batch.hasLightMap,
+      retro: batch.retro,
+      hair: batch.hair,
+      colorFormat,
+      depthFormat: this.depthFormat,
+      samples,
+      viewTransform: this.viewTransform,
+      cascades: this.cascadeShader,
+      waterVariant,
+      waterRefract,
+      waterModule: this.waterModule,
+      compositeMode: batch.compositeMode,
+      clip: this.clip.enabled,
+      reversedDepth: this.reversedDepth,
+      frameLayout,
+      frameLayoutKey,
+      sampleTag,
+    });
+    return { key, pipeline };
+  },
+
+  ensureMirrorLitPipeline(batch, colorFormat) {
+    return this.ensureLitPipeline(batch, 'opaque', { mirror: true, colorFormat, samples: 1 });
+  },
+
+  attachWebGpuWaterReflection(surface, options) {
+    if (!this.waterReflectionModule) {
+      throw new TypeError('WebGPUGlazeRenderer: attachWaterReflection needs the water reflection module. Build the renderer with applyWaterReflection/flagWetMirrorParts and WebGPUGlazeRenderer.create.');
+    }
+    return this.waterReflectionModule.attachWebGpuWaterReflection(this, surface, options);
+  },
+
+  recordWaterMirrorFrame(frame, environment) {
+    return this.waterReflectionModule.recordWebGpuMirrorFrame(this, frame, environment);
   },
 
   drawOverlayCanvas(overlayCanvas, options) {

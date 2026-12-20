@@ -23,6 +23,15 @@ test('the shared preview supplies reflection resources only for probed parts, in
   assert.equal(active.probeModule.WebGpuProbes, probes.WebGpuProbes);
   assert.equal(active.cascadeModule, null);
   assert.equal(webGpuPreviewModules([reflective], { shadowCascades: {} }, modules).cascadeModule, modules.cascades);
+  const water = { material: { tag: 'water', waterReflection: true } };
+  const waterMod = { water: true };
+  const reflMod = { mirror: true };
+  const withWater = webGpuPreviewModules([plain, water], {}, { ...modules, waterModule: waterMod, waterReflectionModule: reflMod });
+  assert.equal(withWater.waterModule, waterMod);
+  assert.equal(withWater.waterReflectionModule, reflMod);
+  const withoutWater = webGpuPreviewModules([plain], {}, { ...modules, waterModule: waterMod, waterReflectionModule: reflMod });
+  assert.equal(withoutWater.waterModule, null);
+  assert.equal(withoutWater.waterReflectionModule, null);
 });
 
 test('an added, replaced or removed probe rebuilds preview bindings even if the part layout is unchanged', () => {
