@@ -153,7 +153,7 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
   };
 }
 
-function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBiasSlopeScale, clip = false }) {
+function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBiasSlopeScale, clip = false, sway = false, impostor = false }) {
   const shadowLayoutGroups = [layouts.shadowFrameBindGroupLayout, layouts.instanceBindGroupLayout];
   const shadowBindGroups = deformed
     ? [...shadowLayoutGroups, layouts.materialBindGroupLayout, layouts.deformBindGroupLayout]
@@ -163,11 +163,11 @@ function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBias
     : [...shadowLayoutGroups, layouts.materialBindGroupLayout];
   const shadowModule = device.createShaderModule({
     label: deformed ? 'glaze-webgpu-deform-shadow' : 'glaze-webgpu-shadow',
-    code: createWebGpuShadowShader({ alphaMask: false, deformed, clip }),
+    code: createWebGpuShadowShader({ alphaMask: false, deformed, clip, sway, impostor }),
   });
   const shadowMaskModule = device.createShaderModule({
     label: deformed ? 'glaze-webgpu-deform-shadow-mask' : 'glaze-webgpu-shadow-mask',
-    code: createWebGpuShadowShader({ alphaMask: true, deformed, clip }),
+    code: createWebGpuShadowShader({ alphaMask: true, deformed, clip, sway, impostor }),
   });
   const depthStencil = {
     format: 'depth32float',
@@ -176,10 +176,11 @@ function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBias
     depthBias,
     depthBiasSlopeScale,
   };
+  const opaqueBuffers = sway || impostor ? [POSITION_VERTEX_LAYOUT, UV_VERTEX_LAYOUT] : [POSITION_VERTEX_LAYOUT];
   const shadowPipeline = device.createRenderPipeline({
     label: deformed ? 'glaze-webgpu-deform-shadow-pipeline' : 'glaze-webgpu-shadow-pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts: shadowBindGroups }),
-    vertex: { module: shadowModule, entryPoint: 'vertexMain', buffers: [POSITION_VERTEX_LAYOUT] },
+    vertex: { module: shadowModule, entryPoint: 'vertexMain', buffers: opaqueBuffers },
     ...(clip ? { fragment: { module: shadowModule, entryPoint: 'fragmentClipMain', targets: [] } } : {}),
     primitive: { topology: 'triangle-list', cullMode: 'none' },
     depthStencil,
@@ -260,7 +261,31 @@ export function createWebGpuBasePipelines(
     benchmarkModules: new Map(),
     benchmarkPipelines: new Map(),
     deformedShadowPipelines: null,
+    canopyShadowPipelines: new Map(),
   };
+}
+
+/** Looks up or lazily compiles the shadow pipeline for a batch, adding wind sway or impostor framing when canopy > 0. */
+export function getOrCreateWebGpuShadowPipeline(
+  device,
+  pipelines,
+  layouts,
+  { maskMode, deformed, canopy = 0, deformedShadows, depthBias, depthBiasSlopeScale, clip = false },
+) {
+  if (!canopy) {
+    return deformed
+      ? (maskMode === 'mask' ? deformedShadows.shadowMaskPipeline : deformedShadows.shadowPipeline)
+      : (maskMode === 'mask' ? pipelines.shadowMaskPipeline : pipelines.shadowPipeline);
+  }
+  const sway = canopy === 1 || canopy === 2;
+  const impostor = canopy >= 3;
+  const key = `${deformed ? 1 : 0}:${sway ? 1 : 0}:${impostor ? 1 : 0}`;
+  let entry = pipelines.canopyShadowPipelines.get(key);
+  if (!entry) {
+    entry = shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBiasSlopeScale, clip, sway, impostor });
+    pipelines.canopyShadowPipelines.set(key, entry);
+  }
+  return maskMode === 'mask' ? entry.shadowMaskPipeline : entry.shadowPipeline;
 }
 
 /** Creates the WebGPU translucent tint-shadow pipeline for static or deformed casters. */
@@ -310,9 +335,10 @@ export function ensureWebGpuDeformedShadowPipelines(
 }
 
 // The layer pass must bind the same vertex streams as the lit pass.
-export function litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors, groundVisibility, wear = false, waterVariant }) {
-  const buffers = hasBaseMap
-    ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT, ...(lightMap ? [LIGHT_UV_VERTEX_LAYOUT] : [])]
+export function litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors, groundVisibility, wear = false, waterVariant, canopy = 0 }) {
+  const hasUv = hasBaseMap || canopy > 0;
+  const buffers = hasUv
+    ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT, ...(hasBaseMap && lightMap ? [LIGHT_UV_VERTEX_LAYOUT] : [])]
     : [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT];
   if (waterVariant === 2) buffers.push(SKY_VISIBILITY_VERTEX_LAYOUT);
   if (tangents) buffers.push(TANGENT_VERTEX_LAYOUT);
@@ -322,8 +348,8 @@ export function litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors,
 }
 
 /** The key of a lit pipeline variant; the batches of the backend build theirs with it so the lookup and the creation agree. */
-export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, compositeMode = 0, waterVariant = 0, groundDetail = false, wetness = false, retro = 0, hair = false }) {
-  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}${retro > 0 ? `:r${retro}` : ''}${hair ? ':hair' : ''}`;
+export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, compositeMode = 0, waterVariant = 0, groundDetail = false, wetness = false, retro = 0, hair = false, canopy = 0 }) {
+  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}${retro > 0 ? `:r${retro}` : ''}${hair ? ':hair' : ''}${canopy > 0 ? `:c${canopy}` : ''}`;
 }
 
 /**
@@ -335,15 +361,15 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, lightShading = false, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, groundDetail = false, wetness = false, retro = 0, hair = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null, reversedDepth = false },
+  { frontFace, cullMode, blendMode, lightShading = false, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, groundDetail = false, wetness = false, retro = 0, hair = false, canopy = 0, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null, reversedDepth = false },
 ) {
-  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, vertexColors, groundVisibility, wear, compositeMode, waterVariant, groundDetail, wetness, retro, hair });
+  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, vertexColors, groundVisibility, wear, compositeMode, waterVariant, groundDetail, wetness, retro, hair, canopy });
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
   // A cutout draws the fully opaque texels of a blend batch with depth written (src/glaze-webgpu-blend-pass.js).
   const cutout = blendMode === 'cutout';
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}${cutout ? ':cutout' : ''}${retro > 0 ? `:r${retro}` : ''}${hair ? ':hair' : ''}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}${cutout ? ':cutout' : ''}${retro > 0 ? `:r${retro}` : ''}${hair ? ':hair' : ''}${canopy > 0 ? `:c${canopy}` : ''}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     const wetnessShader = wetness ? WEBGPU_WETNESS_SHADER : null;
@@ -369,6 +395,7 @@ export function getOrCreateWebGpuLitPipeline(
         cutout,
         retro,
         hair,
+        canopy,
         reversedDepth,
         water: waterVariant > 0 ? waterModule.waterShaderParts({ surface: waterVariant === 2, cascaded: Boolean(cascades) }) : null,
       }),
@@ -399,7 +426,7 @@ export function getOrCreateWebGpuLitPipeline(
   }
   const { blend, depthWriteEnabled, depthCompare } = litBlendState(blendMode, reversedDepth);
   const target = blend ? { format: colorFormat, blend } : { format: colorFormat };
-  const buffers = litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors, groundVisibility, wear, waterVariant });
+  const buffers = litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors, groundVisibility, wear, waterVariant, canopy });
   const layout = waterVariant > 0
     ? pipelines[waterLayoutKey]
     : (deformed ? pipelines.deformedOpaqueLayout : pipelines.opaqueLayout);
