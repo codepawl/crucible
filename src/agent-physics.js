@@ -5,6 +5,7 @@ import { createRagdoll, ragdollPatches, ragdollReport } from './ragdoll.js';
 import { GENERIC_JOINT_AXES } from './physics-joint-axes.js';
 import { bakePhysicsScene, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader } from './physics.js';
 import { normalizeForceFields } from './force-fields.js';
+import { oceanWakePoint } from './physics-ocean-frame.js';
 import { normalizeFloat, normalizeOcean, seaHeightAt } from './physics-buoyancy.js';
 import { rotateByQuaternion } from './physics-values.js';
 import { FORWARD_AXES } from './physics-boat.js';
@@ -431,9 +432,6 @@ function normalizeOceanReference(input, recipe) {
     const known = (recipe.geometries ?? []).filter(geometry => oceanNodeOf(geometry.id, recipe)).slice(0, 5).map(geometry => geometry.id).join(', ') || 'none yet; add a mesh geometry with stack [{ "op": "ocean" }]';
     throw invalidField('physics.ocean.geometry', input.geometry, `the ID of a mesh geometry whose stack has an ocean node, one of ${known}`);
   }
-  if ((oceanNodeOf(input.geometry, recipe).axis ?? 'y') !== 'y') {
-    throw invalidField('physics.ocean.geometry', input.geometry, 'a sea that lifts the y axis; set axis "y" on its ocean node');
-  }
   const ocean = { geometry: input.geometry };
   if (input.level !== undefined) ocean.level = finiteNumber(input.level, 'physics.ocean.level', -10000, 10000);
   if (input.waterDensity !== undefined) ocean.waterDensity = finiteNumber(input.waterDensity, 'physics.ocean.waterDensity', 1, 20000);
@@ -442,17 +440,31 @@ function normalizeOceanReference(input, recipe) {
 
 const SEA_LEVEL_TOLERANCE = 0.05;
 
-/**
- * World height of the sea as drawn: the first node showing the ocean geometry, at its translation plus its y scale times the
- * mean height of the geometry (waves average out to the calm surface). Null when no node shows it. Rotation and parents are ignored.
- */
-function drawnSeaLevel(oceanReference, recipe, geometries) {
-  const node = recipe.nodes.find(candidate => candidate.geometry === oceanReference.geometry);
-  const positions = geometries.get(oceanReference.geometry)?.positions;
-  if (!node || !positions?.length) return null;
-  let heightTotal = 0;
-  for (let index = 1; index < positions.length; index += 3) heightTotal += positions[index];
-  return node.translation[1] + node.scale[1] * heightTotal / (positions.length / 3);
+function oceanWorldMatrix(geometry, recipe) {
+  const node = recipe.nodes.find(candidate => candidate.geometry === geometry);
+  if (!node) return null;
+  return restWorldMatrix(node.id, new Map(recipe.nodes.map(entry => [entry.id, entry])), recipe.armatures);
+}
+
+/** Place the calm plane at the mean local height of its vertices, including sheets cut from an offset face. */
+function drawnSeaFrame(geometry, recipe, geometries) {
+  const axis = oceanNodeOf(geometry, recipe).axis ?? 'y';
+  const up = ['x', 'y', 'z'].indexOf(axis);
+  if (up < 0) throw invalidField('physics.ocean.geometry', geometry, 'an ocean with axis x, y or z');
+  const world = oceanWorldMatrix(geometry, recipe);
+  if (!world) {
+    if (axis !== 'y') throw invalidField('physics.ocean.geometry', geometry, 'a sea node rotated so its ocean axis points up');
+    return null;
+  }
+  const positions = geometries.get(geometry)?.positions;
+  const matrix = Array.from(world);
+  if (positions?.length) {
+    let total = 0;
+    for (let index = up; index < positions.length; index += 3) total += positions[index];
+    const offset = total / (positions.length / 3);
+    for (let index = 0; index < 3; index++) matrix[12 + index] += matrix[4 * up + index] * offset;
+  }
+  return { axis, matrix };
 }
 
 /** A warning when the level the recipe gives differs from the drawn sea, which makes floating bodies sink out of view; else null. */
@@ -462,11 +474,12 @@ function seaLevelWarning(oceanReference, drawnLevel) {
 }
 
 /** The sea of the definition: the wave fields of the referenced ocean node, the level (default: the drawn sea) and the water density. */
-function oceanDefinition(oceanReference, recipe, drawnLevel) {
+function oceanDefinition(oceanReference, recipe, geometries) {
   const node = oceanNodeOf(oceanReference.geometry, recipe);
   const waves = Object.fromEntries(OCEAN_WAVE_KEYS.filter(key => node[key] !== undefined).map(key => [key, node[key]]));
   const { geometry, ...water } = oceanReference;
-  return { ...waves, level: drawnLevel ?? 0, ...water };
+  const frame = drawnSeaFrame(geometry, recipe, geometries);
+  return { ...waves, level: frame?.matrix[13] ?? 0, ...water, ...(frame ? { frame } : {}) };
 }
 
 function scaledBounds(positions, scale) {
@@ -597,7 +610,7 @@ function physicsDefinition(physics, recipe, geometries, ragdoll) {
   (physics.joints ?? []).forEach((joint, index) => definition.joints.push({ name: joint.name ?? `joint-${index}`, ...joint }));
   if (physics.events) definition.events = physics.events;
   if (physics.fields) definition.fields = physics.fields;
-  if (physics.ocean) definition.ocean = oceanDefinition(physics.ocean, recipe, drawnSeaLevel(physics.ocean, recipe, geometries));
+  if (physics.ocean) definition.ocean = oceanDefinition(physics.ocean, recipe, geometries);
   for (const body of physics.bodies) {
     if (body.float) definition.bodies.find(candidate => candidate.name === body.node).float = body.float;
   }
@@ -652,7 +665,8 @@ function bodyReport(scene, physics) {
 export function physicsBakeKey(recipe, geometryRecords) {
   const bodyNodes = recipe.nodes.filter(node => recipe.physics.bodies.some(body => body.node === node.id));
   const rig = recipe.physics.ragdoll ? [recipe.nodes, recipe.armatures] : null;
-  const sea = recipe.physics.ocean ? oceanNodeOf(recipe.physics.ocean.geometry, recipe) : null;
+  const geometry = recipe.physics.ocean?.geometry;
+  const sea = geometry ? [oceanNodeOf(geometry, recipe), oceanWorldMatrix(geometry, recipe), geometryRecords.get(geometry)?.signature] : null;
   return JSON.stringify([recipe.physics, bodyNodes, bodyNodes.map(node => geometryRecords.get(node.geometry).signature), rig, sea]);
 }
 
@@ -731,7 +745,8 @@ function createBoatWake(physics, scene, oceanInput) {
     const at = Math.min(time, scene.duration);
     const trail = wakeTrail({ sample: sampleWithRunIn, time: at, lifetime, width, strength, count: MAX_WAKE_POINTS - 2 });
     const underway = trail.length > 0 ? trail[0][2] : 0;
-    return { wake: { points: [...burstCollar(at, hullCollar(at, underway)), ...trail], height } };
+    const points = [...burstCollar(at, hullCollar(at, underway)), ...trail];
+    return { wake: { points: sea.frame ? points.map(point => oceanWakePoint(sea.frame, point)) : points, height } };
   };
   const bowSpray = createBoatBowSpray({
     bodyNode: body.node,
@@ -763,7 +778,7 @@ export function bakeAgentPhysics(physics, recipe, geometries) {
     const offset = scene.bodyIndex(nodeId) * 7;
     return { translation: pose.subarray(offset, offset + 3), rotation: pose.subarray(offset + 3, offset + 7) };
   };
-  const seaWarning = physics.ocean ? seaLevelWarning(physics.ocean, drawnSeaLevel(physics.ocean, recipe, geometries)) : null;
+  const seaWarning = physics.ocean ? seaLevelWarning(physics.ocean, definition.ocean.frame?.matrix[13] ?? null) : null;
   const boatWake = createBoatWake(physics, scene, definition.ocean);
   let reportCache = null;
   return Object.freeze({
