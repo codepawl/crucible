@@ -4,7 +4,8 @@
 import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { InstanceSelection, extractFrustumPlanes, selectInstances } from './render-culling.js';
-import { WEBGPU_INSTANCE_FLOATS, alignBytes4, gpuBufferUsageFlags } from './glaze-webgpu-resources.js';
+import { WEBGPU_INSTANCE_FLOATS, alignBytes4, gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
+import { createWebGpuTintShadowPipeline } from './glaze-webgpu-pipelines.js';
 
 /** Most shadow passes one frame records: the sun map, or one pass for each of up to four cascade slices. */
 const SHADOW_PASS_SLOTS = 4;
@@ -127,4 +128,44 @@ export class WebGpuShadowLevels {
     drawIndexedGeometry(pass, batch, batch.instanceCount, 0, options);
     return 1;
   }
+}
+
+/** Allocates or resizes the sun depth shadow map and its comparison sampler on `renderer`. */
+export function createSunShadowResources(renderer, mapSize) {
+  const usage = gpuTextureUsageFlags();
+  renderer.shadowTexture?.destroy?.();
+  renderer.shadowTexture = renderer.device.createTexture({
+    label: 'glaze-webgpu-shadow-map',
+    size: [mapSize, mapSize, 1],
+    format: 'depth32float',
+    usage: usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING,
+  });
+  renderer.shadowTextureView = renderer.shadowTexture.createView();
+  renderer.shadowSampler ??= renderer.device.createSampler({
+    compare: 'less-equal',
+    magFilter: 'linear',
+    minFilter: 'linear',
+  });
+}
+
+/** Allocates the translucent tint shadow texture and pipeline on `renderer` when tinted casters exist. */
+export function ensureTintShadowTargets(renderer, mapSize) {
+  const usage = gpuTextureUsageFlags();
+  let changed = false;
+  if (!renderer.tintShadowTexture || renderer.tintShadowMapSize !== mapSize) {
+    renderer.tintShadowTexture?.destroy?.();
+    renderer.tintShadowTexture = renderer.device.createTexture({
+      label: 'glaze-webgpu-tint-shadow-map',
+      size: [mapSize, mapSize, 1],
+      format: 'rgba16float',
+      usage: usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING,
+    });
+    renderer.tintShadowTextureView = renderer.tintShadowTexture.createView();
+    renderer.tintShadowMapSize = mapSize;
+    changed = true;
+  }
+  if (!renderer.tintShadowPipeline) {
+    renderer.tintShadowPipeline = createWebGpuTintShadowPipeline(renderer.device, renderer.layouts, { deformed: false, clip: renderer.clip.enabled });
+  }
+  return changed;
 }
