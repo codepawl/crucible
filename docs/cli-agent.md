@@ -41,6 +41,8 @@ npx crucible agent "Add warm rim lighting" --scene mug.cru --out mug-lit.cru
 
 ## Pluggable AI routing & custom providers
 
+The CLI refreshes an expired managed session while the scene server starts. If startup fails, the CLI waits for the refresh to finish before it returns.
+
 By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). Turns can go through 14 built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `together`, `fireworks`, `deepseek`, `mistral`, `ollama`, `lmstudio`, `vllm`) or any OpenAI Chat Completions, OpenAI Responses or Anthropic Messages endpoint with ordered fallback hops and capability metadata (`vision`, `tools`, `streaming`):
 
 ```sh

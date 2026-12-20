@@ -1509,7 +1509,7 @@ test('crucible agent starts the scene server without model keys or the session t
   }
 });
 
-test('crucible agent refreshes an expired session while the scene server starts', async () => {
+test('crucible agent refreshes an expired session while the scene server starts', { timeout: 10000 }, async () => {
   const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-refresh-early-'));
   try {
     writeFileSync(join(temporaryDirectory, 'auth.json'), JSON.stringify({
@@ -1522,6 +1522,10 @@ test('crucible agent refreshes an expired session while the scene server starts'
       expiresAt: 1,
     }));
     const requestedUrls = [];
+    let markRefreshRequested;
+    let releaseTokenResponse;
+    const refreshRequested = new Promise(resolve => { markRefreshRequested = resolve; });
+    const tokenResponse = new Promise(resolve => { releaseTokenResponse = resolve; });
     const fetchImplementation = async url => {
       requestedUrls.push(String(url));
       if (String(url).includes('/.well-known/')) {
@@ -1531,6 +1535,8 @@ test('crucible agent refreshes an expired session while the scene server starts'
           token_endpoint: 'https://accounts.codepawl.com/api/auth/oauth2/token',
         }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
+      markRefreshRequested();
+      await tokenResponse;
       return new Response(JSON.stringify({ access_token: 'fresh-access-token', refresh_token: 'next-refresh-token', expires_in: 3600 }), { status: 200, headers: { 'content-type': 'application/json' } });
     };
     let urlsSeenWhileServerStarted = null;
@@ -1542,13 +1548,16 @@ test('crucible agent refreshes an expired session while the scene server starts'
         log: () => {},
         error: () => {},
         createMcpClient: async () => {
-          await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
+          await refreshRequested;
           urlsSeenWhileServerStarted = [...requestedUrls];
+          releaseTokenResponse();
           throw new Error('stop before any model request');
         },
       },
     );
     assert.equal(exitCode, 1);
+    const session = JSON.parse(await readFile(join(temporaryDirectory, 'auth.json'), 'utf8'));
+    assert.equal(session.refreshToken, 'next-refresh-token');
     assert.ok(urlsSeenWhileServerStarted.some(url => url.endsWith('/oauth2/token')), `the refresh ran beside the server start: ${urlsSeenWhileServerStarted.join(', ')}`);
     assert.equal(urlsSeenWhileServerStarted.some(url => new URL(url).hostname === 'agent.codepawl.com'), false, 'no model request yet');
   } finally {
