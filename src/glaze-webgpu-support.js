@@ -4,6 +4,7 @@ import { supportsLightProfile } from './glaze-webgpu-light-profiles.js';
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { WEAR_LIMITS } from './material-wear.js';
 import { hasCrowdSampler, canCaptureCrowd } from './flush-crowd.js';
 import { frameFlushes } from './depth-layer.js';
 import { isLiveGeometry } from './live-geometry.js';
@@ -185,7 +186,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   waterGlint: DRAWN,
   waterRamp: DRAWN,
   waterReflection: refuse('water reflection needs the mirror pass WebGPU does not draw yet (#4364)'),
-  wear: refuse('wear requires WebGL2 (#4363)'),
+  wear: DRAWN,
   windScale: refuse('wind sway requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
 });
 
@@ -438,6 +439,31 @@ function groundDetailRefusal(material) {
   return null;
 }
 
+// Scene construction supplies normalized wear (material-wear.js), including defaults for both layers.
+function readyWearLayer(layer, mask) {
+  const unit = value => Number.isFinite(value) && value >= 0 && value <= 1;
+  const [minimum, maximum] = WEAR_LIMITS.softness;
+  return Array.isArray(layer?.color) && layer.color.length === 3 && layer.color.every(unit)
+    && unit(layer.roughness) && unit(mask.threshold) && Number.isFinite(mask.softness) && mask.softness >= minimum && mask.softness <= maximum;
+}
+
+function wearRefusal(part) {
+  const material = part?.material;
+  const wear = material?.wear;
+  if (!wear) return null;
+  if (isWebGpuGlass(material) || material.tag === 'water') return 'wear needs a material without water or transmission';
+  if (!readyWearLayer(wear.metal, wear) || !Number.isFinite(wear.metal.metallic) || wear.metal.metallic < 0 || wear.metal.metallic > 1) {
+    return 'wear needs normalized metal and mask settings';
+  }
+  if (wear.dirt && !readyWearLayer(wear.dirt, wear.dirt)) return 'wear needs normalized dirt and mask settings';
+  const geometries = [part.geometry, ...(part.lods ?? []).map(level => level?.geometry)];
+  for (const geometry of geometries) {
+    if (!geometry?.surfaceMasks || geometry.surfaceMasks.length * 3 !== geometry.positions?.length) return 'wear needs one packed surface mask per vertex';
+    if (geometry.skyVisibility) return 'wear needs geometry without a sky bake';
+  }
+  return null;
+}
+
 const LAYERED_LIGHT_RULES = Object.freeze({ ...WEBGPU_MATERIAL_RULES, alphaMode: DRAWN, throughGlass: DRAWN });
 
 const SAMPLED_PART_RULES = Object.freeze({ ...WEBGPU_PART_RULES, crowd: DRAWN });
@@ -451,6 +477,8 @@ function checkPart(part, reasons, mode, maxAnisotropy) {
   // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
   if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
+  const wearReason = wearRefusal(part);
+  if (wearReason) reasons.push(`${wearReason} (#4363)`);
   const groundReason = groundDetailRefusal(part?.material);
   if (groundReason) reasons.push(`${groundReason} (#4363)`);
   const heightReason = heightParallaxRefusal(part?.material, maxAnisotropy);
