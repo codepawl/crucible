@@ -1,0 +1,1 @@
+- WebGPU draws blended parts in the same order as WebGL2: depth groups, the 48 run budget and a depth-writing cutout of the fully opaque texels, and the unused `sortFarthest` and `sortMeanDepth` refusals are gone (#4363).

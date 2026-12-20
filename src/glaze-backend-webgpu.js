@@ -5,6 +5,7 @@ import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { fittedFogDensity } from './fog-fit.js';
 import { CLIP_BINDING, WebGpuClipPlanes } from './glaze-webgpu-clip-planes.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
+import { drawBlendCutouts, drawBlendRuns, sortBlendRuns } from './glaze-webgpu-blend-pass.js';
 import { webGpuMemoryReport } from './glaze-webgpu-memory.js';
 import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from './glaze-webgpu-shadow-parts.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
@@ -170,7 +171,6 @@ export class WebGPUGlazeRenderer {
     this.translucentOrder = new TranslucentOrder(WEBGPU_INSTANCE_FLOATS);
     this.blendBatches = [];
     this.blendBatchCursors = new Uint32Array(0);
-    this.blendRunStarts = new Uint32Array(16);
     this.frameUniformFloats = new Float32Array(FRAME_UNIFORM_FLOATS);
     this.frameUniformUintView = new Uint32Array(this.frameUniformFloats.buffer);
     this.clip = new WebGpuClipPlanes(this.device, options, parts);
@@ -692,6 +692,7 @@ export class WebGPUGlazeRenderer {
         hasLightMap,
         opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, compositeMode, waterVariant: group.waterVariant }),
         blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'blend', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, compositeMode, waterVariant: group.waterVariant }),
+        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, compositeMode, waterVariant: group.waterVariant }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1055,7 +1056,7 @@ export class WebGPUGlazeRenderer {
   }
 
   ensureLitPipeline(batch, blendMode) {
-    const key = blendMode === 'blend' ? batch.blendPipelineKey : batch.opaquePipelineKey;
+    const key = { blend: batch.blendPipelineKey, cutout: batch.cutoutPipelineKey }[blendMode] ?? batch.opaquePipelineKey;
     const cached = this.pipelines.litPipelines.get(key);
     if (cached) return { key, pipeline: cached };
     const pipeline = getOrCreateWebGpuLitPipeline(this.device, this.pipelines, this.layouts, {
@@ -1297,56 +1298,17 @@ export class WebGPUGlazeRenderer {
       }
     }
 
-    if (glassPass) [opaquePass, activePipelineKey] = [glassPass.follow(opaquePass, encoder, { resolveTarget: resolveDestination, depthOfFieldActive, frameBindGroup: activeFrameBindGroup }), null];
-    if (this.blendBatches.length > 0) {
-      const runTotal = this.translucentOrder.sort(this.blendBatches, this.view);
-      this.blendBatchCursors.fill(0);
-      if (runTotal > this.blendRunStarts.length) {
-        this.blendRunStarts = new Uint32Array(runTotal);
-      }
-      const sortedOrder = this.translucentOrder.order;
-      const ownerInstanceIndices = this.translucentOrder.instances;
-      let sortedOffset = 0;
-      for (let run = 0; run < runTotal; run++) {
-        const batchIndex = this.translucentOrder.runBatches[run];
-        const count = this.translucentOrder.runCounts[run];
-        const batch = this.blendBatches[batchIndex];
-        this.blendRunStarts[run] = this.blendBatchCursors[batchIndex];
-        for (let slot = 0; slot < count; slot++) {
-          const orderedSlot = sortedOrder[sortedOffset + slot];
-          batch.visibleIndicesData[this.blendBatchCursors[batchIndex]++] = ownerInstanceIndices[orderedSlot];
-        }
-        sortedOffset += count;
-      }
-      for (let batchIndex = 0; batchIndex < this.blendBatches.length; batchIndex++) {
-        const written = this.blendBatchCursors[batchIndex];
-        if (written > 0) {
-          const batch = this.blendBatches[batchIndex];
-          this.device.queue.writeBuffer(batch.visibleIndicesBuffer, 0, batch.visibleIndicesData.buffer, 0, written * 4);
-        }
-      }
-      for (let run = 0; run < runTotal; run++) {
-        const batchIndex = this.translucentOrder.runBatches[run];
-        const count = this.translucentOrder.runCounts[run];
-        const batch = this.blendBatches[batchIndex];
-        const resolved = this.ensureLitPipeline(batch, 'blend');
-        if (resolved.key !== activePipelineKey) {
-          opaquePass.setPipeline(resolved.pipeline);
-          activePipelineKey = resolved.key;
-        }
-        opaquePass.setBindGroup(1, batch.water?.visible ?? batch.visibleInstanceBindGroup);
-        const blendFrameBindGroup = this.frameBindGroupFor(batch);
-        if (blendFrameBindGroup !== activeFrameBindGroup) {
-          opaquePass.setBindGroup(0, blendFrameBindGroup);
-          activeFrameBindGroup = blendFrameBindGroup;
-        }
-        opaquePass.setBindGroup(2, batch.materialBindGroup);
-        if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
-        drawIndexedGeometry(opaquePass, batch, count, this.blendRunStarts[run], litVertexStreams(batch));
-        drawCalls += 1;
-        trianglesDrawn += (batch.indexCount / 3) * count;
-      }
+    // Fully opaque texels of blend batches draw before the glass pass reads the scene, as the cutout of renderer.js drawBlendBatches does.
+    const blendState = { pipelineKey: activePipelineKey, frameBindGroup: activeFrameBindGroup, drawCalls: 0, trianglesDrawn: 0 };
+    const blendRunTotal = this.blendBatches.length > 0 ? sortBlendRuns(this) : 0;
+    if (blendRunTotal > 0) drawBlendCutouts(this, opaquePass, blendState);
+    if (glassPass) {
+      opaquePass = glassPass.follow(opaquePass, encoder, { resolveTarget: resolveDestination, depthOfFieldActive, frameBindGroup: blendState.frameBindGroup });
+      blendState.pipelineKey = null;
     }
+    drawBlendRuns(this, opaquePass, blendState, blendRunTotal);
+    drawCalls += blendState.drawCalls;
+    trianglesDrawn += blendState.trianglesDrawn;
     opaquePass.end();
 
     if (depthOfFieldActive) {
