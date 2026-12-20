@@ -163,7 +163,8 @@ The `Look diff` workflow answers whether the pixels moved. On a pull request tha
 
 WebGPU is the default renderer and WebGL2 is the backup. Neither falls behind ([#4359](https://github.com/codepawl/crucible/issues/4359)):
 
-- A change to render code works on both backends, or it adds a refusal to `src/glaze-webgpu-support.js` that ends with the number of the issue that ports it. `tests/glaze-webgpu-support.test.js` fails on a field nobody classified.
+- A change to render code works on both backends, or it adds a refusal to `src/glaze-webgpu-support.js` that ends with the number of the open issue that ports it. `tests/glaze-webgpu-support.test.js` checks fields and render passes.
+- The fallback list can only shrink. On pull requests, `tests/webgpu-fallbacks.test.js` checks for new fallback fields, extra reasons and closed or missing issues. Local tests run offline.
 - A pull request that touches render code runs `npm run parity:backends` on a GPU and pastes the table. It draws each reference scene at 960x540 with both renderers in Chrome and prints the mean LDR FLIP error per scene, with WebGL2 | WebGPU | FLIP heat map pictures in `artifacts/backend-parity/`. A scene the support check refuses shows as WebGL2 only with the issues that port it. `npm run parity:backends -- --scene <name>` draws one scene.
 - A scene or page switches to WebGPU by default only at a mean LDR FLIP of 0.02 or less at 960x540 and after the maintainer has looked at the side-by-side picture.
 - A supported scene above 0.02 is a bug in the backend that moved: fix it, or make the check refuse it with an issue.

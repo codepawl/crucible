@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { RENDER_PASS_NAMES } from '../src/agent-scene-capabilities.js';
 import { createCascadedShadows } from '../src/cascaded-shadows.js';
 import { ENVIRONMENT_FIELDS } from '../src/agent-look.js';
 
@@ -26,7 +27,7 @@ function identifiers(text) {
 function rendererOptionNames() {
   const constructorLine = rendererSource.split('\n').find(line => line.includes('constructor(canvas, parts, {'));
   const destructure = constructorLine.slice(constructorLine.indexOf('{ batching'), constructorLine.lastIndexOf('} = {}'));
-  return unique(identifiers(destructure).filter(name => /^[a-z][A-Za-z]+$/.test(name) && !['null', 'true', 'false'].includes(name)));
+  return unique(identifiers(destructure).filter(name => /^[a-z]\w*$/.test(name) && !['null', 'true', 'false'].includes(name)));
 }
 
 function fieldNames(source, pattern) {
@@ -37,10 +38,10 @@ function frameFieldNames() {
   const renderFrame = rendererSource.slice(rendererSource.indexOf('  renderFrame(frame) {'));
   const destructured = renderFrame.match(/const \{([^}]*)\} = frame;/)[1];
   return unique([
-    ...identifiers(destructured).filter(name => /^[a-z][A-Za-z]+$/.test(name) && name !== 'false'),
-    ...fieldNames(rendererSource, /\bframe\??\.([A-Za-z]+)/g),
-    ...fieldNames(read('camera.js'), /\bframe\??\.([A-Za-z]+)/g),
-    ...fieldNames(read('seamless-loop.js'), /\bframe\??\.([A-Za-z]+)/g),
+    ...identifiers(destructured).filter(name => /^[a-z]\w*$/.test(name) && name !== 'false'),
+    ...fieldNames(rendererSource, /\bframe\??\.([A-Za-z_]\w*)/g),
+    ...fieldNames(read('camera.js'), /\bframe\??\.([A-Za-z_]\w*)/g),
+    ...fieldNames(read('seamless-loop.js'), /\bframe\??\.([A-Za-z_]\w*)/g),
   ]);
 }
 
@@ -62,15 +63,15 @@ test('every frame field the WebGL2 render path reads is allowed or refused with 
 });
 
 test('every material and part field the WebGL2 renderer reads is classified', () => {
-  const materials = fieldNames(rendererSource, /\b[mM]aterial\??\.([A-Za-z]+)/g);
-  const parts = fieldNames(rendererSource, /\b(?:part|parts\[0\])\??\.([A-Za-z]+)/g);
+  const materials = fieldNames(rendererSource, /\b[mM]aterial\??\.([A-Za-z_]\w*)/g);
+  const parts = fieldNames(rendererSource, /\b(?:part|parts\[0\])\??\.([A-Za-z_]\w*)/g);
   assertClassified('material fields', materials, WEBGPU_MATERIAL_RULES);
   assertClassified('part fields', parts, WEBGPU_PART_RULES);
 });
 
 function environmentKeyNames() {
   const sources = ['renderer.js', 'lighting.js', 'wetness.js', 'agent-look.js'].map(read);
-  const readKeys = sources.flatMap(source => fieldNames(source, /\benvironment\??\.([A-Za-z]+)/g));
+  const readKeys = sources.flatMap(source => fieldNames(source, /\benvironment\??\.([A-Za-z_]\w*)/g));
   return unique([...readKeys, ...ENVIRONMENT_FIELDS]).filter(name => name !== 'length' && name !== 'js');
 }
 
@@ -114,6 +115,26 @@ test('cascaded sun shadows draw on WebGPU (#4362)', () => {
   assert.equal(supportsWebGpuGlazeScene([plainPart], { shadowCascades: cascades }).supported, true);
   // The environment count only picks the renderer option upstream (effectiveShadowCascades), so it is not refused either.
   assert.equal(supportsWebGpuGlazeScene([plainPart], { shadowCascades: cascades, environment: { shadowCascades: 3, sunAngularRadius: 0.02 } }).supported, true);
+});
+
+test('each render pass has a WebGPU decision, including the composed wireframe pass', () => {
+  const passes = [
+    'albedo', 'normal', 'emission', 'depth', 'objectId', 'diffuse', 'glossy', 'shadow', 'ao', 'mist', 'position',
+    'velocity', 'uv', 'transmission', 'volume', 'environment', 'cryptomatte', 'aov', 'roughness', 'metallic', 'lighting', 'wireframe',
+  ];
+  assert.deepEqual([...RENDER_PASS_NAMES].sort(), passes.sort(), 'Classify each new render pass on WebGPU or link its open issue');
+  for (const pass of passes) {
+    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], pass });
+    assert.equal(verdict.supported, false, pass);
+    assert.match(verdict.reason, /\(#4364\)$/, pass);
+  }
+});
+
+test('renderer tuning and specular refusals point to the renderer options issue', () => {
+  for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'lodPixelError', 'benchmark', 'shading', 'reversedDepth']) {
+    assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4571\)$/, name);
+  }
+  assert.match(WEBGPU_MATERIAL_RULES.specular.reason, /\(#4571\)$/);
 });
 
 test('every refused entry names the issue that will port it', () => {
@@ -162,7 +183,7 @@ test('options outside the allowlist are refused with the issue that ports them',
   assert.equal(supportsWebGpuGlazeScene([plainPart], { exactFrames: true }).supported, true, 'WebGPU builds its pipelines synchronously, so every frame is exact');
   const unknown = supportsWebGpuGlazeScene([plainPart], { surprise: 1 });
   assert.equal(unknown.supported, false);
-  assert.match(unknown.reason, /\(#4359\)/);
+  assert.match(unknown.reason, /\(#4350\)/);
 });
 
 test('materials, parts and environments outside the allowlist are refused', () => {
