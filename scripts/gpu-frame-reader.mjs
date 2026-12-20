@@ -133,7 +133,7 @@ function installVideoEncoder(url) {
   let settings;
   const pause = () => new Promise(resolve => setTimeout(resolve, 1));
   // Waits for the GPU to finish the draw, so that draw time is not counted as encode time.
-  window.__finishDraw = () => document.querySelector('canvas').getContext('webgl2').finish();
+  window.__finishDraw = () => document.querySelector('canvas').getContext('webgl2')?.finish();
   window.__startVideoEncoder = async ({ width, height, fps, quantizer }) => {
     if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return { supported: false, reason: 'WebCodecs is unavailable.' };
     const level = width * height > 1920 * 1088 ? '33' : '28';

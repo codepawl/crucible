@@ -349,6 +349,79 @@ export function normalizeConstraints(input, movableIds, visibleIds, properties =
   return input.map((constraint, position) => normalizeConstraint(constraint, position, movableIds, visibleIds, properties, armatures));
 }
 
+function nodesConstraintReads(constraint) {
+  const nodes = [];
+  if (constraint.target !== undefined) nodes.push(constraint.target);
+  for (const entry of constraint.targets ?? []) nodes.push(entry.target);
+  for (const field of ['ownerSpace', 'targetSpace']) {
+    const space = constraint[field];
+    if (space && spaceKind(space) === 'custom') nodes.push(space.node);
+  }
+  return nodes;
+}
+
+function isAtOrAbove(ancestorId, nodeId, parentOf) {
+  let steps = 0;
+  for (let at = nodeId; at !== undefined && at !== null && steps <= parentOf.size; at = parentOf.get(at), steps++) {
+    if (at === ancestorId) return true;
+  }
+  return false;
+}
+
+// What `mover` changes that `reader` needs: a node it reads, or the parent its result hangs from. Null when nothing.
+// Constraints on the same owner form a stack, so they never conflict.
+function dependency(reader, mover, parentOf) {
+  if (reader.node === mover.node) return null;
+  for (const node of nodesConstraintReads(reader)) {
+    if (isAtOrAbove(mover.node, node, parentOf)) return { kind: 'reads', node };
+  }
+  const parent = parentOf.get(reader.node);
+  if (isAtOrAbove(mover.node, parent, parentOf)) return { kind: 'under', node: reader.node };
+  return null;
+}
+
+function reaches(edges, from, to) {
+  const seen = new Set([from]);
+  const pending = [from];
+  while (pending.length) {
+    const at = pending.pop();
+    if (at === to) return true;
+    for (const next of edges[at]) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      pending.push(next);
+    }
+  }
+  return false;
+}
+
+function orderError(earlierIndex, earlier, laterIndex, later, found) {
+  const first = `Motion constraint ${earlierIndex} (${earlier.type} on ${earlier.node})`;
+  const second = `motion constraint ${laterIndex} (${later.type} on ${later.node})`;
+  const fix = `List constraint ${laterIndex} before constraint ${earlierIndex}.`;
+  if (found.kind === 'under') {
+    return new RangeError(`${first} sits under ${later.node}, which ${second} moves later in the list, so the parent would carry ${earlier.node} away from where constraint ${earlierIndex} put it. ${fix}`);
+  }
+  const how = later.node === found.node ? '' : ` as an ancestor of ${found.node}`;
+  return new RangeError(`${first} reads ${found.node}, which ${second} moves${how} later in the list, so constraint ${earlierIndex} would use ${found.node} from before that move. ${fix}`);
+}
+
+/**
+ * Refuse a constraint list whose order hides a move: a constraint that reads a node, or sits under one, that a later
+ * constraint moves. `hierarchy` lists { id, parent }. A group that depends on itself, such as two constraints that read
+ * each other's owners, has no order that works, so it is left to run in list order.
+ */
+export function checkConstraintOrder(constraints, hierarchy) {
+  const parentOf = new Map(hierarchy.map(node => [node.id, node.parent]));
+  const edges = constraints.map(reader => constraints.flatMap((mover, index) => (dependency(reader, mover, parentOf) ? [index] : [])));
+  constraints.forEach((earlier, earlierIndex) => {
+    for (let laterIndex = earlierIndex + 1; laterIndex < constraints.length; laterIndex++) {
+      const found = dependency(earlier, constraints[laterIndex], parentOf);
+      if (found && !reaches(edges, laterIndex, earlierIndex)) throw orderError(earlierIndex, earlier, laterIndex, constraints[laterIndex], found);
+    }
+  });
+}
+
 function normalizeCameraDriver(input, label, visibleIds, properties) {
   const { id, property, component } = input.target;
   if (id !== undefined) throw new RangeError(`${label} camera target takes no id; leave it out, such as { "kind": "camera", "property": "fov" }.`);
@@ -899,6 +972,39 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return worlds;
   }
 
+  // A constraint writes only its owner's local frame, so only the owner and its descendants change world matrices.
+  // Each subtree lists a parent before its children, the order computeWorlds uses, so an update gives the same bits.
+  function subtreeFrom(rootIndex) {
+    const subtree = [];
+    const pending = [rootIndex];
+    while (pending.length) {
+      const index = pending.pop();
+      subtree.push(index);
+      pending.push(...childIndices[index]);
+    }
+    return subtree;
+  }
+
+  const ownerSubtrees = new Map(constraints.map(constraint => {
+    const ownerIndex = indexById.get(constraint.node);
+    return [ownerIndex, subtreeFrom(ownerIndex)];
+  }));
+
+  // Replaces matrices instead of writing into them, because a constraint's result may still hold the old ones.
+  function updateSubtreeWorlds(worlds, locals, ownerIndex) {
+    for (const index of ownerSubtrees.get(ownerIndex)) {
+      const parentWorld = parentIndices[index] >= 0 ? worlds[parentIndices[index]] : rootWorld;
+      worlds[index] = mat4.multiply(new Float64Array(16), parentWorld, compose(locals[index]));
+    }
+  }
+
+  function driverMovesNode(driver) {
+    const kind = driver.target.kind;
+    return !SCALAR_TARGET_KINDS.includes(kind) && kind !== 'camera' && kind !== 'material';
+  }
+
+  const driversMoveNodes = compiledDrivers.some(driverMovesNode);
+
   const restLocals = hierarchy.map(restFrame);
   const restWorlds = computeWorlds(restLocals);
   const spaceConverter = createSpaceConverter({
@@ -920,8 +1026,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return decompose(worlds[indexById.get(id)]);
   }
 
-  function readContext(time, locals) {
-    const worlds = computeWorlds(locals);
+  function readContext(time, locals, worlds) {
     return {
       time,
       read: readFrom(locals, worlds),
@@ -1009,8 +1114,9 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return spaceConverter.out(constraint.ownerSpace, ownerIndex, LOCATION_ONLY_CONSTRAINTS.has(constraint.type) ? withTranslationOf(ownerMatrix, owner) : compose(owner), view);
   }
 
-  function applyConstraint(constraint, locals, context) {
-    const worlds = computeWorlds(locals);
+  // `currentWorlds` holds the world matrices of `locals` and is brought up to date before returning.
+  function applyConstraint(constraint, locals, context, currentWorlds) {
+    const worlds = currentWorlds.slice();
     const ownerIndex = indexById.get(constraint.node);
     const parentWorld = parentIndices[ownerIndex] >= 0 ? worlds[parentIndices[ownerIndex]] : rootWorld;
     const ownerWorld = worlds[ownerIndex];
@@ -1066,6 +1172,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     const blended = blendMatrices(ownerWorld, result, influence);
     const local = mat4.multiply(new Float64Array(16), mat4.invert(new Float64Array(16), parentWorld), blended);
     locals[ownerIndex] = decompose(local);
+    updateSubtreeWorlds(currentWorlds, locals, ownerIndex);
   }
 
   return Object.freeze({
@@ -1078,12 +1185,15 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
         if (base?.scale) frame.scale.set(base.scale);
         return frame;
       });
-      const context = readContext(time, baseLocals);
+      const baseWorlds = computeWorlds(baseLocals);
+      const context = readContext(time, baseLocals, baseWorlds);
       const locals = baseLocals.map(copyFrame);
       const touchedMaterials = new Map();
       const drivenLooks = [];
       for (const driver of compiledDrivers) applyDriver(driver, locals, context, touchedMaterials, drivenLooks);
-      for (const constraint of compiledConstraints) applyConstraint(constraint, locals, context);
+      // The context keeps reading the base pose, so the constraints work on their own copy of the slots.
+      const worlds = driversMoveNodes ? computeWorlds(locals) : baseWorlds.slice();
+      for (const constraint of compiledConstraints) applyConstraint(constraint, locals, context, worlds);
       const written = new Set([...compiledDrivers.filter(driver => driver.target.kind === 'node').map(driver => driver.target.id), ...compiledConstraints.map(constraint => constraint.node)]);
       const nodes = new Map([...written].map(id => [id, locals[indexById.get(id)]]));
       for (const [id, frame] of nodes) {

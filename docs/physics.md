@@ -1028,3 +1028,53 @@ All of these are closed-form in the time asked, so a seek or a frame-range rende
 - `type: "trail"`: `{ node, follow, offset, lifetime, segments, width, alpha, color, repeat, fade }`. Ring `i` reads the pose of `follow` at `time - lifetime * i / segments`, so frame N never depends on earlier frames; ages before time 0 are hidden.
 
 Limits: beams 64 segments, trails 128, trail lifetime 0.05 to 10 s, at most 4 systems and the existing vertex budget.
+
+## Play an existing recording
+
+Use `importPhysicsRecording` from `crucible/addons/physics` to seek through packed poses without loading the solver.
+
+```js
+import { importPhysicsRecording } from 'crucible/addons/physics';
+
+const recording = importPhysicsRecording({
+  bodyNames: ['crate'],
+  timestep: 1 / 24,
+  poses: new Float32Array([
+    0, 2, 0, 0, 0, 0, 1,
+    0, 1, 0, 0, 0, 0, 1,
+  ]),
+});
+const pose = recording.sample(1 / 48); // Halfway down at y = 1.5
+recording.dispose();
+```
+
+Pack complete frames in time order. Each frame contains seven floats per body in `bodyNames` order. Give the position as XYZ and the quaternion as XYZW in scene coordinates. Convert axes and units before import. The importer copies the input and normalizes each finite, nonzero quaternion. Names must be unique, nonempty strings.
+
+Supply 1 to 4096 bodies, 1 to 1,000,000 frames and a positive timestep in seconds up to 1. The `maxMemoryBytes` option limits the owned timeline to 128 MiB by default. Allow separate space for the input buffer. Reuse an output array with `sample(time, output)` or call `recording.bindParts([{ body: 'crate', part }])` once and use its `apply(time)` on each render. Exact frames copy directly. Fractional times use the same interpolation as baked scenes.
+
+Imports carry no collider, joint or contact data. Rest frames are unknown (-1). Call `dispose()` when done to release the timeline.
+
+## Falling water
+
+Use one flight time to place a stream, carry detail along it and start spray at impact.
+The physics addon can sample a steady jet in its vertical plane without loading Rapier.
+
+```js
+import { sampleWaterJet } from 'crucible/addons/physics';
+
+const outlet = { horizontalSpeed: 1.2, downwardSpeed: 0.15 };
+const impact = sampleWaterJet({ ...outlet, drop: 0.2 });
+const point = sampleWaterJet({ ...outlet, time: impact.time / 2 });
+const position = [0, -point.drop, point.distance];
+const radius = 0.01 * point.radiusScale;
+```
+
+Supply exactly one of `time` (seconds since leaving the lip) and `drop` (metres below it), from 0 to 1,000,000.
+The two outlet speeds default to zero and each accepts 0 to 10,000 m/s. Their combined speed must reach 0.000001 m/s.
+`gravity` defaults to 9.81 m/s² and accepts 0.000001 to 10,000 m/s².
+
+Each sample returns `time`, `drop`, horizontal `distance` in metres, downward `verticalSpeed` and total `speed` in m/s.
+Orient the horizontal distance along the outlet direction. For steady discharge the cross-section perpendicular to
+the flow shrinks by `areaScale`, the ratio of outlet to current speed. Multiply the thickness of a fixed-width sheet
+by that factor, or use its square root, `radiusScale`, for a round stream.
+The model assumes constant gravity and neglects drag, breakup and collisions. Start a new flight at each ledge.

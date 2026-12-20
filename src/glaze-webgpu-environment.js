@@ -330,8 +330,12 @@ function sampleZenithIrradiance(irradianceGrid) {
   ];
 }
 
-/** Prefilters an equirectangular HDR environment map into GGX mips, split-sum BRDF LUT, and irradiance grid on WebGPU. */
-export function createWebGpuEnvironmentResources(device, map) {
+/**
+ * Prefilters an equirectangular HDR environment map into GGX mips, split-sum BRDF LUT, and irradiance grid on WebGPU.
+ * `specularOnly` stops after the GGX mips, which is all a reflection probe reads (src/glaze-webgpu-probes.js): the lookup
+ * table and the irradiance grid stay with the scene's own environment.
+ */
+export function createWebGpuEnvironmentResources(device, map, { specularOnly = false } = {}) {
   assertEnvironmentMap(map);
   const started = performance.now();
   const usage = gpuTextureUsageFlags();
@@ -362,7 +366,7 @@ export function createWebGpuEnvironmentResources(device, map) {
     format: 'rgba16float',
     usage: usage.TEXTURE_BINDING | usage.RENDER_ATTACHMENT,
   });
-  const brdfTexture = device.createTexture({
+  const brdfTexture = specularOnly ? null : device.createTexture({
     label: 'glaze-webgpu-env-brdf',
     size: [ENVIRONMENT_LOOKUP_WIDTH, ENVIRONMENT_LOOKUP_HEIGHT, 1],
     format: 'rgba16float',
@@ -434,24 +438,40 @@ export function createWebGpuEnvironmentResources(device, map) {
     pass.end();
   }
 
-  const brdfView = brdfTexture.createView();
-  const brdfPass = encoder.beginRenderPass({
-    label: 'glaze-webgpu-env-brdf-pass',
-    colorAttachments: [{
-      view: brdfView,
-      loadOp: 'clear',
-      storeOp: 'store',
-      clearValue: { r: 0, g: 0, b: 0, a: 1 },
-    }],
-  });
-  brdfPass.setPipeline(pipelines.brdfPipeline);
-  brdfPass.setViewport?.(0, 0, ENVIRONMENT_BRDF_SIZE, ENVIRONMENT_BRDF_SIZE, 0, 1);
-  brdfPass.draw(3);
-  brdfPass.end();
+  const brdfView = brdfTexture?.createView() ?? null;
+  if (!specularOnly) {
+    const brdfPass = encoder.beginRenderPass({
+      label: 'glaze-webgpu-env-brdf-pass',
+      colorAttachments: [{
+        view: brdfView,
+        loadOp: 'clear',
+        storeOp: 'store',
+        clearValue: { r: 0, g: 0, b: 0, a: 1 },
+      }],
+    });
+    brdfPass.setPipeline(pipelines.brdfPipeline);
+    brdfPass.setViewport?.(0, 0, ENVIRONMENT_BRDF_SIZE, ENVIRONMENT_BRDF_SIZE, 0, 1);
+    brdfPass.draw(3);
+    brdfPass.end();
+  }
 
   device.queue.submit([encoder.finish()]);
   sourceTexture.destroy?.();
   uniformBuffer.destroy?.();
+
+  if (specularOnly) {
+    return {
+      isFallback: false,
+      data: map.data,
+      specularTexture,
+      specularView: specularTexture.createView(),
+      levelCount: layout.levelCount,
+      bytes: layout.bytes - ENVIRONMENT_LOOKUP_WIDTH * ENVIRONMENT_LOOKUP_HEIGHT * 8,
+      dispose() {
+        specularTexture.destroy?.();
+      },
+    };
+  }
 
   const irradianceSource = map.irradianceSource ?? map;
   const irradiance = computeIrradianceCoefficients(irradianceSource);

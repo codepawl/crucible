@@ -126,6 +126,7 @@ The server holds a few open scenes and uses the last one you used when a call ha
 
 | Option | Value | What it does |
 | --- | --- | --- |
+| `--renderer` | `auto` or `webgl2` | With `--backend gpu`, `auto` (the default) draws `scene_look` on WebGPU when the scene allows it and on WebGL2 otherwise. `webgl2` keeps every look on WebGL2. See [the device policy](/device-policy.md#the-mcp-preview). |
 | `--browser` | Path to a Chrome or Chromium executable | Use a browser other than the installed Google Chrome. |
 | `--assets` | Absolute path to a folder of GLB files | Lets the agent place those models. |
 | `--jobs` | Absolute path to a private folder | Turns on the render job tools for PNG, image sequences and MP4. |

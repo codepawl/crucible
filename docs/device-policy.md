@@ -4,7 +4,7 @@ One rule picks the device for every part of Crucible that can run on more than o
 
 This page covers the module that holds the rule. Features move onto it one pull request at a time ([epic #4350](https://github.com/codepawl/crucible/issues/4350)); until a feature says it takes `backend`, it behaves as before.
 
-Adopters so far: the mesh-map bakes (`bakeMeshMapAsync`, `bakeHighToLowMapsAsync`, see [material-maps.md](material-maps.md)) and the light bake (see [light-bake.md](light-bake.md#device)). In the mesh-map bakes an explicit `webgpu` that cannot run throws and says to pass `auto`; `auto` and `gpu` fall back to WASM or the CPU and say why in `device.tried`.
+Adopters so far: the mesh-map bakes (`bakeMeshMapAsync`, `bakeHighToLowMapsAsync`, see [material-maps.md](material-maps.md)) the light bake (see [light-bake.md](light-bake.md#device)) and the `<crucible-scene>` element (see [pack.md](pack.md#which-device-draws)). In the mesh-map bakes an explicit `webgpu` that cannot run throws and says to pass `auto`; `auto` and `gpu` fall back to WASM or the CPU and say why in `device.tried`.
 
 ## What you see
 
@@ -34,24 +34,82 @@ A feature lists the backends it implements in `supports`; the rest are skipped. 
 
 ## What runs on WebGPU today
 
-The WebGPU Glaze renderer draws plain PBR scenes: opaque, mask and blend materials, colour, metallic, roughness, emission, double-sided, texture maps (colour `map`, normal, metallic-roughness, occlusion and emissive), skins, morphs, LODs, HDR with an environment map, shadows (cascaded sun shadows too, hard or with a soft sun), and the post effects bloom, saturation, contrast, temperature, vignette, grain and dither (they need `hdr: true`, which every agent scene sets; `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it). Distance fog (the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background) is drawn too. Every default recipe carries the default bloom, so default recipes run on WebGPU. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
+The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every default recipe carries the default bloom, so default recipes run on WebGPU. In `auto`, anything else goes to WebGL2 and the report says why, so a scene never loses an effect or a texture without a word. WebGL2 stays the backup, and the two renderers are meant to stay in sync ([#4359](https://github.com/codepawl/crucible/issues/4359)): each reason ends with the issue that ports the feature.
+
+<!-- One feature per bullet, so pull requests that port different features do not edit the same line. -->
+
+- Materials: opaque, mask and blend materials, colour, metallic, roughness, emission and double-sided.
+- Texture maps: colour `map`, normal, metallic-roughness, occlusion and emissive (see [Texture maps on WebGPU](#texture-maps-on-webgpu)).
+- Geometry: skins, morphs and LODs.
+- Light: HDR with an environment map.
+- Shadows: cascaded sun shadows too, hard or with a soft sun.
+- Shadow parts: holdouts, shadow catchers, shadow-only parts and `shadowLods` (see [Shadow parts on WebGPU](#shadow-parts-on-webgpu)).
+- Clip planes on the renderer and on parts (see [Clip planes](clip-planes.md#on-webgpu)).
+- Area lights: rectangles lit by the closest point, without `castShadow` or an `ies` profile.
+- Point and spot lights: without `castShadow` or an `ies` profile.
+- Light linking: `keyAffects` and each light's `affects` turn into a mask on the part's material, and the lit shader skips a light whose bit is clear, for the sun and for every point, spot and area light.
+- Post effects: ambient occlusion, auto exposure, depth of field, bloom, saturation, contrast, temperature, vignette, grain and dither. They need `hdr: true`, which every agent scene sets. `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it.
+- Distance fog: the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background.
+- Reflection probes (`material.environmentProbe`, which object reflections and baked reflections set): each probe is prefiltered once and its parts draw with it as the specular light, with the floor projection when the probe knows its floor, while the diffuse light stays the scene's. A probe that is not a well formed environment map goes to WebGL2 (#4363), and a probe cannot change after the renderer is built, as on WebGL2.
+- Clear coat (`material.clearcoat` and `clearcoatRoughness`): a second 0.04 specular lobe over the base that mirrors the environment map, the outdoor sky or the studio softboxes and takes the sun's highlight, as WebGL2 does. Coat textures (`layerMaps`) still go to WebGL2.
+- Baked light maps (`material.lightMap` and `lightMapScale`): the map adds its sRGB colour, scaled and tinted by the base colour, to the light of the surface, read at the second UV set `geometry.lightUvs`. As on WebGL2, a part with a light map must be rigid (no skin or morph), carry one `lightUvs` pair per vertex and use an sRGB map. Levels of detail and water go to WebGL2.
+- Sheen (`material.sheenColor` and `sheenRoughness`): the Charlie sheen of cloth and velvet, with a rim of the ambient light, as WebGL2 does. Its textures (`layerMaps`) still go to WebGL2.
+- Subsurface scattering (`material.subsurface`): the sun's light wraps past the shadow edge and passes through thin parts lit from behind, with the thickness read from the sun shadow map, as WebGL2 does. Subsurface beside `shadowCascades` still goes to WebGL2.
+- Thin smooth glass (`transmission` above 0 with no `thickness`, roughness up to about 0.14 at `ior` 1.5, and optional `attenuationColor` and `attenuationDistance`): after the opaque parts, each glass batch reads the resolved opaque picture behind it, bent by its `ior`, adds the Fresnel reflection and casts a tinted shadow, as WebGL2 does.
+- Vertex colours (`geometry.colors`) and the floor sky trace (`geometry.skyVisibility`): the colours tint the base colour, and the sky visibility darkens the ambient light and, outdoors, the fill lights under cover, as WebGL2 does. glTF colour alpha (`geometry.colorAlpha`), vertex colours on water and either channel on glass still go to WebGL2.
+- Blend parts draw in WebGL2's order: batches whose depth ranges overlap interleave their instances back to front, a group that would take more than 48 runs draws each batch whole, and a batch with a fully opaque texel (opacity 0.999 or more) first draws those texels as a cutout that writes depth (`src/glaze-webgpu-blend-pass.js`), so they hide what lies behind them in any order.
 
 `supportsWebGpuGlazeScene(parts, options)` and `supportsWebGpuGlazeFrame(frame, options)` return `{ supported, reasons }`. They are an allowlist: a field they do not know counts as unsupported. A field is allowed when WebGPU draws it, when ignoring it changes nothing (memory budgets, timers), or when it holds its neutral value.
 
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
-| Material maps | height, light and detail maps, `aovMap`, `transmissionMap`, box mapping, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
-| Post and targets | frame `effects` ambient occlusion, auto exposure, motion blur and depth of field, `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
-| Shadows and clipping | `clipPlanes`, area lights, light linking (`keyAffects`), shadow catchers and shadow-only parts | #4362 |
-| World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, transmission, coat, sheen, snippets, volume fog, crowds, water, moss, wear, wind | #4363 |
+| Material maps | layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, detail normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
+| Post and targets | frame `effects` motion blur, `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
+| Shadows and clipping | point, spot and area lights with `castShadow` or an `ies` profile | #4362 |
+| World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `water`, transmission other than thin smooth glass (thickness, roughness above about 0.14, `mediumContinues`, `dispersion`, `throughGlass`, clip planes, texture maps or a reflection probe on glass, glass without `hdr: true` or with `samples: 1`), snippets, volume fog, crowds, moss, wear, wind | #4363 |
+| Water | blended (refractive) water, `contactFoam`, `caustics`, `waterReflection` (and `reflectionTarget`, under passes) | #4364 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
-| Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `exactFrames`, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
+| Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
 
-WebGPU draws the colour texture `material.map` (the WebGL2 name) with the same sRGB or linear format, filters, wrap modes and mip chain, plus `normalMap`, `metallicRoughnessMap`, `occlusionMap` and `emissiveMap`. A normal map keeps its baked spread in the alpha of each mip level, as WebGL2 does. `material.baseMap` still goes to WebGL2, which does not read it. `createPreferredGlazeBackend` takes the scene verdict as `support` and returns a backend with `deviceReport`.
+`createPreferredGlazeBackend` takes the scene verdict as `support` and returns a backend with `deviceReport`.
+
+### Texture maps on WebGPU
+
+<!-- One map per bullet, so pull requests that port different maps do not edit the same line. -->
+
+- Colour map: WebGPU draws `material.map` (the WebGL2 name) with the same sRGB or linear format, filters, wrap modes and mip chain, plus `normalMap`, `metallicRoughnessMap`, `occlusionMap` and `emissiveMap`.
+- Normal map spread: a normal map keeps its baked spread in the alpha of each mip level, as WebGL2 does. Where that spread dims the reflection, the dimmed share goes back to the diffuse light on both backends.
+- Box mapping: pattern materials (`material.pattern`) bake into these maps and set `boxMapScale` and `boxMapAxis`, and WebGPU box-maps them as WebGL2 does. Each map is read three times along the object's own axes and blended by the normal, so the pattern needs no UVs and keeps its size when the node is scaled. The alpha of a box-mapped colour map cuts a mask material and fades a blend material, as on WebGL2. The shadow passes read that alpha through the geometry UVs, as WebGL2 does. The occlusion map still reads UVs, as on WebGL2.
+- Height map (`heightMap` with `heightScale` above 0, plus `heightFade` and `heightSteps`): draws as parallax relief on both renderers. WebGPU (`src/glaze-webgpu-height-map.js`, with the march in `src/glaze-webgpu-height-wgsl.js`, which loads only for a scene with a height map) shifts the UV of every UV-0 map along the eye ray with the same step counts and fade as WebGL2, and keeps the normal frame on the unshifted UV. The cases where WebGL2 throws (box mapping, procedural and unlit tags, a height map that is not linear, `alphaMode` mask, a value out of range) stay refused, so the error stays WebGL2's. A `heightMap` with no `heightScale` draws nothing on either renderer.
+- Supplied tangents: a normal map on geometry with glTF tangents (`geometry.tangents`) is shaded with the supplied tangent frame instead of one built from screen derivatives, on both backends. A box-mapped material has no UV frame and ignores the tangents, and a part with a detail normal map goes to WebGL2 when its geometry has tangents.
+- Detail normal map (`detailNormalMap` with `detailNormalScale`, `detailUvScale` and `detailRoughnessStrength`): tiles over the surface UVs and blends into the normal map by reoriented normal mapping, or stands alone when the material has no `normalMap`. Its slope also adds micro-roughness, and with a height map it is read at the shifted UV like the other maps. The material must be a surface material with UVs and a linear descriptor, with no box mapping, and the values must pass the WebGL2 checks, or the frame stays on WebGL2.
+- Base map: `material.baseMap` still goes to WebGL2, which does not read it.
 
 Run `npm run parity:backends` to see the state on your machine: it draws the look diff scenes and plain PBR scenes with both renderers at 960x540, prints the mean LDR FLIP per scene against the limit of 0.02, and lists each scene the support check keeps on WebGL2 with its issues. A scene or page moves to WebGPU by default only at 0.02 or less and after a side-by-side review ([CONTRIBUTING.md](https://github.com/codepawl/crucible/blob/main/CONTRIBUTING.md#webgpu-and-webgl2-stay-in-sync)).
 
 To port a field, teach the WebGPU renderer to draw it, then move it to the drawn list in `src/glaze-webgpu-support.js`. `tests/glaze-webgpu-support.test.js` fails when a renderer option, frame field or environment key (`WEBGPU_ENVIRONMENT_RULES`) is not classified, or a refused entry has no issue number.
+
+## Shadow parts on WebGPU
+
+`holdout`, `shadowCatcher`, `shadowOnly` and `shadowLods` draw like WebGL2 (#4362). A holdout ends its colour pass with zero colour and zero alpha. A shadow catcher ends it with black whose alpha is one minus the sun visibility, and casts no shadow unless `castShadow: true`. Both batch apart and get their own lit pipeline, so they cost no extra work for parts that use neither. A shadow-only part stays in every shadow pass and the receiver fit, and is left out of the colour, depth and object id passes. `shadowLods` pick one level per instance for each shadow map from the size of a shadow texel, with the same frustum test as WebGL2, and every sun map or cascade layer writes its own range of one index buffer. These four fields cannot change in `updateParts`; build a new renderer instead. A holdout or a catcher shows its alpha only on a transparent canvas, and the `transparent` option still goes to WebGL2 (#4361), so until then both draw as black on an opaque canvas.
+
+## Depth of field on both renderers
+
+`effects.depthOfField` (`blur` and `focusDistance`), and a camera `fStop` and `focusDistance`, which the preview folds into it with `effectsWithFStop`, blur the frame the same way on both renderers. The blur circle follows the thin lens: `blur * 0.05` of the image height at most, zero at the focus plane and rising toward the full circle for very near and very far surfaces. 32 taps on a golden-angle spiral, turned per pixel by the same noise, gather the colour of every sample whose own circle reaches the pixel, so sharp foreground does not bleed onto a blurred background. The constants live in `src/depth-of-field-constants.js` and both shaders read them.
+
+WebGL2 runs the blur as an optional stage between the resolve and the post pass (`installCameraEffects`, which needs `depth: true`). On WebGPU (`src/glaze-webgpu-depth-of-field.js`) a frame with a blur resolves the scene into a texture the pass owns, keeps the multisampled depth for that frame only (a sharp frame still discards it) and reads its sample 0 with `textureLoad`, then writes the blurred frame where bloom and the post pass read it. It needs `hdr: true`, like the other post effects. The thin lens fields `apertureBlades` and `apertureRotation` are read by no Glaze draw path on either renderer, so the blur is round on both. Toon lines, colour correction, the depth target readback and the look pass stay on WebGL2 (#4361).
+
+## Ambient occlusion on both renderers
+
+`effects.ambientOcclusion` (strength) and `ambientOcclusionRadius` (metres) darken creases the same way on both renderers. A pass reads the depth and writes one visibility value per pixel into a one-channel target at half the frame size, 12 taps on a golden-angle spiral, turned per pixel by the same noise. Each tap counts when it lies above the surface normal (taken from the screen derivatives of the view-space position) and falls off over `radius * 1.5`. The post pass then blurs that target with a 3 x 3 box and multiplies it into the colour before bloom, weighted by `1 / (1 + 0.4 * luma)` so bright, directly lit pixels keep more of their light.
+
+WebGL2 needs `depth: true` for it and skips the pass without; the MCP preview and the parity page ask for it. On WebGPU (`src/glaze-webgpu-ambient-occlusion.js`) a frame with occlusion keeps the multisampled depth for that frame only (a frame without it still discards it) and reads the nearest sample of each pixel, so a silhouette does not speckle. It needs `hdr: true`, like the other post effects. A caller that passes the renderer option `depth: true` still goes to WebGL2 until the depth target readback is ported (#4361).
+
+## Auto exposure on both renderers
+
+`effects.autoExposure` (`metering`, `key`, `minimum`, `maximum`, `speed`) meters the frame and scales it before the tone map, with the same maths on both renderers (`src/auto-exposure-math.js`). A 16 x 16 grid of 4 x 4 taps averages the log luminance of the frame after depth of field and before bloom. The grid weights come from `metering`, the target is `key` over that luminance clamped to the limits, and the exposure steps toward it on `frame.time` as `exp(-speed * elapsed)`. The first frame, a repeated time and a seek back snap to the target, and a frame with the effect off forgets the exposure.
+
+WebGL2 reads the grid back with `readPixels` and adapts on the CPU. WebGPU cannot wait for a readback inside a frame, so `src/glaze-webgpu-auto-exposure.js` keeps the whole meter on the GPU: a meter pass writes the grid, a one-pixel adapt pass reads it and the last exposure, and a copy puts the scale into the post uniforms. It needs `hdr: true`, like the other post effects. `renderer.autoExposure` holds the choice on WebGL2 after the draw. On WebGPU `await renderer.readAutoExposure()` sets it and returns it, so `scene_inspect` keeps a frame with auto exposure on WebGL2, where it can read the exposure with no wait.
 
 ## Cascaded sun shadows on both renderers
 
@@ -59,11 +117,42 @@ A scene whose shadow extent is above 40 m, or that sets `environment.sunAngularR
 
 On WebGPU the slices are layers of one `depth32float` array. A slice is drawn again only when its fit moved, a caster moved or the sun turned. The lit shader is a WGSL copy of the WebGL2 filter: the 3 x 3 hard filter, the soft sun's blocker search and disc filter, the blend over the last tenth of each slice, and the soft filter for light that passes through translucent casters. WebGPU counts texel rows and screen rows from the top, and WebGL2 from the bottom, so the WGSL flips both and every pixel reads the same texels and the same noise. WebGPU has no static caster cache yet, so a scene with moving casters redraws every slice when one moves.
 
+## Water on both renderers
+
+Opaque water (`tag: 'water'`) draws the same on both renderers: the slow swell that moves every water vertex, the eight wind ripples and the dropped ripple (`waterRipple`, `rippleTime`), foam from the ocean's foam mask with its edge, width, veins and colour, `waterRamp`, `waterGlint`, `waterPreset`, `absorption` and `turbidity`. A part under a flat water sheet takes the underwater look: the column above it dims and tints it, the sun reaches it along the refracted ray, and murky water widens its shadow. A water sheet casts no sun shadow unless the part sets `castShadow: true`, on both renderers. The WGSL lives in `src/glaze-webgpu-water-wgsl.js` and copies the WebGL2 slots of `src/world-material-shader.js`, and `tests/glaze-webgpu-water.test.js` checks that both keep the same constants.
+
+Blended water refracts the opaque scene, and `contactFoam`, `caustics` and `waterReflection` read the depth buffer or a mirror pass, so those stay on WebGL2 (#4364).
+
 ## Object ids on both renderers
 
 The WebGL2 renderer with render passes installed and the WebGPU renderer read object ids through the same two calls, so a caller awaits them without asking which backend draws. `await renderer.readObjectIds(frame)` draws the object id image and returns the bytes `gl.readPixels` gives for the WebGL2 object id pass: RGBA8, bottom row first, the id in red + 256 * green + 65536 * blue, background 0 with alpha 255. Parts are numbered by the WebGL2 batch order (`objectIdOrder` in `src/object-id-order.js`), so the same part has the same id on both renderers. `await renderer.objectIdTable()` returns `{ names, nodes, parts }` like `passSupport.objectNames()` and `objectNodes()`. The pass draws every instance without multisampling. It culls back faces of single-sided parts and winds mirrored parts clockwise, as WebGL2 does, and it multiplies the cutout alpha by the part opacity scale as WebGL2 does; mask and blend parts leave see-through texels empty. A part with glTF vertex opacity stays on WebGL2 (#4364). On WebGPU `render()` throws for a frame with `pass`, because WebGPU draws no pass into the canvas, and the support check sends such a frame to WebGL2. On WebGL2 `readObjectIds` draws the id pass, so the canvas shows the id image until the next frame.
 
 The WebGPU read is asynchronous, because a GPU buffer maps asynchronously. The MCP preview awaits the ids for `scene_look` and `scene_review` labels and the penetration and floating overlays, reads them before it draws the lit frame, and draws and copies that frame with no wait in between. The `objectId` view of `scene_look` draws the id image into the canvas, so it stays on WebGL2. `npm run parity:backends` compares the id images of three scenes and six stress scenes (repeated instances, a mirrored part, mask, blend, single-sided parts seen from behind, and all together) byte for byte and fails on an id that differs away from a silhouette. Keep stress parts apart: two instances with coplanar overlapping faces tie in depth, and the 24-bit WebGL2 buffer and the 32-bit float WebGPU buffer may break the tie differently.
+
+## The MCP preview
+
+`scene_look` draws on WebGPU when it can. The `crucible-mcp` server takes `--renderer auto` (the default) or `--renderer webgl2`. With `--backend gpu` and `auto`, the preview opens the shared WebGPU device once, and each scene that passes the support check draws on WebGPU. The look metadata says which renderer drew the picture:
+
+```js
+{ renderer: 'webgpu', graphics: 'WebGPU nvidia ampere', width: 960, height: 540, ... }
+{ renderer: 'webgl2', rendererFallback: 'motion blur requires WebGL2 (#4361)', ... }
+```
+
+`rendererFallback` gives the first reason the scene or the frame stayed on WebGL2. The preview also keeps these on WebGL2 before it asks the support check: image sequences, reference images, live geometry, frame overlays, wind, rain and line environments, post passes, the pixel grid, the wet mirror and mesh blends. Pattern textures and material snippets go through the support check like any other field. The WebGPU renderer uploads texture maps when it is built, so an edit that bakes new pattern maps builds a new one. Skinned and morphed parts and imported GLB assets draw on WebGPU: the renderer keeps their joint palettes and morph weights on the GPU and `updateParts` rewrites them each frame. Live geometry stays on WebGL2 because the WebGPU renderer has no way to rewrite vertex buffers in place yet. Image sequences and reference images have no WebGPU path yet. A look with a `view` (wireframe, normals, depth, object ids) waits on the render passes (#4364), object motion blur on #4361, and a timeline shot on a background swap, hidden nodes, flat backgrounds and fades. `profile` measures the WebGL2 renderer on purpose.
+
+A frame or a look that needs WebGL2 keeps the scene on WebGL2 until its next edit, so all looks between two edits come from one renderer. The next edit checks again. A lost WebGPU device moves the scene to WebGL2 the same way. The preview then opens a fresh device in the background, and the first edit after it opens can draw on WebGPU again. `--backend cpu` always draws on WebGL2, because a software WebGPU adapter is slower than WebGL2 on SwiftShader. `scene_review` stays on WebGL2 for now.
+
+A render job picks its device once, before the first frame, so a clip never changes device halfway. With the default `--renderer auto` a still or a video job draws on WebGPU when the support check passes for the scene. It asks for WebGL2 up front when its settings need it: `transparent`, `passes`, `mattes`, `png16` or `exr`, `loop`, and a timeline whose shots set their own look or hidden nodes, dip or crossfade, or add overlays. The result says which in `metrics.rendererFallback`. A timeline with only camera, depth of field and motion changes draws on WebGPU. The timeline stage waits on three things the WebGPU renderer does not have yet: a background swap, hidden nodes and a flat background colour.
+
+Two more places report the device. `scene_capabilities` carries `preview.renderer` (the renderer the server asks for, `auto` or `webgl2`) and `preview.lastDraw`, the `{ renderer, graphics, rendererFallback }` of the latest preview, review or job frame, or `null` before any scene has drawn. It never starts the browser just to answer. A render job writes `metrics.renderer` and, when the job stayed on WebGL2 for a reason, `metrics.rendererFallback`, next to `metrics.graphics`, so a person reading a result knows which device drew it.
+
+On an RTX 3060, eight scenes that reach WebGPU (a box beside a sphere, and the chair, gear, mug, table, crates, dolly zoom and pack lit box recipes) drew at mean FLIP 0.0006 to 0.0054 between the two renderers at 960x540, below the 0.02 limit.
+
+## The `<crucible-scene>` element
+
+The element opens its renderer through the policy (`src/scene-pack-renderer.js`, loaded after the poster shows, so the entry stays small and a WebGL2-only page never loads the WebGPU code). `auto` takes WebGPU when the page has it, the scene passes `supportsWebGpuGlazeScene` and the first frame passes `supportsWebGpuGlazeFrame`, and WebGL2 otherwise. A `backend` attribute (or the page preference) picks one, and an explicit `webgpu` that cannot run raises `crucible-scene-error` instead of falling back. `element.device` and the `crucible-scene-ready` event carry the report.
+
+The element asks WebGL2 for `depth: true`, which only the depth readback and the lens blur stage read. The WebGPU renderer draws depth of field itself, so the option is left out there. The WebGPU renderer takes the view transform from its options, so the element passes the scene's `viewTransform` as an option, as the parity page does. A canvas keeps the context type it was first asked for, so each attempt (WebGPU, then WebGL2) draws on a canvas of its own. A lost WebGPU device rebuilds the renderer from the scene in memory: the first loss opens a fresh WebGPU device, a second loss or a WebGPU frame that throws stays on WebGL2, and `crucible-scene-device` reports each rebuild. `npm run smoke:crucible-scene` packs scenes, draws each on both devices in headless Chrome, compares them by FLIP and destroys the WebGPU device twice under a live element.
 
 ## One GPU device
 

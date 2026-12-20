@@ -92,15 +92,14 @@
     <a href="/docs">Docs</a>
     <a class="wide" href="/showcase">Showcase</a>
     <a class="wide" href="/changelog">Changelog</a>
+    <a class="wide" href="https://an.codepawl.com/">Portfolio</a>
     <a class="github" href="https://github.com/codepawl/crucible">GitHub</a>
     <details class="nav-menu" data-nav-menu>
       <summary><span class="nav-menu-label">Menu</span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5h13M3.5 13.5h13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></summary>
-      <div class="nav-menu-panel"><a href="/docs">Docs</a><a href="/showcase">Showcase</a><a href="/changelog">Changelog</a><a href="https://github.com/codepawl/crucible">GitHub</a></div>
+      <div class="nav-menu-panel"><a href="/docs">Docs</a><a href="/showcase">Showcase</a><a href="/changelog">Changelog</a><a href="https://an.codepawl.com/">Portfolio</a><a href="https://github.com/codepawl/crucible">GitHub</a></div>
     </details>
-    <div class="site-account" data-codepawl-account><a class="site-account-fallback" href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2F">Sign in</a></div>
-    <a class="button" href="https://studio.codepawl.com">Open Studio</a>
+    <a class="button" href="/showcase">Open showcase</a>
   </nav>
-  <script type="module" src="https://accounts.codepawl.com/widget.js"></script>
 </header>
 <!-- /site-chrome:header -->
 
@@ -111,26 +110,36 @@
   <symbol id="ic-down" viewBox="0 0 20 20"><path fill="currentColor" d="M14.13 7.16a.6.6 0 0 1 .85-.04c.24.22.26.6.04.85l-4.58 5.04a.6.6 0 0 1-.88 0L4.98 7.97a.6.6 0 1 1 .88-.81L10 11.71l4.13-4.55Z"/></symbol>
   <symbol id="ic-up" viewBox="0 0 20 20"><path fill="currentColor" d="M10 3.5a.6.6 0 0 1 .42.18l5 5a.6.6 0 1 1-.84.84L10.6 5.55V16a.6.6 0 1 1-1.2 0V5.55L5.42 9.52a.6.6 0 1 1-.84-.84l5-5A.6.6 0 0 1 10 3.5Z"/></symbol>
 </svg>
-  <section class="prompt-hero" id="composer" aria-labelledby="composer-title">
-    <div class="prompt-hero-inner">
-      <h1 id="composer-title">What will you build in 3D?</h1>
-      <form class="composer-card" id="prompt-form">
-        <textarea
-          id="prompt-input"
-          class="composer-textarea"
-          rows="1"
-          placeholder="Describe a 3D scene, lighting setup, or mesh edit..."
-          aria-label="Describe a 3D scene, lighting setup, or mesh edit"
-        ></textarea>
-        <button type="submit" class="composer-send" aria-label="Prepare 3D prompt">
-          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-up"/></svg>
-        </button>
-      </form>
-      <div class="prompt-starters" role="group" aria-label="Starter prompts">
-        <button type="button" class="starter-btn" data-prompt="Build a sunlit forest cabin with volumetric god rays, pine trees, and morning mist">Sunlit forest cabin</button>
-        <button type="button" class="starter-btn" data-prompt="Create an exploded cutaway of a vintage brass microscope on a clean studio backdrop">Exploded microscope</button>
-        <button type="button" class="starter-btn" data-prompt="Retopologize a scanned sculpture into clean quads, unwrap UV islands, and bake normal maps">Clean quad retopo + UV</button>
-        <button type="button" class="starter-btn" data-prompt="Set up a 6-second turntable render of a matte ceramic coffee dripper with soft rim lighting">Studio product turntable</button>
+  <section class="showcase-hero" id="hero" aria-labelledby="hero-title">
+    <div class="inner showcase-hero-inner">
+      <div class="showcase-hero-copy">
+        <h1 id="hero-title">Realtime 3D for the web and AI agents</h1>
+        <p class="lede hero-lede">An open optimized WebGL2 and WebGPU 3D engine with an MCP server so AI agents inspect frames and edit live scenes</p>
+        <div class="actions hero-actions">
+          <a class="button" href="/showcase">Open live showcase</a>
+          <a class="button quiet" href="#install">Install from npm</a>
+          <a class="button quiet" href="https://github.com/codepawl/crucible">GitHub</a>
+        </div>
+      </div>
+      <div class="showcase-stage-preview" id="hero-stage">
+        <div class="stage-tabs" role="tablist" aria-label="Featured live demos">
+          <button type="button" role="tab" aria-selected="true" data-demo-src="/showcase?scene=port" data-demo-img="/previews/showcase-port.webp" data-demo-alt="Container port at berth under quay cranes, rendered by Crucible" data-demo-caption="Container port with quay cranes and live water reflections">Container port</button>
+          <button type="button" role="tab" aria-selected="false" data-demo-src="/showcase?scene=hydro" data-demo-img="/previews/showcase-hydro.webp" data-demo-alt="Hydroelectric dam spillway with depth refraction and mist, rendered by Crucible" data-demo-caption="Hydroelectric dam with spillways, refraction, and mist">Hydroelectric dam</button>
+          <button type="button" role="tab" aria-selected="false" data-demo-src="/showcase?scene=airport" data-demo-img="/previews/showcase-airport.webp" data-demo-alt="Airport ramp with widebody aircraft and service vehicles, rendered by Crucible" data-demo-caption="Airport ramp with widebody stand and service trucks">Airport ramp</button>
+          <button type="button" role="tab" aria-selected="false" data-demo-src="/nature" data-demo-img="/previews/hero-teahouse.webp" data-demo-alt="Silverwater valley terrain and water reflections rendered by Crucible" data-demo-caption="Silverwater valley procedural terrain and atmosphere">Silverwater valley</button>
+          <button type="button" role="tab" aria-selected="false" data-demo-src="/object" data-demo-img="/media/cover-lab-monolith.webp" data-demo-alt="Interactive optical assembly inspection viewer in Crucible" data-demo-caption="Microscope cutaway and interactive object studio">Microscope</button>
+          <button type="button" role="tab" aria-selected="false" data-demo-src="/film" data-demo-img="/media/cover-horizon-molten.webp" data-demo-alt="Multi-shot trailer study rendered in Crucible" data-demo-caption="Oppenheimer multi-shot timeline and camera study">Oppenheimer study</button>
+        </div>
+        <div class="stage-viewport" id="hero-stage-viewport">
+          <img id="hero-stage-img" src="/previews/showcase-port.webp" width="960" height="540" alt="Container port at berth under quay cranes, rendered by Crucible" fetchpriority="high" decoding="async">
+          <div class="stage-overlay">
+            <span id="hero-stage-caption">Container port with quay cranes and live water reflections</span>
+            <div class="stage-overlay-actions">
+              <button type="button" class="button" id="hero-stage-launch">Load live 3D</button>
+              <a class="button quiet" id="hero-stage-open" href="/showcase?scene=port">Open fullscreen</a>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -202,10 +211,10 @@
       <div class="install-head">
         <div>
           <h2 id="install-title">Install &amp; connect</h2>
-          <p class="lede">Open Crucible Studio in the browser, install the npm SDK, or connect the MCP server to your AI agent.</p>
+          <p class="lede">Install the npm SDK to embed Crucible in any page, or connect the MCP server to your AI agent.</p>
         </div>
         <div class="actions">
-          <a class="button" href="https://studio.codepawl.com">Open Crucible Studio</a>
+          <a class="button" href="/showcase">Open live showcase</a>
           <a class="button quiet" href="/docs#connect-mcp">Full setup guide</a>
         </div>
       </div>
@@ -237,21 +246,6 @@
     </div>
   </section>
 
-  <section class="section" id="trailer" aria-labelledby="trailer-title">
-    <div class="inner">
-      <div class="heading-row">
-        <h2 id="trailer-title">Crucible Studio in 60 seconds</h2>
-        <nav aria-label="Trailer links"><a href="https://studio.codepawl.com">Open Crucible Studio</a><a href="https://studio.codepawl.com/pricing">Plans and pricing</a></nav>
-      </div>
-      <figure class="shot trailer-shot">
-        <video controls playsinline preload="metadata" poster="/previews/crucible-studio-trailer-poster.jpg" width="1280" height="720">
-          <source src="/previews/crucible-studio-trailer.mp4" type="video/mp4">
-          Your browser does not support video playback.
-        </video>
-      </figure>
-    </div>
-  </section>
-
   <section class="section" id="code" aria-labelledby="code-title">
     <div class="inner oat-band">
       <div class="editorial-head">
@@ -261,17 +255,23 @@
         </div>
       </div>
       <div class="split">
-        <div class="code-wrap"><pre class="code-block" data-language="javascript" data-highlight-lines="6-10">import { Glaze } from '@codepawlhq/crucible';
+        <div class="code-wrap"><pre class="code-block" data-language="javascript" data-highlight-lines="8-12">import { Glaze } from '@codepawlhq/crucible';
 import { loadGltf } from '@codepawlhq/crucible/addons/gltf';
 import { loadHdri } from '@codepawlhq/crucible/addons/hdri';
+
 const { parts } = await loadGltf('/airport.glb');
 const map = await loadHdri('/sky.hdr');
+
 const renderer = new Glaze(canvas, parts, {
   hdr: true,
   ground: false,
   environment: { map },
 });
-renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class="copy" type="button" aria-label="Copy the code example"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
+
+renderer.render({
+  eye: [58, 31, 84],
+  target: [-8, 3, -18],
+});</pre><button class="copy" type="button" aria-label="Copy the code example"><svg class="icon copy-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-copy"/></svg><svg class="icon done-mark" viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-check"/></svg></button></div>
         <figure class="shot"><img src="/previews/hero-teahouse.webp" width="1280" height="720" alt="A timber teahouse beside a reflection pond, rendered by Crucible from a GLB and an HDRI" loading="lazy"></figure>
       </div>
     </div>
@@ -281,7 +281,7 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
     <div class="inner">
       <div class="heading-row">
         <h2 id="showcase-title">Showcase</h2>
-        <nav aria-label="Showcase links"><a href="https://codepawl.com/licensing">SDK &amp; licensing</a><a href="/showcase#community">Submit your work</a><a href="/showcase">Open the live scenes</a></nav>
+        <nav aria-label="Showcase links"><a href="/nature">Silverwater valley</a><a href="/object">Microscope</a><a href="/film">Oppenheimer study</a><a href="/showcase">Open all live scenes</a></nav>
       </div>
       <div class="gallery">
         <a class="media-tile" href="/showcase?scene=airport"><span class="media-frame strip-ratio"><img src="/previews/showcase-airport.webp" width="960" height="540" alt="Airport ramp, rendered by Crucible" loading="lazy"></span><span class="tile-title">Airport ramp</span><span class="tile-meta"><span>A widebody at the stand with its service trucks</span></span></a>
@@ -300,7 +300,7 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
           <a href="/docs#getting-started">Getting started</a>
           <a href="/docs#models-and-ai-agents">Models and agents</a>
           <a href="/docs#performance-and-memory">Performance and memory</a>
-          <a href="https://studio.codepawl.com">Crucible Studio</a>
+          <a href="/showcase">Live showcase</a>
           <a href="/changelog">Changelog</a>
         </nav>
       </div>
@@ -313,7 +313,6 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
           <a href="https://github.com/codepawl/crucible/issues/new?template=feedback.yml">Feedback survey</a>
           <a href="/docs">Docs</a>
           <a href="/recipes">Recipes</a>
-          <a href="https://codepawl.com/licensing">SDK &amp; licensing</a>
         </nav>
       </div>
       <div class="stack" id="sponsors">
@@ -328,7 +327,7 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
     <div class="inner closing-cta cp-closing-band">
       <h2 id="cta-band-title">Get started with Crucible</h2>
       <div class="closing-actions">
-        <a class="button" href="https://studio.codepawl.com">Open Crucible Studio</a>
+        <a class="button" href="/showcase">Explore live showcase</a>
         <a class="button quiet" href="/docs">Read docs</a>
       </div>
     </div>
@@ -350,7 +349,7 @@ renderer.render({ eye: [58, 31, 84], target: [-8, 3, -18] });</pre><button class
         <span class="footer-title">CodePawl</span>
         <a href="https://codepawl.com/">Overview</a>
         <a href="https://codepawl.com/open-source">Open source</a>
-        <a href="https://codepawl.com/licensing">Licensing</a>
+        <a href="https://codepawl.com/benchmarks/one-brick">One Brick</a>
         <a href="https://codepawl.com/updates">Updates</a>
       </nav>
       <nav class="footer-col" aria-label="Developers">

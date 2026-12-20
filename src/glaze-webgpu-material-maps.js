@@ -7,7 +7,10 @@ import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 export const MATERIAL_MAP_COUNT = 5;
 /** Bindings of group 2: texture then sampler for each map in this order, then one uniform buffer. */
 export const MATERIAL_MAP_PARAMETER_BINDING = 10;
-export const MATERIAL_MAP_PARAMETER_FLOATS = 8;
+/** 12 floats of scales and flags (packMaterialMapParameters), 4 of the height block (src/glaze-webgpu-height-map.js), 8 of the detail block, then 4 of the light block (src/glaze-webgpu-light-map.js). */
+export const MATERIAL_MAP_PARAMETER_FLOATS = 28;
+/** The detail normal map takes floats 16 to 23 (see packDetailParameters). */
+export const DETAIL_PARAMETER_OFFSET = 16;
 const MAXIMUM_ANISOTROPY = 16;
 const LINEAR_MIPMAP_NEAREST = 9985;
 const MAXIMUM_BAKED_ALPHA = 254;
@@ -36,8 +39,9 @@ export function materialMapDescriptors(material) {
   ];
 }
 
+/** True when the material takes the textured path: any of the five maps, or a detail normal map (which needs the UVs and the frame). */
 export function hasMaterialMaps(material) {
-  return materialMapDescriptors(material).some(Boolean);
+  return materialMapDescriptors(material).some(Boolean) || Boolean(material?.detailNormalMap) || Boolean(material?.lightMap);
 }
 
 /** The reason one descriptor cannot be drawn exactly as WebGL2 draws it, or null. */
@@ -87,7 +91,11 @@ export function bakesNormalSpread(descriptor, isNormalMap) {
   return isNormalMap && descriptor?.colorSpace === 'linear' && textureHasMipmaps(descriptor) && !descriptor.mipLevels;
 }
 
-/** [normalScale x, normalScale y, occlusionStrength, 0, hasNormalMap, hasMetallicRoughnessMap, hasOcclusionMap, hasEmissiveMap] */
+/**
+ * [normalScale x, normalScale y, occlusionStrength, 0, hasNormalMap, hasMetallicRoughnessMap, hasOcclusionMap, hasEmissiveMap,
+ * boxMapScale, boxMapAxis, 0, 0, then 4 height floats and 8 detail floats]. A boxMapScale above 0 projects the colour, normal, metallic-roughness and emissive maps along
+ * the object axes instead of reading UVs, as the WebGL2 shader does (src/shaders.js, sampleBox); pattern materials use it.
+ */
 export function packMaterialMapParameters(material, target = new Float32Array(MATERIAL_MAP_PARAMETER_FLOATS)) {
   const [, normal, metallicRoughness, occlusion, emissive] = materialMapDescriptors(material);
   const normalScale = material?.normalScale ?? [1, 1];
@@ -99,7 +107,26 @@ export function packMaterialMapParameters(material, target = new Float32Array(MA
   target[5] = metallicRoughness ? 1 : 0;
   target[6] = occlusion ? 1 : 0;
   target[7] = emissive ? 1 : 0;
+  target[8] = material?.boxMapScale ?? 0;
+  target[9] = material?.boxMapAxis ?? 1;
+  target[10] = 0;
+  target[11] = 0;
+  packDetailParameters(material, target);
   return target;
+}
+
+const pairOf = (value, fallback) => (Array.isArray(value) ? value : [value ?? fallback, value ?? fallback]);
+
+/**
+ * Floats 16 to 23: [detailNormalScale x, y, detailUvScale u, v, hasDetailNormalMap, detailRoughnessStrength, 0, 0]. A material
+ * without a detail map leaves them zero, which the shader reads as no detail.
+ */
+function packDetailParameters(material, target) {
+  target.fill(0, DETAIL_PARAMETER_OFFSET, DETAIL_PARAMETER_OFFSET + 8);
+  if (!material?.detailNormalMap) return;
+  const [scaleX, scaleY] = pairOf(material.detailNormalScale, 1);
+  const [uvScaleX, uvScaleY] = pairOf(material.detailUvScale, 1);
+  target.set([scaleX, scaleY, uvScaleX, uvScaleY, 1, material.detailRoughnessStrength ?? 0], DETAIL_PARAMETER_OFFSET);
 }
 
 function descriptorSize(descriptor) {

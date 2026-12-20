@@ -68,7 +68,7 @@ import { wedgeOperation } from '../src/agent-wedge.js';
 import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-asset-limits.js';
 import { describeMarks, validateMarks } from '../src/agent-annotate.js';
 import { createSceneQuery } from '../src/scene-query.js';
-import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
+import { MOTION_NOT_SET_HINT, recipeMoves, volumeMoves } from '../src/motion-hint.js';
 import { blendSnapshotOver, drawOverlayCanvas, mixFrameTowardColour, snapshotFrame } from './frame-compositor.js';
 import { auditOverlayLayout, paintOverlayShot, projectWithViewProjection } from '../src/canvas2d-overlay.js';
 import { createCalloutCentres } from '../src/film-overlays.js';
@@ -76,6 +76,7 @@ import { drawnBoundsOf } from '../src/posed-bounds.js';
 import { OVERLAY_FONT_FAMILY, OVERLAY_FONT_WEIGHTS } from '../src/overlay-fonts.js';
 import { paintFrameOverlay, frameOverlayImageIds } from '../src/frame-overlay.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
+import { createWebGpuPreviewRenderer, prepareWebGpuPreview, webGpuFrameRefusal, webGpuMaterialMapKey, webGpuPreviewPrepared, webGpuRendererLost, webGpuSceneRefusal } from './agent-preview-webgpu.js';
 
 // Open scenes by sessionId, least recently used first. One canvas serves them all, so at most one record owns a renderer;
 // a call on another scene hands the canvas over (the scene data stays, the renderer is rebuilt).
@@ -87,6 +88,8 @@ const evictedSessions = [];
 // Why each remembered evicted scene was closed, so a later call with its ID can say it.
 const evictionReasons = {};
 let canvas = document.querySelector('canvas');
+// The kind of context the canvas gave ('webgl2' or 'webgpu'), or null for a fresh canvas.
+let canvasContext = null;
 
 function sessionError(sessionId) {
   const openSessionIds = [...records.keys()];
@@ -120,7 +123,7 @@ function requireSession(sessionId, options) {
   const record = lookupSession(sessionId, options);
   if (record.renderer || leasedRecord) return record;
   releaseOtherRenderers(record);
-  record.renderer = initializeRenderer(record.scene, record.options);
+  record.renderer = initializeRenderer(record.scene, record.options, record.webGl2Pin);
   record.rendererTopology = record.scene.topologyRevision;
   record.rendererClay = Boolean(record.scene.environment.clay);
   record.rendererTextured = sceneIsTextured(record.scene);
@@ -275,6 +278,7 @@ function viewProblems(record, camera, exposure, { placement = false, shadowCasca
 
 function renderInfo(renderer, viewWarnings = []) {
   const diagnostics = liftFindings([...(renderer.diagnostics ?? []), ...viewWarnings]);
+  if (renderer.previewBackend === 'webgpu') return webGpuRenderInfo(renderer, diagnostics);
   const context = renderer.context;
   const debug = context.getExtension('WEBGL_debug_renderer_info');
   return {
@@ -293,6 +297,32 @@ function renderInfo(renderer, viewWarnings = []) {
     morphTextures: renderer.morphTextures?.size ?? 0,
     gpuBuffers: renderer.buffers?.length ?? 0,
     drawBatches: renderer.batches?.length ?? 0,
+    renderer: 'webgl2',
+    ...(renderer.previewFallback ? { rendererFallback: renderer.previewFallback } : {}),
+    ...(diagnostics.length ? { diagnostics } : {}),
+  };
+}
+
+function webGpuRenderInfo(renderer, diagnostics) {
+  return {
+    graphics: renderer.graphics,
+    estimatedBytes: renderer.memoryPlan.estimatedBytes,
+    bloom: renderer.memoryPlan.bloom,
+    requiredMemoryMiB: renderer.memoryPlan.requiredMemoryMiB,
+    width: canvas.width,
+    height: canvas.height,
+    samples: renderer.samples,
+    hdr: renderer.hdr,
+    depth: false,
+    // The same counts the WebGL2 renderer reports, so a look shows geometry and buffers coming and going on either renderer.
+    // Skins and morphs draw on WebGL2 in the preview, so a WebGPU scene has no skin or morph textures.
+    geometryBuffers: new Set(renderer.sceneParts.map(part => part.geometry)).size,
+    materialTextures: renderer.gpuTextures?.length ?? 0,
+    skinTextures: 0,
+    morphTextures: 0,
+    gpuBuffers: renderer.gpuBuffers?.length ?? 0,
+    drawBatches: renderer.batches?.length ?? 0,
+    renderer: 'webgpu',
     ...(diagnostics.length ? { diagnostics } : {}),
   };
 }
@@ -443,7 +473,7 @@ function rebuildRenderer(record) {
   record.renderer.dispose();
   record.renderer = null;
   resetCanvas();
-  record.renderer = initializeRenderer(record.scene, record.options);
+  record.renderer = initializeRenderer(record.scene, record.options, record.webGl2Pin);
   record.shadowKey = null;
 }
 
@@ -531,9 +561,12 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
   // A heavy edit ranks its coplanar triangles right after it returns (#2905); a frame never draws them unranked.
   record.scene.settleFlush?.();
   if (!record.renderer) throw new Error('The scene renderer is leased to a render job.');
-  if (record.renderer.context.isContextLost()) {
+  if (record.renderer.previewBackend === 'webgpu' && webGpuRendererLost(record.renderer)) {
+    pinWebGl2(record, 'the WebGPU device was lost');
+  } else if (record.renderer.previewBackend !== 'webgpu' && record.renderer.context.isContextLost()) {
     throw new Error('The render context was lost. Export the recipe and dispose this session.');
   }
+  syncPreviewRenderer(record, frameOptions);
   // Shrink the existing target first so a smaller look can recover a staging-budget failure.
   record.renderer.resize();
   if (frameOptions.referenceImages !== undefined) syncReferenceImages(record, frameOptions.referenceImages);
@@ -543,7 +576,9 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
     const textured = sceneIsTextured(record.scene);
     // replaceParts refuses skinned and morphed parts, so an edited imported part takes a new renderer as well.
     const replacedInPlace = textured && record.rendererTextured && replacedBesideTextures(record);
-    if (!replacedInPlace && (textured || record.rendererTextured || record.asset || record.options.referenceParts?.length || hasDeformingOrMorphChange(record.renderer, renderParts))) {
+    // The WebGPU renderer takes its parts at construction, so a new layout builds a new one.
+    const rebuilds = textured || record.rendererTextured || record.asset || record.options.referenceParts?.length || record.renderer.previewBackend === 'webgpu';
+    if (!replacedInPlace && (rebuilds || hasDeformingOrMorphChange(record.renderer, renderParts))) {
       rebuildRenderer(record);
     } else if (!replacedInPlace) {
       record.renderer.replaceParts(renderParts);
@@ -551,6 +586,9 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
     record.rendererTextured = textured;
     record.rendererTopology = record.scene.topologyRevision;
     record.rendererClay = clayActive;
+    record.renderer.resize();
+  } else if (record.renderer.previewBackend === 'webgpu' && record.renderer.materialMapKey !== webGpuMaterialMapKey(renderParts, record.scene.environment.viewTransform)) {
+    rebuildRenderer(record);
     record.renderer.resize();
   } else {
     record.renderer.updateParts(renderParts);
@@ -583,7 +621,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
     record.renderer.shadowsDirty = true;
     record.shadowKey = shadowKey;
   }
-  record.renderer.world = environment.world;
+  if (record.renderer.previewBackend !== 'webgpu') record.renderer.world = environment.world;
   syncMeshBlend(record);
   const postPasses = record.scene.postPasses ?? [];
   record.renderer.userPasses?.set(postPasses);
@@ -594,7 +632,55 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
   const drawnEffects = renderOptions.effects ?? effects;
   const stagedEffects = stage?.exposure === undefined ? drawnEffects : { ...drawnEffects, exposure: stage.exposure };
   const frame = { ...camera, environment: agentLitEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: stage?.exposure ?? effects.exposure, ...(stage?.flatBackground ? { flatBackground: displayExactClear(stage.flatBackground, record.renderer.hdr).slice(0, 3) } : {}), time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(stagedEffects, camera) };
+  // passTime only sets the clock of user passes, which a WebGPU scene never has, so it does not hold the frame back.
+  const frameRefusal = record.renderer.previewBackend === 'webgpu' ? webGpuFrameRefusal({ ...frame, passTime: undefined }) : null;
+  if (frameRefusal) {
+    pinWebGl2(record, frameRefusal);
+    return prepareDraw(record, time, camera, frameOptions);
+  }
   return { frame, objectMotion, postPasses };
+}
+
+// What a draw asks for that only the WebGL2 renderer has, known before the frame is built.
+function webGl2OnlyDrawRequest({ stage, objectMotion, pass }) {
+  if (pass) return `the ${pass} view draws on WebGL2`;
+  if (stage) return 'a timeline shot draws on WebGL2';
+  if (objectMotion) return 'object motion blur draws on WebGL2';
+  return null;
+}
+
+// A frame WebGPU cannot draw keeps the scene on WebGL2 until its next edit, so the looks between two edits match.
+function pinWebGl2(record, reason) {
+  record.webGl2Pin = { revision: record.scene.revision, reason };
+}
+
+function cachedRendererChoice(record) {
+  const { scene, options, webGl2Pin } = record;
+  const cached = record.rendererChoice;
+  if (cached && cached.revision === scene.revision && cached.topology === scene.topologyRevision && cached.options === options && cached.pin === webGl2Pin) {
+    return cached.choice;
+  }
+  const choice = previewRendererChoice(scene, options, webGl2Pin);
+  record.rendererChoice = { revision: scene.revision, topology: scene.topologyRevision, options, pin: webGl2Pin, choice };
+  return choice;
+}
+
+// Under `auto` an edit can move a scene between WebGPU and WebGL2. The WebGPU renderer also takes `world` at construction.
+function syncPreviewRenderer(record, frameOptions) {
+  if (record.options.renderer !== 'auto') return;
+  const drawRefusal = record.renderer.previewBackend === 'webgpu' ? webGl2OnlyDrawRequest(frameOptions) : null;
+  if (drawRefusal) pinWebGl2(record, drawRefusal);
+  const choice = cachedRendererChoice(record);
+  const current = record.renderer.previewBackend ?? 'webgl2';
+  if (choice.renderer === 'webgl2' && current === 'webgl2') {
+    record.renderer.previewFallback = choice.reason;
+    return;
+  }
+  if (choice.renderer === 'webgpu' && current === 'webgpu' && record.renderer.world === Boolean(record.scene.environment.world)) return;
+  rebuildRenderer(record);
+  record.rendererTopology = record.scene.topologyRevision;
+  record.rendererClay = Boolean(record.scene.environment.clay);
+  record.rendererTextured = sceneIsTextured(record.scene);
 }
 
 function renderPreparedFrame(record, { frame, objectMotion, postPasses }) {
@@ -617,7 +703,8 @@ function renderPreparedFrame(record, { frame, objectMotion, postPasses }) {
     record.renderer.render({ ...frame, pass: 'objectId', previousCamera: undefined });
   }
   record.renderer.render(frame);
-  const error = record.renderer.context.getError();
+  // WebGPU reports a bad draw through the device's error scopes and its lost promise, not a polled code.
+  const error = record.renderer.previewBackend === 'webgpu' ? 0 : record.renderer.context.getError();
   if (error !== 0) {
     throw new Error(`WebGL render failed with error ${error}.`);
   }
@@ -738,6 +825,8 @@ function drawTimelineShot(record, { motionTime, cameraOverrides, depthOfFieldOve
 // The radius of each node's `blend`, by part name. Checked again only when the scene revision changes; a bad value throws here
 // with the field's message, which the render reports.
 function syncMeshBlend(record) {
+  // Mesh blend is installed on the WebGL2 renderer only; a scene that blends draws there (webGl2OnlyPreviewFeature).
+  if (!record.renderer.meshBlend) return;
   if (record.blendRevision === record.scene.revision && record.blendRenderer === record.renderer) return;
   record.blendRevision = record.scene.revision;
   record.blendRenderer = record.renderer;
@@ -751,9 +840,11 @@ function syncMeshBlend(record) {
 const PROFILE_FRAME_SECONDS = 1 / 60;
 
 // effects.autoExposure picks its exposure from a drawn frame, so scene_inspect draws one at time 0 and reports what the meter chose.
+// The WebGPU meter runs on the GPU and answers only through an asynchronous read, so this synchronous report measures on WebGL2 until the next edit.
 function reportChosenExposure(record, inspection) {
   const autoExposure = inspection.look?.autoExposure;
   if (!autoExposure || !record.renderer) return;
+  if (record.renderer.previewBackend === 'webgpu') pinWebGl2(record, 'the chosen exposure is read from the WebGL2 meter');
   draw(record, 0);
   const chosen = record.renderer.autoExposure;
   if (chosen) autoExposure.chosen = { exposure: chosen.exposure, target: chosen.target, meteredLuminance: chosen.luminance };
@@ -762,6 +853,11 @@ function reportChosenExposure(record, inspection) {
 // What the scene costs to draw as it stands: frame time over real frames at the preview size, the draw calls and triangles
 // the GPU receives in one frame, the texture memory the renderer holds and the nodes with the most triangles.
 function profileScene(record, frames) {
+  // The frame timer reads WebGL2 queries, so a profile measures the scene on WebGL2 until its next edit.
+  if (record.renderer.previewBackend === 'webgpu') {
+    pinWebGl2(record, 'a profile measures the WebGL2 renderer');
+    draw(record, 0);
+  }
   const { renderer } = record;
   const measured = profileFrames({ context: renderer.context, frames, drawFrame: index => draw(record, index * PROFILE_FRAME_SECONDS) });
   return {
@@ -888,8 +984,10 @@ function composeAnnotatedPng({ labels, overlays, width, height, camera, viewProj
   };
 }
 
+// A canvas keeps the first kind of context it gave, so a swap between WebGL2 and WebGPU takes a new canvas.
 function resetCanvas() {
-  canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+  if (canvasContext !== 'webgpu') canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+  canvasContext = null;
   const replacement = document.createElement('canvas');
   canvas.replaceWith(replacement);
   canvas = replacement;
@@ -926,16 +1024,15 @@ function coplanarCarryFor(scene) {
   return { held: coplanarHeldByScene.get(scene), key: () => (scene.motionTime == null ? undefined : scene.revision) };
 }
 
-function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = false, tier = 'realtime', referenceParts = [] }) {
-  probeSnippets(scene);
+// The options both renderers take for a scene. The WebGL2 renderer adds a readable depth target for its depth effects and passes.
+function sceneRendererOptions(scene, { memoryBudgetMiB, backend, transparent = false, tier = 'realtime' }) {
   const placement = automaticGroundPlacement(scene);
   const renderParts = drawnSceneParts(scene);
   const hasBlendedWater = renderParts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
-  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...renderParts, ...referenceParts], {
+  return {
     ground: placement ? createAgentGround(placement) : false,
     hdr: true,
     compactColor: !hasBlendedWater,
-    depth: true,
     world: scene.environment.world,
     environment: agentLitEnvironment(renderParts, scene.environment, Boolean(placement)),
     shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, scene.parts), scene.environment.lightDirection),
@@ -949,6 +1046,76 @@ function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = fal
     transparent,
     // Every preview and job frame is read back or exported, so none may draw with the fallback post program of a build in flight (#1767).
     exactFrames: true,
+  };
+}
+
+// The preview wires these into the WebGL2 renderer only, so a scene that uses one draws on WebGL2 under `auto` (#4364). What a
+// frame asks for (a pass, a post effect, line art, rain) is judged per frame by webGpuFrameRefusal instead.
+function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts = [], importedAsset = false }) {
+  if (transparent) return 'a transparent preview grades its alpha on WebGL2';
+  if (referenceParts.length) return 'reference images draw on WebGL2';
+  // Pattern textures bake into texture maps that the WebGPU support check reads one by one.
+  if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
+  if (scene.parts.some(part => isLiveGeometry(part.geometry))) return 'geometry that changes every frame draws on WebGL2';
+  if (scene.environment.frameOverlay) return 'the frame overlay draws on WebGL2';
+  if (scene.environment.wind) return 'wind draws on WebGL2';
+  if (scene.environment.rain) return 'rain draws on WebGL2';
+  if (scene.environment.lines) return 'line art draws on WebGL2';
+  if (scene.postPasses?.length) return 'user passes run on WebGL2';
+  if (scene.pixelGrid) return 'the pixel grid draws on WebGL2';
+  if (agentSceneModuleLoaded('waterReflection') && agentSceneModule('waterReflection').wetMirrorSurface(scene.parts)) return 'the wet-ground mirror draws on WebGL2';
+  if (scene.exportRecipe?.().nodes?.some(node => node.blend !== undefined)) return 'mesh blend draws on WebGL2';
+  return null;
+}
+
+// Which renderer draws the scene: WebGL2 unless the page asked for `auto`, and under `auto` WebGPU when nothing above or in the
+// WebGPU support check holds it back. A frame WebGPU refused pins the scene to WebGL2 until its next edit (`pin`).
+function previewRendererChoice(scene, options, pin = null) {
+  if (options.renderer !== 'auto') return { renderer: 'webgl2' };
+  if (pin && pin.revision === scene.revision) return { renderer: 'webgl2', reason: pin.reason };
+  const reason = webGl2OnlyPreviewFeature(scene, options)
+    ?? webGpuSceneRefusal([...drawnSceneParts(scene), ...placedGroundParts(scene)], sceneRendererOptions(scene, options));
+  return reason ? { renderer: 'webgl2', reason } : { renderer: 'webgpu' };
+}
+
+// The automatic floor is a part like any other, so the support check judges its material too.
+function placedGroundParts(scene) {
+  const placement = automaticGroundPlacement(scene);
+  return placement ? [createAgentGround(placement)] : [];
+}
+
+function initializeRenderer(scene, options, pin = null) {
+  probeSnippets(scene);
+  const choice = previewRendererChoice(scene, options, pin);
+  if (choice.renderer === 'webgpu') {
+    try {
+      return initializeWebGpuRenderer(scene, options);
+    } catch (error) {
+      resetCanvas();
+      choice.renderer = 'webgl2';
+      choice.reason = `the WebGPU renderer failed to start: ${error.message}`;
+    }
+  }
+  const renderer = initializeWebGl2Renderer(scene, options);
+  if (choice.reason) renderer.previewFallback = choice.reason;
+  return renderer;
+}
+
+function initializeWebGpuRenderer(scene, options) {
+  if (canvasContext && canvasContext !== 'webgpu') resetCanvas();
+  canvasContext = 'webgpu';
+  const renderer = createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), { ...sceneRendererOptions(scene, options), viewTransform: scene.environment.viewTransform });
+  return installCoplanarDiagnostics(renderer, null, coplanarCarryFor(scene));
+}
+
+function initializeWebGl2Renderer(scene, options) {
+  if (canvasContext && canvasContext !== 'webgl2') resetCanvas();
+  canvasContext = 'webgl2';
+  const { referenceParts = [] } = options;
+  const renderParts = drawnSceneParts(scene);
+  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...renderParts, ...referenceParts], {
+    ...sceneRendererOptions(scene, options),
+    depth: true,
   }))), null, coplanarCarryFor(scene));
   // Wet ground with puddles mirrors the scene in them: the parts the scene flagged get the mirror picture (src/water-reflection.js).
   if (agentSceneModuleLoaded('waterReflection')) {
@@ -1015,14 +1182,15 @@ function objectMotionFor(record, motionTime, forVelocity = false) {
   return { current, previous };
 }
 
-function createPreview(scene, { sessionId, memoryBudgetMiB, backend, transparent = false, tier = 'realtime', lastApplyDiff = null }, asset, placedAssets, sequenceFrames) {
+function createPreview(scene, { sessionId, memoryBudgetMiB, backend, transparent = false, tier = 'realtime', lastApplyDiff = null, renderer: requestedRenderer = 'webgl2' }, asset, placedAssets, sequenceFrames) {
   if (leasedRecord) throw new Error('The scene renderer is leased to a render job.');
   validatePreviewCamera(scene.camera);
+  const options = { memoryBudgetMiB, backend, transparent, tier, renderer: requestedRenderer, importedAsset: Boolean(asset) || Boolean(placedAssets?.size ?? placedAssets?.length) };
   let renderer;
   try {
     releaseOtherRenderers(null);
-    renderer = initializeRenderer(scene, { memoryBudgetMiB, backend, transparent, tier });
-    const record = { scene, renderer, asset, placedAssets, sessionId, options: { memoryBudgetMiB, backend, transparent, tier },
+    renderer = initializeRenderer(scene, options);
+    const record = { scene, renderer, asset, placedAssets, sessionId, options,
       checkpoints: new Map(), evictedCheckpointIds: [], branches: createBranchStore(), rendererTopology: scene.topologyRevision, rendererClay: Boolean(scene.environment.clay), rendererTextured: sceneIsTextured(scene), sequenceFrames,
       fallbackBvhCache: null, lastApplyDiff };
     draw(record);
@@ -1061,8 +1229,9 @@ function previewKtx2Decoder(preferRgba = false) {
 }
 
 // An agent cannot pass loadGltf options, so a limit error names the catalog limits instead of "Fix: pass { ... }".
-async function parseCatalogAsset(buffer, { checkMesh = false } = {}) {
-  const options = checkMesh ? ASSET_DECODE_LIMITS_WITH_MESH_CHECKS : ASSET_DECODE_LIMITS;
+async function parseCatalogAsset(buffer, { checkMesh = false, largeScene = false } = {}) {
+  const defaults = checkMesh ? ASSET_DECODE_LIMITS_WITH_MESH_CHECKS : ASSET_DECODE_LIMITS;
+  const options = largeScene ? { ...defaults, maxVertices: 3000000, maxBytes: 256 * 1024 * 1024 } : defaults;
   try {
     try {
       return await parseGltf(buffer, { ...options, decoders: { ktx2: previewKtx2Decoder() } });
@@ -1082,13 +1251,13 @@ function disposePlacedAssets(pool) {
 
 // A recipe that places catalog assets arrives with their bytes, keyed by asset id. Copy 0 serves every still placement and
 // each placement that plays a clip takes a copy of its own, since a pose is state of one decoded asset.
-async function loadPlacedAssets(pool, value, assetData) {
+async function loadPlacedAssets(pool, value, assetData, largeScene = false) {
   for (const { id, copies } of recipeAssetNeeds(value)) {
     for (let copy = 0; copy < copies; copy++) {
       const key = assetCopyKey(id, copy);
       if (pool.has(key)) continue;
       if (!assetData?.[id]) throw new Error(`Asset ${id.slice(0, 12)} was not supplied. Check asset_catalog for its id.`);
-      pool.set(key, await parseCatalogAsset(bytesFromBase64(assetData[id]).buffer));
+      pool.set(key, await parseCatalogAsset(bytesFromBase64(assetData[id]).buffer, { largeScene }));
     }
   }
 }
@@ -1653,7 +1822,13 @@ window.__agentPreview = {
   },
   // The part and material names an ID matte can name, read from the loaded scene so a job submit can refuse a name no frame will contain.
   matteTargets({ sessionId }) {
-    const { passSupport } = requireSession(sessionId).renderer;
+    const record = requireSession(sessionId);
+    // The pass tables live on the WebGL2 renderer, which every render job draws with.
+    if (record.renderer?.previewBackend === 'webgpu') {
+      pinWebGl2(record, 'a render job reads its ID matte names from the WebGL2 renderer');
+      draw(record);
+    }
+    const { passSupport } = record.renderer;
     return { objectNames: passSupport.objectNames(), materialNames: Object.keys(passSupport.cryptomatteManifest().materials) };
   },
   suspend({ sessionId }) {
@@ -1669,7 +1844,7 @@ window.__agentPreview = {
     if (leasedRecord !== record) throw new Error('Scene renderer is already active.');
     leasedRecord = null;
     try {
-      record.renderer = initializeRenderer(record.scene, record.options);
+      record.renderer = initializeRenderer(record.scene, record.options, record.webGl2Pin);
       record.rendererTopology = record.scene.topologyRevision;
       record.rendererTextured = sceneIsTextured(record.scene);
       record.shadowKey = null;
@@ -1725,7 +1900,7 @@ window.__agentPreview = {
       ? { ...record.scene.effects, depthOfField: { ...record.scene.effects.depthOfField, ...depthOfFieldOverrides } }
       : undefined;
     const outputFramebuffer = floatOutput && !pass ? record.floatModule.outputFor(record, canvas).framebuffer : undefined;
-    const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, passFloat, previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
+    const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, ...(passFloat ? { passFloat } : {}), previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
       ...(brightness === 1 || dipColor ? {} : { fade: 1 - brightness }), ...(shotEffects ? { effects: shotEffects } : {}), ...(loop ? { loop } : {}), ...(stage ? { stage } : {}) });
     const wireframe = pass === 'wireframe' ? record.wireframeModule.withWireframe(record.renderer, drawFrame) : drawFrame();
     // One composite point: the saved outgoing frame goes over the incoming one, then a coloured dip mixes toward its colour.
@@ -1779,13 +1954,13 @@ window.__agentPreview = {
     const pool = new Map();
     try {
       await loadAllAgentSceneModules();
-      await loadPlacedAssets(pool, input.recipe, input.assetData);
+      await loadPlacedAssets(pool, input.recipe, input.assetData, input.largeScene);
       const sequenceFrames = await loadSequenceFrames(new Map(), input.sequenceData);
       // Placed assets are decoded on this thread, so the scene is built here and not on the kernel worker.
       return await afterMeshBooleans(input.recipe, () => {
         startBuildReport();
         const startedAt = performance.now();
-        const scene = createAgentScene(input.recipe, {}, { assets: pool, sequenceFrames, bvhCache: createSceneBvhCache() });
+        const scene = createAgentScene(input.recipe, {}, { assets: pool, largeScene: input.largeScene, sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, pool, sequenceFrames);
       });
@@ -1795,6 +1970,8 @@ window.__agentPreview = {
     }
   },
   create(input) {
+    // The first `auto` scene opens WebGPU (or learns why it cannot), once per page; later scenes choose without waiting.
+    if (input.renderer === 'auto' && !webGpuPreviewPrepared()) return prepareWebGpuPreview().then(() => this.create(input));
     registerLookData(input.lookData);
     registerGridData(input.gridData);
     if (recipeAssetNeeds(input.recipe).length) return this.createWithAssets(input);
@@ -1802,8 +1979,8 @@ window.__agentPreview = {
     const build = sequenceFrames => {
       startBuildReport();
       const startedAt = performance.now();
-      if (!useKernelWorkers()) {
-        const scene = createAgentScene(input.recipe, {}, { sequenceFrames, bvhCache: createSceneBvhCache() });
+      if (input.largeScene || !useKernelWorkers()) {
+        const scene = createAgentScene(input.recipe, {}, { largeScene: input.largeScene, sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, undefined, sequenceFrames);
       }
@@ -1815,6 +1992,8 @@ window.__agentPreview = {
     return afterMeshBooleans(input.recipe, () => (input.sequenceData ? loadSequenceFrames(new Map(), input.sequenceData).then(build) : build(new Map())));
   },
   async createAsset(input) {
+    // An asset scene asks the page for WebGPU like any other `auto` scene (#4350).
+    if (input.renderer === 'auto') await prepareWebGpuPreview();
     const bytes = bytesFromBase64(input.data);
     let asset;
     try {
@@ -2120,7 +2299,7 @@ window.__agentPreview = {
     const recipe = typeof record.scene.exportRecipe === 'function' ? record.scene.exportRecipe() : null;
     const canSample = typeof record.scene.sampleMotion === 'function' && Boolean(
       info?.motion || info?.physics || info?.particles || info?.billboards || info?.textureSequences?.length
-      || recipe?.motion || recipe?.physics || recipe?.particles || recipe?.environment?.localVolumes?.some(volume => volume.frames),
+      || recipe?.motion || recipe?.physics || recipe?.particles || recipe?.environment?.localVolumes?.some(volumeMoves),
     );
     if (!hasPerMarkTime || !canSample) {
       const query = sceneQueryFor(record);

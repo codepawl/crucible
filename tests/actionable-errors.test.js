@@ -214,7 +214,6 @@ const RAW_THROWS_LEFT = {
   'src/agent-scene-assets.js': [
     "'This recipe puts a graph on a placed as",
     "'This recipe places catalog assets, whic",
-    "`A scene places at most ${ASSET_PLACEMEN",
     "`Asset ${assetId.slice(0, 12)} copy ${co",
     "`Placed assets expand to ${generatedNode",
   ],

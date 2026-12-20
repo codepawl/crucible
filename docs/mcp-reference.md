@@ -28,7 +28,7 @@ The npm package holds a prebuilt server and browser preview, so a source checkou
 
    Run it with `npx crucible-mcp --backend gpu --memory 192`. For a standalone launch, use `npx --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192`. Add `@<version>` after the package name to pin one. `crucible-mcp --help` lists options.
 
-2. For trees with scanned bark and leaves, download the `vegetation-scans` pack (3.8 MB, CC0) from the [Marketplace](https://crucible.codepawl.com/marketplace.html). Unzip it into its own folder under one packs folder and add `--packs`:
+2. For trees with scanned bark and leaves, fetch the `vegetation-scans` pack (3.8 MB, CC0) listed on the [showcase](https://crucible.codepawl.com/showcase). Unzip it into its own folder under one packs folder and add `--packs`:
 
    ```powershell
    npx crucible-mcp --backend gpu --memory 256 --packs C:/projects/my-scene/packs
@@ -71,6 +71,7 @@ A value of `--memory` above the maximum is refused at launch with the maximum fo
 | Scene the budget cannot hold | The error gives fixes the agent can take in that call: set baked textures to 512, use fewer textures, or remove parts |
 | Scene still too big | The error names the `--memory` the operator restarts with, or says the machine cannot reach it |
 | Who sets it | No tool takes a memory argument, so the budget stays the operator's |
+| Which device draws | `scene_capabilities` `preview.renderer` is the renderer the server asks for and `preview.lastDraw` the device of the latest draw (`renderer`, `graphics`, `rendererFallback`); a job result carries `metrics.renderer` ([device policy](https://crucible.codepawl.com/device-policy.md)) |
 
 The memory guard of a render job or review follows `--memory`. The job fails when either limit passes. So 384 and below keep the old 512 and 256, and a larger `--memory` raises both. The error names the limit that tripped and, while `--memory` can still go up, the maximum for this machine.
 
@@ -123,6 +124,14 @@ npx @gltf-transform/cli copy tree_01_1k.gltf tree_01.glb
 A recipe places a catalog asset with an `asset` node field (see [the scene guide](agent-scene.md#placed-catalog-assets)).
 
 ### Asset names
+
+### Check the size of a scene before opening it
+
+{since 0.30.0} Send `scene_create` with `{ "recipe": …, "estimateOnly": true }` to see which budgets a shot crosses. The estimate resolves catalog names and reports the pinned recipe size, distinct placed GLBs, placements, animated placements, tracks, key counts, largest files and estimated texture MiB. It opens no preview or session. Use the same request without `estimateOnly` to build. The report counts top-level tracks and placed GLBs. It does not predict GPU memory, generated children, IK keys, normalized recipe growth, other sources such as image sequences, or successful rendering.
+
+For a dense local assembly, start the server with `--large-scenes on`. This is a host choice. The default is off. The flag raises the stdio line from 2 to 16 MiB and the recipe from 1 to 12 MiB. A line beyond the limit is discarded through its newline. The server reports a JSON-RPC error with null ID and accepts the next line. The bundled client checks the limit before writing. Keep each scene under 4096 authored nodes. In this mode a scene can expand to 16384 nodes including generated parts, with at most 4096 placements of 96 different assets. Up to 16 placements may play independent clips. A placed GLB supports up to 3 million vertices. Ordinary motion tracks allow up to 512 tracks, 1024 keys per track and 65536 total keys.
+
+The combined asset ceiling stays at 64 MiB by default. For example, on a machine with enough memory for a 118 MiB model, use `--large-scenes on --max-asset-bytes 134217728`. Placed GLB data for scene creation and render jobs travels to the preview page in chunks of at most 4 MiB of base64. The full data and decoded meshes still need memory. Reduce the assets if preview memory is tight. Large mode is for procedural recipes. It does not raise separate limits on imported asset scenes, edit batches or other tools.
 
 The asset ID is the SHA-256 of the file, so it changes on every re-export. A placement can name the file instead, with `asset: { "name": "sheep_body.glb" }` in `scene_create` and in a `scene_apply` add-node, or `assetName` beside `format` in the `scene_create_asset` recipe. Pass exactly one of `id` and `name`.
 
@@ -704,7 +713,7 @@ The agent cannot add a note of its own, because the server only collects the fai
 | Unique geometry vertices | 250000 |
 | Unique geometry buffers | 32 MiB |
 | Recipe or command JSON | 1 MiB |
-| Incoming stdio buffer | 2 MiB |
+| Incoming stdio buffer | 2 MiB, or 16 MiB with `--large-scenes on` |
 | Preview dimensions | 64 to 1024 pixels per dimension (image jobs: up to 3840x2160, stills and video up to 1920x1080) |
 | Default preview dimensions | 768 by 512 pixels |
 | PNG payload | 1 MiB |

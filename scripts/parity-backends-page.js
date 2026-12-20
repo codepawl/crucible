@@ -7,7 +7,10 @@ import { fitAgentShadow, resolveAgentShadow } from '../src/agent-look.js';
 import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { agentGroundPlacement, createAgentGround } from '../src/agent-ground.js';
 import { clayPartsFor } from '../src/clay-look.js';
+import { installCameraEffects, effectsWithFStop } from '../src/camera-effects.js';
+import { effectsNeedingDepth } from '../src/file-scene-depth.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
+import { geometryBoundingSphere } from '../src/render-culling.js';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import { loadViewTransformForRendererOptions } from '../src/view-transform-loading.js';
 import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-catalog.js';
@@ -54,7 +57,45 @@ function rendererOptionsFor(scene, parts, placement) {
 // The renderers read the exposure from `frame.exposure`; `effects.exposure` is only the recipe's record of it, and the support check counts it as a post effect.
 function frameFor(scene, options, time) {
   const { exposure, ...effects } = scene.effects;
-  return { ...scene.camera, environment: options.environment, effects, exposure, time, lines: scene.environment.lines };
+  // A camera with an f-stop turns the lens blur on through effects, as the MCP preview does; neither renderer reads fStop off the frame.
+  return { ...scene.camera, environment: options.environment, effects: effectsWithFStop(effects, scene.camera), exposure, time, lines: scene.environment.lines };
+}
+
+// WebGL2 draws depth of field in an optional stage that reads the scene depth, and skips ambient occlusion without a depth target:
+// the MCP preview builds its WebGL2 renderer with depth and the stages for every frame, so a frame that reads the depth does here.
+function createWebGl2Renderer(canvas, parts, options, frame) {
+  if (effectsNeedingDepth(frame.effects).length === 0) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
+  return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2', depth: true }).then(installCameraEffects);
+}
+
+// A scene's `patch` sets what a recipe cannot: renderer options (`rendererOptions`) and part fields (`partFields`, a list of
+// { names, fields }). The fields object is shared by the parts it names, so a clipPlanes array given there is one array for
+// all of them, which is what the batching by array needs, and both backends get the same.
+function applyParityPatch(parts, patch) {
+  const fieldsByName = new Map();
+  for (const { names, fields } of patch.partFields ?? []) {
+    for (const name of names) fieldsByName.set(name, fields);
+  }
+  return parts.map(part => (fieldsByName.has(part.name) ? withPatchedFields(part, fieldsByName.get(part.name)) : part));
+}
+
+// The eight corners of a box (bit 0 is x, bit 1 is y, bit 2 is z) and two outward triangles for each of its six faces.
+const BOX_TRIANGLES = new Uint32Array([1, 3, 7, 1, 7, 5, 0, 4, 6, 0, 6, 2, 2, 6, 7, 2, 7, 3, 0, 1, 5, 0, 5, 4, 4, 5, 7, 4, 7, 6, 0, 2, 3, 0, 3, 1]);
+
+// The coarse shadow level of `shadowLodsBox`: the bounding box of the part's own geometry. Geometry cannot cross from the harness as JSON.
+function boundingBoxGeometry(geometry) {
+  const { minimum, maximum } = geometryBoundingSphere(geometry);
+  const positions = new Float32Array(24);
+  for (let corner = 0; corner < 8; corner++) {
+    for (let axis = 0; axis < 3; axis++) positions[corner * 3 + axis] = (corner >> axis) & 1 ? maximum[axis] : minimum[axis];
+  }
+  return { positions, normals: new Float32Array(24), uvs: new Float32Array(16), indices: BOX_TRIANGLES };
+}
+
+// `shadowLodsBox: error` gives the part shadow levels: its own geometry, then its bounding box with that error.
+function withPatchedFields(part, { shadowLodsBox, ...fields }) {
+  const shadowLods = shadowLodsBox === undefined ? {} : { shadowLods: [{ geometry: part.geometry, error: 0 }, { geometry: boundingBoxGeometry(part.geometry), error: shadowLodsBox }] };
+  return { ...part, ...fields, ...shadowLods };
 }
 
 function canvasPng(source, width, height) {
@@ -68,14 +109,15 @@ function canvasPng(source, width, height) {
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
-async function parityRender({ recipe, lookData, backend, width, height, time, textures }) {
+async function parityRender({ recipe, lookData, backend, width, height, time, textures, patch, warmup }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   const scene = buildScene(recipe, time);
   const surfaceParts = textures ? applyParityTextures(scene.parts, textures) : scene.parts;
-  const parts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
+  const clayParts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
+  const parts = patch ? applyParityPatch(clayParts, patch) : clayParts;
   const placement = agentGroundPlacement(scene.parts, scene.environment);
-  const options = rendererOptionsFor(scene, parts, placement);
+  const options = { ...rendererOptionsFor(scene, parts, placement), ...patch?.rendererOptions };
   const frame = frameFor(scene, options, time);
   const sceneVerdict = supportsWebGpuGlazeScene(parts, options);
   const frameVerdict = supportsWebGpuGlazeFrame(frame, options);
@@ -87,10 +129,15 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   canvas.width = width;
   canvas.height = height;
   document.body.append(canvas);
-  const renderer = await createGlazeRenderer(canvas, parts, { ...options, backend });
+  const renderer = backend === 'webgl2' ? await createWebGl2Renderer(canvas, parts, options, frame) : await createGlazeRenderer(canvas, parts, { ...options, backend });
   try {
+    // A warm-up frame draws first from another view at an earlier time, so an adapting effect (auto exposure) arrives at the frame with history.
+    if (warmup) renderer.render({ ...frame, ...warmup });
     renderer.render(frame);
-    return { support, png: canvasPng(canvas, width, height), drawnBy: renderer.constructor.name };
+    // The canvas is copied before the readback awaits, because a WebGPU canvas is blank once the page yields.
+    const png = canvasPng(canvas, width, height);
+    const autoExposure = backend === 'webgpu' ? await renderer.readAutoExposure() : renderer.autoExposure;
+    return { support, png, drawnBy: renderer.constructor.name, autoExposure: autoExposure ?? undefined };
   } finally {
     renderer.dispose?.();
     canvas.remove();
@@ -116,13 +163,14 @@ function idStressParts(parts, groups) {
   ];
 }
 
-async function parityObjectIds({ recipe, lookData, backend, width, height, time, textures, stress }) {
+async function parityObjectIds({ recipe, lookData, backend, width, height, time, textures, stress, patch }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   const scene = buildScene(recipe, time);
   const surfaceParts = textures ? applyParityTextures(scene.parts, textures) : scene.parts;
-  const parts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
-  const options = rendererOptionsFor(scene, parts, agentGroundPlacement(scene.parts, scene.environment));
+  const clayParts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
+  const parts = patch ? applyParityPatch(clayParts, patch) : clayParts;
+  const options = { ...rendererOptionsFor(scene, parts, agentGroundPlacement(scene.parts, scene.environment)), ...patch?.rendererOptions };
   const frame = frameFor(scene, options, time);
   await loadViewTransformForRendererOptions(options);
   const canvas = document.createElement('canvas');

@@ -286,6 +286,7 @@ test('the per-scene asset cap error names the counted assets and the nodes that 
   for (const operation of operations) pool.set(assetCopyKey(operation.node.asset.id, 0), await strip());
   scene.provideAssets(pool);
   assert.throws(() => scene.apply(operations, { expectedRevision: scene.revision }), error => {
+    assert.equal(error.fieldPath, 'nodes');
     assert.match(error.message, /32 different ones.*this recipe places 33, 33 and 0/);
     assert.match(error.message, /Counted: 000000000000 \(nodes prop-0\), 010101010101 \(nodes prop-1\)/);
     assert.match(error.message, /and 21 more\./);

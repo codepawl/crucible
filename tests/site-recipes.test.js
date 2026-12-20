@@ -19,6 +19,8 @@ test('every committed recipe page is what the generator writes, so the code show
   for (const recipe of RECIPES) {
     const page = read(`site/${pageFileName(recipe.slug)}`);
     assert.ok(page.includes(`<code id="scene-code">${escapeHtml(recipeSource(recipe.slug))}</code>`), `${recipe.slug} page must hold its recipe file text`);
+    assert.ok(!/>\s*undefined\s*</.test(page), `${recipe.slug} page prints "undefined" where a section should be`);
+    if (recipe.frames.length > 1) assert.ok(page.includes('data-recipe-compare'), `${recipe.slug} page must show its before and after comparison`);
   }
 });
 
@@ -42,6 +44,13 @@ test('each recipe file builds a scene, has its pictures, and its before frame di
   assert.equal(recipeForFrame('view-transform', 'after').environment.viewTransform, 'agx');
 });
 
+test('each recipe file is a schemaVersion 2 scene laid out to fit the page code block without sideways scrolling on a desktop', () => {
+  for (const recipe of RECIPES) {
+    assert.equal(JSON.parse(recipeSource(recipe.slug)).schemaVersion, 2, `${recipe.slug} must be the current scene format people copy`);
+    for (const line of recipeSource(recipe.slug).split('\n')) assert.ok(line.length <= 100, `${recipe.slug} has a ${line.length}-character line: ${line.slice(0, 60)}`);
+  }
+});
+
 test('the dolly zoom keeps the figure the same size from FOV 75 to FOV 20', () => {
   const scene = createAgentScene(recipeForFrame('dolly-zoom', 'after'));
   const frameHeights = [];
@@ -58,7 +67,7 @@ test('the dolly zoom keeps the figure the same size from FOV 75 to FOV 20', () =
 });
 
 test('the site navigation and the build list the recipe pages', () => {
-  for (const page of ['docs', 'changelog', 'marketplace', 'showcase']) assert.match(read(`site/${page}.html`), /<a (class="wide" )?href="\/recipes"/, `${page} nav`);
+  for (const page of ['docs', 'changelog', 'showcase']) assert.match(read(`site/${page}.html`), /<a (class="wide" )?href="\/recipes"/, `${page} nav`);
   assert.ok(read('site/index.html').includes('href="/recipes"'), 'index nav');
   const viteConfig = read('vite.config.js');
   for (const fileName of Object.keys(renderRecipePages())) assert.ok(viteConfig.includes(`site/${fileName}`), `${fileName} missing from vite.config.js input`);

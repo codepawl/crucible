@@ -143,7 +143,7 @@ A spot and a point light of the same candela give the same light inside the cone
 
 ## Area lights
 
-`environment.areaLights` holds at most seven rectangles.
+`environment.areaLights` holds at most seven rectangles. WebGPU draws them like WebGL2. An area light with `castShadow` or an `ies` profile still goes to WebGL2 (#4362).
 
 | Field | What it does |
 | --- | --- |
@@ -322,6 +322,8 @@ When the camera sees farther inside the scene's shadow bounds, one more far slic
 
 The slice maps are drawn again when the camera, the light or a caster moves. A moving camera pays `count` depth passes per frame. Three slices of 2048 x 2048 are a 48 MiB depth array. The single map shrinks to one texel while cascades are on. It is drawn at 2048 x 2048 again only on a frame with volume fog, or when a material has `subsurface`. A scene without cascades compiles none of this code.
 
+A hard cascade shadow reads nine taps around each point. Each tap compares against the depth the surface has at that tap, which follows the slope of the surface toward the sun, so a flat floor under a sun 20 degrees above the horizon draws no ring stripes. WebGL2 and WebGPU use the same bias.
+
 Recipes use `environment.shadowCascades`, an integer from 1 to 4, or 0 for the single map. Without the field, a scene gets three cascades when `shadow.extent` is above 40. A scene at or below 40 draws as before.
 
 A low sun has an elevation above 0 and at most 15 degrees. Suppose it lights a scene whose shadow-casting bounds span more than 40 m, with fewer than 4 cascades. Then `scene_look`, `scene_review`, raster `scene_render_submit` and `scene_inspect` emit a `low-sun-shadow-cascades` warning. It recommends `environment.shadowCascades: 4` or `castShadow: false` on distant scenery.
@@ -354,6 +356,8 @@ const renderer = new CrucibleRenderer(canvas, applyLightLinks(parts, environment
 ```
 
 Linking changes what a light adds, not what it shadows. A part that a light does not reach still blocks that light for the others. The light bake honours it.
+
+The WebGPU renderer draws light linking for the sun and for point, spot and area lights the same way. Each part carries its mask in its own instance record, so parts of one batch can differ.
 
 ### Lights that ride a node
 

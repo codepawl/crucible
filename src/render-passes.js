@@ -5,6 +5,31 @@ import { backendFor } from './glaze-backend.js';
 import { invalidField } from './field-error.js';
 import './lighting-pass-shader.js';
 
+// Use the same vertex transforms as the material program. Linking only worldNormal
+// lets the driver drop colour, light, UV, tangent and shadow varyings on dense rigid meshes.
+const rigidNormalFragment = `#version 300 es
+precision highp float;
+centroid in vec3 worldNormal;
+uniform float doubleSided;
+out vec4 outputColor;
+void main() {
+  vec3 normal = normalize(worldNormal);
+  if (doubleSided > 0.5 && !gl_FrontFacing) normal = -normal;
+  outputColor = vec4(normal * 0.5 + 0.5, 1.0);
+}`;
+
+// Only switch programs for draws with enough vertex work to amortize the switch.
+const MIN_NORMAL_INDICES = 30000;
+
+export function usesRigidNormals(renderer, batch) {
+  if (!batch.cullable || batch.crowd || batch.swayReach || batch.clipPlanes || renderer.clipPlaneCount ||
+      batch.depthLayer || batch.flushOrder || batch.alphaMode !== 'opaque' || batch.mapState[1] ||
+      batch.heightTexture || batch.splat || batch.mapState[18] || renderer.pixelGrid?.active ||
+      batch.indexCount * batch.instanceCount < MIN_NORMAL_INDICES) return false;
+  const material = batch.parts[0].material;
+  return !material.snippet && !material.detailNormalMap && (material.tag === 'gltf' || material.tag === 'unlit' || material.tag === 'surface');
+}
+
 // Render passes draw raw material data or isolated lighting/auxiliary terms instead of the lit beauty image.
 // The shader branches live in the main fragment shader behind `renderPass` and `lightingPass`, which compile on the first
 // pass request; this addon owns the target, the copy to the canvas, the per-pass uniforms and the Cryptomatte manifest.
@@ -94,6 +119,73 @@ export function installRenderPasses(renderer) {
     return fallbackBackend ??= backendFor(renderer);
   }
   let target = null;
+  let normalPass = false;
+  let rigid = null;
+
+  function drawRigidNormal(batch, selection, vertexShader) {
+    if (!normalPass || !usesRigidNormals(renderer, batch)) return false;
+    const active = backend();
+    const camera = renderer.rasterCamera;
+    if (renderer.reversedDepth && !camera) return false;
+    if (!rigid || rigid.camera !== camera) {
+      const source = vertexShader([]);
+      const program = active.compileProgram(camera ? camera.cameraRelativeVertex(source) : source, rigidNormalFragment);
+      if (rigid) active.deleteProgram(rigid.program);
+      const location = name => active.uniformLocation(program, name);
+      rigid = {
+        program, camera, projection: location('viewProjection'), doubleSided: location('doubleSided'),
+        offset: location('cameraOffset'), shift: location('cameraShift'),
+      };
+    }
+    active.useProgram(rigid.program);
+    try {
+      active.uniformMatrix4fv(rigid.projection, camera ? renderer.rasterViewProjection : renderer.viewProjection);
+      if (camera) {
+        active.uniform4fv(rigid.offset, camera.cameraOffset);
+        active.uniform4fv(rigid.shift, camera.cameraShift);
+      }
+      active.uniform1f(rigid.doubleSided, batch.doubleSided ? 1 : 0);
+      renderer.drawBatchGeometry(batch, true, selection, batch);
+    } finally {
+      active.useProgram(renderer.program);
+    }
+    return true;
+  }
+
+  // Only rigid opaque batches have normals independent of the animation clock. Keep
+  // the completed input in its own target until another pass writes that target.
+  let normals = null;
+
+  function invalidateNormals() {
+    normals = null;
+  }
+
+  function canReuseNormals(eye) {
+    const previous = normals;
+    normals = null;
+    if (!previous || !renderer.passSupport.capturing || renderer.passSupport.overlay ||
+        previous.target !== target || previous.program !== renderer.program || previous.batches !== renderer.batches ||
+        previous.moveCount !== renderer.partsMoveCount || previous.culling !== renderer.culling ||
+        previous.pixelError !== renderer.lodPixelError || previous.reversed !== renderer.reversedDepth ||
+        !previous.projection.every((value, i) => value === renderer.viewProjection[i]) ||
+        !previous.eye.every((value, i) => value === eye[i]) ||
+        !previous.bounds.every((box, i) => box === renderer.batches[i].bounds)) return false;
+    normals = previous;
+    return true;
+  }
+
+  function rememberNormals(eye) {
+    if (renderer.passSupport.overlay || renderer.pixelGrid?.active || renderer.clipPlaneCount || renderer.mirrorCulling ||
+        renderer.batches.some(batch => !batch.cullable || batch.swayReach || batch.crowd || batch.clipPlanes ||
+          batch.alphaMode !== 'opaque' || batch.parts[0].material.snippet ||
+          ![undefined, 'surface', 'gltf', 'unlit'].includes(batch.parts[0].material.tag))) return;
+    normals = {
+      target, program: renderer.program, batches: renderer.batches,
+      moveCount: renderer.partsMoveCount, culling: renderer.culling, pixelError: renderer.lodPixelError,
+      reversed: renderer.reversedDepth, projection: renderer.viewProjection.slice(), eye: Array.from(eye),
+      bounds: renderer.batches.map(batch => batch.bounds),
+    };
+  }
   let copyProgram = null;
   let copyTextureUniform = null;
   let cachedProgram = null;
@@ -122,6 +214,7 @@ export function installRenderPasses(renderer) {
   }
 
   function releaseTargets() {
+    invalidateNormals();
     if (!target) return;
     const activeBackend = backend();
     activeBackend.deleteTexture(target.texture);
@@ -133,6 +226,8 @@ export function installRenderPasses(renderer) {
 
   function dispose() {
     releaseTargets();
+    if (rigid) backend().deleteProgram(rigid.program);
+    rigid = null;
     if (copyProgram) backend().deleteProgram(copyProgram);
     copyProgram = null;
     cachedProgram = null;
@@ -161,12 +256,16 @@ export function installRenderPasses(renderer) {
       renderer.renderTargets.record('passColor', { width, height, format: float ? 'RGBA16F' : 'RGBA8' });
       renderer.renderTargets.record('passDepth', { width, height, format: floatDepth ? 'DEPTH_COMPONENT32F' : 'DEPTH_COMPONENT24' });
     }
+    normalPass = mode === RENDER_PASS_MODES.normal;
+    if (!normalPass || renderer.pixelGrid?.active || renderer.clipPlaneCount) invalidateNormals();
     return mode;
   }
 
   function copyToCanvas() {
     // An addon finishes the pass in its target first, while the depth state of the pass is still set (wireframe-pass.js).
     renderer.passSupport.overlay?.();
+    // An intermediate pass feeds the next draw through its texture. The lit frame replaces the canvas.
+    if (renderer.passSupport.capturing && !renderer.pixelGrid?.active) return;
     backend().drawFullscreenTexture({
       framebuffer: null,
       width: renderer.canvas.width,
@@ -322,6 +421,10 @@ export function installRenderPasses(renderer) {
 
   renderer.passSupport = {
     overlay: null,
+    drawRigidNormal,
+    canReuseNormals,
+    rememberNormals,
+    invalidateNormals,
     prepare,
     get framebuffer() { return target?.framebuffer ?? null; },
     // The pass colour of the last pass frame; object motion blur reads the object IDs from it.

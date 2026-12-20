@@ -1,0 +1,1 @@
+- The WebGPU renderer draws holdouts, shadow catchers, shadow-only parts and `shadowLods`, so scenes that use them no longer fall back to WebGL2 (#4362)

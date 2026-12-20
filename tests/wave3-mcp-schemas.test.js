@@ -301,6 +301,7 @@ test('--nbv off omits nbv from scene_capabilities and rejects NBV look/review ca
 test('runMcpCli validates --v2 and --nbv values', async () => {
   await assert.rejects(runMcpCli({ argumentsValue: ['--v2', 'maybe'] }), /--v2 must be on or off/);
   await assert.rejects(runMcpCli({ argumentsValue: ['--nbv', 'nope'] }), /--nbv must be on or off/);
+  await assert.rejects(runMcpCli({ argumentsValue: ['--renderer', 'webgpu'] }), /--renderer must be auto or webgl2, got "webgpu"/);
 });
 
 test('scene_look and scene_review new union schemas pass portable, openai-strict, and gemini-subset compatibility checks', async context => {

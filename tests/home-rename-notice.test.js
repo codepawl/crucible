@@ -6,8 +6,8 @@ const homePage = readFileSync(new URL('../site/index.html', import.meta.url), 'u
 const landingScript = readFileSync(new URL('../src/landing.js', import.meta.url), 'utf8');
 const landingStyles = readFileSync(new URL('../src/landing.css', import.meta.url), 'utf8');
 
-test('the home hero keeps the prompt composer headline and leaves the rename note in the footer', () => {
-  assert.match(homePage, /<h1 id="composer-title">What will you build in 3D\?<\/h1>/);
+test('the home hero keeps the showcase headline and leaves the rename note in the footer', () => {
+  assert.match(homePage, /<h1 id="hero-title">Realtime 3D for the web and AI agents<\/h1>/);
   assert.doesNotMatch(homePage, /class="rename-note"/);
   assert.match(homePage, /<footer[\s\S]*formerly 67js/);
 });

@@ -1047,6 +1047,10 @@ export function v2ModulesNeeded(recipe) {
     if (environment.puddles !== undefined && environment.puddles !== null) modules.add('waterReflection');
     if (environment.viewTransform !== undefined || environment.look !== undefined) modules.add('viewTransform');
     if (environment.volumeFog !== undefined || environment.localVolumes !== undefined) modules.add('fogShader');
+    for (const volume of Array.isArray(environment.localVolumes) ? environment.localVolumes : []) {
+      if (volume?.shape === 'grid') modules.add('volumeGrid');
+      if (volume?.emissionRamp !== undefined) modules.add('volumeRamp');
+    }
     if (environment.keyAffects !== undefined) modules.add('lightLinking');
     for (const lightField of ['pointLights', 'spotLights', 'areaLights']) {
       for (const light of Array.isArray(environment[lightField]) ? environment[lightField] : []) {
