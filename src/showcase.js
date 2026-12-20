@@ -41,17 +41,20 @@ const SCENE_LABELS = {
   airport: 'Airport ramp',
   hydro: 'Hydroelectric dam',
   port: 'Container port',
+  kyoto: 'Kyoto lantern path',
 };
-// A phone has room for three short names in one row; the full name stays the button's accessible name.
+// A phone has room for short names in one row; the full name stays the button's accessible name.
 const SCENE_SHORT_LABELS = {
   airport: 'Airport',
   hydro: 'Dam',
   port: 'Port',
+  kyoto: 'Kyoto',
 };
 const SCENE_GLOWS = {
   airport: '#ff6a2b',
   hydro: '#0ea5e9',
   port: '#f59e0b',
+  kyoto: '#f59e0b',
 };
 const SCENE_IDS = Object.keys(SCENE_LABELS);
 const MIN_PITCH = 0.05;
@@ -63,6 +66,7 @@ const MAX_SAMPLED_VERTICES_PER_PART = 4000;
 const KEY_MOVE_PER_SECOND = 0.6;
 
 const SCENE_ICONS = {
+  kyoto: '<path d="M12 2v2M3 9l9-5 9 5H3Zm4 0v7h10V9m-5 0v7m-7 2h14m-9 0v4m4-4v4M7 22h10"/>',
   airport: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2Z"/>',
   hydro: '<path d="M2 16c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M2 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M4 12 6 4h12l2 8M10 4v8M14 4v8"/>',
   port: '<path d="M12 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 22V8M5 12H2a10 10 0 0 0 20 0h-3M8 10h8"/>',
@@ -152,7 +156,7 @@ function hasAnimatedWater(parts) {
 function shouldAnimateContinuously() {
   if (document.hidden) return false;
   if (continuousAnimation) return true;
-  return sceneHasAnimatedWater && !reducedMotionQuery?.matches;
+  return (sceneHasAnimatedWater || scene?.animation) && !reducedMotionQuery?.matches;
 }
 
 function createIcon(pathMarkup) {
@@ -489,7 +493,13 @@ function draw(timestamp = performance.now()) {
   }
   const pose = orbitController.step(deltaSeconds);
   syncOrbit();
-  renderer.render({ ...scene.frame, time: timestamp / 1000, eye: pose.eye, target: pose.target });
+  if (scene.animation && !reducedMotionQuery?.matches) {
+    const clip = scene.animation;
+    clip.time = (clip.time + deltaSeconds) % clip.duration;
+    clip.asset.applyAnimation(clip.time);
+    renderer.updateParts(clip.asset.parts);
+  }
+  renderer.render({ ...cameraFrame(), time: timestamp / 1000, eye: pose.eye, target: pose.target });
   if ((pose.active || shouldAnimateContinuously()) && !document.hidden && canvasVisible) requestDraw();
 }
 
@@ -505,9 +515,16 @@ async function whilePreparing(task) {
   }
 }
 
+// Keep the portrait path framed by trees on a wide canvas.
+function cameraFrame() {
+  if (currentId !== 'kyoto') return scene.frame;
+  const aspect = canvas.width / canvas.height;
+  return { ...scene.frame, fov: Math.min(scene.frame.fov, 76 / Math.max(1, aspect)) };
+}
+
 function prepareCurrentFrame() {
   const pose = orbitController.step(0);
-  return renderer.prepareFrame({ ...scene.frame, time: performance.now() / 1000, eye: pose.eye, target: pose.target }, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
+  return renderer.prepareFrame({ ...cameraFrame(), time: performance.now() / 1000, eye: pose.eye, target: pose.target }, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
 }
 
 function requestDraw() {
@@ -596,9 +613,16 @@ async function finishWorld(world) {
     showStatus('loading', `Preparing the rest of ${SCENE_LABELS[world.id]}…`);
     const files = [{ parts: asset.parts, ranks: world.ranks }];
     const lightsPerPart = [asset.lights ?? {}];
+    let animation = null;
     for (const [index, model] of remainingModels.entries()) {
       const baseUrl = new URL('.', new URL(description.glbRest[index], location.href)).href;
       const remaining = await loadGltf(model, { baseUrl, sharedTextures, ...(description.gltfOptions ?? {}) });
+      if (description.id === 'kyoto') {
+        const { dressKyoto } = await import('./showcase-kyoto.js');
+        dressKyoto(remaining.parts);
+        const duration = remaining.animations[0]?.duration;
+        if (duration > 0) animation = { asset: remaining, duration, time: 0 };
+      }
       files.push({ parts: remaining.parts, ranks: await readPartRanks(model) });
       lightsPerPart.push(remaining.lights ?? {});
     }
@@ -626,6 +650,8 @@ async function finishWorld(world) {
       if (isCurrent()) await prepareCurrentFrame();
     });
     if (!isCurrent()) return;
+    scene.animation = animation;
+    if (animation) requestDraw();
     window.__showcase.complete = true;
     status.hidden = true;
   } catch (error) {
@@ -650,7 +676,7 @@ async function selectScene(id) {
   try {
     const description = await readDescription(id);
     const glbUrl = new URL(description.glb, location.href);
-    const skyUrl = new URL(description.hdri, location.href).href;
+    const skyUrl = description.hdri ? new URL(description.hdri, location.href).href : null;
     const previewUrl = description.hdriPreview ? new URL(description.hdriPreview, location.href).href : null;
     const remainingUrls = (description.glbRest ?? []).map(path => new URL(path, location.href).href);
     const download = (url, type) => downloadBlob(url, { meter, name: url, type, signal: abort.signal });
@@ -659,7 +685,7 @@ async function selectScene(id) {
       return loadHdri(url, { ...(description.hdriOptions ?? {}), fetchImplementation: async () => new Response(blob) });
     };
     meter.register(glbUrl.href);
-    meter.register(previewUrl ?? skyUrl);
+    if (skyUrl) meter.register(previewUrl ?? skyUrl);
     // Files that load after the first frame register now with their sizes from a header request, so the total is known early.
     const laterUrls = [...remainingUrls, ...(previewUrl ? [skyUrl] : [])];
     for (const url of laterUrls) {
@@ -668,7 +694,7 @@ async function selectScene(id) {
     }
     const [model, map] = await Promise.all([
       download(glbUrl.href, 'model/gltf-binary'),
-      loadSky(previewUrl ?? skyUrl),
+      skyUrl ? loadSky(previewUrl ?? skyUrl) : null,
     ]);
     // The rest starts the moment the first part is in, so the link stays busy while the page decodes and draws it.
     const remainingDownloads = Promise.all([
@@ -679,7 +705,11 @@ async function selectScene(id) {
     const sharedTextures = createSharedTextures();
     const asset = await loadGltf(model, { baseUrl: new URL('.', glbUrl).href, sharedTextures, ...(description.gltfOptions ?? {}) });
     if (request !== loadingRequest) return;
+    // A queued frame can fire while the next scene waits for its programs.
+    // Let draw() pause until both the renderer and its frame are ready.
+    scene = null;
     renderer?.dispose();
+    renderer = null;
     const rendererOptions = description.renderer ?? {};
     await loadViewTransformForRendererOptions(rendererOptions);
     if (request !== loadingRequest) return;
@@ -693,6 +723,11 @@ async function selectScene(id) {
     // A scene that sets waterReflection mirrors itself in its largest flat, smooth surface (water or a polished floor).
     if (description.environment?.groundCover !== undefined) console.warn('environment.groundCover is drawn only by render-media.mjs --scene file; this page ignores it.');
     if (description.reflectionHdri !== undefined) console.warn('reflectionHdri is drawn only by render-media.mjs --scene file; this page reflects the lighting HDRI.');
+    if (id === 'kyoto') {
+      const { dressKyoto } = await import('./showcase-kyoto.js');
+      if (request !== loadingRequest) return;
+      dressKyoto(asset.parts);
+    }
     const stagedParts = await applyShowcaseMaterials(asset.parts, description.materials);
     if (request !== loadingRequest) return;
     const reflection = description.waterReflection ? applyWaterReflection(stagedParts) : { parts: stagedParts, surface: null };
@@ -712,7 +747,7 @@ async function selectScene(id) {
     baseEffects = structuredClone(description.frame?.effects ?? {});
     scene = { frame: { exposure: description.exposure ?? 1, ...(description.frame ?? {}) } };
     const initialPose = orbitFromCamera(description.eye, description.target);
-    orbitController.setLimits({ minDistance: 0.0001, maxDistance: 1e6, boundsMin: null, boundsMax: null });
+    orbitController.setLimits({ minPitch: description.minPitch ?? MIN_PITCH, minDistance: 0.0001, maxDistance: 1e6, boundsMin: null, boundsMax: null });
     orbitController.setHome(initialPose, { apply: true, immediate: true });
     syncOrbit();
     applyLimits(description, asset.parts, initialPose);

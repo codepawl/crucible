@@ -9,7 +9,7 @@ import {
 } from './glaze-webgpu-material-map-wgsl.js';
 import { TANGENT_FRAGMENT_WGSL, TANGENT_VERTEX_INPUT_WGSL, TANGENT_VERTEX_OUTPUT_WGSL, tangentVertexAssignWgsl, withSuppliedTangents } from './glaze-webgpu-tangents.js';
 import { LIGHT_BINDINGS_WGSL, LIGHT_RADIANCE_WGSL, LIGHT_SAMPLE_WGSL, LIGHT_VERTEX_ASSIGN_WGSL, LIGHT_VERTEX_INPUT_WGSL, LIGHT_VERTEX_OUTPUT_WGSL } from './glaze-webgpu-light-map.js';
-import { DETAIL_BINDINGS_WGSL, DETAIL_NORMAL_WGSL, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
+import { DETAIL_BINDINGS_WGSL, detailNormalWgsl, DETAIL_ROUGHNESS_WGSL, detailSampleWgsl } from './glaze-webgpu-detail-wgsl.js';
 import {
   ENVIRONMENT_BRDF_SIZE,
   ENVIRONMENT_IRRADIANCE_HEIGHT,
@@ -568,10 +568,10 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
     : '';
   if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
-  if (tangents && (!hasBaseMap || detail)) throw new Error('Supplied tangents shade a normal map of the textured shader without a detail map. Fix: pass hasBaseMap: true and detail: false with tangents: true.');
+  if (tangents && !hasBaseMap) throw new Error('Supplied tangents need the textured shader. Fix: pass hasBaseMap: true with tangents: true.');
   const baseBindings = hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') + (tangents ? TANGENT_FRAGMENT_WGSL : '') : '';
   const baseSampleLine = hasBaseMap ? (height?.samples ?? MATERIAL_MAP_SAMPLES_WGSL) + (detail ? detailSampleWgsl(Boolean(height)) : '') + (lightMap ? LIGHT_SAMPLE_WGSL : '') : '';
-  const normalBlock = detail ? DETAIL_NORMAL_WGSL : (tangents ? withSuppliedTangents(MATERIAL_MAP_NORMAL_WGSL) : MATERIAL_MAP_NORMAL_WGSL);
+  const normalBlock = detail ? detailNormalWgsl(tangents) : (tangents ? withSuppliedTangents(MATERIAL_MAP_NORMAL_WGSL) : MATERIAL_MAP_NORMAL_WGSL);
   const detailRoughnessStep = detail ? DETAIL_ROUGHNESS_WGSL : '';
   const textureAlphaExpr = hasBaseMap
     ? 'select(1.0, sampledBase.a, hasBaseMapFlag)'

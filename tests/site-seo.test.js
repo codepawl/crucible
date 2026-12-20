@@ -48,18 +48,20 @@ test('package.json includes MCP Registry verification name and discovery keyword
   }
 });
 
-test('home previews use local images and link to full scenes without embedding them', () => {
-  const previews = [...homePage.matchAll(/data-demo-src="([^"]+)" data-demo-img="([^"]+)"/g)];
-  assert.deepEqual(previews.map(match => match[1]), [
-    '/showcase?scene=port', '/showcase?scene=hydro', '/showcase?scene=airport', '/nature', '/object', '/film'
-  ]);
-  for (const [, , image] of previews) {
-    assert.ok(readFileSync(new URL('../public' + image, import.meta.url)).length > 0);
-  }
+test('home links to showcase without embedding scenes, and showcase lists the extra interactive scenes', () => {
   assert.match(homePage, /href="\/showcase">Open showcase/);
-  assert.ok(homePage.includes('id="hero-stage-img" src="' + previews[0][2] + '"'));
-  assert.ok(homePage.includes('id="hero-stage-open" href="' + previews[0][1] + '"'));
+  assert.doesNotMatch(homePage, /id="hero-stage"|data-demo-src=/);
   assert.doesNotMatch(homePage, /<iframe\b/i);
   const landingScript = readFileSync(new URL('../src/landing.js', import.meta.url), 'utf8');
   assert.doesNotMatch(landingScript, /createElement\(['"]iframe['"]\)/i);
+
+  const showcasePage = readFileSync(new URL('../site/showcase.html', import.meta.url), 'utf8');
+  for (const href of ['/nature', '/object', '/film']) {
+    assert.ok(showcasePage.includes(`href="${href}"`), `showcase.html should link to ${href}`);
+  }
+  const previewImages = [...showcasePage.matchAll(/src="\.\/((?:previews|media)\/[^"]+)"/g)].map(match => match[1]);
+  assert.ok(previewImages.length >= 6, 'showcase.html should reference all preview images');
+  for (const imagePath of previewImages) {
+    assert.ok(readFileSync(new URL('../public/' + imagePath, import.meta.url)).length > 0, `missing public/${imagePath}`);
+  }
 });
