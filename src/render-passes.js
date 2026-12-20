@@ -203,6 +203,7 @@ export function installRenderPasses(renderer) {
       passCurrentViewProjection: activeBackend.uniformLocation(program, 'passCurrentViewProjection'),
       passPreviousViewProjection: activeBackend.uniformLocation(program, 'passPreviousViewProjection'),
       passObjectDeltas: activeBackend.uniformLocation(program, 'passObjectDeltas[0]'),
+      passVolumeStart: activeBackend.uniformLocation(program, 'passVolumeStart'),
       passVolumeDensity: activeBackend.uniformLocation(program, 'passVolumeDensity'),
       passVolumeColor: activeBackend.uniformLocation(program, 'passVolumeColor'),
       passMaterialIds: activeBackend.uniformLocation(program, 'passMaterialIds[0]'),
@@ -360,6 +361,7 @@ export function installRenderPasses(renderer) {
     activeBackend.uniform1f(uniforms.passFloatOutput, frame.passFloat ? 1 : 0);
     activeBackend.uniformMatrix4fv(uniforms.passCurrentViewProjection, renderer.viewProjection);
     activeBackend.uniformMatrix4fv(uniforms.passPreviousViewProjection, previousViewProjectionFor(frame));
+    activeBackend.uniform1f(uniforms.passVolumeStart, volume.density > 0 ? 0 : (environment.fogStart ?? 0));
     activeBackend.uniform1f(uniforms.passVolumeDensity, density);
     activeBackend.uniform3fv(uniforms.passVolumeColor, color);
     frameMaterials = materialTable();

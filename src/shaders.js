@@ -543,6 +543,8 @@ uniform float specularAntiAliasing;
 const float MAXIMUM_SPECULAR_WIDENING = 0.25;
 uniform vec3 fogColor;
 uniform float fogDensity;
+uniform float fogStart;
+uniform float fogUnlit;
 uniform vec3 waterRipple;
 uniform float rippleTime;
 uniform float explosionProgress;
@@ -948,6 +950,12 @@ ${featureCode("emissionHook")}  if (USES_RENDER_PASS) {
   if (TAG_UNLIT) {
     vec3 radiance = color * exposure + emission;
     vec3 unlitColor = hdrEnabled > 0.5 ? radiance : pow(max(radiance, vec3(0)), vec3(1.0 / 2.2));
+    if (fogUnlit > 0.5) {
+      float distanceInFog = max(length(worldPosition - eye) - fogStart, 0.0);
+      // At full haze a deck must meet the visible background, including its display transform.
+      vec3 horizon = (ENVIRONMENT_ENABLED && environmentEnabled > 1.5) ? surroundingsColor(normalize(worldPosition - eye), 0.0) : fogColor;
+      unlitColor = mix(unlitColor, alphaMode > 2.5 ? vec3(0) : displayRadiance(horizon), (1.0 - exp(-distanceInFog * fogDensity)) * worldMode);
+    }
     outputColor = blendedOutput(unlitColor, unlitColor, alpha);
     return;
   }
@@ -1111,7 +1119,7 @@ ${featureCode("afterEmission")}${featureCode("worldAfterEmission")}${featureCode
     radiance = mix(radiance, vec3(0.018, 0.022, 0.026), fog);
   }
 ${featureCode("worldFinal")}  vec3 fogDirection = normalize(worldPosition - eye);
-  float fog = 1.0 - exp(-length(worldPosition - eye) * fogDensity);
+  float fog = 1.0 - exp(-max(length(worldPosition - eye) - fogStart, 0.0) * fogDensity);
   vec3 fogScatter = fogColor + keyColor * 0.05 * pow(max(dot(fogDirection, normalize(lightDirection)), 0.0), 6.0) * daylight;
   vec3 fogTarget = (ENVIRONMENT_ENABLED && environmentEnabled > 1.5)
     ? mix(fogScatter, surroundingsColor(vec3(fogDirection.x, max(fogDirection.y, 0.01), fogDirection.z), 0.25) * ambientIntensity, 0.75 * fog)

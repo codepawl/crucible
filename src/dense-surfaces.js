@@ -42,6 +42,8 @@ export function bindSurfaceLights(backend, uniforms, lighting, environment, worl
   backend.uniform3fv(uniforms.lightDirection, environment.lightDirection);
   backend.uniform3fv(uniforms.fogColor, environment.fogColor);
   backend.uniform1f(uniforms.fogDensity, environment.fogDensity);
+  backend.uniform1f(uniforms.fogStart, environment.fogStart ?? 0);
+  backend.uniform1f(uniforms.fogUnlit, environment.fogUnlit ? 1 : 0);
 }
 
 export function prepareDenseSurfaces(renderer) {

@@ -12,6 +12,7 @@ uniform mat4 passCurrentViewProjection;
 uniform mat4 passPreviousViewProjection;
 uniform mat4 passObjectDeltas[8];
 uniform float passVolumeDensity;
+uniform float passVolumeStart;
 uniform vec3 passVolumeColor;
 uniform float passMaterialIds[32];
 uniform float passTransmission;
@@ -44,7 +45,7 @@ float cryptoHash(float id) {
     }
 `,
   worldFinal: `  if (USES_LIGHTING_PASS) {
-    float mist = 1.0 - exp(-length(worldPosition - eye) * fogDensity);
+    float mist = 1.0 - exp(-max(length(worldPosition - eye) - fogStart, 0.0) * fogDensity);
     int instanceIndex = int(instanceEmission.w + 0.5);
     vec4 currentClip = passCurrentViewProjection * vec4(worldPosition, 1.0);
     vec2 currentScreen = currentClip.xy / max(currentClip.w, 1e-6) * 0.5 + 0.5;
@@ -62,7 +63,7 @@ float cryptoHash(float id) {
       : renderPassMode < 12.5 ? (passFloatOutput > 0.5 ? vec3(vel, 0.0) : vec3(clamp(vel * 0.5 + 0.5, 0.0, 1.0), 0.0))
       : renderPassMode < 13.5 ? (passFloatOutput > 0.5 ? vec3(uvCoord, 0.0) : vec3(clamp(fract(uvCoord), 0.0, 1.0), 0.0))
       : renderPassMode < 14.5 ? (1.0 - reflectance) * passTransmission * auxSample.r * ((radiance - glossyLight - emission) + color * ambientIntensity * 0.5) * exposure
-      : renderPassMode < 15.5 ? passVolumeColor * (1.0 - exp(-length(worldPosition - eye) * passVolumeDensity)) * exposure
+      : renderPassMode < 15.5 ? passVolumeColor * (1.0 - exp(-max(length(worldPosition - eye) - passVolumeStart, 0.0) * passVolumeDensity)) * exposure
       : renderPassMode < 16.5 ? environmentLight * exposure
       : renderPassMode < 17.5 ? vec3(cryptoHash(renderPassObjectBase + instanceEmission.w + 1.0), cryptoHash(passMaterialIds[min(instanceIndex, 31)]), 1.0)
       : renderPassMode < 18.5 ? passMaterialAov * auxSample.rgb
