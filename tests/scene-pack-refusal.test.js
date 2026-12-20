@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodePack, encodePack } from '../src/scene-pack-format.js';
-import { encodePackOrRefuse } from '../src/studio-pack-refusal.js';
+import { encodePackOrRefuse } from '../src/scene-pack-refusal.js';
 
 // A browser class reports its own tag, which is how the pack format names it.
 function browserClass(tag) {

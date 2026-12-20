@@ -1,5 +1,5 @@
 // Lazy registration hook for custom corner normal ops (mesh-custom-normals.js), keeping core and mesh entries compact
-// while Studio and agent scenes load custom normals on demand through agent-mesh-engine.js or loadCustomNormals().
+// while agent scenes load custom normals on demand through agent-mesh-engine.js or loadCustomNormals().
 
 let customNormalOps = null;
 

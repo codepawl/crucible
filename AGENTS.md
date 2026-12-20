@@ -19,7 +19,7 @@ Crucible makes 3D easy to understand and easy to do. The agent carries the heavy
 - `tests/` holds the Node tests, one `*.test.js` per area. `scripts/` holds the build, smoke and gate scripts.
 - `docs/` holds one guide per feature. `skills/` holds the agent skills that ship with the package.
 - `changes/` holds one changelog note per pull request. `artifacts/` is ignored output for screenshots and logs.
-- `.claude/rules/` holds the Studio, look and agent tool surface rules. Each loads only when you touch a file its `paths:` filter matches.
+- `.claude/rules/` holds the look and agent tool surface rules. Each loads only when you touch a file its `paths:` filter matches.
 
 ## Set up
 
@@ -51,7 +51,7 @@ Run the full preflight once before you push. A green preflight covers the PR gat
 Past 60 affected files the hook runs only the fast ones plus the guard tests and leaves the rest to CI. A passing preflight on a clean tree records its tree in `artifacts/preflight/last-pass.json`, and a push of that same tree runs the gates without tests, so push right after a green preflight ([CONTRIBUTING.md](CONTRIBUTING.md#checks), #4310).
 `SKIP_PREFLIGHT=1 git push` skips it once; use that only for a push you know the gates do not cover.
 
-CI runs a pull request light when it changes only docs, change notes, markdown, site pages or the Studio UI: the affected tests, with no shards or coverage gate (`scripts/ci-plan.mjs`). Anything else runs the full set.
+CI runs a pull request light when it changes only docs, change notes, markdown or site pages: the affected tests, with no shards or coverage gate (`scripts/ci-plan.mjs`). Anything else runs the full set.
 
 For one test file: `node --test tests/<area>.test.js`.
 

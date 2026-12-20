@@ -2,7 +2,7 @@
 // `node scripts/site-chrome.mjs` to rewrite them and `--check` to fail when a page differs (tests/site-chrome.test.js does).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { MCP_GUIDE_PATH, PORTFOLIO_URL } from '../src/studio-links.js';
+import { MCP_GUIDE_PATH, PORTFOLIO_URL } from '../src/site-links.js';
 
 export const CHROME_PAGES = ['index', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
 

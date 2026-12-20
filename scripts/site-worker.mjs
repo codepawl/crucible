@@ -1,6 +1,6 @@
 // Edge handler for crucible.codepawl.com. Only legacy redirect routes run through this Worker
 // (wrangler.jsonc run_worker_first); static pages and assets serve directly from Cloudflare edge cache.
-import { MCP_GUIDE_PATH, installRedirectUrl } from '../src/studio-links.js';
+import { MCP_GUIDE_PATH, installRedirectUrl } from '../src/site-links.js';
 
 export const LEGACY_REDIRECTS = Object.freeze({
   '/downloads': MCP_GUIDE_PATH,

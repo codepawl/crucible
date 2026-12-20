@@ -1,4 +1,4 @@
-// Snap targets and transform pivots as plain numbers: no DOM, no camera. Studio feeds it world matrices and a point or a
+// Snap targets and transform pivots as plain numbers: no DOM, no camera. The caller passes world matrices and a point or a
 // pointer ray and gets the nearest point back, so a drag, a key move and a test all land on the same spot.
 // A spatial grid over the meshes keeps a query to the few cells near the point, so 100k triangles answer in a few ms.
 

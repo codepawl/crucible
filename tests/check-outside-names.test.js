@@ -58,16 +58,16 @@ test('the description is scanned and the template comments are not', () => {
 });
 
 test('a keymap preset label passes, the same word in prose fails', () => {
-  assert.equal(findOutsideNames(added('docs/studio.md', 'Pick the Maya preset in Settings.')).length, 0);
-  assert.equal(findOutsideNames(added('docs/studio.md', 'The Cinema 4D keys and the Maya 2024 preset are listed.')).length, 0);
-  assert.equal(findOutsideNames(added('docs/studio.md', 'The gizmo is modelled on Maya.')).length, 1);
+  assert.equal(findOutsideNames(added('docs/controls.md', 'Pick the Maya preset in Settings.')).length, 0);
+  assert.equal(findOutsideNames(added('docs/controls.md', 'The Cinema 4D keys and the Maya 2024 preset are listed.')).length, 0);
+  assert.equal(findOutsideNames(added('docs/controls.md', 'The gizmo is modelled on Maya.')).length, 1);
   assert.equal(findOutsideNamesInBody('The Cinema 4D preset is new.').length, 0);
 });
 
 test('a preset word on the line does not excuse a name that is not followed by it', () => {
-  const [finding] = findOutsideNames(added('docs/studio.md', 'Crucible matches the Blender preset system.'));
+  const [finding] = findOutsideNames(added('docs/controls.md', 'Crucible matches the Blender preset system.'));
   assert.equal(finding.word, 'Blender');
-  assert.equal(findOutsideNames(added('docs/studio.md', 'The keymap offers Cinema 4D and Maya.')).length, 2);
+  assert.equal(findOutsideNames(added('docs/controls.md', 'The keymap offers Cinema 4D and Maya.')).length, 2);
 });
 
 test('an import file format passes, the same tool in prose fails', () => {
@@ -79,13 +79,13 @@ test('an import file format passes, the same tool in prose fails', () => {
 });
 
 test('a line with an allowed preset name and a second bare name reports only the second', () => {
-  const findings = findOutsideNames(added('docs/studio.md', 'The Maya preset is new and the scale follows Houdini.'));
+  const findings = findOutsideNames(added('docs/controls.md', 'The Maya preset is new and the scale follows Houdini.'));
   assert.deepEqual(findings.map(finding => finding.word), ['Houdini']);
 });
 
-test('the compatibility docs are not scanned', () => {
-  assert.equal(isScannedPath('docs/studio-blender-parity.md'), false);
-  assert.equal(findOutsideNames(added('docs/studio-blender-parity.md', 'Blender has a Grab tool.')).length, 0);
+test('guide comparisons follow the same naming rules as other docs', () => {
+  assert.equal(isScannedPath('docs/controls-comparison.md'), true);
+  assert.equal(findOutsideNames(added('docs/controls-comparison.md', 'Blender has a Grab tool.')).length, 1);
   assert.equal(isScannedPath('docs/other.md'), true);
 });
 
