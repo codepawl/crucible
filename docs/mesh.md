@@ -1666,9 +1666,27 @@ Reports are cached per generated geometry, so asking again without edits is free
 describes the edited polygon mesh and adds `edits`, the per-edit results. Imported asset scenes are not supported
 yet.
 
+### Bend a handle with one cubic curve
+
+This inline `geo` makes a round arch in a v2 scene. Both `scene_create` and `scene_apply` accept it on a node.
+
+```json
+{
+  "type": "sweep", "kind": "bezier", "radius": 0.05,
+  "points": [
+    { "position": [0, 0, 0], "handleOut": [0, 1, 0] },
+    { "position": [1, 0, 0], "handleIn": [1, 1, 0] }
+  ]
+}
+```
+
+The curve passes through each `position`. The handles control the bend in absolute coordinates relative to the node's origin.
+Four plain `[x,y,z]` points on an open path produce three spans. Two endpoints with handles produce one.
+An interior point with one handle mirrors it across the point. A point with no handles uses the automatic tangent.
+
 ### Check a model before you print it
 
-From a terminal, `npx crucible check-print model.stl` runs the same check on an OBJ, STL or PLY file ([cli-agent.md](cli-agent.md#check-a-mesh-file-before-you-print-it-crucible-check-print)).
+Use `mesh_inspect` with `print` for these checks. The [CLI](cli-agent.md) checks general mesh problems with `crucible inspect`.
 
 `mesh_inspect` with `print: { "bed": [220, 220, 250] }` adds a `print` block to each mesh that says whether it can be printed as it stands, in millimetres, as posed by the node that draws it: rotation and scale, parents included, so a part turned on its side is checked on its side and a node scaled 2x prints walls twice as thick. Recipe numbers stay metres.
 

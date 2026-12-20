@@ -17,7 +17,11 @@ import { parityPanelsPng, parityStatus, parityTable } from './parity-backends-re
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CHROME_PATH = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const GPU_ARGUMENTS = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-audio-output'];
+// Forcing Direct3D on macOS leaves Chrome without a WebGPU adapter.
+export function parityGpuArguments(platform = process.platform) {
+  const angle = platform === 'darwin' ? '--use-angle=metal' : '--use-angle=d3d11';
+  return [angle, '--enable-gpu', '--ignore-gpu-blocklist', '--disable-audio-output'];
+}
 const PAGE_PATH = '/parity-backends.html';
 const PAGE_HTML = '<!doctype html><meta charset="utf-8"><title>parity</title><body><script type="module" src="/scripts/parity-backends-page.js"></script>';
 const OPTIONS_HELP = 'Options: --out <directory>, --size <width>x<height>, --scene <name> (repeatable).';
@@ -124,7 +128,7 @@ async function main() {
   mkdirSync(options.out, { recursive: true });
   const { server, origin } = await startServer();
   const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true, args: GPU_ARGUMENTS });
+  const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true, args: parityGpuArguments() });
   const rows = [];
   const stressRows = [];
   try {

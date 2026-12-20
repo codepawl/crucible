@@ -591,7 +591,15 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
     rebuildRenderer(record);
     record.renderer.resize();
   } else {
-    record.renderer.updateParts(renderParts);
+    try {
+      record.renderer.updateParts(renderParts);
+    } catch (error) {
+      // A material-only edit can change WebGL texture bindings without a topology change.
+      if (error.code !== 'RENDERER_REBUILD_REQUIRED') throw error;
+      rebuildRenderer(record);
+      record.rendererTextured = sceneIsTextured(record.scene);
+      record.renderer.resize();
+    }
   }
   // Cloth and a sea driven by an ocean time track rewrite their geometry in place, so a seek only uploads the new values.
   for (const part of record.scene.parts) {
@@ -1024,15 +1032,20 @@ function coplanarCarryFor(scene) {
   return { held: coplanarHeldByScene.get(scene), key: () => (scene.motionTime == null ? undefined : scene.revision) };
 }
 
+// Probed reflections can round to different blue levels in packed HDR. Keep both backends at half precision.
+function previewColorOptions(parts) {
+  const hasBlendedWater = parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
+  return { compactColor: !hasBlendedWater && !parts.some(part => part.material.environmentProbe) };
+}
+
 // The options both renderers take for a scene. The WebGL2 renderer adds a readable depth target for its depth effects and passes.
 function sceneRendererOptions(scene, { memoryBudgetMiB, backend, transparent = false, tier = 'realtime' }) {
   const placement = automaticGroundPlacement(scene);
   const renderParts = drawnSceneParts(scene);
-  const hasBlendedWater = renderParts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
   return {
     ground: placement ? createAgentGround(placement) : false,
     hdr: true,
-    compactColor: !hasBlendedWater,
+    ...previewColorOptions(renderParts),
     world: scene.environment.world,
     environment: agentLitEnvironment(renderParts, scene.environment, Boolean(placement)),
     shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, scene.parts), scene.environment.lightDirection),
@@ -1505,9 +1518,11 @@ function nbvNodesFor(record, inspectedNodes) {
   });
 }
 
-function collectOcclusionLabels(record, { camera, viewProjection, width, height, inspectedNodes, objectIdPixels, idToNodeId }) {
+function collectOcclusionLabels(record, { camera, viewProjection, width, height, inspectedNodes, objectIdPixels, idToNodeId, watch }) {
   const meshKeyOf = node => (record.asset ? node.id : node.geometry);
-  const labelNodes = inspectedNodes.filter(node => node.bounds && (record.asset || node.geometry !== null));
+  const watched = watch && new Set(watch);
+  const labelNodes = inspectedNodes.filter(node => node.bounds && (record.asset || node.geometry !== null)
+    && (!watched || watched.has(node.id)));
   const materialTags = new Map((record.scene.exportRecipe().materials ?? []).map(material => [material.id, material.tag]));
   const geometryIds = [...new Set(labelNodes.map(meshKeyOf))];
   const meshInfo = meshProblemsByGeometry(record.scene, geometryIds);
@@ -1522,6 +1537,7 @@ function collectOcclusionLabels(record, { camera, viewProjection, width, height,
     materialTags,
     meshInfo,
     maxLabels: BRANCH_LIMITS.maximumLabels,
+    watched,
   });
 }
 
@@ -1693,7 +1709,7 @@ window.__agentPreview = {
     context.fillRect(0, 0, width, height);
     return { width, height };
   },
-  reviewShot({ sessionId, shot, index, width, height, columns, labels: withLabels = false, overlays: overlaysInput = false, nbvEnabled = true }) {
+  reviewShot({ sessionId, shot, index, width, height, columns, watch, labels: withLabels = false, overlays: overlaysInput = false, nbvEnabled = true }) {
     const record = requireSession(sessionId);
     const activeOverlays = normalizeOverlays(overlaysInput);
     const recipe = record.scene.exportRecipe();
@@ -1789,6 +1805,7 @@ window.__agentPreview = {
           viewProjection: record.renderer.viewProjection ?? null,
           width: readWidth,
           height: readHeight,
+          watch,
           inspectedNodes,
           objectIdPixels,
           idToNodeId: idLookup,

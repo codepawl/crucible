@@ -60,7 +60,7 @@ const ALL_TOOLS = [
   'mesh_inspect', 'mesh_edit', 'mesh_stack', 'scene_checkpoint', 'scene_restore', 'scene_review',
   'scene_export_recipe', 'scene_export_glb', 'scene_export_web', 'scene_dispose',
   'scene_asset_catalog', 'scene_create_asset', 'scene_ask_user',
-  'scene_render_submit', 'extra_unlisted_tool'
+  'scene_render_submit', 'scene_render_status', 'scene_render_result', 'extra_unlisted_tool'
 ].map(name => ({
   name,
   description: 'Mock ' + name,
@@ -109,6 +109,11 @@ process.stdin.on('data', chunk => {
           }
         }
         const payload = { sessionId: 'session-mock-1', revision, committed: true };
+        send({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload } });
+      } else if (toolName === 'scene_render_submit' || toolName === 'scene_render_status') {
+        const payload = toolName === 'scene_render_submit'
+          ? { jobId: 'job-a', state: 'queued' }
+          : { jobId: 'job-a', state: 'completed', nextTool: 'scene_render_result' };
         send({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload } });
       } else if (toolName === 'scene_look') {
         const payload = { width: 64, height: 64, revision };
@@ -234,6 +239,29 @@ test('crucible-mcp-client filters tools strictly to CORE_TOOL_NAMES and closes c
   }
 });
 
+test('deferred discovery changes the next provider request without exposing a disabled tool', async context => {
+  const folder = await createTempDirectory('crucible-deferred-');
+  context.after(() => rm(folder, { recursive: true, force: true }));
+  const mockPath = await writeMockMcpServer(folder);
+  const proxy = await startMockAgentProxy(index => {
+    const content = index === 2
+      ? [{ type: 'text', text: 'Ready.' }]
+      : [{ type: 'tool_use', id: `load_${index}`, name: 'load_tools',
+        input: { names: [index === 0 ? 'scene_render_submit' : 'mesh_edit'] } }];
+    return { body: { id: `msg_${index}`, role: 'assistant', content, stop_reason: index === 2 ? 'end_turn' : 'tool_use' } };
+  });
+  context.after(() => proxy.close());
+  const code = await runAgentCommand(['Compare views', '--defer-tools', '--quiet', '--out', join(folder, 'test.cru')], {
+    environment: { CRUCIBLE_AGENT_TOKEN: 'test-token', CRUCIBLE_AGENT_PROXY: proxy.proxyUrl },
+    mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockPath] },
+  });
+  assert.equal(code, 0);
+  const requests = proxy.capturedRequests.map(request => request.body);
+  assert.deepEqual(requests.map(request => request.tools.some(tool => tool.name === 'mesh_edit')), [false, false, true]);
+  assert.equal(requests[1].messages.at(-1).content[0].is_error, true);
+  assert.ok(requests.every(request => request.tools.every(tool => tool.name !== 'scene_render_submit')));
+});
+
 test('crucible agent sends no system field, handles image tool results, and atomically writes --out after mutations', async () => {
   const temporaryDirectory = await createTempDirectory('crucible-agent-loop-');
   const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
@@ -353,6 +381,33 @@ test('crucible agent sends no system field, handles image tool results, and atom
     await proxy.close();
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
+});
+
+test('a repeated snapshot after status returns its completed job instead of submitting again', async context => {
+  const folder = await createTempDirectory('crucible-job-');
+  context.after(() => rm(folder, { recursive: true, force: true }));
+  const mockPath = await writeMockMcpServer(folder);
+  const settings = { width: 128, height: 128, kind: 'image' };
+  const proxy = await startMockAgentProxy(index => {
+    const content = index === 0 ? [
+      { type: 'tool_use', id: 'a', name: 'scene_render_submit', input: { expectedRevision: 1, settings } },
+      { type: 'tool_use', id: 'b', name: 'scene_render_status', input: { jobId: 'job-a' } },
+      { type: 'tool_use', id: 'c', name: 'scene_render_submit', input: { settings, expectedRevision: 1 } },
+      { type: 'tool_use', id: 'd', name: 'scene_render_submit', input: { settings, expectedRevision: 2 } },
+    ] : [{ type: 'text', text: 'Done.' }];
+    return { body: { id: 'msg_' + index, role: 'assistant', content, stop_reason: index ? 'end_turn' : 'tool_use' } };
+  });
+  context.after(() => proxy.close());
+  const code = await runAgentCommand(['Export', '--tools', 'full', '--quiet', '--out', join(folder, 'test.cru')], {
+    environment: { CRUCIBLE_AGENT_TOKEN: 'test-token', CRUCIBLE_AGENT_PROXY: proxy.proxyUrl },
+    mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockPath] },
+  });
+  assert.equal(code, 0);
+  const results = proxy.capturedRequests[1].body.messages.at(-1).content;
+  assert.deepEqual(results.map(item => item.is_error), [false, false, true, false]);
+  const hint = JSON.parse(results[2].content[0].text);
+  assert.equal(hint.jobId, 'job-a');
+  assert.equal(hint.nextTool, 'scene_render_result');
 });
 
 test('crucible agent opens --scene with opening digest and blocks 3 identical tool calls in a row', async () => {

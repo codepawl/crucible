@@ -8,9 +8,111 @@ This is one of three ways in. Studio is the app, `crucible-mcp` connects an agen
 | --- | --- |
 | `npx crucible agent "<prompt>"` | A recipe file, and optionally a PNG, a GLB or a web build |
 | `npx crucible convert <file>` | A mesh in another format |
-| `npx crucible check-print <file>` | A print readiness verdict |
+| `npx crucible review scene.cru --out proof` | A grid of views and a report on the scene |
 | `npx crucible inspect <file>` | A mesh soundness report |
 | `npx crucible doctor` | A setup audit |
+
+## Inspect and repair a PNG before delivery
+
+Use a provider that can see images. The agent checks its draft against the brief, makes up to two batches of repairs and inspects the result after each batch. It saves the exact PNG it accepted.
+
+```sh
+crucible agent "Keep the whole crane in frame with the load hanging from the hook" --out crane.cru --render crane.png --visual-review --json
+```
+
+To match a reference, pass a local PNG or JPEG. State which differences to keep.
+
+```sh
+crucible agent "Match the shape and silver finish. Keep the blue handle." --reference kettle.jpg --visual-review --effort medium --review-effort low --out kettle.cru --render kettle.png --json
+```
+
+For a new scene with at least six turns, the agent first measures the reference in one extra vision call. It estimates the viewpoint, light direction, relative sizes and how the parts connect. The CLI computes a starting camera from an upright part in the picture. If measurements are missing, the agent can still draft from the image.
+
+The camera and PNG follow the reference aspect ratio. The long side is 768 pixels. The short side is at least 64 pixels. Without a reference, the preview stays at 768 × 512.
+
+In the standard workflow the measurement call uses `--review-effort` when set. Its estimates, token usage and time appear under `visualReview.planning` in the JSON result. Existing scenes, resumed sessions and shorter runs skip this call.
+
+The model sees the reference when it starts the draft and again alongside each new render. The reference goes to the configured provider, including any fallback provider used. Choose an image you can share and remove private metadata first. The session file omits image data. Use at least two image slots with a reference. The file limit is 4 MiB, with at most 4096 pixels on either side and 32 MiB of decoded RGBA pixels.
+
+Use `--review-effort low` to request less reasoning during inspections on supported models. The draft still uses `--effort`. Without an override, both use the same setting.
+
+For a new multi-part scene, add `--staged` to check the shape before surface polish.
+
+```sh
+crucible agent "Build the complete espresso machine and cup" --reference machine.png --staged --visual-review --out machine.cru --render preview.png
+```
+
+Use the default turn limit to leave room for repairs. After drafting, the CLI opens a temporary clay copy and checks the proportions against the reference. The copy closes before the agent edits the original. This pass needs four remaining turns and `scene_create`, `scene_look` and `scene_dispose`. It can retry once if five turns remain. The JSON result records edits or a skipped preview under `visualReview.parts`.
+
+Staged mode leaves reasoning effort to the provider by default. Add `--adaptive-effort` to request high effort for initial measurements and rejected edits and low effort for routine work.
+
+Use `--effort` to pin the default, including measurements. Set `--review-effort` to override clay and colour inspections. Explicit choices take priority. Provider support and cost vary.
+
+The CLI estimates the cost of repeated primitives. It can switch eligible arrays to shared geometry to leave room for edits. The compiler still checks the full scene. Keep explicit `realize: true` when a later operation needs a single mesh.
+
+Try this split on a few representative scenes before adopting it. Compare approval rates and inspect joints, framing and highlights at both settings. An extra repair can cost more tokens than you save on a single turn.
+
+With a reference, the CLI uses local Chrome to compare the images. Keep `scene_restore` enabled. The reviewer can approve a complete image before trying optional polish. If an edit makes it worse, the CLI can restore the earlier scene and save its approved PNG.
+
+`visualReview.selected` gives the zero-based index of the chosen pass. A restore creates a new revision, so the final revision can differ from the pass revision. See [how the CLI compares frames](agent-review.md#compare-with-a-reference).
+
+The first inspection sends the current PNG. If the review reaches the final pass with a reference, the model compares the candidates on one sheet. While edits are possible, a compact table lists the camera, materials and parts, with changed and flagged parts first. After a repair, the agent checks the new PNG with a shorter list of parts and compares the repaired area with the intended result. The last of three inspections drops the table. Give the model explicit constraints such as a fixed camera or a required gap between parts.
+
+The reviewer can adjust the lighting to recover shadow or highlight detail. Key, fill, ambient and environment intensities can range from 0 to 10. The reviewer can also change the direction of the key light. It cannot swap the environment image. A radius change on a sweep or tube keeps the existing path unless the edit supplies a new one.
+
+The agent estimates gaps between the bounds of supported root primitives and checks both ends of straight lines. It also flags gaps below slender upright posts and warns when lines from one joint overlap in perspective. When available, `scene_review` watches up to 24 IDs for cropping, occlusion and similar finishes that meet in the image. A gap can be intentional. Overlapping bounds can hide a broken joint. The model checks the actual image before editing.
+
+Each inspection uses a model turn and can add cost. Leave room for three turns in `--max-turns` and at least one image in `--max-images`. Keep `scene_apply`, `scene_export_recipe` and `scene_look` enabled. The default tool set includes them.
+
+On success, `visualReview.usage` reports review tokens already included in the session total. `visualReview.modelMs` measures time waiting for review model requests, including retries. It excludes rendering.
+
+The JSON field `visualReview.passes` lists observations, decisions and edit counts. A pass marked `unchangedImage: true` means the PNG bytes stayed identical after a committed edit. If no version earns approval, the CLI withholds delivery and keeps the best reviewed draft after a normal stop. Missing images or exhausted turns can interrupt selection. On failure an existing PNG stays untouched. Pass a separate `--out` file when working from a valuable original.
+
+This check covers the current still. Inspect animation frames and separate render jobs independently. A model can miss defects or accept an intentional crop that you dislike.
+
+## Review a scene without a model
+
+Run `crucible review scene.cru --out proof` for one preview. The command starts a private MCP server and requires Chrome.
+Use a new directory. The source file stays unchanged.
+
+1. For several angles or edits, save a plan as `views.json`.
+
+```json
+{
+  "shots": [
+    { "label": "Front", "camera": { "eye": [0, 1, 6], "target": [0, 1, 0] } },
+    { "label": "Side", "camera": { "eye": [6, 1, 0], "target": [0, 1, 0] } }
+  ]
+}
+```
+
+2. Run `crucible review scene.cru --out proof --plan views.json`. Add `--assets <directory>` for local assets.
+3. Inspect `proof/grid.png`. Open `proof/review.json` for the full [review](agent-review.md) and realism findings.
+
+The plan accepts one to four `shots` with optional `motionTime` in seconds. Each view defaults to 384 by 216 pixels.
+Use `width` and `height` from 64 to 480. The scene limit is 16 MiB and the plan limit is 1 MiB.
+
+Optional `operations` apply up to 256 edits together before review and produce `proof/edited.cru`.
+Use `watch` with up to 24 node IDs to flag hidden, offscreen or unreported targets at each sample.
+For example, `{"watch":["button","dial"],"minVisiblePixels":16,"separate":true}` requires both parts to cover at least 16 pixels each and have a gap in this view.
+
+The summary lists measurements and reports small parts, touching edges and unavailable measurements.
+Use `insideFrame: true` to flag parts that touch the image border. Choose the threshold at the sampled resolution. Omit `separate` for intentional contact.
+The grid omits timeline text. Check the entire pan in a [render job](agent-render-jobs.md) for cropped captions.
+
+The command prints a JSON summary. Exit code 0 allows warnings, 1 reports failed checks or visibility gaps, and 2 means the command failed.
+A pass covers only the sampled views and automated checks.
+
+## Load tools on demand
+
+Use `crucible agent "Compare three angles" --scene scene.cru --defer-tools` with a configured provider.
+The agent first sees available tools for capability checks, inspection, asset search, previews, job status and results.
+It can request up to eight more schemas per `load_tools` call. The selection stays within `--tools`.
+
+With `--defer-tools`, previews use concise metadata if supported. A completed status keeps the job ID, state and available next tool. Request `response_format: "detailed"` for the full record.
+
+During one run the agent blocks resubmitting the same scene revision with identical settings. Use the job ID to fetch the image. Failure, cancellation, interruption or release allows a retry.
+The extra turn can cost more for short requests. Keep the default when the tool list is already small.
 
 ## Sign in
 
@@ -102,7 +204,8 @@ The built-in `openai` provider speaks OpenAI's Responses API (`--api-format open
 | `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
 | `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
 | `--effort low\|medium\|high` | Pass reasoning effort to compatible providers and include it in Studio `--events` status. On Claude routes it turns thinking on (see [Effort on Claude routes](#effort-on-claude-routes)). |
-| `--tools <preset\|csv>` | Select `core` (15, default), `modeling` (19), `export` (21), `render` (24), `full` (all), or comma-separated tool names. |
+| `--tools <preset\|csv>` | Select `core` (15, default), `modeling` (18), `export` (21), `render` (23), `full` (26), or comma-separated tool names. |
+| `--defer-tools` | Let the model load additional schemas on demand. |
 | `--assets <dir>` | Forward a local GLB asset directory to `crucible-mcp`. |
 | `--packs <dir\|none>` | Forward a data-only packs folder (or `none`) to `crucible-mcp`. |
 | `--audio <dir>` | Forward an audio folder (`.wav`, `.mp3`, `.ogg`, `.flac`) to `crucible-mcp`. |
@@ -113,6 +216,11 @@ The built-in `openai` provider speaks OpenAI's Responses API (`--api-format open
 | `--timeout <10..600>` | Per-request timeout in seconds (`120` by default). |
 | `--session <file.json>` | Load and atomically save multi-turn conversation history (images stripped) for follow-up runs. |
 | `--render <out.png>` | Capture a preview PNG via `scene_look` once the agent finishes and write it atomically. |
+| `--visual-review` | Inspect and repair the PNG before saving it. Requires `--render` and a vision model. |
+| `--reference <path>` | Send a local PNG or JPEG with the draft and each visual review. |
+| `--adaptive-effort` | Opt into effort changes during `--staged` runs. Omit for hosts without reasoning controls. |
+| `--staged` | Check a clay copy and budget repeated geometry. Requires `--reference` and `--visual-review`. |
+| `--review-effort low\|medium\|high` | Override reasoning effort during visual review only. |
 | `--export-glb <out.glb>` | Export the final scene via `scene_export_glb` and write the GLB atomically. |
 | `--export-web <out-dir>` | Export a static playable web build via `scene_export_web` into this folder. |
 | `--events` | Emit Studio `agentChat`-compatible NDJSON events (`status`, `text`, `step`, `notice`, `done`, `stopped`, `error`) to stdout with SSE streaming enabled. |
@@ -220,32 +328,6 @@ crucible convert box.stl --to obj --from-unit mm
 - The command stops when an output file already exists. Pass `--force` to replace it.
 - `--json` prints one object with `out`, `files`, `format`, `triangles`, `size`, `unit` and `up`.
 - A read error is the reader's own message, such as the OBJ line that is wrong. A file over 256 MiB, or with more vertices or triangles than the readers allow (1,000,000 each), is refused. Exit code 1 means the command failed.
-
-## Check a mesh file before you print it (`crucible check-print`)
-
-Run `npx crucible check-print part.stl`. The first line says whether the file is ready to print. Then Crucible prints one line for each check with the measured number. No agent, browser or app is needed.
-
-```sh
-crucible check-print part.stl --up z --bed 220x220x250
-# Not ready: 1 problem
-# part.stl, read as mm, z up.
-# Fail  Closed surface: no, the surface has holes or loose edges. Fill the holes in your modelling program so the slicer can tell inside from outside.
-# Pass  Wall thickness: thinnest wall 29.94 mm, at least 0.8 mm everywhere it was measured.
-# Pass  Overhang: 0% of the surface leans past 45 degrees.
-# Pass  Size: 30 x 10 x 30 mm, fits the bed.
-```
-
-- The input is an OBJ, STL or PLY file. GLB input is not supported yet. An OBJ with several objects is checked as one merged object, and the output says how many parts it merged.
-- STL and OBJ files carry no unit, so the command reads them as millimetres. Pass `--unit cm|m|in|ft` when the file uses another unit. The output names the unit it assumed. `--up z` turns a Z up file upright, as `convert --from-up z` does.
-- `--min-wall` (default 0.8 mm) and `--bed <x>x<y>x<z>` are lengths in the file unit. `--max-overhang` is an angle in degrees from vertical (default 45). The checks are the ones `mesh_inspect` runs with `print` (see [mesh.md](mesh.md#check-a-model-before-you-print-it)).
-- A failing check adds one sentence on what to do. The output has no colour when it is not a terminal or when `NO_COLOR` is set.
-- `--json` prints one JSON object and nothing else. It holds the library check result plus `file`, `unit`, `fileUp` and `parts`.
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | The file is ready |
-| 1 | A check failed |
-| 2 | The command or the file cannot be used: a missing file, a wrong `--unit` or a file over 256 MiB |
 
 ## Check that a mesh file is sound (`crucible inspect`)
 

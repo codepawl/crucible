@@ -308,9 +308,17 @@ function normalizeSweep(value, path) {
     if (!isPlainObject(entry)) {
       throw invalidField(`${path}.points[${index}]`, entry, '[x, y, z] or { position, radius?, tilt? }', TypeError);
     }
-    checkAllowedKeys(entry, ['position', 'radius', 'tilt'], `${path}.points[${index}]`, false);
+    checkAllowedKeys(entry, ['position', 'radius', 'tilt', 'handleIn', 'handleOut'], `${path}.points[${index}]`, false);
     const position = assertVectorTuple(entry.position, 3, `${path}.points[${index}].position`);
     const normalized = { position };
+    for (const field of ['handleIn', 'handleOut']) {
+      if (entry[field] === undefined) continue;
+      const handlePath = `${path}.points[${index}].${field}`;
+      if (kind !== 'bezier') {
+        throw invalidField(handlePath, entry[field], 'a handle only on a sweep with kind "bezier"', TypeError);
+      }
+      normalized[field] = assertVectorTuple(entry[field], 3, handlePath);
+    }
     if (entry.radius !== undefined) {
       normalized.radius = assertNonNegativeFloat32(entry.radius, `${path}.points[${index}].radius`);
     }
@@ -673,12 +681,21 @@ export function estimateGeoBounds(geo, options = {}) {
     case 'sweep': {
       const min = [Infinity, Infinity, Infinity];
       const max = [-Infinity, -Infinity, -Infinity];
-      for (const entry of normalized.points) {
+      for (const [index, entry] of normalized.points.entries()) {
         const position = Array.isArray(entry) ? entry : entry.position;
         const radius = Array.isArray(entry) ? normalized.radius : (entry.radius ?? normalized.radius);
-        for (let axis = 0; axis < 3; axis++) {
-          min[axis] = Math.min(min[axis], position[axis] - radius);
-          max[axis] = Math.max(max[axis], position[axis] + radius);
+        const include = point => {
+          for (let axis = 0; axis < 3; axis++) {
+            min[axis] = Math.min(min[axis], point[axis] - radius);
+            max[axis] = Math.max(max[axis], point[axis] + radius);
+          }
+        };
+        include(position);
+        if (entry.handleIn || entry.handleOut) {
+          // The sweep mirrors a lone handle across its knot. Open endpoints use only the inward-facing handle.
+          const mirror = handle => position.map((value, axis) => 2 * value - handle[axis]);
+          if (normalized.closed || index > 0) include(entry.handleIn ?? mirror(entry.handleOut));
+          if (normalized.closed || index < normalized.points.length - 1) include(entry.handleOut ?? mirror(entry.handleIn));
         }
       }
       return { min, max };

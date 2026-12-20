@@ -4,6 +4,15 @@ import { normalizeReview, REVIEW_LIMITS } from '../scripts/agent-review.mjs';
 
 const request = () => ({ sessionId: 'scene', expectedRevision: 0, shots: [{}] });
 
+test('watch targets turn on object IDs and are bounded before renderer startup', () => {
+  const review = normalizeReview({ ...request(), watch: ['wheel', 'wheel', 'axle'] });
+  assert.deepEqual(review.watch, ['wheel', 'axle']);
+  assert.equal(review.labels, true);
+  for (const watch of [null, '', [], [''], ['a'.repeat(129)], [42], Array(25).fill('x')]) {
+    assert.throws(() => normalizeReview({ ...request(), watch }), /24 node IDs/);
+  }
+});
+
 test('review independently defaults shot clocks and bounds its labeled grid', () => {
   const input = { ...request(), width: 480, height: 480,
     shots: [{ motionTime: 1, rendererTime: 2 }, {}, {}, {}] };

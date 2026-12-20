@@ -27,12 +27,13 @@ async function openRuntime() {
     const deviceModule = await import('../src/webgpu-device.js');
     const session = await deviceModule.acquireWebGpuDevice({ purpose: 'The preview WebGPU renderer', fallbackHint: 'The preview draws on WebGL2.' });
     if (session.summary.software) return { unavailable: `the WebGPU adapter is a software renderer (${session.gpu})` };
-    const [glaze, support, cascades] = await Promise.all([
+    const [glaze, support, cascades, probes] = await Promise.all([
       import('../src/glaze-backend-webgpu.js'),
       import('../src/glaze-webgpu-support.js'),
       import('../src/glaze-webgpu-cascades.js'),
+      import('../src/glaze-webgpu-probes.js'),
     ]);
-    const opened = { session, glaze, support, cascades, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
+    const opened = { session, glaze, support, cascades, probes, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
     // A lost device ends this runtime: the next scene opens a new one, and a renderer on the old device reports itself lost.
     deviceModule.onWebGpuDeviceLost(() => {
       if (runtime === opened) runtime = null;
@@ -87,19 +88,27 @@ function mapId(descriptor) {
 export function webGpuMaterialMapKey(parts, viewTransform) {
   return `${viewTransform ?? 'aces'}|${parts.map(part => {
     const material = part.material ?? {};
-    return `${MAP_FIELDS.map(field => mapId(material[field])).join(',')}:${material.boxMapScale ?? 0}:${material.boxMapAxis ?? 1}`;
+    return `${mapId(material.environmentProbe?.data)}:${MAP_FIELDS.map(field => mapId(material[field])).join(',')}:${material.boxMapScale ?? 0}:${material.boxMapAxis ?? 1}`;
   }).join(';')}`;
+}
+
+// The preview builds synchronously on a shared device, bypassing WebGPUGlazeRenderer.create.
+export function webGpuPreviewModules(parts, options, { cascades, probes }) {
+  return {
+    cascadeModule: options.shadowCascades ? cascades : null,
+    probeModule: parts.some(part => part.material?.environmentProbe) ? probes : null,
+  };
 }
 
 /** A WebGPU renderer on the canvas, sharing the page's one device. Call only when webGpuSceneRefusal returned null. */
 export function createWebGpuPreviewRenderer(canvas, parts, options) {
-  const { session, glaze, cascades, PreviewRenderer } = runtime;
+  const { session, glaze, PreviewRenderer } = runtime;
   const context = canvas.getContext('webgpu');
   if (!context) throw new Error('the preview canvas gave no WebGPU context');
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device: session.device, format, alphaMode: 'opaque' });
   const backend = new glaze.WebGPUGlazeBackend({ ...session, context, format, canvas });
-  const renderer = new PreviewRenderer(backend, parts, options, { cascadeModule: options.shadowCascades ? cascades : null });
+  const renderer = new PreviewRenderer(backend, parts, options, webGpuPreviewModules(parts, options, runtime));
   renderer.graphics = `WebGPU ${session.summary.description || session.gpu}`;
   renderer.materialMapKey = webGpuMaterialMapKey(parts, options.viewTransform);
   return renderer;

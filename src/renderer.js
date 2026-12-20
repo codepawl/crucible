@@ -327,7 +327,7 @@ function batchAlphaState(batch) {
 }
 
 function requireNewRenderer(reason, part) {
-  throw new Error(`${reason} require a new renderer: ${part.name}`);
+  throw Object.assign(new Error(`${reason} require a new renderer: ${part.name}`), { code: 'RENDERER_REBUILD_REQUIRED' });
 }
 
 const MAP_SHADER_FEATURES = ['baseMap', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'];

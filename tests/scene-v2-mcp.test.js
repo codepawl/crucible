@@ -200,6 +200,37 @@ test('scene_create accepts valid schemaVersion 2 recipes with meter geo, Euler r
   assert.equal(exported.structuredContent.recipe.schemaVersion, 2);
 });
 
+test('inline cubic sweep controls survive scene_create, scene_apply and recipe export', async context => {
+  const { client, sessionId, calls } = await connectServer(context);
+  const arch = height => ({
+    type: 'sweep', kind: 'bezier', radius: 0.05,
+    points: [{ position: [0, 0, 0], handleOut: [0, height, 0] }, { position: [1, 0, 0], handleIn: [1, height, 0] }],
+  });
+  const recipe = { format: 'crucible.scene', schemaVersion: 2, nodes: [{ id: 'grip', geo: arch(1) }] };
+  const created = await client.callTool({ name: 'scene_create', arguments: { recipe } });
+  assert.equal(created.isError, undefined, created.content?.[0]?.text);
+  const checkArch = async height => {
+    const exported = await client.callTool({ name: 'scene_export_recipe', arguments: { sessionId } });
+    const snapshot = exported.structuredContent.recipe;
+    assert.deepEqual(snapshot.nodes[0].geo.points, arch(height).points);
+    const { positions } = createAgentScene(snapshot).parts[0].geometry;
+    const top = Math.max(...positions.filter((value, index) => index % 3 === 1));
+    assert.ok(Math.abs(top - (0.75 * height + 0.05)) < 1e-5, 'the tube must follow a single cubic span');
+  };
+  await checkArch(1);
+  const edit = geo => client.callTool({
+    name: 'scene_apply',
+    arguments: { sessionId, expectedRevision: 0, operations: [{ type: 'set-node', id: 'grip', geo }] },
+  });
+  const invalid = arch(2);
+  invalid.points[1].handleIn = [0, 1];
+  assert.equal((await edit(invalid)).isError, true);
+  assert.equal(calls(), 1, 'reject malformed handles before runtime.apply');
+  const applied = await edit(arch(2));
+  assert.equal(applied.isError, undefined, applied.content?.[0]?.text);
+  await checkArch(2);
+});
+
 test('scene_apply validates v2 operations in Node via validateV2OperationFields', async context => {
   const { client, sessionId, calls } = await connectServer(context);
   await client.callTool({

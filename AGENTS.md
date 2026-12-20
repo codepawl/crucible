@@ -10,6 +10,8 @@ Crucible makes 3D easy to understand and easy to do. The agent carries the heavy
 - Check a change that people can see on a still or a clip rendered by Crucible before you ship it. The pull request needs no pictures.
 - Docs and copy show the result first and explain in plain words before code.
 - Agent-facing features return previews and choices, and ask on matters of taste instead of deciding them.
+- Check routing against the tools the server actually exposes. Test clients with text only and with image input. Keep effort changes opt-in and preserve explicit settings.
+- For edits, check watched parts with `scene_review` or `crucible review` and inspect the PNG. For `--visual-review`, verify that the saved PNG matches the accepted image after the last edit. Treat gap and material warnings as leads to inspect. For `--reference`, verify the projected anchor, aspect ratio and key direction on a new scene. For `--staged`, check that the temporary clay session closes and that rejected batches preserve the original revision. Test the reference first and current render second, or the target at top left on a final sheet. Keep images out of saved session history. Verify the chosen PNG against the restored recipe when later edits regress. Test edited reflection probes on WebGPU and check the reported backend. For render jobs, verify that the agent retrieves the completed job by ID.
 
 ## Layout
 

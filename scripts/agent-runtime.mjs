@@ -1954,6 +1954,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
             for (const index of group.shotIndexes) {
               const rendered = await reviewEvaluate('reviewShot', { sessionId: privateSessionId, shot: settings.shots[index], index,
                 width: settings.width, height: settings.height, columns: settings.columns, labels: settings.labels,
+                ...(settings.watch ? { watch: settings.watch } : {}),
                 ...(settings.overlays?.length ? { overlays: settings.overlays } : {}),
                 ...(nbvEnabled ? {} : { nbvEnabled: false }) });
               if (backend === 'cpu' && !/swiftshader/i.test(rendered.graphics)) throw new Error('CPU review did not select SwiftShader.');
