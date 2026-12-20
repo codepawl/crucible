@@ -15,8 +15,10 @@ const part = material => ({ geometry: { positions: new Float32Array(9), normals:
 
 test('dielectric tint and grazing reflectance match WebGL2 when an instance changes material', () => {
   const target = new Float32Array(WEBGPU_INSTANCE_FLOATS);
-  for (const specular of [0, 0.5, 2, 4, undefined]) {
-    const material = specular === undefined ? {} : { specular, ior: 1.8, specularColor: [1, 0.4, 0.15] };
+  const tinted = { ior: 1.8, specularColor: [1, 0.4, 0.15] };
+  const materials = [0, 0.5, 2, 4].map(specular => ({ ...tinted, specular }));
+  materials.push({ specular: 2, specularColor: [100, 2, 1] }, { specular: 0.8 }, { ior: 1 }, {});
+  for (const material of materials) {
     packWebGpuInstance(target, 0, part(material), false);
     const rgb = [target[COAT_INSTANCE_OFFSET + 2], target[COAT_INSTANCE_OFFSET + 3], target[LIGHT_LINK_INSTANCE_OFFSET + 2]];
     assert.deepEqual(rgb, dielectricReflectance(material).map(Math.fround));

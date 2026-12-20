@@ -1,6 +1,5 @@
 import { mat3, mat4 } from 'gl-matrix';
 import { glassShadowTransmission } from './glaze-webgpu-glass.js';
-import { dielectricReflectance, dielectricGrazingReflectance } from './material-layers.js';
 import { geometryBoundingSphere } from './render-culling.js';
 import { materialTags } from './shader-registry.js';
 import { COAT_INSTANCE_OFFSET, coatLobeValues } from './glaze-webgpu-surface-lobes.js';
@@ -11,7 +10,6 @@ import { SUBSURFACE_INSTANCE_FLOATS, SUBSURFACE_INSTANCE_OFFSET, subsurfaceLobeV
 // 11 vec4s of base record, then the surface lobes (glaze-webgpu-surface-lobes.js, glaze-webgpu-sheen.js, glaze-webgpu-subsurface.js) and the light link mask.
 export const WEBGPU_INSTANCE_FLOATS = Math.max(COAT_INSTANCE_OFFSET + 4, SHEEN_INSTANCE_OFFSET + 4, LIGHT_LINK_INSTANCE_OFFSET + 4, SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS);
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
-const DEFAULT_DIELECTRIC = dielectricReflectance({});
 export const ALPHA_MODE_CODES = Object.freeze({ opaque: 0, mask: 1, blend: 2, add: 3 });
 
 /**
@@ -128,6 +126,11 @@ export function ensureUint32Indices(geometry) {
   return sequential;
 }
 
+// Match dielectricReflectance without allocating an RGB array per instance.
+function dielectricChannel(reflectance, weight, tint = 1) {
+  return Math.min(reflectance * tint, 1) * weight;
+}
+
 function writeInstanceSlot(target, index, value) {
   const previous = target[index];
   target[index] = value;
@@ -181,12 +184,14 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   changed = writeInstanceSlot(target, offset + 41, material.alphaCutoff ?? 0.5) || changed;
   changed = writeInstanceSlot(target, offset + 42, ALPHA_MODE_CODES[material.alphaMode ?? 'opaque'] ?? 0) || changed;
   // Pack dielectric RGB in the spare coat and link slots to keep the instance stride unchanged.
-  const dielectric = material.specular === undefined && material.ior === undefined && material.specularColor === undefined
-    ? DEFAULT_DIELECTRIC : dielectricReflectance(material);
-  changed = writeInstanceSlot(target, offset + 43, dielectricGrazingReflectance(material)) || changed;
-  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 2, dielectric[0]) || changed;
-  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 3, dielectric[1]) || changed;
-  changed = writeInstanceSlot(target, offset + LIGHT_LINK_INSTANCE_OFFSET + 2, dielectric[2]) || changed;
+  const ior = material.ior ?? 1.5;
+  const reflectance = ((ior - 1) / (ior + 1)) ** 2;
+  const weight = material.specular ?? 1;
+  const tint = material.specularColor;
+  changed = writeInstanceSlot(target, offset + 43, Math.min(weight, 1)) || changed;
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 2, dielectricChannel(reflectance, weight, tint?.[0])) || changed;
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 3, dielectricChannel(reflectance, weight, tint?.[1])) || changed;
+  changed = writeInstanceSlot(target, offset + LIGHT_LINK_INSTANCE_OFFSET + 2, dielectricChannel(reflectance, weight, tint?.[2])) || changed;
   const [coatStrength, coatRoughness] = coatLobeValues(material);
   changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET, coatStrength) || changed;
   changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 1, coatRoughness) || changed;
