@@ -370,6 +370,8 @@ body.site.showcase > main { grid-template-columns: minmax(0, 1fr); padding-botto
 body.site #community-email .icon { width: 15px; height: 15px; flex: none; }
 .showcase-cook-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .showcase-cook figure { margin: 0; display: grid; gap: 12px; }
+.showcase-cook figure > a { display: block; transition: opacity 160ms ease; }
+.showcase-cook figure > a:hover { opacity: 0.92; }
 .showcase-cook img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border: 0; border-radius: var(--media-round); background: var(--layer-oat); }
 .showcase-cook figcaption { display: grid; gap: 4px; color: var(--muted); font-size: 14px; }
 .showcase-cook figcaption strong { color: var(--text); font-weight: 600; }
