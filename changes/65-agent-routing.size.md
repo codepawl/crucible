@@ -1,0 +1,4 @@
+- scene:agent-scene+lazy: 281 gzip bytes let agents shape curved parts with explicit Bézier handles and check their bounds before rendering.
+- goal:lit-box: 45 gzip bytes identify material edits that require rebuilding the renderer so a preview can recover.
+- goal:gltf-box: 46 gzip bytes let clients recover from texture changes without matching the text of a renderer error.
+- goal:agent-scene: 43 gzip bytes distinguish a recoverable WebGL material change from a failed scene edit.
