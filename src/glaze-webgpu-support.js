@@ -8,6 +8,7 @@ import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
 import { lightMapRefusal } from './glaze-webgpu-light-map.js';
+import { vertexColorRefusal } from './glaze-webgpu-vertex-colors.js';
 import { webGpuTranslucentRefusals, webGpuTranslucentSceneRefusals } from './glaze-webgpu-translucent.js';
 import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 
@@ -332,8 +333,9 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   fogColor: DRAWN,
   fogDensity: DRAWN,
   sunAngularRadius: DRAWN,
-  pointLights: DRAWN,
-  spotLights: DRAWN,
+  // The lights draw. A shadow (castShadow) needs the local shadow atlas and an ies profile needs the profile table, and WebGPU has neither yet.
+  pointLights: refuse('point lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
+  spotLights: refuse('spot lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
   viewTransform: DRAWN,
   setup: IGNORED,
   hdri: IGNORED,
@@ -403,6 +405,8 @@ function checkPart(part, reasons) {
   if (detailReason) reasons.push(detailReason);
   const lightMapReason = lightMapRefusal(part);
   if (lightMapReason) reasons.push(lightMapReason);
+  const vertexColorReason = vertexColorRefusal(part);
+  if (vertexColorReason) reasons.push(vertexColorReason);
   reasons.push(...webGpuGlassRefusals(part), ...webGpuTranslucentRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');

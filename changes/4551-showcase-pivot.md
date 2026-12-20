@@ -1,0 +1,1 @@
+- Replaced the Studio prompt hero on `crucible.codepawl.com` with an interactive showcase stage, removed retired Studio/account/marketplace/pricing links, and linked the author portfolio at `an.codepawl.com`.

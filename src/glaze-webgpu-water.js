@@ -132,14 +132,7 @@ export function packWaterUniforms(out, { body, material = null, frame = {} }) {
   setVec4(out, SLOT.rippleSource, ...(frame.waterRipple ?? NO_RIPPLE_SOURCE), frame.rippleTime ?? NO_RIPPLE_TIME);
 }
 
-/** The foam of a water surface reads one value per vertex: `geometry.skyVisibility`, or 1 (open sky, no foam) when the geometry has none. */
-export function skyVisibilityOf(geometry, vertexCount) {
-  const supplied = geometry.skyVisibility;
-  if (supplied && supplied.length >= vertexCount) {
-    return supplied instanceof Float32Array ? supplied : Float32Array.from(supplied);
-  }
-  return new Float32Array(vertexCount).fill(1);
-}
+export { skyVisibilityOf, attachSkyVisibility } from './glaze-webgpu-sky-visibility.js';
 
 // The renderer side: src/glaze-backend-webgpu.js calls these with itself, so the water code stays out of that file.
 
@@ -151,22 +144,6 @@ export function waterVariantOf(part) {
 /** What keeps two batches apart for the water: their variant, and for water the fields its uniform block reads. */
 export function waterBatchKey(part) {
   return isWaterPart(part) ? waterMaterialKey(part.material) : WATER_VARIANT.body;
-}
-
-/**
- * Uploads the sky visibility of each level of a water batch (`levels` are the cached GPU geometries of `geometries`) once, as the
- * vertex stream after the UVs, and returns the bytes it added.
- */
-export function attachSkyVisibility(renderer, geometries, levels, createBuffer) {
-  let bytes = 0;
-  geometries.forEach((geometry, index) => {
-    if (levels[index].skyVisibilityBuffer) return;
-    const skyVisibility = skyVisibilityOf(geometry, Math.floor(geometry.positions.length / 3));
-    levels[index].skyVisibilityBuffer = createBuffer(renderer.device, skyVisibility, gpuBufferUsageFlags().VERTEX, 'glaze-webgpu-sky-visibility');
-    renderer.gpuBuffers.push(levels[index].skyVisibilityBuffer);
-    bytes += skyVisibility.byteLength;
-  });
-  return bytes;
 }
 
 /**

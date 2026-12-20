@@ -443,7 +443,7 @@ out vec4 outputColor;
 void main() { outputColor = vec4(color, 1.0); }
 `;
 
-function buildFragmentShader(featureDefines, featureCode) {
+function buildFragmentShader(featureDefines, featureCode, renderPass) {
   return `#version 300 es
 ${featureDefines}
 precision highp float;
@@ -926,7 +926,11 @@ ${featureCode("mainStart")}#ifdef SHADOW_IN_FRAGMENT
   vec3 viewDirection = normalize(eye - worldPosition);
   vec3 geometricNormal = normal;
   if (USES_NORMAL_MAP) normal = ensureValidReflection(geometricNormal, viewDirection, BOX_MAPPED ? boxMappedNormal(normal) : mappedNormal(normal));
-  vec3 color = mix(baseColor, armorColor, step(0.5, surface.w) * (1.0 - step(1.5, surface.w)));
+${!renderPass || featureCode("surfaceHook") || featureCode("emissionHook") ? '' : `  if (USES_RENDER_PASS && renderPassMode == 2.0 && !USES_ALPHA_MODE) {
+    outputColor = vec4(normal * 0.5 + 0.5, 1.0);
+    return;
+  }
+`}  vec3 color = mix(baseColor, armorColor, step(0.5, surface.w) * (1.0 - step(1.5, surface.w)));
   if (!USES_SPLAT) color *= vertexTint;
   float textureAlpha = 1.0;
   if (USES_BASE_MAP) {
@@ -1311,7 +1315,7 @@ export function createFragmentShader(features = SHADER_FEATURES) {
   lines.push(`#define ENVIRONMENT_ENABLED ${environmentCondition(enabled)}`);
   // Not in SHADER_FEATURES: the preset is chosen by the renderer, so a shader built from every feature keeps the full look.
   lines.push(`#define LIGHT_SHADING ${enabled.has(LIGHT_SHADING_FEATURE) ? 'true' : 'false'}`);
-  const built = buildFragmentShader(lines.join('\n'), featureCodeSplicer([...enabled]));
+  const built = buildFragmentShader(lines.join('\n'), featureCodeSplicer([...enabled]), enabled.has('renderPass'));
   const withHeight = enabled.has(HEIGHT_MAP_FEATURE) ? requireHeightParallaxSupport().rewrite(built) : built;
   const source = enabled.has(DETAIL_NORMAL_FEATURE) ? requireFeatureCode(DETAIL_NORMAL_FEATURE).rewrite(withHeight) : withHeight;
   const withOpacity = enabled.has(VERTEX_OPACITY_FEATURE) ? withVertexOpacityFragment(source) : source;
