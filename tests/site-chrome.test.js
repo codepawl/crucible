@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { MCP_GUIDE_PATH, PORTFOLIO_URL } from '../src/studio-links.js';
-import { PORTFOLIO_CTA_LABEL, applyChrome, CHROME_PAGES, FOOTERLESS_PAGES, renderFooter, renderHeader, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
+import { applyChrome, CHROME_PAGES, FOOTERLESS_PAGES, renderFooter, renderHeader, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
 
 function readPage(pageName) {
   return readFileSync(new URL(`../site/${pageName}.html`, import.meta.url), 'utf8');
@@ -23,20 +23,20 @@ test('every site page carries the shared top bar and footer, written by scripts/
   }
 });
 
-test('the top bar has the same links in the same order on every page with portfolio CTA and no account widget', () => {
+test('the top bar has the same links in the same order on every page with Portfolio link, Open showcase CTA, and no account widget', () => {
   const linkLists = CHROME_PAGES.map((pageName) => [...region(readPage(pageName), 'header').matchAll(/href="([^"]+)"/g)].map((match) => match[1]));
   for (const links of linkLists) assert.deepEqual(links, linkLists[0]);
   const header = renderHeader('index');
-  assert.ok(header.includes(`href="${PORTFOLIO_URL}"`), 'the top bar button should link to the author portfolio');
-  assert.ok(header.includes(PORTFOLIO_CTA_LABEL), 'the top bar button should show the remote AI roles label');
-  assert.equal(linkLists[0].at(-1), PORTFOLIO_URL, 'Portfolio should be the last top bar link');
+  assert.ok(header.includes(`href="${PORTFOLIO_URL}"`), 'the top bar should include the Portfolio nav link');
+  assert.ok(header.includes('<a class="button" href="/showcase">Open showcase</a>'), 'the top bar button should link to /showcase');
+  assert.equal(linkLists[0].at(-1), '/showcase', 'Open showcase should be the last top bar link');
   assert.ok(!header.includes('data-codepawl-account'), 'the top bar must not carry an account slot');
   assert.ok(!header.includes('accounts.codepawl.com'), 'the top bar must not load the account widget');
   assert.ok(!header.includes('studio.codepawl.com'), 'the top bar must not link to retired Studio');
   assert.ok(!linkLists[0].some((href) => href.startsWith('/install')), 'the top bar must not link to the retired /install page');
 });
 
-test('the footer lists every public page and links the author portfolio without licensing or Studio', () => {
+test('the footer lists every public page and stays CodePawl-branded without licensing, Studio, or personal portfolio links', () => {
   const footer = renderFooter();
   for (const href of ['/docs', '/recipes', '/showcase', '/changelog']) {
     assert.ok(footer.includes(`<a href="${href}">`), `${href} is missing from the footer`);
@@ -47,7 +47,9 @@ test('the footer lists every public page and links the author portfolio without 
   assert.ok(!footer.includes('/pricing'), 'the engine footer has no Pricing link');
   assert.ok(!footer.includes('/licensing'), 'the engine footer has no Licensing link');
   assert.ok(!footer.includes('studio.codepawl.com'), 'the engine footer has no Studio link');
-  assert.ok(footer.includes(`<a href="${PORTFOLIO_URL}">Portfolio</a>`), 'author portfolio link is missing from the footer');
+  assert.ok(!footer.includes(PORTFOLIO_URL), 'the footer must not carry the personal portfolio link');
+  assert.ok(footer.includes('https://codepawl.com/benchmarks/one-brick'), 'One Brick link is missing from the footer');
+  assert.ok(footer.includes('https://www.linkedin.com/company/codepawl/'), 'CodePawl LinkedIn link is missing from the footer');
 });
 
 test('full-screen viewer pages carry the top bar and no footer', () => {
@@ -90,7 +92,7 @@ test('the phone menu holds every page link the top bar hides on a narrow screen'
   const menu = header.match(/<details class="nav-menu" data-nav-menu>[\s\S]*?<\/details>/)?.[0];
   assert.ok(menu, 'the top bar needs the phone menu');
   const links = [...menu.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((match) => match[2]);
-  assert.deepEqual(links, ['Docs', 'Showcase', 'Changelog', 'GitHub']);
+  assert.deepEqual(links, ['Docs', 'Showcase', 'Changelog', 'Portfolio', 'GitHub']);
   assert.match(menu, /<span class="nav-menu-label">Menu<\/span>/, 'the menu button needs a text name for screen readers');
 });
 
@@ -98,6 +100,7 @@ const SITE_NAV_ENTRIES = [
   { href: '/docs', label: 'Docs' },
   { href: '/showcase', label: 'Showcase' },
   { href: '/changelog', label: 'Changelog' },
+  { href: '/showcase', label: 'Open showcase' },
 ];
 
 const PHONE_MENU = /<details class="nav-menu"[\s\S]*?<\/details>/;

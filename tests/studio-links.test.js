@@ -50,7 +50,10 @@ test('site/index.html is a showcase landing page with no Studio, accounts, or li
   assert.ok(homeHtml.includes(THEME_COLOR_META), 'index.html should include theme-color meta');
   assert.ok(homeHtml.includes(FONT_PRELOAD_META), 'index.html should preload Inter font');
   assert.ok(homeHtml.includes(ANALYTICS_SCRIPT_TAG), 'index.html should load /analytics.js');
-  assert.ok(homeHtml.includes(PORTFOLIO_URL), 'index.html should link to author portfolio');
+  const portfolioMatches = homeHtml.match(new RegExp(PORTFOLIO_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? [];
+  assert.equal(portfolioMatches.length, 2, 'index.html should link to Portfolio only in the desktop and mobile topbar');
+  assert.ok(!homeHtml.includes('Nguyễn Xuân An'), 'index.html must not put personal name on the Crucible page');
+  assert.ok(!homeHtml.includes('Open to remote AI'), 'index.html must not put recruiter banners on the Crucible page');
   assert.ok(!homeHtml.includes('studio.codepawl.com'), 'index.html must not link to retired Studio');
   assert.ok(!homeHtml.includes('accounts.codepawl.com'), 'index.html must not load accounts widget');
   assert.ok(!homeHtml.includes('codepawl.com/licensing'), 'index.html must not link to retired licensing');
