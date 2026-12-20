@@ -20,7 +20,7 @@ function layerInputs(batch) {
   return {
     hasBaseMap: batch.hasBaseMap, lightMap: batch.hasLightMap, tangents: batch.hasTangents,
     vertexColors: batch.hasVertexColors, groundVisibility: batch.groundVisibility, groundDetail: batch.groundDetail,
-    wear: Boolean(batch.wear),
+    wear: Boolean(batch.wear), canopy: batch.canopy ?? 0,
   };
 }
 

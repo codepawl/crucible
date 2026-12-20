@@ -150,8 +150,69 @@ function boundingBoxGeometry(geometry) {
   return { positions, normals: new Float32Array(24), uvs: new Float32Array(16), indices: BOX_TRIANGLES };
 }
 
+// Procedural 8x8 hemi-octahedral impostor atlas (colour + normal) so parity checks 4-cell bilinear view blending and shadow cutout.
+function buildImpostorAtlas(frames = 8, cellSize = 16) {
+  const size = frames * cellSize;
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const colorCtx = colorCanvas.getContext('2d');
+  const normalCanvas = document.createElement('canvas');
+  normalCanvas.width = size;
+  normalCanvas.height = size;
+  const normalCtx = normalCanvas.getContext('2d');
+  const colorImage = colorCtx.createImageData(size, size);
+  const normalImage = normalCtx.createImageData(size, size);
+  for (let cellY = 0; cellY < frames; cellY++) {
+    for (let cellX = 0; cellX < frames; cellX++) {
+      const redTint = 65 + Math.round((cellX / (frames - 1)) * 75);
+      const greenTint = 130 + Math.round((cellY / (frames - 1)) * 65);
+      for (let localY = 0; localY < cellSize; localY++) {
+        for (let localX = 0; localX < cellSize; localX++) {
+          const offsetX = ((localX + 0.5) / cellSize) * 2 - 1;
+          const offsetY = 1 - ((localY + 0.5) / cellSize) * 2;
+          const distSquared = offsetX * offsetX + offsetY * offsetY;
+          const pixel = ((cellY * cellSize + localY) * size + (cellX * cellSize + localX)) * 4;
+          const alpha = distSquared < 0.72 ? 255 : (distSquared < 0.88 ? Math.round((0.88 - distSquared) / 0.16 * 255) : 0);
+          colorImage.data[pixel] = redTint;
+          colorImage.data[pixel + 1] = greenTint;
+          colorImage.data[pixel + 2] = 48;
+          colorImage.data[pixel + 3] = alpha;
+          const normalZ = Math.sqrt(Math.max(0.05, 1 - Math.min(distSquared, 0.95)));
+          normalImage.data[pixel] = Math.round((offsetX * 0.5 + 0.5) * 255);
+          normalImage.data[pixel + 1] = Math.round((offsetY * 0.5 + 0.5) * 255);
+          normalImage.data[pixel + 2] = Math.round((normalZ * 0.5 + 0.5) * 255);
+          normalImage.data[pixel + 3] = 255;
+        }
+      }
+    }
+  }
+  colorCtx.putImageData(colorImage, 0, 0);
+  normalCtx.putImageData(normalImage, 0, 0);
+  return {
+    map: { image: colorCanvas, colorSpace: 'srgb', wrapS: 33071, wrapT: 33071 },
+    normalMap: { image: normalCanvas, colorSpace: 'linear', wrapS: 33071, wrapT: 33071 },
+  };
+}
+
+let cachedImpostorAtlas = null;
+
+function impostorQuadGeometry(radius, centerHeight) {
+  return {
+    positions: new Float32Array([
+      -radius, centerHeight + radius, 0,
+      radius, centerHeight + radius, 0,
+      -radius, centerHeight - radius, 0,
+      radius, centerHeight - radius, 0,
+    ]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    uvs: new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]),
+    indices: new Uint32Array([0, 2, 1, 1, 2, 3]),
+  };
+}
+
 // `shadowLodsBox: error` gives the part shadow levels: its own geometry, then its bounding box with that error.
-function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, vertexOpacityRamp, colorAlphaRamp, vertexColorRamp, liveGeometry, materialFields, ...fields }) {
+function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, vertexOpacityRamp, colorAlphaRamp, vertexColorRamp, skyVisibilityRamp, stripUvs, impostorCard, liveGeometry, materialFields, ...fields }) {
   if (denseMesh) {
     // Degenerate triangles raise the density above one triangle per pixel without changing the reference picture.
     const indices = new Uint32Array(part.geometry.indices.length + 960 * 540 * 3);
@@ -214,6 +275,24 @@ function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, vertexOpac
   }
   const shadowLods = shadowLodsBox === undefined ? {} : { shadowLods: [{ geometry: part.geometry, error: 0 }, { geometry: boundingBoxGeometry(part.geometry), error: shadowLodsBox }] };
   const material = materialFields === undefined ? {} : { material: { ...part.material, ...materialFields } };
+  if (skyVisibilityRamp) {
+    const geometry = fields.geometry ?? part.geometry;
+    const count = Math.floor(geometry.positions.length / 3);
+    const { minimum, maximum } = geometryBoundingSphere(geometry);
+    const skyVisibility = Float32Array.from({ length: count }, (_, index) =>
+      0.15 + 0.85 * ((geometry.positions[index * 3 + 1] - minimum[1]) / Math.max(maximum[1] - minimum[1], 0.0001)));
+    fields.geometry = { ...geometry, skyVisibility };
+  }
+  if (stripUvs) {
+    const geometry = fields.geometry ?? part.geometry;
+    const { uvs: _dropped, ...withoutUvs } = geometry;
+    fields.geometry = withoutUvs;
+  }
+  if (impostorCard) {
+    fields.geometry = impostorQuadGeometry(impostorCard.radius, impostorCard.centerHeight);
+    cachedImpostorAtlas ??= buildImpostorAtlas();
+    material.material = { ...(material.material ?? part.material), ...cachedImpostorAtlas };
+  }
   if (materialFields?.aovMap === 'checker') material.material.aovMap = parityAuxTexture();
   if (materialFields?.transmissionMap === 'checker') material.material.transmissionMap = parityAuxTexture();
   if (materialFields?.environmentProbe === 'room') material.material.environmentProbe = parityProbeMap();

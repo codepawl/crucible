@@ -31,6 +31,7 @@ import {
   createWebGpuGpuTimer,
   ensureWebGpuDeformedShadowPipelines,
   getOrCreateWebGpuLitPipeline,
+  getOrCreateWebGpuShadowPipeline,
   litPipelineKey,
 } from './glaze-webgpu-pipelines.js';
 import {
@@ -59,6 +60,7 @@ import { attachTangentCodes, drawsSuppliedTangents, litVertexStreams } from './g
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
 import { LOCAL_SHADOW_ATLAS_BINDING, LOCAL_SHADOW_UNIFORM_BINDING, WebGpuLocalShadows, prepareLocalShadows, recordLocalShadows, syncAreaLightShadowCasters } from './glaze-webgpu-local-shadows.js';
 import { retroKeyOf, retroModeOf, writeTagAndDeformUniforms } from './glaze-webgpu-tags.js';
+import { canopyBatchState, canopyModeOf, swayCullMargin, syncWindState } from './glaze-webgpu-foliage.js';
 import { writeLocalLights } from './glaze-webgpu-area-lights.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
 import { createLightingState, updateLightingState } from './lighting.js';
@@ -550,7 +552,7 @@ export class WebGPUGlazeRenderer {
       const deformKey = `${part.crowd ? idFor(part) : 0},${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
       // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
-      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${idFor(part.material.wear)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true},${retroKeyOf(part.material)},${part.material?.tag === 'hair' ? 1 : 0},${idFor(part.material?.aovMap)},${idFor(part.material?.transmissionMap)}`;
+      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${idFor(part.material.wear)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true},${retroKeyOf(part.material)},${part.material?.tag === 'hair' ? 1 : 0},${canopyModeOf(part.material)},${idFor(part.material?.aovMap)},${idFor(part.material?.transmissionMap)}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -662,13 +664,17 @@ export class WebGPUGlazeRenderer {
       const compositeMode = compositeModeOf(first);
       const retro = retroModeOf(group.material);
       const hair = group.material?.tag === 'hair';
+      const canopyState = canopyBatchState(this, group.material, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
+      geometryBytes += canopyState.bytes;
+      const { canopy, swayReach } = canopyState;
 
       this.batches.push({
         ...levelZeroGpu,
+        ...(canopyState.uvBuffer ? { uvBuffer: canopyState.uvBuffer } : {}),
         geometry: group.geometry,
         order: flushOrderOf(first),
         depthLayer: depthLayerOf(first),
-        levels,
+        levels: canopyState.levels,
         levelErrors,
         levelStarts: new Uint32Array(levels.length),
         bounds,
@@ -708,13 +714,11 @@ export class WebGPUGlazeRenderer {
         wear,
         groundVisibility,
         hasLightMap,
-        retro,
-        retroKey: retroKeyOf(group.material),
-        hair,
+        retro, retroKey: retroKeyOf(group.material), hair, canopy, swayReach,
         hasAssembly: group.parts.some(entry => Boolean(entry.assembly)),
-        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair }),
-        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair }),
-        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair }),
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair, canopy }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair, canopy }),
+        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair, canopy }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -930,7 +934,7 @@ export class WebGPUGlazeRenderer {
 
     writeLocalLights(floats, uints, offsets, lighting, shadowEnabled);
     writeLightProfiles(floats, offsets.profiles, environment);
-    writeTagAndDeformUniforms(floats, offsets, frame, environment, this.assemblyAmount);
+    writeTagAndDeformUniforms(floats, offsets, frame, environment, this.assemblyAmount, this);
 
     floats[offsets.hdrAndEnvironment] = this.hdr ? 1 : 0;
     // 2 means the environment map is also the background, which fog blends toward (WebGL2 environmentEnabled).
@@ -1031,12 +1035,9 @@ export class WebGPUGlazeRenderer {
     let activeShadowKey = null;
     for (const batch of batches) {
       const maskMode = batch.alphaMode === 'mask' ? 'mask' : 'opaque';
-      const shadowKey = `${maskMode}:${batch.deformed ? 1 : 0}`;
+      const shadowKey = `${maskMode}:${batch.deformed ? 1 : 0}:${batch.canopy ?? 0}`;
       if (shadowKey !== activeShadowKey) {
-        const targetPipeline = batch.deformed
-          ? (maskMode === 'mask' ? deformedShadows.shadowMaskPipeline : deformedShadows.shadowPipeline)
-          : (maskMode === 'mask' ? this.pipelines.shadowMaskPipeline : this.pipelines.shadowPipeline);
-        pass.setPipeline(targetPipeline);
+        pass.setPipeline(getOrCreateWebGpuShadowPipeline(this.device, this.pipelines, this.layouts, { maskMode, deformed: batch.deformed, canopy: batch.canopy, deformedShadows, depthBias: this.depthBias, depthBiasSlopeScale: this.depthBiasSlopeScale, clip: this.clip.enabled }));
         activeShadowKey = shadowKey;
       }
       pass.setBindGroup(1, batch.identityInstanceBindGroup);
@@ -1046,14 +1047,12 @@ export class WebGPUGlazeRenderer {
       } else if (maskMode === 'mask') {
         pass.setBindGroup(2, batch.materialBindGroup);
       }
+      const withUv = maskMode === 'mask' || batch.canopy > 0;
       if (batch.shadowLevels) {
-        drawCalls += batch.shadowLevels.draw(pass, batch, { ...view, culling: this.culling, pixelError: this.lodPixelError, withUv: maskMode === 'mask' });
+        drawCalls += batch.shadowLevels.draw(pass, batch, { ...view, culling: this.culling, pixelError: this.lodPixelError, withUv });
         continue;
       }
-      drawIndexedGeometry(pass, batch, batch.instanceCount, 0, {
-        withNormal: false,
-        withUv: maskMode === 'mask',
-      });
+      drawIndexedGeometry(pass, batch, batch.instanceCount, 0, { withNormal: false, withUv });
       drawCalls += 1;
     }
     return drawCalls;
@@ -1136,7 +1135,7 @@ export class WebGPUGlazeRenderer {
       viewTransform: this.viewTransform,
       cascades: this.cascadeShader,
       waterVariant: batch.water?.variant ?? 0, waterModule: this.waterModule,
-      compositeMode: batch.compositeMode, clip: this.clip.enabled, reversedDepth: this.reversedDepth, retro: batch.retro, hair: batch.hair,
+      compositeMode: batch.compositeMode, clip: this.clip.enabled, reversedDepth: this.reversedDepth, retro: batch.retro, hair: batch.hair, canopy: batch.canopy,
     });
     return { key, pipeline };
   }
@@ -1187,6 +1186,7 @@ export class WebGPUGlazeRenderer {
       this.shadowsDirty = true;
     }
     if (this.clip.update(this.batches)) this.shadowsDirty = true;
+    syncWindState(this, frame);
     uploadCrowdPoses(this, frame);
     const redrawShadows = this.shadowsDirty || this.cachedShadowKey !== lightKey;
     if (redrawShadows) {
@@ -1320,7 +1320,7 @@ export class WebGPUGlazeRenderer {
       opaquePass.setBindGroup(2, batch.materialBindGroup);
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
-      if (!this.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.hasAssembly) {
+      if (!this.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.hasAssembly || batch.canopy >= 3) {
         opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
         drawCalls += drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, litVertexStreams(batch));
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
@@ -1332,7 +1332,7 @@ export class WebGPUGlazeRenderer {
         instanceData: batch.instanceData,
         instanceCount: batch.instanceCount,
         stride: WEBGPU_INSTANCE_FLOATS,
-        bounds: batch.bounds,
+        bounds: batch.bounds, margin: swayCullMargin(batch, this),
         levelErrors: batch.levelErrors,
         planes: this.frustumPlanes,
         viewProjection: this.viewProjection,

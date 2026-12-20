@@ -10,6 +10,8 @@ import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js'
 import { COLOR_VERTEX_LAYOUT } from './glaze-webgpu-vertex-colors.js';
 import { FRAME_UNIFORMS_WGSL, FRAME_UNIFORM_OFFSETS, INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
 import { ASSEMBLY_VERTEX_WGSL, EXPLOSION_VERTEX_WGSL } from './glaze-webgpu-tags.js';
+import { DEFAULT_WIND_STRENGTH, IMPOSTOR_VERTEX_FUNCTIONS_WGSL, WIND_FUNCTIONS_WGSL } from './glaze-webgpu-foliage.js';
+import { loopSecondsOf } from './seamless-loop.js';
 import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, idPassAlphaFactor, objectIdOrder, partTakesObjectId, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
 
@@ -18,8 +20,18 @@ const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, off
 const UV_LAYOUT = { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] };
 
 /** WGSL for the object ID pass: the alpha-mask shadow shader's vertex path, a cutout test and the ID as colour. */
-export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '', reversedDepth = false, vertexAlpha = false } = {}) {
+export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '', reversedDepth = false, vertexAlpha = false, sway = false, impostor = false } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
+  const canopyHead = impostor ? IMPOSTOR_VERTEX_FUNCTIONS_WGSL : (sway ? WIND_FUNCTIONS_WGSL : '');
+  const worldStep = impostor
+    ? `  let card = impostorCard(position, uv, instance.modelMatrix, frame.inverseViewProjection * vec4<f32>(0.0, 0.0, 1.0, 0.0), frame.skyTopAndTime.w, frame.windAndLoop.x * instance.normalColumn2.w);
+  let world = vec4<f32>(card.worldPosition, 1.0);
+  let idUv = card.atlasUv + step(vec2<f32>(0.5), card.viewBlend.xy) * card.viewBlend.zw;`
+    : (sway
+      ? `${ASSEMBLY_VERTEX_WGSL}${EXPLOSION_VERTEX_WGSL}  let world = vec4<f32>(explodedWorld.xyz + windOffset(position, explodedWorld.xyz, uv, instance.surfaceAndFlags.z, frame.skyTopAndTime.w, frame.windAndLoop.x * instance.normalColumn2.w, frame.windAndLoop.y, frame.explosionCenter.w), explodedWorld.w);
+  let idUv = uv;`
+      : `${ASSEMBLY_VERTEX_WGSL}${EXPLOSION_VERTEX_WGSL}  ${swell ? 'var' : 'let'} world = explodedWorld;${swell}
+  let idUv = uv;`);
   return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -27,7 +39,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(1) @binding(1) var<storage, read> objectIds: array<vec2<f32>>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-${clip ? CLIP_BINDINGS_WGSL : ''}${deformHead}
+${clip ? CLIP_BINDINGS_WGSL : ''}${deformHead}${canopyHead}
 struct IdVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
@@ -44,11 +56,11 @@ ${vertexIndexArg}) -> IdVertexOutput {
   let instanceIndex = drawIndex & 0xffffffu;
   let instance = instances[instanceIndex];
   ${worldExpr}
-${ASSEMBLY_VERTEX_WGSL}${EXPLOSION_VERTEX_WGSL}  ${swell ? 'var' : 'let'} world = explodedWorld;${swell}
+${worldStep}
 ${rankedPositionWgsl(reversedDepth)}
   var output: IdVertexOutput;
   output.clipPosition = clipPosition;
-  output.textureUv = uv;
+  output.textureUv = idUv;
   output.identifier = u32(objectIds[instanceIndex].x);
   output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, objectIds[instanceIndex].y);${clip ? '\n  output.worldPosition = world.xyz;' : ''}${vertexAlpha ? '\n  output.vertexAlpha = vertexColor.a;' : ''}
   return output;
@@ -74,8 +86,10 @@ function objectIdPipeline(renderer, batch) {
   const { deformed, frontFace, cullMode } = batch;
   const surface = batch.water?.surface === true;
   const vertexAlpha = batch.hasVertexAlpha === true;
+  const sway = batch.canopy === 1 || batch.canopy === 2;
+  const impostor = batch.canopy >= 3;
   const reversed = Boolean(renderer.reversedDepth);
-  const key = `${surface}:${deformed ? 1 : 0}:${vertexAlpha ? 1 : 0}:${frontFace}:${cullMode}:${reversed ? 1 : 0}`;
+  const key = `${surface}:${deformed ? 1 : 0}:${vertexAlpha ? 1 : 0}:${sway ? 1 : 0}:${impostor ? 1 : 0}:${frontFace}:${cullMode}:${reversed ? 1 : 0}`;
   const cache = renderer.objectIdPipelines ??= new Map();
   if (cache.has(key)) return cache.get(key);
   const device = renderer.device;
@@ -83,7 +97,7 @@ function objectIdPipeline(renderer, batch) {
   const bindGroupLayouts = [layouts.skyFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
   if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
   const swell = surface ? renderer.waterModule.waterShaderParts({ surface }).vertexDisplace : '';
-  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell, reversedDepth: reversed, vertexAlpha }) });
+  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell, reversedDepth: reversed, vertexAlpha, sway, impostor }) });
   const buffers = vertexAlpha ? [POSITION_LAYOUT, UV_LAYOUT, COLOR_VERTEX_LAYOUT] : [POSITION_LAYOUT, UV_LAYOUT];
   const pipeline = device.createRenderPipeline({
     label: 'glaze-webgpu-object-id-pipeline',
@@ -152,17 +166,21 @@ export async function readWebGpuObjectIds(renderer, frame) {
   const projection = mat4.create();
   applyProjection(projection, renderer.withFittedNear({ projection: 'perspective', ...frame }), width / height, { world: renderer.world });
   const reversed = Boolean(renderer.reversedDepth);
+  const standardViewProjection = mat4.multiply(mat4.create(), projection, view);
   const viewProjection = reversed
     ? writeReversedViewProjection(mat4.create(), mat4.create(), projection, view)
-    : mat4.multiply(mat4.create(), projection, view);
+    : standardViewProjection;
+  const inverseViewProjection = mat4.invert(mat4.create(), standardViewProjection) ?? mat4.create();
   device.queue.writeBuffer(renderer.frameUniformBuffer, 0, new Float32Array(viewProjection));
+  device.queue.writeBuffer(renderer.frameUniformBuffer, FRAME_UNIFORM_OFFSETS.inverseViewProjection * 4, new Float32Array(inverseViewProjection));
   if (reversed) device.queue.writeBuffer(renderer.frameUniformBuffer, FRAME_UNIFORM_OFFSETS.eyeAndExposure * 4, new Float32Array([frame.eye[0], frame.eye[1], frame.eye[2], 1]));
-  if (renderer.waterModule) device.queue.writeBuffer(renderer.frameUniformBuffer, (FRAME_UNIFORM_OFFSETS.skyTopAndTime + 3) * 4, new Float32Array([frame.time ?? 0]));
+  device.queue.writeBuffer(renderer.frameUniformBuffer, (FRAME_UNIFORM_OFFSETS.skyTopAndTime + 3) * 4, new Float32Array([frame.time ?? 0]));
   const assemblyAmount = Math.max(0, Math.min(1, frame.assemblyAmount ?? 0));
   const explosionProgress = frame.explosionProgress ?? 1;
   const explosionCenter = frame.environment?.explosionCenter ?? renderer.environment?.explosionCenter ?? [0, 0, 0];
   device.queue.writeBuffer(renderer.frameUniformBuffer, (FRAME_UNIFORM_OFFSETS.armorSurfaceAndDeform + 2) * 4, new Float32Array([explosionProgress, assemblyAmount]));
-  device.queue.writeBuffer(renderer.frameUniformBuffer, FRAME_UNIFORM_OFFSETS.explosionCenter * 4, new Float32Array([explosionCenter[0], explosionCenter[1], explosionCenter[2], 0]));
+  device.queue.writeBuffer(renderer.frameUniformBuffer, FRAME_UNIFORM_OFFSETS.explosionCenter * 4, new Float32Array([explosionCenter[0], explosionCenter[1], explosionCenter[2], renderer.windHeading ?? 0]));
+  device.queue.writeBuffer(renderer.frameUniformBuffer, FRAME_UNIFORM_OFFSETS.windAndLoop * 4, new Float32Array([frame.wind ?? DEFAULT_WIND_STRENGTH, loopSecondsOf(frame, 'wind'), loopSecondsOf(frame, 'water'), loopSecondsOf(frame, 'sky')]));
 
   const textureUsage = gpuTextureUsageFlags();
   const color = device.createTexture({ label: 'glaze-webgpu-object-id-color', size: [width, height, 1], format: 'rgba8unorm', usage: textureUsage.RENDER_ATTACHMENT | (textureUsage.COPY_SRC ?? 0x01) });
