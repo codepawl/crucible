@@ -1,5 +1,6 @@
 // Clay look preset: non-destructive warm matte sculptor's clay override for Rendered views, and exports.
 // Authored scene materials stay untouched so GLB and mesh exports always keep the scene's own materials.
+import { carryFrameFlush, flushOrderOf, setFlushOrder } from './depth-layer.js';
 
 /** Warm mid-tone sculptor's clay in linear RGB (sRGB ~#948e88) so lit faces stay below bloom threshold with crisp shadow and AO contrast. */
 export const CLAY_LOOK_MATERIAL = Object.freeze({
@@ -75,12 +76,14 @@ function clayMaterialReader(part) {
  */
 export function clayPartsFor(parts, enabled) {
   if (!enabled || !Array.isArray(parts)) return parts;
-  return parts.map(part => {
+  const result = parts.map(part => {
     let standIn = clayStandIns.get(part);
     if (!standIn) {
       standIn = Object.create(part, { material: { get: clayMaterialReader(part) } });
       clayStandIns.set(part, standIn);
     }
+    setFlushOrder(standIn, flushOrderOf(part));
     return standIn;
   });
+  return carryFrameFlush(parts, result);
 }

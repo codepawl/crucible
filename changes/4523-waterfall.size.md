@@ -1,6 +1,0 @@
-- entry:nature: The optional waterfall builder creates reusable GPU morph targets and material hooks for falling water, foam and spray.
-- entry:nature: Add a cross-section solver for steady channel discharge.
-- entry:nature: Extract wet spans and sample waterfall edges from terrain grids.
-- entry:nature: Calculate shelf velocities from energy head, slope and discharge.
-- entry:glaze-webgpu: Expose the FLIP solver, adaptive pressure and mesh contacts through the optional WebGPU addon.
-- entry:glaze-webgpu+lazy: Include water shaders with explicit addon imports while keeping the embedded scene renderer separate.

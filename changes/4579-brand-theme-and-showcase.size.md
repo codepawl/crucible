@@ -1,2 +1,0 @@
-- entry:showcase: includes the shared `@codepawlhq/theme/brand.js` runtime so `/showcase` reuses the same overlays, dropdowns, and controls as all CodePawl sites (+8,025 B gzip).
-- entry:showcase+lazy: same shared `@codepawlhq/theme/brand.js` runtime counted in the full showcase bundle (+8,025 B gzip).

@@ -30,6 +30,7 @@ body.site > main.waterfall {
 .waterfall-copy label { flex-wrap: nowrap; }
 .waterfall #controls:not([hidden]) { width: 100%; }
 .waterfall #replay { min-width: 174px; }
+.waterfall :is(#length-label, #speed-label) { width: 134px; }
 .waterfall #scrub { flex: 1; }
 .waterfall #play { min-width: 68px; }
 .waterfall #wet { min-width: 92px; }

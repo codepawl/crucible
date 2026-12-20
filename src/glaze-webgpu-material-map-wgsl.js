@@ -270,6 +270,8 @@ export function materialMapRoughnessWgsl(wear) {
 `;
 }
 
+export const MATERIAL_MAP_ROUGHNESS_WGSL = materialMapRoughnessWgsl(false);
+
 // Detail finer than a pixel lowers the direct and environment specular (the same fade as the WebGL2 shader, #3142).
 export const MATERIAL_MAP_FADE_WGSL = `  normalMapSpecularFade = 1.0;
   if (usesNormalMap && specularAntiAliasing > 0.0) {

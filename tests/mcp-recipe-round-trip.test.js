@@ -82,6 +82,19 @@ async function assertAccepted(client, recipe) {
   assert.equal(created.isError, false, created.text);
 }
 
+test('the volume-preserving skin used for face ranking survives scene_create and export', async () => {
+  await withRoundTripClient(async client => {
+    const recipe = oneBoxRecipe({ armatures: [{ id: 'rig', bones: [{ name: 'root', parent: null, head: [0, 0, 0], tail: [0, 1, 0] }] }] });
+    recipe.nodes[0].skin = { armature: 'rig', preserveVolume: true };
+    await assertAccepted(client, recipe);
+    const exported = await exportedRecipe(client);
+    assert.equal(exported.nodes.find(node => node.id === 'a').skin.preserveVolume, true);
+    await assertAccepted(client, exported);
+    recipe.nodes[0].skin.preserveVolume = 'yes';
+    assert.equal((await call(client, 'scene_create', { recipe })).isError, true);
+  });
+});
+
 test('an exported one-box recipe is accepted by scene_create unchanged', async () => {
   await withRoundTripClient(async client => {
     await assertAccepted(client, oneBoxRecipe());

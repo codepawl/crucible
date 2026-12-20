@@ -19,7 +19,7 @@ import { farPlaneDiagnostics, recipeDiagnostics, closedRoomDiagnostic, droppedVe
 import { liftFindings, withFindingContract } from './finding-contract.js';
 import { closedRoomShare, CLOSED_ROOM_SHARE } from './closed-room.js';
 import { roomEdgeLeakDiagnostic } from './room-edge-leak.js';
-import { depthLayerOf, flushOrderOf, MAXIMUM_DEPTH_LAYER, setFlushOrder } from './depth-layer.js';
+import { carryFrameFlush, depthLayerOf, MAXIMUM_DEPTH_LAYER } from './depth-layer.js';
 import { normalizeRayVisibility } from './ray-visibility.js';
 import { fadeMaterial, hiddenNodeIds, opacityNodeIds, recipeUsesVisibility, sampledOpacities } from './agent-node-visibility.js';
 import { armatureNodes, bakeRigExport, bindSkins, createSkinStages, normalizeArmatures, publishSkinPoses, restWorldMatrix, rigReport, stageSkinPoses, transformedBounds, withoutArmatureNodes } from './rig.js';
@@ -1179,7 +1179,7 @@ function publishPose(stagedState, pose) {
   const sampledParts = withDynamicGeometries(stagedState.restParts, pose.sampledGeometries && (stagedState.recipe.motion ? agentSceneModule('motion').seasKeptInPlace(stagedState, pose.sampledGeometries) : pose.sampledGeometries), previousParts);
   // Ranked also when the parts did not change: staging an edit ranks the rest parts, so the drawn parts get their ranks back.
   const ranked = stagedState.rankFlushParts ? stagedState.rankFlushParts(sampledParts) : sampledParts;
-  stagedState.parts = pose.time === null ? ranked : stagedState.physicsSampler?.withSprayPart(ranked, pose.time, pose.camera, previousParts) ?? ranked;
+  stagedState.parts = pose.time === null ? ranked : carryFrameFlush(ranked, stagedState.physicsSampler?.withSprayPart(ranked, pose.time, pose.camera, previousParts) ?? ranked);
   return stagedState.parts !== previousParts;
 }
 
@@ -1576,7 +1576,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       // The kept sea of each node outlives an edit too: every pose overwrites it with the sea it stages, and it is replaced when the layout differs.
       liveSeas: new Map(state?.liveSeas ?? []),
       // Parts a pose replaces (cloth, particles, ocean) are new objects with no flush rank, so the pose ranks them again.
-      rankFlushParts: parts => stageCoplanarOffsets(recipe, parts),
+      rankFlushParts: parts => stageCoplanarOffsets(recipe, parts, { pose: true }),
       bakeSkipped: skippedBake,
       settlingPlan: lightBakeResult?.plan,
       reflectionSkipped: skippedReflections,
@@ -1787,152 +1787,19 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     return [...(state.recipe.bake ? [] : [closedRoomDiagnostic(share, isLitByLampsOnly(state.recipe.environment))]), ...(edgeLeak ? [edgeLeak] : [])];
   }
 
-  // Near-coplanar triangles are ranked at draw time (issue #751) unless environment.resolveCoplanar is false, once the
-  // coplanar code is loaded. The ranks sit beside the parts, so the parts and their geometry stay as they are. The search
-  // runs again only when the parts are new objects.
-  // Particle parts are left out (#2728): their specks move every frame, so a rank found for one frame is wrong for the next,
-  // and searching thousands of small coplanar boxes on every seek took minutes at the 2,000 particle limit.
-  // A sea with an oceanTime track (#2730), a node a transform track moves or one hidden at rest (#4378) are left out too: the
-  // ranking sees one pose, so a sea searched again every frame, and a copy hidden or parked later left its twin in fragments.
-  let flushCache = null;
-  function partsToRank(recipe, parts) {
-    const movingNodes = new Set([...(recipe.particles?.systems.map(system => system.node) ?? []), ...(recipe.motion ? agentSceneModule('motion').unrankedMotionNodeIds(recipe) : []), ...hiddenNodeIds(recipe, null, recipe.collections && agentSceneModule('collections').hiddenCollectionIds(recipe.collections))]);
-    // Scattered clutter and blade grass are left out as well: thousands of irregular stones and blades have no flush faces, and ranking them took seconds per edit.
-    const clutterPrefixes = recipe.nodes.filter(node => node.clutter || node.grass).map(node => `${node.id}/`);
-    if (movingNodes.size === 0 && clutterPrefixes.length === 0) {
-      return parts;
-    }
-    return parts.filter(part => !movingNodes.has(part.name) && !clutterPrefixes.some(prefix => part.name.startsWith(prefix)));
+  let flush = null;
+  function sceneFlush() {
+    flush ??= agentSceneModule('coplanar').createSceneFlush(agentSceneModule, options, deferInitialFlush, () => state, () => { topologyRevision++; });
+    return flush;
   }
 
-  function sameParts(first, second) {
-    return first.length === second.length && first.every((part, index) => part === second[index]);
-  }
-
-  // Heavy scenes (>= DEFERRED_FLUSH_TRIANGLES) defer flush on edits (#2905) and initial build if `options.deferInitialFlush` (#2842).
-  // Moving scenes (#2787) share one search across rest and posed parts (see joinPendingFlush).
-  const DEFERRED_FLUSH_TRIANGLES = 100_000;
-  let pendingFlush = null;
-
-  function triangleCountOf(parts) {
-    return parts.reduce((total, part) => total + (part.geometry?.indices?.length ?? 0) / 3, 0);
-  }
-
-  function cancelPendingFlush() {
-    if (!pendingFlush) return;
-    pendingFlush.runner.cancel();
-    pendingFlush = null;
-  }
-
-  function shouldDeferFlush(rankedParts) {
-    return (state !== null || deferInitialFlush)
-      && triangleCountOf(rankedParts) >= (options.deferFlushTriangles ?? DEFERRED_FLUSH_TRIANGLES)
-      && !rankedLists().some(candidate => sameParts(candidate.rankedParts, rankedParts));
-  }
-
-  // A pose of a moving sea or of particles stages new parts around the same still parts, so every set of parts staged while the
-  // search runs waits for it. At most the rest parts and the latest posed parts are kept, rest first, which is the order a cold
-  // edit ranks them in.
-  function joinPendingFlush(parts, rest) {
-    const kept = pendingFlush.targets.filter(target => target.rest !== rest);
-    pendingFlush.targets = [...kept, { parts, rest }].sort((first, second) => Number(second.rest) - Number(first.rest));
-  }
-
-  function rankAndStage(coplanar, recipe, parts, rest, searched = null) {
-    const list = rankedList(coplanar, partsToRank(recipe, parts), rest, searched);
-    // Ranked parts batch apart, so the list they are staged in is a new one: the renderer then regroups, also when the
-    // ranking is switched on or off for parts that did not change. The same parts, or their staged list, get it back.
-    // The rest and posed parts of a moving sea share one ranking (#2730), so each keeps its own staged list.
-    let staged = stagedByParts.get(parts);
-    if (!staged) {
-      staged = list.resolved.ranked ? Object.freeze([...parts]) : parts;
-      stagedByParts.set(parts, staged);
-      stagedByParts.set(staged, staged);
-    }
-    flushCache = { parts, staged, list, ...list.resolved };
-    return staged;
-  }
-
-  // Finishes the deferred search now; it is the same search a cold build runs, so the result is byte for byte the same.
-  function settleFlush() {
-    if (!pendingFlush) return false;
-    pendingFlush.runner.drain();
-    return true;
-  }
-
-  // The drawn parts are swapped for the ranked list as a topology change.
-  function finishFlush(pending, searched) {
-    pendingFlush = null;
-    if (!state) return;
-    let regrouped = false;
-    for (const { parts, rest } of pending.targets) {
-      const staged = rankAndStage(agentSceneModule('coplanar'), pending.recipe, parts, rest, searched);
-      if (staged !== parts) {
-        const drawnChanged = state.parts === parts;
-        state.restParts = state.restParts === parts ? staged : state.restParts;
-        state.stagedRests.clear();
-        state.parts = drawnChanged ? staged : state.parts;
-        regrouped = true;
-      }
-    }
-    if (regrouped) topologyRevision++;
-  }
-
-  function stageCoplanarOffsets(recipe, parts, { rest = false } = {}) {
+  function stageCoplanarOffsets(recipe, parts, settings) {
     if (options.recipeOnly || !agentSceneModuleActive('coplanar', requestedModules)) return parts;
-    const coplanar = agentSceneModule('coplanar');
-    if (recipe.environment.resolveCoplanar === false) {
-      cancelPendingFlush();
-      for (const list of rankedLists()) {
-        coplanar.clearFlushParts(list.rankedParts);
-      }
-      restRankedList = null;
-      posedRankedLists = [];
-      stagedByParts = new WeakMap();
-      flushCache = null;
-      return parts;
-    }
-    const rankedParts = partsToRank(recipe, parts);
-    if (pendingFlush && sameParts(pendingFlush.rankedParts, rankedParts)) {
-      if (!pendingFlush.targets.some(target => target.parts === parts)) joinPendingFlush(parts, rest);
-      return parts;
-    }
-    if (flushCache?.parts !== parts && flushCache?.staged !== parts) {
-      cancelPendingFlush();
-      if (shouldDeferFlush(rankedParts)) {
-        flushCache = { parts, staged: parts, list: null, ranked: 0, leftovers: [] };
-        const pending = { targets: [{ parts, rest }], rankedParts, recipe, runner: null };
-        const onFailure = () => { pendingFlush = null; };
-        pending.runner = coplanar.startFlushParts(rankedParts, { onDone: searched => finishFlush(pending, searched), onFailure });
-        pendingFlush = pending;
-        return parts;
-      }
-      rankAndStage(coplanar, recipe, parts, rest);
-    }
-    return flushCache.staged;
+    return sceneFlush().stage(recipe, parts, settings);
   }
 
-  // The rest parts ranked last and the last two posed lists. A scene whose pose replaces parts (a sea with an oceanTime track)
-  // stages its rest parts and then its posed parts on every edit (#2730); going back to a list ranked before puts its stored
-  // ranks back instead of searching the whole scene again. The rest list is kept apart, so seeking to new times does not push
-  // it out and the next edit finds it. A seek that only swaps the particle parts finds the same list.
-  let restRankedList = null;
-  let posedRankedLists = [];
-  let stagedByParts = new WeakMap();
-  function rankedLists() {
-    return restRankedList ? [restRankedList, ...posedRankedLists] : posedRankedLists;
-  }
-  function rankedList(coplanar, rankedParts, rest, searched = null) {
-    let list = rankedLists().find(candidate => sameParts(candidate.rankedParts, rankedParts));
-    if (!list) {
-      const resolved = searched ?? coplanar.resolveFlushParts(rankedParts);
-      list = { rankedParts, resolved, orders: rankedParts.map(flushOrderOf) };
-      if (rest) restRankedList = list;
-      else posedRankedLists = [list, ...posedRankedLists].slice(0, 2);
-    } else if (list !== flushCache?.list) {
-      list.rankedParts.forEach((part, index) => setFlushOrder(part, list.orders[index]));
-    }
-    return list;
+  function settleFlush() {
+    return flush?.settle() ?? false;
   }
 
   // scene_inspect names what the ranking could not settle. A scene that opted out gets the pairs of parts that fight instead:
@@ -1945,7 +1812,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     }
     if (state.recipe.environment.resolveCoplanar !== false) {
       settleFlush();
-      return agentSceneModule('coplanar').flushLeftoverDiagnostics(flushCache?.leftovers ?? []);
+      return agentSceneModule('coplanar').flushLeftoverDiagnostics(flush?.cache?.leftovers ?? []);
     }
     if (coplanarReportCache?.revision !== revision) {
       const coplanar = agentSceneModule('coplanar');
@@ -2043,11 +1910,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     if (traceExcludedNodes(recipe).size > 0) return;
     const sky = agentSceneModuleActive('floorSky', requestedModules) ? yield* agentSceneModule('floorSky').stageFloorSkySteps(recipe.environment, reflected ? reflected.parts : bakedParts, name => graph.getNode(name).worldMatrix, rememberSkyTraceReport) : reflected ? reflected.parts : bakedParts;
     const linked = stageLightLinks(recipe, sky);
-    const rankedParts = partsToRank(recipe, linked);
-    if (agentSceneModuleActive('coplanar', requestedModules) && recipe.environment.resolveCoplanar !== false && !rankedLists().some(list => sameParts(list.rankedParts, rankedParts))) {
-      const coplanar = agentSceneModule('coplanar');
-      rankAndStage(coplanar, recipe, linked, true, yield* coplanar.resolveFlushPartsSteps(rankedParts));
-    }
+    if (!agentSceneModuleActive('coplanar', requestedModules) || recipe.environment.resolveCoplanar === false) return;
+    yield* sceneFlush().stageSettled(recipe, linked);
   }
 
   // The bake of the last edit is done: the scene's parts are staged again with its light, like a fresh build, and swapped in as a
@@ -2087,7 +1951,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   try {
     commit(stage(input), false);
   } catch (error) {
-    cancelPendingFlush();
+    flush?.cancel();
     throw error;
   }
   return Object.freeze({
@@ -2112,7 +1976,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     },
     /** True while an edit of a heavy scene has not ranked its near-coplanar triangles yet (#2905); it finishes on its own right after the edit. */
     get flushPending() {
-      return pendingFlush !== null;
+      return flush?.pending ?? false;
     },
     /** Ranks the near-coplanar triangles of a pending edit now, so a render or an export never misses an offset. Returns whether it had to. */
     settleFlush,
@@ -2158,7 +2022,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       if (unchanged) return false;
       state.stageHidden = next;
       restageHiddenNodes();
-      publishPose(state, state.motionTime !== null ? poseAtPlayhead(state) : stagePose(state, null));
+      if (publishPose(state, state.motionTime !== null ? poseAtPlayhead(state) : stagePose(state, null))) topologyRevision++;
       return true;
     },
     sampleMotion(time) {
@@ -2487,7 +2351,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         ...(state.recipe.armatures ? { rig: rigReport(state.recipe, state.skinBindings) } : {}),
         boundsSpace: 'authored-base-world',
         ...(diagnostics.length ? { diagnostics } : {}),
-        ...(flushCache?.ranked ? { flush: { ranked: flushCache.ranked } } : {}),
+        ...(flush?.cache?.ranked ? { flush: { ranked: flush.cache.ranked } } : {}),
         counts: {
           nodes: state.recipe.nodes.length, parts: state.parts.length,
           geometries: state.geometries.size, materials: state.recipe.materials.length,

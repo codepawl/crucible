@@ -1,1 +1,0 @@
-- WebGPU draws terrain ridges and grain, plus patches of moss on upward surfaces of standard materials.

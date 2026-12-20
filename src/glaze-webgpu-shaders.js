@@ -1,5 +1,6 @@
 import { WEAR_NOISE_WGSL } from './glaze-webgpu-wetness-wgsl.js';
 import { WEAR_FIELDS_WGSL, WEAR_VERTEX_WGSL, WEAR_SURFACE_WGSL } from './glaze-webgpu-wear.js';
+import { RANKED_POSITION_WGSL } from './glaze-webgpu-flush.js';
 import { PROFILE_FLOATS, PROFILE_TABLE_WGSL, PROFILE_GAIN_WGSL } from './glaze-webgpu-light-profiles.js';
 import { GROUND_FOOTPRINT_WGSL, GROUND_SURFACE_WGSL, MOSS_LIGHT_WGSL } from './glaze-webgpu-ground-detail.js';
 import { TERRAIN_NOISE_WGSL } from './glaze-webgpu-terrain-noise.js';
@@ -620,18 +621,16 @@ struct VertexOutput {
 fn vertexMain(
   @location(0) position: vec3<f32>,
   @location(1) normal: vec3<f32>,${uvLocationArg}${colorField}${wear ? '\n  @location(9) surfaceMask: f32,' : visibilityField}${waterVertexInput}${tangents ? TANGENT_VERTEX_INPUT_WGSL : ''}
-  @builtin(instance_index) instanceIndex: u32,
+  @builtin(instance_index) drawIndex: u32,
 ${vertexIndexArg}) -> VertexOutput {
-  let instanceId = visibleIndices[instanceIndex];
+  let instanceId = visibleIndices[drawIndex & 0xffffffu];
   let instance = instances[instanceId];
   let normalMatrix = mat3x3<f32>(
     instance.normalColumn0.xyz,
     instance.normalColumn1.xyz,
     instance.normalColumn2.xyz,
   );
-${deformVertexBody}
-  var clipPosition = frame.viewProjection * world;
-  clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
+${deformVertexBody}${RANKED_POSITION_WGSL}
   var output: VertexOutput;
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;

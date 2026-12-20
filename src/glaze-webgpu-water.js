@@ -3,8 +3,10 @@
 // A renderer loads this module only when a part has the water tag, so every other scene skips it.
 import { WATER_FOAM_COLOR_DEFAULT, WATER_FOAM_VEIN_DEFAULTS, findWaterBody, waterRipplesUniform } from './water-body.js';
 import { waterCausticsUniform } from './water-caustics.js';
-import { gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
+import { ensureFloat32Buffer, ensureUint32Indices, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
+import { skyVisibilityOf } from './glaze-webgpu-sky-visibility.js';
 import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
+import { isLiveGeometry } from './live-geometry.js';
 import { WATER_BINDING, WATER_UNIFORM_VEC4S, WATER_VOLUME_COUNT, waterShaderParts } from './glaze-webgpu-water-wgsl.js';
 
 export { WATER_VOLUME_COUNT, waterShaderParts };
@@ -133,6 +135,19 @@ export function packWaterUniforms(out, { body, material = null, frame = {} }) {
   packBody(out, body);
   packMaterial(out, material);
   setVec4(out, SLOT.rippleSource, ...(frame.waterRipple ?? NO_RIPPLE_SOURCE), frame.rippleTime ?? NO_RIPPLE_TIME);
+}
+
+// A seek can change the diagonal of every wave quad as well as its height.
+export function uploadLiveWater(renderer, batch) {
+  const geometry = batch.parts[0].geometry;
+  if (!batch.water?.surface || !isLiveGeometry(geometry)) return false;
+  const { queue } = renderer.device;
+  const count = geometry.positions.length / 3;
+  queue.writeBuffer(batch.positionBuffer, 0, ensureFloat32Buffer(geometry.positions, count, 3));
+  queue.writeBuffer(batch.normalBuffer, 0, ensureFloat32Buffer(geometry.normals, count, 3));
+  queue.writeBuffer(batch.indexBuffer, 0, ensureUint32Indices(geometry));
+  queue.writeBuffer(batch.skyVisibilityBuffer, 0, skyVisibilityOf(geometry, count));
+  return true;
 }
 
 export { skyVisibilityOf, attachSkyVisibility } from './glaze-webgpu-sky-visibility.js';

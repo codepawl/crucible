@@ -151,6 +151,7 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
   new Script(source).runInContext(context);
   return {
     preview: context.window.__agentPreview,
+    previewColorOptions: context.previewColorOptions,
     injectError: value => { renderError = value; },
     loseContext: () => { lost = true; },
     rejectReplacement: value => { replacementError = value; },

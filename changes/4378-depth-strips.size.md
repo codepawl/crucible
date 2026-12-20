@@ -1,0 +1,2 @@
+- entry:glaze-webgpu: Draw ordered films and reuse depth storage across strips when full-frame layers exceed the budget (#4378)
+- entry:coplanar-overlap: Trace mapped and shadowed off-screen surfaces and capture GLSL crowd transforms for WebGPU (#4378)
