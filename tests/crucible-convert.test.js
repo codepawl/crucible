@@ -19,7 +19,7 @@ const BOX_OBJ = [
 ].join('\n');
 
 function runConvert(argumentList, workingDirectory) {
-  const finished = spawnSync(process.execPath, [crucibleCommand, 'convert', ...argumentList], { cwd: workingDirectory, encoding: 'utf8', env: { ...process.env, CRUCIBLE_NO_PROMO: '1' } });
+  const finished = spawnSync(process.execPath, [crucibleCommand, 'convert', ...argumentList], { cwd: workingDirectory, encoding: 'utf8' });
   return { code: finished.status, out: finished.stdout, err: finished.stderr };
 }
 
@@ -162,7 +162,7 @@ test('--help prints the usage with two examples and exits 0', async () => {
 });
 
 test('the main usage and the unknown command error list convert', () => {
-  const result = spawnSync(process.execPath, [crucibleCommand, 'frobnicate'], { encoding: 'utf8', env: { ...process.env, CRUCIBLE_NO_PROMO: '1' } });
+  const result = spawnSync(process.execPath, [crucibleCommand, 'frobnicate'], { encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /and convert\./);
   assert.match(result.stderr, /crucible convert <input>/);

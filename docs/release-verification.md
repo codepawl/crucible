@@ -228,7 +228,7 @@ The package is `@codepawlhq/crucible`, installed locally through the `crucible` 
 | Video | Landscape and portrait motion exports each contain 144 H.264 frames over 12 seconds. Imported GLB animation contains 24 frames over two seconds. |
 | Capture queue | Every tested video kept one pending frame and remained within its configured allocation estimate. |
 | Regression | Sample model assembly, layers, exports, benchmark pixel agreement, keyboard controls and context restoration passed. |
-| Layout | New studios rendered at 1440, 390 and 320 pixels without horizontal overflow. |
+| Layout | The example pages rendered at 1440, 390 and 320 pixels without horizontal overflow. |
 
 The tested hardware was an RTX 3060 through ANGLE D3D11. Software rendering used Chrome ANGLE SwiftShader.
 The allocation figures estimate renderer targets, geometry, textures and capture staging. They do not measure total driver VRAM or browser RSS.
@@ -249,7 +249,6 @@ The early archive used the unscoped `crucible` name before npm rejected that nam
 | Browser download | A standalone module imported from a Blob URL and rendered a cube without graphics errors. |
 | Slider | Assembly round trip, allocation reuse, layers and exploded GLB translations passed. |
 | Homepage and guide | Rendered at 1440, 390 and 320 pixels without page overflow. |
-| Deep link | The exploded preview opens the studio with the slider at 100%. |
 | GPU preview | The 1440 × 900 export used four MSAA samples and reported no WebGL errors. |
 | Cloudflare configuration | Wrangler's deployment dry run passed. |
 

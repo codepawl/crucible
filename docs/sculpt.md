@@ -57,9 +57,6 @@ On a sphere this gives eight equal bumps in a ring around the pole.
 - `radial` cannot sit in the same edit as a whole-mesh filter entry. The vertex budget counts the copies.
 - The same input gives the same bytes. With `radial`, the optional Rust or WASM accelerator is skipped.
 - The `mesh_edit` tool schema does not list `radial` yet. Agents reach it through the library and recipes.
-- In Studio sculpt mode, the Stroke section of the Object tab has a Radial control.
-- Choose Off, or an axis X, Y or Z with a repeat count from 2 to 64 (default 8).
-- Brush presets store it. Dyntopo is skipped while Radial is on.
 
 ## Symmetry about a part's own axes
 
@@ -84,7 +81,7 @@ const { mesh: sculpted } = applyMeshEdits(mesh, [{ op: 'sculpt', strokes, symmet
 - `radial.axis` and `radial.center` are read in the frame, so `center` is measured from `origin` along the frame's axes.
 - With no `frame` the output is byte-identical to before. A `frame` with neither `symmetry` nor `radial` changes nothing.
 - A `frame` cannot sit in the same edit as a filter or detail entry. The optional Rust or WASM accelerator is skipped.
-- The `mesh_edit` tool schema does not list `frame` yet, so agents reach it through the library and recipes. Studio has no control for it.
+- The `mesh_edit` tool schema does not list `frame` yet, so agents reach it through the library and recipes.
 
 ## Clay thumb, boundary and color brushes
 
@@ -108,7 +105,6 @@ Three more strokes for the `sculpt` mesh edit (and `sculptMesh`). A clay thumb d
 - Errors name the field and what to pass. Examples: a zero `delta`, a bad `mode`, a `color` outside 0 to 1.
 - These strokes cannot share a sculpt edit with a whole-mesh filter entry. The optional Rust or WASM accelerator is skipped for them.
 - The library, recipes, `scene_create` geometries and the `mesh_edit` tool take them.
-- Studio's brush picker lists Clay Thumb and Boundary under Deform and Color in a Paint group. Boundary shows a Border choice (Bend or Expand) and Color shows a color picker.
 
 ## Seams and normals
 
@@ -133,8 +129,7 @@ Each limit is checked before copying geometry. They bound inputs and work, not t
 
 - Nonfinite data and newly collapsed triangles throw.
 - Strong strokes can still fold or intersect surfaces. Sculpting does not detect that, perform Boolean operations or update rig weights.
-- Sculpting does not remesh the model while you stroke. The `remesh` edit and the Refine chip do that as separate steps.
-- The addon has no viewport brush editor. Studio Sculpt mode records these strokes.
+- Sculpting keeps the mesh topology fixed during a stroke. Use the `remesh` edit or `dynamicDetailMesh` as a separate step.
 - The addon and the `sculpt` mesh edit both take 28 stroke types.
 - Renderer geometry buffers are static. Rebuilding this mesh every animation frame costs CPU work and GPU uploads. For animation, build compatible relative targets once and use [morph poses](./morph-targets.md).
 
@@ -265,7 +260,7 @@ An edit can grow, shrink or sharpen a mask and keep some faces out of the stroke
 | `show_all` | none | Shows every face again. |
 
 - Hidden vertices receive no stroke displacement. A vertex shared with a visible face still moves.
-- Hiding lasts for that edit only, and the mesh gets no hidden attribute. Studio's Hide masked works the same way, per session.
+- Hiding lasts for that edit only, and the mesh gets no hidden attribute.
 - A `hide` that would hide every face is refused. So is a face set id the mesh does not have, with the ids it has.
 - Mask operations write the mask of the vertices the edit selects. Grow and shrink also read neighbours outside the selection.
 - A mask operation or a `hide` cannot sit in the same edit as `radial`.
@@ -315,16 +310,6 @@ A `detail` entry makes a mesh finer near a spot and, if you ask, coarser again w
 | `size` | The edge length you want, above 0. An edge longer than 4/3 of it splits at its midpoint. With `collapse`, an edge shorter than 4/5 of it collapses. |
 | `collapse` | `true` also collapses short edges. Default `false`, which only splits. |
 
-In Studio, the **Refine** row in the Topology section of the Object tab turns a click or drag on the model into these entries. They are centered where you point, at the current brush size.
-
-- **Edge length** is the `size` to aim for. It starts at half the mean edge length of the mesh, between 0.005 and 2.
-- **Collapse short edges** adds `collapse: true`.
-- A drag writes one entry about every three quarters of the brush size, up to 24. The mesh changes when you let go.
-- A click or a drag is one undo step and one `sculpt` edit, the same one an agent would write.
-- Mirror symmetry (X, Y, Z) applies. Radial symmetry does not, and the status line says so.
-- With faces hidden, Refine does nothing and asks you to show all faces first.
-- Esc during a drag leaves Sculpt mode and writes no edit.
-
 Library code calls `dynamicDetailMesh(mesh, entry)` from `src/sculpt-detail.js`. It returns the new mesh and the counts `splitEdges`, `collapsedEdges`, `refusedCollapses` and `limited`.
 
 What stays safe:
@@ -356,7 +341,7 @@ const smoothed = sculptFilterMesh(withFaceSetMask(wider, 2), { filter: 'smooth',
 const { visibleFaces } = visibleFacesFromFaceSets(wider, { hide: [1] });     // every face outside set 1
 ```
 
-A set is one whole number per face in the face attribute `face_set` (0 means no set). The Studio face set brush paints it, and the `{ "faceSet": 3 }` selection rule reads it. A `faceSet` stroke with a face rule in `select` (such as `{ "faces": [44, 45, 54] }`) sets exactly the selected faces.
+A set is one whole number per face in the face attribute `face_set` (0 means no set). The `{ "faceSet": 3 }` selection rule reads it. A `faceSet` stroke with a face rule in `select` (such as `{ "faces": [44, 45, 54] }`) sets exactly the selected faces.
 
 Names sit in a plain `{ id: name }` record that you pass in as `names` and get back. Names are not saved with the mesh. Every function returns `{ mesh, names, summary }` and never changes the mesh you gave it. `summary` is `{ setCount, sets: [{ id, name, faces }], unassigned }`.
 

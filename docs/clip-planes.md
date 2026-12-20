@@ -51,7 +51,7 @@ The WebGPU renderer takes the same `clipPlanes` option, part `clipPlanes` and `s
 
 - Line art and wireframe passes: they draw their own edges from the model, so a cut model keeps its outline.
 - The mesh volume pass and the splat outline pass.
-- The studio selection outline mask.
+- The selection outline mask.
 
 ## What it does not do
 

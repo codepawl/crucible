@@ -1064,7 +1064,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     });
   }
 
-  // Hosts that show the scene (Studio) read the branches from a file next to it; a failed write never fails the tool.
+  // Hosts that show the scene read the branches from a file next to it; a failed write never fails the tool.
   // A scene change makes the branches stale, so the file is written again after it.
   const mirroredBranchNames = new Map();
   async function mirrorBranches(sessionId, names) {

@@ -3,8 +3,8 @@ import { weldByPosition } from './mesh-relax.js';
 // Mask operations and face hiding as entries of a sculpt edit's `strokes` list, next to the whole-mesh filters:
 //   { filter: 'grow_mask' | 'shrink_mask' | 'sharpen_mask', iterations, strength }  (strength only for sharpen_mask)
 //   { filter: 'hide', faceSets: [ids], maskAbove: 0..1 }  and  { filter: 'show_all' }
-// Hiding lasts for the edit, like Studio's hide: a face is hidden when its face set is listed or one of its corners has a
-// mask at or above `maskAbove` (Studio uses 0.5), and the strokes after it move only the vertices of faces still visible.
+// Hiding lasts for the edit: a face is hidden when its face set is listed or one of its corners has a
+// mask at or above `maskAbove`, and the strokes after it move only the vertices of faces still visible.
 // The mesh keeps no hidden attribute. `sculpt-filters.js` registers these with the filter hooks, so they load on demand.
 
 export const MASK_OP_NAMES = Object.freeze(['grow_mask', 'shrink_mask', 'sharpen_mask']);

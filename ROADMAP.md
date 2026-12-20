@@ -1,6 +1,6 @@
 # Crucible implementation roadmap
 
-Crucible develops realtime web 3D and authoring tools for designers and AI agents, with browser Studio controls, deterministic animation and exported media.
+crucible is a realtime 3D engine. Designers and agents can edit scene files, animate them and export images or video.
 This document separates shipping capabilities from work in progress. Performance claims require measurements on matching scenes and hardware.
 
 The end goal is an open optimized 3D engine you run in your own pages, which people and AI agents can both build, light and film scenes with. `docs/goal.md` defines each part, and the GitHub milestones order the work.
@@ -50,7 +50,7 @@ The work is ordered in six GitHub milestones. Each milestone lists its own issue
 3. Modeling: close the mesh, hard-surface, sculpt, UV, modifier and rigging gaps against Blender on a unified Rust modeling kernel.
 4. Look: close the material, lighting and rendering gaps against Blender.
 5. Motion and simulation: close the animation, physics and timeline gaps against Blender.
-6. Agent surface: add a shared web Studio (#2177) for designers and lower agent tool cost.
+6. Reduce the cost of agent tool calls.
 
 ## Longer term
 
@@ -71,11 +71,7 @@ Ideas that nobody is working on live here instead of as open issues, so the issu
 - Turntable preset for scene_review (#2878)
 - MCP: open a saved recipe file and change one post-pass uniform (#2285)
 - Post passes: camera uniform, more than 64 motion keys, and scene_apply deleting a field (#2288)
-- Studio: lock user-edited nodes or properties so an agent cannot overwrite them, with accept/revert review for each agent pass
-- Studio: compare scene_apply branches directly in the 3D viewport (A/B or split view) and merge the chosen variant
 - Project style lock: pin reference assets and rules (bevel scale, palette, texel density, detail budget) so agent-built assets match one art direction
-- Spatial blockout to detail: place rough proxy boxes or guides in Studio for an agent to replace with fitted geometry
-- Studio: expose recipe geometry parameters and mesh_stack modifiers as live controls in Properties
 - Billboard `keepInView`: keep a label inside the frame given the output viewport; needs the viewport (width, height, aspect) passed through each render path to the billboard sampler (from #3237)
 
 ### Lighter
@@ -110,7 +106,7 @@ Ideas that nobody is working on live here instead of as open issues, so the issu
 - Export lathe geometry and a hide path from the standalone bundle (#2751)
 - Weld duplicate glTF vertices on load, remapping attributes, morph targets and skins (from #2981)
 - Recipe: node pivot (object origin) field so gizmos, hinges and animations rotate around the authored origin
-- Named snap sockets on recipe parts so both Studio gizmos and agents seat props and joints without gaps or interpenetration
+- Named snap sockets on recipe parts so agents seat props and joints without gaps or interpenetration
 - Quad-flow retopology and external AI-mesh cleanup (auto-split parts, bottom or joint pivot, clean LODs) for imported GLBs
 - Single-node Blender round-trip: open a recipe node in Blender for sculpting or manual retopo and reload it in place without losing transforms, lighting or tracks
 
@@ -125,13 +121,6 @@ Ideas that nobody is working on live here instead of as open issues, so the issu
 - GTAO in place of depth-only SSAO (#2800)
 - Measure moving dev tooling and CI from npm and Node to Bun (#2746)
 - Voxel helper for meshes and trained splats (sprite stacks) (#2745)
-- Studio: export a video of the timeline (#2853)
-- Studio: a list of undo steps to jump back to
-- Studio: open a folder as a multi-file project (a scene is one recipe file today, so Open and Open recent take one file)
-- Studio: snap to vertices, edges and the grid while transforming
-- Studio: choose the pivot point and a global or local transform orientation
-- Studio edit mode: knife, edge slide, vertex slide and recalculate normals
-- Studio: a ruler, hide unselected and lasso select
 - Fit the studio shadow view to the casters of a file scene outside world mode by default (#3284): a set far from the origin casts no shadows until `renderer.shadowBounds` is set; a warning names it today, but a fitted view would change the look of existing scenes.
 
 ## Dropped in the Glaze pivot (2026-12-17)

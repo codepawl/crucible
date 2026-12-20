@@ -1,15 +1,12 @@
+import { assertPublicHosts } from './helpers/public-hosts.js';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   MCP_GUIDE_PATH,
   PORTFOLIO_URL,
-  USE_CASE_LIMIT,
   installRedirectUrl,
-  legacyHomeRedirectUrl,
-  promptFromSearch,
-  refFromSearch,
-} from '../src/studio-links.js';
+} from '../src/site-links.js';
 import { handleSiteRequest } from '../scripts/site-worker.mjs';
 import { ANALYTICS_SCRIPT_TAG, FONT_PRELOAD_META, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
 
@@ -24,6 +21,7 @@ test('public/_headers CSP and analytics script are configured without third-part
   );
   assert.ok(directives.get('connect-src')?.has('https://codepawl.com'));
   assert.ok(directives.get('script-src')?.has('https://codepawl.com'));
+  assertPublicHosts(csp);
   assert.ok(!headers.includes('/desktop-release.json'));
 
   const analyticsScript = readFileSync(new URL('../public/analytics.js', import.meta.url), 'utf8');
@@ -31,21 +29,13 @@ test('public/_headers CSP and analytics script are configured without third-part
   assert.ok(!analyticsScript.includes('phc_'));
 });
 
-test('URL helper functions sanitize ref/prompt and route retired install links locally', () => {
-  assert.equal(refFromSearch('?ref=X-Launch-1'), 'x-launch-1');
-  assert.equal(refFromSearch('?ref=bad/value'), undefined);
-
-  assert.equal(promptFromSearch('?prompt=  make   a   windmill  '), 'make a windmill');
-  assert.equal(promptFromSearch(`?prompt=${'a'.repeat(USE_CASE_LIMIT + 50)}`)?.length, USE_CASE_LIMIT);
-  assert.equal(promptFromSearch('?prompt=%20%20'), undefined);
-
-  assert.equal(legacyHomeRedirectUrl(), null);
+test('install links stay local and discard arbitrary prompts', () => {
   assert.equal(installRedirectUrl({ search: '', hash: '' }), '/#install');
   assert.equal(installRedirectUrl({ search: '?mode=mcp&prompt=hello', hash: '' }), MCP_GUIDE_PATH);
-  assert.equal(installRedirectUrl({ search: '?mode=studio&prompt=Glowing+lighthouse', hash: '' }), '/#install');
+  assert.equal(installRedirectUrl({ search: '?mode=unknown&prompt=Glowing+lighthouse', hash: '' }), '/#install');
 });
 
-test('site/index.html is a showcase landing page with no Studio, accounts, or licensing links', () => {
+test('site/index.html is a showcase landing page with only public destinations', () => {
   const homeHtml = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
   assert.ok(homeHtml.includes(THEME_COLOR_META), 'index.html should include theme-color meta');
   assert.ok(homeHtml.includes(FONT_PRELOAD_META), 'index.html should preload Inter font');
@@ -54,8 +44,7 @@ test('site/index.html is a showcase landing page with no Studio, accounts, or li
   assert.equal(portfolioMatches.length, 2, 'index.html should link to Portfolio only in the desktop and mobile topbar');
   assert.ok(!homeHtml.includes('Nguyễn Xuân An'), 'index.html must not put personal name on the Crucible page');
   assert.ok(!homeHtml.includes('Open to remote AI'), 'index.html must not put recruiter banners on the Crucible page');
-  assert.ok(!homeHtml.includes('studio.codepawl.com'), 'index.html must not link to retired Studio');
-  assert.ok(!homeHtml.includes('accounts.codepawl.com'), 'index.html must not load accounts widget');
+  assertPublicHosts(homeHtml);
   assert.ok(!homeHtml.includes('codepawl.com/licensing'), 'index.html must not link to retired licensing');
   assert.ok(homeHtml.includes(`href="${MCP_GUIDE_PATH}"`), 'the home page install band links to the MCP guide');
   assert.ok(!existsSync(new URL('../site/marketplace.html', import.meta.url)), 'marketplace.html is retired');
@@ -99,7 +88,7 @@ test('site-worker redirects legacy install, pricing, marketplace, and get routes
     ['/marketplace/', 'https://crucible.codepawl.com/showcase'],
     ['/install', 'https://crucible.codepawl.com/#install'],
     ['/install.html?mode=mcp', 'https://crucible.codepawl.com/docs#connect-mcp'],
-    ['/get/0.2.0/crucible-studio-0.2.0-win-x64.exe', 'https://crucible.codepawl.com/'],
+    ['/get/0.2.0/app-0.2.0-win-x64.exe', 'https://crucible.codepawl.com/'],
   ]) {
     const response = await handleSiteRequest(new Request(`https://crucible.codepawl.com${legacyPath}`), env);
     assert.equal(response.status, 301, legacyPath);

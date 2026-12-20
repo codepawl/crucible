@@ -6,7 +6,7 @@ import { editField } from './mesh-edit-field.js';
 
 // The `join` modifier: the faces of another recipe geometry are added to this mesh, placed by a 4x4 matrix that takes the
 // other geometry's space into this mesh's space. Nothing is welded: the two parts stay separate shells, and every face
-// keeps its tags, uv and colours. It is how Studio's Join turns two objects into one.
+// keeps its tags, uv and colours.
 
 export const MAX_JOIN_MATRIX_MAGNITUDE = 1e6;
 const AFFINE_BOTTOM_ROW = Object.freeze([0, 0, 0, 1]);

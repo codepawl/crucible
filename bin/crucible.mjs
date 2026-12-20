@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The crucible command line: `crucible agent` (docs/cli-agent.md), `crucible auth`, `crucible providers`, `crucible doctor` (docs/mcp.md), `crucible init` (docs/showcase.md), `crucible pack` (docs/pack.md), `crucible packs` (docs/packs.md), `crucible convert` and `crucible inspect` (docs/cli-agent.md).
+// The crucible command line: `crucible agent` (docs/cli-agent.md), `crucible providers`, `crucible doctor` (docs/mcp.md), `crucible init` (docs/showcase.md), `crucible pack` (docs/pack.md), `crucible packs` (docs/packs.md), `crucible convert` and `crucible inspect` (docs/cli-agent.md).
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,7 +9,6 @@ import packageMetadata from '../package.json' with { type: 'json' };
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.cru>] [--out <out.cru>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <target>] [--attribution] [--tools <preset|csv>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--timeout <10..600>] [--max-tokens <256..64000>] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]
-       crucible auth login [--no-browser] | status [--json] | logout
        crucible providers list|add|default|remove|models|test|export|import [...]
        crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json] [--cwd <path>]
        crucible init [<dir>] [--template showcase|addon] [--out <dir>] [--name <pkg-name>] [--force]
@@ -17,12 +16,11 @@ const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [-
        crucible packs add|list|remove [<name>]
        crucible convert <input> --to obj|stl|ply|glb [--out <file>] [--unit m|cm|mm|in|ft] [--from-unit <unit>] [--up y|z] [--from-up y|z] [--force] [--json]
        crucible inspect <file> [--json] [--strict] [--max-problems <n>]`;
-const PROMO_TIP = 'Tip: Run `crucible auth login` for 250 free credits, no card needed, to use `crucible agent`, or connect your own agent free via `crucible-mcp`.';
 const PACK_FLAGS = Object.freeze(['--out', '--poster', '--poster-size', '--runtime']);
 const PACK_SWITCHES = Object.freeze(['--no-poster']);
 
-export function usageText({ noPromo = process.env.CRUCIBLE_NO_PROMO === '1' } = {}) {
-  return noPromo ? BASE_USAGE : `${BASE_USAGE}\n${PROMO_TIP}`;
+export function usageText() {
+  return BASE_USAGE;
 }
 
 export function parsePackArguments(argumentList) {
@@ -81,10 +79,6 @@ async function main(argumentList) {
     const { runAgentCommand } = await import('./crucible-agent.mjs');
     return runAgentCommand(rest);
   }
-  if (command === 'auth') {
-    const { runAuthCommand } = await import('./crucible-auth.mjs');
-    return runAuthCommand(rest);
-  }
   if (command === 'providers') {
     const { runProvidersCommand } = await import('./crucible-providers.mjs');
     return runProvidersCommand(rest);
@@ -111,7 +105,7 @@ async function main(argumentList) {
   }
   if (command !== 'pack') {
     const usage = usageText();
-    console.error(command === undefined ? usage : `${command}: unknown command; the commands are agent, auth, providers, doctor, init, pack, packs, inspect, and convert.\n${usage}`);
+    console.error(command === undefined ? usage : `${command}: unknown command; the commands are agent, providers, doctor, init, pack, packs, inspect, and convert.\n${usage}`);
     return 1;
   }
   try {

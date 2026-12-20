@@ -29,13 +29,11 @@ The MCP server takes input from AI agents, and that input can come from a prompt
 
 ## What the CLI protects
 
-`crucible auth` and `crucible agent` hold a session token and model provider keys, so they keep these limits:
+The command line agent reads model provider keys from the environment.
 
-- Sign-in is OAuth 2.1 with PKCE on a loopback port. The callback answers only under its loopback Host name, and only the request that carries this sign-in's `state` can end it.
-- The session token goes only to the proxy it was issued for. The refresh token goes only to the configured issuer, and only to endpoints on the issuer's own origin. `crucible auth logout` asks the issuer to revoke the session.
-- No request that carries a key or a token follows a redirect.
-- A provider bundle from someone else (`crucible providers import`) cannot point a built-in provider's key or Crucible's own credentials at another host, and it does not change the default provider unless you pass `--set-default`.
-- The scene server that `crucible agent` starts gets an environment without the session token and without the key variables of the built-in providers and of every provider you saved.
+- Requests that carry keys never follow redirects.
+- Imported bundles cannot redirect built-in provider keys or use a shared CLI key. Only `crucible providers import --set-default` changes the default during import.
+- The agent removes key variables for built-in, saved and active providers before starting the scene server.
 
 ## Dependencies
 

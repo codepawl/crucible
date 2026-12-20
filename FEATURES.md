@@ -450,13 +450,6 @@ An addon that a program imports and that has no page, tool or command of its own
 - Source: `bin/crucible.mjs`, `bin/crucible-providers.mjs`, `bin/crucible-ai-providers.mjs`, `bin/crucible-ai-transport.mjs`
 - Drive: none: not a page
 
-### `crucible-auth`
-- Name: OAuth 2.1 + PKCE sign-in, credit status, and session storage for `crucible agent` (docs/cli-agent.md)
-- Surface: CLI
-- Reach: command `npx crucible auth login`, `npx crucible auth status`, `npx crucible auth logout`
-- Source: `bin/crucible.mjs`, `bin/crucible-auth.mjs`, `bin/crucible-auth-store.mjs`
-- Drive: none: not a page
-
 ### `crucible-doctor`
 - Name: Audits Node.js, Chrome/Chromium, MCP client configs, MCP startup probe, folders, memory budget, optional packages, skills, AI routing and updates, with optional `--fix` repair (docs/mcp.md)
 - Surface: CLI

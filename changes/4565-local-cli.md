@@ -1,0 +1,1 @@
+- Choose a local model or your own provider for `crucible agent` with `--provider`, `--base-url` or `crucible providers default <name>`.

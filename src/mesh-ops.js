@@ -648,7 +648,7 @@ function spatialDistances(edit, seeds, radius, maxVisits) {
 
 /**
  * The weight of every vertex a straight-line falloff moves: 1 on the seeds, then `curve` of distance over `radius` out to
- * the radius. Studio previews a held move with this, and `translate` applies the same numbers when the log replays.
+ * the radius. A caller previews a held move with this, and `translate` applies the same numbers when the log replays.
  */
 export function spatialFalloffWeights(positions, vertexCount, seeds, { radius, curve = 'smooth' }, { maxFalloffVisits = DEFAULT_MAX_FALLOFF_VISITS } = {}) {
   const seedList = [...seeds];

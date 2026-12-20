@@ -1,5 +1,5 @@
 // The compile side of a packed sky (docs/pack.md): the decoded HDR image of `environment.hdri`, sized for a page.
-// Node and Studio (a browser) both import this module, so it reads no file; the page reads the result through src/scene-pack-environment.js.
+// Node and the browser both import this module, so it reads no file; the page reads the result through src/scene-pack-environment.js.
 import { agentEnvironmentMap } from './agent-look.js';
 
 /**

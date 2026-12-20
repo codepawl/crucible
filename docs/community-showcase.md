@@ -39,7 +39,7 @@ Do this as a maintainer.
 ```
 
    - `link` is optional. When it is set, the still opens it. When it is not set, the still opens the discussion.
-   - `discussion` may be left out only when `link` is set. The studio's own pieces use this, since they have no Show and tell post.
+   - Omit `discussion` only when `link` is set.
    - Put the newest entry first.
 4. Run `node --test tests/community-showcase.test.js`. The test checks every field and checks that each still exists. It prints each bad field and the value it expects.
 5. Reply in the discussion with a link to the showcase page, so the author knows their work is up.
