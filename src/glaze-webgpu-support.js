@@ -204,8 +204,6 @@ export const WEBGPU_PART_RULES = Object.freeze({
   shadowCatcher: DRAWN,
   shadowLods: DRAWN,
   shadowOnly: DRAWN,
-  sortFarthest: refuse('sortFarthest requires WebGL2 (#4363)'),
-  sortMeanDepth: refuse('sortMeanDepth requires WebGL2 (#4363)'),
 });
 
 // Depth of field (src/glaze-webgpu-depth-of-field.js), camera motion blur (src/glaze-webgpu-motion-blur.js), ambient occlusion (src/glaze-webgpu-ambient-occlusion.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of

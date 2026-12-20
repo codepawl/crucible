@@ -33,16 +33,6 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   font: var(--heading-weight) clamp(34px, 4.6vw, 52px)/1.08 var(--display);
   letter-spacing: var(--display-tracking);
 }
-.landing .hero-author {
-  margin: 12px 0 0;
-  font-size: 15px;
-  color: var(--muted);
-}
-.landing .hero-author a {
-  color: var(--fg);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .landing .hero-lede {
   margin: 14px auto 0;
   max-width: 620px;
