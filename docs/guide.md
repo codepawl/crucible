@@ -26,6 +26,26 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Slide liquid over a triangle mesh
+
+Use `createTriangleBins({ size, origin, cellSize, meshes })` to index static triangles in world coordinates.
+Each mesh supplies `positions` in metres and `indices` in groups of three.
+Pass the returned object as `triangles` to `createWebGpuFlip`.
+Use its mask to exclude seeds at the wall.
+Keep the mask out of `solid` so markers can enter the open portion of each boundary cell.
+Keep separate solid cells for the container and any filled interior.
+
+The solver uses the grid for pressure and to find nearby faces.
+It tests each marker segment against those faces from both sides.
+A hit removes inward velocity and retains most tangential velocity.
+The solver allows four contacts per substep and offsets the centre by four micrometres to reduce repeated hits.
+This models point markers against static triangles.
+
+Pass the same volume to the mesh and splash passes.
+The mesh limits streak length along the velocity axis at a face hit.
+Secondary spray ends on contact.
+The counter in `volume.contacts` includes repeated contacts and resets with the volume.
+
 ## Track thin water films and solid boundaries
 
 Build a mask with `createSolidShell({size, origin, cellSize, meshes})`.

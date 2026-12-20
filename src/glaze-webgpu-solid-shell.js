@@ -9,7 +9,31 @@ function cross(a, b) {
 }
 
 // Triangle/box separating axes. The bounding loop covers the three grid axes.
-export function createSolidShell({ size, origin, cellSize, meshes }) {
+export function createSolidShell(options) {
+  return rasterize(options);
+}
+
+// A prefix table maps a swept grid range to candidate faces, never to a hit.
+export function createTriangleBins(options) {
+  const candidates = new Map();
+  const mask = rasterize(options, candidates);
+  let length = mask.length + 1;
+  for (const list of candidates.values()) length += list.length;
+  const records = new Float32Array(length);
+  const offsets = new Uint32Array(records.buffer);
+  let cursor = mask.length + 1;
+  for (let i = 0; i < mask.length; i++) {
+    offsets[i] = cursor;
+    if (!mask[i]) continue;
+    const list = candidates.get(i);
+    records.set(list, cursor);
+    cursor += list.length;
+  }
+  offsets[mask.length] = cursor;
+  return { records, mask, size: [...options.size], origin: [...options.origin], cellSize: options.cellSize };
+}
+
+function rasterize({ size, origin, cellSize, meshes }, candidates) {
   if (size.length !== 3 || origin.length !== 3 || !origin.every(Number.isFinite)) throw new RangeError('Supply three grid axes.');
   for (const count of size) boundedInteger(count, 'dimension', 1, 512, 64);
   boundedNumber(cellSize, 'cellSize', .0001, 10, .01);
@@ -40,11 +64,21 @@ export function createSolidShell({ size, origin, cellSize, meshes }) {
       for (let z = low[2]; z <= high[2]; z++) for (let y = low[1]; y <= high[1]; y++) {
         for (let x = low[0]; x <= high[0]; x++) {
           const index = x + width * (y + height * z);
-          if (mask[index]) continue;
+          if (mask[index] && !candidates) continue;
           if (planes.every(plane => {
             const center = (x + .5) * plane[0] + (y + .5) * plane[1] + (z + .5) * plane[2];
             return center >= plane[3] && center <= plane[4];
-          })) mask[index] = 1;
+          })) {
+            mask[index] = 1;
+            if (candidates) {
+              if (!candidates.has(index)) candidates.set(index, []);
+              const list = candidates.get(index);
+              for (let k = i; k < i + 3; k++) {
+                const start = 3 * indices[k];
+                list.push(positions[start], positions[start + 1], positions[start + 2]);
+              }
+            }
+          }
         }
       }
     }

@@ -14,3 +14,4 @@
 - Track spray beads across moving surfaces and send ripples into the pool at their landing points.
 - Apply viscosity and surface tension before FLIP projection and model damped bead deformation and rim release.
 - Share triangle shell collisions with the liquid mesh and transport thin films on moving surfaces.
+- Sweep FLIP markers against static triangles, slide along faces and stop spray at the mesh.

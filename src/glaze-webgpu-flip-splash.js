@@ -1,3 +1,4 @@
+import { triangleSweep } from './glaze-webgpu-triangle-sweep.js';
 import { contactShader, createContactReader } from './glaze-webgpu-splash-contact.js';
 import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
 
@@ -136,7 +137,12 @@ export function createWebGpuFlipSplash(device, options) {
   const contacts = obstacles ? allocate(16 + 512 * 48) : null;
   const reader = contacts && createContactReader(device, contacts);
   if (contacts) buffers.push(obstacles, contacts);
-  const module = device.createShaderModule({ code: kernel(Boolean(obstacles)) });
+  const boundary = volume.boundary;
+  if (boundary) {
+    buffers[12] = volume.grid;
+    buffers[13] = boundary;
+  }
+  const module = device.createShaderModule({ code: kernel(Boolean(obstacles)) + (boundary ? triangleSweep + interceptKernel : '') });
   function stage(entryPoint, bindings, groups) {
     const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint } });
     const group = device.createBindGroup({
@@ -149,6 +155,7 @@ export function createWebGpuFlipSplash(device, options) {
       pass.dispatchWorkgroups(...groups);
     };
   }
+  const intercept = boundary && stage('interceptSpray', [0, 3, 12, 13], [Math.ceil(bytes / 2048)]);
   const spray = stage('spray', [0, 1, 2, 3, 4, 5, 6, ...(contacts ? [9, 10] : [])], [Math.ceil(bytes / 2048)]);
   const propagate = stage('propagate', [0, 4, 7, 8], [Math.ceil(size / 8), Math.ceil(size / 8)]);
   device.queue.writeBuffer(indirect, 0, new Uint32Array([6]));
@@ -175,6 +182,7 @@ export function createWebGpuFlipSplash(device, options) {
     }
     pending.clear();
     const pass = encoder.beginComputePass();
+    if (intercept) intercept(pass);
     spray(pass);
     propagate(pass);
     pass.end();
@@ -193,7 +201,25 @@ export function createWebGpuFlipSplash(device, options) {
   }
   function dispose() {
     reader?.dispose();
-    for (const buffer of buffers) if (buffer !== volume.particles && buffer !== obstacles) buffer.destroy();
+    for (const buffer of buffers) if (buffer && buffer !== boundary && buffer !== volume.grid && buffer !== volume.particles && buffer !== obstacles) buffer.destroy();
   }
   return { update, reset, ripple, draw, dispose, visible, indirect, waves, readContacts: reader?.read };
 }
+
+const interceptKernel = `
+struct Domain { dims:vec3u, dt:f32, origin:vec3f, cell:f32 }
+@group(0) @binding(12) var<uniform> grid:Domain;
+@compute @workgroup_size(64)
+fn interceptSpray(@builtin(global_invocation_id) id:vec3u){
+ let i=id.x;
+ if(i>=arrayLength(&drops)){return;}
+ let drop=drops[i];
+ if(drop.position.w<=0.){return;}
+ let gravity=vec3f(0.,-9.81,0.);
+ let travel=pool.dt*(drop.velocity.xyz+.5*pool.dt*gravity);
+ let hit=firstFace(drop.position.xyz,travel);
+ if(hit.w>1.){return;}
+ // Absorb secondary spray at the wall rather than accumulating stationary sprites.
+ drops[i].position.w=0.;
+}
+`;

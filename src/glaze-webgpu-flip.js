@@ -1,7 +1,8 @@
+import { triangleSweep, slideOnTriangles } from './glaze-webgpu-triangle-sweep.js';
 import { pressureProjection } from './glaze-webgpu-pressure.js';
 import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
 
-const kernel = `
+const kernel = triangles => `
 struct Volume { dims:vec3u, timestep:f32, origin:vec3f, cell:f32 }
 struct Particle { position:vec4f, velocity:vec4f }
 struct Control { start:u32, amount:u32, blend:f32, speedLimit:f32 }
@@ -110,23 +111,29 @@ fn gather(@builtin(global_invocation_id) id:vec3u){
  }
  let flip=particle.velocity.xyz+change;
  var velocity=mix(pic,flip,control.blend);
+ // A pressure wall may contain open space on either side. Preserve incident
+ // momentum there until a geometric contact actually clips the motion.
+ ${triangles ? `let bin=indexOf(vec3u(coord));
+ if(rock[bin]!=rock[bin+1u]){
+  velocity=mix(particle.velocity.xyz+vec3f(0.,-9.81*grid.timestep,0.),velocity,.24);
+ }` : ''}
  velocity*=min(1.,control.speedLimit/max(.00001,length(velocity)));
  var position=particle.position.xyz;
  let steps=max(1u,u32(ceil(length(velocity)*grid.timestep/(.45*grid.cell))));
  let dt=grid.timestep/f32(steps);
  for(var j=0u;j<steps;j++){
-  for(var axis=0u;axis<3u;axis++){
+  ${triangles ? slideOnTriangles : `for(var axis=0u;axis<3u;axis++){
    var trial=position;
    trial[axis]+=velocity[axis]*dt;
    if(blocked(trial)){velocity[axis]=0.;}else{position=trial;}
-  }
+  }`}
  }
  particles[i]=Particle(vec4f(position,particle.position.w+grid.timestep),vec4f(velocity,length(change)));
 }
 `;
 
 export function createWebGpuFlip(device, options) {
-  rejectUnknownKeys(options, ['size', 'origin', 'cellSize', 'solid', 'particles', 'source', 'blend', 'speedLimit', 'particlesPerSecond', 'iterations', 'frequency', 'viscosity', 'surfaceTension', 'markersPerCell'], 'liquid volume');
+  rejectUnknownKeys(options, ['size', 'origin', 'cellSize', 'solid', 'particles', 'source', 'blend', 'speedLimit', 'particlesPerSecond', 'iterations', 'frequency', 'viscosity', 'surfaceTension', 'markersPerCell', 'triangles'], 'liquid volume');
   const { size, origin, cellSize, solid, particles, source = particles, blend = .96, speedLimit = 5, particlesPerSecond = 0, iterations = 24, frequency = 96 } = options;
   if (!Array.isArray(size) || size.length !== 3 || !Array.isArray(origin) || origin.length !== 3) {
     throw new RangeError('Pass three dimensions and three origin coordinates.');
@@ -176,6 +183,24 @@ export function createWebGpuFlip(device, options) {
     throw new RangeError('Increase frequency or cellSize for stable viscosity and surface tension.');
   }
   const material = viscosity > 0 || surfaceTension > 0;
+  const { triangles } = options;
+  if (triangles && (!(triangles.records instanceof Float32Array) || triangles.records.length <= cells ||
+      triangles.cellSize !== cellSize || size.some((n, i) => triangles.size[i] !== n || triangles.origin[i] !== origin[i]))) {
+    throw new RangeError('Build triangle bins with the same FLIP grid.');
+  }
+  if (triangles) {
+    const { records, mask } = triangles;
+    const offsets = new Uint32Array(records.buffer, records.byteOffset, cells + 1);
+    if (!(mask instanceof Uint32Array) || mask.length !== cells || offsets[0] !== cells + 1 || offsets[cells] !== records.length) {
+      throw new RangeError('Rebuild the triangle lookup with createTriangleBins.');
+    }
+    for (let i = 0; i < cells; i++) {
+      const length = offsets[i + 1] - offsets[i];
+      if (length < 0 || length % 9 || Boolean(mask[i]) !== Boolean(length)) {
+        throw new RangeError('Rebuild inconsistent triangle ranges with createTriangleBins.');
+      }
+    }
+  }
   const usage = GPUBufferUsage;
   const storage = usage.STORAGE | usage.COPY_SRC;
   const allocate = (bytes, flags = storage) => device.createBuffer({ size: bytes, usage: flags | usage.COPY_DST });
@@ -200,7 +225,20 @@ export function createWebGpuFlip(device, options) {
   device.queue.writeBuffer(inlet, 0, source);
   if (material) buffers.push(allocate(cells * 16));
   const constants = 'const markersPerCell:f32=' + markersPerCell + '; const diffusion:f32=' + diffusion + '; const capillarity:f32=' + capillarity + ';';
-  const module = device.createShaderModule({ code: material ? kernel + constants + liquidMaterial : kernel });
+  const boundary = triangles ? allocate(triangles.records.byteLength) : null;
+  const contacts = triangles ? allocate(4) : null;
+  if (triangles) {
+    device.queue.writeBuffer(boundary, 0, triangles.records);
+    buffers[13] = boundary;
+    buffers[14] = contacts;
+    // Isolate pressure across a thin wall without moving its contact plane.
+    const pressureWalls = Uint32Array.from(walls, (value, i) => value || triangles.mask[i]);
+    buffers[15] = allocate(cells * 4);
+    device.queue.writeBuffer(buffers[15], 0, pressureWalls);
+  }
+  const collision = triangles ? triangleSweep + '@group(0) @binding(14) var<storage,read_write> contacts:array<atomic<u32>>;' : '';
+  const code = kernel(triangles) + collision + (material ? constants + liquidMaterial : '');
+  const module = device.createShaderModule({ code });
   const groups = [Math.ceil(width / 8), Math.ceil(height / 4), Math.ceil(depth / 4)];
   function stage(entryPoint, bindings, resources = buffers, workgroups = groups) {
     const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint } });
@@ -216,14 +254,15 @@ export function createWebGpuFlip(device, options) {
   }
   const dispatch = [Math.ceil(count / 64)];
   const scatter = stage('scatter', [0, 2, 9, 10, 11], buffers, dispatch);
-  const normalize = stage('normalizeFaces', [0, 1, 2, 4, 5]);
+  const projection = triangles ? [grid, buffers[15], ...buffers.slice(2)] : buffers;
+  const normalize = stage('normalizeFaces', [0, 1, 2, 4, 5], projection);
   const forces = material ? [
-    stage('smoothLiquid', [0, 1, 4, 8]),
-    stage('liquidNormal', [0, 1, 8, 12]),
-    stage('curvature', [0, 1, 7, 8, 12]),
-    stage('liquidForces', [0, 1, 2, 4, 5, 7, 12]),
+    stage('smoothLiquid', [0, 1, 4, 8], projection),
+    stage('liquidNormal', [0, 1, 8, 12], projection),
+    stage('curvature', [0, 1, 7, 8, 12], projection),
+    stage('liquidForces', [0, 1, 2, 4, 5, 7, 12], projection),
   ] : [];
-  const gather = stage('gather', [0, 1, 3, 4, 9, 11], buffers, dispatch);
+  const gather = stage('gather', [0, 1, 3, 4, 9, 11, ...(triangles ? [13, 14] : [])], buffers, dispatch);
   const divergence = stage('divergence', [0, 3, 5, 6, 7]);
   const even = stage('jacobi', [0, 6, 7, 8]);
   const odd = stage('jacobi', [0, 6, 7, 8], [...buffers.slice(0, 7), result, pressure]);
@@ -262,16 +301,17 @@ export function createWebGpuFlip(device, options) {
   }
   function reset() {
     step = recycled = 0;
+    if (contacts) device.queue.writeBuffer(contacts, 0, new Uint32Array(1));
     device.queue.writeBuffer(markers, 0, seed);
     const encoder = device.createCommandEncoder();
     for (const buffer of [field, initial, faces]) encoder.clearBuffer(buffer);
     device.queue.submit([encoder.finish()]);
   }
   function dispose() {
-    for (const buffer of buffers) buffer.destroy();
+    for (const buffer of buffers) buffer?.destroy();
   }
   reset();
-  return { field, grid, bed, initial, faces, frequency, particles: markers, count, get step() { return step; }, reset, advance, dispose };
+  return { field, grid, bed, contacts, boundary, initial, faces, frequency, particles: markers, count, get step() { return step; }, reset, advance, dispose };
 }
 
 const liquidMaterial = `

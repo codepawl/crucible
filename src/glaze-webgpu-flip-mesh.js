@@ -1,6 +1,7 @@
+import { triangleSweep } from './glaze-webgpu-triangle-sweep.js';
 import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
 
-const kernel = boundary => `
+const kernel = (boundary, triangles) => `
 struct Settings { size:vec3u, cell:f32, origin:vec3f, radius:f32, level:f32, exposure:f32, speed:f32, rounding:f32 }
 struct Marker { position:vec4f, velocity:vec4f }
 struct Vertex { position:vec4f, normal:vec4f }
@@ -51,6 +52,7 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
  }
  let radius=grid.radius/grid.cell*mix(.68,1.,support);
  let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell)*mix(.43,1.,support);
+ ${triangles ? clipStretch : ''}
  let bounds=vec3f(radius)+abs(tangent)*extent;
  let low=max(vec3i(1),vec3i(floor(center-bounds)));
  let high=min(vec3i(grid.size)-2,vec3i(ceil(center+bounds)));
@@ -60,6 +62,7 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
     let coordinate=vec3u(u32(x),u32(y),u32(z));
     let delta=vec3f(coordinate)-center;
     let axial=dot(delta,tangent);
+    ${triangles ? "if(axial>forward||axial<backward){continue;}" : ""}
     let radial=delta-axial*tangent;
     let ratio=axial/extent;
     let cap=max(0.,abs(axial)-.54*(extent-radius))/radius;
@@ -187,7 +190,10 @@ export function createWebGpuFlipMesh(device, options) {
   const population = adaptive ? allocate(size.reduce((bytes, value) => bytes * Math.ceil(value / 4), 4)) : lookup;
   const buffers = [grid, particles, density, lookup, vertices, indices, indirect, population];
   if (volume) buffers.push(volume.grid, volume.bed);
-  const code = volume ? rockBoundary + kernel(true) : kernel(false);
+  const triangles = volume?.boundary;
+  if (triangles) buffers[13] = triangles;
+  const sweep = triangles ? triangleSweep.replaceAll('grid.', 'domain.') : '';
+  const code = volume ? rockBoundary + sweep + kernel(true, triangles) : kernel(false);
   const module = device.createShaderModule({ code });
   const groups = size.map((dimension, axis) => Math.ceil(dimension / (axis ? 4 : 8)));
   function stage(entryPoint, bindings, dispatch = groups) {
@@ -204,7 +210,7 @@ export function createWebGpuFlipMesh(device, options) {
   }
   const stages = [
     ...(adaptive ? [stage('classify', [0, 1, 7], [Math.ceil(particles.size / 2048)])] : []),
-    stage('splat', volume ? [0, 1, 2, 7, 8, 9] : [0, 1, 2, 7], [Math.ceil(particles.size / 2048)]),
+    stage('splat', volume ? [0, 1, 2, 7, 8, 9, ...(triangles ? [13] : [])] : [0, 1, 2, 7], [Math.ceil(particles.size / 2048)]),
     stage('extract', [0, 2, 3, 4, 6]),
     stage('connect', [0, 2, 3, 5, 6]),
     stage('finish', [6], [1]),
@@ -223,7 +229,7 @@ export function createWebGpuFlipMesh(device, options) {
     pass.drawIndexedIndirect(indirect, 0);
   }
   function dispose() {
-    for (const buffer of new Set(buffers)) if (buffer !== particles && buffer !== volume?.bed && buffer !== volume?.grid) buffer.destroy();
+    for (const buffer of new Set(buffers)) if (buffer && buffer !== triangles && buffer !== particles && buffer !== volume?.bed && buffer !== volume?.grid) buffer.destroy();
   }
   return { update, draw, dispose, vertices, indices, indirect, grid, density };
 }
@@ -238,4 +244,10 @@ fn insideRock(point:vec3f)->bool{
  let cell=vec3u(local);
  return obstacles[cell.x+domain.dims.x*(cell.y+domain.dims.y*cell.z)]!=0u;
 }
+`;
+
+const clipStretch = `
+ let sweep=tangent*extent*grid.cell;
+ let forward=extent*firstFace(marker.position.xyz,sweep).w;
+ let backward=-extent*firstFace(marker.position.xyz,-sweep).w;
 `;

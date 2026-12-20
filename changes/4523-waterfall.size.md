@@ -16,3 +16,4 @@
 - entry:glaze-webgpu: Add surface sampling, bead motion and queued wave impulses.
 - entry:glaze-webgpu: Add optional liquid force passes and bead oscillation.
 - entry:glaze-webgpu: Include triangle voxelization, density masking and conservative surface film transport.
+- entry:glaze-webgpu: Index static triangles and share swept contacts with marker, spray and mesh passes.

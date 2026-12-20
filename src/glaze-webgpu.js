@@ -47,4 +47,4 @@ export { createWebGpuFlipSplash } from './glaze-webgpu-flip-splash.js';
 export { createSplashFloat } from './glaze-webgpu-splash-contact.js';
 export { createSurfaceRunoff, sampleRunoffSurface } from './glaze-webgpu-surface-runoff.js';
 export { createSurfaceFilm } from './glaze-webgpu-surface-film.js';
-export { createSolidShell } from './glaze-webgpu-solid-shell.js';
+export { createSolidShell, createTriangleBins } from './glaze-webgpu-solid-shell.js';
