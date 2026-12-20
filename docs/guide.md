@@ -4,6 +4,28 @@ Build a scene once. Make it interactive. Export the frame or film.
 
 Crucible is an open, optimized 3D engine that you run in your own pages, with shared geometry, deterministic animation and a bounded media pipeline.
 
+## Simulate a free surface with FLIP
+
+Import `createWebGpuFlip` from `@codepawlhq/crucible/addons/glaze-webgpu`. Markers carry positions and velocities between steps. Each step rebuilds the wet cells and transfers momentum to grid faces. The solver applies gravity, solves for pressure and transfers velocity changes back to the markers.
+
+```js
+const water = createWebGpuFlip(device, {
+  size: [32, 32, 32], origin: [0, 0, 0], cellSize: 0.01,
+  solid: new Uint32Array(32 ** 3), particles, frequency: 120,
+  iterations: 24, blend: 0.96,
+});
+water.advance(5);
+// Draw water.count instances from water.particles.
+water.reset();
+water.dispose();
+```
+
+Store eight floats per marker in a Float32Array. Use position in metres, age in seconds, velocity in metres per second and a final slot for the magnitude of the velocity change. Index the solid mask with `x + width * (y + height * z)`. Nonzero cells and the outer wall block motion. Start all markers inside open cells.
+
+The blend ranges from PIC at zero to FLIP at one. The optional source uses the same marker layout. Set particlesPerSecond to recycle markers in rotation through that source. Pass false as the second argument to advance to pause recycling. This keeps the marker count constant.
+
+Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
+
 ## Calculate launch speeds and project liquid velocity in 3D
 
 Set `supplyHead` in metres above the scene datum and omit both shelf speeds. The terrain solver balances the wet area and flow rate against the available energy. The bed slope sets the downward launch speed. The dimensionless `loss` coefficient defaults to 0.25. The impact model retains a fraction of upstream kinetic head based on the drop and `retention` (default 0.4). These are modelling assumptions.

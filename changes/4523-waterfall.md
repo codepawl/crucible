@@ -5,3 +5,4 @@
 - Fit steady water levels to sampled rock sections and control impact width and foam drift on WebGPU.
 - Derive stream positions, widths and discharge weights from the rock surface with solveWaterfallTerrain.
 - Infer launch speed from supply head and project liquid velocities on a three-dimensional WebGPU pressure grid.
+- Simulate free surfaces with persistent FLIP particles, voxel collisions and optional recirculation in createWebGpuFlip.

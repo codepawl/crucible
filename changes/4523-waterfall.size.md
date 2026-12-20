@@ -7,3 +7,4 @@
 - entry:glaze-webgpu: Match particle launches to curved rock edges and weighted outlet discharge.
 - entry:nature: Calculate shelf velocities from energy head, slope and discharge.
 - entry:glaze-webgpu: Add optional three-dimensional grid advection, pressure projection and particle feedback.
+- entry:glaze-webgpu: Transfer marker momentum and pressure corrections between FLIP particles and grid faces.

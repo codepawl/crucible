@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createWebGpuFlip } from '../src/glaze-webgpu-flip.js';
+
+const particles = new Float32Array([.015, .015, .015, 0, 0, 0, 0, 0]);
+const solid = new Uint32Array(64);
+const settings = { size: [4, 4, 4], origin: [0, 0, 0], cellSize: .01, solid, particles };
+
+test('reject markers in solid walls and invalid transfers before allocation', () => {
+  for (const invalid of [
+    { solid: solid.with(21, 1) }, { particles: particles.with(1, .005) },
+    { particles: particles.slice(1) }, { source: particles.with(5, Infinity) },
+    { blend: 1.1 }, { iterations: 3 }, { particlesPerSecond: 1000 },
+  ]) assert.throws(() => createWebGpuFlip(null, { ...settings, ...invalid }), RangeError);
+});
+
+test('scatter, project and gather in order with a pausable fractional inlet', context => {
+  const saved = globalThis.GPUBufferUsage;
+  context.after(() => {
+    if (saved === undefined) delete globalThis.GPUBufferUsage;
+    else globalThis.GPUBufferUsage = saved;
+  });
+  globalThis.GPUBufferUsage = { STORAGE: 1, UNIFORM: 2, COPY_SRC: 4, COPY_DST: 8, VERTEX: 16 };
+  const stages = [], freed = new Set(), amounts = [];
+  const pass = {
+    setPipeline(pipeline) { stages.push(pipeline.entryPoint); },
+    setBindGroup() {}, dispatchWorkgroups() {}, end() {},
+  };
+  const device = {
+    queue: {
+      writeBuffer(buffer, offset, data) {
+        if (buffer.size === 16) amounts.push(new Uint32Array(data.buffer)[1]);
+      },
+      submit() {},
+    },
+    createShaderModule() {}, createBindGroup() {},
+    createComputePipeline: ({ compute }) => ({ ...compute, getBindGroupLayout() {} }),
+    createBuffer: options => ({ ...options, destroy() { freed.add(this); } }),
+    createCommandEncoder: () => ({ clearBuffer() {}, finish() {}, beginComputePass: () => pass }),
+  };
+  const volume = createWebGpuFlip(device, { ...settings, iterations: 2, particlesPerSecond: 48 });
+  volume.advance();
+  assert.deepEqual(stages, ['scatter', 'normalizeFaces', 'divergence', 'jacobi', 'jacobi', 'project', 'gather']);
+  volume.advance(1, false);
+  volume.advance();
+  assert.equal(volume.step, 3);
+  volume.reset();
+  assert.equal(volume.step, 0);
+  volume.advance(2);
+  assert.deepEqual(amounts, [0, 0, 1, 0, 1]);
+  volume.dispose();
+  assert.equal(freed.size, 12);
+});
