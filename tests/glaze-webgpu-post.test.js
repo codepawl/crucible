@@ -130,3 +130,19 @@ test('the bloom chain builds the half-resolution mip pyramid and records extract
   assert.deepEqual(extract.slice(0, 4), [1 / 960, 1 / 540, 1, 0].map(Math.fround));
   chain.dispose();
 });
+
+test('frame finishing uses spare slots and resets them for the next frame (#4361)', () => {
+  const target = new Float32Array(POST_UNIFORM_FLOATS);
+  const effects = resolveEffects({ vignette: 0.1, grain: 0.01, bloom: { strength: 1, keepHue: true } });
+  const frame = { fade: 0.25, monochrome: 0.75, cinematic: true };
+  for (const [field, value] of Object.entries(frame)) {
+    assert.equal(webGpuPostEffectsActive(resolveEffects({}), { [field]: value }), true);
+  }
+  packPostUniforms(target, { width: 8, height: 8, effects, frame });
+  assert.deepEqual([...target.slice(16)], [1, 0.75, 0.25, 1]);
+  assert.equal(target[7], Math.fround(0.30));
+  assert.equal(target[8], Math.fround(0.028));
+  packPostUniforms(target, { width: 8, height: 8, effects: resolveEffects({}) });
+  assert.deepEqual([...target.slice(16)], [1, 0, 0, 0]);
+  assert.deepEqual([...target.slice(7, 9)], [0, 0]);
+});

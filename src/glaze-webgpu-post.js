@@ -8,7 +8,7 @@ import { BLOOM_PASS_MODES, BLOOM_PASS_UNIFORM_FLOATS, createWebGpuBloomShader } 
 import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 
 // Floats 0 to 11 are written every frame. Floats 12 to 15 hold the occlusion strength and its texel size (#4361). Float 16 is the
-// exposure scale: 1 unless the auto exposure pass copies its result over it. Floats 17 to 19 stay free for the next post effects.
+// exposure scale: 1 unless the auto exposure pass copies its result over it. Floats 17 to 19 carry monochrome, fade and hue preservation.
 export const POST_UNIFORM_FLOATS = 20;
 export const POST_UNIFORM_BYTES = POST_UNIFORM_FLOATS * 4;
 export const AUTO_EXPOSURE_SCALE_OFFSET = 16 * 4;
@@ -17,8 +17,9 @@ const BLOOM_FORMAT = 'rgba16float';
 const BLOOM_DITHER_RADIUS = 1.5;
 
 /** True when the frame needs more than the plain tone map: depth of field, occlusion, bloom, a grade, a vignette, grain or dither. All of them read the HDR frame. */
-export function webGpuPostEffectsActive(effects) {
-  return isDepthOfFieldActive(effects) || isAmbientOcclusionActive(effects) || isBloomActive(effects) || isDitherActive(effects)
+export function webGpuPostEffectsActive(effects, frame = {}) {
+  return Boolean(frame.fade || frame.monochrome || frame.cinematic)
+    || isDepthOfFieldActive(effects) || isAmbientOcclusionActive(effects) || isBloomActive(effects) || isDitherActive(effects)
     || effects.saturation !== 1 || effects.contrast !== 1 || effects.temperature !== 0 || effects.vignette !== 0 || effects.grain !== 0;
 }
 
@@ -27,7 +28,7 @@ export function webGpuDitherActive(effects) {
 }
 
 /** The post pass uniforms: resolution, then the grade (saturation, contrast, temperature, vignette), then grain, bloom strength, time and the dither switch, then the occlusion strength and its texel size. */
-export function packPostUniforms(target, { width, height, effects, time = 0 }) {
+export function packPostUniforms(target, { width, height, effects, time = 0, frame = {} }) {
   target[0] = width;
   target[1] = height;
   target[2] = 0;
@@ -35,8 +36,8 @@ export function packPostUniforms(target, { width, height, effects, time = 0 }) {
   target[4] = effects.saturation;
   target[5] = effects.contrast;
   target[6] = effects.temperature;
-  target[7] = effects.vignette;
-  target[8] = effects.grain;
+  target[7] = effects.vignette + (frame.cinematic ? 0.20 : 0);
+  target[8] = effects.grain + (frame.cinematic ? 0.018 : 0);
   target[9] = isBloomActive(effects) ? effects.bloom.strength : 0;
   target[10] = time;
   target[11] = webGpuDitherActive(effects) ? 1 : 0;
@@ -46,6 +47,9 @@ export function packPostUniforms(target, { width, height, effects, time = 0 }) {
   target[14] = 1 / occlusionTarget.height;
   target[15] = 0;
   target[16] = 1;
+  target[17] = frame.monochrome ?? 0;
+  target[18] = frame.fade ?? 0;
+  target[19] = isBloomActive(effects) && effects.bloom.keepHue ? 1 : 0;
   return target;
 }
 

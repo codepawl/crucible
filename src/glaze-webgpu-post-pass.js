@@ -10,7 +10,7 @@ import { AUTO_EXPOSURE_SCALE_OFFSET, packPostUniforms } from './glaze-webgpu-pos
 export function recordWebGpuPostPass(renderer, encoder, swapView, { width, height, effects, frame }) {
   let passCount = 1;
   const time = frame.time ?? 0;
-  renderer.device.queue.writeBuffer(renderer.postUniformBuffer, 0, packPostUniforms(renderer.postUniformScratch, { width, height, effects, time }));
+  renderer.device.queue.writeBuffer(renderer.postUniformBuffer, 0, packPostUniforms(renderer.postUniformScratch, { width, height, effects, time, frame }));
   if (isAutoExposureActive(frame.effects)) {
     renderer.autoExposureMeter ??= new WebGpuAutoExposure(renderer.device, { sampler: renderer.postSampler });
     passCount += renderer.autoExposureMeter.record(encoder, {
