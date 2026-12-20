@@ -297,10 +297,10 @@ Known gaps, checked by `npm run check:tool-schemas`:
 | `mesh_convert` | `file` in `--assets` (`obj`, `stl`, `ply`, `glb`, `gltf`), `format` (`obj`, `stl`, `ply`, `glb`), optional `unit`, `up`, `fromUnit`, `fromUp`, `fileName` {since 0.28.0} | Converts a mesh file from `--assets` into `<jobs>/exports/`: path, format, triangles, parts, size, unit, up, bytes and SHA-256 |
 | `mesh_edit` | `sessionId`, `expectedRevision`, `geometry`, `edits`, optional `replace` | Updated revision, render status and the mesh report with per-edit results |
 | `mesh_stack` | `sessionId`, `expectedRevision`, `geometry`, optional `stack`, `apply` | Updated revision, render status and the mesh report with per-node results |
-| `scene_look` | `sessionId`, optional `width`, `height`, `motionTime`, `labels`, `view` {since 0.22.0}, `response_format` {since 0.30.0} | PNG image and metadata |
+| `scene_look` | `sessionId`, optional `width`, `height`, `motionTime`, `labels`, `view` {since 0.22.0}, `response_format` {since 0.32.0} | PNG image and metadata |
 | `scene_ask_user` | `sessionId`, optional `prompt`, `maxMarks`, `timeoutSeconds`, `motionTime`, `reviewFile` | Opens the view in the browser, waits for Send, returns numbered marks with `partId`, `point`, `normal`, `note`, the camera and the marked PNG. With `reviewFile` it reads the marks a [review page](#review-link) saved instead (no browser, no image) |
 | `scene_fit_look` | `sessionId`, `shots`, `regions`, `free`, optional `maxIterations`, `width`, `height` | `scene_apply` operations that carry the fitted look, error per region before and after, iteration history, and the scene's unchanged revision. See [fit the look to references](https://crucible.codepawl.com/agent-fit-look.md) |
-| `scene_review` | `sessionId`, `expectedRevision`, `shots` (each with an optional `branch`) or `wedge`, optional `width`, `height`, `labels`, `watch` (shots only) {since 0.30.0}, `response_format` | Labeled PNG grid and metadata from an isolated snapshot |
+| `scene_review` | `sessionId`, `expectedRevision`, `shots` (each with an optional `branch`) or `wedge`, optional `width`, `height`, `labels`, `watch` (shots only) {since 0.32.0}, `response_format` | Labeled PNG grid and metadata from an isolated snapshot |
 | `scene_checkpoint` | `sessionId` | Checkpoint ID, session ID, and revision |
 | `scene_restore` | `sessionId`, `expectedRevision`, and a `checkpointId`, a `revision` or a `branch` | Updated revision and render status |
 | `scene_release_checkpoint` | `sessionId`, `checkpointId` | Release confirmation |

@@ -34,7 +34,7 @@ import {
   writeJsonAtomically,
 } from './crucible-mcp-client.mjs';
 import { buildTurnLimitMessage, buildWrapUpNotice, shouldSendWrapUpNotice } from './crucible-agent-wrap-up.mjs';
-import { BRANCHES_FILE_ENVIRONMENT_VARIABLE, branchesFilePathFor } from '../src/agent-branches-file.js';
+import { BRANCHES_FILE_ENVIRONMENT_VARIABLE, branchesFilePathFor } from './crucible-branches-path.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
 export const DEFAULT_MAX_TURNS = 30;
