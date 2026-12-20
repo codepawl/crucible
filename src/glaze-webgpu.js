@@ -45,3 +45,4 @@ export { createWebGpuFlipMesh } from './glaze-webgpu-flip-mesh.js';
 export { webGpuFlipRefraction } from './glaze-webgpu-flip-refraction.js';
 export { createWebGpuFlipSplash } from './glaze-webgpu-flip-splash.js';
 export { createSplashFloat } from './glaze-webgpu-splash-contact.js';
+export { createSurfaceRunoff, sampleRunoffSurface } from './glaze-webgpu-surface-runoff.js';

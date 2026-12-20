@@ -13,3 +13,4 @@
 - entry:glaze-webgpu: Add density sampling, exit refinement and triangle traversal for refracted rays.
 - entry:glaze-webgpu: Add adaptive marker support, repeated reflection and impact driven splash compute passes.
 - entry:glaze-webgpu: Add optional swept face contacts and damped float response for spray.
+- entry:glaze-webgpu: Add surface sampling, bead motion and queued wave impulses.

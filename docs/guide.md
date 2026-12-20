@@ -26,6 +26,24 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Follow water across moving surfaces
+
+Use `createSurfaceRunoff({ tree, level, onLand })` with the packed splash hierarchy and the pool height in metres.
+Call `deposit(hit)` to leave a bead at a contact point.
+Before calling `advance(seconds)`, refit the tree and move attached beads with their supporting object.
+Read `drops` to draw the beads and call `reset()` when rewinding.
+
+The CPU solver samples upper faces below each bead and integrates gravity and drag in steps of at most 1/192 second.
+It merges touching beads on the same surface and follows free flight across gaps.
+It cannot track a bead around an underside.
+The optional `acceleration(drop)` supplies extra horizontal acceleration in metres per second squared.
+Use `rimDelay(drop)` to pause a bead for a few hundredths of a second before release.
+
+Use `onDetach(drop)` and `onTransfer(drop, nextSurface)` to track changes of support.
+In `onLand(drop)`, call `splash.ripple(drop.x, drop.z, strength)` before the next splash update.
+Strength ranges from zero to four.
+The wave grid rejects points outside its interior and clears queued impulses on reset.
+
 ## Catch spray on moving objects
 
 Pass an optional obstacles storage buffer to createWebGpuFlipSplash. Use the same preorder triangle hierarchy as traceWaterScene. Store a nonnegative surface identifier in the fourth component of each triangle's first vertex. Update the hierarchy whenever a surface moves.

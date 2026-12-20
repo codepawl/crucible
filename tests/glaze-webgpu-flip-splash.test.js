@@ -20,8 +20,9 @@ test('record impacts before wave propagation and clear the history on rewind', c
   });
   globalThis.GPUBufferUsage = { STORAGE: 1, UNIFORM: 2, COPY_SRC: 4, COPY_DST: 8, VERTEX: 16, INDIRECT: 32 };
   const freed = new Set(), cleared = [], stages = [];
+  const writes = [];
   const device = {
-    queue: { writeBuffer() {} },
+    queue: { writeBuffer(buffer, offset, values) { writes.push(values[0]); } },
     createShaderModule() {},
     createComputePipeline: ({ compute }) => ({ ...compute, getBindGroupLayout() {} }),
     createBuffer: descriptor => ({ ...descriptor, destroy() { freed.add(this); } }),
@@ -39,13 +40,23 @@ test('record impacts before wave propagation and clear the history on rewind', c
     beginComputePass: () => pass,
     copyBufferToBuffer(source) { assert.equal(source, splash.waves); },
   };
+  writes.length = 0;
+  assert.equal(splash.ripple(3, 0, 1), false);
+  assert.equal(splash.ripple(0, 0, 1), true);
+  splash.ripple(0, 0, .5);
   splash.update(encoder);
+  assert.equal(writes.length, 9);
+  assert.equal(writes[4], 1536);
+  splash.ripple(0, 0, 1);
   splash.draw(pass);
   assert.deepEqual(stages, ['spray', 'propagate']);
   assert.deepEqual(cleared[0], [splash.indirect, 4]);
   splash.reset(encoder);
   assert.equal(cleared.length, 7);
   assert.equal(cleared[5][0], splash.waves);
+  writes.length = 0;
+  splash.update(encoder);
+  assert.equal(writes.length, 0);
   splash.dispose();
   assert.equal(freed.size, 8);
 });

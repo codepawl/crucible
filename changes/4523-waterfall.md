@@ -11,3 +11,4 @@
 - Trace refracted rays through the FLIP density field and round the ends of stretched markers.
 - Trace repeated internal reflections and emit spray and waves where FLIP markers cross the pool.
 - Catch spray on triangle surfaces and drive damped motion from off-centre impacts.
+- Track spray beads across moving surfaces and send ripples into the pool at their landing points.
