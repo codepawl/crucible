@@ -27,20 +27,38 @@ export function lightMapOf(material) {
 /**
  * The reason a part's light map is not drawn as WebGL2 draws it, or null. Where WebGL2 throws (a texture that is not sRGB, a scale that is
  * not a nonnegative number, skinned or morphed geometry, geometry without a second UV set) the scene cannot draw there either, so WebGPU
- * refuses it and the error stays WebGL2's. A part with levels of detail stays on WebGL2 because each level would need its own second UV set.
+ * refuses it and the error stays WebGL2's.
  */
 export function lightMapRefusal(part, maxAnisotropy, deviceFeatures = null) {
   const material = part?.material;
   if (isEmpty(material) || !lightMapOf(material)) return null;
   const scale = material.lightMapScale ?? 1;
-  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale < 0) return 'lightMapScale that is not a nonnegative number is an error on WebGL2 (#4360)';
-  if ((material.lightMap.colorSpace ?? 'srgb') !== 'srgb') return 'a light map that is not an sRGB texture is an error on WebGL2 (#4360)';
+  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale < 0) return 'lightMapScale that is not a nonnegative number is an error on WebGL2 (#4350)';
+  if ((material.lightMap.colorSpace ?? 'srgb') !== 'srgb') return 'a light map that is not an sRGB texture is an error on WebGL2 (#4350)';
   const geometry = part.geometry;
-  if (part.skin || part.morph || !geometry?.lightUvs) return 'a light map on skinned or morphed geometry, or on geometry without lightUvs, is an error on WebGL2 (#4360)';
-  if (geometry.lightUvs.length !== geometry.positions.length / 3 * 2) return 'geometry lightUvs that do not match the vertex count are an error on WebGL2 (#4360)';
-  if (part.lods?.length) return 'a light map on a part with levels of detail requires WebGL2 (#4360)';
-  if (material.tag === 'water') return 'a light map on water requires WebGL2 (#4360)';
+  if (part.skin || part.morph || !geometry?.lightUvs) return 'a light map on skinned or morphed geometry, or on geometry without lightUvs, is an error on WebGL2 (#4350)';
+  if (geometry.lightUvs.length !== geometry.positions.length / 3 * 2) return 'geometry lightUvs that do not match the vertex count are an error on WebGL2 (#4350)';
+  for (const level of part.lods ?? []) {
+    const levelGeometry = level?.geometry;
+    if (levelGeometry?.lightUvs && levelGeometry.lightUvs.length !== levelGeometry.positions.length / 3 * 2) {
+      return 'geometry lightUvs that do not match the vertex count are an error on WebGL2 (#4350)';
+    }
+  }
   return materialMapRefusal(material.lightMap, maxAnisotropy, false, deviceFeatures);
+}
+
+/** Ensures every level of a light-mapped batch carries a light UV buffer, filling missing LODs with zeros like WebGL2. */
+export function attachLightUvs(renderer, geometries, levels, createBuffer, vertexUsage) {
+  let bytes = 0;
+  geometries.forEach((geometry, index) => {
+    if (levels[index].lightUvBuffer) return;
+    const vertexCount = Math.floor(geometry.positions.length / 3);
+    const values = new Float32Array(vertexCount * 2);
+    levels[index].lightUvBuffer = createBuffer(renderer.device, values, vertexUsage, 'glaze-webgpu-light-uv-zero');
+    renderer.gpuBuffers.push(levels[index].lightUvBuffer);
+    bytes += values.byteLength;
+  });
+  return bytes;
 }
 
 /** The four floats of the light block: [scale, flag, 0, 0]; the flag is 0 when the material has no light map. */
@@ -73,7 +91,7 @@ export function lightBindEntries(upload, whiteTexture, defaultSampler) {
 export const LIGHT_BINDINGS_WGSL = `@group(2) @binding(${LIGHT_MAP_TEXTURE_BINDING}) var lightMap: texture_2d<f32>;
 @group(2) @binding(${LIGHT_MAP_SAMPLER_BINDING}) var lightSampler: sampler;
 `;
-export const LIGHT_VERTEX_OUTPUT_WGSL = '\n  @location(6) lightUv: vec2<f32>,';
+export const LIGHT_VERTEX_OUTPUT_WGSL = '\n  @location(10) lightUv: vec2<f32>,';
 export const LIGHT_VERTEX_INPUT_WGSL = `\n  @location(${LIGHT_UV_LOCATION}) lightUv: vec2<f32>,`;
 export const LIGHT_VERTEX_ASSIGN_WGSL = '\n  output.lightUv = lightUv;';
 export const LIGHT_SAMPLE_WGSL = '  let lightSample = textureSample(lightMap, lightSampler, input.lightUv);\n';

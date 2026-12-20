@@ -49,7 +49,7 @@ import {
   uploadBaseMapTexture,
 } from './glaze-webgpu-resources.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, materialMapDescriptors, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
-import { lightMapOf } from './glaze-webgpu-light-map.js';
+import { attachLightUvs, lightMapOf } from './glaze-webgpu-light-map.js';
 import { createMaterialBindGroup, heightMapOf, heightShaderFor, loadHeightModule, materialBinding, packMaterialParameters } from './glaze-webgpu-material-resources.js';
 import { attachSkyVisibility } from './glaze-webgpu-sky-visibility.js';
 import { attachVertexColors } from './glaze-webgpu-vertex-colors.js';
@@ -594,6 +594,7 @@ export class WebGPUGlazeRenderer {
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
       const { bindGroup: materialBindGroup, glassBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false } = getMaterialBindGroup(group.material);
+      if (hasLightMap) geometryBytes += attachLightUvs(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
       const hasTangents = hasBaseMap && drawsSuppliedTangents(group);
       if (hasTangents) geometryBytes += attachTangentCodes(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
       const deformed = Boolean(group.skin || group.morph);
@@ -719,6 +720,7 @@ export class WebGPUGlazeRenderer {
     this.localShadowBatches = this.batches.filter(batch => !batch.floor && (batch.castShadow || (batch.castsTintedShadow && (batch.glass || batch.parts[0].castShadow === true))));
     this.hasOpaqueCasters = this.opaqueShadowBatches.length > 0;
     this.hasTintedCasters = this.tintedShadowBatches.length > 0;
+    this.hasSubsurface = this.batches.some(batch => batch.parts.some(part => part?.material?.subsurface?.weight > 0));
     this.hasDeformedShadow = this.batches.some(batch => batch.deformed && !batch.floor && (batch.castShadow || batch.castsTintedShadow));
     this.stats.geometryBytes = geometryBytes;
     this.stats.textureBytes = textureBytes;
@@ -812,8 +814,8 @@ export class WebGPUGlazeRenderer {
   }
 
   computeShadowMapSize(lightDirection = this.environment.lightDirection) {
-    // As on WebGL2, the cascades replace the opaque sun map; the one-texel map stays for the tint pass to test against.
-    if (this.cascades) return 1;
+    // As on WebGL2, cascades replace the single sun map unless subsurface thickness still reads it.
+    if (this.cascades && !this.hasSubsurface) return 1;
     const resolvedLight = resolveShadowLight(this.world, lightDirection, this.shadowBounds, this.fittedShadowView(lightDirection));
     return sunShadowMapSize(resolvedLight.extent);
   }
@@ -1046,8 +1048,8 @@ export class WebGPUGlazeRenderer {
       },
       timestampWrites: this.gpuTimer?.timestampWrites(isFirstFramePass, isLastFramePass && !this.hasTintedCasters),
     });
-    // With cascades the sun map stays cleared, as on WebGL2: the slices hold the opaque casters.
-    if (this.hasOpaqueCasters && !this.cascades) {
+    // With cascades the sun map stays cleared unless subsurface thickness reads it, matching WebGL2 replacesSingleMap.
+    if (this.hasOpaqueCasters && (!this.cascades || this.hasSubsurface)) {
       shadowPass.setBindGroup(0, this.shadowFrameBindGroup);
       drawCalls += this.drawOpaqueCasters(shadowPass, { lightMatrix: this.lightProjection, resolution: this.shadowMapSize, slot: 0 });
     }
@@ -1158,7 +1160,7 @@ export class WebGPUGlazeRenderer {
     if (redrawShadows) {
       const fitted = this.fittedShadowView(lightDirection);
       const resolvedLight = resolveShadowLight(this.world, lightDirection, this.shadowBounds, fitted);
-      const wantedShadowSize = this.cascades ? 1 : sunShadowMapSize(resolvedLight.extent);
+      const wantedShadowSize = this.cascades && !this.hasSubsurface ? 1 : sunShadowMapSize(resolvedLight.extent);
       if (wantedShadowSize !== this.shadowMapSize) {
         this.shadowMapSize = wantedShadowSize;
         this.createShadowResources(wantedShadowSize);

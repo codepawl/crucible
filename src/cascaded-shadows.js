@@ -27,8 +27,9 @@ const DEFAULT_RESOLUTION = 2048;
 const DEFAULT_MAXIMUM_DISTANCE = 150;
 const DEFAULT_SPLIT_LAMBDA = 0.7;
 const DEFAULT_CASTER_REACH = 200;
-// A sampler that a program never sets reads unit 0, and the cascade array lives on unit 0, so the main program's other
-// samplers are pinned to their own units here. These are the units renderer.js uses: the five maps on 1 to 5, the light map on 6, the local shadow atlas on 15.
+// A sampler that a program never sets reads unit 0, so the cascade array sits on its own unit past detailNormalMap
+// (never colliding with the single sun shadowMap on unit 0 when subsurface thickness reads both).
+const CASCADE_SHADOW_UNIT = DETAIL_NORMAL_UNIT + 1;
 const MAIN_SAMPLER_UNITS = { baseMap: 1, normalMap: 2, metallicRoughnessMap: 3, occlusionMap: 4, emissiveMap: 5, lightMap: 6, localShadowAtlas: 15, heightMap: HEIGHT_MAP_UNIT, detailNormalMap: DETAIL_NORMAL_UNIT };
 const NDC_CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
 
@@ -569,7 +570,7 @@ export class CascadedShadows {
     backend.bindCanvasTarget();
   }
 
-  /** Uploads the slice matrices and binds the depth array to unit 0, which the main pass reads. */
+  /** Uploads the slice matrices and binds the depth array to its dedicated unit, which the main pass reads. */
   bindUniforms(renderer) {
     const backend = backendFor(renderer);
     if (this.locationProgram !== renderer.program) {
@@ -578,8 +579,8 @@ export class CascadedShadows {
       this.locationProgram = renderer.program;
       for (const [name, unit] of Object.entries(MAIN_SAMPLER_UNITS)) backend.uniform1i(backend.uniformLocation(renderer.program, name), unit);
     }
-    backend.bindTextureUnit(0, this.texture, true);
-    backend.uniform1i(this.locations.cascadeShadowMap, 0);
+    backend.bindTextureUnit(CASCADE_SHADOW_UNIT, this.texture, true);
+    backend.uniform1i(this.locations.cascadeShadowMap, CASCADE_SHADOW_UNIT);
     backend.uniformMatrix4fv(this.locations['cascadeMatrices[0]'], this.matrices);
     backend.uniform4fv(this.locations.cascadeSplits, this.splits);
     backend.uniform4fv(this.locations.cascadeTexels, this.texels);

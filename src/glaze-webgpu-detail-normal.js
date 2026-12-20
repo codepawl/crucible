@@ -19,15 +19,15 @@ export function detailNormalRefusal(material, maxAnisotropy, secondUv = false, d
   const { detailNormalMap, detailNormalScale, detailUvScale, detailRoughnessStrength } = material ?? {};
   if (!detailNormalMap) {
     const orphan = [detailNormalScale, detailUvScale, detailRoughnessStrength].some(value => value !== undefined);
-    return orphan ? 'detailNormalScale, detailUvScale and detailRoughnessStrength need a detailNormalMap (#4360)' : null;
+    return orphan ? 'detailNormalScale, detailUvScale and detailRoughnessStrength need a detailNormalMap (#4350)' : null;
   }
-  if (typeof detailNormalMap !== 'object' || !detailNormalMap.image) return 'detailNormalMap must be a texture descriptor with an image (#4360)';
-  if (detailNormalMap.colorSpace !== 'linear') return 'detailNormalMap needs a linear texture descriptor (#4360)';
-  if (material.boxMapScale > 0 || TAGS_WITHOUT_DETAIL.includes(material.tag)) return 'detailNormalMap needs a surface material with UVs and no box mapping (#4360)';
-  if (detailNormalScale !== undefined && !isFiniteScale(detailNormalScale)) return 'detailNormalScale must be a finite number or [x, y] (#4360)';
-  if (detailUvScale !== undefined && !isUvScale(detailUvScale)) return `detailUvScale must be within (0, ${DETAIL_UV_SCALE_MAX}] (#4360)`;
+  if (typeof detailNormalMap !== 'object' || !detailNormalMap.image) return 'detailNormalMap must be a texture descriptor with an image (#4350)';
+  if (detailNormalMap.colorSpace !== 'linear') return 'detailNormalMap needs a linear texture descriptor (#4350)';
+  if (material.boxMapScale > 0 || TAGS_WITHOUT_DETAIL.includes(material.tag)) return 'detailNormalMap needs a surface material with UVs and no box mapping (#4350)';
+  if (detailNormalScale !== undefined && !isFiniteScale(detailNormalScale)) return 'detailNormalScale must be a finite number or [x, y] (#4350)';
+  if (detailUvScale !== undefined && !isUvScale(detailUvScale)) return `detailUvScale must be within (0, ${DETAIL_UV_SCALE_MAX}] (#4350)`;
   const strength = detailRoughnessStrength;
-  if (strength !== undefined && !(isFiniteNumber(strength) && strength >= 0 && strength <= 1)) return 'detailRoughnessStrength must be between 0 and 1 (#4360)';
+  if (strength !== undefined && !(isFiniteNumber(strength) && strength >= 0 && strength <= 1)) return 'detailRoughnessStrength must be between 0 and 1 (#4350)';
   return materialMapRefusal(detailNormalMap, maxAnisotropy, secondUv, deviceFeatures);
 }
 
