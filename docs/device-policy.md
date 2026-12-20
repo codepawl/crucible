@@ -47,6 +47,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 - Clip planes on the renderer and on parts (see [Clip planes](clip-planes.md#on-webgpu)).
 - Area lights: rectangles lit by the closest point, without `castShadow` or an `ies` profile.
 - Point and spot lights: without `castShadow` or an `ies` profile.
+- Light linking: `keyAffects` and each light's `affects` turn into a mask on the part's material, and the lit shader skips a light whose bit is clear, for the sun and for every point, spot and area light.
 - Post effects: ambient occlusion, auto exposure, camera motion blur (`effects.motionBlur.shutter` with `frame.previousCamera`), depth of field, bloom, saturation, contrast, temperature, vignette, grain and dither. They need `hdr: true`, which every agent scene sets. `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it.
 - Distance fog: the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background.
 - Reflection probes (`material.environmentProbe`, which object reflections and baked reflections set): each probe is prefiltered once and its parts draw with it as the specular light, with the floor projection when the probe knows its floor, while the diffuse light stays the scene's. A probe that is not a well formed environment map goes to WebGL2 (#4363), and a probe cannot change after the renderer is built, as on WebGL2.
@@ -61,10 +62,10 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
-| Material maps | `lightMask`, layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, detail normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
+| Material maps | layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, detail normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
 | Post and targets | `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Object motion blur | `effects.motionBlur.objects`, `frame.objectMotion` | #4364 |
-| Shadows and clipping | point, spot and area lights with `castShadow` or an `ies` profile, light linking (`keyAffects`) | #4362 |
+| Shadows and clipping | point, spot and area lights with `castShadow` or an `ies` profile | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `water`, transmission other than thin smooth glass (thickness, roughness above about 0.14, `mediumContinues`, `dispersion`, `throughGlass`, clip planes, texture maps or a reflection probe on glass, glass without `hdr: true` or with `samples: 1`), snippets, volume fog, crowds, moss, wear, wind | #4363 |
 | Water | blended (refractive) water, `contactFoam`, `caustics`, `waterReflection` (and `reflectionTarget`, under passes) | #4364 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
