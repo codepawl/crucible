@@ -221,6 +221,22 @@ export function materialMapSamplesWgsl(read = (map, sampler) => `textureSample($
 
 export const MATERIAL_MAP_SAMPLES_WGSL = materialMapSamplesWgsl();
 
+const SECOND_UV = {
+  baseMap: 'mapParameters.scales.w > 0.5',
+  normalMap: 'mapParameters.flags.x > 1.5',
+  metallicRoughnessMap: 'mapParameters.flags.y > 1.5',
+  occlusionMap: 'mapParameters.flags.z > 1.5',
+  emissiveMap: 'mapParameters.flags.w > 1.5',
+};
+
+export const SECOND_UV_SAMPLES_WGSL = materialMapSamplesWgsl((map, sampler) =>
+  `textureSample(${map}, ${sampler}, select(input.textureUv, input.lightUv, ${SECOND_UV[map]}))`);
+
+export function normalUvWgsl(block, secondUv) {
+  if (!secondUv) return block;
+  return block.replaceAll('input.textureUv', 'select(input.textureUv, input.lightUv, ' + SECOND_UV.normalMap + ')');
+}
+
 
 export const MATERIAL_MAP_NO_NORMAL_WGSL = '  let normalVariance = 0.0;\n';
 

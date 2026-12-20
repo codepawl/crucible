@@ -7,6 +7,7 @@
 - Run `scene_create` with `estimateOnly: true` to see how many keyframes fit. The report identifies the first track over budget and flags duplicate times separately (#4533).
 - Place a GLB in a version 2 scene and use WebGPU when the model's geometry and materials support it (#4350).
 ### Rendering
+- Choose the second UV set independently for each of the five standard glTF material maps on WebGPU (#4360).
 - WebGPU preserves transparency through HDR colour grading, including translucent edges, holdouts and shadow catchers (#4361).
 - WebGPU supports fades, monochrome frames, flat backgrounds and bloom that preserves hue. Video transitions can dip through black (#4361).
 - Use IES profiles or custom light measurements for spot and area lights on WebGPU (#4362).
@@ -23,6 +24,7 @@
 ### Tools, docs and site
 - Explore the Kyoto lantern path, pagoda street, moon gate garden, tea table, hillside lane and koi pond in the interactive showcase (#4580, #4587).
 - Open scenes in fullscreen at `/showcase`. Choose Performance or Ultra for the Kyoto waterfall. Performance mode targets 30 fps (#4579, #4593, #4600).
+- Follow the Kyoto waterfall down to the frog, move the camera and prepare a 30 fps replay (#4602).
 
 ## 0.30.0
 

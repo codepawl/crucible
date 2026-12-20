@@ -69,7 +69,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
-| Material maps | layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` with linear magnification and anisotropy above 1 | #4360 |
+| Material maps | layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, UV channel 1 with parallax, water or box mapping, KTX2 images, `LINEAR_MIPMAP_NEAREST` with linear magnification and anisotropy above 1 | #4360 |
 | Post and targets | `linearOutput`, options `depth`, `transparent` without HDR, `look` | #4361 |
 | Object motion blur | `effects.motionBlur.objects`, `frame.objectMotion` | #4364 |
 | Shadows and clipping | point, spot and area lights with `castShadow`, point lights with `ies` | #4362 |
@@ -85,6 +85,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 <!-- One map per bullet, so pull requests that port different maps do not edit the same line. -->
 
 - Colour map: WebGPU draws `material.map` (the WebGL2 name) with the same sRGB or linear format, filters, wrap modes and mip chain, plus `normalMap`, `metallicRoughnessMap`, `occlusionMap` and `emissiveMap`.
+- Second UV set: set `uvChannel: 1` on any of the five maps above to sample `geometry.lightUvs`. Supply one pair per vertex at every level of detail. Maps without this setting keep using `geometry.uvs`. The base colour map also selects the UVs for masked shadows and object IDs. A base colour map on UV1 with separate shadow geometry still needs WebGL2.
 - Texture filtering: set `maxAnisotropy` to an integer from 1 to 16 (default 16). WebGPU accepts `LINEAR_MIPMAP_NEAREST` with nearest magnification or `maxAnisotropy: 1`. With linear magnification and a higher limit, WebGL2 handles this filter because WebGPU requires linear mip filtering for anisotropy.
 - Normal map spread: a normal map keeps its baked spread in the alpha of each mip level, as WebGL2 does. Where that spread dims the reflection, the dimmed share goes back to the diffuse light on both backends.
 - Box mapping: pattern materials (`material.pattern`) bake into these maps and set `boxMapScale` and `boxMapAxis`, and WebGPU box-maps them as WebGL2 does. Each map is read three times along the object's own axes and blended by the normal, so the pattern needs no UVs and keeps its size when the node is scaled. The alpha of a box-mapped colour map cuts a mask material and fades a blend material, as on WebGL2. The shadow passes read that alpha through the geometry UVs, as WebGL2 does. The occlusion map still reads UVs, as on WebGL2.

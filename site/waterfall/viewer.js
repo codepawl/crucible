@@ -10,10 +10,13 @@ const controls = document.querySelector('#controls');
 const quality = document.querySelector('#quality');
 const url = new URL(location.href);
 quality.value = url.searchParams.get('quality') === 'ultra' ? 'ultra' : 'fast';
+const view = document.querySelector('#view');
+view.value = ['pond', 'frog', 'falls'].includes(url.searchParams.get('view')) ? url.searchParams.get('view') : 'film';
 let failed = false;
 
 function fallback() {
   failed = true;
+  document.querySelector('#view-label').hidden = true;
   document.querySelector('#quality-label').hidden = true;
   controls.hidden = true;
   start.hidden = true;
@@ -27,6 +30,8 @@ async function launch() {
   video.pause();
   start.disabled = true;
   quality.disabled = true;
+  view.disabled = true;
+  url.searchParams.set('view', view.value);
   url.searchParams.set('quality', quality.value);
   history.replaceState(null, '', url);
   notice.textContent = 'Preparing the water simulation on your GPU...';
@@ -39,8 +44,8 @@ async function launch() {
     canvas.hidden = false;
     controls.hidden = false;
     quality.disabled = false;
+    view.disabled = false;
     start.hidden = true;
-    notice.textContent = 'Drag to orbit. Double-click to reset the camera.';
   } catch {
     fallback();
   }
