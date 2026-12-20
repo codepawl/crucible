@@ -1,3 +1,4 @@
+import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { LOOP_SHADER_FUNCTIONS } from './seamless-loop.js';
 import { registeredFeatureCode, requireFeatureCode } from './shader-registry.js';
 
@@ -109,12 +110,21 @@ ${mainBody}
 `;
 }
 
+// A wide cloud field supplies its own cloud cover. Keep the sun behind the
+// volume so foreground tufts can occlude both the disc and its glow.
+export function bindSkySun(backend, uniforms, environment) {
+  const field = environment.localVolumes?.some?.(volume => volume?.cloud?.layout === 'field');
+  backend.uniform3fv(uniforms.sunDirection, environment.lightDirection);
+  backend.uniform1f(uniforms.fieldSunRadius, field ? environment.sunAngularRadius ?? DEFAULT_SUN_ANGULAR_RADIUS : 0);
+}
+
 export const skyFragment = `#version 300 es
 precision highp float;
 in vec2 textureCoordinate;
 uniform vec3 skyTop;
 uniform vec3 skyBottom;
 uniform vec3 sunDirection;
+uniform float fieldSunRadius;
 uniform mat4 inverseViewProjection;
 uniform vec3 eye;
 uniform float time;
@@ -151,7 +161,15 @@ void main() {
   float cloud = smoothstep(0.1, 0.55, noise(cloudPosition) + noise(cloudPosition * 2.4) * 0.25);
   if (loopSeconds > 0.0) cloud = loopedCloudCover(direction);
   cloud *= smoothstep(0.02, 0.22, direction.y) * (1.0 - smoothstep(0.5, 0.95, direction.y));
-  color = mix(color, mix(skyBottom, vec3(0.94, 0.93, 0.85), 0.7), cloud * 0.28 * daylight);
+  if (fieldSunRadius > 0.0) {
+    float distanceToSun = length(direction - normalize(sunDirection));
+    float pixel = max(0.00001, fwidth(distanceToSun));
+    float disc = 1.0 - smoothstep(fieldSunRadius - pixel, fieldSunRadius + pixel, distanceToSun);
+    float glow = 0.82 / (1.0 + 36.0 * distanceToSun * distanceToSun);
+    color += vec3(1.0, 0.75, 0.46) * daylight * (3.5 * disc + glow);
+  } else {
+    color = mix(color, mix(skyBottom, vec3(0.94, 0.93, 0.85), 0.7), cloud * 0.28 * daylight);
+  }
   outputColor = vec4(hdrEnabled > 0.5 ? pow(max(color, vec3(0)), vec3(2.2)) : color, 1.0);
 }`;
 
@@ -200,11 +218,15 @@ export const SHAPE_ONLY_STEP = 'localShapeOnly';
 export const NOISE_OCTAVES_STEP = 'localNoiseOctaves';
 // A marker step for a frame whose grid volume has noiseAmount (#2289): the grid march compiles the detail noise in.
 export const GRID_DETAIL_STEP = 'localGridDetail';
+// Only cloud grids carry precomputed sunlight and sky depth in their temperature channels.
+const CLOUD_BANK_STEP = 'cloudBank';
 const LOCAL_VOLUME_KIND_STEPS = { grid: GRID_ONLY_STEP, shape: SHAPE_ONLY_STEP };
 
 /** The marker step for the kind of volume a frame draws ('grid', 'shape' or 'both'), or an empty list for 'both'. */
-export function localVolumeKindSteps(kind) {
-  return kind in LOCAL_VOLUME_KIND_STEPS ? [LOCAL_VOLUME_KIND_STEPS[kind]] : [];
+export function localVolumeKindSteps(kind, cloud = false) {
+  const steps = kind in LOCAL_VOLUME_KIND_STEPS ? [LOCAL_VOLUME_KIND_STEPS[kind]] : [];
+  if (cloud) steps.push(CLOUD_BANK_STEP);
+  return steps;
 }
 
 function localVolumeKindOf(enabledSteps) {
@@ -232,7 +254,7 @@ function fogCodeFor(enabledSteps) {
     const code = requireFeatureCode('volumeFog');
     const motion = enabledSteps.has(GRID_MOTION_STEP);
     declarations += code.localDeclarations + (motion ? code.localMotionDeclarations : '');
-    functions += code.localFunctions(motion, localVolumeKindOf(enabledSteps), enabledSteps.has(NOISE_OCTAVES_STEP), enabledSteps.has(GRID_DETAIL_STEP));
+    functions += code.localFunctions(motion, localVolumeKindOf(enabledSteps), enabledSteps.has(NOISE_OCTAVES_STEP), enabledSteps.has(GRID_DETAIL_STEP), enabledSteps.has(CLOUD_BANK_STEP));
   } else {
     functions += LOCAL_VOLUMES_STUB;
   }
@@ -246,8 +268,8 @@ const LOCAL_VOLUME_COMPOSITE_MAIN = `void main() {
 }`;
 
 /** The fragment shader that composites the local volumes over the frame and nothing else (no anti-aliasing, bloom, fog or tone map). */
-export function createLocalVolumeCompositeFragment(motion = false, kind = 'both', noiseOctaves = false, gridDetail = false) {
-  const enabled = new Set(['local', ...(motion ? [GRID_MOTION_STEP] : []), ...localVolumeKindSteps(kind), ...(noiseOctaves ? [NOISE_OCTAVES_STEP] : []), ...(gridDetail ? [GRID_DETAIL_STEP] : [])]);
+export function createLocalVolumeCompositeFragment(motion = false, kind = 'both', noiseOctaves = false, gridDetail = false, cloud = false) {
+  const enabled = new Set(['local', ...(motion ? [GRID_MOTION_STEP] : []), ...localVolumeKindSteps(kind, cloud), ...(noiseOctaves ? [NOISE_OCTAVES_STEP] : []), ...(gridDetail ? [GRID_DETAIL_STEP] : [])]);
   const definitions = Object.entries(POST_STEP_CONDITIONS)
     .map(([step, [macro, condition]]) => `#define ${macro} ${enabled.has(step) ? `(${condition})` : 'false'}`)
     .join('\n');

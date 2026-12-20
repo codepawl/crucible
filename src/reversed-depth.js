@@ -40,7 +40,11 @@ let patchingMainProgram = false;
 let transformInstalled = false;
 
 function makeVertexCameraRelative(source) {
-  if (!patchingMainProgram || !source.includes(WORLD_CLIP_LINE)) return source;
+  return patchingMainProgram ? cameraRelativeVertex(source) : source;
+}
+
+function cameraRelativeVertex(source) {
+  if (!source.includes(WORLD_CLIP_LINE)) return source;
   return source.replace('uniform mat4 lightProjection;', CAMERA_UNIFORMS).replace(WORLD_CLIP_LINE, CAMERA_RELATIVE_LINE);
 }
 
@@ -171,11 +175,14 @@ export function installReversedDepth(renderer, mode = 'auto') {
   let reversed = false;
   let frameEye = null;
   let cameraRelativeProgram = null;
+  // A normal-only draw must rasterize with the same camera-relative transform as the material program.
+  const rasterCamera = { cameraRelativeVertex, cameraOffset, cameraShift };
 
   // Back to the standard range before the backgrounds, the post passes and the shadow maps draw.
   function endReversed() {
     if (!reversed || clipControl.active === false) return;
     backend().setClipControlZeroToOne(clipControl.extension, false);
+    renderer.rasterCamera = null;
     clipControl.active = false;
   }
 
@@ -207,6 +214,7 @@ export function installReversedDepth(renderer, mode = 'auto') {
     setCameraRelative(cameraOffset, cameraShift);
     activeBackend.clearDepthBuffer(0);
     activeBackend.setClipControlZeroToOne(clipControl.extension, true);
+    renderer.rasterCamera = rasterCamera;
     clipControl.active = true;
   }
 
