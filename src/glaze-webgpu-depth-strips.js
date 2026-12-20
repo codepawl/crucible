@@ -10,7 +10,17 @@ export function stripBuffers(device, size) {
 
 export function stripSearch(renderer, rows) {
   const { samples, canvas: { width } } = renderer;
+  const reversed = Boolean(renderer.reversedDepth);
   const sample = samples > 1 ? ', @builtin(sample_index) sampleIndex: u32' : '';
+  const decode = reversed
+    ? 'let stored = lastDepth[address(position, index)]; return select(bitcast<f32>(0x3f800001u - stored), 1.0, stored == 0u);'
+    : 'return bitcast<f32>(lastDepth[address(position, index)]);';
+  const compare = reversed
+    ? `let stored = lastDepth[offset];
+  let bound = select(select(bitcast<f32>(0x3f800001u - stored), 1.0, stored == 0u), 0.0, firstLayer);
+  if (depth > bound) { atomicMax(&nextDepth[offset], 0x3f800001u - bitcast<u32>(depth)); }`
+    : `let bound = select(bitcast<f32>(lastDepth[offset]), 1.0, firstLayer);
+  if (depth < bound) { atomicMax(&nextDepth[offset], bitcast<u32>(depth)); }`;
   return `
 @group(3) @binding(3) var<storage, read> lastDepth: array<u32>;
 @group(3) @binding(8) var<storage, read_write> nextDepth: array<atomic<u32>>;
@@ -19,15 +29,14 @@ fn address(position: vec4<f32>, index: u32) -> u32 {
   return ((u32(position.y) % ${rows}u) * ${width}u + u32(position.x)) * ${samples}u + index;
 }
 fn previous(position: vec4<f32>, index: u32) -> f32 {
-  return bitcast<f32>(lastDepth[address(position, index)]);
+  ${decode}
 }
 @fragment
 fn findLayer(input: VertexOutput${sample}) {
   ${renderer.clip.enabled ? 'discardClipped(input.worldPosition);' : ''}
   let offset = address(input.clipPosition, ${samples > 1 ? 'sampleIndex' : '0u'});
   let depth = input.clipPosition.z;
-  let bound = select(bitcast<f32>(lastDepth[offset]), 1.0, firstLayer);
-  if (depth < bound) { atomicMax(&nextDepth[offset], bitcast<u32>(depth)); }
+  ${compare}
 }
 `;
 }
