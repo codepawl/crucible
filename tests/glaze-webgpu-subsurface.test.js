@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { MOSS_INSTANCE_OFFSET, WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS, packWebGpuInstance } from '../src/glaze-webgpu-resources.js';
+import { ASSEMBLY_INSTANCE_OFFSET, MOSS_INSTANCE_OFFSET, WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS, packWebGpuInstance } from '../src/glaze-webgpu-resources.js';
 import { INSTANCE_STRUCT_WGSL, createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 import { createWebGpuObjectIdShader } from '../src/glaze-webgpu-object-id.js';
 import { createCascadedShadows } from '../src/cascaded-shadows.js';
@@ -33,8 +33,9 @@ test('the subsurface block packs the numbers WebGL2 binds: weight, mean free pat
 test('each part carries its subsurface in its own instance record, after the sheen and the light linking slot', () => {
   assert.equal(SUBSURFACE_INSTANCE_OFFSET, 56, 'floats 52 to 55 belong to light linking');
   assert.equal(MOSS_INSTANCE_OFFSET, SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS);
-  assert.equal(WEBGPU_INSTANCE_FLOATS, MOSS_INSTANCE_OFFSET + 4);
-  assert.equal(WEBGPU_INSTANCE_BYTES, 272);
+  assert.equal(ASSEMBLY_INSTANCE_OFFSET, MOSS_INSTANCE_OFFSET + 4);
+  assert.equal(WEBGPU_INSTANCE_FLOATS, ASSEMBLY_INSTANCE_OFFSET + 8);
+  assert.equal(WEBGPU_INSTANCE_BYTES, 304);
   const target = new Float32Array(WEBGPU_INSTANCE_FLOATS * 2);
   packWebGpuInstance(target, 0, part({ subsurface: { ...skin, color: [0.8, 0.4, 0.3] } }), false);
   packWebGpuInstance(target, 1, part({ roughness: 0.3 }), false);
@@ -45,7 +46,7 @@ test('each part carries its subsurface in its own instance record, after the she
 });
 
 test('the lit shader runs the subsurface after the ambient light and before the sheen, coat and emission', () => {
-  assert.match(INSTANCE_STRUCT_WGSL, /sheenLobe: vec4<f32>,\s*lightLinkingSlot: vec4<f32>,\s*subsurfaceLobe: vec4<f32>,\s*subsurfaceColor: vec4<f32>,\s*moss: vec4<f32>,\s*\};/, 'the struct keeps floats 52 to 55 for light linking, so the subsurface reads floats 56 to 63');
+  assert.match(INSTANCE_STRUCT_WGSL, /sheenLobe: vec4<f32>,\s*lightLinkingSlot: vec4<f32>,\s*subsurfaceLobe: vec4<f32>,\s*subsurfaceColor: vec4<f32>,\s*moss: vec4<f32>,\s*assemblyOffset: vec4<f32>,\s*assemblyDetailOffset: vec4<f32>,\s*\};/, 'the struct keeps floats 52 to 55 for light linking, so the subsurface reads floats 56 to 63');
   assert.match(createWebGpuObjectIdShader(), /subsurfaceColor: vec4<f32>,\s*moss: vec4<f32>/, 'the object id shader reads the same record layout');
   for (const hasBaseMap of [true, false]) {
     const shader = createWebGpuOpaqueShader({ hasBaseMap });

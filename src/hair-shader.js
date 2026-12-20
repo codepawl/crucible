@@ -67,7 +67,7 @@ vec3 hairRadiance(vec3 color, float roughness) {
 // and skips the surface shading below it.
 const HAIR_BRANCH = `  if (surface.w == ${HAIR_TAG}.0) {
     vec3 hairColor = displayRadiance(hairRadiance(color, roughness) + emission);
-    outputColor = blendedOutput(hairColor, hairColor, alpha);
+    outputColor = vec4(alphaMode > 1.5 && alphaMode < 2.5 ? hairColor * alpha : hairColor, alpha);
     return;
   }
 `;

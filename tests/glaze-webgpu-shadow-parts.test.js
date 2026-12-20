@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
 import { createWebGpuGlazeRenderer } from '../src/glaze-backend-webgpu.js';
 import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from '../src/glaze-webgpu-shadow-parts.js';
+import { WEBGPU_INSTANCE_FLOATS } from '../src/glaze-webgpu-resources.js';
 import { createEnvironmentMap } from '../src/environment.js';
 import { createWebGpuOpaqueShader, FRAME_UNIFORM_FLOATS } from '../src/glaze-webgpu-shaders.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
@@ -187,8 +188,8 @@ test('every shadow pass of a frame writes its own range of the shadow index buff
   const gpuBuffers = [];
   const levels = new WebGpuShadowLevels(device, { part, deformed: false, alphaMode: 'opaque', instanceCount: 2, instanceBuffer: {}, layout: {}, getGeometryGpu: () => geometry, gpuBuffers });
   assert.deepEqual(gpuBuffers, [levels.indexBuffer]);
-  const instanceData = new Float32Array(88);
-  for (let index = 0; index < 2; index++) instanceData.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, index, 0, 0, 1], index * 44);
+  const instanceData = new Float32Array(2 * WEBGPU_INSTANCE_FLOATS);
+  for (let index = 0; index < 2; index++) instanceData.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, index, 0, 0, 1], index * WEBGPU_INSTANCE_FLOATS);
   const batch = { instanceCount: 2, instanceData, bounds: { center: [0, 0, 0], radius: 1 } };
   const pass = { setBindGroup() {}, setVertexBuffer() {}, setIndexBuffer() {}, drawIndexed() {} };
   const orthographic = new Float32Array([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, -0.5, 0, 0, 0, 0, 1]);

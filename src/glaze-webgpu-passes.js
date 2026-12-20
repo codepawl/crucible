@@ -458,10 +458,11 @@ export class WebGpuRenderPasses {
     // Lit passes need texture UVs and emissiveMap slot bound for `uv`, `aovMap` and `transmissionMap` even on untextured batches.
     const hasBaseMap = passKind === 'lit' ? true : batch.hasBaseMap;
     const reversed = Boolean(renderer.reversedDepth);
-    const key = `${passKind}:${colorFormat}:${batch.frontFace}:${batch.cullMode}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}`;
+    const retro = batch.retro ?? 0;
+    const key = `${passKind}:${colorFormat}:${batch.frontFace}:${batch.cullMode}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}`;
     if (this.passPipelines.has(key)) return { key, pipeline: this.passPipelines.get(key), hasBaseMap };
 
-    const moduleKey = `${passKind}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}`;
+    const moduleKey = `${passKind}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}`;
     let shaderModule = this.passModules.get(moduleKey);
     if (!shaderModule) {
       shaderModule = this.device.createShaderModule({
@@ -485,6 +486,7 @@ export class WebGpuRenderPasses {
           wetness: wetness ? WEBGPU_WETNESS_SHADER : null,
           cutout: false,
           reversedDepth: reversed,
+          retro,
           water: waterVariant > 0 ? renderer.waterModule.waterShaderParts({ surface: waterVariant === 2, cascaded: Boolean(renderer.cascadeShader) }) : null,
           pass: passShaderParts(passKind),
         }),
@@ -607,7 +609,7 @@ export class WebGpuRenderPasses {
         ? { ...litVertexStreams(batch), withUv: true }
         : litVertexStreams(batch);
 
-      if (isIdPass || !renderer.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined) {
+      if (isIdPass || !renderer.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.hasAssembly) {
         pass.setBindGroup(1, resources.identityGroup);
         drawCalls += drawIndexedGeometry(pass, batch, batch.instanceCount, 0, streams);
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;

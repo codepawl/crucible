@@ -38,6 +38,15 @@ import { LIGHT_LINK_WGSL, POINT_FIRST_BIT, SPOT_FIRST_BIT, lightLinkSkipWgsl } f
 import { SUBSURFACE_CALL_WGSL, SUBSURFACE_WGSL } from './glaze-webgpu-subsurface.js';
 import { AREA_LIGHT_FLOATS, AREA_LIGHT_LOOP_WGSL, AREA_LIGHT_STRUCT_WGSL, areaLightOffsets } from './glaze-webgpu-area-lights.js';
 import { LOCAL_SHADOW_BINDINGS_WGSL, LOCAL_SHADOW_FUNCTIONS_WGSL } from './glaze-webgpu-local-shadows.js';
+import {
+  ASSEMBLY_VERTEX_WGSL,
+  FIRE_SMOKE_FRAGMENT_WGSL,
+  HAIR_BRANCH_WGSL,
+  RETRO_VERTEX_SNAP_WGSL,
+  TAG_UNIFORMS_STRUCT_WGSL,
+  hairFunctionsWgsl,
+  worldDeformVertexWgsl,
+} from './glaze-webgpu-tags.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
 
@@ -77,8 +86,11 @@ export const FRAME_UNIFORM_OFFSETS = Object.freeze({
   sunDiscRadiance: ENV_BLOCK_START + 20,
   ...areaLightOffsets(ENV_BLOCK_START + 24),
   profiles: ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS,
+  armorColorAndInspection: ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS + PROFILE_FLOATS,
+  armorSurfaceAndDeform: ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS + PROFILE_FLOATS + 4,
+  explosionCenter: ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS + PROFILE_FLOATS + 8,
 });
-export const FRAME_UNIFORM_FLOATS = FRAME_UNIFORM_OFFSETS.profiles + PROFILE_FLOATS;
+export const FRAME_UNIFORM_FLOATS = FRAME_UNIFORM_OFFSETS.explosionCenter + 4;
 export const FRAME_UNIFORM_BYTES = FRAME_UNIFORM_FLOATS * 4;
 
 const FORMAT_NUMBER = value => (Number.isInteger(value) ? `${value}.0` : String(value));
@@ -178,6 +190,8 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   subsurfaceLobe: vec4<f32>,
   subsurfaceColor: vec4<f32>,
   moss: vec4<f32>,
+  assemblyOffset: vec4<f32>,
+  assemblyDetailOffset: vec4<f32>,
 };`;
 
 const frameUniforms = extra => `struct FrameUniforms {
@@ -209,8 +223,8 @@ const frameUniforms = extra => `struct FrameUniforms {
   environmentBounce: vec4<f32>,
   sunMapDirection: vec4<f32>,
   sunDiscRadiance: vec4<f32>,
-${AREA_LIGHT_STRUCT_WGSL}${PROFILE_TABLE_WGSL}${extra}};`;
-const FRAME_UNIFORMS_WGSL = frameUniforms('');
+${AREA_LIGHT_STRUCT_WGSL}${PROFILE_TABLE_WGSL}${TAG_UNIFORMS_STRUCT_WGSL}${extra}};`;
+export const FRAME_UNIFORMS_WGSL = frameUniforms('');
 const LIGHT_FRAME_UNIFORMS_WGSL = frameUniforms('firstOrder: array<vec4<f32>, 4>,');
 
 export const EQUIRECTANGULAR_WGSL = `
@@ -261,8 +275,8 @@ export function vertexDeformConfig(deformed) {
     deformHead: deformed ? WEBGPU_DEFORM_WGSL : '',
     vertexIndexArg: deformed ? '  @builtin(vertex_index) vertexIndex: u32,\n' : '',
     worldExpr: deformed
-      ? 'let world = instance.modelMatrix * skinTransform(vertexIndex) * vec4<f32>(morphedPosition(position, vertexIndex), 1.0);'
-      : 'let world = instance.modelMatrix * vec4<f32>(position, 1.0);',
+      ? 'let rawWorld = instance.modelMatrix * skinTransform(vertexIndex) * vec4<f32>(morphedPosition(position, vertexIndex), 1.0);'
+      : 'let rawWorld = instance.modelMatrix * vec4<f32>(position, 1.0);',
   };
 }
 
@@ -386,6 +400,7 @@ fn vertexMain(
 ${vertexIndexArg}) -> ClipShadowOutput {
   let instance = instances[visibleIndices[instanceIndex]];
   ${worldExpr}
+${ASSEMBLY_VERTEX_WGSL}  let world = assembledWorld;
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   return ClipShadowOutput(clipPosition, world.xyz);
@@ -410,6 +425,7 @@ fn vertexMain(
 ${vertexIndexArg}) -> @builtin(position) vec4<f32> {
   let instance = instances[visibleIndices[instanceIndex]];
   ${worldExpr}
+${ASSEMBLY_VERTEX_WGSL}  let world = assembledWorld;
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   return clipPosition;
@@ -437,6 +453,7 @@ fn vertexMain(
 ${vertexIndexArg}) -> ShadowVertexOutput {
   let instance = instances[visibleIndices[instanceIndex]];
   ${worldExpr}
+${ASSEMBLY_VERTEX_WGSL}  let world = assembledWorld;
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   var output: ShadowVertexOutput;
@@ -493,6 +510,7 @@ fn vertexMain(
 ${vertexIndexArg}) -> TintVertexOutput {
   let instance = instances[visibleIndices[instanceIndex]];
   ${worldExpr}
+${ASSEMBLY_VERTEX_WGSL}  let world = assembledWorld;
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   var output: TintVertexOutput;
@@ -587,7 +605,7 @@ const FULL_REFLECTION = `  let levelMax = specularLevelMax();
  * frame, or WEBGPU_WETNESS_SHADER of src/glaze-webgpu-wetness-wgsl.js, so a dry frame compiles the same shader as before.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, cutout = false, reversedDepth = false, pass = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, cutout = false, reversedDepth = false, retro = 0, hair = false, pass = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -598,18 +616,17 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading 
   const waterVertexAssign = water?.vertexAssign ?? '';
   const fogScale = water ? ` * (1.0 - ${water.fogOwned})` : '';
   const { deformHead, vertexIndexArg } = vertexDeformConfig(deformed);
-  const worldBinding = water?.vertexDisplace ? 'var' : 'let';
+  const mutableWorld = Boolean(water?.vertexDisplace);
   const deformVertexBody = deformed
     ? `  let deformation = skinTransform(vertexIndex);
   let objectPosition = morphedPosition(position, vertexIndex);
-  ${worldBinding} world = instance.modelMatrix * deformation * vec4<f32>(objectPosition, 1.0);
-  let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));${water?.vertexDisplace ?? ''}`
+${worldDeformVertexWgsl('instance.modelMatrix * deformation * vec4<f32>(objectPosition, 1.0)', mutableWorld)}  let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));${water?.vertexDisplace ?? ''}`
     : `  let objectPosition = position;
-  ${worldBinding} world = instance.modelMatrix * vec4<f32>(position, 1.0);
-  let deformedNormal = normal;${water?.vertexDisplace ?? ''}`;
+${worldDeformVertexWgsl('instance.modelMatrix * vec4<f32>(position, 1.0)', mutableWorld)}  let deformedNormal = normal;${water?.vertexDisplace ?? ''}`;
   // Box mapping reads metres along the object's own axes, so a pattern follows its node and ignores scale (src/shaders.js).
+  const textureUvOutput = retro === 2 ? '\n  @location(3) @interpolate(linear) textureUv: vec2<f32>,' : '\n  @location(3) textureUv: vec2<f32>,';
   const uvOutputField = hasBaseMap
-    ? '\n  @location(3) textureUv: vec2<f32>,\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,' + (lightMap ? LIGHT_VERTEX_OUTPUT_WGSL : '')
+    ? textureUvOutput + '\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,' + (lightMap ? LIGHT_VERTEX_OUTPUT_WGSL : '')
     : '';
   const uvLocationArg = hasBaseMap ? '\n  @location(2) uv: vec2<f32>,' + (lightMap ? LIGHT_VERTEX_INPUT_WGSL : '') : '';
   const uvAssign = hasBaseMap
@@ -672,7 +689,7 @@ ${vertexIndexArg}) -> VertexOutput {
     instance.normalColumn1.xyz,
     instance.normalColumn2.xyz,
   );
-${deformVertexBody}${rankedPositionWgsl(reversedDepth)}
+${deformVertexBody}${rankedPositionWgsl(reversedDepth)}${retro > 0 ? RETRO_VERTEX_SNAP_WGSL : ''}
   var output: VertexOutput;
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
@@ -859,7 +876,7 @@ ${PROFILE_GAIN_WGSL}
 fn pointLightRadiusAt(index: u32) -> f32 {
   return frame.pointRadiiPacked[index >> 2u][index & 3u];
 }
-
+${hair ? hairFunctionsWgsl(Boolean(cascades)) : ''}
 @fragment
 fn fragmentMain(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
 ${clip ? '  discardClipped(input.worldPosition);\n' : ''}${baseSampleLine}  let instance = instances[input.instanceId];
@@ -894,9 +911,13 @@ ${hasBaseMap ? normalUvWgsl(normalBlock, lightMap, detail) : MATERIAL_MAP_NO_NOR
   let normalDeltaX = dpdx(normal);
   let normalDeltaY = dpdy(normal);
 ${wetness?.footprint ?? ''}${groundDetail ? GROUND_FOOTPRINT_WGSL : ''}
+  let tag = instance.surfaceAndFlags.z;
   var color = instance.colorAndMetallic.rgb${vertexColors ? ' * input.vertexTint.rgb' : ''};
+  if (tag > 0.5 && tag < 1.5) {
+    color = frame.armorColorAndInspection.xyz${vertexColors ? ' * input.vertexTint.rgb' : ''};
+  }
 ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
-${pass?.rawBranch ?? ''}  let tag = instance.surfaceAndFlags.z;
+${pass?.rawBranch ?? ''}
   if (tag > 9.5 && tag < 10.5) {
     let unlitRadiance = color * exposure + emission;
     var unlitColor = select(
@@ -918,13 +939,18 @@ ${pass?.rawBranch ?? ''}  let tag = instance.surfaceAndFlags.z;
 
   var metallic = instance.colorAndMetallic.w;
   var roughness = clamp(instance.surfaceAndFlags.x, 0.075, 1.0);
+  if (tag > 0.5 && tag < 1.5) {
+    metallic = frame.armorSurfaceAndDeform.x;
+    roughness = frame.armorSurfaceAndDeform.y;
+  }
 ${hasBaseMap ? materialMapRoughnessWgsl(wear) : ''}${wear ? WEAR_SURFACE_WGSL : ''}  let specularAntiAliasing = frame.ambientGroundDelta.w;
   if (specularAntiAliasing > 0.0) {
     let screenVariance = 0.25 * (dot(normalDeltaX, normalDeltaX) + dot(normalDeltaY, normalDeltaY));
     let widening = min(2.0 * screenVariance + 0.5 * normalVariance, 0.25);
     roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
   }
-${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
+  let shadowBlind = instance.surfaceAndFlags.w > 0.5 || frame.ambientAndWorld.w > 0.5;
+${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${hair && !pass ? HAIR_BRANCH_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
 ${groundDetail ? GROUND_SURFACE_WGSL : ''}${wetness ? wetness.surface({ hasBaseMap, height }) : ''}${pass?.lightingSurface ?? ''}  let dielectric = vec3<f32>(instance.coatLobe.zw, instance.lightLinkingSlot.z);
   let baseReflectance = mix(dielectric, color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
@@ -942,7 +968,6 @@ ${lightShading ? LIGHT_BRDF : FULL_BRDF}
   let fillIntensity = frame.keyColorAndFill.w;
   ${water ? 'var' : 'let'} keyColor = frame.keyColorAndFill.xyz;
   let lightDirection = frame.lightDirectionAndBias.xyz;
-  let shadowBlind = instance.surfaceAndFlags.w > 0.5 || frame.ambientAndWorld.w > 0.5;
   let hasSunKey = dot(keyColor, vec3<f32>(1.0)) > 0.0;
   let room = frame.sunDiscRadiance.w;
   let needsVisibility = !shadowBlind && frame.lightCounts.w != 0u && (hasSunKey || (environmentEnabled && room > 0.0) || (tag > 1.5 && tag < 2.5)${compositeMode === 2 ? ' || true' : ''}${pass?.shadowNeedsVisibility ?? ''});
@@ -1057,7 +1082,7 @@ ${pass?.envLightIbl ?? ''}    let keyReach = visibility * smoothstep(0.0, 0.12, 
     blendSpecular += surroundingsSpecular;
 ${pass?.envLightStudio ? pass.envLightStudio : '    radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;\n'}  }
 ${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${groundDetail ? MOSS_LIGHT_WGSL : ''}${SHEEN_CALL_WGSL}${clearCoatCallWgsl(wear)}  radiance += emission;
-${water?.afterEmission ?? ''}${pass?.worldFinal ?? ''}
+${water?.afterEmission ?? ''}${FIRE_SMOKE_FRAGMENT_WGSL}${pass?.worldFinal ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
   let fogAmount = 1.0 - exp(-max(length(input.worldPosition - eye) - frame.fillColor1.w, 0.0) * frame.fogAndFloor.w${fogScale});
@@ -1068,6 +1093,9 @@ ${water?.afterEmission ?? ''}${pass?.worldFinal ?? ''}
     fogTarget = mix(fogScatter, environmentRadiance(skyDirection, 0.25 * specularLevelMax()) * ambientIntensity, 0.75 * fogAmount);
   }
   radiance = select(mix(radiance, fogTarget, fogAmount * worldMode), radiance * (1.0 - fogAmount * worldMode), alphaMode > 2.5);
+  if (frame.armorColorAndInspection.w > 0.5) {
+    radiance = normal * 0.5 + vec3<f32>(0.5);
+  }
 
   let displayedColor = displayRadiance(radiance, exposure, hdrEnabled);
   var outputColor = vec4<f32>(displayedColor, alpha);
@@ -1075,7 +1103,7 @@ ${water?.afterEmission ?? ''}${pass?.worldFinal ?? ''}
     let displayedDiffuse = displayRadiance(max(radiance - blendSpecular, vec3<f32>(0.0)), exposure, hdrEnabled);
     outputColor = blendedOutput(displayedColor, displayedDiffuse, alpha, clamp(textureAlpha, 0.0, 1.0), alphaMode);
   }
-  if (tag > 1.5 && tag < 2.5) {
+  if (tag > 1.5 && tag < 2.5 && frame.armorColorAndInspection.w < 0.5) {
     let distanceFade = exp(-length(input.worldPosition.xz) * 0.08);
     let contact = 1.0 - 0.1 * exp(-dot(input.worldPosition.xz, input.worldPosition.xz) * 1.4);
     var floorColor = mix(vec3<f32>(0.145, 0.162, 0.177), vec3<f32>(0.17, 0.19, 0.205), distanceFade);

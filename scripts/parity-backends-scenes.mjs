@@ -914,6 +914,50 @@ const PATCHED_SCENES = Object.freeze([
       partFields: [{ names: ['pond'], materialFields: { alphaMode: 'add', opacity: 0.65, ripples: { strength: 0.6, speed: 1 } } }],
     }),
   },
+  // Armor override, normal inspection, hair fibres, fire/smoke with explosionProgress, and exploded-view assembly (#4363).
+  {
+    name: 'tag-armor',
+    recipe: plainPbrScene,
+    patch: () => ({
+      partFields: [{ names: ['drum', 'core'], materialFields: { tag: 'armor' } }],
+      frame: { armorColor: [0.22, 0.48, 0.72], armorSurface: [0.78, 0.24] },
+    }),
+  },
+  {
+    name: 'frame-inspection',
+    recipe: plainPbrScene,
+    patch: () => ({ frame: { inspection: true } }),
+  },
+  {
+    name: 'tag-hair',
+    recipe: plainPbrScene,
+    patch: () => ({
+      partFields: [{ names: ['drum', 'core'], materialFields: { tag: 'hair', color: [0.42, 0.24, 0.14], roughness: 0.35 } }],
+    }),
+  },
+  {
+    name: 'tag-fire-smoke',
+    recipe: plainPbrScene,
+    patch: () => ({
+      partFields: [
+        { names: ['core'], materialFields: { tag: 'fire', emission: 6 } },
+        { names: ['drum'], materialFields: { tag: 'smoke', color: [0.35, 0.34, 0.38] } },
+      ],
+      environment: { explosionCenter: [0, 0.2, 0] },
+      frame: { time: 1.25, explosionProgress: 0.55 },
+    }),
+  },
+  {
+    name: 'part-assembly',
+    recipe: plainPbrScene,
+    patch: () => ({
+      partFields: [
+        { names: ['drum', 'brass-ring'], fields: { assembly: { offset: [0.45, 0.35, -0.2], detailOffset: [0, 0.25, 0.15] } } },
+        { names: ['core'], fields: { assembly: { offset: [-0.4, 0.2, 0.25] } } },
+      ],
+      frame: { assemblyAmount: 0.7 },
+    }),
+  },
 ]);
 
 // Vertex colours (#4490): the lamp look scene, whose floor sweep darkens round the lamp base through a vertex_color edit. Its screen space
@@ -930,6 +974,10 @@ export function parityFrames({ width, height }) {
   frames.push({ name: 'flush-skin', recipe: skinnedPanels(), time: 1 });
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, textures: scene.textures, patch: scene.patch(), warmup: scene.warmup });
+  frames.push({
+    name: 'material-retro', recipe: plainPbrScene(), time: 0, textures: 'tex-colour',
+    patch: { partFields: [{ names: ['plinth', 'drum', 'core'], materialFields: { retro: { vertexSnap: [160, 120], affineUV: true } } }] },
+  });
   frames.push({
     name: 'wear-metal-rough', recipe: plainPbrScene(), time: 0, textures: 'tex-metal-rough',
     patch: { partFields: [{ names: ['plinth', 'drum'], materialFields: { roughness: 0.1, wear: { mask: 'edge' } } }] },
