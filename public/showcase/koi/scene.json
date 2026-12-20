@@ -1,0 +1,204 @@
+{
+  "id": "koi",
+  "title": "Koi pond",
+  "blurb": "Koi swim past mossy rocks beneath a small waterfall.",
+  "glb": "/showcase/koi/model-1.bin",
+  "gzipParts": [],
+  "eye": [
+    0,
+    1.56,
+    0
+  ],
+  "target": [
+    0,
+    1.56,
+    -10
+  ],
+  "minPitch": -0.62,
+  "minDistance": 0.65,
+  "maxDistance": 12.4,
+  "renderer": {
+    "world": true,
+    "compactColor": false,
+    "environment": {
+      "world": true,
+      "setup": "overcast",
+      "environmentIntensity": 1,
+      "environmentRotation": 0,
+      "lightDirection": [
+        -0.41,
+        0.89,
+        0.39
+      ],
+      "keyColor": [
+        0.97,
+        0.98,
+        1
+      ],
+      "keyIntensity": 1.33,
+      "fillIntensity": 0.13,
+      "ambientIntensity": 0.76,
+      "daylight": 1,
+      "pointLights": [],
+      "skyTop": [
+        0.3,
+        0.38,
+        0.51
+      ],
+      "skyBottom": [
+        0.91,
+        0.92,
+        0.93
+      ],
+      "fogColor": [
+        0.45,
+        0.47,
+        0.49
+      ],
+      "fogDensity": 0.00033,
+      "volumeFog": {
+        "density": 0,
+        "minimum": [
+          -100,
+          0,
+          -100
+        ],
+        "maximum": [
+          100,
+          20,
+          100
+        ],
+        "color": [
+          0.8,
+          0.85,
+          0.9
+        ],
+        "ambient": [
+          0.03,
+          0.035,
+          0.04
+        ],
+        "drift": [
+          0.03,
+          0,
+          0
+        ],
+        "steps": 16,
+        "anisotropy": 0.3,
+        "noiseAmount": 0.5,
+        "noiseScale": 0.3,
+        "maxDistance": 100,
+        "heightFalloff": 0
+      },
+      "ground": false,
+      "ambientColor": [
+        0.79,
+        0.81,
+        0.84
+      ],
+      "ambientMix": 0.76,
+      "shadowCascades": 2,
+      "viewTransform": "aces"
+    },
+    "shadowBounds": {
+      "eye": [
+        -17.105097916090706,
+        38.13057840322129,
+        6.270702895793601
+      ],
+      "target": [
+        0,
+        1,
+        -10
+      ],
+      "up": [
+        0,
+        1,
+        0
+      ],
+      "extent": 14,
+      "near": 0.1,
+      "far": 84
+    },
+    "memoryBudgetMiB": 768,
+    "pixelRatio": 1
+  },
+  "frame": {
+    "near": 0.12,
+    "far": 230,
+    "fov": 62.24494039358399,
+    "shift": [
+      0,
+      -0.00833333333333336
+    ],
+    "effects": {
+      "depthOfField": {
+        "blur": 0,
+        "focusDistance": 5
+      },
+      "motionBlur": {
+        "shutter": 0
+      },
+      "saturation": 0.9,
+      "contrast": 1.044,
+      "temperature": 0,
+      "vignette": 0.11,
+      "grain": 0,
+      "ambientOcclusion": 1,
+      "ambientOcclusionRadius": 0.32,
+      "bloom": {
+        "strength": 0,
+        "threshold": 1,
+        "radius": 1
+      },
+      "exposure": 0.85
+    },
+    "exposure": 0.85
+  },
+  "credits": [
+    {
+      "model": "Koi pond",
+      "author": "CodePawl",
+      "licence": "MIT",
+      "source": "https://crucible.codepawl.com"
+    },
+    {
+      "model": "rock face 03",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/rock_face_03"
+    },
+    {
+      "model": "rock moss set 02",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/rock_moss_set_02"
+    },
+    {
+      "model": "bark brown 02",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/bark_brown_02"
+    },
+    {
+      "model": "rough wood",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/rough_wood"
+    }
+  ],
+  "postPasses": [
+    {
+      "name": "garden-sky",
+      "fragment": "\nfloat seed(vec2 p){\n vec3 q=fract(vec3(p.xyx)*vec3(.1031,.107,.0973));\n q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);\n}\nfloat noise2(vec2 p){\n vec2 f=fract(p),i=floor(p);\n f=f*f*(3.-2.*f);\n return mix(mix(seed(i),seed(i+vec2(1,0)),f.x),mix(seed(i+vec2(0,1)),seed(i+vec2(1,1)),f.x),f.y);\n}\nfloat cloud(vec2 p){\n float a=.53,v=0.;\n for(int i=0;i<5;i++){v+=a*noise2(p);p=mat2(1.98,-.52,.52,1.98)*p+10.4;a*=.47;}\n return v;\n}\nvec3 sky(vec3 r){\n float y=max(.01,r.y);\n vec2 x=vec2(r.x*3.1,y*6.2);\n float a=cloud(x+vec2(.004*time+3.1,.16));\n float b=cloud(x*vec2(2.,2.91)+vec2(.011*time,3.));\n vec3 c=mix(vec3(.663,.681,.688),vec3(.69,.701,.712),smoothstep(-.04,.36,y));\n return c+(.51*(a-.52)+.23*(b-.51)-.059*exp(-pow(abs((y-.074)/.024),2.)))*vec3(1.,.97,.91);\n}\nvec4 userPass(vec2 uv){\n vec3 p=worldPointAt(uv),v=p-cameraEye;\n vec3 c=texture(sceneColor,uv).rgb;\n float d=length(v);\n if(d>155.)return vec4(sky(normalize(v)),1.);\n vec3 n=normalAt(uv);\n float z=-p.z;\n if(p.y<.003){\n  float depth=clamp(-p.y*2.5,0.,1.);\n  float chop=noise2(p.xz*vec2(8.,26.)+vec2(.13,-.66)*time);\n  float cap=noise2(p.xz*vec2(19.,65.)+vec2(-.21,1.02)*time);\n  vec2 delta=vec2(.00165*(chop-.5),.00132*(chop-.5)+.00056*(cap-.5));\n  float amount=smoothstep(.008,.047,-p.y)*(1.-smoothstep(.145,.24,-p.y));\n  c=mix(c,texture(sceneColor,uv+delta).rgb,.83*amount);\n  c*=mix(vec3(1.12,.98,.78),vec3(.833,.799,.67),depth);\n  c+=vec3(.011,.016,.002)*depth;\n  // Dappled river gravel is visible through the shallow water at steep angles.\n  float ray=smoothstep(.46,.82,-v.y/max(d,.001));\n  if(ray>.001){\n   vec2 q=p.xz;\n   float grain=noise2(107.*q+1.8*noise2(17.*q));\n   float coarse=noise2(q*18.+grain*.26);\n   float sand=noise2(q*57.+coarse);\n   float pool=noise2(q*3.1);\n   float light=noise2(q*6.+vec2(.27,-.36)*time+.31*chop);\n   float caustic=pow(1.-abs(light*2.-1.),9.);\n   float floorMask=smoothstep(.175,.287,-p.y);\n   vec3 gravel=vec3(.097,.093,.056)*(.4*coarse+.49*sand+.79*grain);\n   gravel*=.46+.68*pool+.36*caustic;\n   vec2 a=q-mix(vec2(-.34,-7.31),vec2(.062,-7.182),time/8.)-vec2(.051,-.058);\n   vec2 b=q-mix(vec2(1.995,-5.219),vec2(1.451,-5.446),time/8.)-vec2(.051,-.058);\n   float shadow=min(length(vec2(a.x*4.6,(a.y-.33*a.x)*10.7)),length(vec2(b.x*4.1,(b.y-.4*b.x)*9.5)));\n   float shade=exp(-shadow*shadow);\n   c+=ray*gravel*floorMask;\n   c*=1.-.51*shade*floorMask;\n   c+=ray*vec3(.057,.063,.061)*smoothstep(.6,.975,chop+.21*cap);\n  }\n }else {\n  if(z>11.6&&p.y>3.48&&p.y<4.3&&n.y>.32){\n   float gleam=smoothstep(.32,.93,n.y)*smoothstep(.1,.34,c.r);\n   c+=vec3(.104,.1,.095)*gleam;\n  }\n  if(z>10.6&&p.y<2.8)c=c*.83+.012;\n  if(p.y>2.6&&z>10.9){\n   c*=1.055;\n   c+=vec3(.078,.073,.07)*smoothstep(.025,.27,c.g)*smoothstep(.1,.6,n.y);\n  }\n  if(z>10.&&p.y>2.8&&p.y<4.32&&n.y>.38)c+=vec3(.045,.043,.042)*smoothstep(.095,.31,c.g);\n  if(z<4.2&&p.y<.55){c*=.86; c-=.5*max(c-vec3(.226),vec3(0.));}\n  if(c.g>1.06*c.r&&z<11.6&&p.y>.17&&c.g>c.b*.91)c.b*=.85;\n  if(p.y>2.9&&z>11.65)c+=vec3(.046,.044,.043)*smoothstep(.01,.18,c.g)*(1.-smoothstep(.34,.49,c.g));\n  if(z>11.1&&p.y>1.11&&p.y<2.8)c+=vec3(.073,.062,.052)*smoothstep(.011,.091,c.r);\n  c+=vec3(.043,.045,.051)*(1.-smoothstep(.12,.225,length(p-vec3(-.55,.24,-2.76))));\n\n }\n return vec4(c,1.);\n}",
+      "needs": [
+        "normal"
+      ]
+    }
+  ],
+  "waterReflection": true,
+  "landscape": {
+    "width": 42,
+    "shift": -0.4
+  }
+}

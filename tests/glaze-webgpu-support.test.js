@@ -131,7 +131,7 @@ test('each render pass has a WebGPU decision, including the composed wireframe p
 });
 
 test('renderer tuning and specular refusals point to the renderer options issue', () => {
-  for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'lodPixelError', 'benchmark', 'shading', 'reversedDepth']) {
+  for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'benchmark', 'shading', 'reversedDepth']) {
     assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4571\)$/, name);
   }
   assert.match(WEBGPU_MATERIAL_RULES.specular.reason, /\(#4571\)$/);
@@ -202,7 +202,9 @@ test('opaque water draws on WebGPU, and the water features it does not draw yet 
   const water = { ...plainPart.material, tag: 'water', waterPreset: 'sea', absorption: [0.4, 0.06, 0.02], turbidity: 0.4, ripples: { strength: 0.6 }, foamEdge: 'hard', foamWidth: 1.2, foamColor: [1, 0.9, 0.8], foamVeins: { amount: 0.5 }, waterRamp: { colors: ['#000000', '#ffffff'] }, waterGlint: { sparkle: { density: 0.3 } } };
   assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material: water }]), { supported: true, reasons: [], reason: null });
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], target: [0, 0, 0], time: 2, waterRipple: [1, 0, 2], rippleTime: 1.5 }).supported, true);
-  const refused = [{ contactFoam: {} }, { caustics: {} }, { waterReflection: {} }, { alphaMode: 'blend', opacity: 0.6 }];
+  const litWater = { ...water, caustics: { intensity: 2, speed: 1, scale: 0.5, depthFade: 0.25 } };
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: litWater }]).supported, true);
+  const refused = [{ contactFoam: {} }, { waterReflection: {} }, { alphaMode: 'blend', opacity: 0.6 }];
   for (const extra of refused) {
     const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...water, ...extra } }]);
     assert.equal(verdict.supported, false, Object.keys(extra)[0]);

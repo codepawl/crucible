@@ -1,0 +1,1 @@
+- WebGPU now draws moving bands of sunlight beneath flat, opaque water when you set `caustics`.

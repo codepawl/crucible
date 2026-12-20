@@ -85,3 +85,11 @@ export function inWholeWorldOrder(files) {
   const ranked = files.flatMap(file => file.parts.map((part, index) => ({ part, rank: file.ranks[index] })));
   return ranked.sort((first, second) => first.rank - second.rank).map(entry => entry.part);
 }
+
+// The files are ordered slices of one gzip stream. Rejoin them before decoding so animation,
+// morph targets and instanced meshes keep their original glTF indices.
+export async function downloadPackedModel(urls, download) {
+  const chunks = await Promise.all(urls.map(url => download(url, 'application/octet-stream')));
+  const stream = new Blob(chunks).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).blob();
+}

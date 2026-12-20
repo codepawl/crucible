@@ -1,0 +1,1 @@
+- WebGPU draws spot and area lights with bundled IES profiles or custom angles and candela values.

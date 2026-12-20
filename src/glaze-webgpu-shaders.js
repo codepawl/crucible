@@ -1,3 +1,4 @@
+import { PROFILE_FLOATS, PROFILE_TABLE_WGSL, PROFILE_GAIN_WGSL } from './glaze-webgpu-light-profiles.js';
 import {
   MATERIAL_MAP_BINDINGS_WGSL,
   MATERIAL_MAP_FADE_WGSL,
@@ -67,8 +68,9 @@ export const FRAME_UNIFORM_OFFSETS = Object.freeze({
   sunMapDirection: ENV_BLOCK_START + 16,
   sunDiscRadiance: ENV_BLOCK_START + 20,
   ...areaLightOffsets(ENV_BLOCK_START + 24),
+  profiles: ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS,
 });
-export const FRAME_UNIFORM_FLOATS = ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS;
+export const FRAME_UNIFORM_FLOATS = FRAME_UNIFORM_OFFSETS.profiles + PROFILE_FLOATS;
 export const FRAME_UNIFORM_BYTES = FRAME_UNIFORM_FLOATS * 4;
 
 const FORMAT_NUMBER = value => (Number.isInteger(value) ? `${value}.0` : String(value));
@@ -198,7 +200,7 @@ const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
   environmentBounce: vec4<f32>,
   sunMapDirection: vec4<f32>,
   sunDiscRadiance: vec4<f32>,
-${AREA_LIGHT_STRUCT_WGSL}};`;
+${AREA_LIGHT_STRUCT_WGSL}${PROFILE_TABLE_WGSL}};`;
 
 export const EQUIRECTANGULAR_WGSL = `
 fn directionFromEquirectangular(coordinates: vec2<f32>) -> vec3<f32> {
@@ -820,6 +822,7 @@ fn blendedOutput(displayed: vec3<f32>, displayedDiffuse: vec3<f32>, alpha: f32, 
 }
 
 ${water?.functions ?? ''}
+${PROFILE_GAIN_WGSL}
 fn pointLightRadiusAt(index: u32) -> f32 {
   return frame.pointRadiiPacked[index >> 2u][index & 3u];
 }
@@ -967,7 +970,7 @@ ${lightLinkSkipWgsl(SPOT_FIRST_BIT)}    let offset = frame.spotPositions[index].
     if (attenuation == 0.0) {
       continue;
     }
-    let lightRadiance = frame.spotColors[index].rgb * frame.spotColors[index].w * attenuation;
+    let lightRadiance = frame.spotColors[index].rgb * frame.spotColors[index].w * attenuation * lightProfileGain(index, coneCosine);
     let spotTerm = illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness, grazingReflectance, directSpecularGain);
     radiance += spotTerm.radiance;
     blendSpecular += spotTerm.specular;

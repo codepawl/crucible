@@ -251,6 +251,15 @@ function waterPondScene() {
   return recipe;
 }
 
+// Look under the opaque sheet so the bed, rather than the top of the water, fills the frame.
+function causticPond(intensity) {
+  const recipe = waterPondScene();
+  recipe.materials[0].caustics = { intensity, scale: 0.55, speed: 0.8, depthFade: 0.3 };
+  recipe.nodes[0].castShadow = false;
+  recipe.camera = { ...recipe.camera, eye: [2.4, -0.18, 2.6], target: [0, -0.68, 0] };
+  return recipe;
+}
+
 // Sky visibility (#4490): the pond as a stone slab that casts no shadow, seen from beside it and a little below its top. The floor
 // sky trace darkens the bank under the slab through geometry.skyVisibility, which the ambient light and the fill lights read.
 function stoneSheetScene() {
@@ -275,6 +284,23 @@ function areaLightScene({ sunOff = false, portal = false, linked = false } = {})
       { position: [0, 2.8, -2.5], direction: [0, 0.3, 1], width: 3, height: 1, color: [1, 1, 1], intensity: 20, ...(portal ? { portal: true } : {}) },
     ],
   };
+  return recipe;
+}
+
+function profileScene(kind) {
+  const recipe = areaLightScene({ sunOff: true });
+  if (kind !== 'spot') {
+    recipe.environment.areaLights[0].ies = 'batwing';
+    recipe.environment.areaLights[1].ies = 'narrow-spot';
+  } else {
+    recipe.environment.areaLights = [];
+  }
+  if (kind !== 'area') {
+    recipe.environment.spotLights = [{
+      position: [0, 2.8, 1.6], direction: [0, -1, -0.5], angle: 1, intensity: 36,
+      color: [1, 0.7, 0.35], ies: { angles: [0, 12, 32, 75], candela: [0, 5, 1, 0] },
+    }];
+  }
   return recipe;
 }
 
@@ -419,6 +445,9 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'subsurface', recipe: subsurfaceScene },
   { name: 'subsurface-back-lit', recipe: () => subsurfaceScene({ backLit: true }) },
   { name: 'subsurface-studio', recipe: () => subsurfaceScene({ studio: true, backLit: true }) },
+  { name: 'spot-profile', recipe: () => profileScene('spot') },
+  { name: 'area-profile', recipe: () => profileScene('area') },
+  { name: 'mixed-profiles', recipe: () => profileScene('mixed') },
   { name: 'area-lights', recipe: areaLightScene },
   { name: 'blend-order', recipe: blendOrderScene },
   { name: 'blend-order-rig', recipe: () => blendRigScene({ shadows: false }) },
@@ -449,6 +478,8 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
   { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
   { name: 'water-pond', recipe: waterPondScene },
+  { name: 'water-caustics', recipe: () => causticPond(4), patch: () => ({ frame: { time: WATER_TIME } }) },
+  { name: 'water-caustics-off', recipe: () => causticPond(0), patch: () => ({ frame: { time: WATER_TIME } }) },
   { name: 'sky-visibility-under-slab', recipe: stoneSheetScene },
   { name: 'wet-damp', recipe: () => wetScene({ wetness: 0.35 }) },
   { name: 'wet-soaked-close', recipe: () => wetScene({ wetness: 1, close: true }) },
@@ -537,6 +568,22 @@ const PATCHED_SCENES = Object.freeze([
     recipe: plainPbrScene,
     patch: () => ({ partFields: [{ names: ['swatch-tray'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }] }),
   },
+  {
+    name: 'dense-samples',
+    recipe: plainPbrScene,
+    patch: () => ({
+      rendererOptions: { denseSamples: 1 },
+      partFields: [{ names: ['drum'], fields: { denseMesh: true } }],
+    }),
+  },
+  ...[0, 4].map(lodPixelError => ({
+    name: 'lod-pixel-error-' + lodPixelError,
+    recipe: plainPbrScene,
+    patch: () => ({
+      rendererOptions: { lodPixelError },
+      partFields: [{ names: BOX_SHADOW_PARTS, fields: { lodsBox: 0.006, shadowLodsBox: 0.003 } }],
+    }),
+  })),
   { name: 'shadow-lods-box', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }) },
   {
     name: 'shadow-lods-box-cascades',

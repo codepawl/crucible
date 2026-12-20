@@ -1,0 +1,1 @@
+- WebGPU now respects `lodPixelError` for meshes and their shadows and supports `denseSamples` caps of 1 or 4 on resize.

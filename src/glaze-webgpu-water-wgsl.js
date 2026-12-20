@@ -9,7 +9,7 @@ export const WATER_VOLUME_COUNT = 8;
 // Binding 2 of the instance group is the clip plane block (CLIP_BINDING in src/glaze-webgpu-clip-planes.js).
 export const WATER_BINDING = 3;
 // Vec4s of the water uniform block, in the order of WaterUniforms below.
-export const WATER_UNIFORM_VEC4S = 28;
+export const WATER_UNIFORM_VEC4S = 29;
 
 const WATER_BINDINGS = `struct WaterUniforms {
   body: vec4<f32>,
@@ -28,8 +28,47 @@ const WATER_BINDINGS = `struct WaterUniforms {
   glintSparkle: vec4<f32>,
   glintLook: vec4<f32>,
   rippleSource: vec4<f32>,
+  caustics: vec4<f32>,
 };
 @group(1) @binding(${WATER_BINDING}) var<uniform> water: WaterUniforms;
+`;
+
+// Match the GLSL in water-caustics.js, including its column-major rotation and the direction of refraction.
+const CAUSTIC_FUNCTIONS = `
+fn causticPoint(cell: vec2<f32>, seconds: f32) -> vec2<f32> {
+  var seed = fract(cell * vec2<f32>(0.1031, 0.1030));
+  seed += vec2<f32>(dot(seed, seed.yx + vec2<f32>(33.33)));
+  let phase = fract((seed.xx + seed.yx) * seed.yx);
+  return vec2<f32>(0.5) + 0.42 * sin(vec2<f32>(seconds) + 6.2831853 * phase);
+}
+
+fn causticEdge(position: vec2<f32>, seconds: f32) -> f32 {
+  let cell = floor(position);
+  var nearest = 8.0;
+  var second = 8.0;
+  for (var row = -1; row <= 1; row += 1) {
+    for (var column = -1; column <= 1; column += 1) {
+      let neighbour = cell + vec2<f32>(f32(column), f32(row));
+      let gap = distance(position, neighbour + causticPoint(neighbour, seconds));
+      second = min(second, max(gap, nearest));
+      nearest = min(nearest, gap);
+    }
+  }
+  return 1.0 - smoothstep(0.0, 0.3, second - nearest);
+}
+
+fn causticGain(position: vec3<f32>, depth: f32, sun: vec3<f32>) -> f32 {
+  let bent = sun.xz / 1.33;
+  let vertical = sqrt(max(1.0 - dot(bent, bent), 0.0025));
+  let scaled = (position.xz + bent / vertical * depth) / water.caustics.x;
+  let pan = frame.skyTopAndTime.w * water.caustics.y;
+  let warp = 0.3 * vec2<f32>(sin(scaled.y * 1.7 + pan * 0.9), cos(scaled.x * 1.9 + pan * 1.1));
+  let rotation = mat2x2<f32>(0.8253, -0.5646, 0.5646, 0.8253);
+  let turned = rotation * (scaled * 1.37 + warp) + vec2<f32>(7.3, 2.1);
+  let first = causticEdge(scaled + warp, pan);
+  let other = causticEdge(turned, pan * 0.8 + 3.0);
+  return 1.0 + water.caustics.z * sqrt(first * other) * exp(-water.caustics.w * depth);
+}
 `;
 
 // What a part under a flat water body needs: the level of the highest volume over it. body is (level, turbidity, 1 when a body
@@ -322,6 +361,9 @@ function visibilityBlock(surface, cascaded) {
 ${murky}    waterShadowVisibility = visibility;
     let sunSine = sqrt(max(1.0 - pow(normalize(lightDirection).y, 2.0), 0.0)) / 1.33;
     waterSunTransmittance = exp(-(water.absorption.xyz + vec3<f32>(0.9 * water.body.y * (1.0 - water.body.y))) * waterDepth / sqrt(1.0 - sunSine * sunSine));
+    if (water.caustics.z > 0.0) {
+      waterSunTransmittance *= causticGain(input.worldPosition, waterDepth, normalize(lightDirection));
+    }
     waterScatterShare = water.body.y * (1.0 - exp(-0.4 * water.body.y * waterDepth));
   }
   keyColor = keyColor * waterSunTransmittance;
@@ -387,7 +429,7 @@ export function waterShaderParts({ surface, cascaded = false }) {
     // Derivatives sit after the unlit early return, which WGSL checks for uniformity.
     header: 'diagnostic(off, derivative_uniformity);\n',
     bindings: WATER_BINDINGS,
-    functions: `${BODY_FUNCTIONS}${surface ? SURFACE_FUNCTIONS : ''}${cascaded ? '' : SOFT_SHADOW_FUNCTION}`,
+    functions: `${BODY_FUNCTIONS}${surface ? SURFACE_FUNCTIONS : CAUSTIC_FUNCTIONS}${cascaded ? '' : SOFT_SHADOW_FUNCTION}`,
     vertexInput: surface ? '\n  @location(6) skyVisibility: f32,' : '',
     vertexOutputField: surface ? '\n  @location(6) skyVisibility: f32,' : '',
     vertexAssign: surface ? '\n  output.skyVisibility = skyVisibility;' : '',
