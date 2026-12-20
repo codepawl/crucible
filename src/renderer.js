@@ -2213,20 +2213,18 @@ export class CrucibleRenderer {
     this.shaderFeatures.add('hardShadows');
   }
 
-  shadowMapSizeWanted() {
+  shadowMapSizeWanted(viewSize) {
     const casts = this.batches.some(batch => !batch.floor && batch.castShadow && !this.tintsShadow(batch));
     if (!casts || this.shadowCascades?.replacesSingleMap(this)) return 1;
-    const light = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
-    return sunShadowMapSize(light.extent);
+    return viewSize ?? sunShadowMapSize(resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView()).extent);
   }
 
   createShadowMap() {
     const backend = backendFor(this);
-    const mapSize = this.shadowMapSizeWanted();
-    prepareSunTarget(this, backend, mapSize);
     const resolvedLight = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
-    // The one-texel depth placeholder must not widen the receiver bias or shift the view of the full tint map.
-    const viewSize = mapSize === 1 && this.tintedShadowsActive ? sunShadowMapSize(resolvedLight.extent) : mapSize;
+    const viewSize = sunShadowMapSize(resolvedLight.extent);
+    const mapSize = this.shadowMapSizeWanted(viewSize);
+    prepareSunTarget(this, backend, mapSize);
     const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, viewSize) : resolvedLight;
     writeShadowLightMatrix(this.lightProjection, light);
     backend.setViewport(mapSize, mapSize);
