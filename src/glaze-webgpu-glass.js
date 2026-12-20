@@ -1,6 +1,5 @@
-// Which transmissive parts the WebGPU renderer draws (#4363). It draws thin glass: transmission with no thickness, so the
-// ray reads the opaque scene straight behind the pixel as WebGL2's liquid pass does (src/liquid-shader.js). A thick body
-// needs the depth march and the back-face layers, and rough glass needs the blurred mip chain, so those stay on WebGL2.
+// The standard pass draws thin, smooth glass. The two depth modes also march through
+// closed shells and sample rough glass from the resolved colour pyramid (#4378).
 // This module holds only the checks and the batch key: the pass itself is src/glaze-webgpu-glass-pass.js, which the
 // renderer loads only for a scene with glass.
 
@@ -34,36 +33,40 @@ function roughGlass(material) {
   return transmissionBlurLevel(roughness, indexOfRefraction, LARGEST_CANVAS_SIDE, LARGEST_CANVAS_SIDE) >= MINIMUM_BLUR_LEVEL;
 }
 
-function glassMaterialRefusals(part, material) {
+function checkGlassClipping(reasons, planes, layered) {
+  if (!layered && planes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
+}
+
+function glassMaterialRefusals(part, material, layered) {
   const reasons = [];
-  if (material.thickness > 0) reasons.push('transmission through a thick body (thickness above 0) requires WebGL2 (#4363)');
-  if (roughGlass(material)) reasons.push('rough transmission (roughness above about 0.14 at ior 1.5) requires WebGL2 (#4363)');
+  if (!layered && material.thickness > 0) reasons.push('transmission through a thick body (thickness above 0) requires WebGL2 (#4363)');
+  if (!layered && roughGlass(material)) reasons.push('rough transmission (roughness above about 0.14 at ior 1.5) requires WebGL2 (#4363)');
   if ((material.alphaMode ?? 'opaque') !== 'opaque') reasons.push('transmission with alphaMode mask or blend requires WebGL2 (#4363)');
-  if (MATERIAL_MAP_FIELDS.some(field => material[field])) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
+  if ((!layered && MATERIAL_MAP_FIELDS.some(field => material[field])) || (layered && (material.heightMap || material.detailNormalMap))) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
   if (material.environmentProbe) reasons.push('transmission with a reflection probe requires WebGL2 (#4363)');
-  if (part.skin || part.morph) reasons.push('skinned or morphed transmission requires WebGL2 (#4363)');
-  if (part.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
+  if (!layered && (part.skin || part.morph)) reasons.push('skinned or morphed transmission requires WebGL2 (#4363)');
+  checkGlassClipping(reasons, part.clipPlanes, layered);
   return reasons;
 }
 
 /**
  * The reasons a part's transmission fields keep the scene on WebGL2, or an empty list.
  */
-export function webGpuGlassRefusals(part) {
+export function webGpuGlassRefusals(part, layered = false) {
   const material = part?.material;
   if (!material || typeof material !== 'object') return [];
-  if (isWebGpuGlass(material)) return glassMaterialRefusals(part, material);
+  if (isWebGpuGlass(material)) return glassMaterialRefusals(part, material, layered);
   if (material.thickness > 0) return ['thickness without transmission requires WebGL2 (#4363)'];
   return [];
 }
 
 /** Glass is drawn from the resolved HDR scene of a multisampled pass, so it needs hdr: true and the default 4 samples. */
-export function webGpuGlassOptionRefusals(parts, options = {}) {
+export function webGpuGlassOptionRefusals(parts, options = {}, layered = false) {
   if (!parts.some(part => isWebGpuGlass(part?.material))) return [];
   const reasons = [];
   if (!options.hdr) reasons.push('transmission needs hdr: true on WebGPU, so this scene uses WebGL2 (#4363)');
   if (options.samples === 1 || options.denseSamples === 1 || options.shading === 'light') reasons.push('transmission with samples: 1, denseSamples: 1 or light shading requires WebGL2 (#4363)');
-  if (options.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
+  checkGlassClipping(reasons, options.clipPlanes, layered);
   return reasons;
 }
 

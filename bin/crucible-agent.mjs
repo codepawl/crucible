@@ -1,5 +1,12 @@
 // Headless AI agent CLI (`crucible agent`) driving `crucible-mcp` through pluggable AI routing.
 import { randomUUID } from 'node:crypto';
+import { PART_GUIDANCE, stageEffort, preparePartCall, completeParts } from './crucible-part-preview.mjs';
+import { readReference, REFERENCE_GUIDANCE, validateReference, referenceFrame } from './crucible-reference-image.mjs';
+import { buildGuidance, planningPrompt, referencePlan } from './crucible-reference-plan.mjs';
+import { createReferenceMeter } from './crucible-reference-fit.mjs';
+import { reviewBeforeDelivery } from './crucible-visual-review.mjs';
+import { createRenderProgress, completedRenderReceipt } from './crucible-render-progress.mjs';
+import { createToolDiscovery } from './crucible-tool-discovery.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -23,10 +30,11 @@ import {
   createCrucibleMcpClient,
   parseToolResultPayload,
   resolveAgentToolSelection,
+  writeBytesAtomically,
   writeJsonAtomically,
 } from './crucible-mcp-client.mjs';
 import { buildTurnLimitMessage, buildWrapUpNotice, shouldSendWrapUpNotice } from './crucible-agent-wrap-up.mjs';
-import { BRANCHES_FILE_ENVIRONMENT_VARIABLE, branchesFilePathFor } from '../src/agent-branches-file.js';
+import { BRANCHES_FILE_ENVIRONMENT_VARIABLE, branchesFilePathFor } from './crucible-branches-path.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
 export const DEFAULT_MAX_TURNS = 30;
@@ -47,13 +55,15 @@ export const STEP_LABEL_MAX_LENGTH = 120;
 export const STEP_NODE_ID_MAX_LENGTH = 200;
 export const NOTICE_TEXT_MAX_LENGTH = 300;
 export const OMITTED_IMAGE_PLACEHOLDER = '[Previous preview image omitted to save context tokens]';
-export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.cru>] [--out <out.cru>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet] [--debug]`;
+export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.cru>] [--out <out.cru>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--defer-tools] [--visual-review] [--staged] [--adaptive-effort] [--reference <image.png|image.jpg>] [--review-effort low|medium|high] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet] [--debug]`;
 
 const AGENT_VALUE_FLAGS = new Set([
   '--scene',
   '--out',
   '--model',
   '--effort',
+  '--review-effort',
+  '--reference',
   '--timeout',
   '--max-tokens',
   '--max-turns',
@@ -77,7 +87,7 @@ const AGENT_VALUE_FLAGS = new Set([
   '--prompt-file',
   '--max-images',
 ]);
-const AGENT_SWITCH_FLAGS = new Set(['--json', '--events', '--no-stream', '--quiet', '--attribution', '--dry-run', '--debug']);
+const AGENT_SWITCH_FLAGS = new Set(['--json', '--events', '--no-stream', '--quiet', '--attribution', '--dry-run', '--debug', '--defer-tools', '--visual-review', '--staged', '--adaptive-effort']);
 
 function parseIntegerOption(flagName, value, minimum, maximum) {
   const parsed = /^-?\d+$/.test(String(value)) ? Number(value) : Number.NaN;
@@ -137,6 +147,12 @@ export function parseAgentArguments(argumentList) {
         options.dryRun = true;
       } else if (argument === '--attribution') {
         options.attribution = true;
+      } else if (argument === '--visual-review') {
+        options.visualReview = true;
+      } else if (argument === '--adaptive-effort') {
+        options.adaptiveEffort = true;
+      } else if (argument === '--defer-tools') {
+        options.deferTools = true;
       } else if (argument === '--no-stream') {
         options.noStream = true;
       } else {
@@ -160,11 +176,15 @@ export function parseAgentArguments(argumentList) {
         options.timeout = parseIntegerOption('--timeout', value, MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS);
       } else if (argument === '--max-tokens') {
         options.maxTokens = parseIntegerOption('--max-tokens', value, MIN_MAX_TOKENS, MAX_ALLOWED_TOKENS);
-      } else if (argument === '--effort') {
+      } else if (argument === '--reference') {
+        if (!value.trim()) throw new TypeError('Pass a local file to --reference.');
+        options.reference = value;
+      } else if (argument === '--effort' || argument === '--review-effort') {
         if (!VALID_EFFORT_LEVELS.includes(value)) {
-          throw new TypeError(`--effort must be one of ${VALID_EFFORT_LEVELS.join(', ')}, got "${value}".`);
+          throw new TypeError(`${argument} must be one of ${VALID_EFFORT_LEVELS.join(', ')}, got "${value}".`);
         }
-        options.effort = value;
+        if (argument === '--review-effort') options.reviewEffort = value;
+        else options.effort = value;
       } else if (argument === '--backend') {
         if (value !== 'cpu' && value !== 'gpu') {
           throw new TypeError(`--backend must be cpu or gpu, got "${value}".`);
@@ -233,11 +253,18 @@ export function parseAgentArguments(argumentList) {
   if ((!options.prompt || !options.prompt.trim()) && !options.promptFile) {
     throw new TypeError('Pass a prompt string or --prompt-file <path>, such as: crucible agent "Create a studio-lit ceramic mug".');
   }
+  if (options.visualReview && (!options.render || !options.maxImages || options.maxTurns < 2)) {
+    throw new TypeError('--visual-review requires --render <out.png>, --max-images at least 1 and --max-turns at least 2.');
+  }
   options.outPath = resolve(options.out ?? options.scene ?? 'scene.cru');
   options.renderPath = options.render ? resolve(options.render) : null;
+  if (options.visualReview && [options.outPath, options.scene, options.session].filter(Boolean).some(path => resolve(path) === options.renderPath)) {
+    throw new Error('--visual-review needs a separate --render PNG path. Keep the editable scene and session files distinct.');
+  }
   options.exportGlbPath = options.exportGlb ? resolve(options.exportGlb) : null;
   options.exportWebPath = options.exportWeb ? resolve(options.exportWeb) : null;
   options.sessionPath = options.session ? resolve(options.session) : null;
+  validateReference(options);
   return options;
 }
 
@@ -597,6 +624,11 @@ function formatDryRunSummary(result) {
   });
   lines.push(`Output recipe: ${result.outPath}`);
   lines.push(`Tools spec: ${result.tools}`);
+  if (result.visualReview) lines.push('Visual review: inspect each PNG before saving, up to two repairs');
+  if (result.reference) lines.push(`The provider receives ${result.reference} for drafting, any initial measurements and each inspection.`);
+  if (result.adaptiveEffort) lines.push('Adaptive effort requests high for measurements and retries, low otherwise. Explicit settings take priority.');
+  if (result.reviewEffort) lines.push(`Review reasoning effort is ${result.reviewEffort}.`);
+  if (result.deferTools) lines.push('Tool schemas: on demand through load_tools');
   lines.push(`Enabled tools (${result.enabledTools.length}): ${result.enabledTools.join(', ')}`);
   if (result.renderPath) {
     lines.push(`Post-run render: ${result.renderPath}`);
@@ -647,6 +679,7 @@ export async function runAgentSession(options, {
   storeOptions = {},
   fetchImplementation = fetch,
   createMcpClient = createCrucibleMcpClient,
+  createMeter = createReferenceMeter,
   mcpClientOptions = {},
   progress = console.error,
   onEvent = null,
@@ -692,6 +725,10 @@ export async function runAgentSession(options, {
       outPath: options.outPath,
       tools: options.tools ?? 'core',
       enabledTools: toolSelection.allowAll ? ['full'] : [...toolSelection.allowedNames],
+      deferTools: Boolean(options.deferTools),
+      ...(options.staged ? { staged: true } : {}),
+      ...(options.adaptiveEffort ? { adaptiveEffort: true } : {}),
+      ...(options.visualReview ? { visualReview: true, reference: options.reference, reviewEffort: options.reviewEffort } : {}),
       mcpOptions: {
         assets: options.assets ?? null,
         packs: options.packs ?? null,
@@ -763,8 +800,15 @@ export async function runAgentSession(options, {
   let toolCalls = 0;
   let lastCallSignature = null;
   let consecutiveIdenticalCount = 0;
+  let pollingActiveJob = false;
   let lastRouteUsed = routePlan.routes[0];
   const totalUsage = emptyTokenUsage();
+  const reviewUsage = emptyTokenUsage();
+  const planningUsage = emptyTokenUsage();
+  let planningMs = 0;
+  let plan;
+  let meter;
+  let reviewModelMs = 0;
   const routeHistory = [];
   let totalReportedCostUsd = 0;
   let hasReportedCost = false;
@@ -781,6 +825,9 @@ export async function runAgentSession(options, {
       trace(`route ${routeIndex + 1}: ${route.name} ${route.model} (${route.format}) at ${describeRouteHost(route)}`);
     }
     const serverStartedAt = performance.now();
+    const reference = options.reference ? await readReference(options.reference) : null;
+    const frame = referenceFrame(reference);
+    if (reference) meter = await createMeter(reference);
     mcpClient = await createMcpClient({
       backend: options.backend,
       jobsDir: options.jobs ?? temporaryJobsDirectory ?? undefined,
@@ -797,6 +844,14 @@ export async function runAgentSession(options, {
 
     const enabledToolSet = new Set((mcpClient.tools ?? []).map(tool => tool.name));
     trace(`scene server ready in ${Math.round(performance.now() - serverStartedAt)} ms with ${enabledToolSet.size} tools`);
+    if (options.visualReview) {
+      const required = ['scene_look', 'scene_apply', 'scene_export_recipe'];
+      if (reference) required.push('scene_restore');
+      if (options.staged) required.push('scene_create', 'scene_dispose');
+      for (const name of required) {
+        if (!enabledToolSet.has(name)) throw new Error(`--visual-review needs ${name}. Enable it with --tools core.`);
+      }
+    }
     let openingText = promptText;
     const resumeScenePath = options.scene ?? priorSession?.outPath ?? null;
     if (resumeScenePath) {
@@ -816,11 +871,22 @@ export async function runAgentSession(options, {
       }
     }
 
+    if (options.visualReview) {
+      openingText += '\nPrepare the editable draft. The host handles image review, repairs and PNG delivery after your final response. Do not submit render jobs or export files.';
+    }
+    if (reference) {
+      openingText += '\n' + REFERENCE_GUIDANCE;
+    }
     const messages = [
       ...(priorSession?.messages ?? []),
-      { role: 'user', content: openingText },
+      { role: 'user', content: reference ? [{ type: 'text', text: openingText }, reference] : openingText },
     ];
 
+    const renderProgress = createRenderProgress(enabledToolSet, stableJsonStringify);
+    let renderSessionId = activeSessionId;
+    const shortLook = options.deferTools && mcpClient.rawTools?.some(tool =>
+      tool.name === 'scene_look' && tool.inputSchema?.properties?.response_format?.enum?.includes('concise'));
+    const discovery = options.deferTools ? createToolDiscovery(mcpClient.rawTools, messages) : null;
     const saveSession = async () => {
       if (options.sessionPath) {
         await saveAgentSessionFile(options.sessionPath, {
@@ -834,24 +900,27 @@ export async function runAgentSession(options, {
       }
     };
 
-    for (let turn = 0; turn < options.maxTurns; turn += 1) {
-      if (signal?.aborted) {
-        throw createAbortError();
+    async function askModel(modelMessages, phase = 'draft', difficult = false) {
+      const reviewing = phase !== 'draft';
+      if (signal?.aborted) throw createAbortError();
+      if (turns >= options.maxTurns) {
+        await saveSession();
+        throw new Error('No turns left for visual review. Raise --max-turns and reopen the saved .cru draft.');
       }
-      turns = turn + 1;
-      const modelMessages = pruneOlderImagesInMessages(messages, options.maxImages ?? DEFAULT_MAX_IMAGES);
+      turns += 1;
+      const requestStarted = performance.now();
       const routedTurn = await callRoutedModel({
         routes: routePlan.routes,
         messages: modelMessages,
-        rawTools: mcpClient.rawTools,
-        anthropicTools: mcpClient.tools,
+        ...(reviewing ? { requireVision: true } : discovery?.definitions() ?? { rawTools: mcpClient.rawTools, anthropicTools: mcpClient.tools }),
         maxTokens,
-        stream: shouldStream,
-        effort: options.effort,
+        stream: shouldStream && !reviewing,
+        effort: stageEffort(options, phase, difficult),
+        allowTextFallback: !reference,
         timeoutMs,
         signal,
         onTextDelta: chunk => {
-          if (typeof chunk === 'string' && chunk.length > 0) {
+          if (!reviewing && typeof chunk === 'string' && chunk.length > 0) {
             emitEvent({ type: 'text', text: chunk });
             onTextDelta?.(chunk);
           }
@@ -882,13 +951,47 @@ export async function runAgentSession(options, {
         lastRouteUsed = routedTurn.routeUsed;
       }
       addTokenUsage(totalUsage, routedTurn.usage);
+      if (phase === 'plan') {
+        addTokenUsage(planningUsage, routedTurn.usage);
+        planningMs += performance.now() - requestStarted;
+      } else if (reviewing) {
+        addTokenUsage(reviewUsage, routedTurn.usage);
+        reviewModelMs += performance.now() - requestStarted;
+      }
       if (typeof routedTurn.costUsd === 'number' && Number.isFinite(routedTurn.costUsd)) {
         totalReportedCostUsd += routedTurn.costUsd;
         hasReportedCost = true;
       }
       routeHistory.push(...routedTurn.routeHistory);
 
-      const assistantPayload = routedTurn.payload;
+      return routedTurn.payload;
+    }
+
+    // Leave room for creation, a handoff and all three inspections.
+    const planFirst = reference && !activeSessionId && !priorSession && options.maxTurns >= 6;
+    if (planFirst) {
+      emitEvent({ type: 'step', label: 'Measuring the reference camera, lighting and parts' });
+      const analysis = await askModel([{ role: 'user', content: [
+        { type: 'text', text: planningPrompt(promptText, frame) }, reference,
+      ] }], 'plan');
+      plan = referencePlan(extractAssistantText(analysis.content), frame);
+      if (!plan) trace('Reference measurements unavailable. Using image-guided drafting.');
+    }
+    if (reference) {
+      openingText += '\n' + buildGuidance(plan);
+      if (options.staged && options.maxTurns - turns >= 6) openingText += '\n' + PART_GUIDANCE + ' Hand off after building the main forms. The host requests part edits next.';
+      messages.at(-1).content[0].text = openingText;
+    }
+
+    let draftRecipe;
+    let rejectedBatch = false;
+    const draftTurns = options.maxTurns - turns;
+    for (let turn = 0; turn < draftTurns; turn += 1) {
+      const modelMessages = pruneOlderImagesInMessages(messages, options.maxImages ?? DEFAULT_MAX_IMAGES);
+      const assistantPayload = await askModel(modelMessages, 'draft', rejectedBatch);
+      rejectedBatch = false;
+      // The reference returns for each inspection. Avoid replaying it with every tool result.
+      if (reference && turn === 0) messages.at(-1).content = openingText;
       const assistantContent = Array.isArray(assistantPayload?.content) ? assistantPayload.content : [];
       messages.push({ role: 'assistant', content: assistantContent });
 
@@ -929,7 +1032,19 @@ export async function runAgentSession(options, {
           consecutiveIdenticalCount = 1;
         }
 
-        if (consecutiveIdenticalCount >= 3) {
+        const duplicate = toolName === 'scene_render_submit' && renderProgress.duplicate(toolInput, renderSessionId);
+        if (duplicate) {
+          report(`Kept existing render job ${duplicate.jobId}.`);
+          toolResultBlocks.push({
+            type: 'tool_result',
+            tool_use_id: toolUse.id,
+            is_error: true,
+            content: [{ type: 'text', text: JSON.stringify(duplicate) }],
+          });
+          continue;
+        }
+
+        if (consecutiveIdenticalCount >= 3 && !(toolName === 'scene_render_status' && pollingActiveJob)) {
           report(`Blocked repeated call to ${toolName} (3 identical calls in a row).`);
           toolResultBlocks.push({
             type: 'tool_result',
@@ -945,6 +1060,27 @@ export async function runAgentSession(options, {
           continue;
         }
 
+        if (discovery && toolName === 'load_tools') {
+          const result = discovery.load(toolInput);
+          toolResultBlocks.push({
+            type: 'tool_result',
+            tool_use_id: toolUse.id,
+            is_error: Boolean(result.isError),
+            content: result.content,
+          });
+          continue;
+        }
+
+        if (options.visualReview && ['scene_render_submit', 'scene_export_web', 'scene_export_glb'].includes(toolName)) {
+          toolResultBlocks.push({
+            type: 'tool_result',
+            tool_use_id: toolUse.id,
+            is_error: true,
+            content: [{ type: 'text', text: 'Finish the draft first. The CLI reviews the image before exporting.' }],
+          });
+          continue;
+        }
+
         if (!enabledToolSet.has(toolName)) {
           toolResultBlocks.push({
             type: 'tool_result',
@@ -955,25 +1091,50 @@ export async function runAgentSession(options, {
           continue;
         }
 
+        if (discovery && !discovery.isVisible(toolName)) {
+          toolResultBlocks.push({
+            type: 'tool_result',
+            tool_use_id: toolUse.id,
+            is_error: true,
+            content: [{ type: 'text', text: `Call load_tools with names: ["${toolName}"] before using this tool.` }],
+          });
+          continue;
+        }
+
         report(`[turn ${turns}] ${toolName}`);
         const toolStartedAt = performance.now();
-        const mcpResult = await mcpClient.callTool(toolName, toolInput);
+        const input = shortLook && toolName === 'scene_look' ? { response_format: 'concise', ...toolInput } : toolInput;
+        const { request, hints } = options.staged ? preparePartCall(toolName, input,
+          !input.sessionId || input.sessionId === activeSessionId ? draftRecipe : null) : { request: input, hints: [] };
+        const mcpResult = await mcpClient.callTool(toolName, request);
+        if (mcpResult.isError && options.staged && ['scene_create', 'scene_apply'].includes(toolName)) {
+          rejectedBatch = true;
+          if (hints.length && Array.isArray(mcpResult.content)) mcpResult.content.push({ type: 'text', text: hints.join(' ') });
+        }
         trace(`turn ${turns} tool ${toolName}: ${mcpResult?.isError ? `error: ${firstToolText(mcpResult)}` : 'ok'} in ${Math.round(performance.now() - toolStartedAt)} ms`);
         let parsedPayload = null;
         if (!mcpResult?.isError) {
           parsedPayload = parseToolResultPayload(mcpResult);
+          renderProgress.record(toolName, toolInput, parsedPayload, renderSessionId);
+          if (toolInput.sessionId) renderSessionId = toolInput.sessionId;
           if ((toolName === 'scene_create' || toolName === 'scene_create_asset') && typeof parsedPayload?.sessionId === 'string') {
             activeSessionId = parsedPayload.sessionId;
+            renderSessionId = activeSessionId;
           }
           if (toolName === 'scene_dispose') {
             activeSessionId = null;
+            renderSessionId = null;
           }
           if (MUTATING_TOOL_NAMES.has(toolName)) {
-            await mcpClient.exportAndWriteRecipe(options.outPath, { sessionId: activeSessionId });
+            const saved = await mcpClient.exportAndWriteRecipe(options.outPath, { sessionId: activeSessionId });
+            if (options.staged) draftRecipe = saved?.recipe;
             recipeUpdated = true;
           }
         }
 
+        pollingActiveJob = toolName === 'scene_render_status' && ['queued', 'running', 'finalizing'].includes(parsedPayload?.state);
+        const receipt = discovery && toolName === 'scene_render_status' && !toolInput.response_format && parsedPayload?.nextTool
+          ? completedRenderReceipt(parsedPayload) : null;
         const stepSummary = describeToolStep(toolName, toolInput, parsedPayload);
         emitEvent({ type: 'step', ...stepSummary });
 
@@ -981,17 +1142,17 @@ export async function runAgentSession(options, {
           type: 'tool_result',
           tool_use_id: toolUse.id,
           is_error: Boolean(mcpResult?.isError),
-          content: mapMcpContentToToolResultBlocks(mcpResult),
+          content: receipt ? [{ type: 'text', text: JSON.stringify(receipt) }] : mapMcpContentToToolResultBlocks(mcpResult),
         });
       }
 
       // Appended to the message about to be sent, so earlier messages and the cached prefix stay as they were.
-      if (shouldSendWrapUpNotice({ turnIndex: turn + 1, maxTurns: options.maxTurns })) {
-        toolResultBlocks.push({ type: 'text', text: buildWrapUpNotice({ turnIndex: turn + 1, maxTurns: options.maxTurns }) });
+      if (shouldSendWrapUpNotice({ turnIndex: turn + 1, maxTurns: draftTurns })) {
+        toolResultBlocks.push({ type: 'text', text: buildWrapUpNotice({ turnIndex: turn + 1, maxTurns: draftTurns }) });
       }
       messages.push({ role: 'user', content: toolResultBlocks });
 
-      if (turn === options.maxTurns - 1) {
+      if (turn === draftTurns - 1) {
         // The scene file already holds this run's edits; keep the conversation too, so --session can continue it.
         await saveSession();
         throw new Error(buildTurnLimitMessage({
@@ -1004,6 +1165,7 @@ export async function runAgentSession(options, {
       }
     }
 
+    let visualReview;
     let renderedPath = null;
     let exportedGlbPath = null;
     let exportedWebPath = null;
@@ -1012,7 +1174,60 @@ export async function runAgentSession(options, {
       if (!activeSessionId && !recipeUpdated && !options.scene) {
         throw new Error('Cannot write --render, --export-glb, or --export-web because no scene was created or loaded in this session.');
       }
-      if (options.renderPath) {
+      if (options.visualReview) {
+        const reviewOptions = {
+          frame, staged: options.staged,
+          client: {
+            rawTools: mcpClient.rawTools,
+            callTool(name, args) {
+              toolCalls += 1;
+              return mcpClient.callTool(name, args);
+            },
+          },
+          sessionId: activeSessionId,
+          prompt: promptText,
+          signal,
+          plan,
+          hasReference: Boolean(reference),
+          meter,
+          async decide({ text, image, revision, sheet, difficult }) {
+            emitEvent({ type: 'step', label: `Reviewing PNG at revision ${revision}` });
+            const response = await askModel([{ role: 'user', content: [
+              { type: 'text', text },
+              ...(reference && !sheet ? [reference] : []),
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: sheet ?? image.data } },
+            ] }], 'inspect', difficult);
+            return extractAssistantText(response.content);
+          },
+          async onCommit(revision) {
+            await mcpClient.exportAndWriteRecipe(options.outPath, { sessionId: activeSessionId });
+            recipeUpdated = true;
+            emitEvent({ type: 'step', label: `Saved reviewed scene at revision ${revision}` });
+          },
+        };
+        const parts = options.staged && options.maxTurns - turns >= 4
+          ? await completeParts({ ...reviewOptions, frame: referenceFrame(reference, 480), attempts: Math.min(2, options.maxTurns - turns - 3) })
+          : undefined;
+        const reviewed = await reviewBeforeDelivery({ ...reviewOptions, focus: parts?.changed });
+        signal?.throwIfAborted();
+        renderedPath = await writeBytesAtomically(options.renderPath, Buffer.from(reviewed.image.data, 'base64'));
+        visualReview = {
+          ...(parts ? { parts } : {}),
+          passes: reviewed.passes, revision: reviewed.revision, usage: reviewUsage, modelMs: Math.round(reviewModelMs),
+          ...(planFirst ? { planning: { plan, usage: planningUsage, modelMs: Math.round(planningMs) } } : {}),
+          ...(reviewed.selected !== undefined ? { selected: reviewed.selected } : {}),
+        };
+        const lastPass = reviewed.passes.at(-1).selected !== undefined
+          ? reviewed.passes.at(-1) : reviewed.passes[reviewed.selected] ?? reviewed.passes.at(-1);
+        const evidence = lastPass.unchangedImage
+          ? 'The model accepted the PNG, but it is byte-identical to the image before the last edit. No visible change was verified.'
+          : lastPass.evidence;
+        const summary = `Visual review at revision ${reviewed.revision}: ${evidence}`;
+        messages.at(-1).content.push({ type: 'text', text: summary });
+        finalText = [finalText, summary].filter(Boolean).join('\n');
+        if (shouldStream) onTextDelta?.('\n' + summary);
+        emitEvent({ type: 'step', label: 'Saved reviewed PNG' });
+      } else if (options.renderPath) {
         if (typeof mcpClient.renderPreview !== 'function') {
           throw new Error('Configured MCP client does not support --render.');
         }
@@ -1054,6 +1269,7 @@ export async function runAgentSession(options, {
       outPath: options.outPath,
       recipeUpdated,
       renderedPath,
+      ...(visualReview ? { visualReview } : {}),
       exportedGlbPath,
       exportedWebPath,
       sessionPath: options.sessionPath ?? null,
@@ -1087,6 +1303,7 @@ export async function runAgentSession(options, {
     }
     throw error;
   } finally {
+    await meter?.close().catch(() => {});
     if (mcpClient) {
       await mcpClient.close();
     }

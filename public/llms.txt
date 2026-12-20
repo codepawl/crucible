@@ -56,10 +56,10 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 - `mesh_edit`: Append or replace atomic edits on a mesh geometry or imported part (extrude, bevel, boolean, sculpt, UV, retopo).
 - `mesh_stack`: Set non-destructive modifier stack on a mesh geometry (topic meshModifiers); apply bakes first n into edits.
 - `scene_apply`: Atomically edit nodes, look, camera, materials, or motion; returns new revision and changed IDs.
-- `scene_look`: Render PNG; topics lookViews, nbv, overlays.
+- `scene_look`: PNG preview.
 - `scene_fit_look`: Fit look parameters to target OKLab colors on labelled regions and return scene_apply ops; topic fitLook.
 - `scene_ask_user`: Open the scene in browser for user marks/notes (pins, lassos, color, view, transform) and wait for Send.
-- `scene_review`: Compare 1-4 shots in one PNG grid (read-only); topics review, nbv, overlays, wedge.
+- `scene_review`: Compare 1-4 shots in a PNG grid.
 - `scene_checkpoint`: Save a private scene checkpoint (up to 16 per scene).
 - `scene_restore`: Atomically restore by checkpointId, revision, or branch (keeping one).
 - `scene_release_checkpoint`: Release one checkpoint slot.

@@ -95,14 +95,20 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
       { binding: CLIP_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
     ],
   });
+  // Glass samples the scene, two depths and an exit array. Binding the
+  // unused height, detail and baked light maps here would need 17 textures.
+  const baseMapEntries = [
+    ...Array.from({ length: MATERIAL_MAP_COUNT }, (_, slot) => [
+      { binding: slot * 2, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: slot * 2 + 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+    ]).flat(),
+    { binding: MATERIAL_MAP_PARAMETER_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+  ];
+  let glassMaterialLayout;
   const materialBindGroupLayout = device.createBindGroupLayout({
     label: 'glaze-webgpu-material-layout',
     entries: [
-      ...Array.from({ length: MATERIAL_MAP_COUNT }, (_, slot) => [
-        { binding: slot * 2, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: slot * 2 + 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      ]).flat(),
-      { binding: MATERIAL_MAP_PARAMETER_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      ...baseMapEntries,
       // The height texture of a parallax relief (src/glaze-webgpu-height-map.js); a shader without a height map declares neither binding.
       { binding: HEIGHT_MAP_TEXTURE_BINDING, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: HEIGHT_MAP_SAMPLER_BINDING, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
@@ -134,6 +140,9 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
     envBackgroundBindGroupLayout,
     instanceBindGroupLayout,
     materialBindGroupLayout,
+    get glassMaterialBindGroupLayout() {
+      return glassMaterialLayout ??= device.createBindGroupLayout({ label: 'glaze-glass-maps', entries: baseMapEntries });
+    },
     deformBindGroupLayout,
     postBindGroupLayout,
   };
@@ -292,9 +301,21 @@ export function ensureWebGpuDeformedShadowPipelines(
   return pipelines.deformedShadowPipelines;
 }
 
+// The layer pass must bind the same vertex streams as the lit pass.
+export function litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors, groundVisibility, wear = false, waterVariant }) {
+  const buffers = hasBaseMap
+    ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT, ...(lightMap ? [LIGHT_UV_VERTEX_LAYOUT] : [])]
+    : [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT];
+  if (waterVariant === 2) buffers.push(SKY_VISIBILITY_VERTEX_LAYOUT);
+  if (tangents) buffers.push(TANGENT_VERTEX_LAYOUT);
+  if (vertexColors) buffers.push(COLOR_VERTEX_LAYOUT);
+  if (groundVisibility || wear) buffers.push({ arrayStride: 4, attributes: [{ shaderLocation: 9, offset: 0, format: 'float32' }] });
+  return buffers;
+}
+
 /** The key of a lit pipeline variant; the batches of the backend build theirs with it so the lookup and the creation agree. */
-export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, compositeMode = 0, waterVariant = 0, groundDetail = false, wetness = false }) {
-  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}`;
+export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, compositeMode = 0, waterVariant = 0, groundDetail = false, wetness = false }) {
+  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}`;
 }
 
 /**
@@ -306,15 +327,15 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, lightShading = false, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, groundDetail = false, wetness = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null },
+  { frontFace, cullMode, blendMode, lightShading = false, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, groundDetail = false, wetness = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null },
 ) {
-  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, vertexColors, groundVisibility, compositeMode, waterVariant, groundDetail, wetness });
+  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, vertexColors, groundVisibility, wear, compositeMode, waterVariant, groundDetail, wetness });
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
   // A cutout draws the fully opaque texels of a blend batch with depth written (src/glaze-webgpu-blend-pass.js).
   const cutout = blendMode === 'cutout';
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}${cutout ? ':cutout' : ''}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}${cutout ? ':cutout' : ''}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     const wetnessShader = wetness ? WEBGPU_WETNESS_SHADER : null;
@@ -330,6 +351,7 @@ export function getOrCreateWebGpuLitPipeline(
         tangents,
         vertexColors,
         groundVisibility,
+        wear,
         cascades,
         height,
         clip,
@@ -366,14 +388,7 @@ export function getOrCreateWebGpuLitPipeline(
   }
   const { blend, depthWriteEnabled, depthCompare } = litBlendState(blendMode);
   const target = blend ? { format: colorFormat, blend } : { format: colorFormat };
-  const buffers = hasBaseMap
-    ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT, ...(lightMap ? [LIGHT_UV_VERTEX_LAYOUT] : [])]
-    : [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT];
-  // Water foam reads the sky visibility the glTF-style `geometry.skyVisibility` carries, as a fourth vertex stream.
-  if (waterVariant === 2) buffers.push(SKY_VISIBILITY_VERTEX_LAYOUT);
-  if (tangents) buffers.push(TANGENT_VERTEX_LAYOUT);
-  if (vertexColors) buffers.push(COLOR_VERTEX_LAYOUT);
-  if (groundVisibility) buffers.push({ arrayStride: 4, attributes: [{ shaderLocation: 9, offset: 0, format: 'float32' }] });
+  const buffers = litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors, groundVisibility, wear, waterVariant });
   const layout = waterVariant > 0
     ? pipelines[waterLayoutKey]
     : (deformed ? pipelines.deformedOpaqueLayout : pipelines.opaqueLayout);

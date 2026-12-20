@@ -232,9 +232,11 @@ const SECOND_UV = {
 export const SECOND_UV_SAMPLES_WGSL = materialMapSamplesWgsl((map, sampler) =>
   `textureSample(${map}, ${sampler}, select(input.textureUv, input.lightUv, ${SECOND_UV[map]}))`);
 
-export function normalUvWgsl(block, secondUv) {
+export function normalUvWgsl(block, secondUv, detail) {
   if (!secondUv) return block;
-  return block.replaceAll('input.textureUv', 'select(input.textureUv, input.lightUv, ' + SECOND_UV.normalMap + ')');
+  // The primary map defines the frame when both maps contribute (src/detail-normal-shader.js).
+  const useSecond = detail ? 'select(mapParameters.detailState.x, mapParameters.flags.x, mapParameters.flags.x > 0.5) > 1.5' : SECOND_UV.normalMap;
+  return block.replaceAll('input.textureUv', 'select(input.textureUv, input.lightUv, ' + useSecond + ')');
 }
 
 
@@ -261,11 +263,16 @@ export const MATERIAL_MAP_NORMAL_WGSL = `  let positionDeltaX = dpdx(input.world
   }
 `;
 
-export const MATERIAL_MAP_ROUGHNESS_WGSL = `  if (mapParameters.flags.y > 0.5) {
+// WebGL2 clamps after the wear layers, so a worn pixel can start below the minimum roughness.
+export function materialMapRoughnessWgsl(wear) {
+  return `  if (mapParameters.flags.y > 0.5) {
     metallic *= metallicRoughnessSample.b;
-    roughness = clamp(roughness * metallicRoughnessSample.g, 0.075, 1.0);
+    roughness = ${wear ? 'roughness * metallicRoughnessSample.g' : 'clamp(roughness * metallicRoughnessSample.g, 0.075, 1.0)'};
   }
 `;
+}
+
+export const MATERIAL_MAP_ROUGHNESS_WGSL = materialMapRoughnessWgsl(false);
 
 // Detail finer than a pixel lowers the direct and environment specular (the same fade as the WebGL2 shader, #3142).
 export const MATERIAL_MAP_FADE_WGSL = `  normalMapSpecularFade = 1.0;

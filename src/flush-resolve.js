@@ -4,7 +4,7 @@
 // wins every frame and at every distance. Ranks are per triangle, not per part: a whole-part offset moved faces that had
 // no conflict and made things worse (issue #593).
 import { depthLayerOf, MAXIMUM_FLUSH_RANK, setFlushOrder } from './depth-layer.js';
-import { clipFlushOverlapsSteps, FLUSH_CUT_MINIMUM_AREA, FLUSH_CUT_STRIDE, sameNumbers } from './flush-clip.js';
+import { clipFlushOverlapsSteps, fullyCovered, FLUSH_CUT_MINIMUM_AREA, FLUSH_CUT_STRIDE, sameNumbers } from './flush-clip.js';
 import { findFlushPairsSteps, float32Step, worldBounds } from './flush-search.js';
 import { drainSteps } from './flush-search-runner.js';
 
@@ -52,10 +52,14 @@ function nearFlushCutGap(sharedArea) {
 // Kept between runs, so a part whose ranks and cuts did not change keeps its order object and the renderer keeps its batch.
 const ordersByGeometry = new WeakMap();
 
-// Which triangle of a pair draws in front. A real gap decides; on one plane the smaller triangle is the detail (a plaque,
-// a trim, a duplicate face) and wins, then the later one.
-function frontOf(pair, areas) {
+function blends(part) {
+  return part.material?.alphaMode === 'blend' || part.material?.alphaMode === 'add';
+}
+
+// A flush film needs the solid colour underneath it. Among like surfaces prefer the smaller detail, then the later face.
+function frontOf(pair, areas, first, second) {
   if (!pair.flush) return pair.gap > 0 ? pair.second : pair.first;
+  if (!pair.opposite && blends(first) !== blends(second)) return blends(first) ? pair.first : pair.second;
   if (areas[pair.first] !== areas[pair.second]) return areas[pair.first] < areas[pair.second] ? pair.first : pair.second;
   return pair.second;
 }
@@ -80,9 +84,8 @@ function liftFronts(ranks, edges, overflow) {
 // Rank = the longest chain of triangles behind this one. A chain longer than the top rank (or a cycle of slightly tilted
 // planes) stops there and is marked. `seamEdges` are pairs that were cut: what is left of them shares only the hair of
 // overlap a cut leaves, so they take a rank where one is free and are dropped without a mark where the ranks ran out.
-function* rankTriangles(count, edges, seamEdges) {
-  const ranks = new Uint8Array(count);
-  const overflow = new Uint8Array(count);
+function* rankTriangles(ranks, edges, seamEdges) {
+  const overflow = new Uint8Array(ranks.length);
   for (let pass = 0; pass <= MAXIMUM_FLUSH_RANK + 1 && liftFronts(ranks, edges, overflow); pass++) yield;
   for (let pass = 0; pass <= MAXIMUM_FLUSH_RANK + 1; pass++) {
     const seamMoved = liftFronts(ranks, seamEdges, null);
@@ -172,6 +175,51 @@ function* clipPart(found, partIndex, cutPairs, edges, seamEdges) {
   return clipped;
 }
 
+// Equal surfaces with different triangulations can disagree at a silhouette by one pixel.
+// Only omit the colour and ID draws when an opaque subdivision covers every face at this
+// exact pose. Keep the original indices for shadows, edits and the next seek.
+const coveredOrders = new WeakMap();
+
+function opaqueCover(part) {
+  const material = part.material;
+  return !part.lods && !part.clipPlanes && !part.assembly && !part.shadowOnly && !part.holdout &&
+    !part.shadowCatcher && !part.opacityScale && !material?.snippet && !material?.transmission &&
+    (material?.alphaMode ?? 'opaque') === 'opaque' && (material?.opacity ?? 1) === 1;
+}
+
+function samePlane(corners, back, front) {
+  const a = back * 9;
+  const b = front * 9;
+  const x = corners[a + 3] - corners[a];
+  const y = corners[a + 4] - corners[a + 1];
+  const z = corners[a + 5] - corners[a + 2];
+  const u = corners[a + 6] - corners[a];
+  const v = corners[a + 7] - corners[a + 1];
+  const w = corners[a + 8] - corners[a + 2];
+  for (let i = b; i < b + 9; i += 3) {
+    if ((y * w - z * v) * (corners[i] - corners[a]) +
+        (z * u - x * w) * (corners[i + 1] - corners[a + 1]) +
+        (x * v - y * u) * (corners[i + 2] - corners[a + 2]) !== 0) return false;
+  }
+  return true;
+}
+
+function coveredOrder(found, index, faces) {
+  const part = found.parts[index];
+  const geometry = part.geometry;
+  const count = geometry.indices.length / 3;
+  if (faces.length < count || faces.length > 512 || !opaqueCover(part)) return null;
+  const cover = found.parts[found.owner[faces[0].front]];
+  if (!opaqueCover(cover) || cover.geometry.indices.length <= geometry.indices.length) return null;
+  if (!faces.every(({ back, front }) => found.parts[found.owner[front]] === cover && samePlane(found.corners, back, front))) return null;
+  const cuts = cutRecords(found, index, faces);
+  if (!cuts || !fullyCovered(geometry, cuts, coordinateStep(part))) return null;
+  if (!coveredOrders.has(geometry)) {
+    coveredOrders.set(geometry, { indices: geometry.indices, ranges: [], triangleRanks: new Uint8Array(count) });
+  }
+  return coveredOrders.get(geometry);
+}
+
 // The order a part draws with, or null when it has neither a cut nor a rank. `triangleRanks` counts the uncut triangles.
 function flushOrderFor({ geometry, sources }, triangleRanks) {
   if (!sources && !triangleRanks) return null;
@@ -235,8 +283,8 @@ export function resolveFlush(parts, options) {
  * orders are all made before the first part is given one, and nothing yields after that, so a search stopped at a checkpoint
  * has changed no part.
  */
-export function* resolveFlushSteps(parts, options) {
-  const found = yield* findFlushPairsSteps(parts, options);
+export function* resolveFlushSteps(parts, options, pose = null) {
+  const found = yield* findFlushPairsSteps(parts, options, pose);
   const { owner, local, areas, pairs, count } = found;
   const leftovers = new Map();
   const note = (reason, part, triangles = 1) => {
@@ -245,9 +293,16 @@ export function* resolveFlushSteps(parts, options) {
     entry.triangles += triangles;
     leftovers.set(key, entry);
   };
+  const coverage = pose && !pose.frameRanks && !found.truncated && pairs.length <= 2048 ? found.parts.map(() => []) : null;
   const edges = [];
   const seamEdges = [];
   const cutPairs = found.parts.map(() => []);
+  const wide = pose?.wide;
+  if (wide) Object.assign(pose, { boxTests: found.boxTests ?? 0, searched: count, pairs: pairs.length, candidates: found.testedPairs });
+  const initial = wide ? new Uint32Array(count) : new Uint8Array(count);
+  if (pose) {
+    for (let id = 0; id < count; id++) initial[id] = pose.base.get(found.parts[owner[id]])?.[local[id]] ?? 0;
+  }
   let pairIndex = 0;
   for (const pair of pairs) {
     if (++pairIndex % RESOLVE_CHECKPOINT_PAIRS === 0) yield;
@@ -255,33 +310,49 @@ export function* resolveFlushSteps(parts, options) {
     const secondPart = found.parts[owner[pair.second]];
     // Parts on different layers are already a whole layer of ranks apart.
     if (depthLayerOf(firstPart) !== depthLayerOf(secondPart)) continue;
+    // A moving face can lift a whole stack. Preserve the static order even on a seam where cutting changed the areas.
+    if (pose && !pose.moving.has(firstPart) && !pose.moving.has(secondPart)) {
+      if (initial[pair.first] < initial[pair.second]) edges.push(pair.first, pair.second);
+      if (initial[pair.first] > initial[pair.second]) edges.push(pair.second, pair.first);
+      continue;
+    }
+    if (wide && blends(firstPart) && blends(secondPart)) continue;
     if (pair.opposite && !pair.flush) {
       // Which of the two is in front depends on the side the camera is on, so no fixed rank is right.
       note('double-sided-gap', secondPart);
       continue;
     }
-    const front = frontOf(pair, areas);
+    const front = frontOf(pair, areas, firstPart, secondPart);
     const back = front === pair.first ? pair.second : pair.first;
-    if (canCut(pair, found.parts[owner[front]], found.parts[owner[back]])) cutPairs[owner[back]].push({ back, front });
+    if (coverage && pair.flush && owner[front] !== owner[back] && canCut(pair, found.parts[owner[front]], found.parts[owner[back]])) coverage[owner[back]].push({ back, front });
+    if (!pose && canCut(pair, found.parts[owner[front]], found.parts[owner[back]])) cutPairs[owner[back]].push({ back, front });
     else edges.push(back, front);
   }
   const clippedParts = [];
   for (let partIndex = 0; partIndex < found.parts.length; partIndex++) {
     clippedParts.push(yield* clipPart(found, partIndex, cutPairs[partIndex], edges, seamEdges));
   }
-  const { ranks, overflow } = yield* rankTriangles(count, edges, seamEdges);
+  const { ranks, overflow } = wide ? wide(initial, edges) : yield* rankTriangles(initial, edges, seamEdges);
   const partRanks = found.parts.map(() => null);
   for (let id = 0; id < count; id++) {
     if (overflow[id]) note('rank-overflow', found.parts[owner[id]]);
     if (ranks[id] === 0) continue;
-    partRanks[owner[id]] ??= new Uint8Array(found.parts[owner[id]].geometry.indices.length / 3);
+    const part = found.parts[owner[id]];
+    partRanks[owner[id]] ??= pose?.base.get(part)?.slice() ?? new initial.constructor(part.geometry.indices.length / 3);
     partRanks[owner[id]][local[id]] = ranks[id];
   }
   const searched = new Map(found.parts.map((part, index) => [part, index]));
   const orders = [];
   for (const part of parts) {
     const partIndex = searched.get(part);
-    orders.push(partIndex === undefined ? null : flushOrderFor(clippedParts[partIndex], partRanks[partIndex]));
+    const original = pose?.originals.get(part);
+    const mesh = original ? { geometry: original, sources: null } : clippedParts[partIndex];
+    if (pose?.frameRanks) {
+      if (partRanks[partIndex]) pose.frameRanks.set(part, partRanks[partIndex]);
+      orders.push(null);
+    } else if (coverage?.[partIndex]?.length && !partRanks[partIndex] && !pose.base.has(part) && !pose.originals.has(part)) {
+      orders.push(coveredOrder(found, partIndex, coverage[partIndex]));
+    } else orders.push(partIndex === undefined ? null : flushOrderFor(mesh, partRanks[partIndex]));
     yield;
   }
   // No checkpoint from here on: a part is never left with an order of this search while the rest wait for it.

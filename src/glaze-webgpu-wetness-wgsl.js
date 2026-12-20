@@ -10,7 +10,7 @@ import { SOAKED_ROAD_ROUGHNESS_SCALE } from './wetness-shader.js';
 const LUMINANCE = 'vec3<f32>(0.2126, 0.7152, 0.0722)';
 
 // The noise of src/shaders.js (wearCellHash, wearNoise): an integer hash per lattice cell, so every GPU gives the same grain.
-const WETNESS_FUNCTIONS_WGSL = `
+export const WEAR_NOISE_WGSL = `
 fn wetCellHash(cell: vec3<f32>) -> f32 {
   let lattice = vec3<u32>(vec3<i32>(floor(cell)) + vec3<i32>(32768));
   var bits = (lattice.x * 1597334673u) ^ (lattice.y * 3812015801u) ^ (lattice.z * 2798796415u);
@@ -37,6 +37,9 @@ fn wetNoise(position: vec3<f32>) -> f32 {
   return mix(low, high, blend.z);
 }
 
+`;
+
+const WETNESS_FUNCTIONS_WGSL = WEAR_NOISE_WGSL + `
 // Road aggregate of three stone sizes on rotated lattices (wetStone in src/wetness-shader.js); heights centre on 0.5.
 fn wetStone(position: vec3<f32>, fades: vec3<f32>) -> f32 {
   var height = 0.5;

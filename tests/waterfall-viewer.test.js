@@ -16,7 +16,7 @@ test('the film reaches the frog and the pond and frog presets stay still', () =>
   }
 });
 
-test('a replay preserves all 240 frame addresses and releases storage after cancellation or failure', async t => {
+test('each replay length preserves every frame address and releases storage after cancellation or failure', async t => {
   const previous = globalThis.GPUTextureUsage;
   globalThis.GPUTextureUsage = { COPY_SRC: 1, COPY_DST: 2 };
   t.after(() => {
@@ -35,6 +35,7 @@ test('a replay preserves all 240 frame addresses and releases storage after canc
     },
     finish() {},
   };
+  let frames = 240;
   const device = {
     limits: { maxTextureArrayLayers: 256 },
     queue: { submit() {} },
@@ -42,21 +43,25 @@ test('a replay preserves all 240 frame addresses and releases storage after canc
     async popErrorScope() { return null; },
     createCommandEncoder() { return encoder; },
     createTexture({ size }) {
-      assert.deepEqual(size, [640, 800, 16]);
+      assert.deepEqual(size, [640, 800, Math.min(16, frames - allocated.size * 16)]);
       const texture = { id: allocated.size, destroy() { allocated.delete(this); } };
       allocated.add(texture);
       return texture;
     },
   };
-  const create = () => allocateReplay(device, 'rgba8unorm', [640, 800], 240);
-  const replay = await create();
+  const create = () => allocateReplay(device, 'rgba8unorm', [640, 800], frames);
   const context = { getCurrentTexture: () => screen };
-  for (let i = 0; i < 240; i++) replay.save(encoder, screen, i);
-  assert.equal(slots.size, 240);
-  for (let i = 239; i >= 0; i--) replay.show(context, i);
-  assert.equal(slots.size, 0);
-  replay.release();
-  assert.equal(allocated.size, 0);
+  for (const seconds of [2, 4, 8]) {
+    frames = seconds * 30;
+    const replay = await create();
+    assert.equal(allocated.size, Math.ceil(frames / 16));
+    for (let i = 0; i < frames; i++) replay.save(encoder, screen, i);
+    assert.equal(slots.size, frames);
+    for (let i = frames - 1; i >= 0; i--) replay.show(context, i);
+    assert.equal(slots.size, 0);
+    replay.release();
+    assert.equal(allocated.size, 0);
+  }
   device.popErrorScope = async () => new Error('Not enough memory');
   await assert.rejects(create(), /storage unavailable/);
   assert.equal(allocated.size, 0);

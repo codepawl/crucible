@@ -20,11 +20,12 @@ function morphedPositions(part) {
   return moved;
 }
 
-export function worldPositionsOf(part) {
+export function worldPositionsOf(part, dualSkin) {
   const { geometry, matrix, skin } = part;
-  const positions = part.morph && geometry.morphTargets ? morphedPositions(part) : geometry.positions;
+  let positions = part.morph && geometry.morphTargets ? morphedPositions(part) : geometry.positions;
   if (skin?.jointMatrices && geometry.skinIndices && geometry.skinWeights) {
-    return skinnedWorldPositions({ ...geometry, positions }, matrix, skin.jointMatrices);
+    if (!dualSkin) return skinnedWorldPositions({ ...geometry, positions }, matrix, skin.jointMatrices);
+    positions = dualSkin({ ...geometry, positions, normals: undefined }, skin.jointMatrices).positions;
   }
   const world = Float32Array.from(positions);
   for (let offset = 0; offset < world.length; offset += 3) {

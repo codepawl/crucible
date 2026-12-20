@@ -149,6 +149,13 @@ const TOPIC_ALIASES = Object.freeze({
   retopo: 'meshRetopo', lods: 'meshLods',
 });
 
+// Broad nouns give a field index. Use the canonical topic for every field's complete outline.
+const FIELD_GROUPS = new Map([
+  ['node', 'nodeFields'], ['nodes', 'nodeFields'],
+  ['material', 'materialFields'], ['materials', 'materialFields'],
+  ['light', 'environment'], ['lights', 'environment'], ['lighting', 'environment'],
+]);
+
 function editDistance(first, second) {
   let previousRow = Array.from({ length: second.length + 1 }, (_, index) => index);
   for (let row = 1; row <= first.length; row++) {
@@ -238,7 +245,14 @@ function answerOneTopic(capabilities, topic, names, outlineSources) {
   if (GROUP_NAMES.includes(parts[0]) && parts.length > 1) parts.shift();
   const [requestedName, branchName] = parts;
   const aliased = TOPIC_ALIASES[requestedName.toLowerCase()];
-  const name = closestTopic(requestedName, allNames) ?? (allNames.includes(aliased) ? aliased : requestedName);
+  const group = !allNames.includes(requestedName) && FIELD_GROUPS.get(requestedName.toLowerCase());
+  const fieldTopic = group && outlineSources.has(group) ? group : undefined;
+  if (fieldTopic && branchName === undefined) {
+    const schema = inputJsonSchema(outlineSources.get(fieldTopic));
+    return { topic: fieldTopic, fieldNames: Object.keys(schema.properties ?? {}),
+      use: `Ask for ${fieldTopic}.<field> or ${fieldTopic} for the complete outline.` };
+  }
+  const name = fieldTopic ?? closestTopic(requestedName, allNames) ?? (allNames.includes(aliased) ? aliased : requestedName);
   const notes = sceneTopics(capabilities.scene).get(name);
   const runtime = RUNTIME_SECTIONS.includes(name) ? capabilities[name] : undefined;
   const source = outlineSources.get(name);

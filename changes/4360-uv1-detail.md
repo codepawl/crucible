@@ -1,0 +1,1 @@
+- WebGPU can sample detail normal maps from the second UV set independently of the primary normal map.

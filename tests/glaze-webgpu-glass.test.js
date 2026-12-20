@@ -14,6 +14,8 @@ import {
 } from '../src/glaze-webgpu-glass.js';
 import { GLASS_WGSL, glassDrawOrder, packGlassUniforms } from '../src/glaze-webgpu-glass-pass.js';
 import { WEBGPU_INSTANCE_FLOATS, packWebGpuInstance } from '../src/glaze-webgpu-resources.js';
+import { createWebGpuBindGroupLayouts } from '../src/glaze-webgpu-pipelines.js';
+import { materialBinding } from '../src/glaze-webgpu-material-resources.js';
 import { createWebGpuOpaqueShader, createWebGpuTintShadowShader } from '../src/glaze-webgpu-shaders.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 
@@ -26,6 +28,28 @@ test('thin clear glass on an hdr renderer is drawn by WebGPU', () => {
   assert.deepEqual(supportsWebGpuGlazeScene([glassPart()], { hdr: true }), { supported: true, reasons: [], reason: null });
   const attenuated = { ...clearGlass, thickness: 0, attenuationColor: [0.8, 0.9, 1], attenuationDistance: 0.5 };
   assert.equal(supportsWebGpuGlazeScene([glassPart(attenuated)], { hdr: true, samples: 4 }).supported, true);
+});
+
+test('glass keeps the four refraction textures within the default WebGPU limit', () => {
+  const device = { createBindGroupLayout: descriptor => descriptor, createBindGroup: descriptor => descriptor };
+  const layouts = createWebGpuBindGroupLayouts(device, { hdr: true });
+  const textures = layout => layout.entries.filter(entry => entry.texture).length;
+  assert.ok(textures(layouts.frameBindGroupLayout) + textures(layouts.glassMaterialBindGroupLayout) + 4 <= 16);
+  const renderer = { device, layouts, frameFlush: { mode: 'accurate' }, whiteTexture: { createView: () => ({}) } };
+  const group = materialBinding(renderer, clearGlass).glassBindGroup;
+  assert.equal(group.layout, layouts.glassMaterialBindGroupLayout);
+  assert.deepEqual(group.entries.map(entry => entry.binding), group.layout.entries.map(entry => entry.binding));
+  assert.equal(materialBinding(renderer, clearGlass).glassBindGroup, group);
+  assert.equal(materialBinding(renderer, {}).glassBindGroup, null);
+});
+
+test('the public WebGPU renderer accepts glass boundaries in either depth mode', () => {
+  const pane = glassPart({ ...clearGlass, thickness: 0.1, glassBoundary: 'solidify', dielectricPriority: 3 });
+  for (const mode of ['realtime', 'accurate']) {
+    const resolveCoplanar = Object.assign(() => {}, { mode });
+    const result = supportsWebGpuGlazeScene([pane], { hdr: true, samples: 4, resolveCoplanar });
+    assert.equal(result.supported, true, result.reason);
+  }
 });
 
 test('glass the thin glass pass does not draw keeps the scene on WebGL2 with its reason', () => {

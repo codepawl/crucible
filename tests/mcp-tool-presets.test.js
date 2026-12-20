@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { MCP_TOOL_PRESETS, MCP_TOOL_PRESET_NAMES } from '../bin/crucible-mcp-flags.mjs';
+import { MCP_TOOL_PRESETS, MCP_TOOL_PRESET_NAMES, mcpHelpText } from '../bin/crucible-mcp-flags.mjs';
 import { CORE_TOOL_NAMES } from '../bin/crucible-mcp-client.mjs';
 import { createAgentMcpServer, parseToolSelection, SELECTABLE_TOOL_NAMES } from '../scripts/mcp-server.mjs';
 
@@ -44,6 +44,14 @@ test('MCP_TOOL_PRESETS expand cleanly to valid selectable tools and keep core in
 
   assert.throws(() => parseToolSelection('core,unknown_preset'), /presets \(core, modeling, export, render, full\)/);
   assert.throws(() => parseToolSelection('full,bogus_tool'), /unknown tools: bogus_tool/);
+});
+
+test('help counts match every advertised preset', async () => {
+  const help = mcpHelpText('test');
+  for (const preset of MCP_TOOL_PRESET_NAMES) {
+    const { tools } = await listToolsForSelection(parseToolSelection(preset));
+    assert.ok(help.includes(`${preset} (${tools.length})`), preset);
+  }
 });
 
 test('createAgentMcpServer with core preset serves fewer tools and smaller tools/list JSON payload than full', async () => {

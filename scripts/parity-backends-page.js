@@ -10,6 +10,7 @@ import { clayPartsFor } from '../src/clay-look.js';
 import { installCameraEffects, effectsWithFStop } from '../src/camera-effects.js';
 import { effectsNeedingDepth } from '../src/file-scene-depth.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
+import { geometryWithSurfaceMasks, normalizeMaterialWear } from '../src/material-wear.js';
 import { box } from '../src/geometry.js';
 import { geometryBoundingSphere } from '../src/render-culling.js';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
@@ -111,6 +112,16 @@ function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, materialFi
   }
   const shadowLods = shadowLodsBox === undefined ? {} : { shadowLods: [{ geometry: part.geometry, error: 0 }, { geometry: boundingBoxGeometry(part.geometry), error: shadowLodsBox }] };
   const material = materialFields === undefined ? {} : { material: { ...part.material, ...materialFields } };
+  if (materialFields?.wear) {
+    const geometry = fields.geometry ?? part.geometry;
+    const wear = normalizeMaterialWear(materialFields.wear);
+    const { minimum, maximum } = geometryBoundingSphere(geometry);
+    const ramp = axis => Float32Array.from({ length: geometry.positions.length / 3 }, (_, index) =>
+      (geometry.positions[index * 3 + axis] - minimum[axis]) / Math.max(maximum[axis] - minimum[axis], 0.0001));
+    const vertexGroups = { edge: ramp(0), dust: ramp(2) };
+    fields.geometry = geometryWithSurfaceMasks({ ...geometry, vertexGroups }, wear, part.name);
+    material.material.wear = wear;
+  }
   return { ...part, ...fields, ...shadowLods, ...material };
 }
 

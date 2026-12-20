@@ -1,0 +1,4 @@
+- scene:agent-scene: Check that a glass sphere can draw directly with multisample coverage
+- scene:agent-scene+lazy: Trace smooth sphere exits and avoid searching the glass mesh for outgoing rays
+- goal:lit-box: Preserve the sphere marker without adding public mesh fields
+- goal:agent-scene: Skip redundant depth targets and passes for a single glass sphere

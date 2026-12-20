@@ -434,8 +434,8 @@ function environmentFrom(input = {}) {
     if (isSet(input[field])) environment[field] = copiedJson(agentSceneModule(moduleName)[resolver](input[field]));
   }
   if (input.resolveCoplanar !== undefined) {
-    if (input.resolveCoplanar !== 'offset' && input.resolveCoplanar !== false) {
-      throw invalidField('environment.resolveCoplanar', input.resolveCoplanar, "'offset' or false", TypeError);
+    if (!['offset', 'realtime', 'accurate', false].includes(input.resolveCoplanar)) {
+      throw invalidField('environment.resolveCoplanar', input.resolveCoplanar, "'offset', 'realtime', 'accurate' or false", TypeError);
     }
     environment.resolveCoplanar = input.resolveCoplanar;
   }

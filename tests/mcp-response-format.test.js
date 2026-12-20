@@ -33,16 +33,24 @@ const jobResult = {
   artifacts: [{ ...jobRecord.artifacts[0], path: 'jobs/render.mp4' }],
 };
 
-async function connect(context) {
+async function connect(context, tools) {
   const runtime = {
     async capabilities() { return { scene: AGENT_SCENE_CAPABILITIES, phase: 'idle', availableIn: 'test' }; },
+    async look(input) {
+      assert.equal('response_format' in input, false);
+      const diagnostics = ['left', 'right'].map(id => ({
+        id: 'overlap', kind: 'overlap', where: id, target: id, fix: 'Move the part.', message: id,
+      }));
+      const metadata = { ...shot, revision: 4, rendererFallback: 'probe', diagnostics };
+      return { data: png, mimeType: 'image/png', metadata };
+    },
     async review() { return { data: png, mimeType: 'image/png', metadata: structuredClone(reviewMetadata) }; },
     async jobStatus() { return structuredClone(jobRecord); },
     async jobResult() { return structuredClone(jobResult); },
     async close() {},
     activeSessionId() { return null; },
   };
-  const server = createAgentMcpServer(runtime);
+  const server = createAgentMcpServer(runtime, { tools });
   const client = new Client({ name: 'crucible-response-format-test', version: '1' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -89,10 +97,38 @@ test('scene_render_status defaults to concise and keeps the full record as detai
   const client = await connect(context);
   const concise = await client.callTool({ name: 'scene_render_status', arguments: { jobId } });
   const detailed = await client.callTool({ name: 'scene_render_status', arguments: { jobId, response_format: 'detailed' } });
-  assert.deepEqual(concise.structuredContent, { jobId, state: 'completed', frames: 1, frameCount: 1, artifacts: ['render.mp4'] });
+  assert.deepEqual(concise.structuredContent, { jobId, state: 'completed', frames: 1, frameCount: 1, artifacts: ['render.mp4'], nextTool: 'scene_render_result' });
   assert.deepEqual(detailed.structuredContent, jobRecord);
   assert.ok(textBytes(concise) * 3 < textBytes(detailed), 'concise status is under a third of the detailed size');
   await rejectsFormat(client, 'scene_render_status', { jobId });
+});
+
+test('completed jobs only recommend retrieval when the server exposes it', async context => {
+  const client = await connect(context, ['scene_capabilities', 'scene_render_status']);
+  const response = await client.callTool({ name: 'scene_render_status', arguments: { jobId } });
+  assert.equal(response.structuredContent.state, 'completed');
+  assert.equal(response.structuredContent.nextTool, undefined);
+});
+
+test('short previews keep the same image, diagnostics, dimensions, labels and renderer fallback', async context => {
+  const client = await connect(context);
+  const look = args => client.callTool({ name: 'scene_look', arguments: args });
+  const full = await look({});
+  const short = await look({ response_format: 'concise' });
+  assert.deepEqual((await look({ response_format: 'detailed' })).structuredContent, full.structuredContent);
+  assert.equal(full.structuredContent.graphics, shot.graphics);
+  assert.deepEqual(short.content[0], full.content[0]);
+  const data = short.structuredContent;
+  assert.equal(data.graphics, undefined);
+  assert.equal(data.width, shot.width);
+  assert.equal(data.revision, 4);
+  assert.deepEqual(data.labels, shot.labels);
+  assert.equal(data.rendererFallback, 'probe');
+  assert.deepEqual(data.diagnostics.map(item => item.where), ['left', 'right']);
+  assert.equal(data.diagnostics[0].fix, 'Move the part.');
+  assert.equal(data.diagnostics[1].fix, undefined);
+  assert.ok(textBytes(short) < textBytes(full));
+  await rejectsFormat(client, 'scene_look', {});
 });
 
 test('a failed job keeps its reason in the concise status', () => {

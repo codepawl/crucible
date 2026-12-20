@@ -1,0 +1,1 @@
+- Glass can show objects outside the picture, previews adapt to overlapping films and accurate renders can separate more than 256 depths on WebGPU and WebGL2 (#4378)

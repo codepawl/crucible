@@ -3,6 +3,32 @@
 Release `0.9.0` adds `scene_review` for inspecting several views or motion samples in one MCP image.
 The tool renders an isolated snapshot. It preserves the source recipe, revision, preview pose and checkpoint handles.
 
+A WebGPU preview can use local reflection probes. Changing a probe map rebuilds its bindings on the shared device. With probes, both renderers use RGBA16F for HDR color to reduce rounding differences. These color targets use eight bytes per pixel before multisampling, up from four for packed HDR. Check `renderer` and `rendererFallback` in the look result to see which backend drew the image.
+
+## Compare with a reference
+
+With [CLI visual review](cli-agent.md#inspect-and-repair-a-png-before-delivery), `--reference` puts the target image first and the current render second. When the brief asks for a change, keep that difference. Check the largest shapes and the spaces between them before refining smaller details.
+
+For a new scene, the model identifies an upright span, such as a post running from the floor to a beam. It estimates the endpoints as percentages from the top of the frame and the midpoint from the left. It also estimates the horizon, camera angle and vertical field of view.
+
+The CLI fits the two endpoint rays to that span in a 3:2 view. The model chooses a working scale and the origin sits at the lower endpoint. The CLI converts the estimated key direction from camera space to world space. The draft receives these values and a list of parts with their proportions and construction.
+
+A single image cannot establish absolute scale or a unique lens. The reviewer checks the predicted horizon and the direction of cast shadows against the render. Keep the viewpoint fixed when the brief requires it. Correct a colour cast with `keyColor`, `fillColor` or `ambientColor` in linear RGB. Each channel in a review edit must be between 0 and 10.
+
+The reviewer sees the visible share of the frame and a point on each of the five largest visible watched parts. A sample lies on the surface and can be far from the centre of a hollow part. A white multiplier can tint a dark pattern, so plain colour comparisons skip mapped and patterned surfaces. Check the width of reflections and the scale and direction of grain in the PNG.
+
+The CLI samples each image at 96 by 96 pixels, comparing positions relative to the whole frame. It compares 36 tiles using colour, median brightness, contrast and edge strength. The reviewer sees the two regions with the largest differences and the centre of edge activity. Look at the pictures before acting on those numbers. A new background can shift them even when the subject matches.
+
+When a new scene has a plan, the reviewer can enable the sky with `world: true`. It can adjust `skyTop`, `skyBottom`, `fogColor` and `fogDensity` within 0 to 1. Keep the backdrop plain for studio shots. Check that distant objects lose contrast without washing out the foreground.
+
+When strong diagonal edges slope in opposite directions, the reviewer checks which way objects recede. A roof or a cast shadow can also produce a long diagonal. The warning alone never changes the camera or score.
+
+On the last inspection, the reviewer sees a sheet with the reference at the top left and up to three actual renders. It picks the best render by sight and decides whether to approve it. The reference cannot win. The delivered PNG comes from the original capture.
+
+If the review ends earlier, the CLI ranks approved frames first. Within a group, it favours lower `errorToReference` and allows four error units per additional reviewer quality point out of ten. This weighting is a heuristic. Without both ratings it compares only the error. A later verdict replaces the earlier one for identical images.
+
+When an earlier frame wins, `scene_restore` restores that revision. The CLI verifies the exported recipe before saving the original PNG. If every version has a blocker, it can restore the best editable draft without delivering an image.
+
 ## Compare views
 
 1. Create a scene or import a configured GLB.
@@ -85,6 +111,12 @@ A shot can solve its own Next-Best-View camera with `nbv`, and the review grid c
 
 - `shots[].nbv`: accepts `true` (frames recent edits and active linter defects, or all visible meshes when none exist) or `{ "focus": ["nodeA", ...] }` (up to 16 existing node IDs). Each NBV shot clamps inside enclosing room walls, keeps clear of solid geometry, prefers views broadside to `PENETRATION` or `FLOATING` faults, and reports its `nbv` solver summary in shot metadata. A shot cannot set both `nbv` and an explicit `camera`, and NBV shots require the server default `--nbv on` (`--nbv off` rejects them).
 - `overlays`: top-level `true` (all four) or a subset array of `["grid", "axes", "penetration", "floating"]` paints meter grid lines, a 1 m XYZ triad, dashed magenta `PENETRATION` overlap masks/pills, and dashed amber `FLOATING` drop-lines/gap pills onto every shot tile and adds per-shot `overlays` counts to metadata. See [agent scene authoring](agent-scene.md#visual-prompting-next-best-view-and-look-views) for full solver and overlay details.
+
+## Check specific parts
+
+For a shot grid, pass `"watch": ["button", "dial"]` to `scene_review`. It enables labels for those parts alone, even in a scene with more than 24 nodes. Choose 1 to 24 IDs. Omit this option for a wedge.
+A visible part reports its pixel count. `touchesFrame` flags any visible pixel on the border. With object ID data, `touching` lists other watched parts sharing a horizontal or vertical pixel edge. Inspect the image to judge the contact. Two objects can touch on screen at different depths.
+A projected label without pixel data has no `touching` field. A missing label gives no evidence of visibility.
 
 ## Compare branches and read labels
 
