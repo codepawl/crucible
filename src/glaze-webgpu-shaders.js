@@ -592,7 +592,7 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading 
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
   const visibilityField = groundVisibility ? '\n  @location(9) groundSky: f32,' : '';
-  const colorField = vertexColors ? '\n  @location(8) vertexTint: vec3<f32>,' : '';
+  const colorField = vertexColors ? '\n  @location(8) vertexTint: vec4<f32>,' : '';
   const waterVertexInput = water?.vertexInput ?? '';
   const waterVertexField = water?.vertexOutputField ?? '';
   const waterVertexAssign = water?.vertexAssign ?? '';
@@ -870,7 +870,7 @@ ${clip ? '  discardClipped(input.worldPosition);\n' : ''}${baseSampleLine}  let 
   let alphaCutoff = ${cutout ? '0.999' : 'instance.alphaAndMaterial.y'};
   var alpha = 1.0;
   if (alphaMode > 0.5) {
-    let rawAlpha = opacity * textureAlpha;
+    let rawAlpha = opacity * textureAlpha${vertexColors ? ' * input.vertexTint.a' : ''};
     if (alphaMode > 1.5) {
 ${pass ? pass.idBlendCutout : '      alpha = rawAlpha;'}
     } else {
@@ -894,7 +894,7 @@ ${hasBaseMap ? normalUvWgsl(normalBlock, lightMap, detail) : MATERIAL_MAP_NO_NOR
   let normalDeltaX = dpdx(normal);
   let normalDeltaY = dpdy(normal);
 ${wetness?.footprint ?? ''}${groundDetail ? GROUND_FOOTPRINT_WGSL : ''}
-  var color = instance.colorAndMetallic.rgb${vertexColors ? ' * input.vertexTint' : ''};
+  var color = instance.colorAndMetallic.rgb${vertexColors ? ' * input.vertexTint.rgb' : ''};
 ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
 ${pass?.rawBranch ?? ''}  let tag = instance.surfaceAndFlags.z;
   if (tag > 9.5 && tag < 10.5) {

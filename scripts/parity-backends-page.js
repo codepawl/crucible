@@ -11,6 +11,8 @@ import { clayPartsFor } from '../src/clay-look.js';
 import { installCameraEffects, effectsWithFStop } from '../src/camera-effects.js';
 import { effectsNeedingDepth } from '../src/file-scene-depth.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
+import { markLiveGeometry } from '../src/live-geometry.js';
+import { updatePartVertices } from '../src/update-part-vertices.js';
 import { geometryWithSurfaceMasks, normalizeMaterialWear } from '../src/material-wear.js';
 import { box } from '../src/geometry.js';
 import { geometryBoundingSphere } from '../src/render-culling.js';
@@ -130,12 +132,58 @@ function boundingBoxGeometry(geometry) {
 }
 
 // `shadowLodsBox: error` gives the part shadow levels: its own geometry, then its bounding box with that error.
-function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, materialFields, ...fields }) {
+function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, vertexOpacityRamp, colorAlphaRamp, vertexColorRamp, liveGeometry, materialFields, ...fields }) {
   if (denseMesh) {
     // Degenerate triangles raise the density above one triangle per pixel without changing the reference picture.
     const indices = new Uint32Array(part.geometry.indices.length + 960 * 540 * 3);
     indices.set(part.geometry.indices);
     fields.geometry = { ...part.geometry, indices };
+  }
+  if (vertexOpacityRamp || colorAlphaRamp || vertexColorRamp) {
+    const geometry = fields.geometry ?? part.geometry;
+    const count = Math.floor(geometry.positions.length / 3);
+    const { minimum, maximum } = geometryBoundingSphere(geometry);
+    const ramp = axis => Float32Array.from({ length: count }, (_, index) =>
+      (geometry.positions[index * 3 + axis] - minimum[axis]) / Math.max(maximum[axis] - minimum[axis], 0.0001));
+    const across = ramp(0);
+    const height = ramp(1);
+    const next = { ...geometry };
+    if (vertexOpacityRamp) {
+      next.vertexOpacity = Float32Array.from(across, value => 0.05 + 0.95 * value);
+    }
+    if (colorAlphaRamp) {
+      const colors = new Float32Array(count * 3);
+      for (let vertex = 0; vertex < count; vertex++) {
+        colors[vertex * 3] = 0.25 + 0.75 * across[vertex];
+        colors[vertex * 3 + 1] = 0.35 + 0.55 * height[vertex];
+        colors[vertex * 3 + 2] = 0.9 - 0.65 * across[vertex];
+      }
+      next.colors = colors;
+      next.colorAlpha = Float32Array.from(across, value => 0.05 + 0.95 * value);
+      next.skyVisibility = Float32Array.from(height, value => 0.35 + 0.65 * value);
+    }
+    if (vertexColorRamp) {
+      const colors = new Float32Array(count * 3);
+      const depth = ramp(2);
+      for (let vertex = 0; vertex < count; vertex++) {
+        colors[vertex * 3] = 0.25 + 0.75 * across[vertex];
+        colors[vertex * 3 + 1] = 0.5 + 0.5 * (1 - depth[vertex]);
+        colors[vertex * 3 + 2] = 0.4 + 0.6 * depth[vertex];
+      }
+      next.colors = colors;
+    }
+    fields.geometry = next;
+  }
+  if (liveGeometry) {
+    const base = fields.geometry ?? part.geometry;
+    const cloned = {
+      ...base,
+      positions: new Float32Array(base.positions),
+      normals: new Float32Array(base.normals),
+      indices: new base.indices.constructor(base.indices),
+    };
+    markLiveGeometry(cloned);
+    fields.geometry = cloned;
   }
   if (lodsBox !== undefined) {
     const coarse = box(0);
@@ -219,6 +267,25 @@ function compositeParityOverlay(backend, renderer, canvas, overlay, fade, width,
   else drawOverlayCanvas(canvas, surface, options);
 }
 
+function applyLiveStep(renderer, parts, liveStep) {
+  if (!liveStep) return;
+  for (const name of liveStep.names ?? []) {
+    const part = parts.find(candidate => candidate.name === name);
+    if (!part) continue;
+    const source = part.geometry.positions;
+    const moved = new Float32Array(source.length);
+    for (let index = 0; index < source.length; index += 3) {
+      const x = source[index];
+      const y = source[index + 1];
+      const z = source[index + 2];
+      moved[index] = x;
+      moved[index + 1] = y + (liveStep.liftY ?? 0) + Math.sin(x * 4) * (liveStep.waveY ?? 0);
+      moved[index + 2] = z + Math.cos(y * 3) * (liveStep.waveZ ?? 0);
+    }
+    updatePartVertices(renderer, part, moved, new Float32Array(part.geometry.normals));
+  }
+}
+
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
@@ -261,6 +328,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
     }
     // A warm-up frame draws first from another view at an earlier time, so an adapting effect (auto exposure) arrives at the frame with history.
     if (warmup) renderer.render({ ...frame, ...warmup });
+    applyLiveStep(renderer, parts, patch?.liveStep);
     let png;
     if (frame.linearOutput) {
       let pixels;
@@ -350,6 +418,7 @@ async function parityObjectIds({ recipe, lookData, backend, width, height, time,
   document.body.append(canvas);
   const renderer = await createGlazeRenderer(canvas, stress ? idStressParts(parts, stress) : parts, { ...options, backend });
   try {
+    applyLiveStep(renderer, parts, patch?.liveStep);
     let bytes;
     if (backend === 'webgpu') {
       bytes = await renderer.readObjectIds(frame);

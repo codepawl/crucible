@@ -22,7 +22,7 @@ test('the vertexAlpha shader reads the fourth colour component as opacity and mu
   const features = ['vertexColors', 'vertexAlpha'];
   const vertex = createVertexShader(features);
   assert.match(vertex, /#define VERTEX_ALPHA/);
-  assert.match(vertex, /vertexOpacity = USES_CROWD \? 1\.0 : alphaLevel \/ 1023\.0;/);
+  assert.match(vertex, /vertexOpacity = \(USES_CROWD \|\| !carriesAlpha\) \? 1\.0 : alphaLevel \/ 1023\.0;/);
   const fragment = createFragmentShader(features);
   assert.match(fragment, /in float vertexOpacity;/);
   assert.match(fragment, /materialOpacity \* instanceOpacity \* textureAlpha \* vertexOpacity/);
@@ -31,8 +31,10 @@ test('the vertexAlpha shader reads the fourth colour component as opacity and mu
 });
 
 function unpackLikeTheShader(packed) {
-  const alphaLevel = Math.floor(packed / 1024);
-  return { alpha: alphaLevel / 1023, skyVisibility: (packed - alphaLevel * 1024) / 1023 };
+  if (packed < 2) return { alpha: 1, skyVisibility: packed };
+  const bits = packed - 2;
+  const alphaLevel = Math.floor(bits / 1024);
+  return { alpha: alphaLevel / 1023, skyVisibility: (bits - alphaLevel * 1024) / 1023 };
 }
 
 test('a part with colorAlpha keeps its baked sky visibility in the same vertex component (#2948)', () => {
@@ -68,6 +70,8 @@ test('the packed alpha and sky visibility stay apart at every corner, and a valu
   }
   assert.deepEqual(unpackLikeTheShader(Math.fround(packVertexAlpha(0, 1.2))), { alpha: 0, skyVisibility: 1 });
   assert.deepEqual(unpackLikeTheShader(Math.fround(packVertexAlpha(1.2, -0.1))), { alpha: 1, skyVisibility: 0 });
+  assert.deepEqual(unpackLikeTheShader(1), { alpha: 1, skyVisibility: 1 }, 'parts without colorAlpha keep full opacity and sky visibility');
+  assert.deepEqual(unpackLikeTheShader(0.4), { alpha: 1, skyVisibility: 0.4 }, 'parts with plain skyVisibility keep it intact beside a colorAlpha part');
 });
 
 test('a part whose wear drops its vertex colour alpha gets a warning that names the part and the fix (#2948)', () => {

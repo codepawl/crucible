@@ -4,6 +4,7 @@ import { CrucibleRenderer, groupParts } from '../src/renderer.js';
 import { bottomUpPixels, idPassAlphaFactor, encodeObjectId, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow, syncObjectIdOrder } from '../src/object-id-order.js';
 import { compareObjectIdImages } from '../scripts/parity-backends-ids.mjs';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
+import { createWebGpuObjectIdShader } from '../src/glaze-webgpu-object-id.js';
 
 const IDENTITY = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const MIRROR = Object.freeze([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -121,7 +122,13 @@ test('the cutout alpha factor follows WebGL2: mask ignores the opacity scale, bl
   assert.equal(idPassAlphaFactor({ material: { alphaMode: 'opaque', opacity: 0.2 } }), 1);
 });
 
-test('WebGPU refuses glTF vertex alpha', () => {
-  const verdict = supportsWebGpuGlazeScene([{ ...part('a'), geometry: { ...SHARED, vertexOpacity: new Uint16Array(3) } }], { hdr: true });
-  assert.match(verdict.reasons.join(' '), /vertex alpha.*\(#4364\)/);
+test('WebGPU supports vertex alpha and multiplies object ID cutout alpha by vertexColor.a (#4364)', () => {
+  const verdict = supportsWebGpuGlazeScene([{ ...part('a'), geometry: { ...SHARED, vertexOpacity: new Float32Array(3) } }], { hdr: true });
+  assert.equal(verdict.supported, true);
+  const plainShader = createWebGpuObjectIdShader();
+  assert.doesNotMatch(plainShader, /vertexAlpha/);
+  const alphaShader = createWebGpuObjectIdShader({ vertexAlpha: true });
+  assert.match(alphaShader, /@location\(8\) vertexColor: vec4<f32>/);
+  assert.match(alphaShader, /output\.vertexAlpha = vertexColor\.a;/);
+  assert.match(alphaShader, /\* input\.vertexAlpha;/);
 });

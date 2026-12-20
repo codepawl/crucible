@@ -1076,7 +1076,6 @@ function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts =
   if (transparent) return 'a transparent preview grades its alpha on WebGL2';
   if (referenceParts.length) return 'reference images draw on WebGL2';
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
-  if (scene.parts.some(part => isLiveGeometry(part.geometry))) return 'geometry that changes every frame draws on WebGL2';
   if (scene.environment.wind) return 'wind draws on WebGL2';
   if (scene.environment.rain) return 'rain draws on WebGL2';
   if (scene.environment.lines) return 'line art draws on WebGL2';

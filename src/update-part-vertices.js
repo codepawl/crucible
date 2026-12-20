@@ -54,6 +54,9 @@ function interleavedColors(geometry) {
  * shared by every part that uses it. Skinned, morphed, crowd and level-of-detail parts are refused. Returns the part.
  */
 export function updatePartVertices(renderer, part, positions, normals, { skyVisibility, indices } = {}) {
+  if (typeof renderer?.updatePartVertices === 'function') {
+    return renderer.updatePartVertices(part, positions, normals, { skyVisibility, indices });
+  }
   const location = renderer.partLocations.get(part);
   if (!location) throw new Error(`Unknown part identity: ${part?.name}`);
   const geometry = location.geometry;

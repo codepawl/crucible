@@ -607,7 +607,7 @@ export class WebGpuRenderPasses {
         ? { ...litVertexStreams(batch), withUv: true }
         : litVertexStreams(batch);
 
-      if (isIdPass || !renderer.culling || batch.deformed || batch.crowdPose || batch.liveWater || batch.deepSlot !== undefined) {
+      if (isIdPass || !renderer.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined) {
         pass.setBindGroup(1, resources.identityGroup);
         drawCalls += drawIndexedGeometry(pass, batch, batch.instanceCount, 0, streams);
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
