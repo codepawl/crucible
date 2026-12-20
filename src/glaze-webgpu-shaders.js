@@ -47,6 +47,21 @@ import {
   hairFunctionsWgsl,
   worldDeformVertexWgsl,
 } from './glaze-webgpu-tags.js';
+import {
+  ALPHA_COVERAGE_DITHER_WGSL,
+  CANOPY_SURFACE_WGSL,
+  FOLIAGE_MIN_SKY_VISIBILITY,
+  FOLIAGE_SHADOW_BIAS_SCALE,
+  FOLIAGE_SUN_SPECULAR_SCALE,
+  IMPOSTOR_FRAGMENT_BLEND_WGSL,
+  IMPOSTOR_VERTEX_FUNCTIONS_WGSL,
+  INVERT_MAT4_COLUMN2_WGSL,
+  LEAF_TRANSMISSION_FUNCTIONS_WGSL,
+  SKY_LOOP_FUNCTIONS_WGSL,
+  WIND_FUNCTIONS_WGSL,
+  WIND_UNIFORMS_STRUCT_WGSL,
+  canopyLightWgsl,
+} from './glaze-webgpu-foliage.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
 
@@ -89,8 +104,9 @@ export const FRAME_UNIFORM_OFFSETS = Object.freeze({
   armorColorAndInspection: ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS + PROFILE_FLOATS,
   armorSurfaceAndDeform: ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS + PROFILE_FLOATS + 4,
   explosionCenter: ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS + PROFILE_FLOATS + 8,
+  windAndLoop: ENV_BLOCK_START + 24 + AREA_LIGHT_FLOATS + PROFILE_FLOATS + 12,
 });
-export const FRAME_UNIFORM_FLOATS = FRAME_UNIFORM_OFFSETS.explosionCenter + 4;
+export const FRAME_UNIFORM_FLOATS = FRAME_UNIFORM_OFFSETS.windAndLoop + 4;
 export const FRAME_UNIFORM_BYTES = FRAME_UNIFORM_FLOATS * 4;
 
 const FORMAT_NUMBER = value => (Number.isInteger(value) ? `${value}.0` : String(value));
@@ -223,7 +239,7 @@ const frameUniforms = extra => `struct FrameUniforms {
   environmentBounce: vec4<f32>,
   sunMapDirection: vec4<f32>,
   sunDiscRadiance: vec4<f32>,
-${AREA_LIGHT_STRUCT_WGSL}${PROFILE_TABLE_WGSL}${TAG_UNIFORMS_STRUCT_WGSL}${extra}};`;
+${AREA_LIGHT_STRUCT_WGSL}${PROFILE_TABLE_WGSL}${TAG_UNIFORMS_STRUCT_WGSL}${WIND_UNIFORMS_STRUCT_WGSL}${extra}};`;
 export const FRAME_UNIFORMS_WGSL = frameUniforms('');
 const LIGHT_FRAME_UNIFORMS_WGSL = frameUniforms('firstOrder: array<vec4<f32>, 4>,');
 
@@ -316,7 +332,7 @@ ${fullscreenTriangleHeader({ structName: 'SkyVertexOutput', depth: reversedDepth
 fn skyNoise(position: vec2<f32>) -> f32 {
   return sin(position.x * 2.1 + sin(position.y * 1.3)) * 0.5 + sin(position.y * 2.8 - position.x * 0.8) * 0.3;
 }
-
+${SKY_LOOP_FUNCTIONS_WGSL}
 @fragment
 fn fragmentMain(input: SkyVertexOutput) -> @location(0) vec4<f32> {
   let world = frame.inverseViewProjection * vec4<f32>(input.ndc, 1.0, 1.0);
@@ -331,6 +347,9 @@ fn fragmentMain(input: SkyVertexOutput) -> @location(0) vec4<f32> {
   color += vec3<f32>(0.30, 0.22, 0.12) * pow(sun, 8.0) * daylight;
   let cloudPosition = direction.xz / max(0.08, direction.y) * 0.5 + vec2<f32>(frame.skyTopAndTime.w * 0.006, 0.0);
   var cloud = smoothstep(0.1, 0.55, skyNoise(cloudPosition) + skyNoise(cloudPosition * 2.4) * 0.25);
+  if (frame.windAndLoop.w > 0.0) {
+    cloud = loopedCloudCover(direction, frame.skyTopAndTime.w, frame.windAndLoop.w);
+  }
   cloud *= smoothstep(0.02, 0.22, direction.y) * (1.0 - smoothstep(0.5, 0.95, direction.y));
   color = mix(color, mix(skyBottom, vec3<f32>(0.94, 0.93, 0.85), 0.7), cloud * 0.28 * daylight);
   let outputRgb = select(color, pow(max(color, vec3<f32>(0.0)), vec3<f32>(2.2)), frame.hdrAndEnvironment.x > 0.5);
@@ -376,10 +395,30 @@ fn fragmentMain(input: EnvBackgroundVertexOutput) -> @location(0) vec4<f32> {
 }`;
 }
 
+function shadowCanopyConfig(sway, impostor, needsUvOut) {
+  if (impostor) {
+    return {
+      head: `${INVERT_MAT4_COLUMN2_WGSL}${IMPOSTOR_VERTEX_FUNCTIONS_WGSL}`,
+      uvArg: '  @location(2) uv: vec2<f32>,\n',
+      step: `  let card = impostorCard(position, uv, instance.modelMatrix, inverseColumn2(frame.lightProjection), frame.skyTopAndTime.w, frame.windAndLoop.x * instance.normalColumn2.w);
+  let world = vec4<f32>(card.worldPosition, 1.0);${needsUvOut ? '\n  let shadowUv = card.atlasUv + step(vec2<f32>(0.5), card.viewBlend.xy) * card.viewBlend.zw;' : ''}`,
+    };
+  }
+  if (sway) {
+    return {
+      head: WIND_FUNCTIONS_WGSL,
+      uvArg: '  @location(2) uv: vec2<f32>,\n',
+      step: `  let world = vec4<f32>(assembledWorld.xyz + windOffset(position, assembledWorld.xyz, uv, instance.surfaceAndFlags.z, frame.skyTopAndTime.w, frame.windAndLoop.x * instance.normalColumn2.w, frame.windAndLoop.y, frame.explosionCenter.w), assembledWorld.w);${needsUvOut ? '\n  let shadowUv = uv;' : ''}`,
+    };
+  }
+  return { head: '', uvArg: '', step: `  let world = assembledWorld;${needsUvOut ? '\n  let shadowUv = uv;' : ''}` };
+}
+
 /** WGSL vertex + optional alpha-mask shadow pass shader using indirect visible instance indices. */
-export function createWebGpuShadowShader({ alphaMask = false, deformed = false, clip = false } = {}) {
+export function createWebGpuShadowShader({ alphaMask = false, deformed = false, clip = false, sway = false, impostor = false } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
   const clipBindings = clip ? CLIP_BINDINGS_WGSL : '';
+  const canopy = shadowCanopyConfig(sway, impostor, alphaMask);
   if (!alphaMask && clip) {
     // A caster that may be cut needs a fragment stage for the plane test, so the vertex stage also passes the world position.
     return `${FRAME_UNIFORMS_WGSL}
@@ -387,7 +426,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
-${clipBindings}${deformHead}
+${clipBindings}${deformHead}${canopy.head}
 struct ClipShadowOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) worldPosition: vec3<f32>,
@@ -396,11 +435,11 @@ struct ClipShadowOutput {
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @builtin(instance_index) instanceIndex: u32,
+${canopy.uvArg}  @builtin(instance_index) instanceIndex: u32,
 ${vertexIndexArg}) -> ClipShadowOutput {
   let instance = instances[visibleIndices[instanceIndex]];
   ${worldExpr}
-${ASSEMBLY_VERTEX_WGSL}  let world = assembledWorld;
+${ASSEMBLY_VERTEX_WGSL}${canopy.step}
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   return ClipShadowOutput(clipPosition, world.xyz);
@@ -417,15 +456,15 @@ ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
-${deformHead}
+${deformHead}${canopy.head}
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @builtin(instance_index) instanceIndex: u32,
+${canopy.uvArg}  @builtin(instance_index) instanceIndex: u32,
 ${vertexIndexArg}) -> @builtin(position) vec4<f32> {
   let instance = instances[visibleIndices[instanceIndex]];
   ${worldExpr}
-${ASSEMBLY_VERTEX_WGSL}  let world = assembledWorld;
+${ASSEMBLY_VERTEX_WGSL}${canopy.step}
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   return clipPosition;
@@ -438,7 +477,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-${clipBindings}${deformHead}
+${clipBindings}${deformHead}${canopy.head}
 struct ShadowVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
@@ -453,12 +492,12 @@ fn vertexMain(
 ${vertexIndexArg}) -> ShadowVertexOutput {
   let instance = instances[visibleIndices[instanceIndex]];
   ${worldExpr}
-${ASSEMBLY_VERTEX_WGSL}  let world = assembledWorld;
+${ASSEMBLY_VERTEX_WGSL}${canopy.step}
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   var output: ShadowVertexOutput;
   output.clipPosition = clipPosition;
-  output.textureUv = uv;
+  output.textureUv = shadowUv;
   output.alphaFlags = vec4<f32>(
     instance.alphaAndMaterial.x,
     instance.alphaAndMaterial.y,
@@ -481,9 +520,10 @@ fn fragmentMaskMain(input: ShadowVertexOutput) {${clip ? '\n  discardClipped(inp
 }
 
 /** WGSL translucent shadow tint pass matching `TINT_FRAGMENT_BRANCH` in `src/shaders.js`. */
-export function createWebGpuTintShadowShader({ deformed = false, clip = false } = {}) {
+export function createWebGpuTintShadowShader({ deformed = false, clip = false, sway = false, impostor = false } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
   const clipBindings = clip ? CLIP_BINDINGS_WGSL : '';
+  const canopy = shadowCanopyConfig(sway, impostor, true);
   return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -493,7 +533,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-${clipBindings}${deformHead}
+${clipBindings}${deformHead}${canopy.head}
 struct TintVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
@@ -510,12 +550,12 @@ fn vertexMain(
 ${vertexIndexArg}) -> TintVertexOutput {
   let instance = instances[visibleIndices[instanceIndex]];
   ${worldExpr}
-${ASSEMBLY_VERTEX_WGSL}  let world = assembledWorld;
+${ASSEMBLY_VERTEX_WGSL}${canopy.step}
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   var output: TintVertexOutput;
   output.clipPosition = clipPosition;
-  output.textureUv = uv;
+  output.textureUv = shadowUv;
   output.alphaFlags = vec4<f32>(
     instance.alphaAndMaterial.x,
     instance.alphaAndMaterial.y,
@@ -605,7 +645,7 @@ const FULL_REFLECTION = `  let levelMax = specularLevelMax();
  * frame, or WEBGPU_WETNESS_SHADER of src/glaze-webgpu-wetness-wgsl.js, so a dry frame compiles the same shader as before.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, waterMirror = null, cutout = false, reversedDepth = false, retro = 0, hair = false, pass = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, waterMirror = null, cutout = false, reversedDepth = false, retro = 0, hair = false, canopy = 0, pass = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header || wetness?.header || '';
@@ -616,25 +656,34 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading 
   const waterVertexAssign = water?.vertexAssign ?? '';
   const fogScale = water ? ` * (1.0 - ${water.fogOwned})` : '';
   const { deformHead, vertexIndexArg } = vertexDeformConfig(deformed);
+  const isImpostor = canopy >= 3;
+  const swayHead = canopy === 1 || canopy === 2 ? WIND_FUNCTIONS_WGSL : (isImpostor ? IMPOSTOR_VERTEX_FUNCTIONS_WGSL : '');
   const mutableWorld = Boolean(water?.vertexDisplace);
+  const windExpr = canopy === 1 || canopy === 2
+    ? 'windOffset(objectPosition, explodedWorld.xyz, uv, instance.surfaceAndFlags.z, frame.skyTopAndTime.w, frame.windAndLoop.x * instance.normalColumn2.w, frame.windAndLoop.y, frame.explosionCenter.w)'
+    : '';
+  const impostorWorld = `  let card = impostorCard(objectPosition, uv, instance.modelMatrix, frame.inverseViewProjection * vec4<f32>(0.0, 0.0, 1.0, 0.0), frame.skyTopAndTime.w, frame.windAndLoop.x * instance.normalColumn2.w);
+  let world = vec4<f32>(card.worldPosition, 1.0);
+`;
   const deformVertexBody = deformed
     ? `  let deformation = skinTransform(vertexIndex);
   let objectPosition = morphedPosition(position, vertexIndex);
-${worldDeformVertexWgsl('instance.modelMatrix * deformation * vec4<f32>(objectPosition, 1.0)', mutableWorld)}  let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));${water?.vertexDisplace ?? ''}`
+${isImpostor ? impostorWorld : worldDeformVertexWgsl('instance.modelMatrix * deformation * vec4<f32>(objectPosition, 1.0)', mutableWorld, windExpr)}  let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));${water?.vertexDisplace ?? ''}`
     : `  let objectPosition = position;
-${worldDeformVertexWgsl('instance.modelMatrix * vec4<f32>(position, 1.0)', mutableWorld)}  let deformedNormal = normal;${water?.vertexDisplace ?? ''}`;
+${isImpostor ? impostorWorld : worldDeformVertexWgsl('instance.modelMatrix * vec4<f32>(position, 1.0)', mutableWorld, windExpr)}  let deformedNormal = normal;${water?.vertexDisplace ?? ''}`;
   // Box mapping reads metres along the object's own axes, so a pattern follows its node and ignores scale (src/shaders.js).
   const textureUvOutput = retro === 2 ? '\n  @location(3) @interpolate(linear) textureUv: vec2<f32>,' : '\n  @location(3) textureUv: vec2<f32>,';
   const uvOutputField = hasBaseMap
-    ? textureUvOutput + '\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,' + (lightMap ? LIGHT_VERTEX_OUTPUT_WGSL : '')
-    : '';
-  const uvLocationArg = hasBaseMap ? '\n  @location(2) uv: vec2<f32>,' + (lightMap ? LIGHT_VERTEX_INPUT_WGSL : '') : '';
+    ? textureUvOutput + '\n  @location(4) @interpolate(perspective, centroid) boxPosition: vec3<f32>,\n  @location(5) @interpolate(perspective, centroid) boxNormal: vec3<f32>,' + (lightMap ? LIGHT_VERTEX_OUTPUT_WGSL : '') + (isImpostor ? '\n  @location(11) cardViewBlend: vec4<f32>,' : '')
+    : (canopy === 1 ? textureUvOutput : (isImpostor ? '\n  @location(11) cardViewBlend: vec4<f32>,' : ''));
+  const uvLocationArg = hasBaseMap || canopy > 0 ? '\n  @location(2) uv: vec2<f32>,' + (hasBaseMap && lightMap ? LIGHT_VERTEX_INPUT_WGSL : '') : '';
+  const uvValueExpr = isImpostor ? 'card.atlasUv' : 'uv';
   const uvAssign = hasBaseMap
     ? `
-  output.textureUv = uv;
+  output.textureUv = ${uvValueExpr};
   output.boxPosition = objectPosition * vec3<f32>(length(instance.modelMatrix[0].xyz), length(instance.modelMatrix[1].xyz), length(instance.modelMatrix[2].xyz));
-  output.boxNormal = deformedNormal;${lightMap ? LIGHT_VERTEX_ASSIGN_WGSL : ''}`
-    : '';
+  output.boxNormal = deformedNormal;${lightMap ? LIGHT_VERTEX_ASSIGN_WGSL : ''}${isImpostor ? '\n  output.cardViewBlend = card.viewBlend;' : ''}`
+    : (canopy === 1 ? '\n  output.textureUv = uv;' : (isImpostor ? '\n  output.cardViewBlend = card.viewBlend;' : ''));
   if (detail && !hasBaseMap) throw new Error('A detail normal map is drawn by the textured shader. Fix: pass hasBaseMap: true with detail: true.');
   // `height` is the parallax source of src/glaze-webgpu-height-wgsl.js: a renderer without a height map never loads it.
   if (tangents && !hasBaseMap) throw new Error('Supplied tangents need the textured shader. Fix: pass hasBaseMap: true with tangents: true.');
@@ -663,7 +712,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(7) var tintShadowMap: texture_2d<f32>;
 ${PROBE_BINDINGS_WGSL}${LOCAL_SHADOW_BINDINGS_WGSL}${cascades ? cascades.bindings : ''}${waterMirror?.bindings ?? ''}${wetness?.bindings ?? ''}${pass?.frameBindings ?? ''}@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
-${wear ? batchBindingsWgsl(WEAR_FIELDS_WGSL) : clip ? CLIP_BINDINGS_WGSL : ''}${water?.bindings ?? ''}${pass?.instanceBindings ?? ''}${baseBindings}${hasBaseMap ? (height?.functions ?? '') : ''}${deformHead}${wetness?.functions ?? (wear ? WEAR_NOISE_WGSL : '')}${waterMirror?.functions ?? ''}${pass?.helperFunctions ?? ''}
+${wear ? batchBindingsWgsl(WEAR_FIELDS_WGSL) : clip ? CLIP_BINDINGS_WGSL : ''}${water?.bindings ?? ''}${pass?.instanceBindings ?? ''}${baseBindings}${hasBaseMap ? (height?.functions ?? '') : ''}${deformHead}${swayHead}${wetness?.functions ?? (wear ? WEAR_NOISE_WGSL : '')}${waterMirror?.functions ?? ''}${pass?.helperFunctions ?? ''}
 const PI: f32 = 3.14159265359;
 const ENVIRONMENT_LOOKUP_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_LOOKUP_WIDTH}.0, ${ENVIRONMENT_LOOKUP_HEIGHT}.0);
 const ENVIRONMENT_IRRADIANCE_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_IRRADIANCE_WIDTH}.0, ${ENVIRONMENT_IRRADIANCE_HEIGHT}.0);
@@ -693,7 +742,7 @@ ${deformVertexBody}${rankedPositionWgsl(reversedDepth)}${retro > 0 ? RETRO_VERTE
   var output: VertexOutput;
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
-  output.worldNormal = normalize(normalMatrix * deformedNormal);
+  output.worldNormal = ${isImpostor ? 'card.cardNormal' : 'normalize(normalMatrix * deformedNormal)'};
   output.instanceId = instanceId;${uvAssign}${wear ? WEAR_VERTEX_WGSL : ''}${groundVisibility ? '\n  output.groundSky = groundSky;' : ''}${vertexColors ? '\n  output.vertexTint = vertexTint;' : ''}${waterVertexAssign}${tangents ? tangentVertexAssignWgsl(deformed) : ''}
   return output;
 }
@@ -732,7 +781,7 @@ fn illuminate(
   let denominator = normalHalf * normalHalf * (alpha * alpha - 1.0) + 1.0;
   let distribution = alpha * alpha / max(PI * denominator * denominator, 0.00001);
 ${lightShading ? LIGHT_VISIBILITY : FULL_VISIBILITY}  let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance, grazingReflectance);
-  let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade;
+  let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade${canopy >= 2 ? ` * ${FOLIAGE_SUN_SPECULAR_SCALE}` : ''};
   let diffuse = (vec3<f32>(1.0) - reflectance) * (1.0 - metallic) * color / PI;
   let incident = radiance * normalLight;
   return LitContribution((diffuse + specular) * incident, specular * incident);
@@ -789,7 +838,7 @@ fn environmentLighting(
 ) -> LitContribution {
   let singleScatter = baseReflectance * brdfLookup.x + grazingReflectance * brdfLookup.y;
   // The fade scales the specular colour itself, as WebGL2 scales specularWeight, so the faded energy goes back to the diffuse term.
-  let specularColor = singleScatter * directSpecularGain * normalMapSpecularFade;
+  let specularColor = singleScatter * directSpecularGain * normalMapSpecularFade${canopy > 0 ? ' * 0.3' : ''};
 ${lightShading ? LIGHT_REFLECTION : FULL_REFLECTION}
   return LitContribution(specular + diffuse, specular);
 }
@@ -806,7 +855,7 @@ fn shadowVisibility(worldPosition: vec3<f32>, normal: vec3<f32>, shadowBlind: bo
     return 1.0;
   }
   let cosine = max(dot(normal, normalize(frame.lightDirectionAndBias.xyz)), 0.05);
-  let bias = frame.lightDirectionAndBias.w * clamp(sqrt(1.0 - cosine * cosine) / cosine, 0.25, 4.0);
+  let bias = frame.lightDirectionAndBias.w * clamp(sqrt(1.0 - cosine * cosine) / cosine, 0.25, 4.0)${canopy === 2 ? ` * ${FOLIAGE_SHADOW_BIAS_SCALE}.0` : ''};
 ${lightShading ? LIGHT_SHADOW : FULL_SHADOW}
 }
 
@@ -822,7 +871,7 @@ fn tintedShadowTransmittance(worldPosition: vec3<f32>, normal: vec3<f32>, shadow
     return vec3<f32>(1.0);
   }
   let cosine = max(dot(normal, normalize(frame.lightDirectionAndBias.xyz)), 0.05);
-  let bias = frame.lightDirectionAndBias.w * clamp(sqrt(1.0 - cosine * cosine) / cosine, 0.25, 4.0);
+  let bias = frame.lightDirectionAndBias.w * clamp(sqrt(1.0 - cosine * cosine) / cosine, 0.25, 4.0)${canopy === 2 ? ` * ${FOLIAGE_SHADOW_BIAS_SCALE}.0` : ''};
   let mapSize = textureDimensions(tintShadowMap, 0);
   let texelCoord = clamp(vec2<i32>(projectedUv * vec2<f32>(mapSize)), vec2<i32>(0), vec2<i32>(mapSize) - vec2<i32>(1));
   let nearestCaster = textureLoad(tintShadowMap, texelCoord, 0).a;
@@ -876,17 +925,17 @@ ${PROFILE_GAIN_WGSL}
 fn pointLightRadiusAt(index: u32) -> f32 {
   return frame.pointRadiiPacked[index >> 2u][index & 3u];
 }
-${hair ? hairFunctionsWgsl(Boolean(cascades)) : ''}
+${hair ? hairFunctionsWgsl(Boolean(cascades)) : ''}${canopy >= 2 ? LEAF_TRANSMISSION_FUNCTIONS_WGSL : ''}
 @fragment
 fn fragmentMain(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
-${clip ? '  discardClipped(input.worldPosition);\n' : ''}${waterMirror?.clipDiscard ?? ''}${baseSampleLine}  let instance = instances[input.instanceId];
+${clip ? '  discardClipped(input.worldPosition);\n' : ''}${waterMirror?.clipDiscard ?? ''}${baseSampleLine}${isImpostor && hasBaseMap ? IMPOSTOR_FRAGMENT_BLEND_WGSL : ''}  let instance = instances[input.instanceId];
   let hasBaseMapFlag = instance.emissiveAndBaseMap.w > 0.5;
   let textureAlpha = ${textureAlphaExpr};
   let alphaMode = ${cutout ? '1.0' : 'instance.alphaAndMaterial.z'};
   let opacity = instance.alphaAndMaterial.x;
   let alphaCutoff = ${cutout ? '0.999' : 'instance.alphaAndMaterial.y'};
   var alpha = 1.0;
-  if (alphaMode > 0.5) {
+${canopy > 0 ? ALPHA_COVERAGE_DITHER_WGSL : '  '}if (alphaMode > 0.5) {
     let rawAlpha = opacity * textureAlpha${vertexColors ? ' * input.vertexTint.a' : ''};
     if (alphaMode > 1.5) {
 ${pass ? pass.idBlendCutout : '      alpha = rawAlpha;'}
@@ -899,10 +948,7 @@ ${pass ? pass.idBlendCutout : '      alpha = rawAlpha;'}
   }
 
   var normal = normalize(input.worldNormal);
-  if (instance.normalColumn0.w > 0.5 && !frontFacing) {
-    normal = -normal;
-  }
-  let eye = frame.eyeAndExposure.xyz;
+${canopy > 0 ? '' : '  if (instance.normalColumn0.w > 0.5 && !frontFacing) {\n    normal = -normal;\n  }\n'}  let eye = frame.eyeAndExposure.xyz;
   let exposure = frame.eyeAndExposure.w;
   let hdrEnabled = frame.hdrAndEnvironment.x;
   let viewDirection = normalize(eye - input.worldPosition);
@@ -951,7 +997,7 @@ ${hasBaseMap ? materialMapRoughnessWgsl(wear) : ''}${wear ? WEAR_SURFACE_WGSL : 
   }
   let shadowBlind = instance.surfaceAndFlags.w > 0.5 || frame.ambientAndWorld.w > 0.5;
 ${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${hair && !pass ? HAIR_BRANCH_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
-${groundDetail ? GROUND_SURFACE_WGSL : ''}${wetness ? wetness.surface({ hasBaseMap, height, groundVisibility }) : ''}${pass?.lightingSurface ?? ''}  let dielectric = vec3<f32>(instance.coatLobe.zw, instance.lightLinkingSlot.z);
+${canopy === 1 || canopy === 2 || canopy === 4 ? CANOPY_SURFACE_WGSL : ''}${groundDetail ? GROUND_SURFACE_WGSL : ''}${wetness ? wetness.surface({ hasBaseMap, height, groundVisibility }) : ''}${pass?.lightingSurface ?? ''}  let dielectric = vec3<f32>(instance.coatLobe.zw, instance.lightLinkingSlot.z);
   let baseReflectance = mix(dielectric, color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
   let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
@@ -1043,7 +1089,7 @@ ${lightLinkSkipWgsl(SPOT_FIRST_BIT)}    let offset = frame.spotPositions[index].
   }
 
 ${AREA_LIGHT_LOOP_WGSL}  var occlusion = 1.0;
-${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}${groundVisibility ? '  occlusion *= input.groundSky;\n' : ''}${wetness?.occlusion ?? ''}${pass?.envLightDecl ?? ''}  var reflected = reflect(-viewDirection, normal);
+${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}${groundVisibility ? (canopy >= 2 ? `  occlusion *= mix(input.groundSky, max(input.groundSky, ${FOLIAGE_MIN_SKY_VISIBILITY}), 1.0 - visibility);\n` : '  occlusion *= input.groundSky;\n') : ''}${wetness?.occlusion ?? ''}${pass?.envLightDecl ?? ''}  var reflected = reflect(-viewDirection, normal);
   reflected = probeSampleDirection(reflected, input.worldPosition);
   if (environmentEnabled) {
     occlusion *= mix(1.0, mix(0.25, 1.0, visibility), room * (1.0 - metallic));
@@ -1077,11 +1123,11 @@ ${pass?.envLightIbl ?? ''}    let keyReach = visibility * smoothstep(0.0, 0.12, 
     if (probeActive()) {
       surroundings = environmentRadiance(reflected, roughness * specularLevelMax()) / probeSurroundingsWeight(daylight, worldMode);
     }
-    let surroundingsSpecular = surroundings * reflectance * (1.0 - roughness * 0.55) * mix(1.0, 0.5 * daylight, worldMode) * occlusion * ambientIntensity;
+    let surroundingsSpecular = surroundings * reflectance${canopy > 0 ? ' * 0.3' : ''} * (1.0 - roughness * 0.55) * mix(1.0, 0.5 * daylight, worldMode) * occlusion * ambientIntensity;
     radiance += surroundingsSpecular;
     blendSpecular += surroundingsSpecular;
 ${pass?.envLightStudio ? pass.envLightStudio : '    radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;\n'}  }
-${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${groundDetail ? MOSS_LIGHT_WGSL : ''}${waterMirror?.stateVars ?? ''}${wetness?.worldLight ?? ''}${SHEEN_CALL_WGSL}${clearCoatCallWgsl(wear)}  radiance += emission;
+${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${groundDetail ? MOSS_LIGHT_WGSL : ''}${canopy > 0 ? canopyLightWgsl({ canopy, cascades: Boolean(cascades) }) : ''}${waterMirror?.stateVars ?? ''}${wetness?.worldLight ?? ''}${SHEEN_CALL_WGSL}${clearCoatCallWgsl(wear)}  radiance += emission;
 ${waterMirror?.afterEmission ?? ''}${water?.afterEmission ?? ''}${waterMirror?.waterHook ?? ''}${water?.finalBlock ?? ''}${FIRE_SMOKE_FRAGMENT_WGSL}${pass?.worldFinal ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);

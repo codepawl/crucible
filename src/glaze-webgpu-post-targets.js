@@ -286,6 +286,7 @@ export const postTargetMethods = {
       lightMap: batch.hasLightMap,
       retro: batch.retro,
       hair: batch.hair,
+      canopy: batch.canopy,
       colorFormat,
       depthFormat: this.depthFormat,
       samples,

@@ -1,4 +1,5 @@
 import { TERRAIN_NOISE_WGSL } from './glaze-webgpu-terrain-noise.js';
+import { LOOP_FUNCTIONS_WGSL } from './glaze-webgpu-foliage.js';
 // WGSL of the water tag on WebGPU (#4364): ports `worldMaterialSlots` in src/world-material-shader.js for opaque,
 // additive and blended (refractive) water, contact foam, underwater absorption/caustics, wind ripples, foam veins,
 // ramps and glint. Spliced into src/glaze-webgpu-shaders.js in the same order as WebGL2.
@@ -306,7 +307,8 @@ fn waterContactFoam(surfacePosition: vec3<f32>, noiseValue: f32, fragCoord: vec2
 `;
 
 const SURFACE_FUNCTIONS = `
-${TERRAIN_NOISE_WGSL}fn waterWaveVisibility(footprint: f32, wavenumber: f32) -> f32 {
+${LOOP_FUNCTIONS_WGSL}${TERRAIN_NOISE_WGSL}// How much of a wave one pixel still shows: sinc of the pixel's size in wavelengths.
+fn waterWaveVisibility(footprint: f32, wavenumber: f32) -> f32 {
   let phaseSpan = clamp(footprint * wavenumber * 0.5, 0.0001, 3.14159265);
   return sin(phaseSpan) / phaseSpan;
 }
@@ -325,7 +327,8 @@ fn waterDetailSlope(position: vec2<f32>, positionDx: vec2<f32>, positionDy: vec2
     let visible = waterWaveVisibility(footprint, wavenumber);
     let drift = terrainNoise(position * wavenumber * 0.09 + vec2<f32>(f32(index) * 9.17)).x - 0.5;
     let strength = 0.15 + 1.7 * terrainNoise(position * wavenumber * 0.06 + vec2<f32>(f32(index) * 23.9 + 4.0)).x;
-    let turned = time * water.ripples.y * sqrt(9.81 * wavenumber);
+    let waterLoop = frame.windAndLoop.z;
+    let turned = select(time * water.ripples.y * sqrt(9.81 * wavenumber), loopClock(time, waterLoop) * loopRate(water.ripples.y * sqrt(9.81 * wavenumber), waterLoop, 1.0), waterLoop > 0.0);
     let phase = dot(position, direction) * wavenumber + turned + f32(index) * 1.7 + drift * 5.0;
     let amplitude = 0.085 * pow(wavenumber / 2.1, -0.3) * strength * water.ripples.x;
     slope += direction * cos(phase) * amplitude * visible;
@@ -417,7 +420,14 @@ fn waterGlintSparkles(surfaceNormal: vec3<f32>, viewDirection: vec3<f32>, sunDir
 `;
 
 const VERTEX_SWELL = `
-  world = vec4<f32>(world.x, world.y + sin(world.x * 1.4 + frame.skyTopAndTime.w * 0.8) * 0.025 + sin(world.z * 1.8 - frame.skyTopAndTime.w * 1.0) * 0.02, world.z, world.w);`;
+  {
+    let waterLoop = frame.windAndLoop.z;
+    let swellClock = select(frame.skyTopAndTime.w, frame.skyTopAndTime.w - waterLoop * floor(frame.skyTopAndTime.w / waterLoop), waterLoop > 0.0);
+    let swellTurn = 6.2831853 / max(waterLoop, 1e-6);
+    let rateX = select(0.8, max(1.0, floor(0.8 / swellTurn + 0.5)) * swellTurn, waterLoop > 0.0);
+    let rateZ = select(1.0, max(1.0, floor(1.0 / swellTurn + 0.5)) * swellTurn, waterLoop > 0.0);
+    world = vec4<f32>(world.x, world.y + sin(world.x * 1.4 + swellClock * rateX) * 0.025 + sin(world.z * 1.8 - swellClock * rateZ) * 0.02, world.z, world.w);
+  }`;
 
 const STATE = `  var waterFoam = 0.0;
   var waterContactShare = 0.0;
@@ -460,7 +470,9 @@ function surfaceBlock(refractive) {
     let positionDy = waterPositionDy;
     let swellVisibleX = waterWaveVisibility(abs(positionDx.x) + abs(positionDy.x), 1.4);
     let swellVisibleZ = waterWaveVisibility(abs(positionDx.y) + abs(positionDy.y), 1.8);
-    var rippleTilt = vec3<f32>(-cos(worldPosition.x * 1.4 + waterTime * 0.8) * 0.035 * swellVisibleX, 0.0, -cos(worldPosition.z * 1.8 - waterTime * 1.0) * 0.036 * swellVisibleZ);
+    let waterLoop = frame.windAndLoop.z;
+    let swellClock = loopClock(waterTime, waterLoop);
+    var rippleTilt = vec3<f32>(-cos(worldPosition.x * 1.4 + swellClock * loopRate(0.8, waterLoop, 1.0)) * 0.035 * swellVisibleX, 0.0, -cos(worldPosition.z * 1.8 - swellClock * loopRate(1.0, waterLoop, 1.0)) * 0.036 * swellVisibleZ);
     let rippleOrigin = water.rippleSource.xyz;
     let radius = length(worldPosition.xz - rippleOrigin.xz);
     let age = waterTime - water.rippleSource.w;

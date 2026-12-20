@@ -130,7 +130,7 @@ test('the foam reads the sky visibility of each vertex, and open sky with none',
 
 test('the water surface moves its vertices with the same swell as the WebGL2 vertex shader', () => {
   const glslVertex = createVertexShader(['water']);
-  const swell = 'sin(world.x * 1.4 + frame.skyTopAndTime.w * 0.8) * 0.025 + sin(world.z * 1.8 - frame.skyTopAndTime.w * 1.0) * 0.02';
+  const swell = 'sin(world.x * 1.4 + swellClock * rateX) * 0.025 + sin(world.z * 1.8 - swellClock * rateZ) * 0.02';
   assert.ok(waterShaderParts({ surface: true }).vertexDisplace.includes(swell));
   assert.match(glslVertex, /sin\(world\.x \* 1\.4 \+ swellClock \* loopRate\(0\.8[^)]*\)\) \* 0\.025 \+ sin\(world\.z \* 1\.8 - swellClock \* loopRate\(1\.0[^)]*\)\) \* 0\.02/);
   assert.equal(waterShaderParts({ surface: false }).vertexDisplace, '', 'a part under the water keeps its shape');
