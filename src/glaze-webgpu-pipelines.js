@@ -185,7 +185,7 @@ function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBias
 export function createWebGpuBasePipelines(
   device,
   layouts,
-  { colorFormat, swapFormat, depthFormat, samples, hdr, viewTransform, depthBias, depthBiasSlopeScale, clip = false },
+  { colorFormat, swapFormat, depthFormat, samples, hdr, transparent, viewTransform, depthBias, depthBiasSlopeScale, clip = false },
 ) {
   const { shadowPipeline, shadowMaskPipeline } = shadowPipelineEntries(device, layouts, {
     deformed: false,
@@ -220,7 +220,7 @@ export function createWebGpuBasePipelines(
   if (hdr) {
     const postModule = device.createShaderModule({
       label: 'glaze-webgpu-post',
-      code: createWebGpuPostShader({ viewTransform }),
+      code: createWebGpuPostShader({ viewTransform, transparent }),
     });
     postPipeline = device.createRenderPipeline({
       label: 'glaze-webgpu-post-pipeline',
