@@ -59,13 +59,18 @@ export function rankIslands(views, accurate, notes) {
   let candidates = pairs * 2;
   let boxes = accurate ? 64000000 : 4000000;
   const total = views.reduce((sum, view) => sum + view.geometry.indices.length / 3, 0);
+  // Keep the same comparison budgets. For large rigid assemblies of small
+  // meshes the part sweep can fit more triangles into the first realtime frame.
+  const smallParts = total > 32768 && views.every(view =>
+    view.geometry === view.source?.geometry && view.geometry.indices.length <= 96);
+  if (smallParts && !accurate) triangles = 65536;
   const groups = total > POSE_BUDGET.triangleBudget ? islands(views) : [views];
   for (const group of groups) {
     if (triangles <= 0 || boxes <= 0 || pairs <= 0 || candidates <= 0) {
       for (const view of group) notes.push({ reason: 'unchecked', part: view.name, triangles: view.geometry.indices.length / 3 });
       continue;
     }
-    const pose = { moving: new Set(group), base: new Map(), originals: new Map(), selection: new Map(), frameRanks, wide: wideRanks, boxBudget: boxes };
+    const pose = { moving: new Set(group), base: new Map(), originals: new Map(), selection: new Map(), frameRanks, wide: wideRanks, boxBudget: boxes, smallParts };
     if (!accurate && group.length > 1) {
       const entries = new Map(group.map(view => [view, view]));
       for (const note of selectContacts(entries, pose, combinedBounds(group))) notes.push(note);

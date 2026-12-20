@@ -87,13 +87,14 @@ async function measure({ name, width, backend, mode, samples, warmup }) {
 }
 
 const output = resolve(process.env.OUT ?? 'artifacts/depth-bench');
-function list(key, fallback) {
+function list(key, fallback, allowed = fallback) {
   const values = (process.env[key] ?? fallback).split(',');
-  if (values.some(value => !fallback.split(',').includes(value))) throw Error('Choose ' + key + ' from ' + fallback);
+  if (values.some(value => !allowed.split(',').includes(value))) throw Error('Choose ' + key + ' from ' + allowed);
   return [...new Set(values)];
 }
 const cases = [];
-for (const name of list('SCENES', 'long-street,lit-interior,transparent-shadow,glass')) {
+const referenceScenes = 'long-street,lit-interior,transparent-shadow,glass';
+for (const name of list('SCENES', referenceScenes, referenceScenes + ',megacity-dusk')) {
   for (const width of list('WIDTHS', '1920,2560,3840').map(Number)) {
     for (const backend of list('BACKENDS', 'webgpu,webgl2')) {
       for (const mode of list('MODES', 'realtime,accurate')) cases.push({ name, width, backend, mode });

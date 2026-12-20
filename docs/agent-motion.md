@@ -98,11 +98,16 @@ Camera moves reuse contact ranks while parts stay still. A changed transform or 
 An unmodified sphere or unbevelled box needs at most one transparency layer per visible side.
 The engine checks positions and indices before using this shortcut. Other meshes retain the general layer search.
 
+For large rigid assemblies, the engine compares part bounds before checking individual triangles.
+When every part has at most 32 triangles, realtime can check up to 65,536 triangles within its usual comparison budget.
+The first frame still pays for the search. A moving part can trigger it again.
+
 WebGL2 reuses the two layer textures and depth buffer until the target size or glass storage changes.
 At 3840 by 2160, these three full-size buffers occupy about 95 MiB.
 
 Run `node bench/runtime/depth-modes.mjs` in the repository root with Chrome installed to measure both modes on both backends.
 It writes stills and frame timings to `artifacts/depth-bench` for four reference scenes at 1080p, 1440p and 2160p.
+Set `SCENES` to `megacity-dusk` to measure the larger city separately.
 Set `BASELINE` to a second checkout with dependencies installed to alternate the two versions for each case.
 Each measurement includes the wait for GPU completion. The timings describe frame latency and include synchronization overhead.
 

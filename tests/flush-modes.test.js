@@ -18,6 +18,8 @@ import { crowdTransform } from '../src/flush-crowd-transform.js';
 import { blockCapacity, depthBlock } from '../src/glaze-webgpu-depth-block.js';
 import { setCrowdFlushSampler } from '../src/flush-frame.js';
 import { orderedRuns } from '../src/flush-mode.js';
+import { findFlushPairsSteps } from '../src/flush-search.js';
+import { drainSteps } from '../src/flush-search-runner.js';
 import { rankIslands, wideRanks } from '../src/flush-islands.js';
 import { layerPlan } from '../src/glaze-webgpu-layer-plan.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
@@ -142,6 +144,47 @@ test('WebGL2 reuses layer storage and refreshes changing indirect light samples'
   assert.equal(renderer.peelTargets, null);
   assert.equal(textures, 0);
   assert.equal(renderer.renderTargets.report().totalBytes, 0);
+});
+
+test('large rigid assemblies check the last small part under the realtime box budget', () => {
+  const geometry = box(0);
+  const views = [];
+  for (let i = 0; i < 2800; i++) {
+    const matrix = mat4.fromTranslation(mat4.create(), [0, 0, 2 * i]);
+    const source = { geometry, matrix, material: {}, name: 'block' + i };
+    views.push({ ...source, source });
+  }
+  // A wide floor keeps the assembly in one island, even along its long axis.
+  const ground = { ...views[0], name: 'ground', matrix: mat4.fromScaling(mat4.create(), [20000, 1, 12000]) };
+  ground.matrix[13] = -1;
+  views.unshift({ ...ground, source: ground });
+  const last = { ...views.at(-1), name: 'duplicate' };
+  views.push({ ...last, source: last });
+  for (const accurate of [false, true]) {
+    const notes = [];
+    const ranks = rankIslands(views, accurate, notes);
+    assert.deepEqual(notes, []);
+    assert.ok(ranks.get(views.at(-1)).every(value => value === 1));
+  }
+});
+
+test('a part sweep preserves triangle contacts and reports exhausted work budgets', () => {
+  const parts = Array.from({ length: 40 }, (_, index) => {
+    const matrix = mat4.fromTranslation(mat4.create(), [index % 3, 0, index % 4]);
+    mat4.rotateY(matrix, matrix, index % 5);
+    return { matrix, geometry: box(0), material: { doubleSided: true }, name: 'part' + index };
+  });
+  const find = (smallParts, boxBudget) => drainSteps(findFlushPairsSteps(parts, {}, { smallParts, boxBudget }));
+  const sweep = find(true, 1000000);
+  assert.ok(sweep.pairs.length > 0);
+  assert.equal(sweep.truncated, false);
+  assert.deepEqual(sweep.pairs, find(false, 1000000).pairs);
+  for (const limit of [0, 1, 100]) {
+    const limited = find(true, limit);
+    assert.equal(limited.truncated, true);
+    assert.equal(limited.boxTests, limit);
+    assert.ok(limited.truncatedAt);
+  }
 });
 
 function tile(name, x, size, side = 1) {

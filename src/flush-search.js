@@ -815,7 +815,11 @@ export function* findFlushPairsSteps(parts, options = {}, posed = false) {
   if (table.count < 2) return result;
   yield;
   if (posed) {
-    searchPose(table, entries, sceneBounds, reach, pairBudget, testedPairLimit, result, posed.boxBudget);
+    if (posed.smallParts) {
+      const test = createPairTest(table, entries, reach, pairBudget, testedPairLimit, result);
+      const margin = reach + PART_BOX_SLACK * boundsDiagonal(sceneBounds);
+      sweepParts(table, entries, margin, reach, test, posed.boxBudget, result);
+    } else searchPose(table, entries, sceneBounds, reach, pairBudget, testedPairLimit, result, posed.boxBudget);
     result.pairs.sort((first, second) => first.first - second.first || first.second - second.second);
     return result;
   }
@@ -832,6 +836,58 @@ export function* findFlushPairsSteps(parts, options = {}, posed = false) {
   result.pairs.sort((first, second) => first.first - second.first || first.second - second.second);
   rememberSearch({ signatures, starts: table.starts, pairs: result.pairs, testedPairs: result.testedPairs, reach, complete: !result.truncated && unchecked.length === 0, limitsKey });
   return result;
+}
+
+// A long street or a city can contain thousands of small meshes. Test each
+// pair of part boxes once before spending work on the triangles inside them.
+// Choose the widest spread of centres so a huge floor cannot dictate the axis.
+function sweepParts(table, entries, margin, reach, test, budget, result) {
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  for (const { bounds } of entries) {
+    for (let axis = 0; axis < 3; axis++) {
+      const center = bounds[axis] + bounds[axis + 3];
+      low[axis] = Math.min(low[axis], center);
+      high[axis] = Math.max(high[axis], center);
+    }
+  }
+  const spans = high.map((value, axis) => value - low[axis]);
+  const axis = spans.indexOf(Math.max(...spans));
+  const order = entries.map((entry, index) => index).sort((a, b) => entries[a].bounds[axis] - entries[b].bounds[axis]);
+  const { starts, boxes } = table;
+  const ids = Uint32Array.from({ length: table.count }, (_, index) => index);
+  let remaining = budget;
+  outer: for (let index = 0; index < order.length; index++) {
+    const first = order[index];
+    const bounds = entries[first].bounds;
+    for (let next = index; next < order.length; next++) {
+      const second = order[next];
+      const other = entries[second].bounds;
+      if (other[axis] > bounds[axis + 3] + margin) break;
+      if (!remaining) {
+        result.truncated = true;
+        result.truncatedAt = entries[first].part.name;
+        break outer;
+      }
+      remaining--;
+      if (!boundsNear(bounds, other, margin)) continue;
+      for (let id = starts[first]; id < starts[first + 1]; id++) {
+        const from = first === second ? id + 1 : starts[second];
+        const end = starts[second + 1];
+        const limit = Math.min(end, from + remaining);
+        remaining -= measureCandidates(test, boxes, id, ids, from, reach, 0, 0, false, limit);
+        if (result.truncated) break outer;
+        if (limit < end) {
+          result.truncated = true;
+          result.truncatedAt = entries[first].part.name;
+          break outer;
+        }
+      }
+    }
+  }
+  result.boxTests = budget - remaining;
+  result.searched = table.count;
+  result.testedPairs = test.testedCount();
 }
 
 // For a small moving neighbourhood, sweep once along the widest axis. This avoids rebuilding the normal grids every
