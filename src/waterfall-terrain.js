@@ -88,14 +88,66 @@ function launch(section, landing, span) {
   };
 }
 
+// Solve the fast branch of the specific energy equation. Include the
+// kinetic head lost in the receiving basin and a local drag coefficient.
+function fromHead(shelf, flowRate, head, loss) {
+  if (shelf.speed !== undefined || shelf.downwardSpeed !== undefined) {
+    throw new RangeError('Omit shelf speeds when supplying a head.');
+  }
+  const { columns, positions } = shelf;
+  const trial = survey({ ...shelf, speed: 1 }, flowRate);
+  const gravity = 9.81;
+  const minimum = Math.min(...trial.rim.map(point => point.height));
+  if (head <= minimum) throw new RangeError('Raise the supply head above the shelf.');
+  let speed = Math.sqrt(2 * gravity * (head - minimum) / (1 + loss));
+  let result;
+  for (let iteration = 0; iteration < 32; iteration++) {
+    result = survey({ ...shelf, speed }, flowRate);
+    const available = head - result.level;
+    if (available <= 0) throw new RangeError('Increase supply head or reduce the flow rate.');
+    const next = Math.sqrt(2 * gravity * available / (1 + loss));
+    if (Math.abs(next - speed) < 1e-8) break;
+    speed = next;
+    if (iteration === 31) throw new RangeError('The requested flow exceeds the available head.');
+  }
+  let slope = 0;
+  let wet = 0;
+  for (let i = 0; i <= columns; i++) {
+    const point = result.rim[i];
+    const depth = Math.max(0, result.level - point.height);
+    const run = point.z - positions[3 * i + 2];
+    if (run <= 0 || !depth) continue;
+    slope += depth * Math.max(0, (positions[3 * i + 1] - point.height) / run);
+    wet += depth;
+  }
+  const downwardSpeed = Math.max(.001, speed * slope / Math.max(1e-9, wet));
+  return survey({ ...shelf, speed, downwardSpeed }, flowRate);
+}
+
 /** Recompute when the discharge or rock topography changes. Units are metres and seconds. */
 export function solveWaterfallTerrain(options) {
-  rejectUnknownKeys(options, ['shelves', 'poolLevel', 'flowRate'], 'terrain waterfall');
+  rejectUnknownKeys(options, ['shelves', 'poolLevel', 'flowRate', 'supplyHead', 'loss', 'retention'], 'terrain waterfall');
   const { shelves, poolLevel, flowRate } = options;
   boundedNumber(poolLevel, 'poolLevel', -1000, 1000, 0);
   boundedNumber(flowRate, 'flowRate', 1e-9, 100, .001);
   if (!Array.isArray(shelves) || !shelves.length || shelves.length > 16) throw new RangeError('Pass 1 to 16 shelves.');
-  const sections = shelves.map(shelf => survey(shelf, flowRate));
+  let { supplyHead } = options;
+  const { loss = .25, retention = .4 } = options;
+  boundedNumber(loss, 'loss', 0, 100, .25);
+  boundedNumber(retention, 'retention', 0, 1, .4);
+  if (supplyHead !== undefined) boundedNumber(supplyHead, 'supplyHead', -1000, 1000, 1);
+  let upstream;
+  const sections = shelves.map(shelf => {
+    if (supplyHead === undefined) return survey(shelf, flowRate);
+    if (upstream) {
+      const kinetic = upstream.speed ** 2 / (2 * 9.81);
+      const drop = Math.max(0, upstream.level - survey({ ...shelf, speed: upstream.speed }, flowRate).level);
+      // Steeper impacts retain less downstream momentum.
+      supplyHead = upstream.level + retention * kinetic * (kinetic / (kinetic + drop)) ** 2;
+    }
+    upstream = fromHead(shelf, flowRate, supplyHead, loss);
+    return upstream;
+  });
   const jets = [];
   const layers = [];
   for (const [index, section] of sections.entries()) {

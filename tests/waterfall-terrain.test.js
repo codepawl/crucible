@@ -55,3 +55,31 @@ test('malformed, inverted and undersampled terrain fail before rendering', () =>
   assert.throws(() => solve([channel, channel]), RangeError);
   assert.throws(() => solve([channel], 0), RangeError);
 });
+
+test('supply head and discharge determine the fast branch of the velocity equation', () => {
+  const rock = shelf([.4, .4, .4]);
+  delete rock.speed;
+  const options = { shelves: [rock], poolLevel: 0, supplyHead: .68, loss: .25, flowRate: .001 };
+  const [section] = solveWaterfallTerrain(options).sections;
+  const residual = section.level + 1.25 * section.speed ** 2 / 19.62 - options.supplyHead;
+  assert.ok(Math.abs(residual) < 1e-7);
+  assert.ok(Math.abs((section.level - .4) * .1 * section.speed - .001) < 1e-10);
+  assert.ok(solveWaterfallTerrain({ ...options, supplyHead: .8 }).sections[0].speed > section.speed);
+  assert.ok(solveWaterfallTerrain({ ...options, flowRate: .002 }).sections[0].speed < section.speed);
+  assert.throws(() => solveWaterfallTerrain({ ...options, supplyHead: .39 }), /head/);
+  assert.throws(() => solveWaterfallTerrain({ ...options, shelves: [channel] }), /Omit/);
+});
+
+test('downhill bed slope and impact losses feed the next shelf', () => {
+  const shelves = [.4, .2].map(elevation => {
+    const rock = shelf([elevation, elevation, elevation]);
+    delete rock.speed;
+    for (const index of [1, 4, 7]) rock.positions[index] += .01;
+    return rock;
+  });
+  const options = { shelves, poolLevel: 0, supplyHead: .7, flowRate: .001 };
+  const { sections } = solveWaterfallTerrain(options);
+  assert.ok(Math.abs(sections[0].downwardSpeed / sections[0].speed - .1) < 1e-10);
+  const dissipated = solveWaterfallTerrain({ ...options, retention: 0 });
+  assert.ok(dissipated.sections[1].speed < sections[1].speed);
+});

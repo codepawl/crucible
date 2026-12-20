@@ -96,8 +96,8 @@ fn reconstruct(@builtin(global_invocation_id) cell:vec3u){
 }`;
 
 export function createWebGpuWaterfall(device, options) {
-  rejectUnknownKeys(options, ['jets', 'flowRate'], 'particle waterfall');
-  const { jets, flowRate } = options;
+  rejectUnknownKeys(options, ['jets', 'flowRate', 'volume'], 'particle waterfall');
+  const { jets, flowRate, volume } = options;
   if (!Array.isArray(jets) || jets.length < 1 || jets.length > 16) throw new RangeError('Pass 1 to 16 jets.');
   const paths = Array.from(jets, jetPath);
   const flow = routeWaterfallFlow(paths, flowRate);
@@ -143,15 +143,36 @@ export function createWebGpuWaterfall(device, options) {
   }
   const emit = stage('emit', [0, 1, 2]);
   const reconstruct = stage('reconstruct', [1, 2, 3, 4]);
-  function seek(seconds) {
-    boundedNumber(seconds, 'seconds', 0, 1e6, 0);
+  const project = volume?.couple(particles, outlets, count);
+  let step = -1;
+  function advance(seconds, visible) {
     device.queue.writeBuffer(clock, 0, new Float32Array([seconds]));
     const encoder = device.createCommandEncoder();
+    volume?.clear(encoder);
     const pass = encoder.beginComputePass();
     emit(pass);
-    reconstruct(pass);
+    project?.(pass);
+    if (visible) reconstruct(pass);
     pass.end();
     device.queue.submit([encoder.finish()]);
+  }
+  function seek(seconds) {
+    boundedNumber(seconds, 'seconds', 0, 1e6, 0);
+    if (!volume) return advance(seconds, true);
+    const target = Math.round(seconds * volume.frequency);
+    if (target < step) {
+      volume.reset();
+      step = -1;
+    }
+    if (target - step > 4096) throw new RangeError('Advance the volume by at most 4096 steps per seek.');
+    // Prime the pressure field before exposing the first frame.
+    if (step < 0) {
+      for (let i = 0; i < 12; i++) advance(0, false);
+    }
+    while (step < target) {
+      step++;
+      advance(step / volume.frequency, step === target);
+    }
   }
   function draw(pass) {
     pass.setVertexBuffer(0, vertices);

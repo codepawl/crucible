@@ -5,3 +5,5 @@
 - entry:glaze-webgpu: Support elongated impact regions and foam transport per layer.
 - entry:nature: Extract wet spans and sample waterfall edges from terrain grids.
 - entry:glaze-webgpu: Match particle launches to curved rock edges and weighted outlet discharge.
+- entry:nature: Calculate shelf velocities from energy head, slope and discharge.
+- entry:glaze-webgpu: Add optional three-dimensional grid advection, pressure projection and particle feedback.

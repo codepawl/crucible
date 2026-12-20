@@ -4,6 +4,32 @@ Build a scene once. Make it interactive. Export the frame or film.
 
 Crucible is an open, optimized 3D engine that you run in your own pages, with shared geometry, deterministic animation and a bounded media pipeline.
 
+## Calculate launch speeds and project liquid velocity in 3D
+
+Set `supplyHead` in metres above the scene datum and omit both shelf speeds. The terrain solver balances the wet area and flow rate against the available energy. The bed slope sets the downward launch speed. The dimensionless `loss` coefficient defaults to 0.25. The impact model retains a fraction of upstream kinetic head based on the drop and `retention` (default 0.4). These are modelling assumptions.
+
+```js
+import { solveWaterfallTerrain } from '@codepawlhq/crucible/addons/nature';
+import { createWebGpuLiquidVolume, createWebGpuWaterfall } from '@codepawlhq/crucible/addons/glaze-webgpu';
+
+const { jets, flowRate } = solveWaterfallTerrain({
+  shelves, poolLevel: 0, supplyHead: .75, flowRate: .0012,
+});
+const volume = createWebGpuLiquidVolume(device, {
+  size: [64, 64, 128], origin: [-.32, -.1, -.2], cellSize: .01,
+  domain, frequency: 48, iterations: 40,
+});
+const falls = createWebGpuWaterfall(device, { jets, flowRate, volume });
+falls.seek(seconds);
+falls.draw(pass);
+```
+
+Provide a Float32Array with four values per cell, X fastest, then Y and Z. The first three values specify an inlet velocity in metres per second. The fourth value marks rock (-1), air (0), water (1) or inlet (2). Keep one boundary cell clear for the solid outer wall.
+
+Each fixed step deposits the falling particles into the grid, advects velocity and applies gravity. The pressure solve blocks normal flow through rock and fixes air pressure at zero. It corrects all three velocity components and transfers the correction to the reconstructed sheet. Each vec4f in `volume.field` holds positive face velocities and cell gauge pressure in pascals.
+
+The grid uses prescribed wet cells plus moving jet samples. It does not track a free boundary for every droplet. A backward seek resets and replays the grid. Use at most 4096 steps per seek. Dispose of the waterfall and volume separately.
+
 ## Find waterfall outlets from rock geometry
 
 `solveWaterfallTerrain` in the nature addon scans each shelf in the direction of flow. It finds the first steep drop below the free flight path, a folded face or the end of the sampled bed. It solves a steady water level across this rim and groups adjacent wet samples into streams.
@@ -27,7 +53,7 @@ const falls = createWebGpuWaterfall(device, { jets, flowRate });
 
 Supply shelves from highest to lowest. Use metres, seconds and cubic metres per second. Each row holds `columns + 1` XYZ triples evenly spaced along X. Supply `rows + 1` rows along increasing Z with Y up. Include the start of the descending face when available.
 
-The caller supplies downstream speed and optional downward launch speed. The solver estimates lateral velocity from the rim direction. It splits discharge by wetted area and samples each stream edge at 25 points for WebGPU. The returned `layers` map jets to impact layers, with zero for the pool.
+Without a supply head, pass downstream speed and optional downward launch speed. The solver estimates lateral velocity from the rim direction. It splits discharge by wetted area and samples each stream edge at 25 points for WebGPU. The returned `layers` map jets to impact layers, with zero for the pool.
 
 Call the solver again when flow or terrain changes. Rebuild the particle buffers and dispose of the old ones. The renderer accepts up to 16 streams, each 2 mm to 1 m wide. This steady model assumes each receiving shelf collects the full flow. It omits storage, arbitrary mesh collisions and pressure feedback.
 

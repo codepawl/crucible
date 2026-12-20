@@ -38,3 +38,4 @@ export async function createGlazeRenderer(canvas, parts, options = {}) {
 }
 export { createWebGpuWaveField, webGpuWaterOptics } from './glaze-webgpu-wave-field.js';
 export { createWebGpuWaterfall } from './glaze-webgpu-waterfall.js';
+export { createWebGpuLiquidVolume } from './glaze-webgpu-liquid-volume.js';
