@@ -349,6 +349,30 @@ function profileScene(kind) {
   return recipe;
 }
 
+// Local light shadows (#4362): point lights (6 cube faces), spot lights (1 tile, with optional IES profile) and soft area lights (PCSS).
+function localShadowScene(kind) {
+  const recipe = plainPbrScene();
+  recipe.environment = { ...recipe.environment, keyIntensity: 0, fillIntensity: 0, ambientIntensity: 0.15 };
+  if (kind === 'point' || kind === 'mixed') {
+    recipe.environment.pointLights = [{
+      position: [-1.4, 1.5, 0.8], color: [1, 0.85, 0.65], intensity: 30, range: 12, castShadow: true,
+    }];
+  }
+  if (kind === 'spot' || kind === 'mixed') {
+    recipe.environment.spotLights = [{
+      position: [1.6, 1.8, 1.1], direction: [-0.7, -0.75, -0.35], angle: 0.8, penumbra: 0.25,
+      color: [0.75, 0.88, 1], intensity: 48, range: 14, castShadow: true, ies: 'downlight',
+    }];
+  }
+  if (kind === 'area' || kind === 'mixed') {
+    recipe.environment.areaLights = [{
+      position: [-1.5, 1.6, 1.2], direction: [0.65, -0.7, -0.4], width: 1.6, height: 0.9,
+      color: [1, 0.82, 0.68], intensity: 36, castShadow: true, ies: 'batwing',
+    }];
+  }
+  return recipe;
+}
+
 // Additive and overlay parts (#4363). Two glowing additive panels cross in front of the rig, where they add over each other and
 // over a blended blue sheet, and cast no shadow. The overlay variant turns the depth test off, so a blended sheet and an additive
 // panel behind the drum and the core still draw on top, after every depth-tested part, as WebGL2 orders them. The effects
@@ -497,6 +521,10 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'spot-profile', recipe: () => profileScene('spot') },
   { name: 'area-profile', recipe: () => profileScene('area') },
   { name: 'mixed-profiles', recipe: () => profileScene('mixed') },
+  { name: 'local-shadows-point', recipe: () => localShadowScene('point') },
+  { name: 'local-shadows-spot', recipe: () => localShadowScene('spot') },
+  { name: 'local-shadows-area', recipe: () => localShadowScene('area') },
+  { name: 'local-shadows-mixed', recipe: () => localShadowScene('mixed') },
   { name: 'area-lights', recipe: areaLightScene },
   { name: 'blend-order', recipe: blendOrderScene },
   { name: 'blend-order-rig', recipe: () => blendRigScene({ shadows: false }) },

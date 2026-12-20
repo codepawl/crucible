@@ -1,0 +1,1 @@
+- Draw point, spot and soft area light shadows on the WebGPU renderer using a shared 24-tile depth atlas (#4362)

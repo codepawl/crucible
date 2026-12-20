@@ -37,6 +37,7 @@ import { SHEEN_CALL_WGSL, SHEEN_WGSL } from './glaze-webgpu-sheen.js';
 import { LIGHT_LINK_WGSL, POINT_FIRST_BIT, SPOT_FIRST_BIT, lightLinkSkipWgsl } from './glaze-webgpu-light-links.js';
 import { SUBSURFACE_CALL_WGSL, SUBSURFACE_WGSL } from './glaze-webgpu-subsurface.js';
 import { AREA_LIGHT_FLOATS, AREA_LIGHT_LOOP_WGSL, AREA_LIGHT_STRUCT_WGSL, areaLightOffsets } from './glaze-webgpu-area-lights.js';
+import { LOCAL_SHADOW_BINDINGS_WGSL, LOCAL_SHADOW_FUNCTIONS_WGSL } from './glaze-webgpu-local-shadows.js';
 
 export { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS };
 
@@ -643,7 +644,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(5) var environmentBrdf: texture_2d<f32>;
 @group(0) @binding(6) var environmentClampSampler: sampler;
 @group(0) @binding(7) var tintShadowMap: texture_2d<f32>;
-${PROBE_BINDINGS_WGSL}${cascades ? cascades.bindings : ''}@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
+${PROBE_BINDINGS_WGSL}${LOCAL_SHADOW_BINDINGS_WGSL}${cascades ? cascades.bindings : ''}@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 ${wear ? batchBindingsWgsl(WEAR_FIELDS_WGSL) : clip ? CLIP_BINDINGS_WGSL : ''}${water?.bindings ?? ''}${baseBindings}${hasBaseMap ? (height?.functions ?? '') : ''}${deformHead}${wetness?.functions ?? (wear ? WEAR_NOISE_WGSL : '')}
 const PI: f32 = 3.14159265359;
@@ -812,7 +813,7 @@ fn tintedShadowTransmittance(worldPosition: vec3<f32>, normal: vec3<f32>, shadow
   return select(vec3<f32>(1.0), sampledTint, projectedZ - bias > nearestCaster);
 }
 
-${cascades ? cascades.functions : ''}
+${cascades ? cascades.functions : ''}${LOCAL_SHADOW_FUNCTIONS_WGSL}
 fn localAttenuation(distanceSquared: f32, range: f32, radius: f32) -> f32 {
   var cutoff = 1.0;
   if (range > 0.0) {
@@ -982,7 +983,12 @@ ${lightLinkSkipWgsl(POINT_FIRST_BIT)}    let offset = frame.pointPositions[index
     if (attenuation == 0.0) {
       continue;
     }
-    let lightRadiance = frame.pointColors[index].rgb * frame.pointColors[index].w * attenuation;
+    var lightRadiance = frame.pointColors[index].rgb * frame.pointColors[index].w * attenuation;
+    let pointShadowTile = pointShadowTileAt(index);
+    if (localShadows.viewportAndFlags.y > 0.5 && pointShadowTile >= 0.0 && !shadowBlind) {
+      let tile = i32(pointShadowTile) + pointShadowFace(-offset);
+      lightRadiance *= localShadowVisibility(tile, input.worldPosition, normal, sqrt(distanceSquared));
+    }
     let pointTerm = illuminate(normal, viewDirection, offset * inverseSqrt(distanceSquared), lightRadiance, color, metallic, roughness, baseReflectance, grazingReflectance, directSpecularGain);
     radiance += pointTerm.radiance;
     blendSpecular += pointTerm.specular;
@@ -1002,7 +1008,10 @@ ${lightLinkSkipWgsl(SPOT_FIRST_BIT)}    let offset = frame.spotPositions[index].
     if (attenuation == 0.0) {
       continue;
     }
-    let lightRadiance = frame.spotColors[index].rgb * frame.spotColors[index].w * attenuation * lightProfileGain(index, coneCosine);
+    var lightRadiance = frame.spotColors[index].rgb * frame.spotColors[index].w * attenuation * lightProfileGain(index, coneCosine);
+    if (localShadows.viewportAndFlags.y > 0.5 && frame.spotParameters[index].z >= 0.0 && !shadowBlind) {
+      lightRadiance *= localShadowVisibility(i32(frame.spotParameters[index].z), input.worldPosition, normal, sqrt(distanceSquared));
+    }
     let spotTerm = illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness, baseReflectance, grazingReflectance, directSpecularGain);
     radiance += spotTerm.radiance;
     blendSpecular += spotTerm.specular;
