@@ -83,7 +83,7 @@ test('render passes need the addon, reject unknown names and bind per-pass unifo
     deleteProgram: () => {},
     getUniformLocation: (_program, name) => name,
     createTexture: () => ({ kind: 'tex' }),
-    bindTexture: () => {},
+    bindTexture: (target, texture) => calls.push(['bindTexture', target, texture]),
     texImage2D: () => {},
     texParameteri: () => {},
     createRenderbuffer: () => ({ kind: 'rb' }),
@@ -102,12 +102,12 @@ test('render passes need the addon, reject unknown names and bind per-pass unifo
     bindVertexArray: () => {},
     useProgram: () => {},
     activeTexture: () => {},
-    uniform1i: (loc, val) => calls.push([loc, val]),
-    uniform1f: (loc, val) => calls.push([loc, val]),
-    uniform1fv: (loc, val) => calls.push([loc, val.length]),
-    uniform3f: (loc, x, y, z) => calls.push([loc, [x, y, z]]),
-    uniform3fv: (loc, val) => calls.push([loc, val]),
-    uniformMatrix4fv: (loc, _transpose, val) => calls.push([loc, val.length]),
+    uniform1i: (location, value) => calls.push([location, value]),
+    uniform1f: (location, value) => calls.push([location, value]),
+    uniform1fv: (location, value) => calls.push([location, value.length]),
+    uniform3f: (location, x, y, z) => calls.push([location, [x, y, z]]),
+    uniform3fv: (location, value) => calls.push([location, value]),
+    uniformMatrix4fv: (location, _transpose, value) => calls.push([location, value.length]),
     drawArrays: () => calls.push(['drawArrays']),
   };
   const drawn = [];
@@ -130,6 +130,7 @@ test('render passes need the addon, reject unknown names and bind per-pass unifo
     canvas: { width: 8, height: 8 },
     benchmark: false,
     program: {},
+    shadowTexture: 'shadow-tex',
     viewProjection: new Float32Array(16),
     renderTargets: { record: (name, description) => recordedTargets.push([name, description.format]), release: () => {} },
     requireFeatureNames: () => {},
@@ -187,6 +188,7 @@ test('render passes need the addon, reject unknown names and bind per-pass unifo
   );
   assert.equal(drawn.at(-1).tex4.id, 'aov-tex');
   assert.equal(batchOpaque.textures[4], 't4');
+  assert.ok(calls.some(call => call[0] === 'bindTexture' && call[2] === 'shadow-tex'), 'restores unit 0 shadow map after aux map upload');
   renderer.passSupport.drawBatch(
     batchGlass,
     RENDER_PASS_MODES.transmission,

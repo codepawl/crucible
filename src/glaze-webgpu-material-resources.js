@@ -71,11 +71,15 @@ function glassMaps(renderer, uploads, parametersBuffer) {
 /** What the renderer needs of one material: its bind group (the shared default when it has no maps) and which optional shader parts the group carries. */
 export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   const layeredGlass = renderer.frameFlush?.mode && material.transmission > 0;
+  const hasAuxMap = Boolean(material?.aovMap || material?.transmissionMap);
   if (!hasMaterialMaps(material)) {
     const glassBindGroup = layeredGlass
       ? renderer.defaultGlassMaps ??= glassMaps(renderer, Array(MATERIAL_MAP_COUNT).fill(null), renderer.defaultMaterialParameters)
       : null;
-    return { bindGroup: renderer.defaultMaterialBindGroup, glassBindGroup, hasMaterialMaps: false, hasColorMap: false, hasHeight: false, hasLightMap: false };
+    const auxSource = hasAuxMap
+      ? { uploads: Array(MATERIAL_MAP_COUNT).fill(null), parametersBuffer: renderer.defaultMaterialParameters, heightUpload: null, detailUpload: null, lightUpload: null }
+      : null;
+    return { bindGroup: renderer.defaultMaterialBindGroup, glassBindGroup, auxSource, hasMaterialMaps: false, hasColorMap: false, hasHeight: false, hasLightMap: false };
   }
   const descriptors = materialMapDescriptors(material);
   const uploads = descriptors.map((descriptor, slot) => uploadMap(descriptor, slot === 1));
@@ -90,6 +94,7 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   return {
     bindGroup,
     glassBindGroup: layeredGlass ? glassMaps(renderer, uploads, parametersBuffer) : null,
+    auxSource: hasAuxMap ? { uploads, parametersBuffer, heightUpload, detailUpload, lightUpload } : null,
     hasMaterialMaps: true,
     hasColorMap: Boolean(uploads[0]),
     hasHeight: Boolean(heightUpload),

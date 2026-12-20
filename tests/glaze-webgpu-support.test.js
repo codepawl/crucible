@@ -130,9 +130,11 @@ test('each render pass has a WebGPU decision, including the composed wireframe p
   assert.deepEqual([...RENDER_PASS_NAMES].sort(), passes.sort(), 'Classify each new render pass on WebGPU or link its open issue');
   for (const pass of passes) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], pass });
-    assert.equal(verdict.supported, false, pass);
-    assert.match(verdict.reason, /\(#4364\)$/, pass);
+    assert.equal(verdict.supported, true, pass);
   }
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], pass: 'depth', passDepthRange: 50 }).supported, true);
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], pass: 'emission', emissionMaskPass: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, aov: [0.2, 0.4, 0.8] } }]).supported, true);
 });
 
 test('renderer tuning refusals point to the device policy umbrella issue', () => {
@@ -264,12 +266,12 @@ test('the ported texture maps are allowed and a descriptor WebGPU cannot match i
   assert.equal(supportsWebGpuGlazeScene([tangentPart]).supported, true, 'a normal map on glTF tangents is drawn with the supplied frame');
 });
 
-test('aovMap, transmissionMap and valid KTX2 compressed textures are allowed on WebGPU while render passes and baseMap stay refused (#4360)', async (testContext) => {
+test('aovMap, transmissionMap and valid KTX2 compressed textures are allowed on WebGPU while baseMap stays refused (#4360, #4364)', async (testContext) => {
   const image = { width: 4, height: 4 };
-  const auxMaterial = { ...plainPart.material, aovMap: { image, colorSpace: 'linear' }, transmissionMap: { image, colorSpace: 'linear' } };
+  const auxMaterial = { ...plainPart.material, aov: [1, 0.5, 0.25], aovMap: { image, colorSpace: 'linear' }, transmissionMap: { image, colorSpace: 'linear' } };
   assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material: auxMaterial }]), { supported: true, reasons: [], reason: null });
-  assert.equal(supportsWebGpuGlazeFrame({ pass: 'aov' }).supported, false);
-  assert.equal(supportsWebGpuGlazeFrame({ pass: 'transmission' }).supported, false);
+  assert.equal(supportsWebGpuGlazeFrame({ pass: 'aov' }).supported, true);
+  assert.equal(supportsWebGpuGlazeFrame({ pass: 'transmission' }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, baseMap: { image } } }]).supported, false);
 
   const bc7Image = describeCompressedImage(0x8e8c, [{ width: 4, height: 4, data: new Uint8Array(16) }], 'map', 'srgb');
@@ -357,7 +359,7 @@ test('a reflection probe draws on WebGPU and a malformed one is refused with #43
 });
 
 test('frames carrying fields the WebGPU renderer does not read are refused', () => {
-  for (const field of ['pass', 'wind', 'reflectionTarget', 'outputFramebuffer']) {
+  for (const field of ['wind', 'reflectionTarget', 'outputFramebuffer']) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], [field]: {} });
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
@@ -399,7 +401,7 @@ test('ambient occlusion is drawn on WebGPU and needs an hdr renderer like the ot
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { ambientOcclusion: 0, ambientOcclusionRadius: 2 } }, { hdr: false }).supported, true, 'an occlusion that is off needs no HDR target');
 });
 
-test('camera motion blur is drawn on WebGPU, and the per-object blur stays on WebGL2 with #4364 (#4361)', () => {
+test('camera and per-object motion blur are drawn on WebGPU with hdr: true (#4361, #4364)', () => {
   const previousCamera = { eye: [0.2, 1, 3] };
   const blurred = { eye: [0, 1, 3], previousCamera, effects: { motionBlur: { shutter: 0.2 } } };
   assert.deepEqual(supportsWebGpuGlazeFrame(blurred, { hdr: true }), { supported: true, reasons: [], reason: null });
@@ -409,11 +411,12 @@ test('camera motion blur is drawn on WebGPU, and the per-object blur stays on We
   assert.equal(hdrless.supported, false);
   assert.match(hdrless.reason, /effects\.motionBlur is drawn by the WebGPU post pass, which needs hdr: true \(#4350\)$/);
   const objects = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0.2, objects: 1 } } }, { hdr: true });
-  assert.equal(objects.supported, false);
-  assert.match(objects.reason, /object motion blur.*\(#4364\)$/);
-  const motion = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], previousCamera, objectMotion: { delta: [] }, effects: { motionBlur: { shutter: 0.2 } } }, { hdr: true });
-  assert.equal(motion.supported, false);
-  assert.match(motion.reason, /\(#4364\)$/);
+  assert.deepEqual(objects, { supported: true, reasons: [], reason: null });
+  const objectsHdrless = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0.2, objects: 1 } } }, { hdr: false });
+  assert.equal(objectsHdrless.supported, false);
+  assert.match(objectsHdrless.reason, /hdr: true/);
+  const motion = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], previousCamera, objectMotion: { matrices: new Float32Array(16), rows: 1, count: 1 }, effects: { motionBlur: { shutter: 0.2, objects: 1 } } }, { hdr: true });
+  assert.deepEqual(motion, { supported: true, reasons: [], reason: null });
 });
 
 test('depth of field needs an hdr renderer like the other post effects (#4361)', () => {

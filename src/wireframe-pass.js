@@ -1,5 +1,6 @@
 import { mat4 } from 'gl-matrix';
 import { compileProgram } from './gl-program.js';
+import { drawWebGpuWireframe } from './glaze-webgpu-wireframe.js';
 import { polygonMeshOf } from './agent-mesh.js';
 import { boundsSegments, edgeDisplayOf } from './part-display-draw.js';
 import { MAXIMUM_WIREFRAME_SEGMENTS, WIREFRAME_KINDS, WIREFRAME_SEGMENT_STRIDE, meshWireframe } from './mesh-wireframe.js';
@@ -235,7 +236,11 @@ function drawWireframe(renderer, style) {
 export function withWireframe(renderer, renderFrame, options = {}) {
   const style = resolveStyle(options);
   let report = null;
-  renderer.passSupport.overlay = () => { report = drawWireframe(renderer, style); };
+  const isWebGpu = Boolean(renderer.device && !renderer.context);
+  if (isWebGpu && typeof renderer.installWebGpuRenderPasses === 'function') renderer.installWebGpuRenderPasses();
+  renderer.passSupport.overlay = isWebGpu
+    ? (encoder, target) => { report = drawWebGpuWireframe(renderer, encoder, target, style); }
+    : () => { report = drawWireframe(renderer, style); };
   try {
     renderFrame();
   } finally {

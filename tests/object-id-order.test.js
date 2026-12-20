@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CrucibleRenderer, groupParts } from '../src/renderer.js';
-import { bottomUpPixels, idPassAlphaFactor, encodeObjectId, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from '../src/object-id-order.js';
+import { bottomUpPixels, idPassAlphaFactor, encodeObjectId, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow, syncObjectIdOrder } from '../src/object-id-order.js';
 import { compareObjectIdImages } from '../scripts/parity-backends-ids.mjs';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import { createWebGpuObjectIdShader } from '../src/glaze-webgpu-object-id.js';
@@ -95,15 +95,25 @@ test('the id comparison separates silhouette pixels from interior ones', () => {
   assert.throws(() => compareObjectIdImages(reference, new Uint8Array(4), width, height), /must be 4x1x4 bytes/);
 });
 
-test('WebGPU refuses every frame pass, objectId included, and points to readObjectIds for ids (#4364)', () => {
+test('syncObjectIdOrder matches objectIdOrder(groupParts) on reordered, mirrored, alpha and transmissive parts (#4364)', () => {
+  const parts = [
+    ...PARTS,
+    part('glass', { material: { transmission: 0.9, ior: 1.5 } }),
+    part('glow', { material: { alphaMode: 'add', opacity: 0.5 } }),
+    part('aov-a', { material: { aov: [1, 0, 0] } }),
+    part('aov-b', { material: { aov: [0, 1, 0] } }),
+    part('coat', { material: { clearcoat: 0.8, clearcoatRoughness: 0.2 } }),
+  ];
+  assert.deepEqual(syncObjectIdOrder(parts, true), objectIdOrder(parts, groupParts, true));
+  assert.deepEqual(syncObjectIdOrder(parts, false), objectIdOrder(parts, groupParts, false));
+});
+
+test('WebGPU supports built-in frame passes, objectId included (#4364)', () => {
   const camera = { eye: [0, 1, 4] };
-  const objectId = supportsWebGpuGlazeFrame({ ...camera, pass: 'objectId' }, { hdr: true });
-  assert.equal(objectId.supported, false, 'render() draws no pass into the canvas on WebGPU');
-  assert.match(objectId.reasons.join(' '), /readObjectIds/);
-  assert.equal(supportsWebGpuGlazeFrame(camera, { hdr: true }).reasons.some(reason => /pass/.test(reason)), false);
-  const albedo = supportsWebGpuGlazeFrame({ ...camera, pass: 'albedo' }, { hdr: true });
-  assert.equal(albedo.supported, false);
-  assert.match(albedo.reasons.join(' '), /\(#4364\)/);
+  assert.equal(supportsWebGpuGlazeFrame({ ...camera, pass: 'objectId' }, { hdr: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeFrame({ ...camera, pass: 'albedo' }, { hdr: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeFrame({ ...camera, pass: 'cryptomatte' }, { hdr: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeFrame(camera, { hdr: true }).supported, true);
 });
 
 test('the cutout alpha factor follows WebGL2: mask ignores the opacity scale, blend multiplies it', () => {

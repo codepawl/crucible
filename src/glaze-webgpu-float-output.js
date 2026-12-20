@@ -81,14 +81,22 @@ function ensureFloatOutputResources(renderer, width, height) {
  * `frame.linearOutput` is true) and resolves to RGBA Float32Array rows ordered bottom to top, matching src/float-output.js.
  */
 export async function readWebGpuFloatPixels(renderer, frame, region) {
-  if (!renderer.hdr) {
+  const isPass = frame?.pass !== undefined;
+  if (!isPass && !renderer.hdr) {
     throw new Error('readFloatPixels needs hdr: true on the WebGPU renderer; pass hdr: true or use PNG output.');
   }
   const width = Math.max(1, renderer.canvas.width || 300);
   const height = Math.max(1, renderer.canvas.height || 150);
   const targetRegion = validateReadRegion(width, height, region);
-  const resources = ensureFloatOutputResources(renderer, width, height);
-  renderer.render(frame, { view: resources.view, pipeline: resources.pipeline });
+  let sourceTexture;
+  if (isPass) {
+    renderer.render({ ...frame, passFloat: true }, { skipCopy: true });
+    sourceTexture = renderer.webGpuPasses.colorTexture;
+  } else {
+    const resources = ensureFloatOutputResources(renderer, width, height);
+    renderer.render(frame, { view: resources.view, pipeline: resources.pipeline });
+    sourceTexture = resources.texture;
+  }
 
   const device = renderer.device;
   const bytesPerRow = paddedBytesPerRow(targetRegion.width * BYTES_PER_PIXEL);
@@ -99,7 +107,7 @@ export async function readWebGpuFloatPixels(renderer, frame, region) {
   });
   const encoder = device.createCommandEncoder({ label: 'glaze-webgpu-float-copy' });
   encoder.copyTextureToBuffer(
-    { texture: resources.texture, origin: [targetRegion.x, targetRegion.y, 0] },
+    { texture: sourceTexture, origin: [targetRegion.x, targetRegion.y, 0] },
     { buffer: readback, bytesPerRow, rowsPerImage: targetRegion.height },
     [targetRegion.width, targetRegion.height, 1],
   );

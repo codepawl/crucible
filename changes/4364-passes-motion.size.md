@@ -1,0 +1,4 @@
+- entry:glaze-webgpu: Adds all 21 direct render passes, auxiliary map binding, and per-object motion blur on WebGPU.
+- entry:glaze-webgpu+lazy: Includes the WebGPU render pass pipeline, object ID ordering, and per-object motion blur modules.
+- entry:crucible-scene+lazy: Grows by the lazy WebGPU render pass and object motion blur additions pulled via glaze-webgpu.
+- scene:agent-scene+lazy: Adds WebGPU dispatch in render-passes, object-motion-blur, and wireframe-pass addons.

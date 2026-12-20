@@ -113,6 +113,7 @@ function readObjectIdPixels(renderer, frame) {
 
 export function installRenderPasses(renderer) {
   if (renderer.passSupport) return renderer;
+  if (typeof renderer.installWebGpuRenderPasses === 'function') return renderer.installWebGpuRenderPasses();
   let fallbackBackend = null;
   function backend() {
     if (renderer.backend && typeof renderer.backend.name === 'string' && typeof renderer.backend.createFramebufferTarget === 'function') return renderer.backend;
@@ -408,7 +409,11 @@ export function installRenderPasses(renderer) {
       : null;
     activeBackend.uniform1f(uniforms.hasPassAuxMap, auxDescriptor ? 1 : 0);
     const savedEmissiveTexture = batch.textures[4];
-    if (auxDescriptor) batch.textures[4] = renderer.createTexture(auxDescriptor);
+    if (auxDescriptor) {
+      batch.textures[4] = renderer.createTexture(auxDescriptor);
+      // createTexture uploads on the active unit (unit 0 holds shadowMap), so restore the depth shadow map before drawing.
+      if (renderer.shadowTexture) activeBackend.bindTextureUnit(0, renderer.shadowTexture);
+    }
     try {
       const culled = passMode !== RENDER_PASS_MODES.objectId && passMode !== RENDER_PASS_MODES.cryptomatte;
       renderer.drawAlphaBatch(batch, true, culled);
