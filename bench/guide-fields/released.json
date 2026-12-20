@@ -1,5 +1,5 @@
 {
- "release": "0.29.3",
+ "release": "0.30.0",
  "game": [],
  "tools": [
   "mesh_convert file",
@@ -160,6 +160,7 @@
   "scene_capabilities response_format",
   "scene_capabilities topic",
   "scene_checkpoint sessionId",
+  "scene_create estimateOnly",
   "scene_create recipe",
   "scene_create recipe.armatures",
   "scene_create recipe.armatures[].id",

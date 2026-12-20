@@ -1,1 +1,0 @@
-- WebGPU now draws additive materials, overlay parts with `depthTest: false` and `opacityBias` as WebGL2 does. Those scenes no longer fall back to WebGL2.

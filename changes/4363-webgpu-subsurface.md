@@ -1,1 +1,0 @@
-- The WebGPU renderer draws subsurface scattering (`material.subsurface`) like WebGL2, so skin, wax and leaf scenes no longer fall back, except beside shadow cascades (#4363)

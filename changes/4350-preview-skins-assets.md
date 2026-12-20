@@ -1,1 +1,0 @@
-- The MCP preview draws skinned parts, morphed parts and imported GLB assets on WebGPU when the support check allows it, as `scene_create` scenes already did. `scene_create_asset` now asks the page for the renderer the server runs with. They matched WebGL2 at mean FLIP 0.0009 to 0.0038 at the sizes of `npm run smoke:preview-device`.

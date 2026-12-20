@@ -1,1 +1,0 @@
-- entry:glaze-webgpu: the wet ground shader is about 2 KB gzip of WGSL, and it lets wet scenes draw on WebGPU instead of falling back to WebGL2.

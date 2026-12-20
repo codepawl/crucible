@@ -1,1 +1,0 @@
-- WebGPU draws baked light maps (`lightMap` with `lightMapScale` and `lightUvs`) like WebGL2, so a frame with a light map no longer falls back (#4360)

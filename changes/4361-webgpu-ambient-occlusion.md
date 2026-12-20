@@ -1,1 +1,0 @@
-- Ambient occlusion (`effects.ambientOcclusion` and `ambientOcclusionRadius`) draws on the WebGPU renderer, so frames with it no longer fall back to WebGL2 (#4361)
