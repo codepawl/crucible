@@ -533,10 +533,11 @@ const COMPOSITE_WGSL = Object.freeze([
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, cutout = false } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, cutout = false } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
+  const visibilityField = groundVisibility ? '\n  @location(9) groundSky: f32,' : '';
   const colorField = vertexColors ? '\n  @location(8) vertexTint: vec3<f32>,' : '';
   const waterVertexInput = water?.vertexInput ?? '';
   const waterVertexField = water?.vertexOutputField ?? '';
@@ -601,13 +602,13 @@ struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) worldPosition: vec3<f32>,
   @location(1) @interpolate(perspective, centroid) worldNormal: vec3<f32>,
-  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${colorField}${waterVertexField}${tangents ? TANGENT_VERTEX_OUTPUT_WGSL : ''}
+  @location(2) @interpolate(flat) instanceId: u32,${uvOutputField}${colorField}${visibilityField}${waterVertexField}${tangents ? TANGENT_VERTEX_OUTPUT_WGSL : ''}
 };
 
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @location(1) normal: vec3<f32>,${uvLocationArg}${colorField}${waterVertexInput}${tangents ? TANGENT_VERTEX_INPUT_WGSL : ''}
+  @location(1) normal: vec3<f32>,${uvLocationArg}${colorField}${visibilityField}${waterVertexInput}${tangents ? TANGENT_VERTEX_INPUT_WGSL : ''}
   @builtin(instance_index) instanceIndex: u32,
 ${vertexIndexArg}) -> VertexOutput {
   let instanceId = visibleIndices[instanceIndex];
@@ -624,7 +625,7 @@ ${deformVertexBody}
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
   output.worldNormal = normalize(normalMatrix * deformedNormal);
-  output.instanceId = instanceId;${uvAssign}${vertexColors ? '\n  output.vertexTint = vertexTint;' : ''}${waterVertexAssign}${tangents ? tangentVertexAssignWgsl(deformed) : ''}
+  output.instanceId = instanceId;${uvAssign}${groundVisibility ? '\n  output.groundSky = groundSky;' : ''}${vertexColors ? '\n  output.vertexTint = vertexTint;' : ''}${waterVertexAssign}${tangents ? tangentVertexAssignWgsl(deformed) : ''}
   return output;
 }
 
@@ -915,8 +916,8 @@ ${water?.visibility ?? ''}
   }
 
   if (fillIntensity > 0.0) {
-    let fill0 = mix(frame.fillColor0.xyz, vec3<f32>(0.12, 0.17, 0.20) * daylight, worldMode) * fillIntensity;
-    let fill1 = frame.fillColor1.xyz * mix(1.0, 0.25 * daylight, worldMode) * fillIntensity;
+    let fill0 = mix(frame.fillColor0.xyz, vec3<f32>(0.12, 0.17, 0.20) * daylight, worldMode) * fillIntensity${groundVisibility ? ' * mix(1.0, input.groundSky, worldMode)' : ''};
+    let fill1 = frame.fillColor1.xyz * mix(1.0, 0.25 * daylight, worldMode) * fillIntensity${groundVisibility ? ' * mix(1.0, input.groundSky, worldMode)' : ''};
     let fillTerm0 = illuminate(normal, viewDirection, normalize(vec3<f32>(4.0, 2.0, -3.0)), fill0, color, metallic, roughness, grazingReflectance, directSpecularGain);
     let fillTerm1 = illuminate(normal, viewDirection, normalize(vec3<f32>(1.0, 2.0, 5.0)), fill1, color, metallic, roughness, grazingReflectance, directSpecularGain);
     radiance += fillTerm0.radiance + fillTerm1.radiance;
@@ -961,7 +962,7 @@ ${water?.visibility ?? ''}
   }
 
 ${AREA_LIGHT_LOOP_WGSL}  var occlusion = 1.0;
-${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}  var reflected = reflect(-viewDirection, normal);
+${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}${groundVisibility ? '  occlusion *= input.groundSky;\n' : ''}  var reflected = reflect(-viewDirection, normal);
   reflected = probeSampleDirection(reflected, input.worldPosition);
   if (environmentEnabled) {
     occlusion *= mix(1.0, mix(0.25, 1.0, visibility), room * (1.0 - metallic));

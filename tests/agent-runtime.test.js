@@ -1154,7 +1154,7 @@ runTest('a render job of a scene over the combined limit fails with the cap mess
 });
 
 // A recipe that names a catalog file instead of its SHA-256 id (#1843): the id changes on every re-export, the name does not.
-async function namedAssetHarness(context) {
+async function namedAssetHarness(context, runtimeOptions = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'crucible-named-assets-'));
   context.after(() => rm(directory, { recursive: true, force: true }));
   await cp(new URL('./fixtures/kenney-boat/', import.meta.url), directory, { recursive: true });
@@ -1173,7 +1173,7 @@ async function namedAssetHarness(context) {
     },
   };
   const harness = await reviewRuntimeHarness({
-    runtimeOptions: { assets: directory },
+    runtimeOptions: { assets: directory, ...runtimeOptions },
     contextOverrides: { createAgentAssetCatalog: async () => recordingCatalog },
   });
   return { ...harness, sheepId, readIds };
@@ -1266,6 +1266,16 @@ runTest('scene_create_asset opens a catalog GLB by assetName and refuses assetNa
   assert.equal(createCall.input.recipe.assetId, sheepId);
   assert.equal(createCall.input.recipe.assetName, undefined);
   await assert.rejects(runtime.createAsset({ recipe: { ...assetRecipe, assetId: sheepId, assetName: 'sheep_body.glb' } }), /exactly one of recipe\.assetId/);
+});
+
+runTest('scene_create_asset asks the page for the same renderer scene_create does, so an imported GLB can draw on WebGPU (#4350)', async context => {
+  const assetRecipe = { format: 'crucible.asset', schemaVersion: 1, assetName: 'sheep_body.glb' };
+  for (const [runtimeOptions, expected] of [[{ backend: 'gpu' }, 'auto'], [{ backend: 'gpu', renderer: 'webgl2' }, 'webgl2'], [{ backend: 'cpu' }, 'webgl2']]) {
+    const { runtime, sourceCalls } = await namedAssetHarness(context, runtimeOptions);
+    await runtime.createAsset({ recipe: assetRecipe });
+    const createCall = sourceCalls.filter(call => call.method === 'createAsset').at(-1);
+    assert.equal(createCall.input.renderer, expected, JSON.stringify(runtimeOptions));
+  }
 });
 
 // Files that arrive or leave the --assets folder after the server started (#2209).

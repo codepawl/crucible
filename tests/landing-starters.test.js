@@ -34,14 +34,9 @@ test('pickStarters names what it needs when the count is wrong', () => {
   assert.throws(() => pickStarters(1.5), /whole count of 0 or more/);
 });
 
-test('the starters in the page markup come from the pool, so the row reads the same before the script runs', () => {
-  const pool = new Map(STARTER_PROMPTS.map(({ label, prompt }) => [label, prompt]));
-  const buttons = [...landingPage.matchAll(/<button type="button" class="starter-btn" data-prompt="([^"]+)">([^<]+)<\/button>/g)];
-  assert.equal(buttons.length, 4);
-  for (const [, prompt, label] of buttons) assert.equal(pool.get(label), prompt, `markup starter "${label}" is not in the pool`);
-});
-
-test('the retired Studio trailer section is gone from the home page', () => {
+test('the retired Studio composer and trailer sections are gone from the home page', () => {
+  assert.ok(!landingPage.includes('id="composer-title"'));
+  assert.ok(!landingPage.includes('class="starter-btn"'));
   assert.ok(!landingPage.includes('id="trailer"'));
   assert.ok(!landingPage.includes('crucible-studio-trailer'));
 });
