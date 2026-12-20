@@ -3,7 +3,7 @@ import { depthLayerOf, flushOrderOf, frameFlushes } from './depth-layer.js';
 import { uploadCrowdPoses } from './glaze-webgpu-crowd-pose.js';
 import { WebGpuDepthLayers } from './glaze-webgpu-depth-layers.js';
 import { webGpuDepthRefusal, withDepthMode } from './glaze-webgpu-support.js';
-import { rankedLevel, updateWaterRanks } from './glaze-webgpu-flush.js';
+import { rankedLevel, updateWaterRanks, writeReversedViewProjection } from './glaze-webgpu-flush.js';
 import { writeLightProfiles } from './glaze-webgpu-light-profiles.js';
 import { usesGroundDetail } from './glaze-webgpu-ground-detail.js';
 import { mat4 } from 'gl-matrix';
@@ -115,19 +115,23 @@ export class WebGPUGlazeRenderer {
    * Use WebGPUGlazeRenderer.create, which loads the cascade module when `options.shadowCascades` is set. A caller that
    * constructs the renderer itself with cascades passes that module, `await import('./glaze-webgpu-cascades.js')`.
    */
-  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, waterModule = null, glassModule = null } = {}) {
+  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, waterModule = null, glassModule = null, benchmarkModule = null } = {}) {
     this.backend = backend;
     this.device = backend.device;
     this.gpu = backend.gpu;
     this.canvas = backend.canvas;
+    this.benchmark = Boolean(options.benchmark);
+    if (this.benchmark && !benchmarkModule) throw new TypeError('WebGPUGlazeRenderer: benchmark mode needs the benchmark module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    this.benchmarkModule = this.benchmark ? benchmarkModule : null;
     if (options.resolveCoplanar && typeof options.resolveCoplanar !== 'function') throw new TypeError('resolveCoplanar is resolveFlushParts from crucible/addons/coplanar-overlap.');
-    if (options.resolveCoplanar) options.resolveCoplanar(parts);
-    const depthReason = webGpuDepthRefusal(parts, frameFlushes.get(parts)?.mode);
+    if (options.resolveCoplanar && !this.benchmark) options.resolveCoplanar(parts);
+    const depthReason = this.benchmark ? null : webGpuDepthRefusal(parts, frameFlushes.get(parts)?.mode);
     if (depthReason) throw new Error(depthReason);
     this.maxAnisotropy = options.maxAnisotropy;
     this.world = Boolean(options.world);
     this.ground = options.ground ?? true;
-    this.hdr = Boolean(options.hdr);
+    this.hdr = Boolean(options.hdr && !this.benchmark);
+    this.reversedDepth = Boolean(!this.benchmark && options.reversedDepth !== false);
     this.compactColor = options.compactColor ?? true;
     this.culling = options.culling ?? true;
     const { lodPixelError = DEFAULT_LOD_PIXEL_ERROR } = options;
@@ -139,22 +143,19 @@ export class WebGPUGlazeRenderer {
     this.baseSamples = this.shading === 'light' ? 1 : Math.max(1, options.samples ?? DEFAULT_MSAA_SAMPLES);
     this.denseSamples = options.denseSamples;
     if (this.denseSamples != null && ![1, 4].includes(this.denseSamples)) throw new RangeError('WebGPU denseSamples must be 1, 4 or null.');
+    this.capabilities = { hdr: this.hdr, hdrRequested: Boolean(options.hdr), hdrFallbackReason: options.hdr && !this.hdr && this.benchmark ? 'HDR is disabled in benchmark mode' : null, samples: this.baseSamples, reversedDepth: this.reversedDepth };
     this.environment = options.environment ?? {};
     this.shadowBounds = options.shadowBounds ?? {};
-    this.shadowCascades = requireCascades(options.shadowCascades ?? null);
-    if (this.shadowCascades && !cascadeModule) {
-      throw new TypeError('WebGPUGlazeRenderer: shadowCascades needs the cascade module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
-    }
+    this.shadowCascades = this.benchmark ? null : requireCascades(options.shadowCascades ?? null);
+    if (this.shadowCascades && !cascadeModule) throw new TypeError('WebGPUGlazeRenderer: shadowCascades needs the cascade module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
     this.cascadeModule = this.shadowCascades ? cascadeModule : null;
     this.cascadeShader = this.cascadeModule?.cascadeShaderSource() ?? null;
-    if (parts.some(part => probeMapOf(part)) && !probeModule) {
-      throw new TypeError('WebGPUGlazeRenderer: parts with an environmentProbe need the probe module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
-    }
-    this.probeModule = probeModule;
-    if (parts.some(isWaterTagged) && !waterModule) throw new TypeError('WebGPUGlazeRenderer: water parts need the water module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
-    this.waterModule = waterModule;
-    this.heightShader = heightShaderFor(parts, heightModule);
-    this.glassModule = requireWebGpuGlassModule(parts, glassModule);
+    if (!this.benchmark && parts.some(part => probeMapOf(part)) && !probeModule) throw new TypeError('WebGPUGlazeRenderer: parts with an environmentProbe need the probe module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    this.probeModule = this.benchmark ? null : probeModule;
+    if (!this.benchmark && parts.some(isWaterTagged) && !waterModule) throw new TypeError('WebGPUGlazeRenderer: water parts need the water module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    this.waterModule = this.benchmark ? null : waterModule;
+    this.heightShader = this.benchmark ? null : heightShaderFor(parts, heightModule);
+    this.glassModule = this.benchmark ? null : requireWebGpuGlassModule(parts, glassModule);
     // The cascade fit reads these WebGL2 renderer fields: the sun it follows, the camera's forward axis and the receivers' box.
     this.activeLightDirection = [...(this.environment.lightDirection ?? [-3, 6, 4])];
     this.viewForward = [0, 0, -1];
@@ -188,6 +189,8 @@ export class WebGPUGlazeRenderer {
     this.view = mat4.create();
     this.projection = mat4.create();
     this.viewProjection = mat4.create();
+    this.rasterProjection = mat4.create();
+    this.rasterViewProjection = mat4.create();
     this.inverseViewProjection = mat4.create();
     this.inverseProjectionScratch = mat4.create();
     this.lightProjection = mat4.create();
@@ -203,29 +206,21 @@ export class WebGPUGlazeRenderer {
     this.cachedShadowBias = 0;
     this.gpuTimer = options.gpuTimestamps ? createWebGpuGpuTimer(this.device) : null;
     this.disposed = false;
-    this.stats = {
-      drawCalls: 0,
-      trianglesDrawn: 0,
-      geometryBytes: 0,
-      textureBytes: 0,
-      gpuTimeMs: null,
-      backend: 'webgpu',
-      gpu: backend.gpu,
-    };
+    this.stats = { drawCalls: 0, trianglesDrawn: 0, geometryBytes: 0, textureBytes: 0, gpuTimeMs: null, backend: 'webgpu', gpu: backend.gpu };
 
     this.initializeResources();
   }
 
   static async create(canvas, parts, options = {}) {
-    options = await withDepthMode(parts, options);
-    // A scene without cascades never downloads the slice code and its WGSL.
-    const cascadeModule = requireCascades(options.shadowCascades ?? null) ? await import('./glaze-webgpu-cascades.js') : null;
-    // Likewise a scene without a reflection probe never downloads the prefilter code for one, nor one without water the water look.
-    const probeModule = parts.some(part => probeMapOf(part)) ? await import('./glaze-webgpu-probes.js') : null;
-    const heightModule = await loadHeightModule(parts);
-    const waterModule = parts.some(isWaterTagged) ? await import('./glaze-webgpu-water.js') : null;
+    const benchmark = Boolean(options.benchmark);
+    if (!benchmark) options = await withDepthMode(parts, options);
+    const benchmarkModule = benchmark ? await import('./glaze-webgpu-benchmark.js') : null;
+    const cascadeModule = !benchmark && requireCascades(options.shadowCascades ?? null) ? await import('./glaze-webgpu-cascades.js') : null;
+    const probeModule = !benchmark && parts.some(part => probeMapOf(part)) ? await import('./glaze-webgpu-probes.js') : null;
+    const heightModule = benchmark ? null : await loadHeightModule(parts);
+    const waterModule = !benchmark && parts.some(isWaterTagged) ? await import('./glaze-webgpu-water.js') : null;
     const backend = await WebGPUGlazeBackend.create(canvas, { transparent: Boolean(options.transparent) });
-    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, waterModule, glassModule: await loadWebGpuGlassModule(parts) });
+    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, waterModule, glassModule: benchmark ? null : await loadWebGpuGlassModule(parts), benchmarkModule });
   }
 
   initializeResources() {
@@ -450,17 +445,11 @@ export class WebGPUGlazeRenderer {
       : samplesForDensity(this.fitParts, this.canvas, this.pixelRatio, this.baseSamples, this.denseSamples);
     if (samples === this.samples) return;
     this.samples = samples;
+    this.capabilities.samples = samples;
     this.pipelines = createWebGpuBasePipelines(this.device, this.layouts, {
-      colorFormat: this.colorFormat,
-      swapFormat: this.backend.format,
-      depthFormat: this.depthFormat,
-      samples: this.samples,
-      hdr: this.hdr,
-      transparent: this.transparent,
-      viewTransform: this.viewTransform,
-      depthBias: DEFAULT_SHADOW_DEPTH_BIAS,
-      depthBiasSlopeScale: DEFAULT_SHADOW_SLOPE_BIAS,
-      clip: this.clip.enabled,
+      colorFormat: this.colorFormat, swapFormat: this.backend.format, depthFormat: this.depthFormat, samples: this.samples,
+      hdr: this.hdr, transparent: this.transparent, viewTransform: this.viewTransform, reversedDepth: this.reversedDepth,
+      depthBias: DEFAULT_SHADOW_DEPTH_BIAS, depthBiasSlopeScale: DEFAULT_SHADOW_SLOPE_BIAS, clip: this.clip.enabled,
     });
   }
 
@@ -865,7 +854,7 @@ export class WebGPUGlazeRenderer {
   }
 
   withFittedNear(frame) {
-    if (frame.near !== undefined || frame.projection === 'orthographic') return frame;
+    if (this.reversedDepth || frame.near !== undefined || frame.projection === 'orthographic') return frame;
     if (this.fitBounds === undefined) this.fitBounds = sceneBoundsOfParts(this.fitParts);
     if (!this.fitBounds) return frame;
     const far = frame.far ?? (this.world ? 600 : 100);
@@ -889,7 +878,7 @@ export class WebGPUGlazeRenderer {
     const envIntensity = environmentMap?.intensity ?? 1;
     const envDiffuseScale = envIntensity * lighting.environmentDiffuseScale;
 
-    floats.set(this.viewProjection, offsets.viewProjection);
+    floats.set(this.reversedDepth ? this.rasterViewProjection : this.viewProjection, offsets.viewProjection);
     floats.set(this.lightProjection, offsets.lightProjection);
     floats.set(this.inverseViewProjection, offsets.inverseViewProjection);
 
@@ -1148,8 +1137,7 @@ export class WebGPUGlazeRenderer {
       viewTransform: this.viewTransform,
       cascades: this.cascadeShader,
       waterVariant: batch.water?.variant ?? 0, waterModule: this.waterModule,
-      compositeMode: batch.compositeMode,
-      clip: this.clip.enabled,
+      compositeMode: batch.compositeMode, clip: this.clip.enabled, reversedDepth: this.reversedDepth,
     });
     return { key, pipeline };
   }
@@ -1172,6 +1160,7 @@ export class WebGPUGlazeRenderer {
     if (width !== this.targetWidth || height !== this.targetHeight) {
       this.createColorDepthTargets(width, height);
     }
+    if (this.benchmark) return this.benchmarkModule.recordWebGpuBenchmarkFrame(this, frame, width, height);
 
     const environment = {
       lightDirection: [-3, 6, 4],
@@ -1213,6 +1202,7 @@ export class WebGPUGlazeRenderer {
     mat4.lookAt(this.view, frame.eye, frame.target ?? [0, 1.2, 0], frame.up ?? [0, 1, 0]);
     applyProjection(this.projection, this.withFittedNear({ projection: 'perspective', ...frame }), width / height, { world: this.world });
     mat4.multiply(this.viewProjection, this.projection, this.view);
+    if (this.reversedDepth) writeReversedViewProjection(this.rasterProjection, this.rasterViewProjection, this.projection, this.view);
     mat4.invert(this.inverseViewProjection, this.viewProjection);
     extractFrustumPlanes(this.viewProjection, this.frustumPlanes);
     const pixelsPerUnit = 0.5 * height * this.projection[5];
@@ -1286,7 +1276,7 @@ export class WebGPUGlazeRenderer {
       colorAttachments: [colorAttachment],
       depthStencilAttachment: {
         view: this.msaaDepthView,
-        depthClearValue: 1.0,
+        depthClearValue: this.reversedDepth ? 0.0 : 1.0,
         depthLoadOp: 'clear',
         // Depth of field, motion blur, occlusion and the glass pass read the scene depth after the pass, so a frame that uses one keeps it.
         depthStoreOp: keepDepth || glassPass || layers ? 'store' : 'discard',

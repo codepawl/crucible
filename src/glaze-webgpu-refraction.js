@@ -166,8 +166,18 @@ function compactOptics(source) {
     .replace(/    if \(textureLoad\(glassExits[\s\S]*?    }\n/, '');
 }
 
-export function refractiveShader(source, volume, mapped, clipped, compact = false, secondUv = false) {
+function reversedOptics(source) {
+  return source
+    .replace('let clip = frame.viewProjection * vec4<f32>(point, 1.0);', 'let clip = frame.viewProjection * vec4<f32>(point - frame.eyeAndExposure.xyz, 1.0);')
+    .replace('return clip.xyz / clip.w * vec3<f32>(0.5, -0.5, 0.5) + vec3<f32>(0.5);', 'return vec3<f32>(clip.x / clip.w * 0.5 + 0.5, clip.y / clip.w * -0.5 + 0.5, clip.z / clip.w);')
+    .replace('return uvz.z > textureLoad(solidDepth, pixel, 0);', 'return uvz.z < textureLoad(solidDepth, pixel, 0);')
+    .replace('return uvz.z > textureLoad(glassExits, pixel, slice, 0).w;', 'return uvz.z < textureLoad(glassExits, pixel, slice, 0).w;')
+    .replace('textureLoad(glassExits, vec2<i32>(input.clipPosition.xy), slice, 0).w < 1.0', 'textureLoad(glassExits, vec2<i32>(input.clipPosition.xy), slice, 0).w > 0.0');
+}
+
+export function refractiveShader(source, volume, mapped, clipped, compact = false, secondUv = false, reversedDepth = false) {
   let optics = compact ? compactOptics(OPTICS) : OPTICS;
+  if (reversedDepth) optics = reversedOptics(optics);
   if (clipped) {
     const clip = '  discardClipped(input.worldPosition);\n';
     source = source.replace('  let instance =', clip + '  let instance =');
@@ -209,10 +219,11 @@ export class WebGpuGlassExits {
       target = { texture, slices, view: texture.createView({ dimension: '2d-array' }) };
       this.targets.set(batch, target);
     }
+    const reversed = Boolean(renderer.reversedDepth);
     for (const [index, view] of target.slices.entries()) {
       const pass = encoder.beginRenderPass({
-        colorAttachments: [{ view, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }],
-        depthStencilAttachment: { view: this.depthView, depthLoadOp: 'clear', depthClearValue: 1, depthStoreOp: 'discard' },
+        colorAttachments: [{ view, loadOp: 'clear', clearValue: reversed ? [0, 0, 0, 0] : [0, 0, 0, 1], storeOp: 'store' }],
+        depthStencilAttachment: { view: this.depthView, depthLoadOp: 'clear', depthClearValue: reversed ? 0 : 1, depthStoreOp: 'discard' },
       });
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, renderer.frameBindGroupFor(batch));

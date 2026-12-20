@@ -43,7 +43,7 @@ export function packAmbientOcclusionUniforms(target, { inverseProjection, radius
  * The shader. Coordinates follow WebGL2 (the origin at the bottom left, y up) so each line reads like the GLSL it mirrors; the depth
  * read and the derivative convert to WebGPU's top-down rows. `multisampled` picks the depth texture type that matches the renderer's samples.
  */
-export function createWebGpuAmbientOcclusionShader({ multisampled }) {
+export function createWebGpuAmbientOcclusionShader({ multisampled, reversedDepth = false }) {
   return `struct Occlusion {
   inverseProjection: mat4x4<f32>,
   parameters: vec4<f32>,
@@ -55,11 +55,19 @@ ${FULLSCREEN_TRIANGLE_WGSL}
 // WebGL2 reads the resolved depth, one value per pixel; a multisampled depth keeps the nearest sample so a silhouette does not speckle.
 fn depthAt(texel: vec2<i32>, size: vec2<i32>) -> f32 {
   let pixel = vec2<i32>(texel.x, size.y - 1 - texel.y);
-${multisampled ? `  var nearest = 1.0;
+${multisampled
+  ? (reversedDepth
+    ? `  var nearest = 0.0;
+  for (var index = 0u; index < textureNumSamples(sceneDepth); index++) {
+    nearest = max(nearest, textureLoad(sceneDepth, pixel, i32(index)));
+  }
+  return 1.0 - nearest;`
+    : `  var nearest = 1.0;
   for (var index = 0u; index < textureNumSamples(sceneDepth); index++) {
     nearest = min(nearest, textureLoad(sceneDepth, pixel, i32(index)));
   }
-  return nearest;` : '  return textureLoad(sceneDepth, pixel, 0);'}
+  return nearest;`)
+  : (reversedDepth ? '  return 1.0 - textureLoad(sceneDepth, pixel, 0);' : '  return textureLoad(sceneDepth, pixel, 0);')}
 }
 
 // The view-space position at the centre of the texel the depth was read from, and that depth in w.
@@ -118,7 +126,7 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
 /** The occlusion pass of one renderer. Made on the first frame that asks for occlusion, so a scene without it pays nothing. */
 export class WebGpuAmbientOcclusion {
-  constructor(device, { depthView, samples, width, height }) {
+  constructor(device, { depthView, samples, width, height, reversedDepth = false }) {
     this.device = device;
     this.depthWidth = width;
     this.depthHeight = height;
@@ -149,7 +157,7 @@ export class WebGpuAmbientOcclusion {
         { binding: 1, visibility: stage.FRAGMENT, buffer: { type: 'uniform' } },
       ],
     });
-    const module = device.createShaderModule({ label: 'glaze-webgpu-ambient-occlusion', code: createWebGpuAmbientOcclusionShader({ multisampled }) });
+    const module = device.createShaderModule({ label: 'glaze-webgpu-ambient-occlusion', code: createWebGpuAmbientOcclusionShader({ multisampled, reversedDepth }) });
     this.pipeline = device.createRenderPipeline({
       label: 'glaze-webgpu-ambient-occlusion-pipeline',
       layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),

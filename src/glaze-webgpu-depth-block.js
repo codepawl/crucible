@@ -5,11 +5,11 @@ import { gpuBufferUsageFlags } from './glaze-webgpu-resources.js';
 
 export const BLOCK = 8;
 
-export function gatherDepth(capacity) {
+export function gatherDepth(capacity, reversedDepth = false) {
   return `
 @group(3) @binding(6) var<storage, read_write> depths: array<atomic<u32>>;
 fn gather(z: f32, address: u32) {
-  var key = bitcast<u32>(z);
+  var key = ${reversedDepth ? '0x3f800001u - bitcast<u32>(z)' : 'bitcast<u32>(z)'};
   for (var i = 0u; i < ${capacity}u; i++) {
     let prior = atomicMax(&depths[address * ${capacity}u + i], key);
     if (prior == 0u || prior == key) { break; }
@@ -51,7 +51,7 @@ fn vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32)
 fn fragment(input: Vertex${samples > 1 ? ', @builtin(sample_index) sample: u32' : ''}) -> @builtin(frag_depth) f32 {
   let pixel = u32(input.position.y) * ${width}u + u32(input.position.x);
   let address = pixel * ${samples}u + ${samples > 1 ? 'sample' : '0u'};
-  return bitcast<f32>(depths[address * ${capacity}u + input.slot]);
+  return ${renderer.reversedDepth ? 'select(bitcast<f32>(0x3f800001u - depths[address * ' + capacity + 'u + input.slot]), 1.0, depths[address * ' + capacity + 'u + input.slot] == 0u)' : 'bitcast<f32>(depths[address * ' + capacity + 'u + input.slot])'};
 }` });
   const pipeline = device.createRenderPipeline({
     layout: 'auto', vertex: { module, entryPoint: 'vertex' },
