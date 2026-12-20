@@ -48,8 +48,17 @@ function patch(name, columns, rows, rates, sample, snippet) {
 }
 
 export function jetPath(jet) {
-  rejectUnknownKeys(jet, ['lip', 'hit', 'width', 'downwardSpeed'], 'jet');
+  rejectUnknownKeys(jet, ['lip', 'hit', 'width', 'downwardSpeed', 'flowWeight', 'edge'], 'jet');
   const { lip, hit, width, downwardSpeed = 0.15 } = jet;
+  const { flowWeight, edge } = jet;
+  if (edge !== undefined) {
+    if (!Array.isArray(edge) || edge.length !== 25) throw new RangeError('Pass 25 XZ samples for the water edge.');
+    for (const pair of edge) {
+      if (!Array.isArray(pair) || pair.length !== 2) throw new RangeError('Pass edge points as [x, z].');
+      for (const value of pair) boundedNumber(value, 'edge coordinate', -1000, 1000, 0);
+    }
+  }
+  if (flowWeight !== undefined) boundedNumber(flowWeight, 'flowWeight', 0, 1000, 1, true);
   const [x, y, z] = point(lip, 'lip');
   const [endX, endY, endZ] = point(hit, 'hit');
   boundedNumber(width, 'width', .002, 1, .04);
@@ -60,7 +69,7 @@ export function jetPath(jet) {
   const distance = Math.hypot(dx, dz);
   const horizontalSpeed = distance / time;
   const outletSpeed = Math.hypot(horizontalSpeed, downwardSpeed);
-  return { x, y, z, endY, dx, dz, distance, time, horizontalSpeed, downwardSpeed, outletSpeed, width };
+  return { flowWeight, edge, x, y, z, endY, dx, dz, distance, time, horizontalSpeed, downwardSpeed, outletSpeed, width };
 }
 
 function stream(path, index, shader, flow) {

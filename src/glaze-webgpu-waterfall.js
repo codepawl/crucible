@@ -5,7 +5,7 @@ import { boundedNumber, rejectUnknownKeys } from './physics-values.js';
 // Equal discharge parcels emitted along a line. The exact gravity solution
 // permits random access without simulating the entire history before a seek.
 const shader = `
-struct Jet { lip:vec4f, velocity:vec4f, side:vec4f }
+struct Jet { lip:vec4f, velocity:vec4f, side:vec4f, offsets:array<vec2f,26> }
 struct Parcel { position:vec4f, state:vec4f }
 struct Vertex { position:vec4f, normal:vec4f, material:vec4f, uv:vec4f }
 @group(0) @binding(0) var<uniform> seconds:f32;
@@ -39,7 +39,10 @@ fn emit(@builtin(global_invocation_id) cell:vec3u){
  let flutter=sin(phase*2.73+lane*318.+2.*sin(seed+birth*129.+lane*151.));
  let lateral=side*(spread*scale+fraction*(drift+.0019*flutter+.00086*sin(phase*5.1+u*7.)));
  let curl=forward*fraction*(.0017*flutter+.004*wave+.003*eddy+.0011*sin(lane*787.+phase*3.1));
- let pos=jet.lip.xyz+lateral+age*jet.velocity.xyz-vec3f(0.,4.905*age*age,0.)+curl;
+ let attachment=jet.offsets[cell.x];
+ let matchRim=vec3f(attachment.x,0.,attachment.y)-lateral;
+ let blend=select(0.,1.-smoothstep(0.,.27,fraction),jet.offsets[25].x>0.);
+ let pos=jet.lip.xyz+lateral+matchRim*blend+age*jet.velocity.xyz-vec3f(0.,4.905*age*age,0.)+curl;
  let spacing=width*scale/24.;
  let depth=jet.side.w*scale*scale*scale;
  let slot=cell.x+25u*(cell.y+137u*cell.z);
@@ -98,13 +101,21 @@ export function createWebGpuWaterfall(device, options) {
   if (!Array.isArray(jets) || jets.length < 1 || jets.length > 16) throw new RangeError('Pass 1 to 16 jets.');
   const paths = Array.from(jets, jetPath);
   const flow = routeWaterfallFlow(paths, flowRate);
-  const parameters = new Float32Array(paths.length * 12);
+  const parameters = new Float32Array(paths.length * 64);
   paths.forEach((path, index) => {
     const { x, y, z, width, dx, dz, distance, downwardSpeed, time } = path;
     const right = distance ? dz / distance : 1;
     const back = distance ? -dx / distance : 0;
     parameters.set([x, y, z, width, dx / time, -downwardSpeed, dz / time, time,
-      right, 0, back, flow.jets[index].sample(0).depth], index * 12);
+      right, 0, back, flow.jets[index].sample(0).depth], index * 64);
+    if (path.edge) {
+      const start = index * 64 + 12;
+      path.edge.forEach(([across, along], lane) => {
+        parameters[start + lane * 2] = across - x;
+        parameters[start + lane * 2 + 1] = along - z;
+      });
+      parameters[start + 50] = 1;
+    }
   });
   const count = paths.length * 25 * 137;
   const indexCount = paths.length * 24 * 136 * 6;

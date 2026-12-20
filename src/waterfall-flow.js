@@ -17,18 +17,22 @@ export function routeWaterfallFlow(paths, flowRate) {
     const outlets = levels.get(lip);
     const landing = heights[index + 1] ?? paths[outlets[0]].endY;
     let capacity = 0;
+    let totalWeight = 0;
+    const weighted = paths[outlets[0]].flowWeight !== undefined;
     for (const i of outlets) {
       const path = paths[i];
       if (Math.abs(path.endY - landing) > 1e-6) {
         throw new RangeError('Connect every jet to the next lip height, or to the same final landing height.');
       }
+      if ((path.flowWeight !== undefined) !== weighted) throw new RangeError('Supply weights for every outlet on a tier or none.');
+      totalWeight += path.flowWeight ?? 0;
       capacity += path.width * path.outletSpeed;
     }
     const depth = incoming / capacity;
     let outgoing = 0;
     for (const i of outlets) {
       const { time, horizontalSpeed, downwardSpeed, width, outletSpeed } = paths[i];
-      const rate = depth * width * outletSpeed;
+      const rate = weighted ? incoming * (paths[i].flowWeight / totalWeight) : depth * width * outletSpeed;
       outgoing += rate;
       function sample(fraction) {
         boundedNumber(fraction, 'fraction', 0, 1, .5);

@@ -3,3 +3,5 @@
 - entry:glaze-webgpu: Particle emission and surface reconstruction run in two optional compute passes.
 - entry:nature: Add a cross-section solver for steady channel discharge.
 - entry:glaze-webgpu: Support elongated impact regions and foam transport per layer.
+- entry:nature: Extract wet spans and sample waterfall edges from terrain grids.
+- entry:glaze-webgpu: Match particle launches to curved rock edges and weighted outlet discharge.

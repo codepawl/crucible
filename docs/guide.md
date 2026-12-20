@@ -4,6 +4,33 @@ Build a scene once. Make it interactive. Export the frame or film.
 
 Crucible is an open, optimized 3D engine that you run in your own pages, with shared geometry, deterministic animation and a bounded media pipeline.
 
+## Find waterfall outlets from rock geometry
+
+`solveWaterfallTerrain` in the nature addon scans each shelf in the direction of flow. It finds the first steep drop below the free flight path, a folded face or the end of the sampled bed. It solves a steady water level across this rim and groups adjacent wet samples into streams.
+
+```js
+import { solveWaterfallTerrain } from '@codepawlhq/crucible/addons/nature';
+import { createWebGpuWaterfall } from '@codepawlhq/crucible/addons/glaze-webgpu';
+
+const shelf = {
+  columns: 2, rows: 1, speed: 1,
+  positions: [
+    0, .23, 0,   .05, .21, 0,   .1, .23, 0,
+    0, .22, .1,  .05, .20, .1,  .1, .22, .1,
+  ],
+};
+const { jets, flowRate } = solveWaterfallTerrain({
+  shelves: [shelf], poolLevel: 0, flowRate: .0005,
+});
+const falls = createWebGpuWaterfall(device, { jets, flowRate });
+```
+
+Supply shelves from highest to lowest. Use metres, seconds and cubic metres per second. Each row holds `columns + 1` XYZ triples evenly spaced along X. Supply `rows + 1` rows along increasing Z with Y up. Include the start of the descending face when available.
+
+The caller supplies downstream speed and optional downward launch speed. The solver estimates lateral velocity from the rim direction. It splits discharge by wetted area and samples each stream edge at 25 points for WebGPU. The returned `layers` map jets to impact layers, with zero for the pool.
+
+Call the solver again when flow or terrain changes. Rebuild the particle buffers and dispose of the old ones. The renderer accepts up to 16 streams, each 2 mm to 1 m wide. This steady model assumes each receiving shelf collects the full flow. It omits storage, arbitrary mesh collisions and pressure feedback.
+
 ## Fit the water level to a rock shelf
 
 `solveWaterfallSection` in the nature addon takes evenly spaced bed elevations across one channel section. It returns the water level and the depth at each sample. Dry samples have zero depth. The steady model assumes a uniform downstream speed within each section.
