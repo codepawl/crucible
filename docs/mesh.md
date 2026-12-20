@@ -1341,6 +1341,9 @@ The vertex positions agree within 0.001 in all four, with no accepted difference
 | `fast` | Optional boolean for `semantic` mode that uses a 12-ray visibility preset and coarser packing steps (default `false`) |
 | `raysPerEdge` | Optional integer ray count (4 to 64) for edge visibility sampling in `semantic` mode |
 
+With `method: 'semantic'`, the splitter treats each polygon as a unit. This keeps seams off quad diagonals
+and avoids breaking dense meshes into small, disconnected islands.
+
 Faces joined across edges that are not seams form islands. An island with several boundary loops is cut along the
 shortest edge path between them until it is a disk. Each island is then flattened with either `conformal` (LSCM) or
 `angle_based` (ABF++, minimizing angular distortion across interior vertices before UV reconstruction), with two

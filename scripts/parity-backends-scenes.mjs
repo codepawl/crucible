@@ -153,6 +153,18 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Wet ground (#4363). The graphite plinth is the road: rough, dark and facing up, so it takes the grit, the stone tilt and the
+// cavity shading; the ceramic is too light for any of it and the metals stay dry. The close camera sees the plinth top at about
+// 1 mm a pixel, where all three stone octaves draw.
+const PLINTH_CLOSE_CAMERA = Object.freeze({ eye: [0.95, 0.62, 1.25], target: [0.55, 0.16, 0.45] });
+
+function wetScene({ wetness, close = false }) {
+  const recipe = plainPbrScene();
+  recipe.environment = { ...recipe.environment, wetness };
+  if (close) recipe.camera = { ...recipe.camera, ...PLINTH_CLOSE_CAMERA };
+  return recipe;
+}
+
 // Light linking (#4362). The sun, a warm point light and a spot light each light only some parts of the rig, so the picture shows each bit of the part mask:
 // the sun reaches the plinth and the swatch tray, the warm light the left half and the spot light the cradle, drum and ring. `sunUnlinked` leaves the sun on every part.
 const LINK_GROUND = ['plinth', 'swatch-tray', 'swatch-0', 'swatch-1', 'swatch-2', 'swatch-3'];
@@ -404,6 +416,14 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
   { name: 'water-pond', recipe: waterPondScene },
   { name: 'sky-visibility-under-slab', recipe: stoneSheetScene },
+  { name: 'wet-damp', recipe: () => wetScene({ wetness: 0.35 }) },
+  { name: 'wet-soaked-close', recipe: () => wetScene({ wetness: 1, close: true }) },
+]);
+
+// Wet ground on mapped surfaces: a UV colour map gives the road its stone heights from its tone, and the relief reads it at the shifted UV.
+const WET_TEXTURE_SCENES = Object.freeze([
+  { name: 'wet-tex-colour-close', textures: 'tex-colour', recipe: () => wetScene({ wetness: 0.8, close: true }) },
+  { name: 'wet-tex-height-close', textures: 'tex-height', recipe: () => wetScene({ wetness: 0.9, close: true }) },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
@@ -418,8 +438,33 @@ const CLIP_PART_PLANES = [{ normal: [0.7071, 0, 0.7071], constant: 0.3 }, { norm
 // and the shadow draws from it. Its shadow differs from the part's own, so a backend that picks another level shows a different picture.
 const BOX_SHADOW_PARTS = ['drum', 'brass-ring', 'core'];
 
+// Camera motion blur (#4361) on the plain scene. The frame carries the camera of an earlier instant, as a clip or the MCP preview samples it,
+// and the pass smears each pixel toward where its world point was then. The slide moves the eye sideways, so near parts streak further
+// than far ones, and the turn only pans, so the whole frame smears alike and the longest streaks hit the limit.
+const SLIDE_METRES = 0.4;
+
+function slidePatch() {
+  const eye = plainPbrScene().camera.eye.map((value, axis) => (axis === 0 ? value - SLIDE_METRES : value));
+  return { frame: { previousCamera: { eye } } };
+}
+
+function turnPatch() {
+  return { frame: { previousCamera: { target: [0.9, 0.5, 0] } } };
+}
+
+function motionBlurScene({ depthOfField = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, motionBlur: { shutter: 0.2 }, ...(depthOfField ? { depthOfField: { blur: 0.8, focusDistance: 4.9 } } : {}) };
+  return recipe;
+}
+
 /** Scenes that need renderer options or part fields a recipe cannot hold: name, recipe, and the `patch` the page applies on both backends. */
 const PATCHED_SCENES = Object.freeze([
+  { name: 'plain-pbr-motion-blur', recipe: motionBlurScene, patch: slidePatch },
+  { name: 'plain-pbr-motion-blur-turn', recipe: motionBlurScene, patch: turnPatch },
+  { name: 'plain-pbr-motion-blur-depth-of-field', recipe: () => motionBlurScene({ depthOfField: true }), patch: slidePatch },
+  // A shutter with no earlier camera has no known motion, so both renderers draw the plain frame.
+  { name: 'plain-pbr-motion-blur-no-previous-camera', recipe: motionBlurScene, patch: () => ({}) },
   { name: 'clip-renderer-plane', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] } }) },
   {
     name: 'clip-part-planes',
@@ -458,5 +503,6 @@ export function parityFrames({ width, height }) {
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
   frames.push(vertexColourLampFrame(frames));
+  for (const scene of WET_TEXTURE_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, textures: scene.textures });
   return frames;
 }
