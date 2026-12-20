@@ -20,7 +20,7 @@ function geometriesOf(part) {
 /** True when WebGL2 shades this part with supplied tangents: a normal map, no box mapping, and tangents on any level of detail. */
 export function drawsSuppliedTangents(part) {
   const material = part?.material;
-  return Boolean(material?.normalMap) && !material.boxMapScale && geometriesOf(part).some(geometry => Boolean(geometry.tangents));
+  return Boolean(material?.normalMap || material?.detailNormalMap) && !material.boxMapScale && geometriesOf(part).some(geometry => Boolean(geometry.tangents));
 }
 
 /** One tangent code per vertex; a geometry without tangents gets zeros, which select the derivative frame like WebGL2. */
@@ -80,7 +80,7 @@ export function tangentVertexAssignWgsl(deformed) {
 // A glTF frame: bitangent = cross(normal, tangent) * handedness. The back face of a double-sided surface flips the tangent with the
 // normal. A vertex tangent that has no length across the normal, or no tangent at all, keeps the screen-derivative frame.
 export const TANGENT_FRAGMENT_WGSL = `
-fn suppliedOrDerivedNormal(normal: vec3<f32>, interpolatedNormal: vec3<f32>, suppliedTangent: vec4<f32>, texel: vec4<f32>, positionX: vec3<f32>, positionY: vec3<f32>, uvDeltaX: vec2<f32>, uvDeltaY: vec2<f32>, scale: vec2<f32>) -> MappedNormal {
+fn suppliedFrame(normal: vec3<f32>, interpolatedNormal: vec3<f32>, suppliedTangent: vec4<f32>) -> TangentFrame {
   if (suppliedTangent.w != 0.0) {
     let acrossNormal = suppliedTangent.xyz - normal * dot(normal, suppliedTangent.xyz);
     let acrossLength = length(acrossNormal);
@@ -88,12 +88,20 @@ fn suppliedOrDerivedNormal(normal: vec3<f32>, interpolatedNormal: vec3<f32>, sup
       let side = select(1.0, -1.0, dot(normal, interpolatedNormal) < 0.0);
       let bitangent = normalize(cross(normal, suppliedTangent.xyz)) * suppliedTangent.w;
       let tangent = acrossNormal / acrossLength * side;
-      var sampled = texel.xyz * 2.0 - 1.0;
-      sampled = vec3<f32>(sampled.xy * scale, sampled.z);
-      let mapped = tangent * sampled.x + bitangent * sampled.y + normal * sampled.z;
-      let usable = dot(mapped, mapped) > 1e-12;
-      return MappedNormal(select(normal, normalize(mapped), usable), normalTexelVariance(texel), normalTexelSpread(texel));
+      return TangentFrame(tangent, bitangent, true);
     }
+  }
+  return TangentFrame(vec3<f32>(0.0), vec3<f32>(0.0), false);
+}
+
+fn suppliedOrDerivedNormal(normal: vec3<f32>, interpolatedNormal: vec3<f32>, suppliedTangent: vec4<f32>, texel: vec4<f32>, positionX: vec3<f32>, positionY: vec3<f32>, uvDeltaX: vec2<f32>, uvDeltaY: vec2<f32>, scale: vec2<f32>) -> MappedNormal {
+  let frame = suppliedFrame(normal, interpolatedNormal, suppliedTangent);
+  if (frame.valid) {
+    let stored = texel.xyz * 2.0 - 1.0;
+    let sampled = vec3<f32>(stored.xy * scale, stored.z);
+    let mapped = frame.tangent * sampled.x + frame.bitangent * sampled.y + normal * sampled.z;
+    let usable = dot(mapped, mapped) > 1e-12;
+    return MappedNormal(select(normal, normalize(mapped), usable), normalTexelVariance(texel), normalTexelSpread(texel));
   }
   return mappedNormal(normal, texel, positionX, positionY, uvDeltaX, uvDeltaY, scale);
 }

@@ -29,8 +29,7 @@ fn reorientNormal(baseNormal: vec3<f32>, detailNormal: vec3<f32>) -> vec3<f32> {
 
 // The primary map and the detail map share one tangent frame. A material with no normalMap starts from the flat normal, which the
 // blend turns into the detail normal itself, so the two cases take the same path as the WebGL2 shader. With no detail flag the detail terms are neutral, because an empty upload reads as white.
-fn detailMappedNormal(normal: vec3<f32>, texel: vec4<f32>, hasPrimary: bool, hasDetail: bool, detailTexel: vec4<f32>, positionX: vec3<f32>, positionY: vec3<f32>, uvDeltaX: vec2<f32>, uvDeltaY: vec2<f32>, scale: vec2<f32>, detailScale: vec2<f32>) -> DetailMappedNormal {
-  let frame = tangentFrame(normal, positionX, positionY, uvDeltaX, uvDeltaY);
+fn detailMappedNormal(normal: vec3<f32>, texel: vec4<f32>, hasPrimary: bool, hasDetail: bool, detailTexel: vec4<f32>, frame: TangentFrame, scale: vec2<f32>, detailScale: vec2<f32>) -> DetailMappedNormal {
   if (!frame.valid) {
     return DetailMappedNormal(normal, 0.0, 0.0, 0.0);
   }
@@ -71,7 +70,13 @@ export function detailSampleWgsl(parallaxed) {
 }
 
 // The same block as MATERIAL_MAP_NORMAL_WGSL with the detail blend. A box-mapped material is refused with a detail map, so no box branch.
-export const DETAIL_NORMAL_WGSL = `  let positionDeltaX = dpdx(input.worldPosition);
+export function detailNormalWgsl(tangents) {
+  const derived = 'tangentFrame(normal, positionDeltaX, positionDeltaY, uvDeltaX, uvDeltaY)';
+  const frame = tangents ? `var frame = suppliedFrame(normal, input.worldNormal, input.worldTangent);
+    if (!frame.valid) {
+      frame = ${derived};
+    }` : `let frame = ${derived};`;
+  return `  let positionDeltaX = dpdx(input.worldPosition);
   let positionDeltaY = dpdy(input.worldPosition);
   let uvDeltaX = dpdx(input.textureUv);
   let uvDeltaY = dpdy(input.textureUv);
@@ -82,13 +87,15 @@ export const DETAIL_NORMAL_WGSL = `  let positionDeltaX = dpdx(input.worldPositi
   let hasDetailNormal = mapParameters.detailState.x > 0.5;
   let usesNormalMap = hasPrimaryNormal || hasDetailNormal;
   if (usesNormalMap) {
-    let detailed = detailMappedNormal(normal, normalSample, hasPrimaryNormal, hasDetailNormal, detailSample, positionDeltaX, positionDeltaY, uvDeltaX, uvDeltaY, mapParameters.scales.xy, mapParameters.detail.xy);
+    ${frame}
+    let detailed = detailMappedNormal(normal, normalSample, hasPrimaryNormal, hasDetailNormal, detailSample, frame, mapParameters.scales.xy, mapParameters.detail.xy);
     normal = ensureValidReflection(geometricNormal, viewDirection, detailed.normal);
     normalVariance = detailed.variance;
     normalSpread = detailed.spread;
     detailRoughnessDelta = detailed.roughnessDelta;
   }
 `;
+}
 
 // The WebGL2 shader adds the micro-roughness after the specular widening, so this goes right after it.
 export const DETAIL_ROUGHNESS_WGSL = `  if (hasDetailNormal && mapParameters.detailState.y > 0.0) {

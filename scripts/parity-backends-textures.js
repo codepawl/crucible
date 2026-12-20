@@ -13,6 +13,8 @@ const MAP_SETS = Object.freeze({
   // A baked light map alone: it adds light on its own second UV set (lightUvs), whatever the colour of the surface.
   'tex-light': ['lightMap'],
   'tex-detail': ['map', 'normalMap', 'detailNormalMap'],
+  'tex-detail-tangents': ['stripeNormalMap', 'detailNormalMap'],
+  'tex-detail-only-tangents': ['detailNormalMap'],
   'tex-detail-only': ['detailNormalMap'],
   'tex-height-detail': ['map', 'normalMap', 'heightMap', 'detailNormalMap'],
   // A colour map with see-through squares, box-projected, so the mask cut and the blend alpha come from the projection (the geometry has no UVs).
@@ -322,7 +324,7 @@ export function applyParityTextures(parts, setName) {
   const light = fields.includes('lightMap') ? { lightMapScale: PARITY_LIGHT_MAP_SCALE } : {};
   const projectedOf = geometry => withProjectedUvs(geometry, geometryCache);
   const geometryFor = geometry => {
-    if (setName === 'tex-normal-tangents') return withTurnedTangents(projectedOf(geometry), tangentCache);
+    if (setName.endsWith('-tangents')) return withTurnedTangents(projectedOf(geometry), tangentCache);
     if (fields.includes('lightMap')) return withLightUvs(projectedOf(geometry), lightGeometryCache);
     return setFields.boxMapScale ? geometry : projectedOf(geometry);
   };
