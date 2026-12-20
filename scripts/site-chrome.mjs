@@ -9,7 +9,7 @@ export const CHROME_PAGES = ['index', 'docs', 'changelog', 'recipes', 'recipe-do
 // Full-screen viewer pages have no scroll area to end in, so they carry the top bar and no footer. Modeling scrolls and keeps its footer.
 export const FOOTERLESS_PAGES = new Set(['film', 'motion', 'nature', 'object', 'view2d', 'assets']);
 
-// The nav link a page marks as current. Pages with no nav link (home, recipes, marketplace) mark none.
+// The nav link a page marks as current. Pages with no nav link (home, recipes) mark none.
 const CURRENT_LINK = {
   docs: '/docs',
   changelog: '/changelog',

@@ -1,4 +1,4 @@
-/* The content pages (docs, changelog, recipes, marketplace, showcase, tiers) in the home page's look. src/site-chrome.css gives them the
+/* The content pages (docs, changelog, recipes, showcase, tiers) in the home page's look. src/site-chrome.css gives them the
    top bar, footer, fonts and the shared tokens (--fg, --edge, --round, --display ...). This file keeps the names their own stylesheets
    use (--window the page, --bg a panel, --surface a pressed fill, --text, --muted) and points them at the brand tokens in
    src/site-tokens.css, so light and dark follow the system like the home page. Panels get square corners and the 2px charcoal edge,
@@ -95,7 +95,7 @@ body.site .icon { width: 18px; height: 18px; margin: 0; flex: none; }
 .site :is(.code-block, .live-example, .showcase-frame, .docs-search input, .docs-addon-filter, .api-filter input, .doc-copy-fallback, .recipe-code pre, .command-row, #doc-topic-menu > summary) {
   border: var(--edge-width) solid var(--edge);
 }
-.site :is(.doc-callout, .doc-check, .doc-card, .doc-pagination a, .api-entry, .market-card, .docs-addon-card, .market-trust, .market-install, .recipe-card) {
+.site :is(.doc-callout, .doc-check, .doc-card, .doc-pagination a, .api-entry, .docs-addon-card, .recipe-card) {
   border: 0;
   border-radius: var(--plate-radius);
   background: var(--layer-oat);
@@ -182,8 +182,8 @@ body.site > main > section { scroll-margin-top: calc(var(--nav-height) + 24px); 
   body.site > main { padding-block: 24px 48px; gap: 28px; }
 }
 
-/* One Copy button everywhere: the same size on the marketplace's command rows, checksum row and install steps. */
-.site :is(.market-copy, [data-copy]) { min-height: 36px; padding: 4px 14px; font-size: 13px; }
+/* One Copy button everywhere: the same size on every command row and install step. */
+.site [data-copy] { min-height: 36px; padding: 4px 14px; font-size: 13px; }
 /* The "Run example" chip sits on the dark demo canvas in both schemes, so it keeps light text. */
 .site .live-example .live-start { background: #17161ad9; color: #fefefd; border-color: #fefefd66; }
 .site .section-heading { gap: 12px 28px; }
