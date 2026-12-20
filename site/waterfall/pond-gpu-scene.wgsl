@@ -389,6 +389,9 @@ struct WaterPoint { @builtin(position) clip:vec4f,@location(0) world:vec3f,@loca
 @vertex fn meshVertex(@location(0) pos:vec4f,@location(1) normal:vec4f)->WaterPoint{
  return WaterPoint(cam.vp*pos,pos.xyz,normal.xyz);
 }
+@fragment fn cascadeDepth(v:WaterPoint){
+ if(inStone(v.world)){discard;}
+}
 @fragment fn cascadeColor(v:WaterPoint)->@location(0) vec4f{
  let p=v.world;
  if(inStone(p)){discard;}

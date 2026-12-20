@@ -1,7 +1,7 @@
 import { triangleSweep } from './glaze-webgpu-triangle-sweep.js';
 import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
 
-const kernel = (boundary, triangles) => `
+const kernel = (boundary, triangles, tiled = false) => `
 struct Settings { size:vec3u, cell:f32, origin:vec3f, radius:f32, level:f32, exposure:f32, speed:f32, rounding:f32 }
 struct Marker { position:vec4f, velocity:vec4f }
 struct Vertex { position:vec4f, normal:vec4f }
@@ -161,12 +161,31 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
  let radius=grid.radius/grid.cell*mix(.68,1.,support)*(1.+.13*continuity);
  let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell)*mix(.43,1.,support)*(1.+.52*continuity);
  ${triangles ? clipStretch : ''}
+ ${tiled ? prepareFootprint : ''}
  let bounds=vec3f(radius+min(2.,trail*.1))+abs(curve)+abs(tangent)*max(max(extent,reach),trail);
  let low=max(vec3i(1),vec3i(floor(center-bounds)));
  let high=min(vec3i(grid.size)-2,vec3i(ceil(center+bounds)));
- for(var z=low.z;z<=high.z;z++){
-  for(var y=low.y;y<=high.y;y++){
-   for(var x=low.x;x<=high.x;x++){
+ // A long diagonal filament fills only a narrow band of its bounding
+ // box. Intersect each slice with the axial interval before visiting voxels.
+ let margin=vec3f(1.05*radius+4.905*.034*.034/grid.cell+.001)+abs(curve);
+ let inverse=1./select(tangent,vec3f(.00001),abs(tangent)<vec3f(.00001));
+ let padding=margin*abs(inverse);
+ let ends=vec2f(-max(max(extent,radius),trail),max(max(extent,radius),reach));
+ for(var z=low.z${tiled ? '+i32(thread.x&1u)' : ''};z<=high.z;z+=${tiled ? 2 : 1}){
+  let alongZ=(f32(z)-center.z)*inverse.z;
+  let zs=vec2f(max(ends.x,alongZ-padding.z),min(ends.y,alongZ+padding.z));
+  if(zs.x>zs.y){continue;}
+  let yr=center.y+zs*tangent.y;
+  let y0=max(low.y,i32(floor(min(yr.x,yr.y)-margin.y)));
+  let y1=min(high.y,i32(ceil(max(yr.x,yr.y)+margin.y)));
+  for(var y=y0${tiled ? '+i32((thread.x>>1u)&3u)' : ''};y<=y1;y+=${tiled ? 4 : 1}){
+   let alongY=(f32(y)-center.y)*inverse.y;
+   let ys=vec2f(max(zs.x,alongY-padding.y),min(zs.y,alongY+padding.y));
+   if(ys.x>ys.y){continue;}
+   let xr=center.x+ys*tangent.x;
+   let x0=max(low.x,i32(floor(min(xr.x,xr.y)-margin.x)));
+   let x1=min(high.x,i32(ceil(max(xr.x,xr.y)+margin.x)));
+   for(var x=x0;x<=x1;x++){
     let coordinate=vec3u(u32(x),u32(y),u32(z));
     let delta=vec3f(coordinate)-center;
     let axial=dot(delta,tangent);
@@ -317,8 +336,14 @@ export function createWebGpuFlipMesh(device, options) {
   if (volume) buffers.push(volume.grid, volume.bed);
   const triangles = volume?.boundary;
   if (triangles) buffers[13] = triangles;
+  const markerCount = particles.size / 32;
+  // A 16-byte counter header followed by aligned Footprint records.
+  const listBytes = 16 + markerCount * 64;
+  const maxBinding = device.limits?.maxStorageBufferBindingSize ?? 128 * 1024 * 1024;
+  const tiled = Boolean(triangles && strands && listBytes <= maxBinding);
+  if (tiled) buffers[10] = allocate(listBytes);
   const sweep = triangles ? triangleSweep.replaceAll('grid.', 'domain.') : '';
-  const code = volume ? rockBoundary + sweep + kernel(true, triangles) : kernel(false);
+  const code = volume ? rockBoundary + sweep + kernel(true, triangles, tiled) : kernel(false);
   const module = device.createShaderModule({ code });
   const groups = size.map((dimension, axis) => Math.ceil(dimension / (axis ? 4 : 8)));
   function stage(entryPoint, bindings, dispatch = groups) {
@@ -333,9 +358,16 @@ export function createWebGpuFlipMesh(device, options) {
       pass.dispatchWorkgroups(...dispatch);
     };
   }
+  // Eight threads per footprint. Wrap to a second dispatch dimension for
+  // large volumes, keeping both dimensions under WebGPU's portable limit.
+  const tiles = [Math.min(32768, Math.ceil(markerCount / 8)), Math.ceil(markerCount / 262144)];
+  const markerGroups = [Math.ceil(markerCount / 64)];
   const stages = [
-    ...(adaptive ? [stage('classify', [0, 1, 7], [Math.ceil(particles.size / 2048)])] : []),
-    stage('splat', volume ? [0, 1, 2, 7, 8, 9, ...(triangles ? [13] : [])] : [0, 1, 2, 7], [Math.ceil(particles.size / 2048)]),
+    ...(adaptive ? [stage('classify', [0, 1, 7], markerGroups)] : []),
+    ...(tiled ? [
+      stage('splat', [0, 1, 7, 8, 10, 13], markerGroups),
+      stage('deposit', [0, 1, 2, 8, 9, 10, 13], tiles),
+    ] : [stage('splat', volume ? [0, 1, 2, 7, 8, 9, ...(triangles ? [13] : [])] : [0, 1, 2, 7], markerGroups)]),
     stage('extract', [0, 2, 3, 4, 6]),
     stage('connect', [0, 2, 3, 5, 6, ...(triangles ? [4, 8, 13] : [])]),
     stage('finish', [6], [1]),
@@ -343,6 +375,7 @@ export function createWebGpuFlipMesh(device, options) {
   function update(encoder) {
     encoder.clearBuffer(density);
     encoder.clearBuffer(indirect);
+    if (tiled) encoder.clearBuffer(buffers[10], 0, 4);
     if (adaptive) encoder.clearBuffer(population);
     const pass = encoder.beginComputePass();
     for (const dispatch of stages) dispatch(pass);
@@ -385,4 +418,35 @@ const clipQuad = `
   let fourthPoint=vertices[fourth].position.xyz;
   if(firstFace(firstPoint,secondPoint-firstPoint).w<=1.||firstFace(secondPoint,thirdPoint-secondPoint).w<=1.||firstFace(thirdPoint,fourthPoint-thirdPoint).w<=1.||
      firstFace(fourthPoint,firstPoint-fourthPoint).w<=1.||firstFace(firstPoint,thirdPoint-firstPoint).w<=1.){continue;}
+`;
+
+// A sparse falling strand can span dozens of cells. Share its voxel work
+// across a group instead of stalling adjacent markers on one long loop.
+const prepareFootprint = `
+ let slot=atomicAdd(&activeList.count,1u);
+ activeList.items[slot]=Footprint(tangent,radius,curve,reach,extent,trail,continuity,id.x,forward,backward);
+}
+struct Footprint {
+ tangent:vec3f, radius:f32, curve:vec3f, reach:f32,
+ extent:f32, trail:f32, continuity:f32, markerIndex:u32, forward:f32, backward:f32
+}
+struct ActiveList { count:atomic<u32>, items:array<Footprint> }
+@group(0) @binding(10) var<storage,read_write> activeList:ActiveList;
+@compute @workgroup_size(64)
+fn deposit(@builtin(global_invocation_id) thread:vec3u){
+ let slot=thread.x/8u+262144u*thread.y;
+ if(slot>=atomicLoad(&activeList.count)){return;}
+ let item=activeList.items[slot];
+ let marker=markers[item.markerIndex];
+ let center=(marker.position.xyz-grid.origin)/grid.cell;
+ let speed=length(marker.velocity.xyz);
+ let tangent=item.tangent;
+ let curve=item.curve;
+ let reach=item.reach;
+ let radius=item.radius;
+ let extent=item.extent;
+ let trail=item.trail;
+ let continuity=item.continuity;
+ let forward=item.forward;
+ let backward=item.backward;
 `;

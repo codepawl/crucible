@@ -68,4 +68,22 @@ test('extract once, reuse indexed geometry across views and preserve caller part
   assert.equal(cleared.at(-1).size, 5 * 5 * 6 * 28);
   strands.dispose();
   assert.equal(freed.size, 20);
+
+  const volume = { grid: {}, bed: {}, boundary: {} };
+  const tiled = { ...options, volume, adaptive: true, strands: true, rounding: .75 };
+  for (const [count, groups] of [[65, [9, 1]], [262145, [32768, 2]]]) {
+    dispatches.length = 0;
+    const clipped = createWebGpuFlipMesh(device, { ...tiled, particles: { size: count * 32 } });
+    clipped.update({ clearBuffer: buffer => cleared.push(buffer), beginComputePass: () => pass });
+    assert.deepEqual(dispatches[2], ['deposit', ...groups]);
+    assert.equal(cleared.at(-2).size, 16 + count * 64);
+    clipped.dispose();
+    for (const buffer of Object.values(volume)) assert.ok(!freed.has(buffer));
+  }
+  device.limits = { maxStorageBufferBindingSize: 4096 };
+  dispatches.length = 0;
+  const serial = createWebGpuFlipMesh(device, tiled);
+  serial.update({ clearBuffer: buffer => cleared.push(buffer), beginComputePass: () => pass });
+  assert.equal(dispatches[2][0], 'extract');
+  serial.dispose();
 });

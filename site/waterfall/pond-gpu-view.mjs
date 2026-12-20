@@ -16,6 +16,16 @@ import source from './pond-gpu-scene.wgsl?raw';
 const element = (snippet) => document.querySelector(snippet),
   canvas = element('canvas');
 export async function run(fail) {
+  const query = new URLSearchParams(location.search);
+  const detail = !query.has('wide');
+  // The detail camera stays above the lower basin across its orbit.
+  // Keep the live ray tree and airborne spray, but only solve the garden
+  // contacts and film for the wide camera or the complete Ultra scene.
+  const closeUp = detail && !ultra;
+  const fps = 30;
+  const duration = 8;
+  const frames = fps * duration;
+  const interval = 1000 / fps;
   const media = canvas.parentElement;
   const aspect = () => media.clientWidth / Math.max(1, media.clientHeight);
   const ratio = Math.max(0.25, Math.min(4, aspect()));
@@ -52,10 +62,10 @@ export async function run(fail) {
   life.parts = life.parts.filter((part) => !(part.label.startsWith('lily-') && part.material.tag === 'unlit'));
   const parts = [stone, ...shelves, ...life.parts, ...cascade.parts];
   const volume = buildVolume(device, stone, pool, shelves, surfaces, sections, flowRate);
-  const contacts = gardenContacts(device, life);
+  const contacts = closeUp ? null : gardenContacts(device, life);
   const splash = createWebGpuFlipSplash(device, {
     volume,
-    obstacles: contacts.obstacles,
+    obstacles: contacts?.obstacles,
     origin: [-0.43, -10.56],
     width: 0.77,
     level: 0.142,
@@ -65,7 +75,7 @@ export async function run(fail) {
   });
   function rewind() {
     volume.reset();
-    contacts.reset();
+    contacts?.reset();
     const encoder = device.createCommandEncoder();
     splash.reset(encoder);
     gpu.submit([encoder.finish()]);
@@ -88,17 +98,18 @@ export async function run(fail) {
   });
   let angle = 0,
     meshStep = -1;
+  let elapsedLoops = 0;
   async function updateFalls(t) {
     const warmup = Math.round(1.25 * volume.frequency);
-    const target = warmup + Math.round(t * volume.frequency);
+    const target = warmup + Math.round((t + duration * elapsedLoops) * volume.frequency);
     if (target < volume.step) rewind();
     while (volume.step < target) {
       const steps = Math.min(4, target - volume.step);
       const time = Math.max(0, (volume.step + steps - warmup) / volume.frequency);
-      cascade.seek(time);
-      contacts.prepare(time, splash.ripple, steps / volume.frequency);
+      if (contacts) cascade.seek(time);
+      contacts?.prepare(time, splash.ripple, steps / volume.frequency);
       volume.advance(steps, true, splash.update);
-      contacts.respond(await splash.readContacts(), steps / volume.frequency);
+      if (contacts) contacts.respond(await splash.readContacts(), steps / volume.frequency);
     }
   }
   const impacts = jets.map(({ hit: [x, , z], width }, i) => {
@@ -266,7 +277,7 @@ export async function run(fail) {
   gpu.writeBuffer(rays, 0, tree.data);
   const land = batch([stone, ...shelves, background, ...river]),
     animals = batch(life.parts),
-    beads = batch(contacts.beads),
+    beads = contacts && batch(contacts.beads),
     water = batch(cascade.parts.filter((part) => kind(part) < 11));
   land.update();
   const shader = device.createShaderModule({
@@ -335,7 +346,7 @@ export async function run(fail) {
             fragment: {
               module: shader,
               entryPoint: fragment,
-              targets: [
+              targets: fragment === 'cascadeDepth' ? [] : [
                 {
                   format: post ? format : hdr,
                   ...(!write
@@ -399,7 +410,7 @@ export async function run(fail) {
       pass.setBindGroup(0, binds.get(field.current));
     };
   }
-  const [sun, solid, liquid, spray, droplets, dew, post] = await Promise.all([
+  const [sun, solid, liquid, spray, droplets, dew, post, prepass] = await Promise.all([
     pipe('shadeVertex', null, [0]),
     pipe('vertex', 'solid', [0, 4]),
     pipe('waterVertex', 'liquid', [0, 1, 4, 5, 7, 8, 9, 12, 13]),
@@ -407,15 +418,18 @@ export async function run(fail) {
     pipe('mist', 'droplet', [0], false),
     pipe('vertex', 'dewColor', [0, 2]),
     pipe('screen', 'grade', [0, 6]),
+    pipe('meshVertex', 'cascadeDepth', [0, 7, 13]),
   ]);
   const light = mat4.lookAt([], [-1.11, 1.144, -10.686], [-0.06, 0.34, -10.465], [0, 1, 0]);
   const shadowVP = mat4.multiply([], mat4.orthoZO([], -0.63, 0.63, -0.63, 0.63, 0.05, 3), light);
+  let shadowReady = false;
+  let previousFrame;
   let optics = true;
   async function drawFrame(i) {
-    const targetStep = 96 + i * 5;
+    const targetStep = 96 + Math.round(i * 120 / fps);
     if (targetStep < field.step) field.reset();
-    field.advance(targetStep - field.step);
-    const t = i / 24;
+    if (!closeUp) field.advance(targetStep - field.step);
+    const t = i / fps;
     const ease = (a) => {
       a = Math.max(0, Math.min(1, a));
       return a * a * (3 - 2 * a);
@@ -428,7 +442,6 @@ export async function run(fail) {
       -9.29 - 0.32 * progress - 0.255 * r,
     ];
     const aim = [-0.048 - 0.016 * progress - 0.037 * r, 0.224 - 0.06 * progress - 0.055 * r, -10.39 + 0.112 * r];
-    const detail = !query.has('wide');
     if (detail) {
       const pan = ease(t / 7.9);
       aim.splice(0, 3, -0.167 + 0.017 * pan, 0.344 - 0.006 * pan, -10.455);
@@ -455,12 +468,15 @@ export async function run(fail) {
     gpu.writeBuffer(uniforms, 0, new Float32Array([...vp, ...shadowVP, ...eye, t, blink(t), +optics, ...dim]));
     await updateFalls(t);
     cascade.seek(t);
-    contacts.display(t);
+    if (contacts) contacts.display(t);
+    else life.seek(t);
     tree.refit(t);
     gpu.writeBuffer(rays, 0, tree.data, 0, tree.rows * 4096);
-    animals.update();
-    beads.update();
-    water.update();
+    if (!closeUp) {
+      animals.update();
+      beads.update();
+      water.update();
+    }
     const encoder = device.createCommandEncoder();
     if (meshStep !== volume.step) {
       mesh.update(encoder);
@@ -478,22 +494,53 @@ export async function run(fail) {
       storeOp: 'store',
       clearValue: [0.014, 0.021, 0.023, 1],
     });
-    let pass = encoder.beginRenderPass({
-      colorAttachments: [],
-      depthStencilAttachment: z(shadow),
-    });
-    sun(pass);
-    land.draw(pass);
-    animals.draw(pass);
-    pass.end();
+    let pass;
+    if (!shadowReady) {
+      pass = encoder.beginRenderPass({
+        colorAttachments: [],
+        depthStencilAttachment: z(shadow),
+      });
+      sun(pass);
+      land.draw(pass);
+      if (!closeUp) animals.draw(pass);
+      pass.end();
+      shadowReady = closeUp;
+    }
     pass = encoder.beginRenderPass({
       colorAttachments: [color(scene)],
       depthStencilAttachment: z(depthTex),
     });
     solid(pass);
     land.draw(pass);
-    animals.draw(pass);
+    if (!closeUp) animals.draw(pass);
     pass.end();
+    if (!closeUp) {
+      encoder.copyTextureToTexture(
+        {
+          texture: scene,
+        },
+        {
+          texture: opaque,
+        },
+        dim,
+      );
+      encoder.copyTextureToTexture(
+        {
+          texture: depthTex,
+        },
+        {
+          texture: sceneDepth,
+        },
+        dim,
+      );
+      pass = encoder.beginRenderPass({
+        colorAttachments: [color(scene, 'load')],
+        depthStencilAttachment: z(depthTex, 'load'),
+      });
+      liquid(pass);
+      water.draw(pass);
+      pass.end();
+    }
     encoder.copyTextureToTexture(
       {
         texture: scene,
@@ -503,37 +550,20 @@ export async function run(fail) {
       },
       dim,
     );
-    encoder.copyTextureToTexture(
-      {
-        texture: depthTex,
-      },
-      {
-        texture: sceneDepth,
-      },
-      dim,
-    );
+    if (closeUp) {
+      pass = encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: z(depthTex, 'load') });
+      prepass(pass);
+      mesh.draw(pass);
+      pass.end();
+    }
     pass = encoder.beginRenderPass({
       colorAttachments: [color(scene, 'load')],
       depthStencilAttachment: z(depthTex, 'load'),
     });
-    liquid(pass);
-    water.draw(pass);
-    pass.end();
-    encoder.copyTextureToTexture(
-      {
-        texture: scene,
-      },
-      {
-        texture: opaque,
-      },
-      dim,
-    );
-    pass = encoder.beginRenderPass({
-      colorAttachments: [color(scene, 'load')],
-      depthStencilAttachment: z(depthTex, 'load'),
-    });
-    dew(pass);
-    beads.draw(pass);
+    if (beads) {
+      dew(pass);
+      beads.draw(pass);
+    }
     spray(pass);
     mesh.draw(pass);
     droplets(pass);
@@ -546,13 +576,18 @@ export async function run(fail) {
     pass.draw(3);
     pass.end();
     gpu.submit([encoder.finish()]);
+    // Allow one frame of overlap, without letting input queue behind the GPU.
+    if (closeUp) {
+      const submitted = gpu.onSubmittedWorkDone();
+      await previousFrame;
+      previousFrame = submitted;
+    }
   }
-  const query = new URLSearchParams(location.search);
-  const start = Math.max(0, Math.min(191, parseInt(query.get('frame')) || 0));
+  const start = Math.max(0, Math.min(frames - 1, parseInt(query.get('frame')) || 0));
   let frame = start,
     playing = !query.has('paused'),
     busy = false,
-    last = 0;
+    last = performance.now() - interval;
   const clampOrbit = (value) => Math.max(-0.49, Math.min(0.58, Number(value) || 0));
   angle = clampOrbit(query.get('orbit'));
   const flowControl = element('#flow');
@@ -629,12 +664,13 @@ export async function run(fail) {
   }
   element('#play').onclick = () => {
     playing = !playing;
-    last = 0;
+    last = performance.now() - interval;
     element('#play').textContent = playing ? 'Pause' : 'Play';
   };
   element('#scrub').onchange = (event) => {
     playing = false;
     element('#play').textContent = 'Play';
+    elapsedLoops = 0;
     show(+event.target.value);
   };
   element('#wet').onclick = () => {
@@ -643,13 +679,14 @@ export async function run(fail) {
     render(frame);
   };
   function tick(t) {
-    if (!document.hidden && playing && !busy && t - last >= 1000 / 24) {
-      last = t;
+    if (!document.hidden && playing && !busy && t - last >= interval - 0.8) {
+      last = Math.max(last + interval, t - interval);
       busy = true;
-      show((frame + 1) % 192)
-        .then(() => {
-          busy = false;
-        });
+      // Loop the camera without resetting a running FLIP volume.
+      if (closeUp && frame === frames - 1) elapsedLoops++;
+      show((frame + 1) % frames).then(() => {
+        busy = false;
+      });
     }
     requestAnimationFrame(tick);
   }
