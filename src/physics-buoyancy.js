@@ -1,3 +1,4 @@
+import { oceanFrame } from './physics-ocean-frame.js';
 import { oceanSurfaceAt, oceanWaves } from './ocean-waves.js';
 import { applyBoatForces, normalizeBoat, resolveBoat } from './physics-boat.js';
 import { boundedInteger, boundedNumber, rejectUnknownKeys, rotateByQuaternion } from './physics-values.js';
@@ -13,7 +14,7 @@ import { boundedInteger, boundedNumber, rejectUnknownKeys, rotateByQuaternion } 
 
 export const BUOYANCY_LIMITS = Object.freeze({ maxPointsPerBody: 16, maxWaveEvaluations: 100_000_000 });
 
-const OCEAN_KEYS = ['level', 'waterDensity', 'windSpeed', 'direction', 'choppiness', 'size', 'seed', 'time', 'resolution'];
+const OCEAN_KEYS = ['level', 'frame', 'waterDensity', 'windSpeed', 'direction', 'choppiness', 'size', 'seed', 'time', 'resolution'];
 const FLOAT_KEYS = ['drag', 'angularDrag', 'points', 'boat'];
 const MAX_SEED = 0x7fffffff;
 const DEFAULT_DRAG = 2;
@@ -41,6 +42,7 @@ export function normalizeOcean(input, label = 'ocean') {
     time: boundedNumber(input.time ?? 0, `${label}.time`, -1e6, 1e6, 0),
     resolution: boundedInteger(input.resolution ?? 8, `${label}.resolution`, 1, 16, 8),
   };
+  if (input.frame !== undefined) ocean.frame = oceanFrame(input.frame, `${label}.frame`);
   ocean.waves = oceanWaves(ocean);
   return ocean;
 }
@@ -127,7 +129,7 @@ export function floatingBody(floatSpec, bodyColliders, label) {
 /** The reason a scene's float work is too large, or null: wave evaluations over all points and frames. */
 export function checkBuoyancyWork(ocean, floatingBodies, frameCount) {
   const pointCount = floatingBodies.reduce((total, body) => total + body.points.length, 0);
-  const passes = ocean.choppiness > 0 ? CHOPPY_REST_PASSES + 1 : 1;
+  const passes = ocean.choppiness > 0 || ocean.frame?.needsPullback ? CHOPPY_REST_PASSES + 1 : 1;
   const evaluations = ocean.waves.length * pointCount * frameCount * passes * SURFACE_SAMPLES_PER_POINT;
   if (evaluations > BUOYANCY_LIMITS.maxWaveEvaluations) {
     throw new RangeError(`buoyancy would make ${evaluations} wave evaluations, over the limit of ${BUOYANCY_LIMITS.maxWaveEvaluations}. Lower ocean.resolution, the float points or the duration.`);
@@ -137,18 +139,21 @@ export function checkBuoyancyWork(ocean, floatingBodies, frameCount) {
 /** Height of the sea surface above the calm level at a world position and physics time, following the horizontal pull of choppy waves. */
 export function seaHeightAt(ocean, worldX, worldZ, time) {
   const seaTime = ocean.time + time;
-  // The ocean mesh edit of a y-up sea reads the waves with its first horizontal axis (z) as the wave x and its second (x) as the
-  // wave z, and pulls them by moveX and moveZ in that order. The same order here puts a body on the wave the mesh draws.
-  let restFirst = worldZ;
-  let restSecond = worldX;
-  if (ocean.choppiness > 0) {
+  const frame = ocean.frame;
+  // The default y-up sea reads waves in z, x order, just like the mesh edit.
+  const first = frame ? frame.firstX * (worldX - frame.x) + frame.firstZ * (worldZ - frame.z) : worldZ;
+  const second = frame ? frame.secondX * (worldX - frame.x) + frame.secondZ * (worldZ - frame.z) : worldX;
+  let restFirst = first;
+  let restSecond = second;
+  if (ocean.choppiness > 0 || frame?.needsPullback) {
     for (let pass = 0; pass < CHOPPY_REST_PASSES; pass++) {
       const surface = oceanSurfaceAt(ocean.waves, restFirst, restSecond, seaTime, ocean.choppiness);
-      restFirst = worldZ - surface.moveX;
-      restSecond = worldX - surface.moveZ;
+      restFirst = first - surface.moveX - (frame ? frame.riseFirst * surface.height : 0);
+      restSecond = second - surface.moveZ - (frame ? frame.riseSecond * surface.height : 0);
     }
   }
-  return oceanSurfaceAt(ocean.waves, restFirst, restSecond, seaTime, ocean.choppiness).height;
+  const height = oceanSurfaceAt(ocean.waves, restFirst, restSecond, seaTime, ocean.choppiness).height;
+  return frame ? first * frame.firstY + second * frame.secondY + height * frame.riseY : height;
 }
 
 /**
