@@ -64,7 +64,7 @@ export function webGpuGlassOptionRefusals(parts, options = {}) {
   if (!parts.some(part => isWebGpuGlass(part?.material))) return [];
   const reasons = [];
   if (!options.hdr) reasons.push('transmission needs hdr: true on WebGPU, so this scene uses WebGL2 (#4363)');
-  if (options.samples === 1) reasons.push('transmission with samples: 1 requires WebGL2 (#4363)');
+  if (options.samples === 1 || options.denseSamples === 1) reasons.push('transmission with samples: 1 or denseSamples: 1 requires WebGL2 (#4363)');
   if (options.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
   return reasons;
 }

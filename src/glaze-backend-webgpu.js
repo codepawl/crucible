@@ -1,3 +1,4 @@
+import { writeLightProfiles } from './glaze-webgpu-light-profiles.js';
 import { mat4 } from 'gl-matrix';
 import { applyProjection } from './camera.js';
 import { clearColourFor, resolveBackground } from './clear-colour.js';
@@ -53,7 +54,7 @@ import { writeLocalLights } from './glaze-webgpu-area-lights.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
 import { createLightingState, updateLightingState } from './lighting.js';
 import { boundsGrownByParts, fittedNearPlane, sceneBoundsOfParts } from './near-plane-fit.js';
-import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, selectInstances } from './render-culling.js';
+import { DEFAULT_LOD_PIXEL_ERROR, InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, samplesForDensity, selectInstances } from './render-culling.js';
 import { fitWorldShadowView, resolveShadowLight, shadowBiasPerSlope, sunShadowMapSize, writeShadowLightMatrix } from './shadow-light.js';
 import { fitStudioShadowView } from './studio-shadow-fit.js';
 import { TranslucentOrder } from './translucent-order.js';
@@ -123,7 +124,12 @@ export class WebGPUGlazeRenderer {
     this.hdr = Boolean(options.hdr);
     this.compactColor = options.compactColor ?? true;
     this.culling = options.culling ?? true;
-    this.samples = Math.max(1, options.samples ?? DEFAULT_MSAA_SAMPLES);
+    const { lodPixelError = DEFAULT_LOD_PIXEL_ERROR } = options;
+    if (typeof lodPixelError !== 'number' || !(lodPixelError >= 0)) throw new TypeError(`lodPixelError must be a number of 0 or more pixels, got ${lodPixelError}.`);
+    this.lodPixelError = lodPixelError;
+    this.baseSamples = Math.max(1, options.samples ?? DEFAULT_MSAA_SAMPLES);
+    this.denseSamples = options.denseSamples;
+    if (this.denseSamples != null && ![1, 4].includes(this.denseSamples)) throw new RangeError('WebGPU denseSamples must be 1, 4 or null.');
     this.environment = options.environment ?? {};
     this.shadowBounds = options.shadowBounds ?? {};
     this.shadowCascades = requireCascades(options.shadowCascades ?? null);
@@ -261,17 +267,6 @@ export class WebGPUGlazeRenderer {
     this.tintShadowPipeline = null;
 
     this.createColorDepthTargets(Math.max(1, this.canvas.width || 300), Math.max(1, this.canvas.height || 150));
-    this.pipelines = createWebGpuBasePipelines(device, this.layouts, {
-      colorFormat: this.colorFormat,
-      swapFormat: this.backend.format,
-      depthFormat: this.depthFormat,
-      samples: this.samples,
-      hdr: this.hdr,
-      viewTransform: this.viewTransform,
-      depthBias: DEFAULT_SHADOW_DEPTH_BIAS,
-      depthBiasSlopeScale: DEFAULT_SHADOW_SLOPE_BIAS,
-      clip: this.clip.enabled,
-    });
     this.buildBatches();
     this.createProbeResources();
 
@@ -437,7 +432,27 @@ export class WebGPUGlazeRenderer {
     });
   }
 
+  // The attachment sample count is part of a WebGPU pipeline. A resize can cross the density threshold.
+  configureSampleCount() {
+    const samples = this.denseSamples == null ? this.baseSamples
+      : samplesForDensity(this.fitParts, this.canvas, this.pixelRatio, this.baseSamples, this.denseSamples);
+    if (samples === this.samples) return;
+    this.samples = samples;
+    this.pipelines = createWebGpuBasePipelines(this.device, this.layouts, {
+      colorFormat: this.colorFormat,
+      swapFormat: this.backend.format,
+      depthFormat: this.depthFormat,
+      samples: this.samples,
+      hdr: this.hdr,
+      viewTransform: this.viewTransform,
+      depthBias: DEFAULT_SHADOW_DEPTH_BIAS,
+      depthBiasSlopeScale: DEFAULT_SHADOW_SLOPE_BIAS,
+      clip: this.clip.enabled,
+    });
+  }
+
   createColorDepthTargets(width, height) {
+    this.configureSampleCount();
     const device = this.device;
     const usage = gpuTextureUsageFlags();
     this.msaaColorTexture?.destroy?.();
@@ -896,6 +911,7 @@ export class WebGPUGlazeRenderer {
     floats[offsets.ambientGroundDelta + 3] = lighting.specularAntiAliasing;
 
     writeLocalLights(floats, uints, offsets, lighting, shadowEnabled);
+    writeLightProfiles(floats, offsets.profiles, environment);
 
     floats[offsets.hdrAndEnvironment] = this.hdr ? 1 : 0;
     // 2 means the environment map is also the background, which fog blends toward (WebGL2 environmentEnabled).
@@ -1005,7 +1021,7 @@ export class WebGPUGlazeRenderer {
         pass.setBindGroup(2, batch.materialBindGroup);
       }
       if (batch.shadowLevels) {
-        drawCalls += batch.shadowLevels.draw(pass, batch, { ...view, culling: this.culling, withUv: maskMode === 'mask' });
+        drawCalls += batch.shadowLevels.draw(pass, batch, { ...view, culling: this.culling, pixelError: this.lodPixelError, withUv: maskMode === 'mask' });
         continue;
       }
       drawIndexedGeometry(pass, batch, batch.instanceCount, 0, {
@@ -1286,6 +1302,7 @@ export class WebGPUGlazeRenderer {
         planes: this.frustumPlanes,
         viewProjection: this.viewProjection,
         pixelsPerUnit,
+        pixelError: this.lodPixelError,
       });
       if (selection.visibleCount === 0) continue;
       if (selection.isEverything) {
