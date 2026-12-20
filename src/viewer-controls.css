@@ -1,0 +1,42 @@
+body.themed .brand-select[hidden], body.themed .brand-button[hidden] { display: none; }
+.themed .brand-select-proxy { min-width: 0; max-width: 100%; }
+.themed .brand-select-proxy .brand-select-trigger { min-height: 34px; font: 500 13px/1.3 var(--body); }
+.themed .brand-select-trigger [data-dropdown-value] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.themed .brand-button[aria-pressed="true"] { color: var(--button-fg); background: var(--button-bg); }
+.themed .brand-button.viewer-expand { color: var(--fg); background: var(--card); box-shadow: 0 2px 12px color-mix(in srgb, var(--fg) 10%, transparent); }
+.themed :is(.showcase-frame, .waterfall) > .viewer-expand,
+.viewer-expanded .themed .viewer-main > .viewer-expand {
+  position: absolute;
+  z-index: 15;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+}
+.viewer-expanded .themed .viewer-main > .viewer-expand { right: calc(50% - 20px); }
+.viewer-expanded, .viewer-expanded body { height: 100%; overflow: hidden; }
+.viewer-expanded body > .nav, .viewer-expanded body > .footer { display: none; }
+.viewer-expanded body.themed main.viewer-main,
+.viewer-expanded body.site main.waterfall,
+.viewer-expanded .showcase-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  border-radius: 0;
+  overflow: auto;
+  background: var(--site-bg);
+}
+.viewer-expanded #showcase-viewport { height: 100%; max-height: none; aspect-ratio: auto; }
+.viewer-expanded .showcase-frame { overflow: hidden; }
+.viewer-expanded .viewer-main { --nav-height: 0px; }
+@media(max-width: 720px) {
+  body.site .showcase-frame > .viewer-expand { top: auto; bottom: 66px; }
+  .themed.viewer .nav-links .viewer-expand { display: inline-flex; }
+  .viewer-expanded .themed:is(.nature,.object) #viewport { height: calc(100dvh - 76px); min-height: 0; order: 1; }
+  .viewer-expanded .themed:is(.nature,.object) .tools { justify-content: space-between; }
+  .viewer-expanded :is(.object-info,.landscape-title) { order: 2; }
+  .viewer-expanded .showcase-frame #showcase-viewport { max-height: none; height: 100%; }
+}

@@ -192,6 +192,13 @@ test('options outside the allowlist are refused with the issue that ports them',
   assert.match(unknown.reason, /\(#4350\)/);
 });
 
+test('GLB placement ownership leaves the renderer choice to the geometry and material', () => {
+  const placed = { ...plainPart, name: 'model/0', group: 'model' };
+  assert.equal(supportsWebGpuGlazeScene([placed]).supported, true);
+  assert.match(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, specular: 0.4 } }]).reason, /specular/);
+  assert.equal(supportsWebGpuGlazeScene([{ ...placed, unknownFeature: true }]).supported, false);
+});
+
 test('materials, parts and environments outside the allowlist are refused', () => {
   const numeric = new Set(['transmission']);
   for (const field of ['baseMap', 'lightMap', 'transmission', 'snippet']) {

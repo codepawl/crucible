@@ -70,7 +70,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   maxAnisotropy: refuse('maxAnisotropy must be a whole number from 1 to 16 (#4571)', value => value === undefined || (Number.isInteger(value) && value >= 1 && value <= 16)),
   lodPixelError: DRAWN,
   depth: refuse('depth target readback requires WebGL2 (#4361)'),
-  transparent: refuse('transparent canvas grading requires WebGL2 (#4361)'),
+  transparent: DRAWN,
   benchmark: refuse('benchmark mode requires WebGL2 (#4571)'),
   // The WebGPU renderer reuses the slice fit of createCascadedShadows and draws the slices itself (src/glaze-webgpu-cascades.js).
   shadowCascades: DRAWN,
@@ -194,6 +194,8 @@ export const WEBGPU_PART_RULES = Object.freeze({
   morph: DRAWN,
   skin: DRAWN,
   opacityScale: DRAWN,
+  // Placement owner for picking, overlays and exports. Both backends draw the same part regardless of its owner.
+  group: IGNORED,
   visible: DRAWN,
   visibility: DRAWN,
   name: IGNORED,
@@ -429,6 +431,7 @@ function verdict(reasons) {
 export function supportsWebGpuGlazeScene(parts, options = {}) {
   if (!Array.isArray(parts)) return verdict(['parts must be an array']);
   const reasons = [];
+  if (options?.transparent && !options.hdr) reasons.push('transparent canvas grading requires hdr: true on WebGPU (#4361)');
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}), ...webGpuTranslucentSceneRefusals(parts));
