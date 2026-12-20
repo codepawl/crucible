@@ -8,6 +8,9 @@ import { observeCodeBlocks } from './site-code.js';
 import { initNavMenu } from './site-nav-menu.js';
 
 initCrucibleBrand();
+if (document.querySelector('.viewer-main, .showcase-frame, main.waterfall')) {
+  import('./viewer-controls.js').then(({ installViewerControls }) => installViewerControls());
+}
 initNavMenu();
 observeCodeBlocks();
 

@@ -7,10 +7,14 @@ const notice = document.querySelector('#notice');
 const video = document.querySelector('video');
 const canvas = document.querySelector('canvas');
 const controls = document.querySelector('#controls');
+const quality = document.querySelector('#quality');
+const url = new URL(location.href);
+quality.value = url.searchParams.get('quality') === 'ultra' ? 'ultra' : 'fast';
 let failed = false;
 
 function fallback() {
   failed = true;
+  document.querySelector('#quality-label').hidden = true;
   controls.hidden = true;
   start.hidden = true;
   canvas.hidden = true;
@@ -22,6 +26,9 @@ async function launch() {
   if (!navigator.gpu) return fallback();
   video.pause();
   start.disabled = true;
+  quality.disabled = true;
+  url.searchParams.set('quality', quality.value);
+  history.replaceState(null, '', url);
   notice.textContent = 'Preparing the water simulation on your GPU...';
   try {
     const { run } = await import('./pond-gpu-view.mjs');
@@ -31,6 +38,7 @@ async function launch() {
     video.hidden = true;
     canvas.hidden = false;
     controls.hidden = false;
+    quality.disabled = false;
     start.hidden = true;
     notice.textContent = 'Drag to orbit. Double-click to reset the camera.';
   } catch {
