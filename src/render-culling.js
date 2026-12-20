@@ -67,10 +67,26 @@ function largestColumnLength(matrix, offset) {
   return Math.sqrt(Math.max(first, second, third));
 }
 
-function isOutsideFrustum(planes, x, y, z, radius) {
+// A long or flat mesh can touch a plane with its sphere even when the box is entirely outside.
+// Project the three transformed half axes only for those planes. Leave a margin for float rounding.
+function outsideBox(planes, plane, distance, matrix, offset, halfSize, margin) {
+  const x = planes[plane];
+  const y = planes[plane + 1];
+  const z = planes[plane + 2];
+  let support = margin;
+  for (let axis = 0; axis < 3; axis++) {
+    const column = offset + axis * 4;
+    support += halfSize[axis] * Math.abs(x * matrix[column] + y * matrix[column + 1] + z * matrix[column + 2]);
+  }
+  return distance < -support;
+}
+
+function isOutsideFrustum(planes, x, y, z, radius, matrix, index, halfSize, margin) {
   for (let plane = 0; plane < PLANE_COUNT; plane++) {
     const offset = plane * 4;
-    if (planes[offset] * x + planes[offset + 1] * y + planes[offset + 2] * z + planes[offset + 3] < -radius) return true;
+    const distance = planes[offset] * x + planes[offset + 1] * y + planes[offset + 2] * z + planes[offset + 3];
+    if (distance < -radius) return true;
+    if (halfSize && distance < -margin && outsideBox(planes, offset, distance, matrix, index, halfSize, margin)) return true;
   }
   return false;
 }
@@ -99,6 +115,14 @@ export class InstanceSelection {
   }
 }
 
+// A sphere around a flat rock can reach the water even when every transformed corner
+// is below the mirror's clip plane. Include the same wind and rounding margin as the frustum.
+function belowMirror(y, plane, matrix, offset, halfSize, padding) {
+  const top = y + Math.abs(matrix[offset + 1]) * halfSize[0]
+    + Math.abs(matrix[offset + 5]) * halfSize[1] + Math.abs(matrix[offset + 9]) * halfSize[2];
+  return top + padding < plane;
+}
+
 /**
  * Splits a batch's instances into the ones that touch the frustum, by level. `bounds` is the geometry's bounding
  * sphere, `levelErrors` the error of each level in geometry units (level 0 is 0), and `pixelsPerUnit` the pixels
@@ -118,7 +142,10 @@ export function selectInstances(selection, { instanceData, instanceCount, stride
     const z = instanceData[offset + 2] * centerX + instanceData[offset + 6] * centerY + instanceData[offset + 10] * centerZ + instanceData[offset + 14];
     const worldScale = largestColumnLength(instanceData, offset);
     const reach = bounds.radius * worldScale + margin;
-    if (y + reach < belowHeight || isOutsideFrustum(planes, x, y, z, reach)) continue;
+    const padding = margin + 1e-5 * (1 + reach + Math.abs(x) + Math.abs(y) + Math.abs(z));
+    const box = hasLevels ? null : bounds.halfSize;
+    if (y + reach < belowHeight || (box && y < belowHeight && belowMirror(y, belowHeight, instanceData, offset, box, padding))) continue;
+    if (isOutsideFrustum(planes, x, y, z, reach, instanceData, offset, box, padding)) continue;
     let level = 0;
     if (hasLevels || minimumPixelRadius > 0) {
       const depth = viewProjection[3] * x + viewProjection[7] * y + viewProjection[11] * z + viewProjection[15];
@@ -129,4 +156,16 @@ export function selectInstances(selection, { instanceData, instanceCount, stride
     selection.visibleCount++;
   }
   return selection;
+}
+
+export function validateLods(part, levels) {
+  if (!Array.isArray(levels) || levels.length < 2 || levels[0].geometry !== part.geometry) {
+    throw new TypeError(`lods must list level 0 (the own geometry of the part) and at least one coarser level: ${part.name}`);
+  }
+  levels.forEach((level, index) => {
+    if (!level.geometry?.positions || !level.geometry.indices) throw new TypeError(`Every lods entry needs a geometry: ${part.name}`);
+    if (!Number.isFinite(level.error) || level.error < 0 || (index > 0 && level.error < levels[index - 1].error)) {
+      throw new RangeError(`lods errors must be finite and not decrease from level to level: ${part.name}`);
+    }
+  });
 }

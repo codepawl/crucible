@@ -187,7 +187,7 @@ Every built-in addon ships inside `@codepawlhq/crucible/addons/*`, so you only p
 ```addons
 ```
 
-Other people's addons follow the [addon contract](addons.md) on the [Marketplace](https://crucible.codepawl.com/marketplace.html#community-addons). An addon has a peer dependency on Crucible, the `crucible-addon` keyword and a `crucible` manifest.
+Other people's addons follow the [addon contract](addons.md) on the [docs page](https://crucible.codepawl.com/docs). An addon has a peer dependency on Crucible, the `crucible-addon` keyword and a `crucible` manifest.
 
 ## Release and source availability
 

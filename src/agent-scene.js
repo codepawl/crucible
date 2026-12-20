@@ -5,6 +5,7 @@ import { invalidField, rejectThreeObject, withFieldPrefix } from './field-error.
 import { assertWithinRecipeBytes, copiedJson } from './recipe-json.js';
 import { createRepeatTracker, partFingerprint, unchangedFindingsLine } from './diagnostic-repeats.js';
 import { applyProjection, validateCameraShift, CAMERA_LENS_FIELDS } from './camera.js';
+import { volumeMoves } from './motion-hint.js';
 import { checkLocalVolumePartNames } from './local-volume-resolve.js';
 import { normalizeAgentLook, environmentPatchWithSetup, environmentLinksLights, agentEnvironmentMap, agentEnvironmentKey, ENVIRONMENT_FIELDS, SKY_OVERRIDABLE_FIELDS, VOLUME_FOG_FIELDS, EFFECT_GROUP_FIELDS, describeEnvironmentImages } from './agent-look.js';
 import { cameraFieldsToClear, splitClearedLookFields, mergeGroupPatch } from './agent-clear-fields.js';
@@ -2166,8 +2167,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       if (time !== null && (!Number.isFinite(time) || time < 0 || time > 3600)) {
         throw invalidField('time', time, 'null or a number of seconds from 0 to 3600, such as 0.5');
       }
-      if (time !== null && !state.motionSampler && !state.physicsSampler && !state.particleSampler && !state.billboardSampler && !state.assetRuntime.animators.length && !state.sequences.length && !state.recipe.environment.localVolumes?.some(volume => volume.frames)) {
-        throw invalidField('time', time, 'null, because this recipe has no motion, physics, particles, placed asset clip or grid volume frames to sample; add motion first');
+      if (time !== null && !state.motionSampler && !state.physicsSampler && !state.particleSampler && !state.billboardSampler && !state.assetRuntime.animators.length && !state.sequences.length && !state.recipe.environment.localVolumes?.some(volumeMoves)) {
+        throw invalidField('time', time, 'null, because this recipe has no motion, physics, particles, placed asset clip or grid volume frames (or drifting cloud) to sample; add motion first');
       }
       const pose = stagePose(state, time);
       rebakeAtPose(pose);
@@ -2180,8 +2181,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     // After sampleMotion, the lights, sun and sky the motion tracks set at that time; the recipe keeps its authored values.
     get environment() {
       const environment = structuredClone(agentEnvironmentKey(state.recipe.environment));
-      // The time a grid sequence plays at (#1045): the rasterizer picks the frame from it.
-      if (environment.localVolumes?.some(volume => volume.frames)) environment.volumeTime = state.motionTime;
+      if (environment.localVolumes?.some(volumeMoves)) environment.volumeTime = state.motionTime;
       const moved = state.movedLook ? agentSceneModule('motion').motionEnvironment(environment, state.movedLook) : environment;
       return hasParentedLights(moved) ? agentSceneModule('lightParenting').environmentAtPose(state, moved) : moved;
     },

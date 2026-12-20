@@ -1,0 +1,1 @@
+- WebGPU draws vertex colours and the floor sky trace, so the ground under a raised slab and the baked shade round a lamp base match WebGL2.
