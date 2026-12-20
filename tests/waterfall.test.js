@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createWaterfall } from '../src/nature.js';
+import { createWaterfall, solveWaterfallSection } from '../src/nature.js';
 import { sampleWaterJet } from '../src/physics-water-jet.js';
 
 const jet = { lip: [0, .2, -.18], hit: [.04, 0, 0], width: .04 };
@@ -126,4 +126,27 @@ test('flow rejects disconnected levels, invalid supplies and extrapolation', () 
   assert.throws(() => createWaterfall({ jets: [lower, { ...jet, hit: [0, .1, 0] }], flowRate: .001 }), /landing/);
   const { flow } = createWaterfall({ jets: [jet], flowRate: .001 });
   assert.throws(() => flow.jets[0].sample(1.1), /fraction/);
+});
+
+test('water levels follow channel elevation and preserve the specified discharge across dry banks', () => {
+  for (const bed of [[0, 0], [.41, .31, .41, .32, .41], new Float32Array([.3, .3, .31, .32])]) {
+    const section = { bed, width: .24, speed: 1.4, flowRate: .0012 };
+    const { level, depths } = solveWaterfallSection(section);
+    const spacing = section.width / (bed.length - 1);
+    let area = 0;
+    for (let i = 0; i < bed.length; i++) {
+      assert.equal(depths[i], Math.max(0, level - bed[i]));
+      if (i) area += (depths[i] + depths[i - 1]) * spacing / 2;
+    }
+    assert.ok(Math.abs(area * section.speed - section.flowRate) < 1e-13);
+    const raised = solveWaterfallSection({ ...section, bed: Array.from(bed, height => height + .1) });
+    assert.ok(Math.abs(raised.level - level - .1) < 1e-12);
+  }
+});
+
+test('waterfall sections require a sampled bed and a positive flow and speed', () => {
+  const section = { width: .2, speed: 1, flowRate: .0012, bed: [0, 0] };
+  for (const change of [{ bed: [0] }, { bed: [0, NaN] }, { width: -1 }, { speed: 0 }, { flowRate: 0 }]) {
+    assert.throws(() => solveWaterfallSection({ ...section, ...change }), RangeError);
+  }
 });

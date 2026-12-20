@@ -2,3 +2,4 @@
 - Carry a steady flow across multiple waterfall tiers and inspect the discharge and thickness of each jet.
 - Simulate impact waves and foam with WebGPU and sample refraction and contact foam in custom WGSL water passes.
 - Rebuild falling sheets from moving particles with createWebGpuWaterfall in the WebGPU addon.
+- Fit steady water levels to sampled rock sections and control impact width and foam drift on WebGPU.

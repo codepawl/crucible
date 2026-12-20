@@ -4,6 +4,20 @@ Build a scene once. Make it interactive. Export the frame or film.
 
 Crucible is an open, optimized 3D engine that you run in your own pages, with shared geometry, deterministic animation and a bounded media pipeline.
 
+## Fit the water level to a rock shelf
+
+`solveWaterfallSection` in the nature addon takes evenly spaced bed elevations across one channel section. It returns the water level and the depth at each sample. Dry samples have zero depth. The steady model assumes a uniform downstream speed within each section.
+
+```js
+const { level, depths } = solveWaterfallSection({
+  bed: [.32, .306, .302, .319], width: .18, speed: .84, flowRate: .0012,
+});
+```
+
+Use metres, seconds and cubic metres per second. The caller sets the outlet positions and speeds. The solver does not predict where water detaches from rock.
+
+For `createWebGpuWaveField`, each impact accepts an optional `aspect` multiplier for its horizontal radius. Set `foamDrift` to an array with one nominal downstream rate per layer, in cells per step from 0 to 1. Each numeric rate adds eddies. A null entry keeps the original uniform drift.
+
 ## Draw falling water with WebGPU particles
 
 ```js

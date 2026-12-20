@@ -46,3 +46,36 @@ export function routeWaterfallFlow(paths, flowRate) {
   });
   return { tiers, jets };
 }
+
+// Solve Q = integral of local speed times wet depth across an evenly sampled
+// channel. A dry bank contributes nothing, even on a disconnected section.
+export function solveWaterfallSection({ bed, width, speed, flowRate }) {
+  if ((!Array.isArray(bed) && !ArrayBuffer.isView(bed)) || !Number.isInteger(bed.length) || bed.length < 2 || bed.length > 4097) {
+    throw new RangeError('Pass 2 to 4097 bed elevations in metres.');
+  }
+  boundedNumber(width, 'width', .001, 1000, 1);
+  boundedNumber(speed, 'speed', .001, 100, 1);
+  boundedNumber(flowRate, 'flowRate', 1e-9, 100, .001);
+  let low = Infinity;
+  let high = -Infinity;
+  for (const height of bed) {
+    boundedNumber(height, 'bed elevation', -1000, 1000, 0);
+    low = Math.min(low, height);
+    high = Math.max(high, height);
+  }
+  const spacing = width / (bed.length - 1);
+  const area = flowRate / speed;
+  high += area / width;
+  for (let iteration = 0; iteration < 52; iteration++) {
+    const level = (high + low) / 2;
+    let sum = 0;
+    for (let i = 0; i < bed.length; i++) {
+      const weight = i === 0 || i === bed.length - 1 ? .5 : 1;
+      sum += weight * Math.max(0, level - bed[i]);
+    }
+    if (sum * spacing < area) low = level;
+    else high = level;
+  }
+  const level = (low + high) / 2;
+  return { level, depths: Float64Array.from(bed, height => Math.max(0, level - height)) };
+}
