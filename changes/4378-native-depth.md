@@ -1,0 +1,1 @@
+- Keep glass, translucent panels and additive lights in depth order on WebGPU and WebGL2 with `realtime` or `accurate` (#4378)

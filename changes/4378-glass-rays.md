@@ -1,0 +1,1 @@
+- Smooth glass spheres render faster at 4K without visible grid lines in both depth modes (#4378)

@@ -1,4 +1,4 @@
-import { validateBranchName } from '../src/agent-branches.js';
+import { BRANCH_LIMITS, validateBranchName } from '../src/agent-branches.js';
 import { normalizeOverlays } from '../src/agent-overlays.js';
 
 export const REVIEW_LIMITS = Object.freeze({ minimumShots: 1, maximumShots: 4,
@@ -86,9 +86,14 @@ function groupShotsByBranch(shots) {
 
 /** Validate before leasing the source renderer. Camera relationships use the sampled pose. */
 export function normalizeReview(input) {
-  fields(input, ['sessionId', 'expectedRevision', 'width', 'height', 'shots', 'labels', 'checks', 'overlays'], 'review');
+  fields(input, ['sessionId', 'expectedRevision', 'width', 'height', 'shots', 'labels', 'watch', 'checks', 'overlays'], 'review');
   if (input.checks !== undefined && input.checks !== 'realism') throw new TypeError('Review checks must be "realism" (the only check set), or omitted.');
   if (input.labels !== undefined && typeof input.labels !== 'boolean') throw new TypeError('Review labels must be boolean.');
+  if (input.watch !== undefined && (!Array.isArray(input.watch) || !input.watch.length
+    || input.watch.length > BRANCH_LIMITS.maximumLabels
+    || input.watch.some(id => typeof id !== 'string' || !id || id.length > 128))) {
+    throw new TypeError('Pass 1 to 24 node IDs in watch, each 1 to 128 characters.');
+  }
   const overlays = normalizeOverlays(input.overlays);
   if (typeof input.sessionId !== 'string' || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
     throw new TypeError('Review requires a sessionId and a safe nonnegative expectedRevision.');
@@ -163,6 +168,8 @@ export function normalizeReview(input) {
   const groups = groupShotsByBranch(shots);
   return { sessionId: input.sessionId, expectedRevision: input.expectedRevision, width, height, shots, groups,
     branchNames: [...new Set(shots.flatMap(shot => shot.branch === undefined ? [] : [shot.branch]))],
-    labels: input.labels === true, ...(overlays.length > 0 ? { overlays } : {}), checks: input.checks,
+    labels: input.labels === true || Boolean(input.watch),
+    ...(input.watch ? { watch: [...new Set(input.watch)] } : {}),
+    ...(overlays.length > 0 ? { overlays } : {}), checks: input.checks,
     gridWidth: width * columns, gridHeight: (height + REVIEW_LIMITS.labelHeight) * Math.ceil(shots.length / columns), columns };
 }

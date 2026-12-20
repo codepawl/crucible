@@ -31,7 +31,7 @@ function loadEvals() {
 function skillText(skill) {
   const folder = join(skillsFolder, skill);
   const text = readFileSync(join(folder, 'SKILL.md'), 'utf8').replaceAll('${CLAUDE_SKILL_DIR}', folder.replaceAll('\\', '/'));
-  return `<skill name="${skill}">\n${text}\n</skill>`;
+  return `<skill name="${skill}" directory="${folder.replaceAll('\\', '/')}">\n${text}\n</skill>`;
 }
 
 function runClaude(item, workFolder) {
@@ -40,7 +40,7 @@ function runClaude(item, workFolder) {
   };
   const configPath = join(workFolder, 'mcp.json');
   writeFileSync(configPath, JSON.stringify(mcpConfig));
-  const system = `You have the Crucible MCP tools. Follow these skills. Read bundled reference files with the Read tool.\n${item.skills.map(skillText).join('\n')}`;
+  const system = `You have the Crucible MCP tools. Follow these skills. Resolve reference files relative to each skill directory and use Read.\n${item.skills.map(skillText).join('\n')}`;
   const args = ['-p', '--model', model, '--output-format', 'stream-json', '--verbose', '--mcp-config', configPath, '--strict-mcp-config',
     '--disable-slash-commands', '--allowedTools', 'mcp__crucible__*', 'Read', '--append-system-prompt', system, '--permission-mode', 'default'];
   return new Promise(resolveRun => {

@@ -17,7 +17,11 @@ import { parityPanelsPng, parityStatus, parityTable } from './parity-backends-re
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CHROME_PATH = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const GPU_ARGUMENTS = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-audio-output'];
+// Forcing Direct3D on macOS leaves Chrome without a WebGPU adapter.
+export function parityGpuArguments(platform = process.platform) {
+  const angle = platform === 'darwin' ? '--use-angle=metal' : '--use-angle=d3d11';
+  return [angle, '--enable-gpu', '--ignore-gpu-blocklist', '--disable-audio-output'];
+}
 const PAGE_PATH = '/parity-backends.html';
 const PAGE_HTML = '<!doctype html><meta charset="utf-8"><title>parity</title><body><script type="module" src="/scripts/parity-backends-page.js"></script>';
 const OPTIONS_HELP = 'Options: --out <directory>, --size <width>x<height>, --scene <name> (repeatable).';
@@ -82,7 +86,7 @@ async function renderOnBackend(page, frame, backend, options) {
 }
 
 // Scenes whose object ID images are compared byte for byte (#4364).
-const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom', 'clip-renderer-plane', 'clip-part-planes', 'shadow-only', 'holdout-shadow-catcher', 'tex-uv1-mask']);
+const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom', 'clip-renderer-plane', 'clip-part-planes', 'shadow-only', 'holdout-shadow-catcher', 'flush-cut', 'flush-moving', 'flush-skin', 'flush-water', 'tex-uv1-mask']);
 
 async function compareObjectIds(page, frame, options, stress = null) {
   const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures, stress, patch: frame.patch };
@@ -124,7 +128,7 @@ async function main() {
   mkdirSync(options.out, { recursive: true });
   const { server, origin } = await startServer();
   const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true, args: GPU_ARGUMENTS });
+  const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true, args: parityGpuArguments() });
   const rows = [];
   const stressRows = [];
   try {

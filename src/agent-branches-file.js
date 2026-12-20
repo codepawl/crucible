@@ -8,11 +8,7 @@ import { BRANCH_LIMITS } from './agent-branches.js';
 
 export const BRANCHES_FILE_FORMAT = 'crucible.branches';
 export const BRANCHES_FILE_LIMITS = Object.freeze({ maximumBytes: 8 * 1024 * 1024, maximumNameLength: BRANCH_LIMITS.maximumNameLength });
-export const BRANCHES_FILE_ENVIRONMENT_VARIABLE = 'CRUCIBLE_BRANCHES_FILE';
-
-export function branchesFilePathFor(sceneFilePath) {
-  return `${sceneFilePath}.branches.json`;
-}
+export { BRANCHES_FILE_ENVIRONMENT_VARIABLE, branchesFilePathFor } from '../bin/crucible-branches-path.mjs';
 
 /** Write the branches atomically, or remove the file when there are none. */
 export async function writeBranchesFile(filePath, { baseKey, branches }) {

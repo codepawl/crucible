@@ -1,0 +1,104 @@
+[
+  [
+    "vi",
+    "Chỉ cho tao xem góc hiện tại trong crucible, chưa cần lưu ảnh.",
+    "build",
+    "scene_look"
+  ],
+  [
+    "en",
+    "The edit on my open crucible model said stale revision. What should you do before trying again?",
+    "build",
+    "scene_inspect"
+  ],
+  [
+    "fr",
+    "Le rendu crucible est terminé. Récupère les chemins sur disque sans renvoyer les images.",
+    "render",
+    "scene_render_result"
+  ],
+  [
+    "hi",
+    "crucible में वीडियो बन रहा है। कितने फ़्रेम पूरे हुए हैं?",
+    "render",
+    "scene_render_status"
+  ],
+  [
+    "zh",
+    "我想把打开的 crucible 场景留给同事继续编辑。只要场景文件，不要截图。",
+    "build",
+    "scene_export_recipe"
+  ],
+  [
+    "ko",
+    "crucible에서 장면을 수정하기 전에 복원 지점을 하나 만들어 줘.",
+    "build",
+    "scene_checkpoint"
+  ],
+  [
+    "en",
+    "The .cru file is on disk. Give me a local mesh health report. No browser, please.",
+    "build",
+    "crucible_inspect"
+  ],
+  [
+    "pt",
+    "Em crucible, o job terminou, já copiei tudo. Apague os arquivos temporários deste job.",
+    "render",
+    "scene_render_release"
+  ],
+  [
+    "mixed",
+    "Trong crucible, server ready, revision 4 vừa preview xong. Xuất một depth pass.",
+    "render",
+    "scene_render_submit"
+  ],
+  [
+    "ar",
+    "افتح مشهدًا فارغًا جديدًا في crucible بدون أي نماذج.",
+    "build",
+    "scene_create"
+  ],
+  [
+    "de",
+    "Im offenen crucible-Projekt brauche ich ein Kontaktblatt aus zwei Blickwinkeln. Revision 8 ist aktuell.",
+    "build",
+    "scene_review"
+  ],
+  [
+    "ja",
+    "crucible のプレビューだけでテロップが切れないことを保証できる？ 説明だけでいい。",
+    "render",
+    "answer_only"
+  ],
+  [
+    "id",
+    "Saya sedang menulis ulasan film The Crucible. Jelaskan konflik utamanya.",
+    "none"
+  ],
+  [
+    "it",
+    "Esporta una singola diapositiva di PowerPoint come PNG.",
+    "none"
+  ],
+  [
+    "vi",
+    "Tao chỉ cần lệnh ffmpeg để nối hai đoạn phim đã có sẵn.",
+    "none"
+  ],
+  [
+    "es",
+    "Cancela la tarea de renderizado de Blender en la granja.",
+    "none"
+  ],
+  [
+    "zh",
+    "把“移动摄像机”的日语读法写给我。",
+    "none"
+  ],
+  [
+    "en",
+    "Explain what a rendering engine does in a web browser.",
+    "none"
+  ]
+]

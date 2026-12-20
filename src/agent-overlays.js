@@ -138,7 +138,17 @@ function decodeObjectIdAtScreen(objectIdPixels, width, height, screenX, screenY,
   return idToNodeId(objectId, lookup);
 }
 
-function scanObjectIdBuffer(objectIdPixels, width, height, lookup) {
+// Only look left and down. Those pixels have already been counted in the bottom-up buffer.
+function recordSharedEdge(statsByNode, nodeId, adjacent) {
+  if (!adjacent || adjacent === nodeId) return;
+  const other = statsByNode.get(adjacent);
+  if (!other?.touching) return;
+  statsByNode.get(nodeId).touching.add(adjacent);
+  other.touching.add(nodeId);
+}
+
+// An edge shared in this view need not be a collision in world space.
+function scanObjectIdBuffer(objectIdPixels, width, height, lookup, watched) {
   const statsByNode = new Map();
   for (let glRow = 0; glRow < height; glRow++) {
     const screenY = height - 1 - glRow;
@@ -165,6 +175,13 @@ function scanObjectIdBuffer(objectIdPixels, width, height, lookup) {
           firstY: screenY,
         };
         statsByNode.set(nodeId, stats);
+      }
+      if (watched?.has(nodeId)) {
+        stats.touching ??= new Set();
+        if (watched.size > 1) {
+          recordSharedEdge(statsByNode, nodeId, decodeObjectIdAtScreen(objectIdPixels, width, height, screenX - 1, screenY, lookup));
+          recordSharedEdge(statsByNode, nodeId, decodeObjectIdAtScreen(objectIdPixels, width, height, screenX, screenY + 1, lookup));
+        }
       }
       stats.count++;
       stats.sumX += screenX;
@@ -282,6 +299,7 @@ export function collectVisibleLabels({
   materialTags = new Map(),
   meshInfo = new Map(),
   maxLabels = DEFAULT_MAX_LABELS,
+  watched,
 } = {}) {
   if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
     return [];
@@ -294,7 +312,7 @@ export function collectVisibleLabels({
     && lookup
     && objectIdPixels.length >= pixelWidth * pixelHeight * 4,
   );
-  const statsByNode = hasPixelBuffer ? scanObjectIdBuffer(objectIdPixels, pixelWidth, pixelHeight, lookup) : null;
+  const statsByNode = hasPixelBuffer ? scanObjectIdBuffer(objectIdPixels, pixelWidth, pixelHeight, lookup, watched) : null;
 
   const collected = [];
   for (const node of nodes ?? []) {
@@ -343,6 +361,10 @@ export function collectVisibleLabels({
         visible: true,
         offscreen: false,
         visiblePixels: stats.count,
+        ...(stats.touching ? {
+          touching: [...stats.touching],
+          touchesFrame: stats.minX === 0 || stats.minY === 0 || stats.maxX === pixelWidth - 1 || stats.maxY === pixelHeight - 1,
+        } : {}),
         occluded_by: [],
       });
       continue;

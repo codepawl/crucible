@@ -102,6 +102,82 @@ Quaternion tangents retain their authored values.
 Other interpolation modes reject tangents.
 A `visible` track takes `STEP` only, since it is 1 or 0 and cannot blend, and both `scene_create` and `set-motion` accept `visible` tracks and up to 256 keyframes per track.
 
+### Depth modes
+
+Where a light crosses a glass panel, the part behind the panel takes its tint and the part in front stays bright. Set `environment.resolveCoplanar` to `"realtime"` for a preview or `"accurate"` for an export. Both modes run on WebGPU and WebGL2, handle stacks deeper than 16 faces and keep a separate order at each pixel. Existing scenes keep the default `"offset"`. Set the field to `false` to opt out.
+
+- **Realtime** chooses a pass budget from frame size, sample count and scene complexity. There is no fixed 64-layer ceiling. When the budget runs out, intersecting layers in the remaining foreground are approximated. It sorts the remaining films and reuses the last resolved background for glass. A layer-limit warning means more layers were possible. For raw parts use `coplanarMode('realtime', { exactLayers: true })` to finish the transparent stack or report a failure. Other realtime limits still apply. This can slow playback. The search shares 32,768 triangles, 49,152 deformed vertices and 512 contact draws across the frame. Look for `unchecked` in the diagnostics.
+- **Accurate** continues past 256 transparent depths. Its contact search allows 262,144 triangles, 786,432 deformed vertices and 65,536 contact draws. It stops on incomplete searches, cyclic ordering or exhausted storage or draw budgets. Reduce the overlap or frame size before retrying. GPU readback can stall playback.
+
+Glass reads the layers already behind it. Thick glass follows the refracted ray to its exit and through the depth image. Rough glass samples a blurred copy. When a ray misses the depth image, both backends search the scene for an off-screen hit. Secondary rays use triangle UVs, a base colour texture, direct light, hard directional shadows, ambient light and emission. Metallic surfaces can reflect the ray again. Realtime budgets two off-screen hits and accurate budgets five. Rays can cross up to six additional glass interfaces. A stack of refractive indices handles nested closed shells with consistent winding. Thin panes tint the ray. Total internal reflection keeps it in its current medium. The shared texture cache holds up to 1,048,576 texels. It uses nearest sampling with repeat wrapping and falls back to the material colour for unavailable or oversized images. In scenes of up to 1,024 unclipped triangles with emissive surfaces, diffuse receivers accumulate one bounce of light from emissive triangles in world space. Realtime collects up to 16 samples per triangle and accurate up to 64. Lighting settles as the scene stays still. Moving geometry or changing the material resets this history. This estimate omits further diffuse bounces and detailed material effects. A miss keeps the screen estimate. An additive light with `throughGlass: true` stays bright. Overlays with `depthTest: false` draw last.
+
+WebGPU keeps a separate depth list for each MSAA sample. When memory permits, its A-buffer collects 8, 16 or 32 distinct depths per pass and replays them from back to front. Otherwise it searches one depth at a time. Projected rectangles give an upper bound, so a complex scene can cost more passes than its visible layers suggest. The automatic preview can use WebGL2 if the work or storage estimate is too large. A raw WebGPU call reports the reason. Native refraction needs HDR and four samples. The depth modes support skinning, morphs, sampled crowds and the base colour, normal, metallic-roughness, occlusion and emissive maps on glass. Use `setCrowdFlushSampler` to supply the actor's world-space positions. Both modes apply clip planes to glass. For a baked crowd, `installCrowdShader({ joint: 0, stride: 1, velocity: [0, 0, 0], spacing: [0, 0, 0] })` generates a WebGL2 vertex transform and a WebGPU compute transform. Each actor reads matrix `joint + stride * actorIndex` from the palette. Its translation adds velocity times seconds and spacing times actor index. Both offsets and both indices default to zero. Supply a matrix for every referenced index. Rebuild the renderer after changing the transform or palette length. The contact search mirrors the pose on the CPU. For a custom GLSL crowd with a baked palette and no sampler, a separate WebGL2 context can capture the pose for WebGPU. This synchronous readback needs OffscreenCanvas, and the transform must compile with the supplied position, packed weights, matrix, actor index, palette and time. Prefer a sampler for playback. Blended water still needs WebGL2.
+
+Camera moves reuse contact ranks while parts stay still. A changed transform or a live mesh triggers a fresh check.
+An unmodified sphere or unbevelled box needs at most one transparency layer per visible side.
+The engine checks positions and indices before using this shortcut. Other meshes retain the general layer search.
+
+### Glass boundaries
+
+A stretched or sheared glass sphere keeps a smooth refracted image. Both modes solve the intersections in the original sphere's coordinates and transform its normals back into the scene. A single round sphere keeps its shorter path. With sharp glass, an environment map and up to 1,024 opaque triangles, this shortcut can find objects hidden from the camera.
+
+For custom shapes, use a closed mesh with consistent winding and place the camera outside it. Both sides of a UV seam must have identical positions. Rays test shared edges in the same coordinate system and interpolate the normals at the hit. For skinning and morphs, the engine recalculates normals from the pose. With fixed topology it updates the bounding boxes without sorting triangles again.
+
+Give each nested solid positive thickness and its own `ior`. The nearest visible surface starts one ray. At each crossing it uses the ratio of the two refractive indices. Absorption uses the distance in each medium. Total internal reflection keeps the ray in the same medium.
+
+When solids overlap, the raw renderer material with the highest `dielectricPriority` wins. Set a finite number on each material. The default is zero. Ties favor the smaller bounding box, then a stable key that includes the part name and optical properties. Give touching glass and liquid distinct priorities to control the interface.
+
+Crossings at the same distance count as one event. Within a mesh the engine ignores duplicate triangles and treats a nonzero signed crossing count as interior. Overlapping shells with matching orientation form a union. Reversing the inner shell makes a cavity.
+
+For an open mesh, set `glassBoundary` on the raw renderer material. These options affect ray intersections and leave the visible mesh unchanged.
+
+| Value | Treatment |
+| --- | --- |
+| `auto` (default) | Treat a flat sheet with matching normals as thin glass and try to cap simple holes on other meshes. |
+| `thin` | Use the given thickness for absorption through a sheet with parallel faces. |
+| `repair` | Cap planar convex boundary loops on a nonflat mesh. |
+| `solidify` | Offset a second surface by the thickness in local units and close the rim. Inspect tight bends for overlap. |
+| `solid` | Require a closed mesh for direct tracing. |
+
+Rays search a tree of bodies and share one triangle tree per mesh. Realtime processes 24 crossings per batch and accurate processes 64. The batch count grows with scene geometry.
+
+Dense groups can continue across WebGPU compute passes or alternating WebGL2 textures. The fragment shader finishes pending rays and handles large regions or low memory. A ray still trapped when the scene budget runs out contributes no transmitted light. Inspect `depthReport.layers.volumeInfo` for body, mesh and batch counts and `volumePasses` for the number of continuation passes.
+
+Use single-sided glass and allow memory for the trees and depth buffer. The ray budget covers 32,768 triangles in realtime and 262,144 in accurate. Large groups share geometry for transmission and omit glass from secondary reflection tests. Only the visible surface gets full material shading. Unresolved openings, clipping, normal maps, mixed transparent layers, masks and nested base maps use layered rendering.
+
+For large rigid assemblies, the engine compares part bounds before checking individual triangles.
+When every part has at most 32 triangles, realtime can check up to 65,536 triangles within its usual comparison budget.
+The first frame still pays for the search. A moving part can trigger it again.
+
+WebGL2 reuses the two layer textures and depth buffer until the target size or glass storage changes.
+At 3840 by 2160, these three full-size buffers occupy about 95 MiB.
+
+Run `node bench/runtime/depth-modes.mjs` in the repository root with Chrome installed to measure both modes on both backends.
+It writes stills and frame timings to `artifacts/depth-bench` for four reference scenes at 1080p, 1440p and 2160p.
+Set `SCENES` to `megacity-dusk` to measure the larger city separately.
+Use `SCENES=glass,glass-stretched,glass-nested,glass-mesh` and `WIDTHS=3840` to compare a round sphere, a sheared ellipsoid, a tinted core inside glass and a warped 48-triangle mesh.
+Set `BASELINE` to a second checkout with dependencies installed to alternate the two versions for each case.
+Both versions use the same sample count by default. For very slow older builds, set `SHORT_BASELINE=1` to cap the WebGPU accurate glass baseline at two warmups and five measured frames.
+Each measurement includes the wait for GPU completion. The timings describe frame latency and include synchronization overhead.
+
+For deep stacks, the engine tests the camera-space depth ranges of rigid flat sheets. When the ranges do not overlap, it draws them in order without a full-frame depth search. For deeper intersections WebGL2 can collect the nearest and farthest remaining depth together when floating-point blending and storage allow it. Glass keeps its back-to-front order. When memory is tight, films, lights and glass can reuse depth storage across horizontal strips. Glass resolves the background once per layer, so refraction can cross strip boundaries. The engine can find a shell's exit by tracing its triangles instead of storing back faces for every body. Faceted exits can differ from the screen estimate near edges. The output and a resolved background still have to fit. Replaying strips increases draw work.
+
+WebGL2 checks coverage every eight passes in accurate mode and stops when the check finds no remaining layers. It tests one depth per pixel and treats multisample depths within two floating-point steps as tied to allow for rounding at edges. A crowd sampler avoids GPU readback when the host knows the pose. Both backends group independent regions and draw the highest ranks of deep opaque stacks first with a bounded depth offset.
+
+For raw parts, `createGlazeRenderer` and `WebGPUGlazeRenderer.create` load the requested mode when `environment.resolveCoplanar` is `realtime` or `accurate`. An explicit renderer option takes precedence. For a synchronous renderer, import `coplanarMode` from `@codepawlhq/crucible/addons/coplanar-overlap` and pass `resolveCoplanar: coplanarMode('accurate')`. Read `renderer.depthReport` after drawing for the ranked part count and remaining warnings. For transparent draws, `layers.bound` is a conservative estimate, `layers.limit` is the pass budget and `layers.block` is the number of depths collected together. A block of zero and an `ordered` count indicate a direct draw for sorted sheets or closed glass.
+
+`volumeSteps` gives the ray step budget when the engine traces closed volumes. The optional `rows` field gives the strip height. `dual` marks two-sided depth peeling and `rayExits` marks exits computed from rays, including the smooth sphere.
+
+### Default face ordering
+
+To swap two versions of a panel, key one visible and the other hidden at the same time. A panel that moves or disappears leaves the face behind it whole. With [coplanar resolution](agent-look.md) active, visible faces on nodes with translation, rotation, scale or visibility tracks, their children and nodes hidden by a shot are ranked at the sampled pose. They never cut the underlying surface. A finer opaque mesh that covers every triangle of a panel on exactly the same plane can leave a one-pixel rim at the outline. The renderer skips the covered panel for that pose and restores it when the cover moves. Morph targets and skinning are applied before the contact check. The renderer still draws the original animated mesh. A seek with the same rigid pose reuses the draw order. A changed order can cause the renderer to regroup parts.
+
+Particles and billboards use their sampled geometry. On WebGL2, a live sea or cloth keeps its own vertex and index buffers. WebGPU also updates the buffers for opaque water and applies the same ranks to its colour and object ID passes. The renderer checks the current triangles at draw time, including the sway of foliage and grass, water swell and the expansion of fire and smoke. It budgets 512 draw runs across the frame. Neighbouring instances without contacts can share one run, so a single contact in a group of 600 blades can take just three draws. A skinned or morphed panel touching a live surface is checked in its drawn pose. A blended film on the same plane as a solid face stays visible over it. WebGL2 keeps each instance's own contacts when sorting a transparent batch back to front. Intersecting translucent layers still use the renderer's normal blend order.
+
+When moving meshes together exceed the triangle budget, the search checks blocks near other surfaces first. An `unchecked` warning counts the faces whose internal overlaps could be missed. For a custom WebGL2 crowd shader, call `setCrowdFlushSampler(crowd, (part, frame) => positions)` from `@codepawlhq/crucible/addons/coplanar-overlap` in the host app. Use the same crowd object as the part. Return a Float32Array of final world XYZ values in vertex order for this frame. Return null when the pose is unavailable, or pass null as the sampler to unregister it. Without that pose the engine leaves the crowd unchecked.
+
+For a small detail on a large surface the search checks blocks of 64 triangles near the contact. This preserves the original triangle numbers. On a moving mesh too large to check in full, faces away from the contact can still overlap one another. The extra search checks up to 16,384 nearby triangles, 32,768 overlapping pairs and 65,536 candidate pairs per pose. It measures up to 49,152 deformed vertices. A `coplanar-overlap` warning with reason `unchecked` means the search reached a limit or the volume-preserving skin used a joint with scale or shear that could not be measured as a rigid transform. A stack of up to 16 identical opaque live meshes can exceed that budget. When the scene contains only those copies, the renderer ranks each copy in one draw and reports the unchecked interior of the source mesh. Explicit depth layers still take precedence.
+
 A track takes `muted: true` (a boolean, or left out). A muted track keeps its keys and still counts toward the clip length, but it is never sampled: the part, material or camera holds its base value in playback, scrubbing, previews and renders, and a GLB export leaves the track out and lists it among the motion tracks it did not write. Set `muted` back to false, or leave it out, to play the track again. A bake-motion on a part with a muted track is refused and names the track: unmute it first.
 
 A motion is checked when it is set: every track is sampled at 33 evenly spaced times across the clip, so interpolation,
@@ -538,7 +614,7 @@ bones with `set-armatures`, not `set-node`. Node rotation tracks and `motion.ik`
 to the bone head, and at rest it is the identity. Positive X rotation swings a hanging limb backward, so a thigh swings from
 negative to positive and a shin folds with positive values.
 
-A mesh node binds with `skin: { armature, maxInfluences, maxDistance }`. Weights are the distance from each vertex to each bone
+A mesh node binds with `skin: { armature, maxInfluences, maxDistance, preserveVolume }`. To keep a twisted limb from narrowing, set `preserveVolume: true` for dual quaternion skinning. It defaults to false. Weights are the distance from each vertex to each bone
 segment, `((nearest + softness) / (distance + softness))^4`, with the nearest four kept and normalised. Bone heat diffusion
 is smoother where two limbs pass close but needs a sparse solve per bone; it exists as the opt-in library function `computeHeatSkinWeights` (docs/skinning.md), not wired to `skin`. This method depends only on
 position, so vertices split at a hard edge get identical weights and seams never open. A vertex farther than `maxDistance`

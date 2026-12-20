@@ -1,0 +1,1 @@
+- Trace refraction through stretched spheres, nested glass and closed meshes in both depth modes on WebGPU and WebGL2 (#4378)

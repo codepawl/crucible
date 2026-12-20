@@ -1,8 +1,12 @@
-// The WebGPU thin glass pass (#4363), a port of the glass branch of WebGL2's liquid pass (src/liquid-shader.js and
+// The WebGPU glass pass (#4363), a port of the glass branch of WebGL2's liquid pass (src/liquid-shader.js and
 // src/liquid-renderer.js). The opaque pass resolves into a scene texture and keeps its multisampled colour and depth;
 // a second pass loads them, draws the glass, which reads that texture behind each pixel, and then the blended parts.
-// The renderer loads this module only for a scene with glass, so other scenes never download it.
+// The renderer loads this module only for a scene with glass, with the layered refraction helpers beside it.
 
+import { glassMipChain } from './glaze-webgpu-refraction.js';
+import { MINIMUM_BLUR_LEVEL, mipLevelCount, transmissionBlurLevel } from './transmission-blur.js';
+export { runGlassWork, queuedGlass } from './glaze-webgpu-glass-work.js';
+export { refractiveShader, WebGpuGlassExits } from './glaze-webgpu-refraction.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { createWebGpuOpaqueShader } from './glaze-webgpu-shaders.js';
@@ -170,7 +174,7 @@ export class WebGpuGlassPass {
       label: 'glaze-webgpu-glass-module',
       code: createWebGpuOpaqueShader({ viewTransform: renderer.viewTransform, deformed: false, hasBaseMap: false, cascades: renderer.cascadeShader }) + GLASS_WGSL,
     });
-    this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    this.sampler = device.createSampler({ mipmapFilter: 'linear', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.pipelines = new Map();
     this.uniformScratch = new Float32Array(GLASS_UNIFORM_FLOATS);
     this.batchStates = new Map();
@@ -186,13 +190,18 @@ export class WebGpuGlassPass {
     if (this.sceneTexture && this.sceneTexture.width === width && this.sceneTexture.height === height) return;
     this.sceneTexture?.destroy?.();
     const usage = gpuTextureUsageFlags();
+    const rough = this.renderer.frameFlush?.mode && this.glassBatches.some(batch => batch.parts.some(({ material }) =>
+      transmissionBlurLevel(material.roughness ?? 0.5, material.ior ?? 1.5, width, height) >= MINIMUM_BLUR_LEVEL));
     this.sceneTexture = this.device.createTexture({
+      mipLevelCount: rough ? mipLevelCount(width, height) : 1,
       label: 'glaze-webgpu-glass-scene',
       size: [width, height, 1],
       format: this.renderer.colorFormat,
       usage: usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING,
     });
-    this.sceneView = this.sceneTexture.createView();
+    this.sceneView = this.sceneTexture.createView({ mipLevelCount: 1 });
+    this.sampleView = rough ? this.sceneTexture.createView() : this.sceneView;
+    this.generateMips = rough ? glassMipChain(this.device, this.sceneTexture, this.sampler) : null;
     for (const state of this.batchStates.values()) state.bindGroup = null;
   }
 

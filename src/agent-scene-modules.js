@@ -63,7 +63,7 @@ const MODULE_LOADERS = {
   rain: () => import('./rain.js'),
   wetnessPuddles: () => import('./wetness-puddles.js'),
   viewTransform: () => import('./view-transform-shader.js'),
-  coplanar: () => import('./coplanar-overlap.js'),
+  coplanar: () => import('./agent-flush.js'),
   unsupportedPart: () => import('./unsupported-part.js'),
   physicalSky: () => import('./physical-sky.js'),
   skybox: () => import('./skybox.js'),
@@ -92,10 +92,8 @@ let physicsLoader = null;
 // The two modules that switch a default stage on for every scene once loaded. Kept apart so createAgentScene can ask for just
 // these without carrying the whole marker table.
 const DEFAULT_STAGE_MARKERS = {
-  // Flush faces are ranked whenever this is loaded (issue #751): the MCP preview registers it, loadAllAgentSceneModules loads it,
-  // and so does a recipe that names resolveCoplanar or places an asset, since glTF models nest facades a few millimetres apart.
-  // A recipe of plain primitives in a host without it stays free of the 85 KB of flush code, so it needs no on-demand module.
-  coplanar: ['"resolveCoplanar"', '"asset":{'],
+  // A moving panel can cover another even in a scene of primitives. Plain still scenes stay free of the search code.
+  coplanar: ['"resolveCoplanar"', '"asset":{', /"property":"(?:translation|rotation|scale|visible|weight)"/, '"hiddenNodes":[', '"skin":{', '"shapeKeys":[', '"bakedMorphs":[', '"systems":[{', '"billboard":', '"waveTime"', '"oceanTime"', /"tag":"(?:water|grass|foliage|fire|smoke)"/, '"grass":{', '"vegetation":{'],
   // A closed room a sun lights gets the floor sky trace by default. The recipe text can not say whether a room is closed, so a recipe that names its sun loads it and the module skips an open scene.
   floorSky: ['"keyColor"', '"keyIntensity"'],
 };
@@ -171,9 +169,6 @@ const MODULE_MARKERS = {
   rain: ['"rain":{'],
   wetnessPuddles: [/"from":"(?:cavity|mask)"/],
   viewTransform: ['"viewTransform":"agx"', '"viewTransform":"neutral"', '"viewTransform":"standard"', '"viewTransform":"filmic"', '"look":"'],
-  // Flush faces are ranked whenever this is loaded (issue #751): the MCP preview registers it, loadAllAgentSceneModules loads it,
-  // and so does a recipe that names resolveCoplanar or places an asset, since glTF models nest facades a few millimetres apart.
-  // A recipe of plain primitives in a host without it stays free of the 85 KB of flush code, so it needs no on-demand module.
   coplanar: DEFAULT_STAGE_MARKERS.coplanar,
   // The support check needs no recipe text: the MCP preview and loadAllAgentSceneModules load it, and a plain host stays free of it.
   unsupportedPart: [],

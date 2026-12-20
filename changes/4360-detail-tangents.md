@@ -1,1 +1,0 @@
-- WebGPU uses glTF tangents for detail normal maps, with or without a primary normal map.

@@ -112,6 +112,7 @@ const EXAMPLES = {
     },
     block => create(baseRecipe({ geometries: [block], nodes: [boxNode('a', { geometry: block.id })] })),
     'a mesh_inspect result, not an input',
+    geo => create({ format: 'crucible.scene', schemaVersion: 2, nodes: [{ id: 'grip', geo }] }),
     'the print block of a mesh_inspect result, not an input',
   ],
 };

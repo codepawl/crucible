@@ -439,8 +439,8 @@ An addon that a program imports and that has no page, tool or command of its own
 ### `crucible-agent`
 - Name: Built-in headless AI agent CLI driving `crucible-mcp` with pluggable AI routing, tool presets, multi-turn sessions, context pruning, and direct PNG/GLB/web exports (docs/cli-agent.md)
 - Surface: CLI
-- Reach: command `npx crucible agent "<prompt>"`
-- Source: `bin/crucible.mjs`, `bin/crucible-agent.mjs`, `bin/crucible-ai-providers.mjs`, `bin/crucible-ai-transport.mjs`, `bin/crucible-mcp-client.mjs`
+- Reach: command `npx crucible agent "<prompt>"` with optional `--render <out.png> --visual-review --reference <image.jpg> --staged` and opt-in `--adaptive-effort`
+- Source: `bin/crucible.mjs`, `bin/crucible-agent.mjs`, `bin/crucible-visual-review.mjs`, `bin/crucible-visual-context.mjs`, `bin/crucible-reference-image.mjs`, `bin/crucible-reference-plan.mjs`, `bin/crucible-part-preview.mjs`, `bin/crucible-geometry-budget.mjs`, `bin/crucible-reference-fit.mjs`, `bin/crucible-review-selection.mjs`, `bin/crucible-ai-providers.mjs`, `bin/crucible-ai-transport.mjs`, `bin/crucible-mcp-client.mjs`
 - Drive: none: not a page
 
 ### `crucible-providers`
@@ -483,6 +483,13 @@ An addon that a program imports and that has no page, tool or command of its own
 - Surface: CLI
 - Reach: command `npx crucible convert <input> --to obj|stl|ply|glb [--out <file>] [--unit <unit>] [--up y|z]`
 - Source: `bin/crucible-convert.mjs`, `src/import-mesh.js`, `src/export-mesh.js`, `src/export.js`
+- Drive: none: not a page
+
+### `crucible-review`
+- Name: Review saved scenes, apply optional edits and check pixel coverage and separation in a PNG grid (docs/cli-agent.md)
+- Surface: CLI
+- Reach: command `npx crucible review <scene.cru> --out <new directory> [--plan <plan.json>] [--assets <directory>]`
+- Source: `bin/crucible-review.mjs`, `bin/crucible-mcp-client.mjs`
 - Drive: none: not a page
 
 ### `crucible-inspect`

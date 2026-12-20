@@ -89,6 +89,22 @@ test('a recipe that places an asset loads the flush code, one of plain primitive
   assert.deepEqual(agentSceneModulesNeeded({ geometries: [{ id: 'cube', type: 'box' }], nodes: [{ id: 'part', geometry: 'cube' }] }), []);
 });
 
+test('a moving panel loads pose ranking on demand without an explicit environment option', async () => {
+  const source = {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+    materials: [{ id: 'paint' }],
+    nodes: ['wall', 'panel'].map(id => ({ id, geometry: 'cube', material: 'paint' })),
+    motion: { duration: 2, tracks: [{ kind: 'node', id: 'panel', property: 'visible', keyframes: [{ time: 0, value: 1 }, { time: 1, value: 0 }] }] },
+  };
+  assert.ok(agentSceneModulesNeeded(source).includes('coplanar'));
+  await loadAgentSceneModules(source);
+  const scene = createAgentScene(source);
+  assert.ok(partWithOrder(scene));
+  scene.sampleMotion(1);
+  assert.equal(partWithOrder(scene), undefined);
+});
+
 test('a glTF plaque half a millimetre above its floor has the floor cut under it', async () => {
   const scene = await sceneWith(0.0005);
   const floor = partWithOrder(scene);

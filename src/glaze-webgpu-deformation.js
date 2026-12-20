@@ -383,6 +383,7 @@ export function createWebGpuBatchDeformation(device, geometry, part, defaults, b
       uniformData,
       uniformUintView,
       uniformBuffer,
+      poseBuffers: [uniformBuffer, influenceBuffer, paletteBuffer, morphDeltaBuffer],
       paletteBuffer,
       bindGroup,
     },

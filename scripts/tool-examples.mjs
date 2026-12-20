@@ -1,5 +1,5 @@
 /**
- * One complete, valid call for each of the four hardest tools. scene_capabilities serves them from the MCP server (not the scene bundle) under the topic
+ * One complete, valid call for each common task. scene_capabilities serves them from the MCP server (not the scene bundle) under the topic
  * `examples`, so the tool schemas stay small: they are read on every turn and this text only when asked for.
  * A test sends every example through the tool's own input schema and the scene it targets.
  */
@@ -15,6 +15,7 @@ export const AGENT_TOOL_EXAMPLES = Object.freeze({
       camera: { eye: [3, 2, 4], target: [0, 0.5, 0], fov: 45 },
     },
   }),
+  scene_look: Object.freeze({ width: 480, height: 320, labels: true, response_format: 'concise' }),
   scene_apply: Object.freeze({
     expectedRevision: 0,
     operations: [

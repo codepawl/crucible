@@ -298,6 +298,40 @@ function areaLightScene({ sunOff = false, portal = false, linked = false } = {})
   return recipe;
 }
 
+// The bevel leaves a red rim and a green centre. The still must use the cut mesh, the moving version only the ranks.
+function flushPanels(moving) {
+  const recipe = {
+    format: 'crucible.scene', schemaVersion: 1,
+    environment: { resolveCoplanar: 'offset', ground: false },
+    geometries: [{ id: 'wall', type: 'box', bevel: 0 }, { id: 'trim', type: 'box', bevel: 0.02 }],
+    materials: [{ id: 'red', color: [0.6, 0.1, 0.1] }, { id: 'green', color: [0.1, 0.6, 0.1] }],
+    nodes: [
+      { id: 'panel', geometry: 'wall', material: 'red', translation: [0, 1, 0], scale: [1, 1, 0.1] },
+      { id: 'detail', geometry: 'trim', material: 'green', translation: [0, 1, 0], scale: [1, 1, 0.1] },
+    ],
+    camera: { eye: [0.65, 1.35, 1.6], target: [0, 1, 0], fov: 45 },
+  };
+  if (moving) recipe.motion = { duration: 1, tracks: [{
+    kind: 'node', id: 'detail', property: 'translation',
+    keyframes: [{ time: 0, value: [0, 1, 0] }, { time: 1, value: [2, 1, 0] }],
+  }] };
+  return recipe;
+}
+
+// The bone puts the subdivided panel against the wall at the sampled time. Only its posed vertices are flush.
+function skinnedPanels() {
+  const recipe = flushPanels(true);
+  recipe.geometries[1] = { id: 'trim', type: 'mesh', base: { type: 'box', bevel: 0, subdivisions: 2 } };
+  recipe.armatures = [{ id: 'rig', bones: [{ name: 'root', parent: null, head: [0, 0, 0], tail: [0, 2, 0] }] }];
+  recipe.nodes[1].skin = { armature: 'rig', preserveVolume: true };
+  recipe.nodes[1].translation[0] = 2;
+  recipe.motion.tracks[0] = {
+    kind: 'node', id: 'root', property: 'translation',
+    keyframes: [{ time: 0, value: [0, 0, 0] }, { time: 1, value: [-2, 0, 0] }],
+  };
+  return recipe;
+}
+
 function profileScene(kind) {
   const recipe = areaLightScene({ sunOff: true });
   if (kind !== 'spot') {
@@ -431,6 +465,8 @@ function morphedBoxScene() {
 }
 
 const PLAIN_SCENES = Object.freeze([
+  { name: 'flush-cut', recipe: () => flushPanels(false) },
+  { name: 'flush-moving', recipe: () => flushPanels(true) },
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
   { name: 'aerial-fog', recipe: aerialFogScene },
@@ -491,6 +527,12 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
   { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
   { name: 'water-pond', recipe: waterPondScene },
+  { name: 'flush-water', recipe: () => {
+    const recipe = waterPondScene();
+    recipe.environment.resolveCoplanar = 'offset';
+    recipe.nodes.push({ ...recipe.nodes[0], id: 'second-pond' });
+    return recipe;
+  } },
   { name: 'water-caustics', recipe: () => causticPond(4), patch: () => ({ frame: { time: WATER_TIME } }) },
   { name: 'water-caustics-off', recipe: () => causticPond(0), patch: () => ({ frame: { time: WATER_TIME } }) },
   { name: 'sky-visibility-under-slab', recipe: stoneSheetScene },
@@ -553,6 +595,22 @@ const PATCHED_SCENES = Object.freeze([
     patch: () => ({
       rendererOptions: { transparent: true, ground: false },
       partFields: [{ names: ['drum'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }],
+    }),
+  },
+  { name: 'wear-metal', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['plinth', 'drum'], materialFields: { wear: { mask: 'edge' } } }] }) },
+  {
+    name: 'wear-dirt-coat',
+    recipe: plainPbrScene,
+    patch: () => ({ partFields: [{ names: ['plinth', 'drum', 'swatch-tray'], materialFields: {
+      clearcoat: 0.9, wear: { mask: 'edge', metal: { color: [0.8, 0.48, 0.22] }, dirt: { mask: 'dust' } },
+    } }] }),
+  },
+  {
+    name: 'wear-wet-clipped',
+    recipe: () => wetScene({ wetness: 0.75 }),
+    patch: () => ({
+      rendererOptions: { clipPlanes: [CLIP_HEIGHT] },
+      partFields: [{ names: ['plinth', 'drum'], materialFields: { wear: { mask: 'edge', dirt: { mask: 'dust', threshold: 0.3 } } } }],
     }),
   },
   { name: 'terrain-clipped', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] }, partFields: [{ names: ['plinth', 'drum'], materialFields: { tag: 'terrain' } }] }) },
@@ -644,8 +702,13 @@ function vertexColourLampFrame(frames) {
 /** Every scene for the parity check: name, recipe and the motion time to draw it at (0 for a still). */
 export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
+  frames.push({ name: 'flush-skin', recipe: skinnedPanels(), time: 1 });
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
+  frames.push({
+    name: 'wear-metal-rough', recipe: plainPbrScene(), time: 0, textures: 'tex-metal-rough',
+    patch: { partFields: [{ names: ['plinth', 'drum'], materialFields: { roughness: 0.1, wear: { mask: 'edge' } } }] },
+  });
   frames.push({ name: 'tex-nearest-mag', recipe: plainPbrScene(), time: 0, textures: 'tex-nearest-mag' });
   frames.push({ name: 'tex-nearest-mip', recipe: plainPbrScene(), time: 0, textures: 'tex-nearest-mip', patch: { rendererOptions: { maxAnisotropy: 1 } } });
   frames.push({ name: 'tex-anisotropy', recipe: plainPbrScene(), time: 0, textures: 'tex-all', patch: { rendererOptions: { maxAnisotropy: 4 } } });
