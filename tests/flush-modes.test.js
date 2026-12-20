@@ -397,6 +397,11 @@ test('a mode follows a scene and is explicit about backend support', () => {
       batches: [{ parts: sheets, alphaMode: 'blend', indexCount: 3, instanceCount: 257 }],
       frameFlush: { mode }, samples: 4, viewProjection: mat4.create(),
     };
+    const layer = renderer.batches[0];
+    for (const alphaMode of ['add', 'blend']) {
+      renderer.batches.push({ ...layer, alphaMode, blendMode: alphaMode + '-overlay' });
+    }
+    assert.deepEqual(layerPlan(renderer).batches, [layer]);
     if (mode === 'accurate') {
       assert.equal(layerPlan(renderer).bound, 257);
       sheets.pop();

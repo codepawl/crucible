@@ -292,7 +292,7 @@ export function ensureWebGpuDeformedShadowPipelines(
   return pipelines.deformedShadowPipelines;
 }
 
-/** The key of a lit pipeline variant; the batches of the backend build theirs with it so the lookup and the creation agree. */
+// The layer pass must bind the same vertex streams as the lit pass.
 export function litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors, groundVisibility, waterVariant }) {
   const buffers = hasBaseMap
     ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT, ...(lightMap ? [LIGHT_UV_VERTEX_LAYOUT] : [])]
@@ -304,6 +304,7 @@ export function litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors,
   return buffers;
 }
 
+/** The batches and the pipeline cache use the same key for each lit variant. */
 export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, compositeMode = 0, waterVariant = 0, wetness = false }) {
   return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}`;
 }
