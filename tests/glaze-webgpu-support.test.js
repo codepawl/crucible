@@ -177,7 +177,7 @@ test('clip planes on the renderer and on a part are drawn (#4362)', () => {
 });
 
 test('options outside the allowlist are refused with the issue that ports them', () => {
-  const refusedOptions = { denseSamples: 2, shading: 'flat', look: {}, reversedDepth: true, benchmark: true, depth: true, transparent: true, samples: 8, passes: [() => {}] };
+  const refusedOptions = { denseSamples: 2, shading: 'flat', look: {}, reversedDepth: true, benchmark: true, depth: true, samples: 8, passes: [() => {}] };
   for (const [name, value] of Object.entries(refusedOptions)) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { [name]: value });
     assert.equal(verdict.supported, false, name);
