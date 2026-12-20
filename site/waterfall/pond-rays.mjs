@@ -103,37 +103,74 @@ export function buildTree(parts) {
   const data = new Float32Array(Math.ceil(packed.length / 4096) * 4096);
   data.set(packed);
   const rows = Math.ceil(split / 4096);
+  // Each shared vertex is transformed once per pose, even on a dense pad.
+  // Precompute the scatter map in tree order, including the eyelid triangles.
+  const batches = new Map();
+  const offsets = new Uint32Array(moving.length);
+  const corners = new Uint32Array(moving.length * 3);
+  const lids = [];
+  let length = 0;
+  for (const [row, { part, ids, at, eyelid }] of moving.entries()) {
+    if (!batches.has(part)) batches.set(part, new Map());
+    const vertices = batches.get(part);
+    offsets[row] = at;
+    for (let k = 0; k < 3; k++) {
+      const id = ids[k];
+      if (!vertices.has(id)) {
+        vertices.set(id, length);
+        length += 3;
+      }
+      corners[3 * row + k] = vertices.get(id);
+    }
+    if (eyelid) {
+      const { uvs } = part.geometry;
+      lids.push({ at, bend: 0.12 * Math.sin(2 * Math.PI * uvs[2 * ids[0]]), limit: Math.cos(Math.PI * uvs[2 * ids[0] + 1]) });
+    }
+  }
+  const world = new Float32Array(length);
+  const transforms = Array.from(batches, ([part, vertices]) => {
+    const source = Uint32Array.from(vertices.keys(), id => id * 3);
+    const target = Uint32Array.from(vertices.values());
+    return { part, source, target };
+  });
+  batches.clear();
   function refit(t) {
     const closure = blink(t);
-    for (let j = 0; j < moving.length; j++) {
-      const { at, part, ids, eyelid } = moving[j],
-        { positions, uvs, morphTargets } = part.geometry;
-      const transform = part.matrix,
-        weights = part.morph?.weights;
-      let skip = false;
-      if (eyelid) {
-        const i = ids[0] * 2;
-        const edge = -1.04 + 2.12 * closure + 0.12 * Math.sin(2 * Math.PI * uvs[i]) * closure * (1 - closure);
-        skip = Math.cos(Math.PI * uvs[i + 1]) > edge;
-      }
-      for (let k = 0; k < 3; k++) {
-        const i = 3 * ids[skip ? 0 : k],
-          baseOffset = at + 4 * k;
-        let x = positions[i],
-          y = positions[i + 1],
-          z = positions[i + 2];
-        if (weights)
-          for (let label = 0; label < weights.length; label++) {
-            const a = morphTargets[label].positions,
-              w = weights[label];
-            x += w * a[i];
-            y += w * a[i + 1];
-            z += w * a[i + 2];
+    for (const { part, source, target } of transforms) {
+      const { positions, morphTargets } = part.geometry;
+      const transform = part.matrix;
+      const weights = part.morph?.weights;
+      for (let j = 0; j < source.length; j++) {
+        const i = source[j];
+        let x = positions[i];
+        let y = positions[i + 1];
+        let z = positions[i + 2];
+        if (weights) {
+          for (let k = 0; k < weights.length; k++) {
+            const delta = morphTargets[k].positions;
+            x += weights[k] * delta[i];
+            y += weights[k] * delta[i + 1];
+            z += weights[k] * delta[i + 2];
           }
+        }
         for (let axis = 0; axis < 3; axis++)
-          data[baseOffset + axis] =
+          world[target[j] + axis] =
             transform[axis] * x + transform[axis + 4] * y + transform[axis + 8] * z + transform[axis + 12];
       }
+    }
+    for (let j = 0; j < offsets.length; j++) {
+      for (let k = 0; k < 3; k++) {
+        const at = offsets[j] + 4 * k;
+        const vertex = corners[3 * j + k];
+        data[at] = world[vertex];
+        data[at + 1] = world[vertex + 1];
+        data[at + 2] = world[vertex + 2];
+      }
+    }
+    for (const { at, bend, limit } of lids) {
+      if (limit <= -1.04 + 2.12 * closure + bend * closure * (1 - closure)) continue;
+      data.copyWithin(at + 4, at, at + 3);
+      data.copyWithin(at + 8, at, at + 3);
     }
     // Reverse pre-order ensures child bounds are current before each parent.
     for (let j = nodes.length - 1; j >= 0; j--) {

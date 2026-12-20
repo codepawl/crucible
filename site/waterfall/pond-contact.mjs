@@ -54,8 +54,14 @@ export function gardenContacts(device, life) {
   const films = new Map();
   function moveFilm(part, positions) {
     const { geometry, matrix } = part;
-    for (let i = 0; i < positions.length; i += 3)
-      vec3.transformMat4(positions.subarray(i, i + 3), geometry.positions.subarray(i, i + 3), matrix);
+    const local = geometry.positions;
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = local[i];
+      const y = local[i + 1];
+      const z = local[i + 2];
+      for (let axis = 0; axis < 3; axis++)
+        positions[i + axis] = matrix[axis] * x + matrix[axis + 4] * y + matrix[axis + 8] * z + matrix[axis + 12];
+    }
   }
   function coat(part, point, radius, fraction) {
     if (!pads.includes(part) && !part.label.startsWith('reed-frog-')) return radius;
