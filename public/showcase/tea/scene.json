@@ -1,0 +1,304 @@
+{
+  "id": "tea",
+  "title": "Tea by the window",
+  "blurb": "Steam rises from a cup beside a ceramic teapot.",
+  "glb": "/showcase/tea/model-1.bin",
+  "gzipParts": [
+    "/showcase/tea/model-2.bin"
+  ],
+  "eye": [
+    0,
+    0.36,
+    0.88
+  ],
+  "target": [
+    0,
+    0.12458598726114647,
+    0
+  ],
+  "minPitch": -0.62,
+  "minDistance": 0.19,
+  "maxDistance": 1.8,
+  "renderer": {
+    "world": true,
+    "compactColor": false,
+    "environment": {
+      "world": true,
+      "setup": "overcast",
+      "environmentIntensity": 1,
+      "environmentRotation": 0,
+      "lightDirection": [
+        -0.455,
+        0.98,
+        -0.89
+      ],
+      "keyColor": [
+        0.967,
+        0.989,
+        1
+      ],
+      "keyIntensity": 1.98,
+      "fillIntensity": 0.092,
+      "ambientIntensity": 0.092,
+      "daylight": 1,
+      "pointLights": [
+        {
+          "position": [
+            -0.23,
+            0.272,
+            -0.46
+          ],
+          "intensity": 0.186,
+          "color": [
+            0.86,
+            0.95,
+            1
+          ],
+          "radius": 0.09,
+          "range": 1.08
+        },
+        {
+          "position": [
+            -0.45,
+            0.265,
+            -0.035
+          ],
+          "intensity": 0.139,
+          "color": [
+            0.91,
+            0.98,
+            1
+          ],
+          "radius": 0.054,
+          "range": 0.74
+        },
+        {
+          "position": [
+            -0.44,
+            0.38,
+            -0.89
+          ],
+          "intensity": 0.59,
+          "color": [
+            0.83,
+            0.96,
+            1
+          ],
+          "radius": 0.19,
+          "range": 1.8
+        },
+        {
+          "position": [
+            -0.85,
+            1.34,
+            -2.19
+          ],
+          "intensity": 2.1,
+          "color": [
+            0.93,
+            1,
+            0.98
+          ],
+          "radius": 0.19,
+          "range": 1.83
+        },
+        {
+          "position": [
+            -0.67,
+            0.59,
+            -1.95
+          ],
+          "intensity": 0.89,
+          "color": [
+            0.82,
+            0.98,
+            1
+          ],
+          "radius": 0.31,
+          "range": 1.96
+        },
+        {
+          "position": [
+            0.14,
+            1.09,
+            -1.23
+          ],
+          "intensity": 1.32,
+          "color": [
+            0.78,
+            0.93,
+            1
+          ],
+          "radius": 0.22,
+          "range": 1.21
+        }
+      ],
+      "skyTop": [
+        0.56,
+        0.67,
+        0.75
+      ],
+      "skyBottom": [
+        0.34,
+        0.46,
+        0.56
+      ],
+      "fogColor": [
+        0.64,
+        0.74,
+        0.8
+      ],
+      "fogDensity": 0.002,
+      "volumeFog": {
+        "density": 0,
+        "minimum": [
+          -100,
+          0,
+          -100
+        ],
+        "maximum": [
+          100,
+          20,
+          100
+        ],
+        "color": [
+          0.8,
+          0.85,
+          0.9
+        ],
+        "ambient": [
+          0.03,
+          0.035,
+          0.04
+        ],
+        "drift": [
+          0.03,
+          0,
+          0
+        ],
+        "steps": 16,
+        "anisotropy": 0.3,
+        "noiseAmount": 0.5,
+        "noiseScale": 0.3,
+        "maxDistance": 100,
+        "heightFalloff": 0
+      },
+      "ground": false,
+      "ambientColor": [
+        0.78,
+        0.84,
+        0.94
+      ],
+      "ambientMix": 0.83,
+      "shadowCascades": 0,
+      "viewTransform": "aces",
+      "environmentDiffuseScale": 0.066
+    },
+    "shadowBounds": {
+      "eye": [
+        -1.9502363312217847,
+        4.240509021093074,
+        -3.9947479885437107
+      ],
+      "target": [
+        0,
+        0.04,
+        -0.18
+      ],
+      "up": [
+        0,
+        1,
+        0
+      ],
+      "extent": 1.44,
+      "near": 0.05,
+      "far": 13
+    },
+    "memoryBudgetMiB": 768,
+    "pixelRatio": 1
+  },
+  "frame": {
+    "near": 0.014,
+    "far": 18,
+    "fov": 49.272259299781,
+    "shift": [
+      0,
+      0
+    ],
+    "effects": {
+      "depthOfField": {
+        "blur": 0.022,
+        "focusDistance": 0.942
+      },
+      "motionBlur": {
+        "shutter": 0
+      },
+      "saturation": 0.98,
+      "contrast": 1.04,
+      "temperature": 0,
+      "vignette": 0.129,
+      "grain": 0,
+      "ambientOcclusion": 0.73,
+      "ambientOcclusionRadius": 0.046,
+      "bloom": {
+        "strength": 0.028,
+        "threshold": 0.91,
+        "radius": 1.37
+      },
+      "exposure": 0.98
+    },
+    "exposure": 0.98
+  },
+  "credits": [
+    {
+      "model": "Tea by the window",
+      "author": "CodePawl",
+      "licence": "MIT",
+      "source": "https://crucible.codepawl.com"
+    },
+    {
+      "model": "wood table 001",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/wood_table_001"
+    },
+    {
+      "model": "rock face 03",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/rock_face_03"
+    },
+    {
+      "model": "bark brown 02",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/bark_brown_02"
+    },
+    {
+      "model": "rock moss set 02",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/rock_moss_set_02"
+    }
+  ],
+  "postPasses": [
+    {
+      "name": "tea-bounce",
+      "fragment": "\nfloat wisph(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.z)*p.y);}\nfloat wispy(vec3 p){\n vec3 i=floor(p),q=fract(p);q=q*q*(3.-2.*q);\n vec2 n=vec2(0.);\n for(int k=0;k<2;k++){\n  vec3 j=i+vec3(0.,0.,float(k));\n  n[k]=mix(mix(wisph(j),wisph(j+vec3(1,0,0)),q.x),mix(wisph(j+vec3(0,1,0)),wisph(j+vec3(1,1,0)),q.x),q.y);\n }\n return mix(n.x,n.y,q.z);\n}\n\nfloat teaSoft(vec2 x,vec2 radius){\n vec2 q=x/radius;return exp(-dot(q,q));\n}\n\n// Project soft shadows onto the walnut in world metres. The penumbra\n// grows with the distance between a surface and its shadow caster.\nfloat footprint(vec2 p,float r,float width){\n return 1.-smoothstep(r-width,r+width,length(p));\n}\nvec3 teaLight(vec3 col,vec3 p,vec3 dir,vec3 normal){\n bool walnut=abs(p.y)<.00065&&p.z+.394+.631*p.x>=-.001;\n if(!walnut&&p.z<-.55){\n  // Diffuse skylight through the canopy and shelter beneath the azaleas.\n  float fence=smoothstep(1.74,2.42,-p.z)*(1.-smoothstep(-.18,.16,p.x));\n  float shade=smoothstep(-.153,.107,p.y+.058*fence);\n  float sun=teaSoft(p.xy-vec2(.25,.63),vec2(.51,.38));\n  float power=mix(.34,1.014,shade)+.21*sun-.064*fence;\n  float crown=teaSoft(p.xy-vec2(-.34,.113),vec2(.28,.092));\n  power+=.206*crown-.09*teaSoft(p.xy-vec2(.19,.018),vec2(.25,.16));\n  float light=dot(col,vec3(.21,.72,.07));\n  return mix(col,vec3(light),.21+.24*fence)*power*vec3(1.02,1.,1.035);\n }\n if(p.y<-.003||p.y>.165)return col;\n vec2 wood=p.xz;\n vec2 c=wood-vec2(.055,.045),b=wood-vec2(.107,-.226),r=wood-vec2(.093,-.222);\n vec2 z=wood-vec2(-.063,.171);\n vec2 plate=vec2(dot(z,vec2(.88233,-.47063)),dot(z,vec2(.47063,.88233)));\n if(walnut){\n  float a=(1.-.91*footprint(c,.04,.017))*(1.-.77*footprint(c-vec2(.022,.05),.046,.024));\n  a*=(1.-.97*footprint(r,.152,.012))*(1.-.914*footprint(r-vec2(.016,.042),.157,.021));\n  vec2 q=max(abs(plate-vec2(.0,.024))-vec2(.079,.087),0.);\n  a*=.043+.957*smoothstep(.004,.03,length(q));\n  vec2 stick=wood-vec2(.048,.264);\n  a*=1.-.81*teaSoft(vec2(stick.x,stick.y-.58*stick.x),vec2(.042,.021));\n  vec3 ref=reflect(normalize(dir),vec3(0.,1.,0.));\n  float sheen=teaSoft(ref.xy-vec2(-.134,.522),vec2(.202,.105));\n  float wear=wispy(vec3(wood*69.,.36));\n  vec2 grain=vec2(dot(wood,vec2(.534,.846)),dot(wood,vec2(.846,-.534)));\n  float pores=wispy(vec3(grain*vec2(1260.,298.),.16));\n  float fibre=wispy(vec3(grain*vec2(641.,79.),wear));\n  float rear=1.-smoothstep(-.16,.22,wood.y);\n  vec3 oak=col*vec3(.497,.51,.502)+vec3(.151,.112,.072)+rear*vec3(.038,.005,-.02)-vec3(.065,.043,.034)*rear*(1.-smoothstep(-.11,.123,wood.x));\n  oak*=1.-.141*teaSoft(wood-vec2(-.212,.052),vec2(.123,.116));\n  float gloss=sheen*(1.-.46*smoothstep(.55,.63,ref.y)*smoothstep(.036,.174,-ref.x))*(.74+.1*wear+.25*pores+.17*fibre);\n  return a*(oak*(.80+.21*pores+.06*wear+.13*fibre)+gloss*vec3(.428,.497,.545));\n }\n // Reflected opening along both slopes of the turned lacquer rim.\n if(p.y>.009&&p.y<.0245&&length(r)>.124&&length(r)<.158){\n  vec3 refl=reflect(normalize(dir),normal);\n  float sky=teaSoft(refl.xy-vec2(-.28,.456),vec2(.32,.265))*smoothstep(.3,.78,-refl.z);\n  float rim=teaSoft(r-vec2(.105,-.095),vec2(.052,.049))+.81*teaSoft(r-vec2(-.113,.092),vec2(.047,.051));\n  col=mix(col,vec3(1.,.981,.961),min(.93,rim*(.53+1.18*sky)*smoothstep(.32,.8,normal.y)));\n }\n // Short occlusion lobes under the two rows of skewers.\n if(p.y>.003&&p.y<.028&&p.z>.063&&p.x<.035){\n  float d=length(max(abs(plate-vec2(-.012,.002))-vec2(.043,.063),0.));\n  float under=1.-smoothstep(.001,.026,d);\n  float shadow=1.-smoothstep(.012,.023,p.y);\n  col*=1.-.43*under*shadow;\n }\n if(p.y>.002&&p.y<.024&&length(r)<.162){\n  col*=1.-.82*teaSoft(b,vec2(.076,.077))*(1.-smoothstep(.015,.024,p.y));\n  col*=1.-.51*teaSoft(b-vec2(.028,.033),vec2(.084,.073))*(1.-smoothstep(.015,.024,p.y));\n }\n if(length(b)<.077&&p.y>.113&&p.y<.152)col*=1.+.16*smoothstep(.113,.141,p.y);\n if(p.y>.01&&p.y<.16&&length(b)<.082){\n  float lift=smoothstep(.009,.075,p.y);\n  col*=1.-.46*(1.-lift)*(1.-smoothstep(.055,.082,length(b)));\n }\n if(p.y>.002&&p.y<.072&&length(c)<.052){\n  col*=.61+.39*smoothstep(.004,.042,p.y);\n }\n return col;\n}\n\n\n\nvec4 userPass(vec2 uv){\n vec3 p=worldPointAt(uv);\n vec3 col=texture(sceneColor,uv).rgb;\n return vec4(teaLight(col,p,p-cameraEye,normalAt(uv)),1.);\n}",
+      "needs": [
+        "normal"
+      ]
+    },
+    {
+      "name": "tea-steam",
+      "fragment": "\nfloat wisph(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.z)*p.y);}\nfloat wispy(vec3 p){\n vec3 i=floor(p),q=fract(p);q=q*q*(3.-2.*q);\n vec2 n=vec2(0.);\n for(int k=0;k<2;k++){\n  vec3 j=i+vec3(0.,0.,float(k));\n  n[k]=mix(mix(wisph(j),wisph(j+vec3(1,0,0)),q.x),mix(wisph(j+vec3(0,1,0)),wisph(j+vec3(1,1,0)),q.x),q.y);\n }\n return mix(n.x,n.y,q.z);\n}\n\nfloat teaSoft(vec2 x,vec2 radius){\n vec2 q=x/radius;return exp(-dot(q,q));\n}\n\n// Directional reflection of the open garden on the hand glaze. Work from\n// the resolved normals so a change of view also moves the highlights.\n\n// Light refracts into the infusion, intersects the white ceramic well,\n// and travels back through the tea. At the wall a curved meniscus\n// reflects a thin slice of the garden. Lengths are in metres.\nvec3 infusion(vec2 q,vec3 ray){\n float r=length(q);\n float lip=smoothstep(.0438,.04645,r);\n vec3 n=normalize(vec3(-q.x*lip*15.,1.,-q.y*lip*15.));\n vec3 v=refract(ray,n,1./1.333);\n // Intersect the outgoing ray with the lower hemisphere of the cup.\n vec3 o=vec3(q.x,-.006,q.y);\n float b=dot(o,v),path=max(.0001,-b+sqrt(max(.0,b*b+.0467*.0467-dot(o,o))));\n vec3 hit=o+path*v;\n float light=.43+.49*smoothstep(-.045,.039,hit.x)+.12*smoothstep(-.03,.04,hit.z);\n vec3 tea=vec3(.69,.64,.265)*exp(-vec3(9.,8.,25.)*(.54*path+.037))*(.42+.54*light);\n tea+=vec3(.032,.034,.014);\n vec3 R=reflect(ray,n);\n float F=.0204+.9796*pow(1.-clamp(-dot(ray,n),0.,1.),5.);\n float reflection=smoothstep(.16,.35,R.x)*(1.-smoothstep(.64,.89,R.x));\n reflection*=smoothstep(.24,.36,R.y)*(1.-smoothstep(.66,.84,R.y));\n vec3 window=vec3(.17,.19,.11)+reflection*vec3(1.18,1.24,1.29);\n float edge=smoothstep(.0442,.04538,r)*(1.-smoothstep(.04547,.04646,r));\n float sky=teaSoft(q-vec2(.033+ray.x*.022,-.028),vec2(.010,.016));\n return mix(tea,window,F)+vec3(.56,.69,.96)*edge*sky;\n}\n\n// Use the exact smooth surface normal on the food. Depth differences\n// turn narrow wet highlights into speckles at grazing camera angles.\nvec3 serving(vec3 col,vec3 p,vec3 ray,vec2 uv){\n vec3 n=normalAt(uv);\n vec3 r=reflect(ray,n);\n vec2 z=p.xz-vec2(-.063,.171);\n vec2 g=vec2(dot(z,vec2(.88233,-.47063)),dot(z,vec2(.47063,.88233)));\n vec2 f=abs(g)/vec2(.091,.103);\n float d=pow(pow(f.x,8.)+pow(f.y,8.),.125);\n float y=.009+.016*pow(d,6.)+.00145*(.65+.35*d)*(1.-.82*smoothstep(.88,1.,d))*sin(178.*g.y+.23*cos(31.*g.x)+.35*g.x)+.00034*d*d*cos(97.*g.y+11.*g.x);\n\n float h=p.y-y;\n\n if(h<.00022&&d<1.024){\n  // A broad reflection on the ridges and a thin roll at the lip.\n  float pane=teaSoft(r.xy-vec2(-.29,.43),vec2(.56,.25))*smoothstep(.22,.76,-r.z);\n  float light=teaSoft(r.xy-vec2(-.57,.65),vec2(.48,.25));\n  float facing=smoothstep(.0,.68,n.y);\n  float brush=.67+.19*wispy(p*589.)+.16*wispy(p*163.);\n  float opening=teaSoft(r.xy-vec2(.26,.61),vec2(.59,.24))*smoothstep(.13,.66,-r.z);\n  float garden=teaSoft(r.xy-vec2(.39,.44),vec2(.38,.162))*smoothstep(.22,.79,-r.z);\n  float reflection=(.446*pane+.21*light+.64*opening+.48*garden)*brush*facing;\n  float beams=1.-smoothstep(.009,.058,abs(r.y-.51));\n  reflection+=.135*beams*brush*smoothstep(.25,.71,-r.z);\n  reflection*=1.-.71*smoothstep(.03,.09,g.y);\n  reflection*=1.-.54*smoothstep(.88,.98,d);\n  float gleam=.16*light*facing;\n  vec3 body=col*vec3(.67,.65,.63)+vec3(.065,.043,.029)*facing;\n  body*=.93+.13*wispy(p*211.);\n  body*=1.-.3*smoothstep(.76,.96,d);\n  body+=vec3(.064,.029,.011)*smoothstep(.027,.076,g.y)*facing;\n  return mix(body,vec3(.94,.95,1.),clamp(reflection+gleam,0.,1.));\n }\n vec3 bamboo=col*vec3(1.03,1.035,1.085);\n if(d>1.018||p.x>.01||p.z<.07)return bamboo;\n float pool=1.-smoothstep(.0139,.0145,p.y);\n float wet=1.-smoothstep(-.03,.006,p.x);\n float window=smoothstep(.075,.15,r.y)*(1.-smoothstep(.33,.42,r.y))*\n  smoothstep(-.72,-.61,r.x)*(1.-smoothstep(.13,.25,r.x))*smoothstep(.42,.81,-r.z);\n float slat=(1.-smoothstep(.026,.068,abs(r.x+.32)))*smoothstep(.35,.62,r.y)*smoothstep(.32,.53,-r.z);\n float fill=teaSoft(r.xy-vec2(.27,.74),vec2(.23,.069))*smoothstep(.02,.52,-r.z);\n float ceiling=smoothstep(.44,.495,r.y)*(1.-smoothstep(.574,.64,r.y))*smoothstep(-.59,-.5,r.x)*(1.-smoothstep(.41,.47,r.x))*smoothstep(.33,.61,-r.z);\n float front=teaSoft(r.xy-vec2(-.31,.84),vec2(.27,.052))*smoothstep(-.27,.52,r.z);\n float glazeNoise=wispy(p*128.);\n float small=teaSoft(r.xy-vec2(.156,.68),vec2(.175,.056))*smoothstep(.16,.56,r.z);\n float shine=(window*.83+slat*1.53+fill*1.55+ceiling*1.36+front*.72+small*1.12)*wet;\n shine*=smoothstep(.08,.51,glazeNoise)*(.89+.15*glazeNoise);\n if(pool>0.){\n  float bevel=1.-smoothstep(.91,.999,n.y);\n  float lit=teaSoft(g-vec2(-.057,-.024),vec2(.028,.021));\n  float reflected=teaSoft(r.xy-vec2(-.22,.67),vec2(.24,.082));\n  float point=bevel*reflected*1.4;\n  return mix(vec3(.054,.048,.041)+col*vec3(.15,.11,.081),vec3(.99,.98,.96),min(.97,.56*lit+point+.05*bevel));\n }\n vec3 body=col*vec3(1.044,.98,.876);\n body+=vec3(.067,.047,.022)*smoothstep(.12,.44,col.r)*smoothstep(.0,.83,n.z);\n body*=.46+.56*smoothstep(.014,.025,p.y);\n return mix(bamboo,mix(body,vec3(1.,.991,.964),clamp(shine,0.,1.)),wet);\n}\n\n// A rectangular opening above the garden. Intersect the reflected\n// view ray with the light plane so the highlight changes across the\n// shoulder, lip, lugs and spout as the camera moves.\nfloat shoji(vec3 p,vec3 r,vec2 centre,vec2 size,float blur){\n vec2 hit=p.xz+r.xz*(.86-p.y)/max(.09,r.y);\n vec2 e=abs(hit-centre)-size;\n return (1.-smoothstep(-blur,blur,max(e.x,e.y)))*smoothstep(.12,.38,r.y);\n}\nvec3 porcelainLight(vec3 col,vec3 p,vec3 n,vec3 r,vec3 ray){\n vec2 pot=p.xz-vec2(.107,-.226);\n vec2 cup=p.xz-vec2(.055,.045);\n float radius=length(cup);\n float face=abs(dot(n,ray));\n float pane=shoji(p,r,vec2(-.226,-.68),vec2(.156,.222),.031);\n float soft=shoji(p,r,vec2(-.26,-.69),vec2(.29,.43),.24);\n vec3 sky=vec3(.951,.978,1.);\n if(length(pot)<.134&&p.y>.029){\n  float shoulder=smoothstep(.104,.111,p.y)*(1.-smoothstep(.120,.127,p.y));\n  float porcelain=smoothstep(.31,.60,col.r);\n  float top=smoothstep(.117,.14,p.y);\n  float left=smoothstep(.0,.89,-n.x);\n  float opening=(.88*pane+.2*soft)*smoothstep(.05,.37,face);\n  float stripe=teaSoft(r.xy-vec2(-.52,.26),vec2(.14,.047))*smoothstep(.28,.75,r.z);\n  float side=teaSoft(r.xy-vec2(.42,-.19),vec2(.055,.105))*smoothstep(.37,.86,r.z);\n  float tint=porcelain*smoothstep(.033,.067,p.y);\n  float spout=(1.-smoothstep(.028,.052,p.x))*smoothstep(.032,.08,p.y);\n  col+=spout*vec3(.118,.082,.036)*smoothstep(.1,.47,n.z);\n  col*=mix(vec3(1.),vec3(.985,1.,1.022),tint);\n  col=mix(col,sky,clamp(opening*(.36+.61*shoulder)+tint*(.185*left+.39*soft+.18*top*left),0.,.96));\n  col+=vec3(1.,.91,.75)*(.28*stripe+.33*side)*tint;\n  // Reflected paper screen and a broken timber mullion on the navy glaze.\n  float body=smoothstep(.04,.084,p.y)*(1.-smoothstep(.097,.111,p.y));\n  float darkPanel=teaSoft(r.xy-vec2(-.28,-.14),vec2(.23,.19))*smoothstep(.59,.89,r.z);\n  float dotGloss=teaSoft(r.xy-vec2(.612,.121),vec2(.32,.51))*smoothstep(.21,.72,r.z);\n  col+=body*vec3(.81,.91,1.)*(.092*darkPanel+.051*dotGloss+.021)*(1.-col);\n }\n if(radius<.052&&p.y>.005&&p.y<.073){\n  float inside=(1.-smoothstep(.0465,.0481,radius))*smoothstep(.054,.056,p.y);\n  float outerWall=smoothstep(.0473,.0502,p.y)*(1.-inside);\n  float left=smoothstep(.39,1.,-n.x);\n  float bounce=smoothstep(.38,.97,-n.x)*smoothstep(.0,.23,n.z);\n  float reflected=teaSoft(r.xz-vec2(-.79,-.42),vec2(.28,.44));\n  float softbox=teaSoft(r.xz-vec2(-.55,-.61),vec2(.43,.37));\n  col*=mix(vec3(1.),vec3(.915,.879,.86),outerWall*(1.-left));\n  float skyLight=inside*(.61*bounce+.315*reflected)+outerWall*(.34*left+.19*softbox);\n  skyLight+=.67*smoothstep(.54,.94,n.y)*smoothstep(.12,.72,-r.z);\n  col=mix(col,sky,clamp(skyLight+.91*pane+.17*soft,0.,.93));\n  float indigo=(1.-smoothstep(.044,.048,p.y))*smoothstep(.005,.028,p.y);\n  col+=vec3(.037,.044,.054)*indigo*(.42+.72*left+.55*softbox);\n }\n return col;\n}\nvec3 kilnFinish(vec3 col,vec3 p,vec3 ray,vec2 uv){\n if(p.y<.001||p.y>.164||p.z<-.388||p.z>.32)return col;\n if(p.z>.04&&p.x<.103&&p.y<.066&&length(p.xz-vec2(.055,.045))>.052)return serving(col,p,ray,uv);\n vec3 n=normalAt(uv);\n vec3 r=reflect(ray,n);\n float window1=smoothstep(.25,.38,r.y)*(1.-smoothstep(.73,.83,r.y))*smoothstep(.15,.64,-r.x)*smoothstep(.35,.9,-r.z);\n float line=(1.-smoothstep(.018,.059,abs(r.y-.37)))*smoothstep(.13,.73,-r.z);\n\n float cool=(1.-smoothstep(.025,.087,abs(r.y-.45)))*smoothstep(.51,.92,-r.z);\n\n vec2 q=p.xz-vec2(.055,.045);\n float lacquer=.29*smoothstep(.03,.22,abs(dot(ray,n)));\n float shine=(window1*.42+line*.44+cool*.59)*lacquer;\n // Feather the wet edge by the world footprint of one pixel.\n if(length(q)<.04685&&abs(p.y-.0545)<.00195){\n  float px=clamp(length(p-cameraEye)/resolution.y,.00014,.00072);\n  float wet=1.-smoothstep(.04644-.68*px,.04644+.55*px,length(q));\n  wet*=1.-smoothstep(.0012,.0019,abs(p.y-.0545));\n  return mix(col,infusion(q,ray),wet);\n }\n if(p.z<-.05&&p.y<.022)shine*=.29;\n float lidDist=length(p.xz-vec2(.107,-.226));\n if(p.z<-.08&&p.y>.128&&lidDist<.048){\n  col*=mix(vec3(1.),mix(vec3(.47,.53,.61),vec3(1.),smoothstep(.31,.65,col.r)),smoothstep(.009,.013,lidDist));\n  shine*=.14;\n }\n float ring=length(q);\n\n if(p.y>.035&&p.y<.074&&ring<.052){\n  float outside=smoothstep(.0466,.048,ring);\n  col*=mix(vec3(1.),vec3(1.03,.956,.882),outside*(1.-smoothstep(.065,.071,p.y)));\n  float inside=(1.-outside)*smoothstep(.051,.056,p.y)*(1.-smoothstep(.064,.071,p.y));\n  col=mix(col,col*vec3(.91,.91,.82)+vec3(.09,.086,.065),inside);\n }\n if(p.y>.031&&p.y<.153&&length(p.xz-vec2(.107,-.226))<.135)\n  shine+=smoothstep(.031,.062,p.y)*(1.-smoothstep(.031,.081,p.x))*.14*pow(max(0.,dot(n,normalize(vec3(-.61,.74,.11)))),5.);\n vec3 result=col+vec3(.87,.936,1.)*min(.988,shine)*(1.-col);\n // Roll off only the brightest part of the porcelain response.\n float luma=dot(result,vec3(.21,.72,.07));\n float k=max(luma-.635,0.);\n result*=1.-(k-k/(1.+1.34*k))/max(.01,luma);\n return porcelainLight(result,p,n,r,ray);\n}\nvec3 gardenLens(vec3 col,vec2 uv,float dist){\n float rad=resolution.y*.00321*smoothstep(1.15,2.32,dist);\n if(rad<.45)return col;\n vec3 sum=col;\n float count=1.;\n for(int i=0;i<24;i++){\n  float t=float(i)+.5;\n  vec2 offset=vec2(cos(t*2.39996),sin(t*2.39996))*sqrt(t/24.)*rad/resolution;\n  vec2 pt=uv+offset;\n  float k=smoothstep(1.22,1.53,length(worldPointAt(pt)-cameraEye));\n  sum+=texture(sceneColor,pt).rgb*k;\n  count+=k;\n }\n return sum/count;\n}\n\nvec4 userPass(vec2 uv){\n vec4 src=texture(sceneColor,uv);\n vec3 dir=worldPointAt(uv)-cameraEye;\n float farT=length(dir);\n src.rgb=gardenLens(src.rgb,uv,farT);\n \n\n src.rgb=kilnFinish(src.rgb,dir+cameraEye,dir/max(.001,farT),uv);\n\n dir/=max(farT,.001);\n vec3 d=vec3(.055,.173,.045)-cameraEye;\n float a=dot(dir,d);\n if(length(a*dir-d)>.172||a-.183>farT)return src;\n float steam=0.;\n for(int j=0;j<20;j++){\n  float t=a-.14+.014*float(j);\n  vec3 p=cameraEye+dir*t-vec3(.055,.051,.045);\n  float h=p.y;\n  if(h<.0||h>.298||t>farT)continue;\n  float w=.010+h*.101,v=h*26.-time*1.64;\n  vec2 xz=p.xz+vec2(.29*h+.008*sin(1.4*time-h*39.),.022*h+.013*sin(h*35.+time));\n  float signal=wispy(vec3(xz*46.,v));\n  xz+=w*1.28*(vec2(signal,wispy(vec3(xz*37.,v+8.)))-.5);\n  float density=exp(-dot(xz,xz)/(w*w))*(.036+signal*signal*1.47);\n  steam+=density*smoothstep(0.,.038,h)*(1.-smoothstep(.058,.284,h));\n }\n return vec4(mix(src.rgb,vec3(.84,.88,.91),min(.21,steam*.253)),1.);\n}",
+      "needs": [
+        "normal"
+      ]
+    }
+  ],
+  "landscape": {
+    "width": 74,
+    "shift": -0.074
+  }
+}

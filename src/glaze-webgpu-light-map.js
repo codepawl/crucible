@@ -29,7 +29,7 @@ export function lightMapOf(material) {
  * not a nonnegative number, skinned or morphed geometry, geometry without a second UV set) the scene cannot draw there either, so WebGPU
  * refuses it and the error stays WebGL2's. A part with levels of detail stays on WebGL2 because each level would need its own second UV set.
  */
-export function lightMapRefusal(part) {
+export function lightMapRefusal(part, maxAnisotropy) {
   const material = part?.material;
   if (isEmpty(material) || !lightMapOf(material)) return null;
   const scale = material.lightMapScale ?? 1;
@@ -40,7 +40,7 @@ export function lightMapRefusal(part) {
   if (geometry.lightUvs.length !== geometry.positions.length / 3 * 2) return 'geometry lightUvs that do not match the vertex count are an error on WebGL2 (#4360)';
   if (part.lods?.length) return 'a light map on a part with levels of detail requires WebGL2 (#4360)';
   if (material.tag === 'water') return 'a light map on water requires WebGL2 (#4360)';
-  return materialMapRefusal(material.lightMap);
+  return materialMapRefusal(material.lightMap, maxAnisotropy);
 }
 
 /** The four floats of the light block: [scale, flag, 0, 0]; the flag is 0 when the material has no light map. */

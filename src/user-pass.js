@@ -1,4 +1,4 @@
-import { fullscreenVertex } from './gl-program.js';
+import { fullscreenVertex, ProgramNotReady } from './gl-program.js';
 import { backendFor } from './glaze-backend.js';
 import {
   SNIPPET_LIMITS, requireKnownFields, validateShaderSnippet, validateSnippetUniforms, snippetUniformDeclarations, mapShaderInfoLog,
@@ -432,6 +432,8 @@ export function installUserPasses(renderer) {
       try {
         program = backend.compileProgram(fullscreenVertex, built.source);
       } catch (error) {
+        // prepareFrame retries a pending link. Only report an actual compiler failure.
+        if (error instanceof ProgramNotReady) throw error;
         throw compilationError(pass, error, built);
       }
       if (entry) releaseEntry(entry);

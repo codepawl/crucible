@@ -89,6 +89,7 @@ export default defineConfig({
         docs: 'site/docs.html',
         changelog: 'site/changelog.html',
         showcase: 'site/showcase.html',
+        waterfall: 'site/waterfall.html',
         file: 'site/file.html',
       },
     },

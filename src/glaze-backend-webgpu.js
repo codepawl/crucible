@@ -119,6 +119,7 @@ export class WebGPUGlazeRenderer {
     this.device = backend.device;
     this.gpu = backend.gpu;
     this.canvas = backend.canvas;
+    this.maxAnisotropy = options.maxAnisotropy;
     this.world = Boolean(options.world);
     this.ground = options.ground ?? true;
     this.hdr = Boolean(options.hdr);
@@ -537,7 +538,7 @@ export class WebGPUGlazeRenderer {
     const uploadMap = (descriptor, isNormalMap) => {
       if (!descriptor) return null;
       if (!textureCache.has(descriptor)) {
-        const uploaded = uploadMaterialMapTexture(device, descriptor, { isNormalMap });
+        const uploaded = uploadMaterialMapTexture(device, descriptor, { isNormalMap, maxAnisotropy: this.maxAnisotropy });
         if (uploaded) {
           this.gpuTextures.push(uploaded.texture);
           textureBytes += uploaded.bytes;

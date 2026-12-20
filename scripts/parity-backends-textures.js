@@ -4,6 +4,8 @@
 const SIZE = 512;
 const MAP_SETS = Object.freeze({
   'tex-colour': ['map'],
+  'tex-nearest-mip': ['map'],
+  'tex-nearest-mag': ['map'],
   'tex-normal': ['normalMap'],
   // The same normal map on vertex tangents turned away from the UV axes, so a renderer that builds its frame from derivatives shows.
   'tex-normal-tangents': ['stripeNormalMap'],
@@ -314,6 +316,8 @@ export function applyParityTextures(parts, setName) {
   const fields = MAP_SETS[setName];
   if (!fields) throw new Error(`Unknown texture set ${setName}. Names: ${PARITY_TEXTURE_SET_NAMES.join(', ')}.`);
   const descriptors = Object.fromEntries(fields.map(field => [DESCRIPTOR_FIELD_NAMES[field] ?? field, BUILDERS[field]()]));
+  if (setName === 'tex-nearest-mip') descriptors.map.minFilter = 9985;
+  if (setName === 'tex-nearest-mag') Object.assign(descriptors.map, { minFilter: 9985, magFilter: 9728 });
   const setFields = SET_MATERIAL_FIELDS[setName] ?? {};
   const geometryCache = new Map();
   const lightGeometryCache = new Map();
