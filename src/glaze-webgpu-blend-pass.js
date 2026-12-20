@@ -60,8 +60,8 @@ function appendWholeBatches(renderer, group) {
  * first. A group of several batches interleaves its instances back to front, in runs of one batch, unless that takes more than
  * MAXIMUM_BLEND_RUNS runs. Writes each batch's visible indices in draw order and returns the runs in `renderer.blendRuns`.
  */
-export function sortBlendRuns(renderer) {
-  const { translucentOrder: order, blendBatches, blendBatchCursors, view } = renderer;
+export function sortBlendRuns(renderer, blendBatches = renderer.blendBatches) {
+  const { translucentOrder: order, blendBatchCursors, view } = renderer;
   const runs = renderer.blendRuns ??= { batches: [], starts: [], counts: [] };
   runs.batches.length = 0;
   runs.starts.length = 0;
@@ -127,8 +127,8 @@ function drawBlendBatch(pass, batch, instanceCount, firstInstance, state) {
 }
 
 /** Draws the fully opaque texels of the blend batches that have any, with depth written. Run after sortBlendRuns. */
-export function drawBlendCutouts(renderer, pass, state) {
-  const { blendBatches, blendBatchCursors } = renderer;
+export function drawBlendCutouts(renderer, pass, state, blendBatches = renderer.blendBatches) {
+  const { blendBatchCursors } = renderer;
   for (let batchIndex = 0; batchIndex < blendBatches.length; batchIndex++) {
     const batch = blendBatches[batchIndex];
     const visibleCount = blendBatchCursors[batchIndex];
@@ -142,7 +142,7 @@ export function drawBlendCutouts(renderer, pass, state) {
 export function drawBlendRuns(renderer, pass, state, runTotal) {
   const { batches, starts, counts } = renderer.blendRuns ?? { batches: [] };
   for (let run = 0; run < runTotal; run++) {
-    bindBlendBatch(renderer, pass, state, batches[run], 'blend');
+    bindBlendBatch(renderer, pass, state, batches[run], batches[run].blendMode ?? 'blend');
     drawBlendBatch(pass, batches[run], counts[run], starts[run], state);
   }
 }

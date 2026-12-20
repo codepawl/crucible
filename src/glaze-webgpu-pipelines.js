@@ -1,4 +1,5 @@
 import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
+import { litBlendState } from './glaze-webgpu-translucent.js';
 import { createWebGpuDeformationBindGroupLayout } from './glaze-webgpu-deformation.js';
 import { HEIGHT_MAP_SAMPLER_BINDING, HEIGHT_MAP_TEXTURE_BINDING } from './glaze-webgpu-height-map.js';
 import { LIGHT_MAP_SAMPLER_BINDING, LIGHT_MAP_TEXTURE_BINDING, LIGHT_UV_VERTEX_LAYOUT } from './glaze-webgpu-light-map.js';
@@ -361,16 +362,8 @@ export function getOrCreateWebGpuLitPipeline(
       ],
     });
   }
-  const isBlended = blendMode === 'blend';
-  const target = isBlended
-    ? {
-        format: colorFormat,
-        blend: {
-          color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-        },
-      }
-    : { format: colorFormat };
+  const { blend, depthWriteEnabled, depthCompare } = litBlendState(blendMode);
+  const target = blend ? { format: colorFormat, blend } : { format: colorFormat };
   const buffers = hasBaseMap
     ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT, ...(lightMap ? [LIGHT_UV_VERTEX_LAYOUT] : [])]
     : [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT];
@@ -388,7 +381,7 @@ export function getOrCreateWebGpuLitPipeline(
     vertex: { module: shaderModule, entryPoint: 'vertexMain', buffers },
     fragment: { module: shaderModule, entryPoint: 'fragmentMain', targets: [target] },
     primitive: { topology: 'triangle-list', cullMode, frontFace },
-    depthStencil: { format: depthFormat, depthWriteEnabled: !isBlended, depthCompare: 'less' },
+    depthStencil: { format: depthFormat, depthWriteEnabled, depthCompare },
     multisample: { count: samples },
   });
   pipelines.litPipelines.set(pipelineKey, pipeline);

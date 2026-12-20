@@ -265,6 +265,30 @@ function areaLightScene({ sunOff = false, portal = false, linked = false } = {})
   return recipe;
 }
 
+// Additive and overlay parts (#4363). Two glowing additive panels cross in front of the rig, where they add over each other and
+// over a blended blue sheet, and cast no shadow. The overlay variant turns the depth test off, so a blended sheet and an additive
+// panel behind the drum and the core still draw on top, after every depth-tested part, as WebGL2 orders them. The effects
+// variant keeps the default bloom and adds ambient occlusion, which read the frame the panels draw into.
+function translucentPanelScene({ overlay = false, effects = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.materials.push(
+    { id: 'glow-warm', color: [1, 0.55, 0.2], metallic: 0, roughness: 0.6, emission: 1.6, emissiveColor: [1, 0.5, 0.2], alphaMode: 'add', opacity: 0.55 },
+    { id: 'glow-cool', color: [0.25, 0.6, 1], metallic: 0, roughness: 0.6, emission: 1.2, emissiveColor: [0.3, 0.6, 1], alphaMode: 'add', opacity: 0.7 },
+    { id: 'tint', color: [0.2, 0.35, 0.9], metallic: 0, roughness: 0.3, alphaMode: 'blend', opacity: 0.45 },
+  );
+  if (overlay) for (const material of recipe.materials.slice(-3)) material.depthTest = false;
+  const panel = (id, material, translation, scale) => ({ id, parent: 'rig', geometry: 'slab', material, translation, scale });
+  recipe.nodes.push(
+    panel('glow-a', 'glow-warm', overlay ? [-0.3, 0.55, -0.5] : [0.15, 0.55, 0.62], [0.9, 0.42, 0.02]),
+    panel('glow-b', 'glow-cool', overlay ? [-0.75, 0.75, -0.4] : [0.5, 0.72, 0.7], [0.7, 0.36, 0.02]),
+    panel('tint-sheet', 'tint', overlay ? [-0.2, 0.45, -0.7] : [-0.05, 0.48, 0.78], [0.8, 0.5, 0.02]),
+  );
+  // Close on the panels, so a wrong blend or order covers enough of the frame to show in the mean FLIP.
+  recipe.camera = { ...recipe.camera, eye: [1.1, 0.95, 2.2], target: [-0.1, 0.5, 0] };
+  if (effects) recipe.effects = { exposure: 1.06, ambientOcclusion: 0.8, ambientOcclusionRadius: 0.5 };
+  return recipe;
+}
+
 // Blended panes (#4363): the panes alternate between two geometries, so they fall in two batches and every pane is its own run. The
 // renderers must interleave the batches to draw the panes back to front. A pane count of 60 or more makes a run list longer than the
 // 48 runs WebGL2 draws before it falls back to whole batches in mean depth order.
@@ -402,6 +426,9 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'thin-glass', recipe: thinGlassScene },
   { name: 'thin-glass-studio', recipe: () => thinGlassScene({ studio: true }) },
   { name: 'thin-glass-hdri', recipe: () => thinGlassScene({ hdri: 'studio-softbox' }) },
+  { name: 'additive-panels', recipe: translucentPanelScene },
+  { name: 'overlay-panels', recipe: () => translucentPanelScene({ overlay: true }) },
+  { name: 'additive-panels-bloom-ao', recipe: () => translucentPanelScene({ effects: true }) },
   { name: 'water-plain', recipe: () => waterScene({ plain: true }), time: WATER_TIME },
   { name: 'water-foam-ripples', recipe: () => waterScene(), time: WATER_TIME },
   { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
@@ -465,6 +492,13 @@ const PATCHED_SCENES = Object.freeze([
       rendererOptions: { clipPlanes: [CLIP_HEIGHT] },
       partFields: [{ names: ['drum', 'brass-ring'], fields: { clipPlanes: CLIP_PART_PLANES } }, { names: ['core', 'core-bezel'], fields: { clipPlanes: [] } }],
     }),
+  },
+  // opacityBias (#4363) shifts the opacity before the blend: the blended sheet becomes almost solid and the additive panels fade.
+  // A recipe cannot hold it, so the page sets it on each part's material.
+  {
+    name: 'opacity-bias',
+    recipe: translucentPanelScene,
+    patch: () => ({ partFields: [{ names: ['tint-sheet'], materialFields: { opacityBias: 0.4 } }, { names: ['glow-a', 'glow-b'], materialFields: { opacityBias: -0.3 } }] }),
   },
   { name: 'shadow-only', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['drum'], fields: { shadowOnly: true } }] }) },
   {

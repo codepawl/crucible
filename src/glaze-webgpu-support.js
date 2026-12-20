@@ -9,6 +9,7 @@ import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
 import { lightMapRefusal } from './glaze-webgpu-light-map.js';
 import { vertexColorRefusal } from './glaze-webgpu-vertex-colors.js';
+import { webGpuTranslucentRefusals, webGpuTranslucentSceneRefusals } from './glaze-webgpu-translucent.js';
 import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 
 const isEmpty = value => value === undefined || value === null;
@@ -92,7 +93,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   roughness: DRAWN,
   opacity: DRAWN,
   alphaCutoff: DRAWN,
-  alphaMode: refuse('alphaMode requires WebGL2 unless it is opaque, mask or blend (#4363)', value => isEmpty(value) || ['opaque', 'mask', 'blend'].includes(value)),
+  // Blended and additive parts draw in WebGL2's order and blend state (src/glaze-webgpu-translucent.js).
+  alphaMode: refuse('alphaMode requires WebGL2 unless it is opaque, mask, blend or add (#4363)', value => isEmpty(value) || ['opaque', 'mask', 'blend', 'add'].includes(value)),
   tag: refuse('material tags other than surface, gltf, floor, unlit and water require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'water'].includes(value)),
   doubleSided: DRAWN,
   name: IGNORED,
@@ -124,7 +126,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   sheenColor: DRAWN,
   sheenRoughness: DRAWN,
   snippet: refuse('material snippets require WebGL2 (#4363)'),
-  opacityBias: refuse('opacityBias requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  opacityBias: DRAWN,
   aov: refuse('aov requires WebGL2 (#4363)'),
   aovMap: refuse('aovMap requires WebGL2 (#4360)'),
   // Box mapping projects the colour, normal, metallic-roughness and emissive maps along the object axes (#4360).
@@ -134,7 +136,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   // src/material-patterns.js) and box mapping, and each of those is checked on its own.
   pattern: IGNORED,
   contactFoam: refuse('contact foam needs the blended water WebGPU does not draw yet (#4364)'),
-  depthTest: refuse('depthTest requires WebGL2 (#4363)', value => isEmpty(value) || value === true),
+  depthTest: refuse('depthTest must be true or false (#4363)', value => isEmpty(value) || typeof value === 'boolean'),
   detailNormalMap: DRAWN,
   detailNormalScale: DRAWN,
   detailRoughnessStrength: DRAWN,
@@ -414,7 +416,7 @@ function checkPart(part, reasons) {
   if (lightMapReason) reasons.push(lightMapReason);
   const vertexColorReason = vertexColorRefusal(part);
   if (vertexColorReason) reasons.push(vertexColorReason);
-  reasons.push(...webGpuGlassRefusals(part));
+  reasons.push(...webGpuGlassRefusals(part), ...webGpuTranslucentRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
 }
@@ -433,7 +435,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   const reasons = [];
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
-  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}));
+  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}), ...webGpuTranslucentSceneRefusals(parts));
   for (const part of parts) checkPart(part, reasons);
   reasons.push(...webGpuSubsurfaceOptionRefusals(parts, options ?? {}));
   return verdict(reasons);

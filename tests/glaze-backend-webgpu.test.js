@@ -304,7 +304,7 @@ test('float16 packing clamps and encodes environment maps and prefilters IBL pas
   assert.equal(resources.brdfTexture.destroyed, true);
 });
 
-test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend, and LODs while rejecting unsupported passes', () => {
+test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend/add, and LODs while rejecting unsupported passes', () => {
   const opaquePart = {
     geometry: { positions: new Float32Array(9), normals: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) },
     matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
@@ -318,7 +318,8 @@ test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend, and L
     { ...opaquePart, material: { ...opaquePart.material, alphaMode: 'blend', opacity: 0.5 } },
   ], { hdr: true, environment: { map } }), { supported: true, reasons: [], reason: null });
 
-  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, alphaMode: 'add' } }]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, alphaMode: 'add' } }]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, alphaMode: 'screen' } }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { depth: true }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { transparent: true }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);

@@ -12,6 +12,19 @@ export const WEBGPU_INSTANCE_FLOATS = Math.max(COAT_INSTANCE_OFFSET + 4, SHEEN_I
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
 export const ALPHA_MODE_CODES = Object.freeze({ opaque: 0, mask: 1, blend: 2, add: 3 });
 
+/**
+ * The opacity an instance record carries: the product of WebGL2's material and instance opacity (`materialAlphaState` and
+ * `instanceOpacity` in src/renderer.js). Blended and additive parts take (opacity + opacityBias) times the part's
+ * `opacityScale`, a mask part (opacity + opacityBias) alone, and an opaque part 1.
+ */
+export function webGpuInstanceOpacity(material, part) {
+  const alphaMode = material.alphaMode ?? 'opaque';
+  if (alphaMode === 'opaque') return 1;
+  const opacity = (material.opacity ?? 1) + (material.opacityBias ?? 0);
+  if (alphaMode !== 'blend' && alphaMode !== 'add') return opacity;
+  return opacity * (part.opacityScale?.value ?? 1);
+}
+
 export function gpuBufferUsageFlags() {
   return globalThis.GPUBufferUsage ?? {
     VERTEX: 0x0020,
@@ -150,7 +163,6 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   }
   const color = material.color ?? [0.8, 0.8, 0.8];
   const emissiveColor = material.emissiveColor ?? color;
-  const opacityScale = part.opacityScale?.value ?? 1;
   changed = writeInstanceSlot(target, offset + 28, color[0]) || changed;
   changed = writeInstanceSlot(target, offset + 29, color[1]) || changed;
   changed = writeInstanceSlot(target, offset + 30, color[2]) || changed;
@@ -163,7 +175,7 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   changed = writeInstanceSlot(target, offset + 37, emissiveColor[1]) || changed;
   changed = writeInstanceSlot(target, offset + 38, emissiveColor[2]) || changed;
   changed = writeInstanceSlot(target, offset + 39, hasBaseMap ? 1 : 0) || changed;
-  changed = writeInstanceSlot(target, offset + 40, (material.opacity ?? 1) * opacityScale) || changed;
+  changed = writeInstanceSlot(target, offset + 40, webGpuInstanceOpacity(material, part)) || changed;
   changed = writeInstanceSlot(target, offset + 41, material.alphaCutoff ?? 0.5) || changed;
   changed = writeInstanceSlot(target, offset + 42, ALPHA_MODE_CODES[material.alphaMode ?? 'opaque'] ?? 0) || changed;
   changed = writeInstanceSlot(target, offset + 43, Math.min(material.specular ?? 1, 1)) || changed;
