@@ -542,7 +542,6 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   const mode = requestedDepthMode(parts, options);
   const depthReason = webGpuDepthRefusal(parts, mode);
   if (depthReason) reasons.push(depthReason);
-  if (options?.transparent && !options.hdr) reasons.push('transparent canvas grading requires hdr: true on WebGPU (#4361)');
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}, Boolean(mode)));

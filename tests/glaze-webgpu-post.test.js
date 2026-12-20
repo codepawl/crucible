@@ -174,7 +174,7 @@ test('transparent HDR grades straight colour and restores coverage after finishi
 test('auto keeps transparent HDR frames on WebGPU and preserves alpha on resize (#4361)', async () => {
   const options = { transparent: true, hdr: true, ground: false };
   assert.equal(supportsWebGpuGlazeScene([], options).supported, true);
-  assert.match(supportsWebGpuGlazeScene([], { ...options, hdr: false }).reason, /hdr: true/);
+  assert.equal(supportsWebGpuGlazeScene([], { ...options, hdr: false }).supported, true);
   const originalNavigator = globalThis.navigator;
   resetSharedWebGpuDevice();
   const mock = createMockWebGpuEnvironment();
@@ -188,6 +188,38 @@ test('auto keeps transparent HDR frames on WebGPU and preserves alpha on resize 
     renderer.resize(320, 240);
     assert.equal(mock.webgpuContext.configured.alphaMode, 'premultiplied');
     renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('direct transparent rendering clears alpha with and without MSAA (#4361)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    for (const samples of [1, 4]) {
+      const options = { transparent: true, world: false, ground: false, samples };
+      const renderer = await createGlazeRenderer(mock.canvas, [], options);
+      try {
+        assert.equal(renderer.device, mock.device);
+        assert.equal(renderer.hdr, false);
+        renderer.resize(320, 240);
+        assert.equal(mock.webgpuContext.configured.alphaMode, 'premultiplied');
+        const frame = { eye: [0, 2, 6], target: [0, 0.5, 0], fov: 45 };
+        const start = mock.created.renderPasses.length;
+        renderer.render(frame);
+        const passes = mock.created.renderPasses.slice(start);
+        const opaque = passes.find(pass => pass.label === 'glaze-webgpu-opaque-pass');
+        assert.equal(opaque.clearValue.a, 0);
+        assert.equal(Boolean(opaque.resolveTarget), samples > 1);
+        assert.throws(() => renderer.render({ ...frame, fade: 0.5 }), /hdr: true/);
+      } finally {
+        renderer.dispose();
+      }
+    }
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
     resetSharedWebGpuDevice();

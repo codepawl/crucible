@@ -103,6 +103,7 @@ export function createMockWebGpuEnvironment({ features = [], timestampPairs = []
         beginRenderPass(passDescriptor) {
           const passRecord = {
             label: passDescriptor.label,
+            clearValue: passDescriptor.colorAttachments?.[0]?.clearValue,
             resolveTarget: passDescriptor.colorAttachments?.[0]?.resolveTarget ?? null,
             colorView: passDescriptor.colorAttachments?.[0]?.view ?? null,
             depthStoreOp: passDescriptor.depthStencilAttachment?.depthStoreOp ?? null,

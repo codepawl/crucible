@@ -1,0 +1,1 @@
+- Transparent canvases with `hdr: false` draw on WebGPU without falling back to WebGL2 (#4361)
