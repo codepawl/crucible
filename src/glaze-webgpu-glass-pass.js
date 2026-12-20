@@ -258,10 +258,10 @@ export class WebGpuGlassPass {
    * Ends the opaque pass, begins the pass that draws the glass and returns it, so the renderer draws its blended parts after
    * the glass, as WebGL2 draws its liquid pass between them. The returned pass has `frameBindGroup` bound as group 0 again.
    */
-  follow(opaquePass, encoder, { resolveTarget, depthOfFieldActive, frameBindGroup }) {
+  follow(opaquePass, encoder, { resolveTarget, keepDepth, frameBindGroup }) {
     opaquePass.end();
     const renderer = this.renderer;
-    const depthStoreOp = depthOfFieldActive ? 'store' : 'discard';
+    const depthStoreOp = keepDepth ? 'store' : 'discard';
     const timestampWrites = renderer.gpuTimer?.timestampWrites(false, !renderer.hdr);
     const pass = encoder.beginRenderPass({
       label: 'glaze-webgpu-glass-pass',

@@ -1,0 +1,1 @@
+- Camera motion blur (`effects.motionBlur.shutter` with `frame.previousCamera`) draws on the WebGPU renderer, so frames with it no longer fall back to WebGL2 (#4361)

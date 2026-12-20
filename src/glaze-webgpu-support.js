@@ -206,7 +206,7 @@ export const WEBGPU_PART_RULES = Object.freeze({
   shadowOnly: DRAWN,
 });
 
-// Depth of field (src/glaze-webgpu-depth-of-field.js), ambient occlusion (src/glaze-webgpu-ambient-occlusion.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
+// Depth of field (src/glaze-webgpu-depth-of-field.js), camera motion blur (src/glaze-webgpu-motion-blur.js), ambient occlusion (src/glaze-webgpu-ambient-occlusion.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
 // the effects are refused unless they hold their neutral value. A drawn effect needs an hdr renderer (the post pass reads the HDR target).
 const EFFECT_RULES = Object.freeze({
   bloom: refuse('bloom.keepHue requires WebGL2 (#4361)', bloom => isEmpty(bloom) || !bloom.keepHue),
@@ -218,7 +218,8 @@ const EFFECT_RULES = Object.freeze({
   saturation: DRAWN,
   contrast: DRAWN,
   temperature: DRAWN,
-  motionBlur: refuse('motion blur requires WebGL2 (#4361)', blur => isEmpty(blur) || (!(blur.shutter > 0) && !(blur.objects > 0))),
+  // The camera blur (shutter, with frame.previousCamera) is drawn. The per-object blur reads the object ID pass and the parts' motion, which need render passes.
+  motionBlur: refuse('object motion blur (motionBlur.objects) requires WebGL2 (#4364)', blur => isEmpty(blur) || !(blur.objects > 0)),
   depthOfField: DRAWN,
   dither: DRAWN,
   // Callers copy effects.exposure to frame.exposure, which both renderers draw; the copy inside effects is not read.
@@ -236,6 +237,7 @@ const POST_PASS_EFFECTS = Object.freeze({
   temperature: value => value !== undefined && value !== 0,
   dither: value => value === true,
   depthOfField: blur => blur?.blur > 0,
+  motionBlur: blur => blur?.shutter > 0,
   autoExposure: value => value !== undefined,
   ambientOcclusion: value => value > 0,
 });
@@ -274,6 +276,10 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   orthoScale: DRAWN,
   exposure: DRAWN,
   time: DRAWN,
+  // The camera at the start of the shutter interval, which the motion blur pass compares with.
+  previousCamera: DRAWN,
+  // The parts' motion for the object blur, which reads the object ID pass.
+  objectMotion: refuse('object motion blur requires WebGL2 (#4364)', isEmpty),
   environment: DRAWN,
   effects: DRAWN,
   // render() draws no pass into the canvas, objectId included: read ids with await renderer.readObjectIds(frame) instead.
