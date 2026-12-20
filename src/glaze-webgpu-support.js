@@ -30,7 +30,7 @@ function refuse(reason, neutral = isOff) {
 
 // A texture map is drawn when its descriptor holds only what the WebGPU upload reproduces (#4360); the reason names the first thing it cannot.
 const TEXTURE_MAP = Object.freeze({
-  reason: 'this texture map requires WebGL2 (#4360)',
+  reason: 'this texture map requires WebGL2 (#4350)',
   neutral: (value, maxAnisotropy, secondUv, deviceFeatures) => materialMapRefusal(value, maxAnisotropy, secondUv, deviceFeatures) === null,
   describe: materialMapRefusal,
 });
@@ -61,7 +61,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   viewTransform: DRAWN,
   pixelRatio: DRAWN,
   gpuTimestamps: DRAWN,
-  samples: refuse('MSAA sample counts other than 1 and 4 require WebGL2 (#4571)', value => isEmpty(value) || value === 1 || value === 4),
+  samples: refuse('MSAA sample counts other than 1 and 4 require WebGL2 (#4350)', value => isEmpty(value) || value === 1 || value === 4),
   batching: IGNORED,
   memoryBudgetMiB: IGNORED,
   maximumMemoryBudgetMiB: IGNORED,
@@ -70,8 +70,8 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   fogSkyVisibility: IGNORED,
   deferProgramLink: IGNORED,
   deferEnvironmentPrefilter: IGNORED,
-  denseSamples: refuse('denseSamples other than 1 or 4 requires WebGL2 (#4571)', value => isEmpty(value) || value === 1 || value === 4),
-  maxAnisotropy: refuse('maxAnisotropy must be a whole number from 1 to 16 (#4571)', value => value === undefined || (Number.isInteger(value) && value >= 1 && value <= 16)),
+  denseSamples: refuse('denseSamples other than 1 or 4 requires WebGL2 (#4350)', value => isEmpty(value) || value === 1 || value === 4),
+  maxAnisotropy: refuse('maxAnisotropy must be a whole number from 1 to 16 (#4350)', value => value === undefined || (Number.isInteger(value) && value >= 1 && value <= 16)),
   lodPixelError: DRAWN,
   depth: DRAWN,
   transparent: DRAWN,
@@ -80,7 +80,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   shadowCascades: DRAWN,
   // Planes cut the colour, shadow and object ID passes (src/glaze-webgpu-clip-planes.js).
   clipPlanes: DRAWN,
-  shading: refuse('WebGPU shading must be full or light (#4571)', value => isEmpty(value) || value === 'full' || value === 'light'),
+  shading: refuse('WebGPU shading must be full or light (#4350)', value => isEmpty(value) || value === 'full' || value === 'light'),
   look: DRAWN,
   resolveCoplanar: DRAWN,
   reversedDepth: DRAWN,
@@ -109,7 +109,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   extras: IGNORED,
   specular: DRAWN,
   specularColor: DRAWN,
-  baseMap: refuse('material.baseMap is read only by WebGPU, so the two renderers would differ (#4360)'),
+  baseMap: refuse('material.baseMap is read only by WebGPU, so the two renderers would differ (#4350)'),
   map: TEXTURE_MAP,
   normalMap: TEXTURE_MAP,
   metallicRoughnessMap: TEXTURE_MAP,
@@ -139,7 +139,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   // WebGL2 binds aovMap only during the aov render pass (src/render-passes.js), which WEBGPU_FRAME_RULES.pass already refuses.
   aovMap: IGNORED,
   // Box mapping projects the colour, normal, metallic-roughness and emissive maps along the object axes (#4360).
-  boxMapAxis: refuse('box mapping needs boxMapAxis 0, 1 or 2 (#4360)', value => isEmpty(value) || [0, 1, 2].includes(value)),
+  boxMapAxis: refuse('box mapping needs boxMapAxis 0, 1 or 2 (#4350)', value => isEmpty(value) || [0, 1, 2].includes(value)),
   boxMapScale: DRAWN,
   // The pattern description itself draws nothing: it is baked into the texture fields (map, normalMap, layerMaps and the others,
   // src/material-patterns.js) and box mapping, and each of those is checked on its own.
@@ -261,17 +261,17 @@ const POST_PASS_EFFECTS = Object.freeze({
 function checkEffects(effects, hdr, reasons) {
   if (isEmpty(effects)) return;
   if (typeof effects !== 'object') {
-    reasons.push('effects must be an object (#4361)');
+    reasons.push('effects must be an object (#4350)');
     return;
   }
   for (const [name, value] of Object.entries(effects)) {
     const rule = EFFECT_RULES[name];
     if (rule === undefined) {
-      if (!isEmpty(value)) reasons.push(`effects.${name} is not on the WebGPU allowlist, so this frame needs WebGL2 until it is classified (#4361)`);
+      if (!isEmpty(value)) reasons.push(`effects.${name} is not on the WebGPU allowlist, so this frame needs WebGL2 until it is classified (#4350)`);
     } else if (rule.reason && !rule.neutral(value)) {
       reasons.push(rule.reason);
     } else if (hdr === false && POST_PASS_EFFECTS[name]?.(value)) {
-      reasons.push(`effects.${name} is drawn by the WebGPU post pass, which needs hdr: true (#4361)`);
+      reasons.push(`effects.${name} is drawn by the WebGPU post pass, which needs hdr: true (#4350)`);
     }
   }
 }
@@ -355,8 +355,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   fogUnlit: DRAWN,
   sunAngularRadius: DRAWN,
   // Only spots and area lights have an emission axis for an IES profile; local shadows draw from the WebGPU atlas.
-  pointLights: refuse('point lights with an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.ies === undefined)),
-  spotLights: refuse('spot lights with an invalid ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
+  pointLights: refuse('point lights with an ies profile require WebGL2 (#4350)', lights => isEmptyList(lights) || lights.every(light => light?.ies === undefined)),
+  spotLights: refuse('spot lights with an invalid ies profile require WebGL2 (#4350)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
   viewTransform: DRAWN,
   setup: IGNORED,
   hdri: IGNORED,
@@ -385,7 +385,7 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   look: DRAWN,
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
-  areaLights: refuse('area lights with an invalid ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
+  areaLights: refuse('area lights with an invalid ies profile require WebGL2 (#4350)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
   // The count is read before the renderer exists, by effectiveShadowCascades, to build the shadowCascades renderer option.
   shadowCascades: IGNORED,
   // The agent scene turns keyAffects and each light's `affects` into material.lightMask before the renderer sees the parts; WebGL2 reads no more.
@@ -523,7 +523,7 @@ export function webGpuDepthRefusal(parts, mode) {
       triangles += (part.geometry?.indices?.length ?? 0) / 3;
     }
   }
-  if (mode === 'accurate' && triangles > 262144) return 'accurate depth above 262144 translucent triangles requires WebGL2 (#4361)';
+  if (mode === 'accurate' && triangles > 262144) return 'accurate depth above 262144 translucent triangles requires WebGL2 (#4350)';
   return null;
 }
 
@@ -545,7 +545,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
   if (!options?.benchmark && options?.hdr === false && (options?.look || options?.environment?.look)) {
-    reasons.push('look uses the WebGPU post pass, which needs hdr: true (#4361)');
+    reasons.push('look uses the WebGPU post pass, which needs hdr: true (#4350)');
   }
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}, Boolean(mode)));
   if (!mode) reasons.push(...webGpuTranslucentSceneRefusals(parts));
@@ -564,7 +564,7 @@ export function supportsWebGpuGlazeFrame(frame, options = {}) {
   const reasons = [];
   checkFields(frame, WEBGPU_FRAME_RULES, 'this frame field', reasons, 'frame field');
   if (options?.hdr === false && (frame.fade || frame.monochrome || frame.cinematic || frame.linearOutput || frame.environment?.look)) {
-    reasons.push('fade, monochrome, cinematic, linearOutput and look use the WebGPU post pass, which needs hdr: true (#4361)');
+    reasons.push('fade, monochrome, cinematic, linearOutput and look use the WebGPU post pass, which needs hdr: true (#4350)');
   }
   checkEffects(frame.effects, options?.hdr, reasons);
   checkEnvironment(frame.environment, reasons);

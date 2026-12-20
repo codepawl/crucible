@@ -13,7 +13,7 @@ export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance
   } else if (withUv) {
     pass.setVertexBuffer(1, geometry.secondBaseUv ? geometry.lightUvBuffer : geometry.uvBuffer);
   }
-  if (withSkyVisibility) pass.setVertexBuffer(withUv ? 3 : 2, geometry.skyVisibilityBuffer);
+  if (withSkyVisibility) pass.setVertexBuffer(2 + Number(withUv) + Number(withLightMap), geometry.skyVisibilityBuffer);
   if (withTangent || withColor || groundVisibility || withWear) {
     const slot = 2 + Number(withUv) + Number(withLightMap) + Number(withSkyVisibility);
     if (withTangent) pass.setVertexBuffer(slot, geometry.tangentBuffer);

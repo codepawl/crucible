@@ -72,7 +72,7 @@ test('device selection covers benchmark, reversedDepth, sampling limits, maxAnis
   ]) {
     const verdict = supportsWebGpuGlazeScene([part], options);
     assert.equal(verdict.supported, false, label);
-    assert.match(verdict.reason, /\(#4571\)$/, label);
+    assert.match(verdict.reason, /\(#4350\)$/, label);
   }
 });
 

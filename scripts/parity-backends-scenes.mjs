@@ -518,6 +518,14 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'subsurface', recipe: subsurfaceScene },
   { name: 'subsurface-back-lit', recipe: () => subsurfaceScene({ backLit: true }) },
   { name: 'subsurface-studio', recipe: () => subsurfaceScene({ studio: true, backLit: true }) },
+  {
+    name: 'subsurface-cascades',
+    recipe: () => {
+      const recipe = subsurfaceScene({ backLit: true });
+      recipe.environment = { ...recipe.environment, shadowCascades: 3 };
+      return recipe;
+    },
+  },
   { name: 'spot-profile', recipe: () => profileScene('spot') },
   { name: 'area-profile', recipe: () => profileScene('area') },
   { name: 'mixed-profiles', recipe: () => profileScene('mixed') },
@@ -575,7 +583,7 @@ const WET_TEXTURE_SCENES = Object.freeze([
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
-const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-aux-maps', 'tex-ktx2-bc3', 'tex-ktx2-bc7', 'tex-normal', 'tex-normal-tangents', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-uv1-mask', 'tex-uv1-mixed', 'tex-uv1-baked', 'tex-uv1-detail-only', 'tex-uv1-detail', 'tex-uv1-detail-tangents', 'tex-uv1-primary-detail', 'tex-detail', 'tex-detail-only', 'tex-detail-tangents', 'tex-detail-only-tangents', 'tex-height-detail', 'tex-all', 'tex-height', 'tex-box-mask', 'tex-box-blend', 'tex-blend']);
+const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-aux-maps', 'tex-ktx2-bc3', 'tex-ktx2-bc7', 'tex-normal', 'tex-normal-tangents', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-uv1-mask', 'tex-uv1-mixed', 'tex-uv1-baked', 'tex-uv1-detail-only', 'tex-uv1-detail', 'tex-uv1-detail-tangents', 'tex-uv1-primary-detail', 'tex-detail', 'tex-detail-only', 'tex-detail-tangents', 'tex-detail-only-tangents', 'tex-height-detail', 'tex-all', 'tex-height', 'tex-box-mask', 'tex-box-blend', 'tex-box-add', 'tex-blend']);
 
 // Clip planes (#4362). The rig stands 1 m tall, so a plane at 0.55 m cuts the core, the drum and the ring open and their shadows with them.
 // `clip-part-planes` also gives the drum planes of its own, which replace the renderer's, and exempts the core with an empty list.
@@ -795,6 +803,16 @@ const PATCHED_SCENES = Object.freeze([
     recipe: () => cascadeScene({ count: 3 }),
     patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }),
   },
+  {
+    name: 'tex-light-lods',
+    recipe: plainPbrScene,
+    textures: 'tex-light',
+    patch: () => ({
+      rendererOptions: { lodPixelError: 0.001 },
+      partFields: [{ names: BOX_SHADOW_PARTS, fields: { lodsBox: 0.006 } }],
+    }),
+  },
+  { name: 'tex-light-water', recipe: () => waterScene({ plain: true }), textures: 'tex-light-water', time: WATER_TIME, patch: () => ({}) },
   // Live geometry, vertex alpha, coloured water and additive water (#4364).
   {
     name: 'live-geometry-update',
@@ -854,7 +872,7 @@ export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
   frames.push({ name: 'flush-skin', recipe: skinnedPanels(), time: 1 });
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
-  for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch(), warmup: scene.warmup });
+  for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, textures: scene.textures, patch: scene.patch(), warmup: scene.warmup });
   frames.push({
     name: 'wear-metal-rough', recipe: plainPbrScene(), time: 0, textures: 'tex-metal-rough',
     patch: { partFields: [{ names: ['plinth', 'drum'], materialFields: { roughness: 0.1, wear: { mask: 'edge' } } }] },

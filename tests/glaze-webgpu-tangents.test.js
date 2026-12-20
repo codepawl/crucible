@@ -147,5 +147,5 @@ test('a shader with tangents and a light map keeps each stream in its own locati
   assert.match(both, /@location\(3\) lightUv: vec2<f32>/);
   assert.match(both, /@location\(7\) tangentCode: f32/);
   assert.match(both, /@location\(7\) @interpolate\(perspective, centroid\) worldTangent: vec4<f32>/);
-  assert.match(both, /@location\(6\) lightUv: vec2<f32>/);
+  assert.match(both, /@location\(10\) lightUv: vec2<f32>/);
 });

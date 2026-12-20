@@ -135,9 +135,9 @@ test('each render pass has a WebGPU decision, including the composed wireframe p
   }
 });
 
-test('renderer tuning refusals point to the renderer options issue', () => {
+test('renderer tuning refusals point to the device policy umbrella issue', () => {
   for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'shading']) {
-    assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4571\)$/, name);
+    assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4350\)$/, name);
   }
 });
 
@@ -203,8 +203,8 @@ test('options outside the allowlist are refused with the issue that ports them',
   assert.equal(supportsWebGpuGlazeScene([plainPart], { depth: true }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { hdr: true, look: 'warm' }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { hdr: true, environment: { look: 'warm' } }).supported, true);
-  assert.match(supportsWebGpuGlazeScene([plainPart], { hdr: false, look: 'warm' }).reason, /hdr: true.*#4361/);
-  assert.match(supportsWebGpuGlazeScene([plainPart], { hdr: false, environment: { look: 'warm' } }).reason, /hdr: true.*#4361/);
+  assert.match(supportsWebGpuGlazeScene([plainPart], { hdr: false, look: 'warm' }).reason, /hdr: true.*#4350/);
+  assert.match(supportsWebGpuGlazeScene([plainPart], { hdr: false, environment: { look: 'warm' } }).reason, /hdr: true.*#4350/);
   const declared = Object.assign(() => {}, { backends: ['webgl2', 'webgpu'] });
   assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, false, 'no pass runs on WebGPU yet, even one that declares it');
   assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [] }).supported, true);
@@ -257,7 +257,7 @@ test('the ported texture maps are allowed and a descriptor WebGPU cannot match i
   for (const descriptor of refusedDescriptors) {
     const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, map: descriptor } }]);
     assert.equal(verdict.supported, false);
-    assert.match(verdict.reason, /\(#4360\)$/);
+    assert.match(verdict.reason, /\(#4350\)$/);
   }
   const tangentGeometry = { ...plainPart.geometry, tangents: new Float32Array(4) };
   const tangentPart = { ...plainPart, geometry: tangentGeometry, material: { ...plainPart.material, normalMap: { image } } };
@@ -296,7 +296,7 @@ test('aovMap, transmissionMap and valid KTX2 compressed textures are allowed on 
   await acquireWebGpuDevice();
   const lackingFeature = supportsWebGpuGlazeScene([bc7Part]);
   assert.equal(lackingFeature.supported, false);
-  assert.match(lackingFeature.reason, /\(#4360\)$/);
+  assert.match(lackingFeature.reason, /\(#4350\)$/);
 });
 
 test('a height-mapped material draws parallax on WebGPU, with the cases WebGL2 throws on refused (#4360)', () => {
@@ -322,7 +322,7 @@ test('a height-mapped material draws parallax on WebGPU, with the cases WebGL2 t
   for (const change of refused) {
     const verdict = verdictFor({ ...relief, ...change });
     assert.equal(verdict.supported, false, JSON.stringify(change));
-    assert.match(verdict.reason, /\(#4360\)|\(#4363\)/, JSON.stringify(change));
+    assert.match(verdict.reason, /\(#4350\)|\(#4363\)/, JSON.stringify(change));
   }
 });
 
@@ -335,8 +335,8 @@ test('a box-mapped pattern material draws on WebGPU, with the cases WebGPU canno
     assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, boxMapAxis } }]).supported, true, `axis ${boxMapAxis}`);
   }
   const badAxis = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, boxMapAxis: 3 } }]);
-  assert.match(badAxis.reason, /boxMapAxis.*\(#4360\)$/);
-  for (const alphaMode of ['mask', 'blend']) {
+  assert.match(badAxis.reason, /boxMapAxis.*\(#4350\)$/);
+  for (const alphaMode of ['mask', 'blend', 'add']) {
     const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...material, alphaMode } }]);
     assert.equal(verdict.supported, true, `a box-mapped ${alphaMode} material`);
   }
@@ -367,7 +367,7 @@ test('frames carrying fields the WebGPU renderer does not read are refused', () 
 test('frame colour controls, linearOutput and look need HDR except for a flat clear colour (#4361)', () => {
   for (const frame of [{ fade: 0.5 }, { monochrome: 0.25 }, { cinematic: true }, { linearOutput: true }, { environment: { look: 'warm' } }, { effects: { bloom: { strength: 1, keepHue: true } } }]) {
     assert.equal(supportsWebGpuGlazeFrame(frame, { hdr: true }).supported, true);
-    assert.match(supportsWebGpuGlazeFrame(frame, { hdr: false }).reason, /hdr: true.*#4361/);
+    assert.match(supportsWebGpuGlazeFrame(frame, { hdr: false }).reason, /hdr: true.*#4350/);
   }
   const neutral = { fade: 0, monochrome: 0, cinematic: false, linearOutput: false, flatBackground: [0, 0.2, 1] };
   assert.equal(supportsWebGpuGlazeFrame(neutral, { hdr: false }).supported, true);
@@ -407,7 +407,7 @@ test('camera motion blur is drawn on WebGPU, and the per-object blur stays on We
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0 } } }, { hdr: false }).supported, true, 'a shutter that is off needs no HDR target');
   const hdrless = supportsWebGpuGlazeFrame(blurred, { hdr: false });
   assert.equal(hdrless.supported, false);
-  assert.match(hdrless.reason, /effects\.motionBlur is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
+  assert.match(hdrless.reason, /effects\.motionBlur is drawn by the WebGPU post pass, which needs hdr: true \(#4350\)$/);
   const objects = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0.2, objects: 1 } } }, { hdr: true });
   assert.equal(objects.supported, false);
   assert.match(objects.reason, /object motion blur.*\(#4364\)$/);
@@ -419,7 +419,7 @@ test('camera motion blur is drawn on WebGPU, and the per-object blur stays on We
 test('depth of field needs an hdr renderer like the other post effects (#4361)', () => {
   const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { depthOfField: { blur: 0.5 } } }, { hdr: false });
   assert.equal(verdict.supported, false);
-  assert.match(verdict.reason, /effects\.depthOfField is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
+  assert.match(verdict.reason, /effects\.depthOfField is drawn by the WebGPU post pass, which needs hdr: true \(#4350\)$/);
 });
 
 test('auto exposure is drawn by the WebGPU post pass and needs an hdr renderer (#4361)', () => {
@@ -428,13 +428,13 @@ test('auto exposure is drawn by the WebGPU post pass and needs an hdr renderer (
   }
   const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { autoExposure: {} } }, { hdr: false });
   assert.equal(verdict.supported, false);
-  assert.match(verdict.reason, /effects\.autoExposure is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
+  assert.match(verdict.reason, /effects\.autoExposure is drawn by the WebGPU post pass, which needs hdr: true \(#4350\)$/);
 });
 
 test('a drawn post effect needs an hdr renderer', () => {
   const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { bloom: { strength: 0.12 } } }, { hdr: false });
   assert.equal(verdict.supported, false);
-  assert.match(verdict.reason, /hdr: true \(#4361\)$/);
+  assert.match(verdict.reason, /hdr: true \(#4350\)$/);
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { bloom: { strength: 0 }, saturation: 1 } }, { hdr: false }).supported, true);
 });
 
@@ -467,7 +467,7 @@ test('UV1 needs one pair per vertex on every geometry that the material draws', 
       { material: { ...material, [field]: { ...descriptor, uvChannel: 2 } } },
       { material: { ...material, boxMapScale: 1 } },
     ]) {
-      assert.match(supportsWebGpuGlazeScene([{ ...part, ...patch }]).reason, /#4360/);
+      assert.match(supportsWebGpuGlazeScene([{ ...part, ...patch }]).reason, /#4350/);
     }
   }
 });

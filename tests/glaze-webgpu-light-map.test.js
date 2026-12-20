@@ -5,11 +5,13 @@ import {
   LIGHT_MAP_TEXTURE_BINDING,
   LIGHT_PARAMETER_OFFSET,
   LIGHT_UV_LOCATION,
+  attachLightUvs,
   lightBindEntries,
   lightMapRefusal,
   packLightParameters,
   uploadLightMap,
 } from '../src/glaze-webgpu-light-map.js';
+import { waterShaderParts } from '../src/glaze-webgpu-water-wgsl.js';
 import { MATERIAL_MAP_PARAMETER_FLOATS, hasMaterialMaps, packMaterialMapParameters } from '../src/glaze-webgpu-material-maps.js';
 import { packMaterialParameters } from '../src/glaze-webgpu-material-resources.js';
 import { drawIndexedGeometry } from '../src/glaze-webgpu-draw.js';
@@ -97,30 +99,35 @@ test('the lit pipeline gets the second UV buffer only for a light map', () => {
   assert.equal(pipelines.litPipelines.size, 2);
 });
 
-test('the draw binds the second UV buffer after the first one', () => {
+test('the draw binds the second UV buffer after the first one, and shifts sky visibility past it for water', () => {
   const bound = [];
   const pass = { setVertexBuffer: (slot, buffer) => bound.push([slot, buffer]), setIndexBuffer: () => {}, drawIndexed: () => {} };
   const buffers = { positionBuffer: 'p', normalBuffer: 'n', uvBuffer: 'u', indexBuffer: 'i', indexCount: 3 };
   drawIndexedGeometry(pass, { ...buffers, lightUvBuffer: 'l' }, 1, 0, { withNormal: true, withUv: true });
   assert.deepEqual(bound, [[0, 'p'], [1, 'n'], [2, 'u'], [LIGHT_UV_LOCATION, 'l']]);
   bound.length = 0;
+  drawIndexedGeometry(pass, { ...buffers, lightUvBuffer: 'l', skyVisibilityBuffer: 's' }, 1, 0, { withNormal: true, withUv: true, withLightMap: true, withSkyVisibility: true });
+  assert.deepEqual(bound, [[0, 'p'], [1, 'n'], [2, 'u'], [LIGHT_UV_LOCATION, 'l'], [4, 's']]);
+  bound.length = 0;
   drawIndexedGeometry(pass, { ...buffers, lightUvBuffer: null }, 1, 0, { withNormal: true, withUv: true });
   assert.deepEqual(bound.map(([slot]) => slot), [0, 1, 2]);
 });
 
-test('a light map the renderer draws is supported, and one WebGL2 throws on is refused', () => {
+test('a light map the renderer draws is supported (including water and LODs), and one WebGL2 throws on is refused', () => {
   assert.equal(supportsWebGpuGlazeScene([part()]).supported, true);
   assert.equal(supportsWebGpuGlazeScene([part({ material: { ...surface, lightMapScale: 0.5 } })]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([part({ material: { ...surface, tag: 'water' } })]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([part({ lods: [{ geometry, error: 1 }] })]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([part({ lods: [{ geometry: { ...geometry, lightUvs: undefined }, error: 1 }] })]).supported, true);
   const refused = [
     ['lightUvs missing', part({ geometry: { ...geometry, lightUvs: undefined } }), /lightUvs/],
     ['skinned', part({ skin: {} }), /skinned or morphed/],
     ['morphed', part({ morph: {} }), /skinned or morphed/],
     ['a lightUvs count that does not match', part({ geometry: { ...geometry, lightUvs: new Float32Array(4) } }), /vertex count/],
+    ['a LOD lightUvs count that does not match', part({ lods: [{ geometry: { ...geometry, lightUvs: new Float32Array(4) }, error: 1 }] }), /vertex count/],
     ['a linear texture', part({ material: { ...surface, lightMap: { ...lightMap, colorSpace: 'linear' } } }), /sRGB/],
     ['a negative scale', part({ material: { ...surface, lightMapScale: -1 } }), /nonnegative/],
     ['an infinite scale', part({ material: { ...surface, lightMapScale: Infinity } }), /nonnegative/],
-    ['water', part({ material: { ...surface, tag: 'water' } }), /light map on water/],
-    ['levels of detail', part({ lods: [{ geometry, error: 1 }] }), /levels of detail/],
     ['a texture on UV channel 1', part({ material: { ...surface, lightMap: { ...lightMap, uvChannel: 1 } } }), /UV channel 1|texture map/],
   ];
   for (const [name, refusedPart, reason] of refused) {
@@ -134,4 +141,23 @@ test('lightMapRefusal is null for a part without a light map', () => {
   assert.equal(lightMapRefusal(part({ material: { color: [1, 1, 1] } })), null);
   assert.equal(lightMapRefusal({ geometry }), null);
   assert.equal(lightMapRefusal(part()), null);
+});
+
+test('attachLightUvs fills missing LOD levels with zeros and water lightMap keeps distinct output locations (#4350)', () => {
+  const created = [];
+  const renderer = { device: {}, gpuBuffers: [] };
+  const lodGeometry = { positions: new Float32Array(12), normals: new Float32Array(12), indices: new Uint32Array([0, 1, 2]) };
+  const levels = [{ lightUvBuffer: 'existing' }, { lightUvBuffer: null }];
+  const added = attachLightUvs(renderer, [geometry, lodGeometry], levels, (device, values, usage, label) => {
+    const buffer = { values, usage, label };
+    created.push(buffer);
+    return buffer;
+  }, 1);
+  assert.equal(added, 4 * 2 * 4);
+  assert.equal(levels[0].lightUvBuffer, 'existing');
+  assert.equal(levels[1].lightUvBuffer, created[0]);
+  assert.deepEqual([...created[0].values], [0, 0, 0, 0, 0, 0, 0, 0]);
+  const waterLit = createWebGpuOpaqueShader({ hasBaseMap: true, lightMap: true, water: waterShaderParts({ surface: true }) });
+  assert.match(waterLit, /@location\(10\) lightUv: vec2<f32>/);
+  assert.match(waterLit, /@location\(6\) skyVisibility: f32/);
 });
