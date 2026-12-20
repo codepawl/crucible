@@ -5,7 +5,8 @@ import { AREA_LIGHT_FLOATS, writeLocalLights } from '../src/glaze-webgpu-area-li
 import { FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS, createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import { createLightingState, updateLightingState } from '../src/lighting.js';
-import { MAX_AREA_LIGHTS } from '../src/light-limits.js';
+import { PROFILE_SAMPLE_COUNT, profileSamples } from '../src/light-profile.js';
+import { MAX_AREA_LIGHTS, MAX_SPOT_LIGHTS } from '../src/light-limits.js';
 import { resetSharedWebGpuDevice } from '../src/webgpu-device.js';
 import { createMockWebGpuEnvironment, installMockNavigator } from './helpers/webgpu-mock.js';
 
@@ -48,7 +49,8 @@ test('the frame uniform block holds the four area lists after the environment bl
   assert.equal(FRAME_UNIFORM_OFFSETS.areaNormals - FRAME_UNIFORM_OFFSETS.areaColors, listFloats);
   assert.equal(FRAME_UNIFORM_OFFSETS.areaTangents - FRAME_UNIFORM_OFFSETS.areaNormals, listFloats);
   assert.equal(FRAME_UNIFORM_OFFSETS.areaPositions, FRAME_UNIFORM_OFFSETS.sunDiscRadiance + 4);
-  assert.equal(FRAME_UNIFORM_OFFSETS.areaTangents + listFloats, FRAME_UNIFORM_FLOATS);
+  assert.equal(FRAME_UNIFORM_OFFSETS.areaTangents + listFloats, FRAME_UNIFORM_OFFSETS.profiles);
+  assert.equal(FRAME_UNIFORM_OFFSETS.profiles + (MAX_SPOT_LIGHTS + MAX_AREA_LIGHTS) * PROFILE_SAMPLE_COUNT, FRAME_UNIFORM_FLOATS);
 });
 
 test('writeLocalLights copies the area lists and the counts the shader reads (#4362)', () => {
@@ -68,13 +70,13 @@ test('writeLocalLights copies the area lists and the counts the shader reads (#4
   assert.deepEqual(read('areaColors', 2), [0, 0, 0, 0]);
 });
 
-test('the support check draws area lights and keeps the soft shadow and the IES profile on WebGL2 (#4362)', () => {
+test('the support check draws area lights and keeps soft shadows and invalid IES profiles on WebGL2 (#4362)', () => {
   assert.deepEqual(supportsWebGpuGlazeScene([part], { environment: { areaLights: [panel] } }).reasons, []);
   assert.deepEqual(supportsWebGpuGlazeScene([part], { environment: { areaLights: [] } }).reasons, []);
   for (const field of [{ castShadow: true }, { ies: 'profile.ies' }]) {
     const verdict = supportsWebGpuGlazeScene([part], { environment: { areaLights: [{ ...panel, ...field }] } });
     assert.equal(verdict.supported, false, JSON.stringify(field));
-    assert.match(verdict.reasons[0], /area lights with castShadow or an ies profile.*\(#4362\)/);
+    assert.match(verdict.reasons[0], /area lights with castShadow or an invalid ies profile.*\(#4362\)/);
   }
 });
 
@@ -87,6 +89,29 @@ test('WebGPUGlazeRenderer uploads the area lights of the frame environment (#436
     const floats = renderer.frameUniformFloats;
     assert.equal(floats[FRAME_UNIFORM_OFFSETS.areaColors + 3], 3);
     assert.equal(new Uint32Array(floats.buffer)[FRAME_UNIFORM_OFFSETS.lightCounts + 2], 1);
+    renderer.dispose();
+  });
+});
+
+test('spot and area profiles use fixed rows and switching a profile off clears its gain (#4362)', async () => {
+  const ies = { angles: [0, 12, 32, 75], candela: [0, 5, 1, 0] };
+  const spot = { position: [0, 2, 0], direction: [0, -1, 0], color: [1, 1, 1], angle: 0.5, intensity: 5, ies };
+  const environment = { spotLights: [spot], areaLights: [{ ...panel, ies: 'batwing' }, panel] };
+  assert.equal(supportsWebGpuGlazeScene([part], { environment }).supported, true);
+  await withMockRenderer(async (mock) => {
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, [part], { ground: false, environment });
+    renderer.render(frame);
+    const row = index => {
+      const start = FRAME_UNIFORM_OFFSETS.profiles + index * PROFILE_SAMPLE_COUNT;
+      return renderer.frameUniformFloats.slice(start, start + PROFILE_SAMPLE_COUNT);
+    };
+    assert.deepEqual(row(0), profileSamples(ies));
+    assert.equal(row(0)[0], 0);
+    assert.deepEqual(row(MAX_SPOT_LIGHTS), profileSamples('batwing'));
+    assert.equal(row(MAX_SPOT_LIGHTS + 1)[0], -1);
+    renderer.render({ ...frame, environment: { ...environment, spotLights: [{ ...spot, ies: undefined }], areaLights: [panel] } });
+    assert.equal(row(0)[0], -1);
+    assert.equal(row(MAX_SPOT_LIGHTS)[0], -1);
     renderer.dispose();
   });
 });

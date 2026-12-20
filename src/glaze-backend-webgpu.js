@@ -1,3 +1,4 @@
+import { writeLightProfiles } from './glaze-webgpu-light-profiles.js';
 import { mat4 } from 'gl-matrix';
 import { applyProjection } from './camera.js';
 import { clearColourFor, resolveBackground } from './clear-colour.js';
@@ -896,6 +897,7 @@ export class WebGPUGlazeRenderer {
     floats[offsets.ambientGroundDelta + 3] = lighting.specularAntiAliasing;
 
     writeLocalLights(floats, uints, offsets, lighting, shadowEnabled);
+    writeLightProfiles(floats, offsets.profiles, environment);
 
     floats[offsets.hdrAndEnvironment] = this.hdr ? 1 : 0;
     // 2 means the environment map is also the background, which fog blends toward (WebGL2 environmentEnabled).
