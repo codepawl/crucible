@@ -5,6 +5,7 @@
 
 import { glassMipChain } from './glaze-webgpu-refraction.js';
 import { MINIMUM_BLUR_LEVEL, mipLevelCount, transmissionBlurLevel } from './transmission-blur.js';
+export { runGlassWork, queuedGlass } from './glaze-webgpu-glass-work.js';
 export { refractiveShader, WebGpuGlassExits } from './glaze-webgpu-refraction.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';

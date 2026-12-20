@@ -24,6 +24,42 @@ async function measure({ name, width, backend, mode, samples, warmup }) {
     scene.parts.push({ ...outer, name: 'liquid-core', matrix, material: {
       ...outer.material, ior: 1.33, attenuationColor: [0.25, 0.86, 1], attenuationDistance: 1,
     } });
+  } else if (['glass-deep', 'glass-100', 'glass-1000'].includes(name)) {
+    const { sphere } = await import('/src/geometry.js');
+    const nested = name === 'glass-deep';
+    const count = name === 'glass-1000' ? 1000 : 100;
+    const columns = count === 1000 ? 40 : 10;
+    const pitch = 1.8 / columns;
+    const geometry = sphere(12, 8);
+    scene.parts.pop();
+    for (let i = 0; i < count; i++) {
+      const matrix = outer.matrix.slice();
+      for (const axis of [0, 5, 10]) matrix[axis] = nested ? 0.18 - i * 0.0014 : pitch * 0.46;
+      if (!nested) {
+        matrix[12] += pitch * (i % columns - (columns - 1) / 2);
+        matrix[13] += pitch * (Math.floor(i / columns) - (count / columns - 1) / 2);
+      }
+      const material = nested && i === count - 1 ?
+        { ...outer.material, attenuationColor: [0.001, 1, 1], attenuationDistance: 0.05 } : outer.material;
+      scene.parts.push({ ...outer, name: 'lens' + i, geometry, matrix, material });
+    }
+  } else if (name === 'glass-open' || name === 'glass-cross') {
+    const { box } = await import('/src/geometry.js');
+    const mesh = box(0);
+    if (name === 'glass-open') {
+      outer.geometry = { ...mesh, indices: mesh.indices.slice(6) };
+      outer.material = { ...outer.material, glassBoundary: 'repair' };
+    } else {
+      const positions = new Float32Array([...mesh.positions, ...mesh.positions]);
+      for (let i = 0; i < mesh.positions.length; i++) positions[i] += i % 3 === 0 ? 0.35 : 0.25;
+      const normals = new Float32Array([...mesh.normals, ...mesh.normals]);
+      const indices = new Uint32Array([...mesh.indices, ...Array.from(mesh.indices, index => index + mesh.positions.length / 3)]);
+      outer.geometry = { positions, normals, indices };
+    }
+  } else if (name === 'glass-coincident') {
+    scene.parts.push({ ...outer, name: 'priority', material: {
+      ...outer.material, dielectricPriority: 2, attenuationColor: [0.02, 1, 1], attenuationDistance: 1,
+    } });
   } else if (name === 'glass-mesh') {
     const { sphere } = await import('/src/geometry.js');
     const mesh = sphere(8, 4);
@@ -116,7 +152,7 @@ function list(key, fallback, allowed = fallback) {
 }
 const cases = [];
 const referenceScenes = 'long-street,lit-interior,transparent-shadow,glass';
-for (const name of list('SCENES', referenceScenes, referenceScenes + ',megacity-dusk,glass-stretched,glass-nested,glass-mesh')) {
+for (const name of list('SCENES', referenceScenes, referenceScenes + ',megacity-dusk,glass-stretched,glass-nested,glass-mesh,glass-deep,glass-100,glass-1000,glass-open,glass-cross,glass-coincident')) {
   for (const width of list('WIDTHS', '1920,2560,3840').map(Number)) {
     for (const backend of list('BACKENDS', 'webgpu,webgl2')) {
       for (const mode of list('MODES', 'realtime,accurate')) cases.push({ name, width, backend, mode });
@@ -168,7 +204,7 @@ try {
       console.log(commit.slice(0, 9), dirty, label, result.triangles, result.median.toFixed(1), result.cpu.toFixed(1), result.contacts.toFixed(1), JSON.stringify(result.layers), result.warnings.length);
     } catch (error) {
       results.push({ ...config, error: error.message });
-      console.error(label, error.message.slice(0, 300));
+      console.error(label, error.message.slice(0, 1500));
       process.exitCode = 1;
     } finally {
       await page.close();

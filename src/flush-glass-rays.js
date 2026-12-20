@@ -261,6 +261,12 @@ vec4 traceGlass(vec3 start, vec3 incident, bool primary) {
 }
 `;
 
+export function glassWorkShader(wgsl) {
+  const source = wgsl ? GLASS_RAYS_WGSL.split('struct GlassPath')[0].replace('@group(3) @binding(7)', '@group(0) @binding(0)')
+    : RAYS.split('vec4 traceGlass(')[0];
+  return source + volumeShader(wgsl, true);
+}
+
 export function traceGlassShader(source, volumes = false) {
   const code = volumes ? RAYS + volumeShader(false) : RAYS;
   return source.replace('void main() {', code + 'void main() {')

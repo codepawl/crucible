@@ -98,7 +98,7 @@ Camera moves reuse contact ranks while parts stay still. A changed transform or 
 An unmodified sphere or unbevelled box needs at most one transparency layer per visible side.
 The engine checks positions and indices before using this shortcut. Other meshes retain the general layer search.
 
-### Closed glass
+### Glass boundaries
 
 A stretched or sheared glass sphere keeps a smooth refracted image. Both modes solve the intersections in the original sphere's coordinates and transform its normals back into the scene. A single round sphere keeps its shorter path. With sharp glass, an environment map and up to 1,024 opaque triangles, this shortcut can find objects hidden from the camera.
 
@@ -106,11 +106,25 @@ For custom shapes, use a closed mesh with consistent winding and place the camer
 
 Give each nested solid positive thickness and its own `ior`. The nearest visible surface starts one ray. At each crossing it uses the ratio of the two refractive indices. Absorption uses the distance in each medium. Total internal reflection keeps the ray in the same medium.
 
-For overlapping solids the last one entered takes precedence. Leave a gap between distinct boundaries, since coincident interfaces and self-intersecting meshes have ambiguous interiors.
+When solids overlap, the raw renderer material with the highest `dielectricPriority` wins. Set a finite number on each material. The default is zero. Ties favor the smaller bounding box, then a stable key that includes the part name and optical properties. Give touching glass and liquid distinct priorities to control the interface.
 
-The direct path requires single-sided closed glass and enough memory. Realtime supports up to 8 bodies and 24 steps per ray. Accurate supports 24 bodies and 64 steps, subject to the scene triangle budget. A ray still trapped at the limit contributes no transmitted light.
+Crossings at the same distance count as one event. Within a mesh the engine ignores duplicate triangles and treats a nonzero signed crossing count as interior. Overlapping shells with matching orientation form a union. Reversing the inner shell makes a cavity.
 
-Only the visible surface gets full material shading. Open meshes, clipping, normal maps, mixed transparent layers and larger stacks keep the layered path. Masked geometry and nested base maps also disable direct volume tracing.
+For an open mesh, set `glassBoundary` on the raw renderer material. These options affect ray intersections and leave the visible mesh unchanged.
+
+| Value | Treatment |
+| --- | --- |
+| `auto` (default) | Treat a flat sheet with matching normals as thin glass and try to cap simple holes on other meshes. |
+| `thin` | Use the given thickness for absorption through a sheet with parallel faces. |
+| `repair` | Cap planar convex boundary loops on a nonflat mesh. |
+| `solidify` | Offset a second surface by the thickness in local units and close the rim. Inspect tight bends for overlap. |
+| `solid` | Require a closed mesh for direct tracing. |
+
+Rays search a tree of bodies and share one triangle tree per mesh. Realtime processes 24 crossings per batch and accurate processes 64. The batch count grows with scene geometry.
+
+Dense groups can continue across WebGPU compute passes or alternating WebGL2 textures. The fragment shader finishes pending rays and handles large regions or low memory. A ray still trapped when the scene budget runs out contributes no transmitted light. Inspect `depthReport.layers.volumeInfo` for body, mesh and batch counts and `volumePasses` for the number of continuation passes.
+
+Use single-sided glass and allow memory for the trees and depth buffer. The ray budget covers 32,768 triangles in realtime and 262,144 in accurate. Large groups share geometry for transmission and omit glass from secondary reflection tests. Only the visible surface gets full material shading. Unresolved openings, clipping, normal maps, mixed transparent layers, masks and nested base maps use layered rendering.
 
 For large rigid assemblies, the engine compares part bounds before checking individual triangles.
 When every part has at most 32 triangles, realtime can check up to 65,536 triangles within its usual comparison budget.

@@ -6,6 +6,7 @@ import { createAgentScene } from '../src/agent-scene.js';
 import { coplanarMode } from '../src/coplanar-overlap.js';
 import { carryFrameFlush, frameFlushes } from '../src/depth-layer.js';
 import { sheetOrder } from '../src/flush-sheet-order.js';
+import { glassBoundary } from '../src/flush-glass-boundaries.js';
 import { box, sphere } from '../src/geometry.js';
 import { solidLayerBound } from '../src/primitive-depth.js';
 import { contactRanks } from '../src/flush-static.js';
@@ -122,13 +123,58 @@ test('volume headers preserve affine transforms, shell addresses, budgets and ti
   assert.equal(clear[clear[11] * 4 + 1], clear[10]);
   assert.ok(clear[10] > 1);
   const shells = Array(9).fill(shell);
-  assert.equal(glassTree(shells, false, assert.fail)[11], 0);
+  const realtime = glassTree(shells, false, assert.fail);
+  assert.equal(realtime[realtime[11] * 4], 9);
+  assert.equal(realtime.volumeInfo.batches, 2);
   const nested = cached(shells, assert.fail);
   assert.equal(nested[nested[11] * 4], 9);
-  assert.equal(cached(Array(25).fill(shell), assert.fail)[11], 0);
+  const deep = cached(Array(100).fill(shell), assert.fail);
+  assert.equal(deep.volumeInfo.bodies, 100);
+  assert.ok(deep.volumeInfo.batches * deep[deep[11] * 4 + 3] > 200);
   assert.equal(cached([shell], assert.fail, new Float32Array([0, 1, 0, 0]))[11], 0);
   matrix[0] = 0;
   assert.equal(cached([shell], assert.fail)[11], 0);
+});
+
+test('a thousand mesh instances share a single local tree with stable material precedence', () => {
+  const geometry = box(0);
+  const cached = cachedGlassTree(false);
+  const parts = Array.from({ length: 1000 }, (_, index) => {
+    const source = { name: 'box' + index, matrix: mat4.create(), geometry, material: { transmission: 1, thickness: 1 } };
+    source.matrix[12] = index;
+    return { ...source, source };
+  });
+  const tree = cached(parts, assert.fail);
+  const start = tree[11] * 4;
+  assert.equal(tree.volumeInfo.bodies, 1000);
+  assert.equal(tree.volumeInfo.meshes, 1);
+  assert.equal(tree[start + 15], tree[start + 15 + 24 * 999]);
+  assert.ok(tree.byteLength < 200000);
+  parts[0].material.dielectricPriority = 5;
+  assert.equal(cached(parts, assert.fail)[start + 11], 1000);
+  assert.equal(cached(parts.reverse(), assert.fail)[start + 11 + 24 * 999], 1000);
+  parts[0].material.dielectricPriority = Infinity;
+  assert.throws(() => cached(parts, assert.fail), /dielectricPriority/);
+});
+
+test('glass proxies close simple holes, thicken sheets and remove duplicate triangles without mutating input', () => {
+  const mesh = box(0);
+  const original = mesh.indices.slice();
+  const open = { ...mesh, indices: mesh.indices.slice(6) };
+  assert.equal(glassBoundary(open, { glassBoundary: 'solid' }), null);
+  const repaired = glassBoundary(open, {});
+  assert.equal(repaired.kind, 'repair');
+  assert.equal(repaired.geometry.indices.length, original.length);
+  assert.equal(glassBoundary(repaired.geometry, {}).kind, 'solid');
+  const sheet = { ...mesh, indices: mesh.indices.slice(0, 6) };
+  assert.equal(glassBoundary(sheet, {}).kind, 'thin');
+  const thick = glassBoundary(sheet, { glassBoundary: 'solidify', thickness: 0.2 });
+  assert.equal(thick.kind, 'solidify');
+  assert.equal(glassBoundary(thick.geometry, {}).kind, 'solid');
+  const duplicated = { ...mesh, indices: new Uint32Array([...original, ...original.slice().reverse()]) };
+  assert.deepEqual(glassBoundary(duplicated, {}).geometry.indices, new Uint32Array(original));
+  assert.deepEqual(mesh.indices, original);
+  assert.throws(() => glassBoundary(mesh, { glassBoundary: 'unknown' }), /glassBoundary/);
 });
 
 test('posed mesh refits enclose every leaf and update normals across a welded UV seam', () => {

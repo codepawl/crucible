@@ -1,3 +1,4 @@
+import { resumeGlass } from './flush-glass-work-gl.js';
 import { solidLayerBound } from './primitive-depth.js';
 import { dualPeel, DUAL_SEARCH } from './flush-dual.js';
 import { drawSheets, sheetOrder } from './flush-sheet-order.js';
@@ -137,6 +138,8 @@ function layerTargets(renderer, width, rows, tree) {
       gl.deleteRenderbuffer(depth);
       for (const texture of textures) gl.deleteTexture(texture);
       if (rays) gl.deleteTexture(rays);
+      targets.wave?.targets.forEach(target => target.dispose());
+      if (targets.waveProgram) gl.deleteProgram(targets.waveProgram);
     } };
     renderer.peelTargets = targets;
   }
@@ -208,6 +211,10 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const savedReplay = gl.getParameter(gl.TEXTURE_BINDING_2D);
   gl.activeTexture(gl.TEXTURE0 + unit - 2);
   const savedRays = gl.getParameter(gl.TEXTURE_BINDING_2D);
+  gl.activeTexture(gl.TEXTURE0 + unit - 3);
+  const savedWave = gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY);
+  gl.activeTexture(gl.TEXTURE0 + unit - 2);
+  let work;
   const destination = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
   const depthFunc = gl.getParameter(gl.DEPTH_FUNC);
   const reversed = depthFunc === gl.GREATER;
@@ -235,6 +242,10 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   function drawGlass(step, useTree = true) {
     const location = name => gl.getUniformLocation(renderer.liquidProgram, name);
     gl.useProgram(renderer.liquidProgram);
+    if (tree?.volumeInfo?.queue) {
+      gl.uniform1i(location('glassQueue'), unit - 3);
+      gl.uniform4iv(location('workRegion'), work ? new Int32Array(work.uniforms.subarray(20, 24)) : new Int32Array(4));
+    }
     if (useTree) {
       gl.uniform1i(location('rayTree'), unit - 2);
       gl.uniform1i(location('previousLayer'), unit);
@@ -337,6 +348,10 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
       renderer.depthReport.layers.ordered = 1;
       composite();
       if (volumes) {
+        work = resumeGlass(renderer, tree, unit, (renderer.memoryBudgetMiB ?? Infinity) * 1048576 - required);
+        const { eye, ...volumeInfo } = tree.volumeInfo;
+        renderer.depthReport.layers.volumeInfo = volumeInfo;
+        renderer.depthReport.layers.volumePasses = work?.passes ?? 0;
         renderer.depthReport.layers.volumeSteps = tree[tree[11] * 4 + 3];
         gl.depthMask(true);
       }
@@ -383,6 +398,8 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     gl.bindTexture(gl.TEXTURE_2D, saved);
     gl.activeTexture(gl.TEXTURE0 + unit - 2);
     gl.bindTexture(gl.TEXTURE_2D, savedRays);
+    gl.activeTexture(gl.TEXTURE0 + unit - 3);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, savedWave);
     gl.activeTexture(active);
     gl.bindRenderbuffer(gl.RENDERBUFFER, previousRenderbuffer);
   }

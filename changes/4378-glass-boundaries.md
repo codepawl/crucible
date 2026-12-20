@@ -1,0 +1,1 @@
+- Trace deep glass stacks, open meshes and overlapping or coincident surfaces on WebGPU and WebGL2 (#4378)

@@ -6,6 +6,8 @@ const gpuOptions = { skip: process.env.RENDER_TESTS !== '1', timeout: 180000 };
 test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', gpuOptions, () => exerciseLayers(false));
 test('Deep intersections, strip refraction and native palette transforms agree across modes', gpuOptions, () => exerciseLayers(true));
 
+test('Deep glass rays reach the core and coincident priorities agree across backends', gpuOptions, () => exerciseLayers('boundaries'));
+
 async function exerciseLayers(extended) {
   const { chromium } = await import('playwright');
   const { createServer } = await import('vite');
@@ -135,6 +137,42 @@ async function exerciseLayers(extended) {
             backdrop.matrix[14] = -2;
             backdrop.matrix[0] = 5;
             backdrop.matrix[5] = 5;
+            if (extended === 'boundaries') {
+              const geometry = sphere(12, 8);
+              const material = { ...ball.material, color: [1, 1, 1] };
+              const tinted = { ...material, attenuationColor: [0.001, 1, 1], attenuationDistance: 0.1, dielectricPriority: 2 };
+              const shells = Array.from({ length: 100 }, (_, i) => {
+                const matrix = identity();
+                matrix[0] = matrix[5] = matrix[10] = 0.75 - i * 0.006;
+                return { ...ball, name: 'lens' + i, geometry, matrix, material: i === 99 ? tinted : material };
+              });
+              const deep = await draw(native, mode, [backdrop, ...shells]);
+              const middle = (64 * 160 + 80) * 4;
+              function check(layer, reason) {
+                const rgb = layer.pixels.slice(middle, middle + 3);
+                if (rgb[1] - rgb[0] < 55 || rgb[1] < 100) throw Error([reason, native, mode, rgb, JSON.stringify(layer.layers)].join(' '));
+              }
+              check(deep, 'Lost core');
+              const clear = shells[0];
+              const winner = { ...clear, name: 'priority', material: tinted };
+              const first = await draw(native, mode, [backdrop, clear, winner]);
+              const second = await draw(native, mode, [backdrop, winner, clear]);
+              check(first, 'Coincident');
+              check(second, 'Reversed');
+              for (let i = middle; i < middle + 3; i++) {
+                if (Math.abs(first.pixels[i] - second.pixels[i]) > 2) throw Error('Unstable priority');
+              }
+              const pane = panel('thin', [1, 1, 1]);
+              for (const glassBoundary of ['thin', 'solidify']) {
+                pane.material = { ...tinted, glassBoundary, thickness: 0.3 };
+                const result = await draw(native, mode, [backdrop, pane]);
+                check(result, glassBoundary);
+                const key = glassBoundary === 'thin' ? 'thin' : 'solidified';
+                if (result.layers.volumeInfo?.[key] !== 1) throw Error('Missing ' + glassBoundary);
+              }
+              results.push(deep.layers);
+              continue;
+            }
             const lens = await draw(native, mode, [backdrop, ball]);
             if (!lens.layers.rayExits || lens.layers.ordered !== 1) throw Error('Expected direct glass sphere');
             // A dropped MSAA sample lets white background through a cyan filter.
@@ -399,6 +437,14 @@ async function exerciseLayers(extended) {
       }
       return results;
     }, extended);
+    if (extended === 'boundaries') {
+      assert.equal(results.length, 4);
+      for (const layers of results) {
+        assert.equal(layers.volumeInfo.bodies, 100);
+        assert.ok(layers.volumePasses > 1, JSON.stringify(layers));
+      }
+      return;
+    }
     if (extended) {
       assert.equal(results.length, 4);
       for (const { native, actors, layers, peak, filtered } of results) {

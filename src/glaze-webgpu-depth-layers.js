@@ -85,7 +85,7 @@ function layerBlend(batch) {
   return { color: factor, alpha: factor };
 }
 
-function pipelineSet(renderer, batch, block, rows, compact) {
+function pipelineSet(renderer, batch, block, rows, compact, queued) {
   const { device, layouts, samples } = renderer;
   const visibility = gpuShaderStageFlags().FRAGMENT;
   const entries = batch.glass ? [
@@ -103,12 +103,14 @@ function pipelineSet(renderer, batch, block, rows, compact) {
     entries.push({ binding: 3, visibility, buffer: { type: 'read-only-storage' } });
     entries.push({ binding: 8, visibility, buffer: { type: 'storage' } });
   } else entries.push({ binding: 3, visibility, texture: { sampleType: 'depth', multisampled: samples > 1 } });
+  if (queued) entries.push({ binding: 9, visibility, buffer: { type: 'read-only-storage' } });
   const group = device.createBindGroupLayout({ entries });
   const layout = device.createPipelineLayout({ bindGroupLayouts: [
     layouts.frameBindGroupLayout, batch.water ? layouts.waterInstanceBindGroupLayout : layouts.instanceBindGroupLayout,
     layouts.materialBindGroupLayout, group,
   ] });
-  const module = device.createShaderModule({ label: 'glaze-depth-layers', code: layerSource(renderer, batch, block, rows, compact) });
+  const code = layerSource(renderer, batch, block, rows, compact);
+  const module = device.createShaderModule({ label: 'glaze-depth-layers', code: queued ? renderer.glassModule.queuedGlass(code) : code });
   const buffers = [0, 1].map(shaderLocation => ({ arrayStride: 12, attributes: [{ shaderLocation, offset: 0, format: 'float32x3' }] }));
   if (batch.hasBaseMap) buffers.push({ arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] });
   function pipeline(search, remaining = false, direct = false, firstLayer = false, nearest = false) {
@@ -152,6 +154,10 @@ export class WebGpuDepthLayers {
   dispose() {
     for (const target of this.targets) target.destroy();
     this.targets = [];
+    this.waveCamera?.destroy();
+    this.waveBuffer?.destroy();
+    this.waveBuffer = null;
+    this.waveCamera = null;
     this.volumeDepth = null;
     this.rays?.destroy();
     this.rays = null;
@@ -195,8 +201,8 @@ export class WebGpuDepthLayers {
   prepare(batch, glass, encoder) {
     const renderer = this.renderer;
     batch = poseLayer(this, encoder, batch);
-    const key = (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
-    if (!this.pipelines.has(key)) this.pipelines.set(key, pipelineSet(renderer, batch, this.block, this.rows, this.compact));
+    const key = (this.queued ? 'wave' : '') + (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
+    if (!this.pipelines.has(key)) this.pipelines.set(key, pipelineSet(renderer, batch, this.block, this.rows, this.compact, this.queued));
     const pipelines = this.pipelines.get(key);
     const resources = [];
     if (batch.glass) {
@@ -207,6 +213,7 @@ export class WebGpuDepthLayers {
       resources.push({ buffer: state.buffer }, glass.sampleView, glass.sampler);
     }
     const extra = [];
+    if (this.queued) extra.push({ binding: 9, resource: { buffer: this.waveBuffer } });
     if (this.block) extra.push({ binding: 6, resource: { buffer: this.block.buffer } });
     if (volume(batch)) {
       extra.push({ binding: 7, resource: { buffer: this.rays } });
@@ -264,6 +271,9 @@ export class WebGpuDepthLayers {
     }
     renderer.depthReport.layers = { bound, limit, block: this.block?.capacity ?? 1 };
     if (compact) renderer.depthReport.layers.rayExits = true;
+    const work = volumes && renderer.glassModule.runGlassWork(this, encoder, bytes);
+    if (Boolean(work) !== this.queued) this.bindings = new WeakMap();
+    this.queued = Boolean(work);
     const order = batch => batch.glass ? 0 : batch.alphaMode === 'add' ? 2 : 1;
     const draws = batches.sort((a, b) => order(a) - order(b)).map(batch => this.prepare(batch, glass, encoder));
     this.drawCalls = 0;
@@ -308,6 +318,9 @@ export class WebGpuDepthLayers {
       const pass = composite(true);
       if (volumes) {
         renderer.depthReport.layers.volumeSteps = renderer.rayTree[renderer.rayTree[11] * 4 + 3];
+        const { eye, ...volumeInfo } = renderer.rayTree.volumeInfo;
+        renderer.depthReport.layers.volumeInfo = volumeInfo;
+        renderer.depthReport.layers.volumePasses = work?.passes ?? 0;
         draw(pass, 'nearest', 0);
         return pass;
       }

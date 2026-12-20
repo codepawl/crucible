@@ -27,7 +27,7 @@ export function cachedGlassTree(accurate) {
     });
     const keys = surfaces.map(view => {
       const { geometry, matrix, planes, source: { material, castShadow } } = view;
-      return [allowVolumes, geometry, glassEllipsoid(view), material.normalMap, material.doubleSided, material.mediumContinues, material.opacity,
+      return [allowVolumes, geometry, view.source.name, material.glassBoundary, material.dielectricPriority, glassEllipsoid(view), material.normalMap, material.doubleSided, material.mediumContinues, material.opacity,
         ...(material.attenuationColor ?? []), material.attenuationDistance, ...matrix, ...(material.color ?? []), ...(material.emissiveColor ?? []), material.emission, material.metallic, material.roughness, material.transmission, material.ior, material.thickness, material.alphaMode, material.map, castShadow, ...(planes ?? [])];
     });
     if (previous?.length === keys.length && keys.every((key, i) =>
@@ -51,7 +51,12 @@ export function cachedGlassTree(accurate) {
 // its subtree. A leaf carries a triangle and the material's diffuse and
 // emissive colours. Both shaders walk this without a recursion stack.
 export function glassTree(views, accurate, incomplete, recordHistory, layout = {}, allowVolumes = true) {
-  const volumes = [];
+  const shells = views.filter(view => view.source.material.transmission > 0);
+  const boundaries = new Map();
+  const volumes = allowVolumes ? shells.map(view => glassVolume(view, boundaries)) : [];
+  const eligible = volumes.length > 0 && volumes.every(Boolean) &&
+    !views.some(view => view.source.material.alphaMode === 'mask') &&
+    !(volumes.length > 1 && volumes.some(volume => volume.view.source.material.map));
   const triangles = [];
   const materials = [];
   const media = [];
@@ -62,22 +67,31 @@ export function glassTree(views, accurate, incomplete, recordHistory, layout = {
   const maps = rayMaterials();
   const clips = [];
   const maximum = accurate ? 262144 : 32768;
+  const instanced = eligible && (volumes.length > 24 || views.reduce((sum, view) => sum + view.geometry.indices.length / 3, 0) > maximum);
+  const unique = new Set();
+  let cost = 0;
   const point = vec3.create();
   for (const view of views) {
     const { geometry, matrix, source } = view;
     const material = source.material;
     if (!raySurface(view)) continue;
     const id = material.transmission > 0 ? ++shell : 0;
-    const radius = id === 1 ? glassSphereRadius(view) : 0;
+    const radius = id === 1 && !material.glassBoundary ? glassSphereRadius(view) : 0;
     const { indices, positions } = geometry;
     if (!id && material.alphaMode === 'mask') traceOpaque = false;
-    if (triangles.length + indices.length / 3 > maximum) {
+    if (instanced && id && (volumes[id - 1].analytic || unique.has(volumes[id - 1].boundary.geometry))) continue;
+    const mesh = instanced && id ? volumes[id - 1].boundary.geometry : geometry;
+    cost += mesh.indices.length / 3;
+    if (cost > maximum) {
       traceOpaque = false;
       if (id) flatShells = false;
       incomplete('glass ray geometry', indices.length / 3);
       continue;
     }
-    if (id && allowVolumes && id <= (accurate ? 24 : 8)) volumes.push(glassVolume(view, triangles.length));
+    if (instanced && id) {
+      unique.add(mesh);
+      continue;
+    }
     if (radius) sphere = { centerRadius: [matrix[12], matrix[13], matrix[14], radius], first: triangles.length, count: indices.length / 3 };
     // A facet normal is exact for flat-shaded glass. Preserve smooth back-face
     // normals from the raster pass whenever memory allows.
@@ -124,7 +138,8 @@ export function glassTree(views, accurate, incomplete, recordHistory, layout = {
   const indirectStart = mediumStart + media.length;
   const texels = indirectStart + media.length;
   const volumeStart = texels + maps.length;
-  const packed = traceOpaque && !(shell === 1 && sphere) && shell === volumes.length ? packVolumes(volumes, accurate) : null;
+  const packed = eligible && traceOpaque && !(shell === 1 && sphere)
+    ? packVolumes(volumes, accurate, layout.meshHistory ??= new WeakMap()) : null;
   const data = new Float32Array(Math.ceil((volumeStart + (packed?.length ?? 0)) / 4096) * 4096);
   data.set([count, metadata / 4, texels / 4, accurate ? 5 : 2]);
   for (const [index, record] of materials.entries()) data.set(record, metadata + index * 12);
@@ -135,7 +150,7 @@ export function glassTree(views, accurate, incomplete, recordHistory, layout = {
   data[9] = Number(shell > 0 && flatShells && triangles.length <= 1024);
   // A single smooth ball has an exact exit. Keep its triangles for secondary
   // rays and shadows, which can still hit it from elsewhere in the scene.
-  if (shell === 1 && sphere) {
+  if (shell === 1 && sphere && !instanced) {
     data[9] = 1;
     data.set(sphere.centerRadius, 12);
   }
@@ -229,6 +244,12 @@ export function glassTree(views, accurate, incomplete, recordHistory, layout = {
       layout.order = triangles.map(triangle => -triangle[15] - 1);
     }
     data.set(packed, volumeStart);
+    data.volumeInfo = {
+      bodies: shell, queue: packed.queue, meshes: packed[7 + 24 * shell], batches: packed[6 + 24 * shell],
+      thin: volumes.filter(volume => volume.boundary?.kind === 'thin').length,
+      repaired: volumes.filter(volume => volume.boundary?.kind === 'repair').length,
+      solidified: volumes.filter(volume => volume.boundary?.kind === 'solidify').length,
+    };
     data[0] = cursor - 1;
   } else if (data[15] && traceOpaque && triangles.length - sphere.count <= 1024) {
     // An outgoing ray cannot re-enter its own sphere. Put the opaque tree

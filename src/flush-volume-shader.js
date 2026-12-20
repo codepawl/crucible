@@ -28,11 +28,11 @@ export function rayAxes(wgsl) {
   axisY -= axisZ * dot(axisY, direction);`, wgsl);
 }
 
-export function rayTriangle(wgsl) {
+export function rayTriangle(wgsl, winding = false) {
   return shaderBody(`
-    vec3 pa = a.xyz - origin;
-    vec3 pb = b.xyz - origin;
-    vec3 pc = thirdVertex.xyz - origin;
+    vec3 pa = a.xyz - ${winding ? 'localOrigin' : 'origin'};
+    vec3 pb = b.xyz - ${winding ? 'localOrigin' : 'origin'};
+    vec3 pc = thirdVertex.xyz - ${winding ? 'localOrigin' : 'origin'};
     vec2 p = vec2(dot(pa, axisX), dot(pa, axisY));
     vec2 q = vec2(dot(pb, axisX), dot(pb, axisY));
     vec2 r = vec2(dot(pc, axisX), dot(pc, axisY));
@@ -45,7 +45,7 @@ export function rayTriangle(wgsl) {
     float u = wb / area;
     float v = wc / area;
     float t = dot(wa * pa + wb * pb + wc * pc, axisZ) / area;
-    if (t <= rayBias(origin) || t >= nearest) { continue; }`, wgsl);
+    if (t <= ${winding ? 'epsilon' : 'rayBias(origin) || t >= nearest'}) { continue; }`, wgsl);
 }
 
 export function rayHelpers(wgsl) {
@@ -57,140 +57,247 @@ float rayBias(vec3 point) { return max(0.00001, length(point)) * 0.00000048; }
 `;
 }
 
-export function volumeShader(wgsl) {
+// Each active ray carries only three vectors and the current medium. At an
+// event, classify the incident and transmitted sides by signed crossings.
+// This handles overlaps and cavities without an array indexed by nesting depth.
+export function volumeShader(wgsl, wave = false) {
   const signature = wgsl ? `
 struct GlassPath { origin: vec3<f32>, direction: vec3<f32>, tint: vec3<f32> }
-fn throughVolumes(position: vec3<f32>, view: vec3<f32>, normal: vec3<f32>, shell: i32) -> GlassPath {
-  var stack: array<i32, 25>;
+fn continueGlass(position: vec3<f32>, normal: vec3<f32>, shell: i32, startPoint: vec4<f32>, startRay: vec4<f32>, startLight: vec4<f32>) -> GlassPath {
 ` : `
 struct GlassPath { vec3 origin; vec3 direction; vec3 tint; };
-GlassPath throughVolumes(vec3 position, vec3 view, vec3 normal, int shell) {
-  int stack[25];
+GlassPath continueGlass(vec3 position, vec3 normal, int shell, vec4 startPoint, vec4 startRay, vec4 startLight) {
 `;
-  return signature + shaderBody(`
+  const task = wgsl ? `
+struct GlassWork { point: vec4<f32>, ray: vec4<f32>, light: vec4<f32> }
+fn advanceGlass(work: GlassWork) -> GlassWork {
+` : `
+struct GlassWork { vec4 point; vec4 ray; vec4 light; };
+GlassWork advanceGlass(GlassWork work) {
+`;
+  const finish = wave
+    ? 'return GlassWork(vec4(origin, float(firstBody)), vec4(direction, float(medium)), vec4(tint, 2.0));'
+    : 'return GlassPath(origin, direction, tint);';
+  return (wave ? task : signature) + shaderBody(`
   int base = int(treeNode(2).w);
   vec4 limits = treeNode(base);
-  vec3 origin = position;
-  vec3 direction = -view;
-  vec3 tint = vec3(1.0);
-  int level = 0;
-  stack[0] = 0;
+  vec4 control = treeNode(base + 1 + int(limits.x) * 6);
+  ${wave ? `vec3 origin = work.point.xyz;
+  vec3 direction = work.ray.xyz;
+  vec3 tint = work.light.xyz;
+  int medium = int(work.ray.w);
+  int firstBody = int(work.point.w);
+  vec3 normal = -direction;
+  vec3 position = origin;
+  int rounds = 1;` : `vec3 origin = startPoint.xyz;
+  vec3 direction = startRay.xyz;
+  vec3 tint = startLight.xyz;
+  int medium = int(startRay.w);
+  int firstBody = int(startPoint.w);
+  int rounds = int(control.z + startLight.w);`}
+  for (int roundIndex = 0; roundIndex < rounds; roundIndex++) {
   for (int stepIndex = 0; stepIndex < int(limits.w); stepIndex++) {
+    bool initial = firstBody == 0;
     int body = 0;
+    int beforeId = 0;
+    int afterId = 0;
+    float beforeRank = 0.0;
+    float afterRank = 0.0;
+    float hitRank = 0.0;
     float travel = 1e30;
+    float epsilon = rayBias(origin);
     vec3 face = normal;
     vec3 smoothNormal = normal;
-    bool enteringMesh = stepIndex == 0 && treeNode(base + shell * 6 - 5).w == 0.0;
-    vec4 hit = vec4(0.0);
-    if (stepIndex == 0) {
-      body = shell;
-      travel = 0.0;
-    }
-    // At an MSAA edge the pixel centre can lie outside the raster triangle.
-    // Recover the surface under that centre so an adjacent face cannot be
-    // mistaken for an exit. Also use the posed normal at both interfaces.
-    if (enteringMesh || (stepIndex > 0 && limits.z > limits.y)) {
-      vec3 startPoint = origin;
-      int restriction = -1;
-      if (enteringMesh) {
-        startPoint = ${wgsl ? 'frame.eyeAndExposure.xyz' : 'eye'};
-        restriction = shell;
+    vec3 point = position;
+    vec3 reciprocal = 1.0 / (direction + vec3(1e-25));
+    int cursor = int(control.x);
+    while (cursor < int(control.y)) {
+      vec4 low = treeNode(base + cursor);
+      vec4 high = treeNode(base + cursor + 1);
+      vec3 lowTime = (low.xyz - origin) * reciprocal;
+      vec3 highTime = (high.xyz - origin) * reciprocal;
+      vec3 entryTime = min(lowTime, highTime);
+      vec3 exitTime = max(lowTime, highTime);
+      float nearTime = max(max(entryTime.x, entryTime.y), max(entryTime.z, 0.0));
+      float farTime = min(min(exitTime.x, exitTime.y), min(exitTime.z, travel));
+      if (nearTime > farTime + epsilon) {
+        cursor = int(high.w);
+        continue;
       }
-      hit = closestGlassHit(startPoint, direction, false, ${wgsl ? 'u32(restriction)' : 'restriction'}, false);
-    }
-    if (hit.x > 0.0) {
-      int node = int(hit.x);
-      int triangle = int(-treeNode(node + 3).w) - 1;
-      body = int(treeNode(int(treeNode(1).y) + triangle).x);
-      travel = hit.w;
-      if (body > 0) {
-        int start = base + int(treeNode(base + body * 6).w) + 3 * triangle;
-        vec3 a = treeNode(node).xyz;
-        vec3 ab = treeNode(node + 1).xyz - a;
-        vec3 ac = treeNode(node + 2).xyz - a;
-        if (enteringMesh) {
-          origin = a + hit.y * ab + hit.z * ac;
-          travel = 0.0;
-        }
-        face = normalize(cross(ab, ac));
-        vec3 blended = treeNode(start).xyz * (1.0 - hit.y - hit.z) +
-          treeNode(start + 1).xyz * hit.y + treeNode(start + 2).xyz * hit.z;
-        smoothNormal = face;
-        if (dot(blended, blended) > 0.000001) { smoothNormal = normalize(blended); }
-      }
-    }
-    for (int id = 1; id <= int(limits.x); id++) {
-      if (stepIndex == 0 && id != shell) { continue; }
+      cursor += 2;
+      int id = int(low.w);
+      if (id == 0) { continue; }
       int address = base + 1 + (id - 1) * 6;
       vec4 center = treeNode(address);
-      if (center.w == 0.0) { continue; }
-      mat3 inverseModel = mat3(treeNode(address + 1).xyz, treeNode(address + 2).xyz, treeNode(address + 3).xyz);
-      vec3 local = inverseModel * (origin - center.xyz);
-      vec3 ray = inverseModel * direction;
-      float squared = dot(ray, ray);
-      float middle = -dot(local, ray) / squared;
-      vec3 closest = local + middle * ray;
-      float height = 1.0 - dot(closest, closest);
-      if (height < 0.0) { continue; }
-      float halfChord = sqrt(height / squared);
-      float distanceToHit = middle - halfChord;
-      if (stepIndex > 0) {
-        if (distanceToHit <= rayBias(origin)) { distanceToHit = middle + halfChord; }
-        if (distanceToHit <= rayBias(origin) || distanceToHit >= travel) { continue; }
+      vec4 columnX = treeNode(address + 1);
+      vec4 columnY = treeNode(address + 2);
+      vec4 columnZ = treeNode(address + 3);
+      mat3 inverseModel = mat3(columnX.xyz, columnY.xyz, columnZ.xyz);
+      vec3 localOrigin = inverseModel * (origin - center.xyz);
+      vec3 localRay = inverseModel * direction;
+      float distanceToHit = 1e30;
+      int winding = 0;
+      int crossing = 0;
+      vec3 geometric = normal;
+      vec3 shading = normal;
+      if (center.w == 1.0) {
+        float squared = dot(localRay, localRay);
+        float middle = -dot(localOrigin, localRay) / squared;
+        vec3 closest = localOrigin + middle * localRay;
+        float height = 1.0 - dot(closest, closest);
+        if (height <= 0.0) { continue; }
+        float halfChord = sqrt(height / squared);
+        distanceToHit = middle - halfChord;
+        crossing = 1;
+        if (distanceToHit <= epsilon) {
+          distanceToHit = middle + halfChord;
+          if (distanceToHit <= epsilon) { continue; }
+          winding = 1;
+          crossing = -1;
+        }
+        geometric = transpose(inverseModel) * (localOrigin + distanceToHit * localRay);
+        shading = geometric;
+      } else {
+        vec3 inverseRay = 1.0 / (localRay + vec3(1e-25));
+        ${rayAxes(false).replaceAll('direction', 'localRay')}
+        int node = int(columnY.w);
+        while (node < int(columnZ.w)) {
+          vec4 minimumCorner = treeNode(base + node);
+          vec4 maximumCorner = treeNode(base + node + 1);
+          vec3 firstTime = (minimumCorner.xyz - localOrigin) * inverseRay;
+          vec3 lastTime = (maximumCorner.xyz - localOrigin) * inverseRay;
+          vec3 lower = min(firstTime, lastTime);
+          vec3 upper = max(firstTime, lastTime);
+          if (max(max(lower.x, lower.y), max(lower.z, 0.0)) > min(min(upper.x, upper.y), upper.z) + epsilon) {
+            node = int(maximumCorner.w);
+            continue;
+          }
+          node += 2;
+          if (minimumCorner.w == 0.0) { continue; }
+          int triangle = base + int(minimumCorner.w);
+          vec4 a = treeNode(triangle);
+          vec4 b = treeNode(triangle + 1);
+          vec4 thirdVertex = treeNode(triangle + 2);
+          ${rayTriangle(false, true)}
+          // Give a shared edge to one triangle only (half-open edge test).
+          if (wa == 0.0 && ((q.y > r.y || (q.y == r.y && q.x < r.x)) == (area > 0.0))) { continue; }
+          if (wb == 0.0 && ((r.y > p.y || (r.y == p.y && r.x < p.x)) == (area > 0.0))) { continue; }
+          if (wc == 0.0 && ((p.y > q.y || (p.y == q.y && p.x < q.x)) == (area > 0.0))) { continue; }
+          int signChange = 1;
+          if (area > 0.0) { signChange = -1; }
+          winding -= signChange;
+          if (t > distanceToHit + epsilon) { continue; }
+          if (abs(t - distanceToHit) <= epsilon) {
+            crossing += signChange;
+            continue;
+          }
+          distanceToHit = t;
+          crossing = signChange;
+          geometric = transpose(inverseModel) * cross(b.xyz - a.xyz, thirdVertex.xyz - a.xyz);
+          shading = transpose(inverseModel) * (treeNode(triangle + 3).xyz * (1.0 - u - v) +
+            treeNode(triangle + 4).xyz * u + treeNode(triangle + 5).xyz * v);
+        }
+        if (distanceToHit == 1e30) { continue; }
+        if (center.w < 0.0) {
+          winding = 0;
+          crossing = 0;
+        }
       }
-      travel = distanceToHit;
-      body = id;
-      face = normalize(transpose(inverseModel) * (local + travel * ray));
-      smoothNormal = face;
+      // If a nearer event replaces the tentative one, all previously
+      // examined solids still have their pre-event membership there.
+      float rank = columnX.w;
+      if (distanceToHit < travel - epsilon) {
+        afterId = beforeId;
+        afterRank = beforeRank;
+        travel = distanceToHit;
+        hitRank = 0.0;
+      }
+      bool coincident = abs(distanceToHit - travel) <= epsilon;
+      if (coincident && rank > hitRank) {
+        body = id;
+        hitRank = rank;
+        face = normalize(geometric);
+        smoothNormal = face;
+        if (dot(shading, shading) > 0.0) { smoothNormal = normalize(shading); }
+        point = origin + direction * distanceToHit;
+      }
+      if (winding != 0 && rank > beforeRank) {
+        beforeId = id;
+        beforeRank = rank;
+      }
+      if (coincident) { winding += crossing; }
+      if (winding != 0 && rank > afterRank) {
+        afterId = id;
+        afterRank = rank;
+      }
+    }
+    ${wave ? '' : `if (initial && body != 0 && body != shell && travel <= length(position - origin) + epsilon * 4.0) { discard; }
+    if (initial && body == 0) {
+      body = shell;
+      afterId = shell;
+      point = position;
+      travel = length(position - origin);
+    }`}
+    if (initial) { firstBody = body; }
+    if (body == 0) { ${finish} }
+    if (!initial && limits.y < treeNode(2).z) {
+      vec4 obstacle = closestGlassHit(origin, direction, false, ${wgsl ? '0u' : '0'}, true);
+      if (obstacle.x > 0.0 && obstacle.w < travel) {
+        if (medium > 0) { tint *= exp(treeNode(base + medium * 6 - 1).xyz * obstacle.w); }
+        ${finish}
+      }
     }
     float fromIor = 1.0;
-    if (level > 0) {
-      vec4 medium = treeNode(base + stack[level] * 6 - 1);
-      fromIor = medium.w;
-      tint *= exp(medium.xyz * travel);
+    if (medium > 0) {
+      vec4 materialInfo = treeNode(base + medium * 6 - 1);
+      fromIor = materialInfo.w;
+      tint *= exp(materialInfo.xyz * travel);
     }
-    if (body == 0) {
-      if (level > 0 && travel == 1e30) { tint = vec3(0.0); }
-      return GlassPath(origin, direction, tint);
-    }
-    origin += direction * travel;
-    // The most recently entered medium wins in an overlap. Remove the
-    // actual exiting ID even when a different shell is still on top.
-    int slot = level;
-    while (slot > 0 && stack[slot] != body) { slot--; }
-    float toIor = treeNode(base + body * 6 - 1).w;
-    if (slot > 0) {
-      toIor = fromIor;
-      if (slot == level) {
-        toIor = 1.0;
-        if (level > 1) { toIor = treeNode(base + stack[level - 1] * 6 - 1).w; }
-      }
-    }
+    float toIor = 1.0;
+    if (afterId > 0) { toIor = treeNode(base + afterId * 6 - 1).w; }
     if (dot(face, direction) > 0.0) { face = -face; }
     if (dot(smoothNormal, face) < 0.0) { smoothNormal = -smoothNormal; }
     if (dot(smoothNormal, direction) > 0.0) { smoothNormal = face; }
-    vec3 bent = refract(direction, smoothNormal, fromIor / toIor);
-    if (dot(bent, face) > 0.0) { bent = refract(direction, face, fromIor / toIor); }
-    float bias = max(rayBias(origin), abs(travel) * 0.00000048);
+    float bias = max(rayBias(point), travel * 0.00000048);
+    vec3 bent = direction;
+    if (fromIor != toIor) {
+      bent = refract(direction, smoothNormal, fromIor / toIor);
+      if (dot(bent, face) > 0.0) { bent = refract(direction, face, fromIor / toIor); }
+    }
     if (dot(bent, bent) < 0.5) {
       direction = reflect(direction, smoothNormal);
       if (dot(direction, face) <= 0.0) { direction = reflect(direction, face); }
-      origin += face * bias;
+      origin = point + face * bias;
       continue;
     }
-    direction = normalize(bent);
-    origin -= face * bias;
-    if (slot == 0) {
-      level++;
-      stack[level] = body;
-      if (stepIndex > 0) { tint *= treeNode(base + body * 6).xyz; }
-    } else {
-      for (int i = slot; i < level; i++) { stack[i] = stack[i + 1]; }
-      level--;
-      if (limits.x == 1.0 && treeNode(2).z == limits.z) { return GlassPath(origin, direction, tint); }
+    if (treeNode(base + body * 6 - 5).w < 0.0) {
+      vec4 sheet = treeNode(base + body * 6 - 1);
+      float cosine = abs(dot(direction, smoothNormal));
+      float ratio = fromIor / sheet.w;
+      float transmitted = sqrt(max(0.000001, 1.0 - ratio * ratio * (1.0 - cosine * cosine)));
+      float reflectance = pow(abs((1.0 - ratio) / (1.0 + ratio)), 2.0);
+      tint *= exp(sheet.xyz * treeNode(base + body * 6).w / transmitted) / (1.0 + reflectance);
+      if (!initial) { tint *= treeNode(base + body * 6).xyz * (1.0 - reflectance); }
     }
+    direction = normalize(bent);
+    origin = point - face * bias;
+    if (!initial && afterId != 0 && afterId != medium && afterId == body) {
+      tint *= treeNode(base + afterId * 6).xyz;
+    }
+    medium = afterId;
+    if (limits.x == 1.0 && medium == 0 && treeNode(base + 1).w != 0.0) { ${finish} }
   }
-  return GlassPath(origin, direction, vec3(0.0));
+  }
+  ${wave ? 'return GlassWork(vec4(origin, float(firstBody)), vec4(direction, float(medium)), vec4(tint, min(work.light.w, 0.0) - 1.0));'
+    : 'return GlassPath(origin, direction, vec3(0.0));'}
 }
-`, wgsl);
+`, wgsl) + (wave ? '' : wgsl ? `
+fn throughVolumes(position: vec3<f32>, view: vec3<f32>, normal: vec3<f32>, shell: i32) -> GlassPath {
+  return continueGlass(position, normal, shell, vec4<f32>(frame.eyeAndExposure.xyz, 0.0), vec4<f32>(-view, 0.0), vec4<f32>(1.0, 1.0, 1.0, 0.0));
+}
+` : `
+GlassPath throughVolumes(vec3 position, vec3 view, vec3 normal, int shell) {
+  return continueGlass(position, normal, shell, vec4(eye, 0.0), vec4(-view, 0.0), vec4(1.0, 1.0, 1.0, 0.0));
+}
+`);
 }

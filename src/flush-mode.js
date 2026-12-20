@@ -1,3 +1,4 @@
+import { waveReader } from './flush-glass-work-gl.js';
 import { crowdFeedback } from './flush-crowd-feedback.js';
 import { cachedGlassTree } from './flush-glass-tree.js';
 import { traceGlassShader } from './flush-glass-rays.js';
@@ -118,6 +119,10 @@ function glassShader(source) {
 
 function glassVolumeShader(source) {
   return layerShader(traceGlassShader(source, true));
+}
+
+function glassWorkShader(source) {
+  return layerShader(waveReader(traceGlassShader(source, true)));
 }
 
 function commands(renderer, frame, ranked, accurate, incomplete, passMode, exactLayers) {
@@ -242,7 +247,10 @@ export function activateDepthMode(parts, mode, report = () => {}, measure, exact
       const mixed = renderer.batches.some(batch => !batch.shadowOnly && !batch.parts[0]?.material.transmission &&
         (batch.alphaMode === 'blend' || batch.alphaMode === 'add' || batch.pass === 'blend' || batch.pass === 'add'));
       draws.rayTree = rayTree(rays, incomplete, planes?.subarray(0, count * 4), !mixed);
-      if (draws.rayTree[11]) draws.glassShader = glassVolumeShader;
+      if (draws.rayTree[11]) {
+        draws.glassShader = draws.rayTree.volumeInfo.queue ? glassWorkShader : glassVolumeShader;
+        draws.rayTree.volumeInfo.eye = frame.eye;
+      }
       draws.rayShells = new Map();
       for (const { source } of rays) {
         if (source.material.transmission > 0) draws.rayShells.set(source, draws.rayShells.size + 1);
