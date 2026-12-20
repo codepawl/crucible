@@ -54,7 +54,6 @@ export function webGpuTranslucentRefusals(part) {
   const reasons = [];
   if (material.depthTest === false && isWebGpuGlass(material)) reasons.push('depthTest false with transmission requires WebGL2 (#4363)');
   if (material.alphaMode === 'add' && material.boxMapScale > 0) reasons.push('box mapping with additive materials requires WebGL2 (#4360)');
-  if (material.alphaMode === 'add' && material.tag === 'water') reasons.push('additive water requires WebGL2 (#4364)');
   return reasons;
 }
 

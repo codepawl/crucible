@@ -7,7 +7,6 @@ import { supportsLightProfile } from './glaze-webgpu-light-profiles.js';
 import { WEAR_LIMITS } from './material-wear.js';
 import { hasCrowdSampler, canCaptureCrowd } from './flush-crowd.js';
 import { frameFlushes } from './depth-layer.js';
-import { isLiveGeometry } from './live-geometry.js';
 import { isWebGpuGlass, webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
@@ -476,10 +475,8 @@ function sampledCrowd(part) {
 }
 
 function checkPart(part, reasons, mode, maxAnisotropy, deviceFeatures) {
-  if (isLiveGeometry(part?.geometry) && part?.material?.tag !== 'water') reasons.push('live vertex and index updates require WebGL2 (#4364)');
-  // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
+  // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque or additive water (#4364).
   if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
-  if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
   const wearReason = wearRefusal(part);
   if (wearReason) reasons.push(`${wearReason} (#4363)`);
   const groundReason = groundDetailRefusal(part?.material);

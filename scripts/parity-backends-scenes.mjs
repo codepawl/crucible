@@ -795,6 +795,50 @@ const PATCHED_SCENES = Object.freeze([
     recipe: () => cascadeScene({ count: 3 }),
     patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }),
   },
+  // Live geometry, vertex alpha, coloured water and additive water (#4364).
+  {
+    name: 'live-geometry-update',
+    recipe: plainPbrScene,
+    warmup: {},
+    patch: () => ({
+      partFields: [{ names: ['drum'], fields: { liveGeometry: true } }],
+      liveStep: { names: ['drum'], liftY: 0.22, waveY: 0.04, waveZ: 0.08 },
+    }),
+  },
+  {
+    name: 'vertex-opacity-blend',
+    recipe: translucentPanelScene,
+    patch: () => ({
+      partFields: [
+        { names: ['tint-sheet'], fields: { vertexOpacityRamp: true }, materialFields: { opacity: 0.9 } },
+        { names: ['glow-a'], fields: { vertexOpacityRamp: true }, materialFields: { alphaMode: 'mask', alphaCutoff: 0.5, opacity: 1 } },
+      ],
+    }),
+  },
+  {
+    name: 'vertex-color-alpha',
+    recipe: translucentPanelScene,
+    patch: () => ({
+      partFields: [
+        { names: ['tint-sheet'], fields: { colorAlphaRamp: true }, materialFields: { opacity: 0.9 } },
+        { names: ['glow-a'], fields: { colorAlphaRamp: true }, materialFields: { alphaMode: 'mask', alphaCutoff: 0.45, opacity: 1 } },
+      ],
+    }),
+  },
+  {
+    name: 'water-vertex-colors',
+    recipe: waterPondScene,
+    patch: () => ({
+      partFields: [{ names: ['pond'], fields: { vertexColorRamp: true } }],
+    }),
+  },
+  {
+    name: 'water-additive',
+    recipe: waterPondScene,
+    patch: () => ({
+      partFields: [{ names: ['pond'], materialFields: { alphaMode: 'add', opacity: 0.65, ripples: { strength: 0.6, speed: 1 } } }],
+    }),
+  },
 ]);
 
 // Vertex colours (#4490): the lamp look scene, whose floor sweep darkens round the lamp base through a vertex_color edit. Its screen space
@@ -810,7 +854,7 @@ export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
   frames.push({ name: 'flush-skin', recipe: skinnedPanels(), time: 1 });
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
-  for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
+  for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch(), warmup: scene.warmup });
   frames.push({
     name: 'wear-metal-rough', recipe: plainPbrScene(), time: 0, textures: 'tex-metal-rough',
     patch: { partFields: [{ names: ['plinth', 'drum'], materialFields: { roughness: 0.1, wear: { mask: 'edge' } } }] },

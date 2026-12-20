@@ -45,7 +45,7 @@ test('a live index swap moves the offset with the triangle and leaves both buffe
   markLiveGeometry(sea.geometry, { reindexed: true });
   const parts = [sheet('dock', 2), sea];
   assert.equal(resolveFlushParts(parts).ranked, 0);
-  assert.match(supportsWebGpuGlazeScene(parts).reason, /live.*#4364/);
+  assert.equal(supportsWebGpuGlazeScene(parts).supported, true, 'live geometry runs on WebGPU (#4364)');
   const draw = preview(carryFrameFlush(parts, [...parts]));
   assert.deepEqual(draw(), [[raised, { rank: 0, start: 3, count: 3 }]]);
   indices.set([3, 4, 5, 0, 1, 2]);
