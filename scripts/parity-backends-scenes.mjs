@@ -597,6 +597,17 @@ const PATCHED_SCENES = Object.freeze([
       partFields: [{ names: ['drum'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }],
     }),
   },
+  { name: 'terrain-clipped', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] }, partFields: [{ names: ['plinth', 'drum'], materialFields: { tag: 'terrain' } }] }) },
+  { name: 'terrain-grain', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['plinth', 'drum'], materialFields: { tag: 'terrain' } }] }) },
+  { name: 'moss-cover', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['plinth', 'drum'], materialFields: { moss: 0.63 } }] }) },
+  {
+    name: 'terrain-and-moss',
+    recipe: plainPbrScene,
+    patch: () => ({ partFields: [
+      { names: ['plinth'], materialFields: { tag: 'terrain' } },
+      { names: ['drum', 'swatch-tray', 'swatch-1'], materialFields: { moss: 0.7, mossColor: [0.14, 0.23, 0.035] } },
+    ] }),
+  },
   { name: 'frame-flat-background', recipe: plainPbrScene, patch: () => ({ frame: { flatBackground: [0.04, 0.16, 0.32] } }) },
   { name: 'frame-dip-black', recipe: gradedScene, patch: () => ({ frame: { fade: 1 } }) },
   { name: 'frame-fade-monochrome', recipe: gradedScene, patch: () => ({ frame: { fade: 0.42, monochrome: 0.85 } }) },

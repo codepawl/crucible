@@ -19,7 +19,7 @@ function volume(batch) {
 function layerInputs(batch) {
   return {
     hasBaseMap: batch.hasBaseMap, lightMap: batch.hasLightMap, tangents: batch.hasTangents,
-    vertexColors: batch.hasVertexColors, groundVisibility: batch.groundVisibility,
+    vertexColors: batch.hasVertexColors, groundVisibility: batch.groundVisibility, groundDetail: batch.groundDetail,
   };
 }
 
@@ -211,7 +211,7 @@ export class WebGpuDepthLayers {
   prepare(batch, glass, encoder) {
     const renderer = this.renderer;
     batch = poseLayer(this, encoder, batch);
-    const key = (renderer.lighting.wetness > 0 ? 'wet' : '') + (this.queued ? 'wave' : '') + (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
+    const key = (batch.groundDetail ? 'ground:' : '') + (renderer.lighting.wetness > 0 ? 'wet' : '') + (this.queued ? 'wave' : '') + (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
     if (!this.pipelines.has(key)) this.pipelines.set(key, pipelineSet(renderer, batch, this.block, this.rows, this.compact, this.queued));
     const pipelines = this.pipelines.get(key);
     const resources = [];
