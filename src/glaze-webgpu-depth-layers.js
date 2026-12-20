@@ -26,13 +26,14 @@ function layerInputs(batch) {
 
 function layerSource(renderer, batch, block, rows, compact) {
   const multisample = renderer.samples > 1;
+  const reversed = Boolean(renderer.reversedDepth);
   const source = createWebGpuOpaqueShader({
     ...layerInputs(batch), viewTransform: renderer.viewTransform, lightShading: renderer.shading === 'light', detail: batch.hasDetail,
     wetness: renderer.lighting.wetness > 0 ? WEBGPU_WETNESS_SHADER : null,
     cascades: renderer.cascadeShader, height: batch.hasHeight ? renderer.heightShader : null,
-    compositeMode: batch.compositeMode, clip: renderer.clip.enabled,
+    compositeMode: batch.compositeMode, clip: renderer.clip.enabled, reversedDepth: reversed,
     water: batch.water ? renderer.waterModule.waterShaderParts({ surface: batch.water.surface, cascaded: Boolean(renderer.cascadeShader) }) : null,
-  }) + (batch.glass ? renderer.glassModule.refractiveShader(renderer.glassModule.GLASS_WGSL, volume(batch), batch.hasBaseMap, renderer.clip.enabled, compact, batch.hasLightMap) : '');
+  }) + (batch.glass ? renderer.glassModule.refractiveShader(renderer.glassModule.GLASS_WGSL, volume(batch), batch.hasBaseMap, renderer.clip.enabled, compact, batch.hasLightMap, reversed) : '');
   const entry = batch.glass ? 'glassFragmentMain' : 'fragmentMain';
   const input = 'input: VertexOutput, @builtin(front_facing) frontFacing: bool';
   const signature = '@fragment\nfn ' + entry + '(' + input + ') -> @location(0) vec4<f32>';
@@ -40,7 +41,7 @@ function layerSource(renderer, batch, block, rows, compact) {
   const shade = source.replace(signature, 'fn shadeLayer(input: VertexOutput, frontFacing: bool) -> vec4<f32>');
   const sample = multisample ? ', @builtin(sample_index) sampleIndex: u32' : '';
   const search = rows ? stripSearch(renderer, rows) : `
-${block ? gatherDepth(block.capacity) : ''}
+${block ? gatherDepth(block.capacity, reversed) : ''}
 @group(3) @binding(3) var layerDepth: ${multisample ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'};
 fn previous(position: vec4<f32>, index: u32) -> f32 {
   return textureLoad(layerDepth, vec2<i32>(position.xy), i32(index));
@@ -48,7 +49,7 @@ fn previous(position: vec4<f32>, index: u32) -> f32 {
 @fragment
 fn findLayer(input: VertexOutput${sample}) -> @builtin(frag_depth) f32 {
   ${renderer.clip.enabled ? 'discardClipped(input.worldPosition);' : ''}
-  if (input.clipPosition.z >= previous(input.clipPosition, ${multisample ? 'sampleIndex' : '0u'})) { discard; }
+  if (input.clipPosition.z ${reversed ? '<=' : '>='} previous(input.clipPosition, ${multisample ? 'sampleIndex' : '0u'})) { discard; }
   ${block ? `let pixel = u32(input.clipPosition.y) * textureDimensions(layerDepth).x + u32(input.clipPosition.x);
   gather(input.clipPosition.z, pixel * ${renderer.samples}u + ${multisample ? 'sampleIndex' : '0u'});` : ''}
   return input.clipPosition.z;
@@ -69,7 +70,7 @@ fn nearestGlass(${input}) -> NearestGlass {
   let color = shadeLayer(input, frontFacing);
   var mask = 0u;
   for (var i = 0; i < ${renderer.samples}; i++) {
-    if (input.clipPosition.z < textureLoad(solidDepth, vec2<i32>(input.clipPosition.xy), i)) {
+    if (input.clipPosition.z ${reversed ? '>' : '<'} textureLoad(solidDepth, vec2<i32>(input.clipPosition.xy), i)) {
       mask |= 1u << u32(i);
     }
   }
@@ -85,7 +86,7 @@ fn replayLayer(${input}${sample}) -> @location(0) vec4<f32> {
   if (throughGlass) { return color; }
   let depth = previous(input.clipPosition, ${multisample ? 'sampleIndex' : '0u'});
   let z = input.clipPosition.z;
-  if (!throughGlass && (depth == 0.0 || select(z != depth, z >= depth, remaining))) { discard; }
+  if (!throughGlass && (depth == ${reversed ? '1.0' : '0.0'} || select(z != depth, z ${reversed ? '<=' : '>='} depth, remaining))) { discard; }
   return color;
 }`;
 }
@@ -124,6 +125,9 @@ function pipelineSet(renderer, batch, block, rows, compact, queued) {
   const code = layerSource(renderer, batch, block, rows, compact);
   const module = device.createShaderModule({ label: 'glaze-depth-layers', code: queued ? renderer.glassModule.queuedGlass(code) : code });
   const buffers = litVertexLayouts({ ...layerInputs(batch), waterVariant: batch.waterVariant });
+  const reversed = Boolean(renderer.reversedDepth);
+  const nearer = reversed ? 'greater' : 'less';
+  const farther = reversed ? 'less' : 'greater';
   function pipeline(search, remaining = false, direct = false, firstLayer = false, nearest = false) {
     return device.createRenderPipeline({
       label: search ? 'glaze-find-layer' : 'glaze-replay-layer', layout,
@@ -135,7 +139,7 @@ function pipelineSet(renderer, batch, block, rows, compact, queued) {
       },
       primitive: { topology: 'triangle-list', frontFace: batch.frontFace, cullMode: batch.cullMode },
       depthStencil: rows && search ? { format: renderer.depthFormat, depthWriteEnabled: false, depthCompare: 'always' } :
-        { format: search ? 'depth32float' : renderer.depthFormat, depthWriteEnabled: search || nearest, depthCompare: search ? 'greater' : 'less' },
+        { format: search ? 'depth32float' : renderer.depthFormat, depthWriteEnabled: search || nearest, depthCompare: search ? farther : nearer },
       multisample: { count: samples },
     });
   }
@@ -144,7 +148,7 @@ function pipelineSet(renderer, batch, block, rows, compact, queued) {
     vertex: { module, entryPoint: 'vertexMain', buffers },
     fragment: { module, entryPoint: 'exitSurface', targets: [{ format: 'rgba32float' }] },
     primitive: { topology: 'triangle-list', frontFace: batch.frontFace, cullMode: 'front' },
-    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' },
+    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: nearer },
   }) : null;
   return {
     group, exit, find: pipeline(true), replay: pipeline(false),
@@ -307,6 +311,9 @@ export class WebGpuDepthLayers {
       colorAttachments: [],
       depthStencilAttachment: { view: this.views[index], depthLoadOp: 'clear', depthClearValue, depthStoreOp: 'store' },
     });
+    const reversed = Boolean(renderer.reversedDepth);
+    const farDepth = reversed ? 0 : 1;
+    const nearDepth = reversed ? 1 : 0;
     const composite = last => encoder.beginRenderPass({
       colorAttachments: [{
         view: renderer.samples > 1 ? renderer.msaaColorView : destination,
@@ -314,7 +321,7 @@ export class WebGpuDepthLayers {
         loadOp: 'load', storeOp: last && renderer.samples > 1 ? 'discard' : 'store',
       }],
       depthStencilAttachment: volumes ?
-        { view: this.volumeDepth, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' } :
+        { view: this.volumeDepth, depthClearValue: farDepth, depthLoadOp: 'clear', depthStoreOp: 'discard' } :
         { view: renderer.msaaDepthView, depthReadOnly: true },
       timestampWrites: last && !renderer.hdr ? renderer.gpuTimer?.timestampWrites(false, true) : undefined,
     });
@@ -341,11 +348,11 @@ export class WebGpuDepthLayers {
       draw(pass, 'light', 0);
       return pass;
     }
-    searchPass(1, 1).end();
+    searchPass(1, farDepth).end();
     for (let layer = 0; layer < limit; layer++) {
       const slot = this.block ? layer % this.block.capacity : 0;
       if (this.block && !slot) encoder.clearBuffer(this.block.buffer);
-      const search = searchPass(layer % 2, 0);
+      const search = searchPass(layer % 2, nearDepth);
       if (slot) this.block.extract(search, slot);
       else draw(search, 'find', 1 - layer % 2);
       search.end();

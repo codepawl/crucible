@@ -172,7 +172,8 @@ export class WebGpuGlassPass {
     });
     this.shaderModule = device.createShaderModule({
       label: 'glaze-webgpu-glass-module',
-      code: createWebGpuOpaqueShader({ viewTransform: renderer.viewTransform, deformed: false, hasBaseMap: false, cascades: renderer.cascadeShader }) + GLASS_WGSL,
+      code: createWebGpuOpaqueShader({ viewTransform: renderer.viewTransform, deformed: false, hasBaseMap: false, cascades: renderer.cascadeShader, reversedDepth: renderer.reversedDepth })
+        + (renderer.reversedDepth ? GLASS_WGSL.replace('input.worldPosition + bent * thickness, 1.0', 'input.worldPosition + bent * thickness - frame.eyeAndExposure.xyz, 1.0') : GLASS_WGSL),
     });
     this.sampler = device.createSampler({ mipmapFilter: 'linear', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.pipelines = new Map();
@@ -232,7 +233,7 @@ export class WebGpuGlassPass {
       vertex: { module: this.shaderModule, entryPoint: 'vertexMain', buffers: [POSITION_LAYOUT, NORMAL_LAYOUT] },
       fragment: { module: this.shaderModule, entryPoint: 'glassFragmentMain', targets: [{ format: renderer.colorFormat }] },
       primitive: { topology: 'triangle-list', cullMode: batch.cullMode, frontFace: batch.frontFace },
-      depthStencil: { format: renderer.depthFormat, depthWriteEnabled: true, depthCompare: 'less' },
+      depthStencil: { format: renderer.depthFormat, depthWriteEnabled: true, depthCompare: renderer.reversedDepth ? 'greater' : 'less' },
       multisample: { count: renderer.samples },
     });
     this.pipelines.set(key, pipeline);

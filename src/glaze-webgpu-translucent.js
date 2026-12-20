@@ -40,10 +40,11 @@ export function translucentBlendMode(material) {
 }
 
 /** The colour blend and depth state of a lit pipeline in one mode, as WebGL2 sets them before each kind of draw. */
-export function litBlendState(blendMode) {
-  if (blendMode === 'opaque' || blendMode === 'cutout') return { blend: undefined, depthWriteEnabled: true, depthCompare: 'less' };
+export function litBlendState(blendMode, reversedDepth = false) {
+  const depthCompare = reversedDepth ? 'greater' : 'less';
+  if (blendMode === 'opaque' || blendMode === 'cutout') return { blend: undefined, depthWriteEnabled: true, depthCompare };
   const blend = blendMode.startsWith('add') ? ADDITIVE_BLEND : PREMULTIPLIED_BLEND;
-  return { blend, depthWriteEnabled: false, depthCompare: blendMode.endsWith('-overlay') ? 'always' : 'less' };
+  return { blend, depthWriteEnabled: false, depthCompare: blendMode.endsWith('-overlay') ? 'always' : depthCompare };
 }
 
 /** Why a part's blending stays on WebGL2, or nothing. */
