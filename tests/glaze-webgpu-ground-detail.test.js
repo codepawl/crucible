@@ -26,7 +26,7 @@ test('terrain and moss use the WebGPU renderer only for compatible materials', (
   for (const moss of [-1, 2, Infinity, '1']) assert.equal(supports({ moss }), false);
   for (const mossColor of [[1], [0, NaN, 1], null]) assert.equal(supports({ moss: 1, mossColor }), false);
   for (const tag of ['terrain', 'water', 'floor']) assert.equal(supports({ tag, moss: 0.5 }), false);
-  assert.equal(supports({ tag: 'grass' }), false);
+  assert.equal(supports({ tag: 'unknown' }), false);
   for (const field of ['normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap']) {
     const result = supportsWebGpuGlazeScene([part({ tag: 'terrain', [field]: {} })]);
     assert.match(result.reasons.join(' '), /terrain accepts only a base map/);

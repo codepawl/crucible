@@ -1037,6 +1037,60 @@ const PATCHED_SCENES = Object.freeze([
       partFields: [{ names: ['hill'], fields: { hillMesh: true }, materialFields: { splatPreset: true } }],
     }),
   },
+  // Foliage, grass, impostor tags, windScale, frame.wind and seamless loops (#4363).
+  {
+    name: 'tag-foliage-wind',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment.world = true;
+      return recipe;
+    },
+    patch: () => ({
+      partFields: [
+        { names: ['drum', 'core'], fields: { skyVisibilityRamp: true }, materialFields: { tag: 'foliage', color: [0.24, 0.44, 0.16], roughness: 0.75, doubleSided: true, windScale: 0.7 } },
+      ],
+      frame: { time: 1.4, wind: 0.85 },
+    }),
+  },
+  {
+    name: 'tag-grass-wind',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment.world = true;
+      return recipe;
+    },
+    patch: () => ({
+      partFields: [
+        { names: ['drum'], materialFields: { tag: 'grass', color: [0.26, 0.48, 0.14], roughness: 0.8, windScale: 1.2 } },
+        { names: ['core'], fields: { stripUvs: true }, materialFields: { tag: 'grass', color: [0.22, 0.44, 0.12], roughness: 0.8 } },
+      ],
+      frame: { time: 1.1, wind: 0.9 },
+    }),
+  },
+  {
+    name: 'tag-impostor',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment.world = true;
+      return recipe;
+    },
+    patch: () => ({
+      partFields: [
+        { names: ['drum'], fields: { impostorCard: { radius: 0.48, centerHeight: 0.55 } }, materialFields: { tag: 'impostor', color: [0.9, 0.95, 0.85], roughness: 0.75, alphaMode: 'mask', alphaCutoff: 0.45 } },
+      ],
+      frame: { time: 0.9, wind: 0.6 },
+    }),
+  },
+  {
+    name: 'seamless-loop-wind-sky',
+    recipe: () => waterScene({ plain: true }),
+    patch: () => ({
+      partFields: [
+        { names: ['rock-above'], materialFields: { tag: 'foliage', color: [0.25, 0.46, 0.18], roughness: 0.75, windScale: 0.9 } },
+      ],
+      frame: { time: 1.7, wind: 0.8, loop: { seconds: 4 } },
+    }),
+  },
 ]);
 
 // Vertex colours (#4490): the lamp look scene, whose floor sweep darkens round the lamp base through a vertex_color edit. Its screen space

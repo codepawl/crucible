@@ -20,6 +20,7 @@ import {
   gpuTextureUsageFlags,
 } from './glaze-webgpu-resources.js';
 import { createWebGpuOpaqueShader } from './glaze-webgpu-shaders.js';
+import { swayCullMargin } from './glaze-webgpu-foliage.js';
 import { litVertexStreams } from './glaze-webgpu-tangents.js';
 import { WEBGPU_WETNESS_SHADER } from './glaze-webgpu-wetness-wgsl.js';
 import {
@@ -459,10 +460,11 @@ export class WebGpuRenderPasses {
     const hasBaseMap = passKind === 'lit' ? true : batch.hasBaseMap;
     const reversed = Boolean(renderer.reversedDepth);
     const retro = batch.retro ?? 0;
-    const key = `${passKind}:${colorFormat}:${batch.frontFace}:${batch.cullMode}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}`;
+    const canopy = batch.canopy ?? 0;
+    const key = `${passKind}:${colorFormat}:${batch.frontFace}:${batch.cullMode}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}:${canopy}`;
     if (this.passPipelines.has(key)) return { key, pipeline: this.passPipelines.get(key), hasBaseMap };
 
-    const moduleKey = `${passKind}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}`;
+    const moduleKey = `${passKind}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}:${canopy}`;
     let shaderModule = this.passModules.get(moduleKey);
     if (!shaderModule) {
       shaderModule = this.device.createShaderModule({
@@ -487,6 +489,7 @@ export class WebGpuRenderPasses {
           cutout: false,
           reversedDepth: reversed,
           retro,
+          canopy,
           water: waterVariant > 0 ? renderer.waterModule.waterShaderParts({ surface: waterVariant === 2, cascaded: Boolean(renderer.cascadeShader) }) : null,
           pass: passShaderParts(passKind),
         }),
@@ -501,6 +504,7 @@ export class WebGpuRenderPasses {
       groundVisibility: batch.groundVisibility,
       wear: Boolean(batch.wear),
       waterVariant,
+      canopy,
     });
     const pipeline = this.device.createRenderPipeline({
       label: `glaze-webgpu-pass-pipeline-${passKind}`,
@@ -609,7 +613,7 @@ export class WebGpuRenderPasses {
         ? { ...litVertexStreams(batch), withUv: true }
         : litVertexStreams(batch);
 
-      if (isIdPass || !renderer.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.hasAssembly) {
+      if (isIdPass || !renderer.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.hasAssembly || batch.canopy >= 3) {
         pass.setBindGroup(1, resources.identityGroup);
         drawCalls += drawIndexedGeometry(pass, batch, batch.instanceCount, 0, streams);
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
@@ -621,6 +625,7 @@ export class WebGpuRenderPasses {
         instanceCount: batch.instanceCount,
         stride: WEBGPU_INSTANCE_FLOATS,
         bounds: batch.bounds,
+        margin: swayCullMargin(batch, renderer),
         levelErrors: batch.levelErrors,
         planes: renderer.frustumPlanes,
         viewProjection: renderer.viewProjection,

@@ -3,6 +3,7 @@
 // src/retro-shader.js, src/world-material-shader.js (fire/smoke), src/assembly.js and src/shaders.js.
 
 import { MAX_POINT_LIGHTS } from './light-limits.js';
+import { writeWindAndLoopUniforms } from './glaze-webgpu-foliage.js';
 
 export const HAIR_TAG_CODE = 14;
 export const DEFAULT_ARMOR_COLOR = Object.freeze([0.53, 0.39, 0.24]);
@@ -70,8 +71,8 @@ export function assemblyRefusal(part) {
   return null;
 }
 
-/** Writes armor, inspection, explosion and assembly uniforms into the frame uniform block. */
-export function writeTagAndDeformUniforms(floats, offsets, frame, environment, assemblyAmount) {
+/** Writes armor, inspection, explosion, assembly, wind and loop uniforms into the frame uniform block. */
+export function writeTagAndDeformUniforms(floats, offsets, frame, environment, assemblyAmount, renderer = null) {
   const armorColor = frame.armorColor ?? DEFAULT_ARMOR_COLOR;
   const armorSurface = frame.armorSurface ?? DEFAULT_ARMOR_SURFACE;
   const explosionCenter = environment.explosionCenter ?? [0, 0, 0];
@@ -88,7 +89,7 @@ export function writeTagAndDeformUniforms(floats, offsets, frame, environment, a
   floats[offsets.explosionCenter] = explosionCenter[0];
   floats[offsets.explosionCenter + 1] = explosionCenter[1];
   floats[offsets.explosionCenter + 2] = explosionCenter[2];
-  floats[offsets.explosionCenter + 3] = 0;
+  writeWindAndLoopUniforms(floats, offsets, frame, renderer);
 }
 
 export const TAG_UNIFORMS_STRUCT_WGSL = `  armorColorAndInspection: vec4<f32>,
@@ -113,7 +114,7 @@ export const EXPLOSION_VERTEX_WGSL = `  let instanceTag = instance.surfaceAndFla
 `;
 
 /** World position binding plus assembly and explosion deformations; keeps `var world = ...` for water batches. */
-export function worldDeformVertexWgsl(modelExpr, mutable) {
+export function worldDeformVertexWgsl(modelExpr, mutable, windExpr = '') {
   if (mutable) {
     return `  var world = ${modelExpr};
   let assemblyAmount = frame.armorSurfaceAndDeform.w;
@@ -130,8 +131,9 @@ export function worldDeformVertexWgsl(modelExpr, mutable) {
   );
 `;
   }
+  const finalWorld = windExpr ? `vec4<f32>(explodedWorld.xyz + ${windExpr}, explodedWorld.w)` : 'explodedWorld';
   return `  let rawWorld = ${modelExpr};
-${ASSEMBLY_VERTEX_WGSL}${EXPLOSION_VERTEX_WGSL}  let world = explodedWorld;
+${ASSEMBLY_VERTEX_WGSL}${EXPLOSION_VERTEX_WGSL}  let world = ${finalWorld};
 `;
 }
 

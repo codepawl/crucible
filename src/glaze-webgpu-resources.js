@@ -7,6 +7,7 @@ import { SHEEN_INSTANCE_OFFSET, sheenLobeValues } from './glaze-webgpu-sheen.js'
 import { LIGHT_LINK_INSTANCE_OFFSET, lightLinkValues } from './glaze-webgpu-light-links.js';
 import { SUBSURFACE_INSTANCE_FLOATS, SUBSURFACE_INSTANCE_OFFSET, subsurfaceLobeValues } from './glaze-webgpu-subsurface.js';
 import { HAIR_TAG_CODE } from './glaze-webgpu-tags.js';
+import { IMPOSTOR_TAG_CODE } from './glaze-webgpu-foliage.js';
 
 const DEFAULT_MOSS_COLOR = [0.05, 0.085, 0.02];
 export const MOSS_INSTANCE_OFFSET = SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS;
@@ -166,7 +167,7 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
       changed = writeInstanceSlot(target, offset + 24, SCRATCH_NORMAL_MATRIX[6]) || changed;
       changed = writeInstanceSlot(target, offset + 25, SCRATCH_NORMAL_MATRIX[7]) || changed;
       changed = writeInstanceSlot(target, offset + 26, SCRATCH_NORMAL_MATRIX[8]) || changed;
-      changed = writeInstanceSlot(target, offset + 27, 0) || changed;
+      changed = writeInstanceSlot(target, offset + 27, material.windScale ?? 1) || changed;
     }
   }
   const color = material.color ?? [0.8, 0.8, 0.8];
@@ -177,7 +178,7 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   changed = writeInstanceSlot(target, offset + 31, material.metallic ?? 0) || changed;
   changed = writeInstanceSlot(target, offset + 32, material.roughness ?? 0.5) || changed;
   changed = writeInstanceSlot(target, offset + 33, material.emission ?? 0) || changed;
-  changed = writeInstanceSlot(target, offset + 34, materialTags[material.tag] ?? (material.tag === 'hair' ? HAIR_TAG_CODE : 0)) || changed;
+  changed = writeInstanceSlot(target, offset + 34, materialTags[material.tag] ?? (material.tag === 'hair' ? HAIR_TAG_CODE : (material.tag === 'impostor' ? IMPOSTOR_TAG_CODE : 0))) || changed;
   changed = writeInstanceSlot(target, offset + 35, part.receiveShadow === false ? 1 : 0) || changed;
   changed = writeInstanceSlot(target, offset + 36, emissiveColor[0]) || changed;
   changed = writeInstanceSlot(target, offset + 37, emissiveColor[1]) || changed;
