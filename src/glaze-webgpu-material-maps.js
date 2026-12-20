@@ -46,10 +46,10 @@ export function hasMaterialMaps(material) {
 }
 
 /** The reason one descriptor cannot be drawn exactly as WebGL2 draws it, or null. */
-export function materialMapRefusal(descriptor, maxAnisotropy = MAXIMUM_ANISOTROPY) {
+export function materialMapRefusal(descriptor, maxAnisotropy = MAXIMUM_ANISOTROPY, secondUv = false) {
   if (isEmpty(descriptor)) return null;
   if (descriptor.image?.compressed) return 'precompressed (KTX2) texture images require WebGL2 (#4360)';
-  if ((descriptor.uvChannel ?? 0) !== 0) return 'a texture on UV channel 1 requires WebGL2 (#4360)';
+  if ((descriptor.uvChannel ?? 0) !== 0 && !(secondUv && descriptor.uvChannel === 1)) return 'this texture cannot use UV channel 1 on WebGPU (#4360)';
   // WebGL2 applies anisotropy only when both spatial filters are linear.
   // WebGPU also requires a linear mip filter for anisotropy above one.
   if (descriptor.minFilter === LINEAR_MIPMAP_NEAREST && descriptor.magFilter !== NEAREST && maxAnisotropy > 1) {
@@ -97,21 +97,22 @@ export function bakesNormalSpread(descriptor, isNormalMap) {
 }
 
 /**
- * [normalScale x, normalScale y, occlusionStrength, 0, hasNormalMap, hasMetallicRoughnessMap, hasOcclusionMap, hasEmissiveMap,
+ * [normalScale x, normalScale y, occlusionStrength, baseUvChannel, hasNormalMap, hasMetallicRoughnessMap, hasOcclusionMap, hasEmissiveMap,
  * boxMapScale, boxMapAxis, 0, 0, then 4 height floats and 8 detail floats]. A boxMapScale above 0 projects the colour, normal, metallic-roughness and emissive maps along
  * the object axes instead of reading UVs, as the WebGL2 shader does (src/shaders.js, sampleBox); pattern materials use it.
  */
 export function packMaterialMapParameters(material, target = new Float32Array(MATERIAL_MAP_PARAMETER_FLOATS)) {
-  const [, normal, metallicRoughness, occlusion, emissive] = materialMapDescriptors(material);
+  const [color, normal, metallicRoughness, occlusion, emissive] = materialMapDescriptors(material);
   const normalScale = material?.normalScale ?? [1, 1];
   target[0] = normalScale[0];
   target[1] = normalScale[1];
   target[2] = material?.occlusionStrength ?? 1;
-  target[3] = 0;
-  target[4] = normal ? 1 : 0;
-  target[5] = metallicRoughness ? 1 : 0;
-  target[6] = occlusion ? 1 : 0;
-  target[7] = emissive ? 1 : 0;
+  // The spare scale component selects the base UV. The four other flags match WebGL2: 0 absent, 1 UV0, 2 UV1.
+  target[3] = color?.uvChannel ?? 0;
+  target[4] = normal ? 1 + (normal.uvChannel ?? 0) : 0;
+  target[5] = metallicRoughness ? 1 + (metallicRoughness.uvChannel ?? 0) : 0;
+  target[6] = occlusion ? 1 + (occlusion.uvChannel ?? 0) : 0;
+  target[7] = emissive ? 1 + (emissive.uvChannel ?? 0) : 0;
   target[8] = material?.boxMapScale ?? 0;
   target[9] = material?.boxMapAxis ?? 1;
   target[10] = 0;

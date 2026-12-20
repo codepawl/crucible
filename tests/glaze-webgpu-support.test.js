@@ -388,3 +388,22 @@ test('nearest mip selection can run on WebGPU when the sampler needs no anisotro
     assert.match(supportsWebGpuGlazeScene([plainPart], { maxAnisotropy }).reason, /maxAnisotropy/);
   }
 });
+
+test('UV1 needs one pair per vertex on every geometry that the material draws', () => {
+  const geometry = { ...plainPart.geometry, lightUvs: new Float32Array(6) };
+  const descriptor = { image: { width: 2, height: 2 }, uvChannel: 1 };
+  for (const field of ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap']) {
+    const material = { ...plainPart.material, [field]: descriptor };
+    const part = { ...plainPart, geometry, material };
+    assert.equal(supportsWebGpuGlazeScene([part]).supported, true, field);
+    assert.equal(supportsWebGpuGlazeScene([{ ...part, lods: [{ geometry }] }]).supported, true, field);
+    for (const patch of [
+      { geometry: { ...geometry, lightUvs: new Float32Array(4) } },
+      { lods: [{ geometry: plainPart.geometry }] },
+      { material: { ...material, [field]: { ...descriptor, uvChannel: 2 } } },
+      { material: { ...material, boxMapScale: 1 } },
+    ]) {
+      assert.match(supportsWebGpuGlazeScene([{ ...part, ...patch }]).reason, /#4360/);
+    }
+  }
+});

@@ -59,7 +59,8 @@ export function createMaterialBindGroup(renderer, uploads, parametersBuffer, hei
 /** What the renderer needs of one material: its bind group (the shared default when it has no maps) and which optional shader parts the group carries. */
 export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   if (!hasMaterialMaps(material)) return { bindGroup: renderer.defaultMaterialBindGroup, hasMaterialMaps: false, hasColorMap: false, hasHeight: false, hasLightMap: false };
-  const uploads = materialMapDescriptors(material).map((descriptor, slot) => uploadMap(descriptor, slot === 1));
+  const descriptors = materialMapDescriptors(material);
+  const uploads = descriptors.map((descriptor, slot) => uploadMap(descriptor, slot === 1));
   const parameters = packMaterialParameters(material);
   const heightUpload = uploadHeightMap(material, uploadMap, parameters);
   const detailUpload = uploadMap(material.detailNormalMap, true);
@@ -74,6 +75,7 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
     hasColorMap: Boolean(uploads[0]),
     hasHeight: Boolean(heightUpload),
     hasDetail: Boolean(detailUpload),
-    hasLightMap: Boolean(lightUpload),
+    // The light map pipeline already binds the second UV stream. Its radiance flag stays off without a bake.
+    hasLightMap: Boolean(lightUpload) || descriptors.some(map => map?.uvChannel === 1),
   };
 }
