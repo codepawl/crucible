@@ -28,6 +28,15 @@ test('thin clear glass on an hdr renderer is drawn by WebGPU', () => {
   assert.equal(supportsWebGpuGlazeScene([glassPart(attenuated)], { hdr: true, samples: 4 }).supported, true);
 });
 
+test('the public WebGPU renderer accepts glass boundaries in either depth mode', () => {
+  const pane = glassPart({ ...clearGlass, thickness: 0.1, glassBoundary: 'solidify', dielectricPriority: 3 });
+  for (const mode of ['realtime', 'accurate']) {
+    const resolveCoplanar = Object.assign(() => {}, { mode });
+    const result = supportsWebGpuGlazeScene([pane], { hdr: true, samples: 4, resolveCoplanar });
+    assert.equal(result.supported, true, result.reason);
+  }
+});
+
 test('glass the thin glass pass does not draw keeps the scene on WebGL2 with its reason', () => {
   const cases = [
     [{ thickness: 0.2 }, /thick body/],

@@ -36,9 +36,9 @@ export function rayTriangle(wgsl, winding = false) {
     vec2 p = vec2(dot(pa, axisX), dot(pa, axisY));
     vec2 q = vec2(dot(pb, axisX), dot(pb, axisY));
     vec2 r = vec2(dot(pc, axisX), dot(pc, axisY));
-    float wa = q.x * r.y - q.y * r.x;
-    float wb = r.x * p.y - r.y * p.x;
-    float wc = p.x * q.y - p.y * q.x;
+    float wa = projectedEdge(q, r);
+    float wb = projectedEdge(r, p);
+    float wc = projectedEdge(p, q);
     if (min(wa, min(wb, wc)) < 0.0 && max(wa, max(wb, wc)) > 0.0) { continue; }
     float area = wa + wb + wc;
     if (area == 0.0) { continue; }
@@ -49,10 +49,26 @@ export function rayTriangle(wgsl, winding = false) {
 }
 
 export function rayHelpers(wgsl) {
+  // A fused multiply-add can round opposite edge orders to the same
+  // sign. Evaluate the same products in the same order on both triangles.
+  const edge = shaderBody(`
+  bool reverseEdge = a.x > b.x || (a.x == b.x && a.y > b.y);
+  vec2 first = a;
+  vec2 second = b;
+  if (reverseEdge) {
+    first = b;
+    second = a;
+  }
+  float determinantValue = first.x * second.y - first.y * second.x;
+  if (reverseEdge) { return -determinantValue; }
+  return determinantValue;
+}`, wgsl);
   return wgsl ? `
+fn projectedEdge(a: vec2<f32>, b: vec2<f32>) -> f32 {${edge}
 fn treeNode(index: i32) -> vec4<f32> { return rayTree[u32(index)]; }
 fn rayBias(point: vec3<f32>) -> f32 { return max(0.00001, length(point)) * 0.00000048; }
 ` : `
+float projectedEdge(vec2 a, vec2 b) {${edge}
 float rayBias(vec3 point) { return max(0.00001, length(point)) * 0.00000048; }
 `;
 }
@@ -270,7 +286,24 @@ GlassWork advanceGlass(GlassWork work) {
       origin = point + face * bias;
       continue;
     }
-    if (treeNode(base + body * 6 - 5).w < 0.0) {
+    vec4 surfaceCenter = treeNode(base + body * 6 - 5);
+    if (surfaceCenter.w == 1.0 && medium == 0 && afterId == body && limits.y >= treeNode(2).z) {
+      float radius = treeNode(base + body * 6 - 3).w;
+      if (radius > 0.0) {
+        // The sphere has the same angle at entry and exit. Reuse the
+        // incident cosine so a near-tangent ray cannot become trapped
+        // by a second, rounded evaluation of Snell's law.
+        float incidentCosine = max(0.0, -dot(face, direction));
+        float insideCosine = max(0.0, -dot(face, bent));
+        vec3 exitNormal = normalize(face + 2.0 * insideCosine * bent);
+        direction = normalize(toIor * bent + (incidentCosine - toIor * insideCosine) * exitNormal);
+        origin = surfaceCenter.xyz + (radius + bias) * exitNormal;
+        tint *= exp(treeNode(base + body * 6 - 1).xyz * (2.0 * radius * insideCosine));
+        if (!initial) { tint *= treeNode(base + body * 6).xyz; }
+        continue;
+      }
+    }
+    if (surfaceCenter.w < 0.0) {
       vec4 sheet = treeNode(base + body * 6 - 1);
       float cosine = abs(dot(direction, smoothNormal));
       float ratio = fromIor / sheet.w;

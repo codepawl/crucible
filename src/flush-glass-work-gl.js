@@ -43,19 +43,22 @@ export function waveReader(source) {
 uniform highp sampler2DArray glassQueue;
 uniform highp ivec4 workRegion;
 GlassPath queuedPath(vec3 position, vec3 view, vec3 normal, int shell) {
+  vec4 startPoint = vec4(eye, 0.0);
+  vec4 startRay = vec4(-view, 0.0);
+  vec4 startLight = vec4(1.0, 1.0, 1.0, 0.0);
   ivec2 pixel = ivec2(gl_FragCoord.xy) - workRegion.xy;
   if (all(greaterThanEqual(pixel, ivec2(0))) && all(lessThan(pixel, workRegion.zw))) {
     vec4 point = texelFetch(glassQueue, ivec3(pixel, 0), 0);
     vec4 tint = texelFetch(glassQueue, ivec3(pixel, 2), 0);
     if (point.w > 0.0) {
       if (int(point.w) != shell) discard;
-      if (tint.w < 0.0) {
-        return continueGlass(position, normal, shell, point, texelFetch(glassQueue, ivec3(pixel, 1), 0), tint);
-      }
-      return GlassPath(point.xyz, texelFetch(glassQueue, ivec3(pixel, 1), 0).xyz, tint.xyz);
+      startPoint = point;
+      startRay = texelFetch(glassQueue, ivec3(pixel, 1), 0);
+      startLight = tint;
+      if (tint.w == 2.0) return GlassPath(point.xyz, startRay.xyz, tint.xyz);
     }
   }
-  return throughVolumes(position, view, normal, shell);
+  return continueGlass(position, normal, shell, startPoint, startRay, startLight);
 }
 void main() {`).replace('GlassPath path = throughVolumes(', 'GlassPath path = queuedPath(');
 }

@@ -113,6 +113,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   thickness: DRAWN,
   attenuationColor: DRAWN,
   attenuationDistance: DRAWN,
+  glassBoundary: DRAWN,
+  dielectricPriority: DRAWN,
   mediumContinues: refuse('mediumContinues (a glass cap with no back face) requires WebGL2 (#4363)', value => isEmpty(value) || value === false),
   dispersion: refuse('dispersion requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   // The coat strength and roughness ride in the instance record (src/glaze-webgpu-surface-lobes.js). The coat textures

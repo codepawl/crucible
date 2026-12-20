@@ -136,6 +136,19 @@ test('volume headers preserve affine transforms, shell addresses, budgets and ti
   assert.equal(cached([shell], assert.fail)[11], 0);
 });
 
+test('only separated round spheres can skip the interior traversal', () => {
+  const geometry = sphere(12, 8);
+  const material = { transmission: 1, thickness: 1 };
+  const parts = [0, 2, 5].map(x => {
+    const matrix = mat4.create();
+    matrix[12] = x;
+    return { matrix, geometry, source: { matrix, geometry, material } };
+  });
+  const tree = glassTree(parts, true, assert.fail);
+  const start = tree[11] * 4;
+  assert.deepEqual(parts.map((_, i) => tree[start + 15 + 24 * i]), [0, 0, 1]);
+});
+
 test('a thousand mesh instances share a single local tree with stable material precedence', () => {
   const geometry = box(0);
   const cached = cachedGlassTree(false);

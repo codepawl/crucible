@@ -68,6 +68,9 @@ export function queuedGlass(source) {
   const read = `
 @group(3) @binding(9) var<storage, read> glassQueue: array<vec4<f32>>;
 fn queuedPath(input: VertexOutput, position: vec3<f32>, view: vec3<f32>, normal: vec3<f32>, shell: i32) -> GlassPath {
+  var startPoint = vec4<f32>(frame.eyeAndExposure.xyz, 0.0);
+  var startRay = vec4<f32>(-view, 0.0);
+  var startLight = vec4<f32>(1.0, 1.0, 1.0, 0.0);
   let region = vec4<i32>(glassQueue[0]);
   let pixel = vec2<i32>(input.clipPosition.xy) - region.xy;
   if (all(pixel >= vec2<i32>(0)) && all(pixel < region.zw)) {
@@ -76,13 +79,13 @@ fn queuedPath(input: VertexOutput, position: vec3<f32>, view: vec3<f32>, normal:
     let tint = glassQueue[address + 2u];
     if (point.w > 0.0) {
       if (i32(point.w) != shell) { discard; }
-      if (tint.w < 0.0) {
-        return continueGlass(position, normal, shell, point, glassQueue[address + 1u], tint);
-      }
-      return GlassPath(point.xyz, glassQueue[address + 1u].xyz, tint.xyz);
+      startPoint = point;
+      startRay = glassQueue[address + 1u];
+      startLight = tint;
+      if (tint.w == 2.0) { return GlassPath(point.xyz, startRay.xyz, tint.xyz); }
     }
   }
-  return throughVolumes(position, view, normal, shell);
+  return continueGlass(position, normal, shell, startPoint, startRay, startLight);
 }`;
   return source.replace('let path = throughVolumes(', 'let path = queuedPath(input, ') + read;
 }

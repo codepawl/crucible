@@ -170,6 +170,34 @@ async function exerciseLayers(extended) {
                 const key = glassBoundary === 'thin' ? 'thin' : 'solidified';
                 if (result.layers.volumeInfo?.[key] !== 1) throw Error('Missing ' + glassBoundary);
               }
+              // Two overlapping shells of one mesh enclose one continuous
+              // medium. A parity test would turn the overlap into a cavity.
+              const cube = box(0);
+              const offset = 0.25;
+              const positions = new Float32Array([...cube.positions, ...cube.positions]);
+              for (let i = 0; i < cube.positions.length; i++) positions[i] += offset;
+              const indices = new Uint32Array([...cube.indices, ...Array.from(cube.indices, i => i + cube.positions.length / 3)]);
+              const normals = new Float32Array([...cube.normals, ...cube.normals]);
+              const medium = { ...tinted, attenuationColor: [0.15, 1, 1], attenuationDistance: 1 };
+              const merged = { ...clear, material: medium, geometry: cube, matrix: identity() };
+              const depth = Math.max(...cube.positions) - Math.min(...cube.positions);
+              merged.matrix[10] = (depth + offset) / depth;
+              merged.matrix[14] = offset / 2;
+              const union = await draw(native, mode, [backdrop, merged]);
+              const crossed = await draw(native, mode, [backdrop, { ...merged, geometry: { positions, indices, normals }, matrix: identity() }]);
+              check(crossed, 'Winding');
+              // Include the shared triangle diagonal where fused products
+              // can otherwise reject both triangles on one backend.
+              for (let i = middle; i < middle + 32; i += 4) {
+                if (Math.abs(union.pixels[i] - crossed.pixels[i]) > 3) {
+                  throw Error('Incorrect optical distance through overlap ' + [native, mode, i, union.pixels[i], crossed.pixels[i]]);
+                }
+              }
+              const hole = { ...cube, indices: cube.indices.slice(6) };
+              const repaired = await draw(native, mode, [backdrop, { ...merged, geometry: hole }]);
+              if (repaired.layers.volumeInfo?.repaired !== 1 || Math.abs(repaired.pixels[middle] - union.pixels[middle]) > 3) {
+                throw Error('Repair changed the optical distance');
+              }
               results.push(deep.layers);
               continue;
             }

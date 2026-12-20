@@ -1,3 +1,5 @@
+import { glassSphereRadius } from './primitive-depth.js';
+
 // Two RGBA texels per branching node. The skip address makes both levels
 // stackless. Each mesh has one object-space tree shared by all instances.
 function bounds(items, first, last) {
@@ -88,6 +90,21 @@ function worldBox(volume, mesh, id) {
   return { low, high, id, size: (high[0] - low[0]) * (high[1] - low[1]) * (high[2] - low[2]) };
 }
 
+// A separate sphere in air admits an exact entry-to-exit chord. Exclude
+// touching bounds too, since those must participate in priority resolution.
+function isolated(body, data, start) {
+  for (let node = start; node < data.length;) {
+    const skip = data[node + 7] * 4;
+    let outside = false;
+    for (let axis = 0; axis < 3; axis++) {
+      if (body.low[axis] > data[node + 4 + axis] || body.high[axis] < data[node + axis]) outside = true;
+    }
+    if (!outside && data[node + 3] && data[node + 3] !== body.id) return false;
+    node = outside ? skip : node + 8;
+  }
+  return true;
+}
+
 export function volumeHierarchy(volumes, accurate, normalsFor, history) {
   const control = 4 + 24 * volumes.length;
   const data = Array(control + 4).fill(0);
@@ -139,6 +156,12 @@ export function volumeHierarchy(volumes, accurate, normalsFor, history) {
   data[3] = accurate ? 64 : 24;
   data[control] = data.length / 4;
   const root = build(data, bodies, 0, bodies.length, false);
+  for (const body of bodies) {
+    const volume = volumes[body.id - 1];
+    if (bodies.length < 2 || !volume.analytic) continue;
+    const radius = glassSphereRadius(volume.view);
+    if (radius && isolated(body, data, data[control] * 4)) data[4 + (body.id - 1) * 24 + 11] = radius;
+  }
   const total = bodies.reduce((sum, body) => sum + body.size, 0);
   const extent = root.high.reduce((size, value, axis) => size * (value - root.low[axis]), 1);
   data[control + 1] = data.length / 4;
