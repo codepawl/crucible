@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createWebGpuFlipMesh } from '../src/glaze-webgpu.js';
+
+const particles = { size: 65 * 32 };
+const options = { size: [18, 20, 24], origin: [0, 0, 0], particles, cellSize: .003, radius: .006 };
+
+test('keep the reconstruction in world space and bound memory and support', () => {
+  assert.throws(() => createWebGpuFlipMesh(null, { ...options, eye: [0, 1, 2] }), /unsupported/);
+  for (const invalid of [
+    { size: [5, 2, 4] }, { size: [512, 512, 512] }, { origin: [0, 0, NaN] },
+    { radius: .001 }, { capacity: 0 }, { level: 0 }, { particles: { size: 33 } },
+    { minimumSpeed: -1 }, { exposure: Infinity },
+  ]) assert.throws(() => createWebGpuFlipMesh(null, { ...options, ...invalid }), RangeError);
+});
+
+test('extract once, reuse indexed geometry across views and preserve caller particles', context => {
+  const saved = globalThis.GPUBufferUsage;
+  context.after(() => {
+    if (saved === undefined) delete globalThis.GPUBufferUsage;
+    else globalThis.GPUBufferUsage = saved;
+  });
+  globalThis.GPUBufferUsage = { STORAGE: 1, UNIFORM: 2, COPY_SRC: 4, COPY_DST: 8, VERTEX: 16, INDEX: 32, INDIRECT: 64 };
+  const freed = new Set(), dispatches = [], draws = [], cleared = [];
+  let stage;
+  const device = {
+    queue: { writeBuffer() {} },
+    createShaderModule({ code }) { assert.doesNotMatch(code, /camera|projection|viewport/i); },
+    createComputePipeline: ({ compute }) => ({ ...compute, getBindGroupLayout() {} }),
+    createBuffer: descriptor => ({ ...descriptor, destroy() { freed.add(this); } }),
+    createBindGroup() {},
+  };
+  const mesh = createWebGpuFlipMesh(device, options);
+  const pass = {
+    setPipeline(pipeline) { stage = pipeline.entryPoint; },
+    setBindGroup() {},
+    dispatchWorkgroups(...groups) { dispatches.push([stage, ...groups]); },
+    end() {},
+    setVertexBuffer(slot, buffer) { assert.equal(buffer, mesh.vertices); },
+    setIndexBuffer(buffer, type) {
+      assert.equal(buffer, mesh.indices);
+      assert.equal(type, 'uint32');
+    },
+    drawIndexedIndirect(buffer) { draws.push(buffer); },
+  };
+  mesh.update({ clearBuffer: buffer => cleared.push(buffer), beginComputePass: () => pass });
+  mesh.draw(pass);
+  mesh.draw(pass);
+  assert.deepEqual(dispatches, [['splat', 2], ['extract', 3, 5, 6], ['connect', 3, 5, 6], ['finish', 1]]);
+  assert.deepEqual(draws, [mesh.indirect, mesh.indirect]);
+  assert.equal(cleared[1], mesh.indirect);
+  mesh.dispose();
+  assert.equal(freed.size, 6);
+});

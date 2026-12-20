@@ -1,0 +1,192 @@
+import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
+
+const kernel = `
+struct Settings { size:vec3u, cell:f32, origin:vec3f, radius:f32, level:f32, exposure:f32, speed:f32 }
+struct Marker { position:vec4f, velocity:vec4f }
+struct Vertex { position:vec4f, normal:vec4f }
+struct Draw { count:atomic<u32>, instances:u32, first:u32, base:u32, start:u32, vertices:atomic<u32>, overflow:atomic<u32> }
+@group(0) @binding(0) var<uniform> grid:Settings;
+@group(0) @binding(1) var<storage,read> markers:array<Marker>;
+@group(0) @binding(2) var<storage,read_write> density:array<atomic<u32>>;
+@group(0) @binding(3) var<storage,read_write> lookup:array<u32>;
+@group(0) @binding(4) var<storage,read_write> vertices:array<Vertex>;
+@group(0) @binding(5) var<storage,read_write> indices:array<u32>;
+@group(0) @binding(6) var<storage,read_write> draw:Draw;
+fn address(coordinate:vec3u)->u32{return coordinate.x+grid.size.x*(coordinate.y+coordinate.z*grid.size.y);}
+fn value(i:u32)->f32{return f32(atomicLoad(&density[i]))/1024.;}
+fn corner(i:u32)->vec3u{return vec3u(i&1u,(i>>1u)&1u,i>>2u);}
+@compute @workgroup_size(64)
+fn splat(@builtin(global_invocation_id) id:vec3u){
+ if(id.x>=arrayLength(&markers)){return;}
+ let marker=markers[id.x];
+ let center=(marker.position.xyz-grid.origin)/grid.cell;
+ let speed=length(marker.velocity.xyz);
+ if(speed<grid.speed||any(center<vec3f(0.))||any(center>=vec3f(grid.size))){return;}
+ let tangent=marker.velocity.xyz/max(.00001,speed);
+ let radius=grid.radius/grid.cell;
+ let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell);
+ let bounds=vec3f(radius)+abs(tangent)*extent;
+ let low=max(vec3i(1),vec3i(floor(center-bounds)));
+ let high=min(vec3i(grid.size)-2,vec3i(ceil(center+bounds)));
+ for(var z=low.z;z<=high.z;z++){
+  for(var y=low.y;y<=high.y;y++){
+   for(var x=low.x;x<=high.x;x++){
+    let coordinate=vec3u(u32(x),u32(y),u32(z));
+    let delta=vec3f(coordinate)-center;
+    let axial=dot(delta,tangent);
+    let radial=delta-axial*tangent;
+    let ratio=axial/extent;
+    let weight=1.-dot(radial,radial)/(radius*radius)-ratio*ratio*ratio*ratio;
+    if(weight>0.){atomicAdd(&density[address(coordinate)],u32(round(1024.*weight*weight*weight)));}
+   }
+  }
+ }
+}
+// Surface nets place one vertex at the mean of the crossing points in a cell.
+@compute @workgroup_size(8,4,4)
+fn extract(@builtin(global_invocation_id) coordinate:vec3u){
+ if(any(coordinate+1u>=grid.size)){return;}
+ let i=address(coordinate);
+ var samples:array<f32,8>;
+ var mask=0u;
+ for(var j=0u;j<8u;j++){
+  samples[j]=value(address(coordinate+corner(j)));
+  if(samples[j]>=grid.level){mask|=1u<<j;}
+ }
+ if(mask==0u||mask==255u){return;}
+ let slot=atomicAdd(&draw.vertices,1u);
+ if(slot>=arrayLength(&vertices)){atomicStore(&draw.overflow,1u);return;}
+ lookup[i]=slot;
+ var sum=vec3f(0.);
+ var count=0.;
+ var normal=vec3f(0.);
+ for(var j=0u;j<8u;j++){
+  let base=vec3f(corner(j));
+
+  for(var axis=0u;axis<3u;axis++){
+   let other=j|(1u<<axis);
+   let a=samples[j];
+   let b=samples[other];
+   if((a>=grid.level)!=(b>=grid.level)){
+    sum+=mix(base,vec3f(corner(other)),(grid.level-a)/(b-a));
+    count+=1.;
+   }
+  }
+ }
+ let local=sum/count;
+ let position=grid.origin+(vec3f(coordinate)+local)*grid.cell;
+ let stride=vec3u(1,grid.size.x,grid.size.x*grid.size.y);
+ for(var j=0u;j<8u;j++){
+  let delta=corner(j);
+  let point=coordinate+delta;
+  let at=address(point);
+  let factors=select(1.-local,local,delta==vec3u(1));
+  let weight=factors.x*factors.y*factors.z;
+  for(var axis=0u;axis<3u;axis++){
+   let low=at-select(0u,stride[axis],point[axis]>0u);
+   let high=at+select(0u,stride[axis],point[axis]+1u<grid.size[axis]);
+   normal[axis]+=weight*(value(low)-value(high));
+  }
+ }
+ vertices[slot]=Vertex(vec4f(position,1.),vec4f(normal/max(.00001,length(normal)),0.));
+}
+// Emit each quad once, around the positive edge of its lowest grid point.
+@compute @workgroup_size(8,4,4)
+fn connect(@builtin(global_invocation_id) coordinate:vec3u){
+ if(any(coordinate<vec3u(1))||any(coordinate+1u>=grid.size)){return;}
+ let i=address(coordinate);
+ let inside=value(i)>=grid.level;
+ let stride=vec3u(1,grid.size.x,grid.size.x*grid.size.y);
+ for(var axis=0u;axis<3u;axis++){
+  if(inside==(value(i+stride[axis])>=grid.level)){continue;}
+  let a=stride[(axis+1u)%3u];
+  let b=stride[(axis+2u)%3u];
+  let start=atomicAdd(&draw.count,6u);
+  if(start+6u>arrayLength(&indices)){atomicStore(&draw.overflow,1u);return;}
+  let first=lookup[i];
+  let second=lookup[i-select(b,a,inside)];
+  let third=lookup[i-a-b];
+  let fourth=lookup[i-select(a,b,inside)];
+  indices[start]=first;
+  indices[start+1u]=second;
+  indices[start+2u]=third;
+  indices[start+3u]=first;
+  indices[start+4u]=third;
+  indices[start+5u]=fourth;
+ }
+}
+@compute @workgroup_size(1)
+fn finish(){
+ draw.instances=1u;
+ if(atomicLoad(&draw.overflow)!=0u){atomicStore(&draw.count,0u);}
+}
+`;
+
+export function createWebGpuFlipMesh(device, options) {
+  rejectUnknownKeys(options, ['particles', 'size', 'origin', 'cellSize', 'radius', 'level', 'exposure', 'minimumSpeed', 'capacity'], 'flip mesh');
+  const { particles, size, origin, cellSize, radius, level = .55, exposure = 0, minimumSpeed = 0, capacity = 524288 } = options;
+  if (!Array.isArray(size) || size.length !== 3 || !Array.isArray(origin) || origin.length !== 3) {
+    throw new RangeError('Supply three dimensions and three coordinates.');
+  }
+  for (const dimension of size) boundedInteger(dimension, 'dimension', 4, 1024, 64);
+  for (const coordinate of origin) boundedNumber(coordinate, 'origin', -1000, 1000, 0);
+  boundedNumber(cellSize, 'cellSize', .0001, 10, .003);
+  boundedNumber(radius, 'radius', cellSize, 5 * cellSize, 2 * cellSize);
+  boundedNumber(level, 'level', .001, 1000, .55);
+  boundedNumber(exposure, 'exposure', 0, 1, 0);
+  boundedNumber(minimumSpeed, 'minimumSpeed', 0, 100, 0);
+  boundedInteger(capacity, 'capacity', 4, 1048576, 524288);
+  boundedInteger(particles?.size, 'particles.size', 32, 2097152 * 32, 32);
+  if (particles.size % 32) throw new RangeError('Use eight floats per marker.');
+  const cells = size[0] * size[1] * size[2];
+  if (cells > 16777216) throw new RangeError('Use up to 16777216 density samples.');
+  const usage = GPUBufferUsage;
+  const allocate = (bytes, flags = 0) => device.createBuffer({ size: bytes, usage: usage.STORAGE | usage.COPY_DST | usage.COPY_SRC | flags });
+  const grid = device.createBuffer({ size: 48, usage: usage.UNIFORM | usage.COPY_DST });
+  const parameters = new Float32Array(12);
+  new Uint32Array(parameters.buffer).set(size);
+  parameters.set([cellSize, ...origin, radius, level, exposure, minimumSpeed], 3);
+  device.queue.writeBuffer(grid, 0, parameters);
+  const density = allocate(cells * 4);
+  const lookup = allocate(cells * 4);
+  const vertices = allocate(capacity * 32, usage.VERTEX);
+  const indices = allocate(capacity * 18 * 4, usage.INDEX);
+  const indirect = allocate(28, usage.INDIRECT);
+  const buffers = [grid, particles, density, lookup, vertices, indices, indirect];
+  const module = device.createShaderModule({ code: kernel });
+  const groups = size.map((dimension, axis) => Math.ceil(dimension / (axis ? 4 : 8)));
+  function stage(entryPoint, bindings, dispatch = groups) {
+    const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint } });
+    const group = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: bindings.map(binding => ({ binding, resource: { buffer: buffers[binding] } })),
+    });
+    return pass => {
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(...dispatch);
+    };
+  }
+  const stages = [
+    stage('splat', [0, 1, 2], [Math.ceil(particles.size / 2048)]),
+    stage('extract', [0, 2, 3, 4, 6]),
+    stage('connect', [0, 2, 3, 5, 6]),
+    stage('finish', [6], [1]),
+  ];
+  function update(encoder) {
+    encoder.clearBuffer(density);
+    encoder.clearBuffer(indirect);
+    const pass = encoder.beginComputePass();
+    for (const dispatch of stages) dispatch(pass);
+    pass.end();
+  }
+  function draw(pass) {
+    pass.setVertexBuffer(0, vertices);
+    pass.setIndexBuffer(indices, 'uint32');
+    pass.drawIndexedIndirect(indirect, 0);
+  }
+  function dispose() {
+    for (const buffer of buffers) if (buffer !== particles) buffer.destroy();
+  }
+  return { update, draw, dispose, vertices, indices, indirect };
+}

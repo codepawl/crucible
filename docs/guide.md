@@ -26,6 +26,24 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Build an indexed FLIP mesh for multiple views
+
+Import `createWebGpuFlipMesh` from `@codepawlhq/crucible/addons/glaze-webgpu`. The compute passes accumulate density around each moving marker and extract a surface net in world coordinates. The grid covers the region from origin through origin plus (size minus one) times cellSize. Its outer samples stay empty.
+
+```js
+const mesh = createWebGpuFlipMesh(device, {
+  particles: water.particles, size: [96, 96, 96], origin: [0, 0, 0],
+  cellSize: .003, radius: .006, level: .65, exposure: .005,
+});
+mesh.update(encoder);
+// In each render pass, bind a triangle list pipeline before drawing.
+mesh.draw(pass);
+```
+
+Update once per simulation frame before rendering any view. Use two float32x4 vertex attributes at byte offsets 0 and 16 with a stride of 32 bytes for position and normal. The mesh owns its GPU buffers. Call mesh.dispose() when finished. The caller retains the particle buffer.
+
+Set radius in metres and exposure in seconds. Exposure stretches the density kernel along the velocity, up to seven radii. Raise level to separate streams or minimumSpeed to exclude slow markers. The default capacity is 524288 vertices. On overflow the draw count becomes zero and word six of the indirect buffer becomes one, using zero based indexing.
+
 ## Render a continuous FLIP surface
 
 Import `webGpuFlipSurface` from `@codepawlhq/crucible/addons/glaze-webgpu` and include the WGSL string in your shader module. Draw six vertices per marker using the particle buffer as instance data. Call `flipFootprint` with the view projection matrix, camera position, marker position, velocity, aeration fraction, positive radius in metres, exposure in seconds and vertex index.

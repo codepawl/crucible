@@ -41,3 +41,4 @@ export { createWebGpuWaterfall } from './glaze-webgpu-waterfall.js';
 export { createWebGpuLiquidVolume } from './glaze-webgpu-liquid-volume.js';
 export { createWebGpuFlip } from './glaze-webgpu-flip.js';
 export { webGpuFlipSurface } from './glaze-webgpu-flip-surface.js';
+export { createWebGpuFlipMesh } from './glaze-webgpu-flip-mesh.js';

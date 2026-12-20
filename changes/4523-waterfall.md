@@ -7,3 +7,4 @@
 - Infer launch speed from supply head and project liquid velocities on a three-dimensional WebGPU pressure grid.
 - Simulate free surfaces with persistent FLIP particles, voxel collisions and optional recirculation in createWebGpuFlip.
 - Reconstruct visible water from overlapping FLIP markers with webGpuFlipSurface.
+- Extract indexed world space geometry from FLIP markers with createWebGpuFlipMesh and reuse it across cameras.
