@@ -1,4 +1,6 @@
 import { PROFILE_FLOATS, PROFILE_TABLE_WGSL, PROFILE_GAIN_WGSL } from './glaze-webgpu-light-profiles.js';
+import { GROUND_FOOTPRINT_WGSL, GROUND_SURFACE_WGSL, MOSS_LIGHT_WGSL } from './glaze-webgpu-ground-detail.js';
+import { TERRAIN_NOISE_WGSL } from './glaze-webgpu-terrain-noise.js';
 import {
   MATERIAL_MAP_BINDINGS_WGSL,
   MATERIAL_MAP_FADE_WGSL,
@@ -171,6 +173,7 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   lightLinkingSlot: vec4<f32>,
   subsurfaceLobe: vec4<f32>,
   subsurfaceColor: vec4<f32>,
+  moss: vec4<f32>,
 };`;
 
 const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
@@ -539,7 +542,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * frame, or WEBGPU_WETNESS_SHADER of src/glaze-webgpu-wetness-wgsl.js, so a dry frame compiles the same shader as before.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, wetness = null, cutout = false } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, cutout = false } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -823,7 +826,7 @@ fn blendedOutput(displayed: vec3<f32>, displayedDiffuse: vec3<f32>, alpha: f32, 
   return vec4<f32>(displayed, alpha);
 }
 
-${water?.functions ?? ''}
+${water?.functions ?? ''}${groundDetail ? TERRAIN_NOISE_WGSL : ''}
 ${PROFILE_GAIN_WGSL}
 fn pointLightRadiusAt(index: u32) -> f32 {
   return frame.pointRadiiPacked[index >> 2u][index & 3u];
@@ -862,7 +865,7 @@ ${clip ? '  discardClipped(input.worldPosition);\n' : ''}${baseSampleLine}  let 
 ${hasBaseMap ? normalUvWgsl(normalBlock, lightMap) : MATERIAL_MAP_NO_NORMAL_WGSL}  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
   let normalDeltaX = dpdx(normal);
   let normalDeltaY = dpdy(normal);
-${wetness?.footprint ?? ''}
+${wetness?.footprint ?? ''}${groundDetail ? GROUND_FOOTPRINT_WGSL : ''}
   var color = instance.colorAndMetallic.rgb${vertexColors ? ' * input.vertexTint' : ''};
 ${baseColorMultiply}  let emission = instance.emissiveAndBaseMap.rgb * instance.surfaceAndFlags.y${hasBaseMap ? ' * select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5)' : ''};
   let tag = instance.surfaceAndFlags.z;
@@ -894,7 +897,7 @@ ${hasBaseMap ? MATERIAL_MAP_ROUGHNESS_WGSL : ''}  let specularAntiAliasing = fra
     roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
   }
 ${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
-${wetness ? wetness.surface({ hasBaseMap, height }) : ''}  let dielectric = vec3<f32>(instance.coatLobe.zw, instance.lightLinkingSlot.z);
+${groundDetail ? GROUND_SURFACE_WGSL : ''}${wetness ? wetness.surface({ hasBaseMap, height }) : ''}  let dielectric = vec3<f32>(instance.coatLobe.zw, instance.lightLinkingSlot.z);
   let baseReflectance = mix(dielectric, color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
   let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
@@ -1019,7 +1022,7 @@ ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}${groundVisibility ? '  occlusio
     blendSpecular += surroundingsSpecular;
     radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;
   }
-${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
+${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${groundDetail ? MOSS_LIGHT_WGSL : ''}${SHEEN_CALL_WGSL}${CLEAR_COAT_CALL_WGSL}  radiance += emission;
 ${water?.afterEmission ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);
