@@ -244,6 +244,8 @@ The recipe path turns the trace on for closed rooms that a sun lights. Set `envi
 
 Blended parts (`alphaMode: 'blend'`) and transmissive parts (`transmission` above zero) cast a sun shadow that lets light through. The light that passes is the part's color times its opacity and base map. A red `transmission: 0.9` pane throws a red patch, a grey blended sheet throws a grey one, and a leaf card throws the leaf shape. A transmissive part also loses the light its faces reflect (from `ior`) and half the absorption of `attenuationColor` over `thickness` per face. A part with `attenuationDistance` throws a shadow tinted by its attenuation color. Clear glass keeps about 92 percent of the sun.
 
+Tinted shadows also work when every caster is blended or transmissive. Removing the last opaque caster keeps the same sun view and shadow bias.
+
 Light bent around the part (caustics) is not drawn. Opaque scenes and scenes with no such caster compile no tint code and draw the same pixels.
 
 - Turn it off with `castShadow: false`. A blended decal (a part with `depthLayer`) casts only with `castShadow: true`. `add` parts cast only when asked, and then cast an opaque shadow.

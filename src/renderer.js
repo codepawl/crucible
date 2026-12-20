@@ -2213,23 +2213,23 @@ export class CrucibleRenderer {
     this.shaderFeatures.add('hardShadows');
   }
 
-  shadowMapSizeWanted() {
+  shadowMapSizeWanted(viewSize) {
     const casts = this.batches.some(batch => !batch.floor && batch.castShadow && !this.tintsShadow(batch));
     if (!casts || this.shadowCascades?.replacesSingleMap(this)) return 1;
-    const light = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
-    return sunShadowMapSize(light.extent);
+    return viewSize ?? sunShadowMapSize(resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView()).extent);
   }
 
   createShadowMap() {
     const backend = backendFor(this);
-    const mapSize = this.shadowMapSizeWanted();
-    prepareSunTarget(this, backend, mapSize);
     const resolvedLight = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
-    const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, mapSize) : resolvedLight;
+    const viewSize = sunShadowMapSize(resolvedLight.extent);
+    const mapSize = this.shadowMapSizeWanted(viewSize);
+    prepareSunTarget(this, backend, mapSize);
+    const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, viewSize) : resolvedLight;
     writeShadowLightMatrix(this.lightProjection, light);
     backend.setViewport(mapSize, mapSize);
     backend.setRenderState({ depthTest: true, cullFace: true });
-    this.shadowBiasPerSlope = shadowBiasPerSlope(light, mapSize);
+    this.shadowBiasPerSlope = shadowBiasPerSlope(light, viewSize);
     drawSunDepth(this, backend, mapSize);
     // The soft cascade filter widens the tint penumbra with the gap to the caster, in metres, so it needs the view's size and the bias of a tint texel.
     this.tintView = { depthRange: light.far - light.near, uvPerMetre: 1 / (2 * light.extent), biasPerSlope: shadowBiasPerSlope(light, TINT_MAP_SIZE) };
