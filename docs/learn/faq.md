@@ -8,7 +8,7 @@ An open, optimized 3D engine that you run in your own pages. A scene is data: pa
 
 ## Is there a visual editor?
 
-Yes. [Crucible Studio](https://studio.codepawl.com) runs in the browser, where you build and direct 3D scenes with AI. It edits the same scene recipe as the MCP tools.
+You inspect live scenes in the browser through the [showcase](/showcase) or the MCP preview server, and edit the open `.cru` scene recipe in code or through MCP tools.
 
 ## Why JavaScript, and why not Vulkan or DirectX?
 

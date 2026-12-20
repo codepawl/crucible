@@ -23,6 +23,7 @@ test('every body cell carries its plain column name, so a phone can label it', (
 test('a path in a table cell may break after a separator, never inside a word', () => {
   assert.equal(addPathBreaks('<code>~/.cursor/mcp.json</code> or <code>mcpServers</code>'), '<code>~/.<wbr>cursor/<wbr>mcp.<wbr>json</code> or <code>mcpServers</code>');
   assert.equal(addPathBreaks('<code>[mcp_servers.crucible-scene]</code>'), '<code>[mcp_<wbr>servers.<wbr>crucible-scene]</code>');
+  assert.equal(addPathBreaks('<code>context_servers</code>'), '<code>context_servers</code>');
   assert.equal(addPathBreaks('plain text/with slash'), 'plain text/with slash');
 });
 

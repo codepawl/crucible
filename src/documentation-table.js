@@ -5,9 +5,12 @@ const DELIMITER_ROW = /^\|[\s:|-]+\|$/;
 
 const CODE_SPAN = /<code>([^<]*)<\/code>/g;
 
-/** Lets a long path or key in a code span break after a separator, never inside a word such as mcpServers. */
+/** Lets a long path or key in a code span break after a separator, keeping short identifiers intact. */
 export function addPathBreaks(html) {
-  return html.replace(CODE_SPAN, (match, text) => `<code>${text.replace(/([/\\_.])(?=[^/\\_.])/g, '$1<wbr>')}</code>`);
+  return html.replace(CODE_SPAN, (match, text) => {
+    if (text.length <= 20 && !/[/\\.]/.test(text)) return match;
+    return `<code>${text.replace(/([/\\_.])(?=[^/\\_.])/g, '$1<wbr>')}</code>`;
+  });
 }
 
 /** The cells of each row, the header row first. */

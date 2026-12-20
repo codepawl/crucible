@@ -1,0 +1,1 @@
+- Docs tables keep short keys like `context_servers` unbroken, the two remaining guide pages sit inside `Look and light` and `Ship to the web` so `More guides` disappears, and `faq.md` / `introduction.md` link `/showcase` instead of retired `studio.codepawl.com` (#4563)
