@@ -132,6 +132,7 @@ async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = fa
   const events = [];
   let sourceCreates = 0;
   const sourceCalls = [];
+  const privateCalls = [];
   const sandboxTimers = new Set();
   const viewports = [];
   const deadlines = [];
@@ -166,6 +167,7 @@ async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = fa
       const { method, input } = typeof argument === 'string' ? { method: 'dispose', input: { sessionId: argument } } : argument;
       events.push(`${this.privateTarget ? 'private' : 'source'}:${method}`);
       if (!this.privateTarget) sourceCalls.push({ method, input });
+      else privateCalls.push({ method, input });
       if (method === hangMethod && !this.privateTarget) return new Promise(() => {});
       if (method === delayMethod && methodDelayMs && !this.privateTarget) await new Promise(resolve => setTimeout(resolve, methodDelayMs));
       if (method === 'create' && !this.privateTarget && failSourceCreateMessage && sourceCreates++ > 0) throw new Error(failSourceCreateMessage);
@@ -260,7 +262,7 @@ async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = fa
   openHarnesses.push({ runtime, sandboxTimers, releasePages: () => { resolvePrivatePage(); privatePage?.rejectShot?.(new Error('Harness cleanup')); } });
   const created = await runtime.create({ recipe });
   const disconnectBrowser = () => { browserConnected = false; };
-  return { runtime, sessionId: created.sessionId, disconnectBrowser, deadlines, events, sourceCalls, viewports, shotStarted, acquisitionStarted, resolvePrivatePage };
+  return { runtime, sessionId: created.sessionId, disconnectBrowser, deadlines, events, sourceCalls, privateCalls, viewports, shotStarted, acquisitionStarted, resolvePrivatePage };
 }
 
 function boundedResult(promise) {
@@ -1152,7 +1154,7 @@ runTest('a render job of a scene over the combined limit fails with the cap mess
 });
 
 // A recipe that names a catalog file instead of its SHA-256 id (#1843): the id changes on every re-export, the name does not.
-async function namedAssetHarness(context) {
+async function namedAssetHarness(context, runtimeOptions = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'crucible-named-assets-'));
   context.after(() => rm(directory, { recursive: true, force: true }));
   await cp(new URL('./fixtures/kenney-boat/', import.meta.url), directory, { recursive: true });
@@ -1171,7 +1173,7 @@ async function namedAssetHarness(context) {
     },
   };
   const harness = await reviewRuntimeHarness({
-    runtimeOptions: { assets: directory },
+    runtimeOptions: { assets: directory, ...runtimeOptions },
     contextOverrides: { createAgentAssetCatalog: async () => recordingCatalog },
   });
   return { ...harness, sheepId, readIds };
@@ -1264,6 +1266,16 @@ runTest('scene_create_asset opens a catalog GLB by assetName and refuses assetNa
   assert.equal(createCall.input.recipe.assetId, sheepId);
   assert.equal(createCall.input.recipe.assetName, undefined);
   await assert.rejects(runtime.createAsset({ recipe: { ...assetRecipe, assetId: sheepId, assetName: 'sheep_body.glb' } }), /exactly one of recipe\.assetId/);
+});
+
+runTest('scene_create_asset asks the page for the same renderer scene_create does, so an imported GLB can draw on WebGPU (#4350)', async context => {
+  const assetRecipe = { format: 'crucible.asset', schemaVersion: 1, assetName: 'sheep_body.glb' };
+  for (const [runtimeOptions, expected] of [[{ backend: 'gpu' }, 'auto'], [{ backend: 'gpu', renderer: 'webgl2' }, 'webgl2'], [{ backend: 'cpu' }, 'webgl2']]) {
+    const { runtime, sourceCalls } = await namedAssetHarness(context, runtimeOptions);
+    await runtime.createAsset({ recipe: assetRecipe });
+    const createCall = sourceCalls.filter(call => call.method === 'createAsset').at(-1);
+    assert.equal(createCall.input.renderer, expected, JSON.stringify(runtimeOptions));
+  }
 });
 
 // Files that arrive or leave the --assets folder after the server started (#2209).
@@ -1698,4 +1710,30 @@ runTest('scene_capabilities reports the renderer the preview asks for and the de
   } finally {
     await drawn.runtime.close();
   }
+});
+
+// The page reads the renderer a job asks for from the create call, so the choice is checked there (#4350).
+async function renderJobCreateRenderer({ runtimeOptions, settings }) {
+  let runJob;
+  const controller = { list: () => [], close: async () => {}, submit: async () => ({ jobId: 'job' }) };
+  const plan = { width: 64, height: 64, samples: 4, hdr: false, bloom: true, depth: false, estimatedBytes: estimateFrameBytes(64, 64, 4, 2048, { bloom: true }) };
+  const { runtime, sessionId, privateCalls } = await reviewRuntimeHarness({ jobRender: plan,
+    runtimeOptions: { memory: 192, jobs: join(tmpdir(), 'crucible-job-root-test'), ...runtimeOptions },
+    contextOverrides: { createAgentRenderJobs: async ({ run }) => { runJob = run; return controller; } } });
+  try {
+    await runtime.submitJob({ sessionId, expectedRevision: 0, settings: { kind: 'image', width: 64, height: 64 } });
+    await runJob({ jobId: randomUUID(), sessionId, directory: tmpdir(), snapshot: { recipe: {} },
+      settings: { kind: 'image', width: 64, height: 64, ...settings }, signal: new AbortController().signal, progress: async () => {} }).catch(() => {});
+    return privateCalls.find(call => call.method === 'create').input.renderer;
+  } finally { await runtime.close(); }
+}
+
+runTest('a render job asks the page for the renderer the server runs with, and WebGL2 when its settings need it (#4350)', async () => {
+  const gpu = { backend: 'gpu' };
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: gpu, settings: {} }), 'auto');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: gpu, settings: { transparent: true } }), 'webgl2');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: gpu, settings: { format: 'exr' } }), 'webgl2');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: gpu, settings: { passes: ['depth'] } }), 'webgl2');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: { backend: 'gpu', renderer: 'webgl2' }, settings: {} }), 'webgl2');
+  assert.equal(await renderJobCreateRenderer({ runtimeOptions: { backend: 'cpu' }, settings: {} }), 'webgl2');
 });

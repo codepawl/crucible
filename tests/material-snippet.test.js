@@ -175,7 +175,7 @@ test('the water hook runs after lighting on water only, with its own struct, and
   const call = source.indexOf(`if (TAG_WATER && u67_${snippet.feature} > 0.5) ${prefix}waterHook(radiance, ${prefix}WaterInputs(normal, viewDirection, waterFoam, 0.0, time,`);
   assert.ok(call > 0, 'the call is in the main shader');
   assert.ok(call > source.indexOf('radiance += emission;'), 'after lighting and emission');
-  assert.ok(call < source.indexOf('float fog = 1.0 - exp(-length(worldPosition - eye)'), 'before fog and tone mapping');
+  assert.ok(call < source.indexOf('float fog = 1.0 - exp(-max(length(worldPosition - eye) - fogStart, 0.0)'), 'before fog and tone mapping');
   assert.doesNotMatch(source, new RegExp(`${prefix}materialHook`));
   assert.doesNotMatch(createFragmentShader(['studioLighting', normalizeMaterialSnippet(dissolve()).feature]), /waterHook/);
   const shadowSource = withDepthCode(depthFragmentShader, new Set(['studioLighting', snippet.feature]));

@@ -244,7 +244,7 @@ export function activateDepthMode(parts, mode, report = () => {}, measure, exact
           } else rays.push({ source, matrix, geometry: isLiveGeometry(geometry) ? { ...geometry } : geometry });
         }
       }
-      const mixed = renderer.batches.some(batch => !batch.shadowOnly && !batch.parts[0]?.material.transmission &&
+      const mixed = renderer.batches.some(batch => !batch.shadowOnly && !batch.parts[0]?.material.transmission && batch.parts[0]?.material.depthTest !== false &&
         (batch.alphaMode === 'blend' || batch.alphaMode === 'add' || batch.pass === 'blend' || batch.pass === 'add'));
       draws.rayTree = rayTree(rays, incomplete, planes?.subarray(0, count * 4), !mixed);
       if (draws.rayTree[11]) {

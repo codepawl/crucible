@@ -53,7 +53,7 @@ export function webGpuGlassRefusals(part, layered = false) {
   const material = part?.material;
   if (!material || typeof material !== 'object') return [];
   if (isWebGpuGlass(material)) return glassMaterialRefusals(part, material, layered);
-  if (material.ior !== undefined && material.ior !== 1.5) return ['ior other than 1.5 without transmission requires WebGL2 (#4359)'];
+  if (material.ior !== undefined && material.ior !== 1.5) return ['ior other than 1.5 without transmission requires WebGL2 (#4363)'];
   if (material.thickness > 0) return ['thickness without transmission requires WebGL2 (#4363)'];
   return [];
 }
@@ -63,7 +63,7 @@ export function webGpuGlassOptionRefusals(parts, options = {}, layered = false) 
   if (!parts.some(part => isWebGpuGlass(part?.material))) return [];
   const reasons = [];
   if (!options.hdr) reasons.push('transmission needs hdr: true on WebGPU, so this scene uses WebGL2 (#4363)');
-  if (options.samples === 1) reasons.push('transmission with samples: 1 requires WebGL2 (#4363)');
+  if (options.samples === 1 || options.denseSamples === 1) reasons.push('transmission with samples: 1 or denseSamples: 1 requires WebGL2 (#4363)');
   if (!layered && options.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
   return reasons;
 }

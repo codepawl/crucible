@@ -3,6 +3,7 @@
 // Not a video sequence editor: no layers and no clip trimming. A shot starts with a hard cut unless it names a transition:
 // a dip through a colour (black by default) or a crossfade from the live outgoing shot.
 
+import { volumeMoves } from './motion-hint.js';
 import { FILM_OVERLAY_LIMITS, activeOverlaysAt, normalizeShotOverlays } from './film-overlays.js';
 import { FILM_LOOK_PRESET_IDS, filmLookPreset } from './film-look-presets.js';
 
@@ -54,7 +55,7 @@ function numberBetween(value, minimum, maximum, label) {
 }
 
 function hasAnimatedScene(recipe) {
-  return Boolean(recipe?.motion || recipe?.physics || recipe?.cloth || recipe?.environment?.localVolumes?.some(volume => volume?.frames));
+  return Boolean(recipe?.motion || recipe?.physics || recipe?.cloth || recipe?.environment?.localVolumes?.some(volumeMoves));
 }
 
 function checkedMarkerList(markers) {
@@ -146,7 +147,7 @@ function checkedStageOverride(shot, recipe) {
   const label = `Shot ${shot.name} stageOverride`;
   const given = shot.stageOverride;
   plainObject(given, label);
-  // Studio saves an empty nodeOverrides object beside the fields it uses; an empty one says nothing, so it is read as absent.
+  // A recipe can include an empty nodeOverrides object beside the fields it uses; an empty one says nothing, so it is read as absent.
   const emptyNodeOverrides = isEmptyPlainObject(given.nodeOverrides);
   if (Object.hasOwn(given, 'nodeOverrides') && !emptyNodeOverrides) {
     throw new TypeError(`${label} nodeOverrides is not supported: nothing renders it. Use ${STAGE_OVERRIDE_FIELDS.join(', ')}.`);
@@ -424,7 +425,7 @@ export function encodedColour(hex) {
 /**
  * What a shot's `mode` and `stageOverride` resolve to, or null when it sets neither: { mode, hiddenNodes, look?, foreground?,
  * environment?, background?, exposure? }. A look preset fills `environment` ({ setup, look, skyTop, skyBottom }), `background`,
- * `exposure` and `foreground`; a `background` or `exposure` the shot sets itself wins, and a `background` makes the sky one flat colour unless it is the look's own background (which Studio always writes beside a look), when the preset's sky gradient stays.
+ * `exposure` and `foreground`; a `background` or `exposure` the shot sets itself wins, and a `background` makes the sky one flat colour unless it is the look's own background (saved with the preset), when the preset's sky gradient stays.
  */
 export function resolveShotStage(shot) {
   if (shot.mode === undefined && shot.stageOverride === undefined) return null;
@@ -438,7 +439,7 @@ export function resolveShotStage(shot) {
   }
   const background = override.background ?? preset?.background;
   if (background !== undefined) stage.background = background;
-  // Studio always writes a look together with that preset's own background, which must keep the preset's sky gradient.
+  // Older recipes store a look together with that preset's own background, which must keep the preset's sky gradient.
   const backgroundRecolorsSky = override.background !== undefined && override.background !== preset?.background;
   if (backgroundRecolorsSky) {
     stage.environment = { ...stage.environment, skyTop: encodedColour(override.background), skyBottom: encodedColour(override.background) };

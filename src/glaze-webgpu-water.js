@@ -2,7 +2,9 @@
 // uniform block both read. The WGSL is src/glaze-webgpu-water-wgsl.js and the GLSL it follows is src/world-material-shader.js.
 // A renderer loads this module only when a part has the water tag, so every other scene skips it.
 import { WATER_FOAM_COLOR_DEFAULT, WATER_FOAM_VEIN_DEFAULTS, findWaterBody, waterRipplesUniform } from './water-body.js';
+import { waterCausticsUniform } from './water-caustics.js';
 import { ensureFloat32Buffer, ensureUint32Indices, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
+import { skyVisibilityOf } from './glaze-webgpu-sky-visibility.js';
 import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { isLiveGeometry } from './live-geometry.js';
 import { WATER_BINDING, WATER_UNIFORM_VEC4S, WATER_VOLUME_COUNT, waterShaderParts } from './glaze-webgpu-water-wgsl.js';
@@ -36,6 +38,7 @@ const SLOT = Object.freeze({
   glintEdge: 9 + RAMP_COLOR_SLOTS + WATER_VOLUME_COUNT + WATER_VOLUME_COUNT / 4,
   glintSparkle: 10 + RAMP_COLOR_SLOTS + WATER_VOLUME_COUNT + WATER_VOLUME_COUNT / 4,
   glintLook: 11 + RAMP_COLOR_SLOTS + WATER_VOLUME_COUNT + WATER_VOLUME_COUNT / 4,
+  caustics: WATER_UNIFORM_VEC4S - 1,
   rippleSource: 12 + RAMP_COLOR_SLOTS + WATER_VOLUME_COUNT + WATER_VOLUME_COUNT / 4,
 });
 
@@ -96,6 +99,7 @@ function setVec4(out, slot, x = 0, y = 0, z = 0, w = 0) {
 function packBody(out, body) {
   const volumes = body ? body.volumes : [];
   setVec4(out, SLOT.body, body?.level ?? 0, body?.turbidity ?? 0, body ? 1 : 0, volumes.length);
+  setVec4(out, SLOT.caustics, ...waterCausticsUniform(body?.caustics));
   setVec4(out, SLOT.absorption, ...(body?.absorption ?? [0, 0, 0]));
   volumes.forEach((volume, index) => {
     setVec4(out, SLOT.volumes + index, volume.minimumX, volume.minimumZ, volume.maximumX, volume.maximumZ);
@@ -146,14 +150,7 @@ export function uploadLiveWater(renderer, batch) {
   return true;
 }
 
-/** The foam of a water surface reads one value per vertex: `geometry.skyVisibility`, or 1 (open sky, no foam) when the geometry has none. */
-export function skyVisibilityOf(geometry, vertexCount) {
-  const supplied = geometry.skyVisibility;
-  if (supplied && supplied.length >= vertexCount) {
-    return supplied instanceof Float32Array ? supplied : Float32Array.from(supplied);
-  }
-  return new Float32Array(vertexCount).fill(1);
-}
+export { skyVisibilityOf, attachSkyVisibility } from './glaze-webgpu-sky-visibility.js';
 
 // The renderer side: src/glaze-backend-webgpu.js calls these with itself, so the water code stays out of that file.
 
@@ -165,22 +162,6 @@ export function waterVariantOf(part) {
 /** What keeps two batches apart for the water: their variant, and for water the fields its uniform block reads. */
 export function waterBatchKey(part) {
   return isWaterPart(part) ? waterMaterialKey(part.material) : WATER_VARIANT.body;
-}
-
-/**
- * Uploads the sky visibility of each level of a water batch (`levels` are the cached GPU geometries of `geometries`) once, as the
- * vertex stream after the UVs, and returns the bytes it added.
- */
-export function attachSkyVisibility(renderer, geometries, levels, createBuffer) {
-  let bytes = 0;
-  geometries.forEach((geometry, index) => {
-    if (levels[index].skyVisibilityBuffer) return;
-    const skyVisibility = skyVisibilityOf(geometry, Math.floor(geometry.positions.length / 3));
-    levels[index].skyVisibilityBuffer = createBuffer(renderer.device, skyVisibility, gpuBufferUsageFlags().VERTEX, 'glaze-webgpu-sky-visibility');
-    renderer.gpuBuffers.push(levels[index].skyVisibilityBuffer);
-    bytes += skyVisibility.byteLength;
-  });
-  return bytes;
 }
 
 /**

@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPassInputs } from '../src/user-pass-inputs.js';
 import { resolveEffects } from '../src/effects.js';
 import { normalizeAgentLook } from '../src/agent-look.js';
-import { RENDER_PASS_MODES, installRenderPasses, cryptomatteValue, cryptomatteHashHex } from '../src/render-passes.js';
+import { usesRigidNormals, RENDER_PASS_MODES, installRenderPasses, cryptomatteValue, cryptomatteHashHex } from '../src/render-passes.js';
 import { createFragmentShader } from '../src/shaders.js';
 import { RENDER_PASS_NAMES } from '../src/agent-scene-capabilities.js';
 import { installCameraEffects, depthOfFieldFragment, motionBlurFragment } from '../src/camera-effects.js';
@@ -25,6 +26,8 @@ test('the pass branch of the main shader is compiled out unless a pass is reques
   assert.match(createFragmentShader([]), /#define USES_RENDER_PASS false/);
   assert.match(createFragmentShader(['renderPass']), /#define USES_RENDER_PASS \(renderPassMode > 0\.5 && renderPassMode < 5\.5\)/);
   assert.match(createFragmentShader(['renderPass', 'lightingPass']), /cryptoHash/);
+  assert.doesNotMatch(createFragmentShader(['baseMap', 'normalMap']), /renderPassMode == 2\.0/);
+  assert.match(createFragmentShader(['renderPass', 'normalMap']), /renderPassMode == 2\.0/);
 });
 
 test('camera effects default off, validate ranges and survive look normalization', () => {
@@ -192,9 +195,96 @@ test('render passes need the addon, reject unknown names and bind per-pass unifo
   );
   assert.equal(drawn.at(-1).tex4.id, 'trans-tex');
   assert.equal(batchGlass.textures[4], 'g4');
+  const inputs = createPassInputs(renderer, {
+    createDataTexture2D: () => ({}),
+    copyFramebufferToTexture: () => calls.push(['capture']),
+  });
+  const copies = () => calls.filter(call => call[0] === 'drawArrays').length;
+  const before = copies();
+  inputs.draw(() => renderer.passSupport.copyToCanvas(), {}, [{ needs: ['normal', 'objectId'] }]);
+  assert.equal(copies(), before);
+  assert.equal(calls.at(-1)[0], 'capture');
+  assert.throws(() => inputs.draw(() => { throw new Error('interrupted'); }, {}, [{ needs: ['normal'] }]), /interrupted/);
   renderer.passSupport.copyToCanvas();
+  assert.equal(copies(), before + 1);
   assert.equal(renderer.passSupport.prepare({ pass: 'cryptomatte', passFloat: false }), RENDER_PASS_MODES.cryptomatte);
   renderer.passSupport.dispose(context);
+});
+
+test('a normal input can borrow the last pass target without owning it, with copies for later passes and volume masks', () => {
+  const bound = [];
+  const deleted = [];
+  const renderer = { passSupport: { texture: 'live' }, canvas: { width: 4, height: 4 } };
+  const inputs = createPassInputs(renderer, {
+    createDataTexture2D: () => 'copy',
+    copyFramebufferToTexture() {},
+    bindTextureUnit(unit, texture) { bound.push(texture); },
+    uniform1i() {},
+    deleteTexture(texture) { deleted.push(texture); },
+  });
+  const normal = { needs: ['normal'] };
+  function draw(frame = {}, pass = normal) {
+    inputs.draw(() => {}, frame, [pass]);
+    inputs.bind(normal, {});
+    return bound.at(-1);
+  }
+  assert.equal(draw(), 'live');
+  assert.equal(draw({}, { needs: ['normal', 'emission'] }), 'copy');
+  assert.equal(draw({}, { needs: ['normal', 'objectId'] }), 'copy');
+  assert.equal(draw({ passFloat: true }), 'copy');
+  assert.equal(draw({ environment: { localVolumes: [{}] } }), 'copy');
+  assert.equal(draw(), 'live');
+  inputs.dispose();
+  assert.deepEqual(deleted, ['copy']);
+});
+
+test('the normal shader only handles dense rigid opaque surfaces with plain normals', () => {
+  const material = { tag: 'gltf' };
+  const batch = { cullable: true, alphaMode: 'opaque', indexCount: 3000, instanceCount: 10, mapState: [], parts: [{ material }] };
+  assert.equal(usesRigidNormals({}, batch), true);
+  for (const change of [
+    { instanceCount: 1 }, { cullable: false }, { alphaMode: 'mask' }, { swayReach: 1 }, { crowd: {} },
+    { clipPlanes: [] }, { depthLayer: 1 }, { flushOrder: {} }, { mapState: [null, {}] }, { splat: {} },
+    { heightTexture: {} }, { mapState: { 18: {} } },
+  ]) assert.equal(usesRigidNormals({}, { ...batch, ...change }), false);
+  for (const change of [{ snippet: {} }, { tag: 'grass' }, { detailNormalMap: {} }]) {
+    assert.equal(usesRigidNormals({}, { ...batch, parts: [{ material: { ...material, ...change } }] }), false);
+  }
+  assert.equal(usesRigidNormals({ clipPlaneCount: 1 }, batch), false);
+  assert.equal(usesRigidNormals({ pixelGrid: { active: true } }, batch), false);
+});
+
+test('only a matching camera and unchanged rigid scene can reuse a completed normal input', () => {
+  const batch = { cullable: true, alphaMode: 'opaque', parts: [{ material: {} }], bounds: {} };
+  const renderer = { batches: [batch], viewProjection: new Float32Array(16), program: {}, partsMoveCount: 0 };
+  installRenderPasses(renderer);
+  const pass = renderer.passSupport;
+  const eye = [0, 2, 4];
+  pass.capturing = true;
+  assert.equal(pass.canReuseNormals(eye), false);
+  pass.rememberNormals(eye);
+  assert.equal(pass.canReuseNormals(eye), true);
+  assert.equal(pass.canReuseNormals([0, 1, 4]), false);
+  for (const change of [
+    () => renderer.viewProjection[12]++,
+    () => renderer.partsMoveCount++,
+    () => { batch.bounds = {}; },
+    () => { renderer.program = {}; },
+    () => { renderer.batches = [batch]; },
+    () => { renderer.lodPixelError = 2; },
+    () => pass.invalidateNormals(),
+  ]) {
+    pass.rememberNormals(eye);
+    change();
+    assert.equal(pass.canReuseNormals(eye), false);
+  }
+  batch.swayReach = 1;
+  pass.rememberNormals(eye);
+  assert.equal(pass.canReuseNormals(eye), false);
+  batch.swayReach = 0;
+  batch.parts[0].material.snippet = {};
+  pass.rememberNormals(eye);
+  assert.equal(pass.canReuseNormals(eye), false);
 });
 
 test('materials accept scalar or RGB aov values and material graphs bake aovMap descriptors', async () => {

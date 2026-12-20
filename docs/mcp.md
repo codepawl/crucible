@@ -74,6 +74,7 @@ Only the person who starts the server sets these. No tool argument can set one. 
 | `--memory` | integer MiB, 32 up to half of RAM, at most 4096 | 192 | Sets the render target budget ([browser and memory](mcp-reference.md#browser-and-memory)) |
 | `--browser` | absolute path | Chrome | Names another Chromium executable. Optional for a standard Google Chrome install |
 | `--assets` | absolute folder | none | Folder of GLB files ([assets](mcp-reference.md#assets)) |
+| `--large-scenes` | `on`, `off` | `off` | Chunk placed GLBs and allow larger recipes. Use `estimateOnly` in `scene_create` for a budget report. |
 | `--max-asset-bytes` | 1048576 to 268435456 | 64 MiB | Limit on one GLB and on the assets of one call ([assets](mcp-reference.md#assets)) |
 | `--packs` | absolute folder, or `none` | `~/.crucible/packs` | Folder of data-only [packs](packs.md) |
 | `--jobs` | absolute folder | none | Folder for render jobs and exports ([jobs, caches and audio](mcp-reference.md#jobs-caches-and-audio)) |

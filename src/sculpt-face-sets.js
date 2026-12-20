@@ -6,7 +6,7 @@ import { selectFaces } from './mesh-select.js';
 import { cornerFaces, edgeCornerTable } from './mesh-topology.js';
 
 // Face sets: named groups of faces for sculpting one region at a time. A face set is one whole number per face in the face
-// attribute `face_set` (Uint32, 0 = no set), the attribute the Studio face set brush and the { "faceSet": id } selection rule
+// attribute `face_set` (Uint32, 0 = no set), the attribute the face set brush and the { "faceSet": id } selection rule
 // already use. Names live in a plain { id: name } record that you pass in and get back, because a mesh attribute holds only
 // numbers. Every function returns a new mesh and leaves its input alone; ids follow the lowest face index of each region, so
 // one mesh always gives the same ids.

@@ -11,7 +11,6 @@ import {
   convertMessagesToOpenAi,
   convertMessagesToOpenAiResponses,
   emptyTokenUsage,
-  fetchProviderModels,
   normalizeAnthropicResponse,
   normalizeOpenAiResponse,
   normalizeOpenAiResponsesPayload,
@@ -315,7 +314,6 @@ test('callRoutedModel retries 429 with Retry-After, fails over on 503, and falls
           name: 'primary',
           format: 'openai',
           auth: 'bearer',
-          managedProxy: false,
           baseUrl: primaryUrl,
           apiKeyEnv: 'PRIMARY_KEY',
           model: 'primary-model',
@@ -326,7 +324,6 @@ test('callRoutedModel retries 429 with Retry-After, fails over on 503, and falls
           name: 'secondary',
           format: 'openai',
           auth: 'bearer',
-          managedProxy: false,
           baseUrl: secondaryUrl,
           apiKeyEnv: 'SECONDARY_KEY',
           model: 'secondary-model',
@@ -359,14 +356,6 @@ test('callRoutedModel retries 429 with Retry-After, fails over on 503, and falls
     assert.equal(routed.routeUsed.name, 'secondary');
     assert.equal(routed.payload.content[0].text, 'Handled cleanly without vision.');
     assert.equal(routed.routeHistory.length, 4);
-
-    const listedModels = await fetchProviderModels({
-      name: 'crucible',
-      managedProxy: true,
-      auth: 'oauth',
-    }, { environment: { CRUCIBLE_CONFIG_DIR: primaryUrl } });
-    assert.equal(listedModels.source, 'aliases');
-    assert.equal(listedModels.models.length, 3);
   } finally {
     primaryServer.closeAllConnections?.();
     secondaryServer.closeAllConnections?.();
@@ -509,7 +498,6 @@ test('callRoutedModel streams OpenAI SSE over HTTP, falls back on JSON, forwards
     name: 'router',
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
     apiKeyEnv: 'ROUTER_KEY',
     model: 'router-model',
@@ -590,11 +578,12 @@ function createRecordingFetch(answerBuilder = () => new Response(JSON.stringify(
 
 function claudeRoutes(model) {
   return {
-    managed: {
-      name: 'crucible',
+    bearer: {
+      name: 'claude-gateway',
       format: 'anthropic',
-      auth: 'oauth',
-      managedProxy: true,
+      auth: 'bearer',
+      baseUrl: 'https://gateway.example.test/v1',
+      apiKeyEnv: 'CLAUDE_KEY',
       model,
       headers: {},
     },
@@ -602,7 +591,6 @@ function claudeRoutes(model) {
       name: 'claude-direct',
       format: 'anthropic',
       auth: 'anthropic-key',
-      managedProxy: false,
       baseUrl: 'https://claude.example.test/v1',
       apiKeyEnv: 'CLAUDE_KEY',
       model,
@@ -614,8 +602,6 @@ function claudeRoutes(model) {
 
 const CLAUDE_ENVIRONMENT = {
   CLAUDE_KEY: 'key',
-  CRUCIBLE_AGENT_TOKEN: 'token',
-  CRUCIBLE_AGENT_PROXY: 'https://proxy.example.test',
 };
 
 async function sendClaudeTurn(route, { effort, stream = false, maxTokens = 4096, messages, fetchImplementation }) {
@@ -632,8 +618,8 @@ async function sendClaudeTurn(route, { effort, stream = false, maxTokens = 4096,
   });
 }
 
-test('Claude request bodies carry adaptive thinking and output_config.effort per level on the managed and direct routes', async () => {
-  for (const routeKind of ['managed', 'direct']) {
+test('Claude request bodies carry adaptive thinking and output_config.effort per level on the bearer and direct routes', async () => {
+  for (const routeKind of ['bearer', 'direct']) {
     for (const stream of [false, true]) {
       for (const effort of ['low', 'medium', 'high']) {
         const recording = createRecordingFetch();
@@ -649,16 +635,14 @@ test('Claude request bodies carry adaptive thinking and output_config.effort per
 });
 
 test('Claude request bodies are byte-identical to the pre-effort shape when --effort is not set', async () => {
-  const baseline = {
-    managed: '{"model":"claude-sonnet-5-5","max_tokens":4096,"tools":[],"messages":[{"role":"user","content":"Hi"}],"cache_control":{"type":"ephemeral"}}',
-    direct: `{"model":"claude-sonnet-5-5","max_tokens":4096,"system":${JSON.stringify(
+  const baseline =
+    `{"model":"claude-sonnet-5-5","max_tokens":4096,"system":${JSON.stringify(
       JSON.parse((await captureDirectBody()).bodyText).system,
-    )},"tools":[],"messages":[{"role":"user","content":"Hi"}]}`,
-  };
-  for (const routeKind of ['managed', 'direct']) {
+    )},"tools":[],"messages":[{"role":"user","content":"Hi"}]}`;
+  for (const routeKind of ['bearer', 'direct']) {
     const recording = createRecordingFetch();
     await sendClaudeTurn(claudeRoutes('claude-sonnet-5-5')[routeKind], { fetchImplementation: recording.fetchImplementation });
-    assert.equal(recording.requests[0].bodyText, baseline[routeKind], routeKind);
+    assert.equal(recording.requests[0].bodyText, baseline, routeKind);
   }
 });
 
@@ -739,7 +723,7 @@ test('a streamed Claude answer rebuilds thinking blocks with their signature in 
     status: 200,
     headers: { 'content-type': 'text/event-stream' },
   }));
-  const turn = await sendClaudeTurn(claudeRoutes('claude-sonnet-5-5').managed, {
+  const turn = await sendClaudeTurn(claudeRoutes('claude-sonnet-5-5').bearer, {
     effort: 'medium',
     stream: true,
     fetchImplementation: recording.fetchImplementation,
@@ -764,7 +748,6 @@ function openAiCompatibleRoute(name, baseUrl, model) {
     name,
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl,
     apiKeyEnv: 'OPENAI_COMPAT_KEY',
     model,

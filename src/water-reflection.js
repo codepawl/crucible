@@ -429,11 +429,54 @@ function hideMirrorOnlyLevels(batch) {
   }
 }
 
-export function attachWaterReflection(renderer, surface, { scale = WATER_REFLECTION_SCALE, updateEvery = 1, levelOfDetailScale = WATER_MIRROR_LOD_SCALE, minimumPixelRadius = WATER_MIRROR_MINIMUM_PIXEL_RADIUS } = {}) {
+/** Measure live frame intervals outside the draw calls so exports and auxiliary passes cannot skew the budget. */
+export function createReflectionPacing({ targetFps = 30, windowSize = 12 } = {}) {
+  requireFiniteInRange('createReflectionPacing', 'targetFps', targetFps, 1, 240);
+  requireFiniteInRange('createReflectionPacing', 'windowSize', windowSize, 2, 240, true);
+  if (typeof targetFps !== 'number' || typeof windowSize !== 'number') {
+    throw new TypeError('createReflectionPacing: pass numbers for targetFps and windowSize.');
+  }
+  const budget = 1000 * windowSize / targetFps;
+  let elapsed = 0;
+  let count = 0;
+  let interval = 1;
+
+  function reset() {
+    elapsed = 0;
+    count = 0;
+    interval = 1;
+  }
+
+  function sample(milliseconds) {
+    if (!Number.isFinite(milliseconds) || milliseconds < 0) {
+      throw new RangeError('Reflection pacing: pass a finite nonnegative frame time in milliseconds.');
+    }
+    if (milliseconds >= 1000) {
+      reset();
+      return;
+    }
+    elapsed += milliseconds;
+    count++;
+    if (count === windowSize) {
+      // Two thresholds keep small fluctuations around the target from toggling the cadence.
+      if (elapsed > budget * 1.05) interval = 2;
+      if (elapsed < budget * 0.8) interval = 1;
+      count = 0;
+      elapsed = 0;
+    }
+  }
+
+  return Object.freeze({ sample, reset, get updateEvery() { return interval; } });
+}
+
+export function attachWaterReflection(renderer, surface, { scale = WATER_REFLECTION_SCALE, updateEvery = 1, pacing, levelOfDetailScale = WATER_MIRROR_LOD_SCALE, minimumPixelRadius = WATER_MIRROR_MINIMUM_PIXEL_RADIUS } = {}) {
   requireFiniteInRange('attachWaterReflection', 'scale', scale, 0.05, 1);
   requireFiniteInRange('attachWaterReflection', 'levelOfDetailScale', levelOfDetailScale, 1, 16);
   requireFiniteInRange('attachWaterReflection', 'minimumPixelRadius', minimumPixelRadius, 0, 100);
   requireFiniteInRange('attachWaterReflection', 'updateEvery', updateEvery, 0, 1000);
+  if (pacing !== undefined && (!pacing || typeof pacing.sample !== 'function' || typeof pacing.reset !== 'function' || ![1, 2].includes(pacing.updateEvery))) {
+    throw new TypeError('attachWaterReflection: pass pacing from createReflectionPacing().');
+  }
   if (!surface) {
     return () => {};
   }
@@ -464,6 +507,7 @@ export function attachWaterReflection(renderer, surface, { scale = WATER_REFLECT
     renderer.batches?.forEach(hideMirrorOnlyLevels);
     // A render pass (albedo, depth, object ID...) never shows the reflection, so it skips the mirror draw.
     if (!frame.reflectionTarget && frame.pass === undefined) {
+      if (pacing) state.updateEvery = renderer.exactFrames || pacing.updateEvery !== 2 ? 1 : 2;
       drawMirrorImage(renderer, state, frame, renderFrame);
     }
     return render.call(renderer, frame);

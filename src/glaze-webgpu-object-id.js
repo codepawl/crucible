@@ -9,7 +9,7 @@ import { mat4 } from 'gl-matrix';
 import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
 import { FRAME_UNIFORM_OFFSETS, INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
 import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
-import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, idPassAlphaFactor, objectIdOrder, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
+import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, idPassAlphaFactor, objectIdOrder, partTakesObjectId, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
 
 const MAP_MODE_READ = 0x0001;
 const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] };
@@ -162,7 +162,7 @@ export async function readWebGpuObjectIds(renderer, frame) {
   });
   pass.setBindGroup(0, renderer.skyFrameBindGroup);
   for (const batch of renderer.rankedBatches ?? renderer.batches) {
-    if (batch.alphaMode === 'add' || (renderer.frameFlush?.mode && batch.glass) || !batch.parts.some(part => part.shadowOnly !== true)) continue;
+    if ((renderer.frameFlush?.mode && batch.glass) || !batch.parts.some(partTakesObjectId)) continue;
     batch.parts.forEach((part, slot) => { batch.objectIdValues[slot * 2 + 1] = idPassAlphaFactor(part); });
     device.queue.writeBuffer(batch.objectIdBuffer, 0, batch.objectIdValues);
     pass.setPipeline(objectIdPipeline(renderer, batch));

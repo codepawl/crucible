@@ -103,7 +103,7 @@ function planeSurface(halfWidth) {
   return { name: 'Lawn', geometry: { positions, indices }, matrix: IDENTITY_MATRIX, material: { name: 'Lawn', tag: 'surface', color: [0.2, 0.3, 0.1] } };
 }
 
-// frequency says how often an agent or a Studio user reaches the spot, and why we judged it so (see the issue table).
+// frequency says how often a caller reaches the spot, and why we judged it so (see the issue table).
 // prepare(sizes) builds fresh input outside the timer and returns the function to time.
 export const CANDIDATES = [
   {
@@ -124,7 +124,7 @@ export const CANDIDATES = [
     },
   },
   {
-    id: 'mesh-extrude', group: 'mesh edit', frequency: 'every Studio extrude and every extrude_face_region edit',
+    id: 'mesh-extrude', group: 'mesh edit', frequency: 'every extrude_face_region edit',
     describe: sizes => `extrude the faces in a cap holding about 20% of the faces of a ${meshLabel(sizes)}`,
     prepare: sizes => {
       const mesh = heavyMesh(sizes);
@@ -133,7 +133,7 @@ export const CANDIDATES = [
     },
   },
   {
-    id: 'mesh-dissolve', group: 'mesh edit', frequency: 'a Studio dissolve, less often than extrude',
+    id: 'mesh-dissolve', group: 'mesh edit', frequency: 'a dissolve, less often than extrude',
     describe: sizes => `dissolve the faces in a box on a ${meshLabel(sizes)}`,
     prepare: sizes => {
       const mesh = heavyMesh(sizes);
@@ -151,7 +151,7 @@ export const CANDIDATES = [
     },
   },
   {
-    id: 'mesh-select-grow', group: 'mesh edit', frequency: 'every selection by rule and every Studio select-linked or grow',
+    id: 'mesh-select-grow', group: 'mesh edit', frequency: 'growing a selection by rule',
     describe: sizes => `grow a normal-based selection five steps on a ${meshLabel(sizes)}`,
     prepare: sizes => {
       const mesh = heavyMesh(sizes);
@@ -160,7 +160,7 @@ export const CANDIDATES = [
     },
   },
   {
-    id: 'mesh-select-by-normal', group: 'mesh edit', frequency: 'every selection by normal rule and every Studio select-similar-normal',
+    id: 'mesh-select-by-normal', group: 'mesh edit', frequency: 'every selection by normal rule',
     describe: sizes => `select the faces within 37 degrees of up on a ${meshLabel(sizes)}`,
     prepare: sizes => {
       const mesh = heavyMesh(sizes);
@@ -168,7 +168,7 @@ export const CANDIDATES = [
     },
   },
   {
-    id: 'mesh-select-linked', group: 'mesh edit', frequency: 'every Studio select-linked (the L key) and every agent selection of a whole part',
+    id: 'mesh-select-linked', group: 'mesh edit', frequency: 'every agent selection of a whole part',
     describe: sizes => `select every face linked to one face on a ${meshLabel(sizes)}`,
     prepare: sizes => {
       const mesh = heavyMesh(sizes);
@@ -176,7 +176,7 @@ export const CANDIDATES = [
     },
   },
   {
-    id: 'mesh-select-grow-shrink', group: 'mesh edit', frequency: 'every Studio grow or shrink of a selection; one of each is timed',
+    id: 'mesh-select-grow-shrink', group: 'mesh edit', frequency: 'growing and shrinking a selection once each',
     describe: sizes => `grow then shrink a face selection (one grow, one shrink) of about 20% of the faces of a ${meshLabel(sizes)}`,
     prepare: sizes => {
       const mesh = heavyMesh(sizes);

@@ -105,6 +105,8 @@ This implements one bounded medium, a directional source with shadows and up to 
 
 Measured at 1920 × 1080 with 24 steps on an RTX 3060 shared with other jobs, whole frame (a small scene, fog and read-back): the fog as before 3.6 to 3.7 ms; with a field 4.8 to 5.1 ms (about 1.3 ms more); with 8 point lights 7.3 to 7.4 ms (about 0.46 ms per light); both 8.6 to 8.8 ms. Numbers move with other jobs on the card.
 
+The point and spot lights are integrated over each march step and not sampled (#4474). Per step the radial fall-off `1 / max(d^2, radius^2)` is integrated in closed form along the ray (the airlight integral of a point light in a homogeneous medium, Sun, Ramamoorthi, Narasimhan and Nayar 2005), and the cone, the phase function and the range window are read at the middle of three pieces of the step. A spot light's integral covers only the chord where the ray is inside the outer cone, found once per pixel, so a narrow beam near the lamp is seen by the whole step and not by one jittered sample. Before, the first 40 to 70 px of a beam were a speckled fringe that changed with the step count: on the beam-start patch of a two-lamp repro (960 x 540, 48 steps) the spatial noise went from 0.164 to 0.030 and the frame-to-frame noise from 0.066 to 0.006, and the beam start, 26 percent dimmer at 8 steps than at 48, now moves 1 percent. The light has no jitter. Steps outside the chord skip the light, so it costs no more: at 1920 x 1080 on an RTX 3060 shared with other jobs, five interleaved runs of the repro (72 frames, whole frame with read-back) took a median of 39.1 ms before and 36.8 ms after with two lamps, and 54.9 and 52.9 ms with eight (noisy). A fog with no point or spot light draws bit for bit as before.
+
 Run `node scripts/smoke-volumetric.mjs` with the development server running for native GPU extinction, foreground clipping, directional shadow, long-distance ray, resource reuse and disposal checks. Run `node scripts/benchmark-volumetric.mjs` for a fixed laboratory comparison and deterministic noise seeking. These fixtures establish behavior, not cinematic trailer quality.
 
 In a scene with an irradiance grid (`bake.irradianceGrid`) the bounce term is the grid's mean light at the cell instead of the fog's own 64 rays: the grid already holds the sun's bounce, the lights and the emission over several bounces, so the sun is not left out there. The fog's ambient then stands for the sky only (it follows the cell's sky visibility, with no floor for the sun's shadow), because the grid replaces what the ambient stood in for. Measured on the reference halls (FLIP against Cycles, lower is better): `temple-hall-a` 0.1454 to 0.1323, `temple-hall-b` 0.1211 to 0.1085, `temple-hall-c` 0.1078 to 0.0874, `temple-hall` 0.0576 to 0.0513. `dark-shaft`, a small room with dense fog, goes from 0.0569 to 0.0732: the grid's light in its shade is about three times the fog's old stand-in, and Cycles draws that shade darker still.
@@ -204,6 +206,46 @@ At each step the light added per unit length is `ramp(t) * exposure * emissionSt
 ### Reference render and frame time
 
 `node bench/reference/local-volumes.mjs gpu` draws a smoky room (a haze box with noise and a glowing noisy puff, `bench/reference/images/local-volumes.png`) and the same room without volumes (`local-volumes-plain.png`), and times both: 960 x 540, 4x MSAA, median of 200 frames with readback, three rounds with the order alternating. On the RTX 3060 shared with other jobs (2026-11-10) the room without volumes took 1.34, 1.25 and 1.07 ms, and with the two volumes 2.13, 2.11 and 1.54 ms, so the pair costs about 0.5 to 0.9 ms at this size (noisy; treat it as a range).
+
+### Fly through a cloud bank
+
+Put a cumulus bank in front of the camera with a local grid volume. The sky shows through the gaps, the tops catch the sun and the camera can enter the cloud. For a distant layer that stays on the horizon, use `environment.sky.clouds` instead.
+
+```json
+{
+  "format": "crucible.scene", "schemaVersion": 2, "nodes": [],
+  "camera": { "eye": [0, 0, 31], "target": [0, 3.8, 0], "fov": 39, "near": 0.05, "far": 250 },
+  "environment": {
+    "ground": false, "world": true, "viewTransform": "agx",
+    "skyTop": [0.48, 0.31, 0.52], "skyBottom": [0.99, 0.64, 0.56],
+    "lightDirection": [-0.2, 0.32, -1], "keyColor": [1, 0.48, 0.32],
+    "keyIntensity": 4.2, "ambientIntensity": 0.66,
+    "localVolumes": [{
+      "shape": "grid", "center": [0, 0, 0], "size": [45, 30, 26],
+      "cloud": { "seed": 2, "resolution": 192, "coverage": 0.56, "erosion": 1, "wind": [0.16, 0, 0] },
+      "density": 2.25, "noiseAmount": 0.72, "noiseScale": 2.7, "noiseOctaves": 4,
+      "scatterOctaves": 4, "steps": 128
+    }]
+  }
+}
+```
+
+Use `cloud: {}` for defaults. Choose exactly one of `cloud`, `grid` and `frames`. A cloud takes the scene's single grid slot and needs no asset file. Its box defaults to [40, 18, 32] metres. The cloud defaults are scatter 1, scatterOctaves 3, anisotropy 0.55, blur 0 and steps 96. It has only a density channel. Set `castShadow: true` to darken surfaces under it.
+
+| Cloud field | Default | Effect |
+| --- | --- | --- |
+| `layout` | `"bank"` | Choose `"field"` for towers over a low deck with a winding gap along Z. Its default box is [150, 50, 150] metres. |
+| `seed` | 1 | A whole number from 0 to 2147483647 selects the clusters of lobes. |
+| `resolution` | 96 | 32 to 192 cells per axis, whole numbers. Doubling it uses eight times as many voxels. |
+| `coverage` | 0.55 | 0 to 1 controls cluster count and size. Zero clears the bank. |
+| `erosion` | 0.7 | 0 to 1 breaks up the edges. Use the volume's noise controls for detail below the grid spacing. |
+| `wind` | [0, 0, 0] | World velocity [x, y, z], each from -200 to 200 m/s. At motion time t the center is center + wind × t. The whole bank drifts together. |
+
+For a fly-through, start with `eye: [5, 5, 57]`, `target: [1, 1.5, 15]`, a 56° field of view and `cloud: { layout: "field", seed: 2, coverage: 0.92 }`. The default sky shows the sun disc through the gaps instead of drawing a second cloud layer. Choose 64 to 128 steps for navigation and up to 384 for a close shot. Changing the step count leaves the grid intact.
+
+The renderer fixes sampling planes to the bank so they follow the wind and stay in place when the camera moves. Each ray uses the axis along which it crosses the most planes. The shortest side has one slice per requested step. Longer sides use up to three times as many slices to preserve detail. The march allows two partial intervals at the ends and stops at opaque surfaces. As the gaps between samples grow, the renderer softens fine noise in both density and lighting.
+
+The WebGL2 rasterizer integrates density toward the sun and straight up through the grid. It interpolates from the previous plane at each step, so very long shadows soften. It reuses those two columns while the camera or bank moves. Changing the sun direction or box size recomputes them. WebGPU falls back to WebGL2 for local volumes. Use a lower resolution for interactive edits, then raise it and the march steps for a close shot.
 
 ### Grid volumes
 

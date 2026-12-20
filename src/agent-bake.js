@@ -423,7 +423,7 @@ export function placeOutputs(parts, outputs, settings) {
   return settings.irradianceGrid ? placeGridBake(parts, outputs, settings) : placeLightmapBake(parts, outputs, settings);
 }
 
-// What a bake traced, kept by the content it was traced from: a rebuilt scene (a Studio load, an agent edit that changes
+// What a bake traced, kept by the content it was traced from: a rebuilt scene (a reload, an agent edit that changes
 // nothing the bake reads) finds its light here instead of tracing it again. The key reads the geometry, matrices and
 // materials of every part, the lights, the sky and the settings, so a hit is the light a fresh trace would have found.
 const BAKE_REUSE_ENTRIES = 4;

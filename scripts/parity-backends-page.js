@@ -8,7 +8,9 @@ import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { agentGroundPlacement, createAgentGround } from '../src/agent-ground.js';
 import { clayPartsFor } from '../src/clay-look.js';
 import { installCameraEffects, effectsWithFStop } from '../src/camera-effects.js';
+import { effectsNeedingDepth } from '../src/file-scene-depth.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
+import { box } from '../src/geometry.js';
 import { geometryBoundingSphere } from '../src/render-culling.js';
 import { supportsWebGpuGlazeFrame, supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import { loadViewTransformForRendererOptions } from '../src/view-transform-loading.js';
@@ -60,19 +62,20 @@ function frameFor(scene, options, time) {
   return { ...scene.camera, environment: options.environment, effects: effectsWithFStop(effects, scene.camera), exposure, time, lines: scene.environment.lines };
 }
 
-// WebGL2 draws depth of field in an optional stage that reads the scene depth: the same installation the MCP preview makes.
+// WebGL2 draws depth of field in an optional stage that reads the scene depth, and skips ambient occlusion without a depth target:
+// the MCP preview builds its WebGL2 renderer with depth and the stages for every frame, so a frame that reads the depth does here.
 function createWebGl2Renderer(canvas, parts, options, frame) {
-  if (!(frame.effects.depthOfField?.blur > 0)) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
+  if (effectsNeedingDepth(frame.effects).length === 0) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
   return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2', depth: true }).then(installCameraEffects);
 }
 
 // A scene's `patch` sets what a recipe cannot: renderer options (`rendererOptions`) and part fields (`partFields`, a list of
-// { names, fields }). The fields object is shared by the parts it names, so a clipPlanes array given there is one array for
+// { names, fields, materialFields }, the last merged into a copy of each part's material). The fields object is shared by the parts it names, so a clipPlanes array given there is one array for
 // all of them, which is what the batching by array needs, and both backends get the same.
 function applyParityPatch(parts, patch) {
   const fieldsByName = new Map();
-  for (const { names, fields } of patch.partFields ?? []) {
-    for (const name of names) fieldsByName.set(name, fields);
+  for (const { names, fields = {}, materialFields } of patch.partFields ?? []) {
+    for (const name of names) fieldsByName.set(name, { ...fields, materialFields });
   }
   return parts.map(part => (fieldsByName.has(part.name) ? withPatchedFields(part, fieldsByName.get(part.name)) : part));
 }
@@ -91,9 +94,24 @@ function boundingBoxGeometry(geometry) {
 }
 
 // `shadowLodsBox: error` gives the part shadow levels: its own geometry, then its bounding box with that error.
-function withPatchedFields(part, { shadowLodsBox, ...fields }) {
+function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, materialFields, ...fields }) {
+  if (denseMesh) {
+    // Degenerate triangles raise the density above one triangle per pixel without changing the reference picture.
+    const indices = new Uint32Array(part.geometry.indices.length + 960 * 540 * 3);
+    indices.set(part.geometry.indices);
+    fields.geometry = { ...part.geometry, indices };
+  }
+  if (lodsBox !== undefined) {
+    const coarse = box(0);
+    const { minimum, maximum } = geometryBoundingSphere(part.geometry);
+    for (let index = 0; index < coarse.positions.length; index++) {
+      coarse.positions[index] = (coarse.positions[index] > 0 ? maximum : minimum)[index % 3];
+    }
+    fields.lods = [{ geometry: part.geometry, error: 0 }, { geometry: coarse, error: lodsBox }];
+  }
   const shadowLods = shadowLodsBox === undefined ? {} : { shadowLods: [{ geometry: part.geometry, error: 0 }, { geometry: boundingBoxGeometry(part.geometry), error: shadowLodsBox }] };
-  return { ...part, ...fields, ...shadowLods };
+  const material = materialFields === undefined ? {} : { material: { ...part.material, ...materialFields } };
+  return { ...part, ...fields, ...shadowLods, ...material };
 }
 
 function canvasPng(source, width, height) {
@@ -107,7 +125,7 @@ function canvasPng(source, width, height) {
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
-async function parityRender({ recipe, lookData, backend, width, height, time, textures, patch }) {
+async function parityRender({ recipe, lookData, backend, width, height, time, textures, patch, warmup }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   const scene = buildScene(recipe, time);
@@ -116,7 +134,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   const parts = patch ? applyParityPatch(clayParts, patch) : clayParts;
   const placement = agentGroundPlacement(scene.parts, scene.environment);
   const options = { ...rendererOptionsFor(scene, parts, placement), ...patch?.rendererOptions };
-  const frame = frameFor(scene, options, time);
+  const frame = { ...frameFor(scene, options, time), ...patch?.frame };
   const sceneVerdict = supportsWebGpuGlazeScene(parts, options);
   const frameVerdict = supportsWebGpuGlazeFrame(frame, options);
   const reasons = [...new Set([...sceneVerdict.reasons, ...frameVerdict.reasons])];
@@ -129,8 +147,13 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   document.body.append(canvas);
   const renderer = backend === 'webgl2' ? await createWebGl2Renderer(canvas, parts, options, frame) : await createGlazeRenderer(canvas, parts, { ...options, backend });
   try {
+    // A warm-up frame draws first from another view at an earlier time, so an adapting effect (auto exposure) arrives at the frame with history.
+    if (warmup) renderer.render({ ...frame, ...warmup });
     renderer.render(frame);
-    return { support, png: canvasPng(canvas, width, height), drawnBy: renderer.constructor.name };
+    // The canvas is copied before the readback awaits, because a WebGPU canvas is blank once the page yields.
+    const png = canvasPng(canvas, width, height);
+    const autoExposure = backend === 'webgpu' ? await renderer.readAutoExposure() : renderer.autoExposure;
+    return { support, png, drawnBy: renderer.constructor.name, autoExposure: autoExposure ?? undefined };
   } finally {
     renderer.dispose?.();
     canvas.remove();
@@ -139,7 +162,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
 
 // The raw object ID bytes of one backend, as base64: WebGL2 reads the pass target with gl.readPixels, WebGPU awaits readObjectIds (#4364).
 // Parts that make the id numbering, the cutout rules and face culling visible: repeated instances, a mirrored part, mask and blend
-// parts with an opacity scale, and two single-sided quads facing opposite ways so one is seen from behind.
+// parts with an opacity scale, an additive and an overlay part, and two single-sided quads facing opposite ways so one is seen from behind.
 function idStressParts(parts, groups) {
   const template = parts.find(part => part.material?.alphaMode === undefined || part.material.alphaMode === 'opaque') ?? parts[0];
   const quad = { positions: new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) };
@@ -152,6 +175,8 @@ function idStressParts(parts, groups) {
     ...(groups.includes('mirrored') ? [make('stress-mirrored', template.geometry, at(0, 0.2, -2, -1), {})] : []),
     ...(groups.includes('mask') ? [make('stress-mask', quad, at(-1, 0, 1.2), { ...single, alphaMode: 'mask', alphaCutoff: 0.5, opacity: 0.7 })] : []),
     ...(groups.includes('blend') ? [make('stress-blend', quad, at(0.2, 0, 1.4), { ...single, alphaMode: 'blend', opacity: 0.6 }, { opacityScale: { value: 0.9 } })] : []),
+    // An additive part takes no ID on WebGL2 (takesObjectIds in src/renderer.js), and an overlay blend part is a depth-tested cutout like any blend part.
+    ...(groups.includes('additive') ? [make('stress-add', quad, at(-0.6, 0, 1.5), { ...single, alphaMode: 'add', opacity: 0.8 }), make('stress-overlay', quad, at(0.8, 0, -0.4), { ...single, alphaMode: 'blend', opacity: 0.8, depthTest: false })] : []),
     ...(groups.includes('single-sided') ? [make('stress-front', quad, at(1.2, 0, 1.2), single), make('stress-back', quad, [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, -0.6, 0, 1.7, 1], single)] : []),
   ];
 }

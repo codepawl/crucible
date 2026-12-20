@@ -109,6 +109,21 @@ test('chained booleans with coplanar contact stay closed', () => {
   }
 });
 
+test('a sphere cuts a closed pocket in the face of a flat-shaded box (#4493)', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'ply', type: 'mesh', base: { type: 'box', bevel: 0 }, edits: [
+      { op: 'boolean', operation: 'difference', name: 'pocket', cutter: { type: 'sphere', segments: 24 }, translation: [0, 0, 0.5], scale: [0.07, 0.6, 0.1] },
+    ] }],
+    materials: [{ id: 'm', color: [0.5, 0.5, 0.5] }],
+    nodes: [{ id: 'ply', geometry: 'ply', material: 'm', scale: [3.6, 0.08, 1.4] }],
+  });
+  const [report] = scene.inspectMeshes().meshes;
+  assert.equal(report.ok, true, JSON.stringify(report.problems));
+  assert.equal(report.parts.closed, 1);
+  assert.ok(report.edits[0].tags['pocket.cut'] > 0);
+});
+
 test('recipe meshes run booleans with inline primitive cutters', () => {
   const scene = createAgentScene({
     format: 'crucible.scene', schemaVersion: 1,

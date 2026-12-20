@@ -10,7 +10,9 @@ import {
   textureFormatFor,
   textureHasMipmaps,
   textureSamplerDescriptor,
+  uploadMaterialMapTexture,
 } from '../src/glaze-webgpu-material-maps.js';
+import { createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 
 test('the colour texture is map, with baseMap as the older name', () => {
   const map = { image: {} };
@@ -24,8 +26,8 @@ test('the colour texture is map, with baseMap as the older name', () => {
 
 test('map parameters pack the scales and one flag per optional map', () => {
   const packed = packMaterialMapParameters({ normalMap: {}, emissiveMap: {}, normalScale: [0.5, 2], occlusionStrength: 0.25 });
-  assert.deepEqual([...packed], [0.5, 2, 0.25, 0, 1, 0, 0, 1, 0, 1, 0, 0, ...Array(12).fill(0)]);
-  assert.deepEqual([...packMaterialMapParameters({})], [1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, ...Array(12).fill(0)]);
+  assert.deepEqual([...packed], [0.5, 2, 0.25, 0, 1, 0, 0, 1, 0, 1, 0, 0, ...Array(16).fill(0)]);
+  assert.deepEqual([...packMaterialMapParameters({})], [1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, ...Array(16).fill(0)]);
 });
 
 test('map parameters carry the box mapping scale and axis (#4360)', () => {
@@ -38,6 +40,37 @@ test('sampler descriptors follow the glTF filter and wrap enums', () => {
   const pixelArt = textureSamplerDescriptor({ minFilter: 9728, magFilter: 9728, wrapS: 33071, wrapT: 33648 });
   assert.deepEqual(pixelArt, { addressModeU: 'clamp-to-edge', addressModeV: 'mirror-repeat', magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'nearest' });
   assert.equal(textureSamplerDescriptor({ minFilter: 9729 }).maxAnisotropy, undefined);
+});
+
+test('all glTF filters preserve nearest sampling and apply anisotropy only where WebGPU allows it', () => {
+  for (const minFilter of [9728, 9729, 9984, 9985, 9986, 9987]) {
+    for (const magFilter of [9728, 9729]) {
+      for (const limit of [1, 4, 16]) {
+        const descriptor = { minFilter, magFilter };
+        const unsupported = minFilter === 9985 && magFilter === 9729 && limit > 1;
+        assert.equal(Boolean(materialMapRefusal(descriptor, limit)), unsupported);
+        const sampler = textureSamplerDescriptor(descriptor, limit);
+        assert.equal(sampler.magFilter, magFilter === 9729 ? 'linear' : 'nearest');
+        assert.equal(sampler.minFilter, minFilter % 2 ? 'linear' : 'nearest');
+        assert.equal(sampler.mipmapFilter, minFilter >= 9986 ? 'linear' : 'nearest');
+        assert.equal(sampler.maxAnisotropy, minFilter === 9987 && magFilter === 9729 ? limit : undefined);
+      }
+    }
+  }
+});
+
+test('the texture upload passes the renderer limit to the sampler', () => {
+  const device = {
+    createTexture: () => ({}),
+    createSampler: descriptor => descriptor,
+    queue: { writeTexture() {} },
+  };
+  const map = { image: { width: 1, height: 1, data: new Uint8Array(4) } };
+  const uploaded = uploadMaterialMapTexture(device, map, { maxAnisotropy: 4 });
+  assert.equal(uploaded.sampler.maxAnisotropy, 4);
+  for (const invalid of [{ minFilter: '9985' }, { wrapS: 'repeat' }, { wrapT: 'constructor' }]) {
+    assert.match(materialMapRefusal(invalid), /unknown/);
+  }
 });
 
 test('format, mip count and normal spread follow the descriptor', () => {
@@ -58,4 +91,12 @@ test('descriptors WebGPU cannot match are refused with the issue number', () => 
   for (const descriptor of [{ image: { compressed: {} } }, { uvChannel: 1 }, { minFilter: 9985 }, { magFilter: 1 }, { wrapT: 5 }]) {
     assert.match(materialMapRefusal(descriptor), /\(#4360\)$/);
   }
+});
+
+test('the mask cut and the blend alpha of a textured shader read the box-projected colour sample (#4360)', () => {
+  const shader = createWebGpuOpaqueShader({ hasBaseMap: true });
+  assert.match(shader, /sampledBase = sampleBox\(baseMap, baseSampler, boxCoordinates, boxWeight\)/, 'a box scale samples the colour map three times');
+  assert.match(shader, /let textureAlpha = select\(1\.0, sampledBase\.a, hasBaseMapFlag\)/, 'the alpha is the one of that sample');
+  assert.match(shader, /let rawAlpha = opacity \* textureAlpha/);
+  assert.match(shader, /if \(rawAlpha < alphaCutoff\)/);
 });

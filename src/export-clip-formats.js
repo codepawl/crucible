@@ -1,5 +1,4 @@
-// Browser- and Node-safe encoders for animated GIF89a and WebM (VP9/VP8) video clips, loaded lazily from
-// studio-export-pipeline.js so Studio startup never pays for clip encoding until a person exports a clip.
+// Browser- and Node-safe encoders for animated GIF89a and WebM (VP9/VP8) video clips.
 
 export const MAXIMUM_GIF_FPS = 50;
 export const MAXIMUM_GIF_FRAME_PIXELS = 12_500_000;

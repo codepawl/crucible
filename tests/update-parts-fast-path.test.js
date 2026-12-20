@@ -26,7 +26,7 @@ function createRenderer(parts) {
 }
 
 test('the snapshot lists cover every material map and layer field the batch compares', () => {
-  const covered = new Set([...SNAPSHOT_VALUE_FIELDS, ...SNAPSHOT_REFERENCE_FIELDS]);
+  const covered = new Set(['normalScale', ...SNAPSHOT_VALUE_FIELDS, ...SNAPSHOT_REFERENCE_FIELDS]);
   for (const field of ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap', 'alphaMode', 'alphaCutoff', 'opacity', 'doubleSided', 'tag', 'lightMask', 'emissionFresnel', 'emissionMask', ...MATERIAL_LAYER_FIELDS]) {
     assert.ok(covered.has(field), `${field} is missing from the material snapshot`);
   }
@@ -45,6 +45,54 @@ test('a snapshot matches only a material whose compared fields are unchanged', (
   for (const field of SNAPSHOT_REFERENCE_FIELDS) {
     assert.equal(MaterialSnapshot.of({ ...material, [field]: [1, 1] }), null, `${field} must not be snapshotted`);
   }
+});
+
+test('normal scale snapshots check both numbers and the length, including edits in place', () => {
+  const parts = [createPart('first', { normalScale: [1, 1] })];
+  const { renderer } = createRenderer(parts);
+  renderer.updateParts(parts);
+  const { material } = parts[0];
+  const snapshot = renderer.partLocations.get(parts[0]).materialSnapshot;
+  assert.ok(snapshot.matches(material));
+  for (const scale of [[2, 1], [1, 2], [1, 1, 0], [1], [1, NaN]]) {
+    material.normalScale.splice(0, material.normalScale.length, ...scale);
+    assert.equal(snapshot.matches(material), false);
+    assert.throws(() => renderer.updateParts(parts), /Material map or scale|normalScale/);
+  }
+  delete material.normalScale;
+  assert.ok(snapshot.matches(material));
+  assert.equal(MaterialSnapshot.of({ normalScale: [2, 1] }).matches(material), false);
+});
+
+test('unchanged batches avoid uploads while edits to packed fields still reach the GPU', () => {
+  const parts = [createPart('first'), createPart('second')];
+  const { renderer, batch } = createRenderer(parts);
+  let writes = 0;
+  renderer.context.bufferSubData = () => writes++;
+  renderer.updateParts(parts);
+  assert.equal(renderer.updateParts(parts), 2);
+  assert.equal(writes, 1);
+  parts[1].material.color[1] = 1;
+  renderer.updateParts(parts);
+  assert.equal(batch.instanceData[42 + 26], 1);
+  parts[1].visibility = { visible: false };
+  renderer.updateParts(parts);
+  assert.equal(batch.instanceData[42], 0);
+  parts[0].assembly = { offset: [1, 2, 3] };
+  renderer.updateParts(parts);
+  assert.equal(batch.instanceData[34], 3);
+  renderer.updateParts(parts);
+  assert.equal(writes, 4);
+  parts[1].visibility.visible = true;
+  parts[1].matrix[12] = 3;
+  parts[0].matrix[0] = NaN;
+  assert.throws(() => renderer.updateParts(parts.toReversed()), /Invalid transform/);
+  assert.equal(batch.instanceData[42 + 12], 0);
+  assert.equal(writes, 4);
+  parts[0].matrix[0] = 1;
+  renderer.updateParts(parts);
+  assert.equal(writes, 5);
+  assert.equal(batch.instanceData[42 + 12], 3);
 });
 
 test('matrix, colour, emission and roughness changes update through the fast path', () => {

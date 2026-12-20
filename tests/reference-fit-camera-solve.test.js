@@ -441,3 +441,12 @@ test('a GPU session is used for detection and matching when it is passed, and de
   assert.equal(calls.detect, 6);
   assert.ok(Math.max(...relativePoseErrors(solved.pose, TRUE_CAMERAS).rotationErrors) < MAXIMUM_ROTATION_ERROR_DEGREES);
 });
+
+test('an acquired reference fit device cannot silently switch backends', async () => {
+  const cpu = { backend: 'cpu', glContext: null, gpuDevice: null };
+  assert.equal(await createReferenceFitGpu(cpu), null);
+  await assert.rejects(createReferenceFitGpu(cpu, { backend: 'webgpu' }), /matching handle/);
+  for (const backend of ['webgl2', 'webgpu', 'wasm']) {
+    await assert.rejects(createReferenceFitGpu({ ...cpu, backend }), /acquireDevice/);
+  }
+});

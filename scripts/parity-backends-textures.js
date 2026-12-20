@@ -4,22 +4,47 @@
 const SIZE = 512;
 const MAP_SETS = Object.freeze({
   'tex-colour': ['map'],
+  'tex-nearest-mip': ['map'],
+  'tex-nearest-mag': ['map'],
   'tex-normal': ['normalMap'],
+  // The same normal map on vertex tangents turned away from the UV axes, so a renderer that builds its frame from derivatives shows.
+  'tex-normal-tangents': ['stripeNormalMap'],
   'tex-metal-rough': ['metallicRoughnessMap'],
   'tex-occlusion': ['occlusionMap'],
   'tex-emissive': ['emissiveMap'],
+  // A baked light map alone: it adds light on its own second UV set (lightUvs), whatever the colour of the surface.
+  'tex-light': ['lightMap'],
   'tex-detail': ['map', 'normalMap', 'detailNormalMap'],
+  'tex-detail-tangents': ['stripeNormalMap', 'detailNormalMap'],
+  'tex-detail-only-tangents': ['detailNormalMap'],
   'tex-detail-only': ['detailNormalMap'],
   'tex-height-detail': ['map', 'normalMap', 'heightMap', 'detailNormalMap'],
+  // A colour map with see-through squares, box-projected, so the mask cut and the blend alpha come from the projection (the geometry has no UVs).
+  'tex-box-mask': ['cutoutMap', 'normalMap'],
+  'tex-box-blend': ['cutoutMap', 'normalMap'],
+  'tex-blend': ['cutoutMap', 'normalMap'],
   'tex-all': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
   // The colour and normal maps are what the relief shifts; the height map is the deep grooves between rounded bricks.
   'tex-height': ['map', 'normalMap', 'heightMap'],
+});
+
+// Material fields a set adds on top of its maps. A box-mapped set keeps the geometry as it is, since box mapping needs no UVs.
+// A blend set blends one part in ${BLEND_PART_STRIDE}, so the picture tests the alpha of the map and not the order of a scene made only of blended parts.
+const BLEND_PART_STRIDE = 3;
+// Builders whose texture lands under another material field name.
+const DESCRIPTOR_FIELD_NAMES = Object.freeze({ stripeNormalMap: 'normalMap', cutoutMap: 'map' });
+const SET_MATERIAL_FIELDS = Object.freeze({
+  'tex-box-mask': { boxMapScale: 1.5, alphaMode: 'mask', alphaCutoff: 0.5 },
+  'tex-box-blend': { boxMapScale: 1.5, alphaMode: 'blend', opacity: 0.9 },
+  'tex-blend': { alphaMode: 'blend', opacity: 0.9 },
 });
 
 // Metres the height map sinks below the surface (a visible 12 cm on the scene's metre-sized parts).
 const PARITY_HEIGHT_SCALE = 0.12;
 // The scene that also has a detail map sinks deeper, so a detail read at the wrong UV shows.
 const PARITY_HEIGHT_SCALE_WITH_DETAIL = 0.3;
+// The scene is lit already, so the light map adds a visible share of its colour, enough for the check to see the map.
+const PARITY_LIGHT_MAP_SCALE = 1.5;
 
 export const PARITY_TEXTURE_SET_NAMES = Object.freeze(Object.keys(MAP_SETS));
 
@@ -44,6 +69,25 @@ function colourMap() {
   });
 }
 
+// Squares that are opaque or mostly see-through, with a soft edge so the blend and the cut are not the same picture.
+function cutoutMap() {
+  return paintedCanvas(context => {
+    const image = context.createImageData(SIZE, SIZE);
+    for (let row = 0; row < SIZE; row++) {
+      for (let column = 0; column < SIZE; column++) {
+        const solid = (Math.floor(row / 64) + Math.floor(column / 64)) % 2 === 0;
+        const edge = Math.min(1, Math.abs(Math.sin(column * 0.05) + Math.cos(row * 0.04)) * 0.5 + 0.35);
+        const offset = (row * SIZE + column) * 4;
+        image.data[offset] = solid ? 220 - row / 4 : 70;
+        image.data[offset + 1] = solid ? 150 + column / 8 : 110;
+        image.data[offset + 2] = solid ? 90 : 200;
+        image.data[offset + 3] = Math.round((solid ? 1 : 0.25 * edge + 0.2) * 255);
+      }
+    }
+    context.putImageData(image, 0, 0);
+  });
+}
+
 // Bumps encoded as a tangent-space normal: the slope of two crossing sine waves.
 function normalMap() {
   return paintedCanvas(context => {
@@ -56,6 +100,25 @@ function normalMap() {
         const offset = (row * SIZE + column) * 4;
         image.data[offset] = Math.round((slopeX / length * 0.5 + 0.5) * 255);
         image.data[offset + 1] = Math.round((slopeY / length * 0.5 + 0.5) * 255);
+        image.data[offset + 2] = Math.round((1 / length * 0.5 + 0.5) * 255);
+        image.data[offset + 3] = 255;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  });
+}
+
+// Ridges that run across the U axis and nothing else, so turning the tangent frame turns the stripes on the surface.
+function stripeNormalMap() {
+  return paintedCanvas(context => {
+    const image = context.createImageData(SIZE, SIZE);
+    for (let row = 0; row < SIZE; row++) {
+      for (let column = 0; column < SIZE; column++) {
+        const slopeX = 0.9 * Math.cos(column * 0.18);
+        const length = Math.hypot(slopeX, 1);
+        const offset = (row * SIZE + column) * 4;
+        image.data[offset] = Math.round((slopeX / length * 0.5 + 0.5) * 255);
+        image.data[offset + 1] = 128;
         image.data[offset + 2] = Math.round((1 / length * 0.5 + 0.5) * 255);
         image.data[offset + 3] = 255;
       }
@@ -154,14 +217,36 @@ function heightMap() {
   });
 }
 
+// A warm glow around the middle with a cold diagonal band across it: strongly uneven, so a wrong UV or a wrong scale moves many pixels.
+function lightMap() {
+  return paintedCanvas(context => {
+    const glow = context.createRadialGradient(SIZE * 0.45, SIZE * 0.5, SIZE * 0.02, SIZE * 0.45, SIZE * 0.5, SIZE * 0.6);
+    glow.addColorStop(0, '#ffb066');
+    glow.addColorStop(0.5, '#7a4a2a');
+    glow.addColorStop(1, '#101820');
+    context.fillStyle = glow;
+    context.fillRect(0, 0, SIZE, SIZE);
+    context.fillStyle = 'rgba(90, 150, 255, 0.55)';
+    context.beginPath();
+    context.moveTo(0, SIZE * 0.7);
+    context.lineTo(SIZE, SIZE * 0.2);
+    context.lineTo(SIZE, SIZE * 0.4);
+    context.lineTo(0, SIZE * 0.9);
+    context.fill();
+  });
+}
+
 const BUILDERS = Object.freeze({
   heightMap: () => ({ image: heightMap(), colorSpace: 'linear' }),
   map: () => ({ image: colourMap() }),
+  cutoutMap: () => ({ image: cutoutMap() }),
   normalMap: () => ({ image: normalMap(), colorSpace: 'linear' }),
+  stripeNormalMap: () => ({ image: stripeNormalMap(), colorSpace: 'linear' }),
   metallicRoughnessMap: () => ({ image: metallicRoughnessMap(), colorSpace: 'linear' }),
   occlusionMap: () => ({ image: occlusionMap(), colorSpace: 'linear' }),
   emissiveMap: () => ({ image: emissiveMap() }),
   detailNormalMap: () => ({ image: detailNormalMap(), colorSpace: 'linear' }),
+  lightMap: () => ({ image: lightMap() }),
 });
 
 // The detail map tiles three times over the surface and also roughens it.
@@ -185,14 +270,68 @@ function withProjectedUvs(geometry, cache) {
   return cache.get(geometry);
 }
 
+// Tangents along the UV axes of the box projection above, then turned about each normal, so they differ from the frame a renderer derives.
+const PARITY_TANGENT_TURN = Math.PI * 0.3;
+function withTurnedTangents(geometry, cache) {
+  if (!cache.has(geometry)) {
+    const vertexCount = geometry.positions.length / 3;
+    const tangents = new Float32Array(vertexCount * 4);
+    for (let vertex = 0; vertex < vertexCount; vertex++) {
+      const normal = [...geometry.normals.subarray(vertex * 3, vertex * 3 + 3)];
+      const [normalX, normalY, normalZ] = normal.map(Math.abs);
+      const [alongU, alongV] = normalX >= normalY && normalX >= normalZ ? [[0, 0, 1], [0, 1, 0]] : normalY >= normalZ ? [[1, 0, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0]];
+      const lift = alongU[0] * normal[0] + alongU[1] * normal[1] + alongU[2] * normal[2];
+      const flat = alongU.map((value, axis) => value - normal[axis] * lift);
+      const length = Math.hypot(...flat) || 1;
+      const tangent = flat.map(value => value / length);
+      const across = [normal[1] * tangent[2] - normal[2] * tangent[1], normal[2] * tangent[0] - normal[0] * tangent[2], normal[0] * tangent[1] - normal[1] * tangent[0]];
+      const handedness = across[0] * alongV[0] + across[1] * alongV[1] + across[2] * alongV[2] < 0 ? -1 : 1;
+      const turned = tangent.map((value, axis) => value * Math.cos(PARITY_TANGENT_TURN) + across[axis] * Math.sin(PARITY_TANGENT_TURN));
+      tangents.set([...turned, handedness], vertex * 4);
+    }
+    cache.set(geometry, { ...geometry, tangents });
+  }
+  return cache.get(geometry);
+}
+
+// The light map reads its own UV set: the same box projection, spread over the unit square and not tiled, which is how a baked light map lies on a part.
+function withLightUvs(geometry, cache) {
+  if (!cache.has(geometry)) {
+    const vertexCount = geometry.positions.length / 3;
+    const lightUvs = new Float32Array(vertexCount * 2);
+    for (let vertex = 0; vertex < vertexCount; vertex++) {
+      const [x, y, z] = geometry.positions.subarray(vertex * 3, vertex * 3 + 3);
+      const [normalX, normalY, normalZ] = geometry.normals.subarray(vertex * 3, vertex * 3 + 3).map(Math.abs);
+      const projected = normalX >= normalY && normalX >= normalZ ? [z, y] : normalY >= normalZ ? [x, z] : [x, y];
+      lightUvs[vertex * 2] = projected[0] * 0.5 + 0.5;
+      lightUvs[vertex * 2 + 1] = projected[1] * 0.5 + 0.5;
+    }
+    cache.set(geometry, { ...geometry, lightUvs });
+  }
+  return cache.get(geometry);
+}
+
 /** Returns `parts` with the maps of the named set on every surface part (the scene's own parts are frozen). Both renderers read the same descriptors. */
 export function applyParityTextures(parts, setName) {
   const fields = MAP_SETS[setName];
   if (!fields) throw new Error(`Unknown texture set ${setName}. Names: ${PARITY_TEXTURE_SET_NAMES.join(', ')}.`);
-  const descriptors = Object.fromEntries(fields.map(field => [field, BUILDERS[field]()]));
+  const descriptors = Object.fromEntries(fields.map(field => [DESCRIPTOR_FIELD_NAMES[field] ?? field, BUILDERS[field]()]));
+  if (setName === 'tex-nearest-mip') descriptors.map.minFilter = 9985;
+  if (setName === 'tex-nearest-mag') Object.assign(descriptors.map, { minFilter: 9985, magFilter: 9728 });
+  const setFields = SET_MATERIAL_FIELDS[setName] ?? {};
   const geometryCache = new Map();
+  const lightGeometryCache = new Map();
+  const tangentCache = new Map();
   const emissive = fields.includes('emissiveMap') ? { emissiveColor: [1, 1, 1], emission: 1.5 } : {};
   const relief = fields.includes('heightMap') ? { heightScale: fields.includes('detailNormalMap') ? PARITY_HEIGHT_SCALE_WITH_DETAIL : PARITY_HEIGHT_SCALE } : {};
   const detail = fields.includes('detailNormalMap') ? DETAIL_OPTIONS : {};
-  return parts.map(part => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: withProjectedUvs(part.geometry, geometryCache), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail } }));
+  const light = fields.includes('lightMap') ? { lightMapScale: PARITY_LIGHT_MAP_SCALE } : {};
+  const projectedOf = geometry => withProjectedUvs(geometry, geometryCache);
+  const geometryFor = geometry => {
+    if (setName.endsWith('-tangents')) return withTurnedTangents(projectedOf(geometry), tangentCache);
+    if (fields.includes('lightMap')) return withLightUvs(projectedOf(geometry), lightGeometryCache);
+    return setFields.boxMapScale ? geometry : projectedOf(geometry);
+  };
+  const fieldsOf = index => (setFields.alphaMode !== 'blend' || index % BLEND_PART_STRIDE === 0 ? setFields : { ...setFields, alphaMode: undefined, opacity: undefined });
+  return parts.map((part, index) => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: geometryFor(part.geometry), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail, ...light, ...fieldsOf(index) } }));
 }

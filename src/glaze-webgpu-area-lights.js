@@ -1,4 +1,5 @@
 import { MAX_AREA_LIGHTS, MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
+import { AREA_FIRST_BIT, lightLinkSkipWgsl } from './glaze-webgpu-light-links.js';
 
 // Area lights on WebGPU (#4362): the frame uniform block holds the four vec4 lists WebGL2 uploads, and the lit shader
 // loops over them with the same representative point math as src/shaders.js.
@@ -29,7 +30,7 @@ export const AREA_LIGHT_STRUCT_WGSL = `  areaPositions: array<vec4<f32>, ${MAX_A
  */
 export const AREA_LIGHT_LOOP_WGSL = `  let areaCount = min(frame.lightCounts.z, ${MAX_AREA_LIGHTS}u);
   for (var index = 0u; index < areaCount; index += 1u) {
-    let lightNormal = frame.areaNormals[index].xyz;
+${lightLinkSkipWgsl(AREA_FIRST_BIT)}    let lightNormal = frame.areaNormals[index].xyz;
     let widthAxis = frame.areaTangents[index].xyz;
     let heightAxis = cross(lightNormal, widthAxis);
     let halfSize = vec2<f32>(frame.areaNormals[index].w, frame.areaTangents[index].w) * 0.5;
@@ -43,7 +44,7 @@ export const AREA_LIGHT_LOOP_WGSL = `  let areaCount = min(frame.lightCounts.z, 
     let emission = max(dot(-toLight, lightNormal), 0.0);
     let area = 4.0 * halfSize.x * halfSize.y;
     let attenuation = emission / (distanceSquared + area / PI);
-    let lightRadiance = frame.areaColors[index].rgb * frame.areaColors[index].w * attenuation;
+    let lightRadiance = frame.areaColors[index].rgb * frame.areaColors[index].w * attenuation * lightProfileGain(${MAX_SPOT_LIGHTS}u + index, emission);
     let areaTerm = illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness, grazingReflectance, directSpecularGain);
     radiance += areaTerm.radiance;
     blendSpecular += areaTerm.specular;

@@ -7,7 +7,7 @@
   </a>
 </p>
 
-<h3 align="center">Realtime 3D for the web, shaped by designers and AI agents</h3>
+<h3 align="center">An open optimized 3D engine and MCP server for AI agents</h3>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@codepawlhq/crucible"><img alt="npm version" src="https://img.shields.io/npm/v/@codepawlhq/crucible?style=flat-square&label=npm&color=4f4e5a&labelColor=2a282d"></a>
@@ -17,20 +17,11 @@
 </p>
 
 <p align="center">
-  <a href="https://www.producthunt.com/products/crucible-studio?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-crucible-studio">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364904&theme=dark">
-      <img alt="Crucible Studio on Product Hunt" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364904&theme=neutral" width="220" height="48">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://crucible.codepawl.com">Website</a>
-  <a href="https://studio.codepawl.com">Crucible Studio</a>
+  <a href="https://crucible.codepawl.com">Showcase</a>
   <a href="https://crucible.codepawl.com/docs">Docs</a>
   <a href="https://crucible.codepawl.com/showcase">Showcase</a>
   <a href="https://crucible.codepawl.com/llms.txt">Guide for agents</a>
+  <a href="https://an.codepawl.com/">Author portfolio</a>
   <a href="https://github.com/codepawl/crucible/blob/main/CHANGELOG.md">Changelog</a>
   <a href="https://github.com/codepawl/crucible/discussions">Discussions</a>
 </p>
@@ -44,17 +35,16 @@
 
 <p align="center">
   <a href="https://crucible.codepawl.com/showcase?scene=hydro"><img src="https://crucible.codepawl.com/previews/feature-hydro-sweep.webp" alt="Camera sweep across the hydroelectric arch dam showcase with AgX tone mapping and ray-marched volumetric spillway mist" width="32%"></a>
-  <a href="https://studio.codepawl.com"><img src="https://crucible.codepawl.com/previews/feature-lighthouse-beam.webp" alt="A coastal lighthouse sweeping a volumetric searchlight beam through rolling sea fog over moonlit water in Crucible Studio" width="32%"></a>
+  <a href="https://crucible.codepawl.com/showcase?scene=airport"><img src="https://crucible.codepawl.com/previews/feature-lighthouse-beam.webp" alt="A coastal lighthouse sweeping a volumetric searchlight beam through rolling sea fog over moonlit water, rendered in Crucible" width="32%"></a>
   <a href="https://crucible.codepawl.com/showcase?scene=port"><img src="https://crucible.codepawl.com/previews/feature-port-sweep.webp" alt="Sunset camera sweep over the container port showcase with quay cranes, ship stacks and water reflections" width="32%"></a>
 </p>
 
-Crucible is a realtime 3D engine for the web with an MCP server for AI agents and an open `.cru` scene and video format. The agent builds a live scene, directs multi-shot 3D and 2D motion, and draws it with Glaze (the realtime rasterizer). It reviews the result from several angles and exports a PNG, MP4 or GLB. You keep the creative choices. A scene is one JSON recipe of geometries, materials and nodes that you can export and edit again.
+Crucible is an open-source WebGL2 and WebGPU 3D engine with an MCP server for AI agents and an open `.cru` scene and video format. The agent builds a live scene, directs multi-shot 3D and 2D motion, and draws it with Glaze (the realtime rasterizer). It reviews the result from several angles and exports a PNG, MP4 or GLB. Maintained by [Nguyễn Xuân An](https://an.codepawl.com/) on a twice-weekly cadence as an open portfolio project.
 
-## Three ways in
+## Two ways in
 
 | Way in | For | Start |
 | --- | --- | --- |
-| [Crucible Studio](https://studio.codepawl.com) | People who build and direct 3D scenes with AI, with a timeline and live preview | Free on the web at [studio.codepawl.com](https://studio.codepawl.com) |
 | MCP server | Agents such as Claude Code, Codex, Cursor, Gemini CLI and OpenCode | `npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192` |
 | Library | Web pages and apps that embed a renderer | `npm i @codepawlhq/crucible` |
 
@@ -120,7 +110,7 @@ Call `renderer.updateParts(parts)` to move or recolour parts without a new uploa
   <a href="https://crucible.codepawl.com/showcase?scene=hydro"><img src="https://crucible.codepawl.com/previews/showcase-hydro.webp" alt="Hydroelectric arch dam releasing four open spillways into a boiling alpine stilling basin, rendered by Crucible" width="49%"></a>
   <a href="https://crucible.codepawl.com/showcase?scene=airport"><img src="https://crucible.codepawl.com/previews/showcase-airport.webp" alt="Boeing 787 airport ramp at dusk with jetways, ground support trucks and concourse lighting, rendered by Crucible" width="49%"></a>
   <a href="https://crucible.codepawl.com/showcase?scene=port"><img src="https://crucible.codepawl.com/previews/showcase-port.webp" alt="Container port at sunset with quay cranes, stacked yard and reflective harbour water, rendered by Crucible" width="49%"></a>
-  <a href="https://studio.codepawl.com"><img src="https://crucible.codepawl.com/previews/showcase-lighthouse.webp" alt="Coastal lighthouse with volumetric searchlight beam and rolling sea fog, built in Crucible Studio" width="49%"></a>
+  <a href="https://crucible.codepawl.com/showcase"><img src="https://crucible.codepawl.com/previews/showcase-lighthouse.webp" alt="Coastal lighthouse with volumetric searchlight beam and rolling sea fog, rendered in Crucible" width="49%"></a>
 </p>
 
 Rebuild these pictures with `node scripts/render-readme-previews.mjs` ([guide](https://github.com/codepawl/crucible/blob/main/docs/readme-previews.md)). Made something with Crucible? [Post it in Show and tell](https://github.com/codepawl/crucible/discussions/new?category=show-and-tell). We feature picked work on the [showcase](https://crucible.codepawl.com/showcase#community), with credit.

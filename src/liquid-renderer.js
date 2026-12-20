@@ -25,7 +25,7 @@ const BACK_FAR_NORMAL_UNIT = 11;
 
 const LIQUID_UNIFORMS = [
   'viewProjection', 'lightProjection', 'eye', 'sceneColor', 'sceneDepth', 'glassBackDepth', 'glassBackNormal', 'glassBackFarDepth', 'glassBackFarNormal', 'glassBackFarEnabled', 'glassBackEnabled', 'glassBackPass', 'glassBackFirst', 'depthMapping', 'resolution', 'exposure', 'hdrEnabled', 'worldMode', 'daylight', 'lightDirection',
-  'keyColor', 'ambientIntensity', 'fogColor', 'fogDensity', 'glassState', 'glassTint', 'glassCoverage', 'glassMediumContinues', 'materialEmissionFresnel', 'liquidOptics', 'foamShape', 'metallicRoughnessMap', 'hasMetallicRoughnessMap',
+  'keyColor', 'ambientIntensity', 'fogColor', 'fogDensity', 'fogStart', 'glassState', 'glassTint', 'glassCoverage', 'glassMediumContinues', 'materialEmissionFresnel', 'liquidOptics', 'foamShape', 'metallicRoughnessMap', 'hasMetallicRoughnessMap',
   'environmentSpecular', 'environmentEnabled', 'environmentIntensity', 'environmentRotation', 'environmentLevelMax',
   'time', 'loopSeconds', 'waterLoopSeconds', 'probeEnabled', 'probeFloor', 'waterReflection', 'waterReflectionMatrix', 'waterClip', 'waterReflectionEnabled', 'wind', 'explosionProgress', 'explosionCenter', 'assemblyAmount',
   'skinEnabled', 'skinInfluences', 'jointPalette',
@@ -503,6 +503,7 @@ export function drawLiquidPass(renderer, { frame, environment, assemblyAmount, e
   backend.uniform1f(uniforms.ambientIntensity, renderer.lighting.ambientIntensity);
   backend.uniform3fv(uniforms.fogColor, environment.fogColor);
   backend.uniform1f(uniforms.fogDensity, environment.fogDensity);
+  backend.uniform1f(uniforms.fogStart, environment.fogStart ?? 0);
   backend.uniform4f(uniforms.liquidOptics, optics.thickness, optics.ior, optics.refraction, optics.scattering);
   backend.uniform2f(uniforms.foamShape, optics.foamOpacity, optics.foamSoftness);
   renderer.applyEnvironmentUniforms(environmentMap, uniforms);

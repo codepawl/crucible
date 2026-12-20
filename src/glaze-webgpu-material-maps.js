@@ -7,12 +7,13 @@ import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 export const MATERIAL_MAP_COUNT = 5;
 /** Bindings of group 2: texture then sampler for each map in this order, then one uniform buffer. */
 export const MATERIAL_MAP_PARAMETER_BINDING = 10;
-/** 12 floats of scales and flags (packMaterialMapParameters), 4 of the height block (src/glaze-webgpu-height-map.js), then 8 of the detail block. */
-export const MATERIAL_MAP_PARAMETER_FLOATS = 24;
+/** 12 floats of scales and flags (packMaterialMapParameters), 4 of the height block (src/glaze-webgpu-height-map.js), 8 of the detail block, then 4 of the light block (src/glaze-webgpu-light-map.js). */
+export const MATERIAL_MAP_PARAMETER_FLOATS = 28;
 /** The detail normal map takes floats 16 to 23 (see packDetailParameters). */
 export const DETAIL_PARAMETER_OFFSET = 16;
 const MAXIMUM_ANISOTROPY = 16;
 const LINEAR_MIPMAP_NEAREST = 9985;
+const NEAREST = 9728;
 const MAXIMUM_BAKED_ALPHA = 254;
 
 const WRAP_MODES = Object.freeze({ 10497: 'repeat', 33071: 'clamp-to-edge', 33648: 'mirror-repeat' });
@@ -41,25 +42,29 @@ export function materialMapDescriptors(material) {
 
 /** True when the material takes the textured path: any of the five maps, or a detail normal map (which needs the UVs and the frame). */
 export function hasMaterialMaps(material) {
-  return materialMapDescriptors(material).some(Boolean) || Boolean(material?.detailNormalMap);
+  return materialMapDescriptors(material).some(Boolean) || Boolean(material?.detailNormalMap) || Boolean(material?.lightMap);
 }
 
 /** The reason one descriptor cannot be drawn exactly as WebGL2 draws it, or null. */
-export function materialMapRefusal(descriptor) {
+export function materialMapRefusal(descriptor, maxAnisotropy = MAXIMUM_ANISOTROPY) {
   if (isEmpty(descriptor)) return null;
   if (descriptor.image?.compressed) return 'precompressed (KTX2) texture images require WebGL2 (#4360)';
   if ((descriptor.uvChannel ?? 0) !== 0) return 'a texture on UV channel 1 requires WebGL2 (#4360)';
-  if (descriptor.minFilter === LINEAR_MIPMAP_NEAREST) return 'minFilter LINEAR_MIPMAP_NEAREST needs anisotropic filtering that WebGPU only allows with linear mip filtering (#4360)';
-  if (!isEmpty(descriptor.minFilter) && MIN_FILTERS[descriptor.minFilter] === undefined) return 'an unknown minFilter requires WebGL2 (#4360)';
+  // WebGL2 applies anisotropy only when both spatial filters are linear.
+  // WebGPU also requires a linear mip filter for anisotropy above one.
+  if (descriptor.minFilter === LINEAR_MIPMAP_NEAREST && descriptor.magFilter !== NEAREST && maxAnisotropy > 1) {
+    return 'LINEAR_MIPMAP_NEAREST with linear magnification needs maxAnisotropy 1 on WebGPU (#4360)';
+  }
+  if (!isEmpty(descriptor.minFilter) && (!Number.isInteger(descriptor.minFilter) || !MIN_FILTERS[descriptor.minFilter])) return 'an unknown minFilter requires WebGL2 (#4360)';
   if (!isEmpty(descriptor.magFilter) && ![9728, 9729].includes(descriptor.magFilter)) return 'an unknown magFilter requires WebGL2 (#4360)';
   for (const wrap of [descriptor.wrapS, descriptor.wrapT]) {
-    if (!isEmpty(wrap) && WRAP_MODES[wrap] === undefined) return 'an unknown texture wrap mode requires WebGL2 (#4360)';
+    if (!isEmpty(wrap) && (!Number.isInteger(wrap) || !WRAP_MODES[wrap])) return 'an unknown texture wrap mode requires WebGL2 (#4360)';
   }
   return null;
 }
 
-/** GPUSamplerDescriptor of a texture descriptor. A smoothly filtered, mipmapped texture gets the same 16x anisotropy WebGL2 applies. */
-export function textureSamplerDescriptor(descriptor) {
+/** GPUSamplerDescriptor of a texture descriptor. A smoothly filtered, mipmapped texture gets the same anisotropy WebGL2 applies. */
+export function textureSamplerDescriptor(descriptor, maxAnisotropy = MAXIMUM_ANISOTROPY) {
   const [minFilter, mipmapFilter] = MIN_FILTERS[descriptor?.minFilter ?? 9987];
   const magFilter = (descriptor?.magFilter ?? 9729) === 9728 ? 'nearest' : 'linear';
   const smooth = minFilter === 'linear' && magFilter === 'linear' && mipmapFilter === 'linear';
@@ -69,7 +74,7 @@ export function textureSamplerDescriptor(descriptor) {
     magFilter,
     minFilter,
     mipmapFilter: mipmapFilter ?? 'nearest',
-    ...(smooth ? { maxAnisotropy: MAXIMUM_ANISOTROPY } : {}),
+    ...(smooth ? { maxAnisotropy } : {}),
   };
 }
 
@@ -122,7 +127,7 @@ const pairOf = (value, fallback) => (Array.isArray(value) ? value : [value ?? fa
  * without a detail map leaves them zero, which the shader reads as no detail.
  */
 function packDetailParameters(material, target) {
-  target.fill(0, DETAIL_PARAMETER_OFFSET, MATERIAL_MAP_PARAMETER_FLOATS);
+  target.fill(0, DETAIL_PARAMETER_OFFSET, DETAIL_PARAMETER_OFFSET + 8);
   if (!material?.detailNormalMap) return;
   const [scaleX, scaleY] = pairOf(material.detailNormalScale, 1);
   const [uvScaleX, uvScaleY] = pairOf(material.detailUvScale, 1);
@@ -254,7 +259,7 @@ function generateMipChain(device, texture, format, width, height, spread) {
  * (`image` is a canvas, bitmap, image element or `{ width, height, data }`), or the older `{ width, height, data }` base map.
  * Returns `{ texture, sampler, bytes }` or null when the descriptor holds no pixels.
  */
-export function uploadMaterialMapTexture(device, descriptor, { isNormalMap = false } = {}) {
+export function uploadMaterialMapTexture(device, descriptor, { isNormalMap = false, maxAnisotropy } = {}) {
   const { width, height } = descriptorSize(descriptor);
   if (!(width > 0 && height > 0)) return null;
   const format = textureFormatFor(descriptor);
@@ -280,5 +285,5 @@ export function uploadMaterialMapTexture(device, descriptor, { isNormalMap = fal
     else generateMipChain(device, texture, format, width, height, bakesNormalSpread(descriptor, isNormalMap));
   }
   const bytes = Math.round(width * height * 4 * (levels > 1 ? 4 / 3 : 1));
-  return { texture, sampler: device.createSampler(textureSamplerDescriptor(descriptor)), bytes };
+  return { texture, sampler: device.createSampler(textureSamplerDescriptor(descriptor, maxAnisotropy)), bytes };
 }

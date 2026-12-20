@@ -11,7 +11,7 @@ export function webGpuMemoryReport(renderer, tintShadowMapSize) {
   const depthTargetBytes = renderer.targetWidth * renderer.targetHeight * 4 * msaaFactor;
   const shadowBytes = renderer.shadowMapSize * renderer.shadowMapSize * 4;
   const tintShadowBytes = renderer.tintShadowTexture ? tintShadowMapSize * tintShadowMapSize * 8 : 0;
-  const bloomBytes = (renderer.bloomChain?.byteLength() ?? 0) + (renderer.depthOfField?.byteLength() ?? 0);
+  const bloomBytes = (renderer.bloomChain?.byteLength() ?? 0) + (renderer.depthOfField?.byteLength() ?? 0) + (renderer.motionBlur?.byteLength() ?? 0) + (renderer.ambientOcclusion?.byteLength() ?? 0);
   const cascadeBytes = renderer.cascades?.byteLength() ?? 0;
   const targetBytes = colorTargetBytes + hdrResolveBytes + bloomBytes + depthTargetBytes + shadowBytes + tintShadowBytes + cascadeBytes;
   const environmentBytes = (renderer.activeEnvironment?.bytes ?? 0) + (renderer.probes?.byteLength() ?? 0);

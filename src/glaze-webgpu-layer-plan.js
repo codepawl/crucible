@@ -71,7 +71,7 @@ export function projectedLayerBound(batches, projection, width, height) {
 }
 
 export function layerPlan(renderer, frame) {
-  const batches = renderer.batches.filter(batch => !batch.shadowOnly && (batch.glass || batch.alphaMode === 'blend' || batch.alphaMode === 'add'));
+  const batches = renderer.batches.filter(batch => !batch.shadowOnly && !batch.blendMode?.endsWith('-overlay') && (batch.glass || batch.alphaMode === 'blend' || batch.alphaMode === 'add'));
   const sorted = batches.filter(batch => !batch.throughGlass);
   let bound = sorted.reduce((count, batch) => count + batch.indexCount / 3 * batch.instanceCount, 0);
   if (!batches.length) return { batches, bound };

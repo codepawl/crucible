@@ -1,0 +1,301 @@
+{
+  "id": "kyoto",
+  "title": "Kyoto lantern path",
+  "blurb": "A walker follows a gravel path past stone lanterns under the cedars.",
+  "glb": "/showcase/kyoto/scene.glb",
+  "glbRest": [
+    "/showcase/kyoto/trees.glb",
+    "/showcase/kyoto/banks.glb"
+  ],
+  "eye": [
+    0,
+    1.66,
+    0
+  ],
+  "target": [
+    0,
+    1.66,
+    -20
+  ],
+  "minPitch": -0.25,
+  "minDistance": 1.1,
+  "maxDistance": 24,
+  "bounds": {
+    "min": [
+      -3,
+      1,
+      -37
+    ],
+    "max": [
+      3,
+      6,
+      -7
+    ]
+  },
+  "renderer": {
+    "world": true,
+    "environment": {
+      "world": true,
+      "setup": "overcast",
+      "environmentIntensity": 1,
+      "environmentRotation": 0,
+      "lightDirection": [
+        -0.61,
+        0.73,
+        -0.37
+      ],
+      "keyColor": [
+        0.98,
+        1,
+        0.94
+      ],
+      "keyIntensity": 0.52,
+      "fillIntensity": 0.16,
+      "ambientIntensity": 1.22,
+      "daylight": 1,
+      "pointLights": [
+        {
+          "position": [
+            -1.6850952380952378,
+            2.03742,
+            -4.646428571428571
+          ],
+          "color": [
+            1,
+            0.37,
+            0.087
+          ],
+          "intensity": 0.166,
+          "radius": 0.16,
+          "range": 0.91
+        },
+        {
+          "position": [
+            -1.6836290322580643,
+            2.00376,
+            -8.018064516129032
+          ],
+          "color": [
+            1,
+            0.37,
+            0.087
+          ],
+          "intensity": 0.166,
+          "radius": 0.16,
+          "range": 0.91
+        },
+        {
+          "position": [
+            -1.4974576271186442,
+            2.0987999999999998,
+            -17.088389830508476
+          ],
+          "color": [
+            1,
+            0.37,
+            0.087
+          ],
+          "intensity": 0.166,
+          "radius": 0.16,
+          "range": 0.91
+        },
+        {
+          "position": [
+            -1.6515000000000002,
+            2.0393999999999997,
+            -25.3075
+          ],
+          "color": [
+            1,
+            0.37,
+            0.087
+          ],
+          "intensity": 0.166,
+          "radius": 0.16,
+          "range": 0.91
+        },
+        {
+          "position": [
+            -1.6367741935483868,
+            1.9602,
+            -32.71725806451612
+          ],
+          "color": [
+            1,
+            0.37,
+            0.087
+          ],
+          "intensity": 0.166,
+          "radius": 0.16,
+          "range": 0.91
+        },
+        {
+          "position": [
+            -0.9875,
+            1.8611999999999997,
+            -42.3225
+          ],
+          "color": [
+            1,
+            0.37,
+            0.087
+          ],
+          "intensity": 0.166,
+          "radius": 0.16,
+          "range": 0.91
+        }
+      ],
+      "skyTop": [
+        0.53,
+        0.62,
+        0.65
+      ],
+      "skyBottom": [
+        0.18,
+        0.26,
+        0.21
+      ],
+      "fogColor": [
+        0.37,
+        0.45,
+        0.47
+      ],
+      "fogDensity": 0.00062,
+      "volumeFog": {
+        "density": 0,
+        "minimum": [
+          -100,
+          0,
+          -100
+        ],
+        "maximum": [
+          100,
+          20,
+          100
+        ],
+        "color": [
+          0.8,
+          0.85,
+          0.9
+        ],
+        "ambient": [
+          0.03,
+          0.035,
+          0.04
+        ],
+        "drift": [
+          0.03,
+          0,
+          0
+        ],
+        "steps": 16,
+        "anisotropy": 0.3,
+        "noiseAmount": 0.5,
+        "noiseScale": 0.3,
+        "maxDistance": 100,
+        "heightFalloff": 0
+      },
+      "ground": false,
+      "ambientColor": [
+        0.76,
+        0.81,
+        0.87
+      ],
+      "ambientMix": 0.87,
+      "shadowCascades": 2,
+      "viewTransform": "aces"
+    },
+    "shadowBounds": {
+      "eye": [
+        -40.63738268024743,
+        52.631621896033806,
+        -41.64890424867467
+      ],
+      "target": [
+        0,
+        4,
+        -17
+      ],
+      "up": [
+        0,
+        1,
+        0
+      ],
+      "extent": 21,
+      "near": 0.1,
+      "far": 141
+    },
+    "memoryBudgetMiB": 768,
+    "pixelRatio": 1
+  },
+  "frame": {
+    "near": 0.21,
+    "far": 125,
+    "fov": 52.00669168902288,
+    "shift": [
+      -0.0762962962962963,
+      0.16833333333333333
+    ],
+    "effects": {
+      "depthOfField": {
+        "blur": 0,
+        "focusDistance": 5
+      },
+      "motionBlur": {
+        "shutter": 0
+      },
+      "saturation": 1.03,
+      "contrast": 1.058,
+      "temperature": 0,
+      "vignette": 0.194,
+      "grain": 0,
+      "ambientOcclusion": 0.92,
+      "ambientOcclusionRadius": 0.38,
+      "bloom": {
+        "strength": 0.019,
+        "radius": 1.4,
+        "threshold": 0.96
+      },
+      "exposure": 1.025
+    },
+    "exposure": 1.025
+  },
+  "credits": [
+    {
+      "model": "Kyoto lantern path and walking animation",
+      "author": "CodePawl",
+      "licence": "MIT",
+      "source": "https://crucible.codepawl.com"
+    },
+    {
+      "model": "rock moss set 02",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/rock_moss_set_02"
+    },
+    {
+      "model": "bark brown 02",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/bark_brown_02"
+    },
+    {
+      "model": "gravel ground 01",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/gravel_ground_01"
+    },
+    {
+      "model": "dry ground rocks",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/dry_ground_rocks"
+    },
+    {
+      "model": "forest ground 04",
+      "author": "Poly Haven",
+      "licence": "CC0",
+      "source": "https://polyhaven.com/a/forest_ground_04"
+    }
+  ]
+}

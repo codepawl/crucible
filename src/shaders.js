@@ -447,7 +447,7 @@ out vec4 outputColor;
 void main() { outputColor = vec4(color, 1.0); }
 `;
 
-function buildFragmentShader(featureDefines, featureCode) {
+function buildFragmentShader(featureDefines, featureCode, renderPass) {
   return `#version 300 es
 ${featureDefines}
 precision highp float;
@@ -547,6 +547,8 @@ uniform float specularAntiAliasing;
 const float MAXIMUM_SPECULAR_WIDENING = 0.25;
 uniform vec3 fogColor;
 uniform float fogDensity;
+uniform float fogStart;
+uniform float fogUnlit;
 uniform vec3 waterRipple;
 uniform float rippleTime;
 uniform float explosionProgress;
@@ -930,7 +932,11 @@ ${featureCode("mainStart")}#ifdef SHADOW_IN_FRAGMENT
   vec3 viewDirection = normalize(eye - worldPosition);
   vec3 geometricNormal = normal;
   if (USES_NORMAL_MAP) normal = ensureValidReflection(geometricNormal, viewDirection, BOX_MAPPED ? boxMappedNormal(normal) : mappedNormal(normal));
-  vec3 color = mix(baseColor, armorColor, step(0.5, surface.w) * (1.0 - step(1.5, surface.w)));
+${!renderPass || featureCode("surfaceHook") || featureCode("emissionHook") ? '' : `  if (USES_RENDER_PASS && renderPassMode == 2.0 && !USES_ALPHA_MODE) {
+    outputColor = vec4(normal * 0.5 + 0.5, 1.0);
+    return;
+  }
+`}  vec3 color = mix(baseColor, armorColor, step(0.5, surface.w) * (1.0 - step(1.5, surface.w)));
   if (!USES_SPLAT) color *= vertexTint;
   float textureAlpha = 1.0;
   if (USES_BASE_MAP) {
@@ -948,6 +954,12 @@ ${featureCode("emissionHook")}  if (USES_RENDER_PASS) {
   if (TAG_UNLIT) {
     vec3 radiance = color * exposure + emission;
     vec3 unlitColor = hdrEnabled > 0.5 ? radiance : pow(max(radiance, vec3(0)), vec3(1.0 / 2.2));
+    if (fogUnlit > 0.5) {
+      float distanceInFog = max(length(worldPosition - eye) - fogStart, 0.0);
+      // At full haze a deck must meet the visible background, including its display transform.
+      vec3 horizon = (ENVIRONMENT_ENABLED && environmentEnabled > 1.5) ? surroundingsColor(normalize(worldPosition - eye), 0.0) : fogColor;
+      unlitColor = mix(unlitColor, alphaMode > 2.5 ? vec3(0) : displayRadiance(horizon), (1.0 - exp(-distanceInFog * fogDensity)) * worldMode);
+    }
     outputColor = blendedOutput(unlitColor, unlitColor, alpha);
     return;
   }
@@ -1111,7 +1123,7 @@ ${featureCode("afterEmission")}${featureCode("worldAfterEmission")}${featureCode
     radiance = mix(radiance, vec3(0.018, 0.022, 0.026), fog);
   }
 ${featureCode("worldFinal")}  vec3 fogDirection = normalize(worldPosition - eye);
-  float fog = 1.0 - exp(-length(worldPosition - eye) * fogDensity);
+  float fog = 1.0 - exp(-max(length(worldPosition - eye) - fogStart, 0.0) * fogDensity);
   vec3 fogScatter = fogColor + keyColor * 0.05 * pow(max(dot(fogDirection, normalize(lightDirection)), 0.0), 6.0) * daylight;
   vec3 fogTarget = (ENVIRONMENT_ENABLED && environmentEnabled > 1.5)
     ? mix(fogScatter, surroundingsColor(vec3(fogDirection.x, max(fogDirection.y, 0.01), fogDirection.z), 0.25) * ambientIntensity, 0.75 * fog)
@@ -1315,7 +1327,7 @@ export function createFragmentShader(features = SHADER_FEATURES) {
   lines.push(`#define ENVIRONMENT_ENABLED ${environmentCondition(enabled)}`);
   // Not in SHADER_FEATURES: the preset is chosen by the renderer, so a shader built from every feature keeps the full look.
   lines.push(`#define LIGHT_SHADING ${enabled.has(LIGHT_SHADING_FEATURE) ? 'true' : 'false'}`);
-  const built = buildFragmentShader(lines.join('\n'), featureCodeSplicer([...enabled]));
+  const built = buildFragmentShader(lines.join('\n'), featureCodeSplicer([...enabled]), enabled.has('renderPass'));
   const withHeight = enabled.has(HEIGHT_MAP_FEATURE) ? requireHeightParallaxSupport().rewrite(built) : built;
   const source = enabled.has(DETAIL_NORMAL_FEATURE) ? requireFeatureCode(DETAIL_NORMAL_FEATURE).rewrite(withHeight) : withHeight;
   const withOpacity = enabled.has(VERTEX_OPACITY_FEATURE) ? withVertexOpacityFragment(source) : source;

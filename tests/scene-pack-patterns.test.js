@@ -73,7 +73,7 @@ function imageGraphRecipe() {
 test('a graph pattern with a catalog image node is refused without a catalog and names the material', async () => {
   await assert.rejects(
     compileRecipeToPack(imageGraphRecipe()),
-    error => error instanceof TypeError && error.message.startsWith('recipe.materials["floor"].pattern.graph:') && /Studio/.test(error.message),
+    error => error instanceof TypeError && error.message.startsWith('recipe.materials["floor"].pattern.graph:') && /Remove the image node/.test(error.message),
   );
 });
 

@@ -68,6 +68,7 @@ import { createFrameEncoder, videoCaptureFormat } from './frame-encoder.mjs';
 import { CLIP_FORMATS, CLIP_FORMAT_NAMES, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
 import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds, prepareStemMix } from './job-audio.mjs';
+import { chooseJobRenderer } from './agent-render-job-device.mjs';
 import { filmStageChangesFrame, filmTimelineDuration, filmTimelineHasOverlays, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
 import { OVERLAY_FONT_FILES, FRAME_OVERLAY_FONT_FILES } from '../src/overlay-fonts.js';
 import { frameOverlayImageIds, frameOverlayFontKeys } from '../src/frame-overlay.js';
@@ -98,6 +99,8 @@ import { realismReport, reviewTilingFindings } from './review-realism.mjs';
 // The preview host decodes reference images with the map frames; a web export or pack never asks for them (src/reference-images.js).
 const sequenceFrameIds = value => [...sequenceFrameIdsOf(value), ...referenceImageIds(value), ...frameOverlayImageIds(value)];
 
+import { sceneResources, sendPreviewInput } from './large-scene-transfer.mjs';
+import { LARGE_SCENE } from '../src/large-scene.js';
 const SCENE_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
 const MAXIMUM_IMAGE_BYTES = 1024 * 1024;
 // A PNG grows about with its pixel count, so the retry aims at the budget (with 10 percent to spare) instead of stepping a fixed 0.75: a 1024x640 look that is 1.3 MiB comes back at about 870 wide, not 768 (#3056).
@@ -218,7 +221,7 @@ export function validateLaunchPaths({ browser, assets, packs, ffmpeg = 'ffmpeg',
 
 export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', browser: browserPath, memory = 192, assets: assetRoot, packs: packsRoot,
   jobs: jobRoot, ffmpeg = 'ffmpeg', audio: audioRoot, gpuQueue, openPage = openInDefaultBrowser, addons: addonSet = { addons: [], skipped: [] },
-  previewUrl = new URL(/* @vite-ignore */ '../build/mcp/preview.js', import.meta.url), totalMemoryBytes = totalmem(), askUserFixture, maxAssetBytes,
+  previewUrl = new URL(/* @vite-ignore */ '../build/mcp/preview.js', import.meta.url), totalMemoryBytes = totalmem(), askUserFixture, maxAssetBytes, largeScenes = false,
   nbv: nbvOption = 'on', nbvEnabled: nbvEnabledOption, renderer = 'auto' } = {}) {
   if (maxAssetBytes !== undefined) configureAssetByteLimit(maxAssetBytes);
   if (!PREVIEW_RENDERERS.includes(renderer)) {
@@ -1061,7 +1064,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     });
   }
 
-  // Hosts that show the scene (Studio) read the branches from a file next to it; a failed write never fails the tool.
+  // Hosts that show the scene read the branches from a file next to it; a failed write never fails the tool.
   // A scene change makes the branches stale, so the file is written again after it.
   const mirroredBranchNames = new Map();
   async function mirrorBranches(sessionId, names) {
@@ -1099,7 +1102,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     const maxAttempts = target === page && READ_ONLY_PREVIEW_METHODS.has(method) ? 2 : 1;
     let timer;
     let timedOut = false;
-    const evaluation = target.evaluate(({ method, input }) => window.__agentPreview[method](input), { method, input });
+    const evaluation = sendPreviewInput(target, method, input, largeScenes);
     evaluation.catch(() => {});
     try {
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -1197,11 +1200,24 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return { artifacts: icons.artifacts, metrics: { ...metrics, ...icons.metrics } };
       }
       const needsRgba = Boolean(snapshot.recipe?.bake);
-      const input = { sessionId: jobId, recipe: recipeForFinalRender(snapshot.recipe), memoryBudgetMiB: memory, backend, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
+      // A timeline job reads one clock for the shot, the motion and the renderer, so a seek matches the frame in a video.
+      const jobTimeline = settings.timeline ? snapshot.recipe.timeline : undefined;
+      const frameClock = frame => {
+        const elapsed = settings.kind === 'video' ? frame / settings.fps
+          : settings.kind === 'stills' ? (settings.stillCount ? frame / settings.fps : settings.duration * frame / (settings.frameCount - 1)) : 0;
+        const timelineTime = jobTimeline ? Math.min(filmTimelineDuration(jobTimeline), settings.timeline.start + elapsed) : undefined;
+        return { elapsed, timelineTime };
+      };
+      // The device is chosen once, before the first frame, so every frame of a clip comes from the same renderer.
+      const jobRenderer = chooseJobRenderer({ previewRenderer, settings, highPrecision: HIGH_PRECISION_FORMATS.has(settings.format),
+        timelineSamples: (function* timelineSamples() {
+          if (!jobTimeline) return;
+          for (let frame = 0; frame < settings.frameCount; frame++) yield sampleFilmTimeline(jobTimeline, snapshot.recipe, frameClock(frame).timelineTime);
+        })() });
+      const input = { sessionId: jobId, recipe: recipeForFinalRender(snapshot.recipe), memoryBudgetMiB: memory, backend, renderer: jobRenderer.renderer, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
         ...(snapshot.assetBytes ? { data: snapshot.assetBytes.toString('base64'), ...(await motionSources([snapshot.recipe.motion])) } : await placedAssetData(snapshot.recipe, { transcodeKtx2: needsRgba })) };
       await loadFrameOverlayFonts(jobPage, snapshot.recipe, previewUrl);
-      const created = await jobPage.evaluate(({ method, input }) => window.__agentPreview[method](input),
-        { method: snapshot.assetBytes ? 'createAsset' : 'create', input });
+      const created = await sendPreviewInput(jobPage, snapshot.assetBytes ? 'createAsset' : 'create', input, largeScenes);
       // The plan made at creation sees the requested size; later plans see the viewport already cut to the budget.
       metrics.requiredMemoryMiB = created.render.requiredMemoryMiB;
       const width = settings.kind === 'video' ? Math.floor(created.render.width / 2) * 2 : created.render.width;
@@ -1276,10 +1292,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       for (let frame = 0; frame < settings.frameCount; frame++) {
         signal.throwIfAborted();
         frameIndex = frame;
-        const elapsed = settings.kind === 'video' ? frame / settings.fps
-          : settings.kind === 'stills' ? (settings.stillCount ? frame / settings.fps : settings.duration * frame / (settings.frameCount - 1)) : 0;
-        // A timeline job reads one clock for the shot, the motion and the renderer, so a seek matches the frame in a video.
-        const timelineTime = timeline ? Math.min(filmTimelineDuration(timeline), settings.timeline.start + elapsed) : undefined;
+        const { elapsed, timelineTime } = frameClock(frame);
         const shotSample = timeline ? sampleFilmTimeline(timeline, snapshot.recipe, timelineTime) : undefined;
         const frameInput = { sessionId: jobId, ...(highPrecision ? { floatOutput: true } : {}),
           rendererTime: (settings.rendererTime?.start ?? 0) + (timelineTime ?? elapsed) * (settings.rendererTime?.rate ?? 1),
@@ -1313,7 +1326,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         recordDrawDevice(rendered);
         metrics.graphics = rendered.graphics;
         metrics.renderer = rendered.renderer;
-        if (rendered.rendererFallback) metrics.rendererFallback = rendered.rendererFallback;
+        const rendererFallback = rendered.rendererFallback ?? (rendered.renderer === 'webgl2' ? jobRenderer.reason : undefined);
+        if (rendererFallback) metrics.rendererFallback = rendererFallback;
         else delete metrics.rendererFallback;
         metrics.width = width;
         metrics.height = height;
@@ -1518,8 +1532,13 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     async capabilities() {
       const deviceTiers = () => tierReport({ backend });
       return {
-        scene: { ...AGENT_SCENE_CAPABILITIES, sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
-        sceneLimits: SCENE_LIMITS,
+        scene: { ...AGENT_SCENE_CAPABILITIES,
+          ...(largeScenes ? {
+            motionLimits: { maxTracks: LARGE_SCENE.maxTracks, maxKeyframesPerTrack: LARGE_SCENE.maxKeyframesPerTrack, maxKeyframes: LARGE_SCENE.maxKeyframes, maxDuration: 30 },
+            placedAssets: AGENT_SCENE_CAPABILITIES.placedAssets.replace('512 placements, 32 different', '4096 placements, 96 different'),
+          } : {}),
+          sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
+        sceneLimits: largeScenes ? { ...SCENE_LIMITS, ...LARGE_SCENE } : SCENE_LIMITS,
         preview: { backend, renderer: previewRenderer, lastDraw: lastDrawDevice, memoryBudgetMiB: memory, maximumWidth: 1024, maximumHeight: 1024, maximumImageBytes: MAXIMUM_IMAGE_BYTES, maximumActiveScenes: SCENE_STORE_LIMITS.maxOpenScenes, maximumOpenSceneBytes: SCENE_STORE_LIMITS.maxOpenSceneBytes, maximumQueuedCalls: MAXIMUM_QUEUED_CALLS, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS },
         review: { ...REVIEW_LIMITS, backend, memoryBudgetMiB: memory, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS,
           totalTimeoutMs: EVALUATION_TIMEOUT_MS,
@@ -1554,13 +1573,20 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         unsupported: ['remote asset providers', 'arbitrary code execution', 'imported morph track authoring'],
       };
     },
+    estimateScene({ recipe }) {
+      return enqueue(async () => {
+        await pinNamedAssets(recipe);
+        const sizes = recipeAssetNeeds(recipe).length ? await placedAssetSizes(recipe) : [];
+        return sceneResources(recipe, sizes, largeScenes, AGENT_ASSET_LIMITS.maxCombinedBytes);
+      });
+    },
     create({ recipe }) {
       const createScene = () => enqueue(async () => {
         await requirePreviewRenderer();
         await pinNamedAssets(recipe);
         await boot();
         const sessionId = randomUUID();
-        const createInput ={ recipe, sessionId, memoryBudgetMiB: memory, backend, renderer: previewRenderer, ...(await placedAssetData(recipe, { transcodeKtx2: Boolean(recipe?.bake) })) };
+        const createInput = { recipe, sessionId, memoryBudgetMiB: memory, backend, renderer: previewRenderer, ...(await placedAssetData(recipe, { transcodeKtx2: Boolean(recipe?.bake) })) };
         const createTimeoutMs = callTimeoutMs({ bakes: Boolean(recipe?.bake), addsGridVolume: recipeHasGridVolume(recipe), assetBytes: payloadAssetBytes(createInput) });
         const result = await evaluate('create', createInput, page, createTimeoutMs).catch(async error => {
           if (error?.message?.startsWith('The preview operation')) error.message += slowAssetsNote(await placedAssetSizes(recipe));
@@ -1593,7 +1619,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const bytes = await (await catalog()).read(recipe.assetId);
         await boot();
         const sessionId = randomUUID();
-        const createAssetInput = { recipe, checkMesh, data: bytes.toString('base64'), sessionId, memoryBudgetMiB: memory, backend, ...(await motionSources([recipe.motion])), ...(await sequenceFrameData(recipe)) };
+        const createAssetInput = { recipe, checkMesh, data: bytes.toString('base64'), sessionId, memoryBudgetMiB: memory, backend, renderer: previewRenderer, ...(await motionSources([recipe.motion])), ...(await sequenceFrameData(recipe)) };
         const result = await evaluate('createAsset', createAssetInput, page, callTimeoutMs({ assetBytes: payloadAssetBytes(createAssetInput) }));
         registerCreatedScene(sessionId, result, false);
         return result;

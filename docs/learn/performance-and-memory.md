@@ -80,6 +80,10 @@ The benchmark `instanced-objects` (bench/runtime/README.md, measured twice on 20
 
 Move existing transforms with `renderer.updateParts(parts)`. Adding or removing parts needs `replaceParts`, and an unchanged identity set is cheaper. Do not create a renderer per frame.
 
+In mixed WebGL2 scenes with normal maps and instanced vertex colours, large opaque batches without textures can use smaller shaders. Unlit leaves, for example, can skip lighting work while keeping the same geometry and shadows. The renderer selects these programs automatically. Mapped surfaces and cutouts keep their usual shader.
+
+For scenes with large opaque surfaces hiding many meshes, try [instance occlusion in the meshlets addon](/meshlets.md#hidden-instances). Measure playback with and without it. In a forest with few fully hidden trees, testing them can take longer than drawing them.
+
 ## Culling and levels of detail
 
 Culling is on by default. Each frame the renderer tests every instance of a batch against the six view planes using its bounding sphere, and draws only the instances that touch the frustum. Skinned and morphed parts, parts with an `assembly`, alpha-blended and `liquid` passes are not culled, and the shadow passes draw every caster. Pass `culling: false` to compare pictures.

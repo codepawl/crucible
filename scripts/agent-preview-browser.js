@@ -69,7 +69,7 @@ import { wedgeOperation } from '../src/agent-wedge.js';
 import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-asset-limits.js';
 import { describeMarks, validateMarks } from '../src/agent-annotate.js';
 import { createSceneQuery } from '../src/scene-query.js';
-import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
+import { MOTION_NOT_SET_HINT, recipeMoves, volumeMoves } from '../src/motion-hint.js';
 import { blendSnapshotOver, drawOverlayCanvas, mixFrameTowardColour, snapshotFrame } from './frame-compositor.js';
 import { auditOverlayLayout, paintOverlayShot, projectWithViewProjection } from '../src/canvas2d-overlay.js';
 import { createCalloutCentres } from '../src/film-overlays.js';
@@ -588,7 +588,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
     record.rendererTopology = record.scene.topologyRevision;
     record.rendererClay = clayActive;
     record.renderer.resize();
-  } else if (record.renderer.previewBackend === 'webgpu' && record.renderer.materialMapKey !== webGpuMaterialMapKey(renderParts)) {
+  } else if (record.renderer.previewBackend === 'webgpu' && record.renderer.materialMapKey !== webGpuMaterialMapKey(renderParts, record.scene.environment.viewTransform)) {
     rebuildRenderer(record);
     record.renderer.resize();
   } else {
@@ -841,9 +841,11 @@ function syncMeshBlend(record) {
 const PROFILE_FRAME_SECONDS = 1 / 60;
 
 // effects.autoExposure picks its exposure from a drawn frame, so scene_inspect draws one at time 0 and reports what the meter chose.
+// The WebGPU meter runs on the GPU and answers only through an asynchronous read, so this synchronous report measures on WebGL2 until the next edit.
 function reportChosenExposure(record, inspection) {
   const autoExposure = inspection.look?.autoExposure;
   if (!autoExposure || !record.renderer) return;
+  if (record.renderer.previewBackend === 'webgpu') pinWebGl2(record, 'the chosen exposure is read from the WebGL2 meter');
   draw(record, 0);
   const chosen = record.renderer.autoExposure;
   if (chosen) autoExposure.chosen = { exposure: chosen.exposure, target: chosen.target, meteredLuminance: chosen.luminance };
@@ -1052,10 +1054,9 @@ function sceneRendererOptions(scene, { memoryBudgetMiB, backend, transparent = f
 // frame asks for (a pass, a post effect, line art, rain) is judged per frame by webGpuFrameRefusal instead.
 function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts = [], importedAsset = false }) {
   if (transparent) return 'a transparent preview grades its alpha on WebGL2';
-  if (importedAsset) return 'imported GLB assets draw on WebGL2';
   if (referenceParts.length) return 'reference images draw on WebGL2';
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
-  if (scene.parts.some(part => isLiveGeometry(part.geometry) || part.skin || part.morph)) return 'geometry that changes every frame draws on WebGL2';
+  if (scene.parts.some(part => isLiveGeometry(part.geometry))) return 'geometry that changes every frame draws on WebGL2';
   if (scene.environment.frameOverlay) return 'the frame overlay draws on WebGL2';
   if (scene.environment.wind) return 'wind draws on WebGL2';
   if (scene.environment.rain) return 'rain draws on WebGL2';
@@ -1103,7 +1104,7 @@ function initializeRenderer(scene, options, pin = null) {
 function initializeWebGpuRenderer(scene, options) {
   if (canvasContext && canvasContext !== 'webgpu') resetCanvas();
   canvasContext = 'webgpu';
-  const renderer = createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), sceneRendererOptions(scene, options));
+  const renderer = createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), { ...sceneRendererOptions(scene, options), viewTransform: scene.environment.viewTransform });
   return installCoplanarDiagnostics(renderer, null, coplanarCarryFor(scene));
 }
 
@@ -1228,8 +1229,9 @@ function previewKtx2Decoder(preferRgba = false) {
 }
 
 // An agent cannot pass loadGltf options, so a limit error names the catalog limits instead of "Fix: pass { ... }".
-async function parseCatalogAsset(buffer, { checkMesh = false } = {}) {
-  const options = checkMesh ? ASSET_DECODE_LIMITS_WITH_MESH_CHECKS : ASSET_DECODE_LIMITS;
+async function parseCatalogAsset(buffer, { checkMesh = false, largeScene = false } = {}) {
+  const defaults = checkMesh ? ASSET_DECODE_LIMITS_WITH_MESH_CHECKS : ASSET_DECODE_LIMITS;
+  const options = largeScene ? { ...defaults, maxVertices: 3000000, maxBytes: 256 * 1024 * 1024 } : defaults;
   try {
     try {
       return await parseGltf(buffer, { ...options, decoders: { ktx2: previewKtx2Decoder() } });
@@ -1249,13 +1251,13 @@ function disposePlacedAssets(pool) {
 
 // A recipe that places catalog assets arrives with their bytes, keyed by asset id. Copy 0 serves every still placement and
 // each placement that plays a clip takes a copy of its own, since a pose is state of one decoded asset.
-async function loadPlacedAssets(pool, value, assetData) {
+async function loadPlacedAssets(pool, value, assetData, largeScene = false) {
   for (const { id, copies } of recipeAssetNeeds(value)) {
     for (let copy = 0; copy < copies; copy++) {
       const key = assetCopyKey(id, copy);
       if (pool.has(key)) continue;
       if (!assetData?.[id]) throw new Error(`Asset ${id.slice(0, 12)} was not supplied. Check asset_catalog for its id.`);
-      pool.set(key, await parseCatalogAsset(bytesFromBase64(assetData[id]).buffer));
+      pool.set(key, await parseCatalogAsset(bytesFromBase64(assetData[id]).buffer, { largeScene }));
     }
   }
 }
@@ -1898,7 +1900,7 @@ window.__agentPreview = {
       ? { ...record.scene.effects, depthOfField: { ...record.scene.effects.depthOfField, ...depthOfFieldOverrides } }
       : undefined;
     const outputFramebuffer = floatOutput && !pass ? record.floatModule.outputFor(record, canvas).framebuffer : undefined;
-    const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, passFloat, previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
+    const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, ...(passFloat ? { passFloat } : {}), previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
       ...(brightness === 1 || dipColor ? {} : { fade: 1 - brightness }), ...(shotEffects ? { effects: shotEffects } : {}), ...(loop ? { loop } : {}), ...(stage ? { stage } : {}) });
     const wireframe = pass === 'wireframe' ? record.wireframeModule.withWireframe(record.renderer, drawFrame) : drawFrame();
     // One composite point: the saved outgoing frame goes over the incoming one, then a coloured dip mixes toward its colour.
@@ -1952,13 +1954,13 @@ window.__agentPreview = {
     const pool = new Map();
     try {
       await loadAllAgentSceneModules();
-      await loadPlacedAssets(pool, input.recipe, input.assetData);
+      await loadPlacedAssets(pool, input.recipe, input.assetData, input.largeScene);
       const sequenceFrames = await loadSequenceFrames(new Map(), input.sequenceData);
       // Placed assets are decoded on this thread, so the scene is built here and not on the kernel worker.
       return await afterMeshBooleans(input.recipe, () => {
         startBuildReport();
         const startedAt = performance.now();
-        const scene = createAgentScene(input.recipe, {}, { assets: pool, sequenceFrames, bvhCache: createSceneBvhCache() });
+        const scene = createAgentScene(input.recipe, {}, { assets: pool, largeScene: input.largeScene, sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, pool, sequenceFrames);
       });
@@ -1977,8 +1979,8 @@ window.__agentPreview = {
     const build = sequenceFrames => {
       startBuildReport();
       const startedAt = performance.now();
-      if (!useKernelWorkers()) {
-        const scene = createAgentScene(input.recipe, {}, { sequenceFrames, bvhCache: createSceneBvhCache() });
+      if (input.largeScene || !useKernelWorkers()) {
+        const scene = createAgentScene(input.recipe, {}, { largeScene: input.largeScene, sequenceFrames, bvhCache: createSceneBvhCache() });
         finishBuildReport(startedAt);
         return createPreview(scene, input, undefined, undefined, sequenceFrames);
       }
@@ -1990,6 +1992,8 @@ window.__agentPreview = {
     return afterMeshBooleans(input.recipe, () => (input.sequenceData ? loadSequenceFrames(new Map(), input.sequenceData).then(build) : build(new Map())));
   },
   async createAsset(input) {
+    // An asset scene asks the page for WebGPU like any other `auto` scene (#4350).
+    if (input.renderer === 'auto') await prepareWebGpuPreview();
     const bytes = bytesFromBase64(input.data);
     let asset;
     try {
@@ -2295,7 +2299,7 @@ window.__agentPreview = {
     const recipe = typeof record.scene.exportRecipe === 'function' ? record.scene.exportRecipe() : null;
     const canSample = typeof record.scene.sampleMotion === 'function' && Boolean(
       info?.motion || info?.physics || info?.particles || info?.billboards || info?.textureSequences?.length
-      || recipe?.motion || recipe?.physics || recipe?.particles || recipe?.environment?.localVolumes?.some(volume => volume.frames),
+      || recipe?.motion || recipe?.physics || recipe?.particles || recipe?.environment?.localVolumes?.some(volumeMoves),
     );
     if (!hasPerMarkTime || !canSample) {
       const query = sceneQueryFor(record);

@@ -74,7 +74,7 @@ test('weather modes and color look populate rain, mist, wetness and look flags c
   assert.equal(rainResult.needsRainAddon, true);
   assert.equal(rainResult.needsLookAddon, true);
   assert.equal(rainResult.environment.wetness, 0.75);
-  assert.deepEqual(rainResult.environment.rain, { intensity: 0.55, wetness: 0.75 });
+  assert.deepEqual(rainResult.environment.rain, { intensity: 0.8, wetness: 0.75 });
   assert.equal(rainResult.environment.look, 'faded');
 
   const mistResult = resolveShowcaseAtmosphere({ fogDensity: 0.0001 }, null, {
@@ -96,7 +96,7 @@ test('weather modes and color look populate rain, mist, wetness and look flags c
 test('viewpoints and VFX defaults match expected schema and resolve post effects cleanly', () => {
   assert.deepEqual(VFX_TOGGLES.map(toggle => toggle.id), ['sunRays', 'glare', 'puddles', 'grain', 'turntable']);
   assert.equal(BLOOM_RANGE.defaultPercent, 100);
-  for (const sceneId of ['airport', 'hydro', 'port']) {
+  for (const sceneId of ['airport', 'hydro', 'port', 'kyoto', 'pagoda', 'garden', 'tea', 'hillside', 'koi']) {
     const viewpoints = SCENE_VIEWPOINTS[sceneId];
     assert.deepEqual(viewpoints.map(item => item.id), ['overview', 'walkin', 'closeup']);
     assert.equal(viewpoints[0].useHome, true);
@@ -117,12 +117,12 @@ test('viewpoints and VFX defaults match expected schema and resolve post effects
   const enabled = resolveShowcaseAtmosphere({}, null, activeState, baseEffects);
   assert.equal(enabled.needsPostStepsAddon, true);
   assert.equal(enabled.needsAnimation, true);
-  assert.deepEqual(enabled.environment.puddles, { coverage: 0.65, from: 'height' });
+  assert.deepEqual(enabled.environment.puddles, { coverage: 0.8, from: 'height' });
   assert.ok(enabled.environment.wetness >= 0.72);
   assert.equal(enabled.effects.bloom.strength, 0.52);
   assert.deepEqual(enabled.effects.sunRays, { intensity: 0.45, spread: 0.72 });
-  assert.equal(enabled.effects.glare.count, 4);
-  assert.ok(enabled.effects.grain >= 0.036);
+  assert.equal(enabled.effects.glare.count, 6);
+  assert.ok(enabled.effects.grain >= 0.05);
   assert.ok(enabled.effects.vignette >= 0.34);
 
   const disabled = resolveShowcaseAtmosphere({}, null, { ...activeState, sunRays: false, glare: false, puddles: false, grain: false, turntable: false }, baseEffects);

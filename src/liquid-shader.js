@@ -41,6 +41,7 @@ uniform vec3 keyColor;
 uniform float ambientIntensity;
 uniform vec3 fogColor;
 uniform float fogDensity;
+uniform float fogStart;
 // x: thickness in metres, y: index of refraction, z: refraction strength, w: scattering
 uniform vec4 liquidOptics;
 // A transmissive PBR material: x: transmission, y: index of refraction, z: thickness in metres, w: attenuation distance
@@ -141,7 +142,7 @@ void main() {
   float facing = max(dot(normal, viewDirection), 0.0);
   vec3 light = normalize(lightDirection);
   vec3 color = baseColor * vertexTint;
-  float fog = (1.0 - exp(-length(worldPosition - eye) * fogDensity)) * worldMode;
+  float fog = (1.0 - exp(-max(length(worldPosition - eye) - fogStart, 0.0) * fogDensity)) * worldMode;
 
   if (surface.w == 12.0) {
     float alpha = foamShape.x * smoothstep(0.0, max(foamShape.y, 0.001), facing);

@@ -167,7 +167,6 @@
   "tests/local-volume-parts.test.js": 175,
   "tests/local-volume-surface-shadow.test.js": 270,
   "tests/look-catalog.test.js": 242,
-  "tests/marketplace-npm.test.js": 98,
   "tests/material-graph-fresnel.test.js": 391,
   "tests/material-graph-geometry.test.js": 437,
   "tests/material-graph-image.test.js": 592,

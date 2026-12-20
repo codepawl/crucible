@@ -187,8 +187,6 @@ Two face rules answer "everything on that side of this face" and "this part, up 
 - `side` takes the one face its inner rule selects as the active face, for example `{ "side": { "faces": [4] }, "axis": "x", "mode": "greater" }`. `axis` is `x`, `y` or `z` (default `x`) in the mesh's local space. `mode` `greater` picks the faces whose centre lies past the active centre by more than `threshold`, `less` the faces before it, `aligned` the faces within `threshold` of it, the active face included. `threshold` runs from 0 to 1000000, default 0.0001. An inner rule that selects no face or several is refused with the count, and so is a bad axis, mode or threshold, naming the valid values. On a unit cube, face 4 on the x = 0 side with `greater` gives faces 0, 1, 2, 3 and 5.
 - `linked` with `delimit` grows the selection across shared edges and stops at a border: `seam` and `sharp` (edges carrying those marks), `material` (the slot changes), `uv` (the UV coordinates of the shared edge differ, an island border) or `angle` (the faces bend apart by more than `angle` degrees, default 30, only with `delimit: "angle"`). `delimit` takes one name or a list of at most five. Two faces that meet only at a corner are not linked here, unlike plain `linked`. A mesh with no seam or sharp marks, or no UVs, is refused for that border with what to do; a mesh with no material slots counts as one slot. With a seam on the four edges around a cube's top face, linked from a side face up to `seam` gives the five other faces, and the top face on its own gives itself.
 
-In Studio, Select by... in face mode has a row for each border and for each axis and mode of the side rule; the side rows need one face selected.
-
 ### Edge and vertex rules, and the lasso
 
 Edges and vertices take the same rules faces do, so "the edges past this one", "this part of the mesh" or "everything inside my selection" need no index list. An edge rule goes in `edges`, a vertex rule in `verts`; each wraps another rule of its own kind.
@@ -312,6 +310,11 @@ installation, on the page's own origin; the page policy adds only WebAssembly co
 Without the peer, a boolean edit fails with the install command and everything else keeps working. Keeping
 Manifold out of the package holds the npm archive under its 1 MiB budget.
 
+If the solver rejects the mesh or cutter with `Not manifold`, check the named input with `mesh_inspect`.
+For a closed box, check that the MCP build matches the installed version of Manifold.
+Manifold 4 returns a new welded mesh from `merge()`. Older builds that ignore this result send disconnected faces to the solver.
+After updating the dependency in a source checkout, run `npm run build:lib` and restart the MCP server.
+
 Measured on this machine (Node 24, one thread): engine load 26–45 ms; cube minus a 32-sided cylinder 25–30 ms;
 a 32,768-face sphere minus a box about 0.6 s including conversion and lint.
 
@@ -378,7 +381,7 @@ const chain = arrayMeshShaped(link, { count: 5, merge: 0.001, startCap: post, en
 - `solidify` with `clamp` (0 to 100, default 0 for off) caps the wall at each vertex to `clamp` times its shortest edge, so thin parts do not poke through the other side. `clamp: 0.5` on a vertex whose shortest edge is 0.1 gives a wall of at most 0.05 there. A wall already thinner than the cap is left alone.
 - `solidify` with `rim: false` leaves the open borders without the side quads, and `rimOnly: true` keeps only those quads (it needs an open border and cannot go with `rim: false`). Default `rim: true` as before.
 - `solidify` with `materialOffset` and `rimMaterialOffset` (whole numbers, 0 to 15, default 0) add to the [material slot](#material-slots) of the new inner faces and of the rim faces; the outer faces keep theirs. On a mesh without `slots` they do nothing, and a result past slot 15 is refused. With `rimOnly`, `rimMaterialOffset` applies.
-- These options work on the `solidify` edit and stack node in a recipe, so an agent can pass them through MCP, and in the library. `scene_capabilities` does not list them yet, and the modifier panel in Studio shows only thickness, offset and even thickness. The complex mode below is library only: the `solidify` edit and stack node run the simple mode, and `solidifyMesh` ignores a `mode` field.
+- These options work on the `solidify` edit and stack node in a recipe, so an agent can pass them through MCP, and in the library. `scene_capabilities` does not list them yet. The complex mode below is library only: the `solidify` edit and stack node run the simple mode, and `solidifyMesh` ignores a `mode` field.
 
 #### Solidify in complex mode
 
@@ -404,7 +407,7 @@ It returns `{ mesh, report }`. The options are `thickness` (above 0), `offset` (
 - `report` also counts `degenerateFaces` (no area; they are copied but take no part in the solve), `boundaryEdges` (these get a rim) and `unclosedRimEdges` (rim edges that could not be closed; 0 for the inputs above).
 - It refuses a thickness of 0 or below, a value that is not finite, a mesh with non-finite positions, an unknown option name (the error lists the valid ones), an unknown `thicknessMode`, faces on top of each other and a result over the size caps, each with the value and what to pass. A wall end it cannot close is refused with the edge and the vertex named; none of the inputs tried (walls on a flat grid, a fan of triangles) needs it. Shell vertices of one source vertex that land on the same point (two walls that meet at one vertex) are merged. After building, the solid is checked: every edge must have exactly two faces in opposite directions and no face may repeat a vertex or have no area. A solid that fails is never returned: the error names the first source edge or vertex and says to set offset to 0, lower thickness or separate the walls. This happens when two walls stand on one edge at an angle too narrow for the thickness (7 of 780 runs on random flat grids with two standing triangles); the check adds about 15 percent to the build time.
 - It costs about 4 times the time of simple mode (2560 faces: 33 ms against 123 ms), all linear in the face count: a sort of the faces around every edge, a union of the face sides and a 3 by 3 solve per shell vertex. The output has 2 vertices per vertex on a manifold surface and one more per wall at a shared edge.
-- `scene_capabilities` and the MCP recipe do not list a `mode` field, and the modifier panel in Studio shows only the simple options.
+- `scene_capabilities` and the MCP recipe do not list a `mode` field.
 
 `removeCoincidentFaces(mesh)` is exported for the same cleanup after other operations.
 
@@ -816,7 +819,7 @@ const mesh = realizeInstances(rocks, rockMesh);              // one mesh, tint o
 
 ### Snap to parts and rotate about a pivot
 
-To land a part exactly on another, ask for the nearest vertex, edge, edge middle, face, face middle or grid point of some meshes, near a point or along a pointer ray. To turn or scale several parts about one point, pick the pivot: the middle of their bounds, their median, the last one's origin, each one's own origin, or a point you give. These are library functions of `src/snap-targets.js`, loaded on first use with `await loadSnapTargets()` from `src/mesh.js`. Studio's Edge centre and Face centre targets use the same index. The search reads a spatial grid, so its cost follows the cells in use and not the radius, and a radius of any size answers like a small one. Up to 512 meshes and 500000 triangles; more throws a RangeError that says so.
+To land a part exactly on another, ask for the nearest vertex, edge, edge middle, face, face middle or grid point of some meshes, near a point or along a pointer ray. To turn or scale several parts about one point, pick the pivot: the middle of their bounds, their median, the last one's origin, each one's own origin, or a point you give. These are library functions of `src/snap-targets.js`, loaded on first use with `await loadSnapTargets()` from `src/mesh.js`. The search reads a spatial grid, so its cost follows the cells in use and not the radius, and a radius of any size answers like a small one. Up to 512 meshes and 500000 triangles; more throws a RangeError that says so.
 
 ```js
 const { buildSnapIndex, snapPoint, transformAboutPivot } = await loadSnapTargets();
@@ -1106,7 +1109,7 @@ capabilities topic lists the exact fields.
 
 ### Edit custom normals in code
 
-A mesh can store one shading normal per corner in the corner attribute `normal`. The viewer and the GLB export use it as written, so a face can look hard without splitting a vertex, or a vertex can point at a light. `normal_edit` and `weighted_normal` already write that attribute for the whole mesh. Eight library functions edit it on a selection of faces or vertices. `loadCustomNormals()` from `crucible/addons/mesh` loads them on first use. They return a new mesh and never change the one you pass, and every normal they write is unit length. No recipe edit, stack node or MCP tool reaches them today, and `scene_capabilities` does not list them, so an agent cannot call them over MCP; Studio has no buttons for them yet.
+A mesh can store one shading normal per corner in the corner attribute `normal`. The viewer and the GLB export use it as written, so a face can look hard without splitting a vertex, or a vertex can point at a light. `normal_edit` and `weighted_normal` already write that attribute for the whole mesh. Eight library functions edit it on a selection of faces or vertices. `loadCustomNormals()` from `crucible/addons/mesh` loads them on first use. They return a new mesh and never change the one you pass, and every normal they write is unit length. No recipe edit, stack node or MCP tool reaches them today, and `scene_capabilities` does not list them, so an agent cannot call them over MCP.
 
 | Function | What the selected corners get |
 | --- | --- |
@@ -1221,7 +1224,13 @@ decimateMesh(mesh, { ratio: 0.4, group: 'keep', invertGroup: true });
 
 `remesh` (`mode`: `voxel` default, `blocks`, `smooth` with `smoothIterations` 0..8, `sharp` with `sharpness` 0..2, or `soup` with optional `shellThickness` >= 0; `voxelSize`, or `resolution` cells along the longest side up to 256) samples a signed distance field to the surface on a grid (accelerated in Rust/WASM) and builds a closed quad surface. The first four modes require a closed, outward-facing mesh: an inside-out mesh (lint `inverted-part`) fails with a `flip_normals` hint, and cells away from the triangle narrow band take their sign from a flood fill. `soup` mode accepts open, inverted, or self-intersecting polygon soups directly: with `shellThickness` left at `0`, it uses Barill fast winding numbers to close cracked/inverted solids while preserving sharp corners (`sharpness`) and automatically switches open thin sheets to a hybrid per-triangle Prism/L2 shell offset (`shellThickness` controls wall thickness directly when positive). The grid is checked before it is allocated (256 per side, 16,777,216 cells). The result carries no tags or attributes, and a grid that cannot close the surface fails instead of returning a damaged mesh. Where a thin, bumpy surface leaves a saddle face (four crossing edges), the cell vertices are split into one copy for each sheet, paired by the shared inside point or, for a concave saddle, the shared outside point, so every edge joins exactly two quads. When neither pairing separates the sheets, remesh fails with an error that asks for another `voxelSize` instead of returning the four-quad edge. The `sdf` geometry splits saddles the same way and asks for another `resolution`, or for parts that overlap instead of touching at an edge, when it cannot separate them.
 
-Three optional finishing options of `remesh` (also the Studio Remesh modifier: Relax passes, Merge flat faces, Keep volume) run after the grid surface is built, in this order, each deterministic and bounded: `relaxIterations` (0 to 8, default 0) moves each vertex along the surface toward the mean of its neighbours and pulls it back onto the input after every pass, so the quads even out and the surface stays on the input; `adaptivity` (0 to 1, default 0) merges neighbouring faces whose normals differ by up to `adaptivity` times 15 degrees into larger faces, so flat regions need fewer faces and no vertex moves (a remeshed unit box at resolution 16 and `adaptivity` 1 drops to a small fraction of its faces and stays within 0.1 of the plain remesh); `preserveVolume` (`true` or `false`) scales the result about the centre of its bounds so its volume equals the input volume (within 1 percent; closed input only, so not in `soup` mode). Called from code, `remeshWithFinish(mesh, options)` (in `src/mesh-remesh-finish.js`) takes the same options as the edit; `remeshMesh` is unchanged. The `mesh_edit` tool passes these fields through, because its `remesh` entry is an open record.
+After building the grid surface, `remesh` can apply three deterministic steps in order.
+
+1. `relaxIterations` (0 to 8, default 0) evens out the quads. Each pass moves each vertex toward the mean of its neighbours, then projects it back onto the input.
+2. `adaptivity` (0 to 1, default 0) merges neighbouring faces whose normals differ by at most `adaptivity` times 15 degrees. Flat regions need fewer faces and no vertices move. A unit box at resolution 16 and `adaptivity` 1 keeps a small fraction of the faces. Its surface stays within 0.1 of the plain remesh.
+3. `preserveVolume` (`true` or `false`) scales the result about the centre of its bounds. The volume matches the input within 1 percent. This step requires a closed input and excludes `soup` mode.
+
+Called from code, `remeshWithFinish(mesh, options)` (in `src/mesh-remesh-finish.js`) takes the same options as the edit; `remeshMesh` is unchanged. The `mesh_edit` tool passes these fields through, because its `remesh` entry is an open record.
 
 `removeDisconnected: true` drops the loose pieces the grid built that are small next to the largest one, before the other finishing options run: a piece goes when it has fewer faces than `threshold` (0 to 1, default 0.1, only with `removeDisconnected`) times the face count of the largest piece, so `threshold: 0` drops nothing and 1 keeps only pieces as big as the largest. Two separate cubes, one a tenth the size of the other, leave the big cube with the same vertex count as remeshing it alone. `adaptivity` already existed (above). Like the finishing options it reaches an agent through `scene_create` recipes, `mesh_edit` and `mesh_stack` (checked in the in-memory MCP probe of this change). Values outside 0 to 1 or a `threshold` without `removeDisconnected` are refused with the field named, and `scene_capabilities` does not list the two fields yet.
 
@@ -1333,13 +1342,20 @@ The vertex positions agree within 0.001 in all four, with no accepted difference
 | Field | Meaning |
 | --- | --- |
 | `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` (omitted by default when `method` is `semantic`, or existing marked `seam` edges when seams exist) |
-| `method` | `conformal` (default, LSCM), `angle_based` (ABF++ angle solver followed by LSCM reconstruction) or `semantic` (visibility-aware auto-seam, free-boundary SLIM and 1024x1024 bitset nesting via `foil_wasm` (Foil)) |
+| `method` | `conformal` (default, LSCM), `angle_based` (ABF++ angle solver followed by LSCM reconstruction) or `semantic` (automatic seams and packing with [foil 0.1.0](https://github.com/codepawl/foil/releases/tag/v0.1.0)) |
 | `margin` | Gap between islands and around the square, as a fraction of it, 0 to 0.2 (default 0.01) |
 | `maxDistortion` | Islands stretching more than this get split into charts (default 0.25) |
 | `shape` | `aabb` (default, skyline box packing), `convex` (convex hull nesting) or `concave` (exact triangle-level concave cavity nesting) |
 | `rotationMethod` | `axis_aligned` (default), `none`, `cardinal` (90 degree steps) or `any` (45 degree steps from min-area hull) |
 | `fast` | Optional boolean for `semantic` mode that uses a 12-ray visibility preset and coarser packing steps (default `false`) |
 | `raysPerEdge` | Optional integer ray count (4 to 64) for edge visibility sampling in `semantic` mode |
+
+With `method: 'semantic'`, foil favors less visible cuts and keeps seams off quad diagonals.
+It flattens islands with SLIM and packs them on a 1024 by 1024 grid.
+After packing, foil moves interior UVs to reduce area distortion without changing seams or island outlines.
+This can increase stretch in one direction. Set `fast: true` to skip this step and use the faster visibility and packing settings.
+
+The `maxDistortion` setting applies to `conformal` and `angle_based`. It does not control how many islands foil creates.
 
 Faces joined across edges that are not seams form islands. An island with several boundary loops is cut along the
 shortest edge path between them until it is a disk. Each island is then flattened with either `conformal` (LSCM) or
@@ -1518,7 +1534,7 @@ const clean = normalizeWeights(both.mesh, { groups: skinGroups, maxInfluences: 4
 
 Counts are bounded: at most 32 groups, 100 blur iterations, and a blur whose iterations times edges times groups pass 50 million is refused with a message saying what to lower.
 
-These are JavaScript library functions. Studio has no brush for them and an agent cannot call them over MCP yet. Skin weights live in a recipe as the output of a `vertex_group` edit stack (a value, a field, a gradient or a measure), and no edit kind stores an array of per-vertex weights, so a scene operator could not rewrite them deterministically without a new edit kind.
+These are JavaScript library functions. An agent cannot call them over MCP yet. Skin weights live in a recipe as the output of a `vertex_group` edit stack (a value, a field, a gradient or a measure), and no edit kind stores an array of per-vertex weights, so a scene operator could not rewrite them deterministically without a new edit kind.
 
 ## Scatter points on a surface, in a volume, and into a curve
 
@@ -1741,7 +1757,7 @@ as any equirectangular map does. The result reports `islands`. `uv_warp` transfo
 ### Edit a UV layout in code
 
 Seven library functions edit the corner `uv` a mesh already has. `loadUvEdits()` from `crucible/addons/mesh` loads them on first use, so the mesh entry stays small. They return a new mesh
-or new arrays and never change the mesh you pass. In Studio, the UV Editor tab uses `uvStretch` for its toggleable **Stretch** heatmap overlay and runs `uv_stitch` (`stitchUvs`) via the **Stitch** button while respecting pinned islands; `uv_stitch` can also appear in a mesh recipe (`{ op: 'uv_stitch', edges }` with explicit edge indices or an edge selection rule). Weld, rip, relax and minimize stretch remain library-only, and `scene_capabilities` does not list `uv_stitch` or those helpers yet, so an agent cannot call them over MCP.
+or new arrays and never change the mesh you pass. Use `uv_stitch` in a mesh recipe (`{ op: 'uv_stitch', edges }` with explicit edge indices or an edge selection rule). Weld, rip, relax and minimize stretch remain library-only, and `scene_capabilities` does not list `uv_stitch` or those helpers yet, so an agent cannot call them over MCP.
 
 ```js
 import { loadUvEdits } from 'crucible/addons/mesh';
@@ -1775,8 +1791,8 @@ For `uvStretch` and the energy, 1 means undistorted. `areaStretch` is a face's u
 ratio over the whole mesh, so a uniformly scaled unwrap still reads 1. `angleStretch` is the ratio of the largest to the
 smallest stretch of the face's triangles, so 1 means angles are kept and a layout squashed to a quarter of its width reads 4.
 The energy is measured at a layout scale fixed at the start of the call, so the layout cannot lower it by shrinking.
-`uv_pack` and the Studio UV tab find islands from the uv alone and do not read `uv_rip`, so they treat a ripped face that
-still shares its uv with a neighbour as part of that neighbour's island until you move it.
+`uv_pack` finds islands from the UVs alone and ignores `uv_rip`. It treats a ripped face that
+still shares its UVs with a neighbour as part of that neighbour's island until you move it.
 
 ### Check a UV layout before a bake in code
 
@@ -1847,7 +1863,7 @@ name them with `collisionNames(name, count)`.
 A mesh can hold up to 8 named UV maps. One of them is the active map, stored as the corner `uv` that unwrap, project,
 pack and the UV edits above read and write, so none of them changes. `loadUvMaps()` from `crucible/addons/mesh` loads
 the functions on first use. They return a new mesh and never change the one you pass. No recipe edit, stack node or MCP
-tool reaches them today, `scene_capabilities` does not list them, and Studio has no UV map list yet.
+tool reaches them today. `scene_capabilities` does not list them.
 
 ```js
 import { loadUvMaps, loadUvEdits } from 'crucible/addons/mesh';

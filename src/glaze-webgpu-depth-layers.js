@@ -2,6 +2,9 @@ import { replayStrips, stripBuffers, stripSearch } from './glaze-webgpu-depth-st
 import { blockCapacity, depthBlock, gatherDepth } from './glaze-webgpu-depth-block.js';
 import { layerBudget } from './flush-budget.js';
 import { poseLayer } from './glaze-webgpu-layer-pose.js';
+import { litVertexLayouts } from './glaze-webgpu-pipelines.js';
+import { litVertexStreams } from './glaze-webgpu-tangents.js';
+import { WEBGPU_WETNESS_SHADER } from './glaze-webgpu-wetness-wgsl.js';
 import { layerPlan } from './glaze-webgpu-layer-plan.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { createWebGpuOpaqueShader } from './glaze-webgpu-shaders.js';
@@ -13,10 +16,18 @@ function volume(batch) {
 
 // Alternate depth attachments, far to near. Search and replay read the same sample index.
 // An empty depth is zero, so subsequent searches stay empty without a CPU readback.
+function layerInputs(batch) {
+  return {
+    hasBaseMap: batch.hasBaseMap, lightMap: batch.hasLightMap, tangents: batch.hasTangents,
+    vertexColors: batch.hasVertexColors, groundVisibility: batch.groundVisibility,
+  };
+}
+
 function layerSource(renderer, batch, block, rows, compact) {
   const multisample = renderer.samples > 1;
   const source = createWebGpuOpaqueShader({
-    viewTransform: renderer.viewTransform, hasBaseMap: batch.hasBaseMap, detail: batch.hasDetail,
+    ...layerInputs(batch), viewTransform: renderer.viewTransform, detail: batch.hasDetail,
+    wetness: renderer.lighting.wetness > 0 ? WEBGPU_WETNESS_SHADER : null,
     cascades: renderer.cascadeShader, height: batch.hasHeight ? renderer.heightShader : null,
     compositeMode: batch.compositeMode, clip: renderer.clip.enabled,
     water: batch.water ? renderer.waterModule.waterShaderParts({ surface: batch.water.surface, cascaded: Boolean(renderer.cascadeShader) }) : null,
@@ -111,8 +122,7 @@ function pipelineSet(renderer, batch, block, rows, compact, queued) {
   ] });
   const code = layerSource(renderer, batch, block, rows, compact);
   const module = device.createShaderModule({ label: 'glaze-depth-layers', code: queued ? renderer.glassModule.queuedGlass(code) : code });
-  const buffers = [0, 1].map(shaderLocation => ({ arrayStride: 12, attributes: [{ shaderLocation, offset: 0, format: 'float32x3' }] }));
-  if (batch.hasBaseMap) buffers.push({ arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] });
+  const buffers = litVertexLayouts({ ...layerInputs(batch), waterVariant: batch.waterVariant });
   function pipeline(search, remaining = false, direct = false, firstLayer = false, nearest = false) {
     return device.createRenderPipeline({
       label: search ? 'glaze-find-layer' : 'glaze-replay-layer', layout,
@@ -201,7 +211,7 @@ export class WebGpuDepthLayers {
   prepare(batch, glass, encoder) {
     const renderer = this.renderer;
     batch = poseLayer(this, encoder, batch);
-    const key = (this.queued ? 'wave' : '') + (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
+    const key = (renderer.lighting.wetness > 0 ? 'wet' : '') + (this.queued ? 'wave' : '') + (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
     if (!this.pipelines.has(key)) this.pipelines.set(key, pipelineSet(renderer, batch, this.block, this.rows, this.compact, this.queued));
     const pipelines = this.pipelines.get(key);
     const resources = [];
@@ -288,7 +298,7 @@ export class WebGpuDepthLayers {
         pass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
         pass.setBindGroup(2, batch.materialBindGroup);
         pass.setBindGroup(3, groups[index]);
-        this.drawCalls += drawIndexedGeometry(pass, geometry, count, slot ?? 0, { withNormal: true, withUv: batch.hasBaseMap });
+        this.drawCalls += drawIndexedGeometry(pass, geometry, count, slot ?? 0, litVertexStreams(batch));
         this.triangles += batch.indexCount / 3 * count;
       }
     };

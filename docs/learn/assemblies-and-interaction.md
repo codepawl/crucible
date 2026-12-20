@@ -90,11 +90,11 @@ Explodable parts carry `assembly: { layer, section, offset, detailOffset }`. Bas
 
 ## Interaction checklist
 
-Filter parts by `layer` and recreate the renderer after disposing its predecessor. The object studio implements pointer capture for orbit, wheel zoom, keyboard arrows and a slider. Render only after a change when the scene is static. Use a `ResizeObserver` to call `resize()` and redraw. Offer keyboard controls and honor `prefers-reduced-motion`.
+Filter parts by `layer` and recreate the renderer after disposing its predecessor. Use pointer capture for orbit and the wheel for zoom. Render only after a change when the scene is static. Use a `ResizeObserver` to call `resize()` and redraw. Offer keyboard controls and honor `prefers-reduced-motion`.
 
 ## Common mistakes
 
-- Using a section name the layout does not know. Use the names from the object studio or add the layout in the source.
+- Using a section name the layout does not know. Use an existing section name or add a section to the layout.
 - Changing a part's matrix to explode it. Keep the base matrix assembled and animate `assemblyAmount`.
 - Setting `touch-action` too late. Without `touchAction = 'none'` a finger drag scrolls the page instead of orbiting.
 - Hiding a layer by editing the list without rebuilding the renderer.

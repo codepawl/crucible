@@ -16,7 +16,6 @@ body:
       options:
         - MCP server with a coding agent
         - The npm library in my own code
-        - Crucible Studio
         - The site examples only
         - Other (type it below)
     validations:
@@ -94,7 +93,6 @@ body:
         - Materials and shaders
         - Render quality and speed
         - More file formats to import and export
-        - Studio editor features
         - Other (type it below)
   - type: input
     id: missing-other

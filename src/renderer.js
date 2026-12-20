@@ -1,3 +1,4 @@
+import { bindSurfaceLights, prepareDenseSurfaces, drawDense, releaseDensePrograms } from './dense-surfaces.js';
 import { LIGHT_DATA_BLOCK, uniformBlockOf, disposeUniformBlocks } from './light-uniform-block.js';
 import { resolveBackground, clearColourFor } from './clear-colour.js';
 import { materialTags, MAX_MORPH_TARGETS, registeredFeatureCode, requireFeatureCode, requireHeightParallaxSupport, deformationSupport, requireDeformationSupport, texturedReplaceSupport, textureUpdateSupport, bloomPyramidSupport } from './shader-registry.js';
@@ -5,7 +6,7 @@ import { mat4, mat3 } from 'gl-matrix';
 import { packNormalsWithTangents, validateGeometryTangents } from './tangent-encoding.js';
 import { SPLAT_UNITS, requireSplatSupport, layerTextureSupport, LIGHT_SHADING_FEATURE, WETNESS_FEATURE, HEIGHT_MAP_FEATURE, DETAIL_NORMAL_FEATURE, FRAGMENT_SHADOW_POSITION_FEATURE, FADING_SHADOWS_FEATURE, VERTEX_OPACITY_FEATURE, SHADING_MODES, LIGHT_SHADING_MAXIMUM_SAMPLES, createVertexShader, TANGENT_FEATURE, vertexShader, liquidFragmentSource, createFragmentShader, liquidPassDrawer, createDepthFragmentShader, createBenchmarkVertexShader, benchmarkFragmentShader, viewTransformShader, createDepthVertexShader } from './shaders.js';
 import { asGlazeBackend, backendFor, createGlazeBackend, isGlazeBackend } from './glaze-backend.js';
-import { postFragment, createPostFragment, GRID_MOTION_STEP, GRID_DETAIL_STEP, NOISE_OCTAVES_STEP, localVolumeKindSteps, POST_STEPS, POST_STEPS_WITH_OPTIONAL_CODE, skyFragment } from './post.js';
+import { postFragment, createPostFragment, GRID_MOTION_STEP, GRID_DETAIL_STEP, NOISE_OCTAVES_STEP, localVolumeKindSteps, POST_STEPS, POST_STEPS_WITH_OPTIONAL_CODE, bindSkySun, skyFragment } from './post.js';
 let bloomPyramidPromise = null;
 const loadBloomPyramid = () => (bloomPyramidPromise ??= import('./bloom-pyramid.js'));
 import { fullscreenVertex, ProgramNotReady } from './gl-program.js';
@@ -23,13 +24,15 @@ import { SHADOW_ATLAS_WIDTH, SHADOW_TILE_SIZE, SHADOW_TILES_PER_ROW, tileViewpor
 import { resolveVolumeFog, validateFogField } from './volumetric.js';
 import { requireEnvironmentSupport, DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { DIELECTRIC_GRAZING_STATE_INDEX, materialLayerState, materialLayerValue } from './material-layers.js';
+import { prepareSunTarget, drawSunDepth, releaseStaticDepth } from './static-sun-depth.js';
+import { commitInstance, copyVector3 } from './instance-data.js';
 import { MaterialSnapshot } from './material-snapshot.js';
 import { wearUniformValues } from './material-wear.js';
 import { wetnessKeepOutBoxes, wetnessGroundHeight } from './wetness-keep-out.js';
 import { fittedFogDensity } from './fog-fit.js';
 import { canUseCompactColor, respecifyColorTargets } from './compact-color.js';
 import { TranslucentOrder } from './translucent-order.js';
-import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, selectInstances } from './render-culling.js';
+import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, samplesForDensity, selectInstances, validateLods } from './render-culling.js';
 import { countDraws } from './draw-counter.js';
 import { glassFaceTransmittance } from './glass-shadow.js';
 import { fitStudioShadowView } from './studio-shadow-fit.js';
@@ -643,13 +646,6 @@ function validateTransform(part, normalMatrix = mat3.create(), hidden = false) {
   return normalMatrix;
 }
 
-// TypedArray.set costs more per call than three stores, and a loop shared by every vector length reads its source through a slow polymorphic path.
-function copyVector3(target, offset, source) {
-  target[offset] = source[0];
-  target[offset + 1] = source[1];
-  target[offset + 2] = source[2];
-}
-
 /**
  * True when the matrix reflects space (negative determinant of its upper 3x3, column major), which reverses the screen
  * winding of every triangle. The renderer owns this: it groups such parts apart and draws them with clockwise front faces.
@@ -682,7 +678,8 @@ function packInstance(data, index, part, normalMatrix) {
   data[offset + OPACITY_OFFSET] = instanceOpacity(material, part);
 }
 
-// The objectId mode of RENDER_PASS_MODES in render-passes.js.
+// The modes of RENDER_PASS_MODES in render-passes.js.
+const NORMAL_PASS_MODE = 2;
 const OBJECT_ID_PASS_MODE = 5;
 const CRYPTOMATTE_PASS_MODE = 17;
 /** Alpha at or above which a blended texel counts as part of its object in the ID passes. */
@@ -699,18 +696,6 @@ function isCullable(parts) {
 /** Whether a part may take `lods`: rigid or swaying and opaque, without assembly motion (the parts that culling can choose levels for). */
 export function partTakesLods(part) {
   return isCullable([part]);
-}
-
-function validateLods(part, levels) {
-  if (!Array.isArray(levels) || levels.length < 2 || levels[0].geometry !== part.geometry) {
-    throw new TypeError(`lods must list level 0 (the own geometry of the part) and at least one coarser level: ${part.name}`);
-  }
-  levels.forEach((level, index) => {
-    if (!level.geometry?.positions || !level.geometry.indices) throw new TypeError(`Every lods entry needs a geometry: ${part.name}`);
-    if (!Number.isFinite(level.error) || level.error < 0 || (index > 0 && level.error < levels[index - 1].error)) {
-      throw new RangeError(`lods errors must be finite and not decrease from level to level: ${part.name}`);
-    }
-  });
 }
 
 /** Every geometry a part can draw: its own, the levels of `lods` and the levels of `shadowLods`. */
@@ -1067,16 +1052,7 @@ function allFinite(values) {
   return true;
 }
 
-// Triangles per pixel above which `denseSamples` replaces `samples`: past one triangle per pixel every pixel is shaded about once per sample anyway, so the extra samples cost fragment work and buy little edge quality (#1163).
-export const DENSE_TRIANGLES_PER_PIXEL = 1;
-
-export function samplesForDensity(parts, canvas, pixelRatio, samples, denseSamples) {
-  if (!Number.isInteger(denseSamples) || denseSamples < 1) throw new Error('denseSamples must be a positive integer or null.');
-  let triangles = 0;
-  for (const part of parts) triangles += part.geometry.indices.length / 3;
-  const pixels = Math.max(1, canvas.clientWidth) * Math.max(1, canvas.clientHeight) * pixelRatio * pixelRatio;
-  return triangles / pixels > DENSE_TRIANGLES_PER_PIXEL ? Math.min(samples, denseSamples) : samples;
-}
+export { DENSE_TRIANGLES_PER_PIXEL, samplesForDensity } from './render-culling.js';
 
 function sameVector3(first, second) {
   return Boolean(first && second) && first[0] === second[0] && first[1] === second[1] && first[2] === second[2];
@@ -1306,7 +1282,7 @@ export class CrucibleRenderer {
       this.skyProgram = backend.finishProgram(pending.sky);
       this.postUniforms = postUniformLocations(backend, this.postProgram);
       this.postVariants = new Map();
-      this.skyUniforms = uniformLocations(backend, this.skyProgram, ['skyTop', 'skyBottom', 'sunDirection', 'inverseViewProjection', 'eye', 'time', 'loopSeconds', 'daylight', 'hdrEnabled']);
+      this.skyUniforms = uniformLocations(backend, this.skyProgram, ['skyTop', 'skyBottom', 'sunDirection', 'fieldSunRadius', 'inverseViewProjection', 'eye', 'time', 'loopSeconds', 'daylight', 'hdrEnabled']);
     }
     this.partCount = parts.length;
     this.triangles = parts.reduce((total, part) => total + part.geometry.indices.length / 3, 0);
@@ -1495,7 +1471,7 @@ export class CrucibleRenderer {
   finishMainProgram(pendingProgram) {
     const backend = backendFor(this);
     this.program = this.backend?.finishProgram ? this.backend.finishProgram(pendingProgram) : backend.finishProgram(pendingProgram);
-    this.uniforms = uniformLocations(backend, this.program, ['materialDielectric', 'materialEmissionFresnel', 'materialSoftEdge', 'materialCoat', 'materialSheen', 'materialAnisotropy', 'materialIridescence', 'lightLinkMask', 'boxMapScale', 'boxMapAxis', 'lightMap', 'lightMapScale', 'hasLightMap', 'heightMap', 'heightState', 'viewProjection', 'flushBias', 'clipPerMetre', 'lightProjection', 'eye', 'armorColor', 'armorSurface', 'exposure', 'inspection', 'shadowMap', 'shadowBiasPerSlope', ...MAP_UNIFORMS, ...MAP_FLAGS, ...SKIN_UNIFORMS, ...MORPH_UNIFORMS, 'normalScale', 'occlusionStrength', 'materialMoss', 'wetnessState', 'wetnessKeepOut[0]', 'wearEnabled', 'wearMetal', 'wearDirt', 'wearShape', 'wearDirtShape', ...SPLAT_UNIFORMS, 'hdrEnabled', 'time', 'loopSeconds', 'waterLoopSeconds', 'wind', 'worldMode', 'daylight', 'fogColor', 'lightDirection', 'fogDensity', 'waterRipple', 'rippleTime', 'explosionProgress', 'explosionCenter', 'assemblyAmount', 'renderPassMode', 'renderPassDepthRange', 'renderPassObjectBase', 'baseColor', 'surface', 'instanceEmission', 'instanceOpacity', 'boxNormalMatrix', 'shadowBlind', 'compositeMode', 'tintShadowMap', 'tintBlind', ...ALPHA_UNIFORMS, ...LIGHT_UNIFORMS, ...ENVIRONMENT_UNIFORMS]);
+    this.uniforms = uniformLocations(backend, this.program, ['materialDielectric', 'materialEmissionFresnel', 'materialSoftEdge', 'materialCoat', 'materialSheen', 'materialAnisotropy', 'materialIridescence', 'lightLinkMask', 'boxMapScale', 'boxMapAxis', 'lightMap', 'lightMapScale', 'hasLightMap', 'heightMap', 'heightState', 'viewProjection', 'flushBias', 'clipPerMetre', 'lightProjection', 'eye', 'armorColor', 'armorSurface', 'exposure', 'inspection', 'shadowMap', 'shadowBiasPerSlope', ...MAP_UNIFORMS, ...MAP_FLAGS, ...SKIN_UNIFORMS, ...MORPH_UNIFORMS, 'normalScale', 'occlusionStrength', 'materialMoss', 'wetnessState', 'wetnessKeepOut[0]', 'wearEnabled', 'wearMetal', 'wearDirt', 'wearShape', 'wearDirtShape', ...SPLAT_UNIFORMS, 'hdrEnabled', 'time', 'loopSeconds', 'waterLoopSeconds', 'wind', 'worldMode', 'daylight', 'fogColor', 'lightDirection', 'fogDensity', 'fogStart', 'fogUnlit', 'waterRipple', 'rippleTime', 'explosionProgress', 'explosionCenter', 'assemblyAmount', 'renderPassMode', 'renderPassDepthRange', 'renderPassObjectBase', 'baseColor', 'surface', 'instanceEmission', 'instanceOpacity', 'boxNormalMatrix', 'shadowBlind', 'compositeMode', 'tintShadowMap', 'tintBlind', ...ALPHA_UNIFORMS, ...LIGHT_UNIFORMS, ...ENVIRONMENT_UNIFORMS]);
     Object.assign(this.uniforms, clipPlaneLocations(backend, this.program));
     this.keepSamplerTypesApart();
   }
@@ -1578,6 +1554,7 @@ export class CrucibleRenderer {
   // The code is in the texture-update addon, so a scene that never updates a texture does not carry it.
   updateTexture(descriptor, update = {}) {
     if (!textureUpdateSupport.update) throw new Error("updateTexture needs its code: add import '@codepawlhq/crucible/addons/texture-update'.");
+    this.passSupport?.invalidateNormals?.();
     textureUpdateSupport.update(this, descriptor, update);
   }
 
@@ -1734,6 +1711,7 @@ export class CrucibleRenderer {
     const levels = first.lods ?? [{ geometry: first.geometry, error: 0 }];
     const sphere = first.crowd?.bounds ?? geometryBoundingSphere(first.geometry);
     const bounds = { center: sphere.center, radius: sphere.radius + Math.max(...levels.map(level => level.error)) };
+    if (!first.crowd && !first.lods && !first.shadowLods) bounds.halfSize = sphere.maximum.map((value, axis) => value - sphere.center[axis]);
     const shadowLevels = first.shadowLods ? createLevelSet(first.shadowLods, parts.length) : null;
     const swayReach = SWAYING_TAGS.has(first.material.tag) ? SWAY_REACH_PER_STRENGTH : 0;
     return { cullable, bounds, swayReach, ...createLevelSet(levels, parts.length), shadowLevels };
@@ -1977,6 +1955,8 @@ export class CrucibleRenderer {
     if (peakBytes > this.memoryBudgetMiB * 1024 * 1024 && !this.growAutomaticBudgetTo(peakBytes)) {
       throw memoryBudgetError(this.geometryBytes + newGeometryBytes + newInstanceBytes, this.textureBytes, frameBytes, this.memoryBudgetMiB, { maximumMemoryBudgetMiB: this.maximumMemoryBudgetMiB });
     }
+    const backend = backendFor(this);
+    releaseStaticDepth(this, backend);
     const previousLocations = this.partLocations;
     const previousBuffers = [...this.buffers];
     const previousGeometryBytes = this.geometryBytes;
@@ -1985,7 +1965,6 @@ export class CrucibleRenderer {
     const stagedLocations = new Map();
     const stagedBatches = [];
     this.partLocations = stagedLocations;
-    const backend = backendFor(this);
     try {
       for (const item of replacements) {
         if (item.batch) {
@@ -2174,20 +2153,26 @@ export class CrucibleRenderer {
         morphSupport().validateMorphTransform(location.morph, location.batch.morphTexture.info, committedMatrix, location.skin);
       }
     }
-    this.updateBatches.clear();
     for (let partIndex = 0; partIndex < parts.length; partIndex++) {
       const part = parts[partIndex];
-      const location = locations[partIndex];
+      const { batch, index, normalMatrix } = locations[partIndex];
       // A tag can change between frames without a new batch, so its shader code may not be compiled yet.
       if (TAG_SHADER_FEATURES.has(part.material.tag) && !this.shaderFeatures?.has(part.material.tag)) this.requireShaderFeatures([part]);
-      packInstance(location.batch.instanceData, location.index, part, location.normalMatrix);
-      this.updateBatches.add(location.batch);
+      const scratch = this.instanceScratch ??= new Float32Array(INSTANCE_STRIDE);
+      if (batch.instanceDirty) packInstance(batch.instanceData, index, part, normalMatrix);
+      else {
+        packInstance(scratch, 0, part, normalMatrix);
+        batch.instanceDirty = commitInstance(batch.instanceData, index, scratch);
+      }
+      this.updateBatches.add(batch);
     }
-    // updateParts repacks the instances in place and keeps this.batches, so the shadow-miss check keys on this count too.
     this.partsMoveCount = (this.partsMoveCount ?? 0) + 1;
     const backend = backendFor(this);
     for (const batch of this.updateBatches) {
+      if (!batch.instanceDirty) continue;
       backend.updateBuffer(batch.instanceBuffer, batch.instanceData);
+      batch.instanceDirty = false;
+      batch.instanceMoved = true;
     }
     for (const record of this.updateSkins) {
       // Each texture record belongs to one pose and keeps its padded upload buffer.
@@ -2213,37 +2198,24 @@ export class CrucibleRenderer {
     this.shaderFeatures.add('hardShadows');
   }
 
-  shadowMapSizeWanted() {
+  shadowMapSizeWanted(viewSize) {
     const casts = this.batches.some(batch => !batch.floor && batch.castShadow && !this.tintsShadow(batch));
     if (!casts || this.shadowCascades?.replacesSingleMap(this)) return 1;
-    const light = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
-    return sunShadowMapSize(light.extent);
+    return viewSize ?? sunShadowMapSize(resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView()).extent);
   }
 
   createShadowMap() {
     const backend = backendFor(this);
-    const mapSize = this.shadowMapSizeWanted();
-    this.shadowTexture ??= backend.createTexture();
-    const sizeChanged = mapSize !== this.shadowMapSize;
-    if (sizeChanged) {
-      this.shadowMapSize = mapSize;
-      this.renderTargets.record('shadowMap', { width: mapSize, height: mapSize, format: 'DEPTH_COMPONENT24' });
-    }
-    // Compare on fetch (the default function is LEQUAL) with linear filtering gives a 2 x 2 percentage-closer result from one fetch.
-    backend.uploadDepthTexture2D(this.shadowTexture, sizeChanged ? mapSize : null, mapSize, { linear: true, compare: true, unit: 0 });
-    this.shadowFramebuffer ??= backend.createFramebuffer();
-    // The status is a round trip to the GPU process. The attachment only changes with the map size, so it is checked once per size,
-    // not on each of the several refreshes a second an animated world makes.
-    backend.attachDepthTexture(this.shadowFramebuffer, this.shadowTexture, this.shadowFramebufferCheckedSize !== mapSize ? 'Shadow' : null);
-    this.shadowFramebufferCheckedSize = mapSize;
     const resolvedLight = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
-    const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, mapSize) : resolvedLight;
+    const viewSize = sunShadowMapSize(resolvedLight.extent);
+    const mapSize = this.shadowMapSizeWanted(viewSize);
+    prepareSunTarget(this, backend, mapSize);
+    const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, viewSize) : resolvedLight;
     writeShadowLightMatrix(this.lightProjection, light);
     backend.setViewport(mapSize, mapSize);
     backend.setRenderState({ depthTest: true, cullFace: true });
-    backend.clearDepthBuffer(1);
-    this.shadowBiasPerSlope = shadowBiasPerSlope(light, mapSize);
-    this.drawShadowCasters(this.lightProjection, mapSize, true);
+    this.shadowBiasPerSlope = shadowBiasPerSlope(light, viewSize);
+    drawSunDepth(this, backend, mapSize);
     // The soft cascade filter widens the tint penumbra with the gap to the caster, in metres, so it needs the view's size and the bias of a tint texel.
     this.tintView = { depthRange: light.far - light.near, uvPerMetre: 1 / (2 * light.extent), biasPerSlope: shadowBiasPerSlope(light, TINT_MAP_SIZE) };
     this.drawTintedShadows();
@@ -2385,7 +2357,7 @@ export class CrucibleRenderer {
     return this.studioShadowMissCache.view;
   }
 
-  drawShadowCasters(lightMatrix = this.lightProjection, resolution = null, sunMap = false) {
+  drawShadowCasters(lightMatrix = this.lightProjection, resolution = null, sunMap = false, batches = this.batches) {
     const backend = backendFor(this);
     backend.useProgram(this.depthProgram);
     backend.uniformMatrix4fv(this.depthUniform, lightMatrix);
@@ -2400,7 +2372,7 @@ export class CrucibleRenderer {
     }
     backend.setRenderState({ polygonOffset: [1, 1] });
     // A one texel sun map (the cascades draw the opaque casters) stays cleared: one texel would cut the tint pass against whatever sits at its centre.
-    for (const batch of resolution === 1 ? [] : this.batches) {
+    for (const batch of resolution === 1 ? [] : batches) {
       if (batch.floor || !batch.castShadow) continue;
       const fades = batch.tintedShadow && Boolean(batch.parts?.some(part => part.opacityScale));
       if (batch.tintedShadow && (sunMap && this.tintedShadowsActive || batch.alphaMode === 'blend' && batch.parts[0].castShadow !== true && !fades)) continue;
@@ -2489,6 +2461,7 @@ export class CrucibleRenderer {
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
     if (!this.benchmark && targetsStale) {
+      releaseStaticDepth(this, backend);
       this.allocateFrameTargets(width, height);
       this.allocatedTargetWidth = width;
       this.allocatedTargetHeight = height;
@@ -2767,7 +2740,7 @@ export class CrucibleRenderer {
     backend.prepareFullscreenDraw(this.skyProgram);
     backend.uniform3fv(this.skyUniforms.skyTop, environment.skyTop);
     backend.uniform3fv(this.skyUniforms.skyBottom, environment.skyBottom);
-    backend.uniform3fv(this.skyUniforms.sunDirection, environment.lightDirection);
+    bindSkySun(backend, this.skyUniforms, environment);
     backend.uniformMatrix4fv(this.skyUniforms.inverseViewProjection, this.inverseViewProjection);
     backend.uniform3fv(this.skyUniforms.eye, frame.eye);
     bindLoopClock(backend, this.skyUniforms, frame, 'sky');
@@ -2794,7 +2767,7 @@ export class CrucibleRenderer {
     if (volume.density > 0 && this.fogLightBuffers?.count > 0) steps.push('lights');
     if (localVolumes) steps.push('local');
     if (localVolumes && this.localVolumeBuffers.gridShutter > 0) steps.push(GRID_MOTION_STEP);
-    if (localVolumes) steps.push(...localVolumeKindSteps(this.localVolumeBuffers.kind));
+    if (localVolumes) steps.push(...localVolumeKindSteps(this.localVolumeBuffers.kind, this.localVolumeBuffers.gridVolume?.cloud));
     if (localVolumes && this.localVolumeBuffers.noiseOctaves) steps.push(NOISE_OCTAVES_STEP);
     if (localVolumes && this.localVolumeBuffers.gridDetail) steps.push(GRID_DETAIL_STEP);
     if (fogSky) steps.push('sky');
@@ -3074,6 +3047,7 @@ export class CrucibleRenderer {
   }
 
   drawBatch(batch, textured = false, selection = null, levelSet = batch) {
+    if (textured && this.renderingPass && this.passSupport?.drawRigidNormal?.(batch, selection, createVertexShader)) return;
     const backend = backendFor(this);
     if (this.hasMorphs) {
       const uniforms = textured ? this.uniforms : this.depthMorphUniforms;
@@ -3141,6 +3115,11 @@ export class CrucibleRenderer {
       }
     }
     if (textured && !this.benchmark && this.shaderFeatures?.has('instanced') === false) this.setSingleInstanceUniforms(batch.instanceData);
+    this.drawBatchGeometry(batch, textured, selection, levelSet);
+  }
+
+  drawBatchGeometry(batch, textured, selection, levelSet) {
+    const backend = backendFor(this);
     // A reflecting matrix reverses screen winding: clockwise triangles are the front faces of a mirrored batch.
     if (batch.mirrored) backend.setFrontFaceClockwise(true);
     const flushRanges = textured && !this.benchmark && batch.flushOrder?.ranges;
@@ -3276,6 +3255,11 @@ export class CrucibleRenderer {
     }
     // The water reflection addon draws the scene a second time into its own smaller target (frame.reflectionTarget).
     const mirrorTarget = frame.reflectionTarget;
+    if (passMode === NORMAL_PASS_MODE && !mirrorTarget && this.passSupport.canReuseNormals?.(eye)) {
+      this.renderingPass = false;
+      this.endGpuTiming();
+      return;
+    }
     const directCanvas = !mirrorTarget && !passMode && this.canDrawDirectly(frame, effects, environment, volume);
     backend.bindFramebuffer(mirrorTarget ? mirrorTarget.framebuffer : passMode ? this.passSupport.framebuffer : this.benchmark || directCanvas ? null : this.multisampleFramebuffer);
     backend.setViewport(mirrorTarget?.width ?? this.canvas.width, mirrorTarget?.height ?? this.canvas.height);
@@ -3305,22 +3289,11 @@ export class CrucibleRenderer {
     backend.uniform1i(uniforms.pointLightCount, frame.reflectionTarget ? 0 : lighting.pointCount);
     this.applyLocalLightUniforms(Boolean(frame.reflectionTarget));
     lighting.bind?.(this);
-    backend.uniform3fv(uniforms.keyColor, lighting.keyColor);
-    backend.uniform1f(uniforms.fillIntensity, lighting.fillIntensity);
-    backend.uniform1f(uniforms.ambientIntensity, lighting.ambientIntensity);
-    backend.uniform3fv(uniforms.ambientColor, lighting.ambientColor);
-    backend.uniform3fv(uniforms.ambientGroundDelta, lighting.ambientGroundDelta);
-    backend.uniform1f(uniforms.ambientMix, lighting.ambientMix);
-    backend.uniform1f(uniforms.specularAntiAliasing, lighting.specularAntiAliasing);
+    bindSurfaceLights(backend, uniforms, lighting, environment, this.world);
     if (lighting.wetness > 0) this.bindWetness();
     this.frameWind = frame.wind ?? 0.3;
     this.windScaledBatch = false;
     bindSceneLoopClock(backend, uniforms, frame, this.frameWind);
-    backend.uniform1f(uniforms.worldMode, this.world ? 1 : 0);
-    backend.uniform1f(uniforms.daylight, environment.daylight);
-    backend.uniform3fv(uniforms.lightDirection, environment.lightDirection);
-    backend.uniform3fv(uniforms.fogColor, environment.fogColor);
-    backend.uniform1f(uniforms.fogDensity, environment.fogDensity);
     backend.uniform3fv(uniforms.waterRipple, frame.waterRipple ?? [10000, 0, 10000]);
     backend.uniform1f(uniforms.rippleTime, frame.rippleTime ?? -1000);
     backend.uniform1f(uniforms.explosionProgress, frame.explosionProgress ?? 1);
@@ -3334,6 +3307,7 @@ export class CrucibleRenderer {
     backend.uniform1f(this.uniforms.renderPassDepthRange, frame.passDepthRange ?? 100);
     if (passMode > 5) this.passSupport.bindFrame(frame, environment, volume);
     this.frameDraws = frameFlushes.get(this.sceneParts)?.(this, frame, environment, passMode);
+    const dense = !this.benchmark && !passMode && !mirrorTarget && prepareDenseSurfaces(this);
     let objectBase = 0;
     const idPass = passMode === OBJECT_ID_PASS_MODE || passMode === CRYPTOMATTE_PASS_MODE;
     for (const batch of this.batches) {
@@ -3346,6 +3320,7 @@ export class CrucibleRenderer {
       // Even when this pass skips a batch, later batches keep their object IDs.
       if (drawn || this.takesObjectIds(batch)) objectBase += batch.instanceCount;
       if (!drawn || (mirrorTarget && batch.mapState[20])) continue;
+      if (dense && drawDense(this, dense, batch, frame, environment, INSTANCE_STRIDE)) continue;
       backend.uniform1f(this.uniforms.renderPassObjectBase, firstObject);
       const drawnBatch = idPass ? this.idPassBatch(batch) : batch;
       // Object IDs are the instance ordinal, which culling and level selection renumber, so that pass draws every instance.
@@ -3362,6 +3337,7 @@ export class CrucibleRenderer {
     }
     if (passMode) {
       if (!frame.emissionMaskPass) this.passSupport.copyToCanvas();
+      if (passMode === NORMAL_PASS_MODE) this.passSupport.rememberNormals?.(eye);
     } else if (!this.benchmark) {
       this.drawTranslucent(frame, environment, assemblyAmount, environmentMap);
       this.drawBlendBatches(frame);
@@ -3424,6 +3400,7 @@ export class CrucibleRenderer {
     this.fogFieldTexture?.dispose();
     this.releaseFrameTargets();
     this.shadowCascades?.dispose(context, this.renderTargets);
+    releaseStaticDepth(this, backend);
     viewTransformShader.dispose?.(this);
     for (const texture of [this.localShadowTexture, this.placeholderShadowTexture, this.tintTexture, this.shadowTexture, ...this.textures.values()]) if (texture) backend.deleteTexture(texture);
     for (const framebuffer of [this.localShadowFramebuffer, this.tintFramebuffer, this.shadowFramebuffer]) if (framebuffer) backend.deleteFramebuffer(framebuffer);
@@ -3436,9 +3413,10 @@ export class CrucibleRenderer {
     // A program still linking must finish first: deleting it mid-link leaves a GL error that the next renderer on this context sees.
     for (const variant of this.postVariants?.values() ?? []) backend.deleteProgram(variant.pending ? backend.finishProgram(variant.pending) : variant.program);
     for (const program of [this.program, this.liquidProgram, this.depthProgram, this.postProgram, this.skyProgram, this.bloomProgram, this.occlusionProgram, this.environmentBackgroundProgram]) if (program) backend.deleteProgram(program);
+    releaseDensePrograms(this);
     this.passSupport?.dispose(context);
     for (const stage of this.postStages ?? []) stage.dispose(context);
-    if (this.localVolumeComposite) requireFeatureCode('volumeFog').support.releaseLocalVolumeComposite(this, true);
+    if (this.localVolumeComposite || this.localGridTextureCache) requireFeatureCode('volumeFog').support.releaseLocalVolumeComposite(this, true);
     this.environmentResources?.dispose();
     if (this.splatPlaceholder) requireSplatSupport().dispose(this);
     this.textures.clear();

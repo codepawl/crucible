@@ -2,21 +2,49 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { resolveConfigDirectory } from './crucible-auth-store.mjs';
-import { AGENT_PROXY_URL, getValidAccessToken, normalizeEndpointUrl } from './crucible-auth.mjs';
+import { homedir } from 'node:os';
 
-export const DEFAULT_PROVIDER_NAME = 'crucible';
-export const DEFAULT_MANAGED_MODEL_ALIAS = 'haiku';
-export const MANAGED_MODEL_ALIASES = Object.freeze({
-  haiku: 'claude-haiku-5-5',
-  sonnet: 'claude-sonnet-5-5',
-  opus: 'claude-opus-5-5',
-});
+export function resolveConfigDirectory({ environment = process.env, platform = process.platform, homeDirectory = homedir() } = {}) {
+  const override = typeof environment.CRUCIBLE_CONFIG_DIR === 'string' ? environment.CRUCIBLE_CONFIG_DIR.trim() : '';
+  if (override) {
+    return resolve(override);
+  }
+  if (platform === 'win32') {
+    const appData = typeof environment.APPDATA === 'string' && environment.APPDATA.trim()
+      ? environment.APPDATA.trim()
+      : join(homeDirectory, 'AppData', 'Roaming');
+    return join(appData, 'crucible');
+  }
+  const xdgConfigHome = typeof environment.XDG_CONFIG_HOME === 'string' && environment.XDG_CONFIG_HOME.trim()
+    ? environment.XDG_CONFIG_HOME.trim()
+    : join(homeDirectory, '.config');
+  return join(xdgConfigHome, 'crucible');
+}
+
+function isLoopbackHost(hostname) {
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+}
+
+export function normalizeEndpointUrl(rawValue, label) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawValue).trim());
+  } catch {
+    throw new TypeError(`${label} must be a valid URL, got "${rawValue}".`);
+  }
+  const isHttps = parsed.protocol === 'https:';
+  const isLocalHttp = parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname);
+  if (!isHttps && !isLocalHttp) {
+    throw new TypeError(`${label} must use https:// (or http:// on loopback), got "${rawValue}".`);
+  }
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${normalizedPath}`;
+}
 
 // `openai` is Chat Completions, which every OpenAI-compatible gateway speaks. `openai-responses` is OpenAI's
 // Responses API: its reasoning models (gpt-6.2-astra and later) call function tools only there.
 export const VALID_API_FORMATS = Object.freeze(['anthropic', 'openai', 'openai-responses']);
-export const VALID_AUTH_MODES = Object.freeze(['oauth', 'bearer', 'anthropic-key', 'none']);
+export const VALID_AUTH_MODES = Object.freeze(['bearer', 'anthropic-key', 'none']);
 export const PROVIDER_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 export const API_KEY_ENV_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
 export const MAX_FALLBACKS = 4;
@@ -77,26 +105,11 @@ function formatForOverriddenBaseUrl(baseProfile, overriddenBaseUrl) {
 }
 
 export const BUILT_IN_PROVIDERS = Object.freeze({
-  crucible: Object.freeze({
-    name: 'crucible',
-    label: 'Crucible (Managed)',
-    format: 'anthropic',
-    auth: 'oauth',
-    managedProxy: true,
-    baseUrl: AGENT_PROXY_URL,
-    apiKeyEnv: 'CRUCIBLE_AGENT_TOKEN',
-    defaultModel: DEFAULT_MANAGED_MODEL_ALIAS,
-    headers: Object.freeze({}),
-    fallbacks: Object.freeze([]),
-    attribution: false,
-    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
-  }),
   openai: Object.freeze({
     name: 'openai',
     label: 'OpenAI',
     format: 'openai-responses',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: 'https://api.openai.com/v1',
     apiKeyEnv: 'OPENAI_API_KEY',
     defaultModel: 'gpt-4o',
@@ -110,7 +123,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'Anthropic',
     format: 'anthropic',
     auth: 'anthropic-key',
-    managedProxy: false,
     baseUrl: 'https://api.anthropic.com/v1',
     apiKeyEnv: 'ANTHROPIC_API_KEY',
     defaultModel: 'claude-sonnet-5-5',
@@ -124,7 +136,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'OpenRouter',
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKeyEnv: 'OPENROUTER_API_KEY',
     defaultModel: 'anthropic/claude-sonnet-5-5',
@@ -138,7 +149,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'Google Gemini',
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     apiKeyEnv: 'GEMINI_API_KEY',
     defaultModel: 'gemini-2.5-flash',
@@ -152,7 +162,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'Groq',
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: 'https://api.groq.com/openai/v1',
     apiKeyEnv: 'GROQ_API_KEY',
     defaultModel: 'llama-3.3-70b-versatile',
@@ -166,7 +175,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'Cerebras',
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: 'https://api.cerebras.ai/v1',
     apiKeyEnv: 'CEREBRAS_API_KEY',
     defaultModel: 'gpt-oss-120b',
@@ -180,7 +188,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'Together AI',
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: 'https://api.together.xyz/v1',
     apiKeyEnv: 'TOGETHER_API_KEY',
     defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
@@ -194,7 +201,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'Fireworks AI',
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: 'https://api.fireworks.ai/inference/v1',
     apiKeyEnv: 'FIREWORKS_API_KEY',
     defaultModel: 'accounts/fireworks/models/llama-v3p3-70b-instruct',
@@ -208,7 +214,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'DeepSeek',
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: 'https://api.deepseek.com/v1',
     apiKeyEnv: 'DEEPSEEK_API_KEY',
     defaultModel: 'deepseek-chat',
@@ -222,7 +227,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'Mistral AI',
     format: 'openai',
     auth: 'bearer',
-    managedProxy: false,
     baseUrl: 'https://api.mistral.ai/v1',
     apiKeyEnv: 'MISTRAL_API_KEY',
     defaultModel: 'mistral-large-latest',
@@ -236,7 +240,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'Ollama (Local)',
     format: 'openai',
     auth: 'none',
-    managedProxy: false,
     baseUrl: 'http://127.0.0.1:11434/v1',
     apiKeyEnv: null,
     defaultModel: 'qwen2.5-coder:14b',
@@ -250,7 +253,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'LM Studio (Local)',
     format: 'openai',
     auth: 'none',
-    managedProxy: false,
     baseUrl: 'http://127.0.0.1:1234/v1',
     apiKeyEnv: null,
     defaultModel: 'local-model',
@@ -264,7 +266,6 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     label: 'vLLM (Local)',
     format: 'openai',
     auth: 'none',
-    managedProxy: false,
     baseUrl: 'http://127.0.0.1:8000/v1',
     apiKeyEnv: null,
     defaultModel: 'default',
@@ -356,7 +357,7 @@ export function normalizeProviderCapabilities(capabilities, providerName) {
 }
 
 /** Validate and normalize a custom or overridden provider profile definition. */
-export function validateProviderProfile(name, profile, { allowBuiltIn = false } = {}) {
+export function validateProviderProfile(name, profile) {
   if (typeof name !== 'string' || !PROVIDER_NAME_PATTERN.test(name)) {
     throw new TypeError(`Provider name "${name}" must match ${PROVIDER_NAME_PATTERN} (lowercase letters, digits, "-" or "_").`);
   }
@@ -371,9 +372,6 @@ export function validateProviderProfile(name, profile, { allowBuiltIn = false } 
   const auth = profile.auth ?? (profile.apiKeyEnv === null ? 'none' : inferredAuth);
   if (!VALID_AUTH_MODES.includes(auth)) {
     throw new TypeError(`Provider "${name}" auth must be one of ${VALID_AUTH_MODES.join(', ')}; got "${auth}".`);
-  }
-  if (!allowBuiltIn && auth === 'oauth') {
-    throw new TypeError(`Provider "${name}" cannot use "oauth" auth; only the built-in "crucible" provider uses OAuth.`);
   }
   const baseUrl = normalizeEndpointUrl(profile.baseUrl, `Provider "${name}" baseUrl`);
   let apiKeyEnv = null;
@@ -413,7 +411,6 @@ export function validateProviderProfile(name, profile, { allowBuiltIn = false } 
     label,
     format,
     auth,
-    managedProxy: Boolean(allowBuiltIn && profile.managedProxy),
     baseUrl,
     apiKeyEnv,
     defaultModel: validateModelString(profile.defaultModel, `Provider "${name}" defaultModel`),
@@ -435,7 +432,7 @@ export function resolveProvidersStorePath(options = {}) {
 function emptyProvidersConfig() {
   return {
     version: 1,
-    defaultProvider: DEFAULT_PROVIDER_NAME,
+    defaultProvider: null,
     providers: {},
   };
 }
@@ -473,10 +470,10 @@ export async function readProvidersConfig(options = {}) {
       providers[providerName] = validateProviderProfile(providerName, rawProfile);
     }
   }
-  const requestedDefault = typeof parsed.defaultProvider === 'string' ? parsed.defaultProvider.trim() : DEFAULT_PROVIDER_NAME;
+  const requestedDefault = typeof parsed.defaultProvider === 'string' ? parsed.defaultProvider.trim() : null;
   const defaultProvider = Object.hasOwn(BUILT_IN_PROVIDERS, requestedDefault) || Object.hasOwn(providers, requestedDefault)
     ? requestedDefault
-    : DEFAULT_PROVIDER_NAME;
+    : null;
   return {
     version: 1,
     defaultProvider,
@@ -505,8 +502,8 @@ export async function writeProvidersConfig(config, options = {}) {
   }
   const defaultProvider = typeof config.defaultProvider === 'string' && config.defaultProvider.trim()
     ? config.defaultProvider.trim()
-    : DEFAULT_PROVIDER_NAME;
-  if (!Object.hasOwn(BUILT_IN_PROVIDERS, defaultProvider) && !Object.hasOwn(cleanProviders, defaultProvider)) {
+    : null;
+  if (defaultProvider && !Object.hasOwn(BUILT_IN_PROVIDERS, defaultProvider) && !Object.hasOwn(cleanProviders, defaultProvider)) {
     throw new TypeError(`Default provider "${defaultProvider}" does not exist.`);
   }
   const serialized = `${JSON.stringify({
@@ -561,7 +558,7 @@ export async function removeProviderProfile(name, options = {}) {
   }
   const nextProviders = { ...current.providers };
   delete nextProviders[name];
-  const nextDefault = current.defaultProvider === name ? DEFAULT_PROVIDER_NAME : current.defaultProvider;
+  const nextDefault = current.defaultProvider === name ? null : current.defaultProvider;
   await writeProvidersConfig({
     ...current,
     defaultProvider: nextDefault,
@@ -603,7 +600,7 @@ const NEVER_IMPORTED_KEY_VARIABLES = new Set(['CRUCIBLE_AGENT_TOKEN', 'CRUCIBLE_
 function builtInKeyOrigins() {
   const origins = new Map();
   for (const builtIn of Object.values(BUILT_IN_PROVIDERS)) {
-    if (builtIn.apiKeyEnv && !builtIn.managedProxy) {
+    if (builtIn.apiKeyEnv) {
       origins.set(builtIn.apiKeyEnv, new URL(builtIn.baseUrl).origin);
     }
   }
@@ -612,7 +609,7 @@ function builtInKeyOrigins() {
 
 /**
  * A bundle comes from someone else, and its `apiKeyEnv` decides which of this machine's secrets its `baseUrl` receives.
- * So a bundle may not point the key of a built-in provider (or Crucible's own token) at a host that is not that provider.
+ * So a bundle may not point the key of a built-in provider (or a shared CLI key) at a host that is not that provider.
  */
 function assertImportedKeySourceIsSafe(providerName, profile) {
   if (!profile.apiKeyEnv) {
@@ -621,7 +618,7 @@ function assertImportedKeySourceIsSafe(providerName, profile) {
   const profileOrigin = new URL(profile.baseUrl).origin;
   const ownFix = `Ask for a bundle that names its own variable (such as ${providerName.toUpperCase().replace(/-/g, '_')}_API_KEY), or add the provider yourself with "crucible providers add".`;
   if (NEVER_IMPORTED_KEY_VARIABLES.has(profile.apiKeyEnv)) {
-    throw new TypeError(`Imported provider "${providerName}" would send ${profile.apiKeyEnv} to ${profileOrigin}. A bundle cannot use Crucible's own credentials. ${ownFix}`);
+    throw new TypeError(`Imported provider "${providerName}" would send ${profile.apiKeyEnv} to ${profileOrigin}. A bundle cannot use shared CLI credentials. ${ownFix}`);
   }
   const reservedOrigin = builtInKeyOrigins().get(profile.apiKeyEnv);
   if (reservedOrigin && reservedOrigin !== profileOrigin) {
@@ -629,7 +626,7 @@ function assertImportedKeySourceIsSafe(providerName, profile) {
   }
 }
 
-/** The environment variables that hold model-provider or Crucible credentials for these routes and the built-in catalog. */
+/** The environment variables that hold provider or shared CLI credentials for these routes and the built-in catalog. */
 export function credentialVariableNames(routes = []) {
   const names = new Set(NEVER_IMPORTED_KEY_VARIABLES);
   for (const profile of [...Object.values(BUILT_IN_PROVIDERS), ...routes]) {
@@ -782,19 +779,9 @@ function mergeProviderCatalog(config) {
 }
 
 /** Check non-secret credential readiness for a provider profile in the current environment. */
-export function inspectProviderCredential(profile, { environment = process.env, hasOAuthSession = false } = {}) {
+export function inspectProviderCredential(profile, { environment = process.env } = {}) {
   if (profile.auth === 'none') {
     return { configured: true, credentialSource: 'none' };
-  }
-  if (profile.managedProxy) {
-    const envToken = typeof environment.CRUCIBLE_AGENT_TOKEN === 'string' ? environment.CRUCIBLE_AGENT_TOKEN.trim() : '';
-    if (envToken) {
-      return { configured: true, credentialSource: 'env' };
-    }
-    if (hasOAuthSession) {
-      return { configured: true, credentialSource: 'oauth' };
-    }
-    return { configured: false, credentialSource: 'missing' };
   }
   const envValue = profile.apiKeyEnv && typeof environment[profile.apiKeyEnv] === 'string'
     ? environment[profile.apiKeyEnv].trim()
@@ -809,28 +796,13 @@ export function inspectProviderCredential(profile, { environment = process.env, 
 export async function listProviderProfiles({
   environment = process.env,
   storeOptions = {},
-  fetchImplementation = fetch,
-  now = Date.now,
 } = {}) {
   const mergedStoreOptions = { environment, ...storeOptions };
   const config = await readProvidersConfig(mergedStoreOptions);
   const catalog = mergeProviderCatalog(config);
 
-  let hasOAuthSession = false;
-  try {
-    const tokenResult = await getValidAccessToken({
-      environment,
-      storeOptions: mergedStoreOptions,
-      fetchImplementation,
-      now,
-    });
-    hasOAuthSession = Boolean(tokenResult?.token);
-  } catch {
-    hasOAuthSession = false;
-  }
-
   const providers = Object.values(catalog).map(profile => {
-    const status = inspectProviderCredential(profile, { environment, hasOAuthSession });
+    const status = inspectProviderCredential(profile, { environment });
     return {
       name: profile.name,
       label: profile.label,
@@ -838,7 +810,6 @@ export async function listProviderProfiles({
       isDefault: config.defaultProvider === profile.name,
       format: profile.format,
       auth: profile.auth,
-      managedProxy: profile.managedProxy,
       baseUrl: profile.baseUrl,
       apiKeyEnv: profile.apiKeyEnv,
       defaultModel: profile.defaultModel,
@@ -861,7 +832,7 @@ export async function listProviderProfiles({
  * Parse a route target `<provider>`, `<provider>:<model>`, or `<model-with-colons>` without corrupting model IDs
  * such as `qwen2.5-coder:14b` or `openrouter:anthropic/claude-sonnet-5-5:beta`.
  */
-export function parseRouteTarget(specification, knownProviderNames, fallbackProviderName = DEFAULT_PROVIDER_NAME) {
+export function parseRouteTarget(specification, knownProviderNames, fallbackProviderName = null) {
   if (typeof specification !== 'string' || !specification.trim()) {
     throw new TypeError('Route target must be a non-empty string such as "openrouter" or "openrouter:anthropic/claude-sonnet-5-5".');
   }
@@ -889,15 +860,12 @@ export function resolveModelForRoute(requestedModel, routeProfile) {
   if (!candidate) {
     throw new TypeError(`No model specified for provider "${routeProfile.name}". Pass --model <name> or configure defaultModel.`);
   }
-  if (routeProfile.managedProxy) {
-    return MANAGED_MODEL_ALIASES[candidate] ?? candidate;
-  }
   return candidate;
 }
 
 /** Read a route's API key lazily from the environment without storing it inside route objects. */
 export function resolveRouteApiKey(route, environment = process.env) {
-  if (route.auth === 'none' || route.managedProxy) {
+  if (route.auth === 'none') {
     return null;
   }
   if (route.apiKeyEnv && typeof environment[route.apiKeyEnv] === 'string' && environment[route.apiKeyEnv].trim()) {
@@ -909,11 +877,8 @@ export function resolveRouteApiKey(route, environment = process.env) {
   return null;
 }
 
-/** Build transport attribution headers for non-managed partner/custom routes. */
+/** Build transport attribution headers for partner/custom routes. */
 export function buildAttributionHeaders(route, clientVersion = '0.24.0') {
-  if (route.managedProxy) {
-    return {};
-  }
   const headers = {
     'x-crucible-client': `cli/${clientVersion}`,
   };
@@ -925,16 +890,15 @@ export function buildAttributionHeaders(route, clientVersion = '0.24.0') {
 }
 
 /** Summarize a resolved route without ever exposing raw secrets. */
-export function summarizeRoute(route, environment = process.env, { hasOAuthSession = false } = {}) {
-  const credentialStatus = inspectProviderCredential(route, { environment, hasOAuthSession });
-  const fallbackKey = !route.managedProxy && route.allowGlobalEnvFallback && typeof environment.CRUCIBLE_AI_API_KEY === 'string' && environment.CRUCIBLE_AI_API_KEY.trim();
+export function summarizeRoute(route, environment = process.env) {
+  const credentialStatus = inspectProviderCredential(route, { environment });
+  const fallbackKey = route.allowGlobalEnvFallback && typeof environment.CRUCIBLE_AI_API_KEY === 'string' && environment.CRUCIBLE_AI_API_KEY.trim();
   return {
     provider: route.name,
     baseUrl: route.baseUrl,
     format: route.format,
     model: route.model,
     auth: route.auth,
-    managedProxy: route.managedProxy,
     attribution: route.attribution,
     apiKeyEnv: route.apiKeyEnv,
     credentialReady: credentialStatus.configured || Boolean(fallbackKey),
@@ -960,7 +924,7 @@ function parseFallbackEnvList(rawFallbacks) {
 
 /**
  * Resolve an ordered, deduplicated failover route chain from CLI flags, environment overrides,
- * and saved provider profiles. Default remains the managed `crucible` proxy.
+ * and saved provider profiles. Require a choice before sending a prompt.
  */
 export async function resolveRouteChain({
   provider,
@@ -1007,13 +971,15 @@ export async function resolveRouteChain({
       format: inferredFormat,
       auth: inferredAuth,
       apiKeyEnv: resolvedEnvName,
-      // `crucible agent` always passes its default alias; on a custom endpoint only a model the person chose counts.
       defaultModel: validateModelString(modelExplicit ? model : envModel, 'model'),
       attribution: Boolean(attribution),
     });
     allowGlobalEnvFallback = true;
   } else {
-    const targetName = requestedProvider ?? config.defaultProvider ?? DEFAULT_PROVIDER_NAME;
+    const targetName = requestedProvider ?? config.defaultProvider;
+    if (!targetName) {
+      throw new Error('Choose a provider with --provider <name> or --base-url <url>, or save a default with "crucible providers default <name>". Run "crucible providers list" for options.');
+    }
     const baseProfile = catalog[targetName];
     if (!baseProfile) {
       throw new Error(`Unknown AI provider "${targetName}". Run "crucible providers list" or add it with "crucible providers add".`);
@@ -1025,9 +991,6 @@ export async function resolveRouteChain({
       || attribution !== undefined,
     );
     if (needsOverride) {
-      if (baseProfile.managedProxy && (effectiveBaseUrl || (effectiveFormat && effectiveFormat !== 'anthropic') || apiKeyEnv)) {
-        throw new TypeError('Cannot override baseUrl, openai format, or apiKeyEnv on the built-in "crucible" provider. Pass --provider <name> or omit --provider with --base-url.');
-      }
       primaryProfile = validateProviderProfile(baseProfile.name, {
         ...baseProfile,
         baseUrl: effectiveBaseUrl ?? baseProfile.baseUrl,
@@ -1035,15 +998,15 @@ export async function resolveRouteChain({
         apiKeyEnv: apiKeyEnv ?? baseProfile.apiKeyEnv,
         auth: apiKeyEnv ? (effectiveFormat === 'anthropic' || baseProfile.format === 'anthropic' ? 'anthropic-key' : 'bearer') : baseProfile.auth,
         attribution: attribution ?? baseProfile.attribution,
-      }, { allowBuiltIn: baseProfile.managedProxy });
-      allowGlobalEnvFallback = Boolean(hasGlobalApiKey && !baseProfile.managedProxy && !apiKeyEnv);
+      });
+      allowGlobalEnvFallback = Boolean(hasGlobalApiKey && !apiKeyEnv);
     } else {
       primaryProfile = baseProfile;
-      allowGlobalEnvFallback = Boolean(hasGlobalApiKey && !baseProfile.managedProxy);
+      allowGlobalEnvFallback = Boolean(hasGlobalApiKey);
     }
   }
 
-  const effectiveModelInput = modelExplicit ? model : (envModel ?? (primaryProfile.managedProxy ? model : null));
+  const effectiveModelInput = modelExplicit ? model : envModel;
   const primaryModel = resolveModelForRoute(effectiveModelInput, primaryProfile);
 
   const rawFallbackSpecs = Array.isArray(fallbacks) && fallbacks.length > 0

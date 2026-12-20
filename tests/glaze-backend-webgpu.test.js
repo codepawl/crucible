@@ -11,8 +11,13 @@ import {
   createWebGpuSkyShader,
   createWebGpuTintShadowShader,
   FRAME_UNIFORM_BYTES,
+  FRAME_UNIFORM_OFFSETS,
   WEBGPU_INSTANCE_BYTES,
 } from '../src/glaze-webgpu-shaders.js';
+import { COAT_INSTANCE_OFFSET } from '../src/glaze-webgpu-surface-lobes.js';
+import { SHEEN_INSTANCE_OFFSET } from '../src/glaze-webgpu-sheen.js';
+import { LIGHT_LINK_INSTANCE_OFFSET } from '../src/glaze-webgpu-light-links.js';
+import { SUBSURFACE_INSTANCE_OFFSET } from '../src/glaze-webgpu-subsurface.js';
 import { createWebGpuEnvironmentResources, float32ToFloat16, packRgbaFloat16 } from '../src/glaze-webgpu-environment.js';
 import { PROBE_BINDING, packProbeUniforms } from '../src/glaze-webgpu-probe-wgsl.js';
 import { CASCADE_UNIFORM_BYTES, createPreferredGlazeBackend, createWebGpuGlazeRenderer, supportsWebGpuGlazeScene, WebGPUGlazeRenderer } from '../src/glaze-backend-webgpu.js';
@@ -34,6 +39,7 @@ function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}
     unconfigured: 0,
     writeBuffers: [],
     writeTextures: [],
+    textureCopies: [],
   };
   const featureSet = new Set(features);
   const device = {
@@ -154,6 +160,9 @@ function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}
           created.queryResolves += 1;
         },
         copyBufferToBuffer() {},
+        copyTextureToBuffer(source, destination) {
+          created.textureCopies.push({ source: source.texture.label, buffer: destination.buffer.label, offset: destination.offset });
+        },
         finish() {
           return { encoded: true };
         },
@@ -192,7 +201,8 @@ function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}
 
 test('WebGPU shaders cover shadow, sky, environment background, post FXAA, and all view transforms', () => {
   assert.equal(FRAME_UNIFORM_BYTES % 16, 0);
-  assert.equal(WEBGPU_INSTANCE_BYTES, 208, '11 base vec4s, then the coat and sheen lobes');
+  assert.equal(WEBGPU_INSTANCE_BYTES, 256, '11 base vec4s, the coat and sheen lobes, the light linking vec4 and the two subsurface vec4s');
+  assert.ok(LIGHT_LINK_INSTANCE_OFFSET >= 52 && LIGHT_LINK_INSTANCE_OFFSET + 4 <= SUBSURFACE_INSTANCE_OFFSET, 'the light link mask sits after the sheen lobe and before the subsurface vec4s');
   const shadow = createWebGpuShadowShader();
   assert.match(shadow, /clipPosition\.z = 0\.5 \* \(clipPosition\.z \+ clipPosition\.w\)/);
   assert.match(shadow, /visibleIndices\[instanceIndex\]/);
@@ -294,7 +304,7 @@ test('float16 packing clamps and encodes environment maps and prefilters IBL pas
   assert.equal(resources.brdfTexture.destroyed, true);
 });
 
-test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend, and LODs while rejecting unsupported passes', () => {
+test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend/add, and LODs while rejecting unsupported passes', () => {
   const opaquePart = {
     geometry: { positions: new Float32Array(9), normals: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) },
     matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
@@ -308,7 +318,8 @@ test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend, and L
     { ...opaquePart, material: { ...opaquePart.material, alphaMode: 'blend', opacity: 0.5 } },
   ], { hdr: true, environment: { map } }), { supported: true, reasons: [], reason: null });
 
-  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, alphaMode: 'add' } }]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, alphaMode: 'add' } }]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, alphaMode: 'screen' } }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { depth: true }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { transparent: true }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
@@ -876,6 +887,33 @@ test('a scene with no reflection probe draws with a zero probe block and never b
   }
 });
 
+test('a painted mesh and plain mesh with the same material select distinct lit modules (#4535)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const geometry = {
+      positions: new Float32Array([-1, 0, -1, 1, 0, -1, 0, 0, 1]),
+      normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      indices: new Uint32Array([0, 2, 1]),
+    };
+    const plain = { name: 'plain', geometry, material: { color: [1, 1, 1] }, matrix: Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) };
+    const painted = { ...plain, name: 'painted', geometry: { ...geometry, colors: new Float32Array([0, 0, 0, 1, 1, 1, 0.5, 0.5, 0.5]) } };
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, [plain, painted], { hdr: true, ground: false });
+    renderer.render({ eye: [0, 3, 3], target: [0, 0, 0], fov: 45 });
+    const colored = mock.created.pipelines.find(pipeline => pipeline.vertex?.module.code.includes('output.vertexTint'));
+    assert.equal(colored.vertex.buffers.at(-1).attributes[0].shaderLocation, 8);
+    assert.equal(renderer.batches.filter(batch => batch.colorBuffer).length, 1);
+    assert.equal(mock.created.buffers.filter(buffer => buffer.label === 'glaze-webgpu-vertex-colors').length, 1);
+    renderer.dispose();
+    assert.ok(mock.created.buffers.every(buffer => buffer.destroyed));
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
 test('WebGPUGlazeRenderer draws water with its own uniform block and the parts under it with a shared one (#4364)', async () => {
   const originalNavigator = globalThis.navigator;
   resetSharedWebGpuDevice();
@@ -992,6 +1030,170 @@ test('WebGPUGlazeRenderer blurs through the depth of field pass between the scen
   }
 });
 
+test('WebGPUGlazeRenderer smears through the motion blur pass after the scene, after depth of field when both are on (#4361)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment({ features: ['rg11b10ufloat-renderable'] });
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { gpu: { async requestAdapter() { return mock.adapter; }, getPreferredCanvasFormat() { return 'bgra8unorm'; } } },
+      configurable: true,
+    });
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const parts = [{ name: 'triangle', geometry, matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [0.5, 0.7, 0.9], roughness: 0.4 } }];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: true, samples: 4 });
+    const frame = { eye: [0, 1, 4], target: [0, 0, 0], fov: 45 };
+    const previousCamera = { eye: [0.3, 1, 4] };
+
+    const passesOf = render => {
+      const before = mock.created.renderPasses.length;
+      render();
+      return mock.created.renderPasses.slice(before);
+    };
+
+    const noPrevious = passesOf(() => renderer.render({ ...frame, effects: { motionBlur: { shutter: 0.2 } } }));
+    assert.equal(noPrevious.some(pass => pass.label.startsWith('glaze-webgpu-motion-blur')), false, 'a shutter with no earlier camera does not blur');
+    assert.equal(renderer.motionBlur, null, 'and allocates nothing');
+
+    const blurred = passesOf(() => renderer.render({ ...frame, previousCamera, effects: { motionBlur: { shutter: 0.2 } } }));
+    const labels = blurred.map(pass => pass.label);
+    const sceneIndex = labels.indexOf('glaze-webgpu-opaque-pass');
+    assert.equal(labels[sceneIndex + 1], 'glaze-webgpu-motion-blur-pass');
+    assert.equal(labels.at(-1), 'glaze-webgpu-post-pass');
+    assert.equal(blurred[sceneIndex].depthStoreOp, 'store');
+    assert.equal(blurred[sceneIndex].resolveTarget.textureLabel, 'glaze-webgpu-motion-blur-scene');
+    assert.equal(blurred[sceneIndex + 1].colorView.textureLabel, 'glaze-webgpu-hdr-resolve');
+
+    const both = passesOf(() => renderer.render({ ...frame, previousCamera, effects: { motionBlur: { shutter: 0.2 }, depthOfField: { blur: 0.6, focusDistance: 3 } } }));
+    const bothLabels = both.map(pass => pass.label);
+    const bothScene = bothLabels.indexOf('glaze-webgpu-opaque-pass');
+    assert.equal(bothLabels[bothScene + 1], 'glaze-webgpu-depth-of-field-pass');
+    assert.equal(bothLabels[bothScene + 2], 'glaze-webgpu-motion-blur-pass');
+    assert.equal(both[bothScene].resolveTarget.textureLabel, 'glaze-webgpu-depth-of-field-scene');
+    assert.equal(both[bothScene + 1].colorView.textureLabel, 'glaze-webgpu-motion-blur-scene', 'the lens blur feeds the motion blur');
+    assert.equal(both[bothScene + 2].colorView.textureLabel, 'glaze-webgpu-hdr-resolve');
+
+    const sharp = passesOf(() => renderer.render(frame));
+    assert.equal(sharp.find(pass => pass.label === 'glaze-webgpu-opaque-pass').depthStoreOp, 'discard', 'a sharp frame discards the depth again');
+
+    const scene = mock.created.textures.find(texture => texture.label === 'glaze-webgpu-motion-blur-scene');
+    renderer.dispose();
+    assert.equal(scene.destroyed, true);
+
+    const flatRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: false });
+    assert.throws(() => flatRenderer.render({ ...frame, previousCamera, effects: { motionBlur: { shutter: 0.2 } } }), /hdr: true/);
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('WebGPUGlazeRenderer meters the exposure after the blur and before the post pass, and forgets it when the effect goes off (#4361)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment({ features: ['rg11b10ufloat-renderable'] });
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { gpu: { async requestAdapter() { return mock.adapter; }, getPreferredCanvasFormat() { return 'bgra8unorm'; } } },
+      configurable: true,
+    });
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const parts = [{ name: 'triangle', geometry, matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [0.5, 0.7, 0.9], roughness: 0.4 } }];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: true, samples: 4 });
+    const plainBefore = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45 });
+    assert.equal(renderer.autoExposureMeter, undefined, 'a frame without the effect builds no meter');
+    assert.equal(mock.created.renderPasses.slice(plainBefore).some(pass => pass.label.startsWith('glaze-webgpu-auto-exposure')), false);
+    assert.equal(mock.created.textureCopies.length, 0);
+
+    const meteredBefore = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, time: 1, exposure: 1.2, effects: { autoExposure: { key: 0.2 } } });
+    const labels = mock.created.renderPasses.slice(meteredBefore).map(pass => pass.label);
+    assert.deepEqual(labels.slice(-3), ['glaze-webgpu-auto-exposure-meter-pass', 'glaze-webgpu-auto-exposure-adapt-pass', 'glaze-webgpu-post-pass']);
+    assert.deepEqual(mock.created.textureCopies, [{ source: 'glaze-webgpu-auto-exposure-scale', buffer: 'glaze-webgpu-post-uniforms', offset: 64 }]);
+    const chosen = await renderer.readAutoExposure();
+    assert.equal(chosen.time, 1);
+    assert.equal(renderer.autoExposure, chosen);
+
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, time: 2 });
+    assert.equal(await renderer.readAutoExposure(), null, 'a frame without the effect clears what the meter chose');
+    const meter = renderer.autoExposureMeter;
+    renderer.dispose();
+    assert.ok(mock.created.textures.filter(texture => texture.label.startsWith('glaze-webgpu-auto-exposure')).every(texture => texture.destroyed));
+    assert.equal(meter.uniformBuffer.destroyed, true);
+
+    const flatRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: false });
+    assert.throws(() => flatRenderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, effects: { autoExposure: {} } }), /hdr: true/);
+    const hdrRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: true });
+    assert.throws(() => hdrRenderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, effects: { autoExposure: { key: 3 } } }), /effects\.autoExposure\.key must be between 0\.01 and 1/);
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('WebGPUGlazeRenderer records the occlusion pass between the scene and bloom, and keeps the depth only for that frame (#4361)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment({ features: ['rg11b10ufloat-renderable'] });
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { gpu: { async requestAdapter() { return mock.adapter; }, getPreferredCanvasFormat() { return 'bgra8unorm'; } } },
+      configurable: true,
+    });
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const parts = [{ name: 'triangle', geometry, matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [0.5, 0.7, 0.9], roughness: 0.4 } }];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: true, samples: 4 });
+
+    const sharpBefore = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45 });
+    const sharp = mock.created.renderPasses.slice(sharpBefore);
+    assert.equal(renderer.ambientOcclusion, null, 'a frame without occlusion allocates nothing for it');
+    assert.equal(sharp.some(pass => pass.label.startsWith('glaze-webgpu-ambient-occlusion')), false);
+    assert.equal(sharp.find(pass => pass.label === 'glaze-webgpu-opaque-pass').depthStoreOp, 'discard');
+    const sharpBytes = renderer.memoryReport().targetBytes;
+
+    const occludedBefore = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, effects: { ambientOcclusion: 0.8, ambientOcclusionRadius: 1, bloom: { strength: 0.12, threshold: 1, radius: 1 } } });
+    const occluded = mock.created.renderPasses.slice(occludedBefore);
+    const labels = occluded.map(pass => pass.label);
+    const sceneIndex = labels.indexOf('glaze-webgpu-opaque-pass');
+    assert.equal(labels[sceneIndex + 1], 'glaze-webgpu-ambient-occlusion-pass', 'occlusion follows the scene and precedes bloom');
+    assert.equal(labels[sceneIndex + 2].startsWith('glaze-webgpu-bloom-pass'), true);
+    assert.equal(labels.at(-1), 'glaze-webgpu-post-pass');
+    assert.equal(occluded[sceneIndex].depthStoreOp, 'store');
+    assert.equal(occluded[sceneIndex + 1].drawCalls, 1);
+    assert.ok(renderer.memoryReport().targetBytes > sharpBytes, 'the occlusion target is counted');
+
+    const afterBefore = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45 });
+    const after = mock.created.renderPasses.slice(afterBefore);
+    assert.equal(after.find(pass => pass.label === 'glaze-webgpu-opaque-pass').depthStoreOp, 'discard', 'a frame without occlusion discards the depth again');
+
+    const texture = mock.created.textures.find(candidate => candidate.label === 'glaze-webgpu-ambient-occlusion');
+    renderer.dispose();
+    assert.equal(texture.destroyed, true);
+
+    const flatRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { ground: false, hdr: false });
+    assert.throws(() => flatRenderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45, effects: { ambientOcclusion: 0.5 } }), /hdr: true/);
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
 test('WebGPUGlazeRenderer draws a part given as ground, as WebGL2 does, and the studio floor for true', async () => {
   const originalNavigator = globalThis.navigator;
   resetSharedWebGpuDevice();
@@ -1018,6 +1220,49 @@ test('WebGPUGlazeRenderer draws a part given as ground, as WebGL2 does, and the 
     assert.equal(bare.groundPart, null);
     assert.equal(bare.sceneParts.length, 1);
     for (const renderer of [given, studio, bare]) renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('a wet frame draws with the wet pipeline and its response, and a dry frame goes back to the dry one (#4363)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1]),
+      normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      indices: new Uint32Array([0, 2, 1]),
+    };
+    const identity = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const parts = [{ name: 'road', geometry, matrix: identity, material: { color: [0.3, 0.3, 0.3], roughness: 0.8 } }];
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, parts, { samples: 4, hdr: true, ground: false });
+    const frame = { eye: [0, 2, 3], target: [0, 0, 0], fov: 45 };
+    const wetnessSlot = FRAME_UNIFORM_OFFSETS.environmentBounce + 3;
+    const litPipelines = () => mock.created.pipelines.filter(pipeline => pipeline.label?.startsWith('glaze-webgpu-lit-'));
+    renderer.render(frame);
+    assert.ok(litPipelines().length > 0);
+    assert.ok(litPipelines().every(pipeline => !pipeline.label.endsWith(':wet') && !/wetCellHash/.test(pipeline.fragment.module.code)));
+    assert.equal(renderer.frameUniformFloats[wetnessSlot], 0);
+    renderer.render({ ...frame, environment: { wetness: 0.5 } });
+    const wet = litPipelines().filter(pipeline => pipeline.label.endsWith(':wet'));
+    assert.equal(wet.length, 1);
+    assert.match(wet[0].fragment.module.code, /fn wetCellHash/);
+    assert.equal(renderer.frameUniformFloats[wetnessSlot], 0.75, 'the response of wetness 0.5, as WebGL2 sets wetnessState.x');
+    renderer.render({ ...frame, environment: { wetness: 0.5, fogStart: 80, fogUnlit: true } });
+    assert.equal(renderer.frameUniformFloats[wetnessSlot], 0.75);
+    assert.equal(renderer.frameUniformFloats[FRAME_UNIFORM_OFFSETS.fillColor1 + 3], 80);
+    assert.equal(renderer.frameUniformFloats[FRAME_UNIFORM_OFFSETS.fillColor0 + 3], 1);
+    const pipelineCount = mock.created.pipelines.length;
+    renderer.render(frame);
+    renderer.render({ ...frame, environment: { wetness: 0.5 } });
+    assert.equal(mock.created.pipelines.length, pipelineCount, 'both variants stay cached');
+    renderer.render(frame);
+    assert.equal(renderer.frameUniformFloats[wetnessSlot], 0);
+    renderer.dispose();
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
     resetSharedWebGpuDevice();

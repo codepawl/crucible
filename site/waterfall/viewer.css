@@ -1,0 +1,23 @@
+body.site > main.waterfall {
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr);
+  align-items: center;
+  align-content: center;
+  max-width: 1080px;
+  gap: clamp(32px, 6vw, 90px);
+}
+.waterfall [hidden] { display: none; }
+.waterfall-media { width: min(100%, 61svh); justify-self: center; }
+.waterfall-media :is(video, canvas) { width: 100%; height: auto; border-radius: var(--media-round); }
+.waterfall-copy { display: grid; gap: 20px; justify-items: start; }
+.waterfall h1 { font: 600 clamp(36px, 4.6vw, 64px)/1.04 var(--display); letter-spacing: -.05em; margin: 0; }
+.waterfall p { font-size: 17px; line-height: 1.55; margin: 0; }
+.waterfall #notice, .waterfall-copy a { color: var(--soft); font-size: 14px; }
+.waterfall-copy a { text-decoration: underline; text-underline-offset: 3px; }
+.waterfall #controls:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.waterfall #controls :is(button,select) { color: var(--fg); background: var(--card); border: 1px solid var(--edge); border-radius: var(--round); padding: 9px; cursor: pointer; }
+.waterfall input { width: 100%; accent-color: var(--fg); }
+@media (max-width: 720px) {
+  body.site > main.waterfall { grid-template-columns: 1fr; gap: 20px; }
+  .waterfall-copy { gap: 12px; }
+  .waterfall-media { width: min(100%, 42svh); }
+}

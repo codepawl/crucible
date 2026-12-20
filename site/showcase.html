@@ -4,11 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" /><meta name="theme-color" content="#111114" media="(prefers-color-scheme: dark)" />
     <link rel="preload" href="/fonts/plus-jakarta-sans-latin-3.woff2" as="font" type="font/woff2" crossorigin /><link rel="preload" href="/fonts/inter-latin-6.woff2" as="font" type="font/woff2" crossorigin />
-    <meta name="description" content="Live Crucible scenes: an airport ramp, a hydroelectric dam and a container port, built from real PBR models and rendered in the browser." />
+    <meta name="description" content="Explore six Kyoto scenes, an airport ramp, a dam and a container port in your browser. Change the weather and move the camera in real time." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Crucible" />
     <meta property="og:title" content="Showcase - Crucible" />
-    <meta property="og:description" content="Live Crucible scenes: an airport ramp, a hydroelectric dam and a container port, built from real PBR models and rendered in the browser." />
+    <meta property="og:description" content="Explore six Kyoto scenes, an airport ramp, a dam and a container port in your browser. Change the weather and move the camera in real time." />
     <meta property="og:url" content="https://crucible.codepawl.com/showcase" />
     <meta property="og:image" content="https://crucible.codepawl.com/previews/showcase-port.webp" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -26,15 +26,14 @@
     <a href="/docs">Docs</a>
     <a class="wide" href="/showcase" aria-current="page">Showcase</a>
     <a class="wide" href="/changelog">Changelog</a>
+    <a class="wide" href="https://an.codepawl.com/">Portfolio</a>
     <a class="github" href="https://github.com/codepawl/crucible">GitHub</a>
     <details class="nav-menu" data-nav-menu>
       <summary><span class="nav-menu-label">Menu</span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5h13M3.5 13.5h13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></summary>
-      <div class="nav-menu-panel"><a href="/docs">Docs</a><a href="/showcase" aria-current="page">Showcase</a><a href="/changelog">Changelog</a><a href="https://github.com/codepawl/crucible">GitHub</a></div>
+      <div class="nav-menu-panel"><a href="/docs">Docs</a><a href="/showcase" aria-current="page">Showcase</a><a href="/changelog">Changelog</a><a href="https://an.codepawl.com/">Portfolio</a><a href="https://github.com/codepawl/crucible">GitHub</a></div>
     </details>
-    <div class="site-account" data-codepawl-account><a class="site-account-fallback" href="https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2F">Sign in</a></div>
-    <a class="button" href="https://studio.codepawl.com">Open Studio</a>
+    <a class="button" href="/showcase">Open showcase</a>
   </nav>
-  <script type="module" src="https://accounts.codepawl.com/widget.js"></script>
 </header>
 <!-- /site-chrome:header -->
     <main id="content">
@@ -97,7 +96,7 @@
               </div>
             </div>
           </details>
-          <canvas id="showcase-viewport" tabindex="0" aria-label="Live 3D scene. Drag to orbit, right-drag or shift-drag to pan, scroll to zoom, WASD or arrow keys to move, Q and E to turn."></canvas>
+          <canvas id="showcase-viewport" tabindex="0" aria-label="Interactive 3D scene. Drag to orbit, right-drag or shift-drag to pan, scroll to zoom, WASD or arrow keys to move, Q and E to turn."></canvas>
           <p id="showcase-status" role="status"></p>
           <p id="showcase-notice" role="status" hidden></p>
         </div>
@@ -105,6 +104,27 @@
           <summary><svg class="icon section-icon" viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M10 2.3a.6.6 0 0 1 .29.07l6.6 3.7a.6.6 0 0 1 .31.53v6.8a.6.6 0 0 1-.31.53l-6.6 3.7a.6.6 0 0 1-.58 0l-6.6-3.7a.6.6 0 0 1-.31-.53V6.6a.6.6 0 0 1 .31-.53l6.6-3.7a.6.6 0 0 1 .29-.07Zm0 1.29L4.63 6.6 10 9.61l5.37-3.01L10 3.59ZM4 7.62v5.43l5.4 3.03v-5.43L4 7.62Zm12 0-5.4 3.03v5.43l5.4-3.03V7.62Z"/></svg><span>Models and licences</span><svg class="icon credits-chevron" viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M14.13 7.16a.6.6 0 0 1 .85-.04c.24.22.26.6.04.85l-4.58 5.04a.6.6 0 0 1-.88 0L4.98 7.97a.6.6 0 1 1 .88-.81L10 11.71l4.13-4.55Z"/></svg></summary>
           <ul id="showcase-credits"></ul>
         </details>
+      </section>
+      <section class="showcase-cook" aria-labelledby="showcase-interactive-title">
+        <h2 id="showcase-interactive-title">Interactive scenes</h2>
+        <div class="showcase-cook-grid">
+          <figure id="waterfall">
+            <a href="/waterfall"><img src="/showcase/waterfall/cover.webp" alt="Water breaking over dark rock in a Kyoto garden" width="720" height="900" loading="lazy" /></a>
+            <figcaption><strong><a href="/waterfall">Kyoto waterfall</a></strong>Watch the cascade or change the flow in a live WebGPU simulation.</figcaption>
+          </figure>
+          <figure>
+            <a href="/nature"><img src="./previews/hero-teahouse.webp" alt="Silverwater valley terrain and water reflections rendered by Crucible" width="1280" height="720" loading="lazy" /></a>
+            <figcaption><strong><a href="/nature">Silverwater valley</a></strong>Procedural terrain, water reflections and atmosphere.</figcaption>
+          </figure>
+          <figure>
+            <a href="/object"><img src="./media/cover-lab-monolith.webp" alt="Interactive optical assembly inspection viewer in Crucible" width="1280" height="720" loading="lazy" /></a>
+            <figcaption><strong><a href="/object">Microscope</a></strong>Optical assembly cutaway with interactive controls.</figcaption>
+          </figure>
+          <figure>
+            <a href="/film"><img src="./media/cover-horizon-molten.webp" alt="Multi-shot trailer study rendered in Crucible" width="1280" height="720" loading="lazy" /></a>
+            <figcaption><strong><a href="/film">Oppenheimer study</a></strong>Multi-shot timeline and camera study.</figcaption>
+          </figure>
+        </div>
       </section>
       <section class="showcase-cook" aria-labelledby="showcase-cook-title">
         <h2 id="showcase-cook-title">Rendered with Glaze</h2>
@@ -151,7 +171,7 @@
         <span class="footer-title">CodePawl</span>
         <a href="https://codepawl.com/">Overview</a>
         <a href="https://codepawl.com/open-source">Open source</a>
-        <a href="https://codepawl.com/licensing">Licensing</a>
+        <a href="https://codepawl.com/benchmarks/one-brick">One Brick</a>
         <a href="https://codepawl.com/updates">Updates</a>
       </nav>
       <nav class="footer-col" aria-label="Developers">

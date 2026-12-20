@@ -13,15 +13,47 @@ export const VFX_TOGGLES = Object.freeze([
 ]);
 
 export const SCENE_VIEWPOINTS = Object.freeze({
+  pagoda: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [0.1, 1.7, -1], target: [0, 2, -35], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [0.05, 1.75, -3.2], target: [-1.4, 3.15, -10.7], maximumPullback: 1 },
+  ],
+  garden: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [-0.39, 2.63, 3.42], target: [0.53, 3.52, -6.8], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [0.19, 3.25, -0.45], target: [0.49, 3.43, -6.8], maximumPullback: 1 },
+  ],
+  tea: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [-0.13, 0.37, 0.74], target: [-0.01, 0.081, 0.04], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [0.21, 0.32, 0.51], target: [0.04, 0.091, 0], maximumPullback: 1 },
+  ],
+  hillside: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [0.4, -0.55, -3.6], target: [0, -2.1, -24], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [-0.51, -0.32, -2.2], target: [0.92, -0.87, -9.2], maximumPullback: 1 },
+  ],
+  koi: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [-0.85, 1.59, -1.37], target: [0, 0.41, -10.1], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [0.48, 1.36, -2.8], target: [0.41, 0.015, -6.45], maximumPullback: 1 },
+  ],
+  kyoto: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [0.36, 1.68, -4.9], target: [-0.32, 1.86, -19], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [-0.24, 1.53, -5.75], target: [-1.39, 1.74, -8.6], maximumPullback: 1 },
+  ],
   airport: [
     { id: 'overview', label: 'Overview', useHome: true },
     { id: 'walkin', label: 'Walk-in', eye: [34, 2.4, 24], target: [0, 3.2, -6] },
-    { id: 'closeup', label: 'Close-up', eye: [21.55, 3.52, 1.15], target: [9, 3.3, -10] },
+    // Far enough back that the engine, gear and livery read together; nearer, the nozzle edge looked like a torn mesh.
+    { id: 'closeup', label: 'Close-up', eye: [28.5, 5.0, -6], target: [6, 4.4, -12] },
   ],
   hydro: [
     { id: 'overview', label: 'Overview', useHome: true },
-    // Standing on the crest road: backing away would put the eye out over the basin, so this one never moves.
-    { id: 'walkin', label: 'Walk-in', eye: [-68, 41.2, 5.2], target: [16, 36.5, -10], maximumPullback: 1 },
+    // Standing on the crest road with the gantry in the middle distance and the reservoir and intake tower to the left:
+    // backing away would put the eye out over the basin, so this one never moves.
+    { id: 'walkin', label: 'Walk-in', eye: [-75, 40.5, 0], target: [40, 34, 10], maximumPullback: 1 },
     { id: 'closeup', label: 'Close-up', eye: [-22, 5.8, 72], target: [10, 12, 18] },
   ],
   port: [
@@ -56,6 +88,12 @@ export const LOOK_PRESETS = Object.freeze([
 ]);
 
 export const DEFAULT_SCENE_HOURS = Object.freeze({
+  pagoda: 16.75,
+  garden: 14,
+  tea: 10,
+  hillside: 17,
+  koi: 16,
+  kyoto: 16.75,
   airport: 17.75,
   hydro: 16.5,
   port: 18.5,
@@ -364,13 +402,13 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
     nextEnvironment.fogDensity = Number(Math.max(baseFogDensity * 1.9, 0.00085).toFixed(6));
     nextEnvironment.fogColor = lerpRgb(nextEnvironment.fogColor ?? [0.22, 0.28, 0.36], [0.18, 0.23, 0.32], 0.45);
     nextEnvironment.wetness = effectiveWetness;
-    nextEnvironment.rain = { intensity: 0.55, wetness: effectiveWetness };
+    nextEnvironment.rain = { intensity: 0.8, wetness: effectiveWetness };
   } else {
     nextEnvironment.rain = null;
   }
 
   if (puddles) {
-    nextEnvironment.puddles = { coverage: 0.65, from: 'height' };
+    nextEnvironment.puddles = { coverage: 0.8, from: 'height' };
     nextEnvironment.wetness = Math.max(nextEnvironment.wetness ?? 0, wetness, 0.72);
   } else {
     nextEnvironment.puddles = null;
@@ -401,10 +439,10 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
     nextEffects.sunRays = baseEffects?.sunRays ? { ...baseEffects.sunRays } : { intensity: 0.45, spread: 0.72 };
   }
   if (glare) {
-    nextEffects.glare = baseEffects?.glare ? { ...baseEffects.glare } : { streaks: 0.55, count: 4, angle: 15, fogGlow: 0.25, threshold: 1.15, size: 0.22 };
+    nextEffects.glare = baseEffects?.glare ? { ...baseEffects.glare } : { streaks: 0.85, count: 6, angle: 15, fogGlow: 0.35, threshold: 0.9, size: 0.3 };
   }
   if (grain) {
-    nextEffects.grain = Math.max(baseEffects?.grain ?? 0, 0.036);
+    nextEffects.grain = Math.max(baseEffects?.grain ?? 0, 0.05);
     nextEffects.vignette = Math.max(baseEffects?.vignette ?? 0, 0.34);
   }
 

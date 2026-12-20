@@ -95,6 +95,7 @@ async function createWebGl2(target, kind, { requireHardware }) {
  * or, for backend "auto" when no GPU path works and for backend "cpu", to null, which means: run on the CPU.
  *
  * `target` is what to run on, and may be left out:
+ *   an acquireDevice handle  keeps the selected WebGPU or WebGL2 backend. A CPU handle returns null.
  *   a GPUDevice               e.g. the engine's shared device. The session uses it as it is and never destroys it.
  *   a WebGL2RenderingContext  a host renderer's own context: every call saves the GL state it touches and puts it back.
  *   a canvas or OffscreenCanvas   a WebGL2 context is taken from it.
@@ -110,13 +111,27 @@ async function createWebGl2(target, kind, { requireHardware }) {
  * A lost device or context makes the next call of the session throw an error that says to create a new session; nothing is recreated
  * for you. Uploaded photos and descriptor arrays are remembered by the array object: do not change them in place between calls.
  *
- * @param {GPUDevice | WebGL2RenderingContext | HTMLCanvasElement | OffscreenCanvas} [target]
+ * @param {{ backend: string, gpuDevice: ?GPUDevice, glContext: ?WebGL2RenderingContext } | GPUDevice | WebGL2RenderingContext | HTMLCanvasElement | OffscreenCanvas} [target]
  * @param {{ backend?: "auto" | "webgpu" | "webgl2" | "cpu", onFallback?: (backend: string, error: Error) => void }} [options]
  */
 export async function createReferenceFitGpu(target, options = {}) {
   const { backend, onFallback } = resolveOptions(options);
   if (backend === "cpu") {
     return null;
+  }
+  // A handle has already selected a backend. Opening another device here would bypass that choice.
+  if (target && typeof target === "object" && "backend" in target && ("gpuDevice" in target || "glContext" in target)) {
+    if (backend !== "auto" && backend !== target.backend) {
+      throw new Error("The requested backend differs from the acquired device. Pass the matching handle or omit backend.");
+    }
+    if (target.backend === "cpu") return null;
+    if (target.backend === "webgpu" && isGpuDevice(target.gpuDevice)) {
+      return createWebGpu(target.gpuDevice, "device", { requireHardware: false });
+    }
+    if (target.backend === "webgl2" && isWebGl2Context(target.glContext)) {
+      return createWebGl2(target.glContext, "webgl2", { requireHardware: false });
+    }
+    throw new TypeError("Pass a WebGPU, WebGL2 or CPU handle returned by acquireDevice.");
   }
   const kind = classifyTarget(target);
   const isAuto = backend === "auto";

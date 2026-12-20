@@ -73,7 +73,6 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         home: 'site/index.html',
-        downloads: 'site/downloads.html',
         object: 'site/object.html',
         nature: 'site/nature.html',
         film: 'site/film.html',
@@ -90,7 +89,7 @@ export default defineConfig({
         docs: 'site/docs.html',
         changelog: 'site/changelog.html',
         showcase: 'site/showcase.html',
-        marketplace: 'site/marketplace.html',
+        waterfall: 'site/waterfall.html',
         file: 'site/file.html',
       },
     },

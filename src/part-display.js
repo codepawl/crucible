@@ -9,7 +9,7 @@ import { nodeUnrenderedCollectionId, unrenderedCollectionIds } from './scene-col
 //                          Scene list and an agent that names the part still reach it.
 //   properties.render      false skips the part in a final render; absent means true. The viewport still draws it.
 // The default of each is the absent key, so a recipe that never sets them keeps its bytes. A part that is locked refuses
-// an agent's change of these (a lock covers every field of the node) and accepts a person's (library or Studio).
+// an agent's change of these (a lock covers every field of the node) and accepts a person's.
 
 export const DISPLAY_MODES = Object.freeze(['solid', 'wire', 'bounds']);
 const MAXIMUM_PARTS = 64;
