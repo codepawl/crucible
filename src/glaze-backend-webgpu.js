@@ -1,3 +1,4 @@
+import { flushOrderOf } from './depth-layer.js';
 import { writeLightProfiles } from './glaze-webgpu-light-profiles.js';
 import { usesGroundDetail } from './glaze-webgpu-ground-detail.js';
 import { mat4 } from 'gl-matrix';
@@ -98,6 +99,12 @@ function requireCascades(cascades) {
   return cascades;
 }
 
+function requireUnrankedParts(parts) {
+  if (parts.some(flushOrderOf)) {
+    throw new Error('Coplanar face ordering needs WebGL2. Create a WebGL2 renderer for ranked parts.');
+  }
+}
+
 // A part given as `ground` (the agent preview's fitted floor) is drawn as given, as on WebGL2. `true` draws the studio floor.
 function groundPartFor(ground, world, parts) {
   if (ground && typeof ground === 'object') return ground;
@@ -116,6 +123,7 @@ export class WebGPUGlazeRenderer {
    * constructs the renderer itself with cascades passes that module, `await import('./glaze-webgpu-cascades.js')`.
    */
   constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, waterModule = null, glassModule = null } = {}) {
+    requireUnrankedParts(parts);
     this.backend = backend;
     this.device = backend.device;
     this.gpu = backend.gpu;
@@ -746,6 +754,7 @@ export class WebGPUGlazeRenderer {
 
   /** Updates instance matrices, material scalars, and skin/morph deformation in place. */
   updateParts(parts) {
+    requireUnrankedParts(Array.isArray(parts) ? parts : this.fitParts);
     if (Array.isArray(parts)) {
       const count = Math.min(parts.length, this.fitParts.length);
       for (let index = 0; index < count; index++) {

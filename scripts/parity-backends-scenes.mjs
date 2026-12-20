@@ -3,6 +3,12 @@
 import { createAgentPreviewFixture } from './agent-preview-fixture.mjs';
 import { lookDiffFrames } from './look-diff.mjs';
 
+function separatedScene() {
+  const recipe = plainPbrScene();
+  recipe.environment.resolveCoplanar = 'offset';
+  return recipe;
+}
+
 function plainPbrScene() {
   const recipe = createAgentPreviewFixture();
   for (const material of recipe.materials) delete material.pattern;
@@ -435,6 +441,7 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'grade-vignette-grain', recipe: gradedScene },
   { name: 'aerial-fog', recipe: aerialFogScene },
   { name: 'plain-pbr', recipe: plainPbrScene },
+  { name: 'coplanar-separated', recipe: separatedScene },
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
   { name: 'blend-tinted-shadows', recipe: tintedShadowScene },
   { name: 'pattern-box-mapped', recipe: patternScene },

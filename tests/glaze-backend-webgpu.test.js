@@ -20,6 +20,7 @@ import { LIGHT_LINK_INSTANCE_OFFSET } from '../src/glaze-webgpu-light-links.js';
 import { SUBSURFACE_INSTANCE_OFFSET } from '../src/glaze-webgpu-subsurface.js';
 import { createWebGpuEnvironmentResources, float32ToFloat16, packRgbaFloat16 } from '../src/glaze-webgpu-environment.js';
 import { PROBE_BINDING, packProbeUniforms } from '../src/glaze-webgpu-probe-wgsl.js';
+import { setFlushOrder } from '../src/depth-layer.js';
 import { CASCADE_UNIFORM_BYTES, createPreferredGlazeBackend, createWebGpuGlazeRenderer, supportsWebGpuGlazeScene, WebGPUGlazeRenderer } from '../src/glaze-backend-webgpu.js';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
 import { createSkinPose } from '../src/skinning.js';
@@ -353,6 +354,17 @@ test('createPreferredGlazeBackend falls back to WebGL2 cleanly and enforces expl
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
     resetSharedWebGpuDevice();
   }
+});
+
+test('the WebGPU renderer rejects a ranked update before replacing a part', () => {
+  const ranked = {};
+  const original = {};
+  const renderer = { sceneParts: [original], fitParts: [original] };
+  setFlushOrder(ranked, { indices: new Uint32Array([0, 1, 2]), ranges: [{ start: 0, count: 3, rank: 1 }] });
+  assert.throws(() => new WebGPUGlazeRenderer({}, [ranked]), /WebGL2 renderer for ranked parts/);
+  assert.throws(() => WebGPUGlazeRenderer.prototype.updateParts.call(renderer, [ranked]), /WebGL2 renderer for ranked parts/);
+  assert.equal(renderer.sceneParts[0], original);
+  assert.equal(renderer.fitParts[0], original);
 });
 
 test('WebGPUGlazeRenderer supports HDR post, HDRI IBL, alpha blend sorting, LOD culling, updateParts, and memoryReport', async () => {

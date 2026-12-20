@@ -73,12 +73,13 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 | --- | --- | --- |
 | Material maps | layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, UV channel 1 with parallax, water or box mapping, KTX2 images, `LINEAR_MIPMAP_NEAREST` with linear magnification and anisotropy above 1 | #4360 |
 | Post and targets | `linearOutput`, options `depth`, `transparent` without HDR, `look` | #4361 |
+| Coplanar faces | Parts with a stored face order or cut geometry, and the renderer callback `resolveCoplanar`. Setting `environment.resolveCoplanar` to `offset` keeps WebGPU available when the scene builder finds no faces to rank. | #4361 |
 | Object motion blur | `effects.motionBlur.objects`, `frame.objectMotion` | #4364 |
 | Shadows and clipping | point, spot and area lights with `castShadow`, point lights with `ies` | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `terrain`, `water`, transmission other than thin smooth glass (thickness, roughness above about 0.14, `mediumContinues`, `dispersion`, `throughGlass`, clip planes, texture maps or a reflection probe on glass, glass without `hdr: true` or with `samples: 1`), snippets, volume fog, crowds, puddles, rain, wear, wind | #4363 |
 | Water | blended (refractive) water, `contactFoam`, `waterReflection` (and `reflectionTarget`, under passes) | #4364 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
-| Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
+| Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, sample counts other than 1 and 4, any field not yet classified | #4571 |
 
 `createPreferredGlazeBackend` takes the scene verdict as `support` and returns a backend with `deviceReport`.
 

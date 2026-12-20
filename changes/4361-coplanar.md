@@ -1,0 +1,1 @@
+- Automatic rendering now keeps scenes with ranked coplanar faces on WebGL2 and allows WebGPU when the overlap search finds no faces to rank.

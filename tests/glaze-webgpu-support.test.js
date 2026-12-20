@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import { RENDER_PASS_NAMES } from '../src/agent-scene-capabilities.js';
 import { createCascadedShadows } from '../src/cascaded-shadows.js';
+import { setFlushOrder } from '../src/depth-layer.js';
 import { ENVIRONMENT_FIELDS } from '../src/agent-look.js';
 
 import {
@@ -210,6 +211,21 @@ test('materials, parts and environments outside the allowlist are refused', () =
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, crowd: {} }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene('nope').supported, false);
+});
+
+test('coplanar resolution stays on WebGPU only when the scene builder found no faces to rank', () => {
+  const part = { ...plainPart };
+  const environment = { resolveCoplanar: 'offset' };
+  assert.equal(supportsWebGpuGlazeScene([part], { environment }).supported, true);
+  assert.equal(supportsWebGpuGlazeFrame({ environment }).supported, true);
+  assert.match(supportsWebGpuGlazeScene([part], { resolveCoplanar: () => {} }).reason, /#4361/);
+  assert.equal(supportsWebGpuGlazeScene([part], { environment: { resolveCoplanar: true } }).supported, false);
+  setFlushOrder(part, { indices: part.geometry.indices, ranges: [{ start: 0, count: 3, rank: 1 }] });
+  for (const options of [{}, { environment }, { environment: { resolveCoplanar: false } }]) {
+    assert.match(supportsWebGpuGlazeScene([part], options).reason, /coplanar face ordering.*#4361/);
+  }
+  setFlushOrder(part, null);
+  assert.equal(supportsWebGpuGlazeScene([part], { environment }).supported, true);
 });
 
 test('opaque water draws on WebGPU, and the water features it does not draw yet are refused with #4364', () => {

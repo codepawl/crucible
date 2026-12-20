@@ -4,6 +4,7 @@ import { supportsLightProfile } from './glaze-webgpu-light-profiles.js';
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { flushOrderOf } from './depth-layer.js';
 import { isWebGpuGlass, webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
@@ -13,6 +14,7 @@ import { vertexColorRefusal } from './glaze-webgpu-vertex-colors.js';
 import { webGpuTranslucentRefusals, webGpuTranslucentSceneRefusals } from './glaze-webgpu-translucent.js';
 import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 
+const rankedFacesReason = 'coplanar face ordering requires WebGL2 (#4361)';
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
 const isEmptyList = value => isEmpty(value) || (Array.isArray(value) && value.length === 0);
@@ -78,7 +80,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   clipPlanes: DRAWN,
   shading: refuse('shading modes other than "full" require WebGL2 (#4571)', value => isEmpty(value) || value === 'full'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
-  resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
+  resolveCoplanar: refuse(rankedFacesReason),
   reversedDepth: refuse('reversedDepth requires WebGL2 (#4571)', value => isEmpty(value) || value === 'auto' || value === false),
   // The WebGPU renderer builds every pipeline with the synchronous createRenderPipeline, so no frame draws with a stand-in.
   exactFrames: IGNORED,
@@ -371,7 +373,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   volumeTime: IGNORED,
   volumeShutter: IGNORED,
   explosionCenter: IGNORED,
-  resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
+  // The scene builder has already run the search. Only parts with a stored draw order need the depth bias.
+  resolveCoplanar: refuse('environment.resolveCoplanar must be "offset" or false (#4361)', value => isOff(value) || value === 'offset'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
@@ -434,6 +437,7 @@ function groundDetailRefusal(material) {
 function checkPart(part, reasons, maxAnisotropy) {
   // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
   if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
+  if (flushOrderOf(part)) reasons.push(rankedFacesReason);
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
   const groundReason = groundDetailRefusal(part?.material);
   if (groundReason) reasons.push(`${groundReason} (#4363)`);
