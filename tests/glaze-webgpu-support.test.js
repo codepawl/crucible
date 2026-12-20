@@ -225,15 +225,15 @@ test('GLB placement ownership leaves the renderer choice to the geometry and mat
 });
 
 test('materials, parts and environments outside the allowlist are refused', () => {
-  const numeric = new Set(['transmission']);
-  for (const field of ['baseMap', 'lightMap', 'transmission', 'snippet']) {
-    const material = { ...plainPart.material, [field]: numeric.has(field) ? 0.5 : {} };
+  for (const field of ['baseMap', 'lightMap', 'splat', 'snippet']) {
+    const material = { ...plainPart.material, [field]: {} };
     assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, false, field);
   }
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, tag: 'foliage' } }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, crowd: {} }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene('nope').supported, false);
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], liquid: { thickness: 0.8, ior: 1.33 } }).supported, true);
 });
 
 test('opaque water draws on WebGPU, and the water features it does not draw yet are refused with #4364', () => {

@@ -68,13 +68,8 @@ export function attachVertexColors(renderer, geometries, levels, createBuffer, v
 
 /**
  * The reason a part's vertex colours or alpha are not drawn as WebGL2 draws them, or null.
- * The thin glass shader of WebGPU does not read the stream yet, so glass with colours/alpha/skyVisibility stays on WebGL2.
+ * The WebGPU lit and glass/liquid passes now match WebGL2's vertex tint and sky visibility behaviour (#4363).
  */
-export function vertexColorRefusal(part) {
-  const geometries = [part?.geometry, ...(part?.lods ?? []).map(level => level?.geometry)].filter(Boolean);
-  const material = part?.material;
-  if (material?.transmission > 0 && geometries.some(geometry => hasVertexColorStream(geometry) || geometry.skyVisibility)) {
-    return 'vertex colours or sky visibility on glass require WebGL2 (#4363)';
-  }
+export function vertexColorRefusal() {
   return null;
 }

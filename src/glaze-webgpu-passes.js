@@ -516,13 +516,14 @@ export class WebGpuRenderPasses {
 
   drawsBatch(batch, passMode) {
     if (batch.shadowOnly) return false;
+    const inLiquidPass = Boolean(batch.inLiquidPass ?? batch.glass);
     if (passMode === WEBGPU_RENDER_PASS_MODES.objectId || passMode === WEBGPU_RENDER_PASS_MODES.cryptomatte) {
-      return !batch.glass && batch.alphaMode !== 'add' && batch.parts.some(partTakesObjectId);
+      return !inLiquidPass && batch.alphaMode !== 'add' && batch.parts.some(partTakesObjectId);
     }
     if (passMode === WEBGPU_RENDER_PASS_MODES.transmission) {
-      return batch.glass || batch.blendMode === 'opaque';
+      return batch.glass || (!inLiquidPass && batch.blendMode === 'opaque');
     }
-    return !batch.glass && batch.blendMode === 'opaque';
+    return !inLiquidPass && batch.blendMode === 'opaque';
   }
 
   writePassUniforms(passMode, frame, environment) {
