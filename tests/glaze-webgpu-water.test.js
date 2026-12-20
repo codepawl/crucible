@@ -49,6 +49,16 @@ test('a frame without a flat water body packs no body and the WebGL2 defaults fo
   assert.deepEqual(slot(packed, 27), [10000, 0, 10000, -1000], 'the renderer.js defaults put the dropped ripple far away and long ago');
 });
 
+test('caustics follow the water body and switch off when the next frame has no water', () => {
+  const caustics = { scale: 0.5, speed: 1, intensity: 3, depthFade: 0.25 };
+  const body = findSceneWaterBody([sheetPart({ material: { caustics } })]);
+  const packed = new Float32Array(WATER_UNIFORM_VEC4S * 4);
+  packWaterUniforms(packed, { body });
+  assert.deepEqual(slot(packed, 28), [0.5, 1, 3, 0.25]);
+  packWaterUniforms(packed, { body: null });
+  assert.equal(slot(packed, 28)[2], 0);
+});
+
 test('the body of a flat water sheet packs its level, optics and footprint', () => {
   const body = findSceneWaterBody([sheetPart({ material: { waterPreset: 'river', turbidity: 0.5 } })]);
   const packed = new Float32Array(WATER_UNIFORM_VEC4S * 4);

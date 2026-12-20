@@ -74,7 +74,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 | Object motion blur | `effects.motionBlur.objects`, `frame.objectMotion` | #4364 |
 | Shadows and clipping | point, spot and area lights with `castShadow`, point lights with `ies` | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `water`, transmission other than thin smooth glass (thickness, roughness above about 0.14, `mediumContinues`, `dispersion`, `throughGlass`, clip planes, texture maps or a reflection probe on glass, glass without `hdr: true` or with `samples: 1`), snippets, volume fog, crowds, puddles, rain, moss, wear, wind | #4363 |
-| Water | blended (refractive) water, `contactFoam`, `caustics`, `waterReflection` (and `reflectionTarget`, under passes) | #4364 |
+| Water | blended (refractive) water, `contactFoam`, `waterReflection` (and `reflectionTarget`, under passes) | #4364 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
 | Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, `resolveCoplanar`, sample counts other than 1 and 4, any field not yet classified | #4359 |
 
@@ -128,7 +128,7 @@ On WebGPU the slices are layers of one `depth32float` array. A slice is drawn ag
 
 Opaque water (`tag: 'water'`) draws the same on both renderers: the slow swell that moves every water vertex, the eight wind ripples and the dropped ripple (`waterRipple`, `rippleTime`), foam from the ocean's foam mask with its edge, width, veins and colour, `waterRamp`, `waterGlint`, `waterPreset`, `absorption` and `turbidity`. A part under a flat water sheet takes the underwater look: the column above it dims and tints it, the sun reaches it along the refracted ray, and murky water widens its shadow. A water sheet casts no sun shadow unless the part sets `castShadow: true`, on both renderers. The WGSL lives in `src/glaze-webgpu-water-wgsl.js` and copies the WebGL2 slots of `src/world-material-shader.js`, and `tests/glaze-webgpu-water.test.js` checks that both keep the same constants.
 
-Blended water refracts the opaque scene, and `contactFoam`, `caustics` and `waterReflection` read the depth buffer or a mirror pass, so those stay on WebGL2 (#4364).
+On WebGPU, `caustics` casts moving bands of sunlight on objects beneath flat, opaque water. Blended water, `contactFoam` and `waterReflection` still need the opaque scene, depth buffer or mirror pass on WebGL2 (#4364).
 
 ## Object ids on both renderers
 
