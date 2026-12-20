@@ -4,6 +4,8 @@ import { mat4 } from 'gl-matrix';
 import { extractFrustumPlanes } from './render-culling.js';
 import { isLiveGeometry, isReindexedGeometry } from './live-geometry.js';
 
+export { installInstanceOcclusion } from './render-occlusion.js';
+
 export const DEFAULT_MESHLET_MINIMUM_TRIANGLES = 4096;
 export const DEFAULT_MAX_MESHLET_VERTICES = 64;
 export const DEFAULT_MAX_MESHLET_TRIANGLES = 124;
