@@ -124,6 +124,7 @@ const pose = consensusPose(runs);
 
 `target` may be left out, or be:
 
+- a handle from `acquireDevice({ supports: ['webgpu', 'webgl2', 'cpu'] })`. The session keeps the selected backend, even in `auto`. A CPU handle returns `null`. If a shared device fails, acquire a new handle before retrying.
 - a `GPUDevice`, such as the engine's shared device, so the addon never imports core. It is used as it is and `dispose()` never destroys it.
 - a `WebGL2RenderingContext`, such as the renderer's own: every call saves the GL state it touches (bindings, viewport, enables, pixel storage) and puts it back, so the renderer carries on unchanged.
 - a canvas or `OffscreenCanvas`, from which a WebGL2 context is taken.

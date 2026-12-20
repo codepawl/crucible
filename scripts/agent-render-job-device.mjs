@@ -14,12 +14,11 @@ export function settingsNeedWebGl2({ settings, highPrecision }) {
 
 /**
  * Why one timeline frame needs WebGL2, or null. A shot with its own look or hidden nodes needs the stage that only the WebGL2 renderer
- * has, and a dip, a crossfade and overlays are composited over a WebGL2 canvas.
+ * has, and a coloured dip, a crossfade and overlays are composited over a WebGL2 canvas.
  */
 export function timelineFrameNeedsWebGl2(sample) {
   if (!sample) return null;
   if (filmStageChangesFrame(sample.stage)) return 'a timeline shot with its own look or hidden nodes draws on WebGL2';
-  if (sample.brightness < 1) return 'a dip through black draws on WebGL2';
   if (sample.dipColor) return 'a dip through a colour draws on WebGL2';
   if (sample.blend) return 'a crossfade draws on WebGL2';
   if (sample.overlays?.length > 0) return 'frame overlays draw on WebGL2';

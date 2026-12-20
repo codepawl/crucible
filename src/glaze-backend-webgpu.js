@@ -1164,7 +1164,7 @@ export class WebGPUGlazeRenderer {
     if (this.waterModule) this.waterModule.writeWaterUniforms(this, frame);
 
     const effects = resolveEffects(frame.effects);
-    const postEffects = webGpuPostEffectsActive(effects) || isAutoExposureActive(frame.effects) || isMotionBlurActive(effects, frame);
+    const postEffects = webGpuPostEffectsActive(effects, frame) || isAutoExposureActive(frame.effects) || isMotionBlurActive(effects, frame);
     if (postEffects && !this.hdr) {
       throw new Error('Post effects (depth of field, motion blur, ambient occlusion, bloom, grade, vignette, grain, dither, auto exposure) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
     }
@@ -1178,7 +1178,8 @@ export class WebGPUGlazeRenderer {
     if (ambientOcclusionActive) this.ensureAmbientOcclusion();
     const keepDepth = depthOfFieldActive || motionBlurActive || ambientOcclusionActive;
 
-    const clearColor = clearColourFor(this.background, this.transparent);
+    const flatBackdrop = !this.transparent && frame.flatBackground;
+    const clearColor = flatBackdrop ? [...flatBackdrop, 1] : clearColourFor(this.background, this.transparent);
     const encoder = this.device.createCommandEncoder({ label: 'glaze-webgpu-frame' });
     this.gpuTimer?.beginFrame();
     let drawCalls = 0;
@@ -1231,12 +1232,12 @@ export class WebGPUGlazeRenderer {
       timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0, !this.hdr && !glassPass),
     });
     const showEnvironmentBackground = Boolean(environment.map?.showBackground) && !this.activeEnvironment?.isFallback;
-    if (showEnvironmentBackground) {
+    if (!flatBackdrop && showEnvironmentBackground) {
       opaquePass.setPipeline(this.pipelines.envBackgroundPipeline);
       opaquePass.setBindGroup(0, this.envBackgroundBindGroup);
       opaquePass.draw(3);
       drawCalls += 1;
-    } else if (this.world) {
+    } else if (!flatBackdrop && this.world) {
       opaquePass.setPipeline(this.pipelines.skyPipeline);
       opaquePass.setBindGroup(0, this.skyFrameBindGroup);
       opaquePass.draw(3);

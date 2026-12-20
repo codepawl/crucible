@@ -494,6 +494,22 @@ function motionBlurScene({ depthOfField = false } = {}) {
 
 /** Scenes that need renderer options or part fields a recipe cannot hold: name, recipe, and the `patch` the page applies on both backends. */
 const PATCHED_SCENES = Object.freeze([
+  { name: 'frame-flat-background', recipe: plainPbrScene, patch: () => ({ frame: { flatBackground: [0.04, 0.16, 0.32] } }) },
+  { name: 'frame-dip-black', recipe: gradedScene, patch: () => ({ frame: { fade: 1 } }) },
+  { name: 'frame-fade-monochrome', recipe: gradedScene, patch: () => ({ frame: { fade: 0.42, monochrome: 0.85 } }) },
+  { name: 'frame-cinematic', recipe: gradedScene, patch: () => ({ frame: { cinematic: true } }) },
+  {
+    name: 'bloom-keep-hue',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      const neon = recipe.materials.find(material => material.emissiveColor);
+      neon.emissiveColor = [1, 0.02, 0.08];
+      neon.emission = 8;
+      recipe.effects.bloom = { strength: 0.8, radius: 4, threshold: 1, keepHue: true };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
   { name: 'plain-pbr-motion-blur', recipe: motionBlurScene, patch: slidePatch },
   { name: 'plain-pbr-motion-blur-turn', recipe: motionBlurScene, patch: turnPatch },
   { name: 'plain-pbr-motion-blur-depth-of-field', recipe: () => motionBlurScene({ depthOfField: true }), patch: slidePatch },

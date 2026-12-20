@@ -25,12 +25,12 @@ test('settings that read the frame from WebGL2 send the job there with the reaso
   assert.equal(settingsNeedWebGl2({ settings: { passes: [] }, highPrecision: false }), null);
 });
 
-test('a timeline frame with a stage, a dip, a crossfade or overlays needs WebGL2, a cut with a new camera does not', () => {
+test('a timeline frame with a stage, a coloured dip, a crossfade or overlays needs WebGL2, a cut with a new camera does not', () => {
   assert.equal(timelineFrameNeedsWebGl2(undefined), null);
   assert.equal(timelineFrameNeedsWebGl2({ ...plainSample, camera: { fov: 30 }, stage: { mode: 'hybrid', hiddenNodes: [] } }), null);
   assert.match(timelineFrameNeedsWebGl2({ ...plainSample, stage: { mode: 'hybrid', hiddenNodes: ['a'] } }), /own look or hidden nodes/);
   assert.match(timelineFrameNeedsWebGl2({ ...plainSample, stage: { mode: 'hybrid', hiddenNodes: [], exposure: 1.2 } }), /own look/);
-  assert.match(timelineFrameNeedsWebGl2({ brightness: 0.5 }), /dip through black/);
+  assert.equal(timelineFrameNeedsWebGl2({ brightness: 0.5 }), null);
   assert.match(timelineFrameNeedsWebGl2({ ...plainSample, dipColor: [1, 1, 1] }), /dip through a colour/);
   assert.match(timelineFrameNeedsWebGl2({ ...plainSample, blend: { mix: 0.5 } }), /crossfade/);
   assert.match(timelineFrameNeedsWebGl2({ ...plainSample, overlays: [{}] }), /overlays/);
@@ -38,9 +38,11 @@ test('a timeline frame with a stage, a dip, a crossfade or overlays needs WebGL2
 
 test('one frame that needs WebGL2 sends the whole clip there, so no clip changes device halfway', () => {
   const samples = [plainSample, plainSample, { brightness: 0.5 }, plainSample];
+  assert.deepEqual(chooseJobRenderer({ previewRenderer: 'auto', settings: {}, highPrecision: false, timelineSamples: samples }), { renderer: 'auto' });
+  samples[2].dipColor = [1, 1, 1];
   const choice = chooseJobRenderer({ previewRenderer: 'auto', settings: {}, highPrecision: false, timelineSamples: samples });
   assert.equal(choice.renderer, 'webgl2');
-  assert.match(choice.reason, /dip through black/);
+  assert.match(choice.reason, /dip through a colour/);
   assert.deepEqual(chooseJobRenderer({ previewRenderer: 'auto', settings: {}, highPrecision: false, timelineSamples: [plainSample, plainSample] }), { renderer: 'auto' });
   assert.deepEqual(chooseJobRenderer({ previewRenderer: 'webgl2', settings: {}, highPrecision: false, timelineSamples: samples }), { renderer: 'webgl2' });
 });

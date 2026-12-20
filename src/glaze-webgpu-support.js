@@ -211,7 +211,7 @@ export const WEBGPU_PART_RULES = Object.freeze({
 // Depth of field (src/glaze-webgpu-depth-of-field.js), camera motion blur (src/glaze-webgpu-motion-blur.js), ambient occlusion (src/glaze-webgpu-ambient-occlusion.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
 // the effects are refused unless they hold their neutral value. A drawn effect needs an hdr renderer (the post pass reads the HDR target).
 const EFFECT_RULES = Object.freeze({
-  bloom: refuse('bloom.keepHue requires WebGL2 (#4361)', bloom => isEmpty(bloom) || !bloom.keepHue),
+  bloom: DRAWN,
   ambientOcclusion: DRAWN,
   ambientOcclusionRadius: DRAWN,
   vignette: DRAWN,
@@ -288,14 +288,14 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   pass: refuse('render passes require WebGL2; read object ids with await renderer.readObjectIds(frame) (#4364)', isEmpty),
   passDepthRange: refuse('render passes require WebGL2 (#4364)', isEmpty),
   emissionMaskPass: refuse('render passes require WebGL2 (#4364)'),
-  fade: refuse('fade requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),
+  fade: DRAWN,
   wind: refuse('wind requires WebGL2 (#4363)', isEmpty),
   loop: refuse('seamless loops require WebGL2 (#4363)', isEmpty),
   reflectionTarget: refuse('water reflection targets require WebGL2 (#4364)', isEmpty),
   outputFramebuffer: refuse('output framebuffers require WebGL2 (#4364)', isEmpty),
   linearOutput: refuse('linear output requires WebGL2 (#4361)'),
-  monochrome: refuse('monochrome requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),
-  cinematic: refuse('cinematic grade requires WebGL2 (#4361)'),
+  monochrome: DRAWN,
+  cinematic: DRAWN,
   armorColor: refuse('armor shading requires WebGL2 (#4363)', isEmpty),
   armorSurface: refuse('armor shading requires WebGL2 (#4363)', isEmpty),
   inspection: refuse('inspection shading requires WebGL2 (#4363)'),
@@ -310,7 +310,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   focusDistance: IGNORED,
   volumeExplosion: refuse('volume fog requires WebGL2 (#4363)', isEmpty),
   // A timeline shot's stage background: a clear colour that replaces the sky (#4382).
-  flatBackground: refuse('a flat stage background colour requires WebGL2 (#4361)', isEmpty),
+  flatBackground: DRAWN,
   explosionProgress: refuse('explosion progress requires WebGL2 (#4363)', value => isEmpty(value) || value === 1),
   assemblyAmount: refuse('assembly animation requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
 });
@@ -444,6 +444,9 @@ export function supportsWebGpuGlazeFrame(frame, options = {}) {
   if (!frame || typeof frame !== 'object') return verdict(['frame must be an object']);
   const reasons = [];
   checkFields(frame, WEBGPU_FRAME_RULES, 'this frame field', reasons, 'frame field');
+  if (options?.hdr === false && (frame.fade || frame.monochrome || frame.cinematic)) {
+    reasons.push('fade, monochrome and cinematic use the WebGPU post pass, which needs hdr: true (#4361)');
+  }
   checkEffects(frame.effects, options?.hdr, reasons);
   checkEnvironment(frame.environment, reasons);
   return verdict(reasons);

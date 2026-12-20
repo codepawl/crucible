@@ -1050,7 +1050,7 @@ export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
 // resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
-// occlusion: strength, then the texel size of the half-resolution occlusion target. exposure: the auto exposure scale (1 when off), then three free slots.
+// occlusion: strength, then the texel size of the half-resolution occlusion target. exposure: the auto exposure scale (1 when off), then monochrome, fade and bloom.keepHue.
 struct PostUniforms {
   resolution: vec4<f32>,
   grade: vec4<f32>,
@@ -1118,14 +1118,36 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let directShare = 1.0 / (1.0 + 0.4 * luminance(color));
     color = color * mix(1.0, visibility / 9.0, post.occlusion.x * directShare);
   }
+  let sourcePeak = max(color.r, max(color.g, color.b)) * post.exposure.x;
+  var bloomLight = vec3<f32>(0.0);
   if (post.finish.y > 0.0) {
-    color += textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
+    bloomLight = textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
+    color += bloomLight;
   }
   // Auto exposure scales the frame, bloom included, before the tone map (src/auto-exposure.js).
   color = color * post.exposure.x;
-  let mapped = selectedViewTransform(color);
+  var mapped = selectedViewTransform(color);
+  if (post.exposure.w > 0.5) {
+    // Match bloom-keep-hue.js. Preserve channel ratios on an emissive face and chroma in its halo.
+    let low = min(color.r, min(color.g, color.b));
+    let high = max(color.r, max(color.g, color.b));
+    let mappedHigh = selectedViewTransform(vec3<f32>(high));
+    var position = vec3<f32>(0.0);
+    if (high - low > 0.00001) {
+      position = (color - low) / (high - low);
+    }
+    let chroma = mix(selectedViewTransform(vec3<f32>(low)), mappedHigh, position);
+    var hue = vec3<f32>(0.0);
+    if (high > 0.0) {
+      hue = color * (mappedHigh.x / high);
+    }
+    let kept = mix(chroma, hue, smoothstep(0.8, 2.0, sourcePeak));
+    let bloomPeak = max(bloomLight.r, max(bloomLight.g, bloomLight.b));
+    mapped = mix(mapped, kept, bloomPeak / (bloomPeak + 0.02));
+  }
   color = pow(mapped, vec3<f32>(1.0 / 2.2));
   // The grade runs on the display colour, in the order of the WebGL2 post pass.
+  color = mix(color, vec3<f32>(luminance(color)), post.exposure.y);
   if (post.grade.x != 1.0) {
     color = mix(vec3<f32>(luminance(color)), color, post.grade.x);
   }
@@ -1141,6 +1163,7 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   let glPixel = vec2<f32>(input.clipPosition.x, post.resolution.y - input.clipPosition.y);
   let grain = fract(sin(dot(glPixel + floor(post.finish.z * 24.0), vec2<f32>(12.9898, 78.233))) * 43758.5453) - 0.5;
   color = color + grain * post.finish.x;
+  color *= 1.0 - post.exposure.z;
   if (post.finish.w > 0.5) {
     color = color + outputDither(glPixel, post.finish.z);
   }

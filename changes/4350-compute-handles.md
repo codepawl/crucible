@@ -1,0 +1,1 @@
+- Pass an acquired device handle directly to the fur solver, meshlet culler or reference fitting session.
