@@ -48,14 +48,14 @@
       </div>
       <section class="transport player-interface" aria-label="Film playback">
         <div class="transport-actions">
-          <button id="film-play" class="play-button primary" type="button" aria-label="Play film"><span id="play-symbol" aria-hidden="true">▶</span><span id="play-label">Play film</span></button>
-          <button id="film-replay" type="button"><span aria-hidden="true">↺</span> Replay</button>
+          <button id="film-play" class="brand-button sm play-button primary" type="button" aria-label="Play film"><span id="play-symbol" aria-hidden="true">▶</span><span id="play-label">Play film</span></button>
+          <button class="brand-button sm secondary" id="film-replay" type="button"><span aria-hidden="true">↺</span> Replay</button>
           <a class="download button quiet" href="./media/critical.mp4" download="crucible-oppenheimer.mp4">Download film</a>
           <span class="film-name">OPPENHEIMER</span>
         </div>
         <div class="scrubber">
           <label for="film-time" class="visually-hidden">Film position in seconds</label>
-          <input id="film-time" type="range" min="0" max="187" step="0.01" value="0" />
+          <input class="brand-range" id="film-time" type="range" min="0" max="187" step="0.01" value="0" />
           <output id="film-clock" for="film-time">0:00 / 3:07</output>
         </div>
         <div class="film-footer-row">

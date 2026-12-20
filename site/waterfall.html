@@ -42,16 +42,17 @@
         <canvas width="640" height="800" hidden aria-label="Drag to orbit the waterfall"></canvas>
       </div>
       <section class="waterfall-copy">
-        <a href="/showcase#waterfall">Back to showcase</a>
-        <h1>Kyoto waterfall</h1>
-        <p>Follow a stream over three rock ledges. The simulation divides the water into smaller cells where the current changes direction.</p>
-        <button id="start" class="button">Run with WebGPU</button>
-        <p role="status" id="notice">Play the eight-second clip or run the simulation on your GPU.</p>
+        <div>
+          <h1>Kyoto waterfall</h1>
+          <p role="status" id="notice">Watch the clip or simulate the water on your GPU.</p>
+        </div>
+        <label id="quality-label">Quality <select class="brand-select" id="quality"><option value="fast">Performance</option><option value="ultra">Ultra</option></select></label>
+        <button id="start" class="brand-button sm">Run with WebGPU</button>
         <div id="controls" hidden>
-          <label>Flow <select id="flow"><option value="0.75">0.75 L/s</option><option value="1.2">1.2 L/s</option><option value="1.65">1.65 L/s</option></select></label>
-          <button id="play">Pause</button>
-          <button id="wet">Optics on</button>
-          <input aria-label="Frame" id="scrub" type="range" min="0" max="191" value="0">
+          <label>Flow <select class="brand-select" id="flow"><option value="0.75">0.75 L/s</option><option value="1.2">1.2 L/s</option><option value="1.65">1.65 L/s</option></select></label>
+          <button class="brand-button sm secondary" id="play">Pause</button>
+          <button class="brand-button sm secondary" id="wet">Optics on</button>
+          <input class="brand-range" aria-label="Frame" id="scrub" type="range" min="0" max="191" value="0">
           <a href="/waterfall">Return to video</a>
         </div>
       </section>

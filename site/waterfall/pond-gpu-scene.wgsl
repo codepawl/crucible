@@ -63,7 +63,7 @@ fn rock(p:vec3f)->f32{
 }
 fn sun(p:vec3f)->f32{
  let c=cam.light*vec4f(p,1.);
- let xy=(c.xy*vec2f(.5,-.5)+.5)*1024.;
+ let xy=(c.xy*vec2f(.5,-.5)+.5)*vec2f(textureDimensions(sunDepth));
  var total=0.;
  for(var i=-1;i<=1;i++){for(var j=-1;j<=1;j++){
  let d=textureLoad(sunDepth,vec2i(xy)+vec2i(i,j),0);
@@ -408,7 +408,7 @@ struct WaterPoint { @builtin(position) clip:vec4f,@location(0) world:vec3f,@loca
  let sky=smoothstep(-.24,.92,reflected.y);
  let face=normalize(v.normal-downstream*axial*align);
  let opticalNormal=normalize(mix(select(-face,face,dot(view,face)>0.),n,.43));
- let ray=traceFlipBounces(p,-view,opticalNormal,1.333,3u);
+ let ray=traceFlipBounces(p,-view,opticalNormal,1.333,internalBounces);
  let hit=traceWaterScene(ray.origin,ray.direction,light,1.5);
  let env=mix(vec3f(.018,.034,.032),vec3f(.26,.31,.34),smoothstep(.03,.86,ray.direction.y));
  let landing=ray.origin+ray.direction*hit.w;
