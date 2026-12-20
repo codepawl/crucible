@@ -184,6 +184,8 @@
   "scripts": {
     "prepare": "node scripts/install-git-hooks.mjs",
     "dev": "vite --host 127.0.0.1",
+    "brand:sync": "codepawl-theme sync",
+    "brand:check": "codepawl-theme sync --check",
     "pack:check": "node scripts/pack-check.mjs",
     "packs:index": "node scripts/build-pack-index.mjs",
     "build": "node scripts/prepare-release.mjs && node scripts/build-pack-index.mjs && vite build",
@@ -314,6 +316,7 @@
     }
   },
   "devDependencies": {
+    "@codepawlhq/theme": "^0.1.0",
     "@dimforge/rapier3d-compat": "0.21.0",
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",
