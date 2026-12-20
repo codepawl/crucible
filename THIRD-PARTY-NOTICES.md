@@ -182,3 +182,59 @@ The site serves Plus Jakarta Sans, Inter and JetBrains Mono, subset by Google Fo
 
 The asset viewer opens on Poly Haven models `Camera_01` by Rajil Jose Macatangay, `wooden_table_02`, `black_walnut_veneer_02` (the tabletop texture), `binder_notebook`, `postcard_set_01`, `round_spectacles` and `stationery_supplies` (https://polyhaven.com/a/<name>), composed in Blender with their textures reduced, and lit by the 1K HDRI `kloofendal_28d_misty_puresky` in public/hdri (https://polyhaven.com/a/kloofendal_28d_misty_puresky). All are published under CC0 1.0 (https://polyhaven.com/license).
 
+
+
+## foil 0.1.0 in assets/wasm/foil_wasm.wasm
+
+The WebAssembly module comes from [@codepawlhq/foil 0.1.0](https://www.npmjs.com/package/@codepawlhq/foil/v/0.1.0).
+The project license covers foil. The following notices cover its bundled dependencies.
+
+itoa v1.0.19, serde v1.0.229, serde_core v1.0.229, serde_json v1.0.156, zmij v1.0.23
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+memchr v2.8.4
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

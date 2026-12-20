@@ -1342,7 +1342,7 @@ The vertex positions agree within 0.001 in all four, with no accepted difference
 | Field | Meaning |
 | --- | --- |
 | `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` (omitted by default when `method` is `semantic`, or existing marked `seam` edges when seams exist) |
-| `method` | `conformal` (default, LSCM), `angle_based` (ABF++ angle solver followed by LSCM reconstruction) or `semantic` (visibility-aware auto-seam, free-boundary SLIM and 1024x1024 bitset nesting via `foil_wasm` (Foil)) |
+| `method` | `conformal` (default, LSCM), `angle_based` (ABF++ angle solver followed by LSCM reconstruction) or `semantic` (automatic seams and packing with [foil 0.1.0](https://github.com/codepawl/foil/releases/tag/v0.1.0)) |
 | `margin` | Gap between islands and around the square, as a fraction of it, 0 to 0.2 (default 0.01) |
 | `maxDistortion` | Islands stretching more than this get split into charts (default 0.25) |
 | `shape` | `aabb` (default, skyline box packing), `convex` (convex hull nesting) or `concave` (exact triangle-level concave cavity nesting) |
@@ -1350,8 +1350,12 @@ The vertex positions agree within 0.001 in all four, with no accepted difference
 | `fast` | Optional boolean for `semantic` mode that uses a 12-ray visibility preset and coarser packing steps (default `false`) |
 | `raysPerEdge` | Optional integer ray count (4 to 64) for edge visibility sampling in `semantic` mode |
 
-With `method: 'semantic'`, the splitter treats each polygon as a unit. This keeps seams off quad diagonals
-and avoids breaking dense meshes into small, disconnected islands.
+With `method: 'semantic'`, foil favors less visible cuts and keeps seams off quad diagonals.
+It flattens islands with SLIM and packs them on a 1024 by 1024 grid.
+After packing, foil moves interior UVs to reduce area distortion without changing seams or island outlines.
+This can increase stretch in one direction. Set `fast: true` to skip this step and use the faster visibility and packing settings.
+
+The `maxDistortion` setting applies to `conformal` and `angle_based`. It does not control how many islands foil creates.
 
 Faces joined across edges that are not seams form islands. An island with several boundary loops is cut along the
 shortest edge path between them until it is a disk. Each island is then flattened with either `conformal` (LSCM) or
