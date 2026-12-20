@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sitePages } from './scripts/vite-site-pages.mjs';
 import { generatedFiles } from './scripts/vite-generated-files.mjs';
+import { sceneAssets } from './scripts/vite-scene-assets.mjs';
 import { createWatchIgnore } from './scripts/vite-watch-ignore.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -58,7 +59,7 @@ function docLearnIndex() {
 }
 
 export default defineConfig({
-  plugins: [serveLocalFolders(), docLearnIndex(), sitePages(), generatedFiles()],
+  plugins: [serveLocalFolders(), docLearnIndex(), sitePages(), generatedFiles(), sceneAssets()],
   // Test files start dev servers side by side in one project. Sharing node_modules/.vite, one server optimizing dependencies again
   // made the others answer 504 Outdated Optimize Dep and left their pages loading (#4212), so each test server gets its own folder.
   cacheDir: process.env.CRUCIBLE_VITE_CACHE_DIR || undefined,

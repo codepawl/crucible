@@ -2,6 +2,7 @@
 
 ## 0.31.0
 
+- The showcase reuses verified model downloads, and WebGL skips repeated shadow draws and water setup (#4605).
 ### Highlights
 - Check an animation for gaps, detached anchors and intersecting surfaces. `scene_inspect` gives the first failing frame and a review camera for each pair (#3846).
 - Run `scene_create` with `estimateOnly: true` to see how many keyframes fit. The report identifies the first track over budget and flags duplicate times separately (#4533).

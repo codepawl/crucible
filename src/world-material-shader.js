@@ -277,32 +277,50 @@ function bindWaterVolumes(context, locations, volumes) {
   context.uniform1i(locations.volumeCount, volumes.length);
 }
 
-function bindWaterBody(renderer) {
-  if (!renderer.shaderFeatures?.has('water')) {
-    return;
-  }
+// The level and optics cover the whole pass. Looking them up for every batch made a frame scan the batch list quadratically.
+function uploadWaterBody(renderer, locations) {
   const context = renderer.context;
-  let locations = waterLocations.get(renderer);
-  if (locations?.program !== renderer.program) {
-    locations = { program: renderer.program, body: context.getUniformLocation(renderer.program, 'waterBody'), absorption: context.getUniformLocation(renderer.program, 'waterAbsorption'), scene: context.getUniformLocation(renderer.program, 'waterScene'), volumes: context.getUniformLocation(renderer.program, 'waterVolumes'), volumeLevels: context.getUniformLocation(renderer.program, 'waterVolumeLevels'), volumeCount: context.getUniformLocation(renderer.program, 'waterVolumeCount'), caustics: context.getUniformLocation(renderer.program, 'waterCaustics'), resolved: false };
-    waterLocations.set(renderer, locations);
-  }
-  const waterParts = renderer.batches.flatMap(batch => (batch.parts[0].material.tag === 'water' ? batch.parts : []));
-  const body = findWaterBody(waterParts);
   // The mirror and the render passes skip the underwater look: the mirror is clipped above the water, a pass reads raw surface data.
-  const active = Boolean(body) && !renderer.renderingPass && !renderer.mirrorCulling;
+  const body = renderer.renderingPass || renderer.mirrorCulling ? null :
+    findWaterBody(renderer.batches.flatMap(batch => (batch.parts[0].material.tag === 'water' ? batch.parts : [])));
+  const active = Boolean(body);
   // Refraction needs the frame texture, so it is off for a transparent canvas, whose alpha is the picture's own.
   const refracts = active && body.refractive && !renderer.transparent && !renderer.benchmark && Boolean(renderer.frameTexture);
   context.uniform4f(locations.body, active ? body.level : 0, active ? body.turbidity : 0, active ? 1 : 0, refracts ? 1 : 0);
   context.uniform4f(locations.caustics, ...waterCausticsUniform(active ? body.caustics : null));
   bindWaterVolumes(context, locations, active ? body.volumes : []);
   context.uniform3f(locations.absorption, ...(active ? body.absorption : [0, 0, 0]));
-  if (!context.isEnabled(context.BLEND)) {
-    locations.resolved = false;
-  } else if (refracts && !locations.resolved) {
-    resolveOpaqueScene(renderer, locations);
-    locations.resolved = true;
+  locations.refracts = refracts;
+  locations.revision = renderer.renderRevision;
+}
+
+function bindWaterBody(renderer) {
+  const context = renderer.context;
+  let locations = waterLocations.get(renderer);
+  if (locations?.program !== renderer.program) {
+    const locate = name => context.getUniformLocation(renderer.program, name);
+    locations = {
+      program: renderer.program, body: locate('waterBody'), absorption: locate('waterAbsorption'), scene: locate('waterScene'),
+      volumes: locate('waterVolumes'), volumeLevels: locate('waterVolumeLevels'), volumeCount: locate('waterVolumeCount'),
+      caustics: locate('waterCaustics'), resolved: false,
+    };
+    waterLocations.set(renderer, locations);
   }
+  if (renderer.renderRevision === undefined || locations.revision !== renderer.renderRevision) {
+    uploadWaterBody(renderer, locations);
+    if (renderer.renderRevision !== undefined) locations.resolved = false;
+    locations.defaultStyle = false;
+  }
+  // The first blended batch still resolves the opaque scene, even if an earlier batch sent the uniforms.
+  if (locations.refracts) {
+    if (!context.isEnabled(context.BLEND)) {
+      locations.resolved = false;
+    } else if (!locations.resolved) {
+      resolveOpaqueScene(renderer, locations);
+      locations.resolved = true;
+    }
+  }
+  return locations;
 }
 
 const foamVeinLocations = new WeakMap();
@@ -370,10 +388,17 @@ export function bindWaterFoamStyle(renderer, batch) {
 const previousBind = layerTextureSupport.bind;
 layerTextureSupport.bind = (renderer, mapState, layerState, batch) => {
   previousBind?.(renderer, mapState, layerState, batch);
-  bindWaterBody(renderer);
+  if (!renderer.shaderFeatures?.has('water')) return;
+  const locations = bindWaterBody(renderer);
+  const material = batch.parts[0].material;
+  const defaultStyle = !material.foamEdge && material.foamWidth === undefined && !material.foamColor &&
+    !material.contactFoam && !material.foamVeins && !material.ripples && !material.waterRamp;
+  if (defaultStyle && locations.defaultStyle) return;
+  locations.defaultStyle = defaultStyle;
   bindWaterFoamStyle(renderer, batch);
   bindWaterFoamVeins(renderer, batch);
   bindWaterRipples(renderer, batch);
+  bindWaterRamp(renderer, batch);
 };
 
 // Wind for the foliage (4) and grass (7) tags, shared by the colour and shadow vertex shaders so both
@@ -1002,9 +1027,3 @@ function bindWaterRamp(renderer, batch) {
   const padding = Array.from({ length: RAMP_COLOR_SLOTS - ramp.colors.length }, () => [0, 0, 0]);
   context.uniform3fv(locations.colors, new Float32Array([...ramp.colors, ...padding].flat()));
 }
-
-const bindBeforeRamp = layerTextureSupport.bind;
-layerTextureSupport.bind = (renderer, mapState, layerState, batch) => {
-  bindBeforeRamp?.(renderer, mapState, layerState, batch);
-  bindWaterRamp(renderer, batch);
-};
