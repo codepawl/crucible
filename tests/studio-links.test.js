@@ -60,6 +60,16 @@ test('site/index.html is a showcase landing page with no Studio, accounts, or li
   assert.ok(!existsSync(new URL('../site/pricing.html', import.meta.url)), 'pricing.html is retired');
 });
 
+test('the retired Marketplace is absent from the sitemap and reaches the Worker once per route', () => {
+  const sitemap = readFileSync(new URL('../public/sitemap.xml', import.meta.url), 'utf8');
+  assert.ok(!sitemap.includes('/marketplace'));
+  const settings = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
+  const routes = settings.assets.run_worker_first;
+  for (const path of ['/marketplace', '/marketplace.html', '/marketplace/']) {
+    assert.equal(routes.filter(route => route === path).length, 1, path);
+  }
+});
+
 test('site-worker redirects legacy install, pricing, marketplace, and get routes locally', async () => {
   let assetCalls = 0;
   const env = {
