@@ -1,6 +1,7 @@
+import { contactShader, createContactReader } from './glaze-webgpu-splash-contact.js';
 import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
 
-const kernel = `
+const kernel = collisions => `
 struct Settings { origin:vec2f, width:f32, level:f32, dt:f32, size:u32, fraction:f32, threshold:f32 }
 struct Marker { position:vec4f, velocity:vec4f }
 struct Draw { vertices:u32, count:atomic<u32>, start:u32, first:u32, impacts:atomic<u32>, returns:atomic<u32>, secondary:atomic<u32> }
@@ -14,6 +15,7 @@ struct Draw { vertices:u32, count:atomic<u32>, start:u32, first:u32, impacts:ato
 @group(0) @binding(7) var<storage,read> previous:array<vec4f>;
 @group(0) @binding(8) var<storage,read_write> waves:array<vec4f>;
 
+${contactShader(collisions)}
 fn random(seed:u32)->f32{
  var bits=(seed^(seed>>16u))*2246822519u;
  bits=(bits^(bits>>13u))*3266489917u;
@@ -39,7 +41,9 @@ fn spray(@builtin(global_invocation_id) id:vec3u){
   let velocity=drop.velocity.xyz;
   let gravity=vec3f(0.,-9.81,0.);
   let next=drop.position.xyz+pool.dt*(velocity+.5*pool.dt*gravity);
-  if(next.y<=pool.level){
+  if(collectContact(drop.position.xyz,next,drop.position.w,i)){
+   drop.position.w=0.;
+  }else if(next.y<=pool.level){
    if(impact(next.xz,.32*abs(velocity.y))){atomicAdd(&draw.returns,1u);}
    drop.position.w=0.;
   }else{
@@ -97,7 +101,7 @@ fn propagate(@builtin(global_invocation_id) id:vec3u){
 `;
 
 export function createWebGpuFlipSplash(device, options) {
-  rejectUnknownKeys(options, ['volume', 'origin', 'width', 'level', 'size', 'fraction', 'threshold'], 'flip splash');
+  rejectUnknownKeys(options, ['volume', 'origin', 'width', 'level', 'size', 'fraction', 'threshold', 'obstacles'], 'flip splash');
   const { volume, origin, width, level, size = 256, fraction = .08, threshold = .45 } = options;
   if (!Array.isArray(origin) || origin.length !== 2) throw new RangeError('Supply x and z coordinates.');
   for (const value of origin) boundedNumber(value, 'origin', -1000, 1000, 0);
@@ -107,6 +111,10 @@ export function createWebGpuFlipSplash(device, options) {
   boundedNumber(threshold, 'threshold', 0, 100, .45);
   boundedInteger(size, 'size', 8, 1024, 256);
   boundedInteger(volume?.frequency, 'frequency', 1, 1000, 96);
+  const { obstacles } = options;
+  if (obstacles !== undefined && (!Number.isInteger(obstacles?.size) || obstacles.size < 32 || obstacles.size % 16)) {
+    throw new RangeError('Supply a packed triangle hierarchy as a storage buffer.');
+  }
   const bytes = boundedInteger(volume.particles?.size, 'marker bytes', 32, 67108864, 32);
   if (bytes % 32) throw new RangeError('Use eight floats per marker.');
   const usage = GPUBufferUsage;
@@ -123,7 +131,10 @@ export function createWebGpuFlipSplash(device, options) {
   const previous = allocate(size * size * 16);
   const waves = allocate(previous.size);
   const buffers = [settings, volume.particles, history, drops, impulses, visible, indirect, previous, waves];
-  const module = device.createShaderModule({ code: kernel });
+  const contacts = obstacles ? allocate(16 + 512 * 48) : null;
+  const reader = contacts && createContactReader(device, contacts);
+  if (contacts) buffers.push(obstacles, contacts);
+  const module = device.createShaderModule({ code: kernel(Boolean(obstacles)) });
   function stage(entryPoint, bindings, groups) {
     const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint } });
     const group = device.createBindGroup({
@@ -136,7 +147,7 @@ export function createWebGpuFlipSplash(device, options) {
       pass.dispatchWorkgroups(...groups);
     };
   }
-  const spray = stage('spray', [0, 1, 2, 3, 4, 5, 6], [Math.ceil(bytes / 2048)]);
+  const spray = stage('spray', [0, 1, 2, 3, 4, 5, 6, ...(contacts ? [9, 10] : [])], [Math.ceil(bytes / 2048)]);
   const propagate = stage('propagate', [0, 4, 7, 8], [Math.ceil(size / 8), Math.ceil(size / 8)]);
   device.queue.writeBuffer(indirect, 0, new Uint32Array([6]));
   function update(encoder) {
@@ -149,6 +160,7 @@ export function createWebGpuFlipSplash(device, options) {
     encoder.copyBufferToBuffer(waves, 0, previous, 0, waves.size);
   }
   function reset(encoder) {
+    if (contacts) encoder.clearBuffer(contacts);
     for (const buffer of [history, drops, previous, waves]) encoder.clearBuffer(buffer);
     encoder.clearBuffer(indirect, 4);
   }
@@ -157,7 +169,8 @@ export function createWebGpuFlipSplash(device, options) {
     pass.drawIndirect(indirect, 0);
   }
   function dispose() {
-    for (const buffer of buffers) if (buffer !== volume.particles) buffer.destroy();
+    reader?.dispose();
+    for (const buffer of buffers) if (buffer !== volume.particles && buffer !== obstacles) buffer.destroy();
   }
-  return { update, reset, draw, dispose, visible, indirect, waves };
+  return { update, reset, draw, dispose, visible, indirect, waves, readContacts: reader?.read };
 }

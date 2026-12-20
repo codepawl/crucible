@@ -26,6 +26,16 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Catch spray on moving objects
+
+Pass an optional obstacles storage buffer to createWebGpuFlipSplash. Use the same preorder triangle hierarchy as traceWaterScene. Store a nonnegative surface identifier in the fourth component of each triangle's first vertex. Update the hierarchy whenever a surface moves.
+
+Each step tests the droplet path against triangle faces with a radius offset. The nearest face before the pool absorbs the droplet. This approximation excludes separate edge and corner tests. Geometry stays fixed between hierarchy updates.
+
+Await splash.readContacts() after submitting work. The result contains position, normal, radius, velocity, marker and surface for each hit in marker order. Read before more than 512 contacts accumulate. The caller retains ownership of the obstacle buffer.
+
+Use createSplashFloat(radius, frequency, damping) for a floating object. Pass horizontal offsets in metres and a downward velocity change to strike(x, z, impulse). Call advance(seconds) to obtain height in metres and pitch and roll in radians. Apply that motion around the support centre to the object and its passengers. Reset both the float and the splash solver on rewind.
+
 ## Scatter spray and waves from FLIP contacts
 
 Set adaptive to true on createWebGpuFlipMesh to shorten sparse marker footprints. This adds a local population pass before surface extraction. The default is false.
@@ -41,7 +51,7 @@ water.advance(4, true, splash.update);
 splash.draw(pass);
 ```
 
-The update callback runs after every solver step. Bind a six vertex instanced pipeline before drawing. Each instance holds position and radius followed by velocity and a variation seed in two float32x4 attributes. The waves buffer stores height, vertical motion per step, foam and local impact strength. Ballistic spray returns energy to the wave grid. These visual droplets do not remove mass from the solver or collide with scene meshes.
+The update callback runs after every solver step. Bind a six vertex instanced pipeline before drawing. Each instance holds position and radius followed by velocity and a variation seed in two float32x4 attributes. The waves buffer stores height, vertical motion per step, foam and local impact strength. Ballistic spray returns energy to the wave grid. These visual droplets do not remove mass from the solver. Scene collisions require an obstacle buffer.
 
 On rewind, call water.reset() and submit splash.reset(encoder) before advancing again. Call splash.dispose() to release its buffers.
 
