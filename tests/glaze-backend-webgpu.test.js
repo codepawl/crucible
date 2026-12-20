@@ -201,7 +201,7 @@ function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}
 
 test('WebGPU shaders cover shadow, sky, environment background, post FXAA, and all view transforms', () => {
   assert.equal(FRAME_UNIFORM_BYTES % 16, 0);
-  assert.equal(WEBGPU_INSTANCE_BYTES, 272, '11 base vec4s, the coat and sheen lobes, the light linking vec4, two subsurface vec4s and the moss vec4');
+  assert.equal(WEBGPU_INSTANCE_BYTES, 304, '11 base vec4s, the coat and sheen lobes, the light linking vec4, two subsurface vec4s, the moss vec4 and two assembly/retro vec4s');
   assert.ok(LIGHT_LINK_INSTANCE_OFFSET >= 52 && LIGHT_LINK_INSTANCE_OFFSET + 4 <= SUBSURFACE_INSTANCE_OFFSET, 'the light link mask sits after the sheen lobe and before the subsurface vec4s');
   const shadow = createWebGpuShadowShader();
   assert.match(shadow, /clipPosition\.z = 0\.5 \* \(clipPosition\.z \+ clipPosition\.w\)/);

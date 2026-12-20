@@ -1,0 +1,1 @@
+- WebGPU now draws armor, hair, fire, smoke, retro, inspection, explosion scaling and assembly offsets (#4363).

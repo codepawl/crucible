@@ -31,7 +31,7 @@ function layerSource(renderer, batch, block, rows, compact) {
     ...layerInputs(batch), viewTransform: renderer.viewTransform, lightShading: renderer.shading === 'light', detail: batch.hasDetail,
     wetness: renderer.lighting.wetness > 0 ? WEBGPU_WETNESS_SHADER : null,
     cascades: renderer.cascadeShader, height: batch.hasHeight ? renderer.heightShader : null,
-    compositeMode: batch.compositeMode, clip: renderer.clip.enabled, reversedDepth: reversed,
+    compositeMode: batch.compositeMode, clip: renderer.clip.enabled, reversedDepth: reversed, retro: batch.retro, hair: batch.hair,
     water: batch.water ? renderer.waterModule.waterShaderParts({ surface: batch.water.surface, cascaded: Boolean(renderer.cascadeShader) }) : null,
   }) + (batch.glass ? renderer.glassModule.refractiveShader(renderer.glassModule.GLASS_WGSL, volume(batch), batch.hasBaseMap, renderer.clip.enabled, compact, batch.hasLightMap, reversed) : '');
   const entry = batch.glass ? 'glassFragmentMain' : 'fragmentMain';

@@ -50,7 +50,8 @@ test('the frame uniform block holds the four area lists after the environment bl
   assert.equal(FRAME_UNIFORM_OFFSETS.areaTangents - FRAME_UNIFORM_OFFSETS.areaNormals, listFloats);
   assert.equal(FRAME_UNIFORM_OFFSETS.areaPositions, FRAME_UNIFORM_OFFSETS.sunDiscRadiance + 4);
   assert.equal(FRAME_UNIFORM_OFFSETS.areaTangents + listFloats, FRAME_UNIFORM_OFFSETS.profiles);
-  assert.equal(FRAME_UNIFORM_OFFSETS.profiles + (MAX_SPOT_LIGHTS + MAX_AREA_LIGHTS) * PROFILE_SAMPLE_COUNT, FRAME_UNIFORM_FLOATS);
+  assert.equal(FRAME_UNIFORM_OFFSETS.profiles + (MAX_SPOT_LIGHTS + MAX_AREA_LIGHTS) * PROFILE_SAMPLE_COUNT, FRAME_UNIFORM_OFFSETS.armorColorAndInspection);
+  assert.equal(FRAME_UNIFORM_OFFSETS.explosionCenter + 4, FRAME_UNIFORM_FLOATS);
 });
 
 test('writeLocalLights copies the area lists and the counts the shader reads (#4362)', () => {

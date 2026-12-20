@@ -58,6 +58,7 @@ import { isLiveGeometry } from './live-geometry.js';
 import { attachTangentCodes, drawsSuppliedTangents, litVertexStreams } from './glaze-webgpu-tangents.js';
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
 import { LOCAL_SHADOW_ATLAS_BINDING, LOCAL_SHADOW_UNIFORM_BINDING, WebGpuLocalShadows, prepareLocalShadows, recordLocalShadows, syncAreaLightShadowCasters } from './glaze-webgpu-local-shadows.js';
+import { retroKeyOf, retroModeOf, writeTagAndDeformUniforms } from './glaze-webgpu-tags.js';
 import { writeLocalLights } from './glaze-webgpu-area-lights.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
 import { createLightingState, updateLightingState } from './lighting.js';
@@ -202,6 +203,7 @@ export class WebGPUGlazeRenderer {
     this.frameUniformUintView = new Uint32Array(this.frameUniformFloats.buffer);
     this.clip = new WebGpuClipPlanes(this.device, options, parts);
     this.shadowsDirty = true;
+    this.assemblyAmount = 0;
     this.cachedShadowKey = null;
     this.cachedShadowBias = 0;
     this.gpuTimer = options.gpuTimestamps ? createWebGpuGpuTimer(this.device) : null;
@@ -549,7 +551,7 @@ export class WebGPUGlazeRenderer {
       const deformKey = `${part.crowd ? idFor(part) : 0},${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
       // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
-      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${idFor(part.material.wear)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true}`;
+      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${idFor(part.material.wear)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true},${retroKeyOf(part.material)},${part.material?.tag === 'hair' ? 1 : 0}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -659,6 +661,8 @@ export class WebGPUGlazeRenderer {
         : null;
       geometryBytes += shadowLevels?.bytes ?? 0;
       const compositeMode = compositeModeOf(first);
+      const retro = retroModeOf(group.material);
+      const hair = group.material?.tag === 'hair';
 
       this.batches.push({
         ...levelZeroGpu,
@@ -705,9 +709,13 @@ export class WebGPUGlazeRenderer {
         wear,
         groundVisibility,
         hasLightMap,
-        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant }),
-        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant }),
-        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant }),
+        retro,
+        retroKey: retroKeyOf(group.material),
+        hair,
+        hasAssembly: group.parts.some(entry => Boolean(entry.assembly)),
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair }),
+        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -764,6 +772,7 @@ export class WebGPUGlazeRenderer {
           throw new Error(`Wear changes require a new renderer for ${part.name}. Build a new WebGPUGlazeRenderer for the changed material.`);
         }
         if (flushOrderOf(part) !== batch.order || depthLayerOf(part) !== batch.depthLayer) throw new Error('Changed face ranks or depth layers require a new WebGPUGlazeRenderer.');
+        if (retroKeyOf(part.material) !== batch.retroKey) throw new Error(`Retro changes require a new renderer: ${part.name}.`);
         this.clip.checkSameArray(part, batch);
         batch.parts[slot] = part;
         if (packWebGpuInstance(batch.instanceData, slot, part, batch.hasColorMap)) {
@@ -793,6 +802,7 @@ export class WebGPUGlazeRenderer {
     if (this.receiverBox) this.receiverBox = boundsGrownByParts(this.receiverBox, parts, { includeMoving: true });
     if (dirtyCaster) {
       this.shadowsDirty = true;
+    this.assemblyAmount = 0;
       this.cachedShadowKey = null;
     }
   }
@@ -917,6 +927,7 @@ export class WebGPUGlazeRenderer {
 
     writeLocalLights(floats, uints, offsets, lighting, shadowEnabled);
     writeLightProfiles(floats, offsets.profiles, environment);
+    writeTagAndDeformUniforms(floats, offsets, frame, environment, this.assemblyAmount);
 
     floats[offsets.hdrAndEnvironment] = this.hdr ? 1 : 0;
     // 2 means the environment map is also the background, which fog blends toward (WebGL2 environmentEnabled).
@@ -1122,7 +1133,7 @@ export class WebGPUGlazeRenderer {
       viewTransform: this.viewTransform,
       cascades: this.cascadeShader,
       waterVariant: batch.water?.variant ?? 0, waterModule: this.waterModule,
-      compositeMode: batch.compositeMode, clip: this.clip.enabled, reversedDepth: this.reversedDepth,
+      compositeMode: batch.compositeMode, clip: this.clip.enabled, reversedDepth: this.reversedDepth, retro: batch.retro, hair: batch.hair,
     });
     return { key, pipeline };
   }
@@ -1166,6 +1177,11 @@ export class WebGPUGlazeRenderer {
     }
     const lightDirection = environment.lightDirection;
     const lightKey = `${lightDirection[0]},${lightDirection[1]},${lightDirection[2]}|${this.world ? 1 : 0}|${this.shadowBounds?.extent ?? ''}|${this.shadowBounds?.target?.join(',') ?? ''}`;
+    const assemblyAmount = Math.max(0, Math.min(1, frame.assemblyAmount ?? 0));
+    if (assemblyAmount !== this.assemblyAmount) {
+      this.assemblyAmount = assemblyAmount;
+      this.shadowsDirty = true;
+    }
     if (this.clip.update(this.batches)) this.shadowsDirty = true;
     uploadCrowdPoses(this, frame);
     const redrawShadows = this.shadowsDirty || this.cachedShadowKey !== lightKey;
@@ -1298,7 +1314,7 @@ export class WebGPUGlazeRenderer {
       opaquePass.setBindGroup(2, batch.materialBindGroup);
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
-      if (!this.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined) {
+      if (!this.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.hasAssembly) {
         opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
         drawCalls += drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, litVertexStreams(batch));
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;

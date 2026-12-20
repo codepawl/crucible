@@ -15,6 +15,7 @@ import { lightMapRefusal } from './glaze-webgpu-light-map.js';
 import { vertexColorRefusal } from './glaze-webgpu-vertex-colors.js';
 import { webGpuTranslucentRefusals, webGpuTranslucentSceneRefusals } from './glaze-webgpu-translucent.js';
 import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
+import { assemblyRefusal, isValidAssembly, isValidRetro } from './glaze-webgpu-tags.js';
 import { sharedWebGpuDevice } from './webgpu-device.js';
 
 const isEmpty = value => value === undefined || value === null;
@@ -100,7 +101,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   alphaCutoff: DRAWN,
   // Blended and additive parts draw in WebGL2's order and blend state (src/glaze-webgpu-translucent.js).
   alphaMode: refuse('alphaMode requires WebGL2 unless it is opaque, mask, blend or add (#4363)', value => isEmpty(value) || ['opaque', 'mask', 'blend', 'add'].includes(value)),
-  tag: refuse('material tags other than surface, gltf, floor, unlit, terrain and water require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'terrain', 'water'].includes(value)),
+  tag: refuse('material tags other than surface, gltf, floor, unlit, terrain, water, armor, hair, fire and smoke require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'terrain', 'water', 'armor', 'hair', 'fire', 'smoke'].includes(value)),
   doubleSided: DRAWN,
   name: IGNORED,
   id: IGNORED,
@@ -177,7 +178,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   mossColor: DRAWN,
   normalScale: DRAWN,
   occlusionStrength: DRAWN,
-  retro: refuse('retro shading requires WebGL2 (#4363)'),
+  retro: refuse('retro shading requires a valid { vertexSnap, affineUV } object (#4363)', value => isEmpty(value) || isValidRetro(value)),
   ripples: DRAWN,
   splat: refuse('splat materials require WebGL2 (#4363)'),
   subsurface: DRAWN,
@@ -213,7 +214,7 @@ export const WEBGPU_PART_RULES = Object.freeze({
   label: IGNORED,
   userData: IGNORED,
   extras: IGNORED,
-  assembly: refuse('assembly animation requires WebGL2 (#4363)'),
+  assembly: refuse('assembly needs finite offset and detailOffset vectors (#4363)', value => isEmpty(value) || isValidAssembly(value)),
   clipPlanes: DRAWN,
   crowd: refuse('crowd deformation requires WebGL2 (#4363)'),
   holdout: DRAWN,
@@ -310,9 +311,9 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   linearOutput: DRAWN,
   monochrome: DRAWN,
   cinematic: DRAWN,
-  armorColor: refuse('armor shading requires WebGL2 (#4363)', isEmpty),
-  armorSurface: refuse('armor shading requires WebGL2 (#4363)', isEmpty),
-  inspection: refuse('inspection shading requires WebGL2 (#4363)'),
+  armorColor: DRAWN,
+  armorSurface: DRAWN,
+  inspection: DRAWN,
   waterRipple: DRAWN,
   rippleTime: DRAWN,
   // The thin lens fields reach the renderer through effects.depthOfField (effectsWithFStop folds fStop and focusDistance into
@@ -325,8 +326,8 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   volumeExplosion: refuse('volume fog requires WebGL2 (#4363)', isEmpty),
   // A timeline shot's stage background: a clear colour that replaces the sky (#4382).
   flatBackground: DRAWN,
-  explosionProgress: refuse('explosion progress requires WebGL2 (#4363)', value => isEmpty(value) || value === 1),
-  assemblyAmount: refuse('assembly animation requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  explosionProgress: DRAWN,
+  assemblyAmount: DRAWN,
 });
 
 // Every environment key the WebGL2 renderer, src/lighting.js and the recipe resolver (ENVIRONMENT_FIELDS) read. Drawn keys
@@ -490,6 +491,8 @@ function checkPart(part, reasons, mode, maxAnisotropy, deviceFeatures) {
   if (lightMapReason) reasons.push(lightMapReason);
   const vertexColorReason = vertexColorRefusal(part);
   if (vertexColorReason) reasons.push(vertexColorReason);
+  const assemblyReason = assemblyRefusal(part);
+  if (assemblyReason) reasons.push(assemblyReason);
   reasons.push(...webGpuGlassRefusals(part, Boolean(mode)), ...webGpuTranslucentRefusals(part));
   checkFields(part, mode && part?.crowd && sampledCrowd(part) ? SAMPLED_PART_RULES : WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   // The layer pipeline implements additive light, including explicit through-glass lights.
