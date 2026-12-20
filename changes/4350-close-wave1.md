@@ -1,0 +1,1 @@
+- Support subsurface cascades, light-mapped LODs and water, and box-mapped additive parts on WebGPU, and retarget permanent fallbacks to #4350 (#4350)

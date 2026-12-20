@@ -22,6 +22,7 @@ const MAP_SETS = Object.freeze({
   'tex-emissive': ['emissiveMap'],
   // A baked light map alone: it adds light on its own second UV set (lightUvs), whatever the colour of the surface.
   'tex-light': ['lightMap'],
+  'tex-light-water': ['lightMap'],
   'tex-uv1-mask': ['cutoutMap', 'normalMap'],
   'tex-uv1-mixed': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
   'tex-uv1-baked': ['map', 'metallicRoughnessMap', 'lightMap'],
@@ -37,6 +38,7 @@ const MAP_SETS = Object.freeze({
   // A colour map with see-through squares, box-projected, so the mask cut and the blend alpha come from the projection (the geometry has no UVs).
   'tex-box-mask': ['cutoutMap', 'normalMap'],
   'tex-box-blend': ['cutoutMap', 'normalMap'],
+  'tex-box-add': ['cutoutMap', 'normalMap'],
   'tex-blend': ['cutoutMap', 'normalMap'],
   'tex-all': ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'],
   // The colour and normal maps are what the relief shifts; the height map is the deep grooves between rounded bricks.
@@ -58,6 +60,7 @@ const SET_MATERIAL_FIELDS = Object.freeze({
   'tex-uv1-mask': { alphaMode: 'mask', alphaCutoff: 0.5 },
   'tex-box-mask': { boxMapScale: 1.5, alphaMode: 'mask', alphaCutoff: 0.5 },
   'tex-box-blend': { boxMapScale: 1.5, alphaMode: 'blend', opacity: 0.9 },
+  'tex-box-add': { boxMapScale: 1.5, alphaMode: 'add', opacity: 0.75 },
   'tex-blend': { alphaMode: 'blend', opacity: 0.9 },
 });
 
@@ -466,6 +469,7 @@ export function applyParityTextures(parts, setName) {
     const mesh = setName.endsWith('-tangents') ? withTurnedTangents(projected, tangentCache) : projected;
     return fields.includes('lightMap') || setName.startsWith('tex-uv1-') ? withLightUvs(mesh, lightGeometryCache) : mesh;
   };
-  const fieldsOf = index => (setFields.alphaMode !== 'blend' || index % BLEND_PART_STRIDE === 0 ? setFields : { ...setFields, alphaMode: undefined, opacity: undefined });
-  return parts.map((part, index) => (part.material.tag && !['surface', 'gltf'].includes(part.material.tag) ? part : { ...part, geometry: geometryFor(part.geometry), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail, ...light, ...fieldsOf(index) } }));
+  const fieldsOf = index => ((setFields.alphaMode !== 'blend' && setFields.alphaMode !== 'add') || index % BLEND_PART_STRIDE === 0 ? setFields : { ...setFields, alphaMode: undefined, opacity: undefined });
+  const allowedTags = setName === 'tex-light-water' ? ['surface', 'gltf', 'water'] : ['surface', 'gltf'];
+  return parts.map((part, index) => (part.material.tag && !allowedTags.includes(part.material.tag) ? part : { ...part, geometry: geometryFor(part.geometry), lods: undefined, material: { ...part.material, ...descriptors, ...emissive, ...relief, ...detail, ...light, ...fieldsOf(index) } }));
 }

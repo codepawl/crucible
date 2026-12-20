@@ -77,7 +77,7 @@ test('the support check draws plain and shadowed area lights and keeps invalid I
   assert.deepEqual(supportsWebGpuGlazeScene([part], { environment: { areaLights: [] } }).reasons, []);
   const verdict = supportsWebGpuGlazeScene([part], { environment: { areaLights: [{ ...panel, ies: 'profile.ies' }] } });
   assert.equal(verdict.supported, false);
-  assert.match(verdict.reasons[0], /area lights with an invalid ies profile.*\(#4362\)/);
+  assert.match(verdict.reasons[0], /area lights with an invalid ies profile.*\(#4350\)/);
 });
 
 test('WebGPUGlazeRenderer uploads the area lights of the frame environment (#4362)', async () => {
