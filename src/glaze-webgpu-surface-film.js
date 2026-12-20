@@ -48,6 +48,14 @@ export function createSurfaceFilm({ positions, indices, viscosity = .001, surfac
       edges.push({ a, b: triangle[(j + 1) % 3], weight: share / Math.max(1e-8, sides[j] ** 2), flux: 0 });
     }
   }
+  // A dry edge contributes neither a depth gradient nor flux. Rebuild the
+  // frontier every substep so water entering a dry vertex can keep moving.
+  const incident = Array.from({ length: count }, () => []);
+  for (const edge of edges) {
+    incident[edge.a].push(edge);
+    incident[edge.b].push(edge);
+  }
+  const frontier = [];
   let total = 0;
   function deposit(point, amount, radius) {
     boundedNumber(amount, 'amount', 0, 1, 1e-9);
@@ -87,7 +95,14 @@ export function createSurfaceFilm({ positions, indices, viscosity = .001, surfac
     incoming.fill(0);
     delta.fill(0);
     for (const i of nodes) depth[i] = area[i] ? volume[i] / area[i] : 0;
-    for (const { a, b, weight } of edges) {
+    frontier.length = 0;
+    for (const i of nodes) {
+      if (!depth[i]) continue;
+      for (const edge of incident[i]) {
+        if (edge.a === i || !depth[edge.a]) frontier.push(edge);
+      }
+    }
+    for (const { a, b, weight } of frontier) {
       const gradient = (depth[b] - depth[a]) * weight;
       laplacian[a] += gradient;
       laplacian[b] -= gradient;
@@ -97,7 +112,7 @@ export function createSurfaceFilm({ positions, indices, viscosity = .001, surfac
       pressure[i] = 9810 * (positions[i * 3 + 1] + depth[i]) - surfaceTension * curvature;
     }
     // Lubrication flux h^3 / (3 mu). Limit all outgoing edges together.
-    for (const edge of edges) {
+    for (const edge of frontier) {
       const { a, b, weight } = edge;
       const donor = pressure[a] > pressure[b] ? a : b;
       const mobility = Math.min(.0004, depth[donor]) ** 3 / (3 * viscosity);
@@ -107,7 +122,7 @@ export function createSurfaceFilm({ positions, indices, viscosity = .001, surfac
       incoming[donor === a ? b : a] += Math.abs(edge.flux);
       outgoing[donor] += Math.abs(edge.flux);
     }
-    for (const { a, b, flux } of edges) {
+    for (const { a, b, flux } of frontier) {
       if (!flux) continue;
       const donor = flux > 0 ? a : b;
       const receiver = flux > 0 ? b : a;
