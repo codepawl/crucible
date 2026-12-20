@@ -993,11 +993,13 @@ registerShaderFeatureCode('worldMaterials', worldMaterialSlots);
  */
 export function applyWindHeading(renderer, radians) {
   const context = renderer.context;
-  for (const program of [renderer.program, renderer.depthProgram]) {
-    const location = context.getUniformLocation(program, 'windHeading');
-    if (!location) continue;
-    context.useProgram(program);
-    context.uniform1f(location, radians);
+  if (context) {
+    for (const program of [renderer.program, renderer.depthProgram]) {
+      const location = context.getUniformLocation(program, 'windHeading');
+      if (!location) continue;
+      context.useProgram(program);
+      context.uniform1f(location, radians);
+    }
   }
   if (renderer.windHeading !== radians) renderer.shadowsDirty = true;
   renderer.windHeading = radians;

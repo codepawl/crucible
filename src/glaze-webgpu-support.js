@@ -16,6 +16,7 @@ import { vertexColorRefusal } from './glaze-webgpu-vertex-colors.js';
 import { webGpuTranslucentRefusals, webGpuTranslucentSceneRefusals } from './glaze-webgpu-translucent.js';
 import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 import { assemblyRefusal, isValidAssembly, isValidRetro } from './glaze-webgpu-tags.js';
+import { isValidLoop, isValidWindNumber } from './glaze-webgpu-foliage.js';
 import { sharedWebGpuDevice } from './webgpu-device.js';
 
 const isEmpty = value => value === undefined || value === null;
@@ -101,7 +102,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   alphaCutoff: DRAWN,
   // Blended and additive parts draw in WebGL2's order and blend state (src/glaze-webgpu-translucent.js).
   alphaMode: refuse('alphaMode requires WebGL2 unless it is opaque, mask, blend or add (#4363)', value => isEmpty(value) || ['opaque', 'mask', 'blend', 'add'].includes(value)),
-  tag: refuse('material tags other than surface, gltf, floor, unlit, terrain, water, armor, hair, fire and smoke require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'terrain', 'water', 'armor', 'hair', 'fire', 'smoke'].includes(value)),
+  tag: refuse('material tags other than surface, gltf, floor, unlit, terrain, water, armor, hair, fire, smoke, foliage, grass and impostor require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'terrain', 'water', 'armor', 'hair', 'fire', 'smoke', 'foliage', 'grass', 'impostor'].includes(value)),
   doubleSided: DRAWN,
   name: IGNORED,
   id: IGNORED,
@@ -190,7 +191,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   waterRamp: DRAWN,
   waterReflection: refuse('water reflection needs the mirror pass WebGPU does not draw yet (#4364)'),
   wear: DRAWN,
-  windScale: refuse('wind sway requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  windScale: refuse('windScale requires a finite number (#4363)', value => isEmpty(value) || isValidWindNumber(value)),
 });
 
 export const WEBGPU_PART_RULES = Object.freeze({
@@ -307,8 +308,8 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   passFloat: DRAWN,
   emissionMaskPass: DRAWN,
   fade: DRAWN,
-  wind: refuse('wind requires WebGL2 (#4363)', isEmpty),
-  loop: refuse('seamless loops require WebGL2 (#4363)', isEmpty),
+  wind: refuse('wind requires a finite number (#4363)', value => isEmpty(value) || isValidWindNumber(value)),
+  loop: refuse('frame.loop requires a valid { seconds, effects } object (#4363)', value => isEmpty(value) || isValidLoop(value)),
   reflectionTarget: refuse('water reflection targets require WebGL2 (#4364)', isEmpty),
   outputFramebuffer: refuse('output framebuffers require WebGL2 (#4364)', isEmpty),
   linearOutput: DRAWN,
