@@ -37,4 +37,6 @@ test('the docs page wraps commands, fits table cells and stacks wide tables on p
   assert.match(styles, /\.code-soft-wrap pre \{ white-space:pre-wrap;/, 'shell commands must wrap instead of hiding their end');
   const phoneRules = styles.slice(styles.indexOf('@media (max-width:760px)'));
   assert.match(phoneRules, /\.table-wide td::before \{ content:attr\(data-label\);/, 'phone cards must name each cell');
+  assert.match(styles, /\.documentation #doc-article p \{[^}]*text-wrap:wrap;/, 'docs paragraphs must wrap naturally without pretty-wrap gaps');
+  assert.ok(!styles.includes('max-width:660px'), 'docs prose must align with the unified reading column width');
 });
