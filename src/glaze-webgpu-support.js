@@ -1,3 +1,4 @@
+import { supportsLightProfile } from './glaze-webgpu-light-profiles.js';
 // What the WebGPU Glaze renderer can draw (#4357). The check is an allowlist: a renderer option, material field, part
 // field or frame field that is not named here sends the scene to WebGL2 with a reason, so `auto` never drops an effect
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
@@ -65,9 +66,9 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   fogSkyVisibility: IGNORED,
   deferProgramLink: IGNORED,
   deferEnvironmentPrefilter: IGNORED,
-  denseSamples: refuse('denseSamples (dense-scene sample cap) requires WebGL2 (#4571)', isEmpty),
+  denseSamples: refuse('denseSamples other than 1 or 4 requires WebGL2 (#4571)', value => isEmpty(value) || value === 1 || value === 4),
   maxAnisotropy: refuse('maxAnisotropy must be a whole number from 1 to 16 (#4571)', value => value === undefined || (Number.isInteger(value) && value >= 1 && value <= 16)),
-  lodPixelError: refuse('lodPixelError other than 1 requires WebGL2 (#4571)', value => isEmpty(value) || value === 1),
+  lodPixelError: DRAWN,
   depth: refuse('depth target readback requires WebGL2 (#4361)'),
   transparent: refuse('transparent canvas grading requires WebGL2 (#4361)'),
   benchmark: refuse('benchmark mode requires WebGL2 (#4571)'),
@@ -340,9 +341,9 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   fogStart: DRAWN,
   fogUnlit: DRAWN,
   sunAngularRadius: DRAWN,
-  // The lights draw. A shadow (castShadow) needs the local shadow atlas and an ies profile needs the profile table, and WebGPU has neither yet.
+  // Only spots and area lights have an emission axis for an IES profile. Local shadows need the WebGL2 atlas.
   pointLights: refuse('point lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
-  spotLights: refuse('spot lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
+  spotLights: refuse('spot lights with castShadow or an invalid ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
   viewTransform: DRAWN,
   setup: IGNORED,
   hdri: IGNORED,
@@ -371,8 +372,7 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
-  // The rectangle lights draw. Their soft shadow (castShadow) and their IES profile need the local shadow atlas and the profile table.
-  areaLights: refuse('area lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
+  areaLights: refuse('area lights with castShadow or an invalid ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
   // The count is read before the renderer exists, by effectiveShadowCascades, to build the shadowCascades renderer option.
   shadowCascades: IGNORED,
   // The agent scene turns keyAffects and each light's `affects` into material.lightMask before the renderer sees the parts; WebGL2 reads no more.

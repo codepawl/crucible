@@ -278,6 +278,23 @@ function areaLightScene({ sunOff = false, portal = false, linked = false } = {})
   return recipe;
 }
 
+function profileScene(kind) {
+  const recipe = areaLightScene({ sunOff: true });
+  if (kind !== 'spot') {
+    recipe.environment.areaLights[0].ies = 'batwing';
+    recipe.environment.areaLights[1].ies = 'narrow-spot';
+  } else {
+    recipe.environment.areaLights = [];
+  }
+  if (kind !== 'area') {
+    recipe.environment.spotLights = [{
+      position: [0, 2.8, 1.6], direction: [0, -1, -0.5], angle: 1, intensity: 36,
+      color: [1, 0.7, 0.35], ies: { angles: [0, 12, 32, 75], candela: [0, 5, 1, 0] },
+    }];
+  }
+  return recipe;
+}
+
 // Additive and overlay parts (#4363). Two glowing additive panels cross in front of the rig, where they add over each other and
 // over a blended blue sheet, and cast no shadow. The overlay variant turns the depth test off, so a blended sheet and an additive
 // panel behind the drum and the core still draw on top, after every depth-tested part, as WebGL2 orders them. The effects
@@ -419,6 +436,9 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'subsurface', recipe: subsurfaceScene },
   { name: 'subsurface-back-lit', recipe: () => subsurfaceScene({ backLit: true }) },
   { name: 'subsurface-studio', recipe: () => subsurfaceScene({ studio: true, backLit: true }) },
+  { name: 'spot-profile', recipe: () => profileScene('spot') },
+  { name: 'area-profile', recipe: () => profileScene('area') },
+  { name: 'mixed-profiles', recipe: () => profileScene('mixed') },
   { name: 'area-lights', recipe: areaLightScene },
   { name: 'blend-order', recipe: blendOrderScene },
   { name: 'blend-order-rig', recipe: () => blendRigScene({ shadows: false }) },
@@ -537,6 +557,22 @@ const PATCHED_SCENES = Object.freeze([
     recipe: plainPbrScene,
     patch: () => ({ partFields: [{ names: ['swatch-tray'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }] }),
   },
+  {
+    name: 'dense-samples',
+    recipe: plainPbrScene,
+    patch: () => ({
+      rendererOptions: { denseSamples: 1 },
+      partFields: [{ names: ['drum'], fields: { denseMesh: true } }],
+    }),
+  },
+  ...[0, 4].map(lodPixelError => ({
+    name: 'lod-pixel-error-' + lodPixelError,
+    recipe: plainPbrScene,
+    patch: () => ({
+      rendererOptions: { lodPixelError },
+      partFields: [{ names: BOX_SHADOW_PARTS, fields: { lodsBox: 0.006, shadowLodsBox: 0.003 } }],
+    }),
+  })),
   { name: 'shadow-lods-box', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }) },
   {
     name: 'shadow-lods-box-cascades',

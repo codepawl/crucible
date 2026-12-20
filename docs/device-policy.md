@@ -45,13 +45,13 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 - Materials: opaque, mask, blend and additive materials, colour, metallic, roughness, emission and double-sided.
 - Additive and overlay parts (`alphaMode: 'add'`, `depthTest: false` and `opacityBias`): they draw in WebGL2's order. Blended parts go back to front, then additive ones, then both kinds again with the depth test off. Additive parts cast no shadow unless `castShadow` is set. Additive parts beside glass, additive water and box-mapped additive materials still go to WebGL2.
 - Texture maps: colour `map`, normal, metallic-roughness, occlusion and emissive (see [Texture maps on WebGPU](#texture-maps-on-webgpu)).
-- Geometry: skins, morphs and LODs.
+- Geometry: skins, morphs and levels of detail. Both renderers apply [`lodPixelError`](culling-lod.md) to visible meshes and their shadow levels.
+- Sampling: WebGPU accepts `denseSamples` of 1 or 4. Glass that needs transmission still uses WebGL2 with a cap of 1.
 - Light: HDR with an environment map.
 - Shadows: cascaded sun shadows too, hard or with a soft sun.
 - Shadow parts: holdouts, shadow catchers, shadow-only parts and `shadowLods` (see [Shadow parts on WebGPU](#shadow-parts-on-webgpu)).
 - Clip planes on the renderer and on parts (see [Clip planes](clip-planes.md#on-webgpu)).
-- Area lights: rectangles lit by the closest point, without `castShadow` or an `ies` profile.
-- Point and spot lights: without `castShadow` or an `ies` profile.
+- Point, spot and area lights draw without `castShadow`. Spot and area lights accept a bundled `ies` profile or an `{ angles, candela }` table. Both renderers sample the same 16 angles. Area lights use the direction to the closest point on the rectangle.
 - Light linking: `keyAffects` and each light's `affects` turn into a mask on the part's material, and the lit shader skips a light whose bit is clear, for the sun and for every point, spot and area light.
 - Post effects: ambient occlusion, auto exposure, camera motion blur (`effects.motionBlur.shutter` with `frame.previousCamera`), depth of field, bloom (including `keepHue`), `frame.fade`, `frame.monochrome`, `frame.cinematic`, saturation, contrast, temperature, vignette, grain and dither. They need `hdr: true`, which every agent scene sets. `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it.
 - Distance fog: the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background.
@@ -72,7 +72,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 | Material maps | layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` with linear magnification and anisotropy above 1 | #4360 |
 | Post and targets | `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
 | Object motion blur | `effects.motionBlur.objects`, `frame.objectMotion` | #4364 |
-| Shadows and clipping | point, spot and area lights with `castShadow` or an `ies` profile | #4362 |
+| Shadows and clipping | point, spot and area lights with `castShadow`, point lights with `ies` | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `water`, transmission other than thin smooth glass (thickness, roughness above about 0.14, `mediumContinues`, `dispersion`, `throughGlass`, clip planes, texture maps or a reflection probe on glass, glass without `hdr: true` or with `samples: 1`), snippets, volume fog, crowds, puddles, rain, moss, wear, wind | #4363 |
 | Water | blended (refractive) water, `contactFoam`, `caustics`, `waterReflection` (and `reflectionTarget`, under passes) | #4364 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |

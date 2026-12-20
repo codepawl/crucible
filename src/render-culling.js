@@ -10,6 +10,17 @@ const MINIMUM_DEPTH = 1e-6;
 /** Pixel error that a level may cause before the next finer level is used. */
 export const DEFAULT_LOD_PIXEL_ERROR = 1;
 
+// Triangles per pixel above which `denseSamples` replaces `samples`: past one triangle per pixel every pixel is shaded about once per sample anyway, so the extra samples cost fragment work and buy little edge quality (#1163).
+export const DENSE_TRIANGLES_PER_PIXEL = 1;
+
+export function samplesForDensity(parts, canvas, pixelRatio, samples, denseSamples) {
+  if (!Number.isInteger(denseSamples) || denseSamples < 1) throw new Error('denseSamples must be a positive integer or null.');
+  let triangles = 0;
+  for (const part of parts) triangles += part.geometry.indices.length / 3;
+  const pixels = Math.max(1, canvas.clientWidth) * Math.max(1, canvas.clientHeight) * pixelRatio * pixelRatio;
+  return triangles / pixels > DENSE_TRIANGLES_PER_PIXEL ? Math.min(samples, denseSamples) : samples;
+}
+
 const boundingSpheres = new WeakMap();
 
 /** Drops the remembered sphere of a geometry whose positions were rewritten in place, so the next ask measures them again. */
