@@ -58,6 +58,7 @@
 - Short keys such as `context_servers` stay on one line in tables. The guide index groups pages by topic and links to the showcase.
 - Switch between six scene images on the home page and open each scene on its own page.
 - Choose a local model or your own provider for `crucible agent` with `--provider`, `--base-url` or `crucible providers default <name>`.
+- Semantic UV unwrapping reduces area distortion inside packed islands without adding seams (#4569)
 
 ## 0.29.3
 
