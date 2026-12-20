@@ -1,10 +1,11 @@
+import { movingPressure } from './glaze-webgpu-moving-pressure.js';
 import { pressurePatches, refinedPressure, applyFinePressure } from './glaze-webgpu-refined-pressure.js';
 import { meshPressure } from './glaze-webgpu-mesh-pressure.js';
 import { triangleSweep, slideOnTriangles } from './glaze-webgpu-triangle-sweep.js';
 import { pressureProjection } from './glaze-webgpu-pressure.js';
 import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
 
-const kernel = (triangles, refine) => `
+const kernel = (triangles, refine, moving) => `
 struct Volume { dims:vec3u, timestep:f32, origin:vec3f, cell:f32 }
 struct Particle { position:vec4f, velocity:vec4f }
 struct Control { start:u32, amount:u32, blend:f32, speedLimit:f32 }
@@ -119,7 +120,7 @@ fn gather(@builtin(global_invocation_id) id:vec3u){
  if(rock[bin]!=rock[bin+1u]){
   velocity=mix(particle.velocity.xyz+vec3f(0.,-9.81*grid.timestep,0.),velocity,.24);
  }` : ''}
- ${refine ? applyFinePressure : ""}
+ ${refine ? applyFinePressure(moving) : ''}
  velocity*=min(1.,control.speedLimit/max(.00001,length(velocity)));
  var position=particle.position.xyz;
  let steps=max(1u,u32(ceil(length(velocity)*grid.timestep/(.45*grid.cell))));
@@ -136,7 +137,7 @@ fn gather(@builtin(global_invocation_id) id:vec3u){
 `;
 
 export function createWebGpuFlip(device, options) {
-  rejectUnknownKeys(options, ['size', 'origin', 'cellSize', 'solid', 'particles', 'source', 'blend', 'speedLimit', 'particlesPerSecond', 'iterations', 'frequency', 'viscosity', 'surfaceTension', 'markersPerCell', 'triangles', 'refinePressure'], 'liquid volume');
+  rejectUnknownKeys(options, ['size', 'origin', 'cellSize', 'solid', 'particles', 'source', 'blend', 'speedLimit', 'particlesPerSecond', 'iterations', 'frequency', 'viscosity', 'surfaceTension', 'markersPerCell', 'triangles', 'refinePressure', 'movingPressure'], 'liquid volume');
   const { size, origin, cellSize, solid, particles, source = particles, blend = .96, speedLimit = 5, particlesPerSecond = 0, iterations = 24, frequency = 96 } = options;
   if (!Array.isArray(size) || size.length !== 3 || !Array.isArray(origin) || origin.length !== 3) {
     throw new RangeError('Pass three dimensions and three origin coordinates.');
@@ -216,13 +217,14 @@ export function createWebGpuFlip(device, options) {
       }
     }
   }
-  const { refinePressure = false } = options;
+  const { refinePressure = false, movingPressure: moving = false } = options;
   if (typeof refinePressure !== 'boolean' || (refinePressure && !weights)) {
     throw new TypeError('Enable meshPressure before requesting pressure refinement.');
   }
+  if (typeof moving !== 'boolean' || (moving && !refinePressure)) throw new TypeError('Enable refinePressure for movingPressure.');
   const patches = refinePressure ? pressurePatches(size, triangles.mask, weights) : null;
   const refine = Boolean(patches?.count);
-  if (refine && patches.count > 4194240) throw new RangeError('Reduce the number of refined boundary cells.');
+  if (refine && patches.count > (moving ? 2097152 : 4194240)) throw new RangeError('Reduce the number of refined boundary cells.');
   const usage = GPUBufferUsage;
   const storage = usage.STORAGE | usage.COPY_SRC;
   const allocate = (bytes, flags = storage) => device.createBuffer({ size: bytes, usage: flags | usage.COPY_DST });
@@ -267,9 +269,9 @@ export function createWebGpuFlip(device, options) {
   if (refine) {
     buffers[17] = allocate(patches.lookup.byteLength);
     device.queue.writeBuffer(buffers[17], 0, patches.lookup);
-    for (const bytes of [16, 8, 4, 4, 16]) buffers.push(allocate(patches.count * bytes));
+    for (const bytes of [16, 8, 4, 4, moving ? 64 : 16]) buffers.push(allocate(patches.count * bytes));
   }
-  const code = kernel(triangles, refine) + collision + (refine ? refinedPressure : '') + (material ? constants + liquidMaterial : '');
+  const code = kernel(triangles, refine, moving) + collision + (refine ? refinedPressure(moving) : '') + (moving ? movingPressure : '') + (material ? constants + liquidMaterial : '');
   const module = device.createShaderModule({ code });
   const groups = [Math.ceil(width / 8), Math.ceil(height / 4), Math.ceil(depth / 4)];
   function stage(entryPoint, bindings, resources = buffers, workgroups = groups) {
@@ -318,6 +320,7 @@ export function createWebGpuFlip(device, options) {
     const bindings = [0, 17, 18, 19, 20, 21];
     const even = stage('fineJacobi', bindings, buffers, work);
     const odd = stage('fineJacobi', bindings, swap, work);
+    const adapt = moving && stage('movingPressure', [0, 3, 16, 17, 18, 19, 20, 22], buffers, work);
     const correct = stage('fineProject', [0, 3, 17, 18, 19, 20, 22], buffers, work);
     return pass => {
       divergence(pass);
@@ -326,10 +329,11 @@ export function createWebGpuFlip(device, options) {
         odd(pass);
       }
       correct(pass);
+      if (adapt) adapt(pass);
     };
   }
   const refineStep = refine && setupRefinement();
-  const refinement = refine ? { cellSize: cellSize / 2, count: patches.count, openings: buffers[18], residual: buffers[19], field: buffers[22] } : null;
+  const refinement = refine ? { cellSize: cellSize / 2, count: patches.count, minimumSpacing: moving ? cellSize / 4 : cellSize / 2, openings: buffers[18], residual: buffers[19], field: buffers[22] } : null;
   const seed = particles.slice();
   const settings = new Float32Array([0, 0, blend, speedLimit]);
   const schedule = new Uint32Array(settings.buffer);

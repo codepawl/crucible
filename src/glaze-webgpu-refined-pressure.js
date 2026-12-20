@@ -21,7 +21,7 @@ export function pressurePatches(size, mask, weights) {
   return { lookup, count: parents.length * 8 };
 }
 
-export const refinedPressure = `
+export const refinedPressure = moving => `
 @group(0) @binding(17) var<storage,read> patches:array<u32>;
 @group(0) @binding(18) var<storage,read_write> links:array<vec4f>;
 @group(0) @binding(19) var<storage,read_write> fineRow:array<vec2f>;
@@ -60,7 +60,7 @@ fn prepareLinks(@builtin(global_invocation_id) id:vec3u){
    if(firstFace(start+offset*grid.cell,travel).w>1.){openings[k]+=.25;}
   }
  }
- links[j]=vec4f(openings,0.);
+ links[j]=vec4f(openings,${moving ? 'f32(internalMask(start))' : '0.'});
 }
 fn faceWeight(j:u32,i:u32,k:u32,positive:bool,next:u32)->f32{
  if(positive){return links[j][k];}
@@ -129,11 +129,11 @@ fn fineProject(@builtin(global_invocation_id) id:vec3u){
 }
 `;
 
-export const applyFinePressure = `
+export const applyFinePressure = moving => `
  let childBase=patches[bin];
  if(childBase!=0u){
   let local=vec3u(fract(coord)*2.);
   let j=childBase-1u+local.x+2u*local.y+4u*local.z;
-  velocity+=.24*fineField[j].xyz;
+  velocity+=.24*(fineField[j].xyz${moving ? '+movingCorrection(j,coord)' : ''});
  }
 `;

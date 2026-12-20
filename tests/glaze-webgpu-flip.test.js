@@ -74,4 +74,18 @@ test('scatter, project and gather in order with a pausable fractional inlet', co
   assert.equal(stages.filter(stage => stage === 'fineJacobi').length, 16);
   refined.dispose();
   assert.equal(freed.size, 46);
+  assert.throws(() => createWebGpuFlip(device, { ...settings, triangles, movingPressure: true }), /refinePressure/);
+  stages.length = 0;
+  const moving = createWebGpuFlip(device, {
+    ...settings, triangles, refinePressure: true, movingPressure: true, iterations: 2,
+  });
+  moving.advance(2);
+  assert.equal(moving.refinement.minimumSpacing, .0025);
+  assert.equal(moving.refinement.field.size, 8 * 64);
+  assert.equal(stages.filter(stage => stage === 'prepareLinks').length, 1);
+  assert.equal(stages.filter(stage => stage === 'movingPressure').length, 2);
+  assert.deepEqual(stages.slice(-3), ['fineProject', 'movingPressure', 'gather']);
+  moving.reset();
+  moving.dispose();
+  assert.equal(freed.size, 67);
 });

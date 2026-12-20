@@ -39,20 +39,23 @@ fn classify(@builtin(global_invocation_id) id:vec3u){
 }
 // Find the next occupied bin along a falling trajectory. A coherent
 // downstream centroid provides a second endpoint even across an empty bin.
-fn streamLink(center:vec3f,velocity:vec3f,tangent:vec3f)->vec4f{
+fn streamLink(center:vec3f,velocity:vec3f,tangent:vec3f,direction:f32)->vec4f{
  let speed=length(velocity);
  if(speed<.5||velocity.y>-.18){return vec4f(0.);}
  var best=vec4f(0.);
  var score=1e5;
- for(var j=2u;j<=8u;j++){
+ for(var j=2u;j<=select(9u,11u,direction<0.);j++){
   let distance=f32(j)*3.5;
   let seconds=distance*grid.cell/speed;
-  let predicted=center+distance*tangent-vec3f(0.,4.905*seconds*seconds/grid.cell,0.);
+  let predicted=center+direction*distance*tangent-vec3f(0.,4.905*seconds*seconds/grid.cell,0.);
   let across=normalize(cross(tangent,select(vec3f(0.,0.,1.),vec3f(1.,0.,0.),abs(tangent.z)>.85)));
   let other=cross(across,tangent);
-  for(var probe=0u;probe<5u;probe++){
+  for(var probe=0u;probe<select(5u,13u,direction<0.);probe++){
    var point=predicted;
-   if(probe>0u){point+=select(across,other,probe>2u)*select(-2.,2.,(probe&1u)==1u);}
+   if(probe>=5u){
+    let angle=.78539816*f32(probe-5u);
+    point+=(cos(angle)*across+sin(angle)*other)*min(7.,distance*.23);
+   }else if(probe>0u){point+=select(across,other,probe>2u)*select(-2.,2.,(probe&1u)==1u);}
    if(any(point<vec3f(0.))||any(point>=vec3f(grid.size))){continue;}
    let which=vec3u(point)/4u;
    let bin=binIndex(which);
@@ -66,10 +69,10 @@ fn streamLink(center:vec3f,velocity:vec3f,tangent:vec3f)->vec4f{
    }
    let path=centroid-center;
    let span=length(path);
-   if(span<5.||span>28.){continue;}
-   let alignment=dot(mean,path/span);
+   if(span<5.||span>select(31.5,38.5,direction<0.)){continue;}
+   let alignment=dot(mean,direction*path/span);
    let drift=length(path-dot(path,tangent)*tangent);
-   if(alignment<.68||drift>4.2||dot(path/span,tangent)<.89){continue;}
+   if(alignment<.68||drift>min(select(5.,8.5,direction<0.),2.8+.16*span)||dot(direction*path/span,tangent)<.91){continue;}
    let cost=drift-.105*span+2.*(1.-alignment);
    if(cost<score){
     score=cost;
@@ -90,6 +93,7 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
  if(speed<grid.speed||any(center<vec3f(0.))||any(center>=vec3f(grid.size))){return;}
  var continuity=0.;
  var reach=0.;
+ var trail=0.;
  var tangent=marker.velocity.xyz/max(.00001,speed);
  var support=1.;
  if(adaptive){
@@ -127,9 +131,19 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
    continuity=smoothstep(1.,4.,samples)*(.53*max(ahead,behind)+.47*min(ahead,behind))*sparsity;
    tangent=normalize(tangent+sum*(.88*continuity/max(samples,1.)));
    if(neighbors<46u){
-    let link=streamLink(center,marker.velocity.xyz,tangent);
+    var link=streamLink(center,marker.velocity.xyz,tangent,1.);
+    // Recover a trailing tip from upstream support when the forward search misses.
+    if(link.w==0.||behind==0.){
+     let previous=streamLink(center,marker.velocity.xyz,tangent,-1.);
+     if(previous.w>0.&&(link.w==0.||behind==0.)){link=previous;}
+    }
+    // A fast leading marker can leave the previous sample outside the bin cone.
+    // Limit its trailing footprint to half a frame of travel at 24 Hz.
+    if(behind<.6&&max(ahead,link.w)>.75&&dot(link.xyz,tangent)>=0.&&marker.velocity.y<-.18){
+     trail=min(26.,speed*min(1./48.,1.3*grid.exposure)/grid.cell);
+    }
     if(link.w>0.){
-     tangent=normalize(mix(tangent,link.xyz,.97));
+     tangent=link.xyz;
      reach=link.w+1.5;
      continuity=max(continuity,max(.72,.98*sparsity));
     }
@@ -140,7 +154,7 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
  let radius=grid.radius/grid.cell*mix(.68,1.,support)*(1.+.13*continuity);
  let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell)*mix(.43,1.,support)*(1.+.52*continuity);
  ${triangles ? clipStretch : ''}
- let bounds=vec3f(radius)+abs(tangent)*max(extent,reach);
+ let bounds=vec3f(radius)+abs(tangent)*max(max(extent,reach),trail);
  let low=max(vec3i(1),vec3i(floor(center-bounds)));
  let high=min(vec3i(grid.size)-2,vec3i(ceil(center+bounds)));
  for(var z=low.z;z<=high.z;z++){
@@ -155,6 +169,10 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
     let cap=max(0.,abs(axial)-.54*(extent-radius))/radius;
     let axialFalloff=mix(ratio*ratio*ratio*ratio,cap*cap,grid.rounding);
     var weight=1.-dot(radial,radial)/(radius*radius)-axialFalloff;
+    if(trail>0.&&axial<0.&&axial>-trail){
+     let fade=1.-smoothstep(.65,1.,-axial/trail);
+     weight=max(weight,1.42*fade*(1.-dot(radial,radial)/(radius*radius)));
+    }
     if(reach>0.&&axial>=0.&&axial<=reach){
      let taper=smoothstep(0.,.25,axial/reach)*(1.-smoothstep(.8,1.,axial/reach));
      let core=1.-dot(radial,radial)/(radius*radius*1.12);
@@ -340,7 +358,7 @@ fn insideRock(point:vec3f)->bool{
 `;
 
 const clipStretch = `
- let sweep=tangent*max(extent,reach)*grid.cell;
- let forward=max(extent,reach)*firstFace(marker.position.xyz,sweep).w;
- let backward=-max(extent,reach)*firstFace(marker.position.xyz,-sweep).w;
+ let sweep=tangent*max(max(extent,reach),trail)*grid.cell;
+ let forward=max(max(extent,reach),trail)*firstFace(marker.position.xyz,sweep).w;
+ let backward=-max(max(extent,reach),trail)*firstFace(marker.position.xyz,-sweep).w;
 `;

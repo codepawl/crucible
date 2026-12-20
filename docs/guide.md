@@ -36,6 +36,14 @@ The local solve samples each shared child face with four triangle sweeps. It hol
 
 With `adaptive` and `strands` enabled, the surface pass searches along the falling trajectory for particles moving in the same direction. It extends the surface toward their center and stops at the first mesh contact.
 
+### Follow moving water near the mesh
+
+Set `movingPressure: true` alongside `refinePressure: true` to let moving water trigger a second split. Each step checks local speed, wall intersections and differences in face flux. Where the flow warrants another split, eight grandchildren share the child boundary flux. The solver samples their twelve internal links against the mesh and transfers the resulting pressure gradient to the particles.
+
+A 9 mm grid now reaches 2.25 mm near the wall. The solver reserves space for the static mesh region and reuses it when the water moves.
+
+The first level keeps its original buffer layout. After those records, each child has three more four-float records. The first contains the open link mask, squared flux errors before and after projection, and speed. A zero mask means the second split is inactive. The other two records hold the eight pressure corrections in velocity units. Read them only for active splits.
+
 ## Resolve pressure and narrow streams near rock
 
 Set `meshPressure: true` in `createTriangleBins` to estimate the open fraction of each link between neighbouring pressure cells.
