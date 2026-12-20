@@ -263,18 +263,20 @@ test('a reflection probe draws on WebGPU and a malformed one is refused with #43
 });
 
 test('frames carrying fields the WebGPU renderer does not read are refused', () => {
-  const numeric = new Set(['fade', 'monochrome']);
-  for (const field of ['pass', 'fade', 'wind', 'reflectionTarget', 'outputFramebuffer', 'linearOutput', 'monochrome', 'cinematic']) {
-    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], [field]: numeric.has(field) ? 0.5 : {} });
+  for (const field of ['pass', 'wind', 'reflectionTarget', 'outputFramebuffer', 'linearOutput']) {
+    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], [field]: {} });
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const refusedEffects = { bloom: { strength: 1, keepHue: true } };
-  for (const [effect, value] of Object.entries(refusedEffects)) {
-    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
-    assert.equal(verdict.supported, false, effect);
-    assert.match(verdict.reason, /\(#4361\)$/, effect);
+});
+
+test('frame colour controls need HDR except for a flat clear colour (#4361)', () => {
+  for (const frame of [{ fade: 0.5 }, { monochrome: 0.25 }, { cinematic: true }, { effects: { bloom: { strength: 1, keepHue: true } } }]) {
+    assert.equal(supportsWebGpuGlazeFrame(frame, { hdr: true }).supported, true);
+    assert.match(supportsWebGpuGlazeFrame(frame, { hdr: false }).reason, /hdr: true.*#4361/);
   }
+  const neutral = { fade: 0, monochrome: 0, cinematic: false, flatBackground: [0, 0.2, 1] };
+  assert.equal(supportsWebGpuGlazeFrame(neutral, { hdr: false }).supported, true);
 });
 
 test('bloom, the colour grade, vignette, grain and dither are drawn by the WebGPU post pass (#4361)', () => {
