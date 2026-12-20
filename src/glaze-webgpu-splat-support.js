@@ -13,21 +13,21 @@ export function hasSplatLayers(material) {
 export function splatRefusal(part, maxAnisotropy, deviceFeatures) {
   const material = part?.material;
   if (!material?.layers && !material?.splat) return null;
-  if (isWebGpuGlass(material)) return 'splat materials with transmission require WebGL2 (#4363)';
-  if (material.tag === 'water') return 'splat materials on water require WebGL2 (#4363)';
-  if (material.layerMaps && Object.keys(material.layerMaps).length > 0) return 'splat materials beside layerMaps require WebGL2 (#4363)';
-  if (material.heightMap || material.detailNormalMap || material.lightMap) return 'splat materials beside height, detail or light maps require WebGL2 (#4363)';
+  if (isWebGpuGlass(material)) return 'splat materials need a material without transmission';
+  if (material.tag === 'water') return 'splat materials need a non-water material';
+  if (material.layerMaps && Object.keys(material.layerMaps).length > 0) return 'splat materials cannot combine with layerMaps';
+  if (material.heightMap || material.detailNormalMap || material.lightMap) return 'splat materials cannot combine with height, detail or light maps';
   try {
     validateSplatMaterial(material);
   } catch {
-    return 'invalid splat material settings require WebGL2 validation (#4363)';
+    return 'splat materials need valid layer and rule settings';
   }
   if (material.splat?.maskMap) {
     const maskReason = materialMapRefusal(material.splat.maskMap, maxAnisotropy, false, deviceFeatures);
     if (maskReason) return maskReason;
   }
   if (material.emissiveMap) {
-    return 'emissiveMap on splat materials requires WebGL2 (#4363)';
+    return 'splat materials cannot combine with emissiveMap';
   }
   return null;
 }

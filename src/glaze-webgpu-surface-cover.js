@@ -21,11 +21,11 @@ export function surfaceCoverRefusal(part) {
   const material = part?.material;
   const cover = material?.surfaceCover;
   if (cover === undefined || cover === null) return null;
-  if (isWebGpuGlass(material)) return 'surface cover on transmissive glass requires WebGL2 (#4363)';
+  if (isWebGpuGlass(material)) return 'surface cover needs a material without transmission';
   try {
     normalizeSurfaceCover(cover);
   } catch {
-    return 'surfaceCover requires valid surface cover settings (#4363)';
+    return 'surfaceCover needs valid surface cover settings';
   }
   return null;
 }

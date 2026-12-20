@@ -507,11 +507,11 @@ function checkPart(part, reasons, mode, maxAnisotropy, deviceFeatures) {
   const assemblyReason = assemblyRefusal(part);
   if (assemblyReason) reasons.push(assemblyReason);
   const surfaceCoverReason = surfaceCoverRefusal(part);
-  if (surfaceCoverReason) reasons.push(surfaceCoverReason);
+  if (surfaceCoverReason) reasons.push(`${surfaceCoverReason} (#4363)`);
   const layersReason = layersRefusal(part, maxAnisotropy, secondUv, deviceFeatures);
-  if (layersReason) reasons.push(layersReason);
+  if (layersReason) reasons.push(layersReason.endsWith(')') ? layersReason : `${layersReason} (#4363)`);
   const splatReason = splatRefusal(part, maxAnisotropy, deviceFeatures);
-  if (splatReason) reasons.push(splatReason);
+  if (splatReason) reasons.push(splatReason.endsWith(')') ? splatReason : `${splatReason} (#4363)`);
   reasons.push(...webGpuGlassRefusals(part, Boolean(mode)), ...webGpuTranslucentRefusals(part));
   checkFields(part, mode && part?.crowd && sampledCrowd(part) ? SAMPLED_PART_RULES : WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   // The layer pipeline implements additive light, including explicit through-glass lights.

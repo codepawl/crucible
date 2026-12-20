@@ -97,21 +97,21 @@ export function layersRefusal(part, maxAnisotropy, secondUv, deviceFeatures) {
   if (!material || typeof material !== 'object') return null;
   if (material.layerMaps !== undefined && material.layerMaps !== null) {
     if (typeof material.layerMaps !== 'object' || Array.isArray(material.layerMaps)) {
-      return 'layerMaps must be an object of named layer texture descriptors (#4363)';
+      return 'layerMaps must be an object of named layer texture descriptors';
     }
     const entries = layerMapEntries(material);
     if (entries.length > MAX_LAYER_TEXTURES) {
-      return `more than ${MAX_LAYER_TEXTURES} layerMaps textures require WebGL2 (#4363)`;
+      return `more than ${MAX_LAYER_TEXTURES} layerMaps textures exceed the layer texture slot limit`;
     }
     if (entries.length > 0 && isWebGpuGlass(material)) {
-      return 'layerMaps on transmissive glass require WebGL2 (#4363)';
+      return 'layerMaps need a material without transmission';
     }
     if (entries.length > 0 && (material.layers || material.splat)) {
-      return 'layerMaps beside splat layers require WebGL2 (#4363)';
+      return 'layerMaps cannot combine with splat layers';
     }
     for (const [name, descriptor] of entries) {
       if (!LAYER_MAP_NAMES.includes(name)) {
-        return `unknown layerMaps texture "${name}" requires WebGL2 (#4363)`;
+        return `unknown layerMaps texture "${name}"`;
       }
       const mapReason = materialMapRefusal(descriptor, maxAnisotropy, secondUv, deviceFeatures);
       if (mapReason) return mapReason;
@@ -121,7 +121,7 @@ export function layersRefusal(part, maxAnisotropy, secondUv, deviceFeatures) {
       + Number(Boolean(material.lightMap))
       + entries.length;
     if (5 + extraTextures > 10) {
-      return 'combining 3 layerMaps with height, detail and light maps exceeds WebGPU texture slots (#4363)';
+      return 'combining 3 layerMaps with height, detail and light maps exceeds texture slots';
     }
   }
   const hasScalarLayer = material.anisotropy !== undefined
@@ -134,23 +134,23 @@ export function layersRefusal(part, maxAnisotropy, secondUv, deviceFeatures) {
     try {
       validateMaterialLayers(material);
     } catch {
-      return 'material layer parameters outside valid ranges require WebGL2 validation (#4363)';
+      return 'material layer parameters must stay within valid ranges';
     }
     if (isWebGpuGlass(material) && ((material.anisotropy ?? 0) > 0 || (material.iridescence ?? 0) > 0)) {
-      return 'anisotropy or iridescence on transmissive glass requires WebGL2 (#4363)';
+      return 'anisotropy or iridescence needs a material without transmission';
     }
   }
   if (material.emissionFresnel !== undefined && material.emissionFresnel !== 0) {
     const [minimum, maximum] = EMISSION_FRESNEL_IOR_RANGE;
     if (typeof material.emissionFresnel !== 'number' || !Number.isFinite(material.emissionFresnel) || material.emissionFresnel < minimum || material.emissionFresnel > maximum) {
-      return 'emissionFresnel out of range requires WebGL2 (#4363)';
+      return 'emissionFresnel must stay within its valid IOR range';
     }
   }
   if (!isValidEmissionMask(material.emissionMask)) {
-    return 'emissionMask requires axis x, y or z and distinct finite bounds (#4363)';
+    return 'emissionMask needs axis x, y or z and distinct finite bounds';
   }
   if (!isValidNormalMapTransform(material.normalMap?.uvTransform)) {
-    return 'normalMap.uvTransform requires four finite numbers (#4363)';
+    return 'normalMap.uvTransform needs four finite numbers';
   }
   return null;
 }
