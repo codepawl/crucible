@@ -380,7 +380,10 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 .landing .shot { position: relative; display: block; overflow: hidden; border-radius: var(--media-round); border: 0; box-shadow: none; background: var(--layer-oat); aspect-ratio: 16 / 9; }
 .landing .shot img, .landing .shot canvas, .landing .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .landing .shot canvas { image-rendering: pixelated; }
-.landing .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.landing .gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
+@media (max-width: 1080px) {
+  .landing .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .landing .fine { font-size: 13px; color: var(--soft); max-width: 90ch; }
 .landing .lede { max-width: 62ch; font-size: 15px; color: var(--soft); }
 .landing .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; align-items: start; }

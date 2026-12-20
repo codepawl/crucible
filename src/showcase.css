@@ -407,7 +407,10 @@ body.site .community-grid figcaption a { color: var(--text); text-decoration: un
   .showcase-tabs .scene-short-name { display: inline; }
   .showcase-controls, .showcase-tabs { flex-wrap: nowrap; max-width: 100%; min-width: 0; }
   .showcase-controls { overflow-x: auto; scrollbar-width: none; margin-inline: -4px; padding-inline: 4px; }
-  .site .showcase-controls button { flex: none; padding: 6px 12px; font-size: 13.5px; }
+  .site .showcase-controls button { flex: none; padding: 6px 8px; font-size: 13.5px; }
+  @media (max-width: 405px) {
+    body.site .showcase-tabs .icon { display: none; }
+  }
   /* A 4:5 frame keeps the aircraft from being cropped to a sliver in portrait. */
   #showcase-viewport { height: auto; aspect-ratio: 4 / 5; max-height: 62vh; }
   #showcase-status[data-phase=rest] { left: 10px; top: 10px; max-width: calc(100% - 150px); }
