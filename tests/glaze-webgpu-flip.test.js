@@ -10,6 +10,8 @@ test('reject markers in solid walls and invalid transfers before allocation', ()
   for (const invalid of [
     { solid: solid.with(21, 1) }, { particles: particles.with(1, .005) },
     { particles: particles.slice(1) }, { source: particles.with(5, Infinity) },
+    { viscosity: -1 }, { surfaceTension: NaN }, { markersPerCell: 0 },
+    { viscosity: 2 }, { frequency: 1, speedLimit: 1, surfaceTension: .072 },
     { blend: 1.1 }, { iterations: 3 }, { particlesPerSecond: 1000 },
   ]) assert.throws(() => createWebGpuFlip(null, { ...settings, ...invalid }), RangeError);
 });
@@ -50,4 +52,10 @@ test('scatter, project and gather in order with a pausable fractional inlet', co
   assert.deepEqual(amounts, [0, 0, 1, 0, 1]);
   volume.dispose();
   assert.equal(freed.size, 12);
+  stages.length = 0;
+  const water = createWebGpuFlip(device, { ...settings, viscosity: .001, surfaceTension: .072, iterations: 2 });
+  water.advance();
+  assert.deepEqual(stages.slice(2, 7), ['smoothLiquid', 'liquidNormal', 'curvature', 'liquidForces', 'divergence']);
+  water.dispose();
+  assert.equal(freed.size, 25);
 });

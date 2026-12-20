@@ -95,7 +95,7 @@ fn propagate(@builtin(global_invocation_id) id:vec3u){
  let impulse=energy(i);
  let adjacent=.25*(energy(i-1u)+energy(i+1u)+energy(i-size)+energy(i+size));
  let ring=.25*(runoff(i-1u)+runoff(i+1u)+runoff(i-size)+runoff(i+size))-runoff(i);
- let speed=.963*(old.y+.28*lap-.001*old.x+.00078*(adjacent-impulse)+.002*ring);
+ let speed=.973*(old.y+.28*lap-.001*old.x+.00078*(adjacent-impulse)+.0036*ring);
  let foam=mix(old.z,(left.z+right.z+up.z+down.z)*.25,.51);
  let air=.49*impulse+.51*adjacent;
  waves[i]=vec4f(clamp(old.x+speed,-.006,.006),speed,min(1.,.966*foam+.72*air),min(1.,air));
@@ -162,7 +162,7 @@ export function createWebGpuFlipSplash(device, options) {
     for (let j = -1; j <= 1; j++) {
       for (let i = -1; i <= 1; i++) {
         const cell = index + i + j * size;
-        const weight = .48 ** (Math.abs(i) + Math.abs(j));
+        const weight = .64 ** (Math.abs(i) + Math.abs(j));
         pending.set(cell, Math.min(4, (pending.get(cell) ?? 0) + weight * strength));
       }
     }

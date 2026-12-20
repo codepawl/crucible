@@ -26,6 +26,23 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Set viscosity and surface tension
+
+Pass `viscosity: 0.001` in pascal seconds and `surfaceTension: 0.072` in newtons per metre to both `createWebGpuFlip` and `createSurfaceRunoff`.
+Both default to zero. The solver assumes a density of 1000 kilograms per cubic metre.
+Set `markersPerCell` to the particle count in a full cell. The default is eight.
+
+The optional GPU passes smooth the particle count and compute interface normals and curvature.
+The solver diffuses face velocities and applies the surface force before pressure projection.
+Increase `frequency` if the explicit stability check rejects a material.
+Features smaller than a cell rely on the bead model.
+
+For runoff, return a number from zero to one from `wetting(drop)` to control adhesion and viscous drag.
+The bead model uses a damped quadrupole oscillation and estimates rim release from capillary and viscous times.
+An explicit `rimDelay` overrides this estimate.
+Use `1 - drop.deformation` as the vertical scale with a positive lower bound and compensate both horizontal axes to preserve volume.
+This approximation omits thin films and contact line breakup.
+
 ## Follow water across moving surfaces
 
 Use `createSurfaceRunoff({ tree, level, onLand })` with the packed splash hierarchy and the pool height in metres.

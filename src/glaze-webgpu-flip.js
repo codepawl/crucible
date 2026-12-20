@@ -126,7 +126,7 @@ fn gather(@builtin(global_invocation_id) id:vec3u){
 `;
 
 export function createWebGpuFlip(device, options) {
-  rejectUnknownKeys(options, ['size', 'origin', 'cellSize', 'solid', 'particles', 'source', 'blend', 'speedLimit', 'particlesPerSecond', 'iterations', 'frequency'], 'liquid volume');
+  rejectUnknownKeys(options, ['size', 'origin', 'cellSize', 'solid', 'particles', 'source', 'blend', 'speedLimit', 'particlesPerSecond', 'iterations', 'frequency', 'viscosity', 'surfaceTension', 'markersPerCell'], 'liquid volume');
   const { size, origin, cellSize, solid, particles, source = particles, blend = .96, speedLimit = 5, particlesPerSecond = 0, iterations = 24, frequency = 96 } = options;
   if (!Array.isArray(size) || size.length !== 3 || !Array.isArray(origin) || origin.length !== 3) {
     throw new RangeError('Pass three dimensions and three origin coordinates.');
@@ -165,6 +165,17 @@ export function createWebGpuFlip(device, options) {
   }
   const count = particles.length / 8;
   boundedNumber(particlesPerSecond, 'particlesPerSecond', 0, count * frequency, 0);
+  const { viscosity = 0, surfaceTension = 0, markersPerCell = 8 } = options;
+  boundedNumber(viscosity, 'viscosity', 0, 100, .001);
+  boundedNumber(surfaceTension, 'surfaceTension', 0, 10, .072);
+  boundedNumber(markersPerCell, 'markersPerCell', .1, 10000, 8);
+  const scale = 1 / (1000 * frequency * cellSize ** 2);
+  const diffusion = viscosity * scale;
+  const capillarity = surfaceTension * scale;
+  if (diffusion > 1 / 6 || capillarity > frequency * cellSize / Math.PI) {
+    throw new RangeError('Increase frequency or cellSize for stable viscosity and surface tension.');
+  }
+  const material = viscosity > 0 || surfaceTension > 0;
   const usage = GPUBufferUsage;
   const storage = usage.STORAGE | usage.COPY_SRC;
   const allocate = (bytes, flags = storage) => device.createBuffer({ size: bytes, usage: flags | usage.COPY_DST });
@@ -187,7 +198,9 @@ export function createWebGpuFlip(device, options) {
   device.queue.writeBuffer(grid, 0, parameters);
   device.queue.writeBuffer(bed, 0, walls);
   device.queue.writeBuffer(inlet, 0, source);
-  const module = device.createShaderModule({ code: kernel });
+  if (material) buffers.push(allocate(cells * 16));
+  const constants = 'const markersPerCell:f32=' + markersPerCell + '; const diffusion:f32=' + diffusion + '; const capillarity:f32=' + capillarity + ';';
+  const module = device.createShaderModule({ code: material ? kernel + constants + liquidMaterial : kernel });
   const groups = [Math.ceil(width / 8), Math.ceil(height / 4), Math.ceil(depth / 4)];
   function stage(entryPoint, bindings, resources = buffers, workgroups = groups) {
     const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint } });
@@ -204,6 +217,12 @@ export function createWebGpuFlip(device, options) {
   const dispatch = [Math.ceil(count / 64)];
   const scatter = stage('scatter', [0, 2, 9, 10, 11], buffers, dispatch);
   const normalize = stage('normalizeFaces', [0, 1, 2, 4, 5]);
+  const forces = material ? [
+    stage('smoothLiquid', [0, 1, 4, 8]),
+    stage('liquidNormal', [0, 1, 8, 12]),
+    stage('curvature', [0, 1, 7, 8, 12]),
+    stage('liquidForces', [0, 1, 2, 4, 5, 7, 12]),
+  ] : [];
   const gather = stage('gather', [0, 1, 3, 4, 9, 11], buffers, dispatch);
   const divergence = stage('divergence', [0, 3, 5, 6, 7]);
   const even = stage('jacobi', [0, 6, 7, 8]);
@@ -226,6 +245,7 @@ export function createWebGpuFlip(device, options) {
       const pass = encoder.beginComputePass();
       scatter(pass);
       normalize(pass);
+      for (const apply of forces) apply(pass);
       divergence(pass);
       for (let i = 0; i < iterations; i += 2) {
         even(pass);
@@ -253,3 +273,60 @@ export function createWebGpuFlip(device, options) {
   reset();
   return { field, grid, initial, faces, frequency, particles: markers, count, get step() { return step; }, reset, advance, dispose };
 }
+
+const liquidMaterial = `
+// Reuse the Jacobi scratch buffers before projection. Normals point into liquid.
+@group(0) @binding(12) var<storage,read_write> interfaceData:array<vec4f>;
+fn fractionAt(i:u32)->f32{return min(1.,initial[i].w/markersPerCell);}
+@compute @workgroup_size(8,4,4)
+fn smoothLiquid(@builtin(global_invocation_id) coord:vec3u){
+ if(any(coord>=grid.dims)){return;}
+ let i=indexOf(coord);
+ if(solid[i]!=0u){result[i]=0.;return;}
+ let stride=strides();
+ let sum=fractionAt(i-1u)+fractionAt(i+1u)+fractionAt(i-stride.y)+fractionAt(i+stride.y)+fractionAt(i-stride.z)+fractionAt(i+stride.z);
+ result[i]=.4*fractionAt(i)+.1*sum;
+}
+@compute @workgroup_size(8,4,4)
+fn liquidNormal(@builtin(global_invocation_id) coord:vec3u){
+ if(any(coord>=grid.dims)){return;}
+ let i=indexOf(coord);
+ if(solid[i]!=0u){interfaceData[i]=vec4f(0.);return;}
+ let stride=strides();
+ let grad=vec3f(result[i+1u]-result[i-1u],result[i+stride.y]-result[i-stride.y],result[i+stride.z]-result[i-stride.z]);
+ interfaceData[i]=vec4f(grad/max(.05,length(grad)),result[i]);
+}
+@compute @workgroup_size(8,4,4)
+fn curvature(@builtin(global_invocation_id) coord:vec3u){
+ if(any(coord>=grid.dims)){return;}
+ let i=indexOf(coord);
+ pressure[i]=0.;
+ if(solid[i]!=0u||result[i]==0.){return;}
+ let stride=strides();
+ let divergenceN=interfaceData[i+1u].x-interfaceData[i-1u].x+interfaceData[i+stride.y].y-interfaceData[i-stride.y].y+interfaceData[i+stride.z].z-interfaceData[i-stride.z].z;
+ pressure[i]=clamp(-.5*divergenceN,-2.,2.);
+}
+@compute @workgroup_size(8,4,4)
+fn liquidForces(@builtin(global_invocation_id) coord:vec3u){
+ if(any(coord>=grid.dims)){return;}
+ let i=indexOf(coord);
+ if(solid[i]!=0u){return;}
+ let stride=strides();
+ var speed=faces[i].xyz;
+ for(var axis=0u;axis<3u;axis++){
+  let j=i+stride[axis];
+  if(solid[j]!=0u||atomicLoad(&sums[i].mass[axis])==0){continue;}
+  var lap=0.;
+  for(var k=0u;k<3u;k++){
+   for(var signIndex=0u;signIndex<2u;signIndex++){
+    let n=select(i-stride[k],i+stride[k],signIndex==1u);
+    if(solid[n]!=0u){lap-=initial[i][axis];}
+    else if(atomicLoad(&sums[n].mass[axis])>0){lap+=initial[n][axis]-initial[i][axis];}
+   }
+  }
+  let tension=.5*(pressure[i]+pressure[j])*(interfaceData[j].w-interfaceData[i].w);
+  speed[axis]+=diffusion*lap+capillarity*tension;
+ }
+ faces[i]=vec4f(speed,faces[i].w);
+}
+`;

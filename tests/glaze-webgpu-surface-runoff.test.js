@@ -59,3 +59,32 @@ test('coalescing beads preserve volume and cancel opposite momentum', () => {
   assert.ok(Math.abs(runoff.drops[0].radius ** 3 - 2e-9) < 1e-16);
   assert.equal(runoff.drops[0].velocity[0], 0);
 });
+
+test('surface tension sets the oscillation period and viscosity dissipates shape energy', () => {
+  function response(viscosity, surfaceTension, time) {
+    const runoff = createSurfaceRunoff({ tree, level: 0, viscosity, surfaceTension });
+    const drop = runoff.deposit({ ...hit, velocity: [0, -1, 0] });
+    const start = drop.deformation;
+    runoff.advance(time);
+    return drop.deformation / start;
+  }
+  const halfPeriod = Math.PI * Math.sqrt(1000 * hit.radius ** 3 / (8 * .072));
+  assert.ok(Math.abs(response(0, .072, halfPeriod) + 1) < 1e-10);
+  assert.ok(Math.abs(response(0, .288, halfPeriod) - 1) < 1e-10);
+  assert.ok(Math.abs(response(.001, .072, halfPeriod)) < .99);
+  assert.ok(response(1, .072, halfPeriod) > 0);
+});
+
+test('a more viscous bead travels less and zero tension releases it immediately', () => {
+  function travel(viscosity) {
+    const runoff = createSurfaceRunoff({ tree, level: 0, viscosity, wetting: () => .5 });
+    const drop = runoff.deposit(hit);
+    runoff.advance(.02);
+    return drop.x;
+  }
+  assert.ok(travel(.1) < travel(.001));
+  const runoff = createSurfaceRunoff({ tree, level: 0, viscosity: .001, wetting: () => 1 });
+  const drop = runoff.deposit({ ...hit, position: [-.00001, .01, 0] });
+  runoff.advance(.004);
+  assert.ok(drop.airborne);
+});
