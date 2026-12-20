@@ -1,0 +1,1 @@
+- Support KTX2 compressed textures (`bc7`, `bc1-rgba`, `bc3`, `etc2-rgb`, `etc2-rgba`, `astc-4x4`) and allow `aovMap` and `transmissionMap` beauty frames on WebGPU (#4360)

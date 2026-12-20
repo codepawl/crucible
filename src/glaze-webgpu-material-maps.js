@@ -15,6 +15,17 @@ const MAXIMUM_ANISOTROPY = 16;
 const LINEAR_MIPMAP_NEAREST = 9985;
 const NEAREST = 9728;
 const MAXIMUM_BAKED_ALPHA = 254;
+const COMPRESSED_BLOCK_SIZE = 4;
+
+/** WebGPU formats and optional device features for precompressed KTX2 images (src/compressed-texture.js). */
+export const WEBGPU_COMPRESSED_FORMATS = Object.freeze({
+  bc7: Object.freeze({ feature: 'texture-compression-bc', linear: 'bc7-rgba-unorm', srgb: 'bc7-rgba-unorm-srgb', blockBytes: 16 }),
+  'bc1-rgba': Object.freeze({ feature: 'texture-compression-bc', linear: 'bc1-rgba-unorm', srgb: 'bc1-rgba-unorm-srgb', blockBytes: 8 }),
+  bc3: Object.freeze({ feature: 'texture-compression-bc', linear: 'bc3-rgba-unorm', srgb: 'bc3-rgba-unorm-srgb', blockBytes: 16 }),
+  'etc2-rgb': Object.freeze({ feature: 'texture-compression-etc2', linear: 'etc2-rgb8unorm', srgb: 'etc2-rgb8unorm-srgb', blockBytes: 8 }),
+  'etc2-rgba': Object.freeze({ feature: 'texture-compression-etc2', linear: 'etc2-rgba8unorm', srgb: 'etc2-rgba8unorm-srgb', blockBytes: 16 }),
+  'astc-4x4': Object.freeze({ feature: 'texture-compression-astc', linear: 'astc-4x4-unorm', srgb: 'astc-4x4-unorm-srgb', blockBytes: 16 }),
+});
 
 const WRAP_MODES = Object.freeze({ 10497: 'repeat', 33071: 'clamp-to-edge', 33648: 'mirror-repeat' });
 // glTF filter enum: [minFilter, mipmapFilter]; null means the texture has one level.
@@ -45,27 +56,55 @@ export function hasMaterialMaps(material) {
   return materialMapDescriptors(material).some(Boolean) || Boolean(material?.detailNormalMap) || Boolean(material?.lightMap);
 }
 
-/** The reason one descriptor cannot be drawn exactly as WebGL2 draws it, or null. */
-export function materialMapRefusal(descriptor, maxAnisotropy = MAXIMUM_ANISOTROPY, secondUv = false) {
-  if (isEmpty(descriptor)) return null;
-  if (descriptor.image?.compressed) return 'precompressed (KTX2) texture images require WebGL2 (#4360)';
-  if ((descriptor.uvChannel ?? 0) !== 0 && !(secondUv && descriptor.uvChannel === 1)) return 'this texture cannot use UV channel 1 on WebGPU (#4360)';
-  // WebGL2 applies anisotropy only when both spatial filters are linear.
-  // WebGPU also requires a linear mip filter for anisotropy above one.
-  if (descriptor.minFilter === LINEAR_MIPMAP_NEAREST && descriptor.magFilter !== NEAREST && maxAnisotropy > 1) {
-    return 'LINEAR_MIPMAP_NEAREST with linear magnification needs maxAnisotropy 1 on WebGPU (#4360)';
+function compressedDescriptorInfo(descriptor) {
+  const compressed = descriptor?.image?.compressed;
+  if (!compressed) return null;
+  const format = WEBGPU_COMPRESSED_FORMATS[compressed.name];
+  const { width, height } = descriptorSize(descriptor);
+  const levels = compressed.levels;
+  if (
+    !format
+    || !(width > 0 && height > 0)
+    || width % COMPRESSED_BLOCK_SIZE !== 0
+    || height % COMPRESSED_BLOCK_SIZE !== 0
+    || !Array.isArray(levels)
+    || !levels.length
+  ) {
+    return { unsupported: true };
   }
+  return { compressed, format, width, height, levels };
+}
+
+function effectiveMinFilter(descriptor) {
+  const filter = descriptor?.minFilter ?? 9987;
+  const compressed = descriptor?.image?.compressed;
+  return compressed?.minFilter ? compressed.minFilter(filter) : filter;
+}
+
+/** The reason one descriptor cannot be drawn exactly as WebGL2 draws it, or null. */
+export function materialMapRefusal(descriptor, maxAnisotropy = MAXIMUM_ANISOTROPY, secondUv = false, deviceFeatures = null) {
+  if (isEmpty(descriptor)) return null;
+  const compressed = compressedDescriptorInfo(descriptor);
+  if (compressed && (compressed.unsupported || (deviceFeatures && !deviceFeatures.has?.(compressed.format.feature)))) {
+    return 'precompressed (KTX2) texture images require WebGL2 when the format, size or device feature is unsupported (#4360)';
+  }
+  if ((descriptor.uvChannel ?? 0) !== 0 && !(secondUv && descriptor.uvChannel === 1)) return 'this texture cannot use UV channel 1 on WebGPU (#4360)';
   if (!isEmpty(descriptor.minFilter) && (!Number.isInteger(descriptor.minFilter) || !MIN_FILTERS[descriptor.minFilter])) return 'an unknown minFilter requires WebGL2 (#4360)';
   if (!isEmpty(descriptor.magFilter) && ![9728, 9729].includes(descriptor.magFilter)) return 'an unknown magFilter requires WebGL2 (#4360)';
   for (const wrap of [descriptor.wrapS, descriptor.wrapT]) {
     if (!isEmpty(wrap) && (!Number.isInteger(wrap) || !WRAP_MODES[wrap])) return 'an unknown texture wrap mode requires WebGL2 (#4360)';
+  }
+  // WebGL2 applies anisotropy only when both spatial filters are linear.
+  // WebGPU also requires a linear mip filter for anisotropy above one.
+  if (effectiveMinFilter(descriptor) === LINEAR_MIPMAP_NEAREST && descriptor.magFilter !== NEAREST && maxAnisotropy > 1) {
+    return 'LINEAR_MIPMAP_NEAREST with linear magnification needs maxAnisotropy 1 on WebGPU (#4360)';
   }
   return null;
 }
 
 /** GPUSamplerDescriptor of a texture descriptor. A smoothly filtered, mipmapped texture gets the same anisotropy WebGL2 applies. */
 export function textureSamplerDescriptor(descriptor, maxAnisotropy = MAXIMUM_ANISOTROPY) {
-  const [minFilter, mipmapFilter] = MIN_FILTERS[descriptor?.minFilter ?? 9987];
+  const [minFilter, mipmapFilter] = MIN_FILTERS[effectiveMinFilter(descriptor)];
   const magFilter = (descriptor?.magFilter ?? 9729) === 9728 ? 'nearest' : 'linear';
   const smooth = minFilter === 'linear' && magFilter === 'linear' && mipmapFilter === 'linear';
   return {
@@ -79,11 +118,17 @@ export function textureSamplerDescriptor(descriptor, maxAnisotropy = MAXIMUM_ANI
 }
 
 export function textureHasMipmaps(descriptor) {
+  if (descriptor?.image?.compressed) return (descriptor.image.compressed.levels?.length ?? 1) > 1;
   return MIN_FILTERS[descriptor?.minFilter ?? 9987][1] !== null;
 }
 
 /** Colour data is sRGB unless the descriptor says linear, in every slot (as WebGL2 chooses SRGB8_ALPHA8 or RGBA8). */
 export function textureFormatFor(descriptor) {
+  const compressed = descriptor?.image?.compressed;
+  if (compressed) {
+    const format = WEBGPU_COMPRESSED_FORMATS[compressed.name];
+    if (format) return descriptor.colorSpace === 'linear' ? format.linear : format.srgb;
+  }
   return descriptor?.colorSpace === 'linear' ? 'rgba8unorm' : 'rgba8unorm-srgb';
 }
 
@@ -93,7 +138,7 @@ export function mipLevelCount(width, height) {
 
 /** Normal maps of linear data get the baked spread, exactly when WebGL2 bakes it (src/normal-map-variance.js). */
 export function bakesNormalSpread(descriptor, isNormalMap) {
-  return isNormalMap && descriptor?.colorSpace === 'linear' && textureHasMipmaps(descriptor) && !descriptor.mipLevels;
+  return isNormalMap && !descriptor?.image?.compressed && descriptor?.colorSpace === 'linear' && textureHasMipmaps(descriptor) && !descriptor.mipLevels;
 }
 
 /**
@@ -255,12 +300,43 @@ function generateMipChain(device, texture, format, width, height, spread) {
   device.queue.submit([encoder.finish()]);
 }
 
+function uploadCompressedTexture(device, descriptor, info, maxAnisotropy) {
+  if (info.unsupported) {
+    throw new Error('WebGPU cannot upload this compressed texture format or size. Use BC7, BC1-RGBA, BC3, ASTC 4x4 or ETC2 with multiple-of-4 dimensions, or transcode to RGBA8.');
+  }
+  if (device.features && !device.features.has(info.format.feature)) {
+    throw new Error(`WebGPU device lacks ${info.format.feature} for ${info.compressed.name} texture. Use WebGL2 or transcode KTX2 to RGBA8.`);
+  }
+  const usage = gpuTextureUsageFlags();
+  const format = descriptor.colorSpace === 'linear' ? info.format.linear : info.format.srgb;
+  const texture = device.createTexture({
+    label: 'glaze-webgpu-material-map',
+    size: [info.width, info.height, 1],
+    format,
+    mipLevelCount: info.levels.length,
+    usage: usage.TEXTURE_BINDING | usage.COPY_DST,
+  });
+  info.levels.forEach((level, index) => {
+    const blocksX = Math.ceil(level.width / COMPRESSED_BLOCK_SIZE);
+    const blocksY = Math.ceil(level.height / COMPRESSED_BLOCK_SIZE);
+    device.queue.writeTexture(
+      { texture, mipLevel: index },
+      level.data,
+      { bytesPerRow: blocksX * info.format.blockBytes, rowsPerImage: blocksY },
+      [blocksX * COMPRESSED_BLOCK_SIZE, blocksY * COMPRESSED_BLOCK_SIZE, 1],
+    );
+  });
+  return { texture, sampler: device.createSampler(textureSamplerDescriptor(descriptor, maxAnisotropy)), bytes: info.compressed.bytes };
+}
+
 /**
  * Uploads one material map descriptor: `{ image, colorSpace, wrapS, wrapT, minFilter, magFilter, flipY, mipLevels }` as WebGL2 reads it
- * (`image` is a canvas, bitmap, image element or `{ width, height, data }`), or the older `{ width, height, data }` base map.
+ * (`image` is a canvas, bitmap, image element, precompressed KTX2 image or `{ width, height, data }`), or the older `{ width, height, data }` base map.
  * Returns `{ texture, sampler, bytes }` or null when the descriptor holds no pixels.
  */
 export function uploadMaterialMapTexture(device, descriptor, { isNormalMap = false, maxAnisotropy } = {}) {
+  const compressed = compressedDescriptorInfo(descriptor);
+  if (compressed) return uploadCompressedTexture(device, descriptor, compressed, maxAnisotropy);
   const { width, height } = descriptorSize(descriptor);
   if (!(width > 0 && height > 0)) return null;
   const format = textureFormatFor(descriptor);

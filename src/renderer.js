@@ -896,8 +896,8 @@ export function configureTexture(renderer, info, { bakesNormalVariance = false }
     if (info.mipmaps) {
       if (info.mipLevels) backend.uploadTexture2DMipLevels(info.mipLevels, info.linear);
       else if (!bakesNormalVariance || !bakeNormalMapVariance(backend.context, backend.boundTexture2D(), info.width, info.height)) backend.generateMipmap(false);
-      if (filtersSmoothly(info)) renderer.applyAnisotropy(backend.context.TEXTURE_2D);
     }
+    if (filtersSmoothly(info)) renderer.applyAnisotropy(backend.context.TEXTURE_2D);
     return;
   }
   const context = renderer.context;
@@ -913,8 +913,8 @@ export function configureTexture(renderer, info, { bakesNormalVariance = false }
     } else if (!bakesNormalVariance || !bakeNormalMapVariance(context, context.getParameter(context.TEXTURE_BINDING_2D), info.width, info.height)) {
       context.generateMipmap(context.TEXTURE_2D);
     }
-    if (filtersSmoothly(info)) renderer.applyAnisotropy(context.TEXTURE_2D);
   }
+  if (filtersSmoothly(info)) renderer.applyAnisotropy(context.TEXTURE_2D);
 }
 
 function validateMipLevels(mipLevels, width, height) {

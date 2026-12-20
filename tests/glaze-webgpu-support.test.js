@@ -7,6 +7,8 @@ import { createCascadedShadows } from '../src/cascaded-shadows.js';
 import { ENVIRONMENT_FIELDS } from '../src/agent-look.js';
 import { flushOrderOf, setFlushOrder } from '../src/depth-layer.js';
 import { clayPartsFor } from '../src/clay-look.js';
+import { describeCompressedImage } from '../src/compressed-texture.js';
+import { acquireWebGpuDevice, resetSharedWebGpuDevice } from '../src/webgpu-device.js';
 
 import {
   WEBGPU_ENVIRONMENT_RULES,
@@ -260,6 +262,41 @@ test('the ported texture maps are allowed and a descriptor WebGPU cannot match i
   const tangentGeometry = { ...plainPart.geometry, tangents: new Float32Array(4) };
   const tangentPart = { ...plainPart, geometry: tangentGeometry, material: { ...plainPart.material, normalMap: { image } } };
   assert.equal(supportsWebGpuGlazeScene([tangentPart]).supported, true, 'a normal map on glTF tangents is drawn with the supplied frame');
+});
+
+test('aovMap, transmissionMap and valid KTX2 compressed textures are allowed on WebGPU while render passes and baseMap stay refused (#4360)', async (testContext) => {
+  const image = { width: 4, height: 4 };
+  const auxMaterial = { ...plainPart.material, aovMap: { image, colorSpace: 'linear' }, transmissionMap: { image, colorSpace: 'linear' } };
+  assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material: auxMaterial }]), { supported: true, reasons: [], reason: null });
+  assert.equal(supportsWebGpuGlazeFrame({ pass: 'aov' }).supported, false);
+  assert.equal(supportsWebGpuGlazeFrame({ pass: 'transmission' }).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, baseMap: { image } } }]).supported, false);
+
+  const bc7Image = describeCompressedImage(0x8e8c, [{ width: 4, height: 4, data: new Uint8Array(16) }], 'map', 'srgb');
+  const bc7Part = { ...plainPart, material: { ...plainPart.material, map: { image: bc7Image, colorSpace: 'srgb' } } };
+  assert.deepEqual(supportsWebGpuGlazeScene([bc7Part]), { supported: true, reasons: [], reason: null });
+
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  testContext.after(() => {
+    resetSharedWebGpuDevice();
+    if (previousDescriptor) Object.defineProperty(globalThis, 'navigator', previousDescriptor);
+    else delete globalThis.navigator;
+  });
+  const limits = { maxStorageBuffersPerShaderStage: 10, maxStorageBufferBindingSize: 1 << 30, maxBufferSize: 1 << 30 };
+  const fakeDevice = features => ({ features: new Set(features), limits, lost: new Promise(() => {}) });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      gpu: {
+        requestAdapter: async () => ({ info: { vendor: 'test' }, features: new Set(), limits, requestDevice: async () => fakeDevice([]) }),
+      },
+    },
+  });
+  resetSharedWebGpuDevice();
+  await acquireWebGpuDevice();
+  const lackingFeature = supportsWebGpuGlazeScene([bc7Part]);
+  assert.equal(lackingFeature.supported, false);
+  assert.match(lackingFeature.reason, /\(#4360\)$/);
 });
 
 test('a height-mapped material draws parallax on WebGPU, with the cases WebGL2 throws on refused (#4360)', () => {

@@ -16,6 +16,7 @@ import { lightMapRefusal } from './glaze-webgpu-light-map.js';
 import { vertexColorRefusal } from './glaze-webgpu-vertex-colors.js';
 import { webGpuTranslucentRefusals, webGpuTranslucentSceneRefusals } from './glaze-webgpu-translucent.js';
 import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
+import { sharedWebGpuDevice } from './webgpu-device.js';
 
 const isEmpty = value => value === undefined || value === null;
 const isOff = value => isEmpty(value) || value === false;
@@ -31,7 +32,7 @@ function refuse(reason, neutral = isOff) {
 // A texture map is drawn when its descriptor holds only what the WebGPU upload reproduces (#4360); the reason names the first thing it cannot.
 const TEXTURE_MAP = Object.freeze({
   reason: 'this texture map requires WebGL2 (#4360)',
-  neutral: (value, maxAnisotropy, secondUv) => materialMapRefusal(value, maxAnisotropy, secondUv) === null,
+  neutral: (value, maxAnisotropy, secondUv, deviceFeatures) => materialMapRefusal(value, maxAnisotropy, secondUv, deviceFeatures) === null,
   describe: materialMapRefusal,
 });
 
@@ -136,7 +137,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   snippet: refuse('material snippets require WebGL2 (#4363)'),
   opacityBias: DRAWN,
   aov: refuse('aov requires WebGL2 (#4363)'),
-  aovMap: refuse('aovMap requires WebGL2 (#4360)'),
+  // WebGL2 binds aovMap only during the aov render pass (src/render-passes.js), which WEBGPU_FRAME_RULES.pass already refuses.
+  aovMap: IGNORED,
   // Box mapping projects the colour, normal, metallic-roughness and emissive maps along the object axes (#4360).
   boxMapAxis: refuse('box mapping needs boxMapAxis 0, 1 or 2 (#4360)', value => isEmpty(value) || [0, 1, 2].includes(value)),
   boxMapScale: DRAWN,
@@ -182,7 +184,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   subsurface: DRAWN,
   surfaceCover: refuse('surface cover requires WebGL2 (#4363)'),
   throughGlass: refuse('throughGlass requires WebGL2 (#4363)'),
-  transmissionMap: refuse('transmission maps require WebGL2 (#4360)'),
+  // WebGL2 binds transmissionMap only during the transmission render pass (src/render-passes.js), which WEBGPU_FRAME_RULES.pass already refuses.
+  transmissionMap: IGNORED,
   waterGlint: DRAWN,
   waterRamp: DRAWN,
   waterReflection: refuse('water reflection needs the mirror pass WebGPU does not draw yet (#4364)'),
@@ -394,14 +397,14 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   puddles: refuse('puddles (standing water that mirrors the scene) require WebGL2 (#4363)', isEmpty),
 });
 
-function checkFields(subject, rules, kind, reasons, label, maxAnisotropy, secondUv) {
+function checkFields(subject, rules, kind, reasons, label, maxAnisotropy, secondUv, deviceFeatures) {
   if (!subject || typeof subject !== 'object') return;
   for (const [name, value] of Object.entries(subject)) {
     const rule = rules[name];
     if (rule === undefined) {
       if (!isEmpty(value)) reasons.push(`${label} "${name}" is not on the WebGPU allowlist, so ${kind} needs WebGL2 until it is classified (#4350)`);
-    } else if (rule.reason && !rule.neutral(value, maxAnisotropy, secondUv)) {
-      reasons.push(rule.describe?.(value, maxAnisotropy, secondUv) ?? rule.reason);
+    } else if (rule.reason && !rule.neutral(value, maxAnisotropy, secondUv, deviceFeatures)) {
+      reasons.push(rule.describe?.(value, maxAnisotropy, secondUv, deviceFeatures) ?? rule.reason);
     }
   }
 }
@@ -472,7 +475,7 @@ function sampledCrowd(part) {
   return (hasCrowdSampler(part) || canCaptureCrowd(part)) && !part.skin && !part.morph && !part.lods?.length;
 }
 
-function checkPart(part, reasons, mode, maxAnisotropy) {
+function checkPart(part, reasons, mode, maxAnisotropy, deviceFeatures) {
   if (isLiveGeometry(part?.geometry) && part?.material?.tag !== 'water') reasons.push('live vertex and index updates require WebGL2 (#4364)');
   // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
   if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
@@ -481,12 +484,12 @@ function checkPart(part, reasons, mode, maxAnisotropy) {
   if (wearReason) reasons.push(`${wearReason} (#4363)`);
   const groundReason = groundDetailRefusal(part?.material);
   if (groundReason) reasons.push(`${groundReason} (#4363)`);
-  const heightReason = heightParallaxRefusal(part?.material, maxAnisotropy);
+  const heightReason = heightParallaxRefusal(part?.material, maxAnisotropy, deviceFeatures);
   if (heightReason) reasons.push(heightReason);
   const secondUv = canReadSecondUv(part);
-  const detailReason = detailNormalRefusal(part?.material, maxAnisotropy, secondUv);
+  const detailReason = detailNormalRefusal(part?.material, maxAnisotropy, secondUv, deviceFeatures);
   if (detailReason) reasons.push(detailReason);
-  const lightMapReason = lightMapRefusal(part, maxAnisotropy);
+  const lightMapReason = lightMapRefusal(part, maxAnisotropy, deviceFeatures);
   if (lightMapReason) reasons.push(lightMapReason);
   const vertexColorReason = vertexColorRefusal(part);
   if (vertexColorReason) reasons.push(vertexColorReason);
@@ -494,7 +497,7 @@ function checkPart(part, reasons, mode, maxAnisotropy) {
   checkFields(part, mode && part?.crowd && sampledCrowd(part) ? SAMPLED_PART_RULES : WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   // The layer pipeline implements additive light, including explicit through-glass lights.
   const rules = mode && part?.material?.alphaMode === 'add' ? LAYERED_LIGHT_RULES : WEBGPU_MATERIAL_RULES;
-  checkFields(part?.material, rules, 'this material', reasons, 'material field', maxAnisotropy, secondUv);
+  checkFields(part?.material, rules, 'this material', reasons, 'material field', maxAnisotropy, secondUv, deviceFeatures);
 }
 
 function requestedDepthMode(parts, options) {
@@ -549,7 +552,8 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   }
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}, Boolean(mode)));
   if (!mode) reasons.push(...webGpuTranslucentSceneRefusals(parts));
-  for (const part of parts) checkPart(part, reasons, mode, options?.maxAnisotropy);
+  const deviceFeatures = sharedWebGpuDevice()?.device?.features ?? null;
+  for (const part of parts) checkPart(part, reasons, mode, options?.maxAnisotropy, deviceFeatures);
   reasons.push(...webGpuSubsurfaceOptionRefusals(parts, options ?? {}));
   return verdict(reasons);
 }

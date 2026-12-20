@@ -1,9 +1,17 @@
 // Procedural texture maps for the texture scenes of `npm run parity:backends` (#4360). Browser code: the page gives each part of
 // a recipe the maps a scene names, so both renderers read the same canvases. Fine detail on purpose: a 512 px checker and a bump
 // pattern a few texels wide go through the mip chain, the anisotropic filter and the normal-map spread on a receding surface.
+import { describeCompressedImage } from '../src/compressed-texture.js';
+
 const SIZE = 512;
+const COMPRESSED_SIZE = 64;
+const BC3_GL_FORMAT = 0x83f3;
+const BC7_GL_FORMAT = 0x8e8c;
 const MAP_SETS = Object.freeze({
   'tex-colour': ['map'],
+  'tex-aux-maps': ['map', 'aovMap', 'transmissionMap'],
+  'tex-ktx2-bc3': ['bc3Map'],
+  'tex-ktx2-bc7': ['bc7Map', 'bc7MetallicRoughnessMap'],
   'tex-nearest-mip': ['map'],
   'tex-nearest-mag': ['map'],
   'tex-normal': ['normalMap'],
@@ -39,7 +47,13 @@ const MAP_SETS = Object.freeze({
 // A blend set blends one part in ${BLEND_PART_STRIDE}, so the picture tests the alpha of the map and not the order of a scene made only of blended parts.
 const BLEND_PART_STRIDE = 3;
 // Builders whose texture lands under another material field name.
-const DESCRIPTOR_FIELD_NAMES = Object.freeze({ stripeNormalMap: 'normalMap', cutoutMap: 'map' });
+const DESCRIPTOR_FIELD_NAMES = Object.freeze({
+  stripeNormalMap: 'normalMap',
+  cutoutMap: 'map',
+  bc3Map: 'map',
+  bc7Map: 'map',
+  bc7MetallicRoughnessMap: 'metallicRoughnessMap',
+});
 const SET_MATERIAL_FIELDS = Object.freeze({
   'tex-uv1-mask': { alphaMode: 'mask', alphaCutoff: 0.5 },
   'tex-box-mask': { boxMapScale: 1.5, alphaMode: 'mask', alphaCutoff: 0.5 },
@@ -244,9 +258,111 @@ function lightMap() {
   });
 }
 
+function rgb565(red, green, blue) {
+  return ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3);
+}
+
+// One 4x4 BC3 (DXT5) opaque block interpolating between two RGB565 endpoints across a diagonal pattern.
+function writeBc3Block(target, offset, colorA, colorB) {
+  target[offset] = 255;
+  target[offset + 1] = 255;
+  target.fill(0, offset + 2, offset + 8);
+  const first = Math.max(colorA, colorB);
+  const second = Math.min(colorA, colorB);
+  target[offset + 8] = first & 0xff;
+  target[offset + 9] = first >> 8;
+  target[offset + 10] = second & 0xff;
+  target[offset + 11] = second >> 8;
+  // 2-bit indices per row: 0=first, 2=2/3 first + 1/3 second, 3=1/3 first + 2/3 second, 1=second.
+  target[offset + 12] = 0b01_11_10_00;
+  target[offset + 13] = 0b11_10_00_01;
+  target[offset + 14] = 0b10_00_01_11;
+  target[offset + 15] = 0b00_01_11_10;
+}
+
+function bc3MipChain() {
+  const levels = [];
+  for (let size = COMPRESSED_SIZE; size >= 1; size >>= 1) {
+    const blocks = Math.max(1, Math.ceil(size / 4));
+    const data = new Uint8Array(blocks * blocks * 16);
+    for (let blockY = 0; blockY < blocks; blockY++) {
+      for (let blockX = 0; blockX < blocks; blockX++) {
+        const checker = (blockX + blockY) % 2 === 0;
+        const primary = checker ? rgb565(224, 168, 96) : rgb565(56, 112, 184);
+        const secondary = checker ? rgb565(120, 72, 48) : rgb565(184, 212, 240);
+        writeBc3Block(data, (blockY * blocks + blockX) * 16, primary, secondary);
+      }
+    }
+    levels.push({ width: size, height: size, data });
+  }
+  return describeCompressedImage(BC3_GL_FORMAT, levels, 'map', 'srgb');
+}
+
+// One 4x4 BC7 Mode 6 block (7-bit RGBA endpoints + unique P-bits + 4-bit indices).
+function writeBc7Mode6Block(target, offset, first, second) {
+  let bits = 1n << 6n;
+  let shift = 7n;
+  const push = (value, width) => {
+    bits |= BigInt(value & ((1 << width) - 1)) << shift;
+    shift += BigInt(width);
+  };
+  for (let channel = 0; channel < 4; channel++) {
+    push(first[channel] >> 1, 7);
+    push(second[channel] >> 1, 7);
+  }
+  push(first[0] & 1, 1);
+  push(second[0] & 1, 1);
+  // Index 0 uses 3 bits (MSB implicitly 0); indices 1..15 use 4 bits each.
+  push(0, 3);
+  for (let texel = 1; texel < 16; texel++) {
+    const gradient = ((texel & 3) + (texel >> 2)) * 2 + 1;
+    push(Math.min(15, gradient), 4);
+  }
+  for (let byte = 0; byte < 16; byte++) {
+    target[offset + byte] = Number((bits >> BigInt(byte * 8)) & 0xffn);
+  }
+}
+
+function bc7ColorMipChain() {
+  const levels = [];
+  for (let size = COMPRESSED_SIZE; size >= 1; size >>= 1) {
+    const blocks = Math.max(1, Math.ceil(size / 4));
+    const data = new Uint8Array(blocks * blocks * 16);
+    for (let blockY = 0; blockY < blocks; blockY++) {
+      for (let blockX = 0; blockX < blocks; blockX++) {
+        const warm = (blockX + blockY) % 2 === 0;
+        const first = warm ? [232, 148, 88, 255] : [64, 132, 204, 255];
+        const second = warm ? [164, 84, 52, 255] : [132, 200, 224, 255];
+        writeBc7Mode6Block(data, (blockY * blocks + blockX) * 16, first, second);
+      }
+    }
+    levels.push({ width: size, height: size, data });
+  }
+  return describeCompressedImage(BC7_GL_FORMAT, levels, 'map', 'srgb');
+}
+
+// Single-level linear BC7 metallic-roughness map (G=roughness, B=metal), exercising single-level minFilter downgrade.
+function bc7MetallicRoughnessImage() {
+  const blocks = COMPRESSED_SIZE / 4;
+  const data = new Uint8Array(blocks * blocks * 16);
+  for (let blockY = 0; blockY < blocks; blockY++) {
+    for (let blockX = 0; blockX < blocks; blockX++) {
+      const rough = blockX % 2 === 0 ? 72 : 216;
+      const metal = Math.round((blockY / Math.max(1, blocks - 1)) * 240);
+      writeBc7Mode6Block(data, (blockY * blocks + blockX) * 16, [0, rough, metal, 255], [0, rough, Math.min(255, metal + 16), 255]);
+    }
+  }
+  return describeCompressedImage(BC7_GL_FORMAT, [{ width: COMPRESSED_SIZE, height: COMPRESSED_SIZE, data }], 'metallicRoughnessMap', 'linear');
+}
+
 const BUILDERS = Object.freeze({
   heightMap: () => ({ image: heightMap(), colorSpace: 'linear' }),
   map: () => ({ image: colourMap() }),
+  bc3Map: () => ({ image: bc3MipChain(), colorSpace: 'srgb' }),
+  bc7Map: () => ({ image: bc7ColorMipChain(), colorSpace: 'srgb' }),
+  bc7MetallicRoughnessMap: () => ({ image: bc7MetallicRoughnessImage(), colorSpace: 'linear' }),
+  aovMap: () => ({ image: occlusionMap(), colorSpace: 'linear' }),
+  transmissionMap: () => ({ image: metallicRoughnessMap(), colorSpace: 'linear' }),
   cutoutMap: () => ({ image: cutoutMap() }),
   normalMap: () => ({ image: normalMap(), colorSpace: 'linear' }),
   stripeNormalMap: () => ({ image: stripeNormalMap(), colorSpace: 'linear' }),
