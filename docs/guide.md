@@ -4,6 +4,21 @@ Build a scene once. Make it interactive. Export the frame or film.
 
 Crucible is an open, optimized 3D engine that you run in your own pages, with shared geometry, deterministic animation and a bounded media pipeline.
 
+## Simulate a pool in a WebGPU pass
+
+```js
+import { createWebGpuWaveField, webGpuWaterOptics } from '@codepawlhq/crucible/addons/glaze-webgpu';
+
+const waves = createWebGpuWaveField(device, {
+  size: 192, layers: 1, impacts: [{ u: 0.5, v: 0.3, radius: 5, layer: 0 }],
+});
+const current = waves.advance(5); // One frame at 24 fps
+```
+
+Use one square grid per basin. Impacts have UV centres and radii in cells. Advance at 120 steps per second. Bind the returned storage buffer again after each advance because the two buffers alternate. Each layer contains row-major vec4f values for height offset, vertical velocity per step, foam and impact strength. Call waves.reset() before replaying and waves.dispose() on teardown.
+
+For a custom water pass, prepend webGpuWaterOptics to your WGSL. Call waterOptics with opaque colour and depth textures of the same size as the viewport, fragment position, world-to-clip matrix, world position, unit incident direction and normal, near/far pair, RGB absorption, tint and contact width. Use standard WebGPU perspective depth. The result contains refracted RGB and a contact mask in alpha. Only surfaces captured by the opaque pass are available for refraction.
+
 ## A waterfall that moves when you scrub
 
 Use the WebGL2 renderer. Add the returned parts before creating the renderer. Each jet travels from its lip to its hit point in metres, with Y up. A pool adds ripples, spray and foam at the hits on its surface. Small bubble caps share the wave motion, and distant films fade as they shrink below a pixel.
