@@ -25,7 +25,7 @@ test('the home page publishes Schema.org JSON-LD and canonical Open Graph metada
   const software = graph.find((node) => node['@id'] === 'https://crucible.codepawl.com/#software');
   assert.ok(software, 'Crucible SoftwareApplication/SoftwareSourceCode node is missing');
   assert.equal(software.name, 'Crucible');
-  assert.equal(software.description, 'An open optimized 3D engine you run in your own pages. Stop prompting 3D blind. Shape live worlds with your AI.');
+  assert.equal(software.description, 'An open optimized 3D engine you run in your own pages. Build 3D scenes with WebGL2, WebGPU and MCP tools.');
   assert.equal(software.codeRepository, 'https://github.com/codepawl/crucible');
   assert.equal(software.publisher?.['@id'], 'https://codepawl.com/#organization');
   assert.ok(software.sameAs?.includes('https://www.npmjs.com/package/@codepawlhq/crucible'));
@@ -46,4 +46,20 @@ test('package.json includes MCP Registry verification name and discovery keyword
   for (const keyword of ['crucible', '3d-engine', 'mcp-server']) {
     assert.ok(packageMetadata.keywords.includes(keyword), `missing keyword: ${keyword}`);
   }
+});
+
+test('home previews use local images and link to full scenes without embedding them', () => {
+  const previews = [...homePage.matchAll(/data-demo-src="([^"]+)" data-demo-img="([^"]+)"/g)];
+  assert.deepEqual(previews.map(match => match[1]), [
+    '/showcase?scene=port', '/showcase?scene=hydro', '/showcase?scene=airport', '/nature', '/object', '/film'
+  ]);
+  for (const [, , image] of previews) {
+    assert.ok(readFileSync(new URL('../public' + image, import.meta.url)).length > 0);
+  }
+  assert.match(homePage, /href="\/showcase">Open showcase/);
+  assert.ok(homePage.includes('id="hero-stage-img" src="' + previews[0][2] + '"'));
+  assert.ok(homePage.includes('id="hero-stage-open" href="' + previews[0][1] + '"'));
+  assert.doesNotMatch(homePage, /<iframe\b/i);
+  const landingScript = readFileSync(new URL('../src/landing.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(landingScript, /createElement\(['"]iframe['"]\)/i);
 });
