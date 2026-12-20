@@ -251,6 +251,15 @@ function waterPondScene() {
   return recipe;
 }
 
+// Look under the opaque sheet so the bed, rather than the top of the water, fills the frame.
+function causticPond(intensity) {
+  const recipe = waterPondScene();
+  recipe.materials[0].caustics = { intensity, scale: 0.55, speed: 0.8, depthFade: 0.3 };
+  recipe.nodes[0].castShadow = false;
+  recipe.camera = { ...recipe.camera, eye: [2.4, -0.18, 2.6], target: [0, -0.68, 0] };
+  return recipe;
+}
+
 // Sky visibility (#4490): the pond as a stone slab that casts no shadow, seen from beside it and a little below its top. The floor
 // sky trace darkens the bank under the slab through geometry.skyVisibility, which the ambient light and the fill lights read.
 function stoneSheetScene() {
@@ -449,6 +458,8 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
   { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
   { name: 'water-pond', recipe: waterPondScene },
+  { name: 'water-caustics', recipe: () => causticPond(4), patch: () => ({ frame: { time: WATER_TIME } }) },
+  { name: 'water-caustics-off', recipe: () => causticPond(0), patch: () => ({ frame: { time: WATER_TIME } }) },
   { name: 'sky-visibility-under-slab', recipe: stoneSheetScene },
   { name: 'wet-damp', recipe: () => wetScene({ wetness: 0.35 }) },
   { name: 'wet-soaked-close', recipe: () => wetScene({ wetness: 1, close: true }) },

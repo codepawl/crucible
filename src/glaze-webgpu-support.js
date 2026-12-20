@@ -150,7 +150,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   waterPreset: DRAWN,
   absorption: DRAWN,
   turbidity: DRAWN,
-  caustics: refuse('water caustics require WebGL2 (#4364)'),
+  caustics: DRAWN,
   // Parallax relief (src/glaze-webgpu-height-map.js): checkPart refuses the combinations WebGL2 throws on.
   heightMap: DRAWN,
   heightScale: DRAWN,
