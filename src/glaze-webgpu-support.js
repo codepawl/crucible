@@ -66,7 +66,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   deferProgramLink: IGNORED,
   deferEnvironmentPrefilter: IGNORED,
   denseSamples: refuse('denseSamples (dense-scene sample cap) requires WebGL2 (#4571)', isEmpty),
-  maxAnisotropy: refuse('maxAnisotropy must be a whole number from 1 to 16 (#4360)', value => value === undefined || (Number.isInteger(value) && value >= 1 && value <= 16)),
+  maxAnisotropy: refuse('maxAnisotropy must be a whole number from 1 to 16 (#4571)', value => value === undefined || (Number.isInteger(value) && value >= 1 && value <= 16)),
   lodPixelError: refuse('lodPixelError other than 1 requires WebGL2 (#4571)', value => isEmpty(value) || value === 1),
   depth: refuse('depth target readback requires WebGL2 (#4361)'),
   transparent: refuse('transparent canvas grading requires WebGL2 (#4361)'),
