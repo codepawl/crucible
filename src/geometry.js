@@ -1,3 +1,4 @@
+import { rememberConvex } from './primitive-depth.js';
 import { invalidField } from './field-error.js';
 
 const FULL_TURN = Math.PI * 2;
@@ -83,13 +84,14 @@ export function sphere(segments = 64, rings = 40) {
   integer(segments, 3, 2048, 'segments');
   integer(rings, 2, 2048, 'rings');
   primitiveBudget((segments + 1) * (rings + 1));
-  return mirrorU(surface(segments, rings, (longitude, latitude) => {
+  const mesh = mirrorU(surface(segments, rings, (longitude, latitude) => {
     const angle = periodicAngle(longitude);
     const elevation = latitude * Math.PI;
     const radial = latitude === 0 || latitude === 1 ? 0 : Math.sin(elevation);
     const position = [radial * Math.cos(angle), Math.cos(elevation), radial * Math.sin(angle)];
     return { position, normal: position };
   }));
+  return rememberConvex(mesh, () => sphere(segments, rings), true);
 }
 
 // A flat unit sheet in XY facing +Z with a regular grid of vertices: the rest shape for cloth and for flat banners.
@@ -377,5 +379,6 @@ export function box(bevel = 0.08, subdivisions = 6, splitFlatFaces = false) {
     normals.push(...mesh.normals);
     indices.push(...Array.from(mesh.indices, index => index + base));
   }
-  return geometry(positions, normals, indices);
+  const solid = geometry(positions, normals, indices);
+  return bevel === 0 ? rememberConvex(solid, () => box(0, subdivisions, splitFlatFaces)) : solid;
 }

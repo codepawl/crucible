@@ -4,6 +4,9 @@ import { supportsLightProfile } from './glaze-webgpu-light-profiles.js';
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
+import { hasCrowdSampler, canCaptureCrowd } from './flush-crowd.js';
+import { frameFlushes } from './depth-layer.js';
+import { isLiveGeometry } from './live-geometry.js';
 import { isWebGpuGlass, webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
@@ -78,7 +81,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   clipPlanes: DRAWN,
   shading: refuse('shading modes other than "full" require WebGL2 (#4571)', value => isEmpty(value) || value === 'full'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
-  resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
+  resolveCoplanar: DRAWN,
   reversedDepth: refuse('reversedDepth requires WebGL2 (#4571)', value => isEmpty(value) || value === 'auto' || value === false),
   // The WebGPU renderer builds every pipeline with the synchronous createRenderPipeline, so no frame draws with a stand-in.
   exactFrames: IGNORED,
@@ -117,6 +120,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   thickness: DRAWN,
   attenuationColor: DRAWN,
   attenuationDistance: DRAWN,
+  glassBoundary: DRAWN,
+  dielectricPriority: DRAWN,
   mediumContinues: refuse('mediumContinues (a glass cap with no back face) requires WebGL2 (#4363)', value => isEmpty(value) || value === false),
   dispersion: refuse('dispersion requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
   // The coat strength and roughness ride in the instance record (src/glaze-webgpu-surface-lobes.js). The coat textures
@@ -186,6 +191,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
 
 export const WEBGPU_PART_RULES = Object.freeze({
   geometry: DRAWN,
+  depthLayer: DRAWN,
+  decal: DRAWN,
   matrix: DRAWN,
   material: DRAWN,
   castShadow: DRAWN,
@@ -371,7 +378,7 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   volumeTime: IGNORED,
   volumeShutter: IGNORED,
   explosionCenter: IGNORED,
-  resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
+  resolveCoplanar: DRAWN,
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
@@ -431,7 +438,16 @@ function groundDetailRefusal(material) {
   return null;
 }
 
-function checkPart(part, reasons, maxAnisotropy) {
+const LAYERED_LIGHT_RULES = Object.freeze({ ...WEBGPU_MATERIAL_RULES, alphaMode: DRAWN, throughGlass: DRAWN });
+
+const SAMPLED_PART_RULES = Object.freeze({ ...WEBGPU_PART_RULES, crowd: DRAWN });
+
+function sampledCrowd(part) {
+  return (hasCrowdSampler(part) || canCaptureCrowd(part)) && !part.skin && !part.morph && !part.lods?.length;
+}
+
+function checkPart(part, reasons, mode, maxAnisotropy) {
+  if (isLiveGeometry(part?.geometry) && part?.material?.tag !== 'water') reasons.push('live vertex and index updates require WebGL2 (#4364)');
   // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
   if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
@@ -445,9 +461,41 @@ function checkPart(part, reasons, maxAnisotropy) {
   if (lightMapReason) reasons.push(lightMapReason);
   const vertexColorReason = vertexColorRefusal(part);
   if (vertexColorReason) reasons.push(vertexColorReason);
-  reasons.push(...webGpuGlassRefusals(part), ...webGpuTranslucentRefusals(part));
-  checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
-  checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field', maxAnisotropy, canReadSecondUv(part));
+  reasons.push(...webGpuGlassRefusals(part, Boolean(mode)), ...webGpuTranslucentRefusals(part));
+  checkFields(part, mode && part?.crowd && sampledCrowd(part) ? SAMPLED_PART_RULES : WEBGPU_PART_RULES, 'this part', reasons, 'part field');
+  // The layer pipeline implements additive light, including explicit through-glass lights.
+  const rules = mode && part?.material?.alphaMode === 'add' ? LAYERED_LIGHT_RULES : WEBGPU_MATERIAL_RULES;
+  checkFields(part?.material, rules, 'this material', reasons, 'material field', maxAnisotropy, canReadSecondUv(part));
+}
+
+function requestedDepthMode(parts, options) {
+  const registered = frameFlushes.get(parts)?.mode;
+  if (registered || options?.resolveCoplanar !== undefined) return registered ?? options.resolveCoplanar?.mode;
+  const mode = options?.environment?.resolveCoplanar;
+  return mode === 'accurate' || mode === 'realtime' ? mode : undefined;
+}
+
+export async function withDepthMode(parts, options) {
+  const mode = requestedDepthMode(parts, options);
+  if (!mode || frameFlushes.get(parts)?.mode || options.resolveCoplanar !== undefined) return options;
+  const { coplanarMode } = await import('./flush-mode.js');
+  return { ...options, resolveCoplanar: coplanarMode(mode) };
+}
+
+// The synchronous WebGPU frame records all passes up front. A triangle can contribute at
+// most one fragment per sample. Larger accurate scenes use WebGL2's coverage readback.
+export function webGpuDepthRefusal(parts, mode) {
+  if (!mode) return null;
+  let triangles = 0;
+  for (const part of parts) {
+    if ((part?.skin && !part.skin.jointMatrices) || (part?.morph && !part.morph.weights) || (part?.crowd && !sampledCrowd(part)) || part?.assembly) return 'deformed depth modes require WebGL2 (#4363)';
+    const material = part?.material;
+    if (material?.transmission > 0 || material?.alphaMode === 'blend' || material?.alphaMode === 'add') {
+      triangles += (part.geometry?.indices?.length ?? 0) / 3;
+    }
+  }
+  if (mode === 'accurate' && triangles > 262144) return 'accurate depth above 262144 translucent triangles requires WebGL2 (#4361)';
+  return null;
 }
 
 function verdict(reasons) {
@@ -462,11 +510,15 @@ function verdict(reasons) {
 export function supportsWebGpuGlazeScene(parts, options = {}) {
   if (!Array.isArray(parts)) return verdict(['parts must be an array']);
   const reasons = [];
+  const mode = requestedDepthMode(parts, options);
+  const depthReason = webGpuDepthRefusal(parts, mode);
+  if (depthReason) reasons.push(depthReason);
   if (options?.transparent && !options.hdr) reasons.push('transparent canvas grading requires hdr: true on WebGPU (#4361)');
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
-  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}), ...webGpuTranslucentSceneRefusals(parts));
-  for (const part of parts) checkPart(part, reasons, options?.maxAnisotropy);
+  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}, Boolean(mode)));
+  if (!mode) reasons.push(...webGpuTranslucentSceneRefusals(parts));
+  for (const part of parts) checkPart(part, reasons, mode, options?.maxAnisotropy);
   reasons.push(...webGpuSubsurfaceOptionRefusals(parts, options ?? {}));
   return verdict(reasons);
 }

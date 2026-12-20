@@ -1,11 +1,13 @@
+import { uploadCrowdPoses } from './glaze-webgpu-crowd-pose.js';
 // Object ID readback on WebGPU (#4364). It draws the same ID image as the WebGL2 object ID pass: one ID per part, numbered
 // by `objectIdOrder`, written as red + 256 * green + 65536 * blue into an 8-bit target without multisampling, background 0.
 // The pixels come back as `gl.readPixels` returns them, so a caller decodes both backends with the same code.
 
+import { drawRanked, RANKED_POSITION_WGSL, updateWaterRanks } from './glaze-webgpu-flush.js';
 import { applyProjection } from './camera.js';
 import { mat4 } from 'gl-matrix';
 import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
-import { INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
+import { FRAME_UNIFORM_OFFSETS, INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
 import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, idPassAlphaFactor, objectIdOrder, partTakesObjectId, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
 
@@ -14,9 +16,9 @@ const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, off
 const UV_LAYOUT = { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] };
 
 /** WGSL for the object ID pass: the alpha-mask shadow shader's vertex path, a cutout test and the ID as colour. */
-export function createWebGpuObjectIdShader({ deformed = false, clip = false } = {}) {
+export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '' } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
-  return `struct FrameUniforms { viewProjection: mat4x4<f32> };
+  return `struct FrameUniforms { viewProjection: mat4x4<f32>,${swell ? ' padding: array<vec4<f32>, 13>, skyTopAndTime: vec4<f32>,' : ''} };
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
@@ -35,12 +37,12 @@ struct IdVertexOutput {
 fn vertexMain(
   @location(0) position: vec3<f32>,
   @location(2) uv: vec2<f32>,
-  @builtin(instance_index) instanceIndex: u32,
+  @builtin(instance_index) drawIndex: u32,
 ${vertexIndexArg}) -> IdVertexOutput {
+  let instanceIndex = drawIndex & 0xffffffu;
   let instance = instances[instanceIndex];
-  ${worldExpr}
-  var clipPosition = frame.viewProjection * world;
-  clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
+  ${swell ? worldExpr.replace('let world', 'var world') + swell : worldExpr}
+${RANKED_POSITION_WGSL}
   var output: IdVertexOutput;
   output.clipPosition = clipPosition;
   output.textureUv = uv;
@@ -67,14 +69,16 @@ fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n  
 
 function objectIdPipeline(renderer, batch) {
   const { deformed, frontFace, cullMode } = batch;
-  const key = `${deformed ? 1 : 0}:${frontFace}:${cullMode}`;
+  const surface = batch.water?.surface === true;
+  const key = `${surface}:${deformed ? 1 : 0}:${frontFace}:${cullMode}`;
   const cache = renderer.objectIdPipelines ??= new Map();
   if (cache.has(key)) return cache.get(key);
   const device = renderer.device;
   const layouts = renderer.layouts;
   const bindGroupLayouts = [layouts.skyFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
   if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
-  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled }) });
+  const swell = surface ? renderer.waterModule.waterShaderParts({ surface }).vertexDisplace : '';
+  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell }) });
   const pipeline = device.createRenderPipeline({
     label: 'glaze-webgpu-object-id-pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts }),
@@ -92,7 +96,10 @@ function objectIdPipeline(renderer, batch) {
 async function ensureObjectIds(renderer) {
   if (renderer.objectIdCache?.parts === renderer.sceneParts.length && renderer.objectIdCache.batches === renderer.batches) return renderer.objectIdCache;
   const { groupParts } = await import('./renderer.js');
-  const order = objectIdOrder(renderer.sceneParts, groupParts, renderer.batching !== false);
+  const order = objectIdOrder(renderer.sceneParts, groupParts, renderer.batching !== false).filter(index => {
+    const material = renderer.sceneParts[index].material;
+    return material?.alphaMode !== 'add' && !(renderer.frameFlush?.mode && material?.transmission > 0);
+  });
   const idByScene = new Map(order.map((sceneIndex, index) => [sceneIndex, index + 1]));
   const orderedParts = order.map(sceneIndex => renderer.sceneParts[sceneIndex]);
   const usage = gpuBufferUsageFlags();
@@ -128,6 +135,8 @@ export async function webGpuObjectIdTable(renderer) {
  */
 export async function readWebGpuObjectIds(renderer, frame) {
   await ensureObjectIds(renderer);
+  uploadCrowdPoses(renderer, frame);
+  if (renderer.waterModule || renderer.frameFlush?.mode) updateWaterRanks(renderer, frame);
   // The planes reach the GPU in render() and here, whichever comes first; a moved plane also changes the next frame's shadow map.
   if (renderer.clip.update(renderer.batches)) renderer.shadowsDirty = true;
   const device = renderer.device;
@@ -138,6 +147,7 @@ export async function readWebGpuObjectIds(renderer, frame) {
   applyProjection(projection, renderer.withFittedNear({ projection: 'perspective', ...frame }), width / height, { world: renderer.world });
   const viewProjection = mat4.multiply(mat4.create(), projection, view);
   device.queue.writeBuffer(renderer.frameUniformBuffer, 0, new Float32Array(viewProjection));
+  if (renderer.waterModule) device.queue.writeBuffer(renderer.frameUniformBuffer, (FRAME_UNIFORM_OFFSETS.skyTopAndTime + 3) * 4, new Float32Array([frame.time ?? 0]));
 
   const textureUsage = gpuTextureUsageFlags();
   const color = device.createTexture({ label: 'glaze-webgpu-object-id-color', size: [width, height, 1], format: 'rgba8unorm', usage: textureUsage.RENDER_ATTACHMENT | (textureUsage.COPY_SRC ?? 0x01) });
@@ -151,8 +161,8 @@ export async function readWebGpuObjectIds(renderer, frame) {
     depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
   });
   pass.setBindGroup(0, renderer.skyFrameBindGroup);
-  for (const batch of renderer.batches) {
-    if (!batch.parts.some(partTakesObjectId)) continue;
+  for (const batch of renderer.rankedBatches ?? renderer.batches) {
+    if ((renderer.frameFlush?.mode && batch.glass) || !batch.parts.some(partTakesObjectId)) continue;
     batch.parts.forEach((part, slot) => { batch.objectIdValues[slot * 2 + 1] = idPassAlphaFactor(part); });
     device.queue.writeBuffer(batch.objectIdBuffer, 0, batch.objectIdValues);
     pass.setPipeline(objectIdPipeline(renderer, batch));
@@ -162,7 +172,7 @@ export async function readWebGpuObjectIds(renderer, frame) {
     pass.setVertexBuffer(0, batch.positionBuffer);
     pass.setVertexBuffer(1, batch.secondBaseUv ? batch.lightUvBuffer : batch.uvBuffer);
     pass.setIndexBuffer(batch.indexBuffer, 'uint32');
-    pass.drawIndexed(batch.indexCount, batch.instanceCount, 0, 0, 0);
+    drawRanked(pass, batch, batch.instanceCount, 0);
   }
   pass.end();
   encoder.copyTextureToBuffer({ texture: color }, { buffer: readback, bytesPerRow }, [width, height, 1]);

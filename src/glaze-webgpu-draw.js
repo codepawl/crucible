@@ -1,3 +1,4 @@
+import { drawRanked } from './glaze-webgpu-flush.js';
 import { LIGHT_UV_LOCATION } from './glaze-webgpu-light-map.js';
 
 // The indexed draw the WebGPU Glaze passes share: bind the vertex streams a pass reads, then draw `instanceCount` instances from `firstInstance`.
@@ -20,5 +21,6 @@ export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance
     if (groundVisibility) pass.setVertexBuffer(slot + Number(withTangent) + Number(withColor), geometry.skyVisibilityBuffer);
   }
   pass.setIndexBuffer(geometry.indexBuffer, 'uint32');
+  if (withNormal) return drawRanked(pass, geometry, instanceCount, firstInstance);
   pass.drawIndexed(geometry.indexCount, instanceCount, 0, 0, firstInstance);
 }

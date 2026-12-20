@@ -84,6 +84,7 @@ const segments = detail(3, 2048);
 const ring = z.array(point2).min(3).max(4096);
 const skinSpec = z.strictObject({
   armature: identifier.describe('ID of an entry in recipe armatures.'),
+  preserveVolume: z.boolean().optional().describe('Keep the width of twisted limbs with dual quaternion skinning.'),
   maxInfluences: z.number().int().min(1).max(4).optional().describe('Bones that move one vertex. Defaults to 4.'),
   maxDistance: positive.optional().describe('Metres from the nearest bone beyond which a vertex counts as unweighted in scene_inspect rig. Defaults to a quarter of the rig size.'),
 }).describe('Bind this mesh node to an armature with automatic weights: each vertex follows its nearest bones, by distance to the bone segments. Needs the armature at rest where the mesh is.');
@@ -119,7 +120,7 @@ const nodeFields = {
   vegetation: placedVegetation.optional(),
   clutter: placedClutter.optional(),
   grass: placedGrass.optional(),
-  skin: listed('skin', skinSpec, 'Bind mesh to armature: {armature, maxInfluences, maxDistance}.', coreOf(skinSpec.shape, ['armature'])).optional(),
+  skin: listed('skin', skinSpec, 'Bind mesh to armature: {armature, maxInfluences, maxDistance, preserveVolume}.', coreOf(skinSpec.shape, ['armature'])).optional(),
   decal: z.boolean().optional(),
   billboard: openRecord.optional().describe('Camera-facing plane; topic billboard.'),
   faceImages: z.array(openRecord).max(6).nullable().optional().describe('topic faceImages.'),
@@ -479,7 +480,7 @@ const environment = z.strictObject({
   wetness: z.number().min(0).max(1).nullable().optional().describe('Wet ground: 0 dry, 0.5 damp, 1 soaked; darkens porous surfaces and lowers roughness, metals untouched. null clears.'),
   puddles: z.strictObject({ coverage: bounded(0, 1).optional(), from: z.enum(['height', 'cavity', 'mask']).optional(), mask: z.string().regex(/^[a-f0-9]{64}$/i).optional() }).nullable().optional().describe('Puddles on wet ground: coverage 0 to 1, from "height", "cavity", or "mask" (with catalog image ID mask). Flat water that mirrors the sky.'),
   rain: rain.nullable().optional(),
-  resolveCoplanar: z.union([z.literal('offset'), z.literal(false)]).optional().describe("Flush faces are ranked at draw time by default ('offset'); false opts out."),
+  resolveCoplanar: z.union([z.enum(['offset', 'realtime', 'accurate']), z.literal(false)]).optional().describe('Depth ordering. WebGL2 offers realtime or accurate. Default offset. Disable with false.'),
   viewTransform: z.enum(VIEW_TRANSFORM_NAMES).optional().describe('Display transform, agx or standard to compare with Blender.'),
   look: catalogReference([...LOOK_NAMES, ...BUNDLED_CUBE_LOOK_NAMES], '.cube').nullable().optional().describe('Look preset or .cube; scene_capabilities catalogLooks. null clears.'),
   clay: z.boolean().optional().describe('Matte warm clay override for form checks.'),

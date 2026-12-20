@@ -1,7 +1,8 @@
 import './support/load-agent-scene-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findFlushPairs } from '../src/flush-search.js';
+import { findFlushPairs, findFlushPairsSteps } from '../src/flush-search.js';
+import { drainSteps } from '../src/flush-search-runner.js';
 import { forgetSearch } from '../src/flush-search-reuse.js';
 import { markLiveGeometry } from '../src/live-geometry.js';
 
@@ -71,6 +72,19 @@ function assertColdEqual(incremental, parts, options, label) {
   assert.deepEqual(summaryOf(incremental), summaryOf(cold), label);
   return cold;
 }
+
+test('the pose sweep finds the same overlaps as the static search along all three axes', () => {
+  for (let axis = 0; axis < 3; axis++) {
+    const parts = [boxPart('wall', 0, 0, 0), boxPart('sign', 0, 0, 0), boxPart('far', 0, 0, 0)];
+    parts[1].matrix[12 + axis] = 0.0015;
+    parts[2].matrix[12 + axis] = 4;
+    const posed = drainSteps(findFlushPairsSteps(parts, {}, true));
+    assert.ok(posed.pairs.length > 0);
+    assertColdEqual(posed, parts, {}, 'axis ' + axis);
+    const limited = drainSteps(findFlushPairsSteps(parts, { pairBudget: 1 }, true));
+    assert.equal(limited.truncated, true);
+  }
+});
 
 function walkEdits(seed, stepCount, options) {
   const random = seededRandom(seed);

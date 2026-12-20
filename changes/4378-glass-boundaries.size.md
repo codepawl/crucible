@@ -1,0 +1,4 @@
+- entry:coplanar-overlap: Share mesh acceleration structures and prepare open glass boundaries in both modes
+- scene:agent-scene: Keep the ray continuation state consistent across depth passes
+- scene:agent-scene+lazy: Trace overlapping dielectrics and resume long rays on both GPU backends
+- goal:agent-scene: Carry the glass work state across passes without a CPU readback

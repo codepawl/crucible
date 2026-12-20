@@ -1,0 +1,1 @@
+- Transparent films stay visible on solid surfaces, and moving meshes keep small contacts when their combined size exceeds the frame budget (#4378)
