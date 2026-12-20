@@ -842,21 +842,24 @@ export async function runAgentSession(options, {
     const sessionReady = routePlan.routes[0]?.managedProxy
       ? getValidAccessToken({ environment, storeOptions: mergedStoreOptions, fetchImplementation, now }).catch(() => null)
       : null;
-    mcpClient = await createMcpClient({
-      backend: options.backend,
-      jobsDir: options.jobs ?? temporaryJobsDirectory ?? undefined,
-      tools: toolSelection.allowAll ? 'full' : toolSelection.allowedNames.join(','),
-      assetsDir: options.assets ?? undefined,
-      packsDir: options.packs ?? undefined,
-      audioDir: options.audio ?? undefined,
-      memoryMiB: options.memory ?? undefined,
-      gpuQueue: options.gpuQueue ?? undefined,
-      // The scene server and the browser it starts render scenes; model keys and the session token stay in this process.
-      environment: { ...withoutCredentialVariables(environment, [...routePlan.routes, ...storedProviderProfiles]), [BRANCHES_FILE_ENVIRONMENT_VARIABLE]: branchesFilePathFor(options.outPath) },
-      ...mcpClientOptions,
-    });
-
-    await sessionReady;
+    try {
+      mcpClient = await createMcpClient({
+        backend: options.backend,
+        jobsDir: options.jobs ?? temporaryJobsDirectory ?? undefined,
+        tools: toolSelection.allowAll ? 'full' : toolSelection.allowedNames.join(','),
+        assetsDir: options.assets ?? undefined,
+        packsDir: options.packs ?? undefined,
+        audioDir: options.audio ?? undefined,
+        memoryMiB: options.memory ?? undefined,
+        gpuQueue: options.gpuQueue ?? undefined,
+        // The scene server and the browser it starts render scenes; model keys and the session token stay in this process.
+        environment: { ...withoutCredentialVariables(environment, [...routePlan.routes, ...storedProviderProfiles]), [BRANCHES_FILE_ENVIRONMENT_VARIABLE]: branchesFilePathFor(options.outPath) },
+        ...mcpClientOptions,
+      });
+    } finally {
+      // A failed startup must not leave a session file write racing the caller's cleanup.
+      await sessionReady;
+    }
     const enabledToolSet = new Set((mcpClient.tools ?? []).map(tool => tool.name));
     trace(`scene server ready in ${Math.round(performance.now() - serverStartedAt)} ms with ${enabledToolSet.size} tools`);
     let openingText = promptText;
