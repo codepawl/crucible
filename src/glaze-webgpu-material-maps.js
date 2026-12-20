@@ -13,6 +13,7 @@ export const MATERIAL_MAP_PARAMETER_FLOATS = 28;
 export const DETAIL_PARAMETER_OFFSET = 16;
 const MAXIMUM_ANISOTROPY = 16;
 const LINEAR_MIPMAP_NEAREST = 9985;
+const NEAREST = 9728;
 const MAXIMUM_BAKED_ALPHA = 254;
 
 const WRAP_MODES = Object.freeze({ 10497: 'repeat', 33071: 'clamp-to-edge', 33648: 'mirror-repeat' });
@@ -45,21 +46,25 @@ export function hasMaterialMaps(material) {
 }
 
 /** The reason one descriptor cannot be drawn exactly as WebGL2 draws it, or null. */
-export function materialMapRefusal(descriptor) {
+export function materialMapRefusal(descriptor, maxAnisotropy = MAXIMUM_ANISOTROPY) {
   if (isEmpty(descriptor)) return null;
   if (descriptor.image?.compressed) return 'precompressed (KTX2) texture images require WebGL2 (#4360)';
   if ((descriptor.uvChannel ?? 0) !== 0) return 'a texture on UV channel 1 requires WebGL2 (#4360)';
-  if (descriptor.minFilter === LINEAR_MIPMAP_NEAREST) return 'minFilter LINEAR_MIPMAP_NEAREST needs anisotropic filtering that WebGPU only allows with linear mip filtering (#4360)';
-  if (!isEmpty(descriptor.minFilter) && MIN_FILTERS[descriptor.minFilter] === undefined) return 'an unknown minFilter requires WebGL2 (#4360)';
+  // WebGL2 applies anisotropy only when both spatial filters are linear.
+  // WebGPU also requires a linear mip filter for anisotropy above one.
+  if (descriptor.minFilter === LINEAR_MIPMAP_NEAREST && descriptor.magFilter !== NEAREST && maxAnisotropy > 1) {
+    return 'LINEAR_MIPMAP_NEAREST with linear magnification needs maxAnisotropy 1 on WebGPU (#4360)';
+  }
+  if (!isEmpty(descriptor.minFilter) && (!Number.isInteger(descriptor.minFilter) || !MIN_FILTERS[descriptor.minFilter])) return 'an unknown minFilter requires WebGL2 (#4360)';
   if (!isEmpty(descriptor.magFilter) && ![9728, 9729].includes(descriptor.magFilter)) return 'an unknown magFilter requires WebGL2 (#4360)';
   for (const wrap of [descriptor.wrapS, descriptor.wrapT]) {
-    if (!isEmpty(wrap) && WRAP_MODES[wrap] === undefined) return 'an unknown texture wrap mode requires WebGL2 (#4360)';
+    if (!isEmpty(wrap) && (!Number.isInteger(wrap) || !WRAP_MODES[wrap])) return 'an unknown texture wrap mode requires WebGL2 (#4360)';
   }
   return null;
 }
 
-/** GPUSamplerDescriptor of a texture descriptor. A smoothly filtered, mipmapped texture gets the same 16x anisotropy WebGL2 applies. */
-export function textureSamplerDescriptor(descriptor) {
+/** GPUSamplerDescriptor of a texture descriptor. A smoothly filtered, mipmapped texture gets the same anisotropy WebGL2 applies. */
+export function textureSamplerDescriptor(descriptor, maxAnisotropy = MAXIMUM_ANISOTROPY) {
   const [minFilter, mipmapFilter] = MIN_FILTERS[descriptor?.minFilter ?? 9987];
   const magFilter = (descriptor?.magFilter ?? 9729) === 9728 ? 'nearest' : 'linear';
   const smooth = minFilter === 'linear' && magFilter === 'linear' && mipmapFilter === 'linear';
@@ -69,7 +74,7 @@ export function textureSamplerDescriptor(descriptor) {
     magFilter,
     minFilter,
     mipmapFilter: mipmapFilter ?? 'nearest',
-    ...(smooth ? { maxAnisotropy: MAXIMUM_ANISOTROPY } : {}),
+    ...(smooth ? { maxAnisotropy } : {}),
   };
 }
 
@@ -254,7 +259,7 @@ function generateMipChain(device, texture, format, width, height, spread) {
  * (`image` is a canvas, bitmap, image element or `{ width, height, data }`), or the older `{ width, height, data }` base map.
  * Returns `{ texture, sampler, bytes }` or null when the descriptor holds no pixels.
  */
-export function uploadMaterialMapTexture(device, descriptor, { isNormalMap = false } = {}) {
+export function uploadMaterialMapTexture(device, descriptor, { isNormalMap = false, maxAnisotropy } = {}) {
   const { width, height } = descriptorSize(descriptor);
   if (!(width > 0 && height > 0)) return null;
   const format = textureFormatFor(descriptor);
@@ -280,5 +285,5 @@ export function uploadMaterialMapTexture(device, descriptor, { isNormalMap = fal
     else generateMipChain(device, texture, format, width, height, bakesNormalSpread(descriptor, isNormalMap));
   }
   const bytes = Math.round(width * height * 4 * (levels > 1 ? 4 / 3 : 1));
-  return { texture, sampler: device.createSampler(textureSamplerDescriptor(descriptor)), bytes };
+  return { texture, sampler: device.createSampler(textureSamplerDescriptor(descriptor, maxAnisotropy)), bytes };
 }

@@ -558,6 +558,9 @@ export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
+  frames.push({ name: 'tex-nearest-mag', recipe: plainPbrScene(), time: 0, textures: 'tex-nearest-mag' });
+  frames.push({ name: 'tex-nearest-mip', recipe: plainPbrScene(), time: 0, textures: 'tex-nearest-mip', patch: { rendererOptions: { maxAnisotropy: 1 } } });
+  frames.push({ name: 'tex-anisotropy', recipe: plainPbrScene(), time: 0, textures: 'tex-all', patch: { rendererOptions: { maxAnisotropy: 4 } } });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
   frames.push(vertexColourLampFrame(frames));
   for (const scene of WET_TEXTURE_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, textures: scene.textures });

@@ -364,3 +364,18 @@ test('a drawn post effect needs an hdr renderer', () => {
   assert.match(verdict.reason, /hdr: true \(#4361\)$/);
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { bloom: { strength: 0 }, saturation: 1 } }, { hdr: false }).supported, true);
 });
+
+test('nearest mip selection can run on WebGPU when the sampler needs no anisotropy', () => {
+  const image = { width: 4, height: 4 };
+  const map = { image, minFilter: 9985, colorSpace: 'linear' };
+  for (const field of ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap', 'detailNormalMap']) {
+    const parts = [{ ...plainPart, material: { ...plainPart.material, [field]: map } }];
+    assert.equal(supportsWebGpuGlazeScene(parts, { maxAnisotropy: 1 }).supported, true, field);
+    assert.match(supportsWebGpuGlazeScene(parts, { maxAnisotropy: 2 }).reason, /LINEAR_MIPMAP_NEAREST/);
+    parts[0].material[field] = { ...map, magFilter: 9728 };
+    assert.equal(supportsWebGpuGlazeScene(parts).supported, true, field);
+  }
+  for (const maxAnisotropy of [0, 1.5, 17, null, '2']) {
+    assert.match(supportsWebGpuGlazeScene([plainPart], { maxAnisotropy }).reason, /maxAnisotropy/);
+  }
+});
