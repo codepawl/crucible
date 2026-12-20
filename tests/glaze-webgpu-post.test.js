@@ -8,7 +8,13 @@ import { bloomMipDimensions, bloomPyramidPlan } from '../src/bloom-pyramid-plan.
 import { bloomMipDimensions as exportedMipDimensions, bloomPyramidPlan as exportedPlan } from '../src/bloom-pyramid.js';
 import { createWebGpuBloomShader } from '../src/glaze-webgpu-bloom-shader.js';
 import { AUTO_EXPOSURE_SCALE_OFFSET, POST_UNIFORM_FLOATS, WebGpuBloomChain, packBloomPassUniforms, packPostUniforms, webGpuDitherActive, webGpuPostEffectsActive } from '../src/glaze-webgpu-post.js';
+import { packLookTextureBytes, resolveWebGpuLook } from '../src/glaze-webgpu-look.js';
+import { createWebGpuOverlayShader } from '../src/glaze-webgpu-overlay.js';
+import { float16ToFloat32, validateReadRegion } from '../src/glaze-webgpu-float-output.js';
+import { createWebGpuDepthResolveShader } from '../src/glaze-webgpu-depth-readback.js';
 import { createWebGpuPostShader } from '../src/glaze-webgpu-shaders.js';
+import { registerCatalogLook } from '../src/look-catalog.js';
+import { parseCube } from '../src/view-transform.js';
 
 test('the WebGL2 bloom module re-exports the shared pyramid plan', () => {
   assert.equal(exportedMipDimensions, bloomMipDimensions);
@@ -219,6 +225,128 @@ test('direct transparent rendering clears alpha with and without MSAA (#4361)', 
       } finally {
         renderer.dispose();
       }
+    }
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('post shader places linearOutput before tone mapping and look after grain before fade and dither (#4361)', () => {
+  const shader = createWebGpuPostShader({ viewTransform: 'aces' });
+  const order = [
+    'bloomTexture, frameSampler',
+    'post.resolution.w > 0.5',
+    'post.exposure.x',
+    'selectedViewTransform(color)',
+    'floor(post.finish.z * 24.0)',
+    'post.resolution.z > 0.5',
+    'textureSampleLevel(lookTexture, frameSampler, lookCoordinate, 0.0)',
+    '1.0 - post.exposure.z',
+    'outputDither(glPixel',
+  ];
+  let previous = -1;
+  for (const marker of order) {
+    const position = shader.indexOf(marker, previous + 1);
+    assert.ok(position > previous, marker);
+    previous = position;
+  }
+  const uniforms = packPostUniforms(new Float32Array(POST_UNIFORM_FLOATS), {
+    width: 16, height: 8, effects: resolveEffects({}), hasLook: true, linearOutput: true,
+  });
+  assert.deepEqual([...uniforms.slice(0, 4)], [16, 8, 1, 1]);
+  assert.equal(webGpuPostEffectsActive(resolveEffects({}), { linearOutput: true }), true);
+  assert.equal(webGpuPostEffectsActive(resolveEffects({}), {}, { hasLook: true }), true);
+});
+
+test('look LUT resolver supports named looks, catalog cubes and parsed tables and rejects invalid inputs (#4361)', () => {
+  assert.equal(resolveWebGpuLook(null), null);
+  const warm = resolveWebGpuLook('warm');
+  assert.equal(warm.size, 17);
+  const bytes = packLookTextureBytes(warm);
+  assert.equal(bytes.length, 17 ** 3 * 4);
+  assert.equal(bytes[3], 255);
+  const identityText = 'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n';
+  const parsed = parseCube(identityText);
+  assert.equal(resolveWebGpuLook(parsed), parsed);
+  registerCatalogLook('noir', parsed);
+  assert.equal(resolveWebGpuLook('noir'), parsed);
+  assert.throws(() => resolveWebGpuLook({ size: 1, data: new Float32Array(3) }), /parseCube/);
+  assert.throws(() => resolveWebGpuLook({}), /parseCube/);
+});
+
+test('float16 decoder and read region validation match IEEE 754 and float-output bounds (#4361)', () => {
+  assert.equal(float16ToFloat32(0x0000), 0);
+  assert.equal(float16ToFloat32(0x3c00), 1);
+  assert.equal(float16ToFloat32(0x4000), 2);
+  assert.equal(float16ToFloat32(0x3800), 0.5);
+  assert.equal(float16ToFloat32(0xc000), -2);
+  assert.equal(float16ToFloat32(0x7c00), Infinity);
+  assert.ok(Number.isNaN(float16ToFloat32(0x7e00)));
+  assert.ok(Math.abs(float16ToFloat32(0x0001) - 2 ** -24) < 1e-12);
+  assert.deepEqual(validateReadRegion(16, 8), { x: 0, y: 0, width: 16, height: 8 });
+  assert.throws(() => validateReadRegion(0, 8), /positive integers/);
+  assert.throws(() => validateReadRegion(16, 8, { x: 0, y: 0, width: 1.5, height: 4 }), /integer/);
+  assert.throws(() => validateReadRegion(16, 8, { x: 10, y: 0, width: 8, height: 4 }), /outside/);
+});
+
+test('WebGPU renderer syncs looks, composites overlays, reads float pixels and reads depth (#4361)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const renderer = await createGlazeRenderer(mock.canvas, [], { hdr: true, depth: true, look: 'warm', ground: false, samples: 4 });
+    try {
+      assert.equal(renderer.depth, true);
+      assert.ok(renderer.depthTexture !== null);
+      assert.equal(renderer.look?.size, 17);
+      assert.ok(mock.created.writeTextures.some(write => write.label === 'glaze-webgpu-look'));
+
+      const frame = { eye: [0, 2, 6], target: [0, 0.5, 0], fov: 45 };
+      renderer.render(frame);
+      const opaque = mock.created.renderPasses.find(pass => pass.label === 'glaze-webgpu-opaque-pass');
+      assert.equal(opaque.depthStoreOp, 'store');
+
+      // Dynamic per-frame look switching uploads the new LUT without rebuilding pipelines.
+      renderer.render({ ...frame, environment: { look: 'cool' } });
+      assert.equal(renderer.lookSource, 'cool');
+
+      // 2D overlay compositing uploads premultiplied pixels and draws with loadOp load.
+      const overlayCanvas = { width: 640, height: 360 };
+      renderer.drawOverlayCanvas(overlayCanvas, { brightness: 0.75, dipColour: [0.2, 0.1, 0] });
+      assert.equal(mock.created.externalImageCopies.length, 1);
+      assert.equal(mock.created.externalImageCopies[0].premultipliedAlpha, true);
+      assert.ok(createWebGpuOverlayShader().includes('overlay.rgb * alpha'));
+      assert.ok(mock.created.renderPasses.some(pass => pass.label === 'glaze-webgpu-overlay-pass'));
+
+      // Float output readback renders linearOutput into an rgba16float target and copies the requested region.
+      const linearPixels = await renderer.readFloatPixels({ ...frame, linearOutput: true }, { x: 2, y: 4, width: 8, height: 6 });
+      assert.ok(linearPixels instanceof Float32Array);
+      assert.equal(linearPixels.length, 8 * 6 * 4);
+      assert.ok(mock.created.textureToBufferCopies.some(copy => copy.label === 'glaze-webgpu-float-output' && copy.origin[0] === 2 && copy.origin[1] === 4));
+
+      // Depth readback resolves sample 0 of the depth buffer into r32float and returns a Float32Array.
+      assert.match(createWebGpuDepthResolveShader({ multisampled: true }), /texture_depth_multisampled_2d/);
+      assert.match(createWebGpuDepthResolveShader({ multisampled: false }), /texture_depth_2d/);
+      const depthValues = await renderer.readDepth({ x: 0, y: 0, width: 8, height: 6 });
+      assert.ok(depthValues instanceof Float32Array);
+      assert.equal(depthValues.length, 8 * 6);
+      assert.ok(mock.created.textureToBufferCopies.some(copy => copy.label === 'glaze-webgpu-depth-resolve-texture'));
+    } finally {
+      renderer.dispose();
+    }
+
+    // Without depth or HDR, readDepth and readFloatPixels throw clear messages.
+    const plain = await createGlazeRenderer(mock.canvas, [], { hdr: false, depth: false, ground: false });
+    try {
+      assert.equal(plain.depthTexture, null);
+      await assert.rejects(() => plain.readDepth(), /depth: true/);
+      await assert.rejects(() => plain.readFloatPixels({ eye: [0, 2, 6] }), /hdr: true/);
+      assert.throws(() => plain.render({ eye: [0, 2, 6], linearOutput: true }), /hdr: true/);
+      assert.throws(() => plain.render({ eye: [0, 2, 6], environment: { look: 'warm' } }), /hdr: true/);
+    } finally {
+      plain.dispose();
     }
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });

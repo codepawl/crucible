@@ -19,6 +19,10 @@ import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-cat
 import { parseRadianceHdr } from '../src/hdri.js';
 import { parseCube } from '../src/view-transform.js';
 import { installRenderPasses } from '../src/render-passes.js';
+import '../src/linear-output-shader.js';
+import { createFloatOutput, readFloatPixels } from '../src/float-output.js';
+import { paintFrameOverlay } from '../src/frame-overlay.js';
+import { drawOverlayCanvas } from './frame-compositor.js';
 import { applyParityTextures } from './parity-backends-textures.js';
 
 const SAMPLES = 4;
@@ -148,6 +152,40 @@ function canvasPng(source, width, height, transparent) {
   return copy.toDataURL('image/png').split(',')[1];
 }
 
+function floatPixelsPng(pixels, width, height) {
+  const copy = document.createElement('canvas');
+  copy.width = width;
+  copy.height = height;
+  const context = copy.getContext('2d');
+  const image = context.createImageData(width, height);
+  for (let row = 0; row < height; row++) {
+    const sourceRow = (height - 1 - row) * width * 4;
+    const destinationRow = row * width * 4;
+    for (let column = 0; column < width; column++) {
+      const source = sourceRow + column * 4;
+      const destination = destinationRow + column * 4;
+      for (let channel = 0; channel < 3; channel++) {
+        const radiance = Math.max(0, pixels[source + channel]);
+        image.data[destination + channel] = Math.round((radiance / (1 + radiance)) * 255);
+      }
+      image.data[destination + 3] = 255;
+    }
+  }
+  context.putImageData(image, 0, 0);
+  return copy.toDataURL('image/png').split(',')[1];
+}
+
+function compositeParityOverlay(backend, renderer, canvas, overlay, fade, width, height) {
+  const surface = document.createElement('canvas');
+  surface.width = width;
+  surface.height = height;
+  const scratch = document.createElement('canvas');
+  paintFrameOverlay(surface.getContext('2d'), overlay, { width, height, scratch });
+  const options = { brightness: 1 - (fade ?? 0) };
+  if (backend === 'webgpu') renderer.drawOverlayCanvas(surface, options);
+  else drawOverlayCanvas(canvas, surface, options);
+}
+
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
@@ -175,9 +213,46 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   try {
     // A warm-up frame draws first from another view at an earlier time, so an adapting effect (auto exposure) arrives at the frame with history.
     if (warmup) renderer.render({ ...frame, ...warmup });
-    renderer.render(frame);
-    // The canvas is copied before the readback awaits, because a WebGPU canvas is blank once the page yields.
-    const png = canvasPng(canvas, width, height, options.transparent);
+    let png;
+    if (frame.linearOutput) {
+      let pixels;
+      if (backend === 'webgpu') {
+        pixels = await renderer.readFloatPixels(frame);
+      } else {
+        const floatTarget = createFloatOutput(renderer.context, width, height);
+        try {
+          renderer.render({ ...frame, outputFramebuffer: floatTarget.framebuffer });
+          pixels = readFloatPixels(renderer.context, floatTarget.framebuffer, width, height);
+        } finally {
+          floatTarget.dispose();
+        }
+      }
+      let peak = 0;
+      for (let index = 0; index < pixels.length; index += 4) {
+        peak = Math.max(peak, pixels[index], pixels[index + 1], pixels[index + 2]);
+      }
+      if (!(peak > 1)) throw new Error(`Linear output on ${backend} stayed at or below 1 (${peak}).`);
+      png = floatPixelsPng(pixels, width, height);
+    } else {
+      renderer.render(frame);
+      if (scene.environment.frameOverlay) {
+        compositeParityOverlay(backend, renderer, canvas, scene.environment.frameOverlay, frame.fade, width, height);
+      }
+      // The canvas is copied before the readback awaits, because a WebGPU canvas is blank once the page yields.
+      png = canvasPng(canvas, width, height, options.transparent);
+      if (backend === 'webgpu' && options.depth) {
+        const depthValues = await renderer.readDepth();
+        let nearHit = 1;
+        let farHit = 0;
+        for (let index = 0; index < depthValues.length; index++) {
+          const value = depthValues[index];
+          if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error(`Invalid depth value ${value} from WebGPU readDepth.`);
+          if (value < nearHit) nearHit = value;
+          if (value > farHit) farHit = value;
+        }
+        if (!(nearHit < 0.99 && farHit === 1)) throw new Error(`Expected geometry and sky depth from WebGPU readDepth, got [${nearHit}, ${farHit}].`);
+      }
+    }
     const autoExposure = backend === 'webgpu' ? await renderer.readAutoExposure() : renderer.autoExposure;
     return { support, png, drawnBy: renderer.constructor.name, autoExposure: autoExposure ?? undefined };
   } finally {

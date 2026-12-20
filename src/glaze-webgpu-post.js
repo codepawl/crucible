@@ -16,9 +16,9 @@ const BLOOM_FORMAT = 'rgba16float';
 // WebGL2 turns the output dither on by itself for a wide bloom, because a wide soft glow bands on 8 bits (src/renderer.js postStepsOf).
 const BLOOM_DITHER_RADIUS = 1.5;
 
-/** True when the frame needs more than the plain tone map: depth of field, occlusion, bloom, a grade, a vignette, grain or dither. All of them read the HDR frame. */
-export function webGpuPostEffectsActive(effects, frame = {}) {
-  return Boolean(frame.fade || frame.monochrome || frame.cinematic)
+/** True when the frame needs more than the plain tone map: depth of field, occlusion, bloom, a grade, a look, linear output, a vignette, grain or dither. All of them read the HDR frame. */
+export function webGpuPostEffectsActive(effects, frame = {}, { hasLook = false } = {}) {
+  return Boolean(frame.fade || frame.monochrome || frame.cinematic || frame.linearOutput || hasLook)
     || isDepthOfFieldActive(effects) || isAmbientOcclusionActive(effects) || isBloomActive(effects) || isDitherActive(effects)
     || effects.saturation !== 1 || effects.contrast !== 1 || effects.temperature !== 0 || effects.vignette !== 0 || effects.grain !== 0;
 }
@@ -27,12 +27,12 @@ export function webGpuDitherActive(effects) {
   return isDitherActive(effects) || (isBloomActive(effects) && effects.bloom.radius > BLOOM_DITHER_RADIUS);
 }
 
-/** The post pass uniforms: resolution, then the grade (saturation, contrast, temperature, vignette), then grain, bloom strength, time and the dither switch, then the occlusion strength and its texel size. */
-export function packPostUniforms(target, { width, height, effects, time = 0, frame = {} }) {
+/** The post pass uniforms: resolution plus look and linear flags, then the grade (saturation, contrast, temperature, vignette), then grain, bloom strength, time and the dither switch, then the occlusion strength and its texel size. */
+export function packPostUniforms(target, { width, height, effects, time = 0, frame = {}, hasLook = false, linearOutput = false }) {
   target[0] = width;
   target[1] = height;
-  target[2] = 0;
-  target[3] = 0;
+  target[2] = hasLook ? 1 : 0;
+  target[3] = linearOutput ? 1 : 0;
   target[4] = effects.saturation;
   target[5] = effects.contrast;
   target[6] = effects.temperature;

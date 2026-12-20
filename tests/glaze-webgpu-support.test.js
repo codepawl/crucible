@@ -83,12 +83,13 @@ test('every environment key the renderer, the lighting state and the recipe reso
   assertClassified('environment keys', names, WEBGPU_ENVIRONMENT_RULES);
 });
 
-test('environments carrying puddles or a frame overlay are refused', () => {
-  for (const environment of [{ wetness: 0.5, puddles: { coverage: 0.3 } }, { puddles: { coverage: 0.3, from: 'height' } }, { puddles: { coverage: 0.3 } }, { frameOverlay: { text: [{ text: 'TITLE' }] } }]) {
+test('environments carrying puddles are refused while frameOverlay is allowed', () => {
+  for (const environment of [{ wetness: 0.5, puddles: { coverage: 0.3 } }, { puddles: { coverage: 0.3, from: 'height' } }, { puddles: { coverage: 0.3 } }]) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { environment });
     assert.equal(verdict.supported, false, Object.keys(environment).join());
     assert.match(verdict.reason, /\(#\d{4}\)$/);
   }
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { frameOverlay: { text: [{ text: 'TITLE' }] } } }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { fogDensity: 0.02, fogColor: [0.4, 0.5, 0.6], wetness: 0, sky: {} } }).supported, true);
 });
 
@@ -191,12 +192,17 @@ test('clip planes on the renderer and on a part are drawn (#4362)', () => {
 });
 
 test('options outside the allowlist are refused with the issue that ports them', () => {
-  const refusedOptions = { denseSamples: 2, shading: 'flat', look: {}, reversedDepth: true, benchmark: true, depth: true, samples: 8, passes: [() => {}] };
+  const refusedOptions = { denseSamples: 2, shading: 'flat', reversedDepth: true, benchmark: true, samples: 8, passes: [() => {}] };
   for (const [name, value] of Object.entries(refusedOptions)) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { [name]: value });
     assert.equal(verdict.supported, false, name);
     assert.match(verdict.reason, /\(#\d{4}\)$/, name);
   }
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { depth: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { hdr: true, look: 'warm' }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { hdr: true, environment: { look: 'warm' } }).supported, true);
+  assert.match(supportsWebGpuGlazeScene([plainPart], { hdr: false, look: 'warm' }).reason, /hdr: true.*#4361/);
+  assert.match(supportsWebGpuGlazeScene([plainPart], { hdr: false, environment: { look: 'warm' } }).reason, /hdr: true.*#4361/);
   const declared = Object.assign(() => {}, { backends: ['webgl2', 'webgpu'] });
   assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, false, 'no pass runs on WebGPU yet, even one that declares it');
   assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [] }).supported, true);
@@ -314,19 +320,19 @@ test('a reflection probe draws on WebGPU and a malformed one is refused with #43
 });
 
 test('frames carrying fields the WebGPU renderer does not read are refused', () => {
-  for (const field of ['pass', 'wind', 'reflectionTarget', 'outputFramebuffer', 'linearOutput']) {
+  for (const field of ['pass', 'wind', 'reflectionTarget', 'outputFramebuffer']) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], [field]: {} });
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
 });
 
-test('frame colour controls need HDR except for a flat clear colour (#4361)', () => {
-  for (const frame of [{ fade: 0.5 }, { monochrome: 0.25 }, { cinematic: true }, { effects: { bloom: { strength: 1, keepHue: true } } }]) {
+test('frame colour controls, linearOutput and look need HDR except for a flat clear colour (#4361)', () => {
+  for (const frame of [{ fade: 0.5 }, { monochrome: 0.25 }, { cinematic: true }, { linearOutput: true }, { environment: { look: 'warm' } }, { effects: { bloom: { strength: 1, keepHue: true } } }]) {
     assert.equal(supportsWebGpuGlazeFrame(frame, { hdr: true }).supported, true);
     assert.match(supportsWebGpuGlazeFrame(frame, { hdr: false }).reason, /hdr: true.*#4361/);
   }
-  const neutral = { fade: 0, monochrome: 0, cinematic: false, flatBackground: [0, 0.2, 1] };
+  const neutral = { fade: 0, monochrome: 0, cinematic: false, linearOutput: false, flatBackground: [0, 0.2, 1] };
   assert.equal(supportsWebGpuGlazeFrame(neutral, { hdr: false }).supported, true);
 });
 

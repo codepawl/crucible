@@ -1119,7 +1119,7 @@ export function createWebGpuPostShader({ viewTransform = 'aces', transparent = f
   const transformWgsl = requireViewTransform(viewTransform);
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
-// resolution: width, height. grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
+// resolution: width, height, hasLook (0 or 1), linearOutput (0 or 1). grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
 // occlusion: strength, then the texel size of the half-resolution occlusion target. exposure: the auto exposure scale (1 when off), then monochrome, fade and bloom.keepHue.
 struct PostUniforms {
   resolution: vec4<f32>,
@@ -1131,6 +1131,7 @@ struct PostUniforms {
 @group(0) @binding(2) var<uniform> post: PostUniforms;
 @group(0) @binding(3) var bloomTexture: texture_2d<f32>;
 @group(0) @binding(4) var occlusionTexture: texture_2d<f32>;
+@group(0) @binding(5) var lookTexture: texture_3d<f32>;
 ${transformWgsl}
 ${FULLSCREEN_TRIANGLE_WGSL}
 fn luminance(color: vec3<f32>) -> f32 {
@@ -1167,6 +1168,11 @@ ${transparent ? STRAIGHT_COLOR : FILTERED_COLOR}  if (post.occlusion.x > 0.0) {
   if (post.finish.y > 0.0) {
     bloomLight = textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
     color += bloomLight;
+  }
+  // Linear output (#4361, src/linear-output-shader.js): scene radiance after bloom, with no auto exposure, view transform, look or clamp.
+  if (post.resolution.w > 0.5) {
+    color *= 1.0 - post.exposure.z;
+    return vec4<f32>(${transparent ? 'color * coverage, coverage' : 'color, 1.0'});
   }
   // Auto exposure scales the frame, bloom included, before the tone map (src/auto-exposure.js).
   color = color * post.exposure.x;
@@ -1207,6 +1213,12 @@ ${transparent ? STRAIGHT_COLOR : FILTERED_COLOR}  if (post.occlusion.x > 0.0) {
   let glPixel = vec2<f32>(input.clipPosition.x, post.resolution.y - input.clipPosition.y);
   let grain = fract(sin(dot(glPixel + floor(post.finish.z * 24.0), vec2<f32>(12.9898, 78.233))) * 43758.5453) - 0.5;
   color = color + grain * post.finish.x;
+  // The look LUT runs on display-encoded colour right before alpha, fade and dither (src/view-transform-shader.js).
+  if (post.resolution.z > 0.5) {
+    let lookSize = f32(textureDimensions(lookTexture, 0).x);
+    let lookCoordinate = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * ((lookSize - 1.0) / lookSize) + 0.5 / lookSize;
+    color = textureSampleLevel(lookTexture, frameSampler, lookCoordinate, 0.0).rgb;
+  }
   color *= 1.0 - post.exposure.z;
   if (post.finish.w > 0.5) {
     color = color + outputDither(glPixel, post.finish.z);
