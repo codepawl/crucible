@@ -8,7 +8,7 @@ import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
 import { createAgentScene, AGENT_SCENE_CAPABILITIES } from '../src/agent-scene.js';
 import { AGENT_TOOL_EXAMPLES } from '../scripts/tool-examples.mjs';
 
-const EXAMPLE_TOOLS = ['scene_create', 'scene_apply', 'scene_create_asset', 'scene_render_submit'];
+const EXAMPLE_TOOLS = ['scene_create', 'scene_apply', 'scene_create_asset', 'scene_render_submit', 'scene_look'];
 
 async function connect(context) {
   const runtime = { async close() {}, async capabilities() { return { scene: AGENT_SCENE_CAPABILITIES, phase: 'idle', availableIn: 'test' }; } };

@@ -322,7 +322,7 @@ function batchAlphaState(batch, mode = batch.alphaMode, cutoff = batch.alphaCuto
 }
 
 function requireNewRenderer(reason, part) {
-  throw new Error(`${reason} require a new renderer: ${part.name}`);
+  throw Object.assign(new Error(`${reason} require a new renderer: ${part.name}`), { code: 'RENDERER_REBUILD_REQUIRED' });
 }
 
 // Part or material fields that name their shader feature and switch it on when set.

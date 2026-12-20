@@ -36,7 +36,7 @@ import { MATERIAL_PATTERN_TYPES, MATERIAL_MAPPINGS, LIGHTING_SETUP_NAMES, RENDER
 import { MATERIAL_LAYER_SCALAR_RANGES, MATERIAL_LAYER_COLOR_RANGES, TOON_COLOR_MAXIMUM } from '../src/material-layers.js';
 import { MATERIAL_PRESET_NAMES } from '../src/material-presets.js';
 import { SUBSURFACE_RANGES } from '../src/subsurface-limits.js';
-import { responseFormatField, chosenFormat, conciseReview, conciseJobStatus, conciseJobResult, conciseCapabilities } from './mcp-response-format.mjs';
+import { responseFormatField, chosenFormat, conciseLook, conciseReview, conciseJobStatus, conciseJobResult, conciseCapabilities } from './mcp-response-format.mjs';
 import { resolveAddons } from './mcp-addons.mjs';
 import { createCallLogger, CALL_LOG_ENVIRONMENT_VARIABLE } from './mcp-call-log.mjs';
 import { startUpdateCheck, updateNoticeText, describeUpdateCheck } from '../src/mcp-update-check.js';
@@ -1321,7 +1321,17 @@ export function parseToolSelection(value) {
 }
 
 function selectedToolsInstructions(selectedTools) {
-  return selectedTools ? ` This server lists only these tools: ${selectedTools.join(', ')}. Ignore advice about any other tool.` : '';
+  const has = name => selectedTools.includes(name);
+  const advice = [
+    `This server lists only these tools: ${selectedTools.join(', ')}.`,
+    'Use scene_capabilities with a list of up to 8 topics. Report unavailable features.',
+    'Pass sessionId when several scenes are open.',
+  ];
+  if (has('scene_apply')) advice.push('Batch changes with the current expectedRevision. Check committed before retrying a render error.');
+  if (has('scene_review')) advice.push('Compare up to four poses per grid. Timeline text needs rendered frames.');
+  if (has('scene_render_submit')) advice.push('Check a preview before submitting. Jobs need --jobs and preserve the source pose.');
+  if (has('scene_render_result')) advice.push('Use images:false for paths and response_format:"detailed" for timings.');
+  return advice.join(' ');
 }
 
 // Top-level fields only and loose nested objects: every output schema is sent with tools/list, so it counts against the tool-cost ceilings.
@@ -1499,7 +1509,7 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   const branchInstructions = branches ? ' To try variants, give scene_apply a branch name for each (the scene stays put), compare them in one scene_review with a branch per shot, then keep the best with scene_restore and its branch.' : '';
   installVolumeGridFiles();
   const server = new McpServer({ name: 'crucible-scene', version }, {
-    instructions: 'Start with scene_capabilities. Create a procedural recipe with scene_create, or select a configured GLB digest from scene_asset_catalog and use scene_create_asset. Pass its sessionId to work on several open scenes; without it the last used scene is used. Inspect stable IDs and save a checkpoint before editing. Apply small batches with the current expectedRevision and check committed, revision and renderSucceeded. A committed edit can have a separate renderError; do not retry it with an old revision.'+branchInstructions+' Pass labels: true to scene_look or scene_review to match part names to the image. Use scene_look to judge the actual image, or scene_review with the current expectedRevision to compare independent camera and motion samples in one grid while preserving the source pose. When jobs are configured, scene_render_submit captures an immutable snapshot. Poll scene_render_status, cancel when needed, and retrieve verified local artifact metadata with scene_render_result after completion. Preview rendering and edits pause during a job; source revision and checkpoints survive. Release outputs with scene_render_release. Export the final recipe and dispose the scene when finished. No arbitrary JavaScript, remote URLs or caller-selected output paths are exposed.'+selectedToolsInstructions(selectedTools)+(newerVersion ? updateNoticeText(newerVersion) : '')+setupHealthNoticeText(initialSetupHealth),
+    instructions: (selectedTools ? selectedToolsInstructions(selectedTools) : 'Start with scene_capabilities. Create a procedural recipe with scene_create, or select a configured GLB digest from scene_asset_catalog and use scene_create_asset. Pass its sessionId to work on several open scenes; without it the last used scene is used. Inspect stable IDs and save a checkpoint before editing. Apply small batches with the current expectedRevision and check committed, revision and renderSucceeded. A committed edit can have a separate renderError; do not retry it with an old revision.'+branchInstructions+' Pass labels: true to scene_look or scene_review to match part names to the image. Use scene_look to judge the actual image, or scene_review with the current expectedRevision to compare independent camera and motion samples in one grid while preserving the source pose. When jobs are configured, scene_render_submit captures an immutable snapshot. Poll scene_render_status, cancel when needed, and retrieve verified local artifact metadata with scene_render_result after completion. Preview rendering and edits pause during a job; source revision and checkpoints survive. Release outputs with scene_render_release. Export the final recipe and dispose the scene when finished. No arbitrary JavaScript, remote URLs or caller-selected output paths are exposed.')+(newerVersion ? updateNoticeText(newerVersion) : '')+setupHealthNoticeText(initialSetupHealth),
   });
   const sessionSchemaVersions = new Map();
   let closePromise;
@@ -1558,7 +1568,10 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   const activeOperationSchema = v2
     ? (relations ? operation : operationWithoutRelations)
     : (relations ? operationWithoutV2 : operationWithoutRelationsAndV2);
-  const serverOutlineSources = v2 ? outlineSources : new Map([...outlineSources, ['geometries', v1Geometry]]);
+  const serverOutlineSources = new Map(outlineSources);
+  if (!v2) serverOutlineSources.set('geometries', v1Geometry);
+  // Derive the outline from this server's exact node contract, including disabled features.
+  serverOutlineSources.set('nodeFields', activeRecipeSchema.shape.nodes.element);
   const capabilitiesTopic = z.union([z.string().min(1).max(64), z.array(z.string()).max(MAX_TOPICS_PER_CALL)]).optional().describe('Topic, name.branch, or list of up to 8; omit for index.');
   register('scene_capabilities', 'Index of supported recipe features and runtime budgets; pass topic for detail.', z.strictObject({ topic: capabilitiesTopic, response_format: responseFormatField }), readOnly, async ({ topic, response_format }) => {
     let capabilities = await runtime.capabilities();
@@ -1653,14 +1666,15 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
     }
     return jsonResult(stripLintIfDisabled(await runtime.apply(argumentsValue)));
   });
-  register('scene_look', 'Render PNG; topics lookViews, nbv, overlays.', z.strictObject({ ...sessionFields, motionTime: z.number().min(0).max(3600).nullable().optional(), width: z.number().int().min(64).max(1024).default(768), height: z.number().int().min(64).max(1024).default(512), labels: labelsFlag, view: z.enum(LOOK_VIEW_NAMES).optional(), camera: lookCameraField, overlays: overlaysField }), readOnly, async argumentsValue => {
+  register('scene_look', 'PNG preview. See lookViews, nbv, overlays.', z.strictObject({ ...sessionFields, motionTime: z.number().min(0).max(3600).nullable().optional(), width: z.number().int().min(64).max(1024).default(768), height: z.number().int().min(64).max(1024).default(512), labels: labelsFlag, view: z.enum(LOOK_VIEW_NAMES).optional(), camera: lookCameraField, overlays: overlaysField, response_format: responseFormatField }), readOnly, async ({ response_format, ...argumentsValue }) => {
     if (!nbv && (argumentsValue.camera === 'auto' || (argumentsValue.camera && typeof argumentsValue.camera === 'object' && argumentsValue.camera.mode === 'nbv'))) {
       throw invalidField('camera', argumentsValue.camera, 'omitted (NBV is disabled via --nbv off)');
     }
     const { data, mimeType, metadata: lookMetadata } = await runtime.look(nbv ? argumentsValue : { ...argumentsValue, nbvEnabled: false });
     // --findings off is the benchmark control: the same look without the structured findings.
     const { diagnostics: _findings, ...metadataWithoutFindings } = lookMetadata;
-    const metadata = stripLintIfDisabled(findings ? lookMetadata : metadataWithoutFindings);
+    const full = stripLintIfDisabled(findings ? lookMetadata : metadataWithoutFindings);
+    const metadata = chosenFormat('scene_look', response_format) === 'concise' ? conciseLook(full) : full;
     return { content: [{ type: 'image', data, mimeType }, { type: 'text', text: JSON.stringify(metadata) }], structuredContent: metadata };
   });
   const fitVector = z.tuple([z.number(), z.number(), z.number()]);
@@ -1716,13 +1730,14 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
     submitAskUserTool.enable();
     askUserTool.update({ _meta: { ui: { resourceUri: ANNOTATE_VIEW_URI } } });
   };
-  register('scene_review', 'Compare 1-4 shots in one PNG grid (read-only); topics review, nbv, overlays, wedge.', z.strictObject({
+  register('scene_review', 'Compare 1-4 shots in a PNG grid. Watch node IDs for touching edges.', z.strictObject({
     ...sessionFields, expectedRevision,
     width: z.number().int().min(64).max(480).optional(),
     height: z.number().int().min(64).max(480).optional(),
     labels: labelsFlag,
+    watch: z.array(z.string().min(1).max(128)).min(1).max(24).optional(),
     overlays: overlaysField,
-    checks: z.literal('realism').optional().describe('realism: pass or fail list with fixes.'),
+    checks: z.literal('realism').optional(),
     response_format: responseFormatField,
     shots: z.array(z.strictObject({
       label: z.string().max(48).optional(),
@@ -1761,7 +1776,10 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   register('scene_render_submit', 'Submit async snapshot render job at current revision.', z.strictObject({ ...sessionFields, expectedRevision, settings: renderSettings }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.submitJob(argumentsValue)));
   register('scene_render_status', 'Read render job state and frame progress.', z.strictObject(jobWithFormatFields, { error: jobKeysHint('scene_render_status', Object.keys(jobWithFormatFields)) }), readOnly, async ({ response_format, ...jobInput }) => {
     const record = await runtime.jobStatus(jobInput);
-    return jsonResult(chosenFormat('scene_render_status', response_format) === 'concise' ? conciseJobStatus(record) : record);
+    if (chosenFormat('scene_render_status', response_format) === 'detailed') return jsonResult(record);
+    const status = conciseJobStatus(record);
+    if (record.state === 'completed' && isToolSelected('scene_render_result')) status.nextTool = 'scene_render_result';
+    return jsonResult(status);
   });
   register('scene_render_cancel', 'Request cancellation of an active render job.', z.strictObject(jobFields, { error: jobKeysHint('scene_render_cancel', Object.keys(jobFields)) }), { ...edit, idempotentHint: true }, async argumentsValue => jsonResult(await runtime.cancelJob(argumentsValue)));
   register('scene_render_result', 'Read completed render artifact paths, hashes, metrics, and attached PNG frames up to 8 (images: false for paths only, or indexes).', z.strictObject(jobResultFields, { error: jobKeysHint('scene_render_result', Object.keys(jobResultFields)) }), readOnly, async ({ response_format, images, ...jobInput }) => {

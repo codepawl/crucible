@@ -187,14 +187,16 @@ When setup has `warn`-level issues (`CPU_BACKEND`, `LOW_MEMORY`, `SKILLS_OUT_OF_
 
 ### Tool presets
 
-`--tools` takes a preset name or a comma-separated list of tool names and presets, and the server lists and serves only those. Every tool schema is sent to the model on each turn, and the render job tools alone are about 10 KB of schema. A preset saves that cost.
+Use `--tools` to limit which tools the server lists and accepts. Its startup instructions follow that selection.
+Hosts that send every schema on each turn benefit most from a small list.
+Asset and job directories enable operations independently of tool discovery.
 
 | Preset | Tools | Adds |
 | --- | --- | --- |
 | `core` | 15 | Authoring, look and asset tools |
 | `modeling` | 18 | `mesh_stack`, `scene_fit_look`, `scene_release_checkpoint` |
-| `export` | 22 | `mesh_convert`, `scene_export_glb`, `scene_export_web` |
-| `render` | 24 | The `scene_render_*` job tools |
+| `export` | 21 | `mesh_convert`, `scene_export_glb`, `scene_export_web` |
+| `render` | 23 | The `scene_render_*` job tools |
 | `full` | 26 | Everything, the default |
 
 | Rule | Detail |
@@ -297,10 +299,10 @@ Known gaps, checked by `npm run check:tool-schemas`:
 | `mesh_convert` | `file` in `--assets` (`obj`, `stl`, `ply`, `glb`, `gltf`), `format` (`obj`, `stl`, `ply`, `glb`), optional `unit`, `up`, `fromUnit`, `fromUp`, `fileName` {since 0.28.0} | Converts a mesh file from `--assets` into `<jobs>/exports/`: path, format, triangles, parts, size, unit, up, bytes and SHA-256 |
 | `mesh_edit` | `sessionId`, `expectedRevision`, `geometry`, `edits`, optional `replace` | Updated revision, render status and the mesh report with per-edit results |
 | `mesh_stack` | `sessionId`, `expectedRevision`, `geometry`, optional `stack`, `apply` | Updated revision, render status and the mesh report with per-node results |
-| `scene_look` | `sessionId`, optional `width`, `height`, `motionTime`, `labels`, `view` {since 0.22.0} | PNG image and metadata |
+| `scene_look` | `sessionId`, optional `width`, `height`, `motionTime`, `labels`, `view` {since 0.22.0}, `response_format` {since 0.32.0} | PNG image and metadata |
 | `scene_ask_user` | `sessionId`, optional `prompt`, `maxMarks`, `timeoutSeconds`, `motionTime`, `reviewFile` | Opens the view in the browser, waits for Send, returns numbered marks with `partId`, `point`, `normal`, `note`, the camera and the marked PNG. With `reviewFile` it reads the marks a [review page](#review-link) saved instead (no browser, no image) |
 | `scene_fit_look` | `sessionId`, `shots`, `regions`, `free`, optional `maxIterations`, `width`, `height` | `scene_apply` operations that carry the fitted look, error per region before and after, iteration history, and the scene's unchanged revision. See [fit the look to references](https://crucible.codepawl.com/agent-fit-look.md) |
-| `scene_review` | `sessionId`, `expectedRevision`, `shots` (each with an optional `branch`) or `wedge`, optional `width`, `height`, `labels`, `response_format` | Labeled PNG grid and metadata from an isolated snapshot |
+| `scene_review` | `sessionId`, `expectedRevision`, `shots` (each with an optional `branch`) or `wedge`, optional `width`, `height`, `labels`, `watch` (shots only) {since 0.32.0}, `response_format` | Labeled PNG grid and metadata from an isolated snapshot |
 | `scene_checkpoint` | `sessionId` | Checkpoint ID, session ID, and revision |
 | `scene_restore` | `sessionId`, `expectedRevision`, and a `checkpointId`, a `revision` or a `branch` | Updated revision and render status |
 | `scene_release_checkpoint` | `sessionId`, `checkpointId` | Release confirmation |
@@ -609,12 +611,13 @@ Both met their budget, and both picked the best tier, since every Glaze tier fit
 
 ### Response format
 
-`scene_review`, `scene_render_status`, `scene_render_result` and `scene_capabilities` take `response_format`: `concise` or `detailed`. Leave it out for the default, which is `concise` on the first three and `detailed` on `scene_capabilities`, whose notes are the reason to call it. Pass `detailed` to get the earlier full answer. On a four-shot review the concise text is 657 bytes against 2,534 detailed.
+`scene_review`, `scene_render_status` and `scene_render_result` default to `response_format: "concise"`. `scene_look` and `scene_capabilities` default to `detailed`. Pass `detailed` to get the earlier full answer. On a four-shot review the concise text is 657 bytes against 2,534 detailed.
 
 | Tool | What `concise` does |
 | --- | --- |
+| `scene_look` | Keeps the PNG, dimensions, findings, labels and renderer fallback. Omits resource counters and repeated fixes |
 | `scene_review` | Drops the per-shot resource counters, memory peaks and unset clocks. Keeps each shot's camera, label positions and branch |
-| `scene_render_status` | Gives `jobId`, `state`, `frames`, `frameCount`, `reason` and the artifact names |
+| `scene_render_status` | Gives `jobId`, `state`, `frames`, `frameCount`, `reason` and the artifact names. Completed jobs include `nextTool` when `scene_render_result` is available |
 | `scene_render_result` | Drops the SHA-256 digests and the render's resource counters. Its other metrics (passes, depth range, object names, sync) stay |
 | `scene_capabilities` | Drops the one-line notes of a schema topic. Keeps field names, types, ranges and enums |
 

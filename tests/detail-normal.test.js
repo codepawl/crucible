@@ -304,7 +304,9 @@ test('groupParts, MaterialSnapshot, updateParts, bindDetailNormal, createAgentSc
   mockRenderer.updateParts([trackedPart]);
   mockRenderer.updateParts([trackedPart]);
   trackedPart.material.detailNormalMap = LINEAR_DESCRIPTOR;
-  assert.throws(() => mockRenderer.updateParts([trackedPart]), /Height map or detail normal changes/);
+  assert.throws(() => mockRenderer.updateParts([trackedPart]), {
+    code: 'RENDERER_REBUILD_REQUIRED', message: /Height map or detail normal changes/,
+  });
 });
 
 test('heightMap + detailNormalMap compose cleanly, detail-only batches pass empty height state, and dispose frees detail textures', () => {

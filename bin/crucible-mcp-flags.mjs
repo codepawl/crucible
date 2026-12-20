@@ -50,7 +50,9 @@ export const MCP_TOOL_PRESETS = Object.freeze({
 /** The preview renderers `--renderer` takes. */
 export const PREVIEW_RENDERERS = Object.freeze(['auto', 'webgl2']);
 
-export const MCP_TOOL_PRESET_NAMES = Object.freeze(['core', 'modeling', 'export', 'render', 'full']);
+export const MCP_TOOL_PRESET_NAMES = Object.freeze([...Object.keys(MCP_TOOL_PRESETS), 'full']);
+const presetCounts = Object.entries(MCP_TOOL_PRESETS).map(([name, tools]) => `${name} (${tools.length})`);
+const fullCount = new Set([...EXPORT_PRESET_TOOLS, ...RENDER_PRESET_TOOLS]).size;
 
 export const MCP_OPTION_FLAGS = Object.freeze([
   { name: '--addons', value: '<absolute folder with node_modules>', note: 'with one --allow-addon <package name> for each allowed addon' },
@@ -76,7 +78,7 @@ export const MCP_OPTION_FLAGS = Object.freeze([
   { name: '--nbv', value: 'on|off', note: 'default on; off disables Next-Best-View camera solving in scene_look and scene_review for benchmark ablations' },
   { name: '--warm-preview', value: 'on|off', note: 'default off; on starts Chrome with the server instead of on the first scene, so the first scene call answers sooner' },
   { name: '--schema-compat', value: 'auto|off|gemini|openai-strict|vscode', note: 'default auto; normalizes tools/list schemas for stricter MCP clients' },
-  { name: '--tools', value: '<preset|comma-separated tool names>', note: 'default every tool (full); presets: core (15), modeling (19), export (22), render (24), full (27), or list tool names including scene_capabilities' },
+  { name: '--tools', value: '<preset|comma-separated tool names>', note: `default every tool (full); presets: ${presetCounts.join(', ')}, full (${fullCount}), or list tool names including scene_capabilities` },
 ]);
 
 export const MCP_OPTION_NAMES = Object.freeze(MCP_OPTION_FLAGS.map(flag => flag.name));

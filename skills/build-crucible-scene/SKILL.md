@@ -1,87 +1,92 @@
 ---
 name: build-crucible-scene
-description: Build, light, film and refine 3D scenes through the Crucible MCP server (npm package @codepawlhq/crucible). Use when an agent has the scene_* tools and must model parts, set materials, lights, HDRI, color looks, fog, lens and depth of field, animate a camera, lights, sun, sky and effects, bake light, fix z-fighting or recover from a tool error. Also for "làm cảnh Crucible", "dựng cảnh 3D bằng Crucible", "model bị răng cưa", "ánh sáng cảnh Crucible", "đổ bóng", "sương mù Crucible", "camera Crucible". Explosions, the PS1 retro look, vehicle dents and asking the person with pins or a lasso are covered too. Image and video export is the render-crucible-media skill.
+description: Build, inspect or edit a crucible 3D scene in any language. Includes .cru files, mesh conversion and repair, assets, checkpoints, lighting, materials, clouds, camera previews, visual feedback, GLB and web exports. Use render-crucible-media for final stills, video and render jobs.
 license: MIT
 ---
 
-# Build scenes with Crucible over MCP
+# Build a scene
 
-You drive Crucible through the `scene_*` tools of the `crucible-mcp` server. No checkout is needed.
-Start the server with `npx --package @codepawlhq/crucible crucible-mcp --backend gpu --assets <abs dir> --jobs <abs dir>`
+Reply in the language of the request unless the user specifies another. Keep tool names, fields, IDs, paths and error codes exact. Use the requested language for new labels. Preserve supplied copy unless asked to translate it.
+
+## Pick the first step
+
+Use the current state. Skip steps already done. For a question that needs no scene data, answer directly.
+
+| Open scene | Next tool |
+|---|---|
+| Show the current camera or one preview | `scene_look` with `response_format: "concise"` when available and optional `labels: true` |
+| Compare angles, times or poses in a grid | `scene_review` with the current `expectedRevision`, up to four `shots` and optional `checks: "realism"` |
+| Find IDs, dimensions or a missing or stale revision | `scene_inspect` with `ids` or a small `limit` |
+| Change known parts at a known revision | `scene_apply` with `expectedRevision` and one batch of `operations` |
+| Save a restore point or undo to one | `scene_checkpoint` to save, `scene_restore` to undo |
+| Export the scene | `scene_export_recipe` for .cru, `scene_export_glb` for GLB, `scene_export_web` for browsers |
+| Drop a checkpoint or close a session | `scene_release_checkpoint` or `scene_dispose` respectively |
+| Open a verified catalog asset | `scene_create_asset` with its asset ID |
+| Inspect topology, edit faces or set modifiers | `mesh_inspect`, `mesh_edit` or `mesh_stack` |
+| Convert a file | `mesh_convert` for configured assets, `crucible convert` for local files |
+| Fit target region colours or ask for annotations | `scene_fit_look` for measured targets, `scene_ask_user` for browser markup |
+| Find a model | `scene_asset_catalog` before modeling a real object. Check scale and silhouette. |
+| Check server support or limits | `scene_capabilities` with up to eight topics and `response_format: "concise"` |
+| Start a new scene | `scene_create` with `recipe: {format:"crucible.scene",schemaVersion:2,nodes:[]}`, inline `geo` in metres and Euler degrees |
+
+Match the host. Use exposed tools for live state. For local files with shell access, use the CLI. Without image input, use measurements and return a preview for review. State which visual checks remain.
+
+Ask for specific fields together, for example `["nodeFields.translation","materialFields.roughness","environment.lightDirection"]`. On older servers check the topic index.
+
+- Before drafting from a reference, trace receding edges to the horizon. Match the visible faces, lens and height of one upright part in frame. Use its size to set the proportions, attachment points and construction of the other parts.
+- Trace cast shadows back towards the key. Check the lit side and shadow detail before changing surface colours. For outdoor sky use `environment.world: true` and check haze at the far end. Confirm that rows recede in the right direction. Match the silhouette, margins and open spaces. Follow the brief for intentional changes. Use a `lathe` profile for turned forms and one `sweep` per continuous bend. Seat both ends in their supports.
+- Check the largest regional differences against the brief. Fix global lighting before tinting a material to compensate for a dark render. A lower frame error can still hide a broken joint.
+- Match highlight width with the lighting and roughness. Check [pattern scale and direction](references/materials.md#patterns) before adding grain.
+- Trace joints and both ends of cables on the PNG. Bounds can overlap even when the pieces miss each other. Keep intentional gaps.
+- Check geometry with `crucible inspect scene.cru --json --max-problems 5`.
+- Compare views with `crucible review scene.cru --plan views.json --out proof`. See [batch review](references/batch-review.md).
+- For automatic PNG review with a vision provider use `crucible agent "<brief>" --out draft.cru --render still.png --visual-review` when available. Add `--reference ref.jpg` only for a reference the user wants sent to the provider. Add `--staged` for a clay check and part edits when supported.
+- Match the source aspect before adjusting the lens. Check the main form in clay, then edit the affected assembly by ID. Keep verified joints and framing fixed.
+- In inline `geo`, a Bézier sweep passes through every knot. One cubic bend uses two `position` knots with absolute local `handleOut` and `handleIn`. For repeated primitives consider `realize: false` on the array to share geometry. Check the node budget after expansion.
+- Convert a mesh with `crucible convert part.obj --to glb`.
+
+Use an existing MCP connection first for live scenes. Check which tools the host exposes before calling them.
+Start the MCP server without a checkout using `npx --package @codepawlhq/crucible crucible-mcp --backend gpu --assets <abs dir> --jobs <abs dir>`
 (`--assets` for GLB, HDR and cube files, `--jobs` for render jobs, `--backend cpu` without a GPU).
 
-## Loop
+Choose `--tools core` for basic edits, `modeling` for modifiers or `export` for GLB and web bundles. Respect the host's tool selection.
+If the server lacks a tool, name the limit and offer a supported path. Never rebuild an open scene to emulate an edit.
 
-1. `scene_capabilities`: with no arguments it returns a short index of features, limits and topic names. Pass
-   `topic` (one name or a list of up to 8) for the field list of a feature (`environment`, `materialFields`, `geometries`, `meshEdit.bevel`,
-   `motion`) or `examples.scene_apply` for a complete call of a hard tool. Tool schemas list only common fields, so read the topic before a feature you have not used.
-   Ask for every topic you need in one list call, not one call per topic.
-   In a list, a wrong name does not fail the call: the valid topics answer and the wrong ones come back in `unknown` with suggestions.
-2. `scene_create` with a `recipe`: `{ "format": "crucible.scene", "schemaVersion": 2, "nodes": [...] }` using inline
-   meter-baked `geo`, Euler degrees, semantic anchors and `place` constraints (`schemaVersion: 1` stays supported for existing scenes),
-   plus optional `materials`, `camera`, `environment`, `effects`, `shadow`, `motion`, `bake`, `timeline`.
-   For motion, use `estimateOnly: true` first. Check `keyframeBudget` if present. Keep impact times and one final key.
-3. `scene_inspect` gives node IDs, bounds, diagnostics and revision. If `scene_capabilities` lists `contacts`, check moving pairs with `measure.kind: "contacts"`. Review failures and report unchecked frames.
-4. `scene_look`: the PNG. Add `labels: true` to match node names to the image. Judge the image, not the lint.
-   Never submit a render job for a scene you have not looked at (`scene_look`, or `scene_review` for several angles).
-5. `scene_apply` with the current `expectedRevision` and a small `operations` batch. A stale revision fails whole.
-6. `scene_checkpoint` before a risky batch, `scene_restore` to undo, `scene_release_checkpoint` after. Without a checkpoint, `scene_restore` with `revision` goes back to one of the last 4 earlier revisions.
-7. `scene_export_recipe` keeps the result (save as `.cru`; `.json` stays supported). `scene_dispose` a scene you finished with.
+- For motion, use `estimateOnly: true` first. Check `keyframeBudget` if present. Keep impact times and one final key.
+- `scene_inspect` gives node IDs, bounds, diagnostics and revision. If `scene_capabilities` lists `contacts`, check moving pairs with `measure.kind: "contacts"`. Review failures and report unchecked frames.
 
-Look at it (`scene_look`, `scene_review`, `scene_fit_look`), save or undo (`scene_checkpoint`, `scene_restore`), or inspect (`scene_inspect`, `mesh_inspect`). Beside the loop: `mesh_edit` and `mesh_stack` edit polygon meshes (see the modeling row below), and `scene_apply { "type": "operator", ... }` runs scene/mesh batch operators (`scene_capabilities` topic `operators`). `scene_ask_user` lets the person pin notes (or lasso a region) on the view when a change is hard to put in words; `scene_export_web` with `review: true` does the same on a phone. Shared materials, lassos and `reviewFile` are in `effects-and-feedback.md`.
+## Protect the scene
 
-`sessionId` may be left out: the last used scene is meant. With two scenes open, pass it on every call. The server keeps 4 scenes and closes the least recently used (`evictedSessions` in the create result), and 16 checkpoints per scene, oldest first (`evictedCheckpointIds`).
-Variants: `scene_apply` with a `branch` name, compare in one `scene_review` (a `branch` per shot), keep one with `scene_restore`.
+1. Pass the correct `sessionId` when several scenes are open. Use `scene_checkpoint` before risky changes.
+2. Check `committed` and `revision`. If the render alone failed, fix that error without repeating the edit.
+3. On a stale revision, inspect the affected IDs again. Reconcile intervening edits before retrying.
+4. Compare the same camera pose. On servers with `scene_review.watch`, watch edited IDs and nearby details. Check visible pixels, occluders and touching edges. Inspect the PNG even when diagnostics pass. Undo with `scene_restore` if necessary.
+   Trace each support and cable. Check edges, clearance, shadows, reflections and requested details. Fix visible defects in a small batch, then inspect a fresh PNG. Preserve the requested camera and design. Report unresolved defects.
+5. Keep the editable `.cru` from `scene_export_recipe`. Return a preview and separate measurements from visual judgments.
+6. Use `scene_dispose` only for sessions you own and have finished.
 
-## Pick the recipe
+## Visual decisions
+
+- For fine detail use a material pattern or baked normals. Model changes to the outline. Check moving highlights for flicker.
+- For distant clouds check `environment.sky.clouds`. For flight query `localVolumes` on the running server.
+- Use a grid with `cloud.layout: "field"` only if advertised. Otherwise try a supported density grid or disclose the missing depth.
+- Check depth, wind and the silhouette before, inside and after the cloud. A checkout can differ from the installed server.
+- Use motion tracks to show a change. Check timeline callouts in rendered frames. Preview grids omit timeline text.
+
+## Read only the relevant file beside this skill
 
 | Task | Read |
 |---|---|
-| Sky, HDRI, `.cube` look, tone mapping, fog, exposure, bloom, AO, outlines | `${CLAUDE_SKILL_DIR}/references/look.md` |
-| Sun, point, spot and area lights, caps, baked bounce light, flush faces | `${CLAUDE_SKILL_DIR}/references/light.md` |
-| Colour, patterns, glass, clearcoat, water tags, shader hooks, judging a surface | `${CLAUDE_SKILL_DIR}/references/materials.md` |
-| Spray, dust, sparks, sea foam, particle caps, fog and beams | `${CLAUDE_SKILL_DIR}/references/particles-and-vfx.md` |
-| Lens, focal length, depth of field, shift, orthographic | `${CLAUDE_SKILL_DIR}/references/camera.md` |
-| Motion tracks (camera, nodes, lights, sun, sky, effects), shots, timeline | `${CLAUDE_SKILL_DIR}/references/film-and-animation.md` |
-| A call failed, a diagnostic appeared, the picture is wrong | `${CLAUDE_SKILL_DIR}/references/errors-and-recovery.md` |
-| Explosion, `material.retro`, pins and lasso from the person, review page, splat palette | `${CLAUDE_SKILL_DIR}/references/effects-and-feedback.md` |
-| Polygon modeling: extrude, inset, bevel, booleans, mirror, array, retopo, LODs, bake, UV check | `${CLAUDE_SKILL_DIR}/references/mesh-modeling.md` |
-| Scene code against the npm library, not MCP | `${CLAUDE_SKILL_DIR}/references/scene-contract.md` |
+| Sky, HDRI, `.cube` look, tone mapping, fog, exposure, bloom, AO, outlines | `references/look.md` |
+| Sun, point, spot and area lights, caps, baked bounce light, flush faces | `references/light.md` |
+| Colour, patterns, glass, clearcoat, water tags, shader hooks, judging a surface | `references/materials.md` |
+| Spray, dust, sparks, sea foam, particle caps, fog and beams | `references/particles-and-vfx.md` |
+| Lens, focal length, depth of field, shift, orthographic | `references/camera.md` |
+| Motion tracks (camera, nodes, lights, sun, sky, effects), shots, timeline | `references/film-and-animation.md` |
+| A call failed, a diagnostic appeared, the picture is wrong | `references/errors-and-recovery.md` |
+| Explosion, `material.retro`, pins and lasso from the person, review page, splat palette | `references/effects-and-feedback.md` |
+| Polygon modeling: extrude, inset, bevel, booleans, mirror, array, retopo, LODs, bake, UV check | `references/mesh-modeling.md` |
+| Scene code against the npm library, not MCP | `references/scene-contract.md` |
+| Dimensions, constraints, snapshots, variants, assets, export, bake and defaults | `references/scene-defaults.md` |
 
-## Defaults that save work
-
-- Start from the default look: `environment.setup` `daylight`, AO off. `studio` suits products, `overcast` soft light,
-  `sunset` warm low light. Do not hand-tune key, fill and ambient first.
-- The preview draws a floor with a contact shadow under the lowest geometry. `environment.ground: false` removes it,
-  so never add a floor node only for the shadow.
-- Sizes: in `schemaVersion: 2`, inline `geo` takes real metres directly (`box` `width`/`height`/`depth`, `cylinder` `radius`/`height`, `sphere` `radius`, `capsule`, `plane` in XZ) and Euler degrees, so keep node `scale` at `[1, 1, 1]`. In `schemaVersion: 1`, `box` is a unit cube and `cylinder`/`sphere` have radius 1 (node `scale` sets radius; a 6-segment cylinder has flats 1.732 x scale apart on Z).
-- Stack parts from numbers: write each part's bottom and top Y first, adding the Y of the surface it stands on (a height "above
-  the slab" is measured from the slab's top, not from Y = 0). After building, compare `scene_inspect` bounds with the task's numbers.
-- A real-world object (vehicle, tree, furniture, character, prop): look in `scene_asset_catalog` first and place the GLB with the `asset`
-  node field. Build it from primitives or a mesh recipe only when the catalog has nothing usable, and say what you searched for.
-  Do not stack boxes and cylinders for something that exists as a model.
-- Never guess a field or a range: read the `scene_capabilities` topic for it first. Do not set `environment.ground: false` or hand-frame a
-  camera for a skinned GLB: since #1976 the auto-frame and the floor use its posed bounds.
-- Reuse one geometry ID for repeated parts and move them with node transforms.
-- To place a part by a face height ("upper surface at 0.5"), use `relations: [{ "kind": "level", "at": "top", "y": 0.5 }]` (`bottom` or `center` too) instead of adding half the thickness to a centre; Y is where that face lands, in world metres.
-- Put parts against each other with `schemaVersion: 2` `place` constraints (`scene_capabilities` topic `constraints`) or v1 node `relations` (`attach`, `gap`, `flush`, `align`, `centered`) so one `set-node` resizes the body and attached parts follow.
-- Surfaces without UVs: material `pattern` (wood, bricks, marble, metal, fabric). Glass: `transmission` with a nonzero
-  `thickness`. Details are in `scene_capabilities`.
-- Hide a node with `visible: false`; `castShadow`, `receiveShadow`, `holdout` and `shadowCatcher` are node flags too
-  (the last two need a transparent canvas, so they matter for exported composites, not `scene_look`).
-- Characters and creatures: recipe `armatures` plus `skin` per mesh node, `motion.ik`, imported GLBs through the
-  `asset` node field and `scene_asset_catalog`. Physics, particles and hair are recipe sections.
-  `scene_inspect` reports their results; read those instead of guessing from a picture.
-- A catalog GLB ID is the file's SHA-256 and changes on a re-export. Place by name instead: `asset: { "name": "sheep_body.glb" }`
-  (`assetName` in `scene_create_asset`); pass `id` or `name`, not both.
-- A folder of more than 256 numbered images appears once under `sequences` in `scene_asset_catalog`. Use
-  `map: { sequence: { catalog: "frame_####.png", fps } }` on a material, not a `frames` list.
-- Export (`scene_export_glb`, needs `--jobs`): GLB (supports `compression: "meshopt"` and `variants` for `KHR_materials_variants`, or `output.variants`), or mesh-only `format: "obj" | "stl" | "ply"` with `unit`, `up`, and `nodes`.
-- Pre-bake & detail bake: check UV overlaps with `mesh_inspect { uvOverlap: true }`, bake high-to-low normal/ORM/channel maps with `material.bakeFrom`, or run one-call decimate + unwrap + bake via `scene_apply { "type": "operator", "name": "bake-sculpt-to-low", "node": ... }`.
-
-## Finish
-
-Deliver the recipe, one `scene_look` image and any limit you hit. Say what you measured (counts, bounds, seconds)
-apart from what you judged by eye. Build scenes with these tools, not with a bare script.
-Changes, including unreleased and breaking ones: `https://crucible.codepawl.com/changelog.json`.
-A Crucible bug: `gh issue create -R codepawl/crucible` with the steps, the recipe and a still; no local paths.
+Examples across languages include "light the scene", "dựng cảnh 3D", "ajusta la cámara", "éclairer la scène", "Nebel hinzufügen", "criar uma cena 3D", "设置场景光照", "カメラを動かす", "재질 바꾸기", "اضبط الإضاءة", "सीन में धुंध जोड़ो", "atur kamera".
