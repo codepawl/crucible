@@ -136,9 +136,9 @@ test('a scene the support check refuses stays on WebGL2 and says why', async () 
 
 test('a frame the support check refuses stays on WebGL2 and says why', async () => {
   const rig = makeRig();
-  const opened = await openPackRenderer(rig.config({ frame: { ...FRAME, pass: 'depth' } }));
+  const opened = await openPackRenderer(rig.config({ frame: { ...FRAME, outputFramebuffer: {} } }));
   assert.equal(opened.device.backend, 'webgl2');
-  assert.match(opened.device.tried[0].reason, /pass/);
+  assert.match(opened.device.tried[0].reason, /output framebuffers/);
 });
 
 test('an explicit webgpu that the scene cannot use throws and opens no canvas', async () => {

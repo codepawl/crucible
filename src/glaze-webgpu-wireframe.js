@@ -2,7 +2,6 @@
 // Draws screen-space edge quads over the diffuse pass target with a depth bias so edges win against their surface.
 import { mat4 } from 'gl-matrix';
 import { polygonMeshOf } from './agent-mesh.js';
-import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
 import { MAXIMUM_WIREFRAME_SEGMENTS, WIREFRAME_KINDS, WIREFRAME_SEGMENT_STRIDE, meshWireframe } from './mesh-wireframe.js';
 
 const DEPTH_BIAS = 2e-4;
@@ -10,6 +9,9 @@ const MAXIMUM_WIREFRAME_FRAME_SEGMENTS = 1_000_000;
 const MAXIMUM_WIREFRAME_REPORTED_PARTS = 20;
 const SEGMENT_STRIDE_BYTES = WIREFRAME_SEGMENT_STRIDE * 4;
 const DYNAMIC_UNIFORM_STRIDE = 256;
+const alignBytes4 = byteLength => Math.max(4, Math.ceil(byteLength / 4) * 4);
+const bufferUsageFlags = () => globalThis.GPUBufferUsage ?? { VERTEX: 0x0020, UNIFORM: 0x0040, COPY_DST: 0x0008 };
+const shaderStageFlags = () => globalThis.GPUShaderStage ?? { VERTEX: 0x1, FRAGMENT: 0x2 };
 
 const WIREFRAME_WGSL = `struct FrameStyle {
   viewportAndBias: vec4<f32>,
@@ -87,7 +89,7 @@ function stateFor(renderer) {
   let state = wireframeStates.get(renderer);
   if (state) return state;
   const device = renderer.device;
-  const stage = gpuShaderStageFlags();
+  const stage = shaderStageFlags();
   const layout = device.createBindGroupLayout({
     label: 'glaze-webgpu-wireframe-layout',
     entries: [
@@ -100,7 +102,7 @@ function stateFor(renderer) {
   const styleBuffer = device.createBuffer({
     label: 'glaze-webgpu-wireframe-style',
     size: 32 * 4,
-    usage: gpuBufferUsageFlags().UNIFORM | gpuBufferUsageFlags().COPY_DST,
+    usage: bufferUsageFlags().UNIFORM | bufferUsageFlags().COPY_DST,
   });
   state = { layout, module, pipelineLayout, styleBuffer, pipelines: new Map(), pendingBuffers: [] };
   wireframeStates.set(renderer, state);
@@ -186,7 +188,7 @@ export function drawWebGpuWireframe(renderer, encoder, target, style) {
   let partsOmitted = 0;
   let partsSkipped = 0;
   let truncated = false;
-  const usage = gpuBufferUsageFlags();
+  const usage = bufferUsageFlags();
 
   for (const part of drawnParts) {
     let entry = entriesByGeometry.get(part.geometry);
