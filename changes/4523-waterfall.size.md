@@ -10,3 +10,4 @@
 - entry:glaze-webgpu: Transfer marker momentum and pressure corrections between FLIP particles and grid faces.
 - entry:glaze-webgpu: Add WGSL kernels for FLIP density and surface slope.
 - entry:glaze-webgpu: Reconstruct surface nets in compute passes and draw indexed geometry from GPU buffers.
+- entry:glaze-webgpu: Add density sampling, exit refinement and triangle traversal for refracted rays.

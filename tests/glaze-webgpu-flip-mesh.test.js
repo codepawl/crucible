@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createWebGpuFlipMesh } from '../src/glaze-webgpu.js';
+import { createWebGpuFlipMesh, webGpuFlipRefraction } from '../src/glaze-webgpu.js';
 
 const particles = { size: 65 * 32 };
 const options = { size: [18, 20, 24], origin: [0, 0, 0], particles, cellSize: .003, radius: .006 };
@@ -10,7 +10,7 @@ test('keep the reconstruction in world space and bound memory and support', () =
   for (const invalid of [
     { size: [5, 2, 4] }, { size: [512, 512, 512] }, { origin: [0, 0, NaN] },
     { radius: .001 }, { capacity: 0 }, { level: 0 }, { particles: { size: 33 } },
-    { minimumSpeed: -1 }, { exposure: Infinity },
+    { rounding: -.1 }, { rounding: 1.01 }, { minimumSpeed: -1 }, { exposure: Infinity },
   ]) assert.throws(() => createWebGpuFlipMesh(null, { ...options, ...invalid }), RangeError);
 });
 
@@ -24,13 +24,18 @@ test('extract once, reuse indexed geometry across views and preserve caller part
   const freed = new Set(), dispatches = [], draws = [], cleared = [];
   let stage;
   const device = {
-    queue: { writeBuffer() {} },
+    queue: { writeBuffer(buffer, offset, data) { assert.equal(data[11], .75); } },
     createShaderModule({ code }) { assert.doesNotMatch(code, /camera|projection|viewport/i); },
     createComputePipeline: ({ compute }) => ({ ...compute, getBindGroupLayout() {} }),
     createBuffer: descriptor => ({ ...descriptor, destroy() { freed.add(this); } }),
     createBindGroup() {},
   };
-  const mesh = createWebGpuFlipMesh(device, options);
+  const mesh = createWebGpuFlipMesh(device, { ...options, rounding: .75 });
+  assert.equal(mesh.grid.size, 48);
+  assert.equal(mesh.density.size, 18 * 20 * 24 * 4);
+  assert.doesNotMatch(webGpuFlipRefraction, /textureLoad|textureSample|viewport/);
+  assert.match(webGpuFlipRefraction, /refract\(incident,outward,1\.\/ior\)/);
+  assert.match(webGpuFlipRefraction, /refract\(direction,opposing,ior\)/);
   const pass = {
     setPipeline(pipeline) { stage = pipeline.entryPoint; },
     setBindGroup() {},

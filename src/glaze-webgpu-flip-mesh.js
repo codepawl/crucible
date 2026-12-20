@@ -1,7 +1,7 @@
 import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
 
 const kernel = `
-struct Settings { size:vec3u, cell:f32, origin:vec3f, radius:f32, level:f32, exposure:f32, speed:f32 }
+struct Settings { size:vec3u, cell:f32, origin:vec3f, radius:f32, level:f32, exposure:f32, speed:f32, rounding:f32 }
 struct Marker { position:vec4f, velocity:vec4f }
 struct Vertex { position:vec4f, normal:vec4f }
 struct Draw { count:atomic<u32>, instances:u32, first:u32, base:u32, start:u32, vertices:atomic<u32>, overflow:atomic<u32> }
@@ -36,7 +36,9 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
     let axial=dot(delta,tangent);
     let radial=delta-axial*tangent;
     let ratio=axial/extent;
-    let weight=1.-dot(radial,radial)/(radius*radius)-ratio*ratio*ratio*ratio;
+    let cap=max(0.,abs(axial)-.54*(extent-radius))/radius;
+    let axialFalloff=mix(ratio*ratio*ratio*ratio,cap*cap,grid.rounding);
+    let weight=1.-dot(radial,radial)/(radius*radius)-axialFalloff;
     if(weight>0.){atomicAdd(&density[address(coordinate)],u32(round(1024.*weight*weight*weight)));}
    }
   }
@@ -123,8 +125,8 @@ fn finish(){
 `;
 
 export function createWebGpuFlipMesh(device, options) {
-  rejectUnknownKeys(options, ['particles', 'size', 'origin', 'cellSize', 'radius', 'level', 'exposure', 'minimumSpeed', 'capacity'], 'flip mesh');
-  const { particles, size, origin, cellSize, radius, level = .55, exposure = 0, minimumSpeed = 0, capacity = 524288 } = options;
+  rejectUnknownKeys(options, ['particles', 'size', 'origin', 'cellSize', 'radius', 'level', 'exposure', 'minimumSpeed', 'rounding', 'capacity'], 'flip mesh');
+  const { particles, size, origin, cellSize, radius, level = .55, exposure = 0, minimumSpeed = 0, rounding = 0, capacity = 524288 } = options;
   if (!Array.isArray(size) || size.length !== 3 || !Array.isArray(origin) || origin.length !== 3) {
     throw new RangeError('Supply three dimensions and three coordinates.');
   }
@@ -135,6 +137,7 @@ export function createWebGpuFlipMesh(device, options) {
   boundedNumber(level, 'level', .001, 1000, .55);
   boundedNumber(exposure, 'exposure', 0, 1, 0);
   boundedNumber(minimumSpeed, 'minimumSpeed', 0, 100, 0);
+  boundedNumber(rounding, 'rounding', 0, 1, 0);
   boundedInteger(capacity, 'capacity', 4, 1048576, 524288);
   boundedInteger(particles?.size, 'particles.size', 32, 2097152 * 32, 32);
   if (particles.size % 32) throw new RangeError('Use eight floats per marker.');
@@ -145,7 +148,7 @@ export function createWebGpuFlipMesh(device, options) {
   const grid = device.createBuffer({ size: 48, usage: usage.UNIFORM | usage.COPY_DST });
   const parameters = new Float32Array(12);
   new Uint32Array(parameters.buffer).set(size);
-  parameters.set([cellSize, ...origin, radius, level, exposure, minimumSpeed], 3);
+  parameters.set([cellSize, ...origin, radius, level, exposure, minimumSpeed, rounding], 3);
   device.queue.writeBuffer(grid, 0, parameters);
   const density = allocate(cells * 4);
   const lookup = allocate(cells * 4);
@@ -188,5 +191,5 @@ export function createWebGpuFlipMesh(device, options) {
   function dispose() {
     for (const buffer of buffers) if (buffer !== particles) buffer.destroy();
   }
-  return { update, draw, dispose, vertices, indices, indirect };
+  return { update, draw, dispose, vertices, indices, indirect, grid, density };
 }

@@ -26,6 +26,14 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Trace rays through moving water
+
+Import `webGpuFlipRefraction` from `@codepawlhq/crucible/addons/glaze-webgpu` and include the WGSL string in your shader. Bind mesh.grid at group 0 binding 10 and mesh.density as read only storage at binding 11. Run mesh.update before tracing. Set the optional mesh rounding parameter between zero and one to shorten and round elongated marker tips. Zero preserves the original kernel.
+
+Call `traceFlipRefraction(point, incident, outward, 1.333)` at the visible surface with unit vectors in world coordinates. Orient the normal against the incoming ray. The shader samples the density field in half cell steps and refines the exit by bisection. It allows one internal reflection and up to 48 steps per segment. Use the path length for absorption and supply a scattering colour when escaped is false.
+
+Call `traceWaterScene(origin, direction, light, limit)` with the outgoing ray, a unit light vector and a distance limit. Bind a preorder bounding volume hierarchy at binding 5 as read only storage. Each node starts with two float32x4 vectors for the minimum and maximum corners. Their fourth components hold the absolute escape index in vectors and the triangle count. Each leaf stores three world positions per triangle with linear red, green and blue in the fourth components. The function visits up to 384 nodes and returns shaded RGB with hit distance in the fourth component, or zero on a miss.
+
 ## Build an indexed FLIP mesh for multiple views
 
 Import `createWebGpuFlipMesh` from `@codepawlhq/crucible/addons/glaze-webgpu`. The compute passes accumulate density around each moving marker and extract a surface net in world coordinates. The grid covers the region from origin through origin plus (size minus one) times cellSize. Its outer samples stay empty.
