@@ -1,6 +1,6 @@
 import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
 
-const kernel = `
+const kernel = boundary => `
 struct Settings { size:vec3u, cell:f32, origin:vec3f, radius:f32, level:f32, exposure:f32, speed:f32, rounding:f32 }
 struct Marker { position:vec4f, velocity:vec4f }
 struct Vertex { position:vec4f, normal:vec4f }
@@ -65,7 +65,7 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
     let cap=max(0.,abs(axial)-.54*(extent-radius))/radius;
     let axialFalloff=mix(ratio*ratio*ratio*ratio,cap*cap,grid.rounding);
     let weight=1.-dot(radial,radial)/(radius*radius)-axialFalloff;
-    if(weight>0.){atomicAdd(&density[address(coordinate)],u32(round(1024.*weight*weight*weight)));}
+    if(weight>0.${boundary ? " && !insideRock(grid.origin+vec3f(coordinate)*grid.cell)" : ""}){atomicAdd(&density[address(coordinate)],u32(round(1024.*weight*weight*weight)));}
    }
   }
  }
@@ -151,7 +151,7 @@ fn finish(){
 `;
 
 export function createWebGpuFlipMesh(device, options) {
-  rejectUnknownKeys(options, ['particles', 'size', 'origin', 'cellSize', 'radius', 'level', 'exposure', 'minimumSpeed', 'rounding', 'adaptive', 'capacity'], 'flip mesh');
+  rejectUnknownKeys(options, ['particles', 'size', 'origin', 'cellSize', 'radius', 'level', 'exposure', 'minimumSpeed', 'rounding', 'adaptive', 'capacity', 'volume'], 'flip mesh');
   const { particles, size, origin, cellSize, radius, level = .55, exposure = 0, minimumSpeed = 0, rounding = 0, adaptive = false, capacity = 524288 } = options;
   if (!Array.isArray(size) || size.length !== 3 || !Array.isArray(origin) || origin.length !== 3) {
     throw new RangeError('Supply three dimensions and three coordinates.');
@@ -170,6 +170,8 @@ export function createWebGpuFlipMesh(device, options) {
   if (particles.size % 32) throw new RangeError('Use eight floats per marker.');
   const cells = size[0] * size[1] * size[2];
   if (cells > 16777216) throw new RangeError('Use up to 16777216 density samples.');
+  const volume = options.volume;
+  if (volume && (!volume.bed || !volume.grid)) throw new TypeError('Pass the FLIP volume with its solid mask.');
   const usage = GPUBufferUsage;
   const allocate = (bytes, flags = 0) => device.createBuffer({ size: bytes, usage: usage.STORAGE | usage.COPY_DST | usage.COPY_SRC | flags });
   const grid = device.createBuffer({ size: 48, usage: usage.UNIFORM | usage.COPY_DST });
@@ -184,7 +186,9 @@ export function createWebGpuFlipMesh(device, options) {
   const indirect = allocate(28, usage.INDIRECT);
   const population = adaptive ? allocate(size.reduce((bytes, value) => bytes * Math.ceil(value / 4), 4)) : lookup;
   const buffers = [grid, particles, density, lookup, vertices, indices, indirect, population];
-  const module = device.createShaderModule({ code: kernel });
+  if (volume) buffers.push(volume.grid, volume.bed);
+  const code = volume ? rockBoundary + kernel(true) : kernel(false);
+  const module = device.createShaderModule({ code });
   const groups = size.map((dimension, axis) => Math.ceil(dimension / (axis ? 4 : 8)));
   function stage(entryPoint, bindings, dispatch = groups) {
     const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint, constants: entryPoint === 'splat' ? { adaptive } : {} } });
@@ -200,7 +204,7 @@ export function createWebGpuFlipMesh(device, options) {
   }
   const stages = [
     ...(adaptive ? [stage('classify', [0, 1, 7], [Math.ceil(particles.size / 2048)])] : []),
-    stage('splat', [0, 1, 2, 7], [Math.ceil(particles.size / 2048)]),
+    stage('splat', volume ? [0, 1, 2, 7, 8, 9] : [0, 1, 2, 7], [Math.ceil(particles.size / 2048)]),
     stage('extract', [0, 2, 3, 4, 6]),
     stage('connect', [0, 2, 3, 5, 6]),
     stage('finish', [6], [1]),
@@ -219,7 +223,19 @@ export function createWebGpuFlipMesh(device, options) {
     pass.drawIndexedIndirect(indirect, 0);
   }
   function dispose() {
-    for (const buffer of new Set(buffers)) if (buffer !== particles) buffer.destroy();
+    for (const buffer of new Set(buffers)) if (buffer !== particles && buffer !== volume?.bed && buffer !== volume?.grid) buffer.destroy();
   }
   return { update, draw, dispose, vertices, indices, indirect, grid, density };
 }
+
+const rockBoundary = `
+struct Domain { dims:vec3u, dt:f32, origin:vec3f, cell:f32 }
+@group(0) @binding(8) var<uniform> domain:Domain;
+@group(0) @binding(9) var<storage,read> obstacles:array<u32>;
+fn insideRock(point:vec3f)->bool{
+ let local=(point-domain.origin)/domain.cell;
+ if(any(local<vec3f(0.))||any(local>=vec3f(domain.dims))){return true;}
+ let cell=vec3u(local);
+ return obstacles[cell.x+domain.dims.x*(cell.y+domain.dims.y*cell.z)]!=0u;
+}
+`;

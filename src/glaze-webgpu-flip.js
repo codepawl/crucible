@@ -179,7 +179,7 @@ export function createWebGpuFlip(device, options) {
   const usage = GPUBufferUsage;
   const storage = usage.STORAGE | usage.COPY_SRC;
   const allocate = (bytes, flags = storage) => device.createBuffer({ size: bytes, usage: flags | usage.COPY_DST });
-  const grid = allocate(32, usage.UNIFORM);
+  const grid = allocate(32, usage.UNIFORM | usage.COPY_SRC);
   const parameters = new Float32Array(8);
   new Uint32Array(parameters.buffer).set(size);
   parameters.set([1 / frequency, ...origin, cellSize], 3);
@@ -271,7 +271,7 @@ export function createWebGpuFlip(device, options) {
     for (const buffer of buffers) buffer.destroy();
   }
   reset();
-  return { field, grid, initial, faces, frequency, particles: markers, count, get step() { return step; }, reset, advance, dispose };
+  return { field, grid, bed, initial, faces, frequency, particles: markers, count, get step() { return step; }, reset, advance, dispose };
 }
 
 const liquidMaterial = `

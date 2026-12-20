@@ -26,6 +26,28 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Track thin water films and solid boundaries
+
+Build a mask with `createSolidShell({size, origin, cellSize, meshes})`.
+It marks cells that intersect indexed triangles, including vertical faces.
+Merge the mask into the FLIP solid grid before seeding markers.
+Pass the resulting `volume` to `createWebGpuFlipMesh` so the density samples respect those same boundaries.
+Keep the volume alive while using the mesh. This is a shell, so enclosed interiors need separate filling when seeding.
+
+Call `createSurfaceFilm({positions, indices, capacity})` on each moving surface.
+Use world coordinates in metres and update the positions in place before advancing.
+The solver keeps the original triangle areas and welds coincident texture seams.
+Use it for rigid motion and small deformations.
+
+Call `deposit(point, amount, radius)` with cubic metres of water and a footprint radius in metres.
+The return value is the excess volume to keep in the bead.
+Call `advance(seconds)` and read `depth` in metres per vertex.
+
+The CPU solver transfers water along edges under gravity and capillary pressure.
+The flux depends on thickness cubed and inversely on viscosity.
+Capacity limits the film depth, and evaporation removes a specified depth per second.
+Call `reset()` before replay.
+
 ## Set viscosity and surface tension
 
 Pass `viscosity: 0.001` in pascal seconds and `surfaceTension: 0.072` in newtons per metre to both `createWebGpuFlip` and `createSurfaceRunoff`.
