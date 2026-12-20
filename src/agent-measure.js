@@ -1,6 +1,7 @@
 // The measure option of scene_inspect: distance, angle and size answers in metres, read from the authored pose of the
 // scene. A rotated or parented part is measured along its own axes, so an agent never works from raw world bounds.
 // It loads on demand, so the scene entry does not carry it.
+import { measureContacts } from './agent-contacts.js';
 import { createMeshQueryIndex } from './mesh-query.js';
 import { buildTriangleBvh } from './triangle-bvh.js';
 import { closestPointOnTriangle, readTriangle, trianglesIntersect } from './triangle-math.js';
@@ -9,7 +10,7 @@ import { MEASURE_UNITS, columnLength, localBounds, orientedSize } from './orient
 import { areaAnswer, edgeAnswer, volumeAnswer } from './agent-measure-surface.js';
 import { agentSceneModule } from './agent-scene-modules.js';
 
-export const MEASURE_KINDS = ['distance', 'angle', 'size', 'edge', 'area', 'volume'];
+export const MEASURE_KINDS = ['distance', 'angle', 'size', 'edge', 'area', 'volume', 'contacts'];
 export { MEASURE_UNITS };
 
 const MEASURE_FIELDS = Object.freeze({ distance: ['kind', 'unit', 'from', 'to'], angle: ['kind', 'points'], size: ['kind', 'unit', 'node'], edge: ['kind', 'unit', 'node', 'edge', 'edges'], area: ['kind', 'unit', 'node', 'faces', 'side'], volume: ['kind', 'unit', 'node'] });
@@ -114,7 +115,7 @@ function disjointTriangleDistance(first, second, scratchPoint) {
 
 // Closest approach of two triangle hierarchies: pairs of boxes farther apart than the best distance so far are dropped, so
 // the work follows the gap and not the triangle count. `exact` is false when MAXIMUM_TRIANGLE_PAIRS ran out first.
-export function meshGap(first, second) {
+export function meshGap(first, second, maximumPairs = MAXIMUM_TRIANGLE_PAIRS) {
   const firstHierarchy = buildTriangleBvh(first.positions, first.indices);
   const secondHierarchy = buildTriangleBvh(second.positions, second.indices);
   const firstTriangle = new Float64Array(9);
@@ -134,9 +135,9 @@ export function meshGap(first, second) {
       for (let firstSlot = firstHierarchy.rangeStart[firstNode]; firstSlot < firstEnd; firstSlot++) {
         readTriangle(first.positions, first.indices, firstHierarchy.triangleOrder[firstSlot], firstTriangle);
         for (let secondSlot = secondHierarchy.rangeStart[secondNode]; secondSlot < secondEnd; secondSlot++) {
-          if (pairsTested++ >= MAXIMUM_TRIANGLE_PAIRS) return { gap: best, exact: false, pairsTested };
+          if (pairsTested++ >= maximumPairs) return { gap: best, exact: false, pairsTested };
           readTriangle(second.positions, second.indices, secondHierarchy.triangleOrder[secondSlot], secondTriangle);
-          if (lowerBound === 0 && trianglesIntersect(firstTriangle, secondTriangle)) return { gap: 0, exact: true };
+          if (lowerBound === 0 && trianglesIntersect(firstTriangle, secondTriangle)) return { gap: 0, exact: true, pairsTested };
           best = Math.min(best, disjointTriangleDistance(firstTriangle, secondTriangle, scratchPoint));
         }
       }
@@ -224,6 +225,14 @@ function areaAnswerOfNode(scene, query) {
  */
 export function measureQuery(scene, query) {
   if (query === null || typeof query !== 'object' || Array.isArray(query)) throw invalidField('measure', query, `an object such as ${EXAMPLES.size}`, TypeError);
+  if (query.kind === 'contacts') {
+    try {
+      return measureContacts(query, scene, meshGap);
+    } finally {
+      // Motion samplers reuse the buffers that drive the current lighting and effects.
+      if (scene.state.motionTime !== null) scene.stagePose(scene.state, scene.state.motionTime, true);
+    }
+  }
   if (!MEASURE_KINDS.includes(query.kind)) throw invalidField('measure.kind', query.kind, `one of ${MEASURE_KINDS.join(', ')}, such as ${EXAMPLES.distance}`);
   for (const key of Object.keys(query)) {
     if (!MEASURE_FIELDS[query.kind].includes(key)) throw invalidField(`measure.${key}`, query[key], `a field of kind ${query.kind}, one of ${MEASURE_FIELDS[query.kind].join(', ')}`, TypeError);

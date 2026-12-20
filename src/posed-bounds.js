@@ -19,7 +19,7 @@ function morphedPositions(part) {
   return moved;
 }
 
-function worldPositionsOf(part) {
+export function worldPositionsOf(part) {
   const geometry = part.geometry;
   if (!(part.morph && geometry.morphTargets)) return posedVertexPositions(part);
   return posedVertexPositions({ ...part, geometry: { ...geometry, positions: morphedPositions(part) } });
