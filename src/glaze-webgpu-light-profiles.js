@@ -4,7 +4,6 @@ import { PROFILE_SAMPLE_COUNT, profileSamples, resolveIesProfile } from './light
 export const PROFILE_FLOATS = (MAX_SPOT_LIGHTS + MAX_AREA_LIGHTS) * PROFILE_SAMPLE_COUNT;
 
 export function supportsLightProfile(light) {
-  if (light?.castShadow === true) return false;
   if (light?.ies === undefined) return true;
   try {
     resolveIesProfile(light.ies);

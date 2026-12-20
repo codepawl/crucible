@@ -70,14 +70,13 @@ test('writeLocalLights copies the area lists and the counts the shader reads (#4
   assert.deepEqual(read('areaColors', 2), [0, 0, 0, 0]);
 });
 
-test('the support check draws area lights and keeps soft shadows and invalid IES profiles on WebGL2 (#4362)', () => {
+test('the support check draws plain and shadowed area lights and keeps invalid IES profiles on WebGL2 (#4362)', () => {
   assert.deepEqual(supportsWebGpuGlazeScene([part], { environment: { areaLights: [panel] } }).reasons, []);
+  assert.deepEqual(supportsWebGpuGlazeScene([part], { environment: { areaLights: [{ ...panel, castShadow: true }] } }).reasons, []);
   assert.deepEqual(supportsWebGpuGlazeScene([part], { environment: { areaLights: [] } }).reasons, []);
-  for (const field of [{ castShadow: true }, { ies: 'profile.ies' }]) {
-    const verdict = supportsWebGpuGlazeScene([part], { environment: { areaLights: [{ ...panel, ...field }] } });
-    assert.equal(verdict.supported, false, JSON.stringify(field));
-    assert.match(verdict.reasons[0], /area lights with castShadow or an invalid ies profile.*\(#4362\)/);
-  }
+  const verdict = supportsWebGpuGlazeScene([part], { environment: { areaLights: [{ ...panel, ies: 'profile.ies' }] } });
+  assert.equal(verdict.supported, false);
+  assert.match(verdict.reasons[0], /area lights with an invalid ies profile.*\(#4362\)/);
 });
 
 test('WebGPUGlazeRenderer uploads the area lights of the frame environment (#4362)', async () => {

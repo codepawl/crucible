@@ -15,7 +15,7 @@ import { CLIP_BINDING, WebGpuClipPlanes } from './glaze-webgpu-clip-planes.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { drawBlendCutouts, sortBlendRuns } from './glaze-webgpu-blend-pass.js';
 import { webGpuMemoryReport } from './glaze-webgpu-memory.js';
-import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from './glaze-webgpu-shadow-parts.js';
+import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, createSunShadowResources, ensureTintShadowTargets, shadowPartKey, shadowStateOf } from './glaze-webgpu-shadow-parts.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
 import { loadWebGpuGlassModule, requireWebGpuGlassModule, webGpuBatchShadowFlags, webGpuGlassBatchKey } from './glaze-webgpu-glass.js';
 import { recordTranslucentDraws, translucentBlendMode } from './glaze-webgpu-translucent.js';
@@ -29,7 +29,6 @@ import {
   createWebGpuBasePipelines,
   createWebGpuBindGroupLayouts,
   createWebGpuGpuTimer,
-  createWebGpuTintShadowPipeline,
   ensureWebGpuDeformedShadowPipelines,
   getOrCreateWebGpuLitPipeline,
   litPipelineKey,
@@ -56,6 +55,7 @@ import { attachSkyVisibility } from './glaze-webgpu-sky-visibility.js';
 import { attachVertexColors } from './glaze-webgpu-vertex-colors.js';
 import { attachTangentCodes, drawsSuppliedTangents, litVertexStreams } from './glaze-webgpu-tangents.js';
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
+import { LOCAL_SHADOW_ATLAS_BINDING, LOCAL_SHADOW_UNIFORM_BINDING, WebGpuLocalShadows, prepareLocalShadows, recordLocalShadows, syncAreaLightShadowCasters } from './glaze-webgpu-local-shadows.js';
 import { writeLocalLights } from './glaze-webgpu-area-lights.js';
 import { FRAME_UNIFORM_BYTES, FRAME_UNIFORM_FLOATS, FRAME_UNIFORM_OFFSETS } from './glaze-webgpu-shaders.js';
 import { createLightingState, updateLightingState } from './lighting.js';
@@ -244,6 +244,7 @@ export class WebGPUGlazeRenderer {
     this.layouts = createWebGpuBindGroupLayouts(device, { hdr: this.hdr });
     if (this.waterModule) this.layouts.waterInstanceBindGroupLayout = this.waterModule.createWaterInstanceLayout(device);
     this.createCascadeResources();
+    this.localShadows = new WebGpuLocalShadows(device, { frameUniformBytes: this.frameUniformFloats.byteLength, shadowFrameBindGroupLayout: this.layouts.shadowFrameBindGroupLayout });
     this.deformDefaults = createWebGpuDeformationDefaults(device);
 
     this.baseSampler = device.createSampler({
@@ -372,6 +373,8 @@ export class WebGPUGlazeRenderer {
         { binding: 8, resource: this.cascades?.arrayView ?? this.fallbackCascadeView },
         { binding: 9, resource: { buffer: this.cascades?.uniformBuffer ?? this.fallbackCascadeUniforms } },
         { binding: PROBE_BINDING, resource: { buffer: probeUniforms } },
+        { binding: LOCAL_SHADOW_ATLAS_BINDING, resource: this.localShadows.atlasView },
+        { binding: LOCAL_SHADOW_UNIFORM_BINDING, resource: { buffer: this.localShadows.uniformBuffer } },
       ],
     });
     this.frameBindGroup = frameBindGroupFor(specularView, this.noProbeUniforms);
@@ -399,43 +402,11 @@ export class WebGPUGlazeRenderer {
   }
 
   ensureTintShadowResources() {
-    const device = this.device;
-    const usage = gpuTextureUsageFlags();
-    let changed = false;
-    if (!this.tintShadowTexture || this.tintShadowMapSize !== TINT_SHADOW_MAP_SIZE) {
-      this.tintShadowTexture?.destroy?.();
-      this.tintShadowTexture = device.createTexture({
-        label: 'glaze-webgpu-tint-shadow-map',
-        size: [TINT_SHADOW_MAP_SIZE, TINT_SHADOW_MAP_SIZE, 1],
-        format: 'rgba16float',
-        usage: usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING,
-      });
-      this.tintShadowTextureView = this.tintShadowTexture.createView();
-      this.tintShadowMapSize = TINT_SHADOW_MAP_SIZE;
-      changed = true;
-    }
-    if (!this.tintShadowPipeline) {
-      this.tintShadowPipeline = createWebGpuTintShadowPipeline(device, this.layouts, { deformed: false, clip: this.clip.enabled });
-    }
-    return changed;
+    return ensureTintShadowTargets(this, TINT_SHADOW_MAP_SIZE);
   }
 
   createShadowResources(mapSize) {
-    const device = this.device;
-    const usage = gpuTextureUsageFlags();
-    this.shadowTexture?.destroy?.();
-    this.shadowTexture = device.createTexture({
-      label: 'glaze-webgpu-shadow-map',
-      size: [mapSize, mapSize, 1],
-      format: 'depth32float',
-      usage: usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING,
-    });
-    this.shadowTextureView = this.shadowTexture.createView();
-    this.shadowSampler ??= device.createSampler({
-      compare: 'less-equal',
-      magFilter: 'linear',
-      minFilter: 'linear',
-    });
+    createSunShadowResources(this, mapSize);
   }
 
   // The attachment sample count is part of a WebGPU pipeline. A resize can cross the density threshold.
@@ -745,6 +716,7 @@ export class WebGPUGlazeRenderer {
     this.blendBatchCursors = new Uint32Array(blendBatchCount);
     this.opaqueShadowBatches = this.batches.filter(batch => !batch.floor && batch.castShadow && !batch.castsTintedShadow);
     this.tintedShadowBatches = this.batches.filter(batch => !batch.floor && batch.castsTintedShadow);
+    this.localShadowBatches = this.batches.filter(batch => !batch.floor && (batch.castShadow || (batch.castsTintedShadow && (batch.glass || batch.parts[0].castShadow === true))));
     this.hasOpaqueCasters = this.opaqueShadowBatches.length > 0;
     this.hasTintedCasters = this.tintedShadowBatches.length > 0;
     this.hasDeformedShadow = this.batches.some(batch => batch.deformed && !batch.floor && (batch.castShadow || batch.castsTintedShadow));
@@ -1025,11 +997,11 @@ export class WebGPUGlazeRenderer {
    * Draws the opaque and masked sun casters into a depth pass whose group 0 is already set. `view` is `{ lightMatrix, resolution, slot }`
    * of that pass: batches with shadowLods pick their levels from it. Returns the draw calls.
    */
-  drawOpaqueCasters(pass, view) {
+  drawOpaqueCasters(pass, view, batches = this.opaqueShadowBatches) {
     const deformedShadows = this.deformedShadowPipelines();
     let drawCalls = 0;
     let activeShadowKey = null;
-    for (const batch of this.opaqueShadowBatches) {
+    for (const batch of batches) {
       const maskMode = batch.alphaMode === 'mask' ? 'mask' : 'opaque';
       const shadowKey = `${maskMode}:${batch.deformed ? 1 : 0}`;
       if (shadowKey !== activeShadowKey) {
@@ -1172,6 +1144,7 @@ export class WebGPUGlazeRenderer {
     environment.fogDensity ??= this.fittedFogDensity ?? 0.006;
     this.syncLook(environment.look ?? this.defaultLook);
     updateLightingState(this.lighting, environment, { world: this.world });
+    syncAreaLightShadowCasters(this.lighting, environment);
 
     let rebindFrame = this.ensureEnvironment(environment.map ?? null);
     if (this.hasTintedCasters && this.ensureTintShadowResources()) {
@@ -1207,6 +1180,7 @@ export class WebGPUGlazeRenderer {
     extractFrustumPlanes(this.viewProjection, this.frustumPlanes);
     const pixelsPerUnit = 0.5 * height * this.projection[5];
     const cascadeLayers = this.updateCascades(redrawShadows, height);
+    const redrawLocalShadows = prepareLocalShadows(this, height);
 
     this.writeFrameUniforms(frame, environment, this.cachedShadowBias, this.hasOpaqueCasters, this.hasTintedCasters);
     if (this.waterModule || this.frameFlush?.mode) updateWaterRanks(this, frame);
@@ -1235,6 +1209,8 @@ export class WebGPUGlazeRenderer {
         timestampWrites: this.gpuTimer ? first => this.gpuTimer.timestampWrites(first && !redrawShadows, false) : null,
       });
     }
+
+    if (redrawLocalShadows) drawCalls += recordLocalShadows(this, encoder, FRAME_UNIFORM_OFFSETS.lightProjection, !redrawShadows && cascadeLayers.length === 0);
 
     const swapView = postTarget ? postTarget.view : this.backend.context.getCurrentTexture().createView();
     // A frame that blurs resolves into the depth of field texture (or the motion blur one), and the blur passes write the frame bloom and the post pass read.
@@ -1269,7 +1245,7 @@ export class WebGPUGlazeRenderer {
         // Depth of field, motion blur, occlusion and the glass pass read the scene depth after the pass, so a frame that uses one keeps it.
         depthStoreOp: keepDepth || glassPass || layers ? 'store' : 'discard',
       },
-      timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0, !this.hdr && !glassPass && !layers),
+      timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0 && !redrawLocalShadows, !this.hdr && !glassPass && !layers),
     });
     const showEnvironmentBackground = !this.transparent && Boolean(environment.map?.showBackground) && !this.activeEnvironment?.isFallback;
     if (!flatBackdrop && showEnvironmentBackground) {
@@ -1449,6 +1425,7 @@ export class WebGPUGlazeRenderer {
     this.tintShadowTexture?.destroy?.();
     this.fallbackTintTexture?.destroy?.();
     this.cascades?.dispose();
+    this.localShadows?.dispose();
     this.probes?.dispose();
     this.depthLayers?.dispose();
     this.glassPass?.dispose();

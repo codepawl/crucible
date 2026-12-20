@@ -8,6 +8,7 @@ import { DETAIL_SAMPLER_BINDING, DETAIL_TEXTURE_BINDING } from './glaze-webgpu-d
 import { COLOR_VERTEX_LAYOUT } from './glaze-webgpu-vertex-colors.js';
 import { TANGENT_VERTEX_LAYOUT } from './glaze-webgpu-tangents.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
+import { LOCAL_SHADOW_ATLAS_BINDING, LOCAL_SHADOW_UNIFORM_BINDING } from './glaze-webgpu-local-shadows.js';
 import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
 import { WEBGPU_WETNESS_SHADER } from './glaze-webgpu-wetness-wgsl.js';
 import {
@@ -61,6 +62,9 @@ export function createWebGpuBindGroupLayouts(device, { hdr }) {
       { binding: 9, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
       // The reflection probe of the draw (src/glaze-webgpu-probes.js). A draw without a probe binds a block of zeros.
       { binding: PROBE_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      // Local light shadow atlas and tile transforms (src/glaze-webgpu-local-shadows.js).
+      { binding: LOCAL_SHADOW_ATLAS_BINDING, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+      { binding: LOCAL_SHADOW_UNIFORM_BINDING, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
     ],
   });
   const tintFrameBindGroupLayout = device.createBindGroupLayout({

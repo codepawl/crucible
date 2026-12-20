@@ -91,5 +91,6 @@ test('support: masks and keyAffects are drawn, with or without area lights', () 
   const panel = { position: [0, 2, 0], direction: [0, -1, 0], width: 1, height: 1 };
   assert.equal(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { keyAffects: ['part'] } }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { areaLights: [{ ...panel, affects: ['part'] }] } }).supported, true);
-  assert.equal(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { areaLights: [{ ...panel, castShadow: true }] } }).supported, false, 'a shadow casting area light still needs WebGL2');
+  assert.equal(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { areaLights: [{ ...panel, castShadow: true }] } }).supported, true, 'a shadow casting area light draws on WebGPU');
+  assert.equal(supportsWebGpuGlazeScene([part({ lightMask: 5 })], { environment: { areaLights: [{ ...panel, ies: 'missing' }] } }).supported, false, 'an invalid IES profile stays on WebGL2');
 });

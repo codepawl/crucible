@@ -44,7 +44,10 @@ ${lightLinkSkipWgsl(AREA_FIRST_BIT)}    let lightNormal = frame.areaNormals[inde
     let emission = max(dot(-toLight, lightNormal), 0.0);
     let area = 4.0 * halfSize.x * halfSize.y;
     let attenuation = emission / (distanceSquared + area / PI);
-    let lightRadiance = frame.areaColors[index].rgb * frame.areaColors[index].w * attenuation * lightProfileGain(${MAX_SPOT_LIGHTS}u + index, emission);
+    var lightRadiance = frame.areaColors[index].rgb * frame.areaColors[index].w * attenuation * lightProfileGain(${MAX_SPOT_LIGHTS}u + index, emission);
+    if (localShadows.viewportAndFlags.y > 0.5 && frame.areaPositions[index].w >= 0.0 && !shadowBlind) {
+      lightRadiance *= softLocalShadow(i32(frame.areaPositions[index].w), input.worldPosition, normal, length(fromCenter), max(halfSize.x, halfSize.y), input.clipPosition.xy);
+    }
     let areaTerm = illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness, baseReflectance, grazingReflectance, directSpecularGain);
     radiance += areaTerm.radiance;
     blendSpecular += areaTerm.specular;
