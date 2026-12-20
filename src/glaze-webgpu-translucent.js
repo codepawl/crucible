@@ -97,7 +97,7 @@ export function drawTranslucentRange(backend, pass, state, batch, { instances, c
     pass.setBindGroup(0, frameBindGroup);
     state.frameBindGroup = frameBindGroup;
   }
-  pass.setBindGroup(2, batch.materialBindGroup);
+  pass.setBindGroup(2, batch.litMaterialBindGroup ?? batch.materialBindGroup);
   if (batch.deformed) pass.setBindGroup(3, batch.deform.bindGroup);
   drawIndexedGeometry(pass, batch, count, first, litVertexStreams(batch));
   state.drawCalls += 1;

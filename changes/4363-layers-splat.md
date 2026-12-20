@@ -1,0 +1,1 @@
+- Added WebGPU support for `surfaceCover`, `material.layers` and `material.splat` terrain blending, `material.layerMaps` (coat, sheen and anisotropy maps) and layered PBR fields (`anisotropy`, `iridescence`, `emissionFresnel`, `emissionMask`, `softEdge` and `normalMap.uvTransform`) (`#4363`).
