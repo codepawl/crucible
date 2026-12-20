@@ -1,3 +1,4 @@
+import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
 import './site-chrome.js';
 import './view2d.css';
 import './asset-viewer.css';
@@ -159,6 +160,7 @@ function renderAt(time = state.time) {
   if (!renderer) return;
   state.time = Math.max(0, Math.min(duration(), time));
   if (asset.animations.length) renderer.updateParts(asset.applyAnimation(state.time, state.clip));
+  tuneViewerResolution(renderer, parameters.get('export') === '1');
   renderer.render(frame());
   document.querySelector('#time').value = String(state.time);
   document.querySelector('#time-value').textContent = `${state.time.toFixed(2)} s`;
@@ -209,7 +211,8 @@ async function showAsset(loaded, title, nextSetting = DEFAULT_SETTING) {
   asset = null;
   let nextRenderer;
   try {
-    nextRenderer = new CrucibleRenderer(canvas, loaded.parts, { ground: floorUnder(nextBounds, extent), hdr: true, environment: { ...lighting.environment, map: lighting.map }, samples: readQueryNumber(parameters, 'samples', 4, { minimum: 1, integer: true }), pixelRatio: parameters.get('export') === '1' ? 1 : Math.min(devicePixelRatio, 2), memoryBudgetMiB: readQueryNumber(parameters, 'memory', 256, { minimum: 1 }), shadowBounds: sunShadow ?? { target: center, eye: [center[0] - extent, center[1] + extent * 2, center[2] + extent], extent: extent * 1.5, near: extent * 0.01, far: extent * 8 } });
+    nextRenderer = new CrucibleRenderer(canvas, loaded.parts, {
+      createGpuTimer: parameters.get('export') === '1' ? null : createGpuTimer, ground: floorUnder(nextBounds, extent), hdr: true, environment: { ...lighting.environment, map: lighting.map }, samples: readQueryNumber(parameters, 'samples', 4, { minimum: 1, integer: true }), pixelRatio: parameters.get('export') === '1' ? 1 : Math.min(devicePixelRatio, 2), memoryBudgetMiB: readQueryNumber(parameters, 'memory', 256, { minimum: 1 }), shadowBounds: sunShadow ?? { target: center, eye: [center[0] - extent, center[1] + extent * 2, center[2] + extent], extent: extent * 1.5, near: extent * 0.01, far: extent * 8 } });
   } catch (error) {
     loaded.dispose();
     throw error;

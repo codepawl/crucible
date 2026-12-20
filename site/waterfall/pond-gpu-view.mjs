@@ -1,3 +1,4 @@
+import { ultra } from './quality.mjs';
 import { gardenContacts } from './pond-contact.mjs';
 import { createWebGpuFlipSplash } from '../../src/glaze-webgpu-flip-splash.js';
 import { webGpuFlipRefraction } from '../../src/glaze-webgpu-flip-refraction.js';
@@ -15,6 +16,12 @@ import source from './pond-gpu-scene.wgsl?raw';
 const element = (snippet) => document.querySelector(snippet),
   canvas = element('canvas');
 export async function run(fail) {
+  const media = canvas.parentElement;
+  const aspect = () => media.clientWidth / Math.max(1, media.clientHeight);
+  const ratio = Math.max(0.25, Math.min(4, aspect()));
+  const pixels = ultra ? 640 * 800 : 480 * 480;
+  canvas.width = Math.round(Math.sqrt(pixels * ratio));
+  canvas.height = Math.round(Math.sqrt(pixels / ratio));
   const rockResponse = await fetch('/showcase/waterfall/stone.json');
   if (!rockResponse.ok) throw Error('Unable to load the rock mesh.');
   const ROCK_DATA = await rockResponse.json();
@@ -67,26 +74,27 @@ export async function run(fail) {
   const mesh = createWebGpuFlipMesh(device, {
     volume,
     particles: volume.particles,
-    size: [168, 108, 270],
+    size: ultra ? [168, 108, 270] : [96, 64, 150],
     origin: [-0.418, 0.137, -11.035],
-    cellSize: 0.0036,
-    radius: 0.00555,
-    level: 1.18,
+    cellSize: ultra ? 0.0036 : 0.0065,
+    radius: ultra ? 0.00555 : 0.009,
+    level: ultra ? 1.18 : 0.65,
     adaptive: true,
     strands: true,
     rounding: 0.76,
-    exposure: 0.016,
+    exposure: ultra ? 0.016 : 0.025,
     minimumSpeed: 0.3,
-    capacity: 409600,
+    capacity: ultra ? 409600 : 196608,
   });
   let angle = 0,
     meshStep = -1;
   async function updateFalls(t) {
-    const target = 120 + Math.round(t * volume.frequency);
+    const warmup = Math.round(1.25 * volume.frequency);
+    const target = warmup + Math.round(t * volume.frequency);
     if (target < volume.step) rewind();
     while (volume.step < target) {
       const steps = Math.min(4, target - volume.step);
-      const time = Math.max(0, (volume.step + steps - 120) / volume.frequency);
+      const time = Math.max(0, (volume.step + steps - warmup) / volume.frequency);
       cascade.seek(time);
       contacts.prepare(time, splash.ripple, steps / volume.frequency);
       volume.advance(steps, true, splash.update);
@@ -262,7 +270,7 @@ export async function run(fail) {
     water = batch(cascade.parts.filter((part) => kind(part) < 11));
   land.update();
   const shader = device.createShaderModule({
-    code: webGpuWaterOptics + webGpuFlipRefraction + source,
+    code: webGpuWaterOptics + webGpuFlipRefraction + ' const internalBounces = ' + (ultra ? '3u' : '1u') + ';' + source,
   });
   const errors = (await shader.getCompilationInfo()).messages.filter((event) => event.type === 'error');
   if (errors.length)
@@ -286,7 +294,7 @@ export async function run(fail) {
         GPUTextureUsage.COPY_DST,
     });
   }
-  const shadow = tex(depth, [1024, 1024]),
+  const shadow = tex(depth, ultra ? [1024, 1024] : [512, 512]),
     scene = tex(hdr),
     opaque = tex(hdr),
     depthTex = tex(depth),
@@ -441,7 +449,7 @@ export async function run(fail) {
     const view = mat4.lookAt([], eye, aim, [0, 1, 0]);
     const vp = mat4.multiply(
       [],
-      mat4.perspectiveZO([], ((detail ? 28 : 33 - 2 * progress - 2 * r) * Math.PI) / 180, 0.8, 0.01, 8),
+      mat4.perspectiveZO([], ((detail ? 28 : 33 - 2 * progress - 2 * r) * Math.PI) / 180, aspect(), 0.01, 8),
       view,
     );
     gpu.writeBuffer(uniforms, 0, new Float32Array([...vp, ...shadowVP, ...eye, t, blink(t), +optics, ...dim]));
@@ -550,9 +558,11 @@ export async function run(fail) {
   const flowControl = element('#flow');
   flowControl.value = String(flowRate * 1000);
   element('#play').textContent = playing ? 'Pause' : 'Play';
-  flowControl.onchange = () => {
+  const quality = element('#quality');
+  quality.onchange = flowControl.onchange = () => {
     const url = new URL(location.href);
     url.searchParams.set('live', '1');
+    url.searchParams.set('quality', quality.value);
     url.searchParams.set('flow', flowControl.value);
     url.searchParams.set('frame', frame);
     url.searchParams.set('orbit', angle);
@@ -560,14 +570,29 @@ export async function run(fail) {
     else url.searchParams.delete('paused');
     location.replace(url);
   };
-  let pending = Promise.resolve();
-  const render = (i) =>
-    (pending = pending
-      .then(() => drawFrame(i))
-      .catch((event) => {
-        fail(event);
-        throw event;
-      }));
+  // Keep only the latest requested pose during a drag. Each physics step
+  // already waits for contact readback before the next frame can submit.
+  let pending = null;
+  let requested = null;
+  async function drain() {
+    try {
+      while (requested !== null) {
+        const next = requested;
+        requested = null;
+        await drawFrame(next);
+      }
+    } catch (error) {
+      playing = false;
+      fail(error);
+    } finally {
+      pending = null;
+    }
+  }
+  function render(i) {
+    requested = i;
+    pending ??= drain();
+    return pending;
+  }
   const show = (i) => {
     frame = i;
     element('#scrub').value = i;
@@ -594,6 +619,12 @@ export async function run(fail) {
     canvas.onpointermove = (event) => {
       if (canvas.hasPointerCapture(event.pointerId)) orbit(anchor - (event.clientX / canvas.clientWidth) * 1.2);
     };
+    let previousAspect = aspect();
+    new ResizeObserver(() => {
+      if (previousAspect === aspect()) return;
+      previousAspect = aspect();
+      orbit(angle);
+    }).observe(media);
     canvas.ondblclick = () => orbit(0);
   }
   element('#play').onclick = () => {
@@ -613,11 +644,9 @@ export async function run(fail) {
   };
   function tick(t) {
     if (!document.hidden && playing && !busy && t - last >= 1000 / 24) {
-      const skip = 1;
       last = t;
       busy = true;
-      show((frame + skip) % 192)
-        .then(() => gpu.onSubmittedWorkDone())
+      show((frame + 1) % 192)
         .then(() => {
           busy = false;
         });

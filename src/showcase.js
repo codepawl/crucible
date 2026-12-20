@@ -1,3 +1,4 @@
+import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
 import './site-chrome.js';
 import { prepareParts } from './program-preparation.js';
 import './site.css';
@@ -276,6 +277,7 @@ function setupAtmosphereControls() {
   for (const mode of WEATHER_MODES) {
     const button = document.createElement('button');
     button.type = 'button';
+    button.classList.add('brand-button', 'sm', 'quiet');
     button.dataset.weather = mode;
     appendIconLabel(button, WEATHER_ICONS[mode], mode.charAt(0).toUpperCase() + mode.slice(1));
     button.addEventListener('click', () => {
@@ -293,6 +295,7 @@ function setupAtmosphereControls() {
   for (const toggle of VFX_TOGGLES) {
     const button = document.createElement('button');
     button.type = 'button';
+    button.classList.add('brand-button', 'sm', 'quiet');
     button.dataset.vfx = toggle.id;
     button.setAttribute('aria-pressed', 'false');
     appendIconLabel(button, VFX_ICONS[toggle.id], toggle.label);
@@ -391,6 +394,7 @@ function renderViewpoints(sceneId) {
   const buttons = list.map(item => {
     const button = document.createElement('button');
     button.type = 'button';
+    button.classList.add('brand-button', 'sm', 'quiet');
     button.dataset.viewpoint = item.id;
     button.setAttribute('aria-pressed', String(item.id === activeViewpoint));
     appendIconLabel(button, VIEWPOINT_ICONS[item.id], item.label);
@@ -530,6 +534,7 @@ function draw(timestamp = performance.now()) {
     clip.advance?.(clip.time);
     renderer.updateParts(clip.moving ?? clip.asset.parts);
   }
+  tuneViewerResolution(renderer, false);
   renderer.render({ ...cameraFrame(pose.eye), time: scene.clock ? scene.animation.time : timestamp / 1000, eye: pose.eye, target: pose.target });
   if ((pose.active || shouldAnimateContinuously()) && !document.hidden && canvasVisible) requestDraw();
 }
@@ -600,6 +605,7 @@ function renderTabs() {
   for (const id of SCENE_IDS) {
     const button = document.createElement('button');
     button.type = 'button';
+    button.classList.add('brand-button', 'sm', 'quiet');
     button.dataset.scene = id;
     appendIconLabel(button, SCENE_ICONS[id], SCENE_LABELS[id]);
     button.lastElementChild.className = 'scene-name';
@@ -791,6 +797,7 @@ async function selectScene(id) {
     sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
     const hasBlendedWater = reflection.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
     renderer = new CrucibleRenderer(canvas, reflection.parts, {
+      createGpuTimer,
       ground: false, hdr: true, depth: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: 384,
       ...rendererOptions,
       ...setup?.options,
