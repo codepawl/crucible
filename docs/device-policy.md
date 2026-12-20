@@ -46,6 +46,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 - Shadow parts: holdouts, shadow catchers, shadow-only parts and `shadowLods` (see [Shadow parts on WebGPU](#shadow-parts-on-webgpu)).
 - Clip planes on the renderer and on parts (see [Clip planes](clip-planes.md#on-webgpu)).
 - Area lights: rectangles lit by the closest point, without `castShadow` or an `ies` profile.
+- Point and spot lights: without `castShadow` or an `ies` profile.
 - Post effects: ambient occlusion, auto exposure, depth of field, bloom, saturation, contrast, temperature, vignette, grain and dither. They need `hdr: true`, which every agent scene sets. `supportsWebGpuGlazeFrame(frame, { hdr })` refuses them without it.
 - Distance fog: the default `fogDensity`, `fogColor`, the sun glow in the haze and the blend toward an environment-map background.
 - Reflection probes (`material.environmentProbe`, which object reflections and baked reflections set): each probe is prefiltered once and its parts draw with it as the specular light, with the floor projection when the probe knows its floor, while the diffuse light stays the scene's. A probe that is not a well formed environment map goes to WebGL2 (#4363), and a probe cannot change after the renderer is built, as on WebGL2.
@@ -59,9 +60,9 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
-| Material maps | `lightMask`, layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, box mapping on mask or blend materials, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
+| Material maps | `lightMask`, layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` filtering, detail normal maps on geometry with glTF tangents, `maxAnisotropy` | #4360 |
 | Post and targets | frame `effects` motion blur, `bloom.keepHue`, `fade`, `flatBackground`, `monochrome`, `cinematic`, `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
-| Shadows and clipping | area lights with `castShadow` or an `ies` profile, light linking (`keyAffects`) | #4362 |
+| Shadows and clipping | point, spot and area lights with `castShadow` or an `ies` profile, light linking (`keyAffects`) | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `water`, transmission other than thin smooth glass (thickness, roughness above about 0.14, `mediumContinues`, `dispersion`, `throughGlass`, clip planes, texture maps or a reflection probe on glass, glass without `hdr: true` or with `samples: 1`), snippets, volume fog, crowds, moss, wear, wind | #4363 |
 | Water | blended (refractive) water, `contactFoam`, `caustics`, `waterReflection` (and `reflectionTarget`, under passes) | #4364 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
@@ -75,8 +76,9 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 
 - Colour map: WebGPU draws `material.map` (the WebGL2 name) with the same sRGB or linear format, filters, wrap modes and mip chain, plus `normalMap`, `metallicRoughnessMap`, `occlusionMap` and `emissiveMap`.
 - Normal map spread: a normal map keeps its baked spread in the alpha of each mip level, as WebGL2 does. Where that spread dims the reflection, the dimmed share goes back to the diffuse light on both backends.
-- Box mapping: pattern materials (`material.pattern`) bake into these maps and set `boxMapScale` and `boxMapAxis`, and WebGPU box-maps them as WebGL2 does. Each map is read three times along the object's own axes and blended by the normal, so the pattern needs no UVs and keeps its size when the node is scaled. The occlusion map still reads UVs, as on WebGL2.
+- Box mapping: pattern materials (`material.pattern`) bake into these maps and set `boxMapScale` and `boxMapAxis`, and WebGPU box-maps them as WebGL2 does. Each map is read three times along the object's own axes and blended by the normal, so the pattern needs no UVs and keeps its size when the node is scaled. The alpha of a box-mapped colour map cuts a mask material and fades a blend material, as on WebGL2. The shadow passes read that alpha through the geometry UVs, as WebGL2 does. The occlusion map still reads UVs, as on WebGL2.
 - Height map (`heightMap` with `heightScale` above 0, plus `heightFade` and `heightSteps`): draws as parallax relief on both renderers. WebGPU (`src/glaze-webgpu-height-map.js`, with the march in `src/glaze-webgpu-height-wgsl.js`, which loads only for a scene with a height map) shifts the UV of every UV-0 map along the eye ray with the same step counts and fade as WebGL2, and keeps the normal frame on the unshifted UV. The cases where WebGL2 throws (box mapping, procedural and unlit tags, a height map that is not linear, `alphaMode` mask, a value out of range) stay refused, so the error stays WebGL2's. A `heightMap` with no `heightScale` draws nothing on either renderer.
+- Supplied tangents: a normal map on geometry with glTF tangents (`geometry.tangents`) is shaded with the supplied tangent frame instead of one built from screen derivatives, on both backends. A box-mapped material has no UV frame and ignores the tangents, and a part with a detail normal map goes to WebGL2 when its geometry has tangents.
 - Detail normal map (`detailNormalMap` with `detailNormalScale`, `detailUvScale` and `detailRoughnessStrength`): tiles over the surface UVs and blends into the normal map by reoriented normal mapping, or stands alone when the material has no `normalMap`. Its slope also adds micro-roughness, and with a height map it is read at the shifted UV like the other maps. The material must be a surface material with UVs and a linear descriptor, with no box mapping, and the values must pass the WebGL2 checks, or the frame stays on WebGL2.
 - Base map: `material.baseMap` still goes to WebGL2, which does not read it.
 

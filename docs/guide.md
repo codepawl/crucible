@@ -37,6 +37,32 @@ pacing.reset();
 
 Feed one elapsed time per live frame. Every complete window, an average above 105% of the budget switches to alternate frames. Below 80% it returns to every frame. A one-second pause resets the window. `targetFps` accepts 1–240 and `windowSize` accepts 2–240 whole frames. Pacing takes precedence over `updateEvery` and can leave the reflection one frame behind. With pacing enabled, renderers using `exactFrames` always refresh changed views. Leave pacing out to retain the fixed interval.
 
+## Smooth a paused view on the GPU
+
+Keep the moving view live. When the camera stops, draw four or eight slightly offset views at the same animation time. Show the running average after each step. A dedicated WebGL2 canvas combines opaque, display-space samples from the source canvas without a JavaScript pixel readback.
+
+```js
+import { createProgressiveAA } from '@codepawlhq/crucible/addons/camera-effects';
+
+const pass = createProgressiveAA(outputCanvas, { samples: 8 });
+let pending;
+function settle(frame) {
+  cancelAnimationFrame(pending);
+  pass.reset();
+  function step() {
+    const done = pass.step(renderer.canvas, shift => {
+      renderer.render({ ...frame, shift });
+    }, frame.shift);
+    if (!done) pending = requestAnimationFrame(step);
+  }
+  step();
+}
+```
+
+Use an unused output canvas separate from the renderer. Cancel the pending callback and hide the output when the camera, geometry, lighting or clock changes. Call `settle` with the new frozen frame when ready. Use a fresh reflection on each draw. A source resize restarts accumulation. Call `pass.dispose()` when closing the viewer. A host with its own accumulator can use `progressiveShift(index, samples, width, height, base)` for the same camera pattern.
+
+The resolve uses a WebGL2 texture array with four bytes per pixel per sample plus the output buffer. Eight 1080 × 1920 samples use about 63 MiB of texture storage. Stay under 16,777,216 pixels and the device texture limit. Use the live view if a second context or sufficient memory is unavailable. The extra scene draws and canvas transfers still cost time. This opt-in helper does not change render defaults, depth passes or the motion clock.
+
 ## Render a PNG from a script without MCP
 
 A coding agent that has no MCP client can still produce an image from the installed package. This script writes the picture below to `box.png`.

@@ -10,6 +10,24 @@ function runInCleanProcess(source) {
   return JSON.parse(result.stdout);
 }
 
+test('a v2 cloud loads its grid and density ramp on a cold start', () => {
+  const output = runInCleanProcess(`
+    import { createAgentScene, agentSceneModulesNeeded, loadAgentSceneModules } from './src/agent-scene.js';
+    const volume = { shape: 'grid', center: [0, 0, 0], cloud: { seed: 5 }, emissionRamp: { kelvin: [900, 2500] } };
+    const recipe = { format: 'crucible.scene', schemaVersion: 2, nodes: [], environment: { localVolumes: [volume] } };
+    const before = agentSceneModulesNeeded(recipe);
+    await loadAgentSceneModules(recipe);
+    const after = agentSceneModulesNeeded(recipe);
+    const seed = createAgentScene(recipe).environment.localVolumes[0].cloud.seed;
+    console.log(JSON.stringify({ before, after, seed }));
+  `);
+  for (const name of ['volumeGrid', 'volumeRamp', 'fogShader']) {
+    assert.ok(output.before.includes(name));
+    assert.ok(output.after.includes(name));
+  }
+  assert.equal(output.seed, 5);
+});
+
 const MESH_RECIPE = `{
   format: 'crucible.scene',
   schemaVersion: 1,

@@ -1,0 +1,1 @@
+- WebGPU draws a box-mapped material with `alphaMode` mask or blend like WebGL2, so a frame with one no longer falls back (#4360)
