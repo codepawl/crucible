@@ -9,3 +9,4 @@
 - Reconstruct visible water from overlapping FLIP markers with webGpuFlipSurface.
 - Extract indexed world space geometry from FLIP markers with createWebGpuFlipMesh and reuse it across cameras.
 - Trace refracted rays through the FLIP density field and round the ends of stretched markers.
+- Trace repeated internal reflections and emit spray and waves where FLIP markers cross the pool.

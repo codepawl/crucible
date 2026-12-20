@@ -11,10 +11,23 @@ struct Draw { count:atomic<u32>, instances:u32, first:u32, base:u32, start:u32, 
 @group(0) @binding(3) var<storage,read_write> lookup:array<u32>;
 @group(0) @binding(4) var<storage,read_write> vertices:array<Vertex>;
 @group(0) @binding(5) var<storage,read_write> indices:array<u32>;
+@group(0) @binding(7) var<storage,read_write> population:array<atomic<u32>>;
 @group(0) @binding(6) var<storage,read_write> draw:Draw;
 fn address(coordinate:vec3u)->u32{return coordinate.x+grid.size.x*(coordinate.y+coordinate.z*grid.size.y);}
 fn value(i:u32)->f32{return f32(atomicLoad(&density[i]))/1024.;}
 fn corner(i:u32)->vec3u{return vec3u(i&1u,(i>>1u)&1u,i>>2u);}
+fn binIndex(point:vec3u)->u32{
+ let size=(grid.size+3u)/4u;
+ return point.x+size.x*(point.y+size.y*point.z);
+}
+@compute @workgroup_size(64)
+fn classify(@builtin(global_invocation_id) id:vec3u){
+ if(id.x>=arrayLength(&markers)){return;}
+ let center=(markers[id.x].position.xyz-grid.origin)/grid.cell;
+ if(any(center<vec3f(0.))||any(center>=vec3f(grid.size))){return;}
+ atomicAdd(&population[binIndex(vec3u(center)/4u)],1u);
+}
+override adaptive:bool=false;
 @compute @workgroup_size(64)
 fn splat(@builtin(global_invocation_id) id:vec3u){
  if(id.x>=arrayLength(&markers)){return;}
@@ -23,8 +36,21 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
  let speed=length(marker.velocity.xyz);
  if(speed<grid.speed||any(center<vec3f(0.))||any(center>=vec3f(grid.size))){return;}
  let tangent=marker.velocity.xyz/max(.00001,speed);
- let radius=grid.radius/grid.cell;
- let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell);
+ var support=1.;
+ if(adaptive){
+  let point=vec3u(center)/4u;
+  var neighbors=0u;
+  let size=(grid.size+3u)/4u;
+  for(var axis=0u;axis<3u;axis++){
+   var offset=vec3u(0);
+   offset[axis]=1u;
+   if(point[axis]>0u){neighbors+=atomicLoad(&population[binIndex(point-offset)]);}
+   if(point[axis]+1u<size[axis]){neighbors+=atomicLoad(&population[binIndex(point+offset)]);}
+  }
+  support=smoothstep(1.,10.5,f32(neighbors)+2.*f32(atomicLoad(&population[binIndex(point)])));
+ }
+ let radius=grid.radius/grid.cell*mix(.68,1.,support);
+ let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell)*mix(.43,1.,support);
  let bounds=vec3f(radius)+abs(tangent)*extent;
  let low=max(vec3i(1),vec3i(floor(center-bounds)));
  let high=min(vec3i(grid.size)-2,vec3i(ceil(center+bounds)));
@@ -125,8 +151,8 @@ fn finish(){
 `;
 
 export function createWebGpuFlipMesh(device, options) {
-  rejectUnknownKeys(options, ['particles', 'size', 'origin', 'cellSize', 'radius', 'level', 'exposure', 'minimumSpeed', 'rounding', 'capacity'], 'flip mesh');
-  const { particles, size, origin, cellSize, radius, level = .55, exposure = 0, minimumSpeed = 0, rounding = 0, capacity = 524288 } = options;
+  rejectUnknownKeys(options, ['particles', 'size', 'origin', 'cellSize', 'radius', 'level', 'exposure', 'minimumSpeed', 'rounding', 'adaptive', 'capacity'], 'flip mesh');
+  const { particles, size, origin, cellSize, radius, level = .55, exposure = 0, minimumSpeed = 0, rounding = 0, adaptive = false, capacity = 524288 } = options;
   if (!Array.isArray(size) || size.length !== 3 || !Array.isArray(origin) || origin.length !== 3) {
     throw new RangeError('Supply three dimensions and three coordinates.');
   }
@@ -137,6 +163,7 @@ export function createWebGpuFlipMesh(device, options) {
   boundedNumber(level, 'level', .001, 1000, .55);
   boundedNumber(exposure, 'exposure', 0, 1, 0);
   boundedNumber(minimumSpeed, 'minimumSpeed', 0, 100, 0);
+  if (typeof adaptive !== 'boolean') throw new TypeError('Use a boolean adaptive flag.');
   boundedNumber(rounding, 'rounding', 0, 1, 0);
   boundedInteger(capacity, 'capacity', 4, 1048576, 524288);
   boundedInteger(particles?.size, 'particles.size', 32, 2097152 * 32, 32);
@@ -155,11 +182,12 @@ export function createWebGpuFlipMesh(device, options) {
   const vertices = allocate(capacity * 32, usage.VERTEX);
   const indices = allocate(capacity * 18 * 4, usage.INDEX);
   const indirect = allocate(28, usage.INDIRECT);
-  const buffers = [grid, particles, density, lookup, vertices, indices, indirect];
+  const population = adaptive ? allocate(size.reduce((bytes, value) => bytes * Math.ceil(value / 4), 4)) : lookup;
+  const buffers = [grid, particles, density, lookup, vertices, indices, indirect, population];
   const module = device.createShaderModule({ code: kernel });
   const groups = size.map((dimension, axis) => Math.ceil(dimension / (axis ? 4 : 8)));
   function stage(entryPoint, bindings, dispatch = groups) {
-    const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint } });
+    const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint, constants: entryPoint === 'splat' ? { adaptive } : {} } });
     const group = device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: bindings.map(binding => ({ binding, resource: { buffer: buffers[binding] } })),
@@ -171,7 +199,8 @@ export function createWebGpuFlipMesh(device, options) {
     };
   }
   const stages = [
-    stage('splat', [0, 1, 2], [Math.ceil(particles.size / 2048)]),
+    ...(adaptive ? [stage('classify', [0, 1, 7], [Math.ceil(particles.size / 2048)])] : []),
+    stage('splat', [0, 1, 2, 7], [Math.ceil(particles.size / 2048)]),
     stage('extract', [0, 2, 3, 4, 6]),
     stage('connect', [0, 2, 3, 5, 6]),
     stage('finish', [6], [1]),
@@ -179,6 +208,7 @@ export function createWebGpuFlipMesh(device, options) {
   function update(encoder) {
     encoder.clearBuffer(density);
     encoder.clearBuffer(indirect);
+    if (adaptive) encoder.clearBuffer(population);
     const pass = encoder.beginComputePass();
     for (const dispatch of stages) dispatch(pass);
     pass.end();
@@ -189,7 +219,7 @@ export function createWebGpuFlipMesh(device, options) {
     pass.drawIndexedIndirect(indirect, 0);
   }
   function dispose() {
-    for (const buffer of buffers) if (buffer !== particles) buffer.destroy();
+    for (const buffer of new Set(buffers)) if (buffer !== particles) buffer.destroy();
   }
   return { update, draw, dispose, vertices, indices, indirect, grid, density };
 }

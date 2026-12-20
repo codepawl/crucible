@@ -26,11 +26,30 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Scatter spray and waves from FLIP contacts
+
+Set adaptive to true on createWebGpuFlipMesh to shorten sparse marker footprints. This adds a local population pass before surface extraction. The default is false.
+
+Use createWebGpuFlipSplash from the WebGPU addon to detect downward crossings of a horizontal pool. The origin gives the lower x and z bounds in metres. Level sets the contact height. Fraction controls how often an impact launches a droplet. Threshold sets the minimum falling speed in metres per second.
+
+```js
+const splash = createWebGpuFlipSplash(device, {
+  volume: water, origin: [0, 0], width: 0.32, level: 0.08,
+  size: 256, fraction: 0.15, threshold: 0.5,
+});
+water.advance(4, true, splash.update);
+splash.draw(pass);
+```
+
+The update callback runs after every solver step. Bind a six vertex instanced pipeline before drawing. Each instance holds position and radius followed by velocity and a variation seed in two float32x4 attributes. The waves buffer stores height, vertical motion per step, foam and local impact strength. Ballistic spray returns energy to the wave grid. These visual droplets do not remove mass from the solver or collide with scene meshes.
+
+On rewind, call water.reset() and submit splash.reset(encoder) before advancing again. Call splash.dispose() to release its buffers.
+
 ## Trace rays through moving water
 
 Import `webGpuFlipRefraction` from `@codepawlhq/crucible/addons/glaze-webgpu` and include the WGSL string in your shader. Bind mesh.grid at group 0 binding 10 and mesh.density as read only storage at binding 11. Run mesh.update before tracing. Set the optional mesh rounding parameter between zero and one to shorten and round elongated marker tips. Zero preserves the original kernel.
 
-Call `traceFlipRefraction(point, incident, outward, 1.333)` at the visible surface with unit vectors in world coordinates. Orient the normal against the incoming ray. The shader samples the density field in half cell steps and refines the exit by bisection. It allows one internal reflection and up to 48 steps per segment. Use the path length for absorption and supply a scattering colour when escaped is false.
+Call `traceFlipRefraction(point, incident, outward, 1.333)` at the visible surface with unit vectors in world coordinates. Orient the normal against the incoming ray. The shader samples the density field in half cell steps and refines the exit by bisection. The original function allows one internal reflection and up to 48 steps per segment. Use traceFlipBounces with a fifth unsigned argument for up to six total internal reflections. The reflections field records the actual count. Use the path length for absorption and supply a scattering colour when escaped is false.
 
 Call `traceWaterScene(origin, direction, light, limit)` with the outgoing ray, a unit light vector and a distance limit. Bind a preorder bounding volume hierarchy at binding 5 as read only storage. Each node starts with two float32x4 vectors for the minimum and maximum corners. Their fourth components hold the absolute escape index in vectors and the triangle count. Each leaf stores three world positions per triangle with linear red, green and blue in the fourth components. The function visits up to 384 nodes and returns shaded RGB with hit distance in the fourth component, or zero on a miss.
 

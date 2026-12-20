@@ -56,4 +56,10 @@ test('extract once, reuse indexed geometry across views and preserve caller part
   assert.equal(cleared[1], mesh.indirect);
   mesh.dispose();
   assert.equal(freed.size, 6);
+  dispatches.length = 0;
+  const adaptive = createWebGpuFlipMesh(device, { ...options, rounding: .75, adaptive: true });
+  adaptive.update({ clearBuffer: buffer => cleared.push(buffer), beginComputePass: () => pass });
+  assert.deepEqual(dispatches.slice(0, 2), [['classify', 2], ['splat', 2]]);
+  adaptive.dispose();
+  assert.equal(freed.size, 13);
 });

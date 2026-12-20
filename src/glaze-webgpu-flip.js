@@ -214,7 +214,7 @@ export function createWebGpuFlip(device, options) {
   const schedule = new Uint32Array(settings.buffer);
   let step = 0;
   let recycled = 0;
-  function advance(steps = 1, pump = true) {
+  function advance(steps = 1, pump = true, afterStep) {
     boundedInteger(steps, 'steps', 0, 10000, 1);
     for (let j = 0; j < steps; j++) {
       const next = pump ? recycled + particlesPerSecond / frequency : recycled;
@@ -234,6 +234,7 @@ export function createWebGpuFlip(device, options) {
       project(pass);
       gather(pass);
       pass.end();
+      afterStep?.(encoder);
       device.queue.submit([encoder.finish()]);
       recycled = next;
       step++;

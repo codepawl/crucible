@@ -43,3 +43,4 @@ export { createWebGpuFlip } from './glaze-webgpu-flip.js';
 export { webGpuFlipSurface } from './glaze-webgpu-flip-surface.js';
 export { createWebGpuFlipMesh } from './glaze-webgpu-flip-mesh.js';
 export { webGpuFlipRefraction } from './glaze-webgpu-flip-refraction.js';
+export { createWebGpuFlipSplash } from './glaze-webgpu-flip-splash.js';

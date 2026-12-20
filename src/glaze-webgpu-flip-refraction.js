@@ -6,7 +6,7 @@ struct FlipDomain { size:vec3u, cell:f32, origin:vec3f, radius:f32, level:f32, e
 @group(0) @binding(10) var<uniform> flipDomain:FlipDomain;
 @group(0) @binding(11) var<storage,read> flipDensity:array<u32>;
 @group(0) @binding(5) var<storage,read> flipTree:array<vec4f>;
-struct LiquidRay { origin:vec3f, direction:vec3f, path:f32, escaped:bool }
+struct LiquidRay { origin:vec3f, direction:vec3f, path:f32, escaped:bool, reflections:u32 }
 fn flipSample(point:vec3f)->f32{
  let coord=(point-flipDomain.origin)/flipDomain.cell;
  if(any(coord<vec3f(0.))||any(coord>=vec3f(flipDomain.size)-1.)){return 0.;}
@@ -28,14 +28,15 @@ fn flipExitNormal(point:vec3f,fallback:vec3f)->vec3f{
  if(dot(gradient,gradient)<1.e-9){return fallback;}
  return normalize(gradient);
 }
-// Follow the first water segment, allowing one internal reflection.
-fn traceFlipRefraction(point:vec3f,incident:vec3f,outward:vec3f,ior:f32)->LiquidRay{
+// Follow the first water segment, allowing up to six internal reflections.
+fn traceFlipBounces(point:vec3f,incident:vec3f,outward:vec3f,ior:f32,limit:u32)->LiquidRay{
  let stepLength=flipDomain.cell*.5;
  var direction=refract(incident,outward,1./ior);
  var origin=point;
  var path=0.;
- for(var bounce=0;bounce<2;bounce++){
-  var inside=false;
+ var reflections=0u;
+ for(var bounce=0u;bounce<=min(limit,6u);bounce++){
+  var inside=bounce>0u;
   var reflected=false;
   for(var step=1;step<=48;step++){
    let next=origin+direction*stepLength;
@@ -47,7 +48,7 @@ fn traceFlipRefraction(point:vec3f,incident:vec3f,outward:vec3f,ior:f32)->Liquid
    }
    if(!inside){
     if(step<3){origin=next;continue;}
-    return LiquidRay(point,incident,0.,true);
+    return LiquidRay(point,incident,0.,true,0u);
    }
    var lower=origin;
    var upper=next;
@@ -59,7 +60,9 @@ fn traceFlipRefraction(point:vec3f,incident:vec3f,outward:vec3f,ior:f32)->Liquid
    let normal=flipExitNormal(lower,direction);
    let opposing=select(normal,-normal,dot(normal,direction)>0.);
    let outgoing=refract(direction,opposing,ior);
-   if(dot(outgoing,outgoing)>.5){return LiquidRay(upper,outgoing,path,true);}
+   if(dot(outgoing,outgoing)>.5){return LiquidRay(upper,outgoing,path,true,reflections);}
+   if(reflections>=min(limit,6u)){return LiquidRay(lower,direction,path,false,reflections);}
+   reflections++;
    direction=reflect(direction,opposing);
    origin=lower;
    reflected=true;
@@ -67,7 +70,10 @@ fn traceFlipRefraction(point:vec3f,incident:vec3f,outward:vec3f,ior:f32)->Liquid
   }
   if(!reflected){break;}
  }
- return LiquidRay(origin,direction,path,false);
+ return LiquidRay(origin,direction,path,false,reflections);
+}
+fn traceFlipRefraction(point:vec3f,incident:vec3f,outward:vec3f,ior:f32)->LiquidRay{
+ return traceFlipBounces(point,incident,outward,ior,1u);
 }
 fn traceWaterScene(origin:vec3f,direction:vec3f,light:vec3f,limit:f32)->vec4f{
  let inverse=1./select(direction,vec3f(1.e-8),abs(direction)<vec3f(1.e-8));

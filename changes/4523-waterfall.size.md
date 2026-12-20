@@ -11,3 +11,4 @@
 - entry:glaze-webgpu: Add WGSL kernels for FLIP density and surface slope.
 - entry:glaze-webgpu: Reconstruct surface nets in compute passes and draw indexed geometry from GPU buffers.
 - entry:glaze-webgpu: Add density sampling, exit refinement and triangle traversal for refracted rays.
+- entry:glaze-webgpu: Add adaptive marker support, repeated reflection and impact driven splash compute passes.
