@@ -44,6 +44,50 @@ function signedArea2d(uvArray, cornerA, cornerB, cornerC) {
   return 0.5 * ((u1 - u0) * (v2 - v0) - (v1 - v0) * (u2 - u0));
 }
 
+// When two quads share consecutive edges, a diagonal across them can create
+// coincident triangles with opposite winding. Split through the shared corner
+// for foil and separate the two UVs there so both render triangles face up.
+function prepareQuadPoles(mesh, triangleCorners, table, nextCorner, faceOfCorner, seamMask) {
+  const { edgeOffsets, edgeCorners } = table;
+  const { faceOffsets, cornerEdges } = mesh;
+  let corners = triangleCorners;
+  let seams = seamMask;
+  // Each preceding polygon contributes its corner count minus two triangles.
+  const triangleOffset = face => 3 * (faceOffsets[face] - 2 * face);
+  const firstTip = face => {
+    const start = faceOffsets[face];
+    return triangleCorners[triangleOffset(face) + 2] === start + 2 ? start + 1 : start;
+  };
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const start = faceOffsets[face];
+    if (faceOffsets[face + 1] - start !== 4) continue;
+    // Only the two corners off the render diagonal can sit inside a duplicate triangle.
+    for (let corner = firstTip(face); corner < start + 4; corner += 2) {
+      const edge = cornerEdges[corner];
+      const first = edgeOffsets[edge];
+      if (edgeOffsets[edge + 1] - first !== 2) continue;
+      const other = edgeCorners[first] === corner ? edgeCorners[first + 1] : edgeCorners[first];
+      const previous = corner === start ? start + 3 : corner - 1;
+      if (cornerEdges[nextCorner[other]] !== cornerEdges[previous]) continue;
+      const otherFace = faceOfCorner[other];
+      if (otherFace === face || faceOffsets[otherFace + 1] - faceOffsets[otherFace] !== 4) continue;
+      const otherTip = firstTip(otherFace);
+      if (nextCorner[other] !== otherTip && nextCorner[other] !== otherTip + 2) continue;
+      if (corners === triangleCorners) {
+        corners = triangleCorners.slice();
+        seams = new Uint8Array(seamMask ?? mesh.edgeCount);
+      }
+      seams[edge] = 1;
+      seams[cornerEdges[previous]] = 1;
+      const second = nextCorner[corner];
+      const opposite = nextCorner[second];
+      corners.set([corner, second, opposite, corner, opposite, previous], triangleOffset(face));
+      break;
+    }
+  }
+  return { corners, seams };
+}
+
 function bindSemanticUvInstance(instance) {
   const exports = instance.exports;
   const textDecoder = new TextDecoder('utf-8');
@@ -153,13 +197,19 @@ function bindSemanticUvInstance(instance) {
     const resolution = 1024;
     const { normals: faceNormal } = faceNormals(mesh);
     const { triangleCorners, triangleFaces } = triangulateMesh(mesh, faceNormal);
+    const table = edgeCornerTable(mesh);
+    const { nextCorner } = cornerCycles(mesh);
+    const faceOfCorner = cornerFaces(mesh);
+    const { corners: unwrapCorners, seams } = prepareQuadPoles(
+      mesh, triangleCorners, table, nextCorner, faceOfCorner, seamMask,
+    );
     const triangleCount = triangleCorners.length / 3;
     const triVertices = new Uint32Array(triangleCorners.length);
     for (let cornerSlot = 0; cornerSlot < triangleCorners.length; cornerSlot++) {
-      triVertices[cornerSlot] = mesh.cornerVertices[triangleCorners[cornerSlot]];
+      triVertices[cornerSlot] = mesh.cornerVertices[unwrapCorners[cornerSlot]];
     }
 
-    const forcedSeams = buildForcedSeamPairs(mesh, seamMask);
+    const forcedSeams = buildForcedSeamPairs(mesh, seams);
     const marginPx = Math.max(2, Math.min(16, Math.round(margin * resolution)));
     const halfMargin = Math.min(8, Math.max(1, Math.ceil(marginPx / 2)));
     const { uvs, faceUvs } = runWasmUnwrap(mesh.positions, triVertices, forcedSeams, triangleFaces, {
@@ -177,7 +227,7 @@ function bindSemanticUvInstance(instance) {
 
     const cornerUv = new Float32Array(mesh.cornerCount * 2);
     for (let cornerSlot = 0; cornerSlot < triangleCorners.length; cornerSlot++) {
-      const corner = triangleCorners[cornerSlot];
+      const corner = unwrapCorners[cornerSlot];
       const uvIndex = faceUvs[cornerSlot];
       let mappedU = uvs[uvIndex * 2];
       let mappedV = uvs[uvIndex * 2 + 1];
@@ -217,9 +267,6 @@ function bindSemanticUvInstance(instance) {
     }
 
     // Reconstruct per-edge seam mask and exact UV island count across Crucible polygons.
-    const table = edgeCornerTable(mesh);
-    const { nextCorner } = cornerCycles(mesh);
-    const faceOfCorner = cornerFaces(mesh);
     const seamData = new Uint8Array(mesh.edgeCount);
     const faceGroup = new UnionFind(mesh.faceCount);
     const sameUv = (cornerFirst, cornerSecond) =>

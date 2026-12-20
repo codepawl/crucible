@@ -4,7 +4,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { box, cylinder, sphere, torus } from '../src/geometry.js';
-import { applyMeshEdits, meshFromGeometry, unwrapUv, setSemanticUvAccelerator } from '../src/mesh.js';
+import { applyMeshEdits, createMeshData, meshFromGeometry, unwrapUv, setSemanticUvAccelerator } from '../src/mesh.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { installNativeMeshKernelAccelerators } from '../src/mesh-kernel-native.js';
 import { registerSemanticUvWasm } from '../src/foil-wasm.js';
@@ -83,6 +83,21 @@ test('semantic splits keep both sides connected on a quad sheet with varying dia
     assert.equal(faceUvs[offset], faceUvs[offset + 3]);
     assert.equal(faceUvs[offset + 2], faceUvs[offset + 4]);
   }
+});
+
+test('semantic UVs keep opposite quads upright when both render diagonals span the same two edges', async () => {
+  registerSemanticUvWasm(await readFile(WASM_PATH));
+  const mesh = createMeshData({
+    positions: new Float32Array([0, 0, 0, 0, -6, 1, 1, -4.8, 8.2, 0, 1, 7, -1, -4.8, 8.2]),
+    faceOffsets: new Uint32Array([0, 4, 8]),
+    cornerVertices: new Uint32Array([2, 3, 0, 1, 4, 1, 0, 3]),
+  });
+  const result = unwrapUv(mesh, { method: 'semantic' });
+  assert.equal(result.flipped, 0);
+  assert.equal(result.islands, 2);
+  assert.equal(result.seamEdges, 0);
+  assert.equal(result.cutEdges, 2);
+  assertInsideSquare(result.mesh);
 });
 
 test('semantic auto-seam honors explicit edge seams and fast preset without flips', async () => {
