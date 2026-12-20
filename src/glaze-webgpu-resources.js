@@ -127,6 +127,11 @@ export function ensureUint32Indices(geometry) {
   return sequential;
 }
 
+// Match dielectricReflectance without allocating an RGB array per instance.
+function dielectricChannel(reflectance, weight, tint = 1) {
+  return Math.min(reflectance * tint, 1) * weight;
+}
+
 function writeInstanceSlot(target, index, value) {
   const previous = target[index];
   target[index] = value;
@@ -179,7 +184,15 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   changed = writeInstanceSlot(target, offset + 40, webGpuInstanceOpacity(material, part)) || changed;
   changed = writeInstanceSlot(target, offset + 41, material.alphaCutoff ?? 0.5) || changed;
   changed = writeInstanceSlot(target, offset + 42, ALPHA_MODE_CODES[material.alphaMode ?? 'opaque'] ?? 0) || changed;
-  changed = writeInstanceSlot(target, offset + 43, Math.min(material.specular ?? 1, 1)) || changed;
+  // Pack dielectric RGB in the spare coat and link slots to keep the instance stride unchanged.
+  const ior = material.ior ?? 1.5;
+  const reflectance = ((ior - 1) / (ior + 1)) ** 2;
+  const weight = material.specular ?? 1;
+  const tint = material.specularColor;
+  changed = writeInstanceSlot(target, offset + 43, Math.min(weight, 1)) || changed;
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 2, dielectricChannel(reflectance, weight, tint?.[0])) || changed;
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 3, dielectricChannel(reflectance, weight, tint?.[1])) || changed;
+  changed = writeInstanceSlot(target, offset + LIGHT_LINK_INSTANCE_OFFSET + 2, dielectricChannel(reflectance, weight, tint?.[2])) || changed;
   const [coatStrength, coatRoughness] = coatLobeValues(material);
   changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET, coatStrength) || changed;
   changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 1, coatRoughness) || changed;

@@ -66,7 +66,7 @@ test('respect gaps, boundaries crossing the viewport, near clipping and disabled
   draw(grid, panels([[-4, -0.3], [0.3, 4]]), [[0, 2]]);
   assert.equal(draw(grid, small, [[0, 4], [2, 4], [-2, 4]]).visibleCount, 1);
   for (const options of [{ doubleSided: false }, { alphaMode: 'mask' }, { depthTest: false }, { swayReach: 1 }, { depthLayer: 1 },
-    { bounds: {} }, { clipPlanes: [] }, { flushOrder: {} }, { crowd: {} }]) {
+    { parts: [{ material: { snippet: {} } }] }, { bounds: {} }, { clipPlanes: [] }, { flushOrder: {} }, { crowd: {} }]) {
     const next = view();
     draw(next, wall, [[0, 2]], options);
     assert.equal(draw(next, small, [[0, 4]]).visibleCount, 1);

@@ -20,7 +20,8 @@ Start the server with `npx --package @codepawlhq/crucible crucible-mcp --backend
 2. `scene_create` with a `recipe`: `{ "format": "crucible.scene", "schemaVersion": 2, "nodes": [...] }` using inline
    meter-baked `geo`, Euler degrees, semantic anchors and `place` constraints (`schemaVersion: 1` stays supported for existing scenes),
    plus optional `materials`, `camera`, `environment`, `effects`, `shadow`, `motion`, `bake`, `timeline`.
-3. `scene_inspect`: node IDs, bounds, `diagnostics`, current `revision`.
+   For motion, use `estimateOnly: true` first. Check `keyframeBudget` if present. Keep impact times and one final key.
+3. `scene_inspect` gives node IDs, bounds, diagnostics and revision. If `scene_capabilities` lists `contacts`, check moving pairs with `measure.kind: "contacts"`. Review failures and report unchecked frames.
 4. `scene_look`: the PNG. Add `labels: true` to match node names to the image. Judge the image, not the lint.
    Never submit a render job for a scene you have not looked at (`scene_look`, or `scene_review` for several angles).
 5. `scene_apply` with the current `expectedRevision` and a small `operations` batch. A stale revision fails whole.

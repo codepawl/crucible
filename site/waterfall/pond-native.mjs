@@ -2,7 +2,7 @@ import { createWaterfall } from '../../src/nature.js';
 import { stages } from './pond-jet.mjs';
 import { terrainCascade } from './pond-shelf.mjs';
 const requested = Number(new URLSearchParams(globalThis.location?.search).get('flow'));
-export const flowRate = ([0.75, 1.2, 1.65].includes(requested) ? requested : 1.2) / 1000;
+export const flowRate = ([0.75, 1.2, 1.65].includes(requested) ? requested : 1.65) / 1000;
 export const { jets, shelves, surfaces, layers, sections } = terrainCascade(flowRate);
 export const cascade = createWaterfall({
   jets,

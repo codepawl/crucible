@@ -25,6 +25,8 @@ For music plus narration pass `settings.audio: { file: <music>, voice: { file: <
 5. `scene_render_result`: output paths, sizes and metrics. Report the actual `width` and `height`, the backend
    and the seconds; memory limits can lower the size. `detailed` adds SHA-256 hashes and resource counters. The answer attaches the PNGs of a job of up to 8 files; pass `images: false` when the paths are enough, or `images: [0, 95]` (artifact indexes) to see chosen frames of a larger job.
    `metrics.report.fallbacks` lists everything that ran differently from the request: read it.
+   Compare `metrics.renderer` and `metrics.rendererFallback` on matched frames with the same encoder. Keep the GLB, shape keys and material settings.
+   A shape key can use WebGPU. Check live vertex updates and nondefault `specular` separately on the running build.
 6. Keep what you need, then `scene_render_release` to remove the job's files.
 7. `scene_render_cancel` stops a job; poll `scene_render_status` until it is `cancelled` before editing again.
 

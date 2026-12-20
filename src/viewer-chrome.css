@@ -13,14 +13,14 @@
 .viewer label { color: var(--soft); font-size: 13px; }
 .viewer output, .viewer .metrics, .viewer .hint { font: 500 12px/1.4 var(--mono); color: var(--soft); font-variant-numeric: tabular-nums; }
 .viewer .hint a { color: var(--fg); text-underline-offset: 4px; }
-.viewer button, .viewer select, .viewer .button { user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.viewer button:where(:not(.brand-select-trigger,.brand-menu-item,.brand-button)), .viewer select, .viewer .button { user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
-.viewer button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border: var(--edge-width) solid var(--edge); border-radius: 999px; background: var(--site-bg); color: var(--fg); font: 600 14px/1 var(--body); white-space: nowrap; cursor: pointer; transition: transform 140ms var(--ease-out), background-color 180ms var(--ease-out); }
-.viewer button:hover:not(:disabled) { background: var(--card); }
-.viewer button:active:not(:disabled) { transform: scale(0.97); }
-.viewer button[aria-pressed='true'], .viewer button.primary { border-color: var(--button-bg); background: var(--button-bg); color: var(--button-fg); }
+.viewer button:where(:not(.brand-select-trigger,.brand-menu-item,.brand-button)) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border: var(--edge-width) solid var(--edge); border-radius: 999px; background: var(--site-bg); color: var(--fg); font: 600 14px/1 var(--body); white-space: nowrap; cursor: pointer; transition: transform 140ms var(--ease-out), background-color 180ms var(--ease-out); }
+.viewer button:where(:not(.brand-select-trigger,.brand-menu-item,.brand-button)):hover:not(:disabled) { background: var(--card); }
+.viewer button:where(:not(.brand-select-trigger,.brand-menu-item,.brand-button)):active:not(:disabled) { transform: scale(0.97); }
+.viewer button:where(:not(.brand-select-trigger,.brand-menu-item,.brand-button))[aria-pressed='true'], .viewer button:where(:not(.brand-select-trigger,.brand-menu-item,.brand-button)).primary { border-color: var(--button-bg); background: var(--button-bg); color: var(--button-fg); }
 
-.viewer select { min-height: 40px; padding: 0 10px; border: var(--edge-width) solid var(--edge); border-radius: var(--round); background: var(--site-bg); color: var(--fg); font: 500 14px/1 var(--body); cursor: pointer; }
+.viewer select:not(.brand-select) { min-height: 40px; padding: 0 10px; border: var(--edge-width) solid var(--edge); border-radius: var(--round); background: var(--site-bg); color: var(--fg); font: 500 14px/1 var(--body); cursor: pointer; }
 
 .viewer option { background: var(--site-bg); color: var(--fg); }
 .viewer input[type='range'] { accent-color: var(--accent); cursor: pointer; margin: 0; }
@@ -69,9 +69,9 @@
 .export-mode, .export-view { display: block; height: auto; overflow: visible; }
 
 /* Selects draw a pixel chevron in the text colour instead of the browser's own arrow. */
-.viewer select { -webkit-appearance: none; -moz-appearance: none; appearance: none; padding-right: 30px; background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 5px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%230d0d0d' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
+.viewer select:not(.brand-select) { -webkit-appearance: none; -moz-appearance: none; appearance: none; padding-right: 30px; background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 5px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%230d0d0d' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
 @media (prefers-color-scheme: dark) {
-  .viewer select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%23ffffff' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
+  .viewer select:not(.brand-select) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5' shape-rendering='crispEdges'%3E%3Cpath fill='%23ffffff' d='M0 0h2v1H0zM8 0h2v1H8zM1 1h2v1H1zM7 1h2v1H7zM2 2h2v1H2zM6 2h2v1H6zM3 3h4v1H3zM4 4h2v1H4z'/%3E%3C/svg%3E"); }
 }
 @media (prefers-reduced-transparency: reduce) {
   .viewer .tools .panel,
@@ -85,10 +85,10 @@
 @media (prefers-contrast: more) {
   .viewer .tools .panel,
   .viewer .dock .panel,
-  .viewer button,
-  .viewer select {
+  .viewer button:where(:not(.brand-select-trigger,.brand-menu-item,.brand-button)),
+  .viewer select:not(.brand-select) {
     box-shadow: inset 0 0 0 1.5px var(--site-line-strong);
   }
 }
 /* A disabled control keeps its shape, drops to the muted token and gets a dashed edge. */
-.viewer button:disabled, .viewer select:disabled { opacity: 1; border-style: dashed; border-color: var(--soft); background-color: transparent; color: var(--soft); cursor: default; }
+.viewer button:where(:not(.brand-select-trigger,.brand-menu-item,.brand-button)):disabled, .viewer select:disabled { opacity: 1; border-style: dashed; border-color: var(--soft); background-color: transparent; color: var(--soft); cursor: default; }

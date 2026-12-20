@@ -63,6 +63,17 @@ Creation and edits author tracks through scene recipes and `set-motion`, before 
 Static recipes remain static unless a shader uses renderer time.
 Imported clips retain separate absolute sampling through `settings.animation`.
 
+## Compare renderers
+
+1. Run `npm run build:lib`, then `node scripts/check-scene-renderers.mjs` with a WebGPU adapter, Chrome and FFmpeg.
+2. Compare frame 6 of each pair in `artifacts/scene-qa`. The script also saves the MP4 files and `metrics.json`.
+3. Check `metrics.renderer` and `metrics.rendererFallback` on each job. The MCP server accepts `--renderer auto` and `--renderer webgl2`.
+
+The control, a placed GLB and a shape key can use WebGPU in automatic mode.
+A shape key changes morph weights. A mesh that rewrites its position buffer each frame still needs WebGL2.
+The sample with `specular: 0.4` uses WebGPU in automatic mode. The sample with `anisotropy: 0.4` still selects WebGL2 for its directional highlights.
+Keep the material and deformation when comparing the results.
+
 ## Looping video {since 0.28.0}
 
 A video job with `settings.loop` renders a clip whose last frame flows into its first. A player can repeat the file and show no jump.

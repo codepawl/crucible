@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { dielectricReflectance, dielectricGrazingReflectance } from '../src/material-layers.js';
+import { LIGHT_LINK_INSTANCE_OFFSET } from '../src/glaze-webgpu-light-links.js';
 import { WEBGPU_INSTANCE_FLOATS, packWebGpuInstance } from '../src/glaze-webgpu-resources.js';
 import { INSTANCE_STRUCT_WGSL, createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 import { createWebGpuObjectIdShader } from '../src/glaze-webgpu-object-id.js';
@@ -10,6 +12,19 @@ import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 
 const identity = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const part = material => ({ geometry: { positions: new Float32Array(9), normals: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) }, matrix: identity, material });
+
+test('dielectric tint and grazing reflectance match WebGL2 when an instance changes material', () => {
+  const target = new Float32Array(WEBGPU_INSTANCE_FLOATS);
+  const tinted = { ior: 1.8, specularColor: [1, 0.4, 0.15] };
+  const materials = [0, 0.5, 2, 4].map(specular => ({ ...tinted, specular }));
+  materials.push({ specular: 2, specularColor: [100, 2, 1] }, { specular: 0.8 }, { ior: 1 }, {});
+  for (const material of materials) {
+    packWebGpuInstance(target, 0, part(material), false);
+    const rgb = [target[COAT_INSTANCE_OFFSET + 2], target[COAT_INSTANCE_OFFSET + 3], target[LIGHT_LINK_INSTANCE_OFFSET + 2]];
+    assert.deepEqual(rgb, dielectricReflectance(material).map(Math.fround));
+    assert.equal(target[43], Math.fround(dielectricGrazingReflectance(material)));
+  }
+});
 
 test('a material without a coat packs a coat strength of 0, so the lit shader skips the lobe', () => {
   assert.deepEqual(coatLobeValues({}), [0, 0]);
@@ -58,7 +73,7 @@ test('the coat lobe takes the constants of the WebGL2 clearCoatLayer', () => {
   assert.match(CLEAR_COAT_WGSL, /vec3<f32>\(0\.04\), 1\.0\)\.x \* coatStrength/);
   assert.match(CLEAR_COAT_WGSL, /\* coatFresnel \* frame\.ambientAndWorld\.x/);
   assert.match(CLEAR_COAT_WGSL, /baseRadiance \* \(1\.0 - coatFresnel\)/);
-  assert.match(CLEAR_COAT_WGSL, /vec3<f32>\(0\.04\), 1\.0, roughness, 1\.0, directSpecularGain\)/, 'the coat is a fully metallic 0.04 lobe with a grazing reflectance of 1');
+  assert.match(CLEAR_COAT_WGSL, /vec3<f32>\(0\.04\), 1\.0, roughness, vec3<f32>\(0\.04\), 1\.0, directSpecularGain\)/, 'the coat is a fully metallic 0.04 lobe with a grazing reflectance of 1');
 });
 
 test('the coat mirror reflects the surroundings of each lighting mode like WebGL2 surroundingsColor', () => {

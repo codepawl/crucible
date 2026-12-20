@@ -130,11 +130,17 @@ test('each render pass has a WebGPU decision, including the composed wireframe p
   }
 });
 
-test('renderer tuning and specular refusals point to the renderer options issue', () => {
+test('renderer tuning refusals point to the renderer options issue', () => {
   for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'benchmark', 'shading', 'reversedDepth']) {
     assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4571\)$/, name);
   }
-  assert.match(WEBGPU_MATERIAL_RULES.specular.reason, /\(#4571\)$/);
+});
+
+test('nonmetallic specular strength, tint and index of refraction can use WebGPU', () => {
+  for (const specular of [0, 0.5, 1, 2, 4]) {
+    const material = { ...plainPart.material, specular, specularColor: [0.8, 0.4, 0.2], ior: 1.8 };
+    assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, true);
+  }
 });
 
 test('every refused entry names the issue that will port it', () => {
@@ -184,6 +190,14 @@ test('options outside the allowlist are refused with the issue that ports them',
   const unknown = supportsWebGpuGlazeScene([plainPart], { surprise: 1 });
   assert.equal(unknown.supported, false);
   assert.match(unknown.reason, /\(#4350\)/);
+});
+
+test('GLB placement ownership leaves the renderer choice to the geometry and material', () => {
+  const placed = { ...plainPart, name: 'model/0', group: 'model' };
+  assert.equal(supportsWebGpuGlazeScene([placed]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, specular: 0.4 } }]).supported, true);
+  assert.match(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, anisotropy: 0.4 } }]).reason, /anisotropy/);
+  assert.equal(supportsWebGpuGlazeScene([{ ...placed, unknownFeature: true }]).supported, false);
 });
 
 test('materials, parts and environments outside the allowlist are refused', () => {
@@ -379,5 +393,24 @@ test('nearest mip selection can run on WebGPU when the sampler needs no anisotro
   }
   for (const maxAnisotropy of [0, 1.5, 17, null, '2']) {
     assert.match(supportsWebGpuGlazeScene([plainPart], { maxAnisotropy }).reason, /maxAnisotropy/);
+  }
+});
+
+test('UV1 needs one pair per vertex on every geometry that the material draws', () => {
+  const geometry = { ...plainPart.geometry, lightUvs: new Float32Array(6) };
+  const descriptor = { image: { width: 2, height: 2 }, uvChannel: 1 };
+  for (const field of ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap']) {
+    const material = { ...plainPart.material, [field]: descriptor };
+    const part = { ...plainPart, geometry, material };
+    assert.equal(supportsWebGpuGlazeScene([part]).supported, true, field);
+    assert.equal(supportsWebGpuGlazeScene([{ ...part, lods: [{ geometry }] }]).supported, true, field);
+    for (const patch of [
+      { geometry: { ...geometry, lightUvs: new Float32Array(4) } },
+      { lods: [{ geometry: plainPart.geometry }] },
+      { material: { ...material, [field]: { ...descriptor, uvChannel: 2 } } },
+      { material: { ...material, boxMapScale: 1 } },
+    ]) {
+      assert.match(supportsWebGpuGlazeScene([{ ...part, ...patch }]).reason, /#4360/);
+    }
   }
 });

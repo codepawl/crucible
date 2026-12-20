@@ -1,3 +1,4 @@
+import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
 import './site-chrome.js';
 import './nature-style.css';
 import { vec4 } from 'gl-matrix';
@@ -90,6 +91,7 @@ function environment() {
 }
 
 function renderFrame() {
+  tuneViewerResolution(renderer, renderParameters.get('export') === '1');
   renderer?.render({ ...camera(), time: state.time, wind: state.wind, waterRipple: state.waterRipple, rippleTime: state.rippleTime, environment: environment(), effects: { saturation: 1.06, contrast: 1.03, temperature: (1 - state.daylight) * 0.1, vignette: 0.07, bloom: { strength: 0.1, threshold: 1.2, radius: 1.3 } } });
 }
 
@@ -130,6 +132,7 @@ function initializeRenderer() {
   const softening = renderParameters.get('softening') !== '0';
   const parts = softening ? world.parts : world.parts.filter(part => part !== world.flag && part.name !== 'Flagpole').map(({ blend, ...part }) => part);
   renderer = new CrucibleRenderer(canvas, parts, {
+      createGpuTimer: renderParameters.get('export') === '1' ? null : createGpuTimer,
     world: true, ground: false, hdr: true, depth: softening, environment: world.environment,
     pixelRatio: renderParameters.get('export') === '1' ? 1 : 1.25, memoryBudgetMiB: readQueryNumber(renderParameters, 'memory', 256, { minimum: 1 }),
     samples: readQueryNumber(renderParameters, 'samples', 4, { minimum: 1, integer: true }),

@@ -1,8 +1,8 @@
 import { createTriangleBins } from '../../src/glaze-webgpu-solid-shell.js';
 import { createWebGpuFlip } from '../../src/glaze-webgpu-flip.js';
-const size = [88, 56, 144],
-  origin = [-0.455, 0.018, -11.07],
-  cellSize = 0.009;
+import { sampling, ultra } from './quality.mjs';
+const { size, cellSize, markers, frequency, iterations } = sampling;
+const origin = [-0.455, 0.018, -11.07];
 const [width, height, depth] = size;
 const plane = width * height;
 const index = (x, y, z) => 4 * (x + width * y + plane * z);
@@ -78,7 +78,6 @@ export function buildVolume(device, stone, pool, shelves, surfaces, sections, fl
     meshPressure: true,
     meshes: [stone, ...shelves].map((part) => part.geometry),
   });
-  const coarse = false;
   const shell = triangles.mask;
   // Restrict lateral flux by the free depth above the surveyed beds.
   const buried = new Float32Array(shell.length);
@@ -114,9 +113,9 @@ export function buildVolume(device, stone, pool, shelves, surfaces, sections, fl
       y = Math.floor(i / width) % height,
       z = Math.floor(i / plane);
     const type = domain[4 * i + 3];
-    solid[i] = +((type < 0 && (coarse || !shell[i])) || (!type && y <= layer(0.132)));
+    solid[i] = +((type < 0 && !shell[i]) || (!type && y <= layer(0.132)));
     if (type <= 0 || x === 0 || z === 0 || x >= width - 1 || z >= depth - 1) continue;
-    for (let j = 0; j < 16; j++) {
+    for (let j = 0; j < markers; j++) {
       const pos = [x, y, z].map(
         (value, k) => origin[k] + (value + ((j >> k) & 1) * 0.5 + 0.1 + 0.3 * rand()) * cellSize,
       );
@@ -141,18 +140,18 @@ export function buildVolume(device, stone, pool, shelves, surfaces, sections, fl
     size,
     origin,
     solid,
-    refinePressure: !coarse,
-    movingPressure: !coarse,
-    wetCellBudget: coarse ? undefined : 32768,
-    triangles: coarse ? undefined : triangles,
+    refinePressure: ultra,
+    movingPressure: ultra,
+    wetCellBudget: ultra ? 32768 : undefined,
+    triangles,
     cellSize,
     particles: Float32Array.from(seeds.flat()),
     source,
-    particlesPerSecond: (flowRate * 16) / cellSize ** 3,
-    frequency: 96,
-    iterations: 20,
+    particlesPerSecond: (flowRate * markers) / cellSize ** 3,
+    frequency,
+    iterations,
     viscosity: 0.001,
     surfaceTension: 0.072,
-    markersPerCell: 8,
+    markersPerCell: markers / 2,
   });
 }
