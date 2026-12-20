@@ -1,4 +1,5 @@
 import { writeLightProfiles } from './glaze-webgpu-light-profiles.js';
+import { usesGroundDetail } from './glaze-webgpu-ground-detail.js';
 import { mat4 } from 'gl-matrix';
 import { applyProjection } from './camera.js';
 import { clearColourFor, resolveBackground } from './clear-colour.js';
@@ -689,6 +690,7 @@ export class WebGPUGlazeRenderer {
         sortCenter: bounds.center,
         selection: new InstanceSelection(instanceCount, levels.length),
         parts: group.parts,
+        groundDetail: group.parts.some(usesGroundDetail),
         partIndices: group.partIndices,
         alphaMode: group.alphaMode,
         blendMode: group.blendMode,
@@ -775,6 +777,7 @@ export class WebGPUGlazeRenderer {
         }
       }
       if (instanceChanged) {
+        batch.groundDetail = batch.parts.some(usesGroundDetail);
         this.device.queue.writeBuffer(
           batch.instanceBuffer,
           0,
@@ -1087,7 +1090,7 @@ export class WebGPUGlazeRenderer {
 
   ensureLitPipeline(batch, blendMode) {
     const baseKey = blendMode === 'cutout' ? batch.cutoutPipelineKey : blendMode === 'opaque' ? batch.opaquePipelineKey : batch.blendPipelineKey;
-    const key = `${baseKey}${this.lighting.wetness > 0 ? ':wet' : ''}`;
+    const key = `${baseKey}${this.lighting.wetness > 0 ? ':wet' : ''}${batch.groundDetail ? ':ground' : ''}`;
     const cached = this.pipelines.litPipelines.get(key);
     if (cached) return { key, pipeline: cached };
     const pipeline = getOrCreateWebGpuLitPipeline(this.device, this.pipelines, this.layouts, {
@@ -1097,6 +1100,7 @@ export class WebGPUGlazeRenderer {
       deformed: batch.deformed,
       hasBaseMap: batch.hasBaseMap,
       height: batch.hasHeight ? this.heightShader : null,
+      groundDetail: batch.groundDetail,
       detail: batch.hasDetail, wetness: this.lighting.wetness > 0,
       tangents: batch.hasTangents,
       vertexColors: batch.hasVertexColors,

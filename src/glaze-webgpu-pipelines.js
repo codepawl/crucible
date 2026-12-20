@@ -293,8 +293,8 @@ export function ensureWebGpuDeformedShadowPipelines(
 }
 
 /** The key of a lit pipeline variant; the batches of the backend build theirs with it so the lookup and the creation agree. */
-export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, compositeMode = 0, waterVariant = 0, wetness = false }) {
-  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}`;
+export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, compositeMode = 0, waterVariant = 0, groundDetail = false, wetness = false }) {
+  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}`;
 }
 
 /**
@@ -306,15 +306,15 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wetness = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null },
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, groundDetail = false, wetness = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null },
 ) {
-  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, vertexColors, groundVisibility, compositeMode, waterVariant, wetness });
+  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, vertexColors, groundVisibility, compositeMode, waterVariant, groundDetail, wetness });
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
   // A cutout draws the fully opaque texels of a blend batch with depth written (src/glaze-webgpu-blend-pass.js).
   const cutout = blendMode === 'cutout';
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${cutout ? ':cutout' : ''}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${wetness ? ':wet' : ''}${groundDetail ? ':ground' : ''}${cutout ? ':cutout' : ''}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     const wetnessShader = wetness ? WEBGPU_WETNESS_SHADER : null;
@@ -333,6 +333,7 @@ export function getOrCreateWebGpuLitPipeline(
         height,
         clip,
         compositeMode,
+        groundDetail,
         wetness: wetnessShader,
         cutout,
         water: waterVariant > 0 ? waterModule.waterShaderParts({ surface: waterVariant === 2, cascaded: Boolean(cascades) }) : null,

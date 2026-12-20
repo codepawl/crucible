@@ -1,3 +1,4 @@
+import { TERRAIN_NOISE_WGSL } from './glaze-webgpu-terrain-noise.js';
 // WGSL of the water tag on WebGPU (#4364): the GLSL of `worldMaterialSlots` in src/world-material-shader.js for a water part, the
 // underwater look of every other part below a flat water body, the wind ripples, foam and ramp of a water material and the glint
 // of src/glitter-shader.js. The lit shader of src/glaze-webgpu-shaders.js splices these blocks at the places the GLSL slots sit, in
@@ -118,31 +119,7 @@ fn softShadowVisibility(worldPosition: vec3<f32>, normal: vec3<f32>, radiusTexel
 
 // The noise, the eight wind ripples, the ramp and the glint of a water surface (worldFunctions and the declarations of waterGlint).
 const SURFACE_FUNCTIONS = `
-fn terrainHash(position: vec2<f32>) -> f32 {
-  var seed = fract(vec3<f32>(position.x, position.y, position.x) * 0.1031);
-  seed += vec3<f32>(dot(seed, seed.yzx + vec3<f32>(33.33)));
-  return fract((seed.x + seed.y) * seed.z);
-}
-
-fn terrainNoise(position: vec2<f32>) -> vec3<f32> {
-  let cell = floor(position);
-  let fraction = fract(position);
-  let blend = fraction * fraction * (3.0 - 2.0 * fraction);
-  let derivative = 6.0 * fraction * (1.0 - fraction);
-  let lowerLeft = terrainHash(cell);
-  let lowerRight = terrainHash(cell + vec2<f32>(1.0, 0.0));
-  let upperLeft = terrainHash(cell + vec2<f32>(0.0, 1.0));
-  let upperRight = terrainHash(cell + vec2<f32>(1.0, 1.0));
-  let lower = mix(lowerLeft, lowerRight, blend.x);
-  let upper = mix(upperLeft, upperRight, blend.x);
-  return vec3<f32>(
-    mix(lower, upper, blend.y),
-    mix(lowerRight - lowerLeft, upperRight - upperLeft, blend.y) * derivative.x,
-    (upper - lower) * derivative.y,
-  );
-}
-
-// How much of a wave one pixel still shows: sinc of the pixel's size in wavelengths.
+${TERRAIN_NOISE_WGSL}// How much of a wave one pixel still shows: sinc of the pixel's size in wavelengths.
 fn waterWaveVisibility(footprint: f32, wavenumber: f32) -> f32 {
   let phaseSpan = clamp(footprint * wavenumber * 0.5, 0.0001, 3.14159265);
   return sin(phaseSpan) / phaseSpan;
