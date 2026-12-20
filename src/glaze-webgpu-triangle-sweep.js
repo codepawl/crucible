@@ -12,9 +12,23 @@ fn firstFace(start:vec3f,delta:vec3f)->vec4f{
  let limit=vec3f(grid.dims-1u);
  let lo=vec3u(clamp(min(a,b)-.0003,vec3f(0.),limit));
  let hi=vec3u(clamp(max(a,b)+.0003,vec3f(0.),limit));
+ // Restrict the candidate bins to the segment. Expand both faces to
+ // retain hits on boundaries, including rays parallel to a grid plane.
+ let direction=b-a;
+ let inv=1./select(direction,vec3f(.00001),abs(direction)<vec3f(.00001));
+ let initial=select(vec3f(1.0004),vec3f(-.0004),inv>vec3f(0.));
+ let span=abs(inv)*1.0008;
  for(var z=lo.z;z<=hi.z;z++){
+  let nearZ=(f32(z)+initial.z-a.z)*inv.z;
+  let farZ=nearZ+span.z;
   for(var y=lo.y;y<=hi.y;y++){
+   let nearY=(f32(y)+initial.y-a.y)*inv.y;
+   let enter=max(0.,max(nearY,nearZ));
+   let leave=min(best.w,min(farZ,nearY+span.y));
+   if(enter>leave){continue;}
    for(var x=lo.x;x<=hi.x;x++){
+    let nearX=(f32(x)+initial.x-a.x)*inv.x;
+    if(nearX>leave||nearX+span.x<enter){continue;}
     let bin=x+grid.dims.x*(y+grid.dims.y*z);
     let end=rock[bin+1u];
     for(var j=rock[bin];j<end;j+=9u){
