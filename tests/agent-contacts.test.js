@@ -85,6 +85,20 @@ test('a deliberate joint, a resting face and a gap within tolerance pass', () =>
   assert.ok(report.pairs.every(pair => pair.checked === 1 && pair.firstFrame === null));
 });
 
+test('parallel rotated bars overlap in their world bounds but remain separate on their surfaces', () => {
+  const recipe = fixture();
+  delete recipe.motion;
+  const rotation = [0, 0, Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)];
+  recipe.nodes = [
+    { ...box('base', [0, 0, 0], [2, 0.05, 0.2]), rotation },
+    { ...box('sheet', [0, 0.2, 0], [2, 0.05, 0.2]), rotation },
+  ];
+  const pairs = [clear, { ...clear, relation: 'touch' }];
+  const report = inspect(createAgentScene(recipe), { ...sweep, endFrame: 0, pairs });
+  assert.equal(report.pairs[0].firstFrame, null);
+  assert.ok(Math.abs(report.pairs[1].maxDeviation - (Math.SQRT2 * 0.1 - 0.05)) < 1e-6);
+});
+
 test('static coincident boxes report a crossing and a review camera without a motion clock', () => {
   const recipe = fixture();
   delete recipe.motion;

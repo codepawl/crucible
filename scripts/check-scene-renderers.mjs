@@ -23,7 +23,11 @@ const control = {
   materials: [{ id: 'paint', color: [0.12, 0.42, 0.8], roughness: 0.32, metallic: 0 }],
   nodes: [{ id: 'block', material: 'paint', geometry: 'body' }],
   camera: { eye: [1.8, 1.4, 2.8], target: [0, 0, 0], fov: 36 },
-  environment: { lightDirection: [0.4, 1, 0.6] },
+  environment: {
+    world: true, lightDirection: [0.4, 1, 0.6], keyColor: [2.6, 2.46, 2.26],
+    ambientIntensity: 0.28, fillIntensity: 0.26,
+    skyTop: [0.025, 0.04, 0.06], skyBottom: [0.068, 0.09, 0.135],
+  },
 };
 const glb = exportGlb(createAgentScene(control).parts);
 await writeFile(join(assets, 'block.glb'), new Uint8Array(glb));
@@ -81,7 +85,9 @@ for (const renderer of ['auto', 'webgl2']) {
 }
 for (const row of results) {
   const expected = row.requested === 'auto' && row.name !== 'specular' ? 'webgpu' : 'webgl2';
+  assert.equal(row.preview, expected, JSON.stringify(row));
   assert.equal(row.renderer, expected, JSON.stringify(row));
+  assert.equal(row.encoder, 'libx264');
   if (row.name === 'specular' && row.requested === 'auto') assert.match(row.rendererFallback, /specular/);
   else assert.equal(row.rendererFallback, null);
 }

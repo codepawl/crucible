@@ -43,9 +43,10 @@ function estimateKeys(recipe, limits) {
       result.complete = false;
       result.unchecked = 'motion.face needs the morph names of placed assets.';
     } else {
-      const morphTargets = (recipe.geometries ?? []).flatMap(geometry => geometry.grow ? [geometry.grow.name] :
+      const definitions = [...(recipe.geometries ?? []), ...recipe.nodes.map(node => node.geo).filter(Boolean)];
+      const morphTargets = definitions.flatMap(geometry => geometry.grow ? [geometry.grow.name] :
         [...(geometry.shapeKeys ?? []), ...(geometry.bakedMorphs ?? [])].map(key => key.name));
-      const expanded = faceTracks(motion.face, { morphTargets, duration: motion.duration });
+      const expanded = faceTracks(motion.face, { morphTargets: new Set(morphTargets), duration: motion.duration });
       for (const track of expanded) channels.push({ path: `motion.face.${track.id}.keyframes`, keys: track.keyframes });
     }
   }
