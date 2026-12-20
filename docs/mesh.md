@@ -312,6 +312,11 @@ installation, on the page's own origin; the page policy adds only WebAssembly co
 Without the peer, a boolean edit fails with the install command and everything else keeps working. Keeping
 Manifold out of the package holds the npm archive under its 1 MiB budget.
 
+If the solver rejects the mesh or cutter with `Not manifold`, check the named input with `mesh_inspect`.
+For a closed box, check that the MCP build matches the installed version of Manifold.
+Manifold 4 returns a new welded mesh from `merge()`. Older builds that ignore this result send disconnected faces to the solver.
+After updating the dependency in a source checkout, run `npm run build:lib` and restart the MCP server.
+
 Measured on this machine (Node 24, one thread): engine load 26–45 ms; cube minus a 32-sided cylinder 25–30 ms;
 a 32,768-face sphere minus a box about 0.6 s including conversion and lint.
 
