@@ -19,24 +19,24 @@ export function diffuseHistory(triangles, media, accurate) {
   const receivers = faces.filter(face => !media[face.index * 4]);
   if (!receivers.length) return null;
   const delta = vec3.create();
-  const p = vec3.create();
-  const q = vec3.create();
+  const directionCrossEdge = vec3.create();
+  const originCrossEdge = vec3.create();
   const direction = vec3.create();
   function incident(receiver) {
     let nearest = Infinity;
     let color;
     for (const face of faces) {
       if (face === receiver) continue;
-      vec3.cross(p, direction, face.ac);
-      const determinant = vec3.dot(face.ab, p);
+      vec3.cross(directionCrossEdge, direction, face.ac);
+      const determinant = vec3.dot(face.ab, directionCrossEdge);
       if (Math.abs(determinant) < 1e-9) continue;
       vec3.subtract(delta, receiver.centre, face.a);
-      const u = vec3.dot(delta, p) / determinant;
+      const u = vec3.dot(delta, directionCrossEdge) / determinant;
       if (u < 0 || u > 1) continue;
-      vec3.cross(q, delta, face.ab);
-      const v = vec3.dot(direction, q) / determinant;
+      vec3.cross(originCrossEdge, delta, face.ab);
+      const v = vec3.dot(direction, originCrossEdge) / determinant;
       if (v < 0 || u + v > 1) continue;
-      const distance = vec3.dot(face.ac, q) / determinant;
+      const distance = vec3.dot(face.ac, originCrossEdge) / determinant;
       if (distance <= 0.0001 || distance >= nearest) continue;
       nearest = distance;
       color = face.emission;
