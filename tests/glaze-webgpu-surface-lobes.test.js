@@ -82,11 +82,12 @@ test('the coat mirror reflects the surroundings of each lighting mode like WebGL
   assert.match(CLEAR_COAT_WGSL, /return studioEnvironment\(direction, roughness\)/);
 });
 
-test('clear coat draws on WebGPU, and the coat textures that need layerMaps are still refused', () => {
+test('clear coat and its layerMaps draw on WebGPU, while invalid layerMaps are refused', () => {
   const coated = material => supportsWebGpuGlazeScene([part({ color: [0.8, 0.2, 0.2], ...material })]);
   assert.deepEqual(coated({ clearcoat: 1, clearcoatRoughness: 0.1 }), { supported: true, reasons: [], reason: null });
   assert.equal(coated({ clearcoat: 0.5 }).supported, true);
-  const layered = coated({ clearcoat: 1, layerMaps: { clearcoatTexture: {} } });
-  assert.equal(layered.supported, false);
-  assert.match(layered.reason, /\(#\d{4}\)$/);
+  assert.equal(coated({ clearcoat: 1, layerMaps: { clearcoatTexture: {} } }).supported, true);
+  const invalid = coated({ clearcoat: 1, layerMaps: { unknownCoatTexture: {} } });
+  assert.equal(invalid.supported, false);
+  assert.match(invalid.reason, /\(#\d{4}\)$/);
 });

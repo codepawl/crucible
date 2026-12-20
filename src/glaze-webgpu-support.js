@@ -16,6 +16,9 @@ import { vertexColorRefusal } from './glaze-webgpu-vertex-colors.js';
 import { webGpuTranslucentRefusals, webGpuTranslucentSceneRefusals } from './glaze-webgpu-translucent.js';
 import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 import { assemblyRefusal, isValidAssembly, isValidRetro } from './glaze-webgpu-tags.js';
+import { layersRefusal } from './glaze-webgpu-layers.js';
+import { splatRefusal } from './glaze-webgpu-splat-support.js';
+import { surfaceCoverRefusal } from './glaze-webgpu-surface-cover.js';
 import { isValidLoop, isValidWindNumber } from './glaze-webgpu-foliage.js';
 import { sharedWebGpuDevice } from './webgpu-device.js';
 
@@ -127,14 +130,21 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   dielectricPriority: DRAWN,
   mediumContinues: refuse('mediumContinues (a glass cap with no back face) requires WebGL2 (#4363)', value => isEmpty(value) || value === false),
   dispersion: refuse('dispersion requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
-  // The coat strength and roughness ride in the instance record (src/glaze-webgpu-surface-lobes.js). The coat textures
-  // (clearcoatTexture and the others) arrive through layerMaps, which stays refused below.
+  // The coat strength and roughness ride in the instance record (src/glaze-webgpu-surface-lobes.js).
   clearcoat: DRAWN,
   clearcoatRoughness: DRAWN,
-  // The sheen colour and roughness ride in the instance record (src/glaze-webgpu-sheen.js). The sheen textures
-  // arrive through layerMaps, which stays refused below. The old `sheen` key named no field of the material.
+  // The sheen colour and roughness ride in the instance record (src/glaze-webgpu-sheen.js).
   sheenColor: DRAWN,
   sheenRoughness: DRAWN,
+  // Anisotropy, iridescence, emissionFresnel, emissionMask, softEdge and layerMaps (src/glaze-webgpu-layers.js).
+  anisotropy: DRAWN,
+  anisotropyRotation: DRAWN,
+  iridescence: DRAWN,
+  iridescenceIor: DRAWN,
+  iridescenceThickness: DRAWN,
+  emissionFresnel: DRAWN,
+  emissionMask: DRAWN,
+  softEdge: DRAWN,
   snippet: refuse('material snippets require WebGL2 (#4363)'),
   opacityBias: DRAWN,
   // Auxiliary pass value and texture bound during the `aov` pass (src/glaze-webgpu-passes.js, #4364).
@@ -168,8 +178,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   heightFade: DRAWN,
   heightSteps: DRAWN,
   irradianceGrid: refuse('irradiance grids require WebGL2 (#4363)'),
-  layerMaps: refuse('layered materials require WebGL2 (#4363)'),
-  layers: refuse('layered materials require WebGL2 (#4363)'),
+  layerMaps: DRAWN,
+  layers: DRAWN,
   // A baked light map (src/glaze-webgpu-light-map.js): checkPart refuses the geometry and values WebGL2 throws on.
   lightMap: TEXTURE_MAP,
   lightMapScale: DRAWN,
@@ -181,9 +191,9 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   occlusionStrength: DRAWN,
   retro: refuse('retro shading requires a valid { vertexSnap, affineUV } object (#4363)', value => isEmpty(value) || isValidRetro(value)),
   ripples: DRAWN,
-  splat: refuse('splat materials require WebGL2 (#4363)'),
+  splat: DRAWN,
   subsurface: DRAWN,
-  surfaceCover: refuse('surface cover requires WebGL2 (#4363)'),
+  surfaceCover: DRAWN,
   throughGlass: refuse('throughGlass requires WebGL2 (#4363)'),
   // Bound during the `transmission` render pass (src/glaze-webgpu-passes.js, #4364).
   transmissionMap: DRAWN,
@@ -497,6 +507,12 @@ function checkPart(part, reasons, mode, maxAnisotropy, deviceFeatures) {
   if (vertexColorReason) reasons.push(vertexColorReason);
   const assemblyReason = assemblyRefusal(part);
   if (assemblyReason) reasons.push(assemblyReason);
+  const surfaceCoverReason = surfaceCoverRefusal(part);
+  if (surfaceCoverReason) reasons.push(`${surfaceCoverReason} (#4363)`);
+  const layersReason = layersRefusal(part, maxAnisotropy, secondUv, deviceFeatures);
+  if (layersReason) reasons.push(layersReason.endsWith(')') ? layersReason : `${layersReason} (#4363)`);
+  const splatReason = splatRefusal(part, maxAnisotropy, deviceFeatures);
+  if (splatReason) reasons.push(splatReason.endsWith(')') ? splatReason : `${splatReason} (#4363)`);
   reasons.push(...webGpuGlassRefusals(part, Boolean(mode)), ...webGpuTranslucentRefusals(part));
   checkFields(part, mode && part?.crowd && sampledCrowd(part) ? SAMPLED_PART_RULES : WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   // The layer pipeline implements additive light, including explicit through-glass lights.

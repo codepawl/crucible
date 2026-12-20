@@ -76,10 +76,11 @@ test('the sheen rim reads the environment diffuse light when an environment is o
   assert.match(SHEEN_WGSL, /\* frame\.ambientAndWorld\.x;\s*let shadowedBase/, 'the rim takes the ambient intensity');
 });
 
-test('sheen draws on WebGPU, and the sheen textures that need layerMaps are still refused', () => {
+test('sheen and its layerMaps draw on WebGPU, while invalid layerMaps are refused', () => {
   const sheened = material => supportsWebGpuGlazeScene([part({ color: [0.8, 0.2, 0.2], ...material })]);
   assert.deepEqual(sheened({ sheenColor: [1, 0.8, 0.9], sheenRoughness: 0.5 }), { supported: true, reasons: [], reason: null });
-  const layered = sheened({ sheenColor: [1, 1, 1], layerMaps: { sheenColorTexture: {} } });
-  assert.equal(layered.supported, false);
-  assert.match(layered.reason, /\(#\d{4}\)$/);
+  assert.equal(sheened({ sheenColor: [1, 1, 1], layerMaps: { sheenColorTexture: {} } }).supported, true);
+  const invalid = sheened({ sheenColor: [1, 1, 1], layerMaps: { unknownSheenTexture: {} } });
+  assert.equal(invalid.supported, false);
+  assert.match(invalid.reason, /\(#\d{4}\)$/);
 });

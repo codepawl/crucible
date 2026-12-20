@@ -958,6 +958,85 @@ const PATCHED_SCENES = Object.freeze([
       frame: { assemblyAmount: 0.7 },
     }),
   },
+  // Surface cover, material layers, layerMaps and splat terrain (#4363).
+  {
+    name: 'surface-cover-snow',
+    recipe: plainPbrScene,
+    patch: () => ({
+      partFields: [
+        {
+          names: ['drum', 'plinth', 'cradle'],
+          materialFields: {
+            clearcoat: 0.8,
+            clearcoatRoughness: 0.15,
+            surfaceCover: { output: 'slope', edge: 0.55, softness: 0.08, noise: { scale: 2.5, amount: 0.35, seed: 3 }, color: [0.92, 0.95, 0.98], roughness: 0.85 },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    name: 'surface-cover-height',
+    recipe: plainPbrScene,
+    patch: () => ({
+      partFields: [
+        {
+          names: ['cradle', 'drum', 'plinth'],
+          materialFields: {
+            surfaceCover: { output: 'height', range: [0.1, 1.1], edge: 0.5, softness: 0.1, color: [0.22, 0.38, 0.18], roughness: 0.9 },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    name: 'layer-aniso-irid',
+    recipe: translucentPanelScene,
+    patch: () => ({
+      partFields: [
+        { names: ['drum', 'brass-ring'], materialFields: { metallic: 0.95, roughness: 0.25, anisotropy: 0.85, anisotropyRotation: 0.6 } },
+        { names: ['plinth', 'cradle'], materialFields: { metallic: 0.2, roughness: 0.2, iridescence: 1, iridescenceIor: 1.5, iridescenceThickness: 420 } },
+        { names: ['core'], materialFields: { emission: 2.5, emissiveColor: [0.3, 0.8, 1], emissionFresnel: 1.6, emissionMask: { axis: 'y', from: -0.2, to: 0.25 } } },
+        { names: ['tint-sheet'], materialFields: { softEdge: 1.4, opacity: 0.85 } },
+      ],
+    }),
+  },
+  {
+    name: 'layer-maps-coat',
+    recipe: plainPbrScene,
+    patch: () => ({
+      partFields: [
+        { names: ['drum', 'plinth'], materialFields: { clearcoat: 1, clearcoatRoughness: 0.4, layerMapsPreset: 'coat' } },
+        { names: ['cradle'], materialFields: { normalTransformPreset: true } },
+      ],
+    }),
+  },
+  {
+    name: 'layer-maps-sheen-aniso',
+    recipe: plainPbrScene,
+    patch: () => ({
+      partFields: [
+        { names: ['plinth', 'cradle'], materialFields: { sheenColor: [0.9, 0.7, 0.5], sheenRoughness: 0.6, layerMapsPreset: 'sheen' } },
+        { names: ['drum', 'brass-ring'], materialFields: { metallic: 0.9, roughness: 0.28, anisotropy: 0.9, anisotropyRotation: 0.4, layerMapsPreset: 'aniso' } },
+      ],
+    }),
+  },
+  {
+    name: 'splat-terrain',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.geometries = [{ id: 'ground', type: 'box' }];
+      recipe.materials = [{ id: 'terrain', color: [1, 1, 1], metallic: 0, roughness: 0.85 }];
+      recipe.nodes = [{ id: 'hill', geometry: 'ground', material: 'terrain' }];
+      recipe.camera = { eye: [2.6, 2.3, 3.1], target: [0, 0.25, 0], fov: 42, near: 0.1, far: 40 };
+      recipe.environment = { ...recipe.environment, ground: false, world: true, pointLights: [] };
+      delete recipe.motion;
+      return recipe;
+    },
+    patch: () => ({
+      partFields: [{ names: ['hill'], fields: { hillMesh: true }, materialFields: { splatPreset: true } }],
+    }),
+  },
   // Foliage, grass, impostor tags, windScale, frame.wind and seamless loops (#4363).
   {
     name: 'tag-foliage-wind',

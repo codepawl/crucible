@@ -194,7 +194,235 @@ function impostorQuadGeometry(radius, centerHeight) {
 }
 
 // `shadowLodsBox: error` gives the part shadow levels: its own geometry, then its bounding box with that error.
-function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, vertexOpacityRamp, colorAlphaRamp, vertexColorRamp, skyVisibilityRamp, stripUvs, impostorCard, liveGeometry, materialFields, ...fields }) {
+function parityCanvasMap(size, colorSpace, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  paint(canvas.getContext('2d'), size);
+  return { image: canvas, colorSpace };
+}
+
+function parityLayerMapsPreset(preset) {
+  if (preset === 'coat') {
+    const clearcoatTexture = parityCanvasMap(64, 'linear', (ctx, size) => {
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const on = ((Math.floor(x / 8) + Math.floor(y / 8)) % 2) === 0;
+          const v = on ? 255 : 40;
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    });
+    const clearcoatRoughnessTexture = parityCanvasMap(64, 'linear', (ctx, size) => {
+      for (let x = 0; x < size; x++) {
+        const g = Math.round(40 + (x / size) * 200);
+        ctx.fillStyle = `rgb(0,${g},0)`;
+        ctx.fillRect(x, 0, 1, size);
+      }
+    });
+    const clearcoatNormalTexture = parityCanvasMap(64, 'linear', (ctx, size) => {
+      const img = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const sx = 0.65 * Math.cos(x * 0.45);
+          const sy = 0.65 * Math.sin(y * 0.45);
+          const len = Math.hypot(sx, sy, 1);
+          const offset = (y * size + x) * 4;
+          img.data[offset] = Math.round((sx / len * 0.5 + 0.5) * 255);
+          img.data[offset + 1] = Math.round((sy / len * 0.5 + 0.5) * 255);
+          img.data[offset + 2] = Math.round((1 / len * 0.5 + 0.5) * 255);
+          img.data[offset + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    });
+    return { clearcoatTexture, clearcoatRoughnessTexture, clearcoatNormalTexture };
+  }
+  if (preset === 'sheen') {
+    const sheenColorTexture = parityCanvasMap(64, 'srgb', (ctx, size) => {
+      for (let y = 0; y < size; y++) {
+        const r = Math.round(140 + (y / size) * 110);
+        const b = Math.round(240 - (y / size) * 160);
+        ctx.fillStyle = `rgb(${r},120,${b})`;
+        ctx.fillRect(0, y, size, 1);
+      }
+    });
+    const sheenRoughnessTexture = parityCanvasMap(64, 'linear', (ctx, size) => {
+      const img = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const offset = (y * size + x) * 4;
+          img.data[offset] = 255;
+          img.data[offset + 1] = 255;
+          img.data[offset + 2] = 255;
+          img.data[offset + 3] = Math.round(70 + (x / size) * 185);
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    });
+    return { sheenColorTexture, sheenRoughnessTexture };
+  }
+  if (preset === 'aniso') {
+    const anisotropyTexture = parityCanvasMap(64, 'linear', (ctx, size) => {
+      const img = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const angle = (x / size) * Math.PI;
+          const offset = (y * size + x) * 4;
+          img.data[offset] = Math.round((Math.cos(angle) * 0.5 + 0.5) * 255);
+          img.data[offset + 1] = Math.round((Math.sin(angle) * 0.5 + 0.5) * 255);
+          img.data[offset + 2] = Math.round((0.35 + 0.65 * (y / size)) * 255);
+          img.data[offset + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    });
+    return { anisotropyTexture };
+  }
+  return null;
+}
+
+function paritySplatPreset() {
+  const makeLayer = (r0, g0, b0, r1, g1, b1, roughBase, freq) => ({
+    color: parityCanvasMap(64, 'srgb', (ctx, size) => {
+      for (let y = 0; y < size; y += 8) {
+        for (let x = 0; x < size; x += 8) {
+          const odd = ((x + y) / 8) % 2 === 0;
+          ctx.fillStyle = odd ? `rgb(${r0},${g0},${b0})` : `rgb(${r1},${g1},${b1})`;
+          ctx.fillRect(x, y, 8, 8);
+        }
+      }
+    }),
+    normal: parityCanvasMap(64, 'linear', (ctx, size) => {
+      const img = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const sx = 0.5 * Math.cos(x * freq);
+          const sy = 0.5 * Math.sin(y * freq);
+          const len = Math.hypot(sx, sy, 1);
+          const offset = (y * size + x) * 4;
+          img.data[offset] = Math.round((sx / len * 0.5 + 0.5) * 255);
+          img.data[offset + 1] = Math.round((sy / len * 0.5 + 0.5) * 255);
+          img.data[offset + 2] = Math.round((1 / len * 0.5 + 0.5) * 255);
+          img.data[offset + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    }),
+    roughness: parityCanvasMap(64, 'linear', (ctx, size) => {
+      const v = Math.round(roughBase * 255);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(0, 0, size, size);
+    }),
+    height: parityCanvasMap(64, 'linear', (ctx, size) => {
+      const img = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const h = Math.round((0.5 + 0.45 * Math.sin(x * freq) * Math.cos(y * freq)) * 255);
+          const offset = (y * size + x) * 4;
+          img.data[offset] = h;
+          img.data[offset + 1] = h;
+          img.data[offset + 2] = h;
+          img.data[offset + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    }),
+  });
+  const maskMap = parityCanvasMap(64, 'linear', (ctx, size) => {
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = x / size - 0.5;
+        const dy = y / size - 0.5;
+        const path = Math.max(0, 1 - Math.abs(dx + 0.2 * Math.sin(dy * 6)) * 5);
+        const offset = (y * size + x) * 4;
+        img.data[offset] = Math.round(path * 255);
+        img.data[offset + 1] = Math.round((y / size) * 255);
+        img.data[offset + 2] = 0;
+        img.data[offset + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  });
+  return {
+    layers: [
+      { ...makeLayer(92, 130, 62, 68, 102, 46, 0.85, 0.35), scale: 1.5, tint: [1, 1, 1] },
+      { ...makeLayer(125, 118, 108, 92, 86, 80, 0.75, 0.55), scale: 1.2, triplanar: true, normalStrength: 1.2 },
+      { ...makeLayer(180, 152, 112, 150, 126, 92, 0.9, 0.45), scale: 1.0 },
+    ],
+    splat: {
+      rules: [
+        null,
+        { slope: [22, 90], slopeSoftness: 6 },
+        { mask: 'r' },
+      ],
+      maskMap,
+      maskBounds: [-2.2, -2.2, 2.2, 2.2],
+      heightBlend: 0.22,
+      heightInfluence: 1,
+      triplanarStart: 28,
+      triplanarEnd: 48,
+      antiTiling: 1,
+      cavity: 0.55,
+      variation: 0.85,
+      edgeNoise: 0.7,
+      parallax: 0.03,
+    },
+  };
+}
+
+function parityHillGeometry() {
+  const steps = 28;
+  const span = 4.2;
+  const positions = new Float32Array((steps + 1) * (steps + 1) * 3);
+  const normals = new Float32Array((steps + 1) * (steps + 1) * 3);
+  const uvs = new Float32Array((steps + 1) * (steps + 1) * 2);
+  const heightAt = (x, z) => 0.9 * Math.exp(-((x + 0.5) * (x + 0.5) + (z + 0.2) * (z + 0.2)) * 0.7) + 0.45 * Math.sin(x * 1.4) * Math.cos(z * 1.3);
+  for (let row = 0; row <= steps; row++) {
+    for (let col = 0; col <= steps; col++) {
+      const vertex = row * (steps + 1) + col;
+      const u = col / steps;
+      const v = row / steps;
+      const x = (u - 0.5) * span;
+      const z = (v - 0.5) * span;
+      const y = heightAt(x, z);
+      positions[vertex * 3] = x;
+      positions[vertex * 3 + 1] = y;
+      positions[vertex * 3 + 2] = z;
+      const eps = 0.02;
+      const dx = (heightAt(x + eps, z) - heightAt(x - eps, z)) / (2 * eps);
+      const dz = (heightAt(x, z + eps) - heightAt(x, z - eps)) / (2 * eps);
+      const len = Math.hypot(-dx, 1, -dz);
+      normals[vertex * 3] = -dx / len;
+      normals[vertex * 3 + 1] = 1 / len;
+      normals[vertex * 3 + 2] = -dz / len;
+      uvs[vertex * 2] = u;
+      uvs[vertex * 2 + 1] = v;
+    }
+  }
+  const indices = new Uint32Array(steps * steps * 6);
+  let cursor = 0;
+  for (let row = 0; row < steps; row++) {
+    for (let col = 0; col < steps; col++) {
+      const topLeft = row * (steps + 1) + col;
+      const topRight = topLeft + 1;
+      const bottomLeft = topLeft + steps + 1;
+      const bottomRight = bottomLeft + 1;
+      indices[cursor++] = topLeft;
+      indices[cursor++] = bottomLeft;
+      indices[cursor++] = topRight;
+      indices[cursor++] = topRight;
+      indices[cursor++] = bottomLeft;
+      indices[cursor++] = bottomRight;
+    }
+  }
+  return { positions, normals, uvs, indices };
+}
+
+function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, hillMesh, vertexOpacityRamp, colorAlphaRamp, vertexColorRamp, skyVisibilityRamp, stripUvs, impostorCard, liveGeometry, materialFields, ...fields }) {
+  if (hillMesh) fields.geometry = parityHillGeometry();
   if (denseMesh) {
     // Degenerate triangles raise the density above one triangle per pixel without changing the reference picture.
     const indices = new Uint32Array(part.geometry.indices.length + 960 * 540 * 3);
@@ -277,6 +505,19 @@ function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, vertexOpac
   }
   if (materialFields?.aovMap === 'checker') material.material.aovMap = parityAuxTexture();
   if (materialFields?.transmissionMap === 'checker') material.material.transmissionMap = parityAuxTexture();
+  if (materialFields?.layerMapsPreset) {
+    material.material.layerMaps = parityLayerMapsPreset(materialFields.layerMapsPreset);
+    delete material.material.layerMapsPreset;
+  }
+  if (materialFields?.normalTransformPreset) {
+    const baseNormal = parityLayerMapsPreset('coat').clearcoatNormalTexture;
+    material.material.normalMap = { ...baseNormal, uvTransform: [2.5, 1.75, 0.2, 0.15] };
+    delete material.material.normalTransformPreset;
+  }
+  if (materialFields?.splatPreset) {
+    Object.assign(material.material, paritySplatPreset());
+    delete material.material.splatPreset;
+  }
   if (materialFields?.wear) {
     const geometry = fields.geometry ?? part.geometry;
     const wear = normalizeMaterialWear(materialFields.wear);
