@@ -12,17 +12,17 @@ function plainPbrScene() {
   return recipe;
 }
 
-function aerialFogScene() {
-  const recipe = plainPbrScene();
-  recipe.materials[0].tag = 'unlit';
-  recipe.environment = { ...recipe.environment, fogStart: 4, fogDensity: 0.8, fogUnlit: true, fogColor: [0.6, 0.7, 1] };
-  return recipe;
-}
-
 function plainMetalScene() {
   const recipe = plainPbrScene();
   recipe.environment = { ...recipe.environment, viewTransform: 'aces', lightDirection: [-0.4, 0.8, 0.5], keyColor: [3, 2.8, 2.5], fillIntensity: 0.4 };
   recipe.camera = { ...recipe.camera, eye: [-2.2, 1.4, 3.2] };
+  return recipe;
+}
+
+function aerialFogScene() {
+  const recipe = plainPbrScene();
+  recipe.materials[0].tag = 'unlit';
+  recipe.environment = { ...recipe.environment, fogStart: 4, fogDensity: 0.8, fogUnlit: true, fogColor: [0.6, 0.7, 1] };
   return recipe;
 }
 
