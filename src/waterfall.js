@@ -47,7 +47,7 @@ function patch(name, columns, rows, rates, sample, snippet) {
   } };
 }
 
-function jetPath(jet) {
+export function jetPath(jet) {
   rejectUnknownKeys(jet, ['lip', 'hit', 'width', 'downwardSpeed'], 'jet');
   const { lip, hit, width, downwardSpeed = 0.15 } = jet;
   const [x, y, z] = point(lip, 'lip');

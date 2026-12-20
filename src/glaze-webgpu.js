@@ -37,3 +37,4 @@ export async function createGlazeRenderer(canvas, parts, options = {}) {
   return createWebGl2Fallback(canvas, parts, rendererOptions);
 }
 export { createWebGpuWaveField, webGpuWaterOptics } from './glaze-webgpu-wave-field.js';
+export { createWebGpuWaterfall } from './glaze-webgpu-waterfall.js';

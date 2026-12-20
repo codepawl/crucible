@@ -4,6 +4,32 @@ Build a scene once. Make it interactive. Export the frame or film.
 
 Crucible is an open, optimized 3D engine that you run in your own pages, with shared geometry, deterministic animation and a bounded media pipeline.
 
+## Draw falling water with WebGPU particles
+
+```js
+import { createWebGpuWaterfall } from '@codepawlhq/crucible/addons/glaze-webgpu';
+
+const falls = createWebGpuWaterfall(device, {
+  flowRate: 0.0012,
+  jets: [{ lip: [0, 0.4, 0], hit: [0, 0, 0.2], width: 0.04 }],
+});
+falls.seek(seconds);
+falls.draw(pass);
+```
+
+The flow rate uses cubic metres per second. Each jet emits 25 lanes of ballistic particles. The second compute pass smooths nearby positions and disconnects stretched triangles. Each jet has its own surface. The model omits solid collisions and pressure between jets.
+
+Call `seek` before submitting each frame. Set your pipeline before `draw`. Slot zero uses four consecutive float32x4 attributes with a 64-byte stride.
+
+| Attribute | XYZ | W |
+| --- | --- | --- |
+| 0 | World position in metres | Sheet tag 14 |
+| 1 | Normal | Relative density |
+| 2 | Tangent offset for rendering droplets | Density-adjusted launch depth |
+| 3 | Age in seconds, lateral fraction, flight time in seconds | Launch speed |
+
+Use `particles`, `vertices` and `indices` for custom passes. Call `dispose()` to release the buffers.
+
 ## Simulate a pool in a WebGPU pass
 
 ```js

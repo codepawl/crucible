@@ -1,2 +1,3 @@
 - entry:nature: The optional waterfall builder creates reusable GPU morph targets and material hooks for falling water, foam and spray.
 - entry:glaze-webgpu: The optional WebGPU addon includes a wave compute pipeline and water optics shader.
+- entry:glaze-webgpu: Particle emission and surface reconstruction run in two optional compute passes.
