@@ -1,3 +1,4 @@
 - entry:coplanar-overlap: Refit deformed glass meshes and trace refraction across nested media on both backends
 - scene:agent-scene+lazy: Share ray intersections and surface normals between WebGPU and WebGL2
+- scene:gltf-box+lazy: Use the joint palette in the glass vertex shader to align rendered surfaces with posed ray hits
 - goal:agent-scene: Select the glass shader that matches the active depth path

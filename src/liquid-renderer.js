@@ -53,6 +53,13 @@ function bindLiquidMorph(renderer, batch, uniforms, backend = backendFor(rendere
 }
 
 function vertexSourceForLiquid(renderer, vertexSource) {
+  if (renderer.hasSkins) {
+    const skin = registeredFeatureCode.get('skin');
+    const stub = 'mat4 skinTransform() { return mat4(1.0); }';
+    if (!skin || !vertexSource.includes(stub)) throw new Error('Liquid skinning requires skinning.js and the skin transform stub.');
+    vertexSource = vertexSource.replace('#define USES_SKIN false', '#define USES_SKIN (skinEnabled > 0.5)')
+      .replace(stub, skin.vertexHead + skin.vertexTail);
+  }
   if (!renderer.hasMorphs) return vertexSource;
   const morphVertex = registeredFeatureCode.get('morph')?.vertex;
   if (!morphVertex) throw new Error('Liquid morphing requires morph.js to be loaded.');

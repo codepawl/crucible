@@ -175,6 +175,26 @@ async function exerciseLayers(extended) {
             custom.morph.weights[0] = 1;
             const posed = await draw(native, mode, [backdrop, custom]);
             if (posed.layers.volumeSteps !== expected || posed.pixels[middle] < 100) throw Error('Missing posed mesh exit');
+            // A joint moves the whole lens to the right. White samples in
+            // the tinted interior reveal a false exit on a triangle edge.
+            custom.skin = createSkinPose(1);
+            custom.skin.jointMatrices[12] = 0.85;
+            const vertexCount = deltas.length / 3;
+            custom.geometry.skinIndices = new Uint16Array(vertexCount * 4);
+            custom.geometry.skinWeights = new Float32Array(vertexCount * 4);
+            for (let i = 0; i < vertexCount; i++) custom.geometry.skinWeights[i * 4] = 1;
+            custom.matrix = identity();
+            custom.matrix[0] = custom.matrix[5] = custom.matrix[10] = 0.68;
+            custom.material = { ...custom.material, attenuationColor: [0.001, 1, 1], attenuationDistance: 0.25 };
+            const deformed = await draw(native, mode, [backdrop, custom]);
+            if (deformed.layers.volumeSteps !== expected) throw Error('Missing skinned glass');
+            for (let y = 54; y < 74; y++) {
+              for (let x = 104; x < 118; x++) {
+                const pixel = (160 * y + x) * 4;
+                if (deformed.pixels[pixel + 1] - deformed.pixels[pixel] < 55) throw Error('Skinned glass seam at ' + x + ',' + y);
+              }
+            }
+            if (deformed.rgb[0][0] < 155) throw Error('Glass still covers the rest pose');
             const first = panel('first', red);
             const second = panel('second', blue);
             second.geometry = first.geometry;

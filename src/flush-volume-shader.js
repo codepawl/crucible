@@ -80,28 +80,43 @@ GlassPath throughVolumes(vec3 position, vec3 view, vec3 normal, int shell) {
     float travel = 1e30;
     vec3 face = normal;
     vec3 smoothNormal = normal;
+    bool enteringMesh = stepIndex == 0 && treeNode(base + shell * 6 - 5).w == 0.0;
+    vec4 hit = vec4(0.0);
     if (stepIndex == 0) {
       body = shell;
       travel = 0.0;
-    } else {
-      vec4 hit = vec4(0.0);
-      if (limits.z > limits.y) {
-        hit = closestGlassHit(origin, direction, false, ${wgsl ? '0xffffffffu' : '-1'}, false);
+    }
+    // At an MSAA edge the pixel centre can lie outside the raster triangle.
+    // Recover the surface under that centre so an adjacent face cannot be
+    // mistaken for an exit. Also use the posed normal at both interfaces.
+    if (enteringMesh || (stepIndex > 0 && limits.z > limits.y)) {
+      vec3 startPoint = origin;
+      int restriction = -1;
+      if (enteringMesh) {
+        startPoint = ${wgsl ? 'frame.eyeAndExposure.xyz' : 'eye'};
+        restriction = shell;
       }
-      if (hit.x > 0.0) {
-        int node = int(hit.x);
-        int triangle = int(-treeNode(node + 3).w) - 1;
-        body = int(treeNode(int(treeNode(1).y) + triangle).x);
-        travel = hit.w;
-        if (body > 0) {
-          int start = base + int(treeNode(base + body * 6).w) + 3 * triangle;
-          vec3 a = treeNode(node).xyz;
-          face = normalize(cross(treeNode(node + 1).xyz - a, treeNode(node + 2).xyz - a));
-          vec3 blended = treeNode(start).xyz * (1.0 - hit.y - hit.z) +
-            treeNode(start + 1).xyz * hit.y + treeNode(start + 2).xyz * hit.z;
-          smoothNormal = face;
-          if (dot(blended, blended) > 0.000001) { smoothNormal = normalize(blended); }
+      hit = closestGlassHit(startPoint, direction, false, ${wgsl ? 'u32(restriction)' : 'restriction'}, false);
+    }
+    if (hit.x > 0.0) {
+      int node = int(hit.x);
+      int triangle = int(-treeNode(node + 3).w) - 1;
+      body = int(treeNode(int(treeNode(1).y) + triangle).x);
+      travel = hit.w;
+      if (body > 0) {
+        int start = base + int(treeNode(base + body * 6).w) + 3 * triangle;
+        vec3 a = treeNode(node).xyz;
+        vec3 ab = treeNode(node + 1).xyz - a;
+        vec3 ac = treeNode(node + 2).xyz - a;
+        if (enteringMesh) {
+          origin = a + hit.y * ab + hit.z * ac;
+          travel = 0.0;
         }
+        face = normalize(cross(ab, ac));
+        vec3 blended = treeNode(start).xyz * (1.0 - hit.y - hit.z) +
+          treeNode(start + 1).xyz * hit.y + treeNode(start + 2).xyz * hit.z;
+        smoothNormal = face;
+        if (dot(blended, blended) > 0.000001) { smoothNormal = normalize(blended); }
       }
     }
     for (int id = 1; id <= int(limits.x); id++) {
