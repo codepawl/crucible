@@ -36,6 +36,18 @@ function recipe(nodes) {
   };
 }
 
+test('a v2 placement survives the render snapshot without exposing generated GLB geometry', async () => {
+  const assets = await loadedAssets();
+  const input = { ...recipe([{ id: 'model', asset: { id: ASSET_ID } }]), schemaVersion: 2 };
+  const scene = createAgentScene(input, {}, { assets });
+  const snapshot = scene.exportRecipe();
+  assert.deepEqual(snapshot.geometries.map(geometry => geometry.id), ['ground']);
+  assert.deepEqual(snapshot.nodes.map(node => node.id), ['floor', 'model']);
+  const restored = createAgentScene(snapshot, {}, { assets });
+  assert.equal(restored.inspect().assets[0].assetId, ASSET_ID);
+  assert.equal(restored.parts.length, 2);
+});
+
 test('ten placements of one asset share geometry, material and a draw batch', async () => {
   const nodes = Array.from({ length: 10 }, (_, index) => ({ id: `tree-${index}`, translation: [index * 2, 0, 0], asset: { id: ASSET_ID } }));
   nodes.push({ id: 'other', asset: { id: OTHER_ID } });

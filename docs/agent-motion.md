@@ -4,6 +4,25 @@ Release `0.7.0` adds procedural motion to agent recipes, preview seeks and snaps
 The `agent-scene` addon and packaged MCP server share this contract.
 The installed package version determines availability.
 
+## Check the keyframe budget
+
+1. Call `scene_create` with the recipe and `estimateOnly: true` before creating a session.
+2. Check `exceeded`, `keyframeBudget.complete`, `remaining`, `firstOverflow` and `duplicate`.
+3. Fix any duplicate time at the reported path. Keep one final sample and preserve impact times.
+4. After editing tracks, measure the anchors on every output frame with [contact checks](https://crucible.codepawl.com/agent-scene.md#check-contact-during-motion).
+
+With 1,818 keys in ten tracks, the default budget leaves 230 keys.
+A final track with 249 keys produces this `firstOverflow` record.
+
+```json
+{ "path": "motion.tracks[10].keyframes", "count": 249, "available": 230, "excess": 19 }
+```
+
+The estimate counts IK targets, poles, weights and generated facial tracks.
+For facial animation with placed assets, `complete: false` marks a partial count until the renderer reads the morph names.
+The estimate checks budgets and repeated times. Creation still validates targets, values and constraints.
+Neither step removes samples.
+
 ## Scene and MCP usage
 
 ```js

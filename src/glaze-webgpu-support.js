@@ -193,6 +193,8 @@ export const WEBGPU_PART_RULES = Object.freeze({
   morph: DRAWN,
   skin: DRAWN,
   opacityScale: DRAWN,
+  // Placement owner for picking, overlays and exports. Both backends draw the same part regardless of its owner.
+  group: IGNORED,
   visible: DRAWN,
   visibility: DRAWN,
   name: IGNORED,
