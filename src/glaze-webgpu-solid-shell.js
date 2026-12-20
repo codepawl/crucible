@@ -1,3 +1,4 @@
+import { createFaceSampler } from './glaze-webgpu-mesh-pressure.js';
 import { boundedInteger, boundedNumber } from './physics-values.js';
 
 function difference(a, b) {
@@ -15,8 +16,17 @@ export function createSolidShell(options) {
 
 // A prefix table maps a swept grid range to candidate faces, never to a hit.
 export function createTriangleBins(options) {
+  if (options.meshPressure !== undefined && typeof options.meshPressure !== 'boolean') {
+    throw new TypeError('Use a boolean meshPressure flag.');
+  }
+  if (options.meshPressure) {
+    if (options.size.length !== 3) throw new RangeError('Supply three grid axes.');
+    for (const count of options.size) boundedInteger(count, 'dimension', 1, 512, 64);
+    if (options.size.reduce((product, n) => product * n, 1) > 2097152) throw new RangeError('Use up to 2097152 FLIP cells.');
+  }
   const candidates = new Map();
-  const mask = rasterize(options, candidates);
+  const sampler = options.meshPressure ? createFaceSampler(options.size) : null;
+  const mask = rasterize(options, candidates, sampler);
   let length = mask.length + 1;
   for (const list of candidates.values()) length += list.length;
   const records = new Float32Array(length);
@@ -30,10 +40,10 @@ export function createTriangleBins(options) {
     cursor += list.length;
   }
   offsets[mask.length] = cursor;
-  return { records, mask, size: [...options.size], origin: [...options.origin], cellSize: options.cellSize };
+  return { records, mask, apertures: sampler?.finish(), size: [...options.size], origin: [...options.origin], cellSize: options.cellSize };
 }
 
-function rasterize({ size, origin, cellSize, meshes }, candidates) {
+function rasterize({ size, origin, cellSize, meshes }, candidates, sampler) {
   if (size.length !== 3 || origin.length !== 3 || !origin.every(Number.isFinite)) throw new RangeError('Supply three grid axes.');
   for (const count of size) boundedInteger(count, 'dimension', 1, 512, 64);
   boundedNumber(cellSize, 'cellSize', .0001, 10, .01);
@@ -53,6 +63,7 @@ function rasterize({ size, origin, cellSize, meshes }, candidates) {
       const low = size.map((_, k) => Math.max(0, Math.floor(Math.min(a[k], b[k], third[k]))));
       const high = size.map((length, k) => Math.min(length - 1, Math.floor(Math.max(a[k], b[k], third[k]))));
       if (low.some((value, k) => value > high[k])) continue;
+      sampler?.sample(a, b, third);
       const edges = [difference(a, b), difference(b, third), difference(third, a)];
       const axes = [cross(edges[0], edges[1]), ...edges.flatMap(edge => basis.map(axis => cross(edge, axis)))];
       const planes = axes.map(([x, y, z]) => {

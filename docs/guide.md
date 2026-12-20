@@ -26,6 +26,19 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Resolve pressure and narrow streams near rock
+
+Set `meshPressure: true` in `createTriangleBins` to estimate the open fraction of each link between neighbouring pressure cells.
+The sampler projects faces onto eight by eight points per link and counts overlapping triangles once.
+Pass these bins to `createWebGpuFlip` as `triangles`.
+The velocity divergence and pressure iterations use the same weights, and a fully blocked face has zero normal speed.
+Pressure still has one unknown per fluid cell, so disconnected pockets inside one cell share a pressure.
+
+Set both `adaptive` and `strands` to true in `createWebGpuFlipMesh` to connect narrow streams.
+The shader checks the direction of nearby markers ahead and behind each marker.
+It extends the density kernel along coherent flow in sparse areas.
+The existing triangle sweep limits that extension at walls.
+
 ## Slide liquid over a triangle mesh
 
 Use `createTriangleBins({ size, origin, cellSize, meshes })` to index static triangles in world coordinates.

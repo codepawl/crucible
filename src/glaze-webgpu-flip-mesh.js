@@ -19,16 +19,25 @@ fn value(i:u32)->f32{return f32(atomicLoad(&density[i]))/1024.;}
 fn corner(i:u32)->vec3u{return vec3u(i&1u,(i>>1u)&1u,i>>2u);}
 fn binIndex(point:vec3u)->u32{
  let size=(grid.size+3u)/4u;
- return point.x+size.x*(point.y+size.y*point.z);
+ return (point.x+size.x*(point.y+size.y*point.z))*select(1u,4u,strands);
 }
 @compute @workgroup_size(64)
 fn classify(@builtin(global_invocation_id) id:vec3u){
  if(id.x>=arrayLength(&markers)){return;}
  let center=(markers[id.x].position.xyz-grid.origin)/grid.cell;
  if(any(center<vec3f(0.))||any(center>=vec3f(grid.size))){return;}
- atomicAdd(&population[binIndex(vec3u(center)/4u)],1u);
+ let bin=binIndex(vec3u(center)/4u);
+ atomicAdd(&population[bin],1u);
+ if(strands){
+  let velocity=markers[id.x].velocity.xyz;
+  let unit=velocity/max(.0001,length(velocity));
+  for(var k=0u;k<3u;k++){
+   atomicAdd(&population[bin+1u+k],bitcast<u32>(i32(round(512.*unit[k]))));
+  }
+ }
 }
 override adaptive:bool=false;
+override strands:bool=false;
 @compute @workgroup_size(64)
 fn splat(@builtin(global_invocation_id) id:vec3u){
  if(id.x>=arrayLength(&markers)){return;}
@@ -36,7 +45,8 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
  let center=(marker.position.xyz-grid.origin)/grid.cell;
  let speed=length(marker.velocity.xyz);
  if(speed<grid.speed||any(center<vec3f(0.))||any(center>=vec3f(grid.size))){return;}
- let tangent=marker.velocity.xyz/max(.00001,speed);
+ var continuity=0.;
+ var tangent=marker.velocity.xyz/max(.00001,speed);
  var support=1.;
  if(adaptive){
   let point=vec3u(center)/4u;
@@ -49,9 +59,34 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
    if(point[axis]+1u<size[axis]){neighbors+=atomicLoad(&population[binIndex(point+offset)]);}
   }
   support=smoothstep(1.,10.5,f32(neighbors)+2.*f32(atomicLoad(&population[binIndex(point)])));
+  if(strands){
+   var sum=vec3f(0.);
+   var samples=0.;
+   var ahead=0.;
+   var behind=0.;
+   for(var j=-2;j<=2;j++){
+    let here=center+tangent*f32(j)*4.;
+    if(any(here<vec3f(0.))||any(here>=vec3f(grid.size))){continue;}
+    let bin=binIndex(vec3u(here)/4u);
+    let count=f32(atomicLoad(&population[bin]));
+    if(count==0.){continue;}
+    let total=vec3f(vec3i(bitcast<i32>(atomicLoad(&population[bin+1u])),bitcast<i32>(atomicLoad(&population[bin+2u])),bitcast<i32>(atomicLoad(&population[bin+3u]))))/512.;
+    let alignment=dot(total,tangent)/count;
+    let agreement=smoothstep(.68,.94,alignment);
+    let weight=agreement/max(1.,count*.25);
+    sum+=weight*total;
+    samples+=weight*count;
+    if(j>0){ahead=max(ahead,agreement);}
+    if(j<0){behind=max(behind,agreement);}
+   }
+   let sparsity=1.-smoothstep(8.,38.,f32(neighbors));
+   continuity=smoothstep(1.,4.,samples)*(.53*max(ahead,behind)+.47*min(ahead,behind))*sparsity;
+   tangent=normalize(tangent+sum*(.88*continuity/max(samples,1.)));
+   support=max(support,continuity);
+  }
  }
- let radius=grid.radius/grid.cell*mix(.68,1.,support);
- let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell)*mix(.43,1.,support);
+ let radius=grid.radius/grid.cell*mix(.68,1.,support)*(1.+.13*continuity);
+ let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell)*mix(.43,1.,support)*(1.+.52*continuity);
  ${triangles ? clipStretch : ''}
  let bounds=vec3f(radius)+abs(tangent)*extent;
  let low=max(vec3i(1),vec3i(floor(center-bounds)));
@@ -68,7 +103,7 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
     let cap=max(0.,abs(axial)-.54*(extent-radius))/radius;
     let axialFalloff=mix(ratio*ratio*ratio*ratio,cap*cap,grid.rounding);
     let weight=1.-dot(radial,radial)/(radius*radius)-axialFalloff;
-    if(weight>0.${boundary ? " && !insideRock(grid.origin+vec3f(coordinate)*grid.cell)" : ""}){atomicAdd(&density[address(coordinate)],u32(round(1024.*weight*weight*weight)));}
+    if(weight>0.${boundary ? " && !insideRock(grid.origin+vec3f(coordinate)*grid.cell)" : ""}){atomicAdd(&density[address(coordinate)],u32(round(1024.*weight*weight*mix(weight,1.,.75*continuity)*(1.+.65*continuity))));}
    }
   }
  }
@@ -154,8 +189,8 @@ fn finish(){
 `;
 
 export function createWebGpuFlipMesh(device, options) {
-  rejectUnknownKeys(options, ['particles', 'size', 'origin', 'cellSize', 'radius', 'level', 'exposure', 'minimumSpeed', 'rounding', 'adaptive', 'capacity', 'volume'], 'flip mesh');
-  const { particles, size, origin, cellSize, radius, level = .55, exposure = 0, minimumSpeed = 0, rounding = 0, adaptive = false, capacity = 524288 } = options;
+  rejectUnknownKeys(options, ['particles', 'size', 'origin', 'cellSize', 'radius', 'level', 'exposure', 'minimumSpeed', 'rounding', 'adaptive', 'strands', 'capacity', 'volume'], 'flip mesh');
+  const { particles, size, origin, cellSize, radius, level = .55, exposure = 0, minimumSpeed = 0, rounding = 0, adaptive = false, strands = false, capacity = 524288 } = options;
   if (!Array.isArray(size) || size.length !== 3 || !Array.isArray(origin) || origin.length !== 3) {
     throw new RangeError('Supply three dimensions and three coordinates.');
   }
@@ -166,6 +201,7 @@ export function createWebGpuFlipMesh(device, options) {
   boundedNumber(level, 'level', .001, 1000, .55);
   boundedNumber(exposure, 'exposure', 0, 1, 0);
   boundedNumber(minimumSpeed, 'minimumSpeed', 0, 100, 0);
+  if (typeof strands !== 'boolean' || (strands && !adaptive)) throw new TypeError('Use adaptive reconstruction with strands.');
   if (typeof adaptive !== 'boolean') throw new TypeError('Use a boolean adaptive flag.');
   boundedNumber(rounding, 'rounding', 0, 1, 0);
   boundedInteger(capacity, 'capacity', 4, 1048576, 524288);
@@ -187,7 +223,7 @@ export function createWebGpuFlipMesh(device, options) {
   const vertices = allocate(capacity * 32, usage.VERTEX);
   const indices = allocate(capacity * 18 * 4, usage.INDEX);
   const indirect = allocate(28, usage.INDIRECT);
-  const population = adaptive ? allocate(size.reduce((bytes, value) => bytes * Math.ceil(value / 4), 4)) : lookup;
+  const population = adaptive ? allocate(size.reduce((bytes, value) => bytes * Math.ceil(value / 4), strands ? 16 : 4)) : lookup;
   const buffers = [grid, particles, density, lookup, vertices, indices, indirect, population];
   if (volume) buffers.push(volume.grid, volume.bed);
   const triangles = volume?.boundary;
@@ -197,7 +233,7 @@ export function createWebGpuFlipMesh(device, options) {
   const module = device.createShaderModule({ code });
   const groups = size.map((dimension, axis) => Math.ceil(dimension / (axis ? 4 : 8)));
   function stage(entryPoint, bindings, dispatch = groups) {
-    const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint, constants: entryPoint === 'splat' ? { adaptive } : {} } });
+    const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint, constants: entryPoint === 'splat' ? { adaptive, strands } : entryPoint === 'classify' ? { strands } : {} } });
     const group = device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: bindings.map(binding => ({ binding, resource: { buffer: buffers[binding] } })),

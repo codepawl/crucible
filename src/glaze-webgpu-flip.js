@@ -1,3 +1,4 @@
+import { meshPressure } from './glaze-webgpu-mesh-pressure.js';
 import { triangleSweep, slideOnTriangles } from './glaze-webgpu-triangle-sweep.js';
 import { pressureProjection } from './glaze-webgpu-pressure.js';
 import { boundedInteger, boundedNumber, rejectUnknownKeys } from './physics-values.js';
@@ -89,7 +90,7 @@ fn normalizeFaces(@builtin(global_invocation_id) coord:vec3u){
  initial[i]=vec4f(velocity,f32(count));
  faces[i]=vec4f(next,select(0.,1.,count>0));
 }
-${pressureProjection}
+${triangles?.apertures ? meshPressure : pressureProjection}
 @compute @workgroup_size(64)
 fn gather(@builtin(global_invocation_id) id:vec3u){
  let i=id.x;
@@ -201,6 +202,18 @@ export function createWebGpuFlip(device, options) {
       }
     }
   }
+  const weights = triangles?.apertures?.slice();
+  if (weights) {
+    if (!(weights instanceof Float32Array) || weights.length !== cells * 4 || !weights.every(value => value >= 0 && value <= 1)) {
+      throw new RangeError('Supply valid mesh pressure apertures.');
+    }
+    const strides = [1, width, width * height];
+    for (let i = 0; i < cells; i++) {
+      for (let axis = 0; axis < 3; axis++) {
+        if (walls[i] || walls[i + strides[axis]]) weights[4 * i + axis] = 0;
+      }
+    }
+  }
   const usage = GPUBufferUsage;
   const storage = usage.STORAGE | usage.COPY_SRC;
   const allocate = (bytes, flags = storage) => device.createBuffer({ size: bytes, usage: flags | usage.COPY_DST });
@@ -232,9 +245,14 @@ export function createWebGpuFlip(device, options) {
     buffers[13] = boundary;
     buffers[14] = contacts;
     // Isolate pressure across a thin wall without moving its contact plane.
-    const pressureWalls = Uint32Array.from(walls, (value, i) => value || triangles.mask[i]);
-    buffers[15] = allocate(cells * 4);
-    device.queue.writeBuffer(buffers[15], 0, pressureWalls);
+    if (weights) {
+      buffers[16] = allocate(weights.byteLength);
+      device.queue.writeBuffer(buffers[16], 0, weights);
+    } else {
+      const pressureWalls = Uint32Array.from(walls, (value, i) => value || triangles.mask[i]);
+      buffers[15] = allocate(cells * 4);
+      device.queue.writeBuffer(buffers[15], 0, pressureWalls);
+    }
   }
   const collision = triangles ? triangleSweep + '@group(0) @binding(14) var<storage,read_write> contacts:array<atomic<u32>>;' : '';
   const code = kernel(triangles) + collision + (material ? constants + liquidMaterial : '');
@@ -254,7 +272,7 @@ export function createWebGpuFlip(device, options) {
   }
   const dispatch = [Math.ceil(count / 64)];
   const scatter = stage('scatter', [0, 2, 9, 10, 11], buffers, dispatch);
-  const projection = triangles ? [grid, buffers[15], ...buffers.slice(2)] : buffers;
+  const projection = buffers[15] ? [grid, buffers[15], ...buffers.slice(2)] : buffers;
   const normalize = stage('normalizeFaces', [0, 1, 2, 4, 5], projection);
   const forces = material ? [
     stage('smoothLiquid', [0, 1, 4, 8], projection),
@@ -263,10 +281,14 @@ export function createWebGpuFlip(device, options) {
     stage('liquidForces', [0, 1, 2, 4, 5, 7, 12], projection),
   ] : [];
   const gather = stage('gather', [0, 1, 3, 4, 9, 11, ...(triangles ? [13, 14] : [])], buffers, dispatch);
-  const divergence = stage('divergence', [0, 3, 5, 6, 7]);
-  const even = stage('jacobi', [0, 6, 7, 8]);
-  const odd = stage('jacobi', [0, 6, 7, 8], [...buffers.slice(0, 7), result, pressure]);
-  const project = stage('project', [0, 3, 5, 7]);
+  const weighted = weights ? [16] : [];
+  const divergence = stage('divergence', [0, 3, 5, 6, 7, ...weighted]);
+  const even = stage('jacobi', [0, 6, 7, 8, ...weighted]);
+  const swapped = buffers.slice();
+  swapped[7] = result;
+  swapped[8] = pressure;
+  const odd = stage('jacobi', [0, 6, 7, 8, ...weighted], swapped);
+  const project = stage('project', [0, 3, 5, 7, ...weighted]);
   const seed = particles.slice();
   const settings = new Float32Array([0, 0, blend, speedLimit]);
   const schedule = new Uint32Array(settings.buffer);
@@ -311,7 +333,7 @@ export function createWebGpuFlip(device, options) {
     for (const buffer of buffers) buffer?.destroy();
   }
   reset();
-  return { field, grid, bed, contacts, boundary, initial, faces, frequency, particles: markers, count, get step() { return step; }, reset, advance, dispose };
+  return { field, grid, bed, weights, contacts, boundary, initial, faces, frequency, particles: markers, count, get step() { return step; }, reset, advance, dispose };
 }
 
 const liquidMaterial = `
