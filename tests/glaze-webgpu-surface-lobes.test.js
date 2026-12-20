@@ -22,7 +22,7 @@ test('dielectric tint and grazing reflectance match WebGL2 when an instance chan
     packWebGpuInstance(target, 0, part(material), false);
     const rgb = [target[COAT_INSTANCE_OFFSET + 2], target[COAT_INSTANCE_OFFSET + 3], target[LIGHT_LINK_INSTANCE_OFFSET + 2]];
     assert.deepEqual(rgb, dielectricReflectance(material).map(Math.fround));
-    assert.equal(target[43], dielectricGrazingReflectance(material));
+    assert.equal(target[43], Math.fround(dielectricGrazingReflectance(material)));
   }
 });
 
