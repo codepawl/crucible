@@ -555,6 +555,22 @@ const PATCHED_SCENES = Object.freeze([
       partFields: [{ names: ['drum'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }],
     }),
   },
+  { name: 'wear-metal', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['plinth', 'drum'], materialFields: { wear: { mask: 'edge' } } }] }) },
+  {
+    name: 'wear-dirt-coat',
+    recipe: plainPbrScene,
+    patch: () => ({ partFields: [{ names: ['plinth', 'drum', 'swatch-tray'], materialFields: {
+      clearcoat: 0.9, wear: { mask: 'edge', metal: { color: [0.8, 0.48, 0.22] }, dirt: { mask: 'dust' } },
+    } }] }),
+  },
+  {
+    name: 'wear-wet-clipped',
+    recipe: () => wetScene({ wetness: 0.75 }),
+    patch: () => ({
+      rendererOptions: { clipPlanes: [CLIP_HEIGHT] },
+      partFields: [{ names: ['plinth', 'drum'], materialFields: { wear: { mask: 'edge', dirt: { mask: 'dust', threshold: 0.3 } } } }],
+    }),
+  },
   { name: 'terrain-clipped', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] }, partFields: [{ names: ['plinth', 'drum'], materialFields: { tag: 'terrain' } }] }) },
   { name: 'terrain-grain', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['plinth', 'drum'], materialFields: { tag: 'terrain' } }] }) },
   { name: 'moss-cover', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['plinth', 'drum'], materialFields: { moss: 0.63 } }] }) },
@@ -646,6 +662,10 @@ export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
+  frames.push({
+    name: 'wear-metal-rough', recipe: plainPbrScene(), time: 0, textures: 'tex-metal-rough',
+    patch: { partFields: [{ names: ['plinth', 'drum'], materialFields: { roughness: 0.1, wear: { mask: 'edge' } } }] },
+  });
   frames.push({ name: 'tex-nearest-mag', recipe: plainPbrScene(), time: 0, textures: 'tex-nearest-mag' });
   frames.push({ name: 'tex-nearest-mip', recipe: plainPbrScene(), time: 0, textures: 'tex-nearest-mip', patch: { rendererOptions: { maxAnisotropy: 1 } } });
   frames.push({ name: 'tex-anisotropy', recipe: plainPbrScene(), time: 0, textures: 'tex-all', patch: { rendererOptions: { maxAnisotropy: 4 } } });

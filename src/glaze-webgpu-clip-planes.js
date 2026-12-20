@@ -13,9 +13,10 @@ export const CLIP_BLOCK_BYTES = CLIP_BLOCK_FLOATS * 4;
 const NO_CLIP_PLANE_CODE = 'This renderer has no clip plane code. Fix: pass clipPlanes: [] in the renderer options (or give a part clipPlanes) so the shaders include it.';
 
 /** The plane block and the test every shader that cuts includes: the vertex stage passes the world position, the fragment stage calls discardClipped. */
-export const CLIP_BINDINGS_WGSL = `struct ClipBlock {
+export function batchBindingsWgsl(extraFields = '') {
+  return `struct ClipBlock {
   planes: array<vec4<f32>, ${MAX_CLIP_PLANES}>,
-  count: vec4<u32>,
+  count: vec4<u32>,${extraFields}
 };
 @group(1) @binding(${CLIP_BINDING}) var<uniform> clip: ClipBlock;
 fn discardClipped(position: vec3<f32>) {
@@ -29,6 +30,9 @@ fn discardClipped(position: vec3<f32>) {
   }
 }
 `;
+}
+
+export const CLIP_BINDINGS_WGSL = batchBindingsWgsl();
 
 /** True when the renderer needs the plane code: the `clipPlanes` option is set, or a part has planes of its own. */
 export function clipPlanesWanted(options, parts) {
@@ -58,8 +62,16 @@ export class WebGpuClipPlanes {
     this.buffers = [];
   }
 
-  /** The uniform buffer of one new batch: its own, or the shared empty block when the renderer has no clip planes. */
-  createBatchBuffer() {
+  /** Use the shared empty block unless the batch needs clip planes or extra uniforms. */
+  createBatchBuffer(extra = null) {
+    // Surface wear parameters follow the plane block. Plane changes only rewrite the prefix.
+    if (extra) {
+      const data = new Float32Array(CLIP_BLOCK_FLOATS + extra.length);
+      data.set(extra, CLIP_BLOCK_FLOATS);
+      const buffer = createBufferWithData(this.device, data, gpuBufferUsageFlags().UNIFORM, 'glaze-webgpu-clip-and-wear');
+      this.buffers.push(buffer);
+      return buffer;
+    }
     if (!this.enabled) return this.emptyBuffer;
     const buffer = this.device.createBuffer({ label: 'glaze-webgpu-clip-planes', size: CLIP_BLOCK_BYTES, usage: gpuBufferUsageFlags().UNIFORM | gpuBufferUsageFlags().COPY_DST });
     this.buffers.push(buffer);

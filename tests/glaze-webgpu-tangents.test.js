@@ -131,9 +131,9 @@ test('the draw binds the tangent buffer in the slot after the other streams', ()
 });
 
 test('the lit streams of a batch come from one place', () => {
-  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, water: { surface: true } }), { withNormal: true, withUv: true, withSkyVisibility: true, withTangent: true, withColor: false, groundVisibility: false, withLightMap: false });
-  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, hasLightMap: true }), { withNormal: true, withUv: true, withSkyVisibility: false, withTangent: true, withColor: false, groundVisibility: false, withLightMap: true });
-  assert.deepEqual(litVertexStreams({ hasBaseMap: false }), { withNormal: true, withUv: false, withSkyVisibility: false, withTangent: false, withColor: false, groundVisibility: false, withLightMap: false });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, water: { surface: true } }), { withNormal: true, withUv: true, withSkyVisibility: true, withTangent: true, withColor: false, groundVisibility: false, withWear: false, withLightMap: false });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, hasLightMap: true }), { withNormal: true, withUv: true, withSkyVisibility: false, withTangent: true, withColor: false, groundVisibility: false, withWear: false, withLightMap: true });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: false }), { withNormal: true, withUv: false, withSkyVisibility: false, withTangent: false, withColor: false, groundVisibility: false, withWear: false, withLightMap: false });
 });
 
 test('a primary normal and a detail map share glTF tangents (#4360)', () => {

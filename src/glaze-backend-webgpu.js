@@ -1,3 +1,4 @@
+import { attachWearMasks, wearBlock } from './glaze-webgpu-wear.js';
 import { writeLightProfiles } from './glaze-webgpu-light-profiles.js';
 import { usesGroundDetail } from './glaze-webgpu-ground-detail.js';
 import { mat4 } from 'gl-matrix';
@@ -577,7 +578,7 @@ export class WebGPUGlazeRenderer {
       const deformKey = `${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
       // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
-      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)}`;
+      const key = `${idFor(part.geometry)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${idFor(part.material.wear)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -612,6 +613,8 @@ export class WebGPUGlazeRenderer {
       const extraLods = group.lods.filter(level => level?.geometry && level.geometry !== group.geometry && level.level !== 0);
       const levels = [levelZeroGpu, ...extraLods.map(level => getGeometryGpu(level.geometry))];
       const geometries = [group.geometry, ...extraLods.map(level => level.geometry)];
+      const wear = group.material.wear ?? null;
+      if (wear) geometryBytes += attachWearMasks(this, geometries, levels);
       const hasVertexColors = geometries.some(geometry => geometry.colors);
       if (hasVertexColors) geometryBytes += attachVertexColors(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
       const waterSurface = group.waterVariant === this.waterModule?.WATER_VARIANT.surface;
@@ -654,7 +657,7 @@ export class WebGPUGlazeRenderer {
       geometryBytes += instanceData.byteLength + identityIndices.byteLength + visibleIndicesData.byteLength;
       this.gpuBuffers.push(instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer);
 
-      const clipBuffer = this.clip.createBatchBuffer();
+      const clipBuffer = this.clip.createBatchBuffer(wearBlock(wear));
       const identityInstanceBindGroup = device.createBindGroup({
         layout: this.layouts.instanceBindGroupLayout,
         entries: [
@@ -718,11 +721,12 @@ export class WebGPUGlazeRenderer {
         hasDetail,
         hasTangents,
         hasVertexColors,
+        wear,
         groundVisibility,
         hasLightMap,
-        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, compositeMode, waterVariant: group.waterVariant }),
-        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, compositeMode, waterVariant: group.waterVariant }),
-        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, compositeMode, waterVariant: group.waterVariant }),
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant }),
+        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -771,6 +775,9 @@ export class WebGPUGlazeRenderer {
         }
         if (shadowStateOf(part) !== batch.shadowState) {
           throw new Error(`holdout, shadowCatcher and shadowOnly changes require a new renderer: ${part.name}. Fix: build a new WebGPUGlazeRenderer for the changed parts.`);
+        }
+        if ((part.material.wear ?? null) !== batch.wear) {
+          throw new Error(`Wear changes require a new renderer for ${part.name}. Build a new WebGPUGlazeRenderer for the changed material.`);
         }
         this.clip.checkSameArray(part, batch);
         batch.parts[slot] = part;
@@ -1107,6 +1114,7 @@ export class WebGPUGlazeRenderer {
       tangents: batch.hasTangents,
       vertexColors: batch.hasVertexColors,
       groundVisibility: batch.groundVisibility,
+      wear: Boolean(batch.wear),
       lightMap: batch.hasLightMap,
       colorFormat: this.colorFormat,
       depthFormat: this.depthFormat,

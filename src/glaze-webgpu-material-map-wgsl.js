@@ -261,11 +261,14 @@ export const MATERIAL_MAP_NORMAL_WGSL = `  let positionDeltaX = dpdx(input.world
   }
 `;
 
-export const MATERIAL_MAP_ROUGHNESS_WGSL = `  if (mapParameters.flags.y > 0.5) {
+// WebGL2 clamps after the wear layers, so a worn pixel can start below the minimum roughness.
+export function materialMapRoughnessWgsl(wear) {
+  return `  if (mapParameters.flags.y > 0.5) {
     metallic *= metallicRoughnessSample.b;
-    roughness = clamp(roughness * metallicRoughnessSample.g, 0.075, 1.0);
+    roughness = ${wear ? 'roughness * metallicRoughnessSample.g' : 'clamp(roughness * metallicRoughnessSample.g, 0.075, 1.0)'};
   }
 `;
+}
 
 // Detail finer than a pixel lowers the direct and environment specular (the same fade as the WebGL2 shader, #3142).
 export const MATERIAL_MAP_FADE_WGSL = `  normalMapSpecularFade = 1.0;
