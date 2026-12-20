@@ -71,7 +71,7 @@ Imported clips retain separate absolute sampling through `settings.animation`.
 
 The control, a placed GLB and a shape key can use WebGPU in automatic mode.
 A shape key changes morph weights. A mesh that rewrites its position buffer each frame still needs WebGL2.
-The sample with `specular: 0.4` selects WebGL2 because the renderers interpret that field differently.
+The sample with `specular: 0.4` uses WebGPU in automatic mode. The sample with `anisotropy: 0.4` still selects WebGL2 for its directional highlights.
 Keep the material and deformation when comparing the results.
 
 ## Looping video {since 0.28.0}

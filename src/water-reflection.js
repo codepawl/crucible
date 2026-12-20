@@ -219,7 +219,10 @@ function createReflectionTarget(renderer, width, height) {
   context.framebufferRenderbuffer(context.FRAMEBUFFER, context.DEPTH_ATTACHMENT, context.RENDERBUFFER, depth);
   const complete = context.checkFramebufferStatus(context.FRAMEBUFFER) === context.FRAMEBUFFER_COMPLETE;
   context.bindFramebuffer(context.FRAMEBUFFER, null);
-  return { framebuffer, texture, depth, width, height, complete };
+  // Only the colour is sampled. A tile GPU can drop the depth attachment before storing the reflection.
+  const attachments = [context.DEPTH_ATTACHMENT];
+  const discardDepth = () => context.invalidateFramebuffer(context.FRAMEBUFFER, attachments);
+  return { framebuffer, texture, depth, width, height, complete, discardDepth };
 }
 
 function releaseReflectionTarget(renderer, target) {
@@ -369,8 +372,15 @@ function bindWater(renderer, mapState) {
   const context = renderer.context;
   const locations = locationsOf(renderer, state);
   const sampled = Boolean(mapState[20]) && state.ready && !state.drawing;
-  context.uniform2f(locations.clip, state.height, state.drawing ? 1 : 0);
-  context.uniform1f(locations.enabled, sampled ? 1 : 0);
+  if (renderer.renderRevision === undefined || locations.revision !== renderer.renderRevision) {
+    locations.revision = renderer.renderRevision;
+    context.uniform2f(locations.clip, state.height, state.drawing ? 1 : 0);
+    locations.sampled = undefined;
+  }
+  if (locations.sampled !== sampled) {
+    context.uniform1f(locations.enabled, sampled ? 1 : 0);
+    locations.sampled = sampled;
+  }
   if (sampled) {
     context.activeTexture(context.TEXTURE0 + REFLECTION_TEXTURE_UNIT);
     context.bindTexture(context.TEXTURE_2D, state.target.texture);

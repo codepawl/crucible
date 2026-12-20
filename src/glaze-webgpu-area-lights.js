@@ -45,7 +45,7 @@ ${lightLinkSkipWgsl(AREA_FIRST_BIT)}    let lightNormal = frame.areaNormals[inde
     let area = 4.0 * halfSize.x * halfSize.y;
     let attenuation = emission / (distanceSquared + area / PI);
     let lightRadiance = frame.areaColors[index].rgb * frame.areaColors[index].w * attenuation * lightProfileGain(${MAX_SPOT_LIGHTS}u + index, emission);
-    let areaTerm = illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness, grazingReflectance, directSpecularGain);
+    let areaTerm = illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness, baseReflectance, grazingReflectance, directSpecularGain);
     radiance += areaTerm.radiance;
     blendSpecular += areaTerm.specular;
   }

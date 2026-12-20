@@ -1,5 +1,6 @@
 // Downloads for the showcase page, counted in real bytes: every file reports what it has received and how large it is, and the
 // meter adds them up so one progress figure runs from the first request to the last.
+import { openSceneAssetCache, readSceneAsset, saveSceneAsset } from './scene-asset-cache.js';
 
 /** Adds up the files of one load. `summary().total` is 0 until every registered file has a known size. */
 export function createDownloadMeter(onChange) {
@@ -42,9 +43,27 @@ export async function readByteLength(url, signal) {
 }
 
 /** Streams a file into a Blob and reports each chunk to the meter under `name`. */
-export async function downloadBlob(url, { meter, name, type, signal }) {
-  const response = await fetch(url, { signal });
+export async function downloadBlob(url, { meter, name, type, signal, version }) {
+  const cache = await openSceneAssetCache(version);
+  if (cache) {
+    const cached = await readSceneAsset(cache, url, version);
+    signal?.throwIfAborted();
+    if (cached) {
+      meter.update(name, cached.size, cached.size);
+      return cached;
+    }
+  }
+  const response = await fetch(url, { signal, cache: version ? 'no-cache' : 'default' });
   if (!response.ok) throw new Error(`${url} is not available (${response.status})`);
+  const blob = await streamBlob(response, meter, name, type);
+  if (cache && !/\bno-store\b/i.test(response.headers.get('cache-control'))) {
+    await saveSceneAsset(cache, url, version, blob);
+    signal?.throwIfAborted();
+  }
+  return blob;
+}
+
+async function streamBlob(response, meter, name, type) {
   const total = Number(response.headers.get('content-length')) || 0;
   meter.setTotal(name, total);
   if (!response.body?.getReader) {
@@ -62,6 +81,7 @@ export async function downloadBlob(url, { meter, name, type, signal }) {
     received += value.length;
     meter.update(name, received, total);
   }
+  if (!total) meter.setTotal(name, received);
   return new Blob(chunks, { type });
 }
 

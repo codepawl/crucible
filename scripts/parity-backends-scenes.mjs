@@ -70,6 +70,17 @@ function ambientOcclusionPlainScene(strength, radius) {
   return recipe;
 }
 
+function specularScene(weight) {
+  const recipe = plainPbrScene();
+  for (const material of recipe.materials) {
+    if (material.id === 'ceramic' || material.id === 'graphite') {
+      Object.assign(material, { specular: weight, specularColor: [1, 0.4, 0.15], ior: 1.8, metallic: 0, roughness: 0.24 });
+    }
+  }
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+  return recipe;
+}
+
 // Clear coat (#4363) on the three large materials of the plain scene: a glossy lacquer on the ceramic cradle, a rough one on the
 // plinth that fills the foreground and a medium one on the walnut swatch. The studio variant takes the plain backdrop and the
 // agent ground, so the coat mirrors the studio softboxes instead of the outdoor sky, and the HDRI variant mirrors an environment map.
@@ -470,6 +481,8 @@ const PLAIN_SCENES = Object.freeze([
   // The frame before this one looks at the model from close, so the exposure steps from its value and the adapt path runs, not the snap.
   { name: 'plain-pbr-auto-exposure-adapting', recipe: () => autoExposureScene({ key: 0.12, speed: 1 }), warmup: { time: -0.5, eye: [-0.5, 0.8, 1.1], target: [0, 0.3, 0] } },
   { name: 'plain-pbr-auto-exposure-centre', recipe: () => autoExposureScene({ key: 0.12, metering: 'centre-weighted' }) },
+  { name: 'dielectric-tint', recipe: () => specularScene(2) },
+  { name: 'dielectric-off', recipe: () => specularScene(0) },
   { name: 'plain-pbr-clear-coat', recipe: clearCoatScene },
   { name: 'plain-pbr-clear-coat-studio', recipe: () => clearCoatScene({ studio: true }) },
   { name: 'plain-pbr-clear-coat-hdri', recipe: () => clearCoatScene({ hdri: 'studio-softbox' }) },

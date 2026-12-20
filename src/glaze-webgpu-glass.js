@@ -46,14 +46,12 @@ function glassMaterialRefusals(part, material, layered) {
 }
 
 /**
- * The reasons a part's transmission fields keep the scene on WebGL2, or an empty list. `ior` sets the reflectance of a
- * material without transmission too, which the WebGPU lit pass does not read, so there it is refused unless it is 1.5.
+ * The reasons a part's transmission fields keep the scene on WebGL2, or an empty list.
  */
 export function webGpuGlassRefusals(part, layered = false) {
   const material = part?.material;
   if (!material || typeof material !== 'object') return [];
   if (isWebGpuGlass(material)) return glassMaterialRefusals(part, material, layered);
-  if (material.ior !== undefined && material.ior !== 1.5) return ['ior other than 1.5 without transmission requires WebGL2 (#4363)'];
   if (material.thickness > 0) return ['thickness without transmission requires WebGL2 (#4363)'];
   return [];
 }

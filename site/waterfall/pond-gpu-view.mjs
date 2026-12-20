@@ -1,3 +1,6 @@
+import { pondCamera } from './pond-camera.mjs';
+import { allocateReplay } from './pond-replay.mjs';
+import { createPosePipeline } from './pond-pose.mjs';
 import { ultra } from './quality.mjs';
 import { gardenContacts } from './pond-contact.mjs';
 import { createWebGpuFlipSplash } from '../../src/glaze-webgpu-flip-splash.js';
@@ -17,7 +20,8 @@ const element = (snippet) => document.querySelector(snippet),
   canvas = element('canvas');
 export async function run(fail) {
   const query = new URLSearchParams(location.search);
-  const detail = !query.has('wide');
+  const view = element('#view');
+  const detail = view.value === 'falls';
   // The detail camera stays above the lower basin across its orbit.
   // Keep the live ray tree and airborne spray, but only solve the garden
   // contacts and film for the wide camera or the complete Ultra scene.
@@ -39,6 +43,10 @@ export async function run(fail) {
     { device, context, format } = backend;
   device.addEventListener('uncapturederror', (event) => fail(event.error));
   device.lost.then((event) => fail(new Error('WebGPU device lost ' + event.message)));
+  context.configure({
+    device, format,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
+  });
   const gpu = device.queue;
   const geometry = {};
   for (const [key, b64] of Object.entries(ROCK_DATA)) {
@@ -96,20 +104,32 @@ export async function run(fail) {
     minimumSpeed: 0.3,
     capacity: ultra ? 409600 : 196608,
   });
-  let angle = 0,
-    meshStep = -1;
-  let elapsedLoops = 0;
+  let meshStep = -1;
+  // The camera loops every eight seconds. The solver can keep advancing
+  // through that boundary or resume directly from the end of a replay.
+  let simulationOffset = 0;
   async function updateFalls(t) {
     const warmup = Math.round(1.25 * volume.frequency);
-    const target = warmup + Math.round((t + duration * elapsedLoops) * volume.frequency);
+    const target = warmup + Math.round((t + simulationOffset) * volume.frequency);
     if (target < volume.step) rewind();
     while (volume.step < target) {
       const steps = Math.min(4, target - volume.step);
-      const time = Math.max(0, (volume.step + steps - warmup) / volume.frequency);
+      const time = Math.max(0, (volume.step + steps - warmup) / volume.frequency - simulationOffset);
       if (contacts) cascade.seek(time);
       contacts?.prepare(time, splash.ripple, steps / volume.frequency);
       volume.advance(steps, true, splash.update);
-      if (contacts) contacts.respond(await splash.readContacts(), steps / volume.frequency);
+      if (contacts) {
+        const hits = splash.readContacts();
+        // Surface extraction needs only the completed FLIP grid. Start it
+        // while the CPU reads the hits and computes runoff and leaf motion.
+        if (volume.step === target) {
+          const encoder = device.createCommandEncoder();
+          mesh.update(encoder);
+          gpu.submit([encoder.finish()]);
+          meshStep = volume.step;
+        }
+        contacts.respond(await hits, steps / volume.frequency);
+      }
     }
   }
   const impacts = jets.map(({ hit: [x, , z], width }, i) => {
@@ -165,14 +185,16 @@ export async function run(fail) {
     });
   }
   const uniforms = buffer(160, GPUBufferUsage.UNIFORM);
-  function batch(items) {
+  const animator = contacts && createPosePipeline(device);
+  function batch(items, dynamic = false) {
+    const scales = [];
     const total = items.reduce((n, part) => n + part.geometry.positions.length / 3, 0);
     const data = new Float32Array(total * 16),
       index = new Uint32Array(items.reduce((n, part) => n + part.geometry.indices.length, 0));
     let cursor = 0,
       j = 0;
-    const writes = items.map((part) => {
-      const { geometry: g, matrix: _material, material } = part,
+    for (const part of items) {
+      const { geometry: g, matrix, material } = part,
         offset = cursor,
         id = kind(part);
       for (const k of g.indices) index[j++] = k + offset;
@@ -205,40 +227,27 @@ export async function run(fail) {
               },
             )
           : null;
-      return () => {
-        mat3.normalFromMat4(nm, _material);
-        const weights = part.morph?.weights;
-        for (let i = 0; i < count; i++) {
-          const a = 3 * i,
-            baseOffset = (offset + i) * 16;
-          if (part.filmDepth) data[baseOffset + 15] = part.filmDepth[i];
-          let x = g.positions[a],
-            y = g.positions[a + 1],
-            z = g.positions[a + 2];
-          if (weights)
-            for (let k = 0; k < weights.length; k++) {
-              const displacement = g.morphTargets[k].positions,
-                w = weights[k] * (waveScale?.[i] ?? 1);
-              x += w * displacement[a];
-              y += w * displacement[a + 1];
-              z += w * displacement[a + 2];
-            }
-          const n = g.normals;
-          for (let k = 0; k < 3; k++) {
-            data[baseOffset + k] = _material[k] * x + _material[k + 4] * y + _material[k + 8] * z + _material[k + 12];
-            data[baseOffset + 4 + k] = nm[k] * n[a] + nm[k + 3] * n[a + 1] + nm[k + 6] * n[a + 2];
-          }
+      if (dynamic) {
+        scales.push(waveScale);
+        continue;
+      }
+      mat3.normalFromMat4(nm, matrix);
+      for (let i = 0; i < count; i++) {
+        const at = (offset + i) * 16;
+        const vertex = 3 * i;
+        for (let k = 0; k < 3; k++) {
+          data[at + k] = matrix[k] * g.positions[vertex] + matrix[k + 4] * g.positions[vertex + 1]
+            + matrix[k + 8] * g.positions[vertex + 2] + matrix[k + 12];
+          data[at + 4 + k] = nm[k] * g.normals[vertex] + nm[k + 3] * g.normals[vertex + 1] + nm[k + 6] * g.normals[vertex + 2];
         }
-      };
-    });
-    const vb = buffer(data.byteLength, GPUBufferUsage.VERTEX),
+      }
+    }
+    const vb = buffer(data.byteLength, GPUBufferUsage.VERTEX | (dynamic ? GPUBufferUsage.STORAGE : 0)),
       ib = buffer(index.byteLength, GPUBufferUsage.INDEX);
     gpu.writeBuffer(ib, 0, index);
+    if (!dynamic) gpu.writeBuffer(vb, 0, data);
     return {
-      update() {
-        for (const fragment of writes) fragment();
-        gpu.writeBuffer(vb, 0, data);
-      },
+      update: dynamic ? animator(items, data, scales, vb) : null,
       draw(pass) {
         pass.setVertexBuffer(0, vb);
         pass.setIndexBuffer(ib, 'uint32');
@@ -276,10 +285,9 @@ export async function run(fail) {
   const rays = buffer(tree.data.byteLength, GPUBufferUsage.STORAGE);
   gpu.writeBuffer(rays, 0, tree.data);
   const land = batch([stone, ...shelves, background, ...river]),
-    animals = batch(life.parts),
-    beads = contacts && batch(contacts.beads),
-    water = batch(cascade.parts.filter((part) => kind(part) < 11));
-  land.update();
+    animals = contacts && batch(life.parts, true),
+    beads = contacts && batch(contacts.beads, true),
+    water = contacts && batch(cascade.parts.filter((part) => kind(part) < 11), true);
   const shader = device.createShaderModule({
     code: webGpuWaterOptics + webGpuFlipRefraction + ' const internalBounces = ' + (ultra ? '3u' : '1u') + ';' + source,
   });
@@ -426,45 +434,11 @@ export async function run(fail) {
   let previousFrame;
   let optics = true;
   async function drawFrame(i) {
-    const targetStep = 96 + Math.round(i * 120 / fps);
+    const targetStep = 96 + Math.round((i / fps + simulationOffset) * 120);
     if (targetStep < field.step) field.reset();
     if (!closeUp) field.advance(targetStep - field.step);
     const t = i / fps;
-    const ease = (a) => {
-      a = Math.max(0, Math.min(1, a));
-      return a * a * (3 - 2 * a);
-    };
-    const progress = ease((t - 0.45) / 2.55),
-      r = ease((t - 3) / 3.9);
-    const eye = [
-      -0.51 + 0.19 * progress + 0.07 * r,
-      0.54 - 0.157 * progress - 0.092 * r,
-      -9.29 - 0.32 * progress - 0.255 * r,
-    ];
-    const aim = [-0.048 - 0.016 * progress - 0.037 * r, 0.224 - 0.06 * progress - 0.055 * r, -10.39 + 0.112 * r];
-    if (detail) {
-      const pan = ease(t / 7.9);
-      aim.splice(0, 3, -0.167 + 0.017 * pan, 0.344 - 0.006 * pan, -10.455);
-      eye.splice(
-        0,
-        3,
-        aim[0] - 0.179 + 0.182 * pan,
-        aim[1] + 0.114 - 0.054 * pan,
-        aim[2] + 0.438 - 0.054 * Math.sin(pan * Math.PI),
-      );
-    }
-    if (angle) {
-      const x = eye[0] - aim[0],
-        z = eye[2] - aim[2];
-      eye[0] = aim[0] + x * Math.cos(angle) + z * Math.sin(angle);
-      eye[2] = aim[2] + z * Math.cos(angle) - x * Math.sin(angle);
-    }
-    const view = mat4.lookAt([], eye, aim, [0, 1, 0]);
-    const vp = mat4.multiply(
-      [],
-      mat4.perspectiveZO([], ((detail ? 28 : 33 - 2 * progress - 2 * r) * Math.PI) / 180, aspect(), 0.01, 8),
-      view,
-    );
+    const { eye, vp } = camera.project(t, aspect());
     gpu.writeBuffer(uniforms, 0, new Float32Array([...vp, ...shadowVP, ...eye, t, blink(t), +optics, ...dim]));
     await updateFalls(t);
     cascade.seek(t);
@@ -472,12 +446,14 @@ export async function run(fail) {
     else life.seek(t);
     tree.refit(t);
     gpu.writeBuffer(rays, 0, tree.data, 0, tree.rows * 4096);
-    if (!closeUp) {
-      animals.update();
-      beads.update();
-      water.update();
-    }
     const encoder = device.createCommandEncoder();
+    if (contacts) {
+      const pose = encoder.beginComputePass();
+      animals.update(pose);
+      beads.update(pose);
+      water.update(pose);
+      pose.end();
+    }
     if (meshStep !== volume.step) {
       mesh.update(encoder);
       meshStep = volume.step;
@@ -550,12 +526,11 @@ export async function run(fail) {
       },
       dim,
     );
-    if (closeUp) {
-      pass = encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: z(depthTex, 'load') });
-      prepass(pass);
-      mesh.draw(pass);
-      pass.end();
-    }
+    // Reject occluded sheets before running refraction on the visible surface.
+    pass = encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: z(depthTex, 'load') });
+    prepass(pass);
+    mesh.draw(pass);
+    pass.end();
     pass = encoder.beginRenderPass({
       colorAttachments: [color(scene, 'load')],
       depthStencilAttachment: z(depthTex, 'load'),
@@ -569,12 +544,14 @@ export async function run(fail) {
     droplets(pass);
     splash.draw(pass);
     pass.end();
+    const screen = context.getCurrentTexture();
     pass = encoder.beginRenderPass({
-      colorAttachments: [color(context.getCurrentTexture())],
+      colorAttachments: [color(screen)],
     });
     post(pass);
     pass.draw(3);
     pass.end();
+    if (recording && cache) cache.save(encoder, screen, i);
     gpu.submit([encoder.finish()]);
     // Allow one frame of overlap, without letting input queue behind the GPU.
     if (closeUp) {
@@ -584,31 +561,93 @@ export async function run(fail) {
     }
   }
   const start = Math.max(0, Math.min(frames - 1, parseInt(query.get('frame')) || 0));
-  let frame = start,
-    playing = !query.has('paused'),
-    busy = false,
-    last = performance.now() - interval;
-  const clampOrbit = (value) => Math.max(-0.49, Math.min(0.58, Number(value) || 0));
-  angle = clampOrbit(query.get('orbit'));
+  const play = element('#play');
+  const scrub = element('#scrub');
+  const replay = element('#replay');
+  const notice = element('#notice');
+  const opticsButton = element('#wet');
   const flowControl = element('#flow');
-  flowControl.value = String(flowRate * 1000);
-  element('#play').textContent = playing ? 'Pause' : 'Play';
   const quality = element('#quality');
-  quality.onchange = flowControl.onchange = () => {
-    const url = new URL(location.href);
-    url.searchParams.set('live', '1');
-    url.searchParams.set('quality', quality.value);
-    url.searchParams.set('flow', flowControl.value);
-    url.searchParams.set('frame', frame);
-    url.searchParams.set('orbit', angle);
-    if (!playing) url.searchParams.set('paused', '1');
-    else url.searchParams.delete('paused');
-    location.replace(url);
-  };
-  // Keep only the latest requested pose during a drag. Each physics step
-  // already waits for contact readback before the next frame can submit.
+  const hint = matchMedia('(pointer: coarse)').matches
+    ? 'Drag to rotate. Use two fingers to pan or zoom.'
+    : 'Drag to rotate. Shift and drag to pan. Scroll to zoom.';
+  let frame = start;
+  let playing = !query.has('paused');
+  let busy = false;
+  let last = performance.now();
+  let recording = null;
+  let cache = null;
   let pending = null;
   let requested = null;
+  let queued = false;
+  const camera = pondCamera(canvas, view.value, Math.max(-0.49, Math.min(0.58, Number(query.get('orbit')) || 0)), redraw);
+  flowControl.value = String(flowRate * 1000);
+  notice.textContent = hint;
+  const memory = Math.ceil(dim[0] * dim[1] * frames * 4 / 1048576);
+  replay.title = 'Store eight seconds on the GPU until you return to live. Uses about ' + memory + ' MiB.';
+  function setPlaying(value) {
+    playing = value;
+    play.textContent = value ? 'Pause' : 'Play';
+    last = performance.now();
+  }
+  function lock(value) {
+    play.disabled = value;
+    scrub.disabled = value;
+  }
+  function live() {
+    if (!recording && !cache) return;
+    const resume = recording?.resume ?? playing;
+    // A cached image may be anywhere in the loop. Keep the current 3D
+    // state instead of blocking input to re-simulate the preceding frames.
+    if (cache && !recording) simulationOffset = (frames - 1 - frame) / fps;
+    recording = null;
+    cache?.release();
+    cache = null;
+    lock(false);
+    replay.textContent = 'Prepare 30 fps replay';
+    notice.textContent = hint;
+    setPlaying(resume);
+  }
+  function reload() {
+    const url = new URL(location.href);
+    url.searchParams.set('live', '1');
+    url.searchParams.set('view', view.value);
+    url.searchParams.delete('wide');
+    url.searchParams.delete('orbit');
+    url.searchParams.set('quality', quality.value);
+    url.searchParams.set('flow', flowControl.value);
+    url.searchParams.set('frame', 0);
+    if (!(recording?.resume ?? playing)) url.searchParams.set('paused', '1');
+    else url.searchParams.delete('paused');
+    location.replace(url);
+  }
+  quality.onchange = flowControl.onchange = reload;
+  view.onchange = () => {
+    if (closeUp !== (view.value === 'falls' && !ultra)) return reload();
+    camera.select(view.value);
+    const url = new URL(location.href);
+    url.searchParams.set('view', view.value);
+    url.searchParams.delete('orbit');
+    history.replaceState(null, '', url);
+  };
+  element('#reset-camera').onclick = camera.reset;
+  function redraw() {
+    live();
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      if (!playing && !recording) render(frame);
+    });
+  }
+  let previousAspect = aspect();
+  new ResizeObserver(() => {
+    if (previousAspect === aspect()) return;
+    previousAspect = aspect();
+    redraw();
+  }).observe(media);
+
+  // Keep only the latest camera request while a solver step is in flight.
   async function drain() {
     try {
       while (requested !== null) {
@@ -617,7 +656,8 @@ export async function run(fail) {
         await drawFrame(next);
       }
     } catch (error) {
-      playing = false;
+      live();
+      setPlaying(false);
       fail(error);
     } finally {
       pending = null;
@@ -628,62 +668,79 @@ export async function run(fail) {
     pending ??= drain();
     return pending;
   }
-  const show = (i) => {
+  function show(i) {
     frame = i;
-    element('#scrub').value = i;
-    return render(i);
-  };
-  {
-    let anchor = 0,
-      queued = false;
-    canvas.style.touchAction = 'none';
-    canvas.style.cursor = 'grab';
-    function orbit(value) {
-      angle = clampOrbit(value);
-      if (playing || queued) return;
-      queued = true;
-      requestAnimationFrame(() => {
-        queued = false;
-        render(frame);
-      });
+    scrub.value = i;
+    if (cache && !recording) {
+      cache.show(context, i);
+      return Promise.resolve();
     }
-    canvas.onpointerdown = (event) => {
-      anchor = angle + (event.clientX / canvas.clientWidth) * 1.2;
-      canvas.setPointerCapture(event.pointerId);
-    };
-    canvas.onpointermove = (event) => {
-      if (canvas.hasPointerCapture(event.pointerId)) orbit(anchor - (event.clientX / canvas.clientWidth) * 1.2);
-    };
-    let previousAspect = aspect();
-    new ResizeObserver(() => {
-      if (previousAspect === aspect()) return;
-      previousAspect = aspect();
-      orbit(angle);
-    }).observe(media);
-    canvas.ondblclick = () => orbit(0);
+    return render(i);
   }
-  element('#play').onclick = () => {
-    playing = !playing;
-    last = performance.now() - interval;
-    element('#play').textContent = playing ? 'Pause' : 'Play';
+  replay.onclick = async () => {
+    if (recording || cache) {
+      live();
+      redraw();
+      return;
+    }
+    const job = { resume: playing };
+    recording = job;
+    setPlaying(false);
+    lock(true);
+    replay.textContent = 'Cancel replay';
+    notice.textContent = 'Preparing replay...';
+    await pending;
+    if (recording !== job) return;
+    try {
+      const storage = await allocateReplay(device, format, dim, frames);
+      if (recording !== job) return storage.release();
+      cache = storage;
+    } catch {
+      if (recording === job) {
+        live();
+        notice.textContent = 'Replay needs more GPU memory. Live controls still work.';
+      }
+      return;
+    }
+    simulationOffset = 0;
+    rewind();
+    field.reset();
+    for (let i = 0; i < frames; i++) {
+      await show(i);
+      if (recording !== job) return;
+      notice.textContent = 'Preparing replay ' + (i + 1) + ' / ' + frames;
+    }
+    try {
+      await gpu.onSubmittedWorkDone();
+    } catch {
+      live();
+      fail();
+      return;
+    }
+    if (recording !== job) return;
+    recording = null;
+    lock(false);
+    replay.textContent = 'Return to live';
+    notice.textContent = '30 fps replay. Move the camera to return to live.';
+    show(0);
+    setPlaying(true);
   };
-  element('#scrub').onchange = (event) => {
-    playing = false;
-    element('#play').textContent = 'Play';
-    elapsedLoops = 0;
+  play.onclick = () => setPlaying(!playing);
+  scrub.onchange = event => {
+    setPlaying(false);
+    simulationOffset = 0;
     show(+event.target.value);
   };
-  element('#wet').onclick = () => {
+  opticsButton.onclick = () => {
     optics = !optics;
-    element('#wet').textContent = 'Optics ' + (optics ? 'on' : 'off');
-    render(frame);
+    opticsButton.textContent = 'Optics ' + (optics ? 'on' : 'off');
+    redraw();
   };
   function tick(t) {
     if (!document.hidden && playing && !busy && t - last >= interval - 0.8) {
       last = Math.max(last + interval, t - interval);
       busy = true;
-      // Loop the camera without resetting a running FLIP volume.
-      if (closeUp && frame === frames - 1) elapsedLoops++;
+      if (!cache && frame === frames - 1) simulationOffset += duration;
       show((frame + 1) % frames).then(() => {
         busy = false;
       });
@@ -692,5 +749,6 @@ export async function run(fail) {
   }
   await show(start);
   await gpu.onSubmittedWorkDone();
+  setPlaying(playing);
   requestAnimationFrame(tick);
 }

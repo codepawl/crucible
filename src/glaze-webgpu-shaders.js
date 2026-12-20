@@ -653,6 +653,7 @@ fn illuminate(
   color: vec3<f32>,
   metallic: f32,
   roughness: f32,
+  baseReflectance: vec3<f32>,
   grazingReflectance: f32,
   directSpecularGain: vec3<f32>,
 ) -> LitContribution {
@@ -670,7 +671,6 @@ fn illuminate(
   var geometry = normalView / (normalView * (1.0 - masking) + masking);
   geometry *= normalLight / (normalLight * (1.0 - masking) + masking);
   let visibilityDenominator = max(4.0 * normalView * normalLight, 0.001);
-  let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
   let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance, grazingReflectance);
   let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade;
   let diffuse = (vec3<f32>(1.0) - reflectance) * (1.0 - metallic) * color / PI;
@@ -893,7 +893,8 @@ ${hasBaseMap ? MATERIAL_MAP_ROUGHNESS_WGSL : ''}  let specularAntiAliasing = fra
     roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
   }
 ${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${water ? `${water.state}${water.surfaceBlock}` : ''}
-${wetness ? wetness.surface({ hasBaseMap, height }) : ''}  let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
+${wetness ? wetness.surface({ hasBaseMap, height }) : ''}  let dielectric = vec3<f32>(instance.coatLobe.zw, instance.lightLinkingSlot.z);
+  let baseReflectance = mix(dielectric, color, metallic);
   let grazingReflectance = mix(instance.alphaAndMaterial.w, 1.0, metallic);
   let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
   let normalView = clamp(dot(normal, viewDirection), 0.001, 1.0);
@@ -926,7 +927,7 @@ ${water?.visibility ?? ''}
 
   if (hasSunKey) {
     let shadowTint = ${cascades ? 'cascadeTintTransmittance(input.worldPosition, normal, shadowBlind, input.clipPosition.xy)' : 'tintedShadowTransmittance(input.worldPosition, normal, shadowBlind)'};
-    let sunTerm = illuminate(normal, viewDirection, normalize(lightDirection), keyColor * visibility * shadowTint * f32(lightLinked(linkMask, 0u)), color, metallic, roughness, grazingReflectance, directSpecularGain);
+    let sunTerm = illuminate(normal, viewDirection, normalize(lightDirection), keyColor * visibility * shadowTint * f32(lightLinked(linkMask, 0u)), color, metallic, roughness, baseReflectance, grazingReflectance, directSpecularGain);
     radiance += sunTerm.radiance;
     blendSpecular += sunTerm.specular;
   }
@@ -934,8 +935,8 @@ ${water?.visibility ?? ''}
   if (fillIntensity > 0.0) {
     let fill0 = mix(frame.fillColor0.xyz, vec3<f32>(0.12, 0.17, 0.20) * daylight, worldMode) * fillIntensity${groundVisibility ? ' * mix(1.0, input.groundSky, worldMode)' : ''};
     let fill1 = frame.fillColor1.xyz * mix(1.0, 0.25 * daylight, worldMode) * fillIntensity${groundVisibility ? ' * mix(1.0, input.groundSky, worldMode)' : ''};
-    let fillTerm0 = illuminate(normal, viewDirection, normalize(vec3<f32>(4.0, 2.0, -3.0)), fill0, color, metallic, roughness, grazingReflectance, directSpecularGain);
-    let fillTerm1 = illuminate(normal, viewDirection, normalize(vec3<f32>(1.0, 2.0, 5.0)), fill1, color, metallic, roughness, grazingReflectance, directSpecularGain);
+    let fillTerm0 = illuminate(normal, viewDirection, normalize(vec3<f32>(4.0, 2.0, -3.0)), fill0, color, metallic, roughness, baseReflectance, grazingReflectance, directSpecularGain);
+    let fillTerm1 = illuminate(normal, viewDirection, normalize(vec3<f32>(1.0, 2.0, 5.0)), fill1, color, metallic, roughness, baseReflectance, grazingReflectance, directSpecularGain);
     radiance += fillTerm0.radiance + fillTerm1.radiance;
     blendSpecular += fillTerm0.specular + fillTerm1.specular;
   }
@@ -952,7 +953,7 @@ ${lightLinkSkipWgsl(POINT_FIRST_BIT)}    let offset = frame.pointPositions[index
       continue;
     }
     let lightRadiance = frame.pointColors[index].rgb * frame.pointColors[index].w * attenuation;
-    let pointTerm = illuminate(normal, viewDirection, offset * inverseSqrt(distanceSquared), lightRadiance, color, metallic, roughness, grazingReflectance, directSpecularGain);
+    let pointTerm = illuminate(normal, viewDirection, offset * inverseSqrt(distanceSquared), lightRadiance, color, metallic, roughness, baseReflectance, grazingReflectance, directSpecularGain);
     radiance += pointTerm.radiance;
     blendSpecular += pointTerm.specular;
   }
@@ -972,7 +973,7 @@ ${lightLinkSkipWgsl(SPOT_FIRST_BIT)}    let offset = frame.spotPositions[index].
       continue;
     }
     let lightRadiance = frame.spotColors[index].rgb * frame.spotColors[index].w * attenuation * lightProfileGain(index, coneCosine);
-    let spotTerm = illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness, grazingReflectance, directSpecularGain);
+    let spotTerm = illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness, baseReflectance, grazingReflectance, directSpecularGain);
     radiance += spotTerm.radiance;
     blendSpecular += spotTerm.specular;
   }
