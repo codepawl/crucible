@@ -43,55 +43,6 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   justify-content: center;
   gap: 10px;
 }
-.landing .stage-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.landing .stage-tabs button {
-  padding: 7px 14px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--fg);
-  font: 500 13px/1 var(--body);
-  cursor: pointer;
-}
-.landing .stage-tabs button[aria-selected="true"] {
-  background: var(--button-bg);
-  border-color: var(--button-bg);
-  color: var(--button-fg);
-}
-.landing .stage-viewport {
-  position: relative;
-  aspect-ratio: 16 / 9;
-  width: 100%;
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--card);
-  border: 1px solid var(--line);
-}
-.landing .stage-viewport img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-  border: 0;
-}
-.landing .stage-overlay {
-  position: absolute;
-  inset: auto 0 0 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
-  color: var(--site-button-fg);
-}
 
 /* Scene gallery */
 .landing .mosaic-section { padding-top: 0; }

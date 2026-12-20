@@ -106,32 +106,6 @@ async function copyText(button) {
 for (const button of document.querySelectorAll('.copy')) button.addEventListener('click', () => copyText(button));
 observeCodeBlocks(page);
 
-// ---- Featured scene previews ----
-
-const heroStage = document.getElementById('hero-stage');
-if (heroStage) {
-  const stageTabs = [...heroStage.querySelectorAll('[role="tab"]')];
-  const stageImage = document.getElementById('hero-stage-img');
-  const stageCaption = document.getElementById('hero-stage-caption');
-  const stageOpen = document.getElementById('hero-stage-open');
-
-  function selectDemoTab(tab) {
-    for (const candidate of stageTabs) {
-      candidate.setAttribute('aria-selected', String(candidate === tab));
-    }
-    if (stageImage) {
-      stageImage.src = tab.dataset.demoImg ?? stageImage.src;
-      stageImage.alt = tab.dataset.demoAlt ?? stageImage.alt;
-    }
-    if (stageCaption) stageCaption.textContent = tab.dataset.demoCaption ?? '';
-    if (stageOpen) stageOpen.href = tab.dataset.demoSrc ?? '/showcase';
-  }
-
-  for (const tab of stageTabs) {
-    tab.addEventListener('click', () => selectDemoTab(tab));
-  }
-}
-
 // ---- The story: beats, scroll progress and the live scene ----
 
 const beats = [...document.querySelectorAll('.beat')];
