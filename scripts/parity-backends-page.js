@@ -114,11 +114,26 @@ function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, materialFi
   return { ...part, ...fields, ...shadowLods, ...material };
 }
 
-function canvasPng(source, width, height) {
+function canvasPng(source, width, height, transparent) {
   const copy = document.createElement('canvas');
   copy.width = width;
   copy.height = height;
-  copy.getContext('2d').drawImage(source, 0, 0);
+  const context = copy.getContext('2d');
+  context.drawImage(source, 0, 0);
+  if (transparent) {
+    // FLIP reads RGB only. A contrasting backing makes wrong coverage visible to the comparison.
+    const pixels = context.getImageData(0, 0, width, height).data;
+    let clear = 0;
+    let partial = 0;
+    for (let index = 3; index < pixels.length; index += 4) {
+      if (pixels[index] === 0) clear++;
+      else if (pixels[index] < 255) partial++;
+    }
+    if (!clear || !partial) throw new Error('Transparent reference needs both clear and partially covered pixels.');
+    context.globalCompositeOperation = 'destination-over';
+    context.fillStyle = 'rgb(196 216 240)';
+    context.fillRect(0, 0, width, height);
+  }
   return copy.toDataURL('image/png').split(',')[1];
 }
 
@@ -151,7 +166,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
     if (warmup) renderer.render({ ...frame, ...warmup });
     renderer.render(frame);
     // The canvas is copied before the readback awaits, because a WebGPU canvas is blank once the page yields.
-    const png = canvasPng(canvas, width, height);
+    const png = canvasPng(canvas, width, height, options.transparent);
     const autoExposure = backend === 'webgpu' ? await renderer.readAutoExposure() : renderer.autoExposure;
     return { support, png, drawnBy: renderer.constructor.name, autoExposure: autoExposure ?? undefined };
   } finally {
