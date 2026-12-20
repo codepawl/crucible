@@ -1,1 +1,0 @@
-- WebGPU draws fades, monochrome and cinematic frames, flat backgrounds and bloom that preserves hue. Render jobs can dip through black on WebGPU.

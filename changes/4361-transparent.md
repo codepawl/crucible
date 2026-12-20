@@ -1,1 +1,0 @@
-- WebGPU now preserves transparency through HDR colour grading, including translucent edges, holdouts and shadow catchers.

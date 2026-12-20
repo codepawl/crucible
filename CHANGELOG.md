@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.31.0
+
+### Highlights
+- Check an animation for gaps, detached anchors and intersecting surfaces. `scene_inspect` gives the first failing frame and a review camera for each pair (#3846).
+- Run `scene_create` with `estimateOnly: true` to see how many keyframes fit. The report identifies the first track over budget and flags duplicate times separately (#4533).
+- Place a GLB in a version 2 scene and use WebGPU when the model's geometry and materials support it (#4350).
+### Rendering
+- WebGPU preserves transparency through HDR colour grading, including translucent edges, holdouts and shadow catchers (#4361).
+- WebGPU supports fades, monochrome frames, flat backgrounds and bloom that preserves hue. Video transitions can dip through black (#4361).
+- Use IES profiles or custom light measurements for spot and area lights on WebGPU (#4362).
+- Set `caustics` to draw moving bands of sunlight under flat, opaque water on WebGPU (#4364).
+- WebGPU uses glTF tangents for detail normal maps, with or without a primary normal map (#4360).
+- WebGPU respects `maxAnisotropy` and supports `LINEAR_MIPMAP_NEAREST` with nearest magnification or `maxAnisotropy: 1` (#4360).
+- WebGPU applies `lodPixelError` to meshes and shadows and respects `denseSamples` caps of 1 or 4 on resize (#4571).
+- WebGL2 fallback messages link to the issues that track missing WebGPU options and materials (#4359).
+### Animation and physics
+- Use `createWaterfall` in the nature addon for moving streams, waves, foam and spray in WebGL2 (#4523).
+- Model waterfalls from rock surfaces with `solveWaterfallTerrain` and `createWebGpuWaterfall`. Track water flow and jet thickness across multiple tiers (#4523).
+- Simulate liquid with `createWebGpuFlip` and build a mesh with `createWebGpuFlipMesh`. The simulation supports collisions, viscosity, surface tension and recirculation (#4523).
+- Pass a device handle to the fur solver, meshlet culler or reference fitting session (#4350).
+### Tools, docs and site
+- Explore the Kyoto lantern path, pagoda street, moon gate garden, tea table, hillside lane and koi pond in the interactive showcase (#4580, #4587).
+- Open scenes in fullscreen at `/showcase`. Choose Performance or Ultra for the Kyoto waterfall. Performance mode targets 30 fps (#4579, #4593, #4600).
+
 ## 0.30.0
 
 - Fly through a sunlit cumulus bank or a wide field of towers with `cloud` on a local grid volume and set its seed, coverage, edge erosion and wind. Sampling planes move with the clouds to prevent ripples during flight (#2799).
