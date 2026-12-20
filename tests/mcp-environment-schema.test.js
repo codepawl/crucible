@@ -100,7 +100,7 @@ test('every documented environment field is in the MCP schema', async () => {
   const documented = await documentedEnvironmentFields();
   assert.ok(documented.length > 10);
   assert.deepEqual(documented.filter(field => !schema.includes(field)), []);
-  for (const field of ['viewTransform', 'resolveCoplanar', 'ground']) assert.ok(schema.includes(field), field);
+  for (const field of ['viewTransform', 'resolveCoplanar', 'ground', 'fogStart', 'fogUnlit']) assert.ok(schema.includes(field), field);
 });
 
 function coplanarRecipe() {
