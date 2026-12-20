@@ -1,5 +1,5 @@
 // The branches an agent holds live in the scene server's memory. This file mirrors them next to the scene file as
-// `<scene file name>.branches.json`, so a host that shows the scene (Studio) can list the variants. Node only.
+// `<scene file name>.branches.json`, so a host that shows the scene can list the variants. Node only.
 
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';

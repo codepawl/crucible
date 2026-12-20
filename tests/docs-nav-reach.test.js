@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { documentationGroups } from '../src/documentation-topics.js';
+import { documentationGroups, guideTopics } from '../src/documentation-topics.js';
 import { publishedDocuments } from '../scripts/published-documents.mjs';
 
 const projectRoot = new URL('../', import.meta.url);
 const learnFiles = readdirSync(new URL('docs/learn/', projectRoot)).filter(file => file.endsWith('.md'));
+const guideIds = new Set(guideTopics(readFileSync(new URL('docs/guide.md', projectRoot), 'utf8')).map(topic => topic.id));
 const listedIds = new Set(documentationGroups.flatMap(group => group.ids));
 
 test('every learn page sits in a navigation group, so none falls into "More guides"', () => {
@@ -19,7 +20,9 @@ test('the look and web groups exist and name pages that exist', () => {
   for (const title of ['Look and light', 'Ship to the web']) {
     const group = documentationGroups.find(entry => entry.title === title);
     assert.ok(group, `the navigation has no "${title}" group`);
-    for (const id of group.ids) assert.ok(learnFiles.includes(`${id}.md`), `${title} lists ${id}, which has no docs/learn page`);
+    for (const id of group.ids) {
+      assert.ok(learnFiles.includes(`${id}.md`) || guideIds.has(id), `${title} lists ${id}, which has no docs/learn page or docs/guide.md section`);
+    }
   }
 });
 

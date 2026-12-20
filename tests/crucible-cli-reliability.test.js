@@ -12,8 +12,6 @@ import {
   consumeOpenAiSseStream,
   toAnthropicWireMessages,
 } from '../bin/crucible-ai-transport.mjs';
-import { getValidAccessToken, loginWithOAuth } from '../bin/crucible-auth.mjs';
-import { readAuthSession, writeAuthSession } from '../bin/crucible-auth-store.mjs';
 import { createCrucibleMcpClient } from '../bin/crucible-mcp-client.mjs';
 import { runProvidersCommand } from '../bin/crucible-providers.mjs';
 
@@ -155,64 +153,6 @@ test('a tool call whose arguments did not parse goes back to an Anthropic route 
   assert.equal(messages[1].content[0].malformed, true, 'the agent loop keeps its own copy');
 });
 
-test('a refresh that loses to another crucible process uses that process’s new session and keeps the file', async () => {
-  await withTemporaryDirectory('crucible-refresh-race-', async directory => {
-    const environment = { CRUCIBLE_CONFIG_DIR: directory };
-    const issuer = 'https://accounts.codepawl.com/api/auth';
-    const storedSession = { issuer, proxyUrl: 'https://agent.codepawl.com', clientId: 'crucible-cli', accessToken: 'old', refreshToken: 'R1', expiresAt: Date.now() - 1000 };
-    await writeAuthSession(storedSession, { environment });
-    const fetchImplementation = async url => {
-      if (String(url).includes('.well-known')) {
-        return new Response('{}', { status: 404 });
-      }
-      // The other process finishes its refresh while this one's request is in flight.
-      await writeAuthSession({ ...storedSession, accessToken: 'access-from-other-process', refreshToken: 'R2', expiresAt: Date.now() + 3600 * 1000 }, { environment });
-      return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
-    };
-    const result = await getValidAccessToken({ environment, fetchImplementation });
-    assert.equal(result.token, 'access-from-other-process');
-    assert.equal((await readAuthSession({ environment })).refreshToken, 'R2');
-  });
-});
-
-test('a refresh the issuer refuses with nothing newer on disk still signs out', async () => {
-  await withTemporaryDirectory('crucible-refresh-refused-', async directory => {
-    const environment = { CRUCIBLE_CONFIG_DIR: directory };
-    await writeAuthSession({ issuer: 'https://accounts.codepawl.com/api/auth', proxyUrl: 'https://agent.codepawl.com', clientId: 'crucible-cli', accessToken: 'old', refreshToken: 'R1', expiresAt: Date.now() - 1000 }, { environment });
-    const fetchImplementation = async url => (String(url).includes('.well-known')
-      ? new Response('{}', { status: 404 })
-      : new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }));
-    await assert.rejects(getValidAccessToken({ environment, fetchImplementation }), /session expired/);
-    assert.equal(await readAuthSession({ environment }), null);
-  });
-});
-
-test('a sign-in refused while the browser is still opening is reported, not raised as an unhandled rejection', async () => {
-  const unhandled = [];
-  const onUnhandled = reason => unhandled.push(reason);
-  process.on('unhandledRejection', onUnhandled);
-  try {
-    await withTemporaryDirectory('crucible-login-refused-', async directory => {
-      const openBrowser = async authorizeUrl => {
-        const parsed = new URL(authorizeUrl);
-        const redirect = new URL(parsed.searchParams.get('redirect_uri'));
-        redirect.searchParams.set('state', parsed.searchParams.get('state'));
-        redirect.searchParams.set('error', 'access_denied');
-        await fetch(redirect);
-        await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
-      };
-      await assert.rejects(
-        loginWithOAuth({ environment: { CRUCIBLE_CONFIG_DIR: directory }, openBrowser, error: () => {}, fetchImplementation: async () => new Response('{}', { status: 404 }) }),
-        /Sign-in failed \(access_denied\)/,
-      );
-      await new Promise(resolveDelay => setImmediate(resolveDelay));
-    });
-    assert.deepEqual(unhandled, []);
-  } finally {
-    process.off('unhandledRejection', onUnhandled);
-  }
-});
-
 function fakeSceneServer({ onToolCall }) {
   const child = new EventEmitter();
   child.stdout = new PassThrough();
@@ -271,7 +211,7 @@ test('a scene server that stops reading fails the waiting call with a message, n
   await client.close();
 });
 
-test('a custom endpoint with no model asks for one; the agent’s default alias is not sent to it', async () => {
+test('a custom endpoint with no model asks for one', async () => {
   await assert.rejects(
     resolveRouteChain({ baseUrl: 'http://127.0.0.1:11434/v1', model: 'haiku', modelExplicit: false, environment: {}, storeOptions: { environment: {} } }),
     /No model specified for provider "custom"\. Pass --model/,
@@ -280,23 +220,23 @@ test('a custom endpoint with no model asks for one; the agent’s default alias 
   assert.equal(chosen.routes[0].model, 'llama3');
 });
 
-test('providers test fails for the Crucible proxy when it cannot be reached or refuses the session', async () => {
+test('providers test reports an unreachable endpoint and a refused key', async () => {
   await withTemporaryDirectory('crucible-providers-test-', async directory => {
-    const environment = { CRUCIBLE_CONFIG_DIR: directory, CRUCIBLE_AGENT_TOKEN: 'test-token' };
+    const environment = { CRUCIBLE_CONFIG_DIR: directory, ANTHROPIC_API_KEY: 'test-token' };
     const runTest = async fetchImplementation => {
       const lines = [];
-      const exitCode = await runProvidersCommand(['test', 'crucible', '--json'], { environment, fetchImplementation, log: line => lines.push(line), error: line => lines.push(line) });
+      const exitCode = await runProvidersCommand(['test', 'anthropic', '--json'], { environment, fetchImplementation, log: line => lines.push(line), error: line => lines.push(line) });
       return { exitCode, text: lines.join('\n') };
     };
     const unreachable = await runTest(async () => {
       throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
     });
     assert.equal(unreachable.exitCode, 1);
-    assert.match(unreachable.text, /Could not reach the Crucible proxy at agent\.codepawl\.com: ECONNREFUSED/);
+    assert.match(unreachable.text, /fetch failed/);
     assert.equal(unreachable.text.includes('test-token'), false);
     const refused = await runTest(async () => new Response('{}', { status: 401 }));
     assert.equal(refused.exitCode, 1);
-    assert.match(refused.text, /answered HTTP 401 for its model list\. Run `crucible auth login`/);
+    assert.match(refused.text, /models error .401/);
     const reachable = await runTest(async () => new Response(JSON.stringify({ data: [{ id: 'haiku' }] }), { status: 200, headers: { 'content-type': 'application/json' } }));
     assert.equal(reachable.exitCode, 0);
   });

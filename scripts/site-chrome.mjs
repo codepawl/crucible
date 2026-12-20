@@ -2,14 +2,14 @@
 // `node scripts/site-chrome.mjs` to rewrite them and `--check` to fail when a page differs (tests/site-chrome.test.js does).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { MCP_GUIDE_PATH, STUDIO_URL } from '../src/studio-links.js';
+import { MCP_GUIDE_PATH, PORTFOLIO_URL } from '../src/site-links.js';
 
-export const CHROME_PAGES = ['index', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'marketplace', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
+export const CHROME_PAGES = ['index', 'docs', 'changelog', 'recipes', 'recipe-dolly-zoom', 'recipe-hdri-lighting', 'recipe-view-transform', 'recipe-cumulus-towers', 'showcase', 'film', 'motion', 'nature', 'object', 'view2d', 'assets'];
 
 // Full-screen viewer pages have no scroll area to end in, so they carry the top bar and no footer. Modeling scrolls and keeps its footer.
 export const FOOTERLESS_PAGES = new Set(['film', 'motion', 'nature', 'object', 'view2d', 'assets']);
 
-// The nav link a page marks as current. Pages with no nav link (home, recipes, marketplace) mark none.
+// The nav link a page marks as current. Pages with no nav link (home, recipes) mark none.
 const CURRENT_LINK = {
   docs: '/docs',
   changelog: '/changelog',
@@ -27,6 +27,7 @@ const NAV_LINKS = [
   { href: '/docs', label: 'Docs', wide: false },
   { href: '/showcase', label: 'Showcase', wide: true },
   { href: '/changelog', label: 'Changelog', wide: true },
+  { href: PORTFOLIO_URL, label: 'Portfolio', wide: true },
 ];
 
 const FOOTER_COLUMNS = [
@@ -44,7 +45,7 @@ const FOOTER_COLUMNS = [
     links: [
       { href: 'https://codepawl.com/', label: 'Overview' },
       { href: 'https://codepawl.com/open-source', label: 'Open source' },
-      { href: 'https://codepawl.com/licensing', label: 'Licensing' },
+      { href: 'https://codepawl.com/benchmarks/one-brick', label: 'One Brick' },
       { href: 'https://codepawl.com/updates', label: 'Updates' },
     ],
   },
@@ -81,13 +82,7 @@ const SOCIAL_LINKS = [
 
 const BRAND = '<a class="brand" href="/" aria-label="Crucible home"><picture><source media="(prefers-color-scheme: dark)" srcset="/brand/crucible-mark-64-dark.webp"><img src="/brand/crucible-mark-64.webp" alt="" width="20" height="20" decoding="async"></picture>Crucible</a>';
 
-// The CodePawl account button (accounts.codepawl.com/widget.js), the same avatar, menu and Account dialog as
-// codepawl.com and Crucible Studio. Until the script runs, and when it cannot, the slot holds a plain sign-in link;
-// once it runs, its own Sign in link comes back to the page the person is on.
-export const ACCOUNT_WIDGET = 'https://accounts.codepawl.com/widget.js';
-export const ACCOUNT_SIGN_IN = 'https://accounts.codepawl.com/sign-in?return_to=https%3A%2F%2Fcrucible.codepawl.com%2F';
-const ACCOUNT_SLOT = `    <div class="site-account" data-codepawl-account><a class="site-account-fallback" href="${ACCOUNT_SIGN_IN}">Sign in</a></div>`;
-
+// Accounts are frozen under the hood, so public pages carry no sign-in slot or account widget.
 // Below 820 px the page links fold into this menu so the top bar keeps one row; the footer repeats them too.
 function renderNavMenu(current) {
   const items = [...NAV_LINKS, { href: 'https://github.com/codepawl/crucible', label: 'GitHub' }].map((link) => {
@@ -116,10 +111,8 @@ export function renderHeader(pageName) {
     ...links,
     '    <a class="github" href="https://github.com/codepawl/crucible">GitHub</a>',
     renderNavMenu(current),
-    ACCOUNT_SLOT,
-    `    <a class="button" href="${STUDIO_URL}">Open Studio</a>`,
+    '    <a class="button" href="/showcase">Open showcase</a>',
     '  </nav>',
-    `  <script type="module" src="${ACCOUNT_WIDGET}"></script>`,
     '</header>',
   ].join('\n');
 }

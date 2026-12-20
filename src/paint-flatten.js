@@ -70,7 +70,7 @@ function texelAt(plan, base, point, normal) {
  * sRGB with straight alpha, row 0 at v = 0. `mesh` is `{ positions, uvs, indices? }`. Options: `width` and `height` (the
  * same whole number, 1 to 4096), `base` (a hex colour or [r, g, b, a] 0 to 1 under the strokes, transparent by default).
  * Strokes live in the part's own space, so `space: "world"` is not applied. The same input gives the same bytes.
- * Against the Studio's `paint` node: the coverage, reach and fall-off are the same. The node draws every stroke "over"
+ * Against the recipe's `paint` node: the coverage, reach and fall-off are the same. The node draws every stroke "over"
  * and keeps unpainted texels black through its layer (edge 0.5), while this draws each stroke's `blend` over `base`, so
  * they match for normal strokes at full strength on an opaque base and differ in the soft edge of a stroke.
  */

@@ -75,7 +75,7 @@ A parallel up vector fails explicitly. This API does not choose a replacement or
 
 A camera that was tracked in another program, one pose per frame, plays as a camera path. `cameraPathKeysFromTrack` turns the frames into the keys `createCameraPath` takes, and `parseCameraTrackText` reads a simple table of frames into the input record. Crucible does not track a camera itself.
 
-This is library code only. No MCP tool, recipe field or Studio control reaches it yet, and `scene_capabilities` does not list it. The glTF importer does not read camera nodes, so a file with an animated camera brings nothing in.
+This is library code only. No MCP tool or recipe field reaches it yet, and `scene_capabilities` does not list it. The glTF importer does not read camera nodes, so a file with an animated camera brings nothing in.
 
 ```js
 import { createCameraPath } from 'crucible';

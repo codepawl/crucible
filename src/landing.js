@@ -1,23 +1,15 @@
+import { initCrucibleBrand } from './brand-host.js';
 import './site-tokens.css';
 import './brand-fonts.css';
 import './site-chrome.css';
-import './site-shell.css';
 import './landing.css';
-import { initSiteShell } from './site-shell.js';
 import { highlightElement } from './code-highlight.js';
 import { initNavMenu } from './site-nav-menu.js';
 
-initSiteShell();
+initCrucibleBrand();
 initNavMenu();
 import { observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
-import { STUDIO_URL, legacyHomeRedirectUrl } from './studio-links.js';
-import { pickStarters } from './landing-starters.js';
-
-const legacyHomeTarget = legacyHomeRedirectUrl(window.location);
-if (legacyHomeTarget) {
-  window.location.replace(legacyHomeTarget);
-}
 
 const PACKAGE_COMMANDS = { npm: 'npm install', pnpm: 'pnpm add', yarn: 'yarn add', bun: 'bun add' };
 // The hero region the scene keeps clear for the words: on a wide screen the right part, on a tall one the top.
@@ -113,78 +105,6 @@ async function copyText(button) {
 }
 for (const button of document.querySelectorAll('.copy')) button.addEventListener('click', () => copyText(button));
 observeCodeBlocks(page);
-
-// ---- Interactive 3D Prompt Composer ----
-
-const promptForm = document.getElementById('prompt-form');
-const promptInput = document.getElementById('prompt-input');
-const promptStarters = document.getElementById('prompt-starters');
-const STARTER_COUNT = 4;
-
-function launchInStudio(rawPrompt) {
-  const cleanPrompt = rawPrompt.trim();
-  if (!cleanPrompt) {
-    promptInput?.focus();
-    return;
-  }
-  const encodedPrompt = encodeURIComponent(cleanPrompt);
-  window.location.assign(`${STUDIO_URL}/?prompt=${encodedPrompt}&autosend=1`);
-}
-
-// Safari has no field-sizing: content, so the composer grows with its text here instead.
-function fitPromptHeight() {
-  promptInput.style.height = 'auto';
-  promptInput.style.height = `${promptInput.scrollHeight}px`;
-}
-
-// Each visit shows a different few suggestions from the pool. The markup keeps four so the row works without script.
-function showStarters() {
-  const buttons = pickStarters(STARTER_COUNT).map(({ label, prompt }) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'starter-btn';
-    button.dataset.prompt = prompt;
-    button.textContent = label;
-    return button;
-  });
-  promptStarters.replaceChildren(...buttons);
-}
-
-function useStarter(starter) {
-  promptInput.value = starter.dataset.prompt ?? '';
-  promptInput.dispatchEvent(new Event('input'));
-  promptInput.focus();
-  promptInput.setSelectionRange(promptInput.value.length, promptInput.value.length);
-}
-
-// The suggestions step aside once the person writes their own prompt, and come back when the box is empty.
-function syncStartersToInput() {
-  promptStarters.dataset.idle = String(!promptInput.value.trim());
-}
-
-if (promptForm && promptInput && promptStarters) {
-  if (!globalThis.CSS?.supports?.('field-sizing', 'content')) {
-    promptInput.addEventListener('input', fitPromptHeight);
-  }
-  showStarters();
-  syncStartersToInput();
-  promptInput.addEventListener('input', syncStartersToInput);
-  promptStarters.addEventListener('click', (event) => {
-    const starter = event.target.closest('.starter-btn');
-    if (starter) useStarter(starter);
-  });
-  promptInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      if (event.isComposing || event.keyCode === 229) return;
-      launchInStudio(promptInput.value);
-    }
-  });
-  promptForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    launchInStudio(promptInput.value);
-  });
-}
 
 // ---- The story: beats, scroll progress and the live scene ----
 

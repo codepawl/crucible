@@ -16,18 +16,11 @@ optional `Ready` expression the driver waits for, and `Drive`.
 An id is the name in the `###` heading of its block, not a file name: `drive.mjs` takes the id as written there. The page the driver opens is the block's `Reach` route, and the files behind it are on its `Source` line. For a page under `site/` the id is usually the file name without `.html` (`site/recipes.html` is `recipes`; `site/recipe-dolly-zoom.html` is `recipe-dolly-zoom`), except `home`, which is `site/index.html`. A new page needs its own block before `list` or `shot` can find it.
 
 ### `home`
-- Name: Home (pour-to-cast scroll story, install, showcase, agent and tier sections)
+- Name: Home (6-demo showcase stage, install, showcase, and agent sections)
 - Surface: Site
 - Reach: `/`
 - Source: `site/index.html`, `src/landing.js`, `src/landing-scene.js`, `src/landing-story.js`, `src/landing.css`
 - Drive: `node scripts/drive.mjs shot home`
-
-### `downloads`
-- Name: Install (redirects to the MCP guide in the docs)
-- Surface: Site
-- Reach: `/downloads.html`
-- Source: `site/downloads.html`
-- Drive: `node scripts/drive.mjs shot downloads`
 
 ### `getting-started`
 - Name: Getting started (redirects to docs.html#install)
@@ -56,13 +49,6 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Reach: `/showcase.html`
 - Source: `site/showcase.html`, `src/showcase.js`
 - Drive: `node scripts/drive.mjs shot showcase`
-
-### `marketplace`
-- Name: Marketplace
-- Surface: Site
-- Reach: `/marketplace.html`
-- Source: `site/marketplace.html`, `src/marketplace.js`
-- Drive: `node scripts/drive.mjs shot marketplace`
 
 ### `recipes`
 - Name: Recipes
@@ -462,13 +448,6 @@ An addon that a program imports and that has no page, tool or command of its own
 - Surface: CLI
 - Reach: command `npx crucible providers list`, `npx crucible providers add`, `npx crucible providers test`
 - Source: `bin/crucible.mjs`, `bin/crucible-providers.mjs`, `bin/crucible-ai-providers.mjs`, `bin/crucible-ai-transport.mjs`
-- Drive: none: not a page
-
-### `crucible-auth`
-- Name: OAuth 2.1 + PKCE sign-in, credit status, and session storage for `crucible agent` (docs/cli-agent.md)
-- Surface: CLI
-- Reach: command `npx crucible auth login`, `npx crucible auth status`, `npx crucible auth logout`
-- Source: `bin/crucible.mjs`, `bin/crucible-auth.mjs`, `bin/crucible-auth-store.mjs`
 - Drive: none: not a page
 
 ### `crucible-doctor`

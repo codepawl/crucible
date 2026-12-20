@@ -235,12 +235,13 @@ test('readCachedUpdate, formatCliUpdateNotice, and CLI stderr update notice work
     assert.equal(shown.status, 0);
     assert.match(shown.stderr, /Update available: Crucible/);
 
-    const jsonSilent = spawnSync(process.execPath, [cliEntry, 'auth', 'status', '--json'], {
+    const jsonSilent = spawnSync(process.execPath, [cliEntry, 'providers', 'list', '--json'], {
       env: { ...cleanEnv, XDG_CACHE_HOME: cliCacheHome, HOME: cliCacheHome, CRUCIBLE_CONFIG_DIR: cliCacheHome },
       encoding: 'utf8',
       windowsHide: true,
     });
-    assert.equal(jsonSilent.status, 0);
+    assert.equal(jsonSilent.status, 0, jsonSilent.stderr);
+    assert.doesNotThrow(() => JSON.parse(jsonSilent.stdout));
     assert.doesNotMatch(jsonSilent.stderr, /Update available/);
   });
 });

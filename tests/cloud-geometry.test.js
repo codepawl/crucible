@@ -8,6 +8,12 @@ import { growLevels, levelSettings, levelUnion, levelUnionByBruteForce } from '.
 import { seededRandom } from '../src/seeded-random.js';
 import { cloudGeometry, cloudVertexEstimate } from '../src/modeling.js';
 
+test('a cloud thinner than the sampling grid suggests a usable height', () => {
+  const thin = { width: 600, height: 16, resolution: 22 };
+  assert.throws(() => cloudGeometry(thin), /cloud.height.*1.5 cells.*41 m/);
+  assert.ok(cloudGeometry({ ...thin, height: 41 }).indices.length > 0);
+});
+
 function hashOf(mesh) {
   const hash = createHash('sha256');
   for (const array of [mesh.positions, mesh.normals, mesh.uvs, mesh.indices]) hash.update(Buffer.from(array.buffer, array.byteOffset, array.byteLength));

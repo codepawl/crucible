@@ -59,7 +59,7 @@ function checkedMeshNode(candidate, node, field, operationType) {
 function meshGeometryOfNode(candidate, node, field) {
   const geometry = candidate.geometries.find(entry => entry.id === node.geometry);
   if (!geometry || geometry.type !== 'mesh') {
-    throw invalidField(field, node.id, `a node whose geometry is a mesh, but ${node.id} draws ${geometry ? `a ${geometry.type}` : 'a missing geometry'}; enter edit mode on it once (Tab in Studio) or give it a mesh geometry first`);
+    throw invalidField(field, node.id, `a node whose geometry is a mesh, but ${node.id} draws ${geometry ? `a ${geometry.type}` : 'a missing geometry'}; give it a mesh geometry first`);
   }
   return geometry;
 }
@@ -72,7 +72,7 @@ function freeId(taken, wanted) {
 
 function checkedFaces(faces, faceCount, { allowAll = false, maxCount = faceCount } = {}) {
   if (!Array.isArray(faces) || faces.length === 0) {
-    throw invalidField('faces', faces, 'a nonempty array of face numbers of the mesh, such as [0, 1, 4]; mesh_inspect or Studio edit mode shows them');
+    throw invalidField('faces', faces, 'a nonempty array of face numbers of the mesh, such as [0, 1, 4]; mesh_inspect shows them');
   }
   if (!allowAll && faces.length >= faceCount) {
     throw invalidField('faces', `${faces.length} of ${faceCount} faces`, 'fewer faces than the mesh has: the object keeps at least one face, so pick part of it');

@@ -1,7 +1,7 @@
 {
   "name": "@codepawlhq/crucible",
   "mcpName": "io.github.codepawl/crucible",
-  "version": "0.29.3",
+  "version": "0.30.0",
   "private": false,
   "type": "module",
   "description": "An open optimized 3D engine you run in your own pages, with an MCP server so AI agents can build scenes and export PNG, MP4 and GLB",
@@ -184,6 +184,8 @@
   "scripts": {
     "prepare": "node scripts/install-git-hooks.mjs",
     "dev": "vite --host 127.0.0.1",
+    "brand:sync": "codepawl-theme sync",
+    "brand:check": "codepawl-theme sync --check",
     "pack:check": "node scripts/pack-check.mjs",
     "packs:index": "node scripts/build-pack-index.mjs",
     "build": "node scripts/prepare-release.mjs && node scripts/build-pack-index.mjs && vite build",
@@ -216,6 +218,7 @@
     "smoke:crucible-scene": "node scripts/smoke-crucible-scene.mjs",
     "mcp": "node bin/crucible-mcp.mjs",
     "smoke:mcp": "node scripts/smoke-mcp.mjs",
+    "smoke:preview-device": "node scripts/smoke-preview-device.mjs",
     "smoke:mcp-package": "node scripts/smoke-mcp-package.mjs",
     "smoke:mcp-clients": "node scripts/smoke-mcp-clients.mjs",
     "smoke:kernel-workers": "node scripts/smoke-kernel-workers.mjs",
@@ -313,6 +316,7 @@
     }
   },
   "devDependencies": {
+    "@codepawlhq/theme": "^0.1.0",
     "@dimforge/rapier3d-compat": "0.21.0",
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",

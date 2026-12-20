@@ -207,10 +207,16 @@ export function cloudMesh(value) {
   const settings = cloudSettings(value);
   const field = stretchedField(fitLayout(scatterLevels(settings), settings), settings);
   const plan = planDistanceField(field, settings.resolution);
-  if (!settings.levels) return meshDistanceField(plan);
-  const mesh = meshDistanceField({ ...plan, normalStep: plan.edge * LEVEL_NORMAL_STEP_SHARE });
-  checkFaceCount(mesh, settings.resolution);
-  return mesh;
+  try {
+    if (!settings.levels) return meshDistanceField(plan);
+    const mesh = meshDistanceField({ ...plan, normalStep: plan.edge * LEVEL_NORMAL_STEP_SHARE });
+    checkFaceCount(mesh, settings.resolution);
+    return mesh;
+  } catch (error) {
+    const minimum = 1.5 * settings.width / settings.resolution;
+    if (!(error instanceof RangeError) || !error.message.startsWith('sdf has no surface') || settings.height >= minimum) throw error;
+    throw invalidField('cloud.height', settings.height, `at least 1.5 cells (1.5 * width / resolution, about ${Math.ceil(minimum)} m here), or raise resolution or reduce width`);
+  }
 }
 
 export function checkFaceCount({ indices }, resolution) {

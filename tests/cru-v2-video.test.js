@@ -50,7 +50,7 @@ test('validateCruVideo verifies aspects, shot modes, transitions and node IDs', 
   assert.ok(bad.problems.length >= 4);
 });
 
-test('validateCruVideo keeps accepting old Studio overlays the shared limits would refuse', () => {
+test('validateCruVideo keeps accepting old recipe overlays the shared limits would refuse', () => {
   const legacy = (overlays) => ({
     ...BASE_RECIPE,
     timeline: { ...BASE_RECIPE.timeline, shots: [{ ...BASE_RECIPE.timeline.shots[0], overlays }] },
@@ -158,7 +158,7 @@ test('a dip longer than the outgoing shot is refused, not clamped', () => {
   assert.match(result.problems[0].message, /dip is longer than twice the shots/);
 });
 
-test('the Studio layer validates its timeline through the shared standard', () => {
+test('the .cru adapter validates its timeline through the shared standard', () => {
   const recipe = structuredClone(BASE_RECIPE);
   recipe.timeline.shots[1].transition = { kind: 'crossfade', duration: 9 };
   assert.match(validateCruVideo(recipe).problems[0].message, /transition duration must be a number/);

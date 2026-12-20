@@ -1,5 +1,5 @@
-// The stage looks a timeline shot can name with `stageOverride.look`. Plain data, so the MCP server, render jobs and the Studio
-// editor read one table. `setup` is a lighting setup, `look` a display look, `skyTop` and `skyBottom` the visible gradient
+// The stage looks a timeline shot can name with `stageOverride.look`. Plain data, so the MCP server and render jobs
+// read one table. `setup` is a lighting setup, `look` a display look, `skyTop` and `skyBottom` the visible gradient
 // (encoded colours 0 to 1), `background` the flat colour the editor paints behind a 2D layer and `foreground` the text colour on it.
 
 export const FILM_LOOK_PRESETS = Object.freeze([

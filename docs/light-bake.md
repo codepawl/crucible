@@ -238,7 +238,7 @@ With `rebake`, a frame sampled at a new pose is lit by a bake traced at that pos
 
 A bake costs seconds, so two things outlive the scene that made them. They are kept by content, never by object identity:
 
-- **The traced light.** A scene built again from the same recipe finds its light and traces nothing. That covers a Studio load of the same file and an agent edit that changes nothing the bake reads. The cache holds the last 4 bakes and at most 128 MiB. `scene_inspect` still reports `bake.reused: false` for a fresh scene, because that flag says the scene itself kept its own bake.
+- **The traced light.** A scene built again from the same recipe finds its light and traces nothing. That covers reopening the same file and an agent edit that changes nothing the bake reads. The cache holds the last 4 bakes and at most 128 MiB. `scene_inspect` still reports `bake.reused: false` for a fresh scene, because that flag says the scene itself kept its own bake.
 - **The unwrap.** The cache keeps the last 256 unwraps, at most 96 MiB. Moving a node, recolouring a material or changing a light does not unwrap again.
 
 Each scene gets its own copy of what it finds, so one scene cannot change what the next gets.
@@ -249,18 +249,18 @@ A glowing part whose bounds hold a point light does not shadow that light in the
 
 ### An edit that shows before its bake (issue #3052)
 
-Studio does not make an edit wait for its bake. A load or an edit of a scene that is already built swaps the scene in at once. The bake runs right after, in slices of about 8 ms on the same thread, so the page does not pause. When the bake lands, the parts are staged again with the baked light, the floor sky and the object reflections.
+With deferred baking, edits to an existing scene appear immediately. The bake runs right after, in slices of about 8 ms on the same thread, so the page does not pause. When the bake lands, the parts are staged again with the baked light, the floor sky and the object reflections.
 
-While the bake runs, the scene shows one of these, chosen by `createAgentScene` `options.deferBake` or `scene.setBakeDeferral(mode)`. Studio sets it from its `bakeWhileSettling` option.
+While the bake runs, the scene shows one of these, chosen by `options.deferBake` in `createAgentScene` or `scene.setBakeDeferral(mode)`.
 
-- `'previous'` (Studio's default): a part the edit left alone keeps its baked light, floor sky and reflections. A part whose mesh changed is drawn without baked light. A moved node keeps the light it had at its old place until the bake lands. When a light is linked to parts (`affects` on a light, or `keyAffects`), this falls back to `'none'`.
+- `'previous'`: a part the edit left alone keeps its baked light, floor sky and reflections. A part whose mesh changed is drawn without baked light. A moved node keeps the light it had at its old place until the bake lands. When a light is linked to parts (`affects` on a light, or `keyAffects`), this falls back to `'none'`.
 - `'none'`: every part is drawn without baked light until the bake lands.
-- `null` or Studio's `'wait'`: the edit waits for its bake.
+- `null` (default) makes the edit wait for its bake.
 
 `scene.bakePending` is true while a bake is out of date. `scene.settleBake()` finishes it now and returns whether it had to. Call it before an export or a still. `scene_inspect` shows `bake.pending: true` until the bake lands.
 
 A later edit that changes nothing the bake reads (a camera move) keeps the running bake. One that changes an input drops it and starts again, so a drag does not trace each step. A size or time limit can stop a bake while it runs. The scene is then drawn without light and reports `bake-skipped`.
 
-A scene built from nothing still bakes before it returns. That covers `createAgentScene`, a render job, an MCP session and a Studio load that cannot be applied in place. `bake.rebake` scenes also bake before an edit returns.
+A scene built from nothing still bakes before it returns. That covers `createAgentScene`, a render job and an MCP session. `bake.rebake` scenes also bake before an edit returns.
 
 On a 57 node room at `draft`, a load that moves one node returns in 0.5 to 2.8 s, not 8.5 s. A material colour change returns in 0.9 to 1.4 s, not 6 to 9 s. The settled bake equals a fresh build byte for byte.

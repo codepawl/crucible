@@ -1,1 +1,0 @@
-- Opaque water draws on WebGPU with its swell, wind ripples, foam, ramp, glint and underwater tint, as on WebGL2 (#4364)

@@ -13,7 +13,7 @@ import { parseQuality } from './agent-render-quality.mjs';
 import { loopJobSettings } from './render-job-loop.js';
 import { estimateFrameBytes } from '../src/budget.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
-import { recipeMoves } from '../src/motion-hint.js';
+import { recipeMoves, volumeMoves } from '../src/motion-hint.js';
 import { unknownCalloutTargets } from '../src/film-overlays.js';
 import { normalizeFilmTimeline, filmTimelineComposites, filmTimelineDuration, filmTimelineHasOverlays, videoFrameCount } from '../src/film-timeline.js';
 import { AGENT_ASSET_LIMITS, describeAssetBytes } from '../src/agent-asset-limits.js';
@@ -265,9 +265,9 @@ function settingsFrom(input, clips = [], recipe) {
     const placesClips = recipe?.format === 'crucible.scene' && recipeAssetNeeds(recipe).some(need => need.copies > 1);
     // A map sequence and a grid volume sequence read the same clock.
     const sequenced = JSON.stringify(recipe?.materials ?? []).includes('"sequence":{')
-      || (Array.isArray(recipe?.environment?.localVolumes) && recipe.environment.localVolumes.some(volume => Array.isArray(volume?.frames)));
+      || (Array.isArray(recipe?.environment?.localVolumes) && recipe.environment.localVolumes.some(volumeMoves));
     if (!['crucible.scene', 'crucible.asset'].includes(recipe?.format) || (!recipe.motion && !placesClips && !sequenced && !(recipe.format === 'crucible.scene' && playsPhysics(recipe)))) {
-      throw new RangeError('Motion settings require a recipe with authored motion, physics (or cloth, particles), a placed clip, a map sequence or a grid volume sequence.');
+      throw new RangeError('Motion settings require a recipe with authored motion, physics (or cloth, particles), a placed clip, a map sequence or a grid volume sequence or drifting cloud.');
     }
     if (motionInput.timeWarp !== undefined && input.kind === 'image') {
       throw new TypeError('motion.timeWarp needs kind stills or video; an image renders one frame at motion.start.');

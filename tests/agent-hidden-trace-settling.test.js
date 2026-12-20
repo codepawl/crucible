@@ -1,4 +1,4 @@
-// A node hidden for a frame also leaves the light bake of a scene that settles its bake in slices (Studio) and of a scene with
+// A node hidden for a frame also leaves the light bake of a scene that settles its bake in slices and of a scene with
 // bake.rebake, and the result equals a one-shot bake of the same hidden set (issue 4413).
 import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';

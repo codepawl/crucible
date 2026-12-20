@@ -1,5 +1,5 @@
 // What one web pack may carry (docs/pack.md, "Limits"). A page downloads every texel and every sky pixel, so the pack
-// refuses past a budget and says what to change. This module imports nothing: Studio and the Node compiler share it.
+// refuses past a budget and says what to change. This module imports nothing: the browser and the Node compiler share it.
 
 /**
  * Texels of texture images (colour, normal, roughness and metal, occlusion and height maps) one pack carries: 1,048,576 is a

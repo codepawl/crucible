@@ -287,6 +287,9 @@ window.runStateCheck = async () => {
     gl.activeTexture(active);
     return state;
   };
+  const borrowed = await createReferenceFitGpu({ backend: 'webgl2', glContext: gl, gpuDevice: null });
+  if (borrowed.backend !== 'webgl2') throw new Error('The WebGL2 handle must keep its context.');
+  borrowed.dispose();
   const session = await createReferenceFitGpu(gl, { backend: 'webgl2' });
   await session.ready;
   try {
@@ -345,6 +348,9 @@ window.runDeviceCheck = async () => {
     expect(first?.backend === 'webgpu', 'auto with a GPUDevice gave backend ' + first?.backend);
     const found = await first.detect(scene.photos[0], small);
     first.dispose();
+    const borrowed = await createReferenceFitGpu({ backend: 'webgpu', gpuDevice: device, glContext: null });
+    await borrowed.detect(scene.photos[0], small);
+    borrowed.dispose();
     const second = await createReferenceFitGpu(device, { backend: 'webgpu' });
     const other = await second.detect(scene.photos[1], small);
     await second.match(found.descriptors, found.keypoints.length, other.descriptors, other.keypoints.length);

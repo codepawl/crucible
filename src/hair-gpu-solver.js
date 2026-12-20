@@ -362,7 +362,7 @@ function packVelocities(simulation) {
 }
 
 function usableContext(renderer) {
-  const context = renderer?.context;
+  const context = renderer?.backend === 'webgl2' ? renderer.glContext : renderer?.context;
   if (typeof context?.drawBuffers !== 'function') throw new Error('The fur solver draws into float textures with WebGL2 and this renderer has no WebGL2 context; step the fur with stepFur instead.');
   return context;
 }

@@ -36,7 +36,6 @@ function runInspect(argumentList, workingDirectory) {
   const finished = spawnSync(process.execPath, [crucibleCommand, 'inspect', ...argumentList], {
     cwd: workingDirectory,
     encoding: 'utf8',
-    env: { ...process.env, CRUCIBLE_NO_PROMO: '1' },
   });
   return { code: finished.status, out: finished.stdout, err: finished.stderr };
 }
@@ -221,7 +220,7 @@ test('--help and the main help list the command', async () => {
   assert.equal(help.code, 0);
   assert.equal(help.out.trim(), INSPECT_USAGE);
   assert.match(help.out, /Exit code: 0 when sound, 1 when a problem is found/);
-  const main = spawnSync(process.execPath, [crucibleCommand, '--help'], { encoding: 'utf8', env: { ...process.env, CRUCIBLE_NO_PROMO: '1' } });
+  const main = spawnSync(process.execPath, [crucibleCommand, '--help'], { encoding: 'utf8' });
   assert.match(main.stdout, /crucible inspect <file> \[--json\] \[--strict\] \[--max-problems <n>\]/);
 });
 

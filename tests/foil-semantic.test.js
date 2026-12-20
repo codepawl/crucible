@@ -4,7 +4,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { box, cylinder, sphere, torus } from '../src/geometry.js';
-import { applyMeshEdits, meshFromGeometry, unwrapUv, setSemanticUvAccelerator } from '../src/mesh.js';
+import { applyMeshEdits, createMeshData, meshFromGeometry, unwrapUv, setSemanticUvAccelerator } from '../src/mesh.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { installNativeMeshKernelAccelerators } from '../src/mesh-kernel-native.js';
 import { registerSemanticUvWasm } from '../src/foil-wasm.js';
@@ -48,6 +48,68 @@ test('semantic auto-seam unwraps Crucible quad and polygon shapes with 0 flips a
     );
     assertInsideSquare(result.mesh, 0.01);
   }
+});
+
+test('semantic unwrap limits area distortion on a curved surface without adding cuts (#4569)', async () => {
+  registerSemanticUvWasm(await readFile(WASM_PATH));
+  const result = unwrapUv(meshFromGeometry(torus(0.3, 24, 12)), { method: 'semantic' });
+
+  // The previous kernel used eight islands and 74 cuts at 13.9% mean area distortion.
+  assert.ok(result.areaDistortion < 0.11, `area distortion: ${result.areaDistortion}`);
+  assert.ok(result.islands <= 8, `islands: ${result.islands}`);
+  assert.ok(result.cutEdges <= 74, `cuts: ${result.cutEdges}`);
+  assert.equal(result.flipped, 0);
+  assertInsideSquare(result.mesh);
+});
+
+test('semantic splits keep both sides connected on a quad sheet with varying diagonals', async () => {
+  const { runWasmUnwrap } = registerSemanticUvWasm(await readFile(WASM_PATH));
+  const side = 16;
+  const positions = [];
+  const triangles = [];
+  const faceGroups = [];
+  for (let row = 0; row <= side; row++) {
+    for (let column = 0; column <= side; column++) positions.push(column, row, 0);
+  }
+  for (let row = 0; row < side; row++) {
+    for (let column = 0; column < side; column++) {
+      const first = row * (side + 1) + column;
+      const opposite = first + side + 2;
+      // Match the mixed diagonal directions in the foil regression for grouped faces.
+      if ((row * column + row + column * column) % 9 < 4) {
+        triangles.push(first + 1, opposite, opposite - 1, first + 1, opposite - 1, first);
+      } else {
+        triangles.push(first, first + 1, opposite, first, opposite, opposite - 1);
+      }
+      const group = row * side + column;
+      faceGroups.push(group, group);
+    }
+  }
+
+  // Force splits on a flat sheet. Each split should add just one island.
+  const { stats, faceUvs } = runWasmUnwrap(positions, triangles, null, faceGroups, { sdLimit: 1.5 });
+  assert.ok(stats.split_count > 0);
+  assert.equal(stats.chart_count, stats.split_count + 1);
+  assert.equal(faceUvs.length, triangles.length);
+  for (let offset = 0; offset < faceUvs.length; offset += 6) {
+    assert.equal(faceUvs[offset], faceUvs[offset + 3]);
+    assert.equal(faceUvs[offset + 2], faceUvs[offset + 4]);
+  }
+});
+
+test('semantic UVs keep opposite quads upright when both render diagonals span the same two edges', async () => {
+  registerSemanticUvWasm(await readFile(WASM_PATH));
+  const mesh = createMeshData({
+    positions: new Float32Array([0, 0, 0, 0, -6, 1, 1, -4.8, 8.2, 0, 1, 7, -1, -4.8, 8.2]),
+    faceOffsets: new Uint32Array([0, 4, 8]),
+    cornerVertices: new Uint32Array([2, 3, 0, 1, 4, 1, 0, 3]),
+  });
+  const result = unwrapUv(mesh, { method: 'semantic' });
+  assert.equal(result.flipped, 0);
+  assert.equal(result.islands, 2);
+  assert.equal(result.seamEdges, 0);
+  assert.equal(result.cutEdges, 2);
+  assertInsideSquare(result.mesh);
 });
 
 test('semantic auto-seam honors explicit edge seams and fast preset without flips', async () => {

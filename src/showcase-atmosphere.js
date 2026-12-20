@@ -13,6 +13,11 @@ export const VFX_TOGGLES = Object.freeze([
 ]);
 
 export const SCENE_VIEWPOINTS = Object.freeze({
+  kyoto: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [0.36, 1.68, -4.9], target: [-0.32, 1.86, -19], maximumPullback: 1 },
+    { id: 'closeup', label: 'Close-up', eye: [-0.24, 1.53, -5.75], target: [-1.39, 1.74, -8.6], maximumPullback: 1 },
+  ],
   airport: [
     { id: 'overview', label: 'Overview', useHome: true },
     { id: 'walkin', label: 'Walk-in', eye: [34, 2.4, 24], target: [0, 3.2, -6] },
@@ -58,6 +63,7 @@ export const LOOK_PRESETS = Object.freeze([
 ]);
 
 export const DEFAULT_SCENE_HOURS = Object.freeze({
+  kyoto: 16.75,
   airport: 17.75,
   hydro: 16.5,
   port: 18.5,

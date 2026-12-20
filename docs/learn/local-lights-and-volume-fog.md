@@ -126,7 +126,7 @@ Each light supplies `position`. Optional fields default to white `color`, `inten
 | `range` | 0, or 0.001 to 1,000,000 | Zero keeps unlimited falloff. A positive range fades the light to zero with `(max(1 - (distance / range)^4, 0))^2`. |
 | `castShadow` | boolean | Draws the light's depth into a shared shadow atlas. |
 
-Studio controls: `keyIntensity`, `fillIntensity` and `ambientIntensity` each go from 0 to 100 and default to 1. `keyColor` replaces the key light's linear RGB color, with components from 0 to 1,000. Set all three intensities to zero to isolate local lights on standard PBR surfaces. These controls do not disable the sky, emission, fog or the special floor, fire and smoke shading.
+`keyIntensity`, `fillIntensity` and `ambientIntensity` each go from 0 to 100 and default to 1. `keyColor` replaces the key light's linear RGB color, with components from 0 to 1,000. Set all three intensities to zero to isolate local lights on standard PBR surfaces. These controls do not disable the sky, emission, fog or the special floor, fire and smoke shading.
 
 Pass the entire list in `frame.environment.pointLights` to replace the constructor list. An empty list removes all local lights, and omitted fields keep the constructor defaults. Validation runs before the light arrays change, so an invalid later light leaves the previous lighting state intact. The [lighting contract](/lighting.md) defines intensity, radius, range and validation limits, and covers spot and area lights.
 

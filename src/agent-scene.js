@@ -5,6 +5,7 @@ import { invalidField, rejectThreeObject, withFieldPrefix } from './field-error.
 import { assertWithinRecipeBytes, copiedJson } from './recipe-json.js';
 import { createRepeatTracker, partFingerprint, unchangedFindingsLine } from './diagnostic-repeats.js';
 import { applyProjection, validateCameraShift, CAMERA_LENS_FIELDS } from './camera.js';
+import { volumeMoves } from './motion-hint.js';
 import { checkLocalVolumePartNames } from './local-volume-resolve.js';
 import { normalizeAgentLook, environmentPatchWithSetup, environmentLinksLights, agentEnvironmentMap, agentEnvironmentKey, ENVIRONMENT_FIELDS, SKY_OVERRIDABLE_FIELDS, VOLUME_FOG_FIELDS, EFFECT_GROUP_FIELDS, describeEnvironmentImages } from './agent-look.js';
 import { cameraFieldsToClear, splitClearedLookFields, mergeGroupPatch } from './agent-clear-fields.js';
@@ -14,7 +15,7 @@ import { AGENT_SCENE_CAPABILITIES, AGENT_SCENE_DEFAULT_LIMITS, MAX_MATERIAL_PATT
 import { TEXTURE_SET_RECIPE_FIELDS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_FIELDS, HEIGHT_PARALLAX_FIELDS, DETAIL_NORMAL_FIELDS, textureMapSignature } from './texture-set-fields.js';
 import { normalizeMaterialWear, geometryWithSurfaceMasks } from './material-wear.js';
 import { ALL_LIGHTS_MASK, MATERIAL_LAYER_FIELDS, validateMaterialLayers } from './material-layers.js';
-import { recipeDiagnostics, closedRoomDiagnostic, droppedVertexAlphaDiagnostics } from './agent-diagnostics.js';
+import { farPlaneDiagnostics, recipeDiagnostics, closedRoomDiagnostic, droppedVertexAlphaDiagnostics } from './agent-diagnostics.js';
 import { liftFindings, withFindingContract } from './finding-contract.js';
 import { closedRoomShare, CLOSED_ROOM_SHARE } from './closed-room.js';
 import { roomEdgeLeakDiagnostic } from './room-edge-leak.js';
@@ -2166,8 +2167,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       if (time !== null && (!Number.isFinite(time) || time < 0 || time > 3600)) {
         throw invalidField('time', time, 'null or a number of seconds from 0 to 3600, such as 0.5');
       }
-      if (time !== null && !state.motionSampler && !state.physicsSampler && !state.particleSampler && !state.billboardSampler && !state.assetRuntime.animators.length && !state.sequences.length && !state.recipe.environment.localVolumes?.some(volume => volume.frames)) {
-        throw invalidField('time', time, 'null, because this recipe has no motion, physics, particles, placed asset clip or grid volume frames to sample; add motion first');
+      if (time !== null && !state.motionSampler && !state.physicsSampler && !state.particleSampler && !state.billboardSampler && !state.assetRuntime.animators.length && !state.sequences.length && !state.recipe.environment.localVolumes?.some(volumeMoves)) {
+        throw invalidField('time', time, 'null, because this recipe has no motion, physics, particles, placed asset clip or grid volume frames (or drifting cloud) to sample; add motion first');
       }
       const pose = stagePose(state, time);
       rebakeAtPose(pose);
@@ -2180,8 +2181,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     // After sampleMotion, the lights, sun and sky the motion tracks set at that time; the recipe keeps its authored values.
     get environment() {
       const environment = structuredClone(agentEnvironmentKey(state.recipe.environment));
-      // The time a grid sequence plays at (#1045): the rasterizer picks the frame from it.
-      if (environment.localVolumes?.some(volume => volume.frames)) environment.volumeTime = state.motionTime;
+      if (environment.localVolumes?.some(volumeMoves)) environment.volumeTime = state.motionTime;
       const moved = state.movedLook ? agentSceneModule('motion').motionEnvironment(environment, state.movedLook) : environment;
       return hasParentedLights(moved) ? agentSceneModule('lightParenting').environmentAtPose(state, moved) : moved;
     },
@@ -2469,7 +2469,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         return agentSceneModuleLoaded('locks') ? agentSceneModule('locks').withLockFlag(result, state.recipe) : result;
       });
       const resident = geometryStats(ownedGeometryRecords());
-      const diagnostics = liftFindings([...recipeDiagnostics(state.recipe), ...droppedVertexAlphaDiagnostics(state.parts), ...closedRoomProblems(), ...(skyTraceReport ? agentSceneModule('floorSky').skyTraceProblems(skyTraceReport) : []), ...staleBakeProblems(), ...(state.bakeSkipped ? [agentSceneModule('bake').bakeSkippedDiagnostic(state.bakeSkipped)] : []),...(state.reflectionSkipped ? [agentSceneModule('reflections').reflectionSkippedDiagnostic(state.reflectionSkipped)] : []), ...coplanarProblems(), ...(agentSceneModuleLoaded('unsupportedPart') ? agentSceneModule('unsupportedPart').unsupportedPartProblems(state.parts, state.recipe, revision) : []), ...(state.particleSampler?.diagnostics() ?? []), ...(state.assetRuntime.animators.length ? agentSceneModule('assets').placedClipDiagnostics(state.assetRuntime) : [])]);
+      const diagnostics = liftFindings([...recipeDiagnostics(state.recipe), ...farPlaneDiagnostics(state), ...droppedVertexAlphaDiagnostics(state.parts), ...closedRoomProblems(), ...(skyTraceReport ? agentSceneModule('floorSky').skyTraceProblems(skyTraceReport) : []), ...staleBakeProblems(), ...(state.bakeSkipped ? [agentSceneModule('bake').bakeSkippedDiagnostic(state.bakeSkipped)] : []),...(state.reflectionSkipped ? [agentSceneModule('reflections').reflectionSkippedDiagnostic(state.reflectionSkipped)] : []), ...coplanarProblems(), ...(agentSceneModuleLoaded('unsupportedPart') ? agentSceneModule('unsupportedPart').unsupportedPartProblems(state.parts, state.recipe, revision) : []), ...(state.particleSampler?.diagnostics() ?? []), ...(state.assetRuntime.animators.length ? agentSceneModule('assets').placedClipDiagnostics(state.assetRuntime) : [])]);
       return {
         revision, topologyRevision,
         ...(state.recipe.motion?.ik?.length ? { motionIk: agentSceneModule('motion').compileAgentMotion(state.recipe.motion, state.recipe).sweepIk() } : {}),

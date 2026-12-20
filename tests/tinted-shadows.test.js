@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CrucibleRenderer } from '../src/renderer.js';
+import '../src/hard-shadows.js';
 import { RenderTargetLedger } from '../src/render-target-ledger.js';
 import { createDepthFragmentShader, createDepthVertexShader, createFragmentShader, depthFragmentShader, depthVertexShader } from '../src/shaders.js';
 
@@ -52,6 +53,23 @@ test('a blended or transmissive caster adds one 1024 half float tint map, and le
   assert.equal(calls.filter(([name]) => name === 'blendFuncSeparate').length, 1);
   renderer.createShadowMap();
   assert.equal(sizes.length, 2, 'a second shadow pass reuses the tint maps');
+});
+
+test('removing the last opaque caster keeps the sun bias and view for tinted shadows (#4525)', () => {
+  for (const hard of [false, true]) {
+    for (const extent of [3.5, 1500]) {
+      const { renderer } = tintRenderer([opaqueBatch, glassBatch]);
+      renderer.shadowBounds = { hard, extent, target: [2, 1, 0] };
+      renderer.createShadowMap();
+      const bias = renderer.shadowBiasPerSlope;
+      const projection = renderer.lightProjection.slice();
+      renderer.batches = [glassBatch];
+      renderer.createShadowMap();
+      assert.equal(renderer.shadowMapSizeWanted(), 1);
+      assert.equal(renderer.shadowBiasPerSlope, bias);
+      assert.deepEqual(renderer.lightProjection, projection);
+    }
+  }
 });
 
 test('an opaque caster beside glass keeps the full sun map', () => {

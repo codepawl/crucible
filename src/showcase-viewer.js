@@ -8,7 +8,7 @@ import { loadGltf } from './gltf.js';
 import { createAgentScene } from './agent-scene.js';
 import { loadAllAgentSceneModules } from './agent-scene-modules.js';
 import { agentEnvironmentMap } from './agent-look.js';
-import { CRUCIBLE_MARK_LAYERS, CRUCIBLE_MARK_VIEW_BOX } from './studio-brand-mark.js';
+import { CRUCIBLE_MARK_LAYERS, CRUCIBLE_MARK_VIEW_BOX } from './site-brand-mark.js';
 
 export const SHOWCASE_THEMES = Object.freeze({
   prototype: Object.freeze({

@@ -23,6 +23,7 @@ test('every body cell carries its plain column name, so a phone can label it', (
 test('a path in a table cell may break after a separator, never inside a word', () => {
   assert.equal(addPathBreaks('<code>~/.cursor/mcp.json</code> or <code>mcpServers</code>'), '<code>~/.<wbr>cursor/<wbr>mcp.<wbr>json</code> or <code>mcpServers</code>');
   assert.equal(addPathBreaks('<code>[mcp_servers.crucible-scene]</code>'), '<code>[mcp_<wbr>servers.<wbr>crucible-scene]</code>');
+  assert.equal(addPathBreaks('<code>context_servers</code>'), '<code>context_servers</code>');
   assert.equal(addPathBreaks('plain text/with slash'), 'plain text/with slash');
 });
 
@@ -37,4 +38,6 @@ test('the docs page wraps commands, fits table cells and stacks wide tables on p
   assert.match(styles, /\.code-soft-wrap pre \{ white-space:pre-wrap;/, 'shell commands must wrap instead of hiding their end');
   const phoneRules = styles.slice(styles.indexOf('@media (max-width:760px)'));
   assert.match(phoneRules, /\.table-wide td::before \{ content:attr\(data-label\);/, 'phone cards must name each cell');
+  assert.match(styles, /\.documentation #doc-article p \{[^}]*text-wrap:wrap;/, 'docs paragraphs must wrap naturally without pretty-wrap gaps');
+  assert.ok(!styles.includes('max-width:660px'), 'docs prose must align with the unified reading column width');
 });

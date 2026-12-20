@@ -26,6 +26,9 @@ test('a part draws supplied tangents for a normal map on geometry with tangents,
   assert.equal(drawsSuppliedTangents(part()), true);
   assert.equal(drawsSuppliedTangents(part({ geometry: baseGeometry })), false, 'no tangents');
   assert.equal(drawsSuppliedTangents(part({ material: { ...surface, normalMap: undefined } })), false, 'no normal map');
+  const detailOnly = { ...surface, normalMap: undefined, detailNormalMap: normalMap };
+  assert.equal(drawsSuppliedTangents(part({ material: detailOnly })), true);
+  assert.equal(drawsSuppliedTangents(part({ material: detailOnly, geometry: baseGeometry })), false);
   assert.equal(drawsSuppliedTangents(part({ material: { ...surface, boxMapScale: 1 } })), false, 'box mapping projects its map and has no UV frame');
   assert.equal(drawsSuppliedTangents(part({ geometry: baseGeometry, lods: [{ geometry: tangentGeometry }] })), true, 'tangents on a level of detail');
 });
@@ -79,9 +82,12 @@ test('a skinned variant takes the tangent through the joint matrix, a rigid one 
   assert.match(deformed, /let directionMatrix = modelDirections \* mat3x3<f32>\(deformation\[0\]\.xyz, deformation\[1\]\.xyz, deformation\[2\]\.xyz\)/);
 });
 
-test('supplied tangents need the textured shader and cannot share it with a detail map', () => {
+test('supplied tangents need the textured shader and share their frame with detail normals', () => {
   assert.throws(() => createWebGpuOpaqueShader({ hasBaseMap: false, tangents: true }), /hasBaseMap: true/);
-  assert.throws(() => createWebGpuOpaqueShader({ hasBaseMap: true, detail: true, tangents: true }), /detail: false/);
+  const detailed = createWebGpuOpaqueShader({ hasBaseMap: true, detail: true, tangents: true });
+  assert.match(detailed, /var frame = suppliedFrame\(normal, input\.worldNormal, input\.worldTangent\)/);
+  assert.match(detailed, /if \(!frame\.valid\) \{\s*frame = tangentFrame\(normal, positionDeltaX/);
+  assert.match(detailed, /detailMappedNormal\(normal, normalSample, hasPrimaryNormal, hasDetailNormal, detailSample, frame,/);
   assert.throws(() => withSuppliedTangents('no call here'), /no longer calls mappedNormal/);
 });
 
@@ -125,16 +131,15 @@ test('the draw binds the tangent buffer in the slot after the other streams', ()
 });
 
 test('the lit streams of a batch come from one place', () => {
-  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, water: { surface: true } }), { withNormal: true, withUv: true, withSkyVisibility: true, withTangent: true, withLightMap: false });
-  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, hasLightMap: true }), { withNormal: true, withUv: true, withSkyVisibility: false, withTangent: true, withLightMap: true });
-  assert.deepEqual(litVertexStreams({ hasBaseMap: false }), { withNormal: true, withUv: false, withSkyVisibility: false, withTangent: false, withLightMap: false });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, water: { surface: true } }), { withNormal: true, withUv: true, withSkyVisibility: true, withTangent: true, withColor: false, groundVisibility: false, withLightMap: false });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: true, hasTangents: true, hasLightMap: true }), { withNormal: true, withUv: true, withSkyVisibility: false, withTangent: true, withColor: false, groundVisibility: false, withLightMap: true });
+  assert.deepEqual(litVertexStreams({ hasBaseMap: false }), { withNormal: true, withUv: false, withSkyVisibility: false, withTangent: false, withColor: false, groundVisibility: false, withLightMap: false });
 });
 
-test('a normal map on glTF tangents is supported, a detail map on them keeps its refusal (#4360)', () => {
+test('a primary normal and a detail map share glTF tangents (#4360)', () => {
   assert.deepEqual(supportsWebGpuGlazeScene([part()]), { supported: true, reasons: [], reason: null });
   const detailed = supportsWebGpuGlazeScene([part({ material: { ...surface, detailNormalMap: normalMap } })]);
-  assert.equal(detailed.supported, false);
-  assert.match(detailed.reason, /detail normal map on geometry with glTF tangents.*\(#4360\)$/);
+  assert.deepEqual(detailed, { supported: true, reasons: [], reason: null });
 });
 
 test('a shader with tangents and a light map keeps each stream in its own location (#4360)', () => {

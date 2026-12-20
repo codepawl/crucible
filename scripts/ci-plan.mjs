@@ -1,5 +1,5 @@
 // Decides how much of the Test workflow a pull request needs: node scripts/ci-plan.mjs
-// A pull request that touches only docs, change notes, markdown, the site/landing pages or the Studio UI runs "light": the
+// A pull request that touches only docs, change notes, markdown or site pages runs "light": the
 // affected test files in one job instead of eight shards, the coverage gate and the bun smoke. Any other
 // path, or no paths at all, runs "full". The workflow runs this on the merge commit (needs fetch-depth 2) and needs no npm install.
 // Prints mode=, reason=, tests= and overlays= lines, ready to append to $GITHUB_OUTPUT.
@@ -46,8 +46,6 @@ const LIGHT_PATH_RULES = [
   { name: 'site pages', matches: path => path.startsWith('site/') || isSitePublicPath(path) },
   { name: 'site source', matches: path => SITE_SOURCE_PATH.test(path) },
   { name: 'site tests', matches: path => SITE_TEST_FILE.test(path) },
-  { name: 'Studio source', matches: path => /^src\/studio(-[^/]*)?\.(js|css)$/.test(path) },
-  { name: 'Studio tests', matches: path => /^tests\/studio(-[^/]*)?\.test\.js$/.test(path) },
 ];
 
 function toPosix(path) {
@@ -69,8 +67,6 @@ export function classifyChangedFiles(paths) {
 }
 
 const DOCUMENT_FOLDERS = ['docs/', 'changes/', 'site/'];
-const STUDIO_SOURCE_PATH = /^src\/studio(-[^/]*)?\.(js|css)$/;
-const STUDIO_TEST_FILE = /^tests\/studio(-[^/]*)?\.test\.js$/;
 
 function isDocumentPath(path) {
   return DOCUMENT_FOLDERS.some(folder => path.startsWith(folder)) || isSitePublicPath(path) || path.endsWith('.md');
@@ -82,10 +78,6 @@ function mentionsDocuments(source) {
   return DOCUMENT_FOLDERS.some(folder => source.includes(folder)) || /\.md\b/.test(source);
 }
 
-function mentionsStudioSource(source) {
-  return source.includes('src/studio');
-}
-
 function mentionsSiteSource(source) {
   return source.includes('src/landing') || source.includes('src/site');
 }
@@ -94,7 +86,7 @@ function testsWhere(folder, keep) {
   return listTestFiles(folder).filter(testFile => keep(testFile, readFileSync(join(folder, testFile), 'utf8')));
 }
 
-// Every test the light run needs: those that mention a changed file, plus the wide nets for documents, the site and the Studio.
+// Every test the light run needs: those that mention a changed file, plus the wide nets for documents and the site.
 export function selectLightTests(paths, folder = repositoryRoot) {
   const normalized = paths.map(toPosix);
   const selected = new Set(findAffectedTests(normalized, folder));
@@ -103,9 +95,6 @@ export function selectLightTests(paths, folder = repositoryRoot) {
   }
   if (normalized.some(path => SITE_SOURCE_PATH.test(path))) {
     testsWhere(folder, (testFile, source) => SITE_TEST_FILE.test(testFile) || mentionsSiteSource(source)).forEach(testFile => selected.add(testFile));
-  }
-  if (normalized.some(path => STUDIO_SOURCE_PATH.test(path))) {
-    testsWhere(folder, (testFile, source) => STUDIO_TEST_FILE.test(testFile) || mentionsStudioSource(source)).forEach(testFile => selected.add(testFile));
   }
   return [...selected].sort();
 }

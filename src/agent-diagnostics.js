@@ -19,6 +19,43 @@ export function diagnostic(kind, severity, target, message, fix) {
   return { kind, severity, target, message, fix };
 }
 
+// Project the cached box onto the view axis. A wide deck can extend far sideways without crossing the far plane.
+function farthestDepth({ min, max }, matrix, eye, forward) {
+  let depth = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    depth += (matrix[12 + axis] - eye[axis]) * forward[axis];
+    const offset = axis * 4;
+    const weight = matrix[offset] * forward[0] + matrix[offset + 1] * forward[1] + matrix[offset + 2] * forward[2];
+    depth += weight * (weight < 0 ? min[axis] : max[axis]);
+  }
+  return depth;
+}
+
+export function farPlaneDiagnostics({ renderCamera, localBounds, restParts, sourceRestParts }) {
+  const { eye, target, far } = renderCamera;
+  const direction = target.map((value, axis) => value - eye[axis]);
+  const length = Math.hypot(...direction);
+  const forward = direction.map(value => value / length);
+  const drawn = new Map(restParts.map(part => [part.name, part]));
+  let deepest = far;
+  let name;
+  for (const source of sourceRestParts) {
+    const part = drawn.get(source.name);
+    if (!part || part.visibility?.visible === false || part.shadowOnly || part.collectionRender === false) continue;
+    const bounds = localBounds.get(source.geometry);
+    if (!bounds) continue;
+    const depth = farthestDepth(bounds, part.matrix, eye, forward);
+    if (depth > deepest) {
+      deepest = depth;
+      name = part.name;
+    }
+  }
+  if (!name) return [];
+  return [diagnostic('camera-far-clipping', 'warning', name,
+    `The bounds of ${name} reach ${Math.ceil(deepest)} m along the view, past camera.far (${far} m). The camera may clip this part.`,
+    `Use scene_apply set-camera with far ${Math.ceil(deepest + 1)} or higher.`)];
+}
+
 function hasValue(material, field) {
   const value = material[field];
   if (Array.isArray(value)) return value.some(component => component !== 0);

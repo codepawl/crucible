@@ -16,7 +16,6 @@ import {
   summarizeRoute,
 } from './crucible-ai-providers.mjs';
 import { fetchProviderModels, formatPricingPerMillion } from './crucible-ai-transport.mjs';
-import { getValidAccessToken } from './crucible-auth.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
 const MAX_BUNDLE_IMPORT_BYTES = 256 * 1024;
@@ -150,7 +149,7 @@ export function parseProvidersArguments(argumentList) {
       } else if (argument === '--api-key-env') {
         options.apiKeyEnv = value;
       } else if (argument === '--auth') {
-        if (!VALID_AUTH_MODES.includes(value) || value === 'oauth') {
+        if (!VALID_AUTH_MODES.includes(value)) {
           throw new TypeError(`--auth must be one of bearer, anthropic-key, none; got "${value}".`);
         }
         options.auth = value;
@@ -195,9 +194,7 @@ function formatProviderLine(provider) {
   const defaultMark = provider.isDefault ? '* ' : '  ';
   const statusTag = provider.configured
     ? `ready (${provider.credentialSource})`
-    : provider.managedProxy
-      ? 'needs crucible auth login'
-      : `missing ${provider.apiKeyEnv ?? 'auth'}`;
+    : `missing ${provider.apiKeyEnv ?? 'auth'}`;
   const originTag = provider.builtIn ? 'built-in' : 'custom';
   const modelText = provider.defaultModel ? ` | model=${provider.defaultModel}` : '';
   return `${defaultMark}${provider.name.padEnd(12)} ${provider.format.padEnd(16)} ${statusTag.padEnd(28)} ${provider.baseUrl}${modelText} [${originTag}]`;
@@ -234,9 +231,7 @@ async function probeProviderEntry(provider, {
     capabilities: provider.capabilities,
   };
   if (!provider.configured) {
-    const missingHint = provider.managedProxy
-      ? 'Run "crucible auth login" or set CRUCIBLE_AGENT_TOKEN.'
-      : `Set environment variable ${provider.apiKeyEnv}.`;
+    const missingHint = `Set environment variable ${provider.apiKeyEnv}.`;
     return {
       ...baseRecord,
       status: 'unconfigured',
@@ -259,11 +254,8 @@ async function probeProviderEntry(provider, {
     const modelResponse = await runWithProbeTimeout(
       fetchProviderModels(route, {
         environment,
-        storeOptions,
         fetchImplementation,
-        now,
         clientVersion: packageMetadata.version,
-        requireRemote: true,
       }),
       provider.name,
     );
@@ -398,14 +390,12 @@ export async function runProvidersCommand(argumentList, {
       const listing = await listProviderProfiles({
         environment,
         storeOptions: mergedStoreOptions,
-        fetchImplementation,
-        now,
       });
       if (options.json) {
         log(JSON.stringify(listing));
         return 0;
       }
-      log(`Default AI provider: ${listing.defaultProvider}`);
+      log(`Default AI provider: ${listing.defaultProvider ?? 'none'}`);
       for (const provider of listing.providers) {
         log(formatProviderLine(provider));
       }
@@ -437,7 +427,7 @@ export async function runProvidersCommand(argumentList, {
         log(JSON.stringify({ ok: true, ...result }));
         return 0;
       }
-      log(`Default AI provider set to "${result.defaultProvider}".`);
+      log(`Default AI provider set to "${result.defaultProvider ?? 'none'}".`);
       return 0;
     }
 
@@ -447,7 +437,7 @@ export async function runProvidersCommand(argumentList, {
         log(JSON.stringify({ ok: true, ...result }));
         return 0;
       }
-      log(`Removed custom provider "${result.removed}". Default provider: ${result.defaultProvider}.`);
+      log(`Removed custom provider "${result.removed}". Default provider: ${result.defaultProvider ?? 'none'}.`);
       return 0;
     }
 
@@ -460,9 +450,7 @@ export async function runProvidersCommand(argumentList, {
       const route = resolved.routes[0];
       const modelResponse = await fetchProviderModels(route, {
         environment,
-        storeOptions: mergedStoreOptions,
         fetchImplementation,
-        now,
         clientVersion: packageMetadata.version,
       });
       const models = options.free
@@ -475,12 +463,11 @@ export async function runProvidersCommand(argumentList, {
       log(`Models for ${route.name} (${modelResponse.source}, ${models.length}):`);
       for (const modelEntry of models) {
         const freeTag = modelEntry.free ? ' [free]' : '';
-        const aliasTarget = modelEntry.targetId ? ` -> ${modelEntry.targetId}` : '';
         const pricingText = !modelEntry.free && modelEntry.pricingPerMillion
           ? formatPricingPerMillion(modelEntry.pricingPerMillion)
           : '';
         const pricingSuffix = pricingText ? ` (${pricingText})` : '';
-        log(`  ${modelEntry.id}${aliasTarget}${freeTag}${pricingSuffix}`);
+        log(`  ${modelEntry.id}${freeTag}${pricingSuffix}`);
       }
       return 0;
     }
@@ -490,8 +477,6 @@ export async function runProvidersCommand(argumentList, {
         const listing = await listProviderProfiles({
           environment,
           storeOptions: mergedStoreOptions,
-          fetchImplementation,
-          now,
         });
         const rawResults = await Promise.all(
           listing.providers.map(providerEntry => probeProviderEntry(providerEntry, {
@@ -521,7 +506,7 @@ export async function runProvidersCommand(argumentList, {
         if (options.json) {
           log(JSON.stringify(payload));
         } else {
-          log(`Provider readiness (${readyCount} ready, ${failedCount} failed, ${unconfiguredCount} unconfigured, default: ${listing.defaultProvider}):`);
+          log(`Provider readiness (${readyCount} ready, ${failedCount} failed, ${unconfiguredCount} unconfigured, default: ${listing.defaultProvider ?? 'none'}):`);
           for (const result of results) {
             log(formatProbeLine(result));
           }
@@ -549,25 +534,9 @@ export async function runProvidersCommand(argumentList, {
         storeOptions: mergedStoreOptions,
       });
       const route = resolved.routes[0];
-      let hasOAuthSession = false;
-      if (route.managedProxy) {
-        try {
-          const tokenResult = await getValidAccessToken({
-            environment,
-            storeOptions: mergedStoreOptions,
-            fetchImplementation,
-            now,
-          });
-          hasOAuthSession = Boolean(tokenResult?.token);
-        } catch {
-          hasOAuthSession = false;
-        }
-      }
-      const summary = summarizeRoute(route, environment, { hasOAuthSession });
+      const summary = summarizeRoute(route, environment);
       if (!summary.credentialReady) {
-        const hint = route.managedProxy
-          ? 'Run "crucible auth login" or set CRUCIBLE_AGENT_TOKEN.'
-          : `Set environment variable ${route.apiKeyEnv}.`;
+        const hint = `Set environment variable ${route.apiKeyEnv}.`;
         if (options.json) {
           log(JSON.stringify({ ok: false, route: summary, error: `Missing credentials. ${hint}` }));
         } else {
@@ -579,11 +548,8 @@ export async function runProvidersCommand(argumentList, {
       const startedAt = now();
       const modelResponse = await fetchProviderModels(route, {
         environment,
-        storeOptions: mergedStoreOptions,
         fetchImplementation,
-        now,
         clientVersion: packageMetadata.version,
-        requireRemote: true,
       });
       const latencyMs = Math.max(0, now() - startedAt);
       const freeModelsCount = modelResponse.models.filter(modelEntry => modelEntry.free).length;
@@ -622,7 +588,7 @@ export async function runProvidersCommand(argumentList, {
             providerCount,
           }));
         } else {
-          log(`Exported ${providerCount} custom provider(s) (default: ${bundle.defaultProvider}) to ${outPath}.`);
+          log(`Exported ${providerCount} custom provider(s) (default: ${bundle.defaultProvider ?? 'none'}) to ${outPath}.`);
         }
         return 0;
       }
@@ -652,7 +618,7 @@ export async function runProvidersCommand(argumentList, {
         log(JSON.stringify({ ok: true, ...result }));
       } else {
         log(
-          `Imported routing bundle: added ${result.added.length}, updated ${result.updated.length}, skipped ${result.skipped.length}. Default provider: ${result.defaultProvider}.`,
+          `Imported routing bundle: added ${result.added.length}, updated ${result.updated.length}, skipped ${result.skipped.length}. Default provider: ${result.defaultProvider ?? 'none'}.`,
         );
         for (const source of result.keySources) {
           log(`  ${source.name} sends requests to ${source.origin} with ${source.apiKeyEnv ? `the key in ${source.apiKeyEnv}` : 'no key'}.`);

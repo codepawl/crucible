@@ -1,1 +1,0 @@
-- WebGL2 compiles a material with `normalMap`, `detailNormalMap` and glTF tangents instead of throwing a shader error (#4521)

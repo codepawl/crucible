@@ -4,8 +4,6 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
-  DEFAULT_MANAGED_MODEL_ALIAS,
-  MANAGED_MODEL_ALIASES,
   MAX_FALLBACKS,
   VALID_API_FORMATS,
   readProvidersConfig,
@@ -21,13 +19,6 @@ import {
   emptyTokenUsage,
 } from './crucible-ai-transport.mjs';
 import {
-  ACCOUNTS_WEB_URL,
-  extractCreditsRemaining,
-  fetchUsage,
-  getValidAccessToken,
-  isPromoSuppressed,
-} from './crucible-auth.mjs';
-import {
   MUTATING_TOOL_NAMES,
   createCrucibleMcpClient,
   parseToolResultPayload,
@@ -38,7 +29,6 @@ import { buildTurnLimitMessage, buildWrapUpNotice, shouldSendWrapUpNotice } from
 import { BRANCHES_FILE_ENVIRONMENT_VARIABLE, branchesFilePathFor } from '../src/agent-branches-file.js';
 import packageMetadata from '../package.json' with { type: 'json' };
 
-export const DEFAULT_MODEL_ALIAS = DEFAULT_MANAGED_MODEL_ALIAS;
 export const DEFAULT_MAX_TURNS = 30;
 export const MAX_ALLOWED_TURNS = 60;
 export const DEFAULT_MAX_TOKENS = 16000;
@@ -57,8 +47,6 @@ export const STEP_LABEL_MAX_LENGTH = 120;
 export const STEP_NODE_ID_MAX_LENGTH = 200;
 export const NOTICE_TEXT_MAX_LENGTH = 300;
 export const OMITTED_IMAGE_PLACEHOLDER = '[Previous preview image omitted to save context tokens]';
-export const MODEL_ALIASES = MANAGED_MODEL_ALIASES;
-
 export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.cru>] [--out <out.cru>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet] [--debug]`;
 
 const AGENT_VALUE_FLAGS = new Set([
@@ -91,15 +79,6 @@ const AGENT_VALUE_FLAGS = new Set([
 ]);
 const AGENT_SWITCH_FLAGS = new Set(['--json', '--events', '--no-stream', '--quiet', '--attribution', '--dry-run', '--debug']);
 
-/** Resolve a managed Crucible model alias (`haiku`, `sonnet`, `opus`) or pass an explicit model ID through. */
-export function resolveModelId(modelName = DEFAULT_MODEL_ALIAS) {
-  if (typeof modelName !== 'string' || !modelName.trim()) {
-    throw new TypeError('--model: pass a model alias (haiku, sonnet, opus) or a model ID.');
-  }
-  const trimmed = modelName.trim();
-  return MODEL_ALIASES[trimmed] ?? trimmed;
-}
-
 function parseIntegerOption(flagName, value, minimum, maximum) {
   const parsed = /^-?\d+$/.test(String(value)) ? Number(value) : Number.NaN;
   if (!Number.isInteger(parsed) || parsed < minimum || parsed > maximum) {
@@ -115,7 +94,6 @@ export function parseAgentArguments(argumentList) {
     promptFile: null,
     scene: null,
     out: null,
-    model: DEFAULT_MODEL_ALIAS,
     modelExplicit: false,
     effort: undefined,
     maxTurns: DEFAULT_MAX_TURNS,
@@ -193,7 +171,8 @@ export function parseAgentArguments(argumentList) {
         }
         options.backend = value;
       } else if (argument === '--model') {
-        options.model = value;
+        if (!value.trim()) throw new TypeError('--model: pass a model ID.');
+        options.model = value.trim();
         options.modelExplicit = true;
       } else if (argument === '--base-url') {
         options.baseUrl = value;
@@ -254,27 +233,12 @@ export function parseAgentArguments(argumentList) {
   if ((!options.prompt || !options.prompt.trim()) && !options.promptFile) {
     throw new TypeError('Pass a prompt string or --prompt-file <path>, such as: crucible agent "Create a studio-lit ceramic mug".');
   }
-  options.modelId = resolveModelId(options.model);
   options.outPath = resolve(options.out ?? options.scene ?? 'scene.cru');
   options.renderPath = options.render ? resolve(options.render) : null;
   options.exportGlbPath = options.exportGlb ? resolve(options.exportGlb) : null;
   options.exportWebPath = options.exportWeb ? resolve(options.exportWeb) : null;
   options.sessionPath = options.session ? resolve(options.session) : null;
   return options;
-}
-
-export function signedOutAgentMessage(noPromo) {
-  if (noPromo) {
-    return `You are not signed in to Crucible. Run \`crucible auth login\` (${ACCOUNTS_WEB_URL}) to sign in, or connect your own agent with \`crucible-mcp\`.`;
-  }
-  return `You are not signed in to Crucible. Run \`crucible auth login\` (${ACCOUNTS_WEB_URL}) to get 250 free credits, no card needed. You can also connect your own agent free with \`crucible-mcp\`.`;
-}
-
-export function outOfCreditsMessage(noPromo) {
-  if (noPromo) {
-    return `Your Crucible account is out of credits (HTTP 402). Manage your account at ${ACCOUNTS_WEB_URL}/account, or connect your own agent with \`crucible-mcp\`.`;
-  }
-  return `Your Crucible account is out of credits (HTTP 402). Add credits at ${ACCOUNTS_WEB_URL}/account, or connect your own agent free with \`crucible-mcp\`.`;
 }
 
 function stableJsonStringify(value) {
@@ -542,7 +506,7 @@ function summarizeSingleSceneOperation(operation) {
   return { label: operationType ? `Applied ${operationType}` : 'Updated scene', nodeId };
 }
 
-/** Map an MCP tool call into a Studio Agent card `{ label, nodeId? }` step event payload. */
+/** Map an MCP tool call into a `{ label, nodeId? }` step event payload. */
 export function describeToolStep(toolName, toolInput = {}, parsedPayload = null) {
   let label = SIMPLE_TOOL_STEP_LABELS[toolName];
   let nodeId;
@@ -628,7 +592,7 @@ function formatDryRunSummary(result) {
     const label = index === 0 ? 'primary' : `fallback ${index}`;
     const credText = route.credentialReady
       ? `ready (${route.credentialSource})`
-      : `missing (${route.apiKeyEnv ?? 'oauth'})`;
+      : `missing (${route.apiKeyEnv ?? 'key'})`;
     lines.push(`  [${label}] ${route.provider} | ${route.format} | model=${route.model} | ${route.baseUrl} | auth=${credText}`);
   });
   lines.push(`Output recipe: ${result.outPath}`);
@@ -653,9 +617,6 @@ const DEBUG_TEXT_MAX_LENGTH = 200;
 
 /** The host a route calls, without its path, query or any credentials written into the URL. */
 function describeRouteHost(route) {
-  if (route.managedProxy) {
-    return 'the Crucible proxy';
-  }
   try {
     return new URL(route.baseUrl).host;
   } catch {
@@ -700,7 +661,6 @@ export async function runAgentSession(options, {
       onEvent(event);
     }
   };
-  const noPromo = isPromoSuppressed(environment);
   const mergedStoreOptions = { environment, ...storeOptions };
   const promptText = options.promptFile
     ? await readPromptFromSource(options.promptFile, { stdin })
@@ -723,24 +683,10 @@ export async function runAgentSession(options, {
   });
 
   if (options.dryRun) {
-    let hasOAuthSession = false;
-    if (routePlan.routes.some(route => route.managedProxy)) {
-      try {
-        const tokenResult = await getValidAccessToken({
-          environment,
-          storeOptions: mergedStoreOptions,
-          fetchImplementation,
-          now,
-        });
-        hasOAuthSession = Boolean(tokenResult?.token);
-      } catch {
-        hasOAuthSession = false;
-      }
-    }
     return {
       ok: true,
       dryRun: true,
-      routes: routePlan.routes.map(route => summarizeRoute(route, environment, { hasOAuthSession })),
+      routes: routePlan.routes.map(route => summarizeRoute(route, environment)),
       prompt: promptText,
       scene: options.scene ?? null,
       outPath: options.outPath,
@@ -796,7 +742,6 @@ export async function runAgentSession(options, {
       exportedGlbPath: null,
       exportedWebPath: null,
       sessionPath: options.sessionPath ?? null,
-      creditsRemaining: null,
       costUsd: null,
       usage: emptyTokenUsage(),
       routeHistory: [],
@@ -819,7 +764,6 @@ export async function runAgentSession(options, {
   let lastCallSignature = null;
   let consecutiveIdenticalCount = 0;
   let lastRouteUsed = routePlan.routes[0];
-  let lastManagedSession = null;
   const totalUsage = emptyTokenUsage();
   const routeHistory = [];
   let totalReportedCostUsd = 0;
@@ -837,11 +781,6 @@ export async function runAgentSession(options, {
       trace(`route ${routeIndex + 1}: ${route.name} ${route.model} (${route.format}) at ${describeRouteHost(route)}`);
     }
     const serverStartedAt = performance.now();
-    // A session that needs a refresh gets it while the scene server starts, not before the first model request.
-    // A failure is left for that request, which reports it the usual way.
-    const sessionReady = routePlan.routes[0]?.managedProxy
-      ? getValidAccessToken({ environment, storeOptions: mergedStoreOptions, fetchImplementation, now }).catch(() => null)
-      : null;
     mcpClient = await createMcpClient({
       backend: options.backend,
       jobsDir: options.jobs ?? temporaryJobsDirectory ?? undefined,
@@ -851,12 +790,11 @@ export async function runAgentSession(options, {
       audioDir: options.audio ?? undefined,
       memoryMiB: options.memory ?? undefined,
       gpuQueue: options.gpuQueue ?? undefined,
-      // The scene server and the browser it starts render scenes; model keys and the session token stay in this process.
+      // The scene server and the browser it starts render scenes; model keys stay in this process.
       environment: { ...withoutCredentialVariables(environment, [...routePlan.routes, ...storedProviderProfiles]), [BRANCHES_FILE_ENVIRONMENT_VARIABLE]: branchesFilePathFor(options.outPath) },
       ...mcpClientOptions,
     });
 
-    await sessionReady;
     const enabledToolSet = new Set((mcpClient.tools ?? []).map(tool => tool.name));
     trace(`scene server ready in ${Math.round(performance.now() - serverStartedAt)} ms with ${enabledToolSet.size} tools`);
     let openingText = promptText;
@@ -918,16 +856,11 @@ export async function runAgentSession(options, {
             onTextDelta?.(chunk);
           }
         },
-        runId,
         environment,
-        storeOptions: mergedStoreOptions,
         fetchImplementation,
         now,
         sleep,
-        noPromo,
         clientVersion: packageMetadata.version,
-        signedOutMessageBuilder: signedOutAgentMessage,
-        outOfCreditsMessageBuilder: outOfCreditsMessage,
         onRouteEvent: event => {
           trace(describeRouteAttempt(event, turns));
           if (!event.ok && event.failingOver) {
@@ -947,9 +880,6 @@ export async function runAgentSession(options, {
         emitEvent(buildStatusEventPayload(lastRouteUsed, routePlan, options));
       } else {
         lastRouteUsed = routedTurn.routeUsed;
-      }
-      if (routedTurn.proxyUrl && routedTurn.token) {
-        lastManagedSession = { proxyUrl: routedTurn.proxyUrl, token: routedTurn.token };
       }
       addTokenUsage(totalUsage, routedTurn.usage);
       if (typeof routedTurn.costUsd === 'number' && Number.isFinite(routedTurn.costUsd)) {
@@ -1110,27 +1040,6 @@ export async function runAgentSession(options, {
 
     await saveSession();
 
-    let creditsRemaining = null;
-    if (lastRouteUsed?.managedProxy && lastManagedSession) {
-      try {
-        const usage = await fetchUsage({
-          proxyUrl: lastManagedSession.proxyUrl,
-          token: lastManagedSession.token,
-          fetchImplementation,
-        });
-        if (usage.ok) {
-          creditsRemaining = extractCreditsRemaining(usage.data);
-          const creditLimit = Number(usage.data?.creditsLimit ?? usage.data?.limit);
-          const creditUsed = Number(usage.data?.creditsUsed ?? usage.data?.used);
-          if (Number.isFinite(creditLimit) && creditLimit > 0 && Number.isFinite(creditUsed)) {
-            emitEvent({ type: 'usage', used: creditUsed, limit: creditLimit, unit: 'credits' });
-          }
-        }
-      } catch {
-        // Optional usage summary must never fail a completed run.
-      }
-    }
-
     emitEvent({ type: 'done' });
     return {
       ok: true,
@@ -1148,7 +1057,6 @@ export async function runAgentSession(options, {
       exportedGlbPath,
       exportedWebPath,
       sessionPath: options.sessionPath ?? null,
-      creditsRemaining,
       costUsd: hasReportedCost ? Number(totalReportedCostUsd.toFixed(6)) : null,
       usage: totalUsage,
       routeHistory,
@@ -1172,7 +1080,6 @@ export async function runAgentSession(options, {
         exportedGlbPath: null,
         exportedWebPath: null,
         sessionPath: options.sessionPath ?? null,
-        creditsRemaining: null,
         costUsd: hasReportedCost ? Number(totalReportedCostUsd.toFixed(6)) : null,
         usage: totalUsage,
         routeHistory,
@@ -1300,9 +1207,6 @@ export async function runAgentCommand(argumentList, {
       }
       if (result.sessionPath) {
         error(`Saved session to ${result.sessionPath}`);
-      }
-      if (result.creditsRemaining !== null) {
-        error(`Remaining credits: ${result.creditsRemaining} (${ACCOUNTS_WEB_URL}/account)`);
       }
       if (result.costUsd !== null) {
         error(`Gateway cost: $${result.costUsd}`);

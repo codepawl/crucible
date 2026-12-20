@@ -29,7 +29,7 @@ function boneShare(skin, vertex, bone) {
 
 test('a vertex group named after a bone sets its share of the skin, and 0 keeps the automatic weights (#3835)', () => {
   const automatic = skinOfBody(createAgentScene(paintedDogRecipe([{ op: 'vertex_group', select: { all: true }, name: 'unrelated', weight: 1 }])));
-  // The sequence Studio Weight Paint sends: the group starts at 0 everywhere, then one dab paints some faces.
+  // The weight painting sequence: the group starts at 0 everywhere, then one dab paints some faces.
   const paintedScene = createAgentScene(paintedDogRecipe([
     { op: 'vertex_group', select: { all: true }, name: 'head', weight: 0 },
     { op: 'vertex_group', select: { faces: [0] }, name: 'head', weight: 1 },

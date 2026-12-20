@@ -3,7 +3,7 @@ import { LIGHT_UV_LOCATION } from './glaze-webgpu-light-map.js';
 // The indexed draw the WebGPU Glaze passes share: bind the vertex streams a pass reads, then draw `instanceCount` instances from `firstInstance`.
 
 // A water surface also reads its sky visibility stream (src/glaze-webgpu-water.js).
-export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv, withSkyVisibility = false, withTangent = false, withLightMap = false }) {
+export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance, { withNormal, withUv = false, withSkyVisibility = false, withTangent = false, withColor = false, groundVisibility = false, withLightMap = false }) {
   pass.setVertexBuffer(0, geometry.positionBuffer);
   if (withNormal) {
     pass.setVertexBuffer(1, geometry.normalBuffer);
@@ -13,8 +13,12 @@ export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance
     pass.setVertexBuffer(1, geometry.uvBuffer);
   }
   if (withSkyVisibility) pass.setVertexBuffer(withUv ? 3 : 2, geometry.skyVisibilityBuffer);
-  // The tangent codes are the last stream of the lit pipeline, after the UVs, the light UVs and the water sky visibility.
-  if (withTangent) pass.setVertexBuffer(2 + (withUv ? 1 : 0) + (withLightMap ? 1 : 0) + (withSkyVisibility ? 1 : 0), geometry.tangentBuffer);
+  if (withTangent || withColor || groundVisibility) {
+    const slot = 2 + Number(withUv) + Number(withLightMap) + Number(withSkyVisibility);
+    if (withTangent) pass.setVertexBuffer(slot, geometry.tangentBuffer);
+    if (withColor) pass.setVertexBuffer(slot + Number(withTangent), geometry.colorBuffer);
+    if (groundVisibility) pass.setVertexBuffer(slot + Number(withTangent) + Number(withColor), geometry.skyVisibilityBuffer);
+  }
   pass.setIndexBuffer(geometry.indexBuffer, 'uint32');
   pass.drawIndexed(geometry.indexCount, instanceCount, 0, 0, firstInstance);
 }

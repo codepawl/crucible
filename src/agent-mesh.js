@@ -228,7 +228,7 @@ function roundedBounds(bounds) {
 }
 
 /**
- * What Studio's edit mode reads of a recipe mesh geometry: the mesh the edit log made (before the modifier stack, so its
+ * The editable recipe geometry: the mesh the edit log made (before the modifier stack, so its
  * vertex numbers are the ones an edit's index fields use), how many stack nodes follow it, and the render vertex each mesh
  * vertex was written to (valid for the part only when the stack is empty). Null for geometry not built from a recipe mesh.
  * The mesh is shared with the evaluation cache: read it, never write it.

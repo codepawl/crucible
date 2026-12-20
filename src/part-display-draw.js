@@ -1,7 +1,7 @@
 import { localBounds } from './oriented-size.js';
 
 // What a viewport or a final render draws for each part (#3895), from the part's `properties` (see part-display.js).
-// Targets: 'viewport' (Studio and agent previews) honours display; 'render' ignores wire and bounds, draws the part solid
+// Targets: 'viewport' (agent previews) honours display; 'render' ignores wire and bounds, draws the part solid
 // and skips it only when `render` is false.
 
 const BOX_EDGES = Object.freeze([[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]);

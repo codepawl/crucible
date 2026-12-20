@@ -7,21 +7,17 @@ import { join } from 'node:path';
 import { FULL_MODE, LIGHT_MODE, classifyChangedFiles, selectLightTests, touchesOverlayPath } from '../scripts/ci-plan.mjs';
 
 const LIGHT_EXAMPLES = [
-  ['docs/studio.md'],
+  ['docs/controls.md'],
   ['docs/images/flow.png'],
   ['changes/3378.md'],
   ['README.md', 'CONTRIBUTING.md'],
   ['packages/blender-addon/README.md'],
   ['site/index.html'],
   ['src/landing.js', 'src/landing.css', 'src/landing-scene.js', 'src/landing-story.js'],
-  ['src/studio-links.js', 'src/site-tokens.css', 'src/site.css'],
-  ['public/previews/crucible-studio-trailer.mp4', 'public/_headers', 'public/sitemap.xml'],
+  ['src/site-links.js', 'src/site-tokens.css', 'src/site.css'],
+  ['public/previews/demo.mp4', 'public/_headers', 'public/sitemap.xml'],
   ['tests/landing-story.test.js', 'tests/site-chrome.test.js'],
-  ['src/studio-icons.js'],
-  ['src/studio.js', 'tests/studio-icons.test.js', 'changes/12.md'],
-  ['tests/studio-keymap.test.js'],
-  ['src\\studio-styles.js'],
-  ['.github/CODEOWNERS', '.github/pull_request_template.md', '.github/ISSUE_TEMPLATE/bug.yml'],
+  ['src\\site-styles.js'],
 ];
 
 const FULL_EXAMPLES = [
@@ -40,14 +36,15 @@ const FULL_EXAMPLES = [
   ['.github/CONTRIBUTING.md'],
   ['config/test-timings.json'],
   ['bench/size/budgets.json'],
-  ['docs/studio.md', 'src/renderer.js'],
-  ['src/studio/panel.js'],
-  ['src/studios.js'],
+  ['docs/controls.md', 'src/renderer.js'],
+  ['src/studio-shadow-fit.js'],
+  ['tests/studio-shadow-fit.test.js'],
+  ['src/scene-pack-refusal.js'],
   ['public/recipes/cumulus-towers.json'],
   ['tests/renderer.test.js'],
 ];
 
-test('paths that only touch docs, notes, markdown, the site or the Studio UI run light', () => {
+test('paths that only touch docs, notes, markdown, or the site run light', () => {
   for (const paths of LIGHT_EXAMPLES) {
     assert.equal(classifyChangedFiles(paths).mode, LIGHT_MODE, paths.join(', '));
   }
@@ -62,7 +59,7 @@ test('any other path runs the full workflow and the reason names it', () => {
 });
 
 test('one heavy path among light ones forces a full run', () => {
-  const { mode, reason } = classifyChangedFiles(['docs/a.md', 'src/studio.js', 'src/shadows.js']);
+  const { mode, reason } = classifyChangedFiles(['docs/a.md', 'src/site.js', 'src/shadows.js']);
   assert.equal(mode, FULL_MODE);
   assert.match(reason, /src\/shadows\.js/);
 });
@@ -73,11 +70,11 @@ test('an empty list runs full', () => {
 });
 
 test('the command line prints the mode and the tests that mention a changed file', () => {
-  const result = spawnSync(process.execPath, ['scripts/ci-plan.mjs', 'tests/studio-shadow-fit.test.js', 'docs/mcp.md'], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['scripts/ci-plan.mjs', 'tests/site-chrome.test.js', 'docs/mcp.md'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const lines = Object.fromEntries(result.stdout.trim().split('\n').map(line => line.split(/=(.*)/s).slice(0, 2)));
   assert.equal(lines.mode, LIGHT_MODE);
-  assert.ok(lines.tests.split(' ').includes('tests/studio-shadow-fit.test.js'), lines.tests);
+  assert.ok(lines.tests.split(' ').includes('tests/site-chrome.test.js'), lines.tests);
 });
 
 test('the command line prints no tests in full mode', () => {
@@ -116,8 +113,6 @@ const FIXTURE_TESTS = {
   'reads-site.test.js': "readFileSync('site/index.html');",
   'imports-landing.test.js': "import '../src/landing-story.js';",
   'site-chrome.test.js': 'nothing to see',
-  'imports-studio.test.js': "import '../src/studio-trees.js';",
-  'studio-keymap.test.js': 'nothing to see',
   'renderer.test.js': "import '../src/renderer.js';",
 };
 
@@ -134,12 +129,7 @@ test('a landing or site source change also selects every landing/site test and e
   assert.deepEqual(selectLightTests(['src/site-tokens.css'], folder), ['tests/imports-landing.test.js', 'tests/site-chrome.test.js']);
 });
 
-test('a Studio change also selects every studio test and every test that imports a Studio module', () => {
-  const folder = makeFixtureRepository(FIXTURE_TESTS);
-  assert.deepEqual(selectLightTests(['src/studio-icons.js'], folder), ['tests/imports-studio.test.js', 'tests/studio-keymap.test.js']);
-});
-
-test('a change that is neither a document nor Studio selects only the tests that mention it', () => {
+test('a change that is neither a document nor site code selects only the tests that mention it', () => {
   const folder = makeFixtureRepository(FIXTURE_TESTS);
   assert.deepEqual(selectLightTests(['src/renderer.js'], folder), ['tests/renderer.test.js']);
 });

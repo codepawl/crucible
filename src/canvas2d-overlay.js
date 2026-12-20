@@ -4,7 +4,7 @@ import { FILM_OVERLAY_DEFAULT_SIZE } from './film-overlays.js';
 // Structured Canvas2D overlay composer and deterministic layout QA audit.
 // Draws kinetic titles, SRT/VTT captions, 3D-tracked pin callouts, and 2D device media cards without HTML strings.
 // Two input shapes reach the layout. A timeline overlay (src/film-overlays.js, the one spec of the film timeline) carries a
-// sampled `opacity` and sizes in fractions of the frame height. The older Studio shape (`end`, `anchor`, `point3d`, a style
+// sampled `opacity` and sizes in fractions of the frame height. The older overlay shape (`end`, `anchor`, `point3d`, a style
 // name) stays readable so existing callers draw as before; the timeline standard itself accepts only the first.
 
 export const OVERLAY_TYPES = Object.freeze(['title', 'caption', 'callout', 'frame2d']);

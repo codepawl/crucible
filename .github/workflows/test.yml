@@ -78,6 +78,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Read open porting issues before checking out pull request code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate 'repos/codepawl/crucible/issues?state=open&per_page=100' \
+            --jq '.[] | select(.pull_request == null) | .number' > "$RUNNER_TEMP/open-issues.txt"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -91,6 +97,8 @@ jobs:
           sha=$(node scripts/ci-base-sha.mjs)
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
           echo "SIZE_BASE_REF=${sha}" >> "$GITHUB_ENV"
+      - name: Check WebGPU fallback issues against the merge base
+        run: WEBGPU_OPEN_ISSUES_FILE="$RUNNER_TEMP/open-issues.txt" node --test tests/webgpu-fallbacks.test.js
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.cache/size-base

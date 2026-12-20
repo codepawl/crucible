@@ -7,7 +7,7 @@ export { normalizeLockedAxes } from './agent-axis-locks.js';
 //
 // A lock is `properties.locked: true` on a node of the recipe. It covers the node and every descendant. The scene runs
 // assertAgentLocks on every transaction that an agent call marks with `{ actor: 'agent' }` (scene_apply, mesh edits,
-// scene_restore, branches), comparing the recipe before with the recipe the call would publish. A library or Studio call
+// scene_restore, branches), comparing the recipe before with the recipe the call would publish. A library call
 // leaves the marker out and is not restricted, which is how a person sets and clears locks (setPartsLocked below).
 
 const LOCK_KEY = 'locked';
@@ -299,7 +299,7 @@ export function withLockFlag(inspected, { nodes }) {
 
 /**
  * The person's side: lock or unlock nodes (and so everything under them) with one library call. It is a plain edit
- * without the agent marker, so Studio and host code can use it and an agent call cannot.
+ * without the agent marker, so host code can use it and an agent call cannot.
  * @param {object} scene A scene from createAgentScene.
  * @param {string[]} nodeIds Nodes to lock or unlock.
  * @param {boolean} [locked] true locks, false unlocks.
