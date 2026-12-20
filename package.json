@@ -1,7 +1,7 @@
 {
   "name": "@codepawlhq/crucible",
   "mcpName": "io.github.codepawl/crucible",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "private": false,
   "type": "module",
   "description": "An open optimized 3D engine you run in your own pages, with an MCP server so AI agents can build scenes and export PNG, MP4 and GLB",

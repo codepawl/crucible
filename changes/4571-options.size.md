@@ -1,5 +1,0 @@
-- scene:agent-scene: Visible meshes and their shadows now use the same pixel error limit on WebGPU.
-- scene:agent-scene+lazy: Both backends use one density calculation when the canvas changes size.
-- goal:lit-box: Sharing the sample selector keeps the default sample count consistent across backends.
-- goal:gltf-box: Sharing the sample selector keeps imported mesh density checks consistent across backends.
-- goal:agent-scene: Agents can cap samples in dense scenes and choose mesh detail without switching to WebGL2.
