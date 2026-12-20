@@ -75,7 +75,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   lodPixelError: DRAWN,
   depth: DRAWN,
   transparent: DRAWN,
-  benchmark: refuse('benchmark mode requires WebGL2 (#4571)'),
+  benchmark: DRAWN,
   // The WebGPU renderer reuses the slice fit of createCascadedShadows and draws the slices itself (src/glaze-webgpu-cascades.js).
   shadowCascades: DRAWN,
   // Planes cut the colour, shadow and object ID passes (src/glaze-webgpu-clip-planes.js).
@@ -83,7 +83,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   shading: refuse('WebGPU shading must be full or light (#4571)', value => isEmpty(value) || value === 'full' || value === 'light'),
   look: DRAWN,
   resolveCoplanar: DRAWN,
-  reversedDepth: refuse('reversedDepth requires WebGL2 (#4571)', value => isEmpty(value) || value === 'auto' || value === false),
+  reversedDepth: DRAWN,
   // The WebGPU renderer builds every pipeline with the synchronous createRenderPipeline, so no frame draws with a stand-in.
   exactFrames: IGNORED,
   // The WebGPU renderer has no pass hook yet, so any installed pass would be dropped, whatever it declares.
@@ -544,7 +544,7 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   if (depthReason) reasons.push(depthReason);
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
-  if (options?.hdr === false && (options?.look || options?.environment?.look)) {
+  if (!options?.benchmark && options?.hdr === false && (options?.look || options?.environment?.look)) {
     reasons.push('look uses the WebGPU post pass, which needs hdr: true (#4361)');
   }
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}, Boolean(mode)));

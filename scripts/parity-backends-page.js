@@ -250,7 +250,8 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
           if (value < nearHit) nearHit = value;
           if (value > farHit) farHit = value;
         }
-        if (!(nearHit < 0.99 && farHit === 1)) throw new Error(`Expected geometry and sky depth from WebGPU readDepth, got [${nearHit}, ${farHit}].`);
+        const depthOk = renderer.reversedDepth ? (nearHit === 0 && farHit > 0.01) : (nearHit < 0.99 && farHit === 1);
+        if (!depthOk) throw new Error(`Expected geometry and sky depth from WebGPU readDepth, got [${nearHit}, ${farHit}].`);
       }
     }
     const autoExposure = backend === 'webgpu' ? await renderer.readAutoExposure() : renderer.autoExposure;

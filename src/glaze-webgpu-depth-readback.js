@@ -109,7 +109,7 @@ export async function readWebGpuDepth(renderer, region) {
     label: 'glaze-webgpu-depth-resolve-pass',
     colorAttachments: [{
       view: resources.view,
-      clearValue: { r: 1, g: 0, b: 0, a: 1 },
+      clearValue: { r: renderer.reversedDepth ? 0 : 1, g: 0, b: 0, a: 1 },
       loadOp: 'clear',
       storeOp: 'store',
     }],

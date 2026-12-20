@@ -134,7 +134,7 @@ test('each render pass has a WebGPU decision, including the composed wireframe p
 });
 
 test('renderer tuning refusals point to the renderer options issue', () => {
-  for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'benchmark', 'shading', 'reversedDepth']) {
+  for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'shading']) {
     assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4571\)$/, name);
   }
 });
@@ -192,7 +192,7 @@ test('clip planes on the renderer and on a part are drawn (#4362)', () => {
 });
 
 test('options outside the allowlist are refused with the issue that ports them', () => {
-  const refusedOptions = { denseSamples: 2, shading: 'flat', reversedDepth: true, benchmark: true, samples: 8, passes: [() => {}] };
+  const refusedOptions = { denseSamples: 2, shading: 'flat', samples: 8, passes: [() => {}] };
   for (const [name, value] of Object.entries(refusedOptions)) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { [name]: value });
     assert.equal(verdict.supported, false, name);

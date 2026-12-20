@@ -45,7 +45,7 @@ export function packMotionBlurUniforms(target, { inverseViewProjection, previous
  * mirrors; only the texture reads convert to WebGPU's top-down rows. The depth read is the nearest sample of a multisampled
  * texture, as the depth of field pass reads it.
  */
-export function createWebGpuMotionBlurShader({ multisampled }) {
+export function createWebGpuMotionBlurShader({ multisampled, reversedDepth = false }) {
   return `struct Blur {
   inverseViewProjection: mat4x4<f32>,
   previousViewProjection: mat4x4<f32>,
@@ -65,11 +65,19 @@ fn depthAt(coordinate: vec2<f32>) -> f32 {
   let size = vec2<i32>(blur.resolution.xy);
   let texel = clamp(vec2<i32>(floor(coordinate * blur.resolution.xy)), vec2<i32>(0), size - vec2<i32>(1));
   let pixel = vec2<i32>(texel.x, size.y - 1 - texel.y);
-${multisampled ? `  var nearest = 1.0;
+${multisampled
+  ? (reversedDepth
+    ? `  var nearest = 0.0;
+  for (var index = 0u; index < textureNumSamples(sceneDepth); index++) {
+    nearest = max(nearest, textureLoad(sceneDepth, pixel, i32(index)));
+  }
+  return 1.0 - nearest;`
+    : `  var nearest = 1.0;
   for (var index = 0u; index < textureNumSamples(sceneDepth); index++) {
     nearest = min(nearest, textureLoad(sceneDepth, pixel, i32(index)));
   }
-  return nearest;` : '  return textureLoad(sceneDepth, pixel, 0);'}
+  return nearest;`)
+  : (reversedDepth ? '  return 1.0 - textureLoad(sceneDepth, pixel, 0);' : '  return textureLoad(sceneDepth, pixel, 0);')}
 }
 
 fn worldPointAt(coordinate: vec2<f32>) -> vec3<f32> {
@@ -111,7 +119,7 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
 /** The motion blur pass of one renderer. Made on the first frame that smears, so a scene without it pays nothing. */
 export class WebGpuMotionBlur {
-  constructor(device, { sampler, depthView, samples, width, height, colorFormat, bytesPerPixel }) {
+  constructor(device, { sampler, depthView, samples, width, height, colorFormat, bytesPerPixel, reversedDepth = false }) {
     this.device = device;
     this.bytesPerPixel = bytesPerPixel;
     this.width = width;
@@ -140,7 +148,7 @@ export class WebGpuMotionBlur {
         { binding: 3, visibility: stage.FRAGMENT, texture: { sampleType: 'depth', multisampled } },
       ],
     });
-    const module = device.createShaderModule({ label: 'glaze-webgpu-motion-blur', code: createWebGpuMotionBlurShader({ multisampled }) });
+    const module = device.createShaderModule({ label: 'glaze-webgpu-motion-blur', code: createWebGpuMotionBlurShader({ multisampled, reversedDepth }) });
     this.pipeline = device.createRenderPipeline({
       label: 'glaze-webgpu-motion-blur-pipeline',
       layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),

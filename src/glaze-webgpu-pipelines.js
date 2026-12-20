@@ -195,7 +195,7 @@ function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBias
 export function createWebGpuBasePipelines(
   device,
   layouts,
-  { colorFormat, swapFormat, depthFormat, samples, hdr, transparent, viewTransform, depthBias, depthBiasSlopeScale, clip = false },
+  { colorFormat, swapFormat, depthFormat, samples, hdr, transparent, viewTransform, depthBias, depthBiasSlopeScale, clip = false, reversedDepth = false },
 ) {
   const { shadowPipeline, shadowMaskPipeline } = shadowPipelineEntries(device, layouts, {
     deformed: false,
@@ -203,18 +203,19 @@ export function createWebGpuBasePipelines(
     depthBiasSlopeScale,
     clip,
   });
-  const skyModule = device.createShaderModule({ label: 'glaze-webgpu-sky', code: createWebGpuSkyShader() });
+  const skyModule = device.createShaderModule({ label: 'glaze-webgpu-sky', code: createWebGpuSkyShader({ reversedDepth }) });
   const envBgModule = device.createShaderModule({
     label: 'glaze-webgpu-env-bg',
-    code: createWebGpuEnvironmentBackgroundShader({ viewTransform }),
+    code: createWebGpuEnvironmentBackgroundShader({ viewTransform, reversedDepth }),
   });
+  const backgroundDepthCompare = reversedDepth ? 'greater-equal' : 'less-equal';
   const skyPipeline = device.createRenderPipeline({
     label: 'glaze-webgpu-sky-pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.skyFrameBindGroupLayout] }),
     vertex: { module: skyModule, entryPoint: 'vertexMain' },
     fragment: { module: skyModule, entryPoint: 'fragmentMain', targets: [{ format: colorFormat }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'less-equal' },
+    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: backgroundDepthCompare },
     multisample: { count: samples },
   });
   const envBackgroundPipeline = device.createRenderPipeline({
@@ -223,7 +224,7 @@ export function createWebGpuBasePipelines(
     vertex: { module: envBgModule, entryPoint: 'vertexMain' },
     fragment: { module: envBgModule, entryPoint: 'fragmentMain', targets: [{ format: colorFormat }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'less-equal' },
+    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: backgroundDepthCompare },
     multisample: { count: samples },
   });
   let postPipeline = null;
@@ -252,6 +253,8 @@ export function createWebGpuBasePipelines(
     deformedOpaqueLayout: null,
     opaqueModules: new Map(),
     litPipelines: new Map(),
+    benchmarkModules: new Map(),
+    benchmarkPipelines: new Map(),
     deformedShadowPipelines: null,
   };
 }
@@ -328,7 +331,7 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, lightShading = false, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, groundDetail = false, wetness = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null },
+  { frontFace, cullMode, blendMode, lightShading = false, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, groundDetail = false, wetness = false, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterModule = null, reversedDepth = false },
 ) {
   const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, vertexColors, groundVisibility, wear, compositeMode, waterVariant, groundDetail, wetness });
   const cached = pipelines.litPipelines.get(pipelineKey);
@@ -360,6 +363,7 @@ export function getOrCreateWebGpuLitPipeline(
         groundDetail,
         wetness: wetnessShader,
         cutout,
+        reversedDepth,
         water: waterVariant > 0 ? waterModule.waterShaderParts({ surface: waterVariant === 2, cascaded: Boolean(cascades) }) : null,
       }),
     });
@@ -387,7 +391,7 @@ export function getOrCreateWebGpuLitPipeline(
       ],
     });
   }
-  const { blend, depthWriteEnabled, depthCompare } = litBlendState(blendMode);
+  const { blend, depthWriteEnabled, depthCompare } = litBlendState(blendMode, reversedDepth);
   const target = blend ? { format: colorFormat, blend } : { format: colorFormat };
   const buffers = litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors, groundVisibility, wear, waterVariant });
   const layout = waterVariant > 0

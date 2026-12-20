@@ -25,8 +25,8 @@ function loadDepthReadbackModule() {
 
 export const postTargetMethods = {
   initPostOptions(options) {
-    this.depth = Boolean(options.depth);
-    this.defaultLook = options.look ?? options.environment?.look ?? null;
+    this.depth = Boolean(options.depth && !this.benchmark);
+    this.defaultLook = this.benchmark ? null : (options.look ?? options.environment?.look ?? null);
     this.look = null;
     this.lookSource = null;
     this.lookTexture = null;
@@ -59,6 +59,7 @@ export const postTargetMethods = {
   },
 
   syncLook(lookSource) {
+    if (this.benchmark) return;
     const requested = lookSource ?? null;
     if (requested === this.lookSource && (requested === null || this.lookTexture !== null)) return;
     if (requested !== null && !this.hdr) {
@@ -138,7 +139,7 @@ export const postTargetMethods = {
 
   ensureAmbientOcclusion() {
     if (this.ambientOcclusion) return;
-    this.ambientOcclusion = new WebGpuAmbientOcclusion(this.device, { depthView: this.msaaDepthView, samples: this.samples, width: this.targetWidth, height: this.targetHeight });
+    this.ambientOcclusion = new WebGpuAmbientOcclusion(this.device, { depthView: this.msaaDepthView, samples: this.samples, width: this.targetWidth, height: this.targetHeight, reversedDepth: this.reversedDepth });
     this.postBindGroup = this.createPostBindGroup();
   },
 
@@ -151,6 +152,7 @@ export const postTargetMethods = {
       height: this.targetHeight,
       colorFormat: this.hdrColorFormat,
       bytesPerPixel: this.hdrColorFormat === 'rgba16float' ? 8 : 4,
+      reversedDepth: this.reversedDepth,
     });
   },
 
@@ -163,6 +165,7 @@ export const postTargetMethods = {
       height: this.targetHeight,
       colorFormat: this.hdrColorFormat,
       bytesPerPixel: this.hdrColorFormat === 'rgba16float' ? 8 : 4,
+      reversedDepth: this.reversedDepth,
     });
   },
 

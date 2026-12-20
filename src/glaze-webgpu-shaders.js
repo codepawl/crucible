@@ -1,6 +1,6 @@
 import { WEAR_NOISE_WGSL } from './glaze-webgpu-wetness-wgsl.js';
 import { WEAR_FIELDS_WGSL, WEAR_VERTEX_WGSL, WEAR_SURFACE_WGSL } from './glaze-webgpu-wear.js';
-import { RANKED_POSITION_WGSL } from './glaze-webgpu-flush.js';
+import { rankedPositionWgsl } from './glaze-webgpu-flush.js';
 import { PROFILE_FLOATS, PROFILE_TABLE_WGSL, PROFILE_GAIN_WGSL } from './glaze-webgpu-light-profiles.js';
 import { GROUND_FOOTPRINT_WGSL, GROUND_SURFACE_WGSL, MOSS_LIGHT_WGSL } from './glaze-webgpu-ground-detail.js';
 import { TERRAIN_NOISE_WGSL } from './glaze-webgpu-terrain-noise.js';
@@ -294,10 +294,10 @@ fn environmentRadiance(direction: vec3<f32>, level: f32) -> vec3<f32> {
 const ENVIRONMENT_LOOKUP_WGSL = environmentLookupWgsl();
 
 /** WGSL fullscreen procedural sky shader matching `skyFragment` in `src/post.js`. */
-export function createWebGpuSkyShader() {
+export function createWebGpuSkyShader({ reversedDepth = false } = {}) {
   return `${FRAME_UNIFORMS_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
-${fullscreenTriangleHeader({ structName: 'SkyVertexOutput', depth: '1.0', outputNdc: true })}
+${fullscreenTriangleHeader({ structName: 'SkyVertexOutput', depth: reversedDepth ? '0.0' : '1.0', outputNdc: true })}
 fn skyNoise(position: vec2<f32>) -> f32 {
   return sin(position.x * 2.1 + sin(position.y * 1.3)) * 0.5 + sin(position.y * 2.8 - position.x * 0.8) * 0.3;
 }
@@ -324,7 +324,7 @@ fn fragmentMain(input: SkyVertexOutput) -> @location(0) vec4<f32> {
 }
 
 /** WGSL equirectangular HDR environment background shader matching `environmentBackgroundFragment`. */
-export function createWebGpuEnvironmentBackgroundShader({ viewTransform = 'aces' } = {}) {
+export function createWebGpuEnvironmentBackgroundShader({ viewTransform = 'aces', reversedDepth = false } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   return `${FRAME_UNIFORMS_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -332,7 +332,7 @@ export function createWebGpuEnvironmentBackgroundShader({ viewTransform = 'aces'
 @group(0) @binding(2) var environmentRepeatSampler: sampler;
 ${ENVIRONMENT_LOOKUP_WGSL}
 ${transformWgsl}
-${fullscreenTriangleHeader({ structName: 'EnvBackgroundVertexOutput', depth: '1.0', outputNdc: true })}
+${fullscreenTriangleHeader({ structName: 'EnvBackgroundVertexOutput', depth: reversedDepth ? '0.0' : '1.0', outputNdc: true })}
 @fragment
 fn fragmentMain(input: EnvBackgroundVertexOutput) -> @location(0) vec4<f32> {
   let world = frame.inverseViewProjection * vec4<f32>(input.ndc, 1.0, 1.0);
@@ -586,7 +586,7 @@ const FULL_REFLECTION = `  let levelMax = specularLevelMax();
  * frame, or WEBGPU_WETNESS_SHADER of src/glaze-webgpu-wetness-wgsl.js, so a dry frame compiles the same shader as before.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, cutout = false } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, cutout = false, reversedDepth = false } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -671,7 +671,7 @@ ${vertexIndexArg}) -> VertexOutput {
     instance.normalColumn1.xyz,
     instance.normalColumn2.xyz,
   );
-${deformVertexBody}${RANKED_POSITION_WGSL}
+${deformVertexBody}${rankedPositionWgsl(reversedDepth)}
   var output: VertexOutput;
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
