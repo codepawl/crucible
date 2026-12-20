@@ -9,20 +9,38 @@ import { attachVertexColors, vertexColorRefusal } from '../src/glaze-webgpu-vert
 import { attachSkyVisibility } from '../src/glaze-webgpu-sky-visibility.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 
-test('colored LODs share RGB buffers and unpainted levels multiply by white', () => {
+test('colored LODs share RGBA buffers and unpainted levels multiply by white with alpha 1', () => {
   const renderer = { gpuBuffers: [] };
   const positions = new Float32Array(6);
   const colors = new Float32Array([0, 0.5, 1, 1, 0.25, 0]);
+  const expected = new Float32Array([0, 0.5, 1, 1, 1, 0.25, 0, 1]);
   const geometries = [{ positions, colors }, { positions }, { positions, colors: [...colors] }];
   const levels = [{}, {}, {}];
   const attach = () => attachVertexColors(renderer, geometries, levels, (_, data) => data, 32);
-  assert.equal(attach(), 3 * colors.byteLength);
-  assert.equal(levels[0].colorBuffer, colors);
-  assert.deepEqual(levels[1].colorBuffer, new Float32Array(6).fill(1));
-  assert.deepEqual(levels[2].colorBuffer, colors);
+  assert.equal(attach(), 3 * expected.byteLength);
+  assert.deepEqual(levels[0].colorBuffer, expected);
+  assert.deepEqual(levels[1].colorBuffer, new Float32Array(8).fill(1));
+  assert.deepEqual(levels[2].colorBuffer, expected);
   assert.equal(attach(), 0);
   assert.equal(renderer.gpuBuffers.length, 3);
   assert.throws(() => attachVertexColors(renderer, [{ positions, colors: [1, 1, 1] }], [{}]), /RGB for every vertex/);
+  assert.throws(() => attachVertexColors(renderer, [{ positions, vertexOpacity: new Float32Array(1) }], [{}]), /vertexOpacity must hold one value/);
+  assert.throws(() => attachVertexColors(renderer, [{ positions, colorAlpha: new Float32Array(1) }], [{}]), /colorAlpha must hold one value/);
+});
+
+test('vertex alpha packs vertexOpacity or clamped colorAlpha into channel 4, dropping colorAlpha beside surfaceMasks', () => {
+  const renderer = { gpuBuffers: [] };
+  const positions = new Float32Array(6);
+  const geometries = [
+    { positions, vertexOpacity: new Float32Array([0.25, 0.75]) },
+    { positions, colors: new Float32Array([0.2, 0.4, 0.6, 0.8, 0.5, 0.1]), colorAlpha: new Float32Array([-0.5, 1.5]) },
+    { positions, colors: new Float32Array([0.2, 0.4, 0.6, 0.8, 0.5, 0.1]), colorAlpha: new Float32Array([0.2, 0.3]), surfaceMasks: new Float32Array([2, 3]) },
+  ];
+  const levels = [{}, {}, {}];
+  attachVertexColors(renderer, geometries, levels, (_, data) => data, 32);
+  assert.deepEqual(levels[0].colorBuffer, new Float32Array([1, 1, 1, 0.25, 1, 1, 1, 0.75]));
+  assert.deepEqual(levels[1].colorBuffer, new Float32Array([0.2, 0.4, 0.6, 0, 0.8, 0.5, 0.1, 1]));
+  assert.deepEqual(levels[2].colorBuffer, new Float32Array([0.2, 0.4, 0.6, 1, 0.8, 0.5, 0.1, 1]));
 });
 
 test('both lit paths tint linear base color before texture modulation and leave emission alone', () => {
@@ -32,8 +50,9 @@ test('both lit paths tint linear base color before texture modulation and leave 
     assert.doesNotMatch(createWebGpuOpaqueShader({ hasBaseMap }), /vertexTint/);
     const code = createWebGpuOpaqueShader(options);
     assert.match(code, /output.vertexTint = vertexTint/);
-    assert.match(code, /var color = instance.colorAndMetallic.rgb \* input.vertexTint;/);
-    if (hasBaseMap) assert.ok(code.indexOf('* input.vertexTint') < code.indexOf('color *= sampledBase.rgb'));
+    assert.match(code, /var color = instance.colorAndMetallic.rgb \* input.vertexTint.rgb;/);
+    assert.match(code, /let rawAlpha = opacity \* textureAlpha \* input.vertexTint.a;/);
+    if (hasBaseMap) assert.ok(code.indexOf('* input.vertexTint.rgb') < code.indexOf('color *= sampledBase.rgb'));
     assert.doesNotMatch(code, /let emission = [^;]*vertexTint/);
   }
 });
@@ -70,7 +89,7 @@ test('a traced level adds sky visibility to all levels without changing their RG
   assert.equal(attach(), 0);
   assert.deepEqual(levels[0].skyVisibilityBuffer, new Float32Array(3).fill(1));
   assert.equal(levels[1].skyVisibilityBuffer, traced.skyVisibility);
-  assert.equal(levels[1].colorBuffer, tinted.colors);
+  assert.deepEqual(levels[1].colorBuffer, new Float32Array([0.5, 0.25, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1]));
   assert.equal(renderer.gpuBuffers.length, 4);
 });
 
@@ -82,7 +101,7 @@ test('ground visibility scales fill outdoors and the ambient light before reflec
     assert.equal(code.match(/fillIntensity \* mix\(1\.0, input\.groundSky, worldMode\);/g).length, 2);
     const occlusion = code.indexOf('occlusion *= input.groundSky;');
     assert.ok(occlusion > code.indexOf('var occlusion = 1.0;') && occlusion < code.indexOf('radiance += flatAmbient'));
-    assert.match(code, /var color = instance.colorAndMetallic.rgb \* input.vertexTint;/);
+    assert.match(code, /var color = instance.colorAndMetallic.rgb \* input.vertexTint.rgb;/);
   }
 });
 
@@ -115,16 +134,19 @@ test('sky visibility follows tangents and colours only on a traced draw', () => 
   assert.deepEqual(bound, ['p', 'n', 'uv', 'light', 't', 'c', 'sky']);
 });
 
-test('vertex colours and sky visibility are drawn on WebGPU, and what it does not draw stays on WebGL2', () => {
+test('vertex colours, vertex alpha, sky visibility and coloured water draw on WebGPU, while glass stays on WebGL2', () => {
   assert.equal(supportsWebGpuGlazeScene([part()]).supported, true);
   assert.equal(supportsWebGpuGlazeScene([part({ geometry: traced })]).supported, true);
   assert.equal(supportsWebGpuGlazeScene([part({ geometry: traced, material: { ...surface, tag: 'water' } })]).supported, true, 'a water surface reads its sky visibility as foam');
+  assert.equal(supportsWebGpuGlazeScene([part({ material: { ...surface, tag: 'water' } })]).supported, true, 'vertex colours on water draw on WebGPU (#4364)');
+  assert.equal(supportsWebGpuGlazeScene([part({ geometry: { ...tinted, colorAlpha: new Float32Array(3) } })]).supported, true, 'glTF colour alpha draws on WebGPU (#4364)');
+  assert.equal(supportsWebGpuGlazeScene([part({ geometry: triangle, lods: [{ geometry: { ...tinted, colorAlpha: new Float32Array(3) }, error: 1 }] })]).supported, true, 'colour alpha on a level of detail draws on WebGPU (#4364)');
+  assert.equal(supportsWebGpuGlazeScene([part({ geometry: { ...triangle, vertexOpacity: new Float32Array(3) } })]).supported, true, 'vertexOpacity draws on WebGPU (#4364)');
   assert.equal(vertexColorRefusal(part({ geometry: { ...tinted, colorAlpha: new Float32Array(3), surfaceMasks: new Float32Array(3) } })), null, 'WebGL2 drops the alpha of a part with wear masks');
   const refused = [
-    ['glTF colour alpha', part({ geometry: { ...tinted, colorAlpha: new Float32Array(3) } }), /colorAlpha\) requires WebGL2 \(#4364\)/],
-    ['colour alpha on a level of detail', part({ geometry: triangle, lods: [{ geometry: { ...tinted, colorAlpha: new Float32Array(3) }, error: 1 }] }), /colorAlpha/],
-    ['vertex colours on water', part({ material: { ...surface, tag: 'water' } }), /on water require WebGL2 \(#4364\)/],
     ['sky visibility on glass', part({ geometry: traced, material: { ...surface, transmission: 1 } }), /on glass require WebGL2 \(#4363\)/],
+    ['colour alpha on glass', part({ geometry: { ...triangle, colorAlpha: new Float32Array(3) }, material: { ...surface, transmission: 1 } }), /on glass require WebGL2 \(#4363\)/],
+    ['vertexOpacity on glass', part({ geometry: { ...triangle, vertexOpacity: new Float32Array(3) }, material: { ...surface, transmission: 1 } }), /on glass require WebGL2 \(#4363\)/],
   ];
   for (const [name, refusedPart, reason] of refused) {
     const verdict = supportsWebGpuGlazeScene([refusedPart]);

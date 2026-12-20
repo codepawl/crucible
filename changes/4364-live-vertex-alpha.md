@@ -1,0 +1,1 @@
+- Added WebGPU support for live geometry in-place buffer updates (`updatePartVertices` and `updateParts`), `geometry.vertexOpacity`, `geometry.colorAlpha`, vertex colours on water and additive water (`#4364`).

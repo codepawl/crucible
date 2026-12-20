@@ -158,6 +158,6 @@ test('additive, overlay and biased materials draw on WebGPU, and the cases it ca
   assert.deepEqual(supported([part({ alphaMode: 'blend', depthTest: 'no' })]).reasons, ['depthTest must be true or false (#4363)']);
   assert.deepEqual(supported([part({ alphaMode: 'add' }), part({ transmission: 1, roughness: 0.05 })]).reasons, ['additive parts beside transmissive glass require WebGL2 (#4363)']);
   assert.ok(supported([part({ transmission: 1, roughness: 0.05, depthTest: false })]).reasons.includes('depthTest false with transmission requires WebGL2 (#4363)'));
-  assert.ok(supported([part({ tag: 'water', alphaMode: 'add' })]).reasons.includes('additive water requires WebGL2 (#4364)'));
+  assert.equal(supported([part({ tag: 'water', alphaMode: 'add' })]).supported, true, 'additive water draws on WebGPU (#4364)');
   assert.equal(supported([part({ alphaMode: 'add', boxMapScale: 1 })]).supported, true, 'additive box mapping draws on WebGPU');
 });

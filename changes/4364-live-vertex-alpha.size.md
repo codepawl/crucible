@@ -1,0 +1,3 @@
+- goal:lit-box: Fix WebGL2 `VERTEX_ALPHA` packing offset (+2.0) in `src/renderer.js` and `src/shaders.js` (+30 B gzip).
+- goal:gltf-box: Fix WebGL2 `VERTEX_ALPHA` packing offset (+2.0) in `src/renderer.js` and `src/shaders.js` (+27 B gzip).
+- goal:agent-scene: Fix WebGL2 `VERTEX_ALPHA` packing offset (+2.0) in `src/renderer.js` and `src/shaders.js` (+31 B gzip).

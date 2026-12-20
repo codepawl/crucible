@@ -253,10 +253,12 @@ ${tangent.transform}  // Metres along the object's own axes: a pattern follows i
 #ifdef VERTEX_COLORS
   vertexTint = USES_CROWD ? vec3(1.0) : vertexColor.rgb;
 #ifdef VERTEX_ALPHA
-  // The fourth component packs two 10 bit levels, colour alpha * 1024 + sky visibility (packVertexAlpha in renderer.js).
-  float alphaLevel = floor(vertexColor.a / 1024.0);
-  vertexOpacity = USES_CROWD ? 1.0 : alphaLevel / 1023.0;
-  vertexSkyVisibility = USES_CROWD ? 1.0 : (vertexColor.a - alphaLevel * 1024.0) / 1023.0;
+  // A packed value of 2 or more carries colour alpha * 1024 + sky visibility (packVertexAlpha in renderer.js); below 2 it is plain sky visibility (1.0 when absent).
+  bool carriesAlpha = !USES_CROWD && vertexColor.a >= 2.0;
+  float alphaBits = carriesAlpha ? vertexColor.a - 2.0 : 0.0;
+  float alphaLevel = floor(alphaBits / 1024.0);
+  vertexOpacity = (USES_CROWD || !carriesAlpha) ? 1.0 : alphaLevel / 1023.0;
+  vertexSkyVisibility = USES_CROWD ? 1.0 : (carriesAlpha ? (alphaBits - alphaLevel * 1024.0) / 1023.0 : vertexColor.a);
 #elif defined(SURFACE_WEAR)
   // A packed value of 2 or more carries the wear and dirt weights (material-wear.js); below 2 it is sky visibility.
   bool carriesWear = !USES_CROWD && vertexColor.a >= 2.0;

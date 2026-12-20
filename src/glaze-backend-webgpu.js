@@ -52,7 +52,9 @@ import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, materialMapDescripto
 import { attachLightUvs, lightMapOf } from './glaze-webgpu-light-map.js';
 import { createMaterialBindGroup, heightMapOf, heightShaderFor, loadHeightModule, materialBinding, packMaterialParameters } from './glaze-webgpu-material-resources.js';
 import { attachSkyVisibility } from './glaze-webgpu-sky-visibility.js';
-import { attachVertexColors } from './glaze-webgpu-vertex-colors.js';
+import { attachVertexColors, hasVertexAlphaChannel, hasVertexColorStream } from './glaze-webgpu-vertex-colors.js';
+import { updateWebGpuPartVertices, uploadLiveGeometry } from './glaze-webgpu-live-geometry.js';
+import { isLiveGeometry } from './live-geometry.js';
 import { attachTangentCodes, drawsSuppliedTangents, litVertexStreams } from './glaze-webgpu-tangents.js';
 import { PROBE_BINDING, PROBE_UNIFORM_BYTES, probeMapOf } from './glaze-webgpu-probe-wgsl.js';
 import { LOCAL_SHADOW_ATLAS_BINDING, LOCAL_SHADOW_UNIFORM_BINDING, WebGpuLocalShadows, prepareLocalShadows, recordLocalShadows, syncAreaLightShadowCasters } from './glaze-webgpu-local-shadows.js';
@@ -586,10 +588,11 @@ export class WebGPUGlazeRenderer {
       const geometries = [group.geometry, ...extraLods.map(level => level.geometry)];
       const wear = group.material.wear ?? null;
       if (wear) geometryBytes += attachWearMasks(this, geometries, levels);
-      const hasVertexColors = geometries.some(geometry => geometry.colors);
+      const hasVertexColors = geometries.some(hasVertexColorStream);
+      const hasVertexAlpha = geometries.some(hasVertexAlphaChannel);
       if (hasVertexColors) geometryBytes += attachVertexColors(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
       const waterSurface = group.waterVariant === this.waterModule?.WATER_VARIANT.surface;
-      const groundVisibility = !waterSurface && geometries.some(geometry => geometry.skyVisibility);
+      const groundVisibility = !waterSurface && !wear && geometries.some(geometry => geometry.skyVisibility && !geometry.vertexOpacity);
       if (waterSurface || groundVisibility) geometryBytes += attachSkyVisibility(this, geometries, levels, createBufferWithData);
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
@@ -659,6 +662,7 @@ export class WebGPUGlazeRenderer {
 
       this.batches.push({
         ...levelZeroGpu,
+        geometry: group.geometry,
         order: flushOrderOf(first),
         depthLayer: depthLayerOf(first),
         levels,
@@ -696,6 +700,8 @@ export class WebGPUGlazeRenderer {
         hasDetail,
         hasTangents,
         hasVertexColors,
+        hasVertexAlpha,
+        liveGeometry: isLiveGeometry(group.geometry),
         wear,
         groundVisibility,
         hasLightMap,
@@ -777,8 +783,9 @@ export class WebGPUGlazeRenderer {
       const deformChanged = batch.deformed
         ? updateWebGpuBatchDeformation(this.device, batch.deform, uploadedSkins)
         : false;
-      batch.liveWater = this.waterModule?.uploadLiveWater(this, batch);
-      if ((instanceChanged || deformChanged || batch.liveWater) && !batch.floor && (batch.castShadow || batch.castsTintedShadow)) {
+      const liveUpdated = uploadLiveGeometry(this, batch);
+      if (liveUpdated) batch.liveGeometry = true;
+      if ((instanceChanged || deformChanged || liveUpdated) && !batch.floor && (batch.castShadow || batch.castsTintedShadow)) {
         dirtyCaster = true;
       }
     }
@@ -788,6 +795,11 @@ export class WebGPUGlazeRenderer {
       this.shadowsDirty = true;
       this.cachedShadowKey = null;
     }
+  }
+
+  /** Rewrites one rigid part's live vertex buffers in place (src/glaze-webgpu-live-geometry.js). */
+  updatePartVertices(part, positions, normals, options) {
+    return updateWebGpuPartVertices(this, part, positions, normals, options);
   }
 
   /** Resets the optional hardware GPU timestamp timer prior to a measured frame range. */
@@ -1286,7 +1298,7 @@ export class WebGPUGlazeRenderer {
       opaquePass.setBindGroup(2, batch.materialBindGroup);
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
-      if (!this.culling || batch.deformed || batch.crowdPose || batch.liveWater || batch.deepSlot !== undefined) {
+      if (!this.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined) {
         opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
         drawCalls += drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, litVertexStreams(batch));
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
