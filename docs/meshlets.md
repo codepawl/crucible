@@ -30,3 +30,21 @@ console.log(clusterCulling.getStats());
 
 - Only single-instance rigid parts without skinning, morphing, crowds, or flush coplanar ranking use cluster draws.
 - Scenes whose meshes all fall below `minimumTriangles` skip cluster building and draw unchanged.
+
+## Hidden instances
+
+When opaque walls hide many copies of a mesh, WebGL2 can skip whole instances. This feature is off by default. You can use it without building meshlets or installing `meshoptimizer`.
+
+```js
+import { installInstanceOcclusion } from '@codepawlhq/crucible/addons/meshlets';
+
+const occlusion = installInstanceOcclusion(renderer);
+renderer.render(frame);
+occlusion.dispose(); // Return to ordinary frustum culling.
+```
+
+Measure playback on your scene before keeping it on. The CPU tests each view again as the camera moves. In a forest with little cover, this work can cost more than the triangles it saves.
+
+The test runs in the main perspective view on the dense WebGL2 path for mixed normal maps and instanced vertex colours. At least one batch must contain 100,000 triangles across its instances. The renderer builds a depth grid from two-sided opaque surfaces earlier in the draw order. Tiles touching an outline stay open. A partly visible instance keeps all its triangles.
+
+Shadows, cutouts, deforming meshes and level-of-detail sets keep their usual selection. Setting `culling: false` turns off both frustum and instance occlusion tests.
