@@ -1,4 +1,5 @@
 import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
+import { installInstanceOcclusion } from './render-occlusion.js';
 import './site-chrome.js';
 import { prepareParts } from './program-preparation.js';
 import './site.css';
@@ -725,23 +726,25 @@ async function selectScene(id) {
     const skyUrl = description.hdri ? new URL(description.hdri, location.href).href : null;
     const previewUrl = description.hdriPreview ? new URL(description.hdriPreview, location.href).href : null;
     const remainingUrls = (description.glbRest ?? []).map(path => new URL(path, location.href).href);
-    const download = (url, type) => downloadBlob(url, { meter, name: url, type, signal: abort.signal });
+    const versions = new Map(Object.entries(description.assetVersions ?? {}).map(([path, version]) => [location.origin + path, version]));
+    const download = (url, type) => downloadBlob(url, { meter, name: url, type, signal: abort.signal, version: versions.get(url) });
     const loadSky = async url => {
       const blob = await download(url, 'image/vnd.radiance');
       return loadHdri(url, { ...(description.hdriOptions ?? {}), fetchImplementation: async () => new Response(blob) });
     };
-    meter.register(glbUrl.href);
-    if (skyUrl) meter.register(previewUrl ?? skyUrl);
-    // Files that load after the first frame register now with their sizes from a header request, so the total is known early.
+    const register = url => meter.register(url, versions.get(url)?.size);
+    register(glbUrl.href);
+    if (skyUrl) register(previewUrl ?? skyUrl);
+    // Only unstamped files that load after the first frame need HEAD to establish the total early.
     const laterUrls = [...remainingUrls, ...(previewUrl ? [skyUrl] : [])];
     for (const url of laterUrls) {
-      meter.register(url);
-      readByteLength(url, abort.signal).then(total => meter.setTotal(url, total), () => {});
+      register(url);
+      if (!versions.has(url)) readByteLength(url, abort.signal).then(total => meter.setTotal(url, total), () => {});
     }
     const pieces = description.gzipParts?.map(path => new URL(path, location.href).href);
     const irradianceUrl = description.irradiance && new URL(description.irradiance.url, location.href).href;
-    for (const url of pieces ?? []) meter.register(url);
-    if (irradianceUrl) meter.register(irradianceUrl);
+    for (const url of pieces ?? []) register(url);
+    if (irradianceUrl) register(irradianceUrl);
     const [model, map, lighting, module, passes] = await Promise.all([
       pieces ? downloadPackedModel([glbUrl.href, ...pieces], download) : download(glbUrl.href, 'model/gltf-binary'),
       skyUrl ? loadSky(previewUrl ?? skyUrl) : null,
@@ -808,6 +811,7 @@ async function selectScene(id) {
     showStatus('loading', `Preparing ${SCENE_LABELS[id]}…`);
     await renderer.programsReady();
     if (request !== loadingRequest) return;
+    installInstanceOcclusion(renderer);
     const detachReflection = attachWaterReflection(renderer, reflection.surface, setup?.reflection ?? WATER_REFLECTION_OPTIONS);
     if (passes) {
       const [{ installRenderPasses }, { installUserPasses }, { installCameraEffects }] = passes;
