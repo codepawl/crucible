@@ -73,7 +73,7 @@ test('a look with its own background keeps the preset sky, and a different backg
   assert.equal(recoloured.environment.setup, preset.setup);
 });
 
-test('an empty nodeOverrides from a Studio file is read as absent', () => {
+test('an empty nodeOverrides from a .cru file is read as absent', () => {
   const shot = normalizeFilmTimeline(timelineWith({ stageOverride: { look: 'warm-clay', nodeOverrides: {} } }), RECIPE).shots[1];
   assert.deepEqual(shot.stageOverride, { look: 'warm-clay' });
   assert.equal('stageOverride' in normalizeFilmTimeline(timelineWith({ stageOverride: { nodeOverrides: {} } }), RECIPE).shots[1], false);
@@ -98,7 +98,7 @@ test('a shot that hides nodes makes the recipe use visibility, and the nodes and
   assert.equal(hiddenNodeIds(withTimeline, null, new Set()).size, 0);
 });
 
-test('the Studio adapter reads stage fields through the standard and stays lenient for old files', () => {
+test('the .cru adapter reads stage fields through the standard and stays lenient for old files', () => {
   const recipe = { ...RECIPE, timeline: { shots: [
     { name: 'a', duration: 2, mode: '2d', stageOverride: { look: 'studio-clean', hiddenNodes: ['lid'], exposure: 1.2, nodeOverrides: { lid: {} } } },
     { name: 'b', duration: 2, stageOverride: { look: 'my-own-look', background: 'teal', exposure: 99, hiddenNodes: ['lid', 'lid'], extra: true } },
@@ -115,11 +115,11 @@ test('the Studio adapter reads stage fields through the standard and stays lenie
   const second = sampleCruVideo(recipe, 3);
   assert.equal(second.mode, 'hybrid');
   assert.deepEqual([...second.hiddenNodes], ['lid']);
-  assert.equal(second.exposure, 99, 'Studio reads the raw exposure');
+  assert.equal(second.exposure, 99, 'the adapter reads the raw exposure');
   assert.equal(second.stage.exposure, 16, 'the resolved stage is clamped');
 });
 
-test('sampleCruVideo hands Studio the raw hidden list, background and exposure it always read', () => {
+test('sampleCruVideo returns the raw hidden list, background and exposure it always read', () => {
   const manyIds = Array.from({ length: 70 }, (_, index) => `part-${index}`);
   const recipe = { ...RECIPE, timeline: { shots: [
     { name: 'a', duration: 2, stageOverride: { hiddenNodes: ['Imported Part', ...manyIds] } },

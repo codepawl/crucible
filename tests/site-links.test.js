@@ -1,3 +1,4 @@
+import { assertPublicHosts } from './helpers/public-hosts.js';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -20,7 +21,7 @@ test('public/_headers CSP and analytics script are configured without third-part
   );
   assert.ok(directives.get('connect-src')?.has('https://codepawl.com'));
   assert.ok(directives.get('script-src')?.has('https://codepawl.com'));
-  assert.doesNotMatch(csp, /https:\/\/(?:agent|accounts|studio)\.codepawl\.com/);
+  assertPublicHosts(csp);
   assert.ok(!headers.includes('/desktop-release.json'));
 
   const analyticsScript = readFileSync(new URL('../public/analytics.js', import.meta.url), 'utf8');
@@ -43,8 +44,7 @@ test('site/index.html is a showcase landing page with only public destinations',
   assert.equal(portfolioMatches.length, 2, 'index.html should link to Portfolio only in the desktop and mobile topbar');
   assert.ok(!homeHtml.includes('Nguyễn Xuân An'), 'index.html must not put personal name on the Crucible page');
   assert.ok(!homeHtml.includes('Open to remote AI'), 'index.html must not put recruiter banners on the Crucible page');
-  assert.ok(!homeHtml.includes('studio.codepawl.com'), 'index.html must not link to a retired host');
-  assert.ok(!homeHtml.includes('accounts.codepawl.com'), 'index.html must not load accounts widget');
+  assertPublicHosts(homeHtml);
   assert.ok(!homeHtml.includes('codepawl.com/licensing'), 'index.html must not link to retired licensing');
   assert.ok(homeHtml.includes(`href="${MCP_GUIDE_PATH}"`), 'the home page install band links to the MCP guide');
   assert.ok(!existsSync(new URL('../site/marketplace.html', import.meta.url)), 'marketplace.html is retired');
