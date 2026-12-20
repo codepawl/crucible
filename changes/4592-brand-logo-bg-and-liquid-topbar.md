@@ -1,1 +1,0 @@
-- Remove the white background inherited by the navbar brand link and tune the scrolled floating glass topbar to a clearer liquid glass surface via `@codepawlhq/theme` (#4592)

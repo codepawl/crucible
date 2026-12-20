@@ -1,1 +1,0 @@
-- Site pages load shared tokens, runtime, and synced brand assets from `@codepawlhq/theme`, and the homepage scene switcher moves to `/showcase` (#4579)
