@@ -3,7 +3,7 @@ import { uploadCrowdPoses } from './glaze-webgpu-crowd-pose.js';
 // by `objectIdOrder`, written as red + 256 * green + 65536 * blue into an 8-bit target without multisampling, background 0.
 // The pixels come back as `gl.readPixels` returns them, so a caller decodes both backends with the same code.
 
-import { drawRanked, RANKED_POSITION_WGSL, updateWaterRanks } from './glaze-webgpu-flush.js';
+import { drawRanked, rankedPositionWgsl, updateWaterRanks, writeReversedViewProjection } from './glaze-webgpu-flush.js';
 import { applyProjection } from './camera.js';
 import { mat4 } from 'gl-matrix';
 import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
@@ -16,9 +16,12 @@ const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, off
 const UV_LAYOUT = { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] };
 
 /** WGSL for the object ID pass: the alpha-mask shadow shader's vertex path, a cutout test and the ID as colour. */
-export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '' } = {}) {
+export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '', reversedDepth = false } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
-  return `struct FrameUniforms { viewProjection: mat4x4<f32>,${swell ? ' padding: array<vec4<f32>, 13>, skyTopAndTime: vec4<f32>,' : ''} };
+  const frameTail = reversedDepth
+    ? (swell ? ' padding0: array<vec4<f32>, 8>, eyeAndExposure: vec4<f32>, padding1: array<vec4<f32>, 4>, skyTopAndTime: vec4<f32>,' : ' padding0: array<vec4<f32>, 8>, eyeAndExposure: vec4<f32>,')
+    : (swell ? ' padding: array<vec4<f32>, 13>, skyTopAndTime: vec4<f32>,' : '');
+  return `struct FrameUniforms { viewProjection: mat4x4<f32>,${frameTail} };
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
@@ -42,7 +45,7 @@ ${vertexIndexArg}) -> IdVertexOutput {
   let instanceIndex = drawIndex & 0xffffffu;
   let instance = instances[instanceIndex];
   ${swell ? worldExpr.replace('let world', 'var world') + swell : worldExpr}
-${RANKED_POSITION_WGSL}
+${rankedPositionWgsl(reversedDepth)}
   var output: IdVertexOutput;
   output.clipPosition = clipPosition;
   output.textureUv = uv;
@@ -70,7 +73,8 @@ fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n  
 function objectIdPipeline(renderer, batch) {
   const { deformed, frontFace, cullMode } = batch;
   const surface = batch.water?.surface === true;
-  const key = `${surface}:${deformed ? 1 : 0}:${frontFace}:${cullMode}`;
+  const reversed = Boolean(renderer.reversedDepth);
+  const key = `${surface}:${deformed ? 1 : 0}:${frontFace}:${cullMode}:${reversed ? 1 : 0}`;
   const cache = renderer.objectIdPipelines ??= new Map();
   if (cache.has(key)) return cache.get(key);
   const device = renderer.device;
@@ -78,7 +82,7 @@ function objectIdPipeline(renderer, batch) {
   const bindGroupLayouts = [layouts.skyFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
   if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
   const swell = surface ? renderer.waterModule.waterShaderParts({ surface }).vertexDisplace : '';
-  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell }) });
+  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell, reversedDepth: reversed }) });
   const pipeline = device.createRenderPipeline({
     label: 'glaze-webgpu-object-id-pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts }),
@@ -86,7 +90,7 @@ function objectIdPipeline(renderer, batch) {
     fragment: { module, entryPoint: 'fragmentMain', targets: [{ format: 'rgba8unorm' }] },
     // As WebGL2: single-sided batches cull back faces, and a mirrored batch winds clockwise.
     primitive: { topology: 'triangle-list', cullMode, frontFace },
-    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' },
+    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: reversed ? 'greater' : 'less' },
   });
   cache.set(key, pipeline);
   return pipeline;
@@ -145,8 +149,12 @@ export async function readWebGpuObjectIds(renderer, frame) {
   const view = mat4.lookAt(mat4.create(), frame.eye, frame.target ?? [0, 1.2, 0], frame.up ?? [0, 1, 0]);
   const projection = mat4.create();
   applyProjection(projection, renderer.withFittedNear({ projection: 'perspective', ...frame }), width / height, { world: renderer.world });
-  const viewProjection = mat4.multiply(mat4.create(), projection, view);
+  const reversed = Boolean(renderer.reversedDepth);
+  const viewProjection = reversed
+    ? writeReversedViewProjection(mat4.create(), mat4.create(), projection, view)
+    : mat4.multiply(mat4.create(), projection, view);
   device.queue.writeBuffer(renderer.frameUniformBuffer, 0, new Float32Array(viewProjection));
+  if (reversed) device.queue.writeBuffer(renderer.frameUniformBuffer, FRAME_UNIFORM_OFFSETS.eyeAndExposure * 4, new Float32Array([frame.eye[0], frame.eye[1], frame.eye[2], 1]));
   if (renderer.waterModule) device.queue.writeBuffer(renderer.frameUniformBuffer, (FRAME_UNIFORM_OFFSETS.skyTopAndTime + 3) * 4, new Float32Array([frame.time ?? 0]));
 
   const textureUsage = gpuTextureUsageFlags();
@@ -158,7 +166,7 @@ export async function readWebGpuObjectIds(renderer, frame) {
   const encoder = device.createCommandEncoder({ label: 'glaze-webgpu-object-id' });
   const pass = encoder.beginRenderPass({
     colorAttachments: [{ view: color.createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
-    depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+    depthStencilAttachment: { view: depth.createView(), depthClearValue: reversed ? 0 : 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
   });
   pass.setBindGroup(0, renderer.skyFrameBindGroup);
   for (const batch of renderer.rankedBatches ?? renderer.batches) {
