@@ -218,7 +218,8 @@ test('GLB placement ownership leaves the renderer choice to the geometry and mat
   const placed = { ...plainPart, name: 'model/0', group: 'model' };
   assert.equal(supportsWebGpuGlazeScene([placed]).supported, true);
   assert.equal(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, specular: 0.4 } }]).supported, true);
-  assert.match(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, anisotropy: 0.4 } }]).reason, /anisotropy/);
+  assert.equal(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, anisotropy: 0.4 } }]).supported, true);
+  assert.match(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, toon: 3 } }]).reason, /toon/);
   assert.equal(supportsWebGpuGlazeScene([{ ...placed, unknownFeature: true }]).supported, false);
 });
 

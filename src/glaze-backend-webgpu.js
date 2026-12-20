@@ -1,4 +1,5 @@
-import { attachWearMasks, wearBlock } from './glaze-webgpu-wear.js';
+import { attachWearMasks } from './glaze-webgpu-wear.js';
+import { batchExtraUniforms, layerFeatureFlags } from './glaze-webgpu-layers.js';
 import { depthLayerOf, flushOrderOf, frameFlushes } from './depth-layer.js';
 import { uploadCrowdPoses } from './glaze-webgpu-crowd-pose.js';
 import { WebGpuDepthLayers } from './glaze-webgpu-depth-layers.js';
@@ -19,38 +20,12 @@ import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, createSunSha
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
 import { loadWebGpuGlassModule, requireWebGpuGlassModule, webGpuBatchShadowFlags, webGpuGlassBatchKey } from './glaze-webgpu-glass.js';
 import { recordTranslucentDraws, translucentBlendMode } from './glaze-webgpu-translucent.js';
-import {
-  createWebGpuBatchDeformation,
-  createWebGpuDeformationDefaults,
-  disposeWebGpuDeformationDefaults,
-  updateWebGpuBatchDeformation,
-} from './glaze-webgpu-deformation.js';
-import {
-  createWebGpuBasePipelines,
-  createWebGpuBindGroupLayouts,
-  createWebGpuGpuTimer,
-  ensureWebGpuDeformedShadowPipelines,
-  getOrCreateWebGpuShadowPipeline,
-  litPipelineKey,
-} from './glaze-webgpu-pipelines.js';
-import {
-  WEBGPU_INSTANCE_FLOATS,
-  alignBytes4,
-  groundPartFor,
-  createBufferWithData,
-  createSolidWhiteFloat16Texture,
-  createSolidWhiteTexture,
-  ensureFloat32Buffer,
-  ensureUint32Indices,
-  gpuBufferUsageFlags,
-  gpuTextureUsageFlags,
-  isMirroredMatrix,
-  packWebGpuInstance,
-  uploadBaseMapTexture,
-} from './glaze-webgpu-resources.js';
-import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, materialMapDescriptors, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
-import { attachLightUvs, lightMapOf } from './glaze-webgpu-light-map.js';
-import { createMaterialBindGroup, heightMapOf, heightShaderFor, loadHeightModule, materialBinding, packMaterialParameters } from './glaze-webgpu-material-resources.js';
+import { createWebGpuBatchDeformation, createWebGpuDeformationDefaults, disposeWebGpuDeformationDefaults, updateWebGpuBatchDeformation } from './glaze-webgpu-deformation.js';
+import { createWebGpuBasePipelines, createWebGpuBindGroupLayouts, createWebGpuGpuTimer, ensureWebGpuDeformedShadowPipelines, getOrCreateWebGpuShadowPipeline, litPipelineKey } from './glaze-webgpu-pipelines.js';
+import { WEBGPU_INSTANCE_FLOATS, alignBytes4, groundPartFor, createBufferWithData, createSolidWhiteFloat16Texture, createSolidWhiteTexture, ensureFloat32Buffer, ensureUint32Indices, gpuBufferUsageFlags, gpuTextureUsageFlags, isMirroredMatrix, packWebGpuInstance, uploadBaseMapTexture } from './glaze-webgpu-resources.js';
+import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
+import { attachLightUvs } from './glaze-webgpu-light-map.js';
+import { createMaterialBindGroup, heightShaderFor, loadHeightModule, materialBatchKey, materialBinding } from './glaze-webgpu-material-resources.js';
 import { attachSkyVisibility } from './glaze-webgpu-sky-visibility.js';
 import { attachVertexColors, hasVertexAlphaChannel, hasVertexColorStream } from './glaze-webgpu-vertex-colors.js';
 import { updateWebGpuPartVertices, uploadLiveGeometry } from './glaze-webgpu-live-geometry.js';
@@ -115,7 +90,7 @@ export class WebGPUGlazeRenderer {
    * Use WebGPUGlazeRenderer.create, which loads the cascade module when `options.shadowCascades` is set. A caller that
    * constructs the renderer itself with cascades passes that module, `await import('./glaze-webgpu-cascades.js')`.
    */
-  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, waterModule = null, waterReflectionModule = null, glassModule = null, benchmarkModule = null } = {}) {
+  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, waterModule = null, waterReflectionModule = null, splatModule = null, glassModule = null, benchmarkModule = null } = {}) {
     this.backend = backend;
     this.device = backend.device;
     this.gpu = backend.gpu;
@@ -157,6 +132,8 @@ export class WebGPUGlazeRenderer {
     this.waterModule = this.benchmark ? null : waterModule;
     this.waterReflectionModule = this.benchmark ? null : waterReflectionModule;
     this.hasBlendedWater = Boolean(this.waterModule?.hasBlendedWater?.(parts));
+    if (!this.benchmark && parts.some(part => part.material?.layers) && !splatModule) throw new TypeError('WebGPUGlazeRenderer: splat parts need the splat module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    this.splatModule = this.benchmark ? null : splatModule;
     this.heightShader = this.benchmark ? null : heightShaderFor(parts, heightModule);
     this.glassModule = this.benchmark ? null : requireWebGpuGlassModule(parts, glassModule);
     // The cascade fit reads these WebGL2 renderer fields: the sun it follows, the camera's forward axis and the receivers' box.
@@ -224,8 +201,9 @@ export class WebGPUGlazeRenderer {
     const heightModule = benchmark ? null : await loadHeightModule(parts);
     const waterModule = !benchmark && parts.some(isWaterTagged) ? await import('./glaze-webgpu-water.js') : null;
     const waterReflectionModule = !benchmark && parts.some(part => part?.material?.waterReflection === true) ? await import('./glaze-webgpu-water-reflection.js') : null;
+    const splatModule = !benchmark && parts.some(part => part.material?.layers) ? await import('./glaze-webgpu-splat.js') : null;
     const backend = await WebGPUGlazeBackend.create(canvas, { transparent: Boolean(options.transparent) });
-    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, waterModule, waterReflectionModule, glassModule: benchmark ? null : await loadWebGpuGlassModule(parts), benchmarkModule });
+    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, waterModule, waterReflectionModule, splatModule, glassModule: benchmark ? null : await loadWebGpuGlassModule(parts), benchmarkModule });
   }
 
   initializeResources() {
@@ -549,13 +527,12 @@ export class WebGPUGlazeRenderer {
       const doubleSided = Boolean(part.material?.doubleSided);
       const alphaMode = part.material?.alphaMode ?? 'opaque';
       const blendMode = translucentBlendMode(part.material);
-      const mapDescriptors = materialMapDescriptors(part.material);
-      const mapKey = `${[...mapDescriptors, part.material?.detailNormalMap].map(idFor).join(':')}:${idFor(heightMapOf(part.material))}:${idFor(lightMapOf(part.material))}:${packMaterialParameters(part.material).join(',')}`;
+      const mapKey = materialBatchKey(part.material, idFor);
       const lodKey = part.lods?.map(level => `${idFor(level.geometry)}:${level.error ?? 0}`).join('|') ?? '';
       const deformKey = `${part.crowd ? idFor(part) : 0},${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
       // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
-      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${idFor(part.material.wear)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true},${retroKeyOf(part.material)},${part.material?.tag === 'hair' ? 1 : 0},${canopyModeOf(part.material)},${part.material?.waterReflection ? 1 : 0},${idFor(part.material?.aovMap)},${idFor(part.material?.transmissionMap)}`;
+      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true},${retroKeyOf(part.material)},${part.material?.tag === 'hair' ? 1 : 0},${canopyModeOf(part.material)},${part.material?.waterReflection ? 1 : 0},${idFor(part.material?.aovMap)},${idFor(part.material?.transmissionMap)}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -602,7 +579,8 @@ export class WebGPUGlazeRenderer {
       if (waterSurface || groundVisibility) geometryBytes += attachSkyVisibility(this, geometries, levels, createBufferWithData);
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
-      const { bindGroup: materialBindGroup, glassBindGroup, auxSource = null, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false } = getMaterialBindGroup(group.material);
+      const { bindGroup: materialBindGroup, litMaterialBindGroup = null, litMaterialLayout = null, glassBindGroup, auxSource = null, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false, splat = false, splatBytes = 0 } = getMaterialBindGroup(group.material);
+      textureBytes += splatBytes;
       if (hasLightMap) geometryBytes += attachLightUvs(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
       const hasTangents = hasBaseMap && drawsSuppliedTangents(group);
       if (hasTangents) geometryBytes += attachTangentCodes(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
@@ -638,7 +616,7 @@ export class WebGPUGlazeRenderer {
       geometryBytes += instanceData.byteLength + identityIndices.byteLength + visibleIndicesData.byteLength;
       this.gpuBuffers.push(instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer);
 
-      const clipBuffer = this.clip.createBatchBuffer(wearBlock(wear));
+      const clipBuffer = this.clip.createBatchBuffer(batchExtraUniforms(group.material));
       const identityInstanceBindGroup = device.createBindGroup({
         layout: this.layouts.instanceBindGroupLayout,
         entries: [
@@ -667,6 +645,8 @@ export class WebGPUGlazeRenderer {
       const compositeMode = compositeModeOf(first);
       const retro = retroModeOf(group.material);
       const hair = group.material?.tag === 'hair';
+      const surfaceCover = Boolean(group.material?.surfaceCover);
+      const layers = layerFeatureFlags(group.material);
       const canopyState = canopyBatchState(this, group.material, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
       geometryBytes += canopyState.bytes;
       const { canopy, swayReach } = canopyState;
@@ -717,13 +697,14 @@ export class WebGPUGlazeRenderer {
         hasVertexAlpha,
         liveGeometry: isLiveGeometry(group.geometry),
         wear,
+        surfaceCover, layers, splat, litMaterialBindGroup, litMaterialLayout,
         groundVisibility,
         hasLightMap,
         retro, retroKey: retroKeyOf(group.material), hair, canopy, swayReach,
         hasAssembly: group.parts.some(entry => Boolean(entry.assembly)),
-        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair, canopy }),
-        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair, canopy }),
-        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), compositeMode, waterVariant: group.waterVariant, retro, hair, canopy }),
+        opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), surfaceCover, layers, splat, compositeMode, waterVariant: group.waterVariant, retro, hair, canopy }),
+        blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), surfaceCover, layers, splat, compositeMode, waterVariant: group.waterVariant, retro, hair, canopy }),
+        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, wear: Boolean(wear), surfaceCover, layers, splat, compositeMode, waterVariant: group.waterVariant, retro, hair, canopy }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1298,7 +1279,7 @@ export class WebGPUGlazeRenderer {
         opaquePass.setBindGroup(0, batchFrameBindGroup);
         activeFrameBindGroup = batchFrameBindGroup;
       }
-      opaquePass.setBindGroup(2, batch.materialBindGroup);
+      opaquePass.setBindGroup(2, batch.litMaterialBindGroup ?? batch.materialBindGroup);
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
       if (!this.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.hasAssembly || batch.canopy >= 3) {

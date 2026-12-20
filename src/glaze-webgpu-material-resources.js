@@ -8,9 +8,25 @@ import {
   packHeightParameters,
 } from './glaze-webgpu-height-map.js';
 import { clearEmptyMapFlags, detailBindEntries } from './glaze-webgpu-detail-normal.js';
-import { lightBindEntries, packLightParameters, uploadLightMap } from './glaze-webgpu-light-map.js';
+import { lightBindEntries, lightMapOf, packLightParameters, uploadLightMap } from './glaze-webgpu-light-map.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters } from './glaze-webgpu-material-maps.js';
+import {
+  LAYER_MAP_FIRST_BINDING,
+  getOrCreateLayerMaterialLayout,
+  layerBatchKey,
+  layerFeatureFlags,
+  layerMapEntries,
+} from './glaze-webgpu-layers.js';
+import { surfaceCoverKeyOf } from './glaze-webgpu-surface-cover.js';
 import { createBufferWithData } from './glaze-webgpu-resources.js';
+
+/** Batch key for all material maps, layers, layerMaps, splat and surfaceCover state. */
+export function materialBatchKey(material, idFor) {
+  const descriptors = materialMapDescriptors(material);
+  const baseKey = `${[...descriptors, material?.detailNormalMap].map(idFor).join(':')}:${idFor(heightMapOf(material))}:${idFor(lightMapOf(material))}:${packMaterialParameters(material).join(',')}`;
+  const splatKey = material?.layers ? `${idFor(material.layers)}:${idFor(material.splat)}:${JSON.stringify(material.splat ?? {})}` : '';
+  return `${baseKey}:${idFor(material?.wear)}:${surfaceCoverKeyOf(material)}:${layerBatchKey(material, idFor)}:${splatKey}`;
+}
 
 /** The map scales and flags, then the height and light blocks of the same uniform buffer. */
 export function packMaterialParameters(material) {
@@ -68,18 +84,68 @@ function glassMaps(renderer, uploads, parametersBuffer) {
   });
 }
 
+function createLayerMaterialBindGroup(renderer, uploads, parametersBuffer, { heightUpload, detailUpload, lightUpload, layerUploads, hasHeight, hasDetail, hasLightMap }) {
+  const layout = getOrCreateLayerMaterialLayout(renderer, { hasHeight, hasDetail, hasLightMap, layerCount: layerUploads.length });
+  const entries = baseMapEntries(renderer, uploads, parametersBuffer);
+  if (hasHeight) {
+    entries.push({ binding: HEIGHT_MAP_TEXTURE_BINDING, resource: (heightUpload?.texture ?? renderer.whiteTexture).createView() });
+    entries.push({ binding: HEIGHT_MAP_SAMPLER_BINDING, resource: heightUpload?.sampler ?? renderer.baseSampler });
+  }
+  if (hasDetail) entries.push(...detailBindEntries(detailUpload, renderer.whiteTexture, renderer.baseSampler));
+  if (hasLightMap) entries.push(...lightBindEntries(lightUpload, renderer.whiteTexture, renderer.baseSampler));
+  layerUploads.forEach((upload, slot) => {
+    entries.push(
+      { binding: LAYER_MAP_FIRST_BINDING + slot * 2, resource: (upload?.texture ?? renderer.whiteTexture).createView() },
+      { binding: LAYER_MAP_FIRST_BINDING + slot * 2 + 1, resource: upload?.sampler ?? renderer.baseSampler },
+    );
+  });
+  return { bindGroup: renderer.device.createBindGroup({ layout, entries }), layout };
+}
+
 /** What the renderer needs of one material: its bind group (the shared default when it has no maps) and which optional shader parts the group carries. */
 export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   const layeredGlass = renderer.frameFlush?.mode && material.transmission > 0;
   const hasAuxMap = Boolean(material?.aovMap || material?.transmissionMap);
-  if (!hasMaterialMaps(material)) {
+  if (material?.layers) {
+    const splatBinding = renderer.splatModule.createWebGpuSplatBinding(renderer, material, uploadMap);
+    return {
+      bindGroup: renderer.defaultMaterialBindGroup,
+      litMaterialBindGroup: splatBinding.bindGroup,
+      litMaterialLayout: splatBinding.layout,
+      glassBindGroup: null,
+      auxSource: null,
+      hasMaterialMaps: false,
+      hasColorMap: false,
+      hasHeight: false,
+      hasDetail: false,
+      hasLightMap: false,
+      splat: true,
+      splatBytes: splatBinding.bytes,
+    };
+  }
+  const layerFlags = layerFeatureFlags(material);
+  const layerEntries = layerMapEntries(material);
+  const needsBaseMapStream = hasMaterialMaps(material) || layerEntries.length > 0 || layerFlags.anisotropy || layerFlags.emissionMask;
+  if (!hasMaterialMaps(material) && layerEntries.length === 0) {
     const glassBindGroup = layeredGlass
       ? renderer.defaultGlassMaps ??= glassMaps(renderer, Array(MATERIAL_MAP_COUNT).fill(null), renderer.defaultMaterialParameters)
       : null;
     const auxSource = hasAuxMap
       ? { uploads: Array(MATERIAL_MAP_COUNT).fill(null), parametersBuffer: renderer.defaultMaterialParameters, heightUpload: null, detailUpload: null, lightUpload: null }
       : null;
-    return { bindGroup: renderer.defaultMaterialBindGroup, glassBindGroup, auxSource, hasMaterialMaps: false, hasColorMap: false, hasHeight: false, hasLightMap: false };
+    return {
+      bindGroup: renderer.defaultMaterialBindGroup,
+      litMaterialBindGroup: null,
+      litMaterialLayout: null,
+      glassBindGroup,
+      auxSource,
+      hasMaterialMaps: needsBaseMapStream,
+      hasColorMap: false,
+      hasHeight: false,
+      hasDetail: false,
+      hasLightMap: false,
+      splat: false,
+    };
   }
   const descriptors = materialMapDescriptors(material);
   const uploads = descriptors.map((descriptor, slot) => uploadMap(descriptor, slot === 1));
@@ -91,15 +157,40 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   const parametersBuffer = createBufferWithData(renderer.device, parameters, uniformUsage, 'glaze-webgpu-material-maps');
   renderer.gpuBuffers.push(parametersBuffer);
   const bindGroup = createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload, detailUpload, lightUpload);
+  const hasHeight = Boolean(heightUpload);
+  const hasDetail = Boolean(detailUpload);
+  const hasLightMap = Boolean(lightUpload)
+    || material.detailNormalMap?.uvChannel === 1
+    || descriptors.some(map => map?.uvChannel === 1)
+    || layerEntries.some(([, descriptor]) => descriptor?.uvChannel === 1);
+  let litMaterialBindGroup = null;
+  let litMaterialLayout = null;
+  if (layerEntries.length > 0) {
+    const layerUploads = layerEntries.map(([name, descriptor]) => uploadMap(descriptor, name === 'clearcoatNormalTexture'));
+    const built = createLayerMaterialBindGroup(renderer, uploads, parametersBuffer, {
+      heightUpload,
+      detailUpload,
+      lightUpload,
+      layerUploads,
+      hasHeight,
+      hasDetail,
+      hasLightMap,
+    });
+    litMaterialBindGroup = built.bindGroup;
+    litMaterialLayout = built.layout;
+  }
   return {
     bindGroup,
+    litMaterialBindGroup,
+    litMaterialLayout,
     glassBindGroup: layeredGlass ? glassMaps(renderer, uploads, parametersBuffer) : null,
     auxSource: hasAuxMap ? { uploads, parametersBuffer, heightUpload, detailUpload, lightUpload } : null,
     hasMaterialMaps: true,
     hasColorMap: Boolean(uploads[0]),
-    hasHeight: Boolean(heightUpload),
-    hasDetail: Boolean(detailUpload),
+    hasHeight,
+    hasDetail,
     // The light map pipeline already binds the second UV stream. Its radiance flag stays off without a bake.
-    hasLightMap: Boolean(lightUpload) || material.detailNormalMap?.uvChannel === 1 || descriptors.some(map => map?.uvChannel === 1),
+    hasLightMap,
+    splat: false,
   };
 }

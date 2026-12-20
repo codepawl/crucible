@@ -300,6 +300,26 @@ function generateMipChain(device, texture, format, width, height, spread) {
   device.queue.submit([encoder.finish()]);
 }
 
+/** Hardware box-filtered mip chain for a 2D texture array (used by splat terrain layers, #4363). */
+export function generateTextureArrayMipChain(device, texture, format, size, layerCount) {
+  const levels = mipLevelCount(size, size);
+  if (levels <= 1) return;
+  const encoder = device.createCommandEncoder({ label: 'glaze-webgpu-array-mips' });
+  const pipeline = mipPipeline(device, 'boxMain', format);
+  for (let layer = 0; layer < layerCount; layer++) {
+    for (let level = 1; level < levels; level++) {
+      drawLevel(
+        encoder,
+        pipeline,
+        texture.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: level, mipLevelCount: 1 }),
+        texture.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: level - 1, mipLevelCount: 1 }),
+        device,
+      );
+    }
+  }
+  device.queue.submit([encoder.finish()]);
+}
+
 function uploadCompressedTexture(device, descriptor, info, maxAnisotropy) {
   if (info.unsupported) {
     throw new Error('WebGPU cannot upload this compressed texture format or size. Use BC7, BC1-RGBA, BC3, ASTC 4x4 or ETC2 with multiple-of-4 dimensions, or transcode to RGBA8.');

@@ -6,6 +6,7 @@ import { LIGHT_MAP_SAMPLER_BINDING, LIGHT_MAP_TEXTURE_BINDING, LIGHT_UV_VERTEX_L
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING } from './glaze-webgpu-material-maps.js';
 import { DETAIL_SAMPLER_BINDING, DETAIL_TEXTURE_BINDING } from './glaze-webgpu-detail-wgsl.js';
 import { COLOR_VERTEX_LAYOUT } from './glaze-webgpu-vertex-colors.js';
+import { layerPipelineKey } from './glaze-webgpu-layers.js';
 import { TANGENT_VERTEX_LAYOUT } from './glaze-webgpu-tangents.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
 import { LOCAL_SHADOW_ATLAS_BINDING, LOCAL_SHADOW_UNIFORM_BINDING } from './glaze-webgpu-local-shadows.js';
@@ -348,8 +349,8 @@ export function litVertexLayouts({ hasBaseMap, lightMap, tangents, vertexColors,
 }
 
 /** The key of a lit pipeline variant; the batches of the backend build theirs with it so the lookup and the creation agree. */
-export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, compositeMode = 0, waterVariant = 0, waterRefract = false, groundDetail = false, wetness = false, puddles = false, puddleMask = false, waterReflect = false, mirrorClip = false, retro = 0, hair = false, canopy = 0, sampleTag = '' }) {
-  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${waterRefract ? ':wrefr' : ''}${wetness ? ':wet' : ''}${puddles ? (puddleMask ? ':pmask' : ':pud') : ''}${waterReflect ? ':wref' : ''}${mirrorClip ? ':mclip' : ''}${groundDetail ? ':ground' : ''}${retro > 0 ? `:r${retro}` : ''}${hair ? ':hair' : ''}${canopy > 0 ? `:c${canopy}` : ''}${sampleTag}`;
+export function litPipelineKey({ frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, height = false, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, surfaceCover = false, layers = null, splat = false, compositeMode = 0, waterVariant = 0, waterRefract = false, groundDetail = false, wetness = false, puddles = false, puddleMask = false, waterReflect = false, mirrorClip = false, retro = 0, hair = false, canopy = 0, sampleTag = '' }) {
+  return `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${surfaceCover ? ':cov' : ''}${layerPipelineKey(layers)}${splat ? ':splat' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${waterRefract ? ':wrefr' : ''}${wetness ? ':wet' : ''}${puddles ? (puddleMask ? ':pmask' : ':pud') : ''}${waterReflect ? ':wref' : ''}${mirrorClip ? ':mclip' : ''}${groundDetail ? ':ground' : ''}${retro > 0 ? `:r${retro}` : ''}${hair ? ':hair' : ''}${canopy > 0 ? `:c${canopy}` : ''}${sampleTag}`;
 }
 
 /**
@@ -361,15 +362,15 @@ export function getOrCreateWebGpuLitPipeline(
   device,
   pipelines,
   layouts,
-  { frontFace, cullMode, blendMode, lightShading = false, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, groundDetail = false, wetness = false, puddles = false, puddleMask = false, wetnessShader = null, waterReflect = false, mirrorClip = false, waterMirror = null, retro = 0, hair = false, canopy = 0, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterRefract = false, waterModule = null, reversedDepth = false, frameLayout = null, frameLayoutKey = 'base', sampleTag = '' },
+  { frontFace, cullMode, blendMode, lightShading = false, deformed = false, hasBaseMap = true, height = null, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, surfaceCover = false, layers = null, splat = false, splatModule = null, litMaterialLayout = null, groundDetail = false, wetness = false, puddles = false, puddleMask = false, wetnessShader = null, waterReflect = false, mirrorClip = false, waterMirror = null, retro = 0, hair = false, canopy = 0, colorFormat, depthFormat, samples, viewTransform, cascades = null, clip = false, compositeMode = 0, waterVariant = 0, waterRefract = false, waterModule = null, reversedDepth = false, frameLayout = null, frameLayoutKey = 'base', sampleTag = '' },
 ) {
-  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, vertexColors, groundVisibility, wear, compositeMode, waterVariant, waterRefract, groundDetail, wetness, puddles, puddleMask, waterReflect, mirrorClip, retro, hair, canopy, sampleTag });
+  const pipelineKey = litPipelineKey({ frontFace, cullMode, blendMode, deformed, hasBaseMap, height: Boolean(height), detail, lightMap, tangents, vertexColors, groundVisibility, wear, surfaceCover, layers, splat, compositeMode, waterVariant, waterRefract, groundDetail, wetness, puddles, puddleMask, waterReflect, mirrorClip, retro, hair, canopy, sampleTag });
   const cached = pipelines.litPipelines.get(pipelineKey);
   if (cached) return cached;
 
   // A cutout draws the fully opaque texels of a blend batch with depth written (src/glaze-webgpu-blend-pass.js).
   const cutout = blendMode === 'cutout';
-  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${waterRefract ? ':wrefr' : ''}${wetness ? ':wet' : ''}${puddles ? (puddleMask ? ':pmask' : ':pud') : ''}${waterReflect ? ':wref' : ''}${mirrorClip ? ':mclip' : ''}${groundDetail ? ':ground' : ''}${cutout ? ':cutout' : ''}${retro > 0 ? `:r${retro}` : ''}${hair ? ':hair' : ''}${canopy > 0 ? `:c${canopy}` : ''}`;
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${height ? 1 : 0}:${detail ? 1 : 0}:${lightMap ? 1 : 0}:${tangents ? 1 : 0}:${compositeMode}${vertexColors ? ':rgb' : ''}${groundVisibility ? ':sky' : ''}${wear ? ':wear' : ''}${surfaceCover ? ':cov' : ''}${layerPipelineKey(layers)}${splat ? ':splat' : ''}${waterVariant > 0 ? `:w${waterVariant}` : ''}${waterRefract ? ':wrefr' : ''}${wetness ? ':wet' : ''}${puddles ? (puddleMask ? ':pmask' : ':pud') : ''}${waterReflect ? ':wref' : ''}${mirrorClip ? ':mclip' : ''}${groundDetail ? ':ground' : ''}${cutout ? ':cutout' : ''}${retro > 0 ? `:r${retro}` : ''}${hair ? ':hair' : ''}${canopy > 0 ? `:c${canopy}` : ''}`;
   let shaderModule = pipelines.opaqueModules.get(moduleKey);
   if (!shaderModule) {
     const activeWetness = wetnessShader ?? (wetness ? WEBGPU_WETNESS_SHADER : null);
@@ -386,6 +387,9 @@ export function getOrCreateWebGpuLitPipeline(
         vertexColors,
         groundVisibility,
         wear,
+        surfaceCover,
+        layers,
+        splat: splat ? splatModule.splatShaderParts(vertexColors) : null,
         cascades,
         height,
         clip,
@@ -409,8 +413,9 @@ export function getOrCreateWebGpuLitPipeline(
     : waterVariant > 0
       ? layouts.waterInstanceBindGroupLayout
       : layouts.instanceBindGroupLayout;
+  const activeMaterialLayout = litMaterialLayout ?? layouts.materialBindGroupLayout;
   let layout;
-  if (activeFrameLayout === layouts.frameBindGroupLayout && !waterRefract) {
+  if (activeFrameLayout === layouts.frameBindGroupLayout && !waterRefract && !litMaterialLayout) {
     if (deformed && !pipelines.deformedOpaqueLayout) {
       pipelines.deformedOpaqueLayout = device.createPipelineLayout({
         bindGroupLayouts: [
@@ -436,19 +441,24 @@ export function getOrCreateWebGpuLitPipeline(
       ? pipelines[waterLayoutKey]
       : (deformed ? pipelines.deformedOpaqueLayout : pipelines.opaqueLayout);
   } else {
-    pipelines.extraLayouts ??= new Map();
+    const customLayouts = pipelines.customMaterialLayouts ??= new WeakMap();
+    let perMaterial = customLayouts.get(activeMaterialLayout);
+    if (!perMaterial) {
+      perMaterial = new Map();
+      customLayouts.set(activeMaterialLayout, perMaterial);
+    }
     const layoutKey = `${frameLayoutKey}:${waterRefract ? 'ws' : waterVariant > 0 ? 'w' : 'i'}:${deformed ? 1 : 0}`;
-    layout = pipelines.extraLayouts.get(layoutKey);
+    layout = perMaterial.get(layoutKey);
     if (!layout) {
       layout = device.createPipelineLayout({
         bindGroupLayouts: [
           activeFrameLayout,
           activeInstanceLayout,
-          layouts.materialBindGroupLayout,
+          activeMaterialLayout,
           ...(deformed ? [layouts.deformBindGroupLayout] : []),
         ],
       });
-      pipelines.extraLayouts.set(layoutKey, layout);
+      perMaterial.set(layoutKey, layout);
     }
   }
   const { blend, depthWriteEnabled, depthCompare } = litBlendState(blendMode, reversedDepth);
