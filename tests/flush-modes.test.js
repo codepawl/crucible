@@ -95,6 +95,75 @@ test('only rigid, unchanged convex primitives can bound transparent layers by fa
   assert.equal(bound(), 192);
 });
 
+test('volume headers preserve affine transforms, shell addresses, budgets and tint updates', () => {
+  const cached = cachedGlassTree(true);
+  const matrix = mat4.create();
+  matrix[0] = 2;
+  matrix[4] = 0.5;
+  const material = { transmission: 1, thickness: 2, ior: 1.4, attenuationColor: [1, 0.5, 1], attenuationDistance: 2 };
+  const source = { matrix, geometry: sphere(8, 4), material };
+  const shell = { ...source, source };
+  const data = cached([shell], assert.fail);
+  const start = data[11] * 4;
+  assert.ok(start > 0);
+  assert.deepEqual([...data.slice(start, start + 4)], [1, 1, 1, 64]);
+  assert.equal(data[start + 7], 1);
+  assert.equal(data[start + 8], 0.5);
+  assert.equal(data[start + 12], -0.25);
+  assert.equal(data[start + 21], Math.fround(Math.log(0.5) / 2));
+  material.attenuationColor[1] = 0.25;
+  assert.equal(cached([shell], assert.fail)[start + 21], Math.fround(Math.log(0.25) / 2));
+  assert.equal(cached([shell], assert.fail, null, false)[11], 0);
+  const wall = { geometry: box(0), matrix: mat4.create(), material: {} };
+  const blocked = cached([shell, { ...wall, source: wall }], assert.fail);
+  assert.equal(blocked[blocked[11] * 4 + 1], 1);
+  wall.matrix[14] = -5;
+  const clear = cached([shell, { ...wall, source: wall }], assert.fail);
+  assert.equal(clear[clear[11] * 4 + 1], clear[10]);
+  assert.ok(clear[10] > 1);
+  const shells = Array(9).fill(shell);
+  assert.equal(glassTree(shells, false, assert.fail)[11], 0);
+  const nested = cached(shells, assert.fail);
+  assert.equal(nested[nested[11] * 4], 9);
+  assert.equal(cached(Array(25).fill(shell), assert.fail)[11], 0);
+  assert.equal(cached([shell], assert.fail, new Float32Array([0, 1, 0, 0]))[11], 0);
+  matrix[0] = 0;
+  assert.equal(cached([shell], assert.fail)[11], 0);
+});
+
+test('posed mesh refits enclose every leaf and update normals across a welded UV seam', () => {
+  const cached = cachedGlassTree(false);
+  const geometry = sphere(8, 4);
+  const source = { geometry, matrix: mat4.create(), material: { transmission: 1, thickness: 1 }, morph: {} };
+  const posed = positions => cached([{ source, matrix: source.matrix, geometry: { ...geometry, positions } }], assert.fail);
+  const tree = posed(geometry.positions);
+  const header = tree[11] * 4;
+  assert.ok(header > 0);
+  assert.deepEqual([...tree.slice(header, header + 4)], [1, 1, tree[0] + 1, 24]);
+  assert.equal(tree[header + 7], 0);
+  const positions = geometry.positions.slice();
+  for (let i = 0; i < positions.length; i += 3) positions[i] += positions[i + 1] * 2;
+  const moved = posed(positions);
+  assert.notEqual(tree, moved);
+  const normals = header + moved[header + 27] * 4;
+  assert.notDeepEqual(moved.slice(normals, normals + 12), tree.slice(normals, normals + 12));
+  for (let index = 1; index <= moved[0]; index++) {
+    const node = index * 16;
+    assert.equal(moved[node + 15], tree[node + 15]);
+    for (let child = index + 1; child < moved[node + 15]; child++) {
+      if (moved[child * 16 + 15] > 0) continue;
+      for (const corner of [0, 4, 8]) {
+        for (let axis = 0; axis < 3; axis++) {
+          const point = moved[child * 16 + corner + axis];
+          assert.ok(moved[node + axis] <= point && point <= moved[node + 4 + axis]);
+        }
+      }
+    }
+  }
+  positions[3] += 0.00001;
+  assert.equal(posed(positions.slice())[11], 0);
+});
+
 test('only a single uncut smooth sphere keeps the analytic glass exit across updates', () => {
   const part = { geometry: sphere(12, 8), matrix: mat4.create(), material: { transmission: 1, thickness: 1 } };
   const cube = { geometry: box(0), matrix: mat4.create(), material: {} };

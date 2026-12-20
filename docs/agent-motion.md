@@ -98,13 +98,19 @@ Camera moves reuse contact ranks while parts stay still. A changed transform or 
 An unmodified sphere or unbevelled box needs at most one transparency layer per visible side.
 The engine checks positions and indices before using this shortcut. Other meshes retain the general layer search.
 
-A single glass sphere can refract the scene without showing triangle edges.
-Both modes compute exact entry and exit points for a uniformly scaled, single-sided sphere with its original normals.
-Clipping the sphere, adding a normal map or nesting another glass shell restores the general exit calculation.
-If no other transparent layer needs sorting, both backends draw that sphere directly with the camera's multisample coverage.
+### Closed glass
 
-For sharp glass with an environment map and up to 1,024 opaque triangles, the outgoing ray can hit geometry hidden from the camera.
-Masked geometry or a larger scene keeps the screen depth search and its offscreen fallback.
+A stretched or sheared glass sphere keeps a smooth refracted image. Both modes solve the intersections in the original sphere's coordinates and transform its normals back into the scene. A single round sphere keeps its shorter path. With sharp glass, an environment map and up to 1,024 opaque triangles, this shortcut can find objects hidden from the camera.
+
+For custom shapes, use a closed mesh with consistent winding and place the camera outside it. Both sides of a UV seam must have identical positions. Rays test shared edges in the same coordinate system and interpolate the normals at the hit. For skinning and morphs, the engine recalculates normals from the pose. With fixed topology it updates the bounding boxes without sorting triangles again.
+
+Give each nested solid positive thickness and its own `ior`. The nearest visible surface starts one ray. At each crossing it uses the ratio of the two refractive indices. Absorption uses the distance in each medium. Total internal reflection keeps the ray in the same medium.
+
+For overlapping solids the last one entered takes precedence. Leave a gap between distinct boundaries, since coincident interfaces and self-intersecting meshes have ambiguous interiors.
+
+The direct path requires single-sided closed glass and enough memory. Realtime supports up to 8 bodies and 24 steps per ray. Accurate supports 24 bodies and 64 steps, subject to the scene triangle budget. A ray still trapped at the limit contributes no transmitted light.
+
+Only the visible surface gets full material shading. Open meshes, clipping, normal maps, mixed transparent layers and larger stacks keep the layered path. Masked geometry and nested base maps also disable direct volume tracing.
 
 For large rigid assemblies, the engine compares part bounds before checking individual triangles.
 When every part has at most 32 triangles, realtime can check up to 65,536 triangles within its usual comparison budget.
@@ -116,6 +122,7 @@ At 3840 by 2160, these three full-size buffers occupy about 95 MiB.
 Run `node bench/runtime/depth-modes.mjs` in the repository root with Chrome installed to measure both modes on both backends.
 It writes stills and frame timings to `artifacts/depth-bench` for four reference scenes at 1080p, 1440p and 2160p.
 Set `SCENES` to `megacity-dusk` to measure the larger city separately.
+Use `SCENES=glass,glass-stretched,glass-nested,glass-mesh` and `WIDTHS=3840` to compare a round sphere, a sheared ellipsoid, a tinted core inside glass and a warped 48-triangle mesh.
 Set `BASELINE` to a second checkout with dependencies installed to alternate the two versions for each case.
 Both versions use the same sample count by default. For very slow older builds, set `SHORT_BASELINE=1` to cap the WebGPU accurate glass baseline at two warmups and five measured frames.
 Each measurement includes the wait for GPU completion. The timings describe frame latency and include synchronization overhead.
@@ -124,7 +131,9 @@ For deep stacks, the engine tests the camera-space depth ranges of rigid flat sh
 
 WebGL2 checks coverage every eight passes in accurate mode and stops when the check finds no remaining layers. It tests one depth per pixel and treats multisample depths within two floating-point steps as tied to allow for rounding at edges. A crowd sampler avoids GPU readback when the host knows the pose. Both backends group independent regions and draw the highest ranks of deep opaque stacks first with a bounded depth offset.
 
-For raw parts, import `coplanarMode` from `@codepawlhq/crucible/addons/coplanar-overlap` and pass `resolveCoplanar: coplanarMode('accurate')` to the WebGL2 renderer or to `WebGPUGlazeRenderer.create`. Read `renderer.depthReport` after drawing for the ranked part count and remaining warnings. For transparent draws, `layers.bound` is a conservative estimate, `layers.limit` is the pass budget and `layers.block` is the number of depths collected together. A block of zero and an `ordered` count indicate a direct draw for sorted sheets or a lone glass sphere. The optional `rows` field gives the strip height. `dual` marks two-sided depth peeling and `rayExits` marks exits computed from rays, including the smooth sphere.
+For raw parts, import `coplanarMode` from `@codepawlhq/crucible/addons/coplanar-overlap` and pass `resolveCoplanar: coplanarMode('accurate')` to the WebGL2 renderer or to `WebGPUGlazeRenderer.create`. Read `renderer.depthReport` after drawing for the ranked part count and remaining warnings. For transparent draws, `layers.bound` is a conservative estimate, `layers.limit` is the pass budget and `layers.block` is the number of depths collected together. A block of zero and an `ordered` count indicate a direct draw for sorted sheets or closed glass.
+
+`volumeSteps` gives the ray step budget when the engine traces closed volumes. The optional `rows` field gives the strip height. `dual` marks two-sided depth peeling and `rayExits` marks exits computed from rays, including the smooth sphere.
 
 ### Default face ordering
 

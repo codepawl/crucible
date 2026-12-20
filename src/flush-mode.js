@@ -116,6 +116,10 @@ function glassShader(source) {
   return layerShader(traceGlassShader(source));
 }
 
+function glassVolumeShader(source) {
+  return layerShader(traceGlassShader(source, true));
+}
+
 function commands(renderer, frame, ranked, accurate, incomplete, passMode, exactLayers) {
   const draws = new Map();
   const deep = [];
@@ -232,10 +236,13 @@ export function activateDepthMode(parts, mode, report = () => {}, measure, exact
           if (skin || morph) {
             const positions = worldPositionsOf(source, skin?.preserveVolume || skin?.mode === 2 ? skinPositionsDualQuaternion : undefined);
             rays.push({ source, matrix: IDENTITY, geometry: { ...geometry, positions } });
-          } else rays.push({ source, matrix, geometry });
+          } else rays.push({ source, matrix, geometry: isLiveGeometry(geometry) ? { ...geometry } : geometry });
         }
       }
-      draws.rayTree = rayTree(rays, incomplete, planes?.subarray(0, count * 4));
+      const mixed = renderer.batches.some(batch => !batch.shadowOnly && !batch.parts[0]?.material.transmission &&
+        (batch.alphaMode === 'blend' || batch.alphaMode === 'add' || batch.pass === 'blend' || batch.pass === 'add'));
+      draws.rayTree = rayTree(rays, incomplete, planes?.subarray(0, count * 4), !mixed);
+      if (draws.rayTree[11]) draws.glassShader = glassVolumeShader;
       draws.rayShells = new Map();
       for (const { source } of rays) {
         if (source.material.transmission > 0) draws.rayShells.set(source, draws.rayShells.size + 1);

@@ -171,7 +171,9 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const triangles = surfaces.reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
   // With one front face per ray, replaying a single-sample key on MSAA
   // would only reject covered samples along triangle boundaries.
-  const direct = glass?.rayExits && tree?.[15] > 0 && surfaces.length === 1 && solidLayerBound(surfaces, triangles) === 1;
+  const volumes = glass?.rayExits && tree?.[11] > 0 && !batches.length && !additive.length &&
+    surfaces.reduce((sum, batch) => sum + batch.instanceCount, 0) === tree[7];
+  const direct = volumes || glass?.rayExits && tree?.[15] > 0 && surfaces.length === 1 && solidLayerBound(surfaces, triangles) === 1;
   const required = (renderer.memoryPlan?.estimatedBytes ?? 0) + (direct ? 0 : pixels * 12) + (tree?.byteLength ?? 0);
   const draws = surfaces.length;
   const budget = layerBudget(false, triangles, pixels * (renderer.samples || 1), triangles, draws);
@@ -334,6 +336,10 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
       renderer.depthReport.layers.block = 0;
       renderer.depthReport.layers.ordered = 1;
       composite();
+      if (volumes) {
+        renderer.depthReport.layers.volumeSteps = tree[tree[11] * 4 + 3];
+        gl.depthMask(true);
+      }
       drawGlass(0);
       return true;
     }

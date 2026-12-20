@@ -48,7 +48,23 @@ fn directGlass(${input}) -> @location(0) vec4<f32> {
   return shadeLayer(input, frontFacing);
 }
 ` : '';
-  return shade + plain + search + `
+  // Test opaque coverage per sample while resolving the nearest entrance
+  // with a writable depth attachment. The original depth stays sampleable.
+  const nearest = volume(batch) && compact ? `
+struct NearestGlass { @location(0) color: vec4<f32>, @builtin(sample_mask) mask: u32 }
+@fragment
+fn nearestGlass(${input}) -> NearestGlass {
+  let color = shadeLayer(input, frontFacing);
+  var mask = 0u;
+  for (var i = 0; i < ${renderer.samples}; i++) {
+    if (input.clipPosition.z < textureLoad(solidDepth, vec2<i32>(input.clipPosition.xy), i)) {
+      mask |= 1u << u32(i);
+    }
+  }
+  return NearestGlass(color, mask);
+}
+` : '';
+  return shade + plain + nearest + search + `
 override remaining: bool = false;
 override throughGlass: bool = false;
 @fragment
@@ -95,18 +111,18 @@ function pipelineSet(renderer, batch, block, rows, compact) {
   const module = device.createShaderModule({ label: 'glaze-depth-layers', code: layerSource(renderer, batch, block, rows, compact) });
   const buffers = [0, 1].map(shaderLocation => ({ arrayStride: 12, attributes: [{ shaderLocation, offset: 0, format: 'float32x3' }] }));
   if (batch.hasBaseMap) buffers.push({ arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] });
-  function pipeline(search, remaining = false, direct = false, firstLayer = false) {
+  function pipeline(search, remaining = false, direct = false, firstLayer = false, nearest = false) {
     return device.createRenderPipeline({
       label: search ? 'glaze-find-layer' : 'glaze-replay-layer', layout,
       vertex: { module, entryPoint: 'vertexMain', buffers },
       fragment: search ? { module, entryPoint: 'findLayer', constants: rows ? { firstLayer } : {}, targets: [] } : {
-        module, entryPoint: direct && batch.glass ? 'directGlass' : 'replayLayer',
+        module, entryPoint: nearest ? 'nearestGlass' : direct && batch.glass ? 'directGlass' : 'replayLayer',
         constants: direct && batch.glass ? { directBall: true } : { remaining, throughGlass: direct || Boolean(batch.throughGlass) },
-        targets: [{ format: renderer.colorFormat, blend: layerBlend(batch) }],
+        targets: [{ format: renderer.colorFormat, blend: nearest ? undefined : layerBlend(batch) }],
       },
       primitive: { topology: 'triangle-list', frontFace: batch.frontFace, cullMode: batch.cullMode },
       depthStencil: rows && search ? { format: renderer.depthFormat, depthWriteEnabled: false, depthCompare: 'always' } :
-        { format: search ? 'depth32float' : renderer.depthFormat, depthWriteEnabled: search, depthCompare: search ? 'greater' : 'less' },
+        { format: search ? 'depth32float' : renderer.depthFormat, depthWriteEnabled: search || nearest, depthCompare: search ? 'greater' : 'less' },
       multisample: { count: samples },
     });
   }
@@ -120,6 +136,7 @@ function pipelineSet(renderer, batch, block, rows, compact) {
   return {
     group, exit, find: pipeline(true), replay: pipeline(false),
     first: rows ? pipeline(true, false, false, true) : null,
+    get nearest() { return this.front ??= pipeline(false, false, true, false, true); },
     get direct() { return this.plain ??= pipeline(false, false, true); },
     get tail() { return this.last ??= pipeline(false, true); },
   };
@@ -135,6 +152,7 @@ export class WebGpuDepthLayers {
   dispose() {
     for (const target of this.targets) target.destroy();
     this.targets = [];
+    this.volumeDepth = null;
     this.rays?.destroy();
     this.rays = null;
     this.rayData = null;
@@ -210,7 +228,7 @@ export class WebGpuDepthLayers {
 
   record(encoder, destination, glass) {
     const renderer = this.renderer;
-    const { batches, bound, bytes, reason, ordered, rows, compact } = layerPlan(renderer);
+    const { batches, bound, bytes, reason, ordered, rows, compact, volumes } = layerPlan(renderer);
     if (reason) throw new RangeError(reason);
     const pixels = renderer.canvas.width * renderer.canvas.height * renderer.samples;
     const triangles = batches.reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
@@ -220,6 +238,14 @@ export class WebGpuDepthLayers {
       this.compact = compact;
     }
     this.resize(ordered || rows ? 0 : blockCapacity(renderer, bytes, limit), bytes, ordered, rows);
+    if (volumes && !this.volumeDepth) {
+      const target = renderer.device.createTexture({
+        label: 'glaze-volume-depth', size: [renderer.canvas.width, renderer.canvas.height],
+        format: renderer.depthFormat, sampleCount: renderer.samples, usage: gpuTextureUsageFlags().RENDER_ATTACHMENT,
+      });
+      this.targets.push(target);
+      this.volumeDepth = target.createView();
+    }
     if (batches.some(volume)) {
       const usage = gpuBufferUsageFlags();
       const data = renderer.rayTree ?? new Float32Array(4);
@@ -266,7 +292,9 @@ export class WebGpuDepthLayers {
         resolveTarget: last && renderer.samples > 1 ? destination : undefined,
         loadOp: 'load', storeOp: last && renderer.samples > 1 ? 'discard' : 'store',
       }],
-      depthStencilAttachment: { view: renderer.msaaDepthView, depthReadOnly: true },
+      depthStencilAttachment: volumes ?
+        { view: this.volumeDepth, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' } :
+        { view: renderer.msaaDepthView, depthReadOnly: true },
       timestampWrites: last && !renderer.hdr ? renderer.gpuTimer?.timestampWrites(false, true) : undefined,
     });
     if (rows) {
@@ -278,6 +306,11 @@ export class WebGpuDepthLayers {
       if (compact) renderer.depthReport.layers.rayExits = true;
       glass?.generateMips?.(encoder);
       const pass = composite(true);
+      if (volumes) {
+        renderer.depthReport.layers.volumeSteps = renderer.rayTree[renderer.rayTree[11] * 4 + 3];
+        draw(pass, 'nearest', 0);
+        return pass;
+      }
       const byBatch = new Map(draws.map(entry => [entry.batch, entry]));
       const list = ordered.map(({ batch, slot }) => ({ ...byBatch.get(batch), slot }));
       draw(pass, 'direct', 0, list);

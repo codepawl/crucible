@@ -28,15 +28,20 @@ function rigidSolid(part) {
   return matches(geometry.positions, original.positions) && matches(geometry.indices, original.indices);
 }
 
-// Only a similarity transform preserves a sphere. Check the Gram matrix
-// so equal column lengths alone cannot admit shear.
-export function glassSphereRadius({ source, geometry, matrix, planes }) {
+export function glassEllipsoid({ source, geometry, matrix, planes }) {
   const entry = primitives.get(geometry);
   const { material } = source;
   if (!entry?.sphere || geometry !== source.geometry || !(material.transmission > 0 && material.thickness > 0) ||
       planes?.length || source.lods?.length || material.doubleSided || material.normalMap ||
-      !rigidSolid(source) || !geometry.normals || !matches(geometry.normals, entry.original.normals)) return 0;
-  if (matrix[3] || matrix[7] || matrix[11] || matrix[15] !== 1) return 0;
+      !rigidSolid(source) || !geometry.normals || !matches(geometry.normals, entry.original.normals)) return false;
+  if (matrix[3] || matrix[7] || matrix[11] || matrix[15] !== 1) return false;
+  return true;
+}
+
+// Equal axis lengths alone cannot rule out shear. Check the Gram matrix.
+export function glassSphereRadius(view) {
+  if (!glassEllipsoid(view)) return 0;
+  const { matrix } = view;
   const radius = Math.hypot(matrix[0], matrix[1], matrix[2]);
   const squared = radius * radius;
   for (let i = 0; i <= 8; i += 4) {

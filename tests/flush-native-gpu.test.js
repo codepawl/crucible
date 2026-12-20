@@ -144,6 +144,37 @@ async function exerciseLayers(extended) {
                 if (lens.pixels[pixel + 1] - lens.pixels[pixel] < 55) throw Error('Glass seam at ' + x + ',' + y);
               }
             }
+            const shell = { ...ball, name: 'shell', matrix: identity(), material: { ...ball.material, color: [1, 1, 1] } };
+            shell.matrix[0] = 1.1;
+            shell.matrix[4] = 0.1;
+            shell.matrix[10] = 0.8;
+            const core = { ...shell, name: 'core', matrix: identity(), material: { ...shell.material, ior: 1.33,
+              attenuationColor: [0.02, 1, 1], attenuationDistance: 0.5 } };
+            core.matrix[0] = core.matrix[5] = core.matrix[10] = 0.48;
+            const nested = await draw(native, mode, [backdrop, shell, core]);
+            const reversed = await draw(native, mode, [backdrop, core, shell]);
+            const expected = mode === 'accurate' ? 64 : 24;
+            if (nested.layers.volumeSteps !== expected || reversed.layers.volumeSteps !== expected) throw Error('Missing medium traversal');
+            const middle = (64 * 160 + 80) * 4;
+            for (let y = 54; y < 74; y++) {
+              for (let x = 70; x < 90; x++) {
+                const pixel = (160 * y + x) * 4;
+                if (nested.pixels[pixel + 1] - nested.pixels[pixel] < 55) throw Error('Missing core absorption');
+                for (let channel = pixel; channel < pixel + 3; channel++) {
+                  if (Math.abs(nested.pixels[channel] - reversed.pixels[channel]) > 2) throw Error('Submission order changed the medium');
+                }
+              }
+            }
+            core.matrix[10] = 0.04;
+            const thin = await draw(native, mode, [backdrop, shell, core]);
+            if (thin.pixels[middle] < nested.pixels[middle] + 40) throw Error('Absorption ignored the distance inside the core');
+            const custom = { ...shell, geometry: { ...sphere(12, 8) }, morph: createMorphPose(1) };
+            const deltas = new Float32Array(custom.geometry.positions.length);
+            for (let i = 0; i < deltas.length; i += 3) deltas[i] = 0.25 * custom.geometry.positions[i + 1];
+            custom.geometry.morphTargets = [{ positions: deltas }];
+            custom.morph.weights[0] = 1;
+            const posed = await draw(native, mode, [backdrop, custom]);
+            if (posed.layers.volumeSteps !== expected || posed.pixels[middle] < 100) throw Error('Missing posed mesh exit');
             const first = panel('first', red);
             const second = panel('second', blue);
             second.geometry = first.geometry;

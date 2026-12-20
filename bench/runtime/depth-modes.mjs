@@ -12,7 +12,29 @@ async function measure({ name, width, backend, mode, samples, warmup }) {
   const { coplanarMode } = await import('/src/coplanar-overlap.js');
   const { frameFlushes } = await import('/src/depth-layer.js');
   await import('/src/liquid-shader.js');
-  const scene = await REFERENCE_SCENES[name]();
+  const scene = await REFERENCE_SCENES[name.startsWith('glass-') ? 'glass' : name]();
+  const outer = scene.parts.at(-1);
+  if (name === 'glass-stretched') {
+    outer.matrix[0] = 1.22;
+    outer.matrix[4] = 0.16;
+    outer.matrix[10] = 0.64;
+  } else if (name === 'glass-nested') {
+    const matrix = outer.matrix.slice();
+    for (const index of [0, 5, 10]) matrix[index] = 0.58;
+    scene.parts.push({ ...outer, name: 'liquid-core', matrix, material: {
+      ...outer.material, ior: 1.33, attenuationColor: [0.25, 0.86, 1], attenuationDistance: 1,
+    } });
+  } else if (name === 'glass-mesh') {
+    const { sphere } = await import('/src/geometry.js');
+    const mesh = sphere(8, 4);
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const y = mesh.positions[i + 1];
+      mesh.positions[i] *= 1 + y * 0.35;
+      mesh.normals[i + 1] -= mesh.normals[i] * mesh.normals[i] * 0.35;
+      mesh.normals[i] /= 1 + y * 0.35;
+    }
+    outer.geometry = { ...mesh };
+  }
   const height = width * 9 / 16;
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -94,7 +116,7 @@ function list(key, fallback, allowed = fallback) {
 }
 const cases = [];
 const referenceScenes = 'long-street,lit-interior,transparent-shadow,glass';
-for (const name of list('SCENES', referenceScenes, referenceScenes + ',megacity-dusk')) {
+for (const name of list('SCENES', referenceScenes, referenceScenes + ',megacity-dusk,glass-stretched,glass-nested,glass-mesh')) {
   for (const width of list('WIDTHS', '1920,2560,3840').map(Number)) {
     for (const backend of list('BACKENDS', 'webgpu,webgl2')) {
       for (const mode of list('MODES', 'realtime,accurate')) cases.push({ name, width, backend, mode });

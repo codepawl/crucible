@@ -62,7 +62,7 @@ fn march(origin: vec3<f32>, direction: vec3<f32>, reach: f32, slice: i32) -> vec
 }
 
 override directBall: bool = false;
-fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickness: f32, ior: f32, blur: f32, outside: ptr<function, vec4<f32>>) -> vec2<f32> {
+fn transmittedUv(input: VertexOutput, normal: vec3<f32>, view: vec3<f32>, thickness: f32, ior: f32, blur: f32, volumeTint: ptr<function, vec3<f32>>, outside: ptr<function, vec4<f32>>) -> vec2<f32> {
   let size = vec2<f32>(textureDimensions(solidDepth));
   let screen = input.clipPosition.xy / size;
   let position = input.worldPosition;
@@ -133,13 +133,19 @@ function compactOptics(source) {
     .replace(/  let back = march[\s\S]*?  \/\/ A missing exit/, `  let sphere = rayTree[3];
   var origin = position;
   var direction = vec3<f32>(0.0);
-  if (sphere.w > 0.0) {
+  if (directBall && rayTree[2].w > 0.0) {
+    let path = throughVolumes(position, view, normal, i32(glass.tint.w) + i32(input.instanceId));
+    origin = path.origin;
+    direction = path.direction;
+    *volumeTint = path.tint;
+  } else if (sphere.w > 0.0) {
     let delta = position - sphere.xyz;
     let along = dot(delta, view);
     let height = sqrt(max(0.0, along * along + sphere.w * sphere.w - dot(delta, delta)));
     let entry = delta + (height - along) * view;
     inside = refract(-view, normalize(entry), 1.0 / ior);
     let exitPoint = entry - 2.0 * dot(entry, inside) * inside;
+    *volumeTint = pow(clamp(glass.tint.rgb, vec3<f32>(0.001), vec3<f32>(1.0)), vec3<f32>(length(exitPoint - entry) / glass.state.w));
     origin = sphere.xyz + exitPoint;
     direction = refract(inside, -normalize(exitPoint), ior);
   } else {
@@ -169,13 +175,14 @@ export function refractiveShader(source, volume, mapped, clipped, compact = fals
   // The layer pass always has full coverage. Its spare uniform channel carries the first shell ID.
   if (compact) source = source.replace('let coverage = glass.tint.a;', 'let coverage = 1.0;');
   const thickness = volume ? `glass.state.z * (length(instance.modelMatrix[0].xyz) + length(instance.modelMatrix[1].xyz) + length(instance.modelMatrix[2].xyz)) / 3.0` : '0.0';
-  const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction, blur, &outside)' : 'input.clipPosition.xy / sceneSize';
+  const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction, blur, &volumeTint, &outside)' : 'input.clipPosition.xy / sceneSize';
   return (volume ? optics + GLASS_RAYS_WGSL : '') + source.replace(/  let thickness = glass.state.z;[\s\S]+?  let absorption =/, `  let thickness = ${thickness};
+  var volumeTint = vec3<f32>(-1.0);
   var outside = vec4<f32>(0.0);
   let blur = log2(max(sceneSize.x, sceneSize.y)) * roughness * roughness * clamp((indexOfRefraction - 1.0) * 2.0, 0.0, 1.0);
   let uv = clamp(${uv}, vec2<f32>(0.001), vec2<f32>(0.999));
   let behind = select(textureSampleLevel(glassSceneColor, glassSceneSampler, uv, blur).rgb, outside.rgb, outside.w > 0.0);
-  let absorption =`);
+  let absorption =`).replace('let transmittance = color * absorption;', 'let transmittance = color * select(absorption, volumeTint, volumeTint.x >= 0.0);');
 }
 
 export class WebGpuGlassExits {

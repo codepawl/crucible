@@ -539,7 +539,11 @@ export function drawLiquidPass(renderer, { frame, environment, assemblyAmount, e
         if (back) bindBackFaceTarget(backend, renderer, renderer.glassBackFaces, back.farLayer ? renderer.glassBackFarFaces : null, false);
         renderer.findingGlassLayer = search;
         try {
-          if (rayExits) backend.uniform1f(uniforms.glassBackEnabled, direct && !needsRefractionMips && !foams.length ? -2 : layered ? -1 : 0);
+          if (rayExits) {
+            const sharp = !needsRefractionMips && !foams.length;
+            const mode = direct && tree[11] ? (sharp ? -3 : -4) : direct && sharp ? -2 : layered ? -1 : 0;
+            backend.uniform1f(uniforms.glassBackEnabled, mode);
+          }
           for (const batch of liquids) drawGlassBatchFront(renderer, uniforms, batch, firstShells ?? back?.firstInstances, maximumDistance, null, false, backend);
         } finally {
           renderer.findingGlassLayer = false;

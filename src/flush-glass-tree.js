@@ -1,4 +1,5 @@
-import { glassSphereRadius } from './primitive-depth.js';
+import { glassVolume, packVolumes, separateOpaque } from './flush-glass-volumes.js';
+import { glassSphereRadius, glassEllipsoid } from './primitive-depth.js';
 import { diffuseHistory } from './flush-indirect.js';
 import { packClipPlanes } from './clip-plane-pack.js';
 import { rayMaterials, triangleMaterial } from './flush-ray-materials.js';
@@ -12,10 +13,11 @@ function raySurface(view) {
 // The camera can move without changing the world tree. Animated and live views
 // carry fresh geometry. Snapshot mutable matrices and material channels by value.
 export function cachedGlassTree(accurate) {
+  const layout = {};
   let previous;
   let tree;
   let accumulate;
-  return (views, incomplete, globalPlanes) => {
+  return (views, incomplete, globalPlanes, allowVolumes = true) => {
     const surfaces = views.filter(raySurface).map(view => {
       const own = view.source.clipPlanes;
       if (own == null) return { ...view, planes: globalPlanes };
@@ -25,7 +27,8 @@ export function cachedGlassTree(accurate) {
     });
     const keys = surfaces.map(view => {
       const { geometry, matrix, planes, source: { material, castShadow } } = view;
-      return [geometry, glassSphereRadius(view), ...matrix, ...(material.color ?? []), ...(material.emissiveColor ?? []), material.emission, material.metallic, material.roughness, material.transmission, material.ior, material.thickness, material.alphaMode, material.map, castShadow, ...(planes ?? [])];
+      return [allowVolumes, geometry, glassEllipsoid(view), material.normalMap, material.doubleSided, material.mediumContinues, material.opacity,
+        ...(material.attenuationColor ?? []), material.attenuationDistance, ...matrix, ...(material.color ?? []), ...(material.emissiveColor ?? []), material.emission, material.metallic, material.roughness, material.transmission, material.ior, material.thickness, material.alphaMode, material.map, castShadow, ...(planes ?? [])];
     });
     if (previous?.length === keys.length && keys.every((key, i) =>
       key.length === previous[i].length && key.every((value, j) => value === previous[i][j]))) {
@@ -37,7 +40,7 @@ export function cachedGlassTree(accurate) {
     tree = glassTree(surfaces, accurate, (part, count) => {
       complete = false;
       incomplete(part, count);
-    }, history => { accumulate = history; });
+    }, history => { accumulate = history; }, layout, allowVolumes);
     accumulate?.(tree);
     previous = complete ? keys : null;
     return tree;
@@ -47,7 +50,8 @@ export function cachedGlassTree(accurate) {
 // Preorder, four RGBA texels per node. A box carries the first index after
 // its subtree. A leaf carries a triangle and the material's diffuse and
 // emissive colours. Both shaders walk this without a recursion stack.
-export function glassTree(views, accurate, incomplete, recordHistory) {
+export function glassTree(views, accurate, incomplete, recordHistory, layout = {}, allowVolumes = true) {
+  const volumes = [];
   const triangles = [];
   const materials = [];
   const media = [];
@@ -73,6 +77,7 @@ export function glassTree(views, accurate, incomplete, recordHistory) {
       incomplete('glass ray geometry', indices.length / 3);
       continue;
     }
+    if (id && allowVolumes && id <= (accurate ? 24 : 8)) volumes.push(glassVolume(view, triangles.length));
     if (radius) sphere = { centerRadius: [matrix[12], matrix[13], matrix[14], radius], first: triangles.length, count: indices.length / 3 };
     // A facet normal is exact for flat-shaded glass. Preserve smooth back-face
     // normals from the raster pass whenever memory allows.
@@ -118,7 +123,9 @@ export function glassTree(views, accurate, incomplete, recordHistory) {
   const mediumStart = clipStart + clips.length;
   const indirectStart = mediumStart + media.length;
   const texels = indirectStart + media.length;
-  const data = new Float32Array(Math.ceil((texels + maps.length) / 4096) * 4096);
+  const volumeStart = texels + maps.length;
+  const packed = traceOpaque && !(shell === 1 && sphere) && shell === volumes.length ? packVolumes(volumes, accurate) : null;
+  const data = new Float32Array(Math.ceil((volumeStart + (packed?.length ?? 0)) / 4096) * 4096);
   data.set([count, metadata / 4, texels / 4, accurate ? 5 : 2]);
   for (const [index, record] of materials.entries()) data.set(record, metadata + index * 12);
   data[4] = clipStart / 4;
@@ -136,10 +143,34 @@ export function glassTree(views, accurate, incomplete, recordHistory) {
   data.set(clips, clipStart);
   maps.append(data, texels);
   let cursor = 1;
+  let refit = false;
   function emit(first, last) {
     const base = cursor++ * 16;
     if (last === first + 1) {
       data.set(triangles[first], base);
+      return;
+    }
+    const middle = Math.floor((first + last) / 2);
+    if (refit) {
+      const left = cursor * 16;
+      emit(first, middle);
+      const right = cursor * 16;
+      emit(middle, last);
+      for (let axis = 0; axis < 3; axis++) {
+        let minimum = Infinity;
+        let maximum = -Infinity;
+        for (const child of [left, right]) {
+          minimum = Math.min(minimum, data[child + axis], data[child + 4 + axis]);
+          maximum = Math.max(maximum, data[child + axis], data[child + 4 + axis]);
+          if (data[child + 15] < 0) {
+            minimum = Math.min(minimum, data[child + 8 + axis]);
+            maximum = Math.max(maximum, data[child + 8 + axis]);
+          }
+        }
+        data[base + axis] = minimum;
+        data[base + axis + 4] = maximum;
+      }
+      data[base + 15] = cursor;
       return;
     }
     const low = [Infinity, Infinity, Infinity];
@@ -158,13 +189,48 @@ export function glassTree(views, accurate, incomplete, recordHistory) {
     const center = record => record[axis] + record[axis + 4] + record[axis + 8];
     const sorted = triangles.slice(first, last).sort((a, b) => center(a) - center(b));
     for (let i = first; i < last; i++) triangles[i] = sorted[i - first];
-    const middle = Math.floor((first + last) / 2);
     emit(first, middle);
     emit(middle, last);
     data[base + 15] = cursor;
   }
   if (!clips.length) recordHistory?.(diffuseHistory(triangles, media, accurate));
-  if (data[15] && traceOpaque && triangles.length - sphere.count <= 1024) {
+  if (packed) {
+    data[9] = 1;
+    data[11] = volumeStart / 4;
+    // Keep the opaque and mesh ranges contiguous. Analytic shells only
+    // need triangle leaves for later reflected rays.
+    const kind = triangle => {
+      const id = media[(-triangle[15] - 1) * 4];
+      return id ? (volumes[id - 1].analytic ? 2 : 1) : 0;
+    };
+    const topology = views.flatMap(view => [view.geometry.indices, view.geometry.indices.length]);
+    const kinds = triangles.map(kind);
+    refit = layout.topology?.length === topology.length && topology.every((value, i) => value === layout.topology[i]) &&
+      kinds.length === layout.kinds.length && kinds.every((value, i) => value === layout.kinds[i]);
+    if (refit) {
+      const original = triangles.slice();
+      for (const [i, index] of layout.order.entries()) triangles[i] = original[index];
+    } else triangles.sort((a, b) => kind(a) - kind(b));
+    let first = 0;
+    for (let group = 0; group < 3; group++) {
+      let end = first;
+      while (end < triangles.length && kind(triangles[end]) === group) end++;
+      if (end > first) emit(first, end);
+      if (group === 0) {
+        data[10] = cursor;
+        packed[1] = separateOpaque(volumes, triangles, end) ? cursor : 1;
+      }
+      if (group === 1) packed[2] = cursor;
+      first = end;
+    }
+    if (!refit) {
+      layout.topology = topology;
+      layout.kinds = kinds;
+      layout.order = triangles.map(triangle => -triangle[15] - 1);
+    }
+    data.set(packed, volumeStart);
+    data[0] = cursor - 1;
+  } else if (data[15] && traceOpaque && triangles.length - sphere.count <= 1024) {
     // An outgoing ray cannot re-enter its own sphere. Put the opaque tree
     // first, then keep the full range available to reflected rays.
     const ball = triangles.splice(sphere.first, sphere.count);

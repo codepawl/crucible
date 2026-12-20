@@ -1,14 +1,19 @@
+import { rayAxes, rayHelpers, rayTriangle, volumeShader } from './flush-volume-shader.js';
+
 // A lone ball can trace straight to opaque geometry. A negative w returns
 // its visible UV, positive w returns radiance for a hidden hit or the sky.
 // Layered glass keeps the composited picture unless the hit is off screen.
 export const GLASS_RAYS_WGSL = `
 @group(3) @binding(7) var<storage, read> rayTree: array<vec4<f32>>;
+${rayHelpers(true)}
 fn closestGlassHit(origin: vec3<f32>, direction: vec3<f32>, shadow: bool, onlyShell: u32, outgoing: bool) -> vec4<f32> {
   var nearest = 1e30;
   var hit = vec4<f32>(0.0);
   let inverseRay = 1.0 / select(direction, vec3<f32>(1e-12), abs(direction) < vec3<f32>(1e-12));
   var index = 1u;
-  let count = u32(select(rayTree[0].x, rayTree[2].z - 1.0, outgoing));
+  var count = u32(select(rayTree[0].x, rayTree[2].z - 1.0, outgoing));
+  if (onlyShell == 0xffffffffu) { count = u32(rayTree[u32(rayTree[2].w)].z) - 1u; }
+  ${rayAxes(true)}
   while (index <= count) {
     let offset = index * 4u;
     let a = rayTree[offset];
@@ -26,19 +31,9 @@ fn closestGlassHit(origin: vec3<f32>, direction: vec3<f32>, shadow: bool, onlySh
       continue;
     }
     let thirdVertex = rayTree[offset + 2u];
-    let ab = b.xyz - a.xyz;
-    let ac = thirdVertex.xyz - a.xyz;
-    let rayCrossEdge = cross(direction, ac);
-    let determinant = dot(ab, rayCrossEdge);
-    if (abs(determinant) < 1e-9) { continue; }
-    let delta = origin - a.xyz;
-    let u = dot(delta, rayCrossEdge) / determinant;
-    let deltaCrossEdge = cross(delta, ab);
-    let v = dot(direction, deltaCrossEdge) / determinant;
-    let t = dot(ac, deltaCrossEdge) / determinant;
-    if (min(u, v) < 0.0 || u + v > 1.0 || t < 0.0001 || t >= nearest) { continue; }
+    ${rayTriangle(true)}
     let medium = rayTree[u32(rayTree[1].y) + u32(-leaf.w) - 1u];
-    if ((onlyShell > 0u && u32(medium.x) != onlyShell) || (shadow && medium.x > 0.0)) { continue; }
+    if ((onlyShell > 0u && onlyShell != 0xffffffffu && u32(medium.x) != onlyShell) || (shadow && medium.x > 0.0)) { continue; }
     let clipId = rayTree[u32(rayTree[0].y) + 3u * (u32(-leaf.w) - 1u)].z;
     if (shadow && clipId < 0.0) { continue; }
     if (abs(clipId) > 1.0) {
@@ -57,6 +52,7 @@ fn closestGlassHit(origin: vec3<f32>, direction: vec3<f32>, shadow: bool, onlySh
   return hit;
 }
 
+${volumeShader(true)}
 fn traceGlass(start: vec3<f32>, incident: vec3<f32>, primary: bool) -> vec4<f32> {
   var origin = start;
   var direction = incident;
@@ -118,10 +114,10 @@ fn traceGlass(start: vec3<f32>, incident: vec3<f32>, primary: bool) -> vec4<f32>
         }
         if (enter || medium.w <= 0.0) { throughput *= albedo * medium.z; }
       }
-      origin = point + direction * 0.0002;
+      origin = point + direction * rayBias(point);
       continue;
     }
-    origin = point + n * 0.0002;
+    origin = point + n * rayBias(point);
     var light = max(dot(n, sun), 0.0);
     if (light > 0.0 && closestGlassHit(origin, sun, true, 0u, rayTree[2].z > 0.0).x > 0.0) { light = 0.0; }
     let diffuse = rayTree[u32(rayTree[1].z) + materialIndex].rgb + glassAmbientLight(n) + frame.keyColorAndFill.xyz * light / PI;
@@ -140,12 +136,15 @@ uniform highp sampler2D rayTree;
 vec4 treeNode(int offset) {
   return texelFetch(rayTree, ivec2(offset & 1023, offset >> 10), 0);
 }
+${rayHelpers(false)}
 vec4 closestGlassHit(vec3 origin, vec3 direction, bool shadow, int onlyShell, bool outgoing) {
   float nearest = 1e30;
   vec4 hit = vec4(0.0);
   vec3 inverseRay = 1.0 / mix(direction, vec3(1e-12), lessThan(abs(direction), vec3(1e-12)));
   int index = 1;
   int count = outgoing ? int(treeNode(2).z) - 1 : int(treeNode(0).x);
+  if (onlyShell == -1) { count = int(treeNode(int(treeNode(2).w)).z) - 1; }
+  ${rayAxes(false)}
   while (index <= count) {
     int offset = index * 4;
     vec4 a = treeNode(offset);
@@ -163,17 +162,7 @@ vec4 closestGlassHit(vec3 origin, vec3 direction, bool shadow, int onlyShell, bo
       continue;
     }
     vec4 thirdVertex = treeNode(offset + 2);
-    vec3 ab = b.xyz - a.xyz;
-    vec3 ac = thirdVertex.xyz - a.xyz;
-    vec3 rayCrossEdge = cross(direction, ac);
-    float det = dot(ab, rayCrossEdge);
-    if (abs(det) < 1e-9) continue;
-    vec3 delta = origin - a.xyz;
-    float u = dot(delta, rayCrossEdge) / det;
-    vec3 deltaCrossEdge = cross(delta, ab);
-    float v = dot(direction, deltaCrossEdge) / det;
-    float t = dot(ac, deltaCrossEdge) / det;
-    if (min(u, v) < 0.0 || u + v > 1.0 || t < 0.0001 || t >= nearest) continue;
+    ${rayTriangle(false)}
     vec4 medium = treeNode(int(treeNode(1).y) + int(-leaf.w) - 1);
     if ((onlyShell > 0 && int(medium.x) != onlyShell) || (shadow && medium.x > 0.0)) continue;
     float clipId = treeNode(int(treeNode(0).y) + 3 * (int(-leaf.w) - 1)).z;
@@ -255,10 +244,10 @@ vec4 traceGlass(vec3 start, vec3 incident, bool primary) {
         }
         if (enter || medium.w <= 0.0) throughput *= albedo * medium.z;
       }
-      origin = point + direction * 0.0002;
+      origin = point + direction * rayBias(point);
       continue;
     }
-    origin = point + n * 0.0002;
+    origin = point + n * rayBias(point);
     float light = max(dot(n, sun), 0.0);
     if (light > 0.0 && closestGlassHit(origin, sun, true, 0, treeNode(2).z > 0.0).x > 0.0) { light = 0.0; }
     vec3 diffuse = treeNode(int(treeNode(1).z) + materialIndex).rgb + ambientLight(n) + keyColor * light / PI;
@@ -272,18 +261,25 @@ vec4 traceGlass(vec3 start, vec3 incident, bool primary) {
 }
 `;
 
-export function traceGlassShader(source) {
-  return source.replace('void main() {', RAYS + 'void main() {')
-    .replace('vec3 depthHit =', 'vec4 outside = vec4(0.0); vec3 depthHit =')
+export function traceGlassShader(source, volumes = false) {
+  const code = volumes ? RAYS + volumeShader(false) : RAYS;
+  return source.replace('void main() {', code + 'void main() {')
+    .replace('vec3 depthHit =', 'vec3 volumeTint = vec3(-1.0); vec4 outside = vec4(0.0); vec3 depthHit =')
     .replace('    samplePosition = rayOrigin', `    if (glassBackEnabled < -0.5 && glassMediumContinues < 0.5) {
       vec4 sphere = treeNode(3);
-      if (sphere.w > 0.0) {
+      ${volumes ? `if (glassBackEnabled < -2.5) {
+        GlassPath path = throughVolumes(worldPosition, viewDirection, normal, int(glassBackFirst + instanceEmission.w));
+        rayOrigin = path.origin;
+        rayDirection = path.direction;
+        volumeTint = path.tint;
+      } else ` : ''}if (sphere.w > 0.0) {
         vec3 delta = worldPosition - sphere.xyz;
         float along = dot(delta, viewDirection);
         float height = sqrt(max(0.0, along * along + sphere.w * sphere.w - dot(delta, delta)));
         vec3 entry = delta + (height - along) * viewDirection;
         vec3 inside = refract(-viewDirection, normalize(entry), 1.0 / indexOfRefraction);
         vec3 exitPoint = entry - 2.0 * dot(entry, inside) * inside;
+        volumeTint = pow(clamp(glassTint, vec3(0.001), vec3(1.0)), vec3(length(exitPoint - entry) / glassState.w));
         rayOrigin = sphere.xyz + exitPoint;
         rayDirection = refract(inside, -normalize(exitPoint), indexOfRefraction);
       } else {
@@ -303,11 +299,12 @@ export function traceGlassShader(source) {
       }
     }
     samplePosition = rayOrigin`)
-    .replace(/depthHit = marchSceneDepth.*;/, `bool primary = glassBackEnabled < -1.5 && treeNode(2).z > 0.0 && environmentEnabled > 0.5;
+    .replace(/depthHit = marchSceneDepth.*;/, `bool primary = glassBackEnabled < -1.5 && glassBackEnabled > -3.5 && treeNode(2).z > 0.0 && environmentEnabled > 0.5;
     if (!primary) $&
     if (depthHit.z < 0.75) {
       outside = traceGlass(rayOrigin, rayDirection, primary);
       if (outside.w < 0.0) depthHit = vec3(outside.xy, 1.0);
     }`)
+    .replace('vec3 transmittance =', 'if (volumeTint.x >= 0.0) absorption = volumeTint;\n  vec3 transmittance =')
     .replace(/vec3 behind = textureLod.*;/, '$&\n  if (outside.w > 0.0) behind = outside.rgb;');
 }

@@ -88,6 +88,10 @@ export function layerPlan(renderer, frame) {
     if (ordered) return { batches, bound, bytes: renderer.samples * 8, ordered };
   }
   const directBytes = posedBytes + rayBytes + renderer.samples * 8;
+  const volumeBytes = directBytes + width * height * renderer.samples * 4;
+  if (renderer.rayTree?.[11] && slices === renderer.rayTree[7] && batches.every(batch => batch.glass) && volumeBytes <= available) {
+    return { batches, bound: 1, bytes: volumeBytes, compact: true, volumes: true, ordered: batches.map(batch => ({ batch })) };
+  }
   if (renderer.rayTree?.[15] > 0 && slices === 1 && sorted.length === 1 && sorted[0].glass &&
       directBytes <= available && solidLayerBound(sorted, bound) === 1) {
     return { batches, bound: 1, bytes: directBytes, compact: true, ordered: [{ batch: sorted[0], slot: 0 }] };
