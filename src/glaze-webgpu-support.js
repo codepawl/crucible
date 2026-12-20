@@ -56,7 +56,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   viewTransform: DRAWN,
   pixelRatio: DRAWN,
   gpuTimestamps: DRAWN,
-  samples: refuse('MSAA sample counts other than 1 and 4 require WebGL2 (#4359)', value => isEmpty(value) || value === 1 || value === 4),
+  samples: refuse('MSAA sample counts other than 1 and 4 require WebGL2 (#4571)', value => isEmpty(value) || value === 1 || value === 4),
   batching: IGNORED,
   memoryBudgetMiB: IGNORED,
   maximumMemoryBudgetMiB: IGNORED,
@@ -65,20 +65,20 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   fogSkyVisibility: IGNORED,
   deferProgramLink: IGNORED,
   deferEnvironmentPrefilter: IGNORED,
-  denseSamples: refuse('denseSamples (dense-scene sample cap) requires WebGL2 (#4359)', isEmpty),
-  maxAnisotropy: refuse('maxAnisotropy requires WebGL2 (WebGPU uses one fixed sampler) (#4359)', isEmpty),
-  lodPixelError: refuse('lodPixelError other than 1 requires WebGL2 (#4359)', value => isEmpty(value) || value === 1),
+  denseSamples: refuse('denseSamples (dense-scene sample cap) requires WebGL2 (#4571)', isEmpty),
+  maxAnisotropy: refuse('maxAnisotropy requires WebGL2 (WebGPU uses one fixed sampler) (#4571)', isEmpty),
+  lodPixelError: refuse('lodPixelError other than 1 requires WebGL2 (#4571)', value => isEmpty(value) || value === 1),
   depth: refuse('depth target readback requires WebGL2 (#4361)'),
   transparent: refuse('transparent canvas grading requires WebGL2 (#4361)'),
-  benchmark: refuse('benchmark mode requires WebGL2 (#4359)'),
+  benchmark: refuse('benchmark mode requires WebGL2 (#4571)'),
   // The WebGPU renderer reuses the slice fit of createCascadedShadows and draws the slices itself (src/glaze-webgpu-cascades.js).
   shadowCascades: DRAWN,
   // Planes cut the colour, shadow and object ID passes (src/glaze-webgpu-clip-planes.js).
   clipPlanes: DRAWN,
-  shading: refuse('shading modes other than "full" require WebGL2 (#4359)', value => isEmpty(value) || value === 'full'),
+  shading: refuse('shading modes other than "full" require WebGL2 (#4571)', value => isEmpty(value) || value === 'full'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
-  reversedDepth: refuse('reversedDepth requires WebGL2 (#4359)', value => isEmpty(value) || value === 'auto' || value === false),
+  reversedDepth: refuse('reversedDepth requires WebGL2 (#4571)', value => isEmpty(value) || value === 'auto' || value === false),
   // The WebGPU renderer builds every pipeline with the synchronous createRenderPipeline, so no frame draws with a stand-in.
   exactFrames: IGNORED,
   // The WebGPU renderer has no pass hook yet, so any installed pass would be dropped, whatever it declares.
@@ -102,7 +102,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   label: IGNORED,
   userData: IGNORED,
   extras: IGNORED,
-  specular: refuse('material.specular is read only by WebGPU, so the two renderers would differ (#4359)', value => isEmpty(value) || value === 1),
+  specular: refuse('material.specular is read only by WebGPU, so the two renderers would differ (#4571)', value => isEmpty(value) || value === 1),
   baseMap: refuse('material.baseMap is read only by WebGPU, so the two renderers would differ (#4360)'),
   map: TEXTURE_MAP,
   normalMap: TEXTURE_MAP,
@@ -388,7 +388,7 @@ function checkFields(subject, rules, kind, reasons, label) {
   for (const [name, value] of Object.entries(subject)) {
     const rule = rules[name];
     if (rule === undefined) {
-      if (!isEmpty(value)) reasons.push(`${label} "${name}" is not on the WebGPU allowlist, so ${kind} needs WebGL2 until it is classified (#4359)`);
+      if (!isEmpty(value)) reasons.push(`${label} "${name}" is not on the WebGPU allowlist, so ${kind} needs WebGL2 until it is classified (#4350)`);
     } else if (rule.reason && !rule.neutral(value)) {
       reasons.push(rule.describe?.(value) ?? rule.reason);
     }
