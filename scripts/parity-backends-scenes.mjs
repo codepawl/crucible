@@ -12,6 +12,12 @@ function plainPbrScene() {
   return recipe;
 }
 
+function tintedShadowScene() {
+  const recipe = plainPbrScene();
+  for (const material of recipe.materials) Object.assign(material, { alphaMode: 'blend', opacity: 0.9 });
+  return recipe;
+}
+
 function plainMetalScene() {
   const recipe = plainPbrScene();
   recipe.environment = { ...recipe.environment, viewTransform: 'aces', lightDirection: [-0.4, 0.8, 0.5], keyColor: [3, 2.8, 2.5], fillIntensity: 0.4 };
@@ -275,6 +281,7 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'grade-vignette-grain', recipe: gradedScene },
   { name: 'plain-pbr', recipe: plainPbrScene },
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
+  { name: 'blend-tinted-shadows', recipe: tintedShadowScene },
   { name: 'pattern-box-mapped', recipe: patternScene },
   { name: 'plain-pbr-depth-of-field', recipe: depthOfFieldPlainScene },
   { name: 'plain-pbr-ambient-occlusion', recipe: () => ambientOcclusionPlainScene(0.8, 0.5) },

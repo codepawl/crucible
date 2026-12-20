@@ -2225,11 +2225,13 @@ export class CrucibleRenderer {
     const mapSize = this.shadowMapSizeWanted();
     prepareSunTarget(this, backend, mapSize);
     const resolvedLight = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
-    const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, mapSize) : resolvedLight;
+    // The one-texel depth placeholder must not widen the receiver bias or shift the view of the full tint map.
+    const viewSize = mapSize === 1 && this.tintedShadowsActive ? sunShadowMapSize(resolvedLight.extent) : mapSize;
+    const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, viewSize) : resolvedLight;
     writeShadowLightMatrix(this.lightProjection, light);
     backend.setViewport(mapSize, mapSize);
     backend.setRenderState({ depthTest: true, cullFace: true });
-    this.shadowBiasPerSlope = shadowBiasPerSlope(light, mapSize);
+    this.shadowBiasPerSlope = shadowBiasPerSlope(light, viewSize);
     drawSunDepth(this, backend, mapSize);
     // The soft cascade filter widens the tint penumbra with the gap to the caster, in metres, so it needs the view's size and the bias of a tint texel.
     this.tintView = { depthRange: light.far - light.near, uvPerMetre: 1 / (2 * light.extent), biasPerSlope: shadowBiasPerSlope(light, TINT_MAP_SIZE) };
