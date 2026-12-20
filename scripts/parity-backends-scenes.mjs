@@ -759,6 +759,63 @@ const PATCHED_SCENES = Object.freeze([
   { name: 'plain-pbr-motion-blur-depth-of-field', recipe: () => motionBlurScene({ depthOfField: true }), patch: slidePatch },
   // A shutter with no earlier camera has no known motion, so both renderers draw the plain frame.
   { name: 'plain-pbr-motion-blur-no-previous-camera', recipe: motionBlurScene, patch: () => ({}) },
+  // Built-in render passes (#4364): raw passes, lit/auxiliary passes, material.aov/aovMap/transmissionMap, wireframe and per-object motion blur.
+  ...['albedo', 'normal', 'emission', 'objectId', 'diffuse', 'glossy', 'shadow', 'ao', 'mist', 'position', 'uv', 'volume', 'environment', 'cryptomatte', 'roughness', 'metallic', 'lighting', 'wireframe'].map(pass => ({
+    name: `pass-${pass}`,
+    recipe: plainPbrScene,
+    patch: () => ({ frame: { pass } }),
+  })),
+  { name: 'pass-depth-range', recipe: plainPbrScene, patch: () => ({ frame: { pass: 'depth', passDepthRange: 12 } }) },
+  {
+    name: 'pass-velocity',
+    recipe: plainPbrScene,
+    patch: () => ({
+      frame: { pass: 'velocity', previousCamera: { eye: [2.95, 1.58, 3.92] } },
+      objectShift: { names: ['drum', 'brass-ring'], offset: [-0.35, 0.08, 0] },
+    }),
+  },
+  {
+    name: 'pass-aov',
+    recipe: plainPbrScene,
+    patch: () => ({
+      frame: { pass: 'aov' },
+      partFields: [
+        { names: ['cradle', 'drum'], materialFields: { aov: [0.9, 0.35, 0.15] } },
+        { names: ['plinth'], materialFields: { aov: [0.85, 0.9, 1], aovMap: 'checker' } },
+      ],
+    }),
+  },
+  {
+    name: 'pass-transmission',
+    recipe: () => thinGlassScene(),
+    patch: () => ({
+      frame: { pass: 'transmission' },
+      partFields: [{ names: ['cradle'], materialFields: { transmissionMap: 'checker' } }],
+    }),
+  },
+  {
+    name: 'object-motion-blur',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.effects = { ...recipe.effects, motionBlur: { shutter: 0.25, objects: 1 } };
+      return recipe;
+    },
+    patch: () => ({
+      objectShift: { names: ['drum', 'brass-ring', 'cradle'], offset: [-0.45, 0.1, 0] },
+    }),
+  },
+  {
+    name: 'object-motion-blur-with-camera',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.effects = { ...recipe.effects, motionBlur: { shutter: 0.25, objects: 0.8 } };
+      return recipe;
+    },
+    patch: () => ({
+      frame: { previousCamera: { eye: [2.95, 1.58, 3.92] } },
+      objectShift: { names: ['drum', 'brass-ring'], offset: [-0.4, 0.12, 0], autoObjectId: true },
+    }),
+  },
   { name: 'clip-renderer-plane', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] } }) },
   {
     name: 'clip-part-planes',

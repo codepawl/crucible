@@ -6,9 +6,11 @@ import { isAmbientOcclusionActive, WebGpuAmbientOcclusion } from './glaze-webgpu
 import { isAutoExposureActive } from './glaze-webgpu-auto-exposure.js';
 import { isDepthOfFieldActive, WebGpuDepthOfField } from './glaze-webgpu-depth-of-field.js';
 import { createFallbackLookTexture, createWebGpuLookTexture, resolveWebGpuLook } from './glaze-webgpu-look.js';
-import { isMotionBlurActive, WebGpuMotionBlur } from './glaze-webgpu-motion-blur.js';
+import { isAnyMotionBlurActive, isObjectMotionBlurActive, previousViewProjectionOf, WebGpuMotionBlur } from './glaze-webgpu-motion-blur.js';
 import { compositeWebGpuOverlay } from './glaze-webgpu-overlay.js';
+import { ensureWebGpuPassSupport, validateWebGpuPassFrame } from './glaze-webgpu-passes.js';
 import { WebGpuBloomChain, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
+import { partTakesObjectId } from './object-id-order.js';
 
 let floatOutputModulePromise = null;
 let depthReadbackModulePromise = null;
@@ -82,6 +84,8 @@ export const postTargetMethods = {
 
   disposePostTargets() {
     this.releasePostTargets();
+    this.webGpuPasses?.dispose?.();
+    this.webGpuPasses = null;
     this.lookTexture?.destroy?.();
     this.fallbackLookTexture?.destroy?.();
     this.overlayCompositor?.dispose?.();
@@ -108,12 +112,68 @@ export const postTargetMethods = {
     return readWebGpuDepth(this, region);
   },
 
+  installWebGpuRenderPasses() {
+    ensureWebGpuPassSupport(this);
+    return this;
+  },
+
+  drawsInOpaqueLoop(batch) {
+    return !batch.shadowOnly && !batch.glass && batch.blendMode === 'opaque';
+  },
+
+  takesObjectIds(batch) {
+    return !batch.shadowOnly && !batch.glass && batch.alphaMode !== 'add' && batch.parts.some(partTakesObjectId);
+  },
+
+  validatePass(frame) {
+    return validateWebGpuPassFrame(frame, this.benchmark);
+  },
+
+  finishPassFrame(encoder, frame, environment, postTarget, priorDrawCalls, pixelsPerUnit) {
+    const passMode = validateWebGpuPassFrame(frame, this.benchmark);
+    const passes = ensureWebGpuPassSupport(this);
+    const { drawCalls, trianglesDrawn } = passes.recordDraws(encoder, passMode, frame.pass, frame, environment, pixelsPerUnit);
+    let totalDraws = priorDrawCalls + drawCalls;
+    if (this.passSupport?.overlay) {
+      this.passSupport.overlay(encoder, passes);
+    }
+    if (!frame.emissionMaskPass && !postTarget?.skipCopy) {
+      const swapView = postTarget?.view ?? this.backend.context.getCurrentTexture().createView();
+      totalDraws += passes.recordCopyToSwap(encoder, swapView);
+    }
+    this.device.queue.submit([encoder.finish()]);
+    this.stats.drawCalls = totalDraws;
+    this.stats.trianglesDrawn = trianglesDrawn;
+  },
+
+  recordWebGpuMotionBlur(encoder, frame, effects, environment, width, height, pixelsPerUnit) {
+    if (isObjectMotionBlurActive(effects, frame)) {
+      const passes = ensureWebGpuPassSupport(this);
+      const { view: objectIdsView, drawCalls } = passes.ensureObjectIdViewForMotionBlur(encoder, environment, pixelsPerUnit);
+      const previousViewProjection = frame.previousCamera
+        ? previousViewProjectionOf(frame, width / height, this.world)
+        : this.viewProjection;
+      return drawCalls + this.motionBlur.recordWithObjects(encoder, this.hdrResolveView, {
+        inverseViewProjection: this.inverseViewProjection,
+        previousViewProjection,
+        objectIdsView,
+        objectMotion: frame.objectMotion,
+        objectAmount: effects.motionBlur.objects,
+      });
+    }
+    const camera = {
+      inverseViewProjection: this.inverseViewProjection,
+      previousViewProjection: previousViewProjectionOf(frame, width / height, this.world),
+    };
+    return this.motionBlur.record(encoder, this.hdrResolveView, camera);
+  },
+
   preparePostTargets(effects, frame) {
-    const postEffects = webGpuPostEffectsActive(effects, frame, { hasLook: Boolean(this.look) }) || isAutoExposureActive(frame.effects) || isMotionBlurActive(effects, frame);
+    const motionBlurActive = isAnyMotionBlurActive(effects, frame);
+    const postEffects = webGpuPostEffectsActive(effects, frame, { hasLook: Boolean(this.look) }) || isAutoExposureActive(frame.effects) || motionBlurActive;
     if (postEffects && !this.hdr) throw new Error('Post effects (depth of field, motion blur, ambient occlusion, bloom, grade, look, linearOutput, vignette, grain, dither, auto exposure) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
     const bloomActive = isBloomActive(effects);
     const depthOfFieldActive = isDepthOfFieldActive(effects);
-    const motionBlurActive = isMotionBlurActive(effects, frame);
     const ambientOcclusionActive = isAmbientOcclusionActive(effects);
     if (bloomActive) this.ensureBloomChain();
     if (depthOfFieldActive) this.ensureDepthOfField();
@@ -129,6 +189,7 @@ export const postTargetMethods = {
     this.ambientOcclusion?.dispose();
     this.floatOutput?.dispose?.();
     this.depthReadback?.dispose?.();
+    this.webGpuPasses?.releaseTargets?.();
     this.bloomChain = null;
     this.depthOfField = null;
     this.motionBlur = null;

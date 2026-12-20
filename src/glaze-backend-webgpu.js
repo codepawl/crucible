@@ -66,7 +66,6 @@ import { fitStudioShadowView } from './studio-shadow-fit.js';
 import { TranslucentOrder } from './translucent-order.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 import { resolveEffects } from './effects.js';
-import { previousViewProjectionOf } from './glaze-webgpu-motion-blur.js';
 import { postTargetMethods } from './glaze-webgpu-post-targets.js';
 import { recordWebGpuPostPass } from './glaze-webgpu-post-pass.js';
 import { POST_UNIFORM_BYTES, POST_UNIFORM_FLOATS } from './glaze-webgpu-post.js';
@@ -547,7 +546,7 @@ export class WebGPUGlazeRenderer {
       const deformKey = `${part.crowd ? idFor(part) : 0},${idFor(part.skin)},${idFor(part.morph)}`;
       const probeMap = probeMapOf(part);
       // Water parts draw with their own look and uniforms, and every other part may lie under the water (src/glaze-webgpu-water.js).
-      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${idFor(part.material.wear)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true}`;
+      const key = `${idFor(part.geometry)},${idFor(flushOrderOf(part))},${depthLayerOf(part)},${lodKey},${mapKey},${deformKey},${idFor(probeMap?.data)},${alphaMode},${blendMode},${doubleSided ? 1 : 0},${mirrored ? 1 : 0},${castShadow ? 1 : 0},${floor ? 1 : 0},${shadowPartKey(part, idFor)},${idFor(part.clipPlanes)},${idFor(part.material.wear)},${waterKeyOf(this.waterModule, part)},${webGpuGlassBatchKey(part.material)},${part.material?.throughGlass === true},${idFor(part.material?.aovMap)},${idFor(part.material?.transmissionMap)}`;
       let list = groups.get(key);
       if (!list) {
         list = {
@@ -593,7 +592,7 @@ export class WebGPUGlazeRenderer {
       if (waterSurface || groundVisibility) geometryBytes += attachSkyVisibility(this, geometries, levels, createBufferWithData);
       const levelErrors = [0, ...extraLods.map(level => level.error ?? 0)];
       const bounds = geometryBoundingSphere(group.geometry);
-      const { bindGroup: materialBindGroup, glassBindGroup, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false } = getMaterialBindGroup(group.material);
+      const { bindGroup: materialBindGroup, glassBindGroup, auxSource = null, hasMaterialMaps: hasBaseMap, hasColorMap, hasHeight, hasDetail = false, hasLightMap = false } = getMaterialBindGroup(group.material);
       if (hasLightMap) geometryBytes += attachLightUvs(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
       const hasTangents = hasBaseMap && drawsSuppliedTangents(group);
       if (hasTangents) geometryBytes += attachTangentCodes(this, geometries, levels, createBufferWithData, bufferUsage.VERTEX);
@@ -705,12 +704,14 @@ export class WebGPUGlazeRenderer {
         instanceCount,
         instanceData,
         instanceBuffer,
+        identityIndicesBuffer,
         visibleIndicesData,
         visibleIndicesBuffer,
         identityInstanceBindGroup,
         visibleInstanceBindGroup,
         materialBindGroup,
         glassBindGroup,
+        auxSource,
       });
     }
 
@@ -735,6 +736,7 @@ export class WebGPUGlazeRenderer {
         this.fitParts[index] = parts[index];
       }
     }
+    this.webGpuPasses?.invalidateObjectId?.();
     const uploadedSkins = new Map();
     let dirtyCaster = false;
     for (const batch of this.batches) {
@@ -1127,7 +1129,8 @@ export class WebGPUGlazeRenderer {
 
   render(frame, postTarget = null) {
     if (this.disposed) return;
-    if (frame.pass !== undefined) throw new Error('The WebGPU renderer draws no render pass into the canvas. Fix: await renderer.readObjectIds(frame) for the object ID image (#4364).');
+    const isPassFrame = frame.pass !== undefined;
+    if (isPassFrame) this.validatePass(frame);
     const width = Math.max(1, this.canvas.width || 300);
     const height = Math.max(1, this.canvas.height || 150);
     if (width !== this.targetWidth || height !== this.targetHeight) {
@@ -1144,7 +1147,7 @@ export class WebGPUGlazeRenderer {
       ...frame.environment,
     };
     environment.fogDensity ??= this.fittedFogDensity ?? 0.006;
-    this.syncLook(environment.look ?? this.defaultLook);
+    if (!isPassFrame) this.syncLook(environment.look ?? this.defaultLook);
     updateLightingState(this.lighting, environment, { world: this.world });
     syncAreaLightShadowCasters(this.lighting, environment);
 
@@ -1188,8 +1191,9 @@ export class WebGPUGlazeRenderer {
     if (this.waterModule || this.frameFlush?.mode) updateWaterRanks(this, frame);
     if (this.waterModule) this.waterModule.writeWaterUniforms(this, frame);
 
-    const effects = resolveEffects(frame.effects);
-    const { bloomActive, depthOfFieldActive, motionBlurActive, ambientOcclusionActive, keepDepth } = this.preparePostTargets(effects, frame);
+    const effects = isPassFrame ? null : resolveEffects(frame.effects);
+    const postState = isPassFrame ? null : this.preparePostTargets(effects, frame);
+    const { bloomActive, depthOfFieldActive, motionBlurActive, ambientOcclusionActive, keepDepth } = postState ?? {};
 
     const flatBackdrop = !this.transparent && frame.flatBackground;
     const clearColor = flatBackdrop ? [...flatBackdrop, 1] : clearColourFor(this.background, this.transparent);
@@ -1213,6 +1217,7 @@ export class WebGPUGlazeRenderer {
     }
 
     if (redrawLocalShadows) drawCalls += recordLocalShadows(this, encoder, FRAME_UNIFORM_OFFSETS.lightProjection, !redrawShadows && cascadeLayers.length === 0);
+    if (isPassFrame) return this.finishPassFrame(encoder, frame, environment, postTarget, drawCalls, pixelsPerUnit);
 
     const swapView = postTarget ? postTarget.view : this.backend.context.getCurrentTexture().createView();
     // A frame that blurs resolves into the depth of field texture (or the motion blur one), and the blur passes write the frame bloom and the post pass read.
@@ -1367,8 +1372,7 @@ export class WebGPUGlazeRenderer {
       });
     }
     if (motionBlurActive) {
-      const camera = { inverseViewProjection: this.inverseViewProjection, previousViewProjection: previousViewProjectionOf(frame, width / height, this.world) };
-      drawCalls += this.motionBlur.record(encoder, this.hdrResolveView, camera);
+      drawCalls += this.recordWebGpuMotionBlur(encoder, frame, effects, environment, width, height, pixelsPerUnit);
     }
     if (ambientOcclusionActive) {
       drawCalls += this.ambientOcclusion.record(encoder, {

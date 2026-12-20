@@ -1,0 +1,1 @@
+- WebGPU renders all 22 built-in render passes, `passDepthRange`, `emissionMaskPass`, `material.aov`, `aovMap`, `transmissionMap`, and per-object motion blur (#4364).

@@ -6,18 +6,28 @@
 import { mat4 } from 'gl-matrix';
 import { applyProjection, requireNonDegenerateView } from './camera.js';
 import { FULLSCREEN_TRIANGLE_WGSL } from './glaze-webgpu-shaders.js';
-import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
+import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { MAXIMUM_STREAK, MOTION_BLUR_SAMPLES } from './motion-blur-constants.js';
 
-// inverseViewProjection (16), previousViewProjection (16), resolution (4).
+// inverseViewProjection (16), previousViewProjection (16), resolution + objectAmount + objectCount (4).
 export const MOTION_BLUR_UNIFORM_FLOATS = 36;
 
 /**
- * True when the frame smears: a shutter above zero and a camera to compare with. A frame without `previousCamera` has no known
- * motion and passes through, and a frame that carries `objectMotion` belongs to the object stage, so the two never stack (WebGL2 rule).
+ * True when camera motion blur smears: a shutter above zero and a camera to compare with. A frame without `previousCamera`
+ * has no known motion and passes through, and a frame that carries `objectMotion` belongs to the object stage, so the two never stack (WebGL2 rule).
  */
 export function isMotionBlurActive(effects, frame) {
   return effects.motionBlur.shutter > 0 && Boolean(frame.previousCamera) && !frame.objectMotion;
+}
+
+/** True when per-object motion blur smears: shutter and object weight above zero with packed object motion deltas. */
+export function isObjectMotionBlurActive(effects, frame) {
+  return effects.motionBlur.shutter > 0 && effects.motionBlur.objects > 0 && Boolean(frame.objectMotion);
+}
+
+/** True when either camera or per-object motion blur runs on this frame. */
+export function isAnyMotionBlurActive(effects, frame) {
+  return isMotionBlurActive(effects, frame) || isObjectMotionBlurActive(effects, frame);
 }
 
 /** The view projection of `frame.previousCamera`. It only replaces what it names (eye, target, up, lens), so a partial camera works, as on WebGL2. */
@@ -31,21 +41,44 @@ export function previousViewProjectionOf(frame, aspect, world) {
 }
 
 /** The uniforms in the order the shader reads them. */
-export function packMotionBlurUniforms(target, { inverseViewProjection, previousViewProjection, width, height }) {
+export function packMotionBlurUniforms(target, { inverseViewProjection, previousViewProjection, width, height, objectAmount = 0, objectCount = 0 }) {
   target.fill(0);
   target.set(inverseViewProjection, 0);
   target.set(previousViewProjection, 16);
   target[32] = width;
   target[33] = height;
+  target[34] = objectAmount;
+  target[35] = objectCount;
   return target;
 }
 
 /**
  * The shader. Coordinates inside it follow WebGL2 (the origin at the bottom left, y up) so every line reads like the GLSL it
  * mirrors; only the texture reads convert to WebGPU's top-down rows. The depth read is the nearest sample of a multisampled
- * texture, as the depth of field pass reads it.
+ * texture, as the depth of field pass reads it. When `withObjects` is true, each pixel also reads its 24-bit object ID and
+ * blends its per-object delta velocity with the camera velocity (`src/object-motion-blur.js`).
  */
-export function createWebGpuMotionBlurShader({ multisampled, reversedDepth = false }) {
+export function createWebGpuMotionBlurShader({ multisampled, reversedDepth = false, withObjects = false }) {
+  const objectBindings = withObjects
+    ? `@group(0) @binding(4) var objectIds: texture_2d<f32>;
+@group(0) @binding(5) var<storage, read> objectDeltas: array<mat4x4<f32>>;
+`
+    : '';
+  const objectVelocityBlock = withObjects
+    ? `  let idBytes = floor(textureLoad(objectIds, vec2<i32>(input.clipPosition.xy), 0).rgb * 255.0 + 0.5);
+  let identifier = i32(idBytes.r + idBytes.g * 256.0 + idBytes.b * 65536.0);
+  let objectCount = i32(blur.resolution.w + 0.5);
+  if (identifier > 0 && identifier <= objectCount) {
+    let movedWorld = (objectDeltas[u32(identifier - 1)] * vec4<f32>(world, 1.0)).xyz;
+    let movedClip = blur.previousViewProjection * vec4<f32>(movedWorld, 1.0);
+    var objectVelocity = vec2<f32>(0.0);
+    if (movedClip.w > 0.0) {
+      objectVelocity = (movedClip.xy / movedClip.w * 0.5 + 0.5) - coordinate;
+    }
+    velocity += (objectVelocity - velocity) * blur.resolution.z;
+  }
+`
+    : '';
   return `struct Blur {
   inverseViewProjection: mat4x4<f32>,
   previousViewProjection: mat4x4<f32>,
@@ -55,7 +88,7 @@ export function createWebGpuMotionBlurShader({ multisampled, reversedDepth = fal
 @group(0) @binding(1) var sourceSampler: sampler;
 @group(0) @binding(2) var<uniform> blur: Blur;
 @group(0) @binding(3) var sceneDepth: ${multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'};
-${FULLSCREEN_TRIANGLE_WGSL}
+${objectBindings}${FULLSCREEN_TRIANGLE_WGSL}
 fn pixelRotation(glPixel: vec2<f32>) -> f32 {
   return 6.2831853 * fract(52.9829189 * fract(dot(glPixel, vec2<f32>(0.06711056, 0.00583715))));
 }
@@ -100,7 +133,7 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   if (previousClip.w > 0.0) {
     velocity = (previousClip.xy / previousClip.w * 0.5 + 0.5) - coordinate;
   }
-  let streak = length(velocity);
+${objectVelocityBlock}  let streak = length(velocity);
   if (streak > ${MAXIMUM_STREAK}) {
     velocity *= ${MAXIMUM_STREAK} / streak;
   }
@@ -166,7 +199,103 @@ export class WebGpuMotionBlur {
         { binding: 3, resource: depthView },
       ],
     });
+    this.sampler = sampler;
+    this.depthView = depthView;
+    this.multisampled = multisampled;
+    this.colorFormat = colorFormat;
+    this.reversedDepth = reversedDepth;
+    this.objectLayout = null;
+    this.objectPipeline = null;
+    this.objectDeltaBuffer = null;
+    this.objectDeltaCapacity = 0;
+    this.objectBindGroup = null;
+    this.objectBindIdsView = null;
     this.uniformScratch = new Float32Array(MOTION_BLUR_UNIFORM_FLOATS);
+  }
+
+  ensureObjectPipeline() {
+    if (this.objectPipeline) return;
+    const stage = gpuShaderStageFlags();
+    this.objectLayout = this.device.createBindGroupLayout({
+      label: 'glaze-webgpu-object-motion-blur-layout',
+      entries: [
+        { binding: 0, visibility: stage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 1, visibility: stage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 2, visibility: stage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 3, visibility: stage.FRAGMENT, texture: { sampleType: 'depth', multisampled: this.multisampled } },
+        { binding: 4, visibility: stage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
+        { binding: 5, visibility: stage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+      ],
+    });
+    const module = this.device.createShaderModule({
+      label: 'glaze-webgpu-object-motion-blur',
+      code: createWebGpuMotionBlurShader({ multisampled: this.multisampled, reversedDepth: this.reversedDepth, withObjects: true }),
+    });
+    this.objectPipeline = this.device.createRenderPipeline({
+      label: 'glaze-webgpu-object-motion-blur-pipeline',
+      layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.objectLayout] }),
+      vertex: { module, entryPoint: 'vertexMain' },
+      fragment: { module, entryPoint: 'fragmentMain', targets: [{ format: this.colorFormat }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+    });
+  }
+
+  /** Smears the scene held in `sceneView` into `outputView` using per-object delta matrices and `objectIdsView`. */
+  recordWithObjects(encoder, outputView, { inverseViewProjection, previousViewProjection, objectIdsView, objectMotion, objectAmount }) {
+    this.ensureObjectPipeline();
+    const count = Math.max(0, objectMotion.count ?? 0);
+    const matrixSlots = Math.max(1, count);
+    const bytesNeeded = alignBytes4(matrixSlots * 64);
+    if (!this.objectDeltaBuffer || bytesNeeded > this.objectDeltaCapacity) {
+      this.objectDeltaBuffer?.destroy?.();
+      this.objectDeltaCapacity = bytesNeeded;
+      this.objectDeltaBuffer = this.device.createBuffer({
+        label: 'glaze-webgpu-object-motion-deltas',
+        size: bytesNeeded,
+        usage: gpuBufferUsageFlags().STORAGE | gpuBufferUsageFlags().COPY_DST,
+      });
+      this.objectBindGroup = null;
+    }
+    const uploadCount = Math.min(objectMotion.matrices.length, matrixSlots * 16);
+    if (uploadCount > 0) {
+      this.device.queue.writeBuffer(this.objectDeltaBuffer, 0, objectMotion.matrices, 0, uploadCount);
+    }
+    if (!this.objectBindGroup || this.objectBindIdsView !== objectIdsView) {
+      this.objectBindIdsView = objectIdsView;
+      this.objectBindGroup = this.device.createBindGroup({
+        label: 'glaze-webgpu-object-motion-blur-bind-group',
+        layout: this.objectLayout,
+        entries: [
+          { binding: 0, resource: this.sceneView },
+          { binding: 1, resource: this.sampler },
+          { binding: 2, resource: { buffer: this.uniformBuffer } },
+          { binding: 3, resource: this.depthView },
+          { binding: 4, resource: objectIdsView },
+          { binding: 5, resource: { buffer: this.objectDeltaBuffer } },
+        ],
+      });
+    }
+    this.device.queue.writeBuffer(
+      this.uniformBuffer,
+      0,
+      packMotionBlurUniforms(this.uniformScratch, {
+        inverseViewProjection,
+        previousViewProjection,
+        width: this.width,
+        height: this.height,
+        objectAmount,
+        objectCount: count,
+      }),
+    );
+    const pass = encoder.beginRenderPass({
+      label: 'glaze-webgpu-object-motion-blur-pass',
+      colorAttachments: [{ view: outputView, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }],
+    });
+    pass.setPipeline(this.objectPipeline);
+    pass.setBindGroup(0, this.objectBindGroup);
+    pass.draw(3);
+    pass.end();
+    return 1;
   }
 
   /** Smears the scene held in `sceneView` into `outputView`; `camera` is what `packMotionBlurUniforms` takes without the size. Returns the passes recorded. */
@@ -190,5 +319,6 @@ export class WebGpuMotionBlur {
   dispose() {
     this.sceneTexture.destroy?.();
     this.uniformBuffer.destroy?.();
+    this.objectDeltaBuffer?.destroy?.();
   }
 }

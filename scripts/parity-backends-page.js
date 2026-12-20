@@ -1,6 +1,7 @@
 // The browser half of `npm run parity:backends` (#4359): builds one recipe into Glaze parts and draws it with the WebGL2
 // renderer and, when the support check allows, with the WebGPU Glaze renderer. Vite serves this file to the headless Chrome
 // that scripts/parity-backends.mjs starts; the page calls `window.parityRender` once per scene and backend.
+import { mat4 } from 'gl-matrix';
 import { createAgentScene, loadAllAgentSceneModules } from '../src/agent-scene.js';
 import { agentSceneModule } from '../src/agent-scene-modules.js';
 import { fitAgentShadow, resolveAgentShadow } from '../src/agent-look.js';
@@ -19,6 +20,8 @@ import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-cat
 import { parseRadianceHdr } from '../src/hdri.js';
 import { parseCube } from '../src/view-transform.js';
 import { installRenderPasses } from '../src/render-passes.js';
+import { installObjectMotionBlur, packObjectMotion, sampleWorldMatrices } from '../src/object-motion-blur.js';
+import { withWireframe } from '../src/wireframe-pass.js';
 import '../src/linear-output-shader.js';
 import { createFloatOutput, readFloatPixels } from '../src/float-output.js';
 import { paintFrameOverlay } from '../src/frame-overlay.js';
@@ -69,9 +72,37 @@ function frameFor(scene, options, time) {
 
 // WebGL2 draws depth of field in an optional stage that reads the scene depth, and skips ambient occlusion without a depth target:
 // the MCP preview builds its WebGL2 renderer with depth and the stages for every frame, so a frame that reads the depth does here.
-function createWebGl2Renderer(canvas, parts, options, frame) {
-  if (effectsNeedingDepth(frame.effects).length === 0) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
+function createWebGl2Renderer(canvas, parts, options, frame, needsObjectMotion) {
+  if (effectsNeedingDepth(frame.effects).length === 0 && !needsObjectMotion) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
   return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2', depth: true }).then(installCameraEffects);
+}
+
+function parityAuxTexture() {
+  const surface = document.createElement('canvas');
+  surface.width = 64;
+  surface.height = 64;
+  const context = surface.getContext('2d');
+  for (let row = 0; row < 4; row++) {
+    for (let column = 0; column < 4; column++) {
+      context.fillStyle = (row + column) % 2 === 0 ? 'rgb(240 110 48)' : 'rgb(64 220 190)';
+      context.fillRect(column * 16, row * 16, 16, 16);
+    }
+  }
+  return { image: surface, colorSpace: 'linear', minFilter: 9729, magFilter: 9729 };
+}
+
+function shiftedPreviousMatrices(parts, { names, offset }) {
+  const nameSet = new Set(names);
+  const previous = sampleWorldMatrices(parts);
+  for (const part of parts) {
+    if (!nameSet.has(part.name)) continue;
+    const moved = mat4.clone(part.matrix);
+    moved[12] += offset[0];
+    moved[13] += offset[1];
+    moved[14] += offset[2];
+    previous.set(part, moved);
+  }
+  return previous;
 }
 
 // A scene's `patch` sets what a recipe cannot: renderer options (`rendererOptions`) and part fields (`partFields`, a list of
@@ -116,6 +147,8 @@ function withPatchedFields(part, { shadowLodsBox, lodsBox, denseMesh, materialFi
   }
   const shadowLods = shadowLodsBox === undefined ? {} : { shadowLods: [{ geometry: part.geometry, error: 0 }, { geometry: boundingBoxGeometry(part.geometry), error: shadowLodsBox }] };
   const material = materialFields === undefined ? {} : { material: { ...part.material, ...materialFields } };
+  if (materialFields?.aovMap === 'checker') material.material.aovMap = parityAuxTexture();
+  if (materialFields?.transmissionMap === 'checker') material.material.transmissionMap = parityAuxTexture();
   if (materialFields?.wear) {
     const geometry = fields.geometry ?? part.geometry;
     const wear = normalizeMaterialWear(materialFields.wear);
@@ -209,8 +242,23 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   canvas.width = width;
   canvas.height = height;
   document.body.append(canvas);
-  const renderer = backend === 'webgl2' ? await createWebGl2Renderer(canvas, parts, options, frame) : await createGlazeRenderer(canvas, parts, { ...options, backend });
+  const needsObjectMotion = Boolean(patch?.objectShift);
+  const renderer = backend === 'webgl2'
+    ? await createWebGl2Renderer(canvas, parts, options, frame, needsObjectMotion)
+    : await createGlazeRenderer(canvas, parts, { ...options, backend });
   try {
+    if (frame.pass !== undefined || needsObjectMotion) installRenderPasses(renderer);
+    if (needsObjectMotion) {
+      const current = sampleWorldMatrices(parts);
+      const previous = shiftedPreviousMatrices(parts, patch.objectShift);
+      if (!frame.pass) {
+        installObjectMotionBlur(renderer);
+        if (backend === 'webgl2' || !patch.objectShift.autoObjectId) {
+          renderer.render({ ...frame, pass: 'objectId', previousCamera: undefined });
+        }
+      }
+      frame.objectMotion = packObjectMotion(renderer, current, previous);
+    }
     // A warm-up frame draws first from another view at an earlier time, so an adapting effect (auto exposure) arrives at the frame with history.
     if (warmup) renderer.render({ ...frame, ...warmup });
     let png;
@@ -233,6 +281,9 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
       }
       if (!(peak > 1)) throw new Error(`Linear output on ${backend} stayed at or below 1 (${peak}).`);
       png = floatPixelsPng(pixels, width, height);
+    } else if (frame.pass === 'wireframe') {
+      withWireframe(renderer, () => renderer.render(frame));
+      png = canvasPng(canvas, width, height, options.transparent);
     } else {
       renderer.render(frame);
       if (scene.environment.frameOverlay) {

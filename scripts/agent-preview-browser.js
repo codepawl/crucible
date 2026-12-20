@@ -651,10 +651,9 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
 }
 
 // What a draw asks for that only the WebGL2 renderer has, known before the frame is built.
-function webGl2OnlyDrawRequest({ stage, objectMotion, pass }) {
-  if (pass) return `the ${pass} view draws on WebGL2`;
+function webGl2OnlyDrawRequest({ stage, passFloat }) {
+  if (passFloat) return 'float pass readback draws on WebGL2';
   if (stage) return 'a timeline shot draws on WebGL2';
-  if (objectMotion) return 'object motion blur draws on WebGL2';
   return null;
 }
 
@@ -1847,10 +1846,8 @@ window.__agentPreview = {
   // The part and material names an ID matte can name, read from the loaded scene so a job submit can refuse a name no frame will contain.
   matteTargets({ sessionId }) {
     const record = requireSession(sessionId);
-    // The pass tables live on the WebGL2 renderer, which every render job draws with.
     if (record.renderer?.previewBackend === 'webgpu') {
-      pinWebGl2(record, 'a render job reads its ID matte names from the WebGL2 renderer');
-      draw(record);
+      record.renderer.installWebGpuRenderPasses?.();
     }
     const { passSupport } = record.renderer;
     return { objectNames: passSupport.objectNames(), materialNames: Object.keys(passSupport.cryptomatteManifest().materials) };

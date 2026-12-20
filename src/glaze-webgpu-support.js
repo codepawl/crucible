@@ -136,9 +136,9 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   sheenRoughness: DRAWN,
   snippet: refuse('material snippets require WebGL2 (#4363)'),
   opacityBias: DRAWN,
-  aov: refuse('aov requires WebGL2 (#4363)'),
-  // WebGL2 binds aovMap only during the aov render pass (src/render-passes.js), which WEBGPU_FRAME_RULES.pass already refuses.
-  aovMap: IGNORED,
+  // Auxiliary pass value and texture bound during the `aov` pass (src/glaze-webgpu-passes.js, #4364).
+  aov: DRAWN,
+  aovMap: DRAWN,
   // Box mapping projects the colour, normal, metallic-roughness and emissive maps along the object axes (#4360).
   boxMapAxis: refuse('box mapping needs boxMapAxis 0, 1 or 2 (#4350)', value => isEmpty(value) || [0, 1, 2].includes(value)),
   boxMapScale: DRAWN,
@@ -184,8 +184,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   subsurface: DRAWN,
   surfaceCover: refuse('surface cover requires WebGL2 (#4363)'),
   throughGlass: refuse('throughGlass requires WebGL2 (#4363)'),
-  // WebGL2 binds transmissionMap only during the transmission render pass (src/render-passes.js), which WEBGPU_FRAME_RULES.pass already refuses.
-  transmissionMap: IGNORED,
+  // Bound during the `transmission` render pass (src/glaze-webgpu-passes.js, #4364).
+  transmissionMap: DRAWN,
   waterGlint: DRAWN,
   waterRamp: DRAWN,
   waterReflection: refuse('water reflection needs the mirror pass WebGPU does not draw yet (#4364)'),
@@ -235,8 +235,8 @@ const EFFECT_RULES = Object.freeze({
   saturation: DRAWN,
   contrast: DRAWN,
   temperature: DRAWN,
-  // The camera blur (shutter, with frame.previousCamera) is drawn. The per-object blur reads the object ID pass and the parts' motion, which need render passes.
-  motionBlur: refuse('object motion blur (motionBlur.objects) requires WebGL2 (#4364)', blur => isEmpty(blur) || !(blur.objects > 0)),
+  // Camera and per-object motion blur (src/glaze-webgpu-motion-blur.js, #4361, #4364).
+  motionBlur: DRAWN,
   depthOfField: DRAWN,
   dither: DRAWN,
   // Callers copy effects.exposure to frame.exposure, which both renderers draw; the copy inside effects is not read.
@@ -293,16 +293,19 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   orthoScale: DRAWN,
   exposure: DRAWN,
   time: DRAWN,
-  // The camera at the start of the shutter interval, which the motion blur pass compares with.
+  // The camera at the start of the shutter interval, which the motion blur and velocity passes compare with.
   previousCamera: DRAWN,
-  // The parts' motion for the object blur, which reads the object ID pass.
-  objectMotion: refuse('object motion blur requires WebGL2 (#4364)', isEmpty),
+  previousViewProjection: DRAWN,
+  previousMatrices: DRAWN,
+  // Per-object motion deltas for object motion blur and the velocity pass (src/glaze-webgpu-motion-blur.js, #4364).
+  objectMotion: DRAWN,
   environment: DRAWN,
   effects: DRAWN,
-  // render() draws no pass into the canvas, objectId included: read ids with await renderer.readObjectIds(frame) instead.
-  pass: refuse('render passes require WebGL2; read object ids with await renderer.readObjectIds(frame) (#4364)', isEmpty),
-  passDepthRange: refuse('render passes require WebGL2 (#4364)', isEmpty),
-  emissionMaskPass: refuse('render passes require WebGL2 (#4364)'),
+  // Built-in render passes (src/glaze-webgpu-passes.js, #4364).
+  pass: DRAWN,
+  passDepthRange: DRAWN,
+  passFloat: DRAWN,
+  emissionMaskPass: DRAWN,
   fade: DRAWN,
   wind: refuse('wind requires WebGL2 (#4363)', isEmpty),
   loop: refuse('seamless loops require WebGL2 (#4363)', isEmpty),
