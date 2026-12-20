@@ -24,6 +24,8 @@ import { parseCube } from '../src/view-transform.js';
 import { installRenderPasses } from '../src/render-passes.js';
 import { installObjectMotionBlur, packObjectMotion, sampleWorldMatrices } from '../src/object-motion-blur.js';
 import { withWireframe } from '../src/wireframe-pass.js';
+import { applyWaterReflection, attachWaterReflection, attachWetMirror, wetMirrorSurface } from '../src/water-reflection.js';
+import { registerPuddleMask } from '../src/wetness-puddles.js';
 import '../src/linear-output-shader.js';
 import '../src/hair-shader.js';
 import { createFloatOutput, readFloatPixels } from '../src/float-output.js';
@@ -626,16 +628,38 @@ function applyLiveStep(renderer, parts, liveStep) {
   }
 }
 
+function parityPuddleMask() {
+  const width = 64;
+  const height = 64;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let row = 0; row < height; row++) {
+    for (let column = 0; column < width; column++) {
+      const dx = (column / (width - 1)) - 0.5;
+      const dy = (row / (height - 1)) - 0.5;
+      const value = Math.max(0, Math.min(255, Math.round((1 - Math.hypot(dx * 1.4, dy * 1.4)) * 255)));
+      const offset = (row * width + column) * 4;
+      data[offset] = value;
+      data[offset + 1] = value;
+      data[offset + 2] = value;
+      data[offset + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
 async function parityRender({ recipe, lookData, backend, width, height, time, textures, patch, warmup }) {
   await loadAllAgentSceneModules();
   registerLookData(lookData);
+  if (patch?.puddleMaskId) registerPuddleMask(patch.puddleMaskId, parityPuddleMask());
   const scene = buildScene(recipe, time);
   const surfaceParts = textures ? applyParityTextures(scene.parts, textures) : scene.parts;
   const clayParts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
-  const parts = patch ? applyParityPatch(clayParts, patch) : clayParts;
+  const patchedParts = patch ? applyParityPatch(clayParts, patch) : clayParts;
+  const reflected = patch?.waterReflection ? applyWaterReflection(patchedParts) : null;
+  const parts = reflected ? reflected.parts : patchedParts;
   const placement = agentGroundPlacement(scene.parts, scene.environment);
   const baseOptions = rendererOptionsFor(scene, parts, placement);
   const options = {
@@ -659,6 +683,8 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
     ? await createWebGl2Renderer(canvas, parts, options, frame, needsObjectMotion)
     : await createGlazeRenderer(canvas, parts, { ...options, backend });
   try {
+    if (reflected?.surface) attachWaterReflection(renderer, reflected.surface);
+    else if (wetMirrorSurface(parts)) attachWetMirror(renderer, parts);
     if (frame.pass !== undefined || needsObjectMotion) installRenderPasses(renderer);
     if (needsObjectMotion) {
       const current = sampleWorldMatrices(parts);

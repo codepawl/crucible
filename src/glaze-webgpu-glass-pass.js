@@ -561,7 +561,7 @@ export class WebGpuGlassPass {
    * Draws behind-glass additive batches into the opaque pass, ends it, runs depth/back-face helpers,
    * draws glass, liquid and foam, and returns the open render pass for post-glass blended/additive draws.
    */
-  follow(opaquePass, encoder, { resolveTarget, keepDepth, frameBindGroup, frame = null, environment = null, blendState = null }) {
+  follow(opaquePass, encoder, { resolveTarget, keepDepth, frameBindGroup, frame = null, environment = null, blendState = null, storeOp = 'discard' }) {
     const renderer = this.renderer;
     const width = renderer.targetWidth;
     const height = renderer.targetHeight;
@@ -628,7 +628,7 @@ export class WebGpuGlassPass {
     const openTargetPass = (finalPass, targetView, timestampWrites) => {
       const depthStoreOp = finalPass ? (keepDepth ? 'store' : 'discard') : 'store';
       const colorAttachment = renderer.samples > 1
-        ? { view: renderer.msaaColorView, resolveTarget: targetView, loadOp: 'load', storeOp: finalPass ? 'discard' : 'store' }
+        ? { view: renderer.msaaColorView, resolveTarget: targetView, loadOp: 'load', storeOp: finalPass ? storeOp : 'store' }
         : { view: targetView, loadOp: 'load', storeOp: 'store' };
       return encoder.beginRenderPass({
         label: finalPass ? 'glaze-webgpu-glass-pass' : 'glaze-webgpu-glass-layer-pass',

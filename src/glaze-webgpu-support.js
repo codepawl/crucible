@@ -157,7 +157,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   // The pattern description itself draws nothing: it is baked into the texture fields (map, normalMap, layerMaps and the others,
   // src/material-patterns.js) and box mapping, and each of those is checked on its own.
   pattern: IGNORED,
-  contactFoam: refuse('contact foam needs the blended water WebGPU does not draw yet (#4364)'),
+  // Contact foam on blended water reads the resolved opaque scene (src/glaze-webgpu-water.js, #4364).
+  contactFoam: DRAWN,
   depthTest: refuse('depthTest must be true or false (#4363)', value => isEmpty(value) || typeof value === 'boolean'),
   detailNormalMap: DRAWN,
   detailNormalScale: DRAWN,
@@ -200,7 +201,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   transmissionMap: DRAWN,
   waterGlint: DRAWN,
   waterRamp: DRAWN,
-  waterReflection: refuse('water reflection needs the mirror pass WebGPU does not draw yet (#4364)'),
+  // Planar water reflection mirror pass (src/glaze-webgpu-water-reflection.js, #4364).
+  waterReflection: DRAWN,
   wear: DRAWN,
   windScale: refuse('windScale requires a finite number (#4363)', value => isEmpty(value) || isValidWindNumber(value)),
 });
@@ -321,7 +323,8 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   fade: DRAWN,
   wind: refuse('wind requires a finite number (#4363)', value => isEmpty(value) || isValidWindNumber(value)),
   loop: refuse('frame.loop requires a valid { seconds, effects } object (#4363)', value => isEmpty(value) || isValidLoop(value)),
-  reflectionTarget: refuse('water reflection targets require WebGL2 (#4364)', isEmpty),
+  // Planar water reflection target drawn by attachWaterReflection (src/glaze-webgpu-water-reflection.js, #4364).
+  reflectionTarget: DRAWN,
   outputFramebuffer: refuse('output framebuffers require WebGL2 (#4364)', isEmpty),
   linearOutput: DRAWN,
   monochrome: DRAWN,
@@ -407,10 +410,9 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   shadowCascades: IGNORED,
   // The agent scene turns keyAffects and each light's `affects` into material.lightMask before the renderer sees the parts; WebGL2 reads no more.
   keyAffects: IGNORED,
-  // Wet ground draws on WebGPU (src/glaze-webgpu-wetness-wgsl.js). Standing water stays on WebGL2: it mirrors the scene through the
-  // planar wet mirror (src/water-reflection.js), which WebGPU does not draw.
+  // Wet ground and standing-water puddles draw on WebGPU (src/glaze-webgpu-wetness-wgsl.js, src/glaze-webgpu-puddles.js, #4363, #4364).
   wetness: DRAWN,
-  puddles: refuse('puddles (standing water that mirrors the scene) require WebGL2 (#4363)', isEmpty),
+  puddles: DRAWN,
 });
 
 function checkFields(subject, rules, kind, reasons, label, maxAnisotropy, secondUv, deviceFeatures) {
@@ -492,8 +494,6 @@ function sampledCrowd(part) {
 }
 
 function checkPart(part, reasons, mode, maxAnisotropy, deviceFeatures) {
-  // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque or additive water (#4364).
-  if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
   const wearReason = wearRefusal(part);
   if (wearReason) reasons.push(`${wearReason} (#4363)`);
   const groundReason = groundDetailRefusal(part?.material);

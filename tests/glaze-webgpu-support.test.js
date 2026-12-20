@@ -85,24 +85,22 @@ test('every environment key the renderer, the lighting state and the recipe reso
   assertClassified('environment keys', names, WEBGPU_ENVIRONMENT_RULES);
 });
 
-test('environments carrying puddles are refused while frameOverlay is allowed', () => {
-  for (const environment of [{ wetness: 0.5, puddles: { coverage: 0.3 } }, { puddles: { coverage: 0.3, from: 'height' } }, { puddles: { coverage: 0.3 } }]) {
+test('environments carrying puddles and frameOverlay draw on WebGPU', () => {
+  for (const environment of [{ wetness: 0.5, puddles: { coverage: 0.3 } }, { puddles: { coverage: 0.3, from: 'height' } }, { wetness: 0.8, puddles: { coverage: 0.5, from: 'cavity' } }, { wetness: 0.8, puddles: { coverage: 0.5, from: 'mask', mask: 'a'.repeat(64) } }]) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { environment });
-    assert.equal(verdict.supported, false, Object.keys(environment).join());
-    assert.match(verdict.reason, /\(#\d{4}\)$/);
+    assert.equal(verdict.supported, true, JSON.stringify(environment));
   }
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { frameOverlay: { text: [{ text: 'TITLE' }] } } }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { fogDensity: 0.02, fogColor: [0.4, 0.5, 0.6], wetness: 0, sky: {} } }).supported, true);
 });
 
-test('wet ground draws on WebGPU and standing water stays on WebGL2 (#4363)', () => {
+test('wet ground and standing-water puddles draw on WebGPU (#4363)', () => {
   for (const wetness of [0.2, 0.5, 1]) {
     assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { wetness } }).supported, true, String(wetness));
     assert.equal(supportsWebGpuGlazeFrame({ environment: { wetness } }).supported, true, String(wetness));
   }
   const puddled = supportsWebGpuGlazeFrame({ environment: { wetness: 0.8, puddles: { coverage: 0.5 } } });
-  assert.equal(puddled.supported, false);
-  assert.match(puddled.reason, /puddles .*\(#4363\)$/);
+  assert.equal(puddled.supported, true);
 });
 
 test('a rainy frame stays on WebGL2, which draws the streaks, the splashes and the wet ground they make (#4363)', () => {
@@ -237,19 +235,17 @@ test('materials, parts and environments outside the allowlist are refused', () =
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], liquid: { thickness: 0.8, ior: 1.33 } }).supported, true);
 });
 
-test('opaque water draws on WebGPU, and the water features it does not draw yet are refused with #4364', () => {
+test('opaque water, blended refractive water, contact foam and planar water reflections draw on WebGPU (#4364)', () => {
   const water = { ...plainPart.material, tag: 'water', waterPreset: 'sea', absorption: [0.4, 0.06, 0.02], turbidity: 0.4, ripples: { strength: 0.6 }, foamEdge: 'hard', foamWidth: 1.2, foamColor: [1, 0.9, 0.8], foamVeins: { amount: 0.5 }, waterRamp: { colors: ['#000000', '#ffffff'] }, waterGlint: { sparkle: { density: 0.3 } } };
   assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material: water }]), { supported: true, reasons: [], reason: null });
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], target: [0, 0, 0], time: 2, waterRipple: [1, 0, 2], rippleTime: 1.5 }).supported, true);
   const litWater = { ...water, caustics: { intensity: 2, speed: 1, scale: 0.5, depthFade: 0.25 } };
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: litWater }]).supported, true);
-  const refused = [{ contactFoam: {} }, { waterReflection: {} }, { alphaMode: 'blend', opacity: 0.6 }];
-  for (const extra of refused) {
+  for (const extra of [{ contactFoam: { width: 10 } }, { waterReflection: true }, { alphaMode: 'blend', opacity: 0.6 }]) {
     const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...water, ...extra } }]);
-    assert.equal(verdict.supported, false, Object.keys(extra)[0]);
-    assert.match(verdict.reason, /\(#4364\)$/, Object.keys(extra)[0]);
+    assert.equal(verdict.supported, true, Object.keys(extra)[0]);
   }
-  assert.match(supportsWebGpuGlazeFrame({ reflectionTarget: {} }).reason, /\(#4364\)$/);
+  assert.equal(supportsWebGpuGlazeFrame({ reflectionTarget: {} }).supported, true);
 });
 
 test('the ported texture maps are allowed and a descriptor WebGPU cannot match is refused with #4360', () => {
@@ -360,7 +356,7 @@ test('a reflection probe draws on WebGPU and a malformed one is refused with #43
 });
 
 test('frames carrying fields the WebGPU renderer does not read are refused', () => {
-  for (const field of ['wind', 'reflectionTarget', 'outputFramebuffer']) {
+  for (const field of ['wind', 'outputFramebuffer']) {
     const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], [field]: {} });
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);

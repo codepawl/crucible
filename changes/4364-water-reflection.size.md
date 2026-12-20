@@ -1,0 +1,3 @@
+- entry:glaze-webgpu: Adds WebGPU standing-water puddles, extended mirror/puddle frame layouts, and post-target wiring.
+- entry:glaze-webgpu+lazy: Adds the lazy planar water reflection module and blended water refraction with contact foam.
+- entry:crucible-scene+lazy: Pulls the new WebGPU water reflection, refractive water, contact foam, and puddle modules through glaze-webgpu.

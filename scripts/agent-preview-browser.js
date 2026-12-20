@@ -1081,7 +1081,6 @@ function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts =
   if (scene.environment.lines) return 'line art draws on WebGL2';
   if (scene.postPasses?.length) return 'user passes run on WebGL2';
   if (scene.pixelGrid) return 'the pixel grid draws on WebGL2';
-  if (agentSceneModuleLoaded('waterReflection') && agentSceneModule('waterReflection').wetMirrorSurface(scene.parts)) return 'the wet-ground mirror draws on WebGL2';
   if (scene.exportRecipe?.().nodes?.some(node => node.blend !== undefined)) return 'mesh blend draws on WebGL2';
   return null;
 }
@@ -1123,6 +1122,9 @@ function initializeWebGpuRenderer(scene, options) {
   if (canvasContext && canvasContext !== 'webgpu') resetCanvas();
   canvasContext = 'webgpu';
   const renderer = createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), { ...sceneRendererOptions(scene, options), viewTransform: scene.environment.viewTransform });
+  if (agentSceneModuleLoaded('waterReflection')) {
+    agentSceneModule('waterReflection').attachWetMirror(renderer, scene.parts);
+  }
   return installCoplanarDiagnostics(renderer, null, coplanarCarryFor(scene));
 }
 
