@@ -31,7 +31,7 @@ export function drawsHeightParallax(material) {
  * The reason a material's relief is not drawn as WebGL2 draws it, or null. Where WebGL2 throws (box mapping, a tag with its own surface, a
  * non-linear map, alphaMode mask, a value out of range) the scene cannot draw there either, so WebGPU refuses it and the error stays WebGL2's.
  */
-export function heightParallaxRefusal(material) {
+export function heightParallaxRefusal(material, maxAnisotropy) {
   if (isEmpty(material)) return null;
   const hasHeightFields = !isEmpty(material.heightMap) || !isEmpty(material.heightScale) || !isEmpty(material.heightFade) || !isEmpty(material.heightSteps);
   if (!hasHeightFields) return null;
@@ -45,7 +45,7 @@ export function heightParallaxRefusal(material) {
   if (material.boxMapScale > 0 || NON_STANDARD_TAGS.includes(material.tag)) return 'a height map on a box-mapped, unlit or procedural material is an error on WebGL2 (#4360)';
   if (material.heightMap.colorSpace !== 'linear') return 'a height map that is not a linear texture is an error on WebGL2 (#4360)';
   if (material.alphaMode === 'mask') return 'a height map with alphaMode mask is an error on WebGL2 (#4360)';
-  return materialMapRefusal(material.heightMap);
+  return materialMapRefusal(material.heightMap, maxAnisotropy);
 }
 
 /** The four floats of the height block: [depth, fade distance, steps, flag]; the flag is 0 when the material draws no relief. */
