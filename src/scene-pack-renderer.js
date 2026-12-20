@@ -12,7 +12,7 @@ const DEFAULT_MAXIMUM_TEXTURE_SIZE = 8192;
 const defaultModules = Object.freeze({
   loadPolicy: () => import('./device-policy.js'),
   loadSupport: () => import('./glaze-webgpu-support.js'),
-  loadWebGpuRenderer: () => import('./glaze-webgpu.js'),
+  loadWebGpuRenderer: () => import('./glaze-webgpu-renderer.js'),
   loadWebGl2Renderer: () => import('./renderer.js'),
 });
 

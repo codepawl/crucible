@@ -1,23 +1,6 @@
 - entry:nature: The optional waterfall builder creates reusable GPU morph targets and material hooks for falling water, foam and spray.
-- entry:glaze-webgpu: The optional WebGPU addon includes a wave compute pipeline and water optics shader.
-- entry:glaze-webgpu: Particle emission and surface reconstruction run in two optional compute passes.
 - entry:nature: Add a cross-section solver for steady channel discharge.
-- entry:glaze-webgpu: Support elongated impact regions and foam transport per layer.
 - entry:nature: Extract wet spans and sample waterfall edges from terrain grids.
-- entry:glaze-webgpu: Match particle launches to curved rock edges and weighted outlet discharge.
 - entry:nature: Calculate shelf velocities from energy head, slope and discharge.
-- entry:glaze-webgpu: Add optional three-dimensional grid advection, pressure projection and particle feedback.
-- entry:glaze-webgpu: Transfer marker momentum and pressure corrections between FLIP particles and grid faces.
-- entry:glaze-webgpu: Add WGSL kernels for FLIP density and surface slope.
-- entry:glaze-webgpu: Reconstruct surface nets in compute passes and draw indexed geometry from GPU buffers.
-- entry:glaze-webgpu: Add density sampling, exit refinement and triangle traversal for refracted rays.
-- entry:glaze-webgpu: Add adaptive marker support, repeated reflection and impact driven splash compute passes.
-- entry:glaze-webgpu: Add optional swept face contacts and damped float response for spray.
-- entry:glaze-webgpu: Add surface sampling, bead motion and queued wave impulses.
-- entry:glaze-webgpu: Add optional liquid force passes and bead oscillation.
-- entry:glaze-webgpu: Include triangle voxelization, density masking and conservative surface film transport.
-- entry:glaze-webgpu: Index static triangles and share swept contacts with marker, spray and mesh passes.
-- entry:glaze-webgpu: Include mesh pressure sampling and directional surface reconstruction.
-- entry:glaze-webgpu: Include the optional local pressure solve and particle trajectory sampling.
-- entry:glaze-webgpu: Add the optional second pressure split and upstream particle search.
-- entry:glaze-webgpu: Rebuild the occupied cell map and check lateral samples and surface edges against triangles.
+- entry:glaze-webgpu: Expose the FLIP solver, adaptive pressure and mesh contacts through the optional WebGPU addon.
+- entry:glaze-webgpu+lazy: Include water shaders with explicit addon imports while keeping the embedded scene renderer separate.
