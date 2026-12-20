@@ -1,3 +1,4 @@
+import { solidLayerBound } from './primitive-depth.js';
 import { sheetOrder } from './flush-sheet-order.js';
 import { fitsLayerWork, layerBudget } from './flush-budget.js';
 import { mat4 } from 'gl-matrix';
@@ -96,6 +97,7 @@ export function layerPlan(renderer, frame) {
       return { reason: 'WebGPU depth layers need a smaller frame or fewer glass bodies. Use WebGL2 (#4378).' };
     }
   }
+  bound = solidLayerBound(sorted, bound);
   if (bound > 16 && !sorted.some(batch => batch.deformed || batch.parts.some(part => part.crowd))) {
     let projection = renderer.viewProjection;
     if (frame) {
@@ -104,7 +106,7 @@ export function layerPlan(renderer, frame) {
       applyProjection(projection, renderer.withFittedNear({ projection: 'perspective', ...frame }), width / height, { world: renderer.world });
       mat4.multiply(projection, projection, view);
     }
-    bound = projectedLayerBound(sorted, projection, width, height);
+    bound = Math.min(bound, projectedLayerBound(sorted, projection, width, height));
   }
   if (rows || renderer.frameFlush.exactLayers || renderer.frameFlush.mode === 'accurate') {
     const triangles = sorted.reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);

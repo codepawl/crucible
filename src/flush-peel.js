@@ -1,3 +1,4 @@
+import { solidLayerBound } from './primitive-depth.js';
 import { dualPeel, DUAL_SEARCH } from './flush-dual.js';
 import { drawSheets, sheetOrder } from './flush-sheet-order.js';
 import { fitsLayerWork, layerBudget } from './flush-budget.js';
@@ -106,10 +107,58 @@ function layerTexture(gl, width, height) {
   return texture;
 }
 
+// Hold at most one pair per renderer. Resizing, changing strip size or
+// dropping the transparent pass releases the old storage.
+function releaseLayers(renderer) {
+  renderer.peelTargets?.dispose();
+  renderer.peelTargets = null;
+}
+
+function layerTargets(renderer, width, rows, tree) {
+  const gl = renderer.context;
+  let targets = renderer.peelTargets;
+  if (!targets || targets.width !== width || targets.rows !== rows || Boolean(targets.rays) !== Boolean(tree)) {
+    releaseLayers(renderer);
+    const frame = gl.createFramebuffer();
+    const depth = gl.createRenderbuffer();
+    const textures = [layerTexture(gl, width, rows), layerTexture(gl, width, rows)];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT32F, width, rows);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    renderer.renderTargets?.record('peelLayers', { width, height: rows, format: 'RGBA8', layers: 2 });
+    renderer.renderTargets?.record('peelDepth', { width, height: rows, format: 'DEPTH_COMPONENT32F' });
+    const rays = tree ? gl.createTexture() : null;
+    targets = { width, rows, frame, textures, rays, dispose() {
+      renderer.renderTargets?.release('peelLayers', 'peelDepth');
+      gl.deleteFramebuffer(frame);
+      gl.deleteRenderbuffer(depth);
+      for (const texture of textures) gl.deleteTexture(texture);
+      if (rays) gl.deleteTexture(rays);
+    } };
+    renderer.peelTargets = targets;
+  }
+  if (tree) {
+    gl.bindTexture(gl.TEXTURE_2D, targets.rays);
+    // Indirect light samples advance in place even while the tree is static.
+    if (targets.tree !== tree || targets.samples !== tree[8]) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1024, tree.length / 4096, 0, gl.RGBA, gl.FLOAT, tree);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      targets.tree = tree;
+      targets.samples = tree[8];
+    }
+  }
+  return targets;
+}
+
 export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const glass = renderer.frameDraws.glass;
   const additive = lights.filter(batch => !batch.throughGlass);
-  if (!batches.length && !glass && !additive.length) return true;
+  if (!batches.length && !glass && !additive.length) {
+    releaseLayers(renderer);
+    return true;
+  }
   const gl = renderer.context;
   const { width, height } = renderer.canvas;
   const pixels = width * height;
@@ -124,6 +173,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   if (!glass && (triangles > budget || triangles > 512 || required > renderer.memoryBudgetMiB * 1048576)) {
     const ordered = sheetOrder(renderer, surfaces);
     if (ordered) {
+      releaseLayers(renderer);
       drawSheets(renderer, ordered);
       renderer.depthReport.layers = { bound: triangles, limit: triangles, block: 0, ordered: ordered.length };
       const bypass = lights.filter(batch => batch.throughGlass);
@@ -138,6 +188,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const striped = rows < height;
   let reuseBackground = false;
   if (!phase || rows < 1) {
+    releaseLayers(renderer);
     incomplete('transparent layer storage');
     if (glass) drawGlass(0);
     return false;
@@ -150,30 +201,25 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const savedReplay = gl.getParameter(gl.TEXTURE_BINDING_2D);
   gl.activeTexture(gl.TEXTURE0 + unit - 2);
   const savedRays = gl.getParameter(gl.TEXTURE_BINDING_2D);
-  const rays = glass && tree ? gl.createTexture() : null;
-  if (rays) {
-    gl.bindTexture(gl.TEXTURE_2D, rays);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1024, tree.length / 4096, 0, gl.RGBA, gl.FLOAT, tree);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  }
-  gl.activeTexture(gl.TEXTURE0 + unit);
   const destination = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
   const depthFunc = gl.getParameter(gl.DEPTH_FUNC);
   const reversed = depthFunc === gl.GREATER;
   const dither = gl.isEnabled(gl.DITHER);
   const previousRenderbuffer = gl.getParameter(gl.RENDERBUFFER_BINDING);
-  const frame = gl.createFramebuffer();
-  const depth = gl.createRenderbuffer();
-  const textures = [layerTexture(gl, width, rows), layerTexture(gl, width, rows)];
+  const { frame, textures } = layerTargets(renderer, width, rows, tree);
+  if (!tree) gl.bindTexture(gl.TEXTURE_2D, savedRays);
+  gl.activeTexture(gl.TEXTURE0 + unit);
   const viewport = striped && gl.getParameter(gl.VIEWPORT);
   const scissor = striped && gl.getParameter(gl.SCISSOR_BOX);
   const scissored = striped && gl.isEnabled(gl.SCISSOR_TEST);
   const empty = new Float32Array(4);
   const far = new Float32Array([reversed ? 1 : 0]);
-  const readback = accurate ? new Uint8Array(width * rows * 4) : null;
-  const limit = accurate ? triangles : budget;
-  renderer.depthReport.layers = { bound: triangles, limit, block: 1, rows };
+  const bound = solidLayerBound(surfaces, triangles);
+  const limit = accurate ? bound : Math.min(budget, bound);
+  // A synchronous readback at layer zero only pays off if there are
+  // enough later passes to skip. A proven short stack needs no probe.
+  const readback = accurate && (limit > 8 || !fitsLayerWork(limit, triangles, draws)) ? new Uint8Array(width * rows * 4) : null;
+  renderer.depthReport.layers = { bound, limit, block: 1, rows };
   if (glass?.rayExits) renderer.depthReport.layers.rayExits = true;
   // throughGlass lights deliberately bypass attenuation and remain in the final light pass.
   let kept = 0;
@@ -253,7 +299,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
       gl.clearBufferfv(gl.COLOR, 0, empty);
       gl.clearBufferfv(gl.DEPTH, 0, far);
       draw(layer ? 2 : 1);
-      if (accurate && layer % 8 === 0) {
+      if (readback && layer % 8 === 0) {
         gl.readPixels(0, 0, width, count, gl.RGBA, gl.UNSIGNED_BYTE, readback);
         if (gl.getError() !== gl.NO_ERROR) throw new Error('Cannot read a transparency layer. Reduce resolution or select realtime.');
         if (!new Uint32Array(readback.buffer, 0, width * count).some(Boolean)) return;
@@ -270,7 +316,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
       gl.bindTexture(gl.TEXTURE_2D, textures[layer % 2]);
       draw(layer ? 3 : 5);
     }
-    if (limit < triangles && (round == null || round + 1 === limit)) {
+    if (limit < bound && (round == null || round + 1 === limit)) {
       // Realtime retains all remaining fragments using the normal sorted blend.
       if (y === 0) incomplete('transparent layer limit');
       gl.activeTexture(gl.TEXTURE0 + unit);
@@ -280,16 +326,13 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   }
   try {
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT32F, width, rows);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
     gl.uniform1i(uniform('previousLayer'), unit);
     gl.uniform1i(uniform('nearerSign'), reversed ? 1 : -1);
     gl.uniform1i(uniform('tieSteps'), renderer.samples > 1 ? 2 : 0);
     gl.uniform1i(uniform('replayLayer'), unit - 1);
     const dualBytes = Math.ceil(limit / 2) * pixels * 8;
     const spare = (renderer.memoryBudgetMiB ?? Infinity) * 1048576 - required;
-    if (!glass && !striped && limit === triangles && limit >= 48 && limit <= 256 &&
+    if (!glass && !striped && limit === bound && limit >= 48 && limit <= 256 &&
         dualBytes <= Math.min(spare, 64 * 1048576) && gl.getExtension('EXT_color_buffer_float') && gl.getExtension('EXT_float_blend')) {
       renderer.depthReport.layers.dual = true;
       dualPeel(gl, width, height, limit, unit, draw, composite);
@@ -322,11 +365,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     gl.bindTexture(gl.TEXTURE_2D, saved);
     gl.activeTexture(gl.TEXTURE0 + unit - 2);
     gl.bindTexture(gl.TEXTURE_2D, savedRays);
-    if (rays) gl.deleteTexture(rays);
     gl.activeTexture(active);
     gl.bindRenderbuffer(gl.RENDERBUFFER, previousRenderbuffer);
-    gl.deleteFramebuffer(frame);
-    gl.deleteRenderbuffer(depth);
-    for (const texture of textures) gl.deleteTexture(texture);
   }
 }

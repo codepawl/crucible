@@ -6,7 +6,7 @@ import { depthLayerOf, frameFlushes, MAXIMUM_FLUSH_RANK, setFlushOrder } from '.
 import { worldPositionsOf } from './posed-bounds.js';
 import { skinPositionsDualQuaternion } from './skinning-dual-quaternion.js';
 import { drawRuns, framePositions, sampleCrowd, splitInstances } from './flush-frame.js';
-import { rankIslands } from './flush-islands.js';
+import { contactRanks } from './flush-static.js';
 import { capturePositions, layerShader, peelLayers, startDepthProgram } from './flush-peel.js';
 import { DEFORMING_TAGS } from './flush-search.js';
 import { isLiveGeometry } from './live-geometry.js';
@@ -202,14 +202,13 @@ function commands(renderer, frame, ranked, accurate, incomplete, passMode, exact
 export function activateDepthMode(parts, mode, report = () => {}, measure, exactLayers = false) {
   const accurate = mode === 'accurate';
   const rayTree = cachedGlassTree(accurate);
+  const ranks = contactRanks(accurate);
   for (const part of parts) setFlushOrder(part, null);
   function resolve(renderer, frame, environment, passMode) {
     if (renderer.benchmark) return null;
     const notes = [];
     const views = measuredViews(renderer, frame, environment, measure, accurate, notes);
-    const resolved = rankIslands(views, accurate, notes);
-    const ranked = new Map();
-    for (const [view, values] of resolved) ranked.set(view.source, values);
+    const ranked = ranks(views, notes);
     const result = { ranked: ranked.size, leftovers: notes };
     report(result);
     renderer.depthReport = result;

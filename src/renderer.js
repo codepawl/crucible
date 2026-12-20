@@ -2522,6 +2522,7 @@ export class CrucibleRenderer {
   }
 
   releaseFrameTargets() {
+    this.peelTargets?.dispose();
     // The fog step may have left one of the textures deleted below on a mipmapped filter; binding it later is INVALID_OPERATION (1282, #2205).
     this.mipmappedTexture = null;
     for (const framebuffer of [this.multisampleFramebuffer, this.resolveFramebuffer]) if (framebuffer) this.backend.deleteFramebuffer(framebuffer);
@@ -2536,9 +2537,8 @@ export class CrucibleRenderer {
     this.passSupport?.releaseTargets(this.context);
     for (const stage of this.postStages ?? []) stage.releaseTargets(this.context);
     if (this.localVolumeComposite) requireFeatureCode('volumeFog').support.releaseLocalVolumeComposite(this, false);
-    this.multisampleFramebuffer = this.resolveFramebuffer = this.multisampleColor = this.multisampleDepth = this.frameTexture = this.depthTexture = null;
-    this.allocatedTargetWidth = 0;
-    this.allocatedTargetHeight = 0;
+    this.multisampleFramebuffer = this.resolveFramebuffer = this.multisampleColor = this.multisampleDepth = this.frameTexture = this.depthTexture = this.peelTargets = null;
+    this.allocatedTargetWidth = this.allocatedTargetHeight = 0;
   }
 
   releaseOcclusionTarget() {

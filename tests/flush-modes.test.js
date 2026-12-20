@@ -6,6 +6,12 @@ import { createAgentScene } from '../src/agent-scene.js';
 import { coplanarMode } from '../src/coplanar-overlap.js';
 import { carryFrameFlush, frameFlushes } from '../src/depth-layer.js';
 import { sheetOrder } from '../src/flush-sheet-order.js';
+import { box, sphere } from '../src/geometry.js';
+import { solidLayerBound } from '../src/primitive-depth.js';
+import { contactRanks } from '../src/flush-static.js';
+import { markLiveGeometry } from '../src/live-geometry.js';
+import { peelLayers } from '../src/flush-peel.js';
+import { RenderTargetLedger } from '../src/render-target-ledger.js';
 import { layerBudget } from '../src/flush-budget.js';
 import { cachedGlassTree, glassTree } from '../src/flush-glass-tree.js';
 import { crowdTransform } from '../src/flush-crowd-transform.js';
@@ -15,6 +21,128 @@ import { orderedRuns } from '../src/flush-mode.js';
 import { rankIslands, wideRanks } from '../src/flush-islands.js';
 import { layerPlan } from '../src/glaze-webgpu-layer-plan.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
+
+test('camera moves reuse contact ranks until a part or its geometry changes', () => {
+  const parts = [tile('wall', 0, 2), tile('film', 0, 1)];
+  const views = () => parts.map(source => ({ ...source, source }));
+  for (const accurate of [false, true]) {
+    const ranks = contactRanks(accurate);
+    const first = ranks(views(), []);
+    assert.equal(first.size, 1);
+    assert.equal(ranks(views(), []), first);
+    parts[1].matrix[12] = 10;
+    const moved = ranks(views(), []);
+    assert.equal(moved.size, 0);
+    parts[1].matrix[12] = 0;
+    const back = ranks(views(), []);
+    assert.equal(back.size, 1);
+    parts[1].material.doubleSided = !parts[1].material.doubleSided;
+    const sided = ranks(views(), []);
+    assert.notEqual(sided, back);
+    parts[1].depthLayer = (parts[1].depthLayer ?? 0) + 1;
+    const layered = ranks(views(), []);
+    assert.notEqual(layered, sided);
+    parts[1].geometry.indices = parts[1].geometry.indices.slice();
+    assert.notEqual(ranks(views(), []), layered);
+    const posed = views();
+    posed[0].geometry = { ...posed[0].geometry };
+    assert.notEqual(ranks(posed, []), ranks(posed, []));
+    const notes = [];
+    parts[1].matrix[0] = 0;
+    ranks(views(), notes);
+    assert.equal(notes[0].reason, 'collapsed-node');
+    notes[0].reason = 'edited';
+    const repeated = [];
+    ranks(views(), repeated);
+    assert.equal(repeated[0].reason, 'collapsed-node');
+    parts[1].matrix[0] = 1;
+    delete parts[1].depthLayer;
+  }
+});
+
+test('only rigid, unchanged convex primitives can bound transparent layers by facing', () => {
+  const part = { geometry: sphere(12, 8), material: {} };
+  const batch = { parts: [part], instanceCount: 1 };
+  const bound = () => solidLayerBound([batch], 192);
+  assert.equal(bound(), 1);
+  batch.cullMode = 'none';
+  assert.equal(bound(), 2);
+  batch.parts.push({ geometry: box(0), material: {} });
+  assert.equal(bound(), 192);
+  batch.instanceCount++;
+  assert.equal(bound(), 4);
+  part.geometry.positions[3] += 1;
+  assert.equal(bound(), 192);
+  part.geometry = box(0);
+  part.geometry.indices[0]++;
+  assert.equal(bound(), 192);
+  part.geometry = { ...sphere(8, 6) };
+  assert.equal(bound(), 192);
+  part.geometry = box(0.1);
+  assert.equal(bound(), 192);
+  part.geometry = box(0, 3, true);
+  assert.equal(bound(), 4);
+  batch.deformed = true;
+  assert.equal(bound(), 192);
+  batch.deformed = false;
+  part.material.tag = 'wind';
+  assert.equal(bound(), 192);
+  part.material.tag = 'surface';
+  assert.equal(bound(), 4);
+  markLiveGeometry(part.geometry);
+  assert.equal(bound(), 192);
+});
+
+test('WebGL2 reuses layer storage and refreshes changing indirect light samples', () => {
+  let uploads = 0;
+  let reads = 0;
+  let textures = 0;
+  const context = new Proxy({
+    getParameter: () => 16,
+    getUniformLocation: () => ({}),
+    isEnabled: () => false,
+    createTexture() {
+      textures++;
+      return {};
+    },
+    deleteTexture() { textures--; },
+    texImage2D() { uploads++; },
+    readPixels() { reads++; },
+    FRAMEBUFFER_COMPLETE: 1,
+    checkFramebufferStatus: () => 1,
+  }, { get: (target, name) => target[name] ?? (() => {}) });
+  const part = { geometry: box(0), material: {} };
+  const batch = { parts: [part], instanceCount: 1, indexCount: 36 };
+  const renderer = {
+    context, canvas: { width: 48, height: 32 }, renderTargets: new RenderTargetLedger(),
+    backend: { bindTextureUnit() {}, setRenderState() {} }, depthReport: {},
+    frameDraws: { glass: { batches: [batch], draw() {} }, rayTree: new Float32Array(4096) },
+  };
+  const draw = () => peelLayers(renderer, [], [], true, assert.fail);
+  draw();
+  const first = renderer.peelTargets;
+  draw();
+  assert.equal(renderer.peelTargets, first);
+  assert.equal(uploads, 1);
+  assert.equal(reads, 0);
+  assert.equal(textures, 3);
+  renderer.frameDraws.rayTree[8]++;
+  draw();
+  assert.equal(uploads, 2);
+  renderer.frameDraws.rayTree = new Float32Array(4096);
+  draw();
+  assert.equal(uploads, 3);
+  renderer.canvas.width = 64;
+  draw();
+  assert.notEqual(renderer.peelTargets, first);
+  assert.equal(textures, 3);
+  assert.equal(renderer.renderTargets.report().totalBytes, 64 * 32 * 12);
+  renderer.frameDraws = {};
+  draw();
+  assert.equal(renderer.peelTargets, null);
+  assert.equal(textures, 0);
+  assert.equal(renderer.renderTargets.report().totalBytes, 0);
+});
 
 function tile(name, x, size, side = 1) {
   const matrix = mat4.create();
