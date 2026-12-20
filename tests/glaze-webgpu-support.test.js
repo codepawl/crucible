@@ -130,11 +130,17 @@ test('each render pass has a WebGPU decision, including the composed wireframe p
   }
 });
 
-test('renderer tuning and specular refusals point to the renderer options issue', () => {
+test('renderer tuning refusals point to the renderer options issue', () => {
   for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'benchmark', 'shading', 'reversedDepth']) {
     assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4571\)$/, name);
   }
-  assert.match(WEBGPU_MATERIAL_RULES.specular.reason, /\(#4571\)$/);
+});
+
+test('nonmetallic specular strength, tint and index of refraction can use WebGPU', () => {
+  for (const specular of [0, 0.5, 1, 2, 4]) {
+    const material = { ...plainPart.material, specular, specularColor: [0.8, 0.4, 0.2], ior: 1.8 };
+    assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, true);
+  }
 });
 
 test('every refused entry names the issue that will port it', () => {
