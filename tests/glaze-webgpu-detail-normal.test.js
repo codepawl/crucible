@@ -41,7 +41,7 @@ test('detail can use UV1 alone or alongside a normal map on UV0', () => {
     { material: { ...material, detailNormalMap: { ...detailMap, uvChannel: 2 } } },
     { material: { ...material, heightMap: detailMap, heightScale: 0.05 } },
   ]) {
-    assert.match(supportsWebGpuGlazeScene([{ ...mesh, ...patch }]).reason, /#4360/);
+    assert.match(supportsWebGpuGlazeScene([{ ...mesh, ...patch }]).reason, /#4350/);
   }
 });
 
@@ -112,7 +112,7 @@ test('what WebGL2 rejects or WebGPU cannot match keeps its refusal (#4360)', () 
   for (const [name, material] of Object.entries(refused)) {
     const verdict = supportsWebGpuGlazeScene([part(material)]);
     assert.equal(verdict.supported, false, name);
-    assert.match(verdict.reason, /\(#4360\)$/, name);
+    assert.match(verdict.reason, /\(#4350\)$/, name);
   }
 });
 

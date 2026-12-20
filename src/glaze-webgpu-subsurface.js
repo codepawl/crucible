@@ -23,11 +23,9 @@ export function subsurfaceLobeValues(material) {
   return [...subsurfaceUniformValues(block), 0];
 }
 
-/** Why a scene with subsurface stays on WebGL2, or nothing. */
-export function webGpuSubsurfaceOptionRefusals(parts, options) {
-  if (!options.shadowCascades || !parts.some(part => part?.material?.subsurface?.weight > 0)) return [];
-  // WebGL2 keeps the full single sun map for the thickness when cascades light the scene; WebGPU shrinks it to one texel.
-  return ['subsurface with shadowCascades requires WebGL2 (#4363)'];
+/** Why a scene with subsurface stays on WebGL2, or nothing (cascades keep the single sun map for thickness). */
+export function webGpuSubsurfaceOptionRefusals() {
+  return [];
 }
 
 /**

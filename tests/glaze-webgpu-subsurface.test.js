@@ -5,6 +5,10 @@ import test from 'node:test';
 import { MOSS_INSTANCE_OFFSET, WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS, packWebGpuInstance } from '../src/glaze-webgpu-resources.js';
 import { INSTANCE_STRUCT_WGSL, createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 import { createWebGpuObjectIdShader } from '../src/glaze-webgpu-object-id.js';
+import { createCascadedShadows } from '../src/cascaded-shadows.js';
+import { createGlazeRenderer } from '../src/glaze-webgpu-renderer.js';
+import { resetSharedWebGpuDevice } from '../src/webgpu-device.js';
+import { createMockWebGpuEnvironment, installMockNavigator } from './helpers/webgpu-mock.js';
 import {
   SUBSURFACE_INSTANCE_FLOATS,
   SUBSURFACE_INSTANCE_OFFSET,
@@ -71,11 +75,32 @@ test('the subsurface light takes the constants and the thickness fetches of the 
   assert.match(SUBSURFACE_WGSL, /abs\(frame\.lightProjection\[2\]\[2\]\) \* 0\.5/);
 });
 
-test('subsurface draws on WebGPU, except beside shadow cascades, whose single sun map WebGPU shrinks', () => {
+test('subsurface draws on WebGPU including alongside shadow cascades (#4350)', () => {
   assert.deepEqual(supportsWebGpuGlazeScene([part({ color: [0.8, 0.5, 0.4], subsurface: skin })]), { supported: true, reasons: [], reason: null });
   const cascaded = supportsWebGpuGlazeScene([part({ subsurface: skin })], { shadowCascades: {} });
-  assert.equal(cascaded.supported, false);
-  assert.deepEqual(cascaded.reasons, ['subsurface with shadowCascades requires WebGL2 (#4363)']);
-  assert.deepEqual(webGpuSubsurfaceOptionRefusals([part({ subsurface: { weight: 0 } })], { shadowCascades: {} }), [], 'weight 0 reads no thickness');
-  assert.deepEqual(webGpuSubsurfaceOptionRefusals([part({ subsurface: skin })], {}), []);
+  assert.deepEqual(cascaded, { supported: true, reasons: [], reason: null });
+  assert.deepEqual(webGpuSubsurfaceOptionRefusals([part({ subsurface: { weight: 0 } })], { shadowCascades: {} }), []);
+  assert.deepEqual(webGpuSubsurfaceOptionRefusals([part({ subsurface: skin })], { shadowCascades: {} }), []);
+});
+
+test('subsurface with shadowCascades keeps the full single sun shadow map on WebGPU (#4350)', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const cascades = createCascadedShadows({ count: 3 });
+    const renderer = await createGlazeRenderer(mock.canvas, [{ ...part({ color: [0.8, 0.5, 0.4], subsurface: skin }), castShadow: true }], {
+      ground: false,
+      shadowCascades: cascades,
+    });
+    assert.equal(renderer.hasSubsurface, true);
+    assert.ok(renderer.shadowMapSize > 1, `expected full sun shadow map, got ${renderer.shadowMapSize}`);
+    renderer.render({ eye: [0, 1, 4], target: [0, 0, 0], up: [0, 1, 0], fov: 45 });
+    assert.ok(renderer.shadowMapSize > 1);
+    renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
 });

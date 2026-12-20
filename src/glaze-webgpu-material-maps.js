@@ -86,18 +86,18 @@ export function materialMapRefusal(descriptor, maxAnisotropy = MAXIMUM_ANISOTROP
   if (isEmpty(descriptor)) return null;
   const compressed = compressedDescriptorInfo(descriptor);
   if (compressed && (compressed.unsupported || (deviceFeatures && !deviceFeatures.has?.(compressed.format.feature)))) {
-    return 'precompressed (KTX2) texture images require WebGL2 when the format, size or device feature is unsupported (#4360)';
+    return 'precompressed (KTX2) texture images require WebGL2 when the format, size or device feature is unsupported (#4350)';
   }
-  if ((descriptor.uvChannel ?? 0) !== 0 && !(secondUv && descriptor.uvChannel === 1)) return 'this texture cannot use UV channel 1 on WebGPU (#4360)';
-  if (!isEmpty(descriptor.minFilter) && (!Number.isInteger(descriptor.minFilter) || !MIN_FILTERS[descriptor.minFilter])) return 'an unknown minFilter requires WebGL2 (#4360)';
-  if (!isEmpty(descriptor.magFilter) && ![9728, 9729].includes(descriptor.magFilter)) return 'an unknown magFilter requires WebGL2 (#4360)';
+  if ((descriptor.uvChannel ?? 0) !== 0 && !(secondUv && descriptor.uvChannel === 1)) return 'this texture cannot use UV channel 1 on WebGPU (#4350)';
+  if (!isEmpty(descriptor.minFilter) && (!Number.isInteger(descriptor.minFilter) || !MIN_FILTERS[descriptor.minFilter])) return 'an unknown minFilter requires WebGL2 (#4350)';
+  if (!isEmpty(descriptor.magFilter) && ![9728, 9729].includes(descriptor.magFilter)) return 'an unknown magFilter requires WebGL2 (#4350)';
   for (const wrap of [descriptor.wrapS, descriptor.wrapT]) {
-    if (!isEmpty(wrap) && (!Number.isInteger(wrap) || !WRAP_MODES[wrap])) return 'an unknown texture wrap mode requires WebGL2 (#4360)';
+    if (!isEmpty(wrap) && (!Number.isInteger(wrap) || !WRAP_MODES[wrap])) return 'an unknown texture wrap mode requires WebGL2 (#4350)';
   }
   // WebGL2 applies anisotropy only when both spatial filters are linear.
   // WebGPU also requires a linear mip filter for anisotropy above one.
   if (effectiveMinFilter(descriptor) === LINEAR_MIPMAP_NEAREST && descriptor.magFilter !== NEAREST && maxAnisotropy > 1) {
-    return 'LINEAR_MIPMAP_NEAREST with linear magnification needs maxAnisotropy 1 on WebGPU (#4360)';
+    return 'LINEAR_MIPMAP_NEAREST with linear magnification needs maxAnisotropy 1 on WebGPU (#4350)';
   }
   return null;
 }
