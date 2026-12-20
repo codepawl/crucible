@@ -184,7 +184,7 @@ export function cullHidden(grid, batch, selection) {
   if (isLiveGeometry(geometry)) return;
   // Prefer broad surfaces and simple panels. Avoid tracing intricate outlines
   // for every cluster of small leaves.
-  const source = batch.doubleSided && (batch.map || batch.indexCount <= 600) &&
+  const source = !batch.parts?.[0]?.material?.snippet && batch.doubleSided && (batch.map || batch.indexCount <= 600) &&
     batch.indexCount <= 300000 && outlines.get(geometry) !== null;
   if (!source && (!grid.active || batch.indexCount < 900)) return;
   const indices = selection.indices[0];

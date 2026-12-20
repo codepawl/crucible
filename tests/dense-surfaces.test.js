@@ -22,6 +22,22 @@ test('only large rigid opaque draws without material textures skip map work', ()
   ]) assert.equal(denseVariant({ ...batch, ...change }, 42), null);
 });
 
+test('dense draws in water scenes keep snippet, mirror and deformed batches on the full program', () => {
+  const renderer = {
+    program: 'main',
+    shaderFeatures: new Set(['normalMap', 'vertexColors', 'instanced', 'renderPass', 'morph', 'waterReflection', 'emissiveMap', 's123abcde']),
+  };
+  assert.ok(prepareDenseSurfaces(renderer));
+  const rigid = batchWithTags(0);
+  assert.equal(denseVariant(rigid, 42), 'lit');
+  assert.equal(drawDense(renderer, {}, batchWithTags(materialTags.unlit), {}, { fogUnlit: true }, 42), false);
+  for (const exception of [{ morph: {} }, { mapState: { 20: true } }, { parts: [{ material: { snippet: {} } }] }]) {
+    assert.equal(denseVariant({ ...rigid, ...exception }, 42), null);
+  }
+  renderer.shaderFeatures.add('unknown');
+  assert.equal(prepareDenseSurfaces(renderer), null);
+});
+
 test('specialized programs follow the source program, rebind each frame and restore state after failure', () => {
   const deleted = [];
   const bound = [];
@@ -37,6 +53,7 @@ test('specialized programs follow the source program, rebind each frame and rest
   cache.unlit = { program: 'unlit', bound: true };
   assert.throws(() => drawDense(renderer, cache, batchWithTags(0), {}, {}, 42), /draw failed/);
   assert.equal(renderer.uniforms, uniforms);
+  assert.equal(renderer.drawingDenseSurface, false);
   assert.deepEqual(bound, ['lit', 'main']);
   assert.equal(prepareDenseSurfaces(renderer), cache);
   assert.equal(cache.lit.bound || cache.unlit.bound, false);

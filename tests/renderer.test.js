@@ -104,6 +104,36 @@ test('shadowless parts form separate render batches and cannot change casting af
   assert.throws(() => groupParts([{ ...window, castShadow: 0 }]), /boolean/);
 });
 
+test('fixed shadow maps track writes to casters, including deferred writes', () => {
+  const tree = part('tree');
+  const { renderer } = retainedRenderer([tree]);
+  renderer.shadowBounds = { target: [0, 0, 0], extent: 12 };
+  renderer.updateParts([tree]);
+  assert.equal(renderer.shadowsDirty, true);
+  renderer.shadowsDirty = false;
+  renderer.updateParts([tree]);
+  assert.equal(renderer.shadowsDirty, false);
+  tree.matrix[12] = 3;
+  renderer.updateParts([tree], { shadows: false });
+  assert.equal(renderer.shadowsDirty, false);
+  renderer.updateParts([tree]);
+  assert.equal(renderer.shadowsDirty, true);
+});
+
+test('moving receivers only invalidate fitted shadows', () => {
+  const plant = part('plant');
+  plant.castShadow = false;
+  const { renderer, batch } = retainedRenderer([plant]);
+  batch.castShadow = false;
+  renderer.shadowBounds = { target: [0, 0, 0], extent: 12 };
+  renderer.updateParts([plant]);
+  assert.equal(renderer.shadowsDirty, false);
+  renderer.shadowBounds = {};
+  plant.matrix[13] = 2;
+  renderer.updateParts([plant]);
+  assert.equal(renderer.shadowsDirty, true);
+});
+
 function alphaPart(name, geometry, materialFields) {
   const base = part(name, geometry);
   return { ...base, material: { ...base.material, ...materialFields } };

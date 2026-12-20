@@ -1,3 +1,4 @@
+import { uploadChangedBatches } from './upload-changed-batches.js';
 import { bindSurfaceLights, prepareDenseSurfaces, drawDense, releaseDensePrograms } from './dense-surfaces.js';
 import { LIGHT_DATA_BLOCK, uniformBlockOf, disposeUniformBlocks } from './light-uniform-block.js';
 import { resolveBackground, clearColourFor } from './clear-colour.js';
@@ -2173,23 +2174,7 @@ export class CrucibleRenderer {
       this.updateBatches.add(batch);
     }
     this.partsMoveCount = (this.partsMoveCount ?? 0) + 1;
-    const backend = backendFor(this);
-    for (const batch of this.updateBatches) {
-      if (!batch.instanceDirty) continue;
-      backend.updateBuffer(batch.instanceBuffer, batch.instanceData);
-      batch.instanceDirty = false;
-      batch.instanceMoved = true;
-    }
-    for (const record of this.updateSkins) {
-      // Each texture record belongs to one pose and keeps its padded upload buffer.
-      const pose = record.pose;
-      record.data.set(pose.jointMatrices);
-      backend.uploadDataTexture2D(record.texture, { width: record.width, height: record.height, format: 'rgba32f', data: record.data });
-    }
-    for (const batch of this.batches ?? []) {
-      if (batch.morph && this.updateMorphs.has(batch.morph)) batch.morphWeights.set(batch.morph.weights);
-    }
-    if (shadows && parts.length > 0) this.shadowsDirty = true;
+    uploadChangedBatches(this, backendFor(this), parts.length, shadows);
     return parts.length;
   }
 
@@ -3120,7 +3105,7 @@ export class CrucibleRenderer {
       backend.uniform1f(this.uniforms.boxMapScale, batch.mapState[12]);
       backend.uniform1i(this.uniforms.boxMapAxis, batch.mapState[13]);
       if (this.shaderFeatures?.has('splat')) requireSplatSupport().bind(this, batch.splat);
-      layerTextureSupport.bind?.(this, batch.mapState, layers, batch);
+      if (!this.drawingDenseSurface) layerTextureSupport.bind?.(this, batch.mapState, layers, batch);
       this.bindHeightParallax(batch);
       this.bindBatchWind(batch);
       backend.uniform1f(this.uniforms.hasLightMap, batch.lightMapTexture ? 1 : 0);
@@ -3207,6 +3192,8 @@ export class CrucibleRenderer {
     if (frame.pass === undefined && !frame.reflectionTarget && (frame.environment?.localVolumes ?? this.environment?.localVolumes)?.length > 0) {
       this.localEmissionMaskReady = requireFeatureCode('volumeFog').support.drawEmissionMask(this, frame);
     }
+    // The nested emission mask, the mirror and the lit view each need their own material uniforms.
+    this.renderRevision = (this.renderRevision ?? 0) + 1;
     const { eye, target = [0, 1.2, 0], armorColor = [0.53, 0.39, 0.24], armorSurface = [0.88, 0.32], exposure = 1, inspection = false } = frame;
     const effects = resolveEffects(frame.effects);
     const environment = { lightDirection: [-3, 6, 4], fogColor: [0.35, 0.43, 0.43], fogDensity: 0.006, daylight: 1, explosionCenter: [0, 0, 0], ...this.environment, ...frame.environment };
@@ -3343,6 +3330,7 @@ export class CrucibleRenderer {
     backend.setRenderState({ sampleAlphaToCoverage: false, cullFace: true });
     backend.bindVertexArray(null);
     if (mirrorTarget) {
+      mirrorTarget.discardDepth?.();
       this.renderingPass = false;
       this.endGpuTiming();
       return;
