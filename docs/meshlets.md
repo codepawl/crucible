@@ -23,7 +23,7 @@ console.log(clusterCulling.getStats());
 - `buildGeometryMeshlets(geometry, options)`: splits a geometry of at least `minimumTriangles` (`4096` by default) into clusters of at most `maxVertices` (`64`) and `maxTriangles` (`124`), storing per-cluster bounding spheres and normal cones (`coneWeight`, default `0.5`). Returns `null` below `minimumTriangles` and caches by geometry.
 - `addMeshletsToDenseParts(parts, options)`: attaches `meshlets` to eligible rigid parts above `minimumTriangles`, reusing one build per shared geometry. Returns `parts` unchanged when no mesh reaches the threshold.
 - `cullMeshlets(meshlets, options)`: tests every cluster bounding sphere against the six normalized inward frustum planes and tests back-facing cones when uniform positive scale, single-sided rendering, and non-mirrored winding hold, coalescing consecutive visible clusters into merged draw ranges.
-- `createWebGpuMeshletCuller(device, meshlets)`: creates the `MESHLET_CULL_WGSL` `@compute` pipeline and `DrawIndexedIndirect` buffer for WebGPU renderers.
+- `createWebGpuMeshletCuller(device, meshlets)`: accepts a raw `GPUDevice` or a handle from `acquireDevice({ backend: 'webgpu' })`. It creates the `MESHLET_CULL_WGSL` `@compute` pipeline and `DrawIndexedIndirect` buffer for WebGPU renderers.
 - `installClusterCulling(renderer, options)`: hooks cluster culling onto a `CrucibleRenderer` (`WEBGL_multi_draw` when available, indexed draw fallback otherwise) and returns `{ getStats, setEnabled, isEnabled, dispose }`.
 
 ## Limits

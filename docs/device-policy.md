@@ -6,6 +6,10 @@ This page covers the module that holds the rule. Features move onto it one pull 
 
 Adopters so far: the mesh-map bakes (`bakeMeshMapAsync`, `bakeHighToLowMapsAsync`, see [material-maps.md](material-maps.md)) the light bake (see [light-bake.md](light-bake.md#device)) and the `<crucible-scene>` element (see [pack.md](pack.md#which-device-draws)). In the mesh-map bakes an explicit `webgpu` that cannot run throws and says to pass `auto`; `auto` and `gpu` fall back to WASM or the CPU and say why in `device.tried`.
 
+## Share a device with an addon
+
+Pass the result of `acquireDevice` directly to the [fur solver](physics.md) for WebGL2, the [meshlet culler](meshlets.md) for WebGPU or [reference fitting](reference-fit.md) for either backend. The addon borrows the device. Disposing the addon leaves the device available to other callers.
+
 ## What you see
 
 Pass `backend` and read `device`:
