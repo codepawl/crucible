@@ -160,7 +160,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   // A baked light map (src/glaze-webgpu-light-map.js): checkPart refuses the geometry and values WebGL2 throws on.
   lightMap: TEXTURE_MAP,
   lightMapScale: DRAWN,
-  lightMask: refuse('light masks require WebGL2 (#4360)'),
+  // Light linking (src/glaze-webgpu-light-links.js): the lit shader tests the mask bit of the sun and of every point, spot and area light.
+  lightMask: DRAWN,
   moss: refuse('moss cover requires WebGL2 (#4363)'),
   mossColor: refuse('moss cover requires WebGL2 (#4363)'),
   normalScale: DRAWN,
@@ -366,7 +367,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   areaLights: refuse('area lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
   // The count is read before the renderer exists, by effectiveShadowCascades, to build the shadowCascades renderer option.
   shadowCascades: IGNORED,
-  keyAffects: refuse('light linking (keyAffects) requires WebGL2 (#4362)', isEmpty),
+  // The agent scene turns keyAffects and each light's `affects` into material.lightMask before the renderer sees the parts; WebGL2 reads no more.
+  keyAffects: IGNORED,
   // Wet ground draws on WebGPU (src/glaze-webgpu-wetness-wgsl.js). Standing water stays on WebGL2: it mirrors the scene through the
   // planar wet mirror (src/water-reflection.js), which WebGPU does not draw.
   wetness: DRAWN,
