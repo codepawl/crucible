@@ -8,6 +8,7 @@ import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
 import { lightMapRefusal } from './glaze-webgpu-light-map.js';
+import { vertexColorRefusal } from './glaze-webgpu-vertex-colors.js';
 import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 
 const isEmpty = value => value === undefined || value === null;
@@ -402,6 +403,8 @@ function checkPart(part, reasons) {
   if (detailReason) reasons.push(detailReason);
   const lightMapReason = lightMapRefusal(part);
   if (lightMapReason) reasons.push(lightMapReason);
+  const vertexColorReason = vertexColorRefusal(part);
+  if (vertexColorReason) reasons.push(vertexColorReason);
   reasons.push(...webGpuGlassRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');

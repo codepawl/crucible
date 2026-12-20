@@ -55,6 +55,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 - Sheen (`material.sheenColor` and `sheenRoughness`): the Charlie sheen of cloth and velvet, with a rim of the ambient light, as WebGL2 does. Its textures (`layerMaps`) still go to WebGL2.
 - Subsurface scattering (`material.subsurface`): the sun's light wraps past the shadow edge and passes through thin parts lit from behind, with the thickness read from the sun shadow map, as WebGL2 does. Subsurface beside `shadowCascades` still goes to WebGL2.
 - Thin smooth glass (`transmission` above 0 with no `thickness`, roughness up to about 0.14 at `ior` 1.5, and optional `attenuationColor` and `attenuationDistance`): after the opaque parts, each glass batch reads the resolved opaque picture behind it, bent by its `ior`, adds the Fresnel reflection and casts a tinted shadow, as WebGL2 does.
+- Vertex colours (`geometry.colors`) and the floor sky trace (`geometry.skyVisibility`): the colours tint the base colour, and the sky visibility darkens the ambient light and, outdoors, the fill lights under cover, as WebGL2 does. glTF colour alpha (`geometry.colorAlpha`), vertex colours on water and either channel on glass still go to WebGL2.
 
 `supportsWebGpuGlazeScene(parts, options)` and `supportsWebGpuGlazeFrame(frame, options)` return `{ supported, reasons }`. They are an allowlist: a field they do not know counts as unsupported. A field is allowed when WebGPU draws it, when ignoring it changes nothing (memory budgets, timers), or when it holds its neutral value.
 

@@ -22,3 +22,16 @@ export function attachVertexColors(renderer, geometries, levels, createBuffer, v
   }
   return bytes;
 }
+
+/**
+ * The reason a part's vertex colours are not drawn as WebGL2 draws them, or null. The glTF colour alpha (`colorAlpha`) scales the
+ * opacity on WebGL2, and the water and thin glass shaders of WebGPU do not read the stream, so those stay on WebGL2.
+ */
+export function vertexColorRefusal(part) {
+  const geometries = [part?.geometry, ...(part?.lods ?? []).map(level => level?.geometry)].filter(Boolean);
+  if (geometries.some(geometry => geometry.colorAlpha && !geometry.surfaceMasks)) return 'glTF vertex colour alpha (geometry.colorAlpha) requires WebGL2 (#4364)';
+  const material = part?.material;
+  if (material?.tag === 'water' && geometries.some(geometry => geometry.colors)) return 'vertex colours on water require WebGL2 (#4364)';
+  if (material?.transmission > 0 && geometries.some(geometry => geometry.colors || geometry.skyVisibility)) return 'vertex colours or sky visibility on glass require WebGL2 (#4363)';
+  return null;
+}
