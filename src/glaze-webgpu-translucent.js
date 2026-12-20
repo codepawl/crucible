@@ -2,6 +2,7 @@
 // src/renderer.js, #4363): blended parts back to front, then additive parts, then the same two again with the depth test
 // off for materials with `depthTest: false`, so an overlay shows through everything drawn before it.
 
+import { drawBlendRuns, sortBlendRuns } from './glaze-webgpu-blend-pass.js';
 import { litVertexStreams } from './glaze-webgpu-tangents.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { isWebGpuGlass } from './glaze-webgpu-glass.js';
@@ -40,22 +41,9 @@ export function translucentBlendMode(material) {
 
 /** The colour blend and depth state of a lit pipeline in one mode, as WebGL2 sets them before each kind of draw. */
 export function litBlendState(blendMode) {
-  if (blendMode === 'opaque') return { blend: undefined, depthWriteEnabled: true, depthCompare: 'less' };
+  if (blendMode === 'opaque' || blendMode === 'cutout') return { blend: undefined, depthWriteEnabled: true, depthCompare: 'less' };
   const blend = blendMode.startsWith('add') ? ADDITIVE_BLEND : PREMULTIPLIED_BLEND;
   return { blend, depthWriteEnabled: false, depthCompare: blendMode.endsWith('-overlay') ? 'always' : 'less' };
-}
-
-/**
- * The opacity an instance record carries: the product of WebGL2's material and instance opacity (`materialAlphaState` and
- * `instanceOpacity` in src/renderer.js). Blended and additive parts take (opacity + opacityBias) times the part's
- * `opacityScale`, a mask part (opacity + opacityBias) alone, and an opaque part 1.
- */
-export function webGpuInstanceOpacity(material, part) {
-  const alphaMode = material.alphaMode ?? 'opaque';
-  if (alphaMode === 'opaque') return 1;
-  const opacity = (material.opacity ?? 1) + (material.opacityBias ?? 0);
-  if (!TRANSLUCENT_ALPHA_MODES.includes(alphaMode)) return opacity;
-  return opacity * (part.opacityScale?.value ?? 1);
 }
 
 /** Why a part's blending stays on WebGL2, or nothing. */
@@ -93,44 +81,17 @@ export function translucentPhases(batches) {
  * Records the translucent batches of `backend.blendBatches` into the lit pass. `state` carries the bound pipeline key and
  * frame bind group in, and the draw and triangle counts out.
  */
-export function recordTranslucentDraws(backend, pass, state) {
+export function recordTranslucentDraws(backend, pass, state, blendRunTotal) {
   for (const phase of translucentPhases(backend.blendBatches)) {
     if (phase.sorted) {
-      recordSortedPhase(backend, pass, phase.batches, state);
+      const prepared = phase.blendMode === 'blend' && blendRunTotal !== undefined;
+      const count = prepared ? blendRunTotal : sortBlendRuns(backend, phase.batches);
+      drawBlendRuns(backend, pass, state, count);
       continue;
     }
     for (const batch of phase.batches) {
       drawTranslucentRange(backend, pass, state, batch, { instances: batch.water?.identity ?? batch.identityInstanceBindGroup, count: batch.instanceCount, first: 0 });
     }
-  }
-}
-
-// Every instance of every batch of the phase, farthest first, in runs of consecutive instances from one batch (#3236).
-function recordSortedPhase(backend, pass, batches, state) {
-  const order = backend.translucentOrder;
-  const runTotal = order.sort(batches, backend.view);
-  backend.blendBatchCursors.fill(0);
-  if (runTotal > backend.blendRunStarts.length) backend.blendRunStarts = new Uint32Array(runTotal);
-  let sortedOffset = 0;
-  for (let run = 0; run < runTotal; run++) {
-    const batchIndex = order.runBatches[run];
-    const count = order.runCounts[run];
-    const batch = batches[batchIndex];
-    backend.blendRunStarts[run] = backend.blendBatchCursors[batchIndex];
-    for (let slot = 0; slot < count; slot++) {
-      batch.visibleIndicesData[backend.blendBatchCursors[batchIndex]++] = order.instances[order.order[sortedOffset + slot]];
-    }
-    sortedOffset += count;
-  }
-  for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
-    const written = backend.blendBatchCursors[batchIndex];
-    if (written === 0) continue;
-    const batch = batches[batchIndex];
-    backend.device.queue.writeBuffer(batch.visibleIndicesBuffer, 0, batch.visibleIndicesData.buffer, 0, written * 4);
-  }
-  for (let run = 0; run < runTotal; run++) {
-    const batch = batches[order.runBatches[run]];
-    drawTranslucentRange(backend, pass, state, batch, { instances: batch.water?.visible ?? batch.visibleInstanceBindGroup, count: order.runCounts[run], first: backend.blendRunStarts[run] });
   }
 }
 

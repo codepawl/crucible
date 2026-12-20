@@ -5,6 +5,7 @@ import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { fittedFogDensity } from './fog-fit.js';
 import { CLIP_BINDING, WebGpuClipPlanes } from './glaze-webgpu-clip-planes.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
+import { drawBlendCutouts, sortBlendRuns } from './glaze-webgpu-blend-pass.js';
 import { webGpuMemoryReport } from './glaze-webgpu-memory.js';
 import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from './glaze-webgpu-shadow-parts.js';
 import { createFallbackWebGpuEnvironment, createWebGpuEnvironmentResources } from './glaze-webgpu-environment.js';
@@ -176,7 +177,6 @@ export class WebGPUGlazeRenderer {
     this.translucentOrder = new TranslucentOrder(WEBGPU_INSTANCE_FLOATS);
     this.blendBatches = [];
     this.blendBatchCursors = new Uint32Array(0);
-    this.blendRunStarts = new Uint32Array(16);
     this.frameUniformFloats = new Float32Array(FRAME_UNIFORM_FLOATS);
     this.frameUniformUintView = new Uint32Array(this.frameUniformFloats.buffer);
     this.clip = new WebGpuClipPlanes(this.device, options, parts);
@@ -701,6 +701,7 @@ export class WebGPUGlazeRenderer {
         hasLightMap,
         opaquePipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'opaque', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, compositeMode, waterVariant: group.waterVariant }),
         blendPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: group.blendMode, deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, compositeMode, waterVariant: group.waterVariant }),
+        cutoutPipelineKey: litPipelineKey({ frontFace, cullMode, blendMode: 'cutout', deformed, hasBaseMap, height: hasHeight, detail: hasDetail, lightMap: hasLightMap, tangents: hasTangents, vertexColors: hasVertexColors, groundVisibility, compositeMode, waterVariant: group.waterVariant }),
         instanceCount,
         instanceData,
         instanceBuffer,
@@ -1064,7 +1065,7 @@ export class WebGPUGlazeRenderer {
   }
 
   ensureLitPipeline(batch, blendMode) {
-    const key = blendMode === 'opaque' ? batch.opaquePipelineKey : batch.blendPipelineKey;
+    const key = blendMode === 'cutout' ? batch.cutoutPipelineKey : blendMode === 'opaque' ? batch.opaquePipelineKey : batch.blendPipelineKey;
     const cached = this.pipelines.litPipelines.get(key);
     if (cached) return { key, pipeline: cached };
     const pipeline = getOrCreateWebGpuLitPipeline(this.device, this.pipelines, this.layouts, {
@@ -1306,12 +1307,18 @@ export class WebGPUGlazeRenderer {
       }
     }
 
-    if (glassPass) [opaquePass, activePipelineKey] = [glassPass.follow(opaquePass, encoder, { resolveTarget: resolveDestination, depthOfFieldActive, frameBindGroup: activeFrameBindGroup }), null];
-    if (this.blendBatches.length > 0) {
-      const translucent = { pipelineKey: activePipelineKey, frameBindGroup: activeFrameBindGroup, drawCalls, trianglesDrawn };
-      recordTranslucentDraws(this, opaquePass, translucent);
-      ({ drawCalls, trianglesDrawn } = translucent);
+    // Fully opaque texels of blend batches draw before the glass pass reads the scene, as the cutout of renderer.js drawBlendBatches does.
+    const blendState = { pipelineKey: activePipelineKey, frameBindGroup: activeFrameBindGroup, drawCalls: 0, trianglesDrawn: 0 };
+    const depthBlends = this.blendBatches.filter(batch => batch.blendMode === 'blend');
+    const blendRunTotal = depthBlends.length > 0 ? sortBlendRuns(this, depthBlends) : 0;
+    if (blendRunTotal > 0) drawBlendCutouts(this, opaquePass, blendState, depthBlends);
+    if (glassPass) {
+      opaquePass = glassPass.follow(opaquePass, encoder, { resolveTarget: resolveDestination, depthOfFieldActive, frameBindGroup: blendState.frameBindGroup });
+      blendState.pipelineKey = null;
     }
+    if (this.blendBatches.length) recordTranslucentDraws(this, opaquePass, blendState, blendRunTotal);
+    drawCalls += blendState.drawCalls;
+    trianglesDrawn += blendState.trianglesDrawn;
     opaquePass.end();
 
     if (depthOfFieldActive) {

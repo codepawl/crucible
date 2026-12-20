@@ -26,6 +26,7 @@ import { WEBGPU_INSTANCE_BYTES, WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-re
 import { CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
 import { CLEAR_COAT_CALL_WGSL, CLEAR_COAT_WGSL } from './glaze-webgpu-surface-lobes.js';
 import { SHEEN_CALL_WGSL, SHEEN_WGSL } from './glaze-webgpu-sheen.js';
+import { LIGHT_LINK_WGSL, POINT_FIRST_BIT, SPOT_FIRST_BIT, lightLinkSkipWgsl } from './glaze-webgpu-light-links.js';
 import { SUBSURFACE_CALL_WGSL, SUBSURFACE_WGSL } from './glaze-webgpu-subsurface.js';
 import { AREA_LIGHT_FLOATS, AREA_LIGHT_LOOP_WGSL, AREA_LIGHT_STRUCT_WGSL, areaLightOffsets } from './glaze-webgpu-area-lights.js';
 
@@ -533,7 +534,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * which the renderer loads only when the scene has cascades so other scenes do not download it.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, cutout = false } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -639,7 +640,7 @@ struct LitContribution {
 };
 
 var<private> normalMapSpecularFade: f32 = 1.0;
-
+${LIGHT_LINK_WGSL}
 fn illuminate(
   normal: vec3<f32>,
   viewDirection: vec3<f32>,
@@ -827,9 +828,9 @@ fn fragmentMain(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -
 ${clip ? '  discardClipped(input.worldPosition);\n' : ''}${baseSampleLine}  let instance = instances[input.instanceId];
   let hasBaseMapFlag = instance.emissiveAndBaseMap.w > 0.5;
   let textureAlpha = ${textureAlphaExpr};
-  let alphaMode = instance.alphaAndMaterial.z;
+  let alphaMode = ${cutout ? '1.0' : 'instance.alphaAndMaterial.z'};
   let opacity = instance.alphaAndMaterial.x;
-  let alphaCutoff = instance.alphaAndMaterial.y;
+  let alphaCutoff = ${cutout ? '0.999' : 'instance.alphaAndMaterial.y'};
   var alpha = 1.0;
   if (alphaMode > 0.5) {
     let rawAlpha = opacity * textureAlpha;
@@ -905,12 +906,13 @@ ${detailRoughnessStep}${hasBaseMap ? MATERIAL_MAP_FADE_WGSL : ''}${water ? `${wa
   }
 
 ${water?.visibility ?? ''}
+  let linkMask = lightLinkMask(instance.lightLinkingSlot);
   var radiance = vec3<f32>(0.0);
   var blendSpecular = vec3<f32>(0.0);
 
   if (hasSunKey) {
     let shadowTint = ${cascades ? 'cascadeTintTransmittance(input.worldPosition, normal, shadowBlind, input.clipPosition.xy)' : 'tintedShadowTransmittance(input.worldPosition, normal, shadowBlind)'};
-    let sunTerm = illuminate(normal, viewDirection, normalize(lightDirection), keyColor * visibility * shadowTint, color, metallic, roughness, grazingReflectance, directSpecularGain);
+    let sunTerm = illuminate(normal, viewDirection, normalize(lightDirection), keyColor * visibility * shadowTint * f32(lightLinked(linkMask, 0u)), color, metallic, roughness, grazingReflectance, directSpecularGain);
     radiance += sunTerm.radiance;
     blendSpecular += sunTerm.specular;
   }
@@ -926,7 +928,7 @@ ${water?.visibility ?? ''}
 
   let pointCount = min(frame.lightCounts.x, ${MAX_POINT_LIGHTS}u);
   for (var index = 0u; index < pointCount; index += 1u) {
-    let offset = frame.pointPositions[index].xyz - input.worldPosition;
+${lightLinkSkipWgsl(POINT_FIRST_BIT)}    let offset = frame.pointPositions[index].xyz - input.worldPosition;
     let distanceSquared = dot(offset, offset);
     if (distanceSquared < 1e-12 || frame.pointColors[index].w == 0.0) {
       continue;
@@ -943,7 +945,7 @@ ${water?.visibility ?? ''}
 
   let spotCount = min(frame.lightCounts.y, ${MAX_SPOT_LIGHTS}u);
   for (var index = 0u; index < spotCount; index += 1u) {
-    let offset = frame.spotPositions[index].xyz - input.worldPosition;
+${lightLinkSkipWgsl(SPOT_FIRST_BIT)}    let offset = frame.spotPositions[index].xyz - input.worldPosition;
     let distanceSquared = dot(offset, offset);
     if (distanceSquared < 1e-12 || frame.spotColors[index].w == 0.0) {
       continue;

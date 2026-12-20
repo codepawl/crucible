@@ -1,8 +1,9 @@
+import { drawBlendCutouts, sortBlendRuns } from '../src/glaze-webgpu-blend-pass.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { WEBGPU_INSTANCE_FLOATS, packWebGpuInstance } from '../src/glaze-webgpu-resources.js';
+import { WEBGPU_INSTANCE_FLOATS, packWebGpuInstance, webGpuInstanceOpacity } from '../src/glaze-webgpu-resources.js';
 import { castsShadowByDefault } from '../src/glaze-webgpu-shadow-parts.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import {
@@ -10,7 +11,6 @@ import {
   recordTranslucentDraws,
   translucentBlendMode,
   translucentPhases,
-  webGpuInstanceOpacity,
 } from '../src/glaze-webgpu-translucent.js';
 import { TranslucentOrder } from '../src/translucent-order.js';
 
@@ -29,6 +29,7 @@ test('each blended or additive material picks the pipeline mode of its kind of d
 
 test('additive pipelines add source colour times alpha and keep the frame alpha, and overlays skip the depth test', () => {
   assert.deepEqual(litBlendState('opaque'), { blend: undefined, depthWriteEnabled: true, depthCompare: 'less' });
+  assert.deepEqual(litBlendState('cutout'), litBlendState('opaque'));
   const blend = litBlendState('blend');
   assert.deepEqual(blend.blend.color, { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }, 'premultiplied, as before');
   assert.equal(blend.depthWriteEnabled, false);
@@ -90,7 +91,6 @@ test('sorted phases draw back to front and additive phases draw every instance o
     translucentOrder: new TranslucentOrder(WEBGPU_INSTANCE_FLOATS),
     view: identity,
     blendBatchCursors: new Uint32Array(3),
-    blendRunStarts: new Uint32Array(1),
     device: { queue: { writeBuffer: (buffer, offset, data, start, bytes) => writes.push([buffer, [...new Uint32Array(data, start, bytes / 4)]]) } },
     ensureLitPipeline: (batch, blendMode) => ({ key: blendMode, pipeline: `pipeline-${blendMode}` }),
     frameBindGroupFor: () => 'frame',
@@ -103,15 +103,20 @@ test('sorted phases draw back to front and additive phases draw every instance o
     drawIndexed: (indexCount, count, firstIndex, baseVertex, first) => commands.push(`draw ${count} from ${first}`),
   };
   const state = { pipelineKey: null, frameBindGroup: 'frame', drawCalls: 0, trianglesDrawn: 0 };
-  recordTranslucentDraws(backend, pass, state);
+  blend.parts = [{ material: { alphaMode: 'blend' } }];
+  blend.instanceData[40] = 1;
+  const runCount = sortBlendRuns(backend, [blend]);
+  drawBlendCutouts(backend, pass, state, [blend]);
+  recordTranslucentDraws(backend, pass, state, runCount);
   assert.deepEqual(writes, [['blend-visible-buffer', [1, 0]]], 'the farther blended instance (z -5) draws first');
   assert.deepEqual(commands.filter(command => command.startsWith('pipeline') || command.startsWith('draw') || command.startsWith('1:')), [
+    'pipeline-cutout', '1:blend-visible', 'draw 2 from 0',
     'pipeline-blend', '1:blend-visible', 'draw 2 from 0',
     'pipeline-add', '1:add-identity', 'draw 3 from 0',
     'pipeline-add-overlay', '1:add-overlay-identity', 'draw 1 from 0',
   ]);
-  assert.equal(state.drawCalls, 3);
-  assert.equal(state.trianglesDrawn, 6);
+  assert.equal(state.drawCalls, 4);
+  assert.equal(state.trianglesDrawn, 8);
 });
 
 test('instance opacity adds opacityBias and scales blended and additive parts only, as WebGL2 does', () => {

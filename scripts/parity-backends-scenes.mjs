@@ -146,6 +146,25 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Light linking (#4362). The sun, a warm point light and a spot light each light only some parts of the rig, so the picture shows each bit of the part mask:
+// the sun reaches the plinth and the swatch tray, the warm light the left half and the spot light the cradle, drum and ring. `sunUnlinked` leaves the sun on every part.
+const LINK_GROUND = ['plinth', 'swatch-tray', 'swatch-0', 'swatch-1', 'swatch-2', 'swatch-3'];
+const LINK_LEFT = ['saddle', 'cradle', 'core-bezel', 'core', 'drum-mount', 'drum', 'brass-ring'];
+
+function lightLinkScene({ sunUnlinked = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.environment = {
+    ...recipe.environment,
+    ...(sunUnlinked ? {} : { keyAffects: LINK_GROUND }),
+    pointLights: [
+      { position: [-0.14, 0.74, 0.46], color: [1.0, 0.74, 0.38], intensity: 2.6, radius: 0.34, affects: LINK_LEFT },
+      { position: [2.35, 1.85, -1.65], color: [0.72, 0.84, 1.0], intensity: 3.8, radius: 0.55, affects: LINK_GROUND },
+    ],
+    spotLights: [{ position: [-0.3, 1.9, 0.9], direction: [0, -1, -0.45], color: [1, 0.95, 0.85], intensity: 14, angle: 0.5, penumbra: 0.3, affects: ['cradle', 'drum', 'brass-ring'] }],
+  };
+  return recipe;
+}
+
 // Auto exposure (#4361) on the plain scene. The defaults clamp at a limit on a dark frame, which a wrong meter would also reach, so each
 // scene sets limits wide enough that the exposure each backend chooses sits strictly between them. The run prints both choices.
 function autoExposureScene(autoExposure) {
@@ -217,16 +236,17 @@ function stoneSheetScene() {
   return recipe;
 }
 
-// Area lights (#4362): a warm panel from the front left and a cool one from the right, one of them facing away so its cosine term is zero for the rig.
+// Area lights (#4362): `linked` limits the warm panel to the left half of the rig and the cool one to the plinth and the swatch tray, so the area bits of the part mask show.
+// A warm panel from the front left and a cool one from the right, one of them facing away so its cosine term is zero for the rig.
 // A portal panel marks a window and emits nothing, so it must change no pixel. `sunOff` leaves the panels as the key light.
-function areaLightScene({ sunOff = false, portal = false } = {}) {
+function areaLightScene({ sunOff = false, portal = false, linked = false } = {}) {
   const recipe = plainPbrScene();
   recipe.environment = {
     ...recipe.environment,
     ...(sunOff ? { keyIntensity: 0, fillIntensity: 0.15 } : { keyIntensity: 0.35 }),
     areaLights: [
-      { position: [-1.8, 2.4, 1.8], direction: [0.5, -0.8, -0.45], width: 2.4, height: 1.2, color: [1, 0.85, 0.7], intensity: 22 },
-      { position: [2.6, 1.6, 1.2], direction: [-0.8, -0.3, -0.4], up: [0, 0, 1], width: 1.4, height: 2, color: [0.6, 0.75, 1], intensity: 16 },
+      { position: [-1.8, 2.4, 1.8], direction: [0.5, -0.8, -0.45], width: 2.4, height: 1.2, color: [1, 0.85, 0.7], intensity: 22, ...(linked ? { affects: LINK_LEFT } : {}) },
+      { position: [2.6, 1.6, 1.2], direction: [-0.8, -0.3, -0.4], up: [0, 0, 1], width: 1.4, height: 2, color: [0.6, 0.75, 1], intensity: 16, ...(linked ? { affects: LINK_GROUND } : {}) },
       { position: [0, 2.8, -2.5], direction: [0, 0.3, 1], width: 3, height: 1, color: [1, 1, 1], intensity: 20, ...(portal ? { portal: true } : {}) },
     ],
   };
@@ -254,6 +274,60 @@ function translucentPanelScene({ overlay = false, effects = false } = {}) {
   // Close on the panels, so a wrong blend or order covers enough of the frame to show in the mean FLIP.
   recipe.camera = { ...recipe.camera, eye: [1.1, 0.95, 2.2], target: [-0.1, 0.5, 0] };
   if (effects) recipe.effects = { exposure: 1.06, ambientOcclusion: 0.8, ambientOcclusionRadius: 0.5 };
+  return recipe;
+}
+
+// Blended panes (#4363): the panes alternate between two geometries, so they fall in two batches and every pane is its own run. The
+// renderers must interleave the batches to draw the panes back to front. A pane count of 60 or more makes a run list longer than the
+// 48 runs WebGL2 draws before it falls back to whole batches in mean depth order.
+function blendOrderScene({ count = 9, materialCount = 3 } = {}) {
+  const recipe = plainPbrScene();
+  const colors = [[0.9, 0.18, 0.12], [0.12, 0.45, 0.9], [0.95, 0.8, 0.15]];
+  recipe.geometries = [{ id: 'pane-0', type: 'box', bevel: 0.01 }, { id: 'pane-1', type: 'box', bevel: 0.012 }, { id: 'floor', type: 'box' }];
+  recipe.materials = [
+    { id: 'ground', color: [0.3, 0.3, 0.32], metallic: 0, roughness: 0.85 },
+    ...Array.from({ length: materialCount }, (_, index) => ({ id: `glass-${index}`, color: colors[index], metallic: 0, roughness: 0.3, alphaMode: 'blend', opacity: 0.7 })),
+  ];
+  recipe.nodes = [
+    { id: 'ground', geometry: 'floor', material: 'ground', translation: [0, -0.03, -2], scale: [8, 0.06, 9] },
+    ...Array.from({ length: count }, (_, index) => ({
+      id: `pane-${index}`,
+      geometry: `pane-${index % 2}`,
+      material: `glass-${index % materialCount}`,
+      translation: [-2.4 + (index * 4.8) / Math.max(count - 1, 1), 0.7, -index * (6 / count)],
+      scale: [1.1, 1.3, 0.04],
+    })),
+  ];
+  recipe.camera = { eye: [0, 1.4, 7.5], target: [0, 0.7, -2], fov: 40, near: 0.1, far: 60 };
+  recipe.environment = { ...recipe.environment, ground: false, pointLights: [] };
+  delete recipe.motion;
+  return recipe;
+}
+
+// Every material of the rig blended: the parts overlap in depth, so the order they draw in decides every overlap, and a part at opacity 1
+// draws as a cutout first (src/glaze-webgpu-blend-pass.js). `shadows: false` leaves the tinted shadows out (#4363).
+function blendRigScene({ opacity = 0.9, shadows = true } = {}) {
+  const recipe = plainPbrScene();
+  for (const material of recipe.materials) Object.assign(material, { alphaMode: 'blend', opacity });
+  if (!shadows) for (const node of recipe.nodes) if (node.geometry) Object.assign(node, { castShadow: false, receiveShadow: false });
+  return recipe;
+}
+
+// A pale block of opacity `blockOpacity` on a dark blended slab: at 1 the block is a cutout that hides the slab whatever the draw order (#4363).
+function blendStackScene({ opacity = 0.9, blockOpacity = opacity } = {}) {
+  const recipe = plainPbrScene();
+  recipe.geometries = [{ id: 'slab', type: 'box', bevel: 0.02 }];
+  recipe.materials = [
+    { id: 'dark', color: [0.12, 0.14, 0.2], metallic: 0, roughness: 0.6, alphaMode: 'blend', opacity },
+    { id: 'pale', color: [0.85, 0.82, 0.76], metallic: 0, roughness: 0.5, alphaMode: 'blend', opacity: blockOpacity },
+  ];
+  recipe.nodes = [
+    { id: 'slab', geometry: 'slab', material: 'dark', translation: [0, 0.1, 0], scale: [3.6, 0.2, 2.4] },
+    { id: 'block', geometry: 'slab', material: 'pale', translation: [-0.4, 0.55, 0], scale: [1.4, 0.7, 1.0] },
+  ];
+  recipe.camera = { eye: [2.6, 2.4, 4.4], target: [0, 0.4, 0], fov: 40, near: 0.1, far: 60 };
+  recipe.environment = { ...recipe.environment, ground: false, pointLights: [] };
+  delete recipe.motion;
   return recipe;
 }
 
@@ -313,12 +387,20 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'plain-pbr-sheen', recipe: sheenScene },
   { name: 'plain-pbr-sheen-studio', recipe: () => sheenScene({ studio: true }) },
   { name: 'plain-pbr-sheen-hdri', recipe: () => sheenScene({ hdri: 'studio-softbox' }) },
+  { name: 'light-linking', recipe: lightLinkScene },
+  { name: 'light-linking-sun-unlinked', recipe: () => lightLinkScene({ sunUnlinked: true }) },
   { name: 'subsurface', recipe: subsurfaceScene },
   { name: 'subsurface-back-lit', recipe: () => subsurfaceScene({ backLit: true }) },
   { name: 'subsurface-studio', recipe: () => subsurfaceScene({ studio: true, backLit: true }) },
   { name: 'area-lights', recipe: areaLightScene },
+  { name: 'blend-order', recipe: blendOrderScene },
+  { name: 'blend-order-rig', recipe: () => blendRigScene({ shadows: false }) },
+  { name: 'blend-cutout-rig', recipe: () => blendRigScene({ opacity: 1 }) },
+  { name: 'blend-cutout-stack', recipe: () => blendStackScene({ blockOpacity: 1 }) },
+  { name: 'blend-order-many-runs', recipe: () => blendOrderScene({ count: 60, materialCount: 2 }) },
   { name: 'area-lights-only', recipe: () => areaLightScene({ sunOff: true }) },
   { name: 'area-lights-portal', recipe: () => areaLightScene({ portal: true }) },
+  { name: 'area-lights-linked', recipe: () => areaLightScene({ linked: true }) },
   { name: 'cascades-hard', recipe: () => cascadeScene({ count: 3 }) },
   { name: 'cascades-hard-low-sun', recipe: () => cascadeScene({ count: 3, lightDirection: GRAZING_SUN }) },
   { name: 'cascades-soft-sun', recipe: () => cascadeScene({ sunAngularRadius: 0.08 }) },

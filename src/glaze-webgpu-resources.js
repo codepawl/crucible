@@ -1,16 +1,29 @@
 import { mat3, mat4 } from 'gl-matrix';
 import { glassShadowTransmission } from './glaze-webgpu-glass.js';
-import { webGpuInstanceOpacity } from './glaze-webgpu-translucent.js';
 import { geometryBoundingSphere } from './render-culling.js';
 import { materialTags } from './shader-registry.js';
 import { COAT_INSTANCE_OFFSET, coatLobeValues } from './glaze-webgpu-surface-lobes.js';
 import { SHEEN_INSTANCE_OFFSET, sheenLobeValues } from './glaze-webgpu-sheen.js';
+import { LIGHT_LINK_INSTANCE_OFFSET, lightLinkValues } from './glaze-webgpu-light-links.js';
 import { SUBSURFACE_INSTANCE_FLOATS, SUBSURFACE_INSTANCE_OFFSET, subsurfaceLobeValues } from './glaze-webgpu-subsurface.js';
 
-// 11 vec4s of base record, then the surface lobes (glaze-webgpu-surface-lobes.js, glaze-webgpu-sheen.js, glaze-webgpu-subsurface.js).
-export const WEBGPU_INSTANCE_FLOATS = Math.max(COAT_INSTANCE_OFFSET + 4, SHEEN_INSTANCE_OFFSET + 4, SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS);
+// 11 vec4s of base record, then the surface lobes (glaze-webgpu-surface-lobes.js, glaze-webgpu-sheen.js, glaze-webgpu-subsurface.js) and the light link mask.
+export const WEBGPU_INSTANCE_FLOATS = Math.max(COAT_INSTANCE_OFFSET + 4, SHEEN_INSTANCE_OFFSET + 4, LIGHT_LINK_INSTANCE_OFFSET + 4, SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS);
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
 export const ALPHA_MODE_CODES = Object.freeze({ opaque: 0, mask: 1, blend: 2, add: 3 });
+
+/**
+ * The opacity an instance record carries: the product of WebGL2's material and instance opacity (`materialAlphaState` and
+ * `instanceOpacity` in src/renderer.js). Blended and additive parts take (opacity + opacityBias) times the part's
+ * `opacityScale`, a mask part (opacity + opacityBias) alone, and an opaque part 1.
+ */
+export function webGpuInstanceOpacity(material, part) {
+  const alphaMode = material.alphaMode ?? 'opaque';
+  if (alphaMode === 'opaque') return 1;
+  const opacity = (material.opacity ?? 1) + (material.opacityBias ?? 0);
+  if (alphaMode !== 'blend' && alphaMode !== 'add') return opacity;
+  return opacity * (part.opacityScale?.value ?? 1);
+}
 
 export function gpuBufferUsageFlags() {
   return globalThis.GPUBufferUsage ?? {
@@ -173,6 +186,9 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   for (let channel = 0; channel < sheen.length; channel += 1) {
     changed = writeInstanceSlot(target, offset + SHEEN_INSTANCE_OFFSET + channel, sheen[channel]) || changed;
   }
+  const [maskLow, maskHigh] = lightLinkValues(material);
+  changed = writeInstanceSlot(target, offset + LIGHT_LINK_INSTANCE_OFFSET, maskLow) || changed;
+  changed = writeInstanceSlot(target, offset + LIGHT_LINK_INSTANCE_OFFSET + 1, maskHigh) || changed;
   const subsurface = subsurfaceLobeValues(material);
   for (let slot = 0; slot < subsurface.length; slot += 1) {
     changed = writeInstanceSlot(target, offset + SUBSURFACE_INSTANCE_OFFSET + slot, subsurface[slot]) || changed;
