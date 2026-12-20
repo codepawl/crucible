@@ -18,7 +18,7 @@
 | `environment` | {} | Sky, light and fog settings |
 | `shadowBounds` | {} | Custom extent, eye and target for shadow framing |
 | `benchmark` | false | Diagnostic flat shader. Not the appearance renderer |
-| `shading` | 'full' | `'light'` is a cheaper picture for weak machines and software rendering: at most 2 MSAA samples, one shadow fetch, a fitted BRDF, the sky reflected by its blurred irradiance, no second order irradiance. `'full'` is unchanged |
+| `shading` | 'full' | `'light'` is a cheaper picture for weak machines and software rendering: up to 2 samples on WebGL2 and 1 on WebGPU, one shadow fetch, a fitted BRDF, the sky reflected by its blurred irradiance, no second order irradiance. `'full'` is unchanged |
 
 ## Try the options
 
@@ -95,7 +95,7 @@ new ResizeObserver(() => {
 build();
 ```
 
-Turn `ground` off and the studio floor and its shadows disappear. Lower `pixelRatio` and the planned width and height shrink with it, and so does the estimate. `hdr` asks for floating-point targets: read `capabilities.hdr`, because the request can be refused (`hdrFallbackReason` says why). `samples` is a request, and `capabilities.samples` is what the hardware gave. `shading: 'light'` caps MSAA at 2 samples.
+Turn `ground` off and the studio floor and its shadows disappear. Lower `pixelRatio` and the planned width and height shrink with it, and so does the estimate. `hdr` asks for floating-point targets: read `capabilities.hdr`, because the request can be refused (`hdrFallbackReason` says why). `samples` is a request, and `capabilities.samples` is what the hardware gave. `shading: 'light'` caps MSAA at 2 samples on WebGL2. WebGPU supports 1 or 4 samples, so this preset uses 1.
 
 ## Memory budget
 

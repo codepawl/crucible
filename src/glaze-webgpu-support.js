@@ -80,7 +80,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   shadowCascades: DRAWN,
   // Planes cut the colour, shadow and object ID passes (src/glaze-webgpu-clip-planes.js).
   clipPlanes: DRAWN,
-  shading: refuse('shading modes other than "full" require WebGL2 (#4571)', value => isEmpty(value) || value === 'full'),
+  shading: refuse('WebGPU shading must be full or light (#4571)', value => isEmpty(value) || value === 'full' || value === 'light'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   resolveCoplanar: DRAWN,
   reversedDepth: refuse('reversedDepth requires WebGL2 (#4571)', value => isEmpty(value) || value === 'auto' || value === false),

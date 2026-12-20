@@ -133,7 +133,10 @@ export class WebGPUGlazeRenderer {
     const { lodPixelError = DEFAULT_LOD_PIXEL_ERROR } = options;
     if (typeof lodPixelError !== 'number' || !(lodPixelError >= 0)) throw new TypeError(`lodPixelError must be a number of 0 or more pixels, got ${lodPixelError}.`);
     this.lodPixelError = lodPixelError;
-    this.baseSamples = Math.max(1, options.samples ?? DEFAULT_MSAA_SAMPLES);
+    this.shading = options.shading ?? 'full';
+    if (!['full', 'light'].includes(this.shading)) throw new RangeError('shading must be one of full, light.');
+    // Light caps samples at two. WebGPU exposes only one and four, so only one fits.
+    this.baseSamples = this.shading === 'light' ? 1 : Math.max(1, options.samples ?? DEFAULT_MSAA_SAMPLES);
     this.denseSamples = options.denseSamples;
     if (this.denseSamples != null && ![1, 4].includes(this.denseSamples)) throw new RangeError('WebGPU denseSamples must be 1, 4 or null.');
     this.environment = options.environment ?? {};
@@ -192,7 +195,7 @@ export class WebGPUGlazeRenderer {
     this.translucentOrder = new TranslucentOrder(WEBGPU_INSTANCE_FLOATS);
     this.blendBatches = [];
     this.blendBatchCursors = new Uint32Array(0);
-    this.frameUniformFloats = new Float32Array(FRAME_UNIFORM_FLOATS);
+    this.frameUniformFloats = new Float32Array(FRAME_UNIFORM_FLOATS + (this.shading === 'light' ? 16 : 0));
     this.frameUniformUintView = new Uint32Array(this.frameUniformFloats.buffer);
     this.clip = new WebGpuClipPlanes(this.device, options, parts);
     this.shadowsDirty = true;
@@ -231,7 +234,7 @@ export class WebGPUGlazeRenderer {
 
     this.frameUniformBuffer = device.createBuffer({
       label: 'glaze-webgpu-frame-uniforms',
-      size: FRAME_UNIFORM_BYTES,
+      size: this.frameUniformFloats.byteLength,
       usage: bufferUsage.UNIFORM | bufferUsage.COPY_DST,
     });
     if (this.hdr) {
@@ -968,6 +971,13 @@ export class WebGPUGlazeRenderer {
     if (envActive) {
       const baseCoefficients = this.activeEnvironment.irradiance;
       const bounced = environmentMap.irradianceWithBounce?.(baseCoefficients);
+      if (this.shading === 'light') {
+        // Match the first four RGB coefficients used by environment-shading.js, padded to WGSL vec4 strides.
+        const coefficients = bounced ?? baseCoefficients;
+        for (let index = 0; index < 12; index++) {
+          floats[FRAME_UNIFORM_FLOATS + index + Math.floor(index / 3)] = coefficients[index];
+        }
+      }
       if (bounced) {
         bounceX = bounced[0] - baseCoefficients[0];
         bounceY = bounced[1] - baseCoefficients[1];
@@ -1118,6 +1128,7 @@ export class WebGPUGlazeRenderer {
     const cached = this.pipelines.litPipelines.get(key);
     if (cached) return { key, pipeline: cached };
     const pipeline = getOrCreateWebGpuLitPipeline(this.device, this.pipelines, this.layouts, {
+      lightShading: this.shading === 'light',
       frontFace: batch.frontFace,
       cullMode: batch.cullMode,
       blendMode,

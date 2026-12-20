@@ -27,7 +27,7 @@ function layerInputs(batch) {
 function layerSource(renderer, batch, block, rows, compact) {
   const multisample = renderer.samples > 1;
   const source = createWebGpuOpaqueShader({
-    ...layerInputs(batch), viewTransform: renderer.viewTransform, detail: batch.hasDetail,
+    ...layerInputs(batch), viewTransform: renderer.viewTransform, lightShading: renderer.shading === 'light', detail: batch.hasDetail,
     wetness: renderer.lighting.wetness > 0 ? WEBGPU_WETNESS_SHADER : null,
     cascades: renderer.cascadeShader, height: batch.hasHeight ? renderer.heightShader : null,
     compositeMode: batch.compositeMode, clip: renderer.clip.enabled,

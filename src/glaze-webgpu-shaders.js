@@ -179,7 +179,7 @@ export const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   moss: vec4<f32>,
 };`;
 
-const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
+const frameUniforms = extra => `struct FrameUniforms {
   viewProjection: mat4x4<f32>,
   lightProjection: mat4x4<f32>,
   inverseViewProjection: mat4x4<f32>,
@@ -208,7 +208,9 @@ const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
   environmentBounce: vec4<f32>,
   sunMapDirection: vec4<f32>,
   sunDiscRadiance: vec4<f32>,
-${AREA_LIGHT_STRUCT_WGSL}${PROFILE_TABLE_WGSL}};`;
+${AREA_LIGHT_STRUCT_WGSL}${PROFILE_TABLE_WGSL}${extra}};`;
+const FRAME_UNIFORMS_WGSL = frameUniforms('');
+const LIGHT_FRAME_UNIFORMS_WGSL = frameUniforms('firstOrder: array<vec4<f32>, 4>,');
 
 export const EQUIRECTANGULAR_WGSL = `
 fn directionFromEquirectangular(coordinates: vec2<f32>) -> vec3<f32> {
@@ -538,6 +540,45 @@ const COMPOSITE_WGSL = Object.freeze([
   '  outputColor = vec4<f32>(0.0, 0.0, 0.0, 1.0 - visibility);\n',
 ]);
 
+const LIGHT_VISIBILITY = `  let geometry = 1.0;
+  let lightHalf = max(dot(lightDirection, halfway), 0.001);
+  let visibilityDenominator = 4.0 * lightHalf * lightHalf;
+`;
+const FULL_VISIBILITY = `  let masking = pow(roughness + 1.0, 2.0) / 8.0;
+  var geometry = normalView / (normalView * (1.0 - masking) + masking);
+  geometry *= normalLight / (normalLight * (1.0 - masking) + masking);
+  let visibilityDenominator = max(4.0 * normalView * normalLight, 0.001);
+`;
+
+const LIGHT_SHADOW = `  return textureSampleCompareLevel(shadowMap, shadowSampler, projectedUv, projectedZ - bias);`;
+const FULL_SHADOW = `  let mapSize = vec2<f32>(textureDimensions(shadowMap, 0));
+  let texel = vec2<f32>(1.0) / max(mapSize, vec2<f32>(1.0));
+  var visibilitySum = 0.0;
+  for (var row = -1; row <= 1; row += 1) {
+    for (var column = -1; column <= 1; column += 1) {
+      let tapUv = clamp(projectedUv + vec2<f32>(f32(column), -f32(row)) * texel * 2.5, vec2<f32>(0.0), vec2<f32>(1.0));
+      visibilitySum += textureSampleCompareLevel(shadowMap, shadowSampler, tapUv, projectedZ - bias);
+    }
+  }
+  return visibilitySum / 9.0;`;
+
+const LIGHT_DIFFUSE = `  let fit = frame.firstOrder[0].xyz + frame.firstOrder[1].xyz * mapped.y + frame.firstOrder[2].xyz * mapped.z + frame.firstOrder[3].xyz * mapped.x;
+  return max(fit, vec3<f32>(0.0)) * frame.environmentDiffuseFrame.z;`;
+const FULL_DIFFUSE = `  return (environmentIrradianceGrid(mapped) + frame.environmentBounce.xyz) * frame.environmentDiffuseFrame.z;`;
+
+const LIGHT_BRDF = `    let terms = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let edge = min(terms.x * terms.x, exp2(-9.28 * normalView)) * terms.x + terms.y;
+    brdfLookup = vec2<f32>(-1.04, 1.04) * edge + terms.zw;`;
+const FULL_BRDF = `    brdfLookup = environmentBrdfLookup(normalView, roughness);
+    directSpecularGain = multipleScatterGain(brdfLookup, baseReflectance, grazingReflectance);`;
+
+const LIGHT_REFLECTION = `  let irradiance = environmentDiffuse(normal) * occlusion * ambient;
+  let specular = irradiance * specularColor;
+  let diffuse = irradiance * color * (1.0 - metallic) * (vec3<f32>(1.0) - specularColor);`;
+const FULL_REFLECTION = `  let levelMax = specularLevelMax();
+  let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient;
+  let diffuse = environmentDiffuse(normal) * color * (1.0 - metallic) * (vec3<f32>(1.0) - specularColor) * occlusion * ambient;`;
+
 /** WGSL opaque + alpha mask/blend PBR, HDRI IBL, and directional shadow shader matching `src/shaders.js`. */
 /**
  * `cascades` is null for the single sun map, or the cascade WGSL of src/glaze-webgpu-cascades.js (`{ bindings, functions }`),
@@ -545,7 +586,7 @@ const COMPOSITE_WGSL = Object.freeze([
  * frame, or WEBGPU_WETNESS_SHADER of src/glaze-webgpu-wetness-wgsl.js, so a dry frame compiles the same shader as before.
  * `compositeMode` is 0 for a normal part, 1 for a holdout and 2 for a shadow catcher.
  */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, cutout = false } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, cutout = false } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header ?? '';
@@ -592,7 +633,7 @@ export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = fa
   }
 `
     : '';
-  return `${waterHeader}${FRAME_UNIFORMS_WGSL}
+  return `${waterHeader}${lightShading ? LIGHT_FRAME_UNIFORMS_WGSL : FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(0) @binding(1) var shadowMap: texture_depth_2d;
@@ -640,7 +681,7 @@ ${deformVertexBody}${RANKED_POSITION_WGSL}
 }
 
 fn fresnel(cosine: f32, reflectance: vec3<f32>, grazing: f32) -> vec3<f32> {
-  return reflectance + (vec3<f32>(grazing) - reflectance) * pow(1.0 - cosine, 5.0);
+  return reflectance + (vec3<f32>(grazing) - reflectance) * ${lightShading ? 'exp2((-5.55473 * cosine - 6.98316) * cosine)' : 'pow(1.0 - cosine, 5.0)'};
 }
 
 struct LitContribution {
@@ -672,11 +713,7 @@ fn illuminate(
   let alpha = roughness * roughness;
   let denominator = normalHalf * normalHalf * (alpha * alpha - 1.0) + 1.0;
   let distribution = alpha * alpha / max(PI * denominator * denominator, 0.00001);
-  let masking = pow(roughness + 1.0, 2.0) / 8.0;
-  var geometry = normalView / (normalView * (1.0 - masking) + masking);
-  geometry *= normalLight / (normalLight * (1.0 - masking) + masking);
-  let visibilityDenominator = max(4.0 * normalView * normalLight, 0.001);
-  let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance, grazingReflectance);
+${lightShading ? LIGHT_VISIBILITY : FULL_VISIBILITY}  let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance, grazingReflectance);
   let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade;
   let diffuse = (vec3<f32>(1.0) - reflectance) * (1.0 - metallic) * color / PI;
   let incident = radiance * normalLight;
@@ -710,7 +747,7 @@ fn environmentIrradianceGrid(mapped: vec3<f32>) -> vec3<f32> {
 
 fn environmentDiffuse(normal: vec3<f32>) -> vec3<f32> {
   let mapped = environmentDiffuseDirection(normal);
-  return (environmentIrradianceGrid(mapped) + frame.environmentBounce.xyz) * frame.environmentDiffuseFrame.z;
+${lightShading ? LIGHT_DIFFUSE : FULL_DIFFUSE}
 }
 
 fn multipleScatterGain(lookup: vec2<f32>, baseReflectance: vec3<f32>, grazingReflectance: f32) -> vec3<f32> {
@@ -735,9 +772,7 @@ fn environmentLighting(
   let singleScatter = baseReflectance * brdfLookup.x + grazingReflectance * brdfLookup.y;
   // The fade scales the specular colour itself, as WebGL2 scales specularWeight, so the faded energy goes back to the diffuse term.
   let specularColor = singleScatter * directSpecularGain * normalMapSpecularFade;
-  let levelMax = specularLevelMax();
-  let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient;
-  let diffuse = environmentDiffuse(normal) * color * (1.0 - metallic) * (vec3<f32>(1.0) - specularColor) * occlusion * ambient;
+${lightShading ? LIGHT_REFLECTION : FULL_REFLECTION}
   return LitContribution(specular + diffuse, specular);
 }
 
@@ -754,16 +789,7 @@ fn shadowVisibility(worldPosition: vec3<f32>, normal: vec3<f32>, shadowBlind: bo
   }
   let cosine = max(dot(normal, normalize(frame.lightDirectionAndBias.xyz)), 0.05);
   let bias = frame.lightDirectionAndBias.w * clamp(sqrt(1.0 - cosine * cosine) / cosine, 0.25, 4.0);
-  let mapSize = vec2<f32>(textureDimensions(shadowMap, 0));
-  let texel = vec2<f32>(1.0) / max(mapSize, vec2<f32>(1.0));
-  var visibilitySum = 0.0;
-  for (var row = -1; row <= 1; row += 1) {
-    for (var column = -1; column <= 1; column += 1) {
-      let tapUv = clamp(projectedUv + vec2<f32>(f32(column), -f32(row)) * texel * 2.5, vec2<f32>(0.0), vec2<f32>(1.0));
-      visibilitySum += textureSampleCompareLevel(shadowMap, shadowSampler, tapUv, projectedZ - bias);
-    }
-  }
-  return visibilitySum / 9.0;
+${lightShading ? LIGHT_SHADOW : FULL_SHADOW}
 }
 
 fn tintedShadowTransmittance(worldPosition: vec3<f32>, normal: vec3<f32>, shadowBlind: bool) -> vec3<f32> {
@@ -906,8 +932,7 @@ ${groundDetail ? GROUND_SURFACE_WGSL : ''}${wetness ? wetness.surface({ hasBaseM
   var brdfLookup = vec2<f32>(0.0);
   var directSpecularGain = vec3<f32>(1.0);
   if (environmentEnabled) {
-    brdfLookup = environmentBrdfLookup(normalView, roughness);
-    directSpecularGain = multipleScatterGain(brdfLookup, baseReflectance, grazingReflectance);
+${lightShading ? LIGHT_BRDF : FULL_BRDF}
   }
 
   let worldMode = frame.ambientAndWorld.y;

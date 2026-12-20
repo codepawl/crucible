@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { createGlazeRenderer } from '../src/glaze-webgpu.js';
 import { createWebGpuGlazeRenderer } from '../src/glaze-backend-webgpu.js';
 import { WebGpuShadowLevels, castsShadowByDefault, compositeModeOf, shadowPartKey, shadowStateOf } from '../src/glaze-webgpu-shadow-parts.js';
-import { createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
+import { createEnvironmentMap } from '../src/environment.js';
+import { createWebGpuOpaqueShader, FRAME_UNIFORM_FLOATS } from '../src/glaze-webgpu-shaders.js';
 import { supportsWebGpuGlazeScene } from '../src/glaze-webgpu-support.js';
 import { resetSharedWebGpuDevice } from '../src/webgpu-device.js';
 import { createMockWebGpuEnvironment, installMockNavigator } from './helpers/webgpu-mock.js';
@@ -213,5 +214,30 @@ test('disposing the renderer destroys the shadow index buffer (#4362)', async ()
     const index = mock.created.buffers.find(buffer => buffer.label === 'glaze-webgpu-shadow-lod-idx');
     assert.ok(index);
     assert.equal(index.destroyed, true);
+  });
+});
+
+test('light shading uses a single sample and four padded RGB irradiance coefficients (#4571)', async () => {
+  await withMockRenderer(async mock => {
+    const map = createEnvironmentMap({ width: 8, height: 4, data: Float32Array.from({ length: 96 }, (_, index) => index / 96) });
+    const renderer = await createGlazeRenderer(mock.canvas, [part('sample')], {
+      shading: 'light', environment: { map }, ground: false, samples: 4, hdr: true,
+    });
+    assert.equal(renderer.device, mock.device);
+    renderer.render({ ...frame, environment: { map } });
+    assert.equal(renderer.samples, 1);
+    assert.equal(renderer.frameUniformFloats.length, FRAME_UNIFORM_FLOATS + 16);
+    const coefficients = renderer.activeEnvironment.irradiance;
+    for (let index = 0; index < 4; index++) {
+      const start = FRAME_UNIFORM_FLOATS + index * 4;
+      const rgb = Array.from(coefficients.slice(index * 3, index * 3 + 3), Math.fround);
+      assert.deepEqual(Array.from(renderer.frameUniformFloats.slice(start, start + 4)), [...rgb, 0]);
+    }
+    const pipeline = renderer.pipelines.litPipelines.values().next().value;
+    assert.match(pipeline.fragment.module.code, /lightHalf/);
+    assert.match(pipeline.fragment.module.code, /frame.firstOrder/);
+    assert.doesNotMatch(createWebGpuOpaqueShader({}), /lightHalf|firstOrder/);
+    renderer.dispose();
+    await assert.rejects(createWebGpuGlazeRenderer(mock.canvas, [part('invalid')], { shading: 'flat' }), /shading.*full.*light/);
   });
 });

@@ -46,6 +46,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 - Additive and overlay parts (`alphaMode: 'add'`, `depthTest: false` and `opacityBias`): they draw in WebGL2's order. Blended parts go back to front, then additive ones, then both kinds again with the depth test off. Additive parts cast no shadow unless `castShadow` is set. Additive parts beside glass, additive water and box-mapped additive materials still go to WebGL2.
 - Texture maps: colour `map`, normal, metallic-roughness, occlusion and emissive (see [Texture maps on WebGPU](#texture-maps-on-webgpu)).
 - Geometry: skins, morphs and levels of detail. Both renderers apply [`lodPixelError`](culling-lod.md) to visible meshes and their shadow levels.
+- `shading: 'light'` uses one sun shadow lookup, a fitted BRDF and first-order environment lighting. The preset caps sampling at two. WebGPU supports one or four samples, so it uses one. Glass that needs transmission stays on WebGL2. The default remains `'full'`.
 - Sampling: WebGPU accepts `denseSamples` of 1 or 4. Glass that needs transmission still uses WebGL2 with a cap of 1.
 - Light: HDR with an environment map.
 - Shadows: cascaded sun shadows too, hard or with a soft sun.
@@ -79,7 +80,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `terrain`, `water`, transmission other than thin smooth glass (thickness, roughness above about 0.14, `mediumContinues`, `dispersion`, `throughGlass`, clip planes, texture maps or a reflection probe on glass, glass without `hdr: true` or with `samples: 1`), snippets, volume fog, crowds, puddles, rain, wear on glass or water, wind | #4363 |
 | Water | blended (refractive) water, `contactFoam`, `waterReflection` (and `reflectionTarget`, under passes) | #4364 |
 | Passes and readback | every installed pass (the WebGPU renderer has no pass hook yet), every frame `pass` (read object ids with `readObjectIds` instead), `reflectionTarget`, `outputFramebuffer` | #4364 |
-| Other | `benchmark`, `shading` other than `full`, `reversedDepth` on, sample counts other than 1 and 4, any field not yet classified | #4359 |
+| Other | `benchmark`, `reversedDepth` on, sample counts other than 1 and 4, any field not yet classified | #4359 |
 
 WebGPU and WebGL2 both draw the cut meshes and per-triangle ranks from [coplanar resolution](agent-look.md). WebGPU uses the same index ranges for colour and object IDs. It applies each rank in depth only, on top of the explicit depth layer. Shadows use the drawn mesh without the camera bias. The two panel scenes in the parity check exercise a static cut and a moving contact.
 
