@@ -118,7 +118,11 @@ test('createTexture uploads a compressed image without generating mips', () => {
   const map = { image: describeCompressedImage(BC7, bc7Levels(), 'map', 'srgb'), colorSpace: 'srgb' };
   const renderer = { context, textures: new Map(), applyAnisotropy: () => calls.push('anisotropy') };
   CrucibleRenderer.prototype.createTexture.call(renderer, map);
-  assert.deepEqual(calls, ['texStorage2D', 'compressedTexSubImage2D', 'compressedTexSubImage2D', 'compressedTexSubImage2D', 'compressedTexSubImage2D']);
+  assert.deepEqual(calls, ['texStorage2D', 'compressedTexSubImage2D', 'compressedTexSubImage2D', 'compressedTexSubImage2D', 'compressedTexSubImage2D', 'anisotropy']);
+  calls.length = 0;
+  const single = { image: describeCompressedImage(BC7, bc7Levels().slice(0, 1), 'map', 'srgb'), colorSpace: 'srgb' };
+  CrucibleRenderer.prototype.createTexture.call(renderer, single);
+  assert.deepEqual(calls, ['texStorage2D', 'compressedTexSubImage2D']);
 });
 
 function blockLevel(width, height) {

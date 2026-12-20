@@ -7,7 +7,13 @@ export const WEBGPU_MAX_BUFFER_BYTES = 1 << 30;
 // so a bake that opens first and a renderer that opens later never force a second device.
 export const ENGINE_WEBGPU_STORAGE_BUFFERS = WEBGPU_MIN_STORAGE_BUFFERS;
 export const ENGINE_WEBGPU_MAX_BUFFER_BYTES = WEBGPU_MAX_BUFFER_BYTES;
-export const OPTIONAL_WEBGPU_FEATURES = Object.freeze(['rg11b10ufloat-renderable', 'timestamp-query']);
+export const OPTIONAL_WEBGPU_FEATURES = Object.freeze([
+  'rg11b10ufloat-renderable',
+  'timestamp-query',
+  'texture-compression-bc',
+  'texture-compression-etc2',
+  'texture-compression-astc',
+]);
 
 let cachedNavigatorGpu = null;
 let pendingSession = null;
