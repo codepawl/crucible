@@ -11,12 +11,21 @@ function shaderBody(body, wgsl) {
 // triangles evaluate the very same projected edge in opposite directions.
 export function rayAxes(wgsl) {
   return shaderBody(`
-  int major = 0;
-  if (abs(direction.y) > abs(direction.x)) { major = 1; }
-  if (abs(direction.z) > abs(direction[major])) { major = 2; }
-  int first = (major + 1) % 3;
-  int second = (major + 2) % 3;
-  vec2 shear = vec2(direction[first], direction[second]) / direction[major];`, wgsl);
+  vec3 axisX = vec3(1.0, 0.0, 0.0);
+  vec3 axisY = vec3(0.0, 1.0, 0.0);
+  vec3 axisZ = vec3(0.0, 0.0, 1.0);
+  if (abs(direction.x) > max(abs(direction.y), abs(direction.z))) {
+    axisX = vec3(0.0, 1.0, 0.0);
+    axisY = vec3(0.0, 0.0, 1.0);
+    axisZ = vec3(1.0, 0.0, 0.0);
+  } else if (abs(direction.y) > abs(direction.z)) {
+    axisX = vec3(0.0, 0.0, 1.0);
+    axisY = vec3(1.0, 0.0, 0.0);
+    axisZ = vec3(0.0, 1.0, 0.0);
+  }
+  axisZ /= dot(axisZ, direction);
+  axisX -= axisZ * dot(axisX, direction);
+  axisY -= axisZ * dot(axisY, direction);`, wgsl);
 }
 
 export function rayTriangle(wgsl) {
@@ -24,9 +33,9 @@ export function rayTriangle(wgsl) {
     vec3 pa = a.xyz - origin;
     vec3 pb = b.xyz - origin;
     vec3 pc = thirdVertex.xyz - origin;
-    vec2 p = vec2(pa[first], pa[second]) - pa[major] * shear;
-    vec2 q = vec2(pb[first], pb[second]) - pb[major] * shear;
-    vec2 r = vec2(pc[first], pc[second]) - pc[major] * shear;
+    vec2 p = vec2(dot(pa, axisX), dot(pa, axisY));
+    vec2 q = vec2(dot(pb, axisX), dot(pb, axisY));
+    vec2 r = vec2(dot(pc, axisX), dot(pc, axisY));
     float wa = q.x * r.y - q.y * r.x;
     float wb = r.x * p.y - r.y * p.x;
     float wc = p.x * q.y - p.y * q.x;
@@ -35,7 +44,7 @@ export function rayTriangle(wgsl) {
     if (area == 0.0) { continue; }
     float u = wb / area;
     float v = wc / area;
-    float t = (wa * pa[major] + wb * pb[major] + wc * pc[major]) / (area * direction[major]);
+    float t = dot(wa * pa + wb * pb + wc * pc, axisZ) / area;
     if (t <= rayBias(origin) || t >= nearest) { continue; }`, wgsl);
 }
 
