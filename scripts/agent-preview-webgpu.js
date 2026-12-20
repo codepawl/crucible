@@ -1,6 +1,7 @@
 // The preview's WebGPU renderer (#4364). With `renderer: 'auto'` the preview draws a scene on WebGPU when the WebGPU support
 // check (src/glaze-webgpu-support.js) passes it, and on WebGL2 otherwise, with the reason in the look metadata. The WebGPU code
 // loads on the first `auto` scene, so a page that only draws on WebGL2 never downloads it.
+import { frameFlushes } from '../src/depth-layer.js';
 import { frameDiagnostics } from '../src/frame-diagnostics.js';
 import { planRenderSize } from '../src/budget.js';
 
@@ -27,13 +28,14 @@ async function openRuntime() {
     const deviceModule = await import('../src/webgpu-device.js');
     const session = await deviceModule.acquireWebGpuDevice({ purpose: 'The preview WebGPU renderer', fallbackHint: 'The preview draws on WebGL2.' });
     if (session.summary.software) return { unavailable: `the WebGPU adapter is a software renderer (${session.gpu})` };
-    const [glaze, support, cascades, probes] = await Promise.all([
+    const [glaze, support, cascades, probes, glassModule] = await Promise.all([
       import('../src/glaze-backend-webgpu.js'),
       import('../src/glaze-webgpu-support.js'),
       import('../src/glaze-webgpu-cascades.js'),
       import('../src/glaze-webgpu-probes.js'),
+      import('../src/glaze-webgpu-glass-pass.js'),
     ]);
-    const opened = { session, glaze, support, cascades, probes, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
+    const opened = { session, glaze, support, cascades, probes, glassModule, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
     // A lost device ends this runtime: the next scene opens a new one, and a renderer on the old device reports itself lost.
     deviceModule.onWebGpuDeviceLost(() => {
       if (runtime === opened) runtime = null;
@@ -61,9 +63,10 @@ export function webGpuSceneRefusal(parts, options) {
 }
 
 /** Why WebGPU cannot draw this frame, or null when it can. */
-export function webGpuFrameRefusal(frame) {
+export function webGpuFrameRefusal(frame, renderer) {
   if (!runtime || runtime.unavailable) return 'WebGPU is not open on this page';
-  return runtime.support.supportsWebGpuGlazeFrame(frame, FRAME_SUPPORT_OPTIONS).reason;
+  const reason = runtime.support.supportsWebGpuGlazeFrame(frame, FRAME_SUPPORT_OPTIONS).reason;
+  return reason ?? (renderer?.frameFlush?.mode ? runtime.glaze.layerPlan(renderer, frame).reason ?? null : null);
 }
 
 /** True when the device the renderer draws with is gone. */
@@ -86,17 +89,20 @@ function mapId(descriptor) {
  * updateParts only rewrites instance data, so a new view transform or a pattern edit that bakes new maps needs a new renderer (see prepareDraw).
  */
 export function webGpuMaterialMapKey(parts, viewTransform) {
-  return `${viewTransform ?? 'aces'}|${parts.map(part => {
+  return `${viewTransform ?? 'aces'}|${frameFlushes.get(parts)?.mode ?? ''}` + parts.map(part => {
     const material = part.material ?? {};
-    return `${mapId(material.environmentProbe?.data)}:${MAP_FIELDS.map(field => mapId(material[field])).join(',')}:${material.boxMapScale ?? 0}:${material.boxMapAxis ?? 1}`;
-  }).join(';')}`;
+    const key = `${mapId(material.environmentProbe?.data)}:${MAP_FIELDS.map(field => mapId(material[field])).join(',')}:${material.boxMapScale ?? 0}:${material.boxMapAxis ?? 1}`;
+    const glass = [material.transmission, material.thickness, material.roughness, material.ior, material.attenuationColor, material.attenuationDistance, material.glassBoundary, material.dielectricPriority];
+    return [key, material.alphaMode, material.throughGlass, material.transmission ? glass.join(':') : ''].join(':');
+  }).join(';');
 }
 
 // The preview builds synchronously on a shared device, bypassing WebGPUGlazeRenderer.create.
-export function webGpuPreviewModules(parts, options, { cascades, probes }) {
+export function webGpuPreviewModules(parts, options, { cascades, probes, glassModule }) {
   return {
     cascadeModule: options.shadowCascades ? cascades : null,
     probeModule: parts.some(part => part.material?.environmentProbe) ? probes : null,
+    ...(glassModule ? { glassModule } : {}),
   };
 }
 

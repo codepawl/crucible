@@ -15,6 +15,7 @@ import { environmentPatchWithSetup, fitAgentShadow, resolveAgentShadow } from '.
 import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { encodedColour } from '../src/film-timeline.js';
 import { displayExactClear } from '../src/clear-colour.js';
+import { carryFrameFlush } from '../src/depth-layer.js';
 import { clayPartsFor } from '../src/clay-look.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
 import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
@@ -641,7 +642,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
   const stagedEffects = stage?.exposure === undefined ? drawnEffects : { ...drawnEffects, exposure: stage.exposure };
   const frame = { ...camera, environment: agentLitEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: stage?.exposure ?? effects.exposure, ...(stage?.flatBackground ? { flatBackground: displayExactClear(stage.flatBackground, record.renderer.hdr).slice(0, 3) } : {}), time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(stagedEffects, camera) };
   // passTime only sets the clock of user passes, which a WebGPU scene never has, so it does not hold the frame back.
-  const frameRefusal = record.renderer.previewBackend === 'webgpu' ? webGpuFrameRefusal({ ...frame, passTime: undefined }) : null;
+  const frameRefusal = record.renderer.previewBackend === 'webgpu' ? webGpuFrameRefusal({ ...frame, passTime: undefined }, record.renderer) : null;
   if (frameRefusal) {
     pinWebGl2(record, frameRefusal);
     return prepareDraw(record, time, camera, frameOptions);
@@ -1067,7 +1068,6 @@ function sceneRendererOptions(scene, { memoryBudgetMiB, backend, transparent = f
 function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts = [], importedAsset = false }) {
   if (transparent) return 'a transparent preview grades its alpha on WebGL2';
   if (referenceParts.length) return 'reference images draw on WebGL2';
-  // Pattern textures bake into texture maps that the WebGPU support check reads one by one.
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
   if (scene.parts.some(part => isLiveGeometry(part.geometry))) return 'geometry that changes every frame draws on WebGL2';
   if (scene.environment.frameOverlay) return 'the frame overlay draws on WebGL2';
@@ -1087,7 +1087,7 @@ function previewRendererChoice(scene, options, pin = null) {
   if (options.renderer !== 'auto') return { renderer: 'webgl2' };
   if (pin && pin.revision === scene.revision) return { renderer: 'webgl2', reason: pin.reason };
   const reason = webGl2OnlyPreviewFeature(scene, options)
-    ?? webGpuSceneRefusal([...drawnSceneParts(scene), ...placedGroundParts(scene)], sceneRendererOptions(scene, options));
+    ?? webGpuSceneRefusal(carryFrameFlush(scene.parts, [...drawnSceneParts(scene), ...placedGroundParts(scene)]), sceneRendererOptions(scene, options));
   return reason ? { renderer: 'webgl2', reason } : { renderer: 'webgpu' };
 }
 
@@ -1126,7 +1126,7 @@ function initializeWebGl2Renderer(scene, options) {
   canvasContext = 'webgl2';
   const { referenceParts = [] } = options;
   const renderParts = drawnSceneParts(scene);
-  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...renderParts, ...referenceParts], {
+  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, referenceParts.length ? carryFrameFlush(renderParts, [...renderParts, ...referenceParts]) : renderParts, {
     ...sceneRendererOptions(scene, options),
     depth: true,
   }))), null, coplanarCarryFor(scene));

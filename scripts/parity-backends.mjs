@@ -86,7 +86,7 @@ async function renderOnBackend(page, frame, backend, options) {
 }
 
 // Scenes whose object ID images are compared byte for byte (#4364).
-const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom', 'clip-renderer-plane', 'clip-part-planes', 'shadow-only', 'holdout-shadow-catcher', 'tex-uv1-mask']);
+const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom', 'clip-renderer-plane', 'clip-part-planes', 'shadow-only', 'holdout-shadow-catcher', 'flush-cut', 'flush-moving', 'flush-skin', 'flush-water', 'tex-uv1-mask']);
 
 async function compareObjectIds(page, frame, options, stress = null) {
   const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures, stress, patch: frame.patch };

@@ -76,3 +76,125 @@ test('the same two panels with no track and nothing hidden are still settled by 
   const panel = scene.parts.find(part => part.name === 'panel');
   assert.ok(flushOrderOf(panel)?.geometry, 'the static intact panel is cut under the static copy');
 });
+
+function assertRankedTwin(scene) {
+  assertPanelWhole(scene);
+  const twin = scene.parts.find(part => part.name === 'panel-dented');
+  assert.ok(flushOrderOf(twin)?.ranges.some(range => range.rank > 0));
+  assert.ok(scene.inspect().flush.ranked > 0);
+}
+
+test('a moving twin is ranked only while flush, also on a reverse seek', () => {
+  const scene = createAgentScene(panelsRecipe(PARKED_BELOW));
+  assertRankedTwin(scene);
+  const parts = scene.parts;
+  const topology = scene.topologyRevision;
+  scene.sampleMotion(0.5);
+  assert.equal(scene.parts, parts);
+  assert.equal(scene.topologyRevision, topology);
+  scene.sampleMotion(1);
+  assertPanelWhole(scene);
+  assert.equal(flushOrderOf(scene.parts[1]), null);
+  assert.equal(scene.inspect().flush, undefined);
+  assert.ok(scene.topologyRevision > topology);
+  scene.sampleMotion(0);
+  assertRankedTwin(scene);
+});
+
+function visibilityTrack(id, initial) {
+  return { kind: 'node', id, property: 'visible', keyframes: [{ time: 0, value: initial }, { time: 1, value: 1 - initial }] };
+}
+
+test('two exclusive visibility tracks never cut a hole in the next panel', () => {
+  const scene = createAgentScene(panelsRecipe({ node: {}, motion: { duration: 2, tracks: [visibilityTrack('panel', 0), visibilityTrack('panel-dented', 1)] } }));
+  for (const time of [0, 0.999, 1, 1.5, 0.5]) {
+    scene.sampleMotion(time);
+    assertPanelWhole(scene);
+    assert.equal(scene.parts[0].visibility.visible, time >= 1);
+    assert.equal(scene.parts[1].visibility.visible, time < 1);
+    assert.deepEqual(scene.parts.map(flushOrderOf), [null, null]);
+  }
+  scene.sampleMotion(null);
+  assertRankedTwin(scene);
+});
+
+test('a parent visibility track can reveal a flush child hidden at rest', () => {
+  const recipe = panelsRecipe({ node: { parent: 'group' }, motion: { duration: 2, tracks: [visibilityTrack('group', 1)] } });
+  recipe.nodes.unshift({ id: 'group', visible: false });
+  const scene = createAgentScene(recipe);
+  assertRankedTwin(scene);
+  scene.sampleMotion(1);
+  assertPanelWhole(scene);
+  assert.equal(flushOrderOf(scene.parts[1]), null);
+});
+
+test('adding motion removes the previous static cut and removing motion restores it', () => {
+  const scene = createAgentScene(panelsRecipe({ node: {} }));
+  assert.ok(flushOrderOf(scene.parts[0])?.geometry);
+  scene.apply([{ type: 'set-motion', motion: PARKED_BELOW.motion }], { expectedRevision: 0 });
+  assertRankedTwin(scene);
+  scene.sampleMotion(1.5);
+  assertPanelWhole(scene);
+  scene.apply([{ type: 'set-motion', motion: null }], { expectedRevision: 1 });
+  assert.ok(flushOrderOf(scene.parts[0])?.geometry);
+});
+
+test('a shot that hides the moving panel restores an uncut wall', () => {
+  const recipe = panelsRecipe({ node: {} });
+  recipe.timeline = { shots: [{ name: 'shown', duration: 1 }, { name: 'hidden', duration: 1, stageOverride: { hiddenNodes: ['panel-dented'] } }] };
+  const scene = createAgentScene(recipe);
+  assertRankedTwin(scene);
+  scene.setStageHiddenNodes(['panel-dented']);
+  assertPanelWhole(scene);
+  assert.equal(flushOrderOf(scene.parts[1]), null);
+  scene.setStageHiddenNodes([]);
+  assertRankedTwin(scene);
+});
+
+test('a deferred search ranks the pose at completion and honours explicit layers and opt-out', () => {
+  const scene = createAgentScene(panelsRecipe(PARKED_BELOW), {}, { deferInitialFlush: true, deferFlushTriangles: 1 });
+  assert.equal(scene.flushPending, true);
+  scene.sampleMotion(1.5);
+  scene.settleFlush();
+  assert.deepEqual(scene.parts.map(flushOrderOf), [null, null]);
+  scene.sampleMotion(0);
+  assertRankedTwin(scene);
+  scene.apply([{ type: 'set-environment', environment: { resolveCoplanar: false } }], { expectedRevision: 0 });
+  assert.deepEqual(scene.parts.map(flushOrderOf), [null, null]);
+  const layered = createAgentScene(panelsRecipe({ ...PARKED_BELOW, node: { decal: true } }));
+  assert.deepEqual(layered.parts.map(flushOrderOf), [null, null]);
+});
+
+test('a moving wall lifts the ranks of a static stack and keeps its cut geometry', () => {
+  const recipe = panelsRecipe(PARKED_BELOW);
+  const names = ['panel-dented', 'middle', 'front'];
+  recipe.nodes = names.map((id, index) => ({ ...recipe.nodes[0], id, translation: [0, 1, index * 0.0015] }));
+  const scene = createAgentScene(recipe);
+  const topRank = () => Math.max(...flushOrderOf(scene.parts[2]).triangleRanks);
+  const middleGeometry = () => flushOrderOf(scene.parts[1]).geometry;
+  const positions = middleGeometry().positions;
+  assert.equal(topRank(), 2);
+  scene.sampleMotion(1);
+  assert.equal(topRank(), 1);
+  assert.equal(middleGeometry().positions, positions);
+  scene.sampleMotion(0);
+  assert.equal(topRank(), 2);
+  assert.equal(middleGeometry().positions, positions);
+});
+
+test('an isolated sliding panel gets a fresh order on contact and releases it when it moves away', () => {
+  const recipe = panelsRecipe(PARKED_BELOW);
+  recipe.motion = { duration: 4, tracks: [{
+    kind: 'node', id: 'panel-dented', property: 'translation',
+    keyframes: [{ time: 0, value: [-3, 1, 0] }, { time: 3, value: [3, 1, 0] }],
+  }] };
+  const scene = createAgentScene(recipe);
+  const isolated = scene.parts;
+  scene.sampleMotion(0.25);
+  assert.equal(scene.parts, isolated);
+  scene.sampleMotion(1.5);
+  assertRankedTwin(scene);
+  scene.sampleMotion(3);
+  assert.equal(scene.parts, isolated);
+  assert.deepEqual(scene.parts.map(flushOrderOf), [null, null]);
+});

@@ -9,7 +9,7 @@ import {
 } from './glaze-webgpu-height-map.js';
 import { clearEmptyMapFlags, detailBindEntries } from './glaze-webgpu-detail-normal.js';
 import { lightBindEntries, packLightParameters, uploadLightMap } from './glaze-webgpu-light-map.js';
-import { MATERIAL_MAP_PARAMETER_BINDING, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters } from './glaze-webgpu-material-maps.js';
+import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_BINDING, hasMaterialMaps, materialMapDescriptors, packMaterialMapParameters } from './glaze-webgpu-material-maps.js';
 import { createBufferWithData } from './glaze-webgpu-resources.js';
 
 /** The map scales and flags, then the height and light blocks of the same uniform buffer. */
@@ -44,11 +44,7 @@ export function heightShaderFor(parts, heightModule) {
 
 /** Group 2: one texture and sampler per material map (white and the default sampler for a missing one), the map parameters, the height map and the detail normal map. */
 export function createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload = null, detailUpload = null, lightUpload = null) {
-  const entries = uploads.flatMap((upload, slot) => [
-    { binding: slot * 2, resource: (upload?.texture ?? renderer.whiteTexture).createView() },
-    { binding: slot * 2 + 1, resource: upload?.sampler ?? renderer.baseSampler },
-  ]);
-  entries.push({ binding: MATERIAL_MAP_PARAMETER_BINDING, resource: { buffer: parametersBuffer } });
+  const entries = baseMapEntries(renderer, uploads, parametersBuffer);
   entries.push({ binding: HEIGHT_MAP_TEXTURE_BINDING, resource: (heightUpload?.texture ?? renderer.whiteTexture).createView() });
   entries.push({ binding: HEIGHT_MAP_SAMPLER_BINDING, resource: heightUpload?.sampler ?? renderer.baseSampler });
   entries.push(...detailBindEntries(detailUpload, renderer.whiteTexture, renderer.baseSampler));
@@ -56,9 +52,31 @@ export function createMaterialBindGroup(renderer, uploads, parametersBuffer, hei
   return renderer.device.createBindGroup({ layout: renderer.layouts.materialBindGroupLayout, entries });
 }
 
+function baseMapEntries(renderer, uploads, parametersBuffer) {
+  const entries = uploads.flatMap((upload, slot) => [
+    { binding: slot * 2, resource: (upload?.texture ?? renderer.whiteTexture).createView() },
+    { binding: slot * 2 + 1, resource: upload?.sampler ?? renderer.baseSampler },
+  ]);
+  entries.push({ binding: MATERIAL_MAP_PARAMETER_BINDING, resource: { buffer: parametersBuffer } });
+  return entries;
+}
+
+function glassMaps(renderer, uploads, parametersBuffer) {
+  return renderer.device.createBindGroup({
+    layout: renderer.layouts.glassMaterialBindGroupLayout,
+    entries: baseMapEntries(renderer, uploads, parametersBuffer),
+  });
+}
+
 /** What the renderer needs of one material: its bind group (the shared default when it has no maps) and which optional shader parts the group carries. */
 export function materialBinding(renderer, material, uploadMap, uniformUsage) {
-  if (!hasMaterialMaps(material)) return { bindGroup: renderer.defaultMaterialBindGroup, hasMaterialMaps: false, hasColorMap: false, hasHeight: false, hasLightMap: false };
+  const layeredGlass = renderer.frameFlush?.mode && material.transmission > 0;
+  if (!hasMaterialMaps(material)) {
+    const glassBindGroup = layeredGlass
+      ? renderer.defaultGlassMaps ??= glassMaps(renderer, Array(MATERIAL_MAP_COUNT).fill(null), renderer.defaultMaterialParameters)
+      : null;
+    return { bindGroup: renderer.defaultMaterialBindGroup, glassBindGroup, hasMaterialMaps: false, hasColorMap: false, hasHeight: false, hasLightMap: false };
+  }
   const descriptors = materialMapDescriptors(material);
   const uploads = descriptors.map((descriptor, slot) => uploadMap(descriptor, slot === 1));
   const parameters = packMaterialParameters(material);
@@ -71,6 +89,7 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   const bindGroup = createMaterialBindGroup(renderer, uploads, parametersBuffer, heightUpload, detailUpload, lightUpload);
   return {
     bindGroup,
+    glassBindGroup: layeredGlass ? glassMaps(renderer, uploads, parametersBuffer) : null,
     hasMaterialMaps: true,
     hasColorMap: Boolean(uploads[0]),
     hasHeight: Boolean(heightUpload),
