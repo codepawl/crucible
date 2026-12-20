@@ -7,6 +7,7 @@ import { drawRanked, rankedPositionWgsl, updateWaterRanks, writeReversedViewProj
 import { applyProjection } from './camera.js';
 import { mat4 } from 'gl-matrix';
 import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
+import { COLOR_VERTEX_LAYOUT } from './glaze-webgpu-vertex-colors.js';
 import { FRAME_UNIFORMS_WGSL, FRAME_UNIFORM_OFFSETS, INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
 import { ASSEMBLY_VERTEX_WGSL, EXPLOSION_VERTEX_WGSL } from './glaze-webgpu-tags.js';
 import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
@@ -17,7 +18,7 @@ const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, off
 const UV_LAYOUT = { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] };
 
 /** WGSL for the object ID pass: the alpha-mask shadow shader's vertex path, a cutout test and the ID as colour. */
-export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '', reversedDepth = false } = {}) {
+export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '', reversedDepth = false, vertexAlpha = false } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
   return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
@@ -31,13 +32,13 @@ struct IdVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
   @location(1) @interpolate(flat) identifier: u32,
-  @location(2) @interpolate(flat) alphaFlags: vec4<f32>,${clip ? '\n  @location(3) worldPosition: vec3<f32>,' : ''}
+  @location(2) @interpolate(flat) alphaFlags: vec4<f32>,${clip ? '\n  @location(3) worldPosition: vec3<f32>,' : ''}${vertexAlpha ? '\n  @location(4) vertexAlpha: f32,' : ''}
 };
 
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
-  @location(2) uv: vec2<f32>,
+  @location(2) uv: vec2<f32>,${vertexAlpha ? '\n  @location(8) vertexColor: vec4<f32>,' : ''}
   @builtin(instance_index) drawIndex: u32,
 ${vertexIndexArg}) -> IdVertexOutput {
   let instanceIndex = drawIndex & 0xffffffu;
@@ -49,7 +50,7 @@ ${rankedPositionWgsl(reversedDepth)}
   output.clipPosition = clipPosition;
   output.textureUv = uv;
   output.identifier = u32(objectIds[instanceIndex].x);
-  output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, objectIds[instanceIndex].y);${clip ? '\n  output.worldPosition = world.xyz;' : ''}
+  output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, objectIds[instanceIndex].y);${clip ? '\n  output.worldPosition = world.xyz;' : ''}${vertexAlpha ? '\n  output.vertexAlpha = vertexColor.a;' : ''}
   return output;
 }
 
@@ -58,7 +59,7 @@ fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n  
   let alphaMode = input.alphaFlags.y;
   let sampledAlpha = textureSample(baseMap, baseSampler, input.textureUv).a;
   if (alphaMode > 0.5 && alphaMode < 2.5) {
-    let textureAlpha = select(1.0, sampledAlpha, input.alphaFlags.z > 0.5) * input.alphaFlags.w;
+    let textureAlpha = select(1.0, sampledAlpha, input.alphaFlags.z > 0.5) * input.alphaFlags.w${vertexAlpha ? ' * input.vertexAlpha' : ''};
     let cutoff = select(${OBJECT_ID_BLEND_CUTOFF.toFixed(1)}, input.alphaFlags.x, alphaMode < 1.5);
     if (textureAlpha < cutoff) {
       discard;
@@ -72,8 +73,9 @@ fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n  
 function objectIdPipeline(renderer, batch) {
   const { deformed, frontFace, cullMode } = batch;
   const surface = batch.water?.surface === true;
+  const vertexAlpha = batch.hasVertexAlpha === true;
   const reversed = Boolean(renderer.reversedDepth);
-  const key = `${surface}:${deformed ? 1 : 0}:${frontFace}:${cullMode}:${reversed ? 1 : 0}`;
+  const key = `${surface}:${deformed ? 1 : 0}:${vertexAlpha ? 1 : 0}:${frontFace}:${cullMode}:${reversed ? 1 : 0}`;
   const cache = renderer.objectIdPipelines ??= new Map();
   if (cache.has(key)) return cache.get(key);
   const device = renderer.device;
@@ -81,11 +83,12 @@ function objectIdPipeline(renderer, batch) {
   const bindGroupLayouts = [layouts.skyFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
   if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
   const swell = surface ? renderer.waterModule.waterShaderParts({ surface }).vertexDisplace : '';
-  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell, reversedDepth: reversed }) });
+  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell, reversedDepth: reversed, vertexAlpha }) });
+  const buffers = vertexAlpha ? [POSITION_LAYOUT, UV_LAYOUT, COLOR_VERTEX_LAYOUT] : [POSITION_LAYOUT, UV_LAYOUT];
   const pipeline = device.createRenderPipeline({
     label: 'glaze-webgpu-object-id-pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts }),
-    vertex: { module, entryPoint: 'vertexMain', buffers: [POSITION_LAYOUT, UV_LAYOUT] },
+    vertex: { module, entryPoint: 'vertexMain', buffers },
     fragment: { module, entryPoint: 'fragmentMain', targets: [{ format: 'rgba8unorm' }] },
     // As WebGL2: single-sided batches cull back faces, and a mirrored batch winds clockwise.
     primitive: { topology: 'triangle-list', cullMode, frontFace },
@@ -183,6 +186,7 @@ export async function readWebGpuObjectIds(renderer, frame) {
     if (batch.deformed) pass.setBindGroup(3, batch.deform.bindGroup);
     pass.setVertexBuffer(0, batch.positionBuffer);
     pass.setVertexBuffer(1, batch.secondBaseUv ? batch.lightUvBuffer : batch.uvBuffer);
+    if (batch.hasVertexAlpha) pass.setVertexBuffer(2, batch.colorBuffer);
     pass.setIndexBuffer(batch.indexBuffer, 'uint32');
     drawRanked(pass, batch, batch.instanceCount, 0);
   }

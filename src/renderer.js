@@ -988,9 +988,9 @@ function hasVertexAlpha(geometry) {
 
 const VERTEX_ALPHA_LEVELS = 1023;
 
-/** colour alpha * 1024 + sky visibility, both rounded to 0..1023; exact in a float, and the vertexAlpha shader unpacks it. */
+/** 2 + colour alpha * 1024 + sky visibility, both rounded to 0..1023; exact in a float, and the vertexAlpha shader unpacks it while keeping plain sky visibility (< 2) intact. */
 export function packVertexAlpha(colorAlpha, skyVisibility) {
-  return vertexAlphaLevel(colorAlpha) * 1024 + vertexAlphaLevel(skyVisibility ?? 1);
+  return 2 + vertexAlphaLevel(colorAlpha) * 1024 + vertexAlphaLevel(skyVisibility ?? 1);
 }
 
 // Clamped so a value just past 1 can never carry into the next alpha level.

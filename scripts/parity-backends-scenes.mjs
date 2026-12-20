@@ -813,6 +813,50 @@ const PATCHED_SCENES = Object.freeze([
     }),
   },
   { name: 'tex-light-water', recipe: () => waterScene({ plain: true }), textures: 'tex-light-water', time: WATER_TIME, patch: () => ({}) },
+  // Live geometry, vertex alpha, coloured water and additive water (#4364).
+  {
+    name: 'live-geometry-update',
+    recipe: plainPbrScene,
+    warmup: {},
+    patch: () => ({
+      partFields: [{ names: ['drum'], fields: { liveGeometry: true } }],
+      liveStep: { names: ['drum'], liftY: 0.22, waveY: 0.04, waveZ: 0.08 },
+    }),
+  },
+  {
+    name: 'vertex-opacity-blend',
+    recipe: translucentPanelScene,
+    patch: () => ({
+      partFields: [
+        { names: ['tint-sheet'], fields: { vertexOpacityRamp: true }, materialFields: { opacity: 0.9 } },
+        { names: ['glow-a'], fields: { vertexOpacityRamp: true }, materialFields: { alphaMode: 'mask', alphaCutoff: 0.5, opacity: 1 } },
+      ],
+    }),
+  },
+  {
+    name: 'vertex-color-alpha',
+    recipe: translucentPanelScene,
+    patch: () => ({
+      partFields: [
+        { names: ['tint-sheet'], fields: { colorAlphaRamp: true }, materialFields: { opacity: 0.9 } },
+        { names: ['glow-a'], fields: { colorAlphaRamp: true }, materialFields: { alphaMode: 'mask', alphaCutoff: 0.45, opacity: 1 } },
+      ],
+    }),
+  },
+  {
+    name: 'water-vertex-colors',
+    recipe: waterPondScene,
+    patch: () => ({
+      partFields: [{ names: ['pond'], fields: { vertexColorRamp: true } }],
+    }),
+  },
+  {
+    name: 'water-additive',
+    recipe: waterPondScene,
+    patch: () => ({
+      partFields: [{ names: ['pond'], materialFields: { alphaMode: 'add', opacity: 0.65, ripples: { strength: 0.6, speed: 1 } } }],
+    }),
+  },
   // Armor override, normal inspection, hair fibres, fire/smoke with explosionProgress, and exploded-view assembly (#4363).
   {
     name: 'tag-armor',
@@ -872,7 +916,7 @@ export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
   frames.push({ name: 'flush-skin', recipe: skinnedPanels(), time: 1 });
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
-  for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
+  for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, textures: scene.textures, patch: scene.patch(), warmup: scene.warmup });
   frames.push({
     name: 'material-retro', recipe: plainPbrScene(), time: 0, textures: 'tex-colour',
     patch: { partFields: [{ names: ['plinth', 'drum', 'core'], materialFields: { retro: { vertexSnap: [160, 120], affineUV: true } } }] },
