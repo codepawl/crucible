@@ -1,1 +1,0 @@
-- A render job of a placed asset scene (`scene_create_asset`) draws again: every frame failed with `setStageHiddenNodes is not a function` since #4393. A timeline shot that names `hiddenNodes` on an asset scene now says an asset has no nodes to hide.

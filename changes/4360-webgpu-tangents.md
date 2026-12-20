@@ -1,1 +1,0 @@
-- WebGPU shades a normal map with the glTF tangents of the geometry like WebGL2, so a frame with `geometry.tangents` no longer falls back (#4360)

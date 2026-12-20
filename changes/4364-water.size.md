@@ -1,2 +1,0 @@
-- entry:glaze-webgpu+lazy: the water look on WebGPU (its WGSL and uniform packing) is a lazy chunk that only a scene with a water part downloads, so water scenes stop falling back to WebGL2
-- entry:crucible-scene+lazy: <crucible-scene> now opens through the device policy (#4494), so it counts the same lazy water chunk, which only a scene with a water part downloads

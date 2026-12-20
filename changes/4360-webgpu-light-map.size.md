@@ -1,2 +1,0 @@
-- entry:glaze-webgpu: the light map adds one texture binding, a second UV vertex stream and one radiance term to the textured shader, and costs about 960 bytes gzip over main (94116 to 95080), which lets every frame with a baked light map stay on WebGPU instead of falling back to WebGL2 (#4360)
-- entry:glaze-webgpu+lazy: the same light map code costs about 970 bytes gzip over main (174627 to 175593) (#4360)

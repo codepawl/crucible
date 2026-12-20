@@ -1,1 +1,0 @@
-- The WebGPU renderer draws area lights, so scenes with `environment.areaLights` no longer fall back to WebGL2 unless a light uses `castShadow` or an `ies` profile (#4362)

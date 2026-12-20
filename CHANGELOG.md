@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.30.0
+
+- Fly through a sunlit cumulus bank or a wide field of towers with `cloud` on a local grid volume and set its seed, coverage, edge erosion and wind. Sampling planes move with the clouds to prevent ripples during flight (#2799).
+- A render job of a placed asset scene (`scene_create_asset`) draws again: every frame failed with `setStageHiddenNodes is not a function` since #4393. A timeline shot that names `hiddenNodes` on an asset scene now says an asset has no nodes to hide.
+- `<crucible-scene>` draws on WebGPU when the page has it and the scene allows it, falls back to WebGL2, and rebuilds itself when the WebGPU device is lost; `element.device` and the `crucible-scene-ready` event say which device ran, and a `backend` attribute picks one (#4350)
+- `scene_capabilities` reports the preview renderer it asks for and the device of the latest draw (`preview.renderer`, `preview.lastDraw`), and a render job result carries `metrics.renderer` and `metrics.rendererFallback`, so a result says whether WebGPU or WebGL2 drew it and why it stayed on WebGL2.
+- The MCP preview draws skinned parts, morphed parts and imported GLB assets on WebGPU when the support check allows it, as `scene_create` scenes already did. `scene_create_asset` now asks the page for the renderer the server runs with. They matched WebGL2 at mean FLIP 0.0009 to 0.0038 at the sizes of `npm run smoke:preview-device`.
+- Render jobs (`scene_render_submit`, stills and video) draw on WebGPU when the scene passes the support check, and ask for WebGL2 up front for transparent, pass, matte, float output, loop and timeline stage, dip, crossfade or overlay jobs, so a clip never changes device halfway.
+- WebGPU draws a box-mapped material with `alphaMode` mask or blend like WebGL2, so a frame with one no longer falls back (#4360)
+- WebGPU draws `detailNormalMap` with `detailNormalScale`, `detailUvScale` and `detailRoughnessStrength` like WebGL2, so a frame with a detail normal map no longer falls back (#4360)
+- WebGPU draws parallax relief from a height map (`heightMap` with `heightScale`, `heightFade` and `heightSteps`) with the same march and fade as WebGL2, so scenes with a height map no longer fall back to WebGL2. Height maps that WebGL2 rejects (box mapping, procedural tags, non-linear maps, `alphaMode` mask) still go to WebGL2.
+- WebGPU draws baked light maps (`lightMap` with `lightMapScale` and `lightUvs`) like WebGL2, so a frame with a light map no longer falls back (#4360)
+- WebGPU shades a normal map with the glTF tangents of the geometry like WebGL2, so a frame with `geometry.tangents` no longer falls back (#4360)
+- Ambient occlusion (`effects.ambientOcclusion` and `ambientOcclusionRadius`) draws on the WebGPU renderer, so frames with it no longer fall back to WebGL2 (#4361)
+- Frames with `effects.autoExposure` draw on WebGPU, which meters and adapts the exposure on the GPU like WebGL2 (#4361)
+- Camera motion blur (`effects.motionBlur.shutter` with `frame.previousCamera`) draws on the WebGPU renderer, so frames with it no longer fall back to WebGL2 (#4361)
+- The WebGPU renderer draws area lights, so scenes with `environment.areaLights` no longer fall back to WebGL2 unless a light uses `castShadow` or an `ies` profile (#4362)
+- The WebGPU renderer draws `clipPlanes` on the renderer and on parts, cutting the colour pass, the sun shadow, the tinted shadow and the object ID image like WebGL2 does (#4362)
+- The WebGPU renderer draws light linking for the sun and for point, spot and area lights (`keyAffects` and `affects`), so linked scenes no longer fall back to WebGL2 (#4362)
+- The WebGPU support check sends frames with a point or spot light that sets `castShadow` or an `ies` profile to WebGL2, which draws them, instead of dropping the field without a word (#4362)
+- The WebGPU renderer draws holdouts, shadow catchers, shadow-only parts and `shadowLods`, so scenes that use them no longer fall back to WebGL2 (#4362)
+- WebGPU now draws additive materials, overlay parts with `depthTest: false` and `opacityBias` as WebGL2 does. Those scenes no longer fall back to WebGL2.
+- The WebGPU renderer draws a material's sheen (`sheenColor`, `sheenRoughness`) like WebGL2, so cloth and velvet scenes no longer fall back (#4363)
+- The WebGPU renderer draws subsurface scattering (`material.subsurface`) like WebGL2, so skin, wax and leaf scenes no longer fall back, except beside shadow cascades (#4363)
+- WebGPU now draws thin smooth glass (`transmission` with no thickness, low roughness) with its refraction of the opaque scene, Fresnel reflection and tinted shadow, so these scenes no longer fall back to WebGL2. Thick, rough, textured or dispersive glass still uses WebGL2 and says why.
+- WebGPU draws blended parts in the same order as WebGL2: depth groups, the 48 run budget and a depth-writing cutout of the fully opaque texels, and the unused `sortFarthest` and `sortMeanDepth` refusals are gone (#4363).
+- WebGPU draws wet ground (`environment.wetness`) as WebGL2 does: darker satin porous surfaces, road grit on rough ground and stone heights from a road's colour map. Puddles and rain still draw on WebGL2, and a rainy frame no longer draws dry on WebGPU.
+- Opaque water draws on WebGPU with its swell, wind ripples, foam, ramp, glint and underwater tint, as on WebGL2 (#4364)
+- A `.cru` v2 video shot keeps an app's own data in its `app` object: validation and sampling skip it, `sample.shot` hands it back, and a misspelled standard field still fails with the accepted fields named.
+- `scene_create` with `volumeFog` no longer slows down as the mesh grows: the fog sky grid walks a BVH instead of testing every triangle, and the picture is unchanged (#4465)
+- Spot and point light beams in `volumeFog` are smooth right in front of the lamp and no longer change with the step count (#4474)
+- The docs menu scrolls to the open page, example pictures fill their frame, short flags such as `--backend cpu` no longer break after the dashes, the Install page shows the current version (kept in step by `npm run plugin:sync`), and the Recorded physics poster is no longer black.
+- WebGPU draws vertex colours and the floor sky trace, so the ground under a raised slab and the baked shade round a lamp base match WebGL2.
+- A boolean edit now names the mesh or cutter that the solver rejected and suggests checking the MCP build for closed primitives.
+- Floating bodies now ride the waves on a rotated ocean, including a Z-axis plane laid flat by turning it -90 degrees around X.
+- The showcase demo no longer freezes while a scene builds its shaders. On a phone the scene tabs use short names, rain, lens glare, puddles and film grain show more clearly, and the airport Close-up and dam Walk-in have new camera poses.
+- On screens wider than 1680px the homepage hero picture now fades into the background at its left and right edges instead of ending on a hard vertical line (#4507)
+- Sample a falling water jet by time or height with `sampleWaterJet` in the physics addon (#4508)
+- Keep nearby subjects clear with `environment.fogStart`, fade unlit decks into the horizon with `fogUnlit` and get warnings for camera clipping and advice for thin cloud meshes.
+- WebGL2 compiles a material with `normalMap`, `detailNormalMap` and glTF tangents instead of throwing a shader error (#4521)
+- Shape weathered pond banks, combine ripple sources and adapt live water reflections to the frame budget (#4523)
+- Blended parts and glass keep their tinted sun shadows on WebGL2 when no opaque part casts a shadow.
+- If the scene server fails to start, the CLI finishes cleanup before it exits.
+- Install packs with `npx crucible packs add <name>`. Existing `/packs/*.zip` links still work.
+- Check scene budgets, load dense assemblies with `--large-scenes on` and progressively smooth still views on the GPU (#4533)
+- Keep painted vertex colors and contact shading on WebGPU as on WebGL2 (#4535)
+- Reduce CPU work and buffer uploads for animated glTF scenes, cull offscreen boxes more tightly and skip canvas copies for intermediate post-process inputs.
+- Reuse static sun shadow depth and unchanged normal passes, skip intermediate texture copies and cull submerged geometry more tightly in water reflections on WebGL2.
+- Draw dense rigid meshes with a smaller shader for WebGL2 normal passes so moving the camera costs less without changing the image.
+- Draw dense, opaque vertex-coloured geometry with smaller WebGL2 shaders in mixed textured scenes, including unlit foliage.
+- The meshlets addon can now skip fully hidden instances in dense WebGL2 scenes with `installInstanceOcclusion(renderer)`. Camera movement reveals them again without changing their shadows.
+- The home page links to the showcase and the author’s portfolio.
+- `crucible.codepawl.com` keeps the `Portfolio` link in the topbar nav only, sets the topbar CTA to `Open showcase`, and keeps hero, help, and footer copy focused on Crucible and CodePawl (#4552)
+- Semantic UV unwrapping keeps dense quad meshes in fewer islands without cutting across quads (#4554)
+- `/docs` and `/changelog` align prose, headings, callouts, code blocks, tables, figures, and changelog entries onto a unified `780px` reading column with natural `text-wrap: wrap` and wider sidebar link room (#4558)
+- Short keys such as `context_servers` stay on one line in tables. The guide index groups pages by topic and links to the showcase.
+- Switch between six scene images on the home page and open each scene on its own page.
+- Choose a local model or your own provider for `crucible agent` with `--provider`, `--base-url` or `crucible providers default <name>`.
+- Semantic UV unwrapping reduces area distortion inside packed islands without adding seams (#4569)
+
 ## 0.29.3
 
 - The WebGPU renderer draws a material's clear coat (`clearcoat`, `clearcoatRoughness`) like WebGL2, so coated scenes no longer fall back (#4363)

@@ -1,1 +1,0 @@
-- The WebGPU renderer draws a material's sheen (`sheenColor`, `sheenRoughness`) like WebGL2, so cloth and velvet scenes no longer fall back (#4363)
