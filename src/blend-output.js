@@ -27,8 +27,8 @@ export function compositeBlended(destination, fragment) {
   return [0, 1, 2].map(channel => fragment[channel] + destination[channel] * (1 - fragment[3]));
 }
 
-const BLEND_OUTPUT_OLD = 'vec4 blendedOutput(vec3 displayed, vec3 displayedDiffuse, float alpha) {\n  if (alphaMode > 1.5 && alphaMode < 2.5) return vec4(displayedDiffuse * alpha + (displayed - displayedDiffuse), alpha);';
-const BLEND_OUTPUT_NEW = 'vec4 blendedOutput(vec3 displayed, vec3 displayedDiffuse, float alpha, float coverage) {\n  if (alphaMode > 1.5 && alphaMode < 2.5) return vec4(displayedDiffuse * alpha + (displayed - displayedDiffuse) * coverage, alpha);';
+const BLEND_OUTPUT_OLD = 'vec4 blendedOutput(vec3 displayed, vec3 displayedDiffuse, float alpha) {\n  if (alphaMode > 1.5 && alphaMode < 2.5) return vec4(displayedDiffuse * alpha + (displayed - displayedDiffuse), alpha);\n  return vec4(displayed, alpha);\n}';
+const BLEND_OUTPUT_NEW = 'vec4 blendedOutput(vec3 displayed, vec3 displayedDiffuse, float alpha, float coverage) {\n  if (alphaMode > 1.5 && alphaMode < 2.5) return vec4(displayedDiffuse * alpha + (displayed - displayedDiffuse) * coverage, alpha);\n  return vec4(displayed, alpha);\n}\nvec4 blendedOutput(vec3 displayed, vec3 displayedDiffuse, float alpha) {\n  return blendedOutput(displayed, displayedDiffuse, alpha, 1.0);\n}';
 const BLEND_CALLS = [
   ['blendedOutput(unlitColor, unlitColor, alpha)', 'blendedOutput(unlitColor, unlitColor, alpha, 1.0)'],
   ['blendedOutput(displayedColor, displayedDiffuse, alpha)', 'blendedOutput(displayedColor, displayedDiffuse, alpha, clamp(textureAlpha, 0.0, 1.0))'],

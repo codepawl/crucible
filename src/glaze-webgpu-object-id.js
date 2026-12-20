@@ -7,7 +7,8 @@ import { drawRanked, rankedPositionWgsl, updateWaterRanks, writeReversedViewProj
 import { applyProjection } from './camera.js';
 import { mat4 } from 'gl-matrix';
 import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
-import { FRAME_UNIFORM_OFFSETS, INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
+import { FRAME_UNIFORMS_WGSL, FRAME_UNIFORM_OFFSETS, INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
+import { ASSEMBLY_VERTEX_WGSL, EXPLOSION_VERTEX_WGSL } from './glaze-webgpu-tags.js';
 import { gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { OBJECT_ID_BLEND_CUTOFF, bottomUpPixels, idPassAlphaFactor, objectIdOrder, partTakesObjectId, objectNamesOf, objectNodesOf, paddedBytesPerRow } from './object-id-order.js';
 
@@ -18,10 +19,7 @@ const UV_LAYOUT = { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0,
 /** WGSL for the object ID pass: the alpha-mask shadow shader's vertex path, a cutout test and the ID as colour. */
 export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '', reversedDepth = false } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
-  const frameTail = reversedDepth
-    ? (swell ? ' padding0: array<vec4<f32>, 8>, eyeAndExposure: vec4<f32>, padding1: array<vec4<f32>, 4>, skyTopAndTime: vec4<f32>,' : ' padding0: array<vec4<f32>, 8>, eyeAndExposure: vec4<f32>,')
-    : (swell ? ' padding: array<vec4<f32>, 13>, skyTopAndTime: vec4<f32>,' : '');
-  return `struct FrameUniforms { viewProjection: mat4x4<f32>,${frameTail} };
+  return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
@@ -44,7 +42,8 @@ fn vertexMain(
 ${vertexIndexArg}) -> IdVertexOutput {
   let instanceIndex = drawIndex & 0xffffffu;
   let instance = instances[instanceIndex];
-  ${swell ? worldExpr.replace('let world', 'var world') + swell : worldExpr}
+  ${worldExpr}
+${ASSEMBLY_VERTEX_WGSL}${EXPLOSION_VERTEX_WGSL}  ${swell ? 'var' : 'let'} world = explodedWorld;${swell}
 ${rankedPositionWgsl(reversedDepth)}
   var output: IdVertexOutput;
   output.clipPosition = clipPosition;
@@ -156,6 +155,11 @@ export async function readWebGpuObjectIds(renderer, frame) {
   device.queue.writeBuffer(renderer.frameUniformBuffer, 0, new Float32Array(viewProjection));
   if (reversed) device.queue.writeBuffer(renderer.frameUniformBuffer, FRAME_UNIFORM_OFFSETS.eyeAndExposure * 4, new Float32Array([frame.eye[0], frame.eye[1], frame.eye[2], 1]));
   if (renderer.waterModule) device.queue.writeBuffer(renderer.frameUniformBuffer, (FRAME_UNIFORM_OFFSETS.skyTopAndTime + 3) * 4, new Float32Array([frame.time ?? 0]));
+  const assemblyAmount = Math.max(0, Math.min(1, frame.assemblyAmount ?? 0));
+  const explosionProgress = frame.explosionProgress ?? 1;
+  const explosionCenter = frame.environment?.explosionCenter ?? renderer.environment?.explosionCenter ?? [0, 0, 0];
+  device.queue.writeBuffer(renderer.frameUniformBuffer, (FRAME_UNIFORM_OFFSETS.armorSurfaceAndDeform + 2) * 4, new Float32Array([explosionProgress, assemblyAmount]));
+  device.queue.writeBuffer(renderer.frameUniformBuffer, FRAME_UNIFORM_OFFSETS.explosionCenter * 4, new Float32Array([explosionCenter[0], explosionCenter[1], explosionCenter[2], 0]));
 
   const textureUsage = gpuTextureUsageFlags();
   const color = device.createTexture({ label: 'glaze-webgpu-object-id-color', size: [width, height, 1], format: 'rgba8unorm', usage: textureUsage.RENDER_ATTACHMENT | (textureUsage.COPY_SRC ?? 0x01) });

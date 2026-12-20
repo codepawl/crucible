@@ -6,10 +6,12 @@ import { COAT_INSTANCE_OFFSET, coatLobeValues } from './glaze-webgpu-surface-lob
 import { SHEEN_INSTANCE_OFFSET, sheenLobeValues } from './glaze-webgpu-sheen.js';
 import { LIGHT_LINK_INSTANCE_OFFSET, lightLinkValues } from './glaze-webgpu-light-links.js';
 import { SUBSURFACE_INSTANCE_FLOATS, SUBSURFACE_INSTANCE_OFFSET, subsurfaceLobeValues } from './glaze-webgpu-subsurface.js';
+import { HAIR_TAG_CODE } from './glaze-webgpu-tags.js';
 
 const DEFAULT_MOSS_COLOR = [0.05, 0.085, 0.02];
 export const MOSS_INSTANCE_OFFSET = SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS;
-export const WEBGPU_INSTANCE_FLOATS = MOSS_INSTANCE_OFFSET + 4;
+export const ASSEMBLY_INSTANCE_OFFSET = MOSS_INSTANCE_OFFSET + 4;
+export const WEBGPU_INSTANCE_FLOATS = ASSEMBLY_INSTANCE_OFFSET + 8;
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
 export const ALPHA_MODE_CODES = Object.freeze({ opaque: 0, mask: 1, blend: 2, add: 3 });
 
@@ -175,7 +177,7 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   changed = writeInstanceSlot(target, offset + 31, material.metallic ?? 0) || changed;
   changed = writeInstanceSlot(target, offset + 32, material.roughness ?? 0.5) || changed;
   changed = writeInstanceSlot(target, offset + 33, material.emission ?? 0) || changed;
-  changed = writeInstanceSlot(target, offset + 34, materialTags[material.tag] ?? 0) || changed;
+  changed = writeInstanceSlot(target, offset + 34, materialTags[material.tag] ?? (material.tag === 'hair' ? HAIR_TAG_CODE : 0)) || changed;
   changed = writeInstanceSlot(target, offset + 35, part.receiveShadow === false ? 1 : 0) || changed;
   changed = writeInstanceSlot(target, offset + 36, emissiveColor[0]) || changed;
   changed = writeInstanceSlot(target, offset + 37, emissiveColor[1]) || changed;
@@ -213,6 +215,15 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   for (let channel = 0; channel < 3; channel++) {
     changed = writeInstanceSlot(target, offset + MOSS_INSTANCE_OFFSET + 1 + channel, moss ? mossColor[channel] : 0) || changed;
   }
+  const assemblyOffset = part.assembly?.offset;
+  const assemblyDetail = part.assembly?.detailOffset;
+  const retroSnap = material.retro?.vertexSnap;
+  for (let axis = 0; axis < 3; axis++) {
+    changed = writeInstanceSlot(target, offset + ASSEMBLY_INSTANCE_OFFSET + axis, assemblyOffset ? assemblyOffset[axis] : 0) || changed;
+    changed = writeInstanceSlot(target, offset + ASSEMBLY_INSTANCE_OFFSET + 4 + axis, assemblyDetail ? assemblyDetail[axis] : 0) || changed;
+  }
+  changed = writeInstanceSlot(target, offset + ASSEMBLY_INSTANCE_OFFSET + 3, retroSnap ? retroSnap[0] : 0) || changed;
+  changed = writeInstanceSlot(target, offset + ASSEMBLY_INSTANCE_OFFSET + 7, retroSnap ? retroSnap[1] : 0) || changed;
   return changed;
 }
 

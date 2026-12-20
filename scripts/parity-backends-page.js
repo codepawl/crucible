@@ -20,6 +20,7 @@ import { parseRadianceHdr } from '../src/hdri.js';
 import { parseCube } from '../src/view-transform.js';
 import { installRenderPasses } from '../src/render-passes.js';
 import '../src/linear-output-shader.js';
+import '../src/hair-shader.js';
 import { createFloatOutput, readFloatPixels } from '../src/float-output.js';
 import { paintFrameOverlay } from '../src/frame-overlay.js';
 import { drawOverlayCanvas } from './frame-compositor.js';
@@ -197,7 +198,12 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   const clayParts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
   const parts = patch ? applyParityPatch(clayParts, patch) : clayParts;
   const placement = agentGroundPlacement(scene.parts, scene.environment);
-  const options = { ...rendererOptionsFor(scene, parts, placement), ...patch?.rendererOptions };
+  const baseOptions = rendererOptionsFor(scene, parts, placement);
+  const options = {
+    ...baseOptions,
+    ...patch?.rendererOptions,
+    ...(patch?.environment ? { environment: { ...baseOptions.environment, ...patch.environment } } : {}),
+  };
   const frame = { ...frameFor(scene, options, time), ...patch?.frame };
   const sceneVerdict = supportsWebGpuGlazeScene(parts, options);
   const frameVerdict = supportsWebGpuGlazeFrame(frame, options);
